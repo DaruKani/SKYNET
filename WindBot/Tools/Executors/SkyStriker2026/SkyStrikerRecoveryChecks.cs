@@ -467,6 +467,47 @@ internal static class SkyStrikerRecoveryChecks
             var order = (List<int>)Call(f.Bot, "SearchOrder", false, true, false);
             return order.IndexOf(drones.Id) < order.IndexOf(anchor.Id) ? drones.Id : anchor.Id;
         });
+        Check("Replan Zero conversion when one Linkage is already lethal", "Open board: no unnecessary split", "linkage", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 2600;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            f.Add(9726840, 0, CardLocation.Hand);
+            f.Add(63166095, 0, CardLocation.Grave);
+            var plan = Call(f.Bot, "CurrentFinish");
+            return plan.GetType().GetField("Action", Flags).GetValue(plan);
+        });
+        Check("Replan split with self-destruction of Roze to unlock Linkage", "Open board: preserving Roze misses lethal; clearing it enables extension", "True", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 6000;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            f.Add(9726840, 0, CardLocation.Hand);
+            foreach (int id in new[] { 20508881, 70368879, 30271097, 30271097, 34433770, 63166095 })
+                f.Add(id, 0, CardLocation.Grave);
+            // Only one conversion Link available besides Kagari.
+            var shizuku = f.Duel.Fields[0].ExtraDeck.First(c => c.IsCode(90673288));
+            f.Duel.Fields[0].ExtraDeck.Remove(shizuku);
+            // No known DARK in GY before splitting.
+            var state = Call(f.Bot, "FinishSnapshot");
+            state.GetType().GetField("RayeGY", Flags).SetValue(state, false);
+            var plan = Call(f.Bot, "FinishChoose", state, 13);
+            return plan.GetType().GetField("ClearRoze", Flags).GetValue(plan);
+        });
+        Check("Replan after actual LP update, do not split before attacking", "Zero starts battle", "attack", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 7100;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(9726840, 0, CardLocation.Hand);
+            var plan = Call(f.Bot, "CurrentFinish");
+            return plan.GetType().GetField("Action", Flags).GetValue(plan);
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
