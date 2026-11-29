@@ -154,6 +154,8 @@ namespace WindBot.Game.AI.Decks
         private bool _nobleStarter;
         private int _nobleMillId;
         private bool _normalCommitted;
+        private bool _extraDeckLocked;
+        private bool _mikankoExtraOnly;
         private string _routeLog;
 
         public MikankoExecutor(GameAI ai, Duel duel)
@@ -198,7 +200,7 @@ namespace WindBot.Game.AI.Decks
         // remaining step checks current zones and legal offers independently.
         private bool CanStartNobleAlone()
         {
-            return !_normalCommitted && !Bot.GetMonsters().Any(c => c.IsFaceup()) &&
+            return !_extraDeckLocked && !_normalCommitted && !Bot.GetMonsters().Any(c => c.IsFaceup()) &&
                 (Bot.HasInDeck(CardId.HaRe) || Bot.Graveyard.Any(c => c.Id == CardId.HaRe) ||
                  Bot.HasInHand(CardId.HaRe) && Bot.HasInDeck(CardId.Sanaki)) &&
                 (Bot.HasInDeck(CardId.FireDance) || Bot.HasInHandOrInSpellZone(CardId.FireDance));
@@ -206,7 +208,44 @@ namespace WindBot.Game.AI.Decks
 
         private bool NobleOpening()
         {
-            return _nobleStarter && !Bot.HasInMonstersZone(CardId.Uzuhime);
+            return !_extraDeckLocked && _nobleStarter && !Bot.HasInMonstersZone(CardId.Uzuhime);
+        }
+
+        private bool DivinerMillPayoff()
+        {
+            return !Used(CardId.Diviner, 0) &&
+                (Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight) &&
+                    (!Bot.HasInHand(CardId.Ohime) && Bot.HasInDeck(CardId.Ohime) ||
+                     Bot.HasInHand(CardId.Ohime) && !Bot.HasInHand(CardId.Kagura) && Bot.HasInDeck(CardId.Kagura)) ||
+                 Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss) &&
+                    Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0);
+        }
+
+        private bool HasUnusedWaterStarter()
+        {
+            return FreeSpellSlots() > 0 && !Used(CardId.WaterArabesque, 0) &&
+                Bot.HasInHandOrInSpellZone(CardId.WaterArabesque) &&
+                Bot.HasInDeck(CardId.Sanaki) && !Used(CardId.Sanaki, 1);
+        }
+
+        private bool HasUsableOwnEquip()
+        {
+            return FreeSpellSlots() > 0 && Bot.Hand.Any(c =>
+                c.Id == CardId.WaterArabesque || c.Id == CardId.Mayowashidori);
+        }
+
+        private bool NeedsInteractionSpace()
+        {
+            return Bot.GetSpells().Any(c => c.Id == CardId.Spiritwalk || c.Id == CardId.Rivalry) ||
+                Bot.Hand.Any(c => c.Id == CardId.Spiritwalk || c.Id == CardId.Rivalry);
+        }
+
+        private bool OpposingBoardPressure()
+        {
+            return CriticalEnemyBoard() || Enemy.GetMonsters().Any(c => c.IsFaceup() &&
+                !c.IsDisabled() && c.Attack >= 2500) ||
+                Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack())
+                    .Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints;
         }
 
         private bool NeedsEquipTrigger(ClientCard c)
@@ -262,7 +301,8 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Id == CardId.Diviner && Card.Location == CardLocation.MonsterZone)
             {
-                accept = Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight ||
+                accept = Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight &&
+                    (Bot.HasInDeck(CardId.Ohime) || Bot.HasInDeck(CardId.Kagura)) ||
                     c.Id == CardId.Ntss && Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0) ||
                     Bot.HasInHand(CardId.Kagura) && Bot.HasInHand(CardId.Ohime);
                 reason = "Diviner mills only for ritual search, removal or a ritual tribute";
@@ -297,8 +337,12 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.Promise || (Card.Id == CardId.Spiritwalk && Card.Location == CardLocation.Grave))
             {
+                bool incomingWipe = Duel.LastChainPlayer == 1 && Duel.CurrentChainInfo.Any(x =>
+                    x.ActivatePlayer == 1 && (x.ActivateId == 18144506 || x.ActivateId == 5318639 ||
+                    x.ActivateId == 14532163));
                 accept = Duel.Player == 1 && (!HasReflector() ||
                     !Bot.HasInMonstersZone(CardId.HuLi) ||
+                    Card.Id == CardId.Promise && incomingWipe && !Bot.HasInMonstersZone(CardId.Ohime) ||
                     Duel.CurrentChainInfo.Any(x => x.Targets.Any(c => c.Controller == 0 && c.IsMonster())));
                 reason = "replace threatened board or recruit missing protection";
             }
@@ -680,7 +724,8 @@ namespace WindBot.Game.AI.Decks
                                 c.Id == CardId.Sanaki || c.Id == CardId.Uzuhime) ? 7900 :
                             Bot.HasInMonstersZone(CardId.Ohime) ? 7200 : 0;
                     if (drawTax) return 0;
-                    if (Bot.HasInHand(CardId.Ohime) && !Bot.HasInMonstersZone(CardId.Ohime)) return 9700;
+                    if (Bot.HasInHand(CardId.Ohime) && !Bot.HasInMonstersZone(CardId.Ohime))
+                        return _extraDeckLocked ? 12400 : 9700;
                     return Bot.GetMonsterCount() == 0 && !Bot.Hand.Any(c =>
                         c.Id == CardId.Diviner || c.Id == CardId.Nini || c.Id == CardId.HaRe ||
                         c.Id == CardId.HuLi || c.Id == CardId.Sanaki) ? 7000 : 0;
@@ -756,7 +801,9 @@ namespace WindBot.Game.AI.Decks
                         "revive a Mikanko and re-equip from GY" : "protect a reflector and enable post-battle bounce";
                     return card.Location == CardLocation.Grave ? (drawTax || ProtectedControl() &&
                         enemyMonsters == 0 ? 0 : 8000) :
-                        (Bot.GetMonsters().Any(c => c.HasSetcode(MikankoSetcode) && c.EquipCards.Count == 0) ? 6500 : 0);
+                        (FreeSpellSlots() > (NeedsInteractionSpace() ? 2 : 1) &&
+                        Bot.GetMonsters().Any(c => c.HasSetcode(MikankoSetcode) && NeedsEquipTrigger(c) &&
+                            c.EquipCards.Count == 0) ? 6500 : 0);
                 case CardId.ReflectionRondo:
                     reason = "take control of a public monster; prevent its later triggers, not its already activated effect";
                     return reflector && enemyMonsters > 0 &&
@@ -953,6 +1000,14 @@ namespace WindBot.Game.AI.Decks
         {
             reason = "reject: material cost exceeds board/OTK benefit";
             if (card == null) return 0;
+            if (_extraDeckLocked && card.Location == CardLocation.Extra) {
+                reason = "reject: resolved Dogmatika Extra Deck lock";
+                return 0;
+            }
+            if (_mikankoExtraOnly && card.Location == CardLocation.Extra && !card.HasSetcode(MikankoSetcode)) {
+                reason = "reject: Mikanko-only Extra Deck lock";
+                return 0;
+            }
             if (_opponentMaxxCResolved && Duel.Turn == 1 && ProtectedControl()) return 0;
             int enemyMonsters = Enemy.GetMonsterCount(), enemySpells = Enemy.GetSpellCount();
             var spare = SpareLinkBodies();
@@ -974,7 +1029,8 @@ namespace WindBot.Game.AI.Decks
                     return !HasReflector() && spare.Count(c => c.Level == 3) >= 2 ? 6800 : 0;
                 case CardId.TyPhon:
                     reason = "emergency board breaker, never sacrifice a protected Mikanko board";
-                    return urgent && !HasReflector() && spare.Count > 0 ? 9900 : 0;
+                    return OpposingBoardPressure() && !HasReflector() && spare.Count > 0 &&
+                        !Bot.GetMonsters().Any(c => c.Attack > spare.Max(x => x.Attack)) ? 9900 : 0;
                 case CardId.Zeus:
                     reason = "emergency Xyz conversion only against a threatening board";
                     return Duel.Phase == DuelPhase.Main2 && urgent &&
@@ -1026,33 +1082,46 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.Diviner)
             {
                 reason = "Diviner sends Arc Light for a ritual search and becomes an Arabesque target";
-                if (Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight)) return 12200;
-                if (Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss) &&
-                    Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0) return 7100;
-                if (ProtectedControl() && (Duel.Phase == DuelPhase.Main2 || FreeSpellSlots() <= 1) &&
-                    !(Enemy.GetMonsterCount() == 0 && Duel.Phase == DuelPhase.Main1 &&
-                      SpareLinkBodies().Count >= 1)) return 0;
-                return 7100;
+                if (DivinerMillPayoff())
+                    return Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight) ? 12200 : 7100;
+                if (HasUnusedWaterStarter() && !HasReflector() && Bot.GetMonsterCount() == 0)
+                {
+                    reason = "Diviner provides the missing legal Water starter target";
+                    return 9200;
+                }
+                reason = "hold Diviner: no reachable mill, starter or ritual payoff";
+                return 0;
             }
             if (!card.HasSetcode(MikankoSetcode))
                 return 0;
+            bool usableEquip = HasUsableOwnEquip();
+            bool spareXyz = !_extraDeckLocked && card.Level == 3 &&
+                Bot.ExtraDeck.Any(c => c.Id == CardId.Uzuhime) &&
+                !Bot.HasInMonstersZone(CardId.Uzuhime) &&
+                Bot.GetMonsters().Any(c => c.IsFaceup() && c.Level == 3 && c.HasSetcode(MikankoSetcode) &&
+                    c.Id != CardId.HuLi && !IsProtectedBody(c));
+            if (!usableEquip && !spareXyz)
+            {
+                reason = "hold monster: no accessible Equip or useful Xyz follow-up";
+                return 0;
+            }
             if (card.Id == CardId.Nini)
             {
                 reason = "equipped Ni-Ni is a reflector and opponent-turn interaction";
-                return Bot.GetMonsterCount() == 0 ? 10000 :
-                    !Bot.HasInMonstersZone(CardId.Nini) && Bot.Hand.Any(c => c.HasType(CardType.Equip)) ? 6100 : 0;
+                return Bot.GetMonsterCount() == 0 && usableEquip ? 10000 :
+                    !Bot.HasInMonstersZone(CardId.Nini) && usableEquip ? 6100 : spareXyz ? 6000 : 0;
             }
             if (card.Id == CardId.Sanaki)
             {
                 reason = "Sanaki is the best Arabesque/equip trigger body";
-                return Bot.GetMonsterCount() == 0 ? 10100 :
-                    !ProtectedControl() && Bot.Hand.Any(c => c.HasType(CardType.Equip)) ? 6500 : 0;
+                return Bot.GetMonsterCount() == 0 && usableEquip ? 10100 :
+                    !ProtectedControl() && usableEquip ? 6500 : spareXyz ? 7000 : 0;
             }
             if (card.Id == CardId.HaRe)
             {
                 reason = "Ha-Re becomes a reflector and searches an Equip Spell when equipped";
-                return Bot.GetMonsterCount() == 0 ? 10200 :
-                    !Used(CardId.HaRe, 0) && Bot.Hand.Any(c => c.HasType(CardType.Equip)) ? 6200 : 0;
+                return Bot.GetMonsterCount() == 0 && usableEquip ? 10200 :
+                    !Used(CardId.HaRe, 0) && usableEquip ? 6200 : spareXyz ? 7000 : 0;
             }
             if (card.Id == CardId.HuLi)
             {
@@ -1073,7 +1142,7 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.Spiritwalk || card.Id == CardId.Rivalry)
                 return FreeSpellSlots() >= 2 ? 1850 : 0;
             if (card.Id == CardId.Promise || card.Id == CardId.CalledBy)
-                return 1700;
+                return FreeSpellSlots() >= (NeedsInteractionSpace() ? 2 : 1) ? 1700 : 0;
             if (card.Id == CardId.GreatCeremony && (Duel.Phase == DuelPhase.Main2 ||
                 Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase) &&
                 Bot.Hand.Any(c => c.Id == CardId.Ohime || c.Id == CardId.HuLi))
@@ -1115,7 +1184,8 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsterCount() + ":" + Bot.GetSpellCount() + ":" + Enemy.GetMonsterCount() +
                 ":" + Enemy.GetSpellCount() + "|" + string.Join(",", decisions.Select(d =>
                     d.Type + "/" + d.Card.Id + "/" + d.Description + "/" + d.Score));
-            string route = NobleOpening() ? "Noble Twins one-card" :
+            string route = _extraDeckLocked ? "Dogmatika locked: main-deck control / recovery" :
+                NobleOpening() ? "Noble Twins one-card" :
                 Bot.HasInMonstersZone(CardId.Diviner) ? "Diviner" :
                 Bot.HasInMonstersZone(CardId.Uzuhime) && Bot.Graveyard.Any(c => c.Id == CardId.NobleTwins) ?
                     "Noble Twins follow-up / control" :
@@ -1606,6 +1676,8 @@ namespace WindBot.Game.AI.Decks
             bool hasCeremony = Bot.HasInHandOrInSpellZone(CardId.GreatCeremony);
             bool hasNoble = Bot.HasInHandOrInSpellZone(CardId.NobleTwins);
             return cards.OrderByDescending(c =>
+                c.Id == CardId.GreatCeremony && _extraDeckLocked && !hasCeremony &&
+                    !Bot.HasInMonstersZone(CardId.Ohime) ? 2500 :
                 c.Id == CardId.GreatCeremony && !hasCeremony && !Bot.HasInMonstersZone(CardId.Ohime) &&
                     Bot.Hand.Count > 1 && (ProtectedControl() || Bot.HasInMonstersZone(CardId.Uzuhime) ||
                         !CanStartNobleAlone() && !hasNoble && !hasArabesque) ? 1500 :
@@ -1766,6 +1838,10 @@ namespace WindBot.Game.AI.Decks
             if (equipId == CardId.Ring)
                 return own.OrderByDescending(c => c.EquipCards.Count > 0)
                     .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
+            if (equipId == CardId.Mayowashidori)
+                return own.OrderByDescending(c => NeedsEquipTrigger(c) && c.EquipCards.Count == 0)
+                    .ThenByDescending(c => c.Id == CardId.Sanaki && !Used(CardId.Sanaki, 1))
+                    .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
             if (equipId == CardId.Sanaki)
                 return own.OrderByDescending(c =>
                     c.Id == CardId.HuLi && c.EquipCards.Count == 0 ? 6 :
@@ -1837,7 +1913,8 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.NobleTwins && Bot.Hand.Count(c => c.Id == CardId.NobleTwins) == 1)
                 return !Used(CardId.NobleTwins, 0) && !Used(CardId.NobleTwins, 1) ? 300 : 80;
             if (card.Id == CardId.Diviner && Bot.Hand.Count(c => c.Id == CardId.Diviner) == 1 &&
-                !Bot.HasInMonstersZone(CardId.Uzuhime)) return 145;
+                !Bot.HasInMonstersZone(CardId.Uzuhime))
+                return DivinerMillPayoff() || HasUnusedWaterStarter() && !_extraDeckLocked ? 145 : 35;
             if (card.Id == CardId.FireDance && Bot.Graveyard.Any(c => c.Id == CardId.HuLi) &&
                 Bot.Hand.Count(c => c.Id == CardId.FireDance) == 1) return 140;
             if (card.Id == CardId.HaRe || card.Id == CardId.HuLi || card.Id == CardId.Sanaki)
@@ -1845,8 +1922,7 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.Ash || card.Id == CardId.CalledBy || card.Id == CardId.Spiritwalk) return 120;
             if (card.Id == CardId.GreatCeremony)
                 return Bot.HasInHand(CardId.Ohime) && !Bot.HasInMonstersZone(CardId.Ohime) &&
-                    Bot.Hand.Count(c => c.Id == CardId.GreatCeremony) == 1 &&
-                    !Bot.HasInHand(CardId.NobleTwins) ? 210 : 0;
+                    Bot.Hand.Count(c => c.Id == CardId.GreatCeremony) == 1 ? 290 : 0;
             if (card.Id == CardId.Mayowashidori) return 5;
             if (card.Id == CardId.NobleTwins) return 10;
             if (card.Id == CardId.FireDance)
@@ -2035,7 +2111,20 @@ namespace WindBot.Game.AI.Decks
             if (info != null && !negated)
             {
                 if (info.ActivatePlayer == 0)
-                    _resolvedThisTurn.Add(info.ActivateId + ":" + EffectIndex(info.ActivateId, info.ActivateDescription));
+                {
+                    int effect = EffectIndex(info.ActivateId, info.ActivateDescription);
+                    _resolvedThisTurn.Add(info.ActivateId + ":" + effect);
+                    if (info.ActivateId == CardId.Nadir ||
+                        info.ActivateId == CardId.Maximus && info.ActivateLocation == CardLocation.MonsterZone)
+                    {
+                        _extraDeckLocked = true;
+                        Logger.DebugWriteLine("[Mikanko] restriction=all Extra Deck summons locked until end of turn");
+                    }
+                    if (info.ActivateId == CardId.NobleTwins && info.ActivateLocation != CardLocation.Grave ||
+                        info.ActivateId == CardId.Sanaki && info.ActivateLocation == CardLocation.MonsterZone &&
+                        (effect == 1 || effect < 0))
+                        _mikankoExtraOnly = true;
+                }
                 else if (info.ActivateId == CardId.MaxxC)
                     _opponentMaxxCResolved = true;
             }
@@ -2095,6 +2184,8 @@ namespace WindBot.Game.AI.Decks
             _nobleStarter = false;
             _nobleMillId = 0;
             _normalCommitted = false;
+            _extraDeckLocked = false;
+            _mikankoExtraOnly = false;
             _routeLog = null;
             _acceptedThisTurn.Clear();
             _resolvedThisTurn.Clear();
