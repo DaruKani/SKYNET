@@ -242,13 +242,31 @@ namespace WindBot.Game.AI.Decks
         {
             return !HasReflector() && FreeSpellSlots() > 0 &&
                 Bot.GetMonsters().Any(c => NeedsEquipTrigger(c) &&
-                    c.EquipCards.Count == 0);
+                    c.EquipCards.Count == 0 &&
+                    (IsReflectorId(c.Id) || c.Id == CardId.Sanaki && !_allSummonsLocked &&
+                        !Used(CardId.Sanaki, 1) && (Bot.HasInDeck(CardId.HaRe) ||
+                            Bot.HasInDeck(CardId.HuLi) || Bot.HasInDeck(CardId.Nini)))));
+        }
+
+        // Before Water spends its single ignition, keep the best attack target
+        // available if Sword + Sanaki -> Ha-Re can produce a reflected finish.
+        // This is a conservative route estimate, not a guaranteed resolution.
+        private bool WaterSwordRouteAvailable()
+        {
+            return !_allSummonsLocked && !_waterIgnitionAttempted &&
+                Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                FreeSpellSlots() >= 2 && Bot.HasInHand(CardId.DoubleEdgedSword) &&
+                !Bot.HasInMonstersZone(CardId.Sanaki) && !Used(CardId.Sanaki, 1) &&
+                Bot.HasInDeck(CardId.Sanaki) && Bot.HasInDeck(CardId.HaRe) &&
+                Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() &&
+                    2L * (Math.Max(0, c.Attack) + 2000) >= Enemy.LifePoints);
         }
 
         // A bounded lookahead over the current legal offers, not over hidden
         // opponent cards. Never score Nadir/Maximus/TY-PHON recursively here.
         // Reject terminal summon locks while a productive engine action remains.
-        private string ReachableEngineStep(bool extraDeckOnly)
+        private string ReachableEngineStep()
         {
             if (_allSummonsLocked || Duel.MainPhase == null) return null;
             MainPhase main = Duel.MainPhase;
@@ -681,7 +699,7 @@ namespace WindBot.Game.AI.Decks
             switch (card.Id)
             {
                 case CardId.Nadir:
-                    string nadirStep = !_extraDeckLocked ? ReachableEngineStep(true) : null;
+                    string nadirStep = !_extraDeckLocked ? ReachableEngineStep() : null;
                     if (nadirStep != null)
                     {
                         reason = "defer Extra Deck lock: " + nadirStep;
@@ -695,7 +713,7 @@ namespace WindBot.Game.AI.Decks
                     reason = "late Dogmatika extension; avoid feeding opposing GY without a payoff";
                     if (card.Location == CardLocation.Hand && (effect == 0 || effect < 0))
                         return drawTax || _allSummonsLocked ? 0 : 2200;
-                    string maximusStep = !_extraDeckLocked ? ReachableEngineStep(true) : null;
+                    string maximusStep = !_extraDeckLocked ? ReachableEngineStep() : null;
                     if (maximusStep != null)
                     {
                         reason = "defer Maximus Extra Deck lock: " + maximusStep;
@@ -794,7 +812,7 @@ namespace WindBot.Game.AI.Decks
                             Bot.Graveyard.Any(c => c.Id == CardId.HuLi || c.Id == CardId.HaRe ||
                                 c.Id == CardId.Sanaki || c.Id == CardId.Uzuhime) ? 7900 :
                             Bot.HasInMonstersZone(CardId.Ohime) ? 7200 : 0;
-                    if (drawTax) return 0;
+                    if (drawTax || _allSummonsLocked) return 0;
                     if (Bot.HasInHand(CardId.Ohime) && !Bot.HasInMonstersZone(CardId.Ohime))
                         return _extraDeckLocked ? 12400 : 9700;
                     return Bot.GetMonsterCount() == 0 && !Bot.Hand.Any(c =>
@@ -842,8 +860,15 @@ namespace WindBot.Game.AI.Decks
                         return IsProtectedBody(target) ? 0 : 7000;
                     }
                     reason = enemyMonsters > 0 ?
-                        "equip the highest strategic opponent monster before Arabesque summons and bounces it" :
+                        "equip a strategic target before Arabesque summons and bounces it" :
                         "equip an own body to start the Mikanko route";
+                    if (WaterSwordRouteAvailable() && Bot.GetMonsters().Any(c => c.IsFaceup() &&
+                        !c.IsDisabled() && c.Id != CardId.HuLi && c.Id != CardId.Ohime &&
+                        c.Id != CardId.Uzuhime && !c.EquipCards.Any(e => e.Id == CardId.Ring)))
+                    {
+                        reason = "Water to Sanaki/Ha-Re with Sword lethal candidate; retain enemy target";
+                        return 12400;
+                    }
                     if (NobleOpening() && Bot.GetMonsters().Any(c =>
                         c.Id == CardId.HaRe && !Bot.HasInMonstersZone(CardId.Sanaki) ||
                         c.Id == CardId.HuLi && c.EquipCards.Count == 0)) return 12300;
@@ -1120,7 +1145,7 @@ namespace WindBot.Game.AI.Decks
                     reason = "Rank 3 negate fallback from two spare Level 3 bodies";
                     return !HasReflector() && spare.Count(c => c.Level == 3) >= 2 ? 6800 : 0;
                 case CardId.TyPhon:
-                    string nextStep = ReachableEngineStep(false);
+                    string nextStep = ReachableEngineStep();
                     if (nextStep != null)
                     {
                         reason = "reject TY-PHON: blocks reachable Mikanko action " + nextStep;
@@ -1924,6 +1949,22 @@ namespace WindBot.Game.AI.Decks
             if (equipId == CardId.WaterArabesque && _allSummonsLocked)
                 return own.OrderByDescending(c => c.Id == CardId.TyPhon && c.EquipCards.Count == 0)
                     .Concat(enemies);
+            if (equipId == CardId.WaterArabesque && WaterSwordRouteAvailable())
+            {
+                var expendable = own.Where(c => !c.IsDisabled() && c.Id != CardId.HuLi &&
+                    c.Id != CardId.Ohime && c.Id != CardId.Uzuhime &&
+                    !c.EquipCards.Any(e => e.Id == CardId.Ring))
+                    .OrderBy(c => MaterialCost(c)).ToList();
+                if (expendable.Count > 0)
+                    return expendable.Concat(own).Concat(enemies).Distinct();
+                // If Water must bounce an opponent's monster, choose the one
+                // whose removal still leaves a profitable Sword attack target.
+                var removable = enemies.Where(c => enemies.Any(other => other != c &&
+                    other.IsAttack() && 2L * (Math.Max(0, other.Attack) + 2000) >= Enemy.LifePoints))
+                    .OrderByDescending(ThreatScore).ToList();
+                if (removable.Count > 0)
+                    return removable.Concat(own).Concat(enemies).Distinct();
+            }
             if (equipId == CardId.WaterArabesque && NobleOpening())
             {
                 ClientCard hu = own.FirstOrDefault(c => c.Id == CardId.HuLi && c.EquipCards.Count == 0);
