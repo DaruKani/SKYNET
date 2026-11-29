@@ -264,8 +264,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanClearTyphonWithAzalea()
         {
-            return !linkageLock && Ready(CardId.Azalea) && Bot.GetMonsterCount() == 1 &&
-                Bot.HasInMonstersZone(CardId.Typhon) && (Has(CardId.Raye) || Has(CardId.Roze));
+            return !linkageLock && Ready(CardId.Azalea) && Bot.HasInMonstersZone(CardId.Typhon) &&
+                (Bot.GetMonsterCount() == 1 && (Has(CardId.Raye) || Has(CardId.Roze)) ||
+                 Bot.GetMonsters().Any(c => c.IsCode(CardId.Raye, CardId.Roze)));
         }
 
         private bool StartBattle()
@@ -517,7 +518,7 @@ namespace WindBot.Game.AI.Decks
             !(Main1 && Duel.Turn > 1 && DirectLethal()); }
         private bool SummonKagari()
         {
-            if (!Main || !Quiet || !Ready(CardId.Kagari) || Bot.HasInMonstersZone(CardId.Zero)) return false;
+            if (!Main || !Quiet || !Ready(CardId.Kagari) || Bot.HasInMonstersZone(CardId.Zero) || CanClearTyphonWithAzalea()) return false;
             if ((Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2) && Bot.HasInMonstersZone(CardId.Shizuku)) return false;
             if (Main1 && Duel.Turn > 1 && Bot.HasInMonstersZone(CardId.Raye) && RayeDamage() >= Enemy.LifePoints) return false;
             if (Main1 && Duel.Turn > 1 && Bot.HasInMonstersZone(CardId.Roze) && LiveLinkage && Ready(CardId.Hayate))
@@ -527,15 +528,15 @@ namespace WindBot.Game.AI.Decks
         }
         private bool SummonHayate()
         {
-            return Main1 && Duel.Turn > 1 && Quiet && Ready(CardId.Hayate) &&
+            return Main1 && Duel.Turn > 1 && Quiet && Ready(CardId.Hayate) && !CanClearTyphonWithAzalea() &&
                 !Bot.HasInMonstersZone(CardId.Zero) && !(Bot.HasInMonstersZone(CardId.Raye) && RayeDamage() >= Enemy.LifePoints);
         }
         private bool SummonShizuku()
         {
-            return Main && Quiet && Ready(CardId.Shizuku) && !Bot.HasInMonstersZone(CardId.Zero) &&
+            return Main && Quiet && Ready(CardId.Shizuku) && !CanClearTyphonWithAzalea() && !Bot.HasInMonstersZone(CardId.Zero) &&
                 (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2);
         }
-        private bool SummonAmatsu() { return Main && Quiet && Ready(CardId.Amatsu) && !Bot.HasInMonstersZone(CardId.Zero) &&
+        private bool SummonAmatsu() { return Main && Quiet && Ready(CardId.Amatsu) && !CanClearTyphonWithAzalea() && !Bot.HasInMonstersZone(CardId.Zero) &&
             !Ready(CardId.Shizuku) && !Bot.HasInMonstersZone(CardId.Shizuku) &&
             (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2); }
         private bool SummonZeke() { return Main && Quiet && Ready(CardId.Zeke) && Enemy.GetMonsterCount() > 0 &&
