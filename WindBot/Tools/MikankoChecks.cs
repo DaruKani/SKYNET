@@ -456,6 +456,37 @@ internal static class MikankoChecks
             f.Resolve(sanaki);
             IsCard(f.Select(HintMsg.ReturnToHand, 1, 1, fire, dance, water, water2), WaterArabesque);
         });
+        Run("Ha-Re still searches Fire Dance for the opening Hu-Li revival", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(HuLi, CardLocation.Grave);
+            ClientCard hare = f.Add(HaRe, CardLocation.MonsterZone);
+            f.Resolve(hare);
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1,
+                Card(DoubleEdgedSword, CardLocation.Deck),
+                Card(FireDance, CardLocation.Deck)), FireDance);
+        });
+        Run("Uzuhime banks Double-Edged Sword on turn one after Fire Dance is secured", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(HuLi, CardLocation.Grave);
+            f.Add(FireDance, CardLocation.Hand);
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Resolve(uzu);
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1,
+                Card(57736667, CardLocation.Deck), Card(Ring, CardLocation.Deck),
+                Card(DoubleEdgedSword, CardLocation.Deck)), DoubleEdgedSword);
+        });
+        Run("Uzuhime recovers Sword from GY when not already available", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(HuLi, CardLocation.MonsterZone);
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Grave);
+            f.Resolve(uzu);
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1,
+                Card(57736667, CardLocation.Deck), sword), DoubleEdgedSword);
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -499,7 +530,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v4" },
+            { "format", "mikanko-focused-checks-v5" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
