@@ -795,3 +795,8 @@ V6 Debug build succeeded and won turn 3 in `SkyStriker2026-2026-11-30-00-24-54-3
 
 
 V7.1: The V6 log `SkyStriker2026-2026-11-30-00-43-41-63-13964.log` showed proactive Droplet discarding Vision before Fallen removed the same Crystal Wing. Prefer available single-card Fallen removal against one face-up blocker, retaining Droplet as a fallback or reactive negate. Known live tribute omni-negate with a spare monster cost is an exception. This is a strategic preference, not a universal destructibility/negate model. Two decision fixtures added; V7.1 build and runtime validation not run here.
+
+
+### SkyStriker2026 v8 — threat and resource timing (2026-11-30)
+
+Three V7 logs (00:46:33, 00:47:38, 00:48:44) built and won, but showed a destruction-negate bait on Stardust, premature removal of idle Dragon Ravine, Droplet on ordinary Assault Beast, and Main2 Lemnisgate recycling four cards to return a replayable set backrow. V8 builds on V7.1: uses existing WindBot public-card battle immunity/danger/floodgate classifiers plus selected verified disruptor IDs, estimates accessible battle power before proactive removal, and prioritizes committed opposing effects. Own-turn Lemnisgate is reserved for Main1 meaningful removal or a modeled lethal opening; otherwise set it for opponent commitment. Bounce targets are rechecked during resolution, and last GY attribute/recovery cards get higher preservation value. Six new observed-state tests and one revised idle-field expectation. Threat classifications and attainable power are conservative heuristics, not a complete card-effect simulator. V8 build, decision harness and native duels remain unverified here. No deck, shared core, or Arena changes.
