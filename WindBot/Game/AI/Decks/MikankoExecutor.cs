@@ -289,8 +289,11 @@ namespace WindBot.Game.AI.Decks
             else if (Card.Id == CardId.Sanaki && Card.Location == CardLocation.Grave &&
                 (effect == 2 || effect < 0))
             {
-                accept = Bot.GetMonsters().Any(c => c.IsFaceup());
-                reason = "GY trigger equips Sanaki to retrigger Ha-Re or Hu-Li";
+                accept = FreeSpellSlots() >= 2 &&
+                    Bot.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                        (c.Id == CardId.HaRe || c.Id == CardId.HuLi || c.Id == CardId.Sanaki) &&
+                        !Used(c.Id, c.Id == CardId.Sanaki ? 1 : 0));
+                reason = "equip Sanaki for unused trigger value, reserve interaction space";
             }
             else if (Card.Id == CardId.Uzuhime && (effect == 0 || effect == 2 || effect < 0))
             {
@@ -302,14 +305,11 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.Mayowashidori && Card.Location == CardLocation.SpellZone)
             {
-                // Do not bounce the only profitable attack target while Uzuhime can attack again.
-                ClientCard target = Enemy.GetMonsters().Where(c => c.IsFaceup())
-                    .OrderByDescending(ProjectedBattleDamage).FirstOrDefault();
-                bool preserve = Duel.Player == 0 && target != null && Enemy.GetMonsterCount() == 1 &&
-                    Bot.GetMonsters().Any(c => IsLiveReflector(c) && c.Id == CardId.Uzuhime &&
-                        c.Overlays.Count > 0) && ProjectedBattleDamage(target) > 0;
-                accept = Enemy.GetSpells().Any() || (!preserve && Enemy.GetMonsters().Any());
-                reason = "post-battle bounce without consuming the only profitable reflection target";
+                // Damage-step triggers precede the next legal attack offer. Preserve
+                // every possible reflection target, including after the last detach.
+                bool preserve = Duel.Player == 0 && Enemy.GetMonsters().Any() && HasReflector();
+                accept = !preserve && (Enemy.GetSpells().Any() || Enemy.GetMonsters().Any());
+                reason = "bounce only outside our live reflection window";
             }
             else if (Card.Id == CardId.Rivalry && Card.Location == CardLocation.Grave)
             {
@@ -320,7 +320,7 @@ namespace WindBot.Game.AI.Decks
             {
                 equipIntent = PreferredEquipId(Bot.Graveyard.Where(c => c.IsSpell() && c.HasType(CardType.Equip)));
                 accept = equipIntent != 0 &&
-                    (Duel.Player == 1 || EstimatedReflectionDamage() >= Enemy.LifePoints ||
+                    (Duel.Player == 1 || equipIntent == CardId.DoubleEdgedSword ||
                     Enemy.GetMonsters().Any(c => c.IsFloodgate() || c.IsMonsterDangerous()));
                 reason = "quick-equip from GY: " + equipIntent;
             }
@@ -595,7 +595,7 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (card.Location == CardLocation.Grave) return 0;
                     reason = "send a Mikanko card and set follow-up; accept the verified Extra Deck lock";
-                    return Bot.HasInMonstersZone(CardId.Diviner) ? 11000 : 8800;
+                    return FreeSpellSlots() >= 2 ? (Bot.HasInMonstersZone(CardId.Diviner) ? 11000 : 8800) : 0;
                 case CardId.GreatCeremony:
                     reason = card.Location == CardLocation.Grave ?
                         "send an Equip Spell for Ohime/Mayowashidori recovery" :
@@ -641,6 +641,11 @@ namespace WindBot.Game.AI.Decks
                     reason = enemyMonsters > 0 ?
                         "equip the highest strategic opponent monster before Arabesque summons and bounces it" :
                         "equip an own body to start the Mikanko route";
+                    if (card.Location == CardLocation.Hand && FreeSpellSlots() <= 1 &&
+                        ProtectedControl()) return 0;
+                    if (ProtectedControl() && Bot.GetSpells().Any(c => c.Id == CardId.WaterArabesque &&
+                        c.IsFaceup()) && !Bot.GetMonsters().Any(c => c.Id == CardId.HaRe &&
+                        c.EquipCards.Count == 0 && !Used(CardId.HaRe, 0))) return 0;
                     if (Bot.GetMonsters().Any(c => c.Id == CardId.HaRe && c.EquipCards.Count == 0) &&
                         !Used(CardId.HaRe, 0)) return 11600;
                     if (Bot.GetMonsters().Any(c => c.Id == CardId.Diviner || c.Id == CardId.Sanaki &&
@@ -679,6 +684,11 @@ namespace WindBot.Game.AI.Decks
                     if (effect == 0)
                     {
                         reason = "return a reusable Mikanko card to hand without ending the route";
+                        if (FreeSpellSlots() <= 1 && Bot.GetSpells().Any(IsRecyclableEquip))
+                        {
+                            reason = "free spell zone for live interaction or next-turn engine";
+                            return 12100;
+                        }
                         return Bot.GetSpells().Any(c => c.Id == CardId.WaterArabesque && c.IsFaceup() &&
                             c.EquipTarget != null && c.EquipTarget.Id == CardId.Sanaki) &&
                             Bot.GetMonsters().Any(c => (c.Id == CardId.HaRe || c.Id == CardId.HuLi) &&
@@ -740,6 +750,23 @@ namespace WindBot.Game.AI.Decks
 
         // Goal hierarchy: reflected lethal > protected archetype board > safe direct damage.
         // Reject destructive conversions before comparing the remaining action scores.
+        private int FreeSpellSlots()
+        {
+            return Bot.SpellZone.Take(5).Count(c => c == null);
+        }
+
+        private bool IsRecyclableEquip(ClientCard c)
+        {
+            if (c == null || c.Location != CardLocation.SpellZone || !c.IsFaceup()) return false;
+            ClientCard target = c.EquipTarget;
+            if (c.Id == CardId.Sanaki)
+                return target != null && target.EquipCards.Count >= 2;
+            if (c.Id != CardId.WaterArabesque || target == null) return false;
+            return target.EquipCards.Count >= 2 ||
+                (target.Id == CardId.Ohime || target.Id == CardId.Uzuhime) &&
+                Bot.GetSpells().Any(e => e != c && e.Id == CardId.WaterArabesque && e.IsFaceup());
+        }
+
         private bool Used(int id, int effect)
         {
             return _acceptedThisTurn.Contains(id + ":" + effect) ||
@@ -873,7 +900,12 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.Diviner)
             {
                 reason = "Diviner sends Arc Light for a ritual search and becomes an Arabesque target";
-                return Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight) ? 12200 : 7100;
+                if (Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight)) return 12200;
+                if (Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss) &&
+                    Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0) return 7100;
+                if (ProtectedControl() && (Duel.Phase == DuelPhase.Main2 || FreeSpellSlots() <= 1))
+                    return 0;
+                return 7100;
             }
             if (!card.HasSetcode(MikankoSetcode))
                 return 0;
@@ -908,8 +940,10 @@ namespace WindBot.Game.AI.Decks
         {
             reason = "hold live engine cards; set interaction before passing";
             if (card == null) return 0;
+            if (card.Id == CardId.Reboot)
+                return Bot.LifePoints <= 2000 && FreeSpellSlots() >= 2 ? 1400 : 0;
             if (card.Id == CardId.Spiritwalk || card.Id == CardId.Promise ||
-                card.Id == CardId.Rivalry || card.Id == CardId.CalledBy || card.Id == CardId.Reboot)
+                card.Id == CardId.Rivalry || card.Id == CardId.CalledBy)
                 return 1700;
             if (card.Id == CardId.GreatCeremony && (Duel.Phase == DuelPhase.Main2 ||
                 Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase) &&
@@ -935,7 +969,14 @@ namespace WindBot.Game.AI.Decks
             _acceptedId = id;
             _acceptedDescription = description;
             if (Type == ExecutorType.Activate)
-                _acceptedThisTurn.Add(id + ":" + EffectIndex(id, description));
+            {
+                int effect = EffectIndex(id, description);
+                if (effect < 0 && id == CardId.Sanaki && Card != null)
+                    effect = Card.Location == CardLocation.Grave ? 2 : 1;
+                if (effect < 0 && id == CardId.Uzuhime)
+                    effect = Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2 ? 0 : 2;
+                _acceptedThisTurn.Add(id + ":" + effect);
+            }
             Logger.DebugWriteLine("[Mikanko] accept " + id + "/" + description + " reason=" + reason);
         }
 
@@ -1071,7 +1112,8 @@ namespace WindBot.Game.AI.Decks
                     return Pick(cards, OhimeSearchOrder(cards), min, max, cancelable, false);
                 if (cards.All(c => c.Location == CardLocation.Grave && c.HasType(CardType.Equip)))
                 {
-                    IList<ClientCard> selected = Pick(cards, EquipSearchOrder(cards), min, max, cancelable, false);
+                    IList<ClientCard> selected = Pick(cards, EquipSearchOrder(cards)
+                        .OrderByDescending(c => c.Id == _selectedEquipId), min, max, cancelable, false);
                     if (selected.Count > 0) _selectedEquipId = selected[0].Id;
                     return selected;
                 }
@@ -1349,6 +1391,9 @@ namespace WindBot.Game.AI.Decks
                     " attacker=" + pair.Attacker.Id + " target=" + pair.Defender.Id);
                 return AI.Attack(pair.Attacker, pair.Defender);
             }
+            ClientCard hidden = defenders.FirstOrDefault(c => c.IsFacedown());
+            ClientCard safeScout = attackers.FirstOrDefault(IsLiveReflector);
+            if (hidden != null && safeScout != null) return AI.Attack(safeScout, hidden);
             if (defenders.Count == 0)
             {
                 ClientCard direct = attackers.Where(c => c.CanDirectAttack && c.Attack > 0)
@@ -1368,7 +1413,8 @@ namespace WindBot.Game.AI.Decks
                 ClientCard target = defenders.Where(c => c.IsFaceup() && ReflectedDamage(attacker, c) > 0)
                     .OrderByDescending(c => ReflectedDamage(attacker, c)).FirstOrDefault();
                 if (target != null) return AI.Attack(attacker, target);
-                return null;
+                ClientCard hidden = defenders.FirstOrDefault(c => c.IsFacedown());
+                return hidden == null ? null : AI.Attack(attacker, hidden);
             }
             if (attacker.Attack <= 0) return null;
             return base.OnSelectAttackTarget(attacker, defenders);
@@ -1521,7 +1567,19 @@ namespace WindBot.Game.AI.Decks
 
         private int PreferredEquipId(IEnumerable<ClientCard> cards)
         {
-            ClientCard preferred = EquipSearchOrder(cards).FirstOrDefault();
+            // Ohime equips only; it does not resolve Fire Dance's revival.
+            var useful = cards.Where(c => FreeSpellSlots() > 0 &&
+                (c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 &&
+                    Enemy.GetMonsters().Any(e => e.IsFaceup() && e.IsAttack()) && HasReflector() ||
+                 c.Id == CardId.ReflectionRondo && Duel.Player == 1 &&
+                    Enemy.GetMonsters().Any(e => e.IsFaceup()) && HasReflector() ||
+                 c.Id == CardId.Ring && !Bot.HasInHandOrInSpellZone(CardId.Ring) &&
+                    Bot.GetMonsters().Any(e => e.EquipCards.Count > 0) ||
+                 FreeSpellSlots() >= 2 && Bot.GetMonsters().Any(e => e.IsFaceup() &&
+                    (e.Id == CardId.HuLi || e.Id == CardId.HaRe || e.Id == CardId.Nini ||
+                     e.Id == CardId.Sanaki || e.Id == CardId.Uzuhime) && e.EquipCards.Count == 0) &&
+                    (c.Id == CardId.WaterArabesque || c.Id == CardId.Mayowashidori)));
+            ClientCard preferred = EquipSearchOrder(useful).FirstOrDefault();
             return preferred == null ? 0 : preferred.Id;
         }
 
@@ -1588,8 +1646,9 @@ namespace WindBot.Game.AI.Decks
         private int SanakiReturnCost(ClientCard card)
         {
             if (card == null) return 10000;
-            if (card.Id == CardId.WaterArabesque || card.Id == CardId.FireDance ||
-                card.Id == CardId.Mayowashidori) return 0;
+            if (FreeSpellSlots() <= 1 && IsRecyclableEquip(card)) return -1000;
+            if (card.Id == CardId.WaterArabesque) return 0;
+            if (card.Id == CardId.FireDance || card.Id == CardId.Mayowashidori) return 1500;
             if (card.Id == CardId.Rivalry) return 10;
             if (card.Id == CardId.Sanaki) return 20;
             return 100;
