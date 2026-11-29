@@ -51,6 +51,7 @@ internal static class MikankoChecks
             Duel.Turn = 1;
             Duel.Player = 0;
             Duel.Phase = DuelPhase.Main1;
+            Duel.BattlePhase = new BattlePhase();
             Duel.IsNewRule = true;
             Duel.IsNewRule2020 = true;
             GameClient client = new GameClient(new WindBotInfo { Chat = false, Deck = "Mikanko", Dialog = "default" });
@@ -215,9 +216,10 @@ internal static class MikankoChecks
             IsCard(f.Select(HintMsg.AddToHand, 1, 1,
                 Card(FireDance, CardLocation.Deck), Card(WaterArabesque, CardLocation.Deck)), WaterArabesque);
         });
-        Run("Ohime discards Great Ceremony for graveyard value", () =>
+        Run("Ohime discards spare Great Ceremony for graveyard value after Ohime is established", () =>
         {
             Fixture f = new Fixture();
+            f.Add(Ohime, CardLocation.MonsterZone);
             f.Resolve(f.Add(Ohime, CardLocation.Hand));
             IsCard(f.Select(HintMsg.Discard, 1, 1,
                 Card(WaterArabesque, CardLocation.Hand), Card(GreatCeremony, CardLocation.Hand)), GreatCeremony);
@@ -439,6 +441,7 @@ internal static class MikankoChecks
         Run("Mayowashidori preserves Scrap Dragon even with enemy backrow", () =>
         {
             Fixture f = new Fixture();
+            f.Duel.Phase = DuelPhase.BattleStart;
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
             f.Add(Ohime, CardLocation.MonsterZone);
             ClientCard dance = f.Add(57736667, CardLocation.SpellZone);
@@ -451,6 +454,7 @@ internal static class MikankoChecks
         Run("Mayowashidori preserves target after Uzuhime has no overlays", () =>
         {
             Fixture f = new Fixture();
+            f.Duel.Phase = DuelPhase.BattleStart;
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
             f.Add(Ohime, CardLocation.MonsterZone);
             ClientCard dance = f.Add(57736667, CardLocation.SpellZone);
@@ -462,6 +466,7 @@ internal static class MikankoChecks
         Run("Mayowashidori remains usable for opponent-turn removal", () =>
         {
             Fixture f = new Fixture();
+            f.Duel.Phase = DuelPhase.BattleStart;
             f.Duel.Player = 1;
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
             ClientCard dance = f.Add(57736667, CardLocation.SpellZone);
@@ -627,6 +632,80 @@ internal static class MikankoChecks
                 Card(Sanaki, CardLocation.Overlay)), Sanaki);
             IsCard(f.Select(HintMsg.SpSummon, 1, 1, Card(Ohime, CardLocation.Deck)), Ohime);
         });
+        Run("Resolved Nadir changes planning to main-deck recovery", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard nadir = f.Add(Nadir, CardLocation.SpellZone);
+            f.Resolve(nadir);
+            f.Executor.OnChainSolved(1);
+            Require((bool)ExecutorClass.GetField("_extraDeckLocked", Flags).GetValue(f.Executor),
+                "Nadir resolution did not record Extra Deck lock");
+            f.Executor.OnNewTurn();
+            Require(!(bool)ExecutorClass.GetField("_extraDeckLocked", Flags).GetValue(f.Executor),
+                "Lock incorrectly survived end of turn");
+        });
+        Run("Negated Nadir does not create Extra Deck lock", () =>
+        {
+            Fixture f = new Fixture();
+            f.Resolve(f.Add(Nadir, CardLocation.SpellZone));
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Executor.OnChainSolved(1);
+            Require(!(bool)ExecutorClass.GetField("_extraDeckLocked", Flags).GetValue(f.Executor),
+                "Negated Nadir created a phantom lock");
+        });
+        Run("Blue-Eyes replay Turn 1: Diviner is held after Arc Light is spent", () =>
+        {
+            Fixture f = new Fixture();
+            foreach (ClientCard extra in f.Bot.ExtraDeck.Where(c => c.Id == ArcLight).ToList())
+                f.Bot.ExtraDeck.Remove(extra);
+            f.Resolve(f.Add(Nadir, CardLocation.SpellZone));
+            f.Executor.OnChainSolved(1);
+            ClientCard diviner = f.Add(Diviner, CardLocation.Hand);
+            ClientCard ohime = f.Add(Ohime, CardLocation.Hand);
+            ClientCard ceremony = f.Add(GreatCeremony, CardLocation.Hand);
+            f.Resolve(ohime);
+            Require(f.Score("ScoreNormalSummon", diviner) == 0, "Diviner wasted Normal Summon");
+            IsCard(f.Select(HintMsg.Discard, 1, 1, diviner, ceremony), Diviner);
+            Require(f.Score("ScoreActivation", ceremony, Util.GetStringId(GreatCeremony, 0)) > 0,
+                "Locked route refused a live Ohime summon");
+        });
+        Run("Diviner still summons for N'tss when a real enemy target exists", () =>
+        {
+            Fixture f = new Fixture();
+            foreach (ClientCard extra in f.Bot.ExtraDeck.Where(c => c.Id == ArcLight).ToList())
+                f.Bot.ExtraDeck.Remove(extra);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(f.Score("ScoreNormalSummon", f.Add(Diviner, CardLocation.Hand)) > 0,
+                "Useful N'tss removal route was lost");
+        });
+        Run("Do not fill final zone while Spiritwalk is set", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Spiritwalk, CardLocation.SpellZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone);
+            f.Add(FireDance, CardLocation.SpellZone);
+            f.Add(57736667, CardLocation.SpellZone);
+            Require(f.Score("ScoreSet", f.Add(Promise, CardLocation.Hand)) == 0,
+                "Promise disabled Spiritwalk by consuming the last zone");
+        });
+        Run("Mayowashidori equips unequipped Hu-Li instead of stacking on Ha-Re", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard hare = f.Add(HaRe, CardLocation.MonsterZone);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(hare);
+            f.Resolve(f.Add(57736667, CardLocation.SpellZone));
+            IsCard(f.Select(HintMsg.Equip, 1, 1, hare, huli), HuLi);
+        });
+        Run("Emergency TY-PHON is considered against a threatening board with no reflector", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Diviner, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Duel.Phase = DuelPhase.Main2;
+            Require(f.Score("ScoreSpecialSummon", Card(93039339, CardLocation.Extra)) > 0,
+                "Emergency TY-PHON declined despite unprotected board");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -670,7 +749,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v6" },
+            { "format", "mikanko-focused-checks-v7" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
