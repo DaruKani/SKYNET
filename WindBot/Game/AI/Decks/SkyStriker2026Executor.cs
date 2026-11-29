@@ -30,6 +30,8 @@ namespace WindBot.Game.AI.Decks
         private bool stealAnchor;
         private int dropletCount;
         private readonly HashSet<ClientCard> crownProtected = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> setThisTurn = new HashSet<ClientCard>();
+        private ClientCard pendingCrown;
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -94,7 +96,7 @@ namespace WindBot.Game.AI.Decks
         private bool Has(int id) { return Bot.HasInHand(id); }
         private bool Ready(int id) { return Bot.HasInExtra(id) && !summonedLinks.Contains(id); }
         private bool Access(int id) { return Bot.HasInDeck(id) || Bot.HasInGraveyard(id); }
-        private bool LiveLinkage { get { return Bot.HasInHandOrInSpellZone(CardId.Linkage); } }
+        private bool LiveLinkage { get { return Has(CardId.Linkage) || Bot.GetSpells().Any(c => c.IsCode(CardId.Linkage) && !setThisTurn.Contains(c)); } }
         private bool CanSplit { get { return !zeroSpent && Access(CardId.Raye) && Access(CardId.Roze); } }
         private int Spells { get { return Bot.GetGraveyardSpells().Count; } }
         private ClientCard Ace { get { return Bot.GetMonsters().FirstOrDefault(c => c.IsFaceup() && IsAce(c)); } }
@@ -119,6 +121,8 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             summonedLinks.Clear();
             crownProtected.Clear();
+            setThisTurn.Clear();
+            pendingCrown = null;
             zeroSpent = rayeTagSpent = zeroJustSummoned = enemySearched = linkageLock = false;
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
@@ -129,6 +133,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             if (card == null) return;
+            if (currentControler == 0 && currentLocation == (int)CardLocation.SpellZone && card.IsFacedown()) setThisTurn.Add(card);
+            else setThisTurn.Remove(card);
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone &&
                 previousLocation == (int)CardLocation.Extra && IsAceLink(card))
             {
@@ -146,7 +152,7 @@ namespace WindBot.Game.AI.Decks
             ChainInfo x = Duel.CurrentChainInfo.LastOrDefault();
             if (player != 0 || card == null || x == null) return;
             if (card.IsCode(CardId.Zero)) { zeroSpent = true; zeroJustSummoned = false; }
-            if (card.IsCode(CardId.Raye) && x.ActivateLocation == CardLocation.MonsterZone) rayeTagSpent = true;
+            if (card.IsCode(CardId.Raye) && (x.ActivateLocation == CardLocation.MonsterZone || tagTarget != 0)) rayeTagSpent = true;
         }
 
         public override void OnChainSolved(int chainIndex)
@@ -155,6 +161,8 @@ namespace WindBot.Game.AI.Decks
             ChainInfo x = Duel.GetCurrentSolvingChainInfo();
             if (x != null && x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Linkage) && !Duel.IsCurrentSolvingChainNegated())
                 linkageLock = true;
+            if (x != null && x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Crown) && pendingCrown != null &&
+                !Duel.IsCurrentSolvingChainNegated() && pendingCrown.IsDisabled()) crownProtected.Add(pendingCrown);
         }
 
         public override void OnChainEnd()
@@ -163,6 +171,7 @@ namespace WindBot.Game.AI.Decks
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
             stealAnchor = false;
+            pendingCrown = null;
         }
 
         // Route evaluation is deliberately optimistic only about an empty / one known
@@ -285,7 +294,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetBattleFuel()
         {
-            return Main1 && Duel.Turn > 1 && Quiet && Bot.GetMonsterCount() == 0 && LiveLinkage &&
+            return Main1 && Quiet && Bot.GetMonsterCount() == 0 && LiveLinkage &&
                 !Has(CardId.Raye) && !Has(CardId.Rota) && !Has(CardId.Engage) &&
                 !Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) &&
                 Card.IsSpell() && !Card.IsCode(CardId.Linkage) && CostValue(Card) < 100;
@@ -294,7 +303,6 @@ namespace WindBot.Game.AI.Decks
         private bool SetDefense()
         {
             if (!Main || !Quiet || !Card.HasType(CardType.QuickPlay)) return false;
-            if (Main1 && Duel.Turn > 1 && (Bot.GetMonsterCount() > 0 || ImmediateRoute())) return false;
             return Card.IsCode(CardId.Lemnisgate, CardId.WidowAnchor, CardId.Linkage, CardId.Droplet,
                 CardId.Crown, CardId.Fallen, CardId.Crossout) &&
                 !(Duel.Turn == 1 && Card.IsCode(CardId.Linkage) && Bot.HasInMonstersZone(CardId.Shizuku) && Ready(CardId.Zero));
@@ -308,7 +316,10 @@ namespace WindBot.Game.AI.Decks
             int next = 0;
             if (Battle && Quiet && Card.Attacked)
             {
-                if (Ready(CardId.Zero) && !zeroSpent && (LiveLinkage || Access(CardId.Linkage)))
+                if (Enemy.GetMonsterCount() == 0 && LiveLinkage && CanSplit && Ready(CardId.Kagari) && Ready(CardId.Zero) &&
+                    Enemy.LifePoints <= 6500 + Spells * 100)
+                    next = CardId.Kagari; // Raye + Linkage: preserve Zero's split for the last two attacks.
+                else if (Ready(CardId.Zero) && !zeroSpent && (LiveLinkage || Access(CardId.Linkage)))
                     next = CardId.Zero;
                 else next = BestFinalLink();
             }
@@ -328,7 +339,8 @@ namespace WindBot.Game.AI.Decks
             if (search)
             {
                 // Kagari/other Linkage opener must reserve the shared HOPT for split.
-                if (Own && Duel.Turn > 1 && Duel.Phase < DuelPhase.Main2 && CanSplit && !rayeTagSpent &&
+                if (Own && Duel.Turn > 1 && Duel.Phase < DuelPhase.Main2 && CanSplit &&
+                    (!rayeTagSpent || summonedLinks.Contains(CardId.Kagari) && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= Card.Attack + 3000) &&
                     (summonedLinks.Contains(CardId.Kagari) || LiveLinkage || Battle))
                 { Trace("decline Zero search; reserve split"); return false; }
                 return true;
@@ -372,7 +384,7 @@ namespace WindBot.Game.AI.Decks
                     if (ace.IsCode(CardId.Zero) && CanSplit && !rayeTagSpent) return false;
                     if (ace.IsCode(CardId.Zero) && Ready(CardId.Kagari)) next = CardId.Kagari;
                     else if (ace.IsCode(CardId.Kagari, CardId.Hayate, CardId.Shizuku) &&
-                        Ready(CardId.Zero) && CanSplit && !rayeTagSpent) next = CardId.Zero;
+                        Ready(CardId.Zero) && CanSplit && (!rayeTagSpent || Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= 5000)) next = CardId.Zero;
                     else next = BestFinalLink();
                 }
             }
@@ -443,7 +455,8 @@ namespace WindBot.Game.AI.Decks
         private bool SummonAzalea() { return Main && Quiet && !linkageLock && Enemy.GetFieldCount() > 0 &&
             Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero); }
         private bool SummonTyphon() { return Main && Quiet && !linkageLock && !ImmediateRoute() &&
-            Enemy.GetMonsterCount() > 0 && Bot.GetMonsterCount() > 0 && Ace == null; }
+            Enemy.GetMonsterCount() > 0 && Bot.GetMonsterCount() > 0 &&
+            (Ace == null || Duel.Phase == DuelPhase.Main2 || Enemy.GetMonsters().All(c => !c.IsFaceup() || Power(c) >= Ace.Attack)); }
 
         private bool Droll() { return !Own && enemySearched && Duel.Phase != DuelPhase.Draw; }
         private bool Crossout()
@@ -594,8 +607,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Raye && hint == HintMsg.SpSummon)
                 return ById(cards, new[] { tagTarget, CardId.Zero, CardId.Hayate, CardId.Kagari, CardId.Shizuku, CardId.Amatsu }, min, max);
-            if (id == CardId.Zero && (hint == HintMsg.SpSummon || hint == HintMsg.Select) &&
-                cards.All(c => c.IsCode(CardId.Raye, CardId.Roze)))
+            if (id == CardId.Zero && cards.All(c => c.IsCode(CardId.Raye, CardId.Roze) &&
+                (c.Location == CardLocation.Deck || c.Location == CardLocation.Grave)))
             {
                 List<ClientCard> pair = new List<ClientCard>();
                 ClientCard r = cards.FirstOrDefault(c => c.IsCode(CardId.Raye) && c.Location == CardLocation.Grave) ?? cards.FirstOrDefault(c => c.IsCode(CardId.Raye));
@@ -606,7 +619,7 @@ namespace WindBot.Game.AI.Decks
             }
             if ((id == CardId.Engage || id == CardId.Zero || id == CardId.Kagari || id == CardId.Shizuku) && hint == HintMsg.AddToHand)
                 return ById(cards, SearchOrder(id == CardId.Zero, id == CardId.Kagari, id == CardId.Shizuku), min, max);
-            if (id == CardId.Hayate && hint == HintMsg.ToGrave)
+            if ((id == CardId.Hayate || id == CardId.Camellia) && hint == HintMsg.ToGrave && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck))
             {
                 if (!Bot.HasInGraveyard(CardId.Raye) && !Has(CardId.Raye)) return ById(cards, new[] { CardId.Raye, CardId.Engage, CardId.Roze }, min, max);
                 return ById(cards, new[] { CardId.Engage, CardId.Roze, CardId.Linkage, CardId.Lemnisgate }, min, max);
@@ -660,8 +673,12 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Crown && (hint == HintMsg.Faceup || hint == HintMsg.Disable))
             {
                 ClientCard target = BestEnemy(cards);
-                if (target != null) { crownProtected.Add(target); return Pick(cards, new[] { target }, min, max); }
+                if (target != null) { pendingCrown = target; return Pick(cards, new[] { target }, min, max); }
             }
+            if (id == CardId.Azalea && hint == HintMsg.Remove && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
+                return Pick(cards, cards.OrderBy(CostValue), min, max);
+            if (id == CardId.Camellia && hint == HintMsg.ToGrave && cards.Any(c => c.Controller == 1))
+                return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(Power), min, max);
             if (id == CardId.Zero || id == CardId.Fallen || id == CardId.Ecclesia || id == CardId.Amatsu ||
                 id == CardId.Azalea || id == CardId.Zeke || id == CardId.WidowAnchor ||
                 id == CardId.Roze || id == CardId.Typhon || id == CardId.Lemnisgate || id == CardId.Talent)
@@ -700,6 +717,14 @@ namespace WindBot.Game.AI.Decks
                 if (index >= 0) return index;
             }
             return base.OnSelectOption(options);
+        }
+
+        public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
+        {
+            if (player == 0 && location == CardLocation.MonsterZone && (available & 0x60) != 0 &&
+                new[] { CardId.Zero, CardId.Kagari, CardId.Hayate, CardId.Shizuku, CardId.Amatsu, CardId.Zeke, CardId.Camellia, CardId.Azalea }.Contains(cardId))
+                return (available & 0x20) != 0 ? 0x20 : 0x40;
+            return base.OnSelectPlace(cardId, player, location, available);
         }
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
