@@ -260,7 +260,14 @@ namespace WindBot.Game.AI.Decks
 
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
-            if (Card.Id == CardId.Diviner || Card.Id == CardId.Garura ||
+            if (Card.Id == CardId.Diviner && Card.Location == CardLocation.MonsterZone)
+            {
+                accept = Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight ||
+                    c.Id == CardId.Ntss && Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0) ||
+                    Bot.HasInHand(CardId.Kagura) && Bot.HasInHand(CardId.Ohime);
+                reason = "Diviner mills only for ritual search, removal or a ritual tribute";
+            }
+            else if (Card.Id == CardId.Diviner || Card.Id == CardId.Garura ||
                 (Card.Id == CardId.Ferrijit && Card.Location == CardLocation.Grave) ||
                 (Card.Id == CardId.ArcLight && Card.Location == CardLocation.Grave))
             {
@@ -656,6 +663,10 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (card.Location == CardLocation.Grave) return 0;
                     reason = "send a Mikanko card and set follow-up; accept the verified Extra Deck lock";
+                    if (ProtectedControl() && Bot.HasInMonstersZone(CardId.Uzuhime) &&
+                        Bot.HasInHandOrInSpellZone(CardId.Spiritwalk) &&
+                        Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
+                        !CriticalEnemyBoard()) return 0;
                     return FreeSpellSlots() >= 2 ?
                         (Bot.HasInMonstersZone(CardId.Diviner) ? 11000 :
                         CanStartNobleAlone() ? 11900 : 8800) : 0;
@@ -759,7 +770,10 @@ namespace WindBot.Game.AI.Decks
                     reason = card.Location == CardLocation.Grave ?
                         "recover an Equip Spell sent to GY" : "equip the best legal card directly from the Deck";
                     return card.Location == CardLocation.Grave ? 5800 :
-                        (reflector && enemyMonsters > 0 ? 9000 : 6500);
+                        (reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
+                         Bot.HasInDeck(CardId.DoubleEdgedSword) &&
+                         !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ? 11900 :
+                         reflector && enemyMonsters > 0 ? 9000 : 6500);
                 case CardId.Sanaki:
                     if (effect == 0)
                     {
@@ -1229,9 +1243,12 @@ namespace WindBot.Game.AI.Decks
                     cards.OrderBy(MaterialCost), min, max, cancelable, false);
 
             if (hint == HintMsg.RemoveXyz)
-                return Pick(cards, cards.OrderBy(c => c.Id == CardId.Sanaki ? 0 :
+                return Pick(cards, cards.OrderBy(c =>
+                    c.Id == CardId.Sanaki && !Used(CardId.Sanaki, 2) && FreeSpellSlots() > 0 &&
+                    Bot.GetMonsters().Any(NeedsEquipTrigger) ? 0 :
                     c.Id == CardId.HuLi && !Bot.HasInMonstersZone(CardId.HuLi) ? 1 :
-                    c.Id == CardId.HaRe ? 2 : 10), min, max, cancelable, false);
+                    c.Id == CardId.Sanaki ? 2 : c.Id == CardId.HaRe ? 3 : 10),
+                    min, max, cancelable, false);
 
             if (source == CardId.Ohime)
             {
@@ -1366,6 +1383,8 @@ namespace WindBot.Game.AI.Decks
                     if (target != null && target.Controller == 1 && Duel.Player == 1)
                         ordered = cards.OrderByDescending(c => c.Id == CardId.ReflectionRondo)
                             .ThenByDescending(c => c.Id == _selectedEquipId);
+                    else if (target != null && target.Controller == 1 && Duel.Player == 0)
+                        ordered = EquipSearchOrder(cards).OrderByDescending(c => c.Id == _selectedEquipId);
                     else if (target != null && target.Controller == 0)
                         ordered = cards.OrderByDescending(c => c.Id == CardId.Ring && target.EquipCards.Count > 0)
                             .ThenByDescending(c => c.Id == _selectedEquipId)
@@ -1799,7 +1818,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player == 1 && Bot.GetMonsters().Any(c => c.EquipCards.Count > 0) &&
                 Bot.HasInDeck(CardId.Ring) && !Bot.HasInHandOrInSpellZone(CardId.Ring))
                 return CardId.Ring;
-            if (Duel.Player == 0 && HasReflector() && Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.DoubleEdgedSword))
+            if (Duel.Player == 0 && HasReflector() &&
+                Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
+                !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) && Bot.HasInDeck(CardId.DoubleEdgedSword))
                 return CardId.DoubleEdgedSword;
             if (Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.WaterArabesque))
                 return CardId.WaterArabesque;
