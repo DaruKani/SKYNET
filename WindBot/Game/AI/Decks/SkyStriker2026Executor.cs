@@ -509,8 +509,27 @@ namespace WindBot.Game.AI.Decks
         {
             ClientCard c = EnemyChain;
             // Crown also prevents attack and destruction; never use it as a generic board breaker.
-            return Threat(c) && c.Location == CardLocation.MonsterZone && !crownProtected.Contains(c) &&
-                (!Own || !ImmediateRoute() || Bot.GetMonsters().Any(Threatened));
+            if (Threat(c) && c.Location == CardLocation.MonsterZone && !crownProtected.Contains(c) &&
+                (!Own || !ImmediateRoute() || Bot.GetMonsters().Any(Threatened)))
+            {
+                pendingCrown = c;
+                return true;
+            }
+            // Against a known self-tribute omni-negate on the opponent's turn,
+            // Crown either forces the negate now or locks its attacks/tribute.
+            // Never use this proactive line on our OTK turn: Crown grants protection.
+            if (!Own && Quiet && Bot.HasInMonstersZone(CardId.Zero) && CanSplit)
+            {
+                ClientCard negate = Enemy.GetMonsters().FirstOrDefault(m => m.IsCode(61257789) &&
+                    Threat(m) && !crownProtected.Contains(m));
+                if (negate != null)
+                {
+                    pendingCrown = negate;
+                    Logger.DebugWriteLine("[SkyStriker2026:react] Crown before committing Zero against recurring omni-negate");
+                    return true;
+                }
+            }
+            return false;
         }
         private bool Anchor()
         {
@@ -713,7 +732,7 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, cards.OrderBy(c => c.IsCode(CardId.Amatsu) ? 0 : 1), min, max);
             if (id == CardId.Crown && (hint == HintMsg.Faceup || hint == HintMsg.Disable))
             {
-                ClientCard target = BestEnemy(cards);
+                ClientCard target = pendingCrown != null && cards.Contains(pendingCrown) ? pendingCrown : BestEnemy(cards);
                 if (target != null) { pendingCrown = target; return Pick(cards, new[] { target }, min, max); }
             }
             if (id == CardId.Azalea && hint == HintMsg.Remove && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
