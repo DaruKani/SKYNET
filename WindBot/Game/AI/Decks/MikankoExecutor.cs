@@ -150,6 +150,7 @@ namespace WindBot.Game.AI.Decks
         private int _selectedEquipId;
         private string _lastCoverageKey;
         private bool _deckValidated;
+        private bool _opponentMaxxCResolved;
 
         public MikankoExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
@@ -223,6 +224,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
             int effect = EffectIndex(Card.Id, ActivateDescription);
+            int equipIntent = 0;
             bool accept = false;
             string reason = null;
 
@@ -247,9 +249,10 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.Nini || (Card.Id == CardId.Spiritwalk && Card.Location != CardLocation.Grave))
             {
-                accept = Enemy.GetMonsters().Any(c => c.IsFaceup() &&
-                    (c.IsFloodgate() || c.IsMonsterDangerous() || c.Attack >= 2000)) ||
-                    (Duel.Player == 1 && Enemy.GetMonsterCount() >= 2);
+                accept = (Duel.Player == 1 || EstimatedReflectionDamage() < Enemy.LifePoints) &&
+                    (Enemy.GetMonsters().Any(c => c.IsFaceup() &&
+                        (c.IsFloodgate() || c.IsMonsterDangerous() || c.Attack >= 2000)) ||
+                    (Duel.Player == 1 && Enemy.GetMonsterCount() >= 2));
                 reason = "reserve control/equip removal for a meaningful public target";
             }
             else if (Card.Id == CardId.Promise || (Card.Id == CardId.Spiritwalk && Card.Location == CardLocation.Grave))
@@ -273,7 +276,7 @@ namespace WindBot.Game.AI.Decks
             else if (Card.Id == CardId.HuLi)
             {
                 accept = true;
-                reason = "equip trigger searches Rivalry";
+                reason = "equip trigger searches Spiritwalk, Promise or Rivalry";
             }
             else if (Card.Id == CardId.Sanaki && effect == 1)
             {
@@ -293,8 +296,14 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.Mayowashidori && Card.Location == CardLocation.SpellZone)
             {
-                accept = Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any();
-                reason = "post-battle bounce removes the highest public threat";
+                // Do not bounce the only profitable attack target while Uzuhime can attack again.
+                ClientCard target = Enemy.GetMonsters().Where(c => c.IsFaceup())
+                    .OrderByDescending(ProjectedBattleDamage).FirstOrDefault();
+                bool preserve = Duel.Player == 0 && target != null && Enemy.GetMonsterCount() == 1 &&
+                    Bot.GetMonsters().Any(c => IsLiveReflector(c) && c.Id == CardId.Uzuhime &&
+                        c.Overlays.Count > 0) && ProjectedBattleDamage(target) > 0;
+                accept = Enemy.GetSpells().Any() || (!preserve && Enemy.GetMonsters().Any());
+                reason = "post-battle bounce without consuming the only profitable reflection target";
             }
             else if (Card.Id == CardId.Rivalry && Card.Location == CardLocation.Grave)
             {
@@ -303,22 +312,24 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.Ohime && Card.Location == CardLocation.MonsterZone && effect == 1)
             {
-                _selectedEquipId = PreferredEquipId(Bot.Graveyard.Where(c => c.IsSpell() && c.HasType(CardType.Equip)));
-                accept = _selectedEquipId != 0 &&
+                equipIntent = PreferredEquipId(Bot.Graveyard.Where(c => c.IsSpell() && c.HasType(CardType.Equip)));
+                accept = equipIntent != 0 &&
                     (Duel.Player == 1 || EstimatedReflectionDamage() >= Enemy.LifePoints ||
                     Enemy.GetMonsters().Any(c => c.IsFloodgate() || c.IsMonsterDangerous()));
-                reason = "quick-equip from GY: " + _selectedEquipId;
+                reason = "quick-equip from GY: " + equipIntent;
             }
             else if (Card.Id == CardId.Rivalry && Duel.Player == 1 && Card.Location == CardLocation.SpellZone)
             {
-                _selectedEquipId = PreferredEquipIdFromDeck();
-                accept = HasReflector() && Enemy.GetMonsters().Any();
-                reason = "opponent-turn equip preserves a reflector and disrupts a public threat";
+                equipIntent = PreferredEquipIdFromDeck();
+                accept = HasReflector() && (Enemy.GetMonsters().Any(c => c.IsFaceup()) ||
+                    (equipIntent == CardId.Ring && Bot.GetMonsters().Any(c => c.EquipCards.Count > 0)));
+                reason = "opponent-turn equip for control or spell protection";
             }
-            else if (Card.Id == CardId.FireDance && Duel.Player == 1)
+            else if (Card.Id == CardId.GreatCeremony && Duel.Player == 1 &&
+                Card.Location != CardLocation.Grave)
             {
-                accept = OwnMikankoInHandOrGrave();
-                reason = "opponent-turn revive protects follow-up";
+                accept = !HasReflector() || Bot.HasInHand(CardId.Ohime);
+                reason = "opponent-turn summon supplies a reflector or enables recovery";
             }
             else if (Card.Id == CardId.Masquerena && Duel.Player == 1)
             {
@@ -383,6 +394,8 @@ namespace WindBot.Game.AI.Decks
             if (!accept)
                 return false;
 
+            if (equipIntent != 0)
+                _selectedEquipId = equipIntent;
             Accept(Card.Id, ActivateDescription, reason);
             return true;
         }
@@ -400,7 +413,8 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             Decision best = BestMainDecision(false);
-            return best == null && HasReflector() && Enemy.GetMonsters().Any();
+            return best == null && ((HasReflector() && Enemy.GetMonsters().Any()) ||
+                (Enemy.GetMonsterCount() == 0 && Bot.GetMonsters().Any(c => c.IsAttack() && c.Attack > 0)));
         }
 
         private bool PlannedMainAction()
@@ -484,6 +498,8 @@ namespace WindBot.Game.AI.Decks
             int enemySpells = Enemy.GetSpellCount();
             int enemyCards = enemyMonsters + enemySpells;
             bool reflector = HasReflector();
+            bool drawTax = _opponentMaxxCResolved && Duel.Turn == 1 && reflector &&
+                Bot.HasInMonstersZone(CardId.HuLi);
 
             switch (card.Id)
             {
@@ -492,11 +508,10 @@ namespace WindBot.Game.AI.Decks
                     return 2400;
                 case CardId.Maximus:
                     reason = "late Dogmatika extension; avoid feeding opposing GY without a payoff";
-                    if (card.Location == CardLocation.Hand && effect == 0) return 2200;
-                    return card.Location == CardLocation.MonsterZone && effect == 1 &&
-                        ((!Bot.HasInHand(CardId.Ohime) && Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight)) ||
-                        (enemyCards > 0 && Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss)) ||
-                        Bot.ExtraDeck.Any(c => c.Id == CardId.Garura)) ? 2100 : 0;
+                    if (card.Location == CardLocation.Hand && effect == 0) return drawTax ? 0 : 2200;
+                    return card.Location == CardLocation.MonsterZone && effect == 1 && !drawTax &&
+                        ((!reflector && !Bot.HasInHand(CardId.Ohime) && Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight)) ||
+                        (enemyCards > 0 && Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss))) ? 2100 : 0;
                 case CardId.Ring:
                     reason = "keep automatic spell-effect negate on an equipped body";
                     return card.Location == CardLocation.SpellZone && card.IsFaceup() ? 0 : 9900;
@@ -505,8 +520,9 @@ namespace WindBot.Game.AI.Decks
                     return enemyCards > 0 || !HasReflector() ? 6900 : 0;
                 case CardId.Spiritwalk:
                     reason = "equip-remove a meaningful enemy or recover a missing body from GY";
-                    return card.Location == CardLocation.Grave ? 7400 :
-                        (enemyMonsters > 0 && HasReflector() ? 9700 : 0);
+                    return card.Location == CardLocation.Grave ? (drawTax ? 0 : 7400) :
+                        (enemyMonsters > 0 && HasReflector() &&
+                        EstimatedReflectionDamage() < Enemy.LifePoints ? 9700 : 0);
                 case CardId.Promise:
                     reason = "recruit a missing Mikanko from a legal trap offer";
                     return !HasReflector() || !Bot.HasInMonstersZone(CardId.HuLi) ? 8300 : 0;
@@ -562,7 +578,7 @@ namespace WindBot.Game.AI.Decks
                     reason = card.Location == CardLocation.Grave ?
                         "send an Equip Spell for Ohime/Mayowashidori recovery" :
                         "Special Summon Ohime or a missing Mikanko body";
-                    return card.Location == CardLocation.Grave ? 7900 : 9700;
+                    return card.Location == CardLocation.Grave ? 7900 : (drawTax ? 0 : 9700);
                 case CardId.WaterArabesque:
                     if (card.Location == CardLocation.SpellZone && card.IsFaceup())
                     {
@@ -577,15 +593,17 @@ namespace WindBot.Game.AI.Decks
                         Bot.GetMonsters().Any(c => c.Id == CardId.HaRe && c.EquipCards.Count == 0) ? 11600 : 9200;
                 case CardId.FireDance:
                     reason = "revive/summon a Mikanko and optionally create a disabled battle target";
-                    return OwnMikankoInHandOrGrave() ?
+                    return !drawTax && OwnMikankoInHandOrGrave() ?
                         (Bot.HasInMonstersZone(CardId.Uzuhime) && !Bot.HasInMonstersZone(CardId.HuLi) ? 11400 : 8200) : 0;
                 case CardId.Mayowashidori:
                     reason = card.Location == CardLocation.Grave ?
                         "revive a Mikanko and re-equip from GY" : "protect a reflector and enable post-battle bounce";
-                    return card.Location == CardLocation.Grave ? 8000 : (Bot.GetMonsters().Any() ? 6500 : 0);
+                    return card.Location == CardLocation.Grave ? (drawTax ? 0 : 8000) :
+                        (Bot.GetMonsters().Any(c => c.HasSetcode(MikankoSetcode) && c.EquipCards.Count == 0) ? 6500 : 0);
                 case CardId.ReflectionRondo:
-                    reason = "negate and take a public opponent monster while a Mikanko remains controlled";
-                    return reflector && enemyMonsters > 0 ? 9500 : 0;
+                    reason = "take control of a public monster; prevent its later triggers, not its already activated effect";
+                    return reflector && enemyMonsters > 0 &&
+                        EstimatedReflectionDamage() < Enemy.LifePoints ? 9500 : 0;
                 case CardId.DoubleEdgedSword:
                     reason = "double reflected battle damage on the strongest opponent monster";
                     return reflector && enemyMonsters > 0 ? 10800 : 0;
@@ -662,6 +680,9 @@ namespace WindBot.Game.AI.Decks
             reason = "intentionally rejected: summon does not improve the current public route";
             if (card == null)
                 return 0;
+            if (_opponentMaxxCResolved && Duel.Turn == 1 && HasReflector() &&
+                Bot.HasInMonstersZone(CardId.HuLi))
+                return 0;
             switch (card.Id)
             {
                 case CardId.LavaGolem:
@@ -719,7 +740,7 @@ namespace WindBot.Game.AI.Decks
                     return Bot.GetMonsters().Count == 1 && !HasReflector() ? 3900 : 0;
                 case CardId.Masquerena:
                     reason = "going-first fallback interaction";
-                    return Enemy.GetMonsterCount() == 0 ? 4200 : 0;
+                    return Enemy.GetMonsterCount() == 0 && !HasReflector() ? 4200 : 0;
                 case CardId.Selene:
                     reason = "Spellcaster Link bridge toward Accesscode";
                     return 4600;
@@ -992,7 +1013,9 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.SpSummon)
                     return Pick(cards, MikankoSummonOrder(cards), min, max, cancelable, false);
                 if (hint == HintMsg.ReturnToHand)
-                    return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(ThreatScore)
+                    return Pick(cards, cards.Where(c => c.Controller == 1)
+                        .OrderByDescending(c => Duel.Player == 0 && Enemy.GetMonsterCount() == 1 && c.IsSpell())
+                        .ThenByDescending(ThreatScore)
                         .Concat(cards.Where(c => c.Controller == 0).OrderBy(DiscardCost)),
                         min, max, cancelable, false);
                 return Pick(cards, EquipTargetOrder(cards, CardId.Mayowashidori), min, max, cancelable, false);
@@ -1002,7 +1025,19 @@ namespace WindBot.Game.AI.Decks
             {
                 if (cards.All(c => c.HasType(CardType.Equip)))
                 {
-                    IList<ClientCard> selected = Pick(cards, EquipSearchOrder(cards), min, max, cancelable, false);
+                    // Rivalry's target is selected before the Equip. Use the legal resolution offers
+                    // and the actual target context instead of guessing that any Equip is usable.
+                    ChainInfo resolving = Duel.GetCurrentSolvingChainInfo();
+                    ClientCard target = resolving == null ? null : resolving.Targets.FirstOrDefault();
+                    IEnumerable<ClientCard> ordered = EquipSearchOrder(cards);
+                    if (target != null && target.Controller == 1 && Duel.Player == 1)
+                        ordered = cards.OrderByDescending(c => c.Id == CardId.ReflectionRondo)
+                            .ThenByDescending(c => c.Id == _selectedEquipId);
+                    else if (target != null && target.Controller == 0)
+                        ordered = cards.OrderByDescending(c => c.Id == CardId.Ring && target.EquipCards.Count > 0)
+                            .ThenByDescending(c => c.Id == _selectedEquipId)
+                            .ThenByDescending(c => c.Id == CardId.Mayowashidori);
+                    IList<ClientCard> selected = Pick(cards, ordered, min, max, cancelable, false);
                     if (selected.Count > 0) _selectedEquipId = selected[0].Id;
                     return selected;
                 }
@@ -1046,6 +1081,22 @@ namespace WindBot.Game.AI.Decks
                     .ThenByDescending(c => c.Attack), min, max, cancelable, false);
 
             return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
+
+        public override IList<ClientCard> OnSelectRitualTribute(IList<ClientCard> cards,
+            IList<ClientCard> mandatoryCards, int sum, int min, int max, bool exactEqual)
+        {
+            if (PromptSource() != CardId.Kagura)
+                return base.OnSelectRitualTribute(cards, mandatoryCards, sum, min, max, exactEqual);
+            // The shared solver checks actual OpParam values (including alternate contributions)
+            // and OCGCore's minimal-set rule. Prioritize a spare high-Level body over live protection.
+            List<ClientCard> ordered = cards.OrderBy(c =>
+                c.Id == CardId.Maximus ? 0 :
+                c.Id == CardId.Ohime && c.Location == CardLocation.Hand ? 10 :
+                c.Location == CardLocation.Hand ? 100 + DiscardCost(c) :
+                IsLiveReflector(c) ? 1000 + MaterialCost(c) : 200 + MaterialCost(c))
+                .ThenByDescending(c => Math.Max(c.OpParam1, c.OpParam2)).ToList();
+            return AI.FindSumSelection(ordered, mandatoryCards, sum, min, max, exactEqual);
         }
 
         public override IList<ClientCard> OnSelectXyzMaterial(IList<ClientCard> cards, int min, int max)
@@ -1193,7 +1244,9 @@ namespace WindBot.Game.AI.Decks
             bool hasCeremony = Bot.HasInHandOrInSpellZone(CardId.GreatCeremony);
             bool hasNoble = Bot.HasInHandOrInSpellZone(CardId.NobleTwins);
             return cards.OrderByDescending(c =>
-                c.Id == CardId.NobleTwins && !hasNoble && (Bot.GetMonsterCount() > 0 || Bot.HasInHand(CardId.Diviner)) ? 1300 :
+                c.Id == CardId.NobleTwins && !hasNoble && (Bot.GetMonsterCount() > 0 ||
+                    Bot.HasInHand(CardId.Diviner) || Bot.Hand.Any(x => x.Id == CardId.Sanaki ||
+                        x.Id == CardId.HaRe || x.Id == CardId.HuLi || x.Id == CardId.Nini)) ? 1300 :
                 c.Id == CardId.WaterArabesque && !hasArabesque ? 1000 :
                 c.Id == CardId.GreatCeremony && !hasCeremony ? 950 :
                 c.Id == CardId.NobleTwins && !hasNoble ? 900 :
@@ -1205,7 +1258,10 @@ namespace WindBot.Game.AI.Decks
         private IEnumerable<ClientCard> EquipSearchOrder(IEnumerable<ClientCard> cards)
         {
             return cards.OrderByDescending(c =>
-                c.Id == CardId.DoubleEdgedSword && HasReflector() && Enemy.GetMonsterCount() > 0 ? 1500 :
+                c.Id == CardId.ReflectionRondo && Duel.Player == 1 && HasReflector() &&
+                    Enemy.GetMonsters().Any(x => x.IsFaceup()) ? 1800 :
+                c.Id == CardId.Ring && Duel.Player == 1 && Bot.GetMonsters().Any(x => x.EquipCards.Count > 0) ? 1700 :
+                c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 && HasReflector() && Enemy.GetMonsterCount() > 0 ? 1500 :
                 c.Id == CardId.FireDance && Bot.Graveyard.Any(x => x.Id == CardId.HuLi) &&
                     !Bot.HasInHandOrInSpellZone(CardId.FireDance) ? 1450 :
                 c.Id == CardId.Ring && Bot.HasInMonstersZone(CardId.Uzuhime) &&
@@ -1282,6 +1338,9 @@ namespace WindBot.Game.AI.Decks
             if (equipId == CardId.ReflectionRondo || equipId == CardId.WaterArabesque)
                 return enemies.OrderByDescending(ThreatScore)
                     .Concat(own.OrderByDescending(c => c.HasSetcode(MikankoSetcode)));
+            if (equipId == CardId.Ring)
+                return own.OrderByDescending(c => c.EquipCards.Count > 0)
+                    .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
             if (equipId == CardId.Sanaki)
                 return own.OrderByDescending(c => c.Id == CardId.HaRe)
                     .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies.OrderByDescending(ThreatScore));
@@ -1308,7 +1367,13 @@ namespace WindBot.Game.AI.Decks
 
         private int PreferredEquipIdFromDeck()
         {
-            if (HasReflector() && Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.DoubleEdgedSword))
+            if (Duel.Player == 1 && HasReflector() && Enemy.GetMonsters().Any(c => c.IsFaceup()) &&
+                Bot.HasInDeck(CardId.ReflectionRondo) && !Bot.HasInHandOrInSpellZone(CardId.ReflectionRondo))
+                return CardId.ReflectionRondo;
+            if (Duel.Player == 1 && Bot.GetMonsters().Any(c => c.EquipCards.Count > 0) &&
+                Bot.HasInDeck(CardId.Ring) && !Bot.HasInHandOrInSpellZone(CardId.Ring))
+                return CardId.Ring;
+            if (Duel.Player == 0 && HasReflector() && Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.DoubleEdgedSword))
                 return CardId.DoubleEdgedSword;
             if (Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.WaterArabesque))
                 return CardId.WaterArabesque;
@@ -1498,8 +1563,13 @@ namespace WindBot.Game.AI.Decks
             bool negated = Duel.NegatedChainIndexList.Contains(chainIndex);
             _opponent.Solved(Duel.CurrentChainInfo, chainIndex, negated);
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
-            if (info != null && info.ActivatePlayer == 0 && !negated)
-                _resolvedThisTurn.Add(info.ActivateId + ":" + EffectIndex(info.ActivateId, info.ActivateDescription));
+            if (info != null && !negated)
+            {
+                if (info.ActivatePlayer == 0)
+                    _resolvedThisTurn.Add(info.ActivateId + ":" + EffectIndex(info.ActivateId, info.ActivateDescription));
+                else if (info.ActivateId == CardId.MaxxC)
+                    _opponentMaxxCResolved = true;
+            }
             _lastCoverageKey = null;
             base.OnChainSolved(chainIndex);
         }
@@ -1552,6 +1622,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             _opponent.NewTurn();
+            _opponentMaxxCResolved = false;
             _acceptedThisTurn.Clear();
             _resolvedThisTurn.Clear();
             _acceptedId = 0;
