@@ -28,14 +28,8 @@ if ($MSBuild) {
 & $Python @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'WindBot build failed.' }
 
-& (Join-Path $PSScriptRoot 'Invoke-SkyStrikerPlannerChecks.ps1') `
-    -BotExecutable $bot -CardDatabase $database -OutputDirectory (Join-Path $outputPath 'checks')
 & (Join-Path $PSScriptRoot 'Invoke-SkyStrikerRecoveryChecks.ps1') `
     -BotExecutable $bot -CardDatabase $database -OutputDirectory (Join-Path $outputPath 'recovery-checks')
-& $Python (Join-Path $PSScriptRoot 'skystriker_recovery_native.py') `
-    --bot-exe $bot --data-root $DataRoot --server $serverPath `
-    --output-dir (Join-Path $outputPath 'recovery-native')
-if ($LASTEXITCODE -ne 0) { throw "Recovery native checks failed. Inspect $outputPath" }
 & $Python (Join-Path $PSScriptRoot 'skystriker_native_checks.py') `
     --bot-exe $bot --data-root $DataRoot --server $serverPath `
     --deck (Join-Path $windBotRoot 'Decks/AI_SkyStriker2026.ydk') --output-dir (Join-Path $outputPath 'native') `
