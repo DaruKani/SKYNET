@@ -516,8 +516,9 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             // Against a known self-tribute omni-negate on the opponent's turn,
-            // Crown either forces the negate now or locks its attacks/tribute.
-            // Never use this proactive line on our OTK turn: Crown grants protection.
+            // Crown's chain limit prevents monster responses; successful resolution
+            // locks attacks, effects and tribute. Do not use it proactively on our
+            // OTK turn because it also grants protection.
             if (!Own && Quiet && Bot.HasInMonstersZone(CardId.Zero) && CanSplit)
             {
                 ClientCard negate = Enemy.GetMonsters().FirstOrDefault(m => m.IsCode(61257789) &&
