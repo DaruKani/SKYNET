@@ -644,6 +644,72 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(50954680, 1, CardLocation.MonsterZone);
             return f.Handler("Lemnisgate", f.Add(34433770, 0, CardLocation.SpellZone));
         });
+        Check("Lemnisgate rescues backrow from Duster", "V8 01:00:08; two recycle pairs and four threatened backrow", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Add(63288573, 0, CardLocation.Grave);
+            f.Add(90673288, 0, CardLocation.Grave);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(9726840, 0, CardLocation.Grave);
+            var fallen = f.Add(30271097, 0, CardLocation.SpellZone, 1);
+            Set(fallen, "Position", (int)CardPosition.FaceDownDefence);
+            f.Chain(f.Add(18144506, 1, CardLocation.SpellZone), 0);
+            return f.Handler("Lemnisgate", f.Add(34433770, 0, CardLocation.SpellZone));
+        });
+        Check("Rescue only actually threatened set cards", "MST target versus other backrow", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            var fallen = f.Add(30271097, 0, CardLocation.SpellZone, 1);
+            var anchor = f.Add(98338152, 0, CardLocation.SpellZone, 2);
+            Set(fallen, "Position", (int)CardPosition.FaceDownDefence);
+            Set(anchor, "Position", (int)CardPosition.FaceDownDefence);
+            f.Chain(f.Add(5318639, 1, CardLocation.SpellZone), 0, fallen);
+            return (bool)Call(f.Bot, "RescueBackrow", fallen) && !(bool)Call(f.Bot, "RescueBackrow", anchor);
+        });
+        Check("Hold Lemnisgate GY after Zero clears last enemy", "V8 01:00:08; preserve Raye and Roze", "False", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Add(37351133, 0, CardLocation.MonsterZone, 1);
+            f.Add(75147529, 0, CardLocation.Extra);
+            return f.Handler("Lemnisgate", f.Add(34433770, 0, CardLocation.Grave), 2);
+        });
+        Check("Lemnisgate GY permits Zeke to remove urgent threat", "Opponent has Crystal Wing and we have two legal materials", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Add(37351133, 0, CardLocation.MonsterZone, 1);
+            f.Add(75147529, 0, CardLocation.Extra);
+            f.Add(50954680, 1, CardLocation.MonsterZone);
+            return f.Handler("Lemnisgate", f.Add(34433770, 0, CardLocation.Grave), 2);
+        });
+        Check("Zeke can clear Alternative without spending Zero", "Two materials and 3000 ATK enemy", "True", () =>
+        {
+            var f = Otk();
+            f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Add(37351133, 0, CardLocation.MonsterZone, 1);
+            f.Add(75147529, 0, CardLocation.Extra);
+            f.Add(38517737, 1, CardLocation.MonsterZone);
+            return Call(f.Bot, "SummonZeke");
+        });
+        Check("Camellia can convert into Link-1 to send problem monster", "Two Effect monsters and available Kagari", "True", () =>
+        {
+            var f = Otk();
+            f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Add(37351133, 0, CardLocation.MonsterZone, 1);
+            f.Add(63013339, 0, CardLocation.Extra);
+            f.Add(38517737, 1, CardLocation.MonsterZone);
+            return Call(f.Bot, "SummonCamellia");
+        });
+        Check("Zeke consumes borrowed monster even with no enemy remaining", "Anchor material conversion must reopen Main Monster Zone", "True", () =>
+        {
+            var f = Otk();
+            f.Add(8491308, 0, CardLocation.MonsterZone, 5);
+            var borrowed = f.Add(38517737, 0, CardLocation.MonsterZone);
+            f.Add(75147529, 0, CardLocation.Extra);
+            ((HashSet<ClientCard>)typeof(SkyStriker2026Executor).GetField("borrowedMonsters", Flags).GetValue(f.Bot)).Add(borrowed);
+            return Call(f.Bot, "SummonZeke");
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
