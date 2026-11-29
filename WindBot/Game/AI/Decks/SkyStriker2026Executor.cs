@@ -922,7 +922,7 @@ namespace WindBot.Game.AI.Decks
             var blocker = enemies[0];
             // Preserve the option to suppress a known live omni-negate before
             // removal if a monster cost can actually block its response.
-            if (KnownLiveTributeNegate() && Bot.Hand.Concat(Bot.GetMonsters())
+            if (KnownLiveTributeNegate() && Bot.Hand
                 .Any(c => c.IsMonster() && CostValue(c) < 80)) return false;
             return true;
         }
@@ -1187,7 +1187,7 @@ namespace WindBot.Game.AI.Decks
                         Enemy.GetMonsters().Count(c => Threat(c) && !AlreadyCovered(c) && c.Attack > 1500);
                     int safe = cards.Count(c => CostValue(c) < 80);
                     dropletCount = Math.Min(max, Math.Max(min, Math.Min(Math.Max(1, threats), safe)));
-                    return Pick(cards, cards.OrderBy(CostValue), min, max, dropletCount);
+                    return Pick(cards, cards.OrderBy(c => Main1 && KnownLiveTributeNegate() && c.IsMonster() && CostValue(c) < 80 ? -1 : CostValue(c)), min, max, dropletCount);
                 }
                 if (hint == HintMsg.OperateCard || hint == HintMsg.Disable)
                     return Pick(cards, cards.OrderByDescending(c => c == pendingDropletTarget).ThenByDescending(c => c.Controller == 1).ThenByDescending(Power), min, max, Math.Max(min, dropletCount));
