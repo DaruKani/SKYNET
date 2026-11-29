@@ -31,6 +31,7 @@ namespace WindBot.Game.AI.Decks
         private int dropletCount;
         private readonly HashSet<ClientCard> crownProtected = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> setThisTurn = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> borrowedMonsters = new HashSet<ClientCard>();
         private ClientCard pendingCrown, pendingDropletTarget, pendingAnchor;
         private int pendingCrossoutLink;
         private bool rayeReviveSpent, fallenSpent;
@@ -153,6 +154,11 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             if (card == null) return;
+            if (previousControler == 1 && currentControler == 0 &&
+                previousLocation == (int)CardLocation.MonsterZone && currentLocation == (int)CardLocation.MonsterZone)
+                borrowedMonsters.Add(card);
+            else if (currentControler != 0 || currentLocation != (int)CardLocation.MonsterZone)
+                borrowedMonsters.Remove(card);
             if (currentControler == 0 && currentLocation == (int)CardLocation.SpellZone && card.IsFacedown()) setThisTurn.Add(card);
             else setThisTurn.Remove(card);
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone &&
@@ -286,6 +292,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
             if (DirectLethal()) return true;
+            if (HasBorrowedMaterial() || CanConvertCamellia()) return false;
             var finish = CurrentFinish();
             if (finish != null && finish.Damage >= Enemy.LifePoints)
             {
@@ -795,7 +802,7 @@ namespace WindBot.Game.AI.Decks
             if (Main1 && Duel.Turn > 1 && Bot.HasInMonstersZone(CardId.Raye) && RayeDamage() >= Enemy.LifePoints) return false;
             if (Main1 && Duel.Turn > 1 && Bot.HasInMonstersZone(CardId.Roze) && LiveLinkage && Ready(CardId.Hayate))
                 return false;
-            return Bot.Graveyard.Any(SkySpell) || Bot.HasInMonstersZone(CardId.Token) ||
+            return CanConvertCamellia() || Bot.Graveyard.Any(SkySpell) || Bot.HasInMonstersZone(CardId.Token) ||
                 Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2;
         }
         private bool SummonHayate()
@@ -806,16 +813,29 @@ namespace WindBot.Game.AI.Decks
         private bool SummonShizuku()
         {
             return Main && Quiet && Ready(CardId.Shizuku) && !CanClearTyphonWithAzalea() && !Bot.HasInMonstersZone(CardId.Zero) &&
-                (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2);
+                (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || CanConvertCamellia());
         }
         private bool SummonAmatsu() { return Main && Quiet && Ready(CardId.Amatsu) && !CanClearTyphonWithAzalea() && !Bot.HasInMonstersZone(CardId.Zero) &&
             !Ready(CardId.Shizuku) && !Bot.HasInMonstersZone(CardId.Shizuku) &&
-            (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2); }
+            (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || CanConvertCamellia()); }
         private bool LinkRemovalTarget(ClientCard c)
         {
             return c.Controller == 1 && !crownProtected.Contains(c) && !AlreadyCovered(c) &&
                 !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget() &&
                 RemovalPriority(c) >= 65;
+        }
+
+        private bool HasBorrowedMaterial()
+        {
+            return Bot.GetMonsterCount() == 2 && Ready(CardId.Zeke) &&
+                Bot.GetMonsters().Any(c => borrowedMonsters.Contains(c)) &&
+                Bot.GetMonsters().Any(c => IsAce(c) && !c.IsCode(CardId.Zero));
+        }
+
+        private bool CanConvertCamellia()
+        {
+            return Bot.HasInMonstersZone(CardId.Camellia) && Enemy.GetMonsters().Any(LinkRemovalTarget) &&
+                (Ready(CardId.Kagari) || Ready(CardId.Hayate) || Ready(CardId.Shizuku) || Ready(CardId.Amatsu));
         }
 
         private bool CanPrepareRemovalLink()
@@ -828,7 +848,7 @@ namespace WindBot.Game.AI.Decks
         {
             return Main && Quiet && Ready(CardId.Zeke) && !DirectLethal() &&
                 Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero) &&
-                Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c));
+                (HasBorrowedMaterial() || Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c)));
         }
 
         private bool SummonCamellia()
@@ -940,8 +960,7 @@ namespace WindBot.Game.AI.Decks
                 // Stealing turns off Engage and Linkage; do it only for immediate damage or a usable link pair.
                 bool lethal = Enemy.GetMonsterCount() == 1 && Enemy.GetMonsters().Any(m => Threat(m) && m.Attack +
                     Bot.GetMonsters().Where(a => a.IsAttack()).Sum(a => Math.Max(0, a.Attack)) >= Enemy.LifePoints);
-                if (!lethal && (Ace == null || Ace.IsCode(CardId.Zero) ||
-                    !Ready(CardId.Zeke) && !Ready(CardId.Camellia) && (linkageLock || !Ready(CardId.Azalea)))) return false;
+                if (!lethal && (Ace == null || Ace.IsCode(CardId.Zero) || !Ready(CardId.Zeke))) return false;
                 pendingAnchor = Enemy.GetMonsters().Where(m => Threat(m) && !crownProtected.Contains(m) &&
                     !m.IsShouldNotBeTarget() && !m.IsShouldNotBeSpellTrapTarget() && (lethal || RemovalPriority(m) >= 65))
                     .OrderByDescending(RemovalPriority).ThenByDescending(m => m.Attack).FirstOrDefault();
@@ -1184,6 +1203,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool Lemnisgate()
         {
+            if (DefaultCheckWhetherCardIsNegated(Card)) return false;
             if (Card.Location == CardLocation.Grave)
             {
                 // Banishing a recyclable quick-play is an actual resource cost.
