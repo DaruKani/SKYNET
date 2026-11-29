@@ -199,7 +199,8 @@ namespace WindBot.Game.AI.Decks
         private bool CanStartNobleAlone()
         {
             return !_normalCommitted && !Bot.GetMonsters().Any(c => c.IsFaceup()) &&
-                (Bot.HasInDeck(CardId.HaRe) || Bot.Graveyard.Any(c => c.Id == CardId.HaRe)) &&
+                (Bot.HasInDeck(CardId.HaRe) || Bot.Graveyard.Any(c => c.Id == CardId.HaRe) ||
+                 Bot.HasInHand(CardId.HaRe) && Bot.HasInDeck(CardId.Sanaki)) &&
                 (Bot.HasInDeck(CardId.FireDance) || Bot.HasInHandOrInSpellZone(CardId.FireDance));
         }
 
@@ -278,10 +279,13 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.Nini || (Card.Id == CardId.Spiritwalk && Card.Location != CardLocation.Grave))
             {
-                accept = (Duel.Player == 1 || EstimatedReflectionDamage() < Enemy.LifePoints) &&
+                accept = Card.Id == CardId.Spiritwalk && SpiritwalkBurnLethal() ||
+                    (Duel.Player == 1 || EstimatedReflectionDamage() < Enemy.LifePoints) &&
                     (Enemy.GetMonsters().Any(c => c.IsFaceup() &&
-                        (c.IsFloodgate() || c.IsMonsterDangerous() || c.Attack >= 2000)) ||
-                    (Duel.Player == 1 && Enemy.GetMonsterCount() >= 2));
+                        (c.IsFloodgate() || c.IsMonsterDangerous())) ||
+                    Duel.Player == 1 && (Enemy.GetMonsterCount() >= 2 ||
+                        Duel.LastChainPlayer == 1 && Duel.CurrentChainInfo.Any(x =>
+                            x.Targets.Any(c => c.Controller == 0))));
                 reason = "reserve control/equip removal for a meaningful public target";
             }
             else if (Card.Id == CardId.Promise || (Card.Id == CardId.Spiritwalk && Card.Location == CardLocation.Grave))
@@ -567,8 +571,10 @@ namespace WindBot.Game.AI.Decks
             switch (card.Id)
             {
                 case CardId.Nadir:
-                    reason = "late Nadir: Extra Deck lock must follow the Mikanko Xyz route";
-                    return 2400;
+                    reason = "Nadir after Xyz, or rescue a failed starter through the Dogmatika engine";
+                    return Bot.HasInHand(CardId.Maximus) || Bot.HasInMonstersZone(CardId.Maximus) ? 0 :
+                        Bot.ExtraDeck.Any(c => c.Id == CardId.Garura || c.Id == CardId.Ntss ||
+                            c.Id == CardId.Ferrijit) ? 2400 : 0;
                 case CardId.Maximus:
                     reason = "late Dogmatika extension; avoid feeding opposing GY without a payoff";
                     if (card.Location == CardLocation.Hand && (effect == 0 || effect < 0))
@@ -582,13 +588,18 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Kagura:
                     reason = "ritual summon only when it supplies removal or an otherwise missing body";
                     return !Bot.HasInMonstersZone(CardId.Ohime) &&
-                        (CriticalEnemyBoard() || !HasReflector() || Bot.Hand.Any(c => c.Id == CardId.Maximus)) ? 6900 : 0;
+                        (Bot.Hand.Any(c => c.Id == CardId.Maximus) ||
+                         !HasReflector() || CriticalEnemyBoard() &&
+                         Bot.Hand.Where(c => c.IsMonster() && c.Id != CardId.Ohime)
+                            .Sum(c => Math.Max(0, c.Level)) >= 6) ? 6900 : 0;
                 case CardId.Spiritwalk:
                     reason = "equip-remove a meaningful enemy or recover a missing body from GY";
-                    return card.Location == CardLocation.Grave ? (drawTax ? 0 : 7400) :
-                        (enemyMonsters > 0 && HasReflector() &&
-                        EstimatedReflectionDamage() < Enemy.LifePoints &&
-                        (enemyMonsters > 1 || CriticalEnemyBoard()) ? 9700 : 0);
+                    if (card.Location == CardLocation.Grave)
+                        return !drawTax && (!HasReflector() || !Bot.HasInMonstersZone(CardId.HuLi) ||
+                            Bot.HasInHand(CardId.Sanaki) && FreeSpellSlots() > 1) ? 7400 : 0;
+                    return enemyMonsters > 0 && HasReflector() &&
+                        (SpiritwalkBurnLethal() || EstimatedReflectionDamage() < Enemy.LifePoints &&
+                        (enemyMonsters > 1 || CriticalEnemyBoard())) ? 9700 : 0;
                 case CardId.Promise:
                     reason = "recruit a missing Mikanko from a legal trap offer";
                     return !HasReflector() || !Bot.HasInMonstersZone(CardId.HuLi) ? 8300 : 0;
@@ -679,8 +690,9 @@ namespace WindBot.Game.AI.Decks
                         if (target.Id == CardId.Diviner || !IsLiveReflector(target) &&
                             target.Id != CardId.Sanaki && !IsProtectedBody(target)) return 10200;
                         if (target.Id == CardId.Sanaki)
-                            return !Used(CardId.Sanaki, 1) ? 0 :
-                                (!HasReflector() && !Bot.HasInMonstersZone(CardId.HuLi) ? 6800 : 0);
+                            return !Used(CardId.Sanaki, 1) && !target.IsDisabled() ? 0 :
+                                (!HasReflector() || target.IsDisabled()) &&
+                                (Bot.HasInDeck(CardId.HuLi) || Bot.HasInDeck(CardId.HaRe)) ? 10100 : 0;
                         // A newly equipped starter is not an established control board.
                         if ((!ProtectedControl() || Bot.GetMonsterCount() == 1 && target.Id == CardId.HuLi) &&
                             !Bot.HasInMonstersZone(CardId.Uzuhime) &&
@@ -715,6 +727,10 @@ namespace WindBot.Game.AI.Decks
                     reason = "revive/summon a Mikanko and optionally create a disabled battle target";
                     return !drawTax && OwnMikankoInHandOrGrave() &&
                         (!HasReflector() || !Bot.HasInMonstersZone(CardId.HuLi) ||
+                        (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
+                        Duel.MainPhase.CanBattlePhase && enemyMonsters == 0 &&
+                        Enemy.Graveyard.Any(c => c.IsMonster() && c.Attack > 0) &&
+                        FreeSpellSlots() >= 2) ||
                         Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
                         EstimatedReflectionDamage() < Enemy.LifePoints && enemyMonsters > 0) ?
                         (NobleOpening() && Bot.GetMonsterCount() == 0 ? 12500 :
@@ -862,6 +878,13 @@ namespace WindBot.Game.AI.Decks
             return c.EquipCards.Count == 0;
         }
 
+        private bool SpiritwalkBurnLethal()
+        {
+            return FreeSpellSlots() > 0 && Bot.GetMonsters().Any(c => c.Id == CardId.Ohime && c.IsFaceup()) &&
+                Bot.GetSpells().Count(c => c.IsFaceup() && c.HasType(CardType.Equip)) * 500 >= Enemy.LifePoints &&
+                Enemy.LifePoints > 0 && Enemy.GetMonsters().Any(c => c.IsFaceup());
+        }
+
         private bool CriticalEnemyBoard()
         {
             return Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
@@ -902,7 +925,8 @@ namespace WindBot.Game.AI.Decks
             if (usable.Any(c => c.Id == CardId.Sanaki && c.EquipCards.Count > 0 &&
                 !Used(CardId.Sanaki, 1))) return false;
             if (usable.Any(c => c.Id == CardId.HaRe && !Used(CardId.HaRe, 0) &&
-                (c.EquipCards.Count > 0 || Bot.HasInHandOrInSpellZone(CardId.WaterArabesque)))) return false;
+                (c.EquipCards.Count > 0 || Bot.HasInHand(CardId.WaterArabesque))) &&
+                !(NobleOpening() && Bot.HasInMonstersZone(CardId.HuLi))) return false;
             return true;
         }
 
@@ -1008,7 +1032,8 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.HuLi)
             {
                 reason = "Hu-Li supplies targeting protection and Rivalry access";
-                return !Bot.HasInMonstersZone(CardId.HuLi) ?
+                return !Bot.HasInMonstersZone(CardId.HuLi) &&
+                    (Bot.GetMonsterCount() == 0 || Bot.Hand.Any(c => c.HasType(CardType.Equip))) ?
                     (Bot.GetMonsterCount() == 0 ? 9900 : 9400) : 0;
             }
             return 0;
@@ -1220,7 +1245,8 @@ namespace WindBot.Game.AI.Decks
                 // Ha-Re cannot search Sword/Ring. After Fire Dance starts the
                 // Konami line, Water is mandatory; Diviner's line needs Fire Dance.
                 IEnumerable<ClientCard> ordered = EquipSearchOrder(cards.Where(c => c.HasSetcode(MikankoSetcode)));
-                if (NobleOpening() && !Bot.HasInHandOrInSpellZone(CardId.WaterArabesque))
+                if (NobleOpening() && !Bot.HasInMonstersZone(CardId.Sanaki) &&
+                    !Bot.HasInHandOrInSpellZone(CardId.WaterArabesque))
                     ordered = ordered.OrderByDescending(c => c.Id == CardId.WaterArabesque);
                 else if (!Bot.HasInMonstersZone(CardId.HuLi) && Bot.Graveyard.Any(c => c.Id == CardId.HuLi) &&
                     !Bot.HasInHandOrInSpellZone(CardId.FireDance))
@@ -1548,7 +1574,8 @@ namespace WindBot.Game.AI.Decks
             bool hasNoble = Bot.HasInHandOrInSpellZone(CardId.NobleTwins);
             return cards.OrderByDescending(c =>
                 c.Id == CardId.GreatCeremony && !hasCeremony && !Bot.HasInMonstersZone(CardId.Ohime) &&
-                    Bot.Hand.Count > 1 && (ProtectedControl() || Bot.HasInMonstersZone(CardId.Uzuhime)) ? 1500 :
+                    Bot.Hand.Count > 1 && (ProtectedControl() || Bot.HasInMonstersZone(CardId.Uzuhime) ||
+                        !CanStartNobleAlone() && !hasNoble && !hasArabesque) ? 1500 :
                 c.Id == CardId.NobleTwins && !hasNoble && !Used(CardId.NobleTwins, 0) &&
                     CanStartNobleAlone() ? 1800 :
                 c.Id == CardId.NobleTwins && !hasNoble && !Used(CardId.NobleTwins, 0) && (Bot.GetMonsterCount() > 0 ||
@@ -1582,6 +1609,8 @@ namespace WindBot.Game.AI.Decks
                     !Bot.HasInHandOrInSpellZone(CardId.FireDance) ? 2200 :
                 // Once the Hu-Li recovery line is secured, Uzuhime should bank the
                 // finishing equip for next turn, even against an empty enemy field.
+                c.Id == CardId.WaterArabesque && Bot.GetMonsters().Any(x => x.Id == CardId.HuLi &&
+                    x.EquipCards.Count == 0) && !Bot.HasInHandOrInSpellZone(CardId.WaterArabesque) ? 2300 :
                 c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 &&
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
                     (Bot.HasInMonstersZone(CardId.Uzuhime) || ProtectedControl()) ? 2100 :
@@ -1600,7 +1629,8 @@ namespace WindBot.Game.AI.Decks
             bool solo = CanStartNobleAlone();
             return cards.OrderByDescending(c =>
                 solo && c.Id == CardId.HaRe && !Bot.Graveyard.Any(x => x.Id == CardId.HaRe) ? 3000 :
-                solo && c.Id == CardId.Sanaki && Bot.Graveyard.Any(x => x.Id == CardId.HaRe) ? 2700 :
+                solo && c.Id == CardId.Sanaki && (Bot.Graveyard.Any(x => x.Id == CardId.HaRe) ||
+                    Bot.HasInHand(CardId.HaRe)) ? 2700 :
                 c.Id == CardId.HuLi && !Bot.HasInMonstersZone(CardId.HuLi) &&
                     !Bot.Graveyard.Any(x => x.Id == CardId.HuLi) ? 1500 :
                 c.Id == CardId.GreatCeremony ? 1000 :
