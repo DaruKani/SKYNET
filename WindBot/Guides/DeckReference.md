@@ -767,3 +767,8 @@ face-down Flip body for Wendikuruhu. This correction has focused compiled
 coverage but has not yet been rerun in Arena.
 
 </details>
+
+
+### SkyStriker2026 battle-first rewrite (2026-11-29)
+
+The existing registration now uses the supplied 40/15/0 list, with MDPro4 cosmetic metadata omitted. The new executor replaces the previous deck-specific planner rather than layering new rules on it. It prioritizes Raye → Zero search → Linkage/Kagari → Linkage/last Ace and Linkage + set fuel → Kagari → Zero (hold shared HOPT) → Raye/Roze → Raye tag. It also attempts the Engage/Kagari/Shizuku end-phase Linkage control route. Sources: [Game8](https://game8.jp/yugioh-masterduel/424029), [YgoCombo 46](https://www.ygocombo.com/combo/46/), [YgoCombo 38](https://www.ygocombo.com/combo/38/). Combo 49 and 50 could not be retrieved; Roze conversion is a derived route, not a verified replay. Damage estimates are bounded to an empty board or one visible beatable monster, not a complete simulator. The legacy planner/recovery checks under `Tools/Executors/SkyStriker2026` target the replaced implementation; their previous results do not validate this rewrite. Debug/Release builds and fixed-opening native fixtures (empty board Raye, one weak monster Raye, Linkage plus fuel, Roze plus Linkage, and first-turn Engage) must be run before claiming the rewrite works. No Arena or shared engine changes.
