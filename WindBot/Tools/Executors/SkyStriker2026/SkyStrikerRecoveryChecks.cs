@@ -570,6 +570,25 @@ internal static class SkyStrikerRecoveryChecks
             if (!f.Handler("Lemnisgate", lem)) return 0;
             return typeof(SkyStriker2026Executor).GetField("recyclePairs", Flags).GetValue(f.Bot);
         });
+        Check("Prefer Fallen alone against Crystal Wing", "V6 00:43:50; one face-up blocker and both breakers available", "False", () =>
+        {
+            var f = Otk();
+            f.Add(50954680, 1, CardLocation.MonsterZone);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Add(30271097, 0, CardLocation.Hand);
+            f.Add(20508881, 0, CardLocation.Hand);
+            return f.Handler("Droplet", f.Add(24299458, 0, CardLocation.Hand));
+        });
+        Check("Droplet remains an option when Fallen was spent", "One breaker may fail; do not disable the fallback", "True", () =>
+        {
+            var f = Otk();
+            f.Add(50954680, 1, CardLocation.MonsterZone);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Add(30271097, 0, CardLocation.Hand);
+            f.Add(20508881, 0, CardLocation.Hand);
+            typeof(SkyStriker2026Executor).GetField("fallenSpent", Flags).SetValue(f.Bot, true);
+            return f.Handler("Droplet", f.Add(24299458, 0, CardLocation.Hand));
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
