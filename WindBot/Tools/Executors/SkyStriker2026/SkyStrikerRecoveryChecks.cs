@@ -375,6 +375,40 @@ internal static class SkyStrikerRecoveryChecks
             f.Chain(droplet, 0);
             return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.SpellZone, 1));
         });
+        Check("TY-PHON probes unknown set defense", "V3 repeated empty Battle Phase; no hidden DEF inspection", "True", () =>
+        {
+            var f = new Fixture(6, 0);
+            return Call(f.Bot, "CanProbeSetMonster", f.Add(93039339, 0, CardLocation.MonsterZone));
+        });
+        Check("Raye can probe set defense with healthy LP", "Avoid permanent set-monster stall", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            return Call(f.Bot, "CanProbeSetMonster", f.Add(26077387, 0, CardLocation.MonsterZone));
+        });
+        Check("Do not stack Fallen on own resolved-intent disruption", "V3 Droplet then Fallen on same monster", "False", () =>
+        {
+            var f = new Fixture(9, 1);
+            f.Add(87746184, 0, CardLocation.Extra);
+            var enemy = f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Chain(enemy, 0);
+            f.Chain(f.Add(24299458, 0, CardLocation.SpellZone), 0);
+            return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.SpellZone, 1));
+        });
+        Check("Do not set duplicate HOPT Fallen", "V3 two copies occupy backrow", "False", () =>
+        {
+            var f = new Fixture(4, 0);
+            f.Add(30271097, 0, CardLocation.SpellZone);
+            return f.Handler("SetDefense", f.Add(30271097, 0, CardLocation.Hand));
+        });
+        Check("Fallen may respond again if previous removal is negated", "A negated pending link must not reserve its target", "False", () =>
+        {
+            var f = new Fixture(3, 1);
+            var enemy = f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Chain(enemy, 0);
+            f.Chain(f.Add(30271097, 0, CardLocation.SpellZone), 0, enemy);
+            f.Duel.NegatedChainIndexList.Add(2);
+            return Call(f.Bot, "AlreadyCovered", enemy);
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
