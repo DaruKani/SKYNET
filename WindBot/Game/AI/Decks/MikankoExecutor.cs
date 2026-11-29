@@ -156,6 +156,7 @@ namespace WindBot.Game.AI.Decks
         private bool _normalCommitted;
         private bool _extraDeckLocked;
         private bool _mikankoExtraOnly;
+        private bool _waterIgnitionAttempted;
         private string _routeLog;
 
         public MikankoExecutor(GameAI ai, Duel duel)
@@ -223,7 +224,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool HasUnusedWaterStarter()
         {
-            return FreeSpellSlots() > 0 && !Used(CardId.WaterArabesque, 0) &&
+            return FreeSpellSlots() > 0 && !_waterIgnitionAttempted &&
                 Bot.HasInHandOrInSpellZone(CardId.WaterArabesque) &&
                 Bot.HasInDeck(CardId.Sanaki) && !Used(CardId.Sanaki, 1);
         }
@@ -338,7 +339,7 @@ namespace WindBot.Game.AI.Decks
             else if (Card.Id == CardId.Promise || (Card.Id == CardId.Spiritwalk && Card.Location == CardLocation.Grave))
             {
                 bool incomingWipe = Duel.LastChainPlayer == 1 && Duel.CurrentChainInfo.Any(x =>
-                    x.ActivatePlayer == 1 && (x.ActivateId == 18144506 || x.ActivateId == 5318639 ||
+                    x.ActivatePlayer == 1 && (x.ActivateId == 18144506 ||
                     x.ActivateId == 14532163));
                 accept = Duel.Player == 1 && (!HasReflector() ||
                     !Bot.HasInMonstersZone(CardId.HuLi) ||
@@ -385,7 +386,9 @@ namespace WindBot.Game.AI.Decks
                     ReflectedDamage(Card, c) > 0) : !Used(CardId.Uzuhime, 0);
                 reason = battle ? "detach only for profitable reflected damage" : "Xyz summon equip search";
             }
-            else if (Card.Id == CardId.Mayowashidori && Card.Location == CardLocation.SpellZone)
+            else if (Card.Id == CardId.Mayowashidori && Card.Location == CardLocation.SpellZone &&
+                Card.IsFaceup() && Card.EquipTarget != null &&
+                Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
             {
                 // Damage-step triggers precede the next legal attack offer. Preserve
                 // every possible reflection target, including after the last detach.
@@ -734,7 +737,7 @@ namespace WindBot.Game.AI.Decks
                     {
                         reason = "summon a different Mikanko and bounce the equipped public threat";
                         ClientCard target = card.EquipTarget;
-                        if (target == null) return 0;
+                        if (target == null || _waterIgnitionAttempted) return 0;
                         if (target.Controller == 1)
                             return EstimatedReflectionDamage() >= Enemy.LifePoints ? 0 :
                                 (Enemy.GetMonsterCount() == 1 && HasReflector() &&
@@ -799,8 +802,9 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Mayowashidori:
                     reason = card.Location == CardLocation.Grave ?
                         "revive a Mikanko and re-equip from GY" : "protect a reflector and enable post-battle bounce";
-                    return card.Location == CardLocation.Grave ? (drawTax || ProtectedControl() &&
-                        enemyMonsters == 0 ? 0 : 8000) :
+                    return card.Location == CardLocation.Grave ? (drawTax || FreeSpellSlots() == 0 ||
+                        ProtectedControl() && (enemyMonsters == 0 ||
+                            EstimatedReflectionDamage() >= Enemy.LifePoints) ? 0 : 8000) :
                         (FreeSpellSlots() > (NeedsInteractionSpace() ? 2 : 1) &&
                         Bot.GetMonsters().Any(c => c.HasSetcode(MikankoSetcode) && NeedsEquipTrigger(c) &&
                             c.EquipCards.Count == 0) ? 6500 : 0);
@@ -1143,7 +1147,8 @@ namespace WindBot.Game.AI.Decks
                 return FreeSpellSlots() >= 2 ? 1850 : 0;
             if (card.Id == CardId.Promise || card.Id == CardId.CalledBy)
                 return FreeSpellSlots() >= (NeedsInteractionSpace() ? 2 : 1) ? 1700 : 0;
-            if (card.Id == CardId.GreatCeremony && (Duel.Phase == DuelPhase.Main2 ||
+            if (card.Id == CardId.GreatCeremony && FreeSpellSlots() >= (NeedsInteractionSpace() ? 2 : 1) &&
+                (Duel.Phase == DuelPhase.Main2 ||
                 Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase) &&
                 Bot.Hand.Any(c => c.Id == CardId.Ohime || c.Id == CardId.HuLi))
                 return 1200;
@@ -1169,6 +1174,11 @@ namespace WindBot.Game.AI.Decks
             if (Type == ExecutorType.Activate)
             {
                 int effect = EffectIndex(id, description);
+                // Water's activation and ignition have the same description on
+                // this host. Only its already-equipped ignition spends the HOPT.
+                if (id == CardId.WaterArabesque && Card != null &&
+                    Card.Location == CardLocation.SpellZone && Card.IsFaceup() &&
+                    Card.EquipTarget != null) _waterIgnitionAttempted = true;
                 if (effect < 0 && id == CardId.Sanaki && Card != null)
                     effect = Card.Location == CardLocation.Grave ? 2 : 1;
                 if (effect < 0 && id == CardId.Uzuhime)
@@ -1820,7 +1830,7 @@ namespace WindBot.Game.AI.Decks
             if (equipId == CardId.WaterArabesque && Bot.HasInMonstersZone(CardId.HaRe) &&
                 Bot.HasInMonstersZone(CardId.Sanaki) && own.Any(c => c.Id == CardId.HaRe && c.EquipCards.Count == 0))
                 return own.OrderByDescending(c => c.Id == CardId.HaRe).Concat(enemies.OrderByDescending(ThreatScore));
-            if (equipId == CardId.WaterArabesque && Bot.HasInMonstersZone(CardId.Diviner))
+            if (equipId == CardId.WaterArabesque && !_waterIgnitionAttempted && Bot.HasInMonstersZone(CardId.Diviner))
                 return own.OrderByDescending(c => c.Id == CardId.Diviner).Concat(enemies.OrderByDescending(ThreatScore));
             if (equipId == CardId.WaterArabesque && !ProtectedControl() &&
                 !Bot.HasInMonstersZone(CardId.Sanaki) && !Used(CardId.Sanaki, 1) &&
@@ -1936,6 +1946,9 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.Ohime) return Bot.Hand.Count(c => c.Id == CardId.Ohime) > 1 ? 45 :
                 Bot.Hand.Count == 2 && Bot.HasInHand(CardId.NobleTwins) && !HasReflector() ? 50 : 180;
             if (card.Id == CardId.DoubleEdgedSword) return 250;
+            if (card.Id == CardId.Promise) return HasReflector() ? 75 : 130;
+            if (card.Id == CardId.Maximus && _extraDeckLocked &&
+                _resolvedThisTurn.Any(x => x.StartsWith(CardId.Maximus + ":"))) return 25;
             if (card.Id == CardId.WaterArabesque) return 110;
             return 60;
         }
@@ -2186,6 +2199,7 @@ namespace WindBot.Game.AI.Decks
             _normalCommitted = false;
             _extraDeckLocked = false;
             _mikankoExtraOnly = false;
+            _waterIgnitionAttempted = false;
             _routeLog = null;
             _acceptedThisTurn.Clear();
             _resolvedThisTurn.Clear();
