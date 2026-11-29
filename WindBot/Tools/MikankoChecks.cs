@@ -111,6 +111,38 @@ internal static class MikankoChecks
             return result;
         }
 
+        internal void Move(ClientCard card, CardLocation destination)
+        {
+            Bot.Hand.Remove(card);
+            Bot.Graveyard.Remove(card);
+            for (int i = 0; i < Bot.MonsterZone.Length; i++)
+                if (Bot.MonsterZone[i] == card) Bot.MonsterZone[i] = null;
+            for (int i = 0; i < Bot.SpellZone.Length; i++)
+                if (Bot.SpellZone[i] == card) Bot.SpellZone[i] = null;
+            card.ClearEquipRelations();
+            card.Location = destination;
+            if (destination == CardLocation.Hand) Bot.Hand.Add(card);
+            if (destination == CardLocation.Grave) Bot.Graveyard.Add(card);
+            if (destination == CardLocation.MonsterZone)
+            {
+                card.Sequence = Array.FindIndex(Bot.MonsterZone, c => c == null);
+                Bot.MonsterZone[card.Sequence] = card;
+            }
+            if (destination == CardLocation.SpellZone)
+            {
+                card.Sequence = Array.FindIndex(Bot.SpellZone, c => c == null);
+                Bot.SpellZone[card.Sequence] = card;
+            }
+        }
+
+        internal int Score(string method, ClientCard card, int? desc = null)
+        {
+            Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = false };
+            object[] args = desc.HasValue ? new object[] { card, desc.Value, null } :
+                new object[] { card, null };
+            return (int)ExecutorClass.GetMethod(method, Flags).Invoke(Executor, args);
+        }
+
         internal MainPhaseAction OfferSpecial(ClientCard card)
         {
             MainPhase main = new MainPhase { CanEndPhase = true, CanBattlePhase = false };
@@ -487,6 +519,114 @@ internal static class MikankoChecks
             IsCard(f.Select(HintMsg.AddToHand, 1, 1,
                 Card(57736667, CardLocation.Deck), sword), DoubleEdgedSword);
         });
+        Run("Konami one-card Noble route reaches Hu-Li plus Uzuhime with Sword", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard noble = f.Add(NobleTwins, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", noble, Util.GetStringId(NobleTwins, 0)) > 0,
+                "Noble alone not recognized as starter");
+            f.Move(noble, CardLocation.SpellZone);
+            f.Resolve(noble);
+            IsCard(f.Select(HintMsg.ToGrave, 1, 1, Card(HaRe, CardLocation.Deck),
+                Card(HuLi, CardLocation.Deck), Card(Sanaki, CardLocation.Deck)), HaRe);
+            ClientCard hare = f.Add(HaRe, CardLocation.Grave);
+            IsCard(f.Select(HintMsg.Set, 1, 1, Card(FireDance, CardLocation.Deck),
+                Card(WaterArabesque, CardLocation.Deck)), FireDance);
+            ClientCard fire = f.Add(FireDance, CardLocation.SpellZone);
+            f.Move(noble, CardLocation.Grave);
+            Require(f.Score("ScoreActivation", fire, Util.GetStringId(FireDance, 0)) > 0,
+                "Fire Dance not used");
+            f.Resolve(fire);
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, hare), HaRe);
+            f.Move(hare, CardLocation.MonsterZone);
+            fire.SetEquipTarget(hare);
+            Require(f.AI.OnSelectEffectYn(hare, -1), "Ha-Re trigger rejected");
+            f.Resolve(hare);
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(WaterArabesque, CardLocation.Deck),
+                Card(FireDance, CardLocation.Deck)), WaterArabesque);
+            ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", water, 0) > 0, "Water not used on equipped Ha-Re");
+            f.Move(water, CardLocation.SpellZone);
+            f.Resolve(water);
+            IsCard(f.Select(HintMsg.Equip, 1, 1, hare), HaRe);
+            water.SetEquipTarget(hare);
+            Require(f.Score("ScoreActivation", water, 0) > 0, "Water ignition rejected");
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, Card(Sanaki, CardLocation.Deck),
+                Card(HuLi, CardLocation.Deck)), Sanaki);
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.MonsterZone);
+            f.Move(hare, CardLocation.Hand);
+            f.Move(fire, CardLocation.Grave);
+            water.SetEquipTarget(sanaki);
+            Require(f.AI.OnSelectEffectYn(sanaki, -1), "Sanaki recruit rejected");
+            f.Resolve(sanaki);
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, Card(HuLi, CardLocation.Deck),
+                Card(Nini, CardLocation.Deck)), HuLi);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            Require(f.Score("ScoreActivation", sanaki, Util.GetStringId(Sanaki, 0)) > 0,
+                "Sanaki Water recycle rejected");
+            IsCard(f.Select(HintMsg.ReturnToHand, 1, 1, water, sanaki), WaterArabesque);
+            f.Move(water, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", water, 0) > 0, "Water not re-equipped to Hu-Li");
+            f.Move(water, CardLocation.SpellZone);
+            f.Resolve(water);
+            IsCard(f.Select(HintMsg.Equip, 1, 1, sanaki, huli), HuLi);
+            water.SetEquipTarget(huli);
+            Require(f.AI.OnSelectEffectYn(huli, -1), "Hu-Li trigger rejected");
+            f.Resolve(huli);
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(Spiritwalk, CardLocation.Deck),
+                Card(Promise, CardLocation.Deck)), Spiritwalk);
+            Require(f.Score("ScoreNormalSummon", hare) > 0, "Returned Ha-Re not Normal Summoned");
+            f.Move(hare, CardLocation.MonsterZone);
+            Require(f.Score("ScoreSpecialSummon", Card(Uzuhime, CardLocation.Extra)) > 0,
+                "Guide Xyz route rejected");
+            IList<ClientCard> material = f.Executor.OnSelectXyzMaterial(new[] { hare, sanaki, huli }, 2, 2);
+            Require(material.Contains(hare) && material.Contains(sanaki), "Protected Hu-Li selected");
+            f.Move(hare, CardLocation.Overlay);
+            f.Move(sanaki, CardLocation.Overlay);
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Resolve(uzu);
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(DoubleEdgedSword, CardLocation.Deck),
+                Card(57736667, CardLocation.Deck)), DoubleEdgedSword);
+        });
+        Run("Ohime recognizes Noble as a standalone starter", () =>
+        {
+            Fixture f = new Fixture();
+            f.Resolve(f.Add(Ohime, CardLocation.Hand));
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(NobleTwins, CardLocation.Deck),
+                Card(WaterArabesque, CardLocation.Deck)), NobleTwins);
+        });
+        Run("Sanaki independently activates recruit and GY equip in the same turn", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.MonsterZone);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(sanaki);
+            Require(f.AI.OnSelectEffectYn(sanaki, -1), "Sanaki field trigger rejected");
+            f.Move(sanaki, CardLocation.Grave);
+            Require(f.AI.OnSelectEffectYn(sanaki, -1), "Independent Sanaki GY trigger rejected");
+        });
+        Run("Sanaki equips even a used Hu-Li when it has no equip", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.Grave);
+            Require(f.AI.OnSelectEffectYn(huli, -1), "Hu-Li trigger rejected");
+            Require(f.AI.OnSelectEffectYn(sanaki, -1), "Sanaki refused to restore Hu-Li reflection");
+        });
+        Run("Noble GY offers Ohime and detaches Sanaki before Ha-Re", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard noble = f.Add(NobleTwins, CardLocation.Grave);
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            uzu.Overlays.Add(Sanaki);
+            uzu.Overlays.Add(HaRe);
+            Require(f.Score("ScoreActivation", noble, Util.GetStringId(NobleTwins, 1)) > 0,
+                "Noble GY follow-up refused");
+            f.Resolve(noble);
+            IsCard(f.Select(HintMsg.RemoveXyz, 1, 1, Card(HaRe, CardLocation.Overlay),
+                Card(Sanaki, CardLocation.Overlay)), Sanaki);
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, Card(Ohime, CardLocation.Deck)), Ohime);
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -530,7 +670,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v5" },
+            { "format", "mikanko-focused-checks-v6" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
