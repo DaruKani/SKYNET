@@ -157,6 +157,8 @@ namespace WindBot.Game.AI.Decks
         private bool _extraDeckLocked;
         private bool _mikankoExtraOnly;
         private bool _waterIgnitionAttempted;
+        private bool _tyPhonSummonPending;
+        private bool _allSummonsLocked;
         private string _routeLog;
 
         public MikankoExecutor(GameAI ai, Duel duel)
@@ -201,7 +203,7 @@ namespace WindBot.Game.AI.Decks
         // remaining step checks current zones and legal offers independently.
         private bool CanStartNobleAlone()
         {
-            return !_extraDeckLocked && !_normalCommitted && !Bot.GetMonsters().Any(c => c.IsFaceup()) &&
+            return !_allSummonsLocked && !_extraDeckLocked && !_normalCommitted && !Bot.GetMonsters().Any(c => c.IsFaceup()) &&
                 (Bot.HasInDeck(CardId.HaRe) || Bot.Graveyard.Any(c => c.Id == CardId.HaRe) ||
                  Bot.HasInHand(CardId.HaRe) && Bot.HasInDeck(CardId.Sanaki)) &&
                 (Bot.HasInDeck(CardId.FireDance) || Bot.HasInHandOrInSpellZone(CardId.FireDance));
@@ -209,7 +211,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool NobleOpening()
         {
-            return !_extraDeckLocked && _nobleStarter && !Bot.HasInMonstersZone(CardId.Uzuhime);
+            return !_allSummonsLocked && !_extraDeckLocked && _nobleStarter && !Bot.HasInMonstersZone(CardId.Uzuhime);
         }
 
         private bool DivinerMillPayoff()
@@ -224,7 +226,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool HasUnusedWaterStarter()
         {
-            return FreeSpellSlots() > 0 && !_waterIgnitionAttempted &&
+            return !_allSummonsLocked && FreeSpellSlots() > 0 && !_waterIgnitionAttempted &&
                 Bot.HasInHandOrInSpellZone(CardId.WaterArabesque) &&
                 Bot.HasInDeck(CardId.Sanaki) && !Used(CardId.Sanaki, 1);
         }
@@ -232,7 +234,49 @@ namespace WindBot.Game.AI.Decks
         private bool HasUsableOwnEquip()
         {
             return FreeSpellSlots() > 0 && Bot.Hand.Any(c =>
-                c.Id == CardId.WaterArabesque || c.Id == CardId.Mayowashidori);
+                c.Id == CardId.WaterArabesque || c.Id == CardId.Mayowashidori ||
+                c.Id == CardId.DoubleEdgedSword && !HasReflector());
+        }
+
+        private bool SwordCanStartOwnBody()
+        {
+            return !HasReflector() && FreeSpellSlots() > 0 &&
+                Bot.GetMonsters().Any(c => NeedsEquipTrigger(c) &&
+                    c.EquipCards.Count == 0);
+        }
+
+        // A bounded lookahead over the current legal offers, not over hidden
+        // opponent cards. Never score Nadir/Maximus/TY-PHON recursively here.
+        // Reject terminal summon locks while a productive engine action remains.
+        private string ReachableEngineStep(bool extraDeckOnly)
+        {
+            if (_allSummonsLocked || Duel.MainPhase == null) return null;
+            MainPhase main = Duel.MainPhase;
+            for (int i = 0; i < main.ActivableCards.Count; ++i)
+            {
+                ClientCard c = main.ActivableCards[i];
+                if (c == null || c.Controller != 0 || DefaultCheckWhetherCardIsNegated(c)) continue;
+                bool engine = c.Id == CardId.WaterArabesque || c.Id == CardId.FireDance ||
+                    c.Id == CardId.NobleTwins || c.Id == CardId.GreatCeremony ||
+                    c.Id == CardId.Ohime || c.Id == CardId.PreparationOfRites ||
+                    c.Id == CardId.Mayowashidori || c.Id == CardId.Sanaki ||
+                    c.Id == CardId.Promise || c.Id == CardId.Spiritwalk ||
+                    c.Id == CardId.Kagura || c.Id == CardId.Rivalry ||
+                    c.Id == CardId.DoubleEdgedSword || c.Id == CardId.ReflectionRondo;
+                if (!engine) continue;
+                string reason;
+                if (ScoreActivation(c, main.ActivableDescs[i], out reason) > 0)
+                    return c.Id + ": " + reason;
+            }
+            if (!_normalCommitted)
+                foreach (ClientCard c in main.SummonableCards)
+                {
+                    string reason;
+                    if (ScoreNormalSummon(c, out reason) > 0) return c.Id + ": " + reason;
+                }
+            if (!_extraDeckLocked && main.SpecialSummonableCards.Any(c => c.Id == CardId.Uzuhime) &&
+                CanBuildUzuhime()) return "Uzuhime materials and equip search";
+            return null;
         }
 
         private bool NeedsInteractionSpace()
@@ -549,6 +593,8 @@ namespace WindBot.Game.AI.Decks
 
             PreparePromptIntent(best);
             if (best.Type == ExecutorType.Summon) _normalCommitted = true;
+            if (best.Type == ExecutorType.SpSummon && best.Card.Id == CardId.TyPhon)
+                _tyPhonSummonPending = true;
             Accept(best.Card.Id, best.Description, best.Reason);
             Logger.DebugWriteLine("[Mikanko] choose " + best);
             return true;
@@ -619,12 +665,28 @@ namespace WindBot.Game.AI.Decks
             int enemySpells = Enemy.GetSpellCount();
             int enemyCards = enemyMonsters + enemySpells;
             bool reflector = HasReflector();
+            if (_allSummonsLocked && (card.Id == CardId.FireDance ||
+                card.Id == CardId.Kagura || card.Id == CardId.Promise ||
+                card.Id == CardId.GreatCeremony && card.Location != CardLocation.Grave ||
+                card.Id == CardId.NobleTwins && card.Location == CardLocation.Grave ||
+                card.Id == CardId.Spiritwalk && card.Location == CardLocation.Grave ||
+                card.Id == CardId.Mayowashidori && card.Location == CardLocation.Grave))
+            {
+                reason = "reject: TY-PHON summon lock";
+                return 0;
+            }
             bool drawTax = _opponentMaxxCResolved && Duel.Turn == 1 && reflector &&
                 Bot.HasInMonstersZone(CardId.HuLi);
 
             switch (card.Id)
             {
                 case CardId.Nadir:
+                    string nadirStep = !_extraDeckLocked ? ReachableEngineStep(true) : null;
+                    if (nadirStep != null)
+                    {
+                        reason = "defer Extra Deck lock: " + nadirStep;
+                        return 0;
+                    }
                     reason = "Nadir after Xyz, or rescue a failed starter through the Dogmatika engine";
                     return Bot.HasInHand(CardId.Maximus) || Bot.HasInMonstersZone(CardId.Maximus) ? 0 :
                         Bot.ExtraDeck.Any(c => c.Id == CardId.Garura || c.Id == CardId.Ntss ||
@@ -632,7 +694,13 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Maximus:
                     reason = "late Dogmatika extension; avoid feeding opposing GY without a payoff";
                     if (card.Location == CardLocation.Hand && (effect == 0 || effect < 0))
-                        return drawTax ? 0 : 2200;
+                        return drawTax || _allSummonsLocked ? 0 : 2200;
+                    string maximusStep = !_extraDeckLocked ? ReachableEngineStep(true) : null;
+                    if (maximusStep != null)
+                    {
+                        reason = "defer Maximus Extra Deck lock: " + maximusStep;
+                        return 0;
+                    }
                     return card.Location == CardLocation.MonsterZone && effect == 1 && !drawTax &&
                         ((!reflector && !Bot.HasInHand(CardId.Ohime) && Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight)) ||
                         (enemyCards > 0 && Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss))) ? 2100 : 0;
@@ -733,6 +801,15 @@ namespace WindBot.Game.AI.Decks
                         c.Id == CardId.Diviner || c.Id == CardId.Nini || c.Id == CardId.HaRe ||
                         c.Id == CardId.HuLi || c.Id == CardId.Sanaki) ? 7000 : 0;
                 case CardId.WaterArabesque:
+                    if (_allSummonsLocked)
+                    {
+                        // Water's continuous destruction protection can still
+                        // matter even though its summon effect is unavailable.
+                        reason = "TY-PHON lock: equip only for live destruction protection";
+                        return !(card.Location == CardLocation.SpellZone && card.IsFaceup()) &&
+                            Bot.GetMonsters().Any(c => c.Id == CardId.TyPhon &&
+                                c.IsFaceup() && c.EquipCards.Count == 0) && FreeSpellSlots() > 0 ? 5500 : 0;
+                    }
                     if (card.Location == CardLocation.SpellZone && card.IsFaceup())
                     {
                         reason = "summon a different Mikanko and bounce the equipped public threat";
@@ -814,9 +891,15 @@ namespace WindBot.Game.AI.Decks
                         EstimatedReflectionDamage() < Enemy.LifePoints &&
                         (enemyMonsters > 1 || Enemy.GetMonsters().Any(c => c.IsFloodgate() || c.IsMonsterDangerous())) ? 9500 : 0;
                 case CardId.DoubleEdgedSword:
-                    reason = "double reflected battle damage on the strongest opponent monster";
-                    return reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
-                        Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase ? 12000 : 0;
+                    if (reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
+                        Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase)
+                    {
+                        reason = "double reflected battle damage on the strongest opponent monster";
+                        return 12000;
+                    }
+                    reason = "brick recovery: enable an unequipped Mikanko's effect with Sword";
+                    return SwordCanStartOwnBody() &&
+                        !Bot.Hand.Any(c => c.Id == CardId.WaterArabesque || c.Id == CardId.Mayowashidori) ? 9400 : 0;
                 case CardId.Rivalry:
                     reason = card.Location == CardLocation.Grave ?
                         "recover an Equip Spell sent to GY" : "equip the best legal card directly from the Deck";
@@ -1004,6 +1087,11 @@ namespace WindBot.Game.AI.Decks
         {
             reason = "reject: material cost exceeds board/OTK benefit";
             if (card == null) return 0;
+            if (_allSummonsLocked)
+            {
+                reason = "reject: TY-PHON locks all summons";
+                return 0;
+            }
             if (_extraDeckLocked && card.Location == CardLocation.Extra) {
                 reason = "reject: resolved Dogmatika Extra Deck lock";
                 return 0;
@@ -1032,9 +1120,15 @@ namespace WindBot.Game.AI.Decks
                     reason = "Rank 3 negate fallback from two spare Level 3 bodies";
                     return !HasReflector() && spare.Count(c => c.Level == 3) >= 2 ? 6800 : 0;
                 case CardId.TyPhon:
-                    reason = "emergency board breaker, never sacrifice a protected Mikanko board";
+                    string nextStep = ReachableEngineStep(false);
+                    if (nextStep != null)
+                    {
+                        reason = "reject TY-PHON: blocks reachable Mikanko action " + nextStep;
+                        return 0;
+                    }
+                    reason = "last resort: no productive Mikanko continuation; bounce threat";
                     return OpposingBoardPressure() && !HasReflector() && spare.Count > 0 &&
-                        !Bot.GetMonsters().Any(c => c.Attack > spare.Max(x => x.Attack)) ? 9900 : 0;
+                        !Bot.GetMonsters().Any(c => c.Attack > spare.Max(x => x.Attack)) ? 1900 : 0;
                 case CardId.Zeus:
                     reason = "emergency Xyz conversion only against a threatening board";
                     return Duel.Phase == DuelPhase.Main2 && urgent &&
@@ -1065,6 +1159,7 @@ namespace WindBot.Game.AI.Decks
         private int ScoreNormalSummon(ClientCard card, out string reason)
         {
             reason = "intentionally rejected: preserve the Normal Summon";
+            if (_allSummonsLocked) return 0;
             if (card == null)
                 return 0;
             if (NobleOpening() && !_normalCommitted && Bot.HasInMonstersZone(CardId.Sanaki) &&
@@ -1194,7 +1289,8 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsterCount() + ":" + Bot.GetSpellCount() + ":" + Enemy.GetMonsterCount() +
                 ":" + Enemy.GetSpellCount() + "|" + string.Join(",", decisions.Select(d =>
                     d.Type + "/" + d.Card.Id + "/" + d.Description + "/" + d.Score));
-            string route = _extraDeckLocked ? "Dogmatika locked: main-deck control / recovery" :
+            string route = _allSummonsLocked ? "TY-PHON locked: battle / interaction only" :
+                _extraDeckLocked ? "Dogmatika locked: main-deck control / recovery" :
                 NobleOpening() ? "Noble Twins one-card" :
                 Bot.HasInMonstersZone(CardId.Diviner) ? "Diviner" :
                 Bot.HasInMonstersZone(CardId.Uzuhime) && Bot.Graveyard.Any(c => c.Id == CardId.NobleTwins) ?
@@ -1417,7 +1513,8 @@ namespace WindBot.Game.AI.Decks
                         c.Id == _nobleMillId)
                         .ThenByDescending(c => c.Id == CardId.HuLi && !Bot.HasInMonstersZone(CardId.HuLi))
                         .ThenByDescending(c => c.Id == CardId.Sanaki && !Bot.HasInMonstersZone(CardId.Sanaki))
-                        .ThenByDescending(c => c.Id == CardId.HaRe), min, max, cancelable, false);
+                        .ThenByDescending(c => c.Id == CardId.HaRe)
+                        .ThenByDescending(c => c.Location == CardLocation.Grave), min, max, cancelable, false);
             }
 
             if (source == CardId.Sanaki)
@@ -1630,7 +1727,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (IsReflectorId(cardId) && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
-            if ((cardId == CardId.Maximus || cardId == CardId.Zeus) &&
+            if ((cardId == CardId.Maximus || cardId == CardId.Zeus || cardId == CardId.TyPhon) &&
                 positions.Contains(CardPosition.FaceUpAttack)) return CardPosition.FaceUpAttack;
             if (cardId == CardId.Sanaki && positions.Contains(CardPosition.FaceUpDefence))
                 return CardPosition.FaceUpDefence;
@@ -1816,8 +1913,17 @@ namespace WindBot.Game.AI.Decks
             IEnumerable<ClientCard> enemies = cards.Where(c => c.Controller == 1 && c.IsFaceup());
             IEnumerable<ClientCard> own = cards.Where(c => c.Controller == 0 && c.IsFaceup());
             if (equipId == CardId.DoubleEdgedSword)
+            {
+                if (!HasReflector() && own.Any(c => NeedsEquipTrigger(c) && c.EquipCards.Count == 0))
+                    return own.OrderByDescending(c => NeedsEquipTrigger(c) && c.EquipCards.Count == 0)
+                        .ThenByDescending(c => c.Id == CardId.Nini)
+                        .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
                 return enemies.OrderByDescending(c => c.IsAttack()).ThenByDescending(c => c.Attack)
                     .ThenByDescending(ThreatScore).Concat(own.OrderByDescending(c => IsLiveReflector(c)));
+            }
+            if (equipId == CardId.WaterArabesque && _allSummonsLocked)
+                return own.OrderByDescending(c => c.Id == CardId.TyPhon && c.EquipCards.Count == 0)
+                    .Concat(enemies);
             if (equipId == CardId.WaterArabesque && NobleOpening())
             {
                 ClientCard hu = own.FirstOrDefault(c => c.Id == CardId.HuLi && c.EquipCards.Count == 0);
@@ -2168,6 +2274,13 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnSpSummoned()
         {
+            if (_tyPhonSummonPending && Bot.HasInMonstersZone(CardId.TyPhon))
+            {
+                // In this list TY-PHON is summoned via its alternate Xyz procedure.
+                _allSummonsLocked = true;
+                Logger.DebugWriteLine("[Mikanko] restriction=TY-PHON locks Normal/Special Summons for this turn");
+            }
+            _tyPhonSummonPending = false;
             _acceptedId = 0;
             _acceptedDescription = -1;
             _lastCoverageKey = null;
@@ -2200,6 +2313,8 @@ namespace WindBot.Game.AI.Decks
             _extraDeckLocked = false;
             _mikankoExtraOnly = false;
             _waterIgnitionAttempted = false;
+            _tyPhonSummonPending = false;
+            _allSummonsLocked = false;
             _routeLog = null;
             _acceptedThisTurn.Clear();
             _resolvedThisTurn.Clear();
