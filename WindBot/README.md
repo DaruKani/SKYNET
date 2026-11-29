@@ -266,6 +266,35 @@ Uzuhime triggers with missing descriptions are handled using location and
 phase context. Reflection and direct damage estimates are conditional on
 legal targets, no additional interruption and current observed card state.
 
+### Route-aware Mikanko revision
+
+Two reference openings are explicitly differentiated:
+- Konami one-card Noble Twins: mill Ha-Re, set Fire Dance, revive Ha-Re,
+  search Water Arabesque, recruit Sanaki then Hu-Li, recycle Water onto
+  Hu-Li, Normal Summon the returned Ha-Re, Xyz into Uzuhime. The actual deck
+  uses Spiritwalk/Rivalry and Sword/Ring instead of the reference's Purification Dance.
+- Game8 Diviner: send Arc Light, search Ohime then Noble Twins, mill Hu-Li,
+  set Water, recruit Sanaki then Ha-Re, recycle Water onto Ha-Re, search
+  Fire Dance, Xyz, revive Hu-Li and obtain a trap.
+
+Ohime can search Noble Twins without an existing body. Water and Sanaki select
+targets from observed resources. Noble Twins' shared count limit and Sanaki's
+three independent effects follow the repository Lua. Sanaki's GY effect can
+restore missing reflection even after the recipient has used its search.
+Noble Twins GY follow-up prioritizes useful detach and Ohime, without consuming
+an established lethal line. Search and discard choices protect Sword and
+starter pieces; additional Equip cards must justify their zone cost.
+
+References:
+- https://game8.jp/yugioh-masterduel/548939
+- https://www.yugioh-card.com/japan/products/ttp1/
+
+The route-aware implementation still ranks legal offered actions and uses
+observed resource/route context; it is not an exhaustive game-tree simulator.
+The v6 synthetic fixtures model the full Noble prompt sequence, not an actual
+Lua duel. Compile, fixed-hand replays, interruption tests, and Arena measurements
+remain required before claiming readiness.
+
 The board-preservation revision has not been compiled, executed against Lua,
 or measured in Arena. New synthetic fixtures target the opening-route card selections and
 Nadir choices; they are not evidence of a completed fixed-hand combo.
