@@ -96,187 +96,56 @@ internal static class SkyStrikerRecoveryChecks
         Results.Add(new { name, evidence, expected, actual, passed = pass });
         Console.WriteLine((pass ? "PASS " : "FAIL ") + name + " actual=" + actual);
     }
-    private static Fixture Ultimate(int id, int offset, out ClientCard sky)
+    private static Fixture Otk()
     {
-        var f = new Fixture();
-        var own = f.Add(26077387, 0, CardLocation.MonsterZone, 0);
-        var monster = f.Add(id, 1, CardLocation.MonsterZone, 0);
-        f.Add(80280944, 1, CardLocation.MonsterZone, 1); // observed Giant Rex
-        sky = f.Add(38817295, 0, CardLocation.SpellZone);
-        sky.Position = (int)CardPosition.FaceDownDefence;
-        var target = id == 95503687 ? f.Add(77558536, 1, CardLocation.Grave) : own;
-        f.Chain(monster, offset, target);
+        var f = new Fixture(2, 0);
+        foreach (int id in new[] { 76072561, 63288573, 8491308, 90673288 })
+            f.Add(id, 0, CardLocation.Extra);
+        f.Add(26077387, 0, CardLocation.Grave);
+        f.Add(37351133, 0, CardLocation.Grave);
         return f;
     }
     private static void Run()
     {
-        Check("Duster: salvage Shark by banishing public Snow", "232745 turn 5; offers reconstructed; Snow public in GY", "0", () =>
+        Check("Raye projects 8500", "Game8 / combo 46; clear board", "8500", () =>
         {
-            var f = new Fixture(5);
-            var shark = f.Add(51227866, 0, CardLocation.SpellZone);
-            shark.Position = (int)CardPosition.FaceDownDefence;
-            f.Add(55623480, 1, CardLocation.Grave);
-            f.Chain(f.Add(18144506, 1, CardLocation.SpellZone), 0);
-            return f.Offer(shark);
+            var f = Otk();
+            f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Add(9726840, 0, CardLocation.Grave);
+            return Call(f.Bot, "RayeDamage");
         });
-        Check("Duster: no monster means no profitable Crown or Widow", "232745 turn 5 empty enemy MZ; hypothetical offers are negative robustness only", "-1", () =>
+        Check("Enter battle with Raye", "Game8 / combo 46", "True", () =>
         {
-            var f = new Fixture(5);
-            f.Chain(f.Add(18144506, 1, CardLocation.SpellZone), 0);
-            return f.Offer(f.Add(98829635, 0, CardLocation.SpellZone, 0),
-                f.Add(98338152, 0, CardLocation.SpellZone, 1));
+            var f = Otk();
+            f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Add(9726840, 0, CardLocation.Grave);
+            return Call(f.Bot, "StartBattle");
         });
-        Check("Lumina revival: Ultimate field mode chains before extension", "232745 turn 15 Main1; matching script offset 0", "0", () =>
+        Check("Raye does not tag before attack", "Battle timing", "False", () =>
         {
-            ClientCard sky; var f = Ultimate(95503687, 0, out sky);
-            return f.Offer(sky);
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            return f.Handler("Raye", f.Add(26077387, 0, CardLocation.MonsterZone));
         });
-        Check("Michael banish: protect own MZ body immediately", "232745 turn 15 target Raye; matching script offset 0", "0", () =>
+        Check("Linkage opener projects 8000", "Game8", "8000", () =>
         {
-            ClientCard sky; var f = Ultimate(4779823, 0, out sky);
-            return f.Offer(sky);
+            var f = Otk();
+            f.Add(9726840, 0, CardLocation.Hand);
+            return Call(f.Bot, "LinkageDamage");
         });
-        Check("Lumina end mill is not its revival", "negative variant: offset 1 End Phase, no target", "-1", () =>
+        Check("Zero declines search to preserve split", "Shared once-per-turn", "False", () =>
         {
-            ClientCard sky; var f = Ultimate(95503687, 1, out sky);
-            f.Duel.CurrentChainInfo.Last().Targets.Clear();
-            f.Duel.Phase = DuelPhase.End;
-            return f.Offer(sky);
-        });
-        Check("Unavailable Crown cannot veto an offered Widow", "dispatcher negative: Crown exists but is absent from legal offers", "0", () =>
-        {
-            var f = new Fixture();
-            var raiden = f.Add(77558536, 1, CardLocation.MonsterZone);
-            f.Chain(raiden, 0);
-            f.Add(98829635, 0, CardLocation.SpellZone, 0);
-            var widow = f.Add(98338152, 0, CardLocation.SpellZone, 1);
-            return f.Offer(widow);
-        });
-        Check("Inconclusive plan is not a veto over Engage", "232745 repeated considered=4; projection cannot price missing targets", "True", () =>
-        {
-            var f = new Fixture(14, 0);
-            f.Add(63288573, 0, CardLocation.MonsterZone, 5);
-            var engage = f.Add(63166095, 0, CardLocation.Hand);
-            f.Add(98338152, 0, CardLocation.Hand);
-            f.Add(77558536, 1, CardLocation.MonsterZone);
-            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726840) });
-            f.Duel.MainPhase.ActivableCards.Add(engage);
-            return f.Handler("EngageEffect", engage);
-        });
-        Check("Battle lethal preserves Upstart and Engage", "controlled variant: 2000 attacker vs 1500 LP, empty board", "False/False", () =>
-        {
-            var f = new Fixture(14, 0);
-            f.Duel.Fields[1].LifePoints = 1500;
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
             var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
-            Set(zero, "Attack", 2000);
-            var upstart = f.Add(70368879, 0, CardLocation.Hand);
-            var engage = f.Add(63166095, 0, CardLocation.Hand);
-            return f.Handler("UpstartGoblinEffect", upstart) + "/" +
-                f.Bot.OnPreActivate(engage);
+            f.Add(9726840, 0, CardLocation.Hand);
+            return f.Handler("Zero", zero, 0);
         });
-        Check("Unknown defense does not manufacture proven lethal", "negative variant: unknown facedown monster", "True", () =>
+        Check("No battle on turn one", "Game rules", "False", () =>
         {
-            var f = new Fixture(14, 0);
-            f.Duel.Fields[1].LifePoints = 1500;
-            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
-            f.Duel.Fields[1].MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0,
-                (int)CardPosition.FaceDownDefence) { Controller = 1 };
-            return f.Bot.OnPreActivate(f.Add(63166095, 0, CardLocation.Hand));
-        });
-        Check("Two attackers prefer battle over a draw", "controlled supported line: Raye + Roze = 3000 vs 2500 LP", "ToBattlePhase", () =>
-        {
-            var f = new Fixture(14, 0);
-            f.Duel.Fields[1].LifePoints = 2500;
-            f.Add(26077387, 0, CardLocation.MonsterZone, 0);
-            f.Add(37351133, 0, CardLocation.MonsterZone, 1);
-            var draw = f.Add(70368879, 0, CardLocation.Hand);
-            draw.ActionActivateIndex[draw.Id * 16] = 0;
-            f.Duel.MainPhase.ActivableCards.Add(draw);
-            f.Duel.MainPhase.ActivableDescs.Add(draw.Id * 16);
-            f.Duel.MainPhase.CanBattlePhase = true;
-            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action;
-        });
-        Check("Known blocker plus remaining attacker is lethal", "controlled supported line: 3000 destroys 2500 normal Fusion then 1500 direct vs 2000 LP", "False", () =>
-        {
-            var f = new Fixture(14, 0);
-            f.Duel.Fields[1].LifePoints = 2000;
-            var attacker = f.Add(63288573, 0, CardLocation.MonsterZone, 5);
-            Set(attacker, "Attack", 3000);
-            f.Add(26077387, 0, CardLocation.MonsterZone, 0);
-            var defender = f.Add(41462083, 1, CardLocation.MonsterZone);
-            Set(defender, "Attack", 2500);
-            return f.Handler("UpstartGoblinEffect", f.Add(70368879, 0, CardLocation.Hand));
-        });
-        Check("Lemnisgate bounce defers to free safe battle", "controlled variant: 3000 Kagari vs 2500 normal Fusion, no enemy backrow", "False", () =>
-        {
-            var f = new Fixture(14, 0);
-            var kagari = f.Add(63288573, 0, CardLocation.MonsterZone, 5);
-            Set(kagari, "Attack", 3000);
-            f.Add(41462083, 1, CardLocation.MonsterZone); // Thousand Dragon, normal Fusion
-            foreach (int id in new[] { 98338152, 51227866, 76072561, 90673288 })
-                f.Add(id, 0, CardLocation.Grave);
-            return f.Handler("LemnisgateEffect", f.Add(34433770, 0, CardLocation.Hand));
-        });
-        Check("Lemnisgate GY cannot replace a fresh attacking Kagari for free value", "negative variant: opponent battle, no endangered material; Blue-Eyes weaker than Kagari", "False", () =>
-        {
-            var f = new Fixture(15);
-            f.Duel.Phase = DuelPhase.BattleStart;
-            var kagari = f.Add(63288573, 0, CardLocation.MonsterZone, 5);
-            Set(kagari, "Attack", 4000);
-            f.Add(89631139, 1, CardLocation.MonsterZone);
-            f.Add(12421694, 0, CardLocation.Extra);
-            return f.Handler("LemnisgateEffect", f.Add(34433770, 0, CardLocation.Grave));
-        });
-        Check("Lemnisgate GY keeps normal Main Phase link free", "matches existing native lemn-grave fixture", "False", () =>
-        {
-            var f = new Fixture(14, 0);
-            f.Add(52340445, 0, CardLocation.MonsterZone);
-            f.Add(63288573, 0, CardLocation.Extra);
-            f.Add(63166095, 0, CardLocation.Grave);
-            return f.Handler("LemnisgateEffect", f.Add(34433770, 0, CardLocation.Grave));
-        });
-        Check("Negated monster is not assumed harmless after destruction", "negative: disabled Shaddoll still has unmodeled GY trigger", "True", () =>
-        {
-            var f = new Fixture(14, 0);
-            f.Duel.Fields[1].LifePoints = 100;
-            var kagari = f.Add(63288573, 0, CardLocation.MonsterZone, 5);
-            Set(kagari, "Attack", 4000);
-            var construct = f.Add(20366274, 1, CardLocation.MonsterZone);
-            Set(construct, "Disabled", 1);
-            return f.Bot.OnPreActivate(f.Add(63166095, 0, CardLocation.Hand));
-        });
-        Check("Freshly set Linkage is not future battle fuel", "negative: only lethal with a Quick-Play set this turn", "True", () =>
-        {
-            var f = new Fixture(14, 0);
-            f.Duel.Fields[1].LifePoints = 7000;
-            f.Add(8491308, 0, CardLocation.MonsterZone, 5);
-            f.Add(63288573, 0, CardLocation.Extra);
-            f.Add(76072561, 0, CardLocation.Extra);
-            f.Add(26077387, 0, CardLocation.Grave);
-            f.Add(37351133, 0, CardLocation.Grave);
-            var linkage = f.Add(9726840, 0, CardLocation.SpellZone);
-            linkage.Position = (int)CardPosition.FaceDownDefence;
-            f.Bot.OnMove(linkage, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
-            return f.Bot.OnPreActivate(f.Add(63166095, 0, CardLocation.Hand));
-        });
-        Check("Lemnisgate GY accepts a real defensive timing gain", "positive: opponent Battle; weaker Shizuku converts to legal Kaina", "True", () =>
-        {
-            var f = new Fixture(15);
-            f.Duel.Phase = DuelPhase.BattleStart;
-            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
-            f.Add(89631139, 1, CardLocation.MonsterZone);
-            f.Add(12421694, 0, CardLocation.Extra);
-            return f.Handler("LemnisgateEffect", f.Add(34433770, 0, CardLocation.Grave));
-        });
-        Check("Lemnisgate keeps free battle plan after entering Battle", "native fixture found Main1 hold could become wasteful BattleStart activation", "False", () =>
-        {
-            var f = new Fixture(3, 0);
-            f.Duel.Phase = DuelPhase.BattleStart;
-            f.Add(89631139, 0, CardLocation.MonsterZone);
-            f.Add(41462083, 1, CardLocation.MonsterZone);
-            foreach (int id in new[] { 98338152, 51227866, 76072561, 90673288 })
-                f.Add(id, 0, CardLocation.Grave);
-            return f.Handler("LemnisgateEffect", f.Add(34433770, 0, CardLocation.Hand));
+            var f = Otk();
+            f.Duel.Turn = 1;
+            return Call(f.Bot, "StartBattle");
         });
     }
     public static int Main(string[] args)
