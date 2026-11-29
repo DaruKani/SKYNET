@@ -37,7 +37,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v8 (threat and resource timing)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v9 (situational links and rescue)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -76,14 +76,16 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.HornetDrones, Drones);
             AddExecutor(ExecutorType.Summon, CardId.Raye, NormalAce);
             AddExecutor(ExecutorType.Summon, CardId.Roze, NormalAce);
+            // Situational Link-2 removal must be considered before consuming
+            // Zero or converting one of the two available materials to Link-1.
+            AddExecutor(ExecutorType.SpSummon, CardId.Azalea, SummonAzalea);
+            AddExecutor(ExecutorType.SpSummon, CardId.Camellia, SummonCamellia);
+            AddExecutor(ExecutorType.SpSummon, CardId.Zeke, SummonZeke);
             AddExecutor(ExecutorType.SpSummon, CardId.Zero, SummonZero);
             AddExecutor(ExecutorType.SpSummon, CardId.Kagari, SummonKagari);
             AddExecutor(ExecutorType.SpSummon, CardId.Hayate, SummonHayate);
             AddExecutor(ExecutorType.SpSummon, CardId.Shizuku, SummonShizuku);
             AddExecutor(ExecutorType.SpSummon, CardId.Amatsu, SummonAmatsu);
-            AddExecutor(ExecutorType.SpSummon, CardId.Zeke, SummonZeke);
-            AddExecutor(ExecutorType.SpSummon, CardId.Camellia, SummonCamellia);
-            AddExecutor(ExecutorType.SpSummon, CardId.Azalea, SummonAzalea);
             AddExecutor(ExecutorType.SpSummon, CardId.Typhon, SummonTyphon);
             AddExecutor(ExecutorType.SpellSet, SetDefense);
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
@@ -143,6 +145,7 @@ namespace WindBot.Game.AI.Decks
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
             plannedClearRoze = lemnisgateLethalClear = false;
+            lemnisgateGraveLink = 0;
             stealAnchor = false;
         }
 
@@ -196,6 +199,7 @@ namespace WindBot.Game.AI.Decks
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
             plannedClearRoze = lemnisgateLethalClear = false;
+            lemnisgateGraveLink = 0;
             stealAnchor = false;
             pendingCrown = pendingDropletTarget = pendingAnchor = null;
             pendingCrossoutLink = 0;
@@ -267,8 +271,8 @@ namespace WindBot.Game.AI.Decks
         private bool CanExpandExistingAce()
         {
             return Open && Bot.GetMonsterCount() == 1 && Ace != null && IsAceLink(Ace) &&
-                !Ace.IsCode(CardId.Zero) && Ready(CardId.Zero) &&
-                (Has(CardId.Raye) || Has(CardId.Roze)) && !LiveLinkage;
+                !Ace.IsCode(CardId.Zero) && (Ready(CardId.Zero) || CanPrepareRemovalLink()) &&
+                (Has(CardId.Raye) || Has(CardId.Roze)) && (!LiveLinkage || CanPrepareRemovalLink());
         }
 
         private bool CanClearTyphonWithAzalea()
@@ -290,7 +294,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (!LiveLinkage && Has(CardId.HornetDrones) && Open && Ace != null &&
                 IsAceLink(Ace) && !Ace.IsCode(CardId.Zero) && Ready(CardId.Zero)) return false;
-            if (CanExpandExistingAce() || CanClearTyphonWithAzalea()) return false;
+            if (CanExpandExistingAce() || CanClearTyphonWithAzalea() ||
+                Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero) && CanPrepareRemovalLink()) return false;
             if (!Open && Bot.GetMonsters().Count(IsAce) >= 2 && Ready(CardId.Zero) &&
                 !Bot.HasInMonstersZone(CardId.Zero)) return false;
             ClientCard ace = Ace;
@@ -366,7 +371,7 @@ namespace WindBot.Game.AI.Decks
             if (!Main || !Quiet || !Open || ImmediateRoute()) return false;
             if (Bot.HasInMonstersZone(CardId.Zero)) return false;
             if (Main1 && (Has(CardId.Raye) || Has(CardId.Roze)) && Bot.GetMonsterCount() == 0) return false;
-            return Bot.GetMonsterCount() == 0 || Ready(CardId.Zero);
+            return Bot.GetMonsterCount() == 0 || Ready(CardId.Zero) || CanPrepareRemovalLink();
         }
 
         private bool DrawTalent() { return Main && Quiet && !ImmediateRoute() && !DefaultCheckWhetherCardIsNegated(Card); }
@@ -638,6 +643,7 @@ namespace WindBot.Game.AI.Decks
             return FinishAfterSummon(n, id, 13).Action == "recover";
         }
         private bool plannedClearRoze, lemnisgateLethalClear;
+        private int lemnisgateGraveLink;
 
         private bool Zero()
         {
@@ -805,13 +811,47 @@ namespace WindBot.Game.AI.Decks
         private bool SummonAmatsu() { return Main && Quiet && Ready(CardId.Amatsu) && !CanClearTyphonWithAzalea() && !Bot.HasInMonstersZone(CardId.Zero) &&
             !Ready(CardId.Shizuku) && !Bot.HasInMonstersZone(CardId.Shizuku) &&
             (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2); }
-        private bool SummonZeke() { return Main && Quiet && Ready(CardId.Zeke) && Enemy.GetMonsterCount() > 0 &&
-            Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero); }
-        private bool SummonCamellia() { return Main && Quiet && Ready(CardId.Camellia) && Bot.GetMonsterCount() >= 2 &&
-            !Bot.HasInMonstersZone(CardId.Zero) && Spells <= 3; }
-        private bool SummonAzalea() { return Main && Quiet && !linkageLock &&
-            (Enemy.GetFieldCount() > 0 || Bot.HasInMonstersZone(CardId.Typhon)) &&
-            Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero); }
+        private bool LinkRemovalTarget(ClientCard c)
+        {
+            return c.Controller == 1 && !crownProtected.Contains(c) && !AlreadyCovered(c) &&
+                !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget() &&
+                RemovalPriority(c) >= 65;
+        }
+
+        private bool CanPrepareRemovalLink()
+        {
+            return Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c)) &&
+                (Ready(CardId.Zeke) || Ready(CardId.Camellia) || !linkageLock && Ready(CardId.Azalea));
+        }
+
+        private bool SummonZeke()
+        {
+            return Main && Quiet && Ready(CardId.Zeke) && !DirectLethal() &&
+                Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero) &&
+                Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c));
+        }
+
+        private bool SummonCamellia()
+        {
+            if (!Main || !Quiet || !Ready(CardId.Camellia) || DirectLethal() ||
+                Bot.HasInMonstersZone(CardId.Zero) ||
+                Bot.GetMonsters().Count(c => c.IsFaceup() && c.HasType(CardType.Effect)) < 2) return false;
+            // Camellia can send a problem monster to GY when converted into
+            // another Ace. Only commit if a follow-up Link-1 is available.
+            bool convert = Ready(CardId.Kagari) || Ready(CardId.Hayate) || Ready(CardId.Shizuku) || Ready(CardId.Amatsu);
+            return convert && Enemy.GetMonsters().Any(LinkRemovalTarget);
+        }
+
+        private bool SummonAzalea()
+        {
+            if (!Main || !Quiet || linkageLock || !Ready(CardId.Azalea) || DirectLethal() ||
+                Bot.GetMonsterCount() < 2 || Bot.HasInMonstersZone(CardId.Zero)) return false;
+            if (Bot.HasInMonstersZone(CardId.Typhon)) return Enemy.GetFieldCount() > 0;
+            // Azalea destroys itself after successful removal with <=3 spells.
+            // Prefer a lasting body when possible; use Zeke/Camellia in that case.
+            return Spells >= 4 && Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c) &&
+                !c.IsCode(44508094, 61257789));
+        }
         private bool SummonTyphon()
         {
             if (!Main || !Quiet || linkageLock || ImmediateRoute() || DirectLethal() ||
@@ -900,9 +940,11 @@ namespace WindBot.Game.AI.Decks
                 // Stealing turns off Engage and Linkage; do it only for immediate damage or a usable link pair.
                 bool lethal = Enemy.GetMonsterCount() == 1 && Enemy.GetMonsters().Any(m => Threat(m) && m.Attack +
                     Bot.GetMonsters().Where(a => a.IsAttack()).Sum(a => Math.Max(0, a.Attack)) >= Enemy.LifePoints);
-                if (!lethal && (Ace == null || !Ready(CardId.Zeke))) return false;
-                pendingAnchor = Enemy.GetMonsters().Where(m => Threat(m) && !crownProtected.Contains(m))
-                    .OrderByDescending(m => m.Attack).FirstOrDefault();
+                if (!lethal && (Ace == null || Ace.IsCode(CardId.Zero) ||
+                    !Ready(CardId.Zeke) && !Ready(CardId.Camellia) && (linkageLock || !Ready(CardId.Azalea)))) return false;
+                pendingAnchor = Enemy.GetMonsters().Where(m => Threat(m) && !crownProtected.Contains(m) &&
+                    !m.IsShouldNotBeTarget() && !m.IsShouldNotBeSpellTrapTarget() && (lethal || RemovalPriority(m) >= 65))
+                    .OrderByDescending(RemovalPriority).ThenByDescending(m => m.Attack).FirstOrDefault();
                 stealAnchor = true;
                 return pendingAnchor != null;
             }
@@ -966,7 +1008,7 @@ namespace WindBot.Game.AI.Decks
                 if (c.IsMonsterInvincible() || c.IsMonsterDangerous()) return 85;
                 int power = AvailableBattlePower();
                 if (power > 0 && Power(c) >= power) return 65;
-                if (!Own && c.Attack >= Bot.LifePoints) return 65;
+                    if (!Own && c.Attack >= Bot.LifePoints) return 65;
                 return 10;
             }
             // Unknown backrow is relevant only before our attacks, not as
@@ -1102,13 +1144,40 @@ namespace WindBot.Game.AI.Decks
             if (Desc(CardId.Amatsu, 0)) return EnemyChain != null;
             return Desc(CardId.Amatsu, 1) && Enemy.GetFieldCount() > 0 && (!Own || !ImmediateRoute());
         }
-        private bool Zeke() { return !DefaultCheckWhetherCardIsNegated(Card) && Enemy.GetMonsterCount() > 0 && Desc(CardId.Zeke, 0); }
-        private bool Camellia() { return !DefaultCheckWhetherCardIsNegated(Card); }
+        private bool Zeke() { return !DefaultCheckWhetherCardIsNegated(Card) &&
+            Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c)) && Desc(CardId.Zeke, 0); }
+        private bool Camellia() { return !DefaultCheckWhetherCardIsNegated(Card) &&
+            (Card.Location != CardLocation.Grave || Enemy.GetMonsters().Any(LinkRemovalTarget)); }
         private bool Azalea() { return !DefaultCheckWhetherCardIsNegated(Card) && Enemy.GetFieldCount() > 0; }
         private bool Typhon() { return !DefaultCheckWhetherCardIsNegated(Card) && Enemy.GetMonsterCount() > 0; }
 
+        private bool RescueBackrow(ClientCard c)
+        {
+            if (c == null || c.Controller != 0 || c.Location != CardLocation.SpellZone ||
+                !c.IsFacedown() || c.IsCode(CardId.Lemnisgate)) return false;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                var x = Duel.CurrentChainInfo[i];
+                if (x.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(i + 1) ||
+                    Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex) continue;
+                if (x.IsActivateCode(18144506) || // Harpie's Feather Duster
+                    x.IsActivateCode(5318639, 43898403, 8267140) && x.Targets != null && x.Targets.Contains(c))
+                    return true; // MST, Twin Twisters, Cosmic Cyclone
+            }
+            return false;
+        }
+
+        private int LemnisgateBouncePriority(ClientCard c)
+        {
+            if (!RescueBackrow(c)) return RemovalPriority(c);
+            if (c.IsCode(CardId.Fallen, CardId.Linkage)) return 120;
+            if (c.IsCode(CardId.WidowAnchor, CardId.Droplet, CardId.Crown)) return 115;
+            return 105;
+        }
+
         private bool WorthLemnisgateBounce(ClientCard c)
         {
+            if (RescueBackrow(c)) return true;
             return UsefulRemoval(c, true) &&
                 (RemovalPriority(c) >= 65 || Main1 && lemnisgateLethalClear && c.IsFacedown());
         }
@@ -1116,11 +1185,32 @@ namespace WindBot.Game.AI.Decks
         private bool Lemnisgate()
         {
             if (Card.Location == CardLocation.Grave)
-                return !Own && Bot.GetMonsters().Any(c => IsAce(c) && !c.IsCode(CardId.Zero)) &&
-                    (Ready(CardId.Zeke) || Ready(CardId.Amatsu) || Ready(CardId.Kagari));
+            {
+                // Banishing a recyclable quick-play is an actual resource cost.
+                // Only take the link summon if it immediately removes a serious
+                // opposing body; do not convert a freshly split Raye/Roze on an empty board.
+                if (Own || !Ready(CardId.Zeke) || Bot.GetMonsterCount() < 2 ||
+                    !Bot.GetMonsters().Any(c => IsAce(c) && !c.IsCode(CardId.Zero)) ||
+                    !Enemy.GetMonsters().Any(c => c.IsFaceup() && RemovalPriority(c) >= 65 &&
+                        !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())) return false;
+                lemnisgateGraveLink = CardId.Zeke;
+                return true;
+            }
             // Main2 bounce of a replayable card is normally a resource loss.
             // Keep Lemnisgate set for an actual opposing play. Its GY effect
             // is handled separately above.
+            var rescue = Bot.GetSpells().Where(RescueBackrow).ToList();
+            if (rescue.Count > 0)
+            {
+                int available = Math.Min(Bot.Graveyard.Count(IsAce), Bot.Graveyard.Count(SkySpell));
+                if (available >= 2)
+                {
+                    recyclePairs = rescue.Count >= 2 && available >= 3 ? 3 : 2;
+                    recycleClicks = 0;
+                    Logger.DebugWriteLine("[SkyStriker2026:react] Lemnisgate rescue threatened backrow");
+                    return true;
+                }
+            }
             if (Own && (!Main1 || ImmediateRoute())) return false;
             // Do not spend the bounce merely because the opponent has a body.
             // Let them commit a play, unless a floodgate or attack needs an answer now.
@@ -1337,7 +1427,7 @@ namespace WindBot.Game.AI.Decks
                     return Pick(cards, cards.Where(c => c.IsSpell()).OrderBy(RecycleValue).Take(n)
                         .Concat(cards.Where(c => c.IsMonster()).OrderBy(RecycleValue).Take(n)), min, max, n * 2);
                 }
-                if (hint == HintMsg.SpSummon) return ById(cards, new[] { CardId.Zeke, CardId.Amatsu, CardId.Kagari, CardId.Shizuku }, min, max);
+                if (hint == HintMsg.SpSummon) return ById(cards, new[] { lemnisgateGraveLink, CardId.Zeke, CardId.Amatsu, CardId.Kagari, CardId.Shizuku }, min, max);
             }
             if (id == CardId.Ecclesia && hint == HintMsg.ToDeck && cards.All(c => c.Controller == 0))
                 return ById(cards, new[] { CardId.Albion }, min, max);
@@ -1351,12 +1441,12 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Azalea && hint == HintMsg.Remove && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
                 return Pick(cards, cards.OrderBy(CostValue), min, max);
             if (id == CardId.Camellia && hint == HintMsg.ToGrave && cards.Any(c => c.Controller == 1))
-                return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(Power), min, max);
+                return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(RemovalPriority).ThenByDescending(Power), min, max);
             if (id == CardId.Lemnisgate && hint == HintMsg.ReturnToHand)
             {
                 var useful = cards.Where(WorthLemnisgateBounce).ToList();
                 if (useful.Count >= min)
-                    return Pick(cards, useful.OrderByDescending(RemovalPriority).ThenByDescending(Power), min, max, Math.Min(useful.Count, Math.Max(1, recyclePairs * 2 / 3)));
+                    return Pick(cards, useful.OrderByDescending(LemnisgateBouncePriority).ThenByDescending(Power), min, max, Math.Min(useful.Count, Math.Max(1, recyclePairs * 2 / 3)));
                 // The bounce is optional; OnSelectYesNo declines before this prompt if
                 // no useful enemy target remains. Do not fall through to generic self-bounce.
                 if (cancelable || min == 0) return new List<ClientCard>();
@@ -1424,7 +1514,7 @@ namespace WindBot.Game.AI.Decks
                     BestEnemy(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
             if (desc == StringId(CardId.Lemnisgate, 1))
             {
-                bool bounce = RemovalTargets(true).Any(WorthLemnisgateBounce);
+                bool bounce = RemovalTargets(true).Any(WorthLemnisgateBounce) || Bot.GetSpells().Any(RescueBackrow);
                 if (!bounce) Logger.DebugWriteLine("[SkyStriker2026:hold] decline optional Lemnisgate bounce; preserve own board");
                 return bounce;
             }
