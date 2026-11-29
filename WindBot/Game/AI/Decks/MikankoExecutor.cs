@@ -711,6 +711,11 @@ namespace WindBot.Game.AI.Decks
                     if (NobleOpening() && Bot.GetMonsters().Any(c =>
                         c.Id == CardId.HaRe && !Bot.HasInMonstersZone(CardId.Sanaki) ||
                         c.Id == CardId.HuLi && c.EquipCards.Count == 0)) return 12300;
+                    if (!ProtectedControl() && !Bot.HasInMonstersZone(CardId.Uzuhime) &&
+                        !Bot.HasInMonstersZone(CardId.Sanaki) && !Used(CardId.Sanaki, 1) &&
+                        Bot.HasInDeck(CardId.Sanaki) &&
+                        Bot.GetMonsters().Any(c => c.Id == CardId.HaRe && c.EquipCards.Count > 0 &&
+                            !c.EquipCards.Any(e => e.Id == CardId.Ring))) return 11700;
                     if (card.Location == CardLocation.Hand && FreeSpellSlots() <= 1 &&
                         ProtectedControl()) return 0;
                     if (ProtectedControl() && Bot.GetSpells().Any(c => c.Id == CardId.WaterArabesque &&
@@ -923,7 +928,7 @@ namespace WindBot.Game.AI.Decks
                     currentDamage + (3 - lostAttacks) * damagePerAttack < Enemy.LifePoints) return false;
             }
             if (usable.Any(c => c.Id == CardId.Sanaki && c.EquipCards.Count > 0 &&
-                !Used(CardId.Sanaki, 1))) return false;
+                !c.IsDisabled() && !Used(CardId.Sanaki, 1))) return false;
             if (usable.Any(c => c.Id == CardId.HaRe && !Used(CardId.HaRe, 0) &&
                 (c.EquipCards.Count > 0 || Bot.HasInHand(CardId.WaterArabesque))) &&
                 !(NobleOpening() && Bot.HasInMonstersZone(CardId.HuLi))) return false;
@@ -995,7 +1000,13 @@ namespace WindBot.Game.AI.Decks
                 return Bot.GetMonsters().Any(c => c.Id == CardId.HuLi && c.EquipCards.Count > 0) ? 12000 : 8800;
             }
             if (NobleOpening() && !_normalCommitted && Bot.HasInHand(CardId.HaRe) &&
-                Bot.HasInMonstersZone(CardId.Sanaki)) return 0;
+                Bot.HasInMonstersZone(CardId.Sanaki))
+            {
+                // If Sanaki's recruit was negated, Ha-Re still enables an Xyz.
+                if (card.Id == CardId.HaRe && Used(CardId.Sanaki, 1) &&
+                    !Bot.HasInMonstersZone(CardId.HuLi)) return 9700;
+                return 0;
+            }
             if (NobleOpening() && !_normalCommitted && Bot.GetMonsterCount() == 0 &&
                 Bot.HasInHandOrInSpellZone(CardId.FireDance)) return 0;
             if (card.Id == CardId.Diviner)
@@ -1258,6 +1269,9 @@ namespace WindBot.Game.AI.Decks
 
             if (source == CardId.HuLi)
                 return Pick(cards, cards.OrderByDescending(c =>
+                    c.Id == CardId.Rivalry && !Bot.HasInHandOrInSpellZone(CardId.Rivalry) &&
+                    !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) && Bot.HasInDeck(CardId.DoubleEdgedSword) &&
+                    Bot.HasInMonstersZone(CardId.Uzuhime) && Bot.HasInHandOrInSpellZone(CardId.Spiritwalk) ? 1500 :
                     c.Id == CardId.Spiritwalk && !Bot.HasInHandOrInSpellZone(CardId.Spiritwalk) ? 1200 :
                     c.Id == CardId.Promise && !Bot.HasInHandOrInSpellZone(CardId.Promise) ? 1100 :
                     c.Id == CardId.Rivalry ? 1000 : 0), min, max, cancelable, false);
@@ -1636,14 +1650,15 @@ namespace WindBot.Game.AI.Decks
                 c.Id == CardId.GreatCeremony ? 1000 :
                 c.Id == CardId.Mayowashidori && Bot.Graveyard.Any(x => x.HasSetcode(MikankoSetcode) && x.IsMonster()) ? 950 :
                 c.Id == CardId.FireDance && Bot.Graveyard.Any(x => x.HasSetcode(MikankoSetcode) && x.IsMonster()) ? 900 :
-                c.Id == CardId.DoubleEdgedSword && Bot.HasInMonstersZone(CardId.Ohime) ? 850 : 100);
+                100);
         }
 
         private IEnumerable<ClientCard> CeremonyMillOrder(IEnumerable<ClientCard> cards)
         {
             return cards.OrderByDescending(c =>
-                c.Id == CardId.DoubleEdgedSword && Bot.HasInMonstersZone(CardId.Ohime) &&
-                    !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ? 1500 :
+                // Ceremony mills Mikanko cards only, not Double-Edged Sword.
+                c.Id == CardId.Sanaki && Bot.GetMonsters().Any(NeedsEquipTrigger) &&
+                    !Used(CardId.Sanaki, 2) ? 1600 :
                 c.Id == CardId.Mayowashidori && Bot.Graveyard.Any(x => x.HasSetcode(MikankoSetcode) && x.IsMonster()) ? 1050 :
                 c.Id == CardId.Mayowashidori ? 850 :
                 c.Id == CardId.WaterArabesque && Bot.HasInMonstersZone(CardId.Ohime) ? 800 :
@@ -1716,6 +1731,10 @@ namespace WindBot.Game.AI.Decks
                 return own.OrderByDescending(c => c.Id == CardId.HaRe).Concat(enemies.OrderByDescending(ThreatScore));
             if (equipId == CardId.WaterArabesque && Bot.HasInMonstersZone(CardId.Diviner))
                 return own.OrderByDescending(c => c.Id == CardId.Diviner).Concat(enemies.OrderByDescending(ThreatScore));
+            if (equipId == CardId.WaterArabesque && !ProtectedControl() &&
+                !Bot.HasInMonstersZone(CardId.Sanaki) && !Used(CardId.Sanaki, 1) &&
+                Bot.HasInDeck(CardId.Sanaki) && own.Any(c => c.Id == CardId.HaRe && c.EquipCards.Count > 0))
+                return own.OrderByDescending(c => c.Id == CardId.HaRe).Concat(enemies.OrderByDescending(ThreatScore));
             if (equipId == CardId.ReflectionRondo)
                 return enemies.OrderByDescending(ThreatScore).Concat(own);
             if (equipId == CardId.WaterArabesque)
@@ -1803,10 +1822,15 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.HaRe || card.Id == CardId.HuLi || card.Id == CardId.Sanaki)
                 return Bot.Hand.Count(c => c.Id == card.Id) > 1 ? 25 : 100;
             if (card.Id == CardId.Ash || card.Id == CardId.CalledBy || card.Id == CardId.Spiritwalk) return 120;
-            if (card.Id == CardId.GreatCeremony) return 0;
+            if (card.Id == CardId.GreatCeremony)
+                return Bot.HasInHand(CardId.Ohime) && !Bot.HasInMonstersZone(CardId.Ohime) &&
+                    Bot.Hand.Count(c => c.Id == CardId.GreatCeremony) == 1 &&
+                    !Bot.HasInHand(CardId.NobleTwins) ? 210 : 0;
             if (card.Id == CardId.Mayowashidori) return 5;
             if (card.Id == CardId.NobleTwins) return 10;
-            if (card.Id == CardId.FireDance) return 15;
+            if (card.Id == CardId.FireDance)
+                return !Used(CardId.FireDance, 0) && Bot.Hand.Count(c => c.Id == CardId.FireDance) == 1 &&
+                    (!HasReflector() || !Bot.HasInMonstersZone(CardId.HuLi)) ? 170 : 15;
             if (card.Id == CardId.PreparationOfRites && Bot.HasInHand(CardId.Ohime)) return 20;
             if (card.Id == CardId.PotOfSloth) return 25;
             if (card.Id == CardId.TripleTacticsThrust || card.Id == CardId.TripleTacticsTalent) return 30;
@@ -1932,7 +1956,8 @@ namespace WindBot.Game.AI.Decks
         private bool MonsterRepos()
         {
             if (IsReflectorId(Card.Id))
-                return Card.IsDefense();
+                return Card.IsDefense() && (IsLiveReflector(Card) ||
+                    Bot.Hand.Any(c => c.HasType(CardType.Equip)));
             if (Card.Id == CardId.Sanaki)
                 return Card.IsAttack() && Enemy.GetMonsters().Any();
             return DefaultMonsterRepos();
