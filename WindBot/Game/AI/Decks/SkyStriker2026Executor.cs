@@ -39,9 +39,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
             AddExecutor(ExecutorType.Activate, CardId.DrollLockBird, Droll);
             AddExecutor(ExecutorType.Activate, CardId.Crossout, Crossout);
-            AddExecutor(ExecutorType.Activate, CardId.Crown, Crown);
             AddExecutor(ExecutorType.Activate, CardId.Droplet, Droplet);
             AddExecutor(ExecutorType.Activate, CardId.WidowAnchor, Anchor);
+            AddExecutor(ExecutorType.Activate, CardId.Crown, Crown);
             AddExecutor(ExecutorType.Activate, CardId.Amatsu, Amatsu);
             AddExecutor(ExecutorType.Activate, CardId.Fallen, Fallen);
             AddExecutor(ExecutorType.Activate, CardId.Ecclesia, Ecclesia);
@@ -207,7 +207,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main1 || Duel.Turn <= 1) return false;
             if ((Has(CardId.Raye) || Bot.HasInMonstersZone(CardId.Raye)) && RayeDamage() >= Enemy.LifePoints) return true;
-            if (Open && LinkageDamage() >= Enemy.LifePoints) return true;
+            if (Open && LinkageDamage() >= Enemy.LifePoints &&
+                (Bot.GetMonstersInExtraZone().Count > 0 || Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) ||
+                 !Has(CardId.Engage) && !Has(CardId.Rota) && Bot.Hand.Any(c => c.IsSpell() && !c.IsCode(CardId.Linkage) && CostValue(c) < 100))) return true;
             return Bot.GetMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints &&
                 Enemy.GetMonsterCount() == 0;
         }
@@ -250,15 +252,16 @@ namespace WindBot.Game.AI.Decks
         private bool Rota()
         {
             if (!Main || !Quiet || Has(CardId.Raye) || Bot.HasInMonstersZone(CardId.Raye)) return false;
-            if (ImmediateRoute()) return false;
+            if (ImmediateRoute() || !Bot.HasInDeck(CardId.Raye, CardId.Roze)) return false;
             AI.SelectCard(CardId.Raye, CardId.Roze);
-            return Bot.HasInDeck(CardId.Raye) || Bot.HasInDeck(CardId.Roze);
+            return true;
         }
 
         private bool Engage()
         {
             if (!Main || !Quiet || !Open || !DefaultCheckWhetherBotCanSearch()) return false;
-            if (Main1 && ImmediateRoute() && Spells < 3 && Enemy.GetMonsterCount() == 0) return false;
+            if (Main1 && ImmediateRoute() && Spells < 3 && Enemy.GetMonsterCount() == 0 &&
+                (Has(CardId.Raye) || Bot.HasInMonstersZone(CardId.Raye) || !Bot.HasInDeck(CardId.Raye))) return false;
             return true;
         }
 
@@ -291,7 +294,7 @@ namespace WindBot.Game.AI.Decks
         private bool SetDefense()
         {
             if (!Main || !Quiet || !Card.HasType(CardType.QuickPlay)) return false;
-            if (Main1 && Duel.Turn > 1) return false;
+            if (Main1 && Duel.Turn > 1 && (Bot.GetMonsterCount() > 0 || ImmediateRoute())) return false;
             return Card.IsCode(CardId.Lemnisgate, CardId.WidowAnchor, CardId.Linkage, CardId.Droplet,
                 CardId.Crown, CardId.Fallen, CardId.Crossout) &&
                 !(Duel.Turn == 1 && Card.IsCode(CardId.Linkage) && Bot.HasInMonstersZone(CardId.Shizuku) && Ready(CardId.Zero));
@@ -399,7 +402,8 @@ namespace WindBot.Game.AI.Decks
         private bool Roze()
         {
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
-            if (Card.Location == CardLocation.Grave) return !Own || !Open || !LiveLinkage;
+            if (Card.Location == CardLocation.Grave) return !Own || !LiveLinkage ||
+                Battle && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= 1500;
             // A hand Roze is not needed for the Raye OTK and blocks all Striker spells.
             if (Card.Location != CardLocation.Hand) return false;
             if (Battle && Quiet && Enemy.GetMonsterCount() == 0)
@@ -463,7 +467,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard c = EnemyChain;
             // Crown also prevents attack and destruction; never use it as a generic board breaker.
             return Threat(c) && c.Location == CardLocation.MonsterZone && !crownProtected.Contains(c) &&
-                (!Own || !ImmediateRoute());
+                (!Own || !ImmediateRoute() || Bot.GetMonsters().Any(Threatened));
         }
         private bool Anchor()
         {
@@ -590,7 +594,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Raye && hint == HintMsg.SpSummon)
                 return ById(cards, new[] { tagTarget, CardId.Zero, CardId.Hayate, CardId.Kagari, CardId.Shizuku, CardId.Amatsu }, min, max);
-            if (id == CardId.Zero && hint == HintMsg.SpSummon)
+            if (id == CardId.Zero && (hint == HintMsg.SpSummon || hint == HintMsg.Select) &&
+                cards.All(c => c.IsCode(CardId.Raye, CardId.Roze)))
             {
                 List<ClientCard> pair = new List<ClientCard>();
                 ClientCard r = cards.FirstOrDefault(c => c.IsCode(CardId.Raye) && c.Location == CardLocation.Grave) ?? cards.FirstOrDefault(c => c.IsCode(CardId.Raye));
