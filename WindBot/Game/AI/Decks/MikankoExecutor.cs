@@ -894,6 +894,25 @@ namespace WindBot.Game.AI.Decks
                     return 0;
                 case CardId.FireDance:
                     reason = "revive/summon a Mikanko and optionally create a disabled battle target";
+                    // An equipped Hu-Li is not a reason to stop if Fire Dance
+                    // supplies the second material for an empty-board Sword OTK.
+                    if (!drawTax && !_extraDeckLocked && OwnBattleWindow() &&
+                        Enemy.GetMonsterCount() == 0 && FreeSpellSlots() >= 1 &&
+                        !Bot.HasInMonstersZone(CardId.Uzuhime) &&
+                        Bot.ExtraDeck.Any(c => c.Id == CardId.Uzuhime) &&
+                        (Bot.HasInHand(CardId.DoubleEdgedSword) ||
+                         Bot.HasInDeck(CardId.DoubleEdgedSword) ||
+                         Bot.Graveyard.Any(c => c.Id == CardId.DoubleEdgedSword)) &&
+                        Bot.GetMonsters().Any(c => c.IsFaceup() && c.Level == 3 &&
+                            c.HasSetcode(MikankoSetcode) && c.Id != CardId.HuLi &&
+                            !(c.Id == CardId.Nini && c.EquipCards.Count > 0) &&
+                            !c.EquipCards.Any(e => e.Id == CardId.Ring)) &&
+                        Bot.Hand.Concat(Bot.Graveyard).Any(c =>
+                            c.Id == CardId.HaRe || c.Id == CardId.Sanaki || c.Id == CardId.Nini))
+                    {
+                        reason = "Fire Dance supplies missing Uzuhime material for direct Sword lethal";
+                        return 11500;
+                    }
                     return !drawTax && OwnMikankoInHandOrGrave() &&
                         (!HasReflector() || !Bot.HasInMonstersZone(CardId.HuLi) ||
                         (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
@@ -1838,7 +1857,8 @@ namespace WindBot.Game.AI.Decks
             if (hidden != null && safeScout != null) return AI.Attack(safeScout, hidden);
             if (defenders.Count == 0)
             {
-                ClientCard direct = attackers.Where(c => c.CanDirectAttack && c.Attack > 0)
+                ClientCard direct = attackers.Where(c => c.CanDirectAttack && c.Attack > 0 &&
+                    (!HasLiveSword(c) || IsLiveReflector(c) || c.Attack < Bot.LifePoints))
                     .OrderByDescending(DirectHit).ThenByDescending(DirectAttackCount).FirstOrDefault();
                 if (direct != null)
                 {
