@@ -950,7 +950,9 @@ namespace WindBot.Game.AI.Decks
                 if (c.IsFacedown()) return Main1 ? 25 : 0;
                 if (LiveDisruptor(c)) return 90;
                 if (c.IsMonsterInvincible() || c.IsMonsterDangerous()) return 85;
-                if (Power(c) >= AvailableBattlePower()) return 65;
+                int power = AvailableBattlePower();
+                if (power > 0 && Power(c) >= power) return 65;
+                if (!Own && c.Attack >= Bot.LifePoints) return 65;
                 return 10;
             }
             // Unknown backrow is relevant only before our attacks, not as
@@ -1057,6 +1059,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool Fallen()
         {
+            if (fallenSpent || DefaultCheckWhetherCardIsNegated(Card)) return false;
             if (!Quiet && EnemyChain == null) return false; // never add blind CL3 to our own disruption
             if (!Main1 && EnemyChain == null && Own) return false;
             // Don't destroy a spent search spell (e.g. Tenki) in Draw/Standby
@@ -1070,7 +1073,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
             if (Own && ImmediateRoute()) return false;
-            if (Own && Quiet && !RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
+            if (Quiet && !RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen: no urgent blocker; preserve disruption");
                 return false;
