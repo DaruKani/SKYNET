@@ -231,6 +231,71 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(61257789, 1, CardLocation.MonsterZone);
             return f.Handler("Crown", f.Add(98829635, 0, CardLocation.SpellZone));
         });
+        Check("Fallen holds against a resolving normal draw spell", "V2 Assault Teleport chain; equivalent public normal spell type", "False", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            f.Chain(f.Add(70368879, 1, CardLocation.SpellZone), 0);
+            return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.SpellZone));
+        });
+        Check("Fallen retains destruction of persistent Field Spell", "V2 Turn 2 Dragon Ravine", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Add(62265044, 1, CardLocation.SpellZone, 5);
+            return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.Hand));
+        });
+        Check("Lemnisgate declines optional bounce of resolving draw spell", "V2 Shizuku self-bounce", "False", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            f.Chain(f.Add(70368879, 1, CardLocation.SpellZone), 0);
+            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone), 0);
+            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
+        });
+        Check("Lemnisgate declines target already covered by Fallen", "No redundant removal", "False", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            var enemy = f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Chain(f.Add(30271097, 0, CardLocation.SpellZone), 0, enemy);
+            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone, 1), 0);
+            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
+        });
+        Check("Lemnisgate still accepts useful opposing monster bounce", "Positive control", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone), 0);
+            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
+        });
+        Check("Legal Droll offer after opponent effect draw", "V2 Assault Teleport draw two", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            return f.Handler("Droll", f.Add(94145021, 0, CardLocation.Hand));
+        });
+        Check("Linkage escapes Zero into Kagari before Hayate", "V2 second Dimensional Prison", "63288573", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Add(63288573, 0, CardLocation.Extra);
+            f.Add(8491308, 0, CardLocation.Extra);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Chain(f.Add(70342110, 1, CardLocation.SpellZone), 0, zero);
+            if (!f.Handler("Linkage", f.Add(9726840, 0, CardLocation.Hand))) return 0;
+            return typeof(SkyStriker2026Executor).GetField("linkageTarget", Flags).GetValue(f.Bot);
+        });
+        Check("Upstart waits for available Kagari recovery", "V2 Turn 2 Main2", "False", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Add(8491308, 0, CardLocation.MonsterZone, 5);
+            f.Add(63288573, 0, CardLocation.Extra);
+            f.Add(63166095, 0, CardLocation.Grave);
+            return f.Handler("DrawUpstart", f.Add(70368879, 0, CardLocation.Hand));
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
