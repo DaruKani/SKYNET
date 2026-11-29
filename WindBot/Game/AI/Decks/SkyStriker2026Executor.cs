@@ -37,7 +37,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v7.1 (board breaker choice)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v8 (threat and resource timing)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -209,7 +209,7 @@ namespace WindBot.Game.AI.Decks
             List<ClientCard> enemies = Enemy.GetMonsters();
             if (enemies.Count == 0) return attack;
             if (enemies.Count != 1 || !enemies[0].IsFaceup() || crownProtected.Contains(enemies[0]) ||
-                Power(enemies[0]) >= attack) return -1;
+                !SafeBattleRemoval(enemies[0], attack)) return -1;
             return enemies[0].IsAttack() ? attack - Power(enemies[0]) : 0;
         }
 
@@ -304,7 +304,7 @@ namespace WindBot.Game.AI.Decks
             { Trace("Linkage -> Kagari -> Zero -> Raye/Roze -> final Link"); return true; }
             if (ace != null && IsAceLink(ace) && ace.IsAttack() &&
                 (ace.IsCode(CardId.Hayate) || Enemy.GetMonsterCount() == 0 ||
-                 Enemy.GetMonsters().Any(c => c.IsFaceup() && Power(c) < ace.Attack || c.IsFacedown() && CanProbeSetMonster(ace))))
+                 Enemy.GetMonsters().Any(c => SafeBattleRemoval(c, ace.Attack) || c.IsFacedown() && CanProbeSetMonster(ace))))
             { Trace("attack before converting existing Ace"); return true; }
             if (ace != null && ace.IsCode(CardId.Roze) && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= ace.Attack)
                 return true;
@@ -850,7 +850,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard BestEnemy(IEnumerable<ClientCard> cards)
         {
             return cards.Where(c => c.Controller == 1 && !crownProtected.Contains(c))
-                .OrderByDescending(c => c == EnemyChain).ThenByDescending(c => c.IsMonster() && c.IsFaceup() && !c.IsDisabled())
+                .OrderByDescending(RemovalPriority).ThenByDescending(c => c.IsMonster() && c.IsFaceup() && !c.IsDisabled())
                 .ThenByDescending(c => c.IsMonster() ? Power(c) : 1800).FirstOrDefault();
         }
         private bool Crown()
@@ -911,6 +911,61 @@ namespace WindBot.Game.AI.Decks
         // Choose removal before paying for temporary suppression when a single
         // face-up blocker can be removed by an available Fallen. This is a
         // preference, not a claim that every unknown monster is destructible.
+        // Distinguish a live disruptive effect from a monster merely having
+        // EFFECT type. Use the shared public-card classifications first.
+        private bool LiveDisruptor(ClientCard c)
+        {
+            return Threat(c) && (c.IsFloodgate() || c.IsMonsterShouldBeDisabledBeforeItUseEffect() ||
+                c.IsCode(50954680, 61257789, 44508094)); // Crystal Wing, Assault Mode, Stardust
+        }
+
+        private bool SafeBattleRemoval(ClientCard c, int attack)
+        {
+            return c != null && c.IsFaceup() && !crownProtected.Contains(c) &&
+                !c.IsMonsterInvincible() && !c.IsMonsterDangerous() && Power(c) < attack;
+        }
+
+        private int AvailableBattlePower()
+        {
+            int power = Bot.GetMonsters().Where(c => c.IsAttack() && (!Battle || !c.Attacked))
+                .Select(c => Math.Max(0, c.Attack)).DefaultIfEmpty(0).Max();
+            if (Main1 && (StarterInHand() || Ace != null))
+            {
+                if (Ready(CardId.Kagari)) power = Math.Max(power, KagariBaseDamage());
+                if (Ready(CardId.Zero)) power = Math.Max(power, 2000);
+                if (LiveLinkage && (Bot.HasInGraveyard(CardId.Raye) || Has(CardId.Raye) ||
+                    Bot.HasInMonstersZone(CardId.Raye)))
+                    power = Math.Max(power, Ready(CardId.Zero) ? 3000 : 2500);
+            }
+            return power;
+        }
+
+        private int RemovalPriority(ClientCard c)
+        {
+            if (c == null || c.Controller != 1 || crownProtected.Contains(c)) return 0;
+            if (c == EnemyChain && (c.IsMonster() || PersistentSpellTrap(c))) return 100;
+            if (c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()) return 95;
+            if (c.IsMonster())
+            {
+                if (c.IsFacedown()) return Main1 ? 25 : 0;
+                if (LiveDisruptor(c)) return 90;
+                if (c.IsMonsterInvincible() || c.IsMonsterDangerous()) return 85;
+                if (Power(c) >= AvailableBattlePower()) return 65;
+                return 10;
+            }
+            // Unknown backrow is relevant only before our attacks, not as
+            // free tempo on Main2. A spent persistent card can wait for its effect.
+            return c.IsFacedown() ? (Main1 ? 20 : 0) : 15;
+        }
+
+        private bool NeedsProactiveSuppression(ClientCard c)
+        {
+            if (!Threat(c) || crownProtected.Contains(c)) return false;
+            if (LiveDisruptor(c) || c.IsMonsterInvincible() || c.IsMonsterDangerous()) return true;
+            int power = AvailableBattlePower();
+            return power > 0 && Power(c) >= power && c.IsAttack() && c.Attack / 2 < power;
+        }
+
         private bool PreferFallenRemoval()
         {
             if (!Main1 || !Quiet || fallenSpent ||
@@ -920,6 +975,7 @@ namespace WindBot.Game.AI.Decks
             var enemies = Enemy.GetMonsters();
             if (enemies.Count != 1 || !UsefulRemoval(enemies[0], false)) return false;
             var blocker = enemies[0];
+            if (RemovalPriority(blocker) < 65 || blocker.IsShouldNotBeTarget() || blocker.IsShouldNotBeSpellTrapTarget()) return false;
             // Preserve the option to suppress a known live omni-negate before
             // removal if a monster cost can actually block its response.
             if (KnownLiveTributeNegate() && Bot.Hand
@@ -941,8 +997,14 @@ namespace WindBot.Game.AI.Decks
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Droplet: prefer one-card Fallen removal");
                 return false;
             }
-            return Main1 && Quiet && !ImmediateRoute() &&
-                Enemy.GetMonsters().Any(c => Threat(c) && c.Attack > 1500 && c.Attack <= 4000);
+            if (!Main1 || !Quiet || ImmediateRoute()) return false;
+            // Don't halve a monster just because its ATK exceeds Raye's.
+            // If a normal engine development can beat it, save the interaction.
+            var problem = Enemy.GetMonsters().Where(NeedsProactiveSuppression)
+                .OrderByDescending(RemovalPriority).FirstOrDefault();
+            if (problem == null) return false;
+            pendingDropletTarget = problem;
+            return true;
         }
 
         // Ordinary Spells/Traps resolve even if destroyed or bounced; do not
@@ -978,9 +1040,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (c == null || c.Controller != 1 || crownProtected.Contains(c) || AlreadyCovered(c)) return false;
             if (c.Location == CardLocation.MonsterZone)
-                return c.IsFaceup() || Own && bounce;
+                return (c.IsFaceup() || Own && bounce) &&
+                    (bounce || !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget());
             if (c.Location != CardLocation.SpellZone) return false;
-            if (c.IsFacedown()) return Own && bounce;
+            if (c.IsFacedown()) return Main1 && bounce;
             if (!PersistentSpellTrap(c)) return false;
             // Returning a Field Spell on its controller's turn lets them replay it.
             if (bounce && !Own && c.HasType(CardType.Field)) return false;
@@ -1006,7 +1069,13 @@ namespace WindBot.Game.AI.Decks
                 if (EnemyChain != null) Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen has no useful destruction target");
                 return false;
             }
-            return !Own || !ImmediateRoute();
+            if (Own && ImmediateRoute()) return false;
+            if (Own && Quiet && !RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
+            {
+                Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen: no urgent blocker; preserve disruption");
+                return false;
+            }
+            return true;
         }
         private bool Ecclesia() { return Main && Quiet && Card.Location == CardLocation.Grave && Enemy.GetFieldCount() > 0; }
         private bool Albion() { return Card.Location == CardLocation.Grave && Duel.Phase == DuelPhase.End; }
@@ -1026,11 +1095,23 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
                 return !Own && Bot.GetMonsters().Any(c => IsAce(c) && !c.IsCode(CardId.Zero)) &&
                     (Ready(CardId.Zeke) || Ready(CardId.Amatsu) || Ready(CardId.Kagari));
-            if (Own && (!Main || ImmediateRoute() || Battle)) return false;
+            // Main2 bounce of a replayable card is normally a resource loss.
+            // Keep Lemnisgate set for an actual opposing play. Its GY effect
+            // is handled separately above.
+            if (Own && (!Main1 || ImmediateRoute())) return false;
             if (!Quiet && EnemyChain == null) return false;
             if (Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Kagari, CardId.Zero)))
                 return false;
-            int usefulTargets = RemovalTargets(true).Count;
+            var targets = RemovalTargets(true).Where(c => RemovalPriority(c) >= 65).ToList();
+            // A pre-battle set card is worth bouncing only when the resulting
+            // known direct route can finish; do not recycle just to clear space.
+            if (Own && Main1 && targets.Count == 0)
+            {
+                var potential = FinishAfterRecycle(2);
+                if (potential != null && potential.Damage >= Enemy.LifePoints)
+                    targets = RemovalTargets(true).Where(c => c.IsFacedown()).ToList();
+            }
+            int usefulTargets = targets.Count;
             // Do not activate merely to recycle when the only removal target is transient
             // or already covered by an earlier chain link.
             if (usefulTargets == 0)
@@ -1200,8 +1281,8 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.ToGrave) return ById(cards, new[] { CardId.Albion, CardId.Ecclesia }, min, max);
                 if (hint == HintMsg.SpSummon) return Pick(cards, cards.OrderByDescending(c => c.Controller == 0 && c.IsCode(CardId.Raye)).ThenByDescending(c => c.Attack), min, max);
                 if (hint == HintMsg.Destroy)
-                    return Pick(cards, cards.Where(c => UsefulRemoval(c, false)).OrderByDescending(c => c == EnemyChain)
-                        .ThenByDescending(c => c.IsMonster()).ThenByDescending(Power), min, max);
+                    return Pick(cards, cards.Where(c => UsefulRemoval(c, false)).OrderByDescending(RemovalPriority)
+                        .ThenByDescending(Power), min, max);
             }
             if (id == CardId.Albion) return ById(cards, new[] { CardId.Fallen }, min, max);
             if (id == CardId.Lemnisgate)
@@ -1242,7 +1323,7 @@ namespace WindBot.Game.AI.Decks
             {
                 var useful = cards.Where(c => UsefulRemoval(c, true)).ToList();
                 if (useful.Count >= min)
-                    return Pick(cards, useful.OrderByDescending(c => c.IsMonster()).ThenByDescending(Power), min, max, useful.Count);
+                    return Pick(cards, useful.OrderByDescending(RemovalPriority).ThenByDescending(Power), min, max, Math.Min(useful.Count, Math.Max(1, recyclePairs * 2 / 3)));
                 // The bounce is optional; OnSelectYesNo declines before this prompt if
                 // no useful enemy target remains. Do not fall through to generic self-bounce.
                 if (cancelable || min == 0) return new List<ClientCard>();
@@ -1377,7 +1458,7 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
-            ClientCard target = defenders.Where(c => c.IsFaceup() && !crownProtected.Contains(c) && Power(c) < attacker.Attack)
+            ClientCard target = defenders.Where(c => SafeBattleRemoval(c, attacker.Attack))
                 .OrderBy(c => c.IsAttack() ? 0 : 1).ThenBy(Power).FirstOrDefault();
             if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack &&
                 (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1)) return AI.Attack(attacker, null);
