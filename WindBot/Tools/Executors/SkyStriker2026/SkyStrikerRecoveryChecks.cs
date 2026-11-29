@@ -409,6 +409,64 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.NegatedChainIndexList.Add(2);
             return Call(f.Bot, "AlreadyCovered", enemy);
         });
+        Check("Raye selects Kagari exact lethal rather than Hayate", "V4 00:08:23; 2100 LP, six GY spells, Zero already spent", "63288573", () =>
+        {
+            var f = Otk();
+            f.Duel.Turn = 4;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 2100;
+            foreach (int id in new[] { 20508881, 70368879, 30271097, 30271097, 34433770, 63166095 })
+                f.Add(id, 0, CardLocation.Grave);
+            var raye = f.Add(26077387, 0, CardLocation.MonsterZone);
+            var roze = f.Add(37351133, 0, CardLocation.MonsterZone, 1);
+            raye.Attacked = roze.Attacked = true;
+            f.Add(9726840, 0, CardLocation.Hand);
+            typeof(SkyStriker2026Executor).GetField("zeroSpent", Flags).SetValue(f.Bot, true);
+            var summoned = (HashSet<int>)typeof(SkyStriker2026Executor).GetField("summonedLinks", Flags).GetValue(f.Bot);
+            summoned.Add(76072561);
+            if (!f.Handler("Raye", raye)) return 0;
+            return typeof(SkyStriker2026Executor).GetField("tagTarget", Flags).GetValue(f.Bot);
+        });
+        Check("Kagari keeps exact 2100 ATK instead of recovering a Spell", "V4 missed lethal by 600", "False", () =>
+        {
+            var f = new Fixture(4, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 2100;
+            var kagari = f.Add(63288573, 0, CardLocation.MonsterZone, 5);
+            Set(kagari, "Attack", 2100);
+            return f.Handler("Kagari", kagari);
+        });
+        Check("Kagari may recover when 100 ATK loss still leaves lethal", "Positive control", "True", () =>
+        {
+            var f = new Fixture(4, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 2000;
+            var kagari = f.Add(63288573, 0, CardLocation.MonsterZone, 5);
+            Set(kagari, "Attack", 2100);
+            return f.Handler("Kagari", kagari);
+        });
+        Check("Hornet Drones is a starter", "V4 opening hand", "True", () =>
+        {
+            var f = Otk();
+            f.Add(52340444, 0, CardLocation.Hand);
+            return Call(f.Bot, "StarterInHand");
+        });
+        Check("Do not Upstart before converting token into Kagari", "V4 healed enemy before recovery", "False", () =>
+        {
+            var f = Otk();
+            f.Add(52340445, 0, CardLocation.MonsterZone);
+            f.Add(52340444, 0, CardLocation.Grave);
+            return f.Handler("DrawUpstart", f.Add(70368879, 0, CardLocation.Hand));
+        });
+        Check("Kagari prefers Drones over Widow Anchor if no other engine spell", "V4 recovery instead of a dead end", "52340444", () =>
+        {
+            var f = Otk();
+            f.Add(63288573, 0, CardLocation.MonsterZone, 5);
+            var drones = f.Add(52340444, 0, CardLocation.Grave);
+            var anchor = f.Add(98338152, 0, CardLocation.Grave);
+            var order = (List<int>)Call(f.Bot, "SearchOrder", false, true, false);
+            return order.IndexOf(drones.Id) < order.IndexOf(anchor.Id) ? drones.Id : anchor.Id;
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
