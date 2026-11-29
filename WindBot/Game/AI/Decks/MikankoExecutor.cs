@@ -444,9 +444,11 @@ namespace WindBot.Game.AI.Decks
             {
                 bool battle = effect == 2 || (effect < 0 &&
                     (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2));
-                accept = battle ? Enemy.GetMonsters().Any(c => c.IsFaceup() &&
-                    ReflectedDamage(Card, c) > 0) : !Used(CardId.Uzuhime, 0);
-                reason = battle ? "detach only for profitable reflected damage" : "Xyz summon equip search";
+                accept = battle ? Duel.Player == 0 && Card.Overlays.Count > 0 &&
+                    (Enemy.GetMonsterCount() == 0 && DirectHit(Card) > 0 ||
+                     Enemy.GetMonsters().Any(c => c.IsFaceup() && ReflectedDamage(Card, c) > 0))
+                    : !Used(CardId.Uzuhime, 0);
+                reason = battle ? "detach for profitable direct or reflected follow-up attack" : "Xyz summon equip search";
             }
             else if (Card.Id == CardId.Mayowashidori && Card.Location == CardLocation.SpellZone &&
                 Card.IsFaceup() && Card.EquipTarget != null &&
@@ -582,7 +584,8 @@ namespace WindBot.Game.AI.Decks
                              PreferredEquipId(Bot.Graveyard.Where(c => c.IsSpell() && c.HasType(CardType.Equip))) == CardId.DoubleEdgedSword)))
                         return false;
                 }
-                Logger.DebugWriteLine("[Mikanko] enter Battle: conservative reflected damage=" +
+                Logger.DebugWriteLine("[Mikanko] enter Battle: projected " +
+                    (Enemy.GetMonsterCount() == 0 ? "direct" : "reflected") + " damage=" +
                     damage + " enemyLP=" + Enemy.LifePoints +
                     "; recompute from actual attack offers after every battle");
                 return true;
@@ -916,6 +919,13 @@ namespace WindBot.Game.AI.Decks
                         EstimatedReflectionDamage() < Enemy.LifePoints &&
                         (enemyMonsters > 1 || Enemy.GetMonsters().Any(c => c.IsFloodgate() || c.IsMonsterDangerous())) ? 9500 : 0;
                 case CardId.DoubleEdgedSword:
+                    if (OwnBattleWindow() && BestDirectSwordGain() > 0)
+                    {
+                        bool lethalDirect = DirectDamage() + BestDirectSwordGain() >= Enemy.LifePoints;
+                        reason = lethalDirect ? "Sword on own Mikanko: direct lethal" :
+                            "Sword on own Mikanko: meaningful direct pressure";
+                        return lethalDirect ? 14000 : 10400;
+                    }
                     if (reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
                         Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase)
                     {
@@ -930,6 +940,9 @@ namespace WindBot.Game.AI.Decks
                         "recover an Equip Spell sent to GY" : "equip the best legal card directly from the Deck";
                     return card.Location == CardLocation.Grave ? 5800 :
                         (reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
+                         Bot.HasInDeck(CardId.DoubleEdgedSword) &&
+                         !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ? 11900 :
+                         OwnBattleWindow() && BestDirectSwordGain() > 0 &&
                          Bot.HasInDeck(CardId.DoubleEdgedSword) &&
                          !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ? 11900 :
                          reflector && enemyMonsters > 0 ? 9000 : 6500);
@@ -1070,10 +1083,57 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetSpells().Any(c => c.IsFaceup() && c.IsFloodgate());
         }
 
+        private bool OwnBattleWindow()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase;
+        }
+
+        private bool HasLiveSword(ClientCard card)
+        {
+            return card != null && card.EquipCards.Any(e =>
+                e.Id == CardId.DoubleEdgedSword && !e.IsDisabled());
+        }
+
+        private int DirectHit(ClientCard attacker)
+        {
+            if (attacker == null || !attacker.IsFaceup() || !attacker.IsAttack()) return 0;
+            return Math.Max(0, attacker.Attack) *
+                (HasLiveSword(attacker) && IsLiveReflector(attacker) ? 2 : 1);
+        }
+
+        private int DirectAttackCount(ClientCard attacker)
+        {
+            return attacker.Id == CardId.Uzuhime && IsLiveReflector(attacker) ?
+                1 + attacker.Overlays.Count : 1;
+        }
+
         private int DirectDamage()
         {
             return Bot.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack())
-                .Sum(c => Math.Max(0, c.Attack));
+                .Sum(c => DirectHit(c) * DirectAttackCount(c));
+        }
+
+        // Forecast direct damage on an empty monster zone. Actual attacks and
+        // extra attacks must still be offered by the engine.
+        private bool CanReceiveDirectSword(ClientCard c)
+        {
+            return c != null && c.Controller == 0 && c.IsFaceup() && c.IsAttack() &&
+                !c.IsDisabled() && IsReflectorId(c.Id);
+        }
+
+        private int SwordDirectGain(ClientCard c)
+        {
+            if (!CanReceiveDirectSword(c) || HasLiveSword(c)) return 0;
+            int hits = c.Id == CardId.Uzuhime ? 1 + c.Overlays.Count : 1;
+            return 2 * (Math.Max(0, c.Attack) + 2000) * hits - DirectHit(c) * DirectAttackCount(c);
+        }
+
+        private int BestDirectSwordGain()
+        {
+            if (Enemy.GetMonsterCount() != 0 || FreeSpellSlots() == 0 ||
+                Bot.GetSpells().Any(c => c.Id == CardId.DoubleEdgedSword && c.IsFaceup())) return 0;
+            return Bot.GetMonsters().Select(SwordDirectGain).DefaultIfEmpty(0).Max();
         }
 
         private bool CanBuildUzuhime()
@@ -1130,7 +1190,7 @@ namespace WindBot.Game.AI.Decks
             var spare = SpareLinkBodies();
             bool battle = Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
                 Duel.MainPhase.CanBattlePhase;
-            bool lethal = enemyMonsters > 0 && EstimatedReflectionDamage() >= Enemy.LifePoints;
+            bool lethal = (enemyMonsters > 0 ? EstimatedReflectionDamage() : DirectDamage()) >= Enemy.LifePoints;
             bool pressure = enemyMonsters == 0 && battle;
             bool urgent = CriticalEnemyBoard();
             switch (card.Id)
@@ -1779,8 +1839,13 @@ namespace WindBot.Game.AI.Decks
             if (defenders.Count == 0)
             {
                 ClientCard direct = attackers.Where(c => c.CanDirectAttack && c.Attack > 0)
-                    .OrderByDescending(c => c.Attack).FirstOrDefault();
-                if (direct != null) return AI.Attack(direct, null);
+                    .OrderByDescending(DirectHit).ThenByDescending(DirectAttackCount).FirstOrDefault();
+                if (direct != null)
+                {
+                    Logger.DebugWriteLine("[Mikanko] direct attack damage=" + DirectHit(direct) +
+                        " attacker=" + direct.Id);
+                    return AI.Attack(direct, null);
+                }
                 // Returning null lets GameAI attack with a 0-ATK monster by default.
                 if (Duel.BattlePhase != null && Duel.BattlePhase.CanMainPhaseTwo) return AI.ToMainPhase2();
                 if (Duel.BattlePhase != null && Duel.BattlePhase.CanEndPhase) return AI.ToEndPhase();
@@ -1836,6 +1901,10 @@ namespace WindBot.Game.AI.Decks
                 c.Id == CardId.ReflectionRondo && Duel.Player == 1 && HasReflector() &&
                     Enemy.GetMonsters().Any(x => x.IsFaceup()) ? 1800 :
                 c.Id == CardId.Ring && Duel.Player == 1 && Bot.GetMonsters().Any(x => x.EquipCards.Count > 0) ? 1700 :
+                c.Id == CardId.DoubleEdgedSword && OwnBattleWindow() &&
+                    !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
+                    BestDirectSwordGain() > 0 &&
+                    DirectDamage() + BestDirectSwordGain() >= Enemy.LifePoints ? 3000 :
                 c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 && HasReflector() &&
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
                     Enemy.GetMonsters().Any(x => x.IsFaceup() && x.IsAttack()) &&
@@ -1939,6 +2008,10 @@ namespace WindBot.Game.AI.Decks
             IEnumerable<ClientCard> own = cards.Where(c => c.Controller == 0 && c.IsFaceup());
             if (equipId == CardId.DoubleEdgedSword)
             {
+                if (Enemy.GetMonsterCount() == 0 && OwnBattleWindow() &&
+                    own.Any(CanReceiveDirectSword))
+                    return own.OrderByDescending(SwordDirectGain)
+                        .ThenByDescending(c => c.Id == CardId.Uzuhime).Concat(enemies);
                 if (!HasReflector() && own.Any(c => NeedsEquipTrigger(c) && c.EquipCards.Count == 0))
                     return own.OrderByDescending(c => NeedsEquipTrigger(c) && c.EquipCards.Count == 0)
                         .ThenByDescending(c => c.Id == CardId.Nini)
@@ -2030,7 +2103,8 @@ namespace WindBot.Game.AI.Decks
             // Ohime equips only; it does not resolve Fire Dance's revival.
             var useful = cards.Where(c => FreeSpellSlots() > 0 &&
                 (c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 &&
-                    Enemy.GetMonsters().Any(e => e.IsFaceup() && e.IsAttack()) && HasReflector() ||
+                    (OwnBattleWindow() && BestDirectSwordGain() > 0 ||
+                     Enemy.GetMonsters().Any(e => e.IsFaceup() && e.IsAttack()) && HasReflector()) ||
                  c.Id == CardId.ReflectionRondo && Duel.Player == 1 &&
                     Enemy.GetMonsters().Any(e => e.IsFaceup()) && HasReflector() ||
                  c.Id == CardId.Ring && !Bot.HasInHandOrInSpellZone(CardId.Ring) &&
@@ -2051,8 +2125,9 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player == 1 && Bot.GetMonsters().Any(c => c.EquipCards.Count > 0) &&
                 Bot.HasInDeck(CardId.Ring) && !Bot.HasInHandOrInSpellZone(CardId.Ring))
                 return CardId.Ring;
-            if (Duel.Player == 0 && HasReflector() &&
-                Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
+            if (Duel.Player == 0 &&
+                (OwnBattleWindow() && BestDirectSwordGain() > 0 ||
+                 HasReflector() && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack())) &&
                 !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) && Bot.HasInDeck(CardId.DoubleEdgedSword))
                 return CardId.DoubleEdgedSword;
             if (Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.WaterArabesque))
