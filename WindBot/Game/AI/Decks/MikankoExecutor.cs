@@ -790,9 +790,17 @@ namespace WindBot.Game.AI.Decks
 
         private List<ClientCard> SpareLinkBodies()
         {
-            return Bot.GetMonsters().Where(c => c.IsFaceup() && !IsProtectedBody(c) &&
-                c.EquipCards.Count == 0 && (c.Id != CardId.Sanaki || Used(CardId.Sanaki, 1)))
-                .OrderBy(MaterialCost).ToList();
+            return Bot.GetMonsters().Where(IsSpareLinkBody).OrderBy(MaterialCost).ToList();
+        }
+
+        private bool IsSpareLinkBody(ClientCard c)
+        {
+            if (c == null || !c.IsFaceup() || IsProtectedBody(c)) return false;
+            if (c.Id == CardId.Sanaki)
+                return Used(CardId.Sanaki, 1) && (c.EquipCards.Count == 0 ||
+                    Enemy.GetMonsterCount() == 0 && ProtectedControl() &&
+                    c.EquipCards.All(e => e.Id == CardId.WaterArabesque));
+            return c.EquipCards.Count == 0;
         }
 
         private bool CriticalEnemyBoard()
@@ -903,8 +911,9 @@ namespace WindBot.Game.AI.Decks
                 if (Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight)) return 12200;
                 if (Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss) &&
                     Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0) return 7100;
-                if (ProtectedControl() && (Duel.Phase == DuelPhase.Main2 || FreeSpellSlots() <= 1))
-                    return 0;
+                if (ProtectedControl() && (Duel.Phase == DuelPhase.Main2 || FreeSpellSlots() <= 1) &&
+                    !(Enemy.GetMonsterCount() == 0 && Duel.Phase == DuelPhase.Main1 &&
+                      SpareLinkBodies().Count >= 1)) return 0;
                 return 7100;
             }
             if (!card.HasSetcode(MikankoSetcode))
@@ -942,8 +951,9 @@ namespace WindBot.Game.AI.Decks
             if (card == null) return 0;
             if (card.Id == CardId.Reboot)
                 return Bot.LifePoints <= 2000 && FreeSpellSlots() >= 2 ? 1400 : 0;
-            if (card.Id == CardId.Spiritwalk || card.Id == CardId.Promise ||
-                card.Id == CardId.Rivalry || card.Id == CardId.CalledBy)
+            if (card.Id == CardId.Spiritwalk || card.Id == CardId.Rivalry)
+                return FreeSpellSlots() >= 2 ? 1850 : 0;
+            if (card.Id == CardId.Promise || card.Id == CardId.CalledBy)
                 return 1700;
             if (card.Id == CardId.GreatCeremony && (Duel.Phase == DuelPhase.Main2 ||
                 Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase) &&
@@ -1281,9 +1291,7 @@ namespace WindBot.Game.AI.Decks
 
         private int LinkMaterialCost(ClientCard card)
         {
-            return MaterialCost(card) + (card.Controller == 0 &&
-                (IsProtectedBody(card) || card.EquipCards.Count > 0 ||
-                    card.Id == CardId.Sanaki && !Used(CardId.Sanaki, 1)) ? 5000 : 0);
+            return MaterialCost(card) + (card.Controller == 0 && !IsSpareLinkBody(card) ? 5000 : 0);
         }
 
         public override int OnSelectOption(IList<int> options)
@@ -1546,8 +1554,11 @@ namespace WindBot.Game.AI.Decks
                 return own.OrderByDescending(c => c.EquipCards.Count > 0)
                     .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
             if (equipId == CardId.Sanaki)
-                return own.OrderByDescending(c => c.Id == CardId.HaRe)
-                    .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies.OrderByDescending(ThreatScore));
+                return own.OrderByDescending(c =>
+                    c.Id == CardId.HuLi && !Used(CardId.HuLi, 0) ? 3 :
+                    c.Id == CardId.HaRe && !Used(CardId.HaRe, 0) ? 2 :
+                    c.Id == CardId.Sanaki && !Used(CardId.Sanaki, 1) ? 1 : 0)
+                    .Concat(enemies.OrderByDescending(ThreatScore));
             return own.OrderByDescending(c => c.Id == CardId.Uzuhime && c.EquipCards.Count == 0)
                 .ThenByDescending(c => c.Id == CardId.HuLi && c.EquipCards.Count == 0)
                 .ThenByDescending(c => c.Id == CardId.HaRe && c.EquipCards.Count == 0)
