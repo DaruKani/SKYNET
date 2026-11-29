@@ -327,6 +327,83 @@ internal static class MikankoChecks
                 MainDeck.Count(id => id == Nadir) == 3 && MainDeck.Count(id => id == Maximus) == 1 &&
                 ExtraDeck.Contains(ArcLight), "New deck package drifted");
         });
+        Run("Do not turn two Uzuhime into Little Knight to remove backrow", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Add(53174748, CardLocation.SpellZone, 1);
+            MainPhaseAction action = f.OfferSpecial(Card(29301450, CardLocation.Extra));
+            Require(action.Action != MainPhaseAction.MainAction.SpSummon,
+                "Two reflectors were sacrificed to make S:P");
+        });
+        Run("Do not convert equipped Hu-Li and Ha-Re into Uzuhime", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            ClientCard hare = f.Add(HaRe, CardLocation.MonsterZone);
+            f.Add(FireDance, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(hare);
+            MainPhaseAction action = f.OfferSpecial(Card(Uzuhime, CardLocation.Extra));
+            Require(action.Action != MainPhaseAction.MainAction.SpSummon,
+                "Hu-Li protection and two equips were sacrificed");
+        });
+        Run("Do not convert equipped Hu-Li and Sanaki to Phoenix for a set card", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.MonsterZone);
+            f.Add(FireDance, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(57736667, CardLocation.SpellZone).SetEquipTarget(sanaki);
+            f.Add(14558127, CardLocation.Hand);
+            f.Add(53174748, CardLocation.SpellZone, 1);
+            MainPhaseAction action = f.OfferSpecial(Card(2857636, CardLocation.Extra));
+            Require(action.Action != MainPhaseAction.MainAction.SpSummon,
+                "Protected board and Ash were sacrificed");
+        });
+        Run("Do not replace an existing Uzuhime with unnecessary second copy", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Add(Sanaki, CardLocation.MonsterZone);
+            f.Add(HaRe, CardLocation.MonsterZone);
+            MainPhaseAction action = f.OfferSpecial(Card(Uzuhime, CardLocation.Extra));
+            Require(action.Action != MainPhaseAction.MainAction.SpSummon, "Redundant Xyz was chosen");
+        });
+        Run("Unknown Sanaki equip trigger is accepted without stale idle planning", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(sanaki);
+            Require(f.AI.OnSelectEffectYn(sanaki, -1), "Sanaki recruit trigger rejected");
+        });
+        Run("Unknown Uzuhime summon trigger is accepted", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(uzu, -1), "Uzuhime search trigger rejected");
+        });
+        Run("Guide Xyz materials preserve Hu-Li when Sanaki and Ha-Re are available", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.MonsterZone);
+            ClientCard hare = f.Add(HaRe, CardLocation.MonsterZone);
+            f.Add(FireDance, CardLocation.SpellZone).SetEquipTarget(huli);
+            IList<ClientCard> materials = f.Executor.OnSelectXyzMaterial(
+                new[] { huli, sanaki, hare }, 2, 2);
+            Require(materials.Count == 2 && !materials.Contains(huli), "Hu-Li selected as material");
+        });
+        Run("Hold 0-ATK Uzuhime instead of attacking directly", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            uzu.CanDirectAttack = true;
+            f.Duel.BattlePhase.CanMainPhaseTwo = true;
+            var action = f.Executor.OnBattle(new[] { uzu }, new ClientCard[0]);
+            Require(action != null && action.Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "Pointless direct attack was not skipped");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -370,7 +447,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v2" },
+            { "format", "mikanko-focused-checks-v3" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
