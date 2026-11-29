@@ -256,8 +256,18 @@ threat scoring, prompt bounds, observed-state replanning and the original
 registration are retained. Some old, unreachable branches for previous deck
 cards remain for compatibility; this is not a new general-purpose policy.
 
-The current candidate has not been compiled, executed against Lua, or measured
-in Arena. New synthetic fixtures target the opening-route card selections and
+The board-preservation revision rejects costly conversions before ranking legal
+actions. Hu-Li, equipped Ni-Ni, Ohime, Uzuhime, live Ring and useful Equip Spells
+are protected from routine Link/Xyz conversions. A second Uzuhime is reserved
+for a newly estimated lethal reflection line. Links are fallback pressure from
+spare bodies, not a replacement for the Mikanko engine. Do not make a zero-ATK
+direct attack just because the Battle Phase offers it. Optional Sanaki and
+Uzuhime triggers with missing descriptions are handled using location and
+phase context. Reflection and direct damage estimates are conditional on
+legal targets, no additional interruption and current observed card state.
+
+The board-preservation revision has not been compiled, executed against Lua,
+or measured in Arena. New synthetic fixtures target the opening-route card selections and
 Nadir choices; they are not evidence of a completed fixed-hand combo.
 Ritual material combinations, opponent-specific interruptions and generic
 Extra Deck decisions still require end-to-end validation.
