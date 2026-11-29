@@ -783,6 +783,63 @@ internal static class MikankoChecks
             IList<ClientCard> chosen = f.Select(HintMsg.SpSummon, 1, 1, handSanaki, graveSanaki);
             Require(chosen[0] == graveSanaki, "Wasted the duplicate from hand");
         });
+        Run("Empty board: Sword on Uzuhime gives 12000 projected direct damage", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 4;
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            uzu.Overlays.Add(Sanaki);
+            uzu.Overlays.Add(HaRe);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
+            MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            Require(f.Score("ScoreActivation", sword, 0, main) > 12000, "Direct lethal not recognized");
+            f.Resolve(sword);
+            IsCard(f.Select(HintMsg.Equip, 1, 1, huli, uzu), Uzuhime);
+            f.Move(sword, CardLocation.SpellZone);
+            sword.SetEquipTarget(uzu);
+            Set(uzu, "Attack", 2000);
+            Require((int)ExecutorClass.GetMethod("DirectDamage", Flags).Invoke(f.Executor, null) == 12000,
+                "Direct Sword damage or attack count incorrect");
+            uzu.Overlays.RemoveAt(0);
+            Require((int)ExecutorClass.GetMethod("DirectDamage", Flags).Invoke(f.Executor, null) == 8000,
+                "Remaining material count not reflected");
+        });
+        Run("Uzuhime accepts repeat direct attack with one material", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 4;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.SpellZone);
+            sword.SetEquipTarget(uzu);
+            Set(uzu, "Attack", 2000);
+            uzu.Overlays.Add(Sanaki);
+            uzu.CanDirectAttack = true;
+            Require(f.AI.OnSelectEffectYn(uzu, Util.GetStringId(Uzuhime, 2)),
+                "Direct repeat attack was rejected on an empty field");
+        });
+        Run("Going first: keep Sword in hand on empty field with Uzuhime", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            uzu.Overlays.Add(Sanaki);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", sword, 0) == 0, "Spent Sword with no battle window");
+        });
+        Run("Blue-Eyes empty board: Fire Dance extends protected Hu-Li into direct OTK", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 2;
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(Sanaki, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(HaRe, CardLocation.Hand);
+            ClientCard fire = f.Add(FireDance, CardLocation.Hand);
+            MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            Require(f.Score("ScoreActivation", fire, Util.GetStringId(FireDance, 0), main) > 0,
+                "Protected board stopped a reachable direct OTK");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -826,7 +883,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v8" },
+            { "format", "mikanko-focused-checks-v9" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
