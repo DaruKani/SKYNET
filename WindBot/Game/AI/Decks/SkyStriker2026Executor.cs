@@ -31,11 +31,12 @@ namespace WindBot.Game.AI.Decks
         private int dropletCount;
         private readonly HashSet<ClientCard> crownProtected = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> setThisTurn = new HashSet<ClientCard>();
-        private ClientCard pendingCrown;
+        private ClientCard pendingCrown, pendingDropletTarget;
+        private bool rayeReviveSpent;
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v3 (chain value and recovery)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v4 (engine preservation)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -134,7 +135,8 @@ namespace WindBot.Game.AI.Decks
             summonedLinks.Clear();
             crownProtected.Clear();
             setThisTurn.Clear();
-            pendingCrown = null;
+            pendingCrown = pendingDropletTarget = null;
+            rayeReviveSpent = false;
             zeroSpent = rayeTagSpent = zeroJustSummoned = enemySearched = linkageLock = shizukuSearchResolved = false;
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
@@ -165,7 +167,11 @@ namespace WindBot.Game.AI.Decks
             // chain link is not this activation. Use the supplied card and location.
             if (player != 0 || card == null) return;
             if (card.IsCode(CardId.Zero)) { zeroSpent = true; zeroJustSummoned = false; }
-            if (card.IsCode(CardId.Raye) && (Duel.LastChainLocation == CardLocation.MonsterZone || tagTarget != 0)) rayeTagSpent = true;
+            if (card.IsCode(CardId.Raye))
+            {
+                if (Duel.LastChainLocation == CardLocation.Grave) rayeReviveSpent = true;
+                else if (Duel.LastChainLocation == CardLocation.MonsterZone || tagTarget != 0) rayeTagSpent = true;
+            }
         }
 
         public override void OnChainSolved(int chainIndex)
@@ -186,7 +192,7 @@ namespace WindBot.Game.AI.Decks
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
             stealAnchor = false;
-            pendingCrown = null;
+            pendingCrown = pendingDropletTarget = null;
         }
 
         // Route evaluation is deliberately optimistic only about an empty / one known
@@ -243,9 +249,32 @@ namespace WindBot.Game.AI.Decks
             Logger.DebugWriteLine("[SkyStriker2026:OTK] " + route + " LP=" + Enemy.LifePoints + " phase=" + Duel.Phase);
         }
 
+        private bool DirectLethal()
+        {
+            return Enemy.GetMonsterCount() == 0 &&
+                Bot.GetMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
+        }
+
+        private bool CanExpandExistingAce()
+        {
+            return Open && Bot.GetMonsterCount() == 1 && Ace != null && IsAceLink(Ace) &&
+                !Ace.IsCode(CardId.Zero) && Ready(CardId.Zero) &&
+                (Has(CardId.Raye) || Has(CardId.Roze)) && !LiveLinkage;
+        }
+
+        private bool CanClearTyphonWithAzalea()
+        {
+            return !linkageLock && Ready(CardId.Azalea) && Bot.GetMonsterCount() == 1 &&
+                Bot.HasInMonstersZone(CardId.Typhon) && (Has(CardId.Raye) || Has(CardId.Roze));
+        }
+
         private bool StartBattle()
         {
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
+            if (DirectLethal()) return true;
+            if (CanExpandExistingAce() || CanClearTyphonWithAzalea()) return false;
+            if (!Open && Bot.GetMonsters().Count(IsAce) >= 2 && Ready(CardId.Zero) &&
+                !Bot.HasInMonstersZone(CardId.Zero)) return false;
             ClientCard ace = Ace;
             if (ace != null && ace.IsCode(CardId.Raye) && RayeDamage() >= Enemy.LifePoints)
             { Trace("Raye -> Zero -> Kagari -> final Link"); return true; }
@@ -266,7 +295,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool NormalAce()
         {
-            if (!Main || Bot.GetMonsterCount() != 0) return false;
+            if (!Main || !Quiet) return false;
+            if (Bot.GetMonsterCount() != 0 &&
+                !CanExpandExistingAce() && !CanClearTyphonWithAzalea()) return false;
             if (Card.IsCode(CardId.Roze) && Has(CardId.Raye)) return false;
             if (Card.IsCode(CardId.Roze) && Main1 && LinkageDamage() >= Enemy.LifePoints &&
                 Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage))) return false;
@@ -304,7 +335,15 @@ namespace WindBot.Game.AI.Decks
             return Main && Quiet && !ImmediateRoute() && DefaultCheckWhetherBotCanDraw() &&
                 Bot.Hand.Any(c => c != Card && c.HasType(CardType.QuickPlay) && CostValue(c) < 80);
         }
-        private bool DrawDesires() { return Main && Quiet && !ImmediateRoute() && !StarterInHand() && Bot.Deck.Count >= 12 && DefaultPotOfDesires(); }
+        private bool DrawDesires()
+        {
+            if (!Main || !Quiet || ImmediateRoute() || StarterInHand() || Bot.Deck.Count < 12) return false;
+            // A working field plus recovery is not a brick; do not banish ten to
+            // chase marginal advantage. Reconsider when the engine is genuinely exhausted.
+            if (Ace != null && (Bot.HasInGraveyard(CardId.Engage) || Has(CardId.Engage) ||
+                CanSplit || Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell))) return false;
+            return DefaultPotOfDesires();
+        }
         private bool DrawUpstart()
         {
             if (!Main || !Quiet || ImmediateRoute() || StarterInHand() || !DefaultCheckWhetherBotCanDraw()) return false;
@@ -333,10 +372,21 @@ namespace WindBot.Game.AI.Decks
         private bool Raye()
         {
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
-            if (Card.Location == CardLocation.Grave) return Bot.GetMonsterCount() == 0 || !Own;
+            if (Card.Location == CardLocation.Grave) return !rayeReviveSpent && (Bot.GetMonsterCount() == 0 || !Own);
             if (Card.Location != CardLocation.MonsterZone || rayeTagSpent) return false;
             int next = 0;
-            if (Threatened(Card))
+            ChainInfo hostile = Duel.CurrentChainInfo.LastOrDefault();
+            if (Battle && Card.IsAttack() && !rayeReviveSpent && hostile != null &&
+                hostile.ActivatePlayer == 1 && hostile.IsActivateCode(44095762))
+            {
+                // Mirror Force destroys all attack-position monsters, including the
+                // incoming Link. Use a spare Link so Raye can revive from GY after it
+                // is destroyed, rather than sacrifice Zero and its engine.
+                next = Ready(CardId.Shizuku) ? CardId.Shizuku :
+                    Ready(CardId.Hayate) ? CardId.Hayate : Ready(CardId.Amatsu) ? CardId.Amatsu : 0;
+                if (next != 0) Logger.DebugWriteLine("[SkyStriker2026:react] Mirror Force: tag for Raye graveyard recovery");
+            }
+            else if (Threatened(Card))
             {
                 // Dimensional Prison / targeted removal: preserve the body on EITHER turn.
                 // This is an escape, not a claim that the interrupted attack dealt damage.
@@ -462,8 +512,9 @@ namespace WindBot.Game.AI.Decks
                 !Has(CardId.Engage) && !Bot.HasInGraveyard(CardId.Engage);
         }
 
-        private bool SummonZero() { return Main && Quiet && Ready(CardId.Zero) && Bot.GetMonsters().Count(IsAce) >= 2 &&
-            !(Main1 && Duel.Turn > 1 && RayeDamage() >= Enemy.LifePoints); }
+        private bool SummonZero() { return Main && Quiet && Ready(CardId.Zero) &&
+            !Bot.HasInMonstersZone(CardId.Zero) && Bot.GetMonsters().Count(IsAce) >= 2 &&
+            !(Main1 && Duel.Turn > 1 && DirectLethal()); }
         private bool SummonKagari()
         {
             if (!Main || !Quiet || !Ready(CardId.Kagari) || Bot.HasInMonstersZone(CardId.Zero)) return false;
@@ -491,11 +542,30 @@ namespace WindBot.Game.AI.Decks
             Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero); }
         private bool SummonCamellia() { return Main && Quiet && Ready(CardId.Camellia) && Bot.GetMonsterCount() >= 2 &&
             !Bot.HasInMonstersZone(CardId.Zero) && Spells <= 3; }
-        private bool SummonAzalea() { return Main && Quiet && !linkageLock && Enemy.GetFieldCount() > 0 &&
+        private bool SummonAzalea() { return Main && Quiet && !linkageLock &&
+            (Enemy.GetFieldCount() > 0 || Bot.HasInMonstersZone(CardId.Typhon)) &&
             Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero); }
-        private bool SummonTyphon() { return Main && Quiet && !linkageLock && !ImmediateRoute() &&
-            Enemy.GetMonsterCount() > 0 && Bot.GetMonsterCount() > 0 &&
-            (Ace == null || Duel.Phase == DuelPhase.Main2 || Enemy.GetMonsters().All(c => !c.IsFaceup() || Power(c) >= Ace.Attack)); }
+        private bool SummonTyphon()
+        {
+            if (!Main || !Quiet || linkageLock || ImmediateRoute() || DirectLethal() ||
+                Enemy.GetMonsterCount() == 0 || Bot.GetMonsterCount() == 0) return false;
+            // Last resort, not a generic upgrade. Its alternate Xyz summon locks
+            // summoning for the turn and occupies the Main Monster Zone afterward.
+            // One blocker + lethal after bounce is the narrow exception.
+            if (Main1 && Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
+                !Enemy.GetMonsters().Any(c => crownProtected.Contains(c))) return true;
+            if (StarterInHand() || LiveLinkage || CanExpandExistingAce() ||
+                Bot.HasInMonstersZone(CardId.Zero) && CanSplit ||
+                Ace != null && Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell))
+            {
+                Logger.DebugWriteLine("[SkyStriker2026:hold] TY-PHON would lock a live Striker engine");
+                return false;
+            }
+            // A face-down monster by itself is not evidence of an emergency.
+            return Enemy.GetMonsters().Any(c => c.IsFaceup() && !crownProtected.Contains(c) &&
+                (c.Attack >= 3000 || Power(c) >= 2900)) &&
+                (Ace == null || Enemy.GetMonsters().All(c => !c.IsFaceup() || Power(c) >= Ace.Attack));
+        }
 
         // The engine offers Droll only after a legal add from Main Deck, including draws.
         private bool Droll() { return !Own && Duel.Phase != DuelPhase.Draw && !DefaultCheckWhetherCardIsNegated(Card); }
@@ -565,7 +635,11 @@ namespace WindBot.Game.AI.Decks
         {
             List<ClientCard> costs = Bot.Hand.Concat(Bot.GetSpells()).Where(c => c != Card && CostValue(c) < 80).ToList();
             if (costs.Count == 0) return false;
-            if (Threat(EnemyChain) && EnemyChain.Location == CardLocation.MonsterZone) return true;
+            if (Threat(EnemyChain) && EnemyChain.Location == CardLocation.MonsterZone)
+            {
+                pendingDropletTarget = EnemyChain;
+                return true;
+            }
             return Main1 && Quiet && !ImmediateRoute() &&
                 Enemy.GetMonsters().Any(c => Threat(c) && c.Attack > 1500 && c.Attack <= 4000);
         }
@@ -581,8 +655,10 @@ namespace WindBot.Game.AI.Decks
         private bool AlreadyCovered(ClientCard c)
         {
             return Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 &&
-                x.IsActivateCode(CardId.Fallen, CardId.Ecclesia, CardId.Zero, CardId.Amatsu, CardId.Azalea, CardId.Zeke) &&
-                x.Targets != null && x.Targets.Contains(c));
+                (x.IsActivateCode(CardId.Fallen, CardId.Ecclesia, CardId.Zero, CardId.Amatsu, CardId.Azalea, CardId.Zeke, CardId.WidowAnchor) &&
+                 x.Targets != null && x.Targets.Contains(c) ||
+                 x.IsActivateCode(CardId.Droplet) && c == pendingDropletTarget ||
+                 x.IsActivateCode(CardId.Crown) && c == pendingCrown));
         }
 
         private bool UsefulRemoval(ClientCard c, bool bounce)
@@ -684,7 +760,12 @@ namespace WindBot.Game.AI.Decks
             if (!Has(CardId.Raye) && !Bot.HasInMonstersZone(CardId.Raye) &&
                 Bot.GetMonsterCount() == 0 && !kagari && !zero && !shizuku) ids.Add(CardId.Raye);
             if (zero || kagari) ids.Add(CardId.Engage);
-            if (Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() > 0 && !Has(CardId.WidowAnchor) && !ImmediateRoute())
+            if (Main1 && Duel.Turn > 1 && Enemy.GetMonsters().Any(c => c.IsFacedown()) &&
+                !Bot.HasInHandOrInSpellZone(CardId.Lemnisgate) &&
+                Bot.Graveyard.Count(IsAce) >= 2 && Bot.Graveyard.Count(SkySpell) >= 2)
+                ids.Add(CardId.Lemnisgate);
+            if (Main1 && Duel.Turn > 1 && Enemy.GetMonsters().Any(Threat) &&
+                !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) && !ImmediateRoute())
                 ids.Add(CardId.WidowAnchor);
             if (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2)
                 if (!Bot.HasInHandOrInSpellZone(CardId.Lemnisgate)) ids.Add(CardId.Lemnisgate);
@@ -709,6 +790,8 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
             ChainInfo x = Duel.GetCurrentSolvingChainInfo() ?? Duel.CurrentChainInfo.LastOrDefault();
+            if (hint == HintMsg.Discard && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand))
+                return Pick(cards, cards.OrderBy(CostValue), min, max, min);
             if (x == null || x.ActivatePlayer != 0) return base.OnSelectCard(cards, min, max, hint, cancelable);
             int id = x.ActivateId;
             if (id == CardId.Linkage)
@@ -747,7 +830,7 @@ namespace WindBot.Game.AI.Decks
                     return Pick(cards, cards.OrderBy(CostValue), min, max, dropletCount);
                 }
                 if (hint == HintMsg.OperateCard || hint == HintMsg.Disable)
-                    return Pick(cards, cards.OrderByDescending(c => c == EnemyChain).ThenByDescending(Power), min, max, Math.Max(min, dropletCount));
+                    return Pick(cards, cards.OrderByDescending(c => c == pendingDropletTarget).ThenByDescending(c => c.Controller == 1).ThenByDescending(Power), min, max, Math.Max(min, dropletCount));
             }
             if (id == CardId.Crossout && hint == HintMsg.Remove) return ById(cards, new[] { announceId }, min, max);
             if (id == CardId.Fallen)
@@ -890,6 +973,14 @@ namespace WindBot.Game.AI.Decks
                 (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1)) return AI.Attack(attacker, null);
             if (target != null) return AI.Attack(attacker, target);
             if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack) return AI.Attack(attacker, null);
+            // A stuck TY-PHON has no engine payoff from passing indefinitely.
+            // A 2900 ATK attack into unknown defense is a reasonable last-resort
+            // tempo play; do not infer the identity or DEF of the set card.
+            if (attacker.IsCode(CardId.Typhon) && attacker.Attack >= 2900)
+            {
+                ClientCard set = defenders.FirstOrDefault(c => c.IsFacedown());
+                if (set != null) return AI.Attack(attacker, set);
+            }
             // No suicidal attack to manufacture a route. A face-down monster's DEF is unknown.
             return null;
         }
