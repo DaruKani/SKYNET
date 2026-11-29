@@ -37,7 +37,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v4 (engine preservation)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v5 (damage-aware finishing)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -231,6 +231,7 @@ namespace WindBot.Game.AI.Decks
         private bool StarterInHand()
         {
             return Has(CardId.Raye) || Has(CardId.Rota) || Has(CardId.Engage) ||
+                Has(CardId.HornetDrones) && Open && (Ready(CardId.Kagari) || Ready(CardId.Zero)) ||
                 Has(CardId.Roze) && LiveLinkage || LiveLinkage &&
                 (Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) ||
                  Bot.Hand.Any(c => c.IsSpell() && !c.IsCode(CardId.Linkage)));
@@ -352,7 +353,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main || !Quiet || ImmediateRoute() || StarterInHand() || !DefaultCheckWhetherBotCanDraw()) return false;
             // Before giving the opponent 1000 LP, try free Kagari recovery first.
-            if (Duel.Phase == DuelPhase.Main2 && Ace != null && Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell)) return false;
+            if (Ace != null && Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell)) return false;
+            // A live Drones/Kagari recovery line must be resolved before drawing
+            // at the cost of 1000 opposing LP. A token is an engine resource too.
+            if (Bot.HasInMonstersZone(CardId.Token) && Ready(CardId.Kagari)) return false;
             return true;
         }
 
@@ -449,8 +453,15 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private int KagariBaseDamage() { return 1500 + Spells * 100; }
+
         private int BestFinalLink()
         {
+            // On an open board Hayate's direct-attack effect has no advantage.
+            // Compare real available damage rather than a fixed Extra Deck order.
+            // Kagari can decline recovery if the last 100 ATK is needed for lethal.
+            if (Battle && Enemy.GetMonsterCount() == 0 && Ready(CardId.Kagari) &&
+                KagariBaseDamage() > 1500) return CardId.Kagari;
             if (Ready(CardId.Hayate)) return CardId.Hayate;
             if (Ready(CardId.Kagari)) return CardId.Kagari;
             if (Ready(CardId.Shizuku)) return CardId.Shizuku;
@@ -502,7 +513,22 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private bool Kagari() { return Card.Location == CardLocation.MonsterZone && !DefaultCheckWhetherCardIsNegated(Card); }
+        private bool Kagari()
+        {
+            if (Card.Location != CardLocation.MonsterZone || DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if (Battle && Enemy.GetMonsterCount() == 0 && !Card.Attacked)
+            {
+                int damage = Card.Attack + Bot.GetMonsters().Where(c => c != Card && c.IsAttack() && !c.Attacked)
+                    .Sum(c => Math.Max(0, c.Attack));
+                // Recovering a Spell removes 100 ATK. Keep exact lethal instead.
+                if (damage >= Enemy.LifePoints && damage - 100 < Enemy.LifePoints)
+                {
+                    Trace("Kagari decline recovery; preserve lethal ATK=" + damage);
+                    return false;
+                }
+            }
+            return true;
+        }
         private bool Hayate() { return !DefaultCheckWhetherCardIsNegated(Card); }
         private bool Shizuku() { return !DefaultCheckWhetherCardIsNegated(Card); }
         private bool Roze()
@@ -712,6 +738,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Quiet && EnemyChain == null) return false; // never add blind CL3 to our own disruption
             if (!Main1 && EnemyChain == null && Own) return false;
+            // Don't destroy a spent search spell (e.g. Tenki) in Draw/Standby
+            // merely because it remains face-up. Save the interaction for a live effect.
+            if (!Own && Quiet && !Enemy.GetMonsters().Any(c => c.IsFaceup() && !crownProtected.Contains(c))) return false;
             if (!Bot.HasInExtra(CardId.Albion) && !Bot.HasInExtra(CardId.Ecclesia)) return false;
             // Preserve this disruption for an actual board card rather than CL1 draw/search.
             if (RemovalTargets(false).Count == 0)
@@ -739,7 +768,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
                 return !Own && Bot.GetMonsters().Any(c => IsAce(c) && !c.IsCode(CardId.Zero)) &&
                     (Ready(CardId.Zeke) || Ready(CardId.Amatsu) || Ready(CardId.Kagari));
-            if (Own && (ImmediateRoute() || Battle)) return false;
+            if (Own && (!Main || ImmediateRoute() || Battle)) return false;
             if (!Quiet && EnemyChain == null) return false;
             if (Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Kagari, CardId.Zero)))
                 return false;
@@ -768,6 +797,8 @@ namespace WindBot.Game.AI.Decks
                 if (Bot.Hand.Count(x => x.Id == c.Id) > 1) return 85;
                 return 1000;
             }
+            if (c.IsCode(CardId.HornetDrones) && !Has(CardId.Raye) && !Has(CardId.Rota) &&
+                !Has(CardId.Engage) && !LiveLinkage) return 1000;
             if (c.IsCode(CardId.Roze, CardId.Rota, CardId.Lemnisgate, CardId.WidowAnchor)) return 95;
             if (IsAceLink(c)) return 1000;
             if (c.IsCode(CardId.Vision, CardId.Upstart, CardId.PotOfDesires, CardId.Talent)) return 15;
@@ -791,6 +822,10 @@ namespace WindBot.Game.AI.Decks
             if (!Has(CardId.Raye) && !Bot.HasInMonstersZone(CardId.Raye) &&
                 Bot.GetMonsterCount() == 0 && !kagari && !zero && !shizuku) ids.Add(CardId.Raye);
             if (zero || kagari) ids.Add(CardId.Engage);
+            if (kagari && Main && !LiveLinkage && !Has(CardId.Engage) &&
+                !Has(CardId.Raye) && !Has(CardId.Roze) && !Has(CardId.Rota) &&
+                Ready(CardId.Zero) && Bot.HasInGraveyard(CardId.HornetDrones))
+                ids.Add(CardId.HornetDrones);
             if (Main1 && Duel.Turn > 1 && Enemy.GetMonsters().Any(c => c.IsFacedown()) &&
                 !Bot.HasInHandOrInSpellZone(CardId.Lemnisgate) &&
                 Bot.Graveyard.Count(IsAce) >= 2 && Bot.Graveyard.Count(SkySpell) >= 2)
