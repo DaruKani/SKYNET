@@ -136,9 +136,9 @@ internal static class MikankoChecks
             }
         }
 
-        internal int Score(string method, ClientCard card, int? desc = null)
+        internal int Score(string method, ClientCard card, int? desc = null, MainPhase main = null)
         {
-            Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = false };
+            Duel.MainPhase = main ?? new MainPhase { CanEndPhase = true, CanBattlePhase = false };
             object[] args = desc.HasValue ? new object[] { card, desc.Value, null } :
                 new object[] { card, null };
             return (int)ExecutorClass.GetMethod(method, Flags).Invoke(Executor, args);
@@ -706,6 +706,83 @@ internal static class MikankoChecks
             Require(f.Score("ScoreSpecialSummon", Card(93039339, CardLocation.Extra)) > 0,
                 "Emergency TY-PHON declined despite unprotected board");
         });
+        Run("Zexal brick: Sword alone enables Ni-Ni instead of passing empty", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard nini = f.Add(Nini, CardLocation.Hand);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
+            f.Add(79912449, CardLocation.Hand);
+            Require(f.Score("ScoreNormalSummon", nini) > 0, "Ni-Ni starter was rejected");
+            f.Move(nini, CardLocation.MonsterZone);
+            Require(f.Score("ScoreActivation", sword, 0) > 0, "Sword-only setup rejected");
+            f.Resolve(sword);
+            IsCard(f.Select(HintMsg.Equip, 1, 1, nini), Nini);
+        });
+        Run("Zexal Turn 3: Water and Sword prevent premature TY-PHON and Nadir", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Duel.Fields[0].LifePoints = 2000;
+            f.Duel.Fields[1].LifePoints = 4000;
+            ClientCard nini = f.Add(Nini, CardLocation.MonsterZone);
+            ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
+            f.Add(DoubleEdgedSword, CardLocation.Hand);
+            ClientCard nadir = f.Add(Nadir, CardLocation.Hand);
+            ClientCard enemy = f.Add(56832966, CardLocation.MonsterZone, 1);
+            Set(enemy, "Attack", 3500);
+            ClientCard other = f.Add(56832966, CardLocation.MonsterZone, 1);
+            Set(other, "Attack", 2500);
+            MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            main.ActivableCards.Add(water);
+            main.ActivableDescs.Add(0);
+            main.ActivableCards.Add(nadir);
+            main.ActivableDescs.Add(0);
+            Require(f.Score("ScoreSpecialSummon", Card(93039339, CardLocation.Extra), null, main) == 0,
+                "TY-PHON blocks the Water/Sword route");
+            Require(f.Score("ScoreActivation", nadir, 0, main) == 0, "Nadir blocks the active route");
+            Require(f.Score("ScoreActivation", water, 0, main) > 0, "Water rejected");
+            f.Resolve(water);
+            IsCard(f.Select(HintMsg.Equip, 1, 1, enemy, other, nini), Nini);
+        });
+        Run("Water preserves the only opposing lethal target before reflection is established", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Fields[1].LifePoints = 4000;
+            ClientCard nini = f.Add(Nini, CardLocation.MonsterZone);
+            ClientCard enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
+            f.Add(DoubleEdgedSword, CardLocation.Hand);
+            f.Duel.MainPhase = new MainPhase { CanBattlePhase = true };
+            f.Resolve(water);
+            IsCard(f.Select(HintMsg.Equip, 1, 1, enemy, nini), Nini);
+        });
+        Run("TY-PHON confirmed alternate summon prevents further summon attempts", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard typhon = f.Add(93039339, CardLocation.MonsterZone);
+            ExecutorClass.GetField("_tyPhonSummonPending", Flags).SetValue(f.Executor, true);
+            f.Executor.OnSpSummoned();
+            Require((bool)ExecutorClass.GetField("_allSummonsLocked", Flags).GetValue(f.Executor), "Summon lock missing");
+            ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", water, 0) > 0, "Useful TY-PHON protection rejected");
+            f.Move(water, CardLocation.SpellZone);
+            water.SetEquipTarget(typhon);
+            Require(f.Score("ScoreActivation", water, 0) == 0, "Water ignition offered under summon lock");
+            Require(f.Score("ScoreNormalSummon", f.Add(HaRe, CardLocation.Hand)) == 0, "Normal summon under lock");
+            Require(f.Score("ScoreSpecialSummon", Card(Uzuhime, CardLocation.Extra)) == 0, "Xyz under lock");
+            f.Executor.OnNewTurn();
+            Require(!(bool)ExecutorClass.GetField("_allSummonsLocked", Flags).GetValue(f.Executor),
+                "TY-PHON lock survived turn change");
+        });
+        Run("Fire Dance revives the same Sanaki from GY before spending hand copy", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard handSanaki = f.Add(Sanaki, CardLocation.Hand);
+            ClientCard graveSanaki = f.Add(Sanaki, CardLocation.Grave);
+            f.Resolve(f.Add(FireDance, CardLocation.SpellZone));
+            IList<ClientCard> chosen = f.Select(HintMsg.SpSummon, 1, 1, handSanaki, graveSanaki);
+            Require(chosen[0] == graveSanaki, "Wasted the duplicate from hand");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -749,7 +826,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v7" },
+            { "format", "mikanko-focused-checks-v8" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
