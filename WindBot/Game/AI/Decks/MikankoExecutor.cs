@@ -416,6 +416,25 @@ namespace WindBot.Game.AI.Decks
             int damage = Enemy.GetMonsterCount() == 0 ? DirectDamage() : EstimatedReflectionDamage();
             if (damage >= Enemy.LifePoints && Enemy.LifePoints > 0)
             {
+                // Prefer a legal Sword setup if it converts a multi-hit estimate
+                // into a single reflected lethal attack. Never require it if
+                // the current board already has a single-hit finish.
+                if (Enemy.GetMonsterCount() > 0 && FreeSpellSlots() > 0 &&
+                    Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
+                    !Bot.GetSpells().Any(c => c.Id == CardId.DoubleEdgedSword && c.IsFaceup()))
+                {
+                    var reflectors = Bot.GetMonsters().Where(c => IsLiveReflector(c) && c.IsAttack()).ToList();
+                    int single = reflectors.SelectMany(a => Enemy.GetMonsters().Where(d => d.IsFaceup())
+                        .Select(d => ReflectedDamage(a, d))).DefaultIfEmpty(0).Max();
+                    int swordHit = reflectors.SelectMany(a => Enemy.GetMonsters().Where(d => d.IsFaceup() && d.IsAttack())
+                        .Select(d => 2 * Math.Max(0, d.Attack + 2000 - a.Attack))).DefaultIfEmpty(0).Max();
+                    if (single < Enemy.LifePoints && swordHit >= Enemy.LifePoints &&
+                        CurrentMainDecisions().Any(d => d.Type == ExecutorType.Activate && d.Score > 0 &&
+                            (d.Card.Id == CardId.DoubleEdgedSword ||
+                             d.Card.Id == CardId.Ohime && d.Card.Location == CardLocation.MonsterZone &&
+                             PreferredEquipId(Bot.Graveyard.Where(c => c.IsSpell() && c.HasType(CardType.Equip))) == CardId.DoubleEdgedSword)))
+                        return false;
+                }
                 Logger.DebugWriteLine("[Mikanko] enter Battle: conservative reflected damage=" +
                     damage + " enemyLP=" + Enemy.LifePoints +
                     "; recompute from actual attack offers after every battle");
@@ -1443,6 +1462,10 @@ namespace WindBot.Game.AI.Decks
                 c.Id == CardId.GreatCeremony && !hasCeremony ? 950 :
                 c.Id == CardId.NobleTwins && !hasNoble ? 900 :
                 c.Id == CardId.FireDance && Bot.Graveyard.Any(x => x.HasSetcode(MikankoSetcode) && x.IsMonster()) ? 850 :
+                c.Id == CardId.Rivalry && !Bot.HasInHandOrInSpellZone(CardId.Rivalry) &&
+                    Bot.HasInDeck(CardId.DoubleEdgedSword) &&
+                    !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
+                    (Bot.HasInMonstersZone(CardId.Uzuhime) || ProtectedControl()) ? 1450 :
                 c.Id == CardId.Rivalry ? 700 : c.Id == CardId.Mayowashidori ? 650 :
                 c.Id == CardId.ReflectionRondo && Enemy.GetMonsterCount() > 0 ? 600 : 100);
         }
@@ -1454,10 +1477,18 @@ namespace WindBot.Game.AI.Decks
                     Enemy.GetMonsters().Any(x => x.IsFaceup()) ? 1800 :
                 c.Id == CardId.Ring && Duel.Player == 1 && Bot.GetMonsters().Any(x => x.EquipCards.Count > 0) ? 1700 :
                 c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 && HasReflector() &&
-                    Enemy.GetMonsters().Any(x => x.IsFaceup() && x.IsAttack()) ? 2000 :
+                    !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
+                    Enemy.GetMonsters().Any(x => x.IsFaceup() && x.IsAttack()) &&
+                    Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
+                    Duel.MainPhase.CanBattlePhase ? 2400 :
                 c.Id == CardId.FireDance && !Bot.HasInMonstersZone(CardId.HuLi) &&
                     Bot.Hand.Concat(Bot.Graveyard).Any(x => x.Id == CardId.HuLi) &&
-                    !Bot.HasInHandOrInSpellZone(CardId.FireDance) ? 1650 :
+                    !Bot.HasInHandOrInSpellZone(CardId.FireDance) ? 2200 :
+                // Once the Hu-Li recovery line is secured, Uzuhime should bank the
+                // finishing equip for next turn, even against an empty enemy field.
+                c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 &&
+                    !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
+                    (Bot.HasInMonstersZone(CardId.Uzuhime) || ProtectedControl()) ? 2100 :
                 c.Id == CardId.Mayowashidori && Bot.GetMonsters().Any(x => x.Id == CardId.Uzuhime &&
                     x.EquipCards.Count == 0) && !Bot.HasInHandOrInSpellZone(CardId.Mayowashidori) ? 1600 :
                 c.Id == CardId.Ring && Bot.GetMonsters().Any(x => x.EquipCards.Count > 0) &&
@@ -1482,7 +1513,8 @@ namespace WindBot.Game.AI.Decks
         private IEnumerable<ClientCard> CeremonyMillOrder(IEnumerable<ClientCard> cards)
         {
             return cards.OrderByDescending(c =>
-                c.Id == CardId.DoubleEdgedSword && HasReflector() && Enemy.GetMonsterCount() > 0 ? 1200 :
+                c.Id == CardId.DoubleEdgedSword && Bot.HasInMonstersZone(CardId.Ohime) &&
+                    !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ? 1500 :
                 c.Id == CardId.Mayowashidori && Bot.Graveyard.Any(x => x.HasSetcode(MikankoSetcode) && x.IsMonster()) ? 1050 :
                 c.Id == CardId.Mayowashidori ? 850 :
                 c.Id == CardId.WaterArabesque && Bot.HasInMonstersZone(CardId.Ohime) ? 800 :
@@ -1634,7 +1666,8 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.LightningStorm || card.Id == CardId.FeatherDuster) return Enemy.GetSpellCount() == 0 ? 35 : 90;
             if (card.Id == CardId.Nibiru || card.Id == CardId.MaxxC) return Duel.Player == 0 ? 40 : 120;
             if (card.Id == CardId.Ohime) return Bot.Hand.Count(c => c.Id == CardId.Ohime) > 1 ? 45 : 180;
-            if (card.Id == CardId.DoubleEdgedSword || card.Id == CardId.WaterArabesque) return 110;
+            if (card.Id == CardId.DoubleEdgedSword) return 250;
+            if (card.Id == CardId.WaterArabesque) return 110;
             return 60;
         }
 
