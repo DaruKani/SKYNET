@@ -352,7 +352,8 @@ namespace WindBot.Game.AI.Decks
             else if (Card.Id == CardId.LittleKnight && effect == 0)
             {
                 accept = Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any() &&
-                    !(Duel.Player == 0 && DirectDamage() >= Enemy.LifePoints && Enemy.GetMonsterCount() == 0);
+                    !(Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+                        Enemy.GetMonsterCount() == 0 && DirectDamage() > 0 && !CriticalEnemyBoard());
                 reason = "Link summon removal only if not blocking direct lethal";
             }
             else if (Card.Id == CardId.Zeus && effect == 1)
@@ -782,7 +783,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanBuildUzuhime()
         {
-            if (Bot.HasInMonstersZone(CardId.Uzuhime)) return false;
+            bool existingUzuhime = Bot.HasInMonstersZone(CardId.Uzuhime);
             var bodies = Bot.GetMonsters().Where(c => c.IsFaceup() && c.Level == 3 &&
                 c.HasSetcode(MikankoSetcode)).ToList();
             // Game8: Sanaki + Ha-Re, after Ha-Re searches Fire Dance.
@@ -791,6 +792,19 @@ namespace WindBot.Game.AI.Decks
                 !(c.Id == CardId.Nini && c.EquipCards.Count > 0) &&
                 !c.EquipCards.Any(e => e.Id == CardId.Ring)).ToList();
             if (usable.Count < 2) return false;
+            if (existingUzuhime)
+            {
+                // A second copy must open a new lethal line rather than consume resources.
+                if (Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
+                    !Duel.MainPhase.CanBattlePhase || Enemy.GetMonsterCount() == 0) return false;
+                var pair = usable.OrderBy(MaterialCost).Take(2).ToList();
+                int damagePerAttack = Enemy.GetMonsters().Where(c => c.IsFaceup())
+                    .Select(ProjectedBattleDamage).DefaultIfEmpty(0).Max();
+                int lostAttacks = pair.Count(c => IsLiveReflector(c) && c.IsAttack());
+                int currentDamage = EstimatedReflectionDamage();
+                if (damagePerAttack == 0 || currentDamage >= Enemy.LifePoints ||
+                    currentDamage + (3 - lostAttacks) * damagePerAttack < Enemy.LifePoints) return false;
+            }
             if (usable.Any(c => c.Id == CardId.Sanaki && c.EquipCards.Count > 0 &&
                 !Used(CardId.Sanaki, 1))) return false;
             if (usable.Any(c => c.Id == CardId.HaRe && !Used(CardId.HaRe, 0) &&
@@ -808,7 +822,7 @@ namespace WindBot.Game.AI.Decks
             bool battle = Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
                 Duel.MainPhase.CanBattlePhase;
             bool lethal = enemyMonsters > 0 && EstimatedReflectionDamage() >= Enemy.LifePoints;
-            bool pressure = enemyMonsters == 0 && battle && HasReflector();
+            bool pressure = enemyMonsters == 0 && battle;
             bool urgent = CriticalEnemyBoard();
             switch (card.Id)
             {
@@ -1043,7 +1057,8 @@ namespace WindBot.Game.AI.Decks
 
             if (hint == HintMsg.XyzMaterial || hint == HintMsg.LinkMaterial ||
                 hint == HintMsg.FusionMaterial || hint == HintMsg.SynchroMaterial)
-                return Pick(cards, cards.OrderBy(MaterialCost), min, max, cancelable, false);
+                return Pick(cards, hint == HintMsg.LinkMaterial ? cards.OrderBy(LinkMaterialCost) :
+                    cards.OrderBy(MaterialCost), min, max, cancelable, false);
 
             if (hint == HintMsg.RemoveXyz)
                 return Pick(cards, cards.OrderBy(c => c.Id == CardId.Sanaki ? 0 :
@@ -1219,7 +1234,14 @@ namespace WindBot.Game.AI.Decks
 
         public override IList<ClientCard> OnSelectLinkMaterial(IList<ClientCard> cards, int min, int max)
         {
-            return Pick(cards, cards.OrderBy(MaterialCost), min, max, false, false);
+            return Pick(cards, cards.OrderBy(LinkMaterialCost), min, max, false, false);
+        }
+
+        private int LinkMaterialCost(ClientCard card)
+        {
+            return MaterialCost(card) + (card.Controller == 0 &&
+                (IsProtectedBody(card) || card.EquipCards.Count > 0 ||
+                    card.Id == CardId.Sanaki && !Used(CardId.Sanaki, 1)) ? 5000 : 0);
         }
 
         public override int OnSelectOption(IList<int> options)
