@@ -404,6 +404,58 @@ internal static class MikankoChecks
             Require(action != null && action.Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
                 "Pointless direct attack was not skipped");
         });
+        Run("Mayowashidori preserves Scrap Dragon even with enemy backrow", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Add(Ohime, CardLocation.MonsterZone);
+            ClientCard dance = f.Add(57736667, CardLocation.SpellZone);
+            dance.SetEquipTarget(uzu);
+            f.Add(76774528, CardLocation.MonsterZone, 1);
+            f.Add(53174748, CardLocation.SpellZone, 1);
+            Require(!f.AI.OnSelectEffectYn(dance, 0),
+                "Mayowashidori removed the remaining reflection target");
+        });
+        Run("Mayowashidori preserves target after Uzuhime has no overlays", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Add(Ohime, CardLocation.MonsterZone);
+            ClientCard dance = f.Add(57736667, CardLocation.SpellZone);
+            dance.SetEquipTarget(uzu);
+            f.Add(76774528, CardLocation.MonsterZone, 1);
+            Require(!f.AI.OnSelectEffectYn(dance, -1),
+                "Last detach incorrectly allowed bounce before other attackers");
+        });
+        Run("Mayowashidori remains usable for opponent-turn removal", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard dance = f.Add(57736667, CardLocation.SpellZone);
+            dance.SetEquipTarget(uzu);
+            f.Add(76774528, CardLocation.MonsterZone, 1);
+            Require(f.AI.OnSelectEffectYn(dance, 0), "Opponent-turn bounce was disabled");
+        });
+        Run("Sanaki frees redundant Water instead of Fire Dance with full spell zones", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard ohime = f.Add(Ohime, CardLocation.MonsterZone);
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.MonsterZone);
+            ClientCard fire = f.Add(FireDance, CardLocation.SpellZone);
+            fire.SetEquipTarget(huli);
+            ClientCard dance = f.Add(57736667, CardLocation.SpellZone);
+            dance.SetEquipTarget(uzu);
+            ClientCard water = f.Add(WaterArabesque, CardLocation.SpellZone);
+            water.SetEquipTarget(ohime);
+            ClientCard water2 = f.Add(WaterArabesque, CardLocation.SpellZone);
+            water2.SetEquipTarget(sanaki);
+            f.Add(Spiritwalk, CardLocation.SpellZone);
+            f.Resolve(sanaki);
+            IsCard(f.Select(HintMsg.ReturnToHand, 1, 1, fire, dance, water, water2), WaterArabesque);
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -447,7 +499,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v3" },
+            { "format", "mikanko-focused-checks-v4" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
