@@ -239,7 +239,7 @@ internal static class SkyStrikerRecoveryChecks
             f.Chain(f.Add(70368879, 1, CardLocation.SpellZone), 0);
             return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.SpellZone));
         });
-        Check("Fallen retains destruction of persistent Field Spell", "V2 Turn 2 Dragon Ravine", "True", () =>
+        Check("Fallen holds against idle Field Spell without a current blocker", "V7 00:47:45 Dragon Ravine", "False", () =>
         {
             var f = new Fixture(2, 0);
             f.Add(87746184, 0, CardLocation.Extra);
@@ -588,6 +588,61 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(20508881, 0, CardLocation.Hand);
             typeof(SkyStriker2026Executor).GetField("fallenSpent", Flags).SetValue(f.Bot, true);
             return f.Handler("Droplet", f.Add(24299458, 0, CardLocation.Hand));
+        });
+        Check("Preserve Droplet against battle-removable Assault Beast", "V7 00:48:52; Raye and Drones available", "False", () =>
+        {
+            var f = Otk();
+            f.Add(3431737, 1, CardLocation.MonsterZone);
+            f.Add(26077387, 0, CardLocation.Hand);
+            f.Add(52340444, 0, CardLocation.Hand);
+            return f.Handler("Droplet", f.Add(24299458, 0, CardLocation.Hand));
+        });
+        Check("Do not spend Fallen on battle-removable Assault Beast", "Actual blocker priority", "False", () =>
+        {
+            var f = Otk();
+            f.Add(3431737, 1, CardLocation.MonsterZone);
+            f.Add(26077387, 0, CardLocation.Hand);
+            f.Add(87746184, 0, CardLocation.Extra);
+            return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.Hand));
+        });
+        Check("Preserve Lemnisgate in Main2 against set backrow", "V7 00:48:54; four cards recycled for no lasting tempo", "False", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Add(63288573, 0, CardLocation.Grave);
+            f.Add(76072561, 0, CardLocation.Grave);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(52340444, 0, CardLocation.Grave);
+            var set = f.Add(44095762, 1, CardLocation.SpellZone);
+            Set(set, "Position", (int)CardPosition.FaceDownDefence);
+            return f.Handler("Lemnisgate", f.Add(34433770, 0, CardLocation.Hand));
+        });
+        Check("Fallen can remove an active persistent spell", "Field Spell effect committed", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(87746184, 0, CardLocation.Extra);
+            var ravine = f.Add(62265044, 1, CardLocation.SpellZone, 5);
+            f.Chain(ravine, 0);
+            return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.SpellZone));
+        });
+        Check("Negate threat ranks above ordinary beatable body", "Crystal Wing versus Assault Beast", "True", () =>
+        {
+            var f = Otk();
+            f.Add(26077387, 0, CardLocation.Hand);
+            var boss = f.Add(50954680, 1, CardLocation.MonsterZone);
+            var body = f.Add(3431737, 1, CardLocation.MonsterZone, 1);
+            return (int)Call(f.Bot, "RemovalPriority", boss) > (int)Call(f.Bot, "RemovalPriority", body);
+        });
+        Check("Hold Lemnisgate on quiet opponent board", "Wait for committed action", "False", () =>
+        {
+            var f = Otk();
+            f.Duel.Player = 1;
+            f.Add(63288573, 0, CardLocation.Grave);
+            f.Add(76072561, 0, CardLocation.Grave);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(52340444, 0, CardLocation.Grave);
+            f.Add(50954680, 1, CardLocation.MonsterZone);
+            return f.Handler("Lemnisgate", f.Add(34433770, 0, CardLocation.SpellZone));
         });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
