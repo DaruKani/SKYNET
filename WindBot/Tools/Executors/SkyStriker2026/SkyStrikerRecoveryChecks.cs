@@ -141,6 +141,96 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(9726840, 0, CardLocation.Hand);
             return f.Handler("Zero", zero, 0);
         });
+        Check("Raye escapes Dimensional Prison on own Battle Phase", "23:16:31 replay; target already public", "True", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            var raye = f.Add(26077387, 0, CardLocation.MonsterZone);
+            var prison = f.Add(70342110, 1, CardLocation.SpellZone);
+            f.Chain(prison, 0, raye);
+            return f.Handler("Raye", raye);
+        });
+        Check("Raye does not tag against unrelated trap", "Targeted escape negative control", "False", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            var raye = f.Add(26077387, 0, CardLocation.MonsterZone);
+            var prison = f.Add(70342110, 1, CardLocation.SpellZone);
+            f.Chain(prison, 0);
+            return f.Handler("Raye", raye);
+        });
+        Check("First chain records Zero HOPT before ChainInfo append", "GameBehavior callback order", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Duel.LastChainLocation = CardLocation.MonsterZone;
+            f.Bot.OnChaining(0, zero);
+            return typeof(SkyStriker2026Executor).GetField("zeroSpent", Flags).GetValue(f.Bot);
+        });
+        Check("First chain records Raye tag before ChainInfo append", "GameBehavior callback order", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var raye = f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Duel.LastChainLocation = CardLocation.MonsterZone;
+            f.Bot.OnChaining(0, raye);
+            return typeof(SkyStriker2026Executor).GetField("rayeTagSpent", Flags).GetValue(f.Bot);
+        });
+        Check("Zero holds against unrelated Dragon Ravine plus live omni-negate", "23:16:33 replay", "False", () =>
+        {
+            var f = new Fixture(3, 1);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(26077387, 0, CardLocation.Grave);
+            f.Add(37351133, 0, CardLocation.Grave);
+            f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Chain(f.Add(62265044, 1, CardLocation.SpellZone, 5), 0);
+            return f.Handler("Zero", zero, 1);
+        });
+        Check("Zero escapes an actual hostile target", "Positive defensive response", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(26077387, 0, CardLocation.Grave);
+            f.Add(37351133, 0, CardLocation.Grave);
+            f.Chain(f.Add(70342110, 1, CardLocation.SpellZone), 0, zero);
+            return f.Handler("Zero", zero, 1);
+        });
+        Check("Lemnisgate does not bounce only a replayable Field Spell", "23:16:33 replay", "False", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(63288573, 0, CardLocation.Grave);
+            f.Add(76072561, 0, CardLocation.Grave);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(34433770, 0, CardLocation.Grave);
+            var ravine = f.Add(62265044, 1, CardLocation.SpellZone, 5);
+            f.Chain(ravine, 0);
+            return f.Handler("Lemnisgate", f.Add(34433770, 0, CardLocation.SpellZone));
+        });
+        Check("Keep Shizuku for End Phase search", "23:16:32 replay", "False", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            return f.Handler("SummonAmatsu", f.Add(25072579, 0, CardLocation.Extra));
+        });
+        Check("Keep successful final Roze extension", "23:16:36 replay; 2200 LP remains", "True", () =>
+        {
+            var f = new Fixture(4, 0);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 2200;
+            var oldRoze = f.Add(37351133, 0, CardLocation.MonsterZone);
+            oldRoze.Attacked = true;
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            return f.Handler("Roze", f.Add(37351133, 0, CardLocation.Hand));
+        });
+        Check("Crown suppresses known recurring negate before Zero", "23:16:33 replay; opponent turn", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(26077387, 0, CardLocation.Grave);
+            f.Add(37351133, 0, CardLocation.Grave);
+            f.Add(61257789, 1, CardLocation.MonsterZone);
+            return f.Handler("Crown", f.Add(98829635, 0, CardLocation.SpellZone));
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
