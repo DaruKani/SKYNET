@@ -37,7 +37,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v6 (replan each action)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v7 (precise lethal and setup)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -332,8 +332,31 @@ namespace WindBot.Game.AI.Decks
         private bool Engage()
         {
             if (!Main || !Quiet || !Open || !DefaultCheckWhetherBotCanSearch()) return false;
-            if (Main1 && ImmediateRoute() && Spells < 3 && Enemy.GetMonsterCount() == 0 &&
-                (Has(CardId.Raye) || Bot.HasInMonstersZone(CardId.Raye) || !Bot.HasInDeck(CardId.Raye))) return false;
+            if (Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0)
+            {
+                if (DirectLethal()) return false;
+                var n = FinishSnapshot();
+                if (n != null && n.Bodies.Count > 0)
+                {
+                    var before = FinishChoose(n, 13);
+                    if (before.Damage >= n.LP) return false;
+                    // Known search + the resolving Engage entering GY; no invented draw.
+                    if (n.DeckLinks > 0)
+                    {
+                        var after = n.Copy(); after.DeckLinks--; after.Links++; after.Spells++;
+                        var improved = FinishChoose(after, 13);
+                        if (improved.Damage > before.Damage)
+                        {
+                            Trace("Engage before battle: " + before.Damage + " -> " + improved.Damage);
+                            return true;
+                        }
+                    }
+                }
+                // With no body, allow the existing one-card Raye opener to retain
+                // its optional Engage when its known route is already sufficient.
+                if (n != null && n.Bodies.Count == 0 && ImmediateRoute() && Spells < 3 &&
+                    Has(CardId.Raye)) return false;
+            }
             return true;
         }
 
@@ -446,7 +469,7 @@ namespace WindBot.Game.AI.Decks
         private sealed class FinishBody
         {
             public int Id, Atk;
-            public bool Main, Attacked, Kagari;
+            public bool Main, Attacked, Kagari, Disabled;
             public FinishBody Copy() { return (FinishBody)MemberwiseClone(); }
         }
         private sealed class FinishState
@@ -469,16 +492,18 @@ namespace WindBot.Game.AI.Decks
         }
         private static readonly int[] FinishIds = { CardId.Zero, CardId.Kagari, CardId.Hayate, CardId.Shizuku };
         private int FinishBit(int id) { return 1 << Array.IndexOf(FinishIds, id); }
-        private FinishState FinishSnapshot()
+        private FinishState FinishSnapshot() { return BuildFinishSnapshot(false); }
+        private FinishState BuildFinishSnapshot(bool afterBoardClear)
         {
-            if (!Own || Enemy.GetMonsterCount() != 0 || Bot.GetMonsters().Any(c => !c.IsFaceup() || !IsAce(c))) return null;
+            if (!Own || !afterBoardClear && Enemy.GetMonsterCount() != 0 ||
+                Bot.GetMonsters().Any(c => !c.IsFaceup() || !IsAce(c))) return null;
             var n = new FinishState
             {
                 LP = Enemy.LifePoints, Spells = Spells,
                 Links = Bot.Hand.Count(c => c.IsCode(CardId.Linkage)) +
                     Bot.GetSpells().Count(c => c.IsCode(CardId.Linkage) && !setThisTurn.Contains(c)),
                 GraveLinks = Bot.Graveyard.Count(c => c.IsCode(CardId.Linkage)),
-                DeckLinks = Bot.HasInDeck(CardId.Linkage) ? 1 : 0,
+                DeckLinks = Bot.GetCardCountInDeck(CardId.Linkage),
                 Fuel = Bot.GetSpells().Count(c => !c.IsCode(CardId.Linkage)),
                 Tag = !rayeTagSpent, Split = !zeroSpent,
                 RayeGY = Bot.HasInGraveyard(CardId.Raye), RozeGY = Bot.HasInGraveyard(CardId.Roze),
@@ -486,10 +511,13 @@ namespace WindBot.Game.AI.Decks
                 RayeAccess = Access(CardId.Raye), RozeAccess = Access(CardId.Roze)
             };
             foreach (int id in FinishIds)
-                if (Ready(id) && !Bot.HasInMonstersZone(id)) n.Mask |= FinishBit(id);
+                // A Link summoned on a PREVIOUS turn does not consume this turn's
+                // summon allowance. Its next copy becomes legal when the old body leaves.
+                if (Ready(id)) n.Mask |= FinishBit(id);
             foreach (var c in Bot.GetMonsters())
                 n.Bodies.Add(new FinishBody { Id = c.Id, Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack(),
-                    Kagari = c.IsCode(CardId.Kagari), Atk = Math.Max(0, c.Attack) - (c.IsCode(CardId.Kagari) ? Spells * 100 : 0) });
+                    Disabled = c.IsDisabled(), Kagari = c.IsCode(CardId.Kagari) && !c.IsDisabled(),
+                    Atk = Math.Max(0, c.Attack) - (c.IsCode(CardId.Kagari) && !c.IsDisabled() ? Spells * 100 : 0) });
             return n;
         }
         private static int FinishAttack(FinishState n, FinishBody b)
@@ -538,7 +566,7 @@ namespace WindBot.Game.AI.Decks
                     var a = FinishWrap(FinishChoose(q, depth - 1), "attack", b.Id, d, false);
                     if (BetterFinish(a, best, n.LP)) best = a;
                 }
-                if (b.Id == CardId.Raye && n.Tag && b.Attacked && !n.Bodies.Any(c => !c.Main))
+                if (b.Id == CardId.Raye && !b.Disabled && n.Tag && b.Attacked && !n.Bodies.Any(c => !c.Main))
                 {
                     foreach (int id in FinishIds.Where(id => (n.Mask & FinishBit(id)) != 0))
                     {
@@ -547,7 +575,7 @@ namespace WindBot.Game.AI.Decks
                         if (BetterFinish(a, best, n.LP)) best = a;
                     }
                 }
-                if (b.Id == CardId.Zero && b.Attacked && n.Split && n.RayeAccess && n.RozeAccess &&
+                if (b.Id == CardId.Zero && !b.Disabled && b.Attacked && n.Split && n.RayeAccess && n.RozeAccess &&
                     n.Bodies.Count(c => c.Main) <= 3)
                 {
                     for (int clear = 0; clear <= 1; clear++)
@@ -566,6 +594,8 @@ namespace WindBot.Game.AI.Decks
             {
                 foreach (int id in FinishIds.Where(id => (n.Mask & FinishBit(id)) != 0))
                 {
+                    // Linkage can replace an old copy with a fresh copy of the same
+                    // name, provided the turn's summon allowance is unused.
                     var q = n.Copy(); q.Links--; q.GraveLinks++; q.Spells++;
                     if (q.Bodies.Count > 0) FinishSend(q, 0);
                     else { q.Fuel--; /* facedown fuel might be a trap; no speculative spell bonus */ }
@@ -707,7 +737,7 @@ namespace WindBot.Game.AI.Decks
                 else if (ace != null && !ace.IsCode(CardId.Zero, CardId.Shizuku) &&
                     Ready(CardId.Zero) && !Ready(CardId.Shizuku)) next = CardId.Zero;
             }
-            if (next == 0 || ace != null && ace.IsCode(next)) return false;
+            if (next == 0 || ace != null && ace.IsCode(next) && !Ready(next)) return false;
             linkageFuel = fuel;
             linkageTarget = next;
             Trace("Linkage -> " + next + " using " + fuel.Id);
@@ -987,8 +1017,22 @@ namespace WindBot.Game.AI.Decks
             int spells = Bot.Graveyard.Count(SkySpell);
             int pairs = Math.Min(monsters, spells);
             if (pairs < 2 || Own && !Quiet) return false;
-            // 4 cards -> one bounce, 6 cards -> two. Recycle the minimum necessary.
+            // 4 cards -> one bounce, 6 cards -> two. In Main1 compare the
+            // resulting lethal with the same resources that the selector will return.
             recyclePairs = Math.Min(pairs, usefulTargets >= 2 && pairs >= 3 ? 3 : 2);
+            if (Main1 && recyclePairs == 3 && Enemy.GetMonsterCount() <= 1)
+            {
+                var two = FinishAfterRecycle(2);
+                var three = FinishAfterRecycle(3);
+                if (two != null && (two.Damage >= Enemy.LifePoints ||
+                    three != null && two.Damage > three.Damage))
+                {
+                    recyclePairs = 2;
+                    Trace("Lemnisgate conserve third pair; projected damage=" + two.Damage);
+                }
+                else if (Has(CardId.Engage) && Spells - 2 + 1 >= 3 && Spells - 3 + 1 < 3)
+                    recyclePairs = 2;
+            }
             recycleClicks = 0;
             return true;
         }
@@ -1020,6 +1064,18 @@ namespace WindBot.Game.AI.Decks
                 // preserve Engage follow-up; otherwise recover Linkage for another attack.
                 ids.Add(CardId.Linkage);
                 ids.Add(CardId.Engage);
+            }
+            if (!zero && !kagari && !shizuku && Main1 && Duel.Turn > 1 &&
+                Enemy.GetMonsterCount() == 0 && Open && Ace != null && Bot.HasInDeck(CardId.Linkage))
+            {
+                var n = FinishSnapshot();
+                if (n != null)
+                {
+                    var before = FinishChoose(n, 13);
+                    var after = n.Copy(); after.DeckLinks--; after.Links++; after.Spells++;
+                    if (before.Damage < n.LP && FinishChoose(after, 13).Damage > before.Damage)
+                        ids.Add(CardId.Linkage);
+                }
             }
             if (zero && Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0)
                 ids.Add(CardId.Linkage);
@@ -1178,6 +1234,34 @@ namespace WindBot.Game.AI.Decks
                     .OrderByDescending(c => c == enemy).ThenByDescending(Power), min, max, min);
             }
             return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
+
+        private FinishPlan FinishAfterRecycle(int pairs)
+        {
+            if (Enemy.GetMonsterCount() > 1 || Enemy.GetMonsters().Any(c => !UsefulRemoval(c, true))) return null;
+            var n = BuildFinishSnapshot(true);
+            if (n == null) return null;
+            var monsters = Bot.Graveyard.Where(IsAce).OrderBy(RecycleValue).Take(pairs).ToList();
+            var spells = Bot.Graveyard.Where(SkySpell).OrderBy(RecycleValue).Take(pairs).ToList();
+            if (monsters.Count != pairs || spells.Count != pairs) return null;
+            n.Spells += 1 - pairs; // Lemnisgate itself enters GY after resolving
+            // Its own field slot is not available as Linkage fuel after resolution.
+            if (Card != null && Card.Location == CardLocation.SpellZone && n.Fuel > 0) n.Fuel--;
+            foreach (var c in monsters)
+                if (FinishIds.Contains(c.Id) && !summonedLinks.Contains(c.Id)) n.Mask |= FinishBit(c.Id);
+            int links = spells.Count(c => c.IsCode(CardId.Linkage));
+            n.GraveLinks -= links; n.DeckLinks += links;
+            n.RayeGY = Bot.Graveyard.Any(c => c.IsCode(CardId.Raye) && !monsters.Contains(c));
+            n.RozeGY = Bot.Graveyard.Any(c => c.IsCode(CardId.Roze) && !monsters.Contains(c));
+            n.ZeroGY = Bot.Graveyard.Any(c => c.IsCode(CardId.Zero) && !monsters.Contains(c));
+            var best = FinishChoose(n, 13);
+            if (Has(CardId.Engage) && n.DeckLinks > 0 && !n.Bodies.Any(b => b.Main))
+            {
+                var q = n.Copy(); q.DeckLinks--; q.Links++; q.Spells++;
+                var search = FinishWrap(FinishChoose(q, 12), "engage", CardId.Linkage, 0, false);
+                if (BetterFinish(search, best, n.LP)) best = search;
+            }
+            return best;
         }
 
         private int RecycleValue(ClientCard c)
