@@ -23,6 +23,9 @@ internal static class MikankoChecks
     private const int DoubleEdgedSword = 41927278, FireDance = 80044027;
     private const int Rivalry = 78199891, Uzuhime = 57566760;
     private const int BlueEyes = 89631139, Baronne = 84815190;
+    private const int Diviner = 92919429, ArcLight = 79606837, Ntss = 80532587;
+    private const int Nadir = 1984618, Maximus = 95679145, Garura = 11765832;
+    private const int Spiritwalk = 53174748, Promise = 42705243, Ring = 40678060, Nini = 54862960;
     private static readonly Type ExecutorClass = typeof(Executor).Assembly.GetType("WindBot.Game.AI.Decks.MikankoExecutor");
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     private static readonly List<Dictionary<string, object>> Results = new List<Dictionary<string, object>>();
@@ -168,10 +171,10 @@ internal static class MikankoChecks
 
     private static void Effects()
     {
-        Run("Mikanko always selects the second turn", () =>
+        Run("Mikanko selects the first turn for the updated control deck", () =>
         {
             Fixture f = new Fixture();
-            Require(!f.Executor.OnSelectHand(), "Executor selected the first turn");
+            Require(f.Executor.OnSelectHand(), "Executor selected the second turn");
         });
         Run("Ohime searches Water Arabesque when the route is missing", () =>
         {
@@ -202,12 +205,12 @@ internal static class MikankoChecks
             IsCard(f.Select(HintMsg.Set, 1, 1,
                 Card(Rivalry, CardLocation.Deck), Card(GreatCeremony, CardLocation.Deck)), GreatCeremony);
         });
-        Run("Water Arabesque recruits Ha-Re to find the missing Equip Spell", () =>
+        Run("Water Arabesque recruits Sanaki before Ha-Re", () =>
         {
             Fixture f = new Fixture();
             f.Resolve(f.Add(WaterArabesque, CardLocation.SpellZone));
             IsCard(f.Select(HintMsg.SpSummon, 1, 1,
-                Card(Sanaki, CardLocation.Deck), Card(HaRe, CardLocation.Deck), Card(HuLi, CardLocation.Deck)), HaRe);
+                Card(Sanaki, CardLocation.Deck), Card(HaRe, CardLocation.Deck), Card(HuLi, CardLocation.Deck)), Sanaki);
         });
         Run("Sanaki is not treated as a battle-damage reflector", () =>
         {
@@ -247,44 +250,82 @@ internal static class MikankoChecks
             ClientCard high = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
             IsCard(f.Select(HintMsg.Target, 1, 1, low, high), BlueEyes);
         });
-        Run("A second Kaiju is rejected while an OTK Kaiju target remains", () =>
+        Run("Diviner sends Arc Light on an empty board", () =>
         {
             Fixture f = new Fixture();
-            f.Add(Jizukiru, CardLocation.MonsterZone, 1);
-            f.Add(Baronne, CardLocation.MonsterZone, 1);
-            MainPhaseAction action = f.OfferSpecial(f.Add(ThunderKing, CardLocation.Hand));
-            Require(action.Action != MainPhaseAction.MainAction.SpSummon,
-                "Executor attempted to replace its existing Kaiju target");
+            f.Resolve(f.Add(Diviner, CardLocation.MonsterZone));
+            IsCard(f.Select(HintMsg.ToGrave, 1, 1, Card(Ntss, CardLocation.Extra),
+                Card(ArcLight, CardLocation.Extra)), ArcLight);
         });
-        Run("Lava Golem preserves an existing Kaiju when only one other monster remains", () =>
+        Run("Arc Light searches Ohime", () =>
         {
             Fixture f = new Fixture();
-            f.Add(Jizukiru, CardLocation.MonsterZone, 1);
-            f.Add(Baronne, CardLocation.MonsterZone, 1);
-            MainPhaseAction action = f.OfferSpecial(f.Add(LavaGolem, CardLocation.Hand));
-            Require(action.Action != MainPhaseAction.MainAction.SpSummon,
-                "Executor attempted to tribute its existing Kaiju target");
+            f.Resolve(f.Add(ArcLight, CardLocation.Grave));
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(Ohime, CardLocation.Deck)), Ohime);
         });
-        Run("Lava Golem release prompt consumes non-Kaiju threats first", () =>
+        Run("Ohime searches Noble Twins with Diviner on the field", () =>
         {
             Fixture f = new Fixture();
-            ClientCard lava = f.Add(LavaGolem, CardLocation.Hand);
-            f.Resolve(lava);
-            ClientCard kaiju = f.Add(Jizukiru, CardLocation.MonsterZone, 1);
-            ClientCard first = f.Add(Baronne, CardLocation.MonsterZone, 1);
-            ClientCard second = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
-            IList<ClientCard> selected = f.Select(HintMsg.Release, 2, 2, kaiju, first, second);
-            Require(!selected.Contains(kaiju), "Lava Golem consumed the established Kaiju target");
+            f.Add(Diviner, CardLocation.MonsterZone);
+            f.Resolve(f.Add(Ohime, CardLocation.Hand));
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1,
+                Card(WaterArabesque, CardLocation.Deck), Card(NobleTwins, CardLocation.Deck)), NobleTwins);
         });
-        Run("Nibiru waits on a low-pressure single body and spends on two bodies", () =>
+        Run("Noble Twins preserves the Fire Dance revival route", () =>
         {
             Fixture f = new Fixture();
-            f.Duel.Player = 1;
-            ClientCard nibiru = f.Add(Nibiru, CardLocation.Hand);
-            f.Add(Sanaki, CardLocation.MonsterZone, 1);
-            Require(!f.AI.OnSelectEffectYn(nibiru, -1), "Nibiru spent into one low-pressure body");
-            f.Add(HaRe, CardLocation.MonsterZone, 1);
-            Require(f.AI.OnSelectEffectYn(nibiru, -1), "Nibiru failed to spend into two bodies");
+            f.Add(Diviner, CardLocation.MonsterZone);
+            f.Resolve(f.Add(NobleTwins, CardLocation.SpellZone));
+            IsCard(f.Select(HintMsg.ToGrave, 1, 1, Card(HuLi, CardLocation.Deck),
+                Card(GreatCeremony, CardLocation.Deck)), HuLi);
+            IsCard(f.Select(HintMsg.Set, 1, 1, Card(WaterArabesque, CardLocation.Deck),
+                Card(GreatCeremony, CardLocation.Deck)), WaterArabesque);
+        });
+        Run("Sanaki recruits Ha-Re and returns Water Arabesque", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.MonsterZone);
+            f.Resolve(sanaki);
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, Card(HaRe, CardLocation.Deck),
+                Card(HuLi, CardLocation.Deck), Card(Nini, CardLocation.Deck)), HaRe);
+            ClientCard water = f.Add(WaterArabesque, CardLocation.SpellZone);
+            water.SetEquipTarget(sanaki);
+            IsCard(f.Select(HintMsg.ReturnToHand, 1, 1, water, sanaki), WaterArabesque);
+        });
+        Run("Ha-Re searches Fire Dance when Hu-Li is in the graveyard", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(HuLi, CardLocation.Grave);
+            f.Resolve(f.Add(HaRe, CardLocation.MonsterZone));
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(FireDance, CardLocation.Deck),
+                Card(Ring, CardLocation.Deck), Card(WaterArabesque, CardLocation.Deck)), FireDance);
+        });
+        Run("Fire Dance prioritizes Hu-Li to restore protection", () =>
+        {
+            Fixture f = new Fixture();
+            f.Resolve(f.Add(FireDance, CardLocation.SpellZone));
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, f.Add(HaRe, CardLocation.Grave),
+                f.Add(HuLi, CardLocation.Grave)), HuLi);
+        });
+        Run("Hu-Li searches Spiritwalk before Rivalry", () =>
+        {
+            Fixture f = new Fixture();
+            f.Resolve(f.Add(HuLi, CardLocation.MonsterZone));
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(Rivalry, CardLocation.Deck),
+                Card(Spiritwalk, CardLocation.Deck), Card(Promise, CardLocation.Deck)), Spiritwalk);
+        });
+        Run("Nadir chooses Garura for draw and Maximus access on an empty board", () =>
+        {
+            Fixture f = new Fixture();
+            f.Resolve(f.Add(Nadir, CardLocation.SpellZone));
+            IsCard(f.Select(HintMsg.ToGrave, 1, 1, Card(Garura, CardLocation.Extra),
+                Card(Ntss, CardLocation.Extra)), Garura);
+        });
+        Run("Updated deck contains Diviner and Nadir packages", () =>
+        {
+            Require(MainDeck.Count(id => id == Diviner) == 3 &&
+                MainDeck.Count(id => id == Nadir) == 3 && MainDeck.Count(id => id == Maximus) == 1 &&
+                ExtraDeck.Contains(ArcLight), "New deck package drifted");
         });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
@@ -329,7 +370,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v1" },
+            { "format", "mikanko-focused-checks-v2" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
