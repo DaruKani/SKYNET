@@ -33,11 +33,11 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> setThisTurn = new HashSet<ClientCard>();
         private ClientCard pendingCrown, pendingDropletTarget, pendingAnchor;
         private int pendingCrossoutLink;
-        private bool rayeReviveSpent;
+        private bool rayeReviveSpent, fallenSpent;
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v7 (precise lethal and setup)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v7.1 (board breaker choice)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -138,7 +138,7 @@ namespace WindBot.Game.AI.Decks
             setThisTurn.Clear();
             pendingCrown = pendingDropletTarget = pendingAnchor = null;
             pendingCrossoutLink = 0;
-            rayeReviveSpent = false;
+            rayeReviveSpent = fallenSpent = false;
             zeroSpent = rayeTagSpent = zeroJustSummoned = enemySearched = linkageLock = shizukuSearchResolved = false;
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
@@ -170,6 +170,7 @@ namespace WindBot.Game.AI.Decks
             // chain link is not this activation. Use the supplied card and location.
             if (player != 0 || card == null) return;
             if (card.IsCode(CardId.Zero)) { zeroSpent = true; zeroJustSummoned = false; }
+            if (card.IsCode(CardId.Fallen)) fallenSpent = true;
             if (card.IsCode(CardId.Raye))
             {
                 if (Duel.LastChainLocation == CardLocation.Grave) rayeReviveSpent = true;
@@ -907,6 +908,25 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
+        // Choose removal before paying for temporary suppression when a single
+        // face-up blocker can be removed by an available Fallen. This is a
+        // preference, not a claim that every unknown monster is destructible.
+        private bool PreferFallenRemoval()
+        {
+            if (!Main1 || !Quiet || fallenSpent ||
+                !Bot.HasInExtra(CardId.Albion) && !Bot.HasInExtra(CardId.Ecclesia)) return false;
+            if (!Has(CardId.Fallen) && !Bot.GetSpells().Any(c => c.IsCode(CardId.Fallen) &&
+                !setThisTurn.Contains(c) && !c.IsDisabled())) return false;
+            var enemies = Enemy.GetMonsters();
+            if (enemies.Count != 1 || !UsefulRemoval(enemies[0], false)) return false;
+            var blocker = enemies[0];
+            // Preserve the option to suppress a known live omni-negate before
+            // removal if a monster cost can actually block its response.
+            if (KnownLiveTributeNegate() && Bot.Hand.Concat(Bot.GetMonsters())
+                .Any(c => c.IsMonster() && CostValue(c) < 80)) return false;
+            return true;
+        }
+
         private bool Droplet()
         {
             List<ClientCard> costs = Bot.Hand.Concat(Bot.GetSpells()).Where(c => c != Card && CostValue(c) < 80).ToList();
@@ -915,6 +935,11 @@ namespace WindBot.Game.AI.Decks
             {
                 pendingDropletTarget = EnemyChain;
                 return true;
+            }
+            if (PreferFallenRemoval())
+            {
+                Logger.DebugWriteLine("[SkyStriker2026:hold] Droplet: prefer one-card Fallen removal");
+                return false;
             }
             return Main1 && Quiet && !ImmediateRoute() &&
                 Enemy.GetMonsters().Any(c => Threat(c) && c.Attack > 1500 && c.Attack <= 4000);
