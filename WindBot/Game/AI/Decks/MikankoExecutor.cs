@@ -245,7 +245,7 @@ namespace WindBot.Game.AI.Decks
                     c.EquipCards.Count == 0 &&
                     (IsReflectorId(c.Id) || c.Id == CardId.Sanaki && !_allSummonsLocked &&
                         !Used(CardId.Sanaki, 1) && (Bot.HasInDeck(CardId.HaRe) ||
-                            Bot.HasInDeck(CardId.HuLi) || Bot.HasInDeck(CardId.Nini)))));
+                            Bot.HasInDeck(CardId.HuLi) || Bot.HasInDeck(CardId.Nini))));
         }
 
         // Before Water spends its single ignition, keep the best attack target
