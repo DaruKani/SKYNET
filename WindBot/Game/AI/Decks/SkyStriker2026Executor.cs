@@ -940,10 +940,24 @@ namespace WindBot.Game.AI.Decks
             return power;
         }
 
+        private bool PendingEnemyFieldEffect(ClientCard c)
+        {
+            if (c == null) return false;
+            if (c == EnemyChain) return true;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                var x = Duel.CurrentChainInfo[i];
+                if (Duel.NegatedChainIndexList.Contains(i + 1) ||
+                    Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex) continue;
+                if (x.ActivatePlayer == 1 && x.RelatedCard == c) return true;
+            }
+            return false;
+        }
+
         private int RemovalPriority(ClientCard c)
         {
             if (c == null || c.Controller != 1 || crownProtected.Contains(c)) return 0;
-            if (c == EnemyChain && (c.IsMonster() || PersistentSpellTrap(c))) return 100;
+            if (PendingEnemyFieldEffect(c) && (c.IsMonster() || PersistentSpellTrap(c))) return 100;
             if (c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()) return 95;
             if (c.IsMonster())
             {
@@ -1073,7 +1087,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
             if (Own && ImmediateRoute()) return false;
-            if (Quiet && !RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
+            if (!RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen: no urgent blocker; preserve disruption");
                 return false;
