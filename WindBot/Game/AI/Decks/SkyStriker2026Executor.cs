@@ -37,7 +37,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v5 (damage-aware finishing)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v6 (replan each action)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -142,6 +142,7 @@ namespace WindBot.Game.AI.Decks
             zeroSpent = rayeTagSpent = zeroJustSummoned = enemySearched = linkageLock = shizukuSearchResolved = false;
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
+            plannedClearRoze = false;
             stealAnchor = false;
         }
 
@@ -193,6 +194,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
+            plannedClearRoze = false;
             stealAnchor = false;
             pendingCrown = pendingDropletTarget = pendingAnchor = null;
             pendingCrossoutLink = 0;
@@ -277,6 +279,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
             if (DirectLethal()) return true;
+            if (!LiveLinkage && Has(CardId.HornetDrones) && Open && Ace != null &&
+                IsAceLink(Ace) && !Ace.IsCode(CardId.Zero) && Ready(CardId.Zero)) return false;
             if (CanExpandExistingAce() || CanClearTyphonWithAzalea()) return false;
             if (!Open && Bot.GetMonsters().Count(IsAce) >= 2 && Ready(CardId.Zero) &&
                 !Bot.HasInMonstersZone(CardId.Zero)) return false;
@@ -407,7 +411,13 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Battle && Quiet && Card.Attacked)
             {
-                if (Enemy.GetMonsterCount() == 0 && LiveLinkage && CanSplit && Ready(CardId.Kagari) && Ready(CardId.Zero) &&
+                var plan = CurrentFinish();
+                if (plan != null)
+                {
+                    if (plan.Action != "tag") return false;
+                    next = plan.Id;
+                }
+                else if (Enemy.GetMonsterCount() == 0 && LiveLinkage && CanSplit && Ready(CardId.Kagari) && Ready(CardId.Zero) &&
                     Enemy.LifePoints <= 6500 + Spells * 100)
                     next = CardId.Kagari; // Raye + Linkage: preserve Zero's split for the last two attacks.
                 else if (Ready(CardId.Zero) && !zeroSpent && (LiveLinkage || Access(CardId.Linkage)))
@@ -596,6 +606,9 @@ namespace WindBot.Game.AI.Decks
             bool search = Desc(CardId.Zero, 0) || ActivateDescription == -1 && zeroJustSummoned;
             if (search)
             {
+                if ((Battle || Main1 && Duel.Turn > 1) && Enemy.GetMonsterCount() == 0 &&
+                    (Access(CardId.Linkage) || CanSplit))
+                    return PreferFinishRecovery(CardId.Zero);
                 // Kagari/other Linkage opener must reserve the shared HOPT for split.
                 if (Own && Duel.Turn > 1 && Duel.Phase < DuelPhase.Main2 && CanSplit &&
                     (!rayeTagSpent || summonedLinks.Contains(CardId.Kagari) && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= Card.Attack + 3000) &&
@@ -606,7 +619,14 @@ namespace WindBot.Game.AI.Decks
             if (!Desc(CardId.Zero, 1) || !CanSplit) return false;
             if (Battle && Quiet && Card.Attacked)
             {
-                if (rayeTagSpent && LiveLinkage && Ready(CardId.Kagari)) return false;
+                var plan = CurrentFinish();
+                if (plan != null)
+                {
+                    if (plan.Action != "split") return false;
+                    plannedClearRoze = plan.ClearRoze;
+                    Trace("replan split; self-clear Roze=" + plannedClearRoze + " potential=" + plan.Damage);
+                }
+                else if (rayeTagSpent && LiveLinkage && Ready(CardId.Kagari)) return false;
                 Trace("Zero split after attack");
                 return true;
             }
@@ -647,7 +667,13 @@ namespace WindBot.Game.AI.Decks
             int next = 0;
             if (Battle && Quiet)
             {
-                if (ace == null && Ready(CardId.Kagari)) next = CardId.Kagari;
+                var plan = CurrentFinish();
+                if (plan != null)
+                {
+                    if (plan.Action != "linkage") return false;
+                    next = plan.Id;
+                }
+                else if (ace == null && Ready(CardId.Kagari)) next = CardId.Kagari;
                 else if (ace != null && ace.Attacked)
                 {
                     if (ace.IsCode(CardId.Zero) && CanSplit && !rayeTagSpent) return false;
@@ -693,6 +719,8 @@ namespace WindBot.Game.AI.Decks
                     Trace("Kagari decline recovery; preserve lethal ATK=" + damage);
                     return false;
                 }
+                if (Bot.HasInGraveyard(CardId.Linkage) && !PreferFinishRecovery(CardId.Kagari))
+                    return false;
             }
             return true;
         }
@@ -982,9 +1010,11 @@ namespace WindBot.Game.AI.Decks
             {
                 // If the current Linkage already supports the remaining lethal route,
                 // preserve Engage follow-up; otherwise recover Linkage for another attack.
-                if (!LiveLinkage || !kagari) ids.Add(CardId.Linkage);
+                ids.Add(CardId.Linkage);
                 ids.Add(CardId.Engage);
             }
+            if (zero && Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0)
+                ids.Add(CardId.Linkage);
             if (shizuku && Ready(CardId.Zero) && !LiveLinkage) ids.Add(CardId.Linkage);
             if (!Has(CardId.Raye) && !Bot.HasInMonstersZone(CardId.Raye) &&
                 Bot.GetMonsterCount() == 0 && !kagari && !zero && !shizuku) ids.Add(CardId.Raye);
@@ -1034,6 +1064,11 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Raye && hint == HintMsg.SpSummon)
                 return ById(cards, new[] { tagTarget, CardId.Zero, CardId.Hayate, CardId.Kagari, CardId.Shizuku, CardId.Amatsu }, min, max);
+            if (id == CardId.Zero && hint == HintMsg.Destroy && plannedClearRoze)
+            {
+                var roze = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(CardId.Roze));
+                if (roze != null) return Pick(cards, new[] { roze }, min, max);
+            }
             if (id == CardId.Zero && cards.All(c => c.IsCode(CardId.Raye, CardId.Roze) &&
                 (c.Location == CardLocation.Deck || c.Location == CardLocation.Grave)))
             {
@@ -1147,7 +1182,8 @@ namespace WindBot.Game.AI.Decks
         public override bool OnSelectYesNo(int desc)
         {
             if (desc == StringId(CardId.Zero, 2))
-                return BestEnemy(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
+                return plannedClearRoze && Bot.HasInMonstersZone(CardId.Roze) ||
+                    BestEnemy(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
             if (desc == StringId(CardId.Lemnisgate, 1))
             {
                 bool bounce = RemovalTargets(true).Count > 0;
@@ -1209,7 +1245,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (defenders.Count == 0)
             {
-                ClientCard a = OnSelectAttacker(attackers, defenders);
+                var plan = CurrentFinish();
+                ClientCard a = plan != null && plan.Action == "attack" ?
+                    attackers.FirstOrDefault(c => c.IsCode(plan.Id)) : null;
+                if (a == null) a = OnSelectAttacker(attackers, defenders);
                 if (a != null) return AI.Attack(a, null);
             }
             return null;
