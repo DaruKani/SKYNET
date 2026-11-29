@@ -232,21 +232,35 @@ The [executor skill](Skills/windbot-executor-builder/SKILL.md) and
 [authoring guide](Guides/ExecutorAuthoring.md) contain the maintained workflow.
 Use these with the current card scripts and observed duel traces.
 
-### Mikanko going-second OTK executor
+### Mikanko Diviner / Dogmatika control and reflection executor
 
-`Deck=Mikanko` loads `Decks/AI_Mikanko.ydk`, the supplied 40-card Main and
-15-card Extra Deck. The executor always chooses the second turn. It compares the
-actual Main Phase actions offered by the duel engine, prioritizes visible board
-breakers and high-value threats, then builds an equipped Mikanko reflector and
-enters battle when the observed damage is lethal. Kaiju and Lava Golem release
-choices use public threat scores; an established Kaiju is preserved as an OTK
-target instead of being replaced or tributed unnecessarily.
+`Deck=Mikanko` keeps the existing registration and loads the user-supplied
+40 Main / 15 Extra updated `Decks/AI_Mikanko.ydk`. This candidate chooses first
+when it wins the choice. It also retains legal-offer reflection/OTK decisions
+when playing second. The deck list, not the web recipe, controls card inclusion.
 
-The prompt handlers cover Ohime, Noble Twins, Great Ceremony, Water Arabesque,
-Fire Dance, Mayowashidori, Mikanko Rivalry, the Equip Spells, Kaiju/Lava Golem
-releases, material prompts and the supplied Extra Deck. Battle planning follows
-the selected MDPro4 scripts: Ohime and Uzuhime reflect unconditionally; Ha-Re and
-Hu-Li reflect only while equipped; Sanaki is not treated as a reflector.
+Opening reference: [Game8 Mikanko basic route](https://game8.jp/yugioh-masterduel/548939).
+The intended route is Diviner -> Arc Light -> Ohime -> Noble Twins (mill Hu-Li,
+set Water Arabesque) -> equip Diviner -> summon Sanaki -> summon Ha-Re ->
+return and re-equip Water Arabesque -> search Fire Dance -> Xyz Uzuhime ->
+revive Hu-Li -> search/set Spiritwalk. Purification Dance from the reference
+is absent from the supplied deck; Ring and available equip cards are alternate
+interaction options, not an assertion of an identical end board.
+
+Nadir Servant is deferred until higher-priority engine and Extra Deck actions
+are exhausted because its Extra Deck lock is stricter than Noble Twins/Sanaki.
+The Dogmatika package includes Garura, Arc Light, N'tss and Ferrijit send
+priorities, and the executor handles new Ni-Ni, Spiritwalk, Promise, Ash,
+Called by the Grave, Red Reboot and Rank 3 fallback decisions. Existing public
+threat scoring, prompt bounds, observed-state replanning and the original
+registration are retained. Some old, unreachable branches for previous deck
+cards remain for compatibility; this is not a new general-purpose policy.
+
+The current candidate has not been compiled, executed against Lua, or measured
+in Arena. New synthetic fixtures target the opening-route card selections and
+Nadir choices; they are not evidence of a completed fixed-hand combo.
+Ritual material combinations, opponent-specific interruptions and generic
+Extra Deck decisions still require end-to-end validation.
 
 Build and run the focused dispatcher, prompt and battle checks with the selected
 MDPro4 database:
