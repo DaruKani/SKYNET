@@ -35,7 +35,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v2 (Dragunity replay fixes)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v3 (chain value and recovery)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -305,7 +305,13 @@ namespace WindBot.Game.AI.Decks
                 Bot.Hand.Any(c => c != Card && c.HasType(CardType.QuickPlay) && CostValue(c) < 80);
         }
         private bool DrawDesires() { return Main && Quiet && !ImmediateRoute() && !StarterInHand() && Bot.Deck.Count >= 12 && DefaultPotOfDesires(); }
-        private bool DrawUpstart() { return Main && Quiet && !ImmediateRoute() && !StarterInHand() && DefaultCheckWhetherBotCanDraw(); }
+        private bool DrawUpstart()
+        {
+            if (!Main || !Quiet || ImmediateRoute() || StarterInHand() || !DefaultCheckWhetherBotCanDraw()) return false;
+            // Before giving the opponent 1000 LP, try free Kagari recovery first.
+            if (Duel.Phase == DuelPhase.Main2 && Ace != null && Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell)) return false;
+            return true;
+        }
 
         private bool SetBattleFuel()
         {
@@ -418,7 +424,10 @@ namespace WindBot.Game.AI.Decks
             }
             else if (ace != null && Threatened(ace))
             {
-                next = Ready(CardId.Zero) ? CardId.Zero : BestFinalLink();
+                // After an interrupted Zero attack, Kagari can recover the resolving
+                // Linkage and extend instead of spending our last conversion on Hayate.
+                next = Own && Battle && Ready(CardId.Kagari) ? CardId.Kagari :
+                    Ready(CardId.Zero) ? CardId.Zero : BestFinalLink();
             }
             else if (Own && Quiet && Duel.Phase == DuelPhase.End && ace != null &&
                 ace.IsCode(CardId.Shizuku) && shizukuSearchResolved && Ready(CardId.Zero) && !KnownLiveTributeNegate())
@@ -488,7 +497,8 @@ namespace WindBot.Game.AI.Decks
             Enemy.GetMonsterCount() > 0 && Bot.GetMonsterCount() > 0 &&
             (Ace == null || Duel.Phase == DuelPhase.Main2 || Enemy.GetMonsters().All(c => !c.IsFaceup() || Power(c) >= Ace.Attack)); }
 
-        private bool Droll() { return !Own && enemySearched && Duel.Phase != DuelPhase.Draw; }
+        // The engine offers Droll only after a legal add from Main Deck, including draws.
+        private bool Droll() { return !Own && Duel.Phase != DuelPhase.Draw && !DefaultCheckWhetherCardIsNegated(Card); }
         private bool Crossout()
         {
             ClientCard c = EnemyChain;
@@ -560,12 +570,50 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsters().Any(c => Threat(c) && c.Attack > 1500 && c.Attack <= 4000);
         }
 
+        // Ordinary Spells/Traps resolve even if destroyed or bounced; do not
+        // mistake removal for negation. Persistent cards are different.
+        private bool PersistentSpellTrap(ClientCard c)
+        {
+            return c.HasType(CardType.Continuous) || c.HasType(CardType.Field) ||
+                c.HasType(CardType.Equip) || c.HasType(CardType.Pendulum);
+        }
+
+        private bool AlreadyCovered(ClientCard c)
+        {
+            return Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 &&
+                x.IsActivateCode(CardId.Fallen, CardId.Ecclesia, CardId.Zero, CardId.Amatsu, CardId.Azalea, CardId.Zeke) &&
+                x.Targets != null && x.Targets.Contains(c));
+        }
+
+        private bool UsefulRemoval(ClientCard c, bool bounce)
+        {
+            if (c == null || c.Controller != 1 || crownProtected.Contains(c) || AlreadyCovered(c)) return false;
+            if (c.Location == CardLocation.MonsterZone)
+                return c.IsFaceup() || Own && bounce;
+            if (c.Location != CardLocation.SpellZone) return false;
+            if (c.IsFacedown()) return Own && bounce;
+            if (!PersistentSpellTrap(c)) return false;
+            // Returning a Field Spell on its controller's turn lets them replay it.
+            if (bounce && !Own && c.HasType(CardType.Field)) return false;
+            return true;
+        }
+
+        private List<ClientCard> RemovalTargets(bool bounce)
+        {
+            return Enemy.GetMonsters().Concat(Enemy.GetSpells()).Where(c => UsefulRemoval(c, bounce)).ToList();
+        }
+
         private bool Fallen()
         {
             if (!Main1 && EnemyChain == null && Own) return false;
-            return (Bot.HasInExtra(CardId.Albion) || Bot.HasInExtra(CardId.Ecclesia)) &&
-                Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && !crownProtected.Contains(c)) &&
-                (!Own || !ImmediateRoute());
+            if (!Bot.HasInExtra(CardId.Albion) && !Bot.HasInExtra(CardId.Ecclesia)) return false;
+            // Preserve this disruption for an actual board card rather than CL1 draw/search.
+            if (RemovalTargets(false).Count == 0)
+            {
+                if (EnemyChain != null) Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen has no useful destruction target");
+                return false;
+            }
+            return !Own || !ImmediateRoute();
         }
         private bool Ecclesia() { return Main && Quiet && Card.Location == CardLocation.Grave && Enemy.GetFieldCount() > 0; }
         private bool Albion() { return Card.Location == CardLocation.Grave && Duel.Phase == DuelPhase.End; }
@@ -586,21 +634,21 @@ namespace WindBot.Game.AI.Decks
                 return !Own && Bot.GetMonsters().Any(c => IsAce(c) && !c.IsCode(CardId.Zero)) &&
                     (Ready(CardId.Zeke) || Ready(CardId.Amatsu) || Ready(CardId.Kagari));
             if (Own && (ImmediateRoute() || Battle)) return false;
-            // Bouncing a newly activated Field Spell on its owner\x27s turn merely lets it
-            // be activated again. Do not spend four GY resources on that alone.
-            if (!Own && !Enemy.GetMonsters().Any(c => !crownProtected.Contains(c)) &&
-                !Threatened(Card) && Enemy.GetSpells().All(c => c.IsFacedown() || c.HasType(CardType.Field)))
-                return false;
-            // Do not recycle a pending recovery target out from under our own effect.
             if (Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Kagari, CardId.Zero)))
                 return false;
+            int usefulTargets = RemovalTargets(true).Count;
+            // Do not activate merely to recycle when the only removal target is transient
+            // or already covered by an earlier chain link.
+            if (usefulTargets == 0)
+            {
+                if (EnemyChain != null) Logger.DebugWriteLine("[SkyStriker2026:hold] Lemnisgate has no useful enemy bounce target");
+                return false;
+            }
             int monsters = Bot.Graveyard.Count(IsAce);
             int spells = Bot.Graveyard.Count(SkySpell);
             int pairs = Math.Min(monsters, spells);
-            if (pairs < 2 || Enemy.GetFieldCount() == 0 || Own && !Quiet) return false;
-            int usefulTargets = Enemy.GetMonsters().Count(c => !crownProtected.Contains(c)) +
-                (Own ? Enemy.GetSpells().Count : Enemy.GetSpells().Count(c => c.IsFaceup() && !c.HasType(CardType.Field)));
-            if (usefulTargets == 0 && !Threatened(Card)) return false;
+            if (pairs < 2 || Own && !Quiet) return false;
+            // 4 cards -> one bounce, 6 cards -> two. Recycle the minimum necessary.
             recyclePairs = Math.Min(pairs, usefulTargets >= 2 && pairs >= 3 ? 3 : 2);
             recycleClicks = 0;
             return true;
@@ -627,7 +675,9 @@ namespace WindBot.Game.AI.Decks
             List<int> ids = new List<int>();
             if (Battle && (zero || kagari))
             {
-                ids.Add(CardId.Linkage);
+                // If the current Linkage already supports the remaining lethal route,
+                // preserve Engage follow-up; otherwise recover Linkage for another attack.
+                if (!LiveLinkage || !kagari) ids.Add(CardId.Linkage);
                 ids.Add(CardId.Engage);
             }
             if (shizuku && Ready(CardId.Zero) && !LiveLinkage) ids.Add(CardId.Linkage);
@@ -704,6 +754,9 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.ToGrave) return ById(cards, new[] { CardId.Albion, CardId.Ecclesia }, min, max);
                 if (hint == HintMsg.SpSummon) return Pick(cards, cards.OrderByDescending(c => c.Controller == 0 && c.IsCode(CardId.Raye)).ThenByDescending(c => c.Attack), min, max);
+                if (hint == HintMsg.Destroy)
+                    return Pick(cards, cards.Where(c => UsefulRemoval(c, false)).OrderByDescending(c => c == EnemyChain)
+                        .ThenByDescending(c => c.IsMonster()).ThenByDescending(Power), min, max);
             }
             if (id == CardId.Albion) return ById(cards, new[] { CardId.Fallen }, min, max);
             if (id == CardId.Lemnisgate)
@@ -740,11 +793,17 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, cards.OrderBy(CostValue), min, max);
             if (id == CardId.Camellia && hint == HintMsg.ToGrave && cards.Any(c => c.Controller == 1))
                 return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(Power), min, max);
-            if (id == CardId.Lemnisgate && hint == HintMsg.ReturnToHand && !Own)
+            if (id == CardId.Lemnisgate && hint == HintMsg.ReturnToHand)
             {
-                var useful = cards.Where(c => c.Controller == 1 && !crownProtected.Contains(c) &&
-                    (c.IsMonster() || c.IsFaceup() && !c.HasType(CardType.Field))).ToList();
-                if (useful.Count >= min) return Pick(cards, useful.OrderByDescending(c => c.IsMonster()).ThenByDescending(Power), min, max, useful.Count);
+                var useful = cards.Where(c => UsefulRemoval(c, true)).ToList();
+                if (useful.Count >= min)
+                    return Pick(cards, useful.OrderByDescending(c => c.IsMonster()).ThenByDescending(Power), min, max, useful.Count);
+                // The bounce is optional; OnSelectYesNo declines before this prompt if
+                // no useful enemy target remains. Do not fall through to generic self-bounce.
+                if (cancelable || min == 0) return new List<ClientCard>();
+                Logger.DebugWriteLine("[SkyStriker2026:warn] mandatory bounce prompt without preferred enemy target");
+                // A mandatory prompt cannot be cancelled. Prefer an enemy if offered.
+                return Pick(cards, cards.OrderByDescending(c => c.Controller == 1).ThenBy(CostValue), min, max);
             }
             if (id == CardId.Zero || id == CardId.Fallen || id == CardId.Ecclesia || id == CardId.Amatsu ||
                 id == CardId.Azalea || id == CardId.Zeke || id == CardId.WidowAnchor ||
@@ -769,7 +828,11 @@ namespace WindBot.Game.AI.Decks
             if (desc == StringId(CardId.Zero, 2))
                 return BestEnemy(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
             if (desc == StringId(CardId.Lemnisgate, 1))
-                return BestEnemy(Enemy.GetMonsters().Concat(Enemy.GetSpells().Where(c => Own || c.IsFaceup() && !c.HasType(CardType.Field)))) != null;
+            {
+                bool bounce = RemovalTargets(true).Count > 0;
+                if (!bounce) Logger.DebugWriteLine("[SkyStriker2026:hold] decline optional Lemnisgate bounce; preserve own board");
+                return bounce;
+            }
             if (desc == StringId(CardId.WidowAnchor, 0)) return stealAnchor;
             if (desc == StringId(CardId.Roze, 2)) return Enemy.GetMonsters().Any(Threat);
             if (desc == StringId(CardId.Engage, 0)) return DefaultCheckWhetherBotCanDraw();
