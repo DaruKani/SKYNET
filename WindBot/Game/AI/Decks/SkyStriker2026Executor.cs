@@ -423,6 +423,173 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Bounded direct-damage lookahead. Rebuild from the real duel state on
+        // every offer; never assume an opponent response or a future draw.
+        private sealed class FinishBody
+        {
+            public int Id, Atk;
+            public bool Main, Attacked, Kagari;
+            public FinishBody Copy() { return (FinishBody)MemberwiseClone(); }
+        }
+        private sealed class FinishState
+        {
+            public List<FinishBody> Bodies = new List<FinishBody>();
+            public int LP, Spells, Links, GraveLinks, DeckLinks, Fuel, Mask;
+            public bool Tag, Split, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess;
+            public FinishState Copy()
+            {
+                var n = (FinishState)MemberwiseClone();
+                n.Bodies = Bodies.Select(b => b.Copy()).ToList();
+                return n;
+            }
+        }
+        private sealed class FinishPlan
+        {
+            public int Damage, Steps, Id;
+            public string Action = "";
+            public bool ClearRoze;
+        }
+        private static readonly int[] FinishIds = { CardId.Zero, CardId.Kagari, CardId.Hayate, CardId.Shizuku };
+        private int FinishBit(int id) { return 1 << Array.IndexOf(FinishIds, id); }
+        private FinishState FinishSnapshot()
+        {
+            if (!Own || Enemy.GetMonsterCount() != 0 || Bot.GetMonsters().Any(c => !c.IsFaceup() || !IsAce(c))) return null;
+            var n = new FinishState
+            {
+                LP = Enemy.LifePoints, Spells = Spells,
+                Links = Bot.Hand.Count(c => c.IsCode(CardId.Linkage)) +
+                    Bot.GetSpells().Count(c => c.IsCode(CardId.Linkage) && !setThisTurn.Contains(c)),
+                GraveLinks = Bot.Graveyard.Count(c => c.IsCode(CardId.Linkage)),
+                DeckLinks = Bot.HasInDeck(CardId.Linkage) ? 1 : 0,
+                Fuel = Bot.GetSpells().Count(c => !c.IsCode(CardId.Linkage)),
+                Tag = !rayeTagSpent, Split = !zeroSpent,
+                RayeGY = Bot.HasInGraveyard(CardId.Raye), RozeGY = Bot.HasInGraveyard(CardId.Roze),
+                ZeroGY = Bot.HasInGraveyard(CardId.Zero),
+                RayeAccess = Access(CardId.Raye), RozeAccess = Access(CardId.Roze)
+            };
+            foreach (int id in FinishIds)
+                if (Ready(id) && !Bot.HasInMonstersZone(id)) n.Mask |= FinishBit(id);
+            foreach (var c in Bot.GetMonsters())
+                n.Bodies.Add(new FinishBody { Id = c.Id, Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack(),
+                    Kagari = c.IsCode(CardId.Kagari), Atk = Math.Max(0, c.Attack) - (c.IsCode(CardId.Kagari) ? Spells * 100 : 0) });
+            return n;
+        }
+        private static int FinishAttack(FinishState n, FinishBody b)
+        { return Math.Max(0, b.Atk + (b.Kagari ? n.Spells * 100 : 0)); }
+        private static void FinishSend(FinishState n, int index)
+        {
+            int id = n.Bodies[index].Id;
+            if (id == CardId.Raye) { n.RayeGY = true; n.RayeAccess = true; }
+            if (id == CardId.Roze) { n.RozeGY = true; n.RozeAccess = true; }
+            if (id == CardId.Zero) n.ZeroGY = true;
+            n.Bodies.RemoveAt(index);
+        }
+        private void FinishSummon(FinishState n, int id, bool linkage)
+        {
+            n.Mask &= ~FinishBit(id);
+            bool dark = n.RayeGY || n.Bodies.Any(b => b.Id == CardId.Raye);
+            bool light = n.RozeGY || n.ZeroGY || id == CardId.Zero ||
+                n.Bodies.Any(b => b.Id == CardId.Roze || b.Id == CardId.Zero);
+            n.Bodies.Add(new FinishBody { Id = id, Main = false, Kagari = id == CardId.Kagari,
+                Atk = (id == CardId.Zero ? 2000 : 1500) + (linkage && dark && light ? 1000 : 0) });
+        }
+        private static bool BetterFinish(FinishPlan a, FinishPlan b, int lp)
+        {
+            bool al = a.Damage >= lp, bl = b.Damage >= lp;
+            if (al != bl) return al;
+            if (al && a.Steps != b.Steps) return a.Steps < b.Steps;
+            if (a.Damage != b.Damage) return a.Damage > b.Damage;
+            return a.Steps < b.Steps;
+        }
+        private static FinishPlan FinishWrap(FinishPlan next, string action, int id, int damage, bool clear)
+        {
+            return new FinishPlan { Damage = damage + next.Damage, Steps = next.Steps + 1,
+                Id = id, Action = action, ClearRoze = clear };
+        }
+        private FinishPlan FinishChoose(FinishState n, int depth)
+        {
+            var best = new FinishPlan();
+            if (depth <= 0 || n.LP <= 0) return best;
+            for (int i = 0; i < n.Bodies.Count; i++)
+            {
+                var b = n.Bodies[i];
+                if (!b.Attacked && FinishAttack(n, b) > 0)
+                {
+                    var q = n.Copy(); int d = FinishAttack(n, b);
+                    q.Bodies[i].Attacked = true; q.LP -= d;
+                    var a = FinishWrap(FinishChoose(q, depth - 1), "attack", b.Id, d, false);
+                    if (BetterFinish(a, best, n.LP)) best = a;
+                }
+                if (b.Id == CardId.Raye && n.Tag && b.Attacked && !n.Bodies.Any(c => !c.Main))
+                {
+                    foreach (int id in FinishIds.Where(id => (n.Mask & FinishBit(id)) != 0))
+                    {
+                        var q = n.Copy(); q.Tag = false; FinishSend(q, i); FinishSummon(q, id, false);
+                        var a = FinishWrap(FinishAfterSummon(q, id, depth - 1), "tag", id, 0, false);
+                        if (BetterFinish(a, best, n.LP)) best = a;
+                    }
+                }
+                if (b.Id == CardId.Zero && b.Attacked && n.Split && n.RayeAccess && n.RozeAccess &&
+                    n.Bodies.Count(c => c.Main) <= 3)
+                {
+                    for (int clear = 0; clear <= 1; clear++)
+                    {
+                        var q = n.Copy(); q.Split = false; FinishSend(q, i);
+                        q.RayeGY = false; q.RozeGY = clear == 1;
+                        q.Bodies.Add(new FinishBody { Id = CardId.Raye, Main = true, Atk = 1500 });
+                        if (clear == 0) q.Bodies.Add(new FinishBody { Id = CardId.Roze, Main = true, Atk = 1500 });
+                        var a = FinishWrap(FinishChoose(q, depth - 1), "split", CardId.Zero, 0, clear == 1);
+                        if (BetterFinish(a, best, n.LP)) best = a;
+                    }
+                }
+            }
+            if (n.Links > 0 && !n.Bodies.Any(b => b.Main) &&
+                (n.Bodies.Count == 0 ? n.Fuel > 0 : n.Bodies.Count == 1 && n.Bodies[0].Attacked))
+            {
+                foreach (int id in FinishIds.Where(id => (n.Mask & FinishBit(id)) != 0))
+                {
+                    var q = n.Copy(); q.Links--; q.GraveLinks++; q.Spells++;
+                    if (q.Bodies.Count > 0) FinishSend(q, 0);
+                    else { q.Fuel--; /* facedown fuel might be a trap; no speculative spell bonus */ }
+                    FinishSummon(q, id, true);
+                    var a = FinishWrap(FinishAfterSummon(q, id, depth - 1), "linkage", id, 0, false);
+                    if (BetterFinish(a, best, n.LP)) best = a;
+                }
+            }
+            return best;
+        }
+        private FinishPlan FinishAfterSummon(FinishState n, int id, int depth)
+        {
+            var best = FinishChoose(n, depth);
+            if (depth <= 0) return best;
+            var q = n.Copy();
+            if (id == CardId.Kagari && q.GraveLinks > 0)
+            {
+                q.GraveLinks--; q.Spells--; q.Links++;
+            }
+            else if (id == CardId.Zero && q.Split && (q.GraveLinks > 0 || q.DeckLinks > 0))
+            {
+                q.Split = false; q.Links++;
+                if (q.DeckLinks > 0) q.DeckLinks--;
+                else { q.GraveLinks--; q.Spells--; }
+            }
+            else return best;
+            var a = FinishWrap(FinishChoose(q, depth - 1), "recover", id, 0, false);
+            return BetterFinish(a, best, n.LP) ? a : best;
+        }
+        private FinishPlan CurrentFinish()
+        {
+            var n = FinishSnapshot();
+            return n == null ? null : FinishChoose(n, 13);
+        }
+        private bool PreferFinishRecovery(int id)
+        {
+            var n = FinishSnapshot();
+            if (n == null) return true;
+            return FinishAfterSummon(n, id, 13).Action == "recover";
+        }
+        private bool plannedClearRoze;
+
         private bool Zero()
         {
             if (zeroSpent || DefaultCheckWhetherCardIsNegated(Card)) return false;
