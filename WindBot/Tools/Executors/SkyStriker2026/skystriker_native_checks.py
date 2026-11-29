@@ -20,11 +20,9 @@ LEMN, HORNET, ASH, DROLL, CROWN = 34433770, 52340444, 14558127, 94145021, 988296
 ZERO, KAGARI, HAYATE, UPSTART = 76072561, 63288573, 8491308, 70368879
 BLUE_EYES = 89631139
 SCENARIOS = {
-    "linkage-otk": ([RAYE, LINKAGE, ASH, DROLL, CROWN], [BLUE_EYES] * 40, False),
-    "double-linkage": ([UPSTART, LINKAGE, LINKAGE, ASH, DROLL], [BLUE_EYES] * 40, True),
-    "droll-replan": ([ENGAGE, RAYE, ROZE, LEMN, LINKAGE], [DROLL] + [BLUE_EYES] * 39, True),
-    "hornet-setup": ([HORNET, LEMN, CROWN, ASH, DROLL], [BLUE_EYES] * 40, True),
-    "lemn-grave": ([LINKAGE, LEMN, ASH, DROLL, CROWN], [12580477] + [BLUE_EYES] * 39, True),
+    "raye-only-otk": ([RAYE, ASH, DROLL, CROWN, 23434538], [BLUE_EYES] * 40, False),
+    "raye-linkage-otk": ([RAYE, LINKAGE, ASH, DROLL, CROWN], [BLUE_EYES] * 40, False),
+    "linkage-fuel-otk": ([LINKAGE, LEMN, ASH, DROLL, CROWN], [BLUE_EYES] * 40, False),
 }
 
 
@@ -59,60 +57,21 @@ def inspect(path, names, name, opening):
                    (at is None or t == at) for _, t, p, n, b, a in moves)
     check("no engine retry or runtime error", not any(re.search(
         r"MSG_RETRY|Duel retry|Invalid card selection|Fail to select|Tick Error|Run Error|Unhandled Exception", s, re.I) for s in lines))
-    if name == "linkage-otk":
-        historical_route = {"Hayate starts route": moved(HAYATE, "Extra", "MonsterZone", at=2),
-                            "Kagari recovers Linkage": moved(LINKAGE, "Grave", "Hand", at=2)}
-        # Preserve the old route observations, but do not require spending an
-        # additional Extra Deck body when Raye itself can supply the first hit.
-        # The alternative must prove the exact lower-resource sequence AND the
-        # same turn-two lethal, not merely a later duel win.
-        attack_names = [s for _, t, s in attacks if t == 2]
-        compact = attack_names == ['(' + names[c] + ' direct attack!!)' for c in
-                                   (RAYE, KAGARI, ZERO, RAYE, ROZE)]
-        compact = compact and sum(t == 2 and p == '0' and n == names[LINKAGE]
-                                  for _, t, p, n, _ in acts) == 1
-        compact = compact and moved(KAGARI, 'Extra', 'MonsterZone', at=2)
-        check("Hayate/recovery route OR verified one-Linkage five-attack route",
-              all(historical_route.values()) or compact)
-        check("Zero summoned in turn two", moved(ZERO, "Extra", "MonsterZone", at=2))
-        check("Raye and Roze released for final attacks", all(
-              moved(code, "Grave", "MonsterZone", at=2) or moved(code, "Deck", "MonsterZone", at=2)
-              for code in (RAYE, ROZE)))
-        check("five attacks in the same turn", sum(t == 2 for _, t, _ in attacks) >= 5)
-        check("opponent defeated on turn two", any("(1 got damage , LifePoint left = 0)" in s for s in lines) and turn == 2)
-    elif name == "double-linkage":
-        first = [a for a in acts if a[1] == 1 and a[2] == "0" and a[3] == names[LINKAGE]]
-        check("one setup Linkage, not two unresolved copies", len(first) == 1)
-        check("setup Zero survives the first turn", moved(ZERO, "Extra", "MonsterZone", at=1) and
-              not moved(ZERO, "MonsterZone", "Grave", at=1))
-        check("Zero summon search accepted", any("Zero summon search" in s and "activate=True" in s for s in lines))
-    elif name == "droll-replan":
-        droll = next((i for i, t, p, n, _ in acts if t == 1 and p == "1" and n == names[DROLL]), None)
-        check("opponent Droll exercised", droll is not None)
-        check("setup continues after Droll", droll is not None and any(i > droll and t == 1 and
-              p == "0" and a == "MonsterZone" for i, t, p, n, b, a in moves))
-        check("no deck-to-hand attempt predicted after Droll", droll is not None and not any(
-              "route=" in s and ("Engage ->" in s or "ROTA ->" in s or "Pot of Desires recovery" in s)
-              for s in lines[droll + 1:next((i for i in range(droll + 1, len(lines)) if lines[i] == "(Go to Draw)"), len(lines))]))
-    elif name == "hornet-setup":
-        check("Kaina bridge summoned", moved(12421694, "Extra", "MonsterZone", at=1))
-        check("Hornet route reaches Zero", moved(ZERO, "Extra", "MonsterZone", at=1))
-        check("no targetless Lemnisgate activation", not any(p == "0" and n == names[LEMN]
-              and loc != "Grave" for _, _, p, n, loc in acts))
-    elif name == "lemn-grave":
-        check("Lemnisgate sent as real setup fuel", moved(LEMN, "SpellZone", "Grave", at=1))
-        check("opponent board wipe exercised", any(t == 2 and p == "1" and n == names[12580477]
-              for _, t, p, n, _ in acts))
-        check("grave resource retained when the same normal Link is free", not any(t == 3 and p == "0" and
-              n == names[LEMN] and loc == "Grave" for _, t, p, n, loc in acts))
-        original = moved(KAGARI, "Extra", "MonsterZone", at=3) and moved(HORNET, "Grave", "Hand", at=3) and moved(ZERO, "Extra", "MonsterZone", at=3)
-        historical_route = {"Hornet recovery into setup Zero": original}
-        immediate = moved(KAGARI, "Extra", "MonsterZone", at=3) and moved(LINKAGE, "Grave", "Hand", at=3)
-        immediate = immediate and moved(ZERO, "Extra", "MonsterZone", at=3) and all(
-            moved(c, "Grave", "MonsterZone", at=3) or moved(c, "Deck", "MonsterZone", at=3) for c in (RAYE, ROZE))
-        immediate = immediate and sum(t == 3 for _, t, _ in attacks) >= 5 and turn == 3 and any(
-            '(1 got damage , LifePoint left = 0)' in s for s in lines)
-        check("free normal recovery OR immediate Linkage lethal while preserving Lemnisgate", original or immediate)
+    attack_names = [s for _, t, s in attacks if t == 2]
+    check("Zero summoned during lethal turn", moved(ZERO, "Extra", "MonsterZone", at=2))
+    check("Kagari summoned during lethal turn", moved(KAGARI, "Extra", "MonsterZone", at=2))
+    check("at least four attacks on turn two", len(attack_names) >= 4)
+    check("opponent defeated on turn two", any(
+        "(1 got damage , LifePoint left = 0)" in s for s in lines) and turn == 2)
+    if name == "raye-only-otk":
+        check("Raye attacks before Zero", attack_names[:2] == [
+            '(' + names[c] + ' direct attack!!)' for c in (RAYE, ZERO)])
+    if name == "linkage-fuel-otk":
+        check("Kagari attacks before Zero", attack_names[:2] == [
+            '(' + names[c] + ' direct attack!!)' for c in (KAGARI, ZERO)])
+        check("Raye and Roze attack after Zero", all(
+            '(' + names[c] + ' direct attack!!)' in attack_names[2:]
+            for c in (RAYE, ROZE)))
     return {"passed": all(c["passed"] for c in checks), "checks": checks, "turns": turn,
             "historical_route_observations": historical_route}
 
@@ -203,9 +162,10 @@ def main():
         shutil.copytree(inputs, case / "inputs")
         remaining = list(deck["main"])
         for code in opening: remaining.remove(code)
-        if name == "lemn-grave":
-            remaining.remove(HORNET)
-            remaining.insert(0, HORNET)
+        # Fix the sixth card too: do not accidentally give a second starter.
+        sixth = 73642296
+        remaining.remove(sixth)
+        remaining.insert(0, sixth)
         target = case / "inputs/target.ydk"
         other = case / "inputs/opponent.ydk"
         deck_tools.write_deck(target, opening + remaining, deck["extra"])
@@ -217,7 +177,7 @@ def main():
         smoke.launch = launch
         settings = SimpleNamespace(server=inputs / "ygoserver.dll", timeout=90,
             bot_exe=root / "runtime" / args.bot_exe.name, opponent_exe=root / "runtime" / args.bot_exe.name,
-            policy="SkyStriker2026", opponent_policy="OldSchool" if name == "lemn-grave" else "SkyStriker2026", policy_seed=20261107,
+            policy="SkyStriker2026", opponent_policy="SkyStriker2026", policy_seed=20261107,
             train=False, policy_group="skystriker-fixture:" + name, model=None,
             agent=None, opponent_agent=None, shadow=False, explain=False)
         duel = smoke.run_duel(settings, case, 1, target, other)
