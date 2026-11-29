@@ -142,7 +142,7 @@ namespace WindBot.Game.AI.Decks
             zeroSpent = rayeTagSpent = zeroJustSummoned = enemySearched = linkageLock = shizukuSearchResolved = false;
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
-            plannedClearRoze = false;
+            plannedClearRoze = lemnisgateLethalClear = false;
             stealAnchor = false;
         }
 
@@ -195,7 +195,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
-            plannedClearRoze = false;
+            plannedClearRoze = lemnisgateLethalClear = false;
             stealAnchor = false;
             pendingCrown = pendingDropletTarget = pendingAnchor = null;
             pendingCrossoutLink = 0;
@@ -637,7 +637,7 @@ namespace WindBot.Game.AI.Decks
             if (n == null) return true;
             return FinishAfterSummon(n, id, 13).Action == "recover";
         }
-        private bool plannedClearRoze;
+        private bool plannedClearRoze, lemnisgateLethalClear;
 
         private bool Zero()
         {
@@ -1064,7 +1064,7 @@ namespace WindBot.Game.AI.Decks
             if (!Main1 && EnemyChain == null && Own) return false;
             // Don't destroy a spent search spell (e.g. Tenki) in Draw/Standby
             // merely because it remains face-up. Save the interaction for a live effect.
-            if (!Own && Quiet && !Enemy.GetMonsters().Any(c => c.IsFaceup() && !crownProtected.Contains(c))) return false;
+            if (!Own && Quiet && !RemovalTargets(false).Any(c => RemovalPriority(c) >= 65)) return false;
             if (!Bot.HasInExtra(CardId.Albion) && !Bot.HasInExtra(CardId.Ecclesia)) return false;
             // Preserve this disruption for an actual board card rather than CL1 draw/search.
             if (RemovalTargets(false).Count == 0)
@@ -1093,6 +1093,12 @@ namespace WindBot.Game.AI.Decks
         private bool Azalea() { return !DefaultCheckWhetherCardIsNegated(Card) && Enemy.GetFieldCount() > 0; }
         private bool Typhon() { return !DefaultCheckWhetherCardIsNegated(Card) && Enemy.GetMonsterCount() > 0; }
 
+        private bool WorthLemnisgateBounce(ClientCard c)
+        {
+            return UsefulRemoval(c, true) &&
+                (RemovalPriority(c) >= 65 || Main1 && lemnisgateLethalClear && c.IsFacedown());
+        }
+
         private bool Lemnisgate()
         {
             if (Card.Location == CardLocation.Grave)
@@ -1102,9 +1108,15 @@ namespace WindBot.Game.AI.Decks
             // Keep Lemnisgate set for an actual opposing play. Its GY effect
             // is handled separately above.
             if (Own && (!Main1 || ImmediateRoute())) return false;
+            // Do not spend the bounce merely because the opponent has a body.
+            // Let them commit a play, unless a floodgate or attack needs an answer now.
+            if (!Own && Quiet && !Bot.UnderAttack &&
+                !RemovalTargets(true).Any(c => c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()))
+                return false;
             if (!Quiet && EnemyChain == null) return false;
             if (Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Kagari, CardId.Zero)))
                 return false;
+            bool lethalClear = false;
             var targets = RemovalTargets(true).Where(c => RemovalPriority(c) >= 65).ToList();
             // A pre-battle set card is worth bouncing only when the resulting
             // known direct route can finish; do not recycle just to clear space.
@@ -1112,7 +1124,10 @@ namespace WindBot.Game.AI.Decks
             {
                 var potential = FinishAfterRecycle(2);
                 if (potential != null && potential.Damage >= Enemy.LifePoints)
+                {
                     targets = RemovalTargets(true).Where(c => c.IsFacedown()).ToList();
+                    lethalClear = targets.Count > 0;
+                }
             }
             int usefulTargets = targets.Count;
             // Do not activate merely to recycle when the only removal target is transient
@@ -1143,6 +1158,7 @@ namespace WindBot.Game.AI.Decks
                     recyclePairs = 2;
             }
             recycleClicks = 0;
+            lemnisgateLethalClear = lethalClear;
             return true;
         }
 
@@ -1324,7 +1340,7 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(Power), min, max);
             if (id == CardId.Lemnisgate && hint == HintMsg.ReturnToHand)
             {
-                var useful = cards.Where(c => UsefulRemoval(c, true)).ToList();
+                var useful = cards.Where(WorthLemnisgateBounce).ToList();
                 if (useful.Count >= min)
                     return Pick(cards, useful.OrderByDescending(RemovalPriority).ThenByDescending(Power), min, max, Math.Min(useful.Count, Math.Max(1, recyclePairs * 2 / 3)));
                 // The bounce is optional; OnSelectYesNo declines before this prompt if
@@ -1375,8 +1391,15 @@ namespace WindBot.Game.AI.Decks
 
         private int RecycleValue(ClientCard c)
         {
-            if (c.IsCode(CardId.Raye, CardId.Roze)) return 100;
-            if (c.IsCode(CardId.Linkage, CardId.Engage)) return 80;
+            // Prefer spent links over keeping an exhausted extra deck; do not
+            // strip the last LIGHT/DARK enabler or live Kagari recovery casually.
+            if (c.IsCode(CardId.Raye, CardId.Roze))
+                return Bot.Graveyard.Count(x => x.IsCode(c.Id)) == 1 ? 150 : 90;
+            if (c.IsCode(CardId.Zero) && !Bot.HasInGraveyard(CardId.Roze) &&
+                Bot.Graveyard.Count(x => x.IsCode(CardId.Zero)) == 1 && LiveLinkage)
+                return 100;
+            if (c.IsCode(CardId.Linkage, CardId.Engage))
+                return Ready(CardId.Kagari) && Bot.Graveyard.Count(x => x.IsCode(c.Id)) == 1 ? 140 : 80;
             return c.IsMonster() ? 0 : 10;
         }
 
@@ -1387,7 +1410,7 @@ namespace WindBot.Game.AI.Decks
                     BestEnemy(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
             if (desc == StringId(CardId.Lemnisgate, 1))
             {
-                bool bounce = RemovalTargets(true).Count > 0;
+                bool bounce = RemovalTargets(true).Any(WorthLemnisgateBounce);
                 if (!bounce) Logger.DebugWriteLine("[SkyStriker2026:hold] decline optional Lemnisgate bounce; preserve own board");
                 return bounce;
             }
