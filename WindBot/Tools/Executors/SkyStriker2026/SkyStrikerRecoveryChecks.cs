@@ -508,6 +508,68 @@ internal static class SkyStrikerRecoveryChecks
             var plan = Call(f.Bot, "CurrentFinish");
             return plan.GetType().GetField("Action", Flags).GetValue(plan);
         });
+        Check("Previous-turn Zero can be replaced by a second Zero after split", "V6 00:25:04; exact open-board 8000", "8000", () =>
+        {
+            var f = Otk();
+            f.Duel.Turn = 3;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            Set(zero, "Attack", 3000);
+            foreach (int id in new[] { 30271097, 34433770, 63166095 })
+                f.Add(id, 0, CardLocation.Grave);
+            var plan = Call(f.Bot, "CurrentFinish");
+            return plan.GetType().GetField("Damage", Flags).GetValue(plan);
+        });
+        Check("Same-turn Zero cannot be summoned again", "SetSPSummonOnce negative control", "7800", () =>
+        {
+            var f = Otk();
+            f.Duel.Turn = 3;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            Set(zero, "Attack", 3000);
+            foreach (int id in new[] { 30271097, 34433770, 63166095 })
+                f.Add(id, 0, CardLocation.Grave);
+            ((HashSet<int>)typeof(SkyStriker2026Executor).GetField("summonedLinks", Flags).GetValue(f.Bot)).Add(76072561);
+            var plan = Call(f.Bot, "CurrentFinish");
+            return plan.GetType().GetField("Damage", Flags).GetValue(plan);
+        });
+        Check("Linkage can convert previous-turn Zero into a fresh Zero", "Same-name replacement is legal after old body leaves", "76072561", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 3000;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            var link = f.Add(9726840, 0, CardLocation.Hand);
+            if (!f.Handler("Linkage", link)) return 0;
+            return typeof(SkyStriker2026Executor).GetField("linkageTarget", Flags).GetValue(f.Bot);
+        });
+        Check("Engage extends insufficient open-board damage before battle", "Known Linkage search, no assumed draw", "9726840", () =>
+        {
+            var f = Otk();
+            f.Duel.Turn = 3;
+            f.Duel.Fields[0].SetInitialDeck(new[] { NamedCard.Get(9726840), NamedCard.Get(9726840) });
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(63166095, 0, CardLocation.Hand);
+            ((HashSet<int>)typeof(SkyStriker2026Executor).GetField("summonedLinks", Flags).GetValue(f.Bot)).Add(76072561);
+            var order = (List<int>)Call(f.Bot, "SearchOrder", false, false, false);
+            return order[0];
+        });
+        Check("Lemnisgate conserves third pair when four cards already open lethal", "One blocker plus backrow; old boosted Zero", "2", () =>
+        {
+            var f = Otk();
+            f.Duel.Turn = 3;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            Set(zero, "Attack", 3000);
+            f.Add(63288573, 0, CardLocation.Grave);
+            foreach (int id in new[] { 63166095, 63166095, 9726840, 30271097 })
+                f.Add(id, 0, CardLocation.Grave);
+            f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Add(62265044, 1, CardLocation.SpellZone);
+            var lem = f.Add(34433770, 0, CardLocation.Hand);
+            if (!f.Handler("Lemnisgate", lem)) return 0;
+            return typeof(SkyStriker2026Executor).GetField("recyclePairs", Flags).GetValue(f.Bot);
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
