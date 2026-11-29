@@ -242,6 +242,8 @@ namespace WindBot.Game.AI.Decks
         private bool ImmediateRoute()
         {
             if (!Main1 || Duel.Turn <= 1) return false;
+            var plan = CurrentFinish();
+            if (plan != null && plan.Damage >= Enemy.LifePoints) return true;
             if ((Has(CardId.Raye) || Bot.HasInMonstersZone(CardId.Raye)) && RayeDamage() >= Enemy.LifePoints) return true;
             if (Open && LinkageDamage() >= Enemy.LifePoints &&
                 (Bot.GetMonstersInExtraZone().Count > 0 || Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) ||
@@ -279,6 +281,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
             if (DirectLethal()) return true;
+            var finish = CurrentFinish();
+            if (finish != null && finish.Damage >= Enemy.LifePoints)
+            {
+                Trace("replan enter battle: potential=" + finish.Damage + " first=" + finish.Action);
+                return true;
+            }
             if (!LiveLinkage && Has(CardId.HornetDrones) && Open && Ace != null &&
                 IsAceLink(Ace) && !Ace.IsCode(CardId.Zero) && Ready(CardId.Zero)) return false;
             if (CanExpandExistingAce() || CanClearTyphonWithAzalea()) return false;
@@ -1249,7 +1257,11 @@ namespace WindBot.Game.AI.Decks
                 ClientCard a = plan != null && plan.Action == "attack" ?
                     attackers.FirstOrDefault(c => c.IsCode(plan.Id)) : null;
                 if (a == null) a = OnSelectAttacker(attackers, defenders);
-                if (a != null) return AI.Attack(a, null);
+                if (a != null)
+                {
+                    if (plan != null) Trace("replan attack " + a.Id + " potential=" + plan.Damage);
+                    return AI.Attack(a, null);
+                }
             }
             return null;
         }
