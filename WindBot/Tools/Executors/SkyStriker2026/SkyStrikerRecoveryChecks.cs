@@ -296,6 +296,85 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(63166095, 0, CardLocation.Grave);
             return f.Handler("DrawUpstart", f.Add(70368879, 0, CardLocation.Hand));
         });
+        Check("Reject TY-PHON over live Zero and Linkage", "V3 Turn 4; 6500 LP and one unknown set monster", "False", () =>
+        {
+            var f = Otk();
+            f.Duel.Turn = 4;
+            f.Duel.Fields[1].LifePoints = 6500;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(9726840, 0, CardLocation.Hand);
+            f.Add(26077387, 0, CardLocation.Hand);
+            var defender = f.Add(61257789, 1, CardLocation.MonsterZone);
+            Set(defender, "Position", (int)CardPosition.FaceDownDefence);
+            return f.Handler("SummonTyphon", f.Add(93039339, 0, CardLocation.Extra));
+        });
+        Check("TY-PHON remains available for bounce lethal", "Single blocker; no other immediate lethal", "True", () =>
+        {
+            var f = new Fixture(4, 0);
+            f.Duel.Fields[1].LifePoints = 2900;
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            f.Add(61257789, 1, CardLocation.MonsterZone);
+            return f.Handler("SummonTyphon", f.Add(93039339, 0, CardLocation.Extra));
+        });
+        Check("Recover existing TY-PHON with Raye and Azalea", "V3 Main Monster Zone lock", "True", () =>
+        {
+            var f = new Fixture(6, 0);
+            f.Add(93039339, 0, CardLocation.MonsterZone);
+            f.Add(98462037, 0, CardLocation.Extra);
+            return f.Handler("NormalAce", f.Add(26077387, 0, CardLocation.Hand));
+        });
+        Check("Do not consume Raye before Azalea clears TY-PHON", "Recovery material preservation", "False", () =>
+        {
+            var f = new Fixture(6, 0);
+            f.Add(93039339, 0, CardLocation.MonsterZone);
+            f.Add(26077387, 0, CardLocation.MonsterZone, 1);
+            f.Add(98462037, 0, CardLocation.Extra);
+            f.Add(63166095, 0, CardLocation.Grave);
+            return f.Handler("SummonKagari", f.Add(63288573, 0, CardLocation.Extra));
+        });
+        Check("Expand old Shizuku instead of passing into battle", "V2 stale board", "False", () =>
+        {
+            var f = new Fixture(6, 0);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(26077387, 0, CardLocation.Hand);
+            return Call(f.Bot, "StartBattle");
+        });
+        Check("Normal Raye alongside old Shizuku", "V2 stale board", "True", () =>
+        {
+            var f = new Fixture(6, 0);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            return f.Handler("NormalAce", f.Add(26077387, 0, CardLocation.Hand));
+        });
+        Check("Mirror Force tag for Raye graveyard recovery", "V2 non-targeting destruction", "True", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            var raye = f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Chain(f.Add(44095762, 1, CardLocation.SpellZone), 0);
+            return f.Handler("Raye", raye);
+        });
+        Check("Desires not necessary with working Kagari and Engage recovery", "V2 Main2 banish ten", "False", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Add(63288573, 0, CardLocation.MonsterZone, 5);
+            f.Add(63166095, 0, CardLocation.Grave);
+            return f.Handler("DrawDesires", f.Add(35261759, 0, CardLocation.Hand));
+        });
+        Check("Fallen does not duplicate pending Droplet", "V3 23:52:36 redundant disruption", "False", () =>
+        {
+            var f = new Fixture(9, 1);
+            var enemy = f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Add(87746184, 0, CardLocation.Extra);
+            f.Chain(enemy, 0);
+            f.Add(70368879, 0, CardLocation.Hand);
+            var droplet = f.Add(24299458, 0, CardLocation.SpellZone);
+            if (!f.Handler("Droplet", droplet)) return true;
+            f.Chain(droplet, 0);
+            return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.SpellZone, 1));
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
