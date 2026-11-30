@@ -1942,6 +1942,13 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (hint == HintMsg.AddToHand)
                     return Pick(cards, EquipSearchOrder(cards), min, max, cancelable, false);
+                if (!HasReflector() && (_selectedEquipId == CardId.WaterArabesque ||
+                    _selectedEquipId == CardId.Mayowashidori || _selectedEquipId == CardId.DoubleEdgedSword))
+                    return Pick(cards, cards.OrderByDescending(c => c.Controller == 0 &&
+                        c.EquipCards.Count == 0 && NeedsEquipTrigger(c))
+                        .ThenByDescending(c => c.Controller == 0 && c.Id == CardId.Sanaki)
+                        .ThenByDescending(c => c.Controller == 0 && c.Id == CardId.HuLi),
+                        min, max, cancelable, false);
                 return Pick(cards, EquipTargetOrder(cards, _selectedEquipId), min, max, cancelable, false);
             }
 
