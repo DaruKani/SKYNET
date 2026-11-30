@@ -319,7 +319,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
             if (DirectLethal()) return true;
+            if (Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) && c.IsAttack() && !c.Attacked && c.Attack >= Enemy.LifePoints) &&
+                !Enemy.GetMonsters().Any(LiveDisruptor)) return true;
             if (HasBorrowedMaterial() || CanConvertCamellia()) return false;
+            var through = FinishThroughBattle();
+            if (through != null && through.Damage >= Enemy.LifePoints)
+            { Trace("battle-clear lethal: " + through.Damage); return true; }
             var finish = CurrentFinish();
             if (finish != null && finish.Damage >= Enemy.LifePoints)
             {
@@ -685,6 +690,30 @@ namespace WindBot.Game.AI.Decks
             var a = FinishWrap(FinishAfterRoze(q, depth - 1), "recover", id, 0, false);
             return BetterFinish(a, best, n.LP) ? a : best;
         }
+        // One visible, battle-removable monster: simulate the attack that
+        // clears it, then replan the remaining direct damage. No hidden DEF.
+        private FinishPlan FinishThroughBattle()
+        {
+            if (!Own || Enemy.GetMonsterCount() != 1) return null;
+            var blocker = Enemy.GetMonsters().First();
+            if (!blocker.IsFaceup() || LiveDisruptor(blocker)) return null;
+            var n = BuildFinishSnapshot(true);
+            if (n == null) return null;
+            FinishPlan best = null;
+            for (int i = 0; i < n.Bodies.Count; i++)
+            {
+                var b = n.Bodies[i];
+                int attack = FinishAttack(n, b);
+                if (b.Attacked || !SafeBattleRemoval(blocker, attack)) continue;
+                var q = n.Copy(); q.Bodies[i].Attacked = true;
+                int damage = blocker.IsAttack() ? attack - Power(blocker) : 0;
+                q.LP -= damage;
+                var route = FinishWrap(FinishChoose(q, 12), "clear-attack", b.Id, damage, false);
+                if (best == null || BetterFinish(route, best, n.LP)) best = route;
+            }
+            return best;
+        }
+
         private FinishPlan CurrentFinish()
         {
             var n = FinishSnapshot();
@@ -1226,6 +1255,8 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             if (!Main1 || !Quiet || ImmediateRoute() || problems.Count == 0) return false;
+            var through = FinishThroughBattle();
+            if (through != null && through.Damage >= Enemy.LifePoints) return false;
             if (PreferFallenRemoval()) return false;
             if (SpellNegateCount() > 0 && !monsterLock &&
                 (CheapSpellBait() || Has(CardId.Crown) || SpellNegateCount() > 1 || Has(CardId.Raye)))
@@ -1302,6 +1333,8 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
             if (Own && ImmediateRoute()) return false;
+            var through = FinishThroughBattle();
+            if (through != null && through.Damage >= Enemy.LifePoints && Quiet) return false;
             if (!RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen: no urgent blocker; preserve disruption");
@@ -1386,6 +1419,8 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             if (Own && (!Main1 || ImmediateRoute())) return false;
+            var through = FinishThroughBattle();
+            if (through != null && through.Damage >= Enemy.LifePoints && Quiet) return false;
             // Do not spend the bounce merely because the opponent has a body.
             // Let them commit a play, unless a floodgate or attack needs an answer now.
             if (!Own && Quiet && !Bot.UnderAttack &&
@@ -1735,6 +1770,15 @@ namespace WindBot.Game.AI.Decks
 
         public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
+            var direct = attackers.FirstOrDefault(c => c.IsCode(CardId.Hayate) && c.CanDirectAttack && c.Attack >= Enemy.LifePoints);
+            if (direct != null) return direct;
+            var through = FinishThroughBattle();
+            if (through != null && through.Damage >= Enemy.LifePoints)
+            {
+                var clear = attackers.FirstOrDefault(c => c.IsCode(through.Id) &&
+                    defenders.Any(d => SafeBattleRemoval(d, c.Attack)));
+                if (clear != null) return clear;
+            }
             if (defenders.Any(c => c.IsFacedown()))
                 return attackers.OrderByDescending(c => c.IsCode(CardId.Hayate) && c.CanDirectAttack && c.Attack >= Enemy.LifePoints)
                     .ThenByDescending(c => c.Attack).FirstOrDefault();
