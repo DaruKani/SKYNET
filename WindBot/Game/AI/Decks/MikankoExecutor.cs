@@ -620,6 +620,7 @@ namespace WindBot.Game.AI.Decks
                 equipIntent = PreferredEquipId(Bot.Graveyard.Where(c => c.IsSpell() && c.HasType(CardType.Equip)));
                 accept = equipIntent != 0 &&
                     (Duel.Player == 1 || equipIntent == CardId.DoubleEdgedSword ||
+                    equipIntent == CardId.Mayowashidori || equipIntent == CardId.WaterArabesque ||
                     Enemy.GetMonsters().Any(c => c.IsFloodgate() || c.IsMonsterDangerous()));
                 reason = "quick-equip from GY: " + equipIntent;
             }
@@ -2316,7 +2317,16 @@ namespace WindBot.Game.AI.Decks
             bool hasArabesque = Bot.HasInHandOrInSpellZone(CardId.WaterArabesque);
             bool hasCeremony = Bot.HasInHandOrInSpellZone(CardId.GreatCeremony);
             bool hasNoble = Bot.HasInHandOrInSpellZone(CardId.NobleTwins);
+            bool divinerBridge = !_allSummonsLocked && !_extraDeckLocked && !_waterIgnitionAttempted &&
+                !HasReflector() && Bot.GetMonsters().Any(x => x.Id == CardId.Diviner && x.IsFaceup()) &&
+                SanakiRecruitAvailable() && Bot.HasInDeck(CardId.Sanaki) &&
+                (Bot.HasInDeck(CardId.WaterArabesque) || hasArabesque) &&
+                (Bot.HasInDeck(CardId.FireDance) || Bot.HasInHandOrInSpellZone(CardId.FireDance)) &&
+                FreeSpellSlots() >= 2;
             return cards.OrderByDescending(c =>
+                c.Id == CardId.NobleTwins && divinerBridge && !hasNoble &&
+                    !Used(CardId.NobleTwins, 0) && !Used(CardId.NobleTwins, 1) ? 2800 :
+                c.Id == CardId.WaterArabesque && divinerBridge && hasNoble && !hasArabesque ? 2600 :
                 c.Id == CardId.GreatCeremony && _extraDeckLocked && !hasCeremony &&
                     !Bot.HasInMonstersZone(CardId.Ohime) ? 2500 :
                 c.Id == CardId.GreatCeremony && !hasCeremony && !Bot.HasInMonstersZone(CardId.Ohime) &&
@@ -2564,7 +2574,8 @@ namespace WindBot.Game.AI.Decks
                     Bot.GetMonsters().Any(e => e.EquipCards.Count > 0) ||
                  FreeSpellSlots() >= 2 && Bot.GetMonsters().Any(e => e.IsFaceup() &&
                     (e.Id == CardId.HuLi || e.Id == CardId.HaRe || e.Id == CardId.Nini ||
-                     e.Id == CardId.Sanaki || e.Id == CardId.Uzuhime) && e.EquipCards.Count == 0) &&
+                     e.Id == CardId.Sanaki || e.Id == CardId.Uzuhime || e.Id == CardId.Ohime) &&
+                    e.EquipCards.Count == 0) &&
                     (c.Id == CardId.WaterArabesque || c.Id == CardId.Mayowashidori)));
             ClientCard preferred = EquipSearchOrder(useful).FirstOrDefault();
             return preferred == null ? 0 : preferred.Id;
@@ -2609,6 +2620,9 @@ namespace WindBot.Game.AI.Decks
                 return DivinerMillPayoff() || HasUnusedWaterStarter() && !_extraDeckLocked ? 145 : 35;
             if (card.Id == CardId.FireDance && Bot.Graveyard.Any(c => c.Id == CardId.HuLi) &&
                 Bot.Hand.Count(c => c.Id == CardId.FireDance) == 1) return 140;
+            if (card.Id == CardId.Sanaki && CeremonySanakiStartAvailable() &&
+                Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) &&
+                Bot.Hand.Count(c => c.Id == CardId.Sanaki) == 1) return 230;
             if (card.Id == CardId.HaRe || card.Id == CardId.HuLi || card.Id == CardId.Sanaki)
                 return Bot.Hand.Count(c => c.Id == card.Id) > 1 ? 25 : 100;
             if (card.Id == CardId.Ash || card.Id == CardId.CalledBy || card.Id == CardId.Spiritwalk) return 120;
