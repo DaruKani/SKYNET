@@ -1008,6 +1008,110 @@ internal static class MikankoChecks
             f.Move(huli, CardLocation.Grave);
             Require(f.Score("ScoreNormalSummon", diviner) > 0, "Board stop condition blocked recovery");
         });
+        Run("Arena Witchcraft: unequipped Hu-Li opens Rondo after Nadir fails", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 2;
+            ClientCard huli = f.Add(HuLi, CardLocation.Hand);
+            f.Add(Nini, CardLocation.Hand);
+            f.Add(Ring, CardLocation.Hand);
+            ClientCard rondo = f.Add(79912449, CardLocation.Hand);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(f.Score("ScoreNormalSummon", huli) > 0, "Rejected legal Rondo anchor");
+            Require(f.Score("ScoreActivation", rondo, 0) == 0, "Rondo activated before its anchor");
+            f.Move(huli, CardLocation.MonsterZone);
+            Require(f.Score("ScoreActivation", rondo, 0) > 0, "Incorrectly requires an equipped reflector");
+        });
+        Run("Arena Dark Magician: Ceremony can establish an anchor without Normal Summon", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Add(HaRe, CardLocation.Hand);
+            f.Add(Ring, CardLocation.Hand);
+            f.Add(79912449, CardLocation.Hand);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard ceremony = f.Add(GreatCeremony, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", ceremony, Util.GetStringId(GreatCeremony, 0)) > 0,
+                "Missed Ceremony into Rondo recovery");
+        });
+        Run("Rivalry can give a bare Mikanko its first equip", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.Hand);
+            f.Add(Rivalry, CardLocation.Hand);
+            Require(f.Score("ScoreNormalSummon", huli) > 0, "Rivalry setup was treated as a brick");
+            f.Move(huli, CardLocation.MonsterZone);
+            Require((int)ExecutorClass.GetMethod("PreferredEquipIdFromDeck", Flags).Invoke(f.Executor, null)
+                == WaterArabesque, "Failed to select first equip for bare Hu-Li");
+        });
+        Run("Arena Albaz: bank Sword when live Cartesia can consume the target", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 4;
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(FireDance, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(Spiritwalk, CardLocation.Hand);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
+            f.Add(95515789, CardLocation.MonsterZone, 1);
+            f.Add(44146295, CardLocation.MonsterZone, 1);
+            MainPhase main = new MainPhase { CanBattlePhase = true };
+            Require(f.Score("ScoreActivation", sword, 0, main) == 0,
+                "Sword wasted into public quick Fusion");
+            ((HashSet<int>)ExecutorClass.GetField("_enemyFieldEffectsThisTurn", Flags).GetValue(f.Executor))
+                .Add(95515789);
+            Require(f.Score("ScoreActivation", sword, 0, main) > 0,
+                "Sword still held after Cartesia spent its effect");
+        });
+        Run("Sword prefers a stable enemy over Spirit Dragon escape", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard spirit = f.Add(59822133, CardLocation.MonsterZone, 1);
+            Set(spirit, "Attack", 3500);
+            ClientCard blue = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase = new MainPhase { CanBattlePhase = true };
+            var targets = (IEnumerable<ClientCard>)ExecutorClass.GetMethod("EquipTargetOrder", Flags)
+                .Invoke(f.Executor, new object[] { new[] { spirit, blue }, DoubleEdgedSword });
+            Require(ReferenceEquals(targets.First(), blue), "Preferred a removable Sword target");
+        });
+        Run("Arena Yummy: choose protected four-summon control over exposed fifth summon", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            ClientCard hare = f.Add(HaRe, CardLocation.MonsterZone);
+            f.Add(Sanaki, CardLocation.MonsterZone);
+            ClientCard mayo = f.Add(57736667, CardLocation.Hand);
+            ClientCard trap = f.Add(Spiritwalk, CardLocation.Hand);
+            ClientCard uzu = f.Bot.ExtraDeck.First(c => c.Id == Uzuhime);
+            ExecutorClass.GetField("_ownSummonsThisTurn", Flags).SetValue(f.Executor, 4);
+            Require(f.Score("ScoreSpecialSummon", uzu) == 0, "Crossed Nibiru threshold needlessly");
+            Require(f.Score("ScoreActivation", mayo, 0) > 0, "Lost the defensive equip");
+            f.Move(mayo, CardLocation.SpellZone);
+            mayo.SetEquipTarget(hare);
+            Require(f.Score("ScoreSet", trap) > 0, "Failed to bank interaction");
+            Require(f.Score("ScoreSpecialSummon", uzu) == 0, "Extended after defensive setup");
+            f.Move(huli, CardLocation.Grave);
+            Require(!(bool)ExecutorClass.GetMethod("NibiruSafeStop", Flags).Invoke(f.Executor, null),
+                "Four-summon stop blocked recovery after disruption");
+        });
+        Run("Summon counter counts normal attempts and confirmed special summons then resets", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard hare = f.Add(HaRe, CardLocation.MonsterZone);
+            f.Duel.SummoningCards.Add(hare);
+            f.Executor.OnSummoning();
+            f.Duel.SummoningCards.Clear();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Duel.LastSummonedCards.Add(huli);
+            f.Executor.OnSpSummoned();
+            Require((int)ExecutorClass.GetField("_ownSummonsThisTurn", Flags).GetValue(f.Executor) == 2,
+                "Summon counter failed");
+            f.Executor.OnNewTurn();
+            Require((int)ExecutorClass.GetField("_ownSummonsThisTurn", Flags).GetValue(f.Executor) == 0,
+                "Summon count leaked across turns");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -1051,7 +1155,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v11" },
+            { "format", "mikanko-focused-checks-v12" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
