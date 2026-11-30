@@ -281,6 +281,7 @@ namespace WindBot.Game.AI.Decks
             if (!Main1 || Duel.Turn <= 1) return false;
             var plan = CurrentFinish();
             if (plan != null && plan.Damage >= Enemy.LifePoints) return true;
+            if (plan != null && Bot.GetMonsterCount() > 0) return false;
             if ((Has(CardId.Raye) || Bot.HasInMonstersZone(CardId.Raye)) && RayeDamage() >= Enemy.LifePoints) return true;
             if (Open && LinkageDamage() >= Enemy.LifePoints &&
                 (Bot.GetMonstersInExtraZone().Count > 0 || Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) ||
@@ -332,13 +333,13 @@ namespace WindBot.Game.AI.Decks
             if (!Open && Bot.GetMonsters().Count(IsAce) >= 2 && Ready(CardId.Zero) &&
                 !Bot.HasInMonstersZone(CardId.Zero)) return false;
             ClientCard ace = Ace;
-            if (ace != null && ace.IsCode(CardId.Raye) && RayeDamage() >= Enemy.LifePoints)
+            if (finish == null && ace != null && ace.IsCode(CardId.Raye) && RayeDamage() >= Enemy.LifePoints)
             { Trace("Raye -> Zero -> Kagari -> final Link"); return true; }
-            if (ace != null && ace.IsCode(CardId.Raye) && Enemy.GetMonsterCount() == 0 &&
+            if (finish == null && ace != null && ace.IsCode(CardId.Raye) && Enemy.GetMonsterCount() == 0 &&
                 Ready(CardId.Zero) && (Access(CardId.Linkage) || LiveLinkage))
             { Trace("Raye battle conversion"); return true; }
-            if (Bot.GetMonsterCount() == 0 && LiveLinkage && Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) &&
-                Ready(CardId.Kagari) && (LinkageDamage() >= Enemy.LifePoints || Enemy.GetMonsterCount() == 0))
+            if (finish == null && Bot.GetMonsterCount() == 0 && LiveLinkage && Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) &&
+                Ready(CardId.Kagari) && LinkageDamage() >= Enemy.LifePoints)
             { Trace("Linkage -> Kagari -> Zero -> Raye/Roze -> final Link"); return true; }
             if (ace != null && IsAceLink(ace) && ace.IsAttack() &&
                 (ace.IsCode(CardId.Hayate) || Enemy.GetMonsterCount() == 0 ||
@@ -489,8 +490,12 @@ namespace WindBot.Game.AI.Decks
                 var plan = CurrentFinish();
                 if (plan != null)
                 {
-                    if (plan.Action != "tag") return false;
-                    next = plan.Id;
+                    if (plan.Damage < Enemy.LifePoints)
+                    {
+                        if (Bot.GetMonsterCount() != 1) return false;
+                        next = Ready(CardId.Shizuku) ? CardId.Shizuku : Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell) ? CardId.Kagari : 0;
+                    }
+                    else { if (plan.Action != "tag") return false; next = plan.Id; }
                 }
                 else if (Enemy.GetMonsterCount() == 0 && LiveLinkage && CanSplit && Ready(CardId.Kagari) && Ready(CardId.Zero) &&
                     Enemy.LifePoints <= 6500 + Spells * 100)
@@ -520,7 +525,7 @@ namespace WindBot.Game.AI.Decks
         {
             public List<FinishBody> Bodies = new List<FinishBody>();
             public int LP, Spells, Links, GraveLinks, DeckLinks, Fuel, Mask;
-            public bool Tag, Split, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess;
+            public bool Tag, Split, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess, RozeHand;
             public FinishState Copy()
             {
                 var n = (FinishState)MemberwiseClone();
@@ -552,7 +557,8 @@ namespace WindBot.Game.AI.Decks
                 Tag = !rayeTagSpent, Split = !zeroSpent,
                 RayeGY = Bot.HasInGraveyard(CardId.Raye), RozeGY = Bot.HasInGraveyard(CardId.Roze),
                 ZeroGY = Bot.HasInGraveyard(CardId.Zero),
-                RayeAccess = Access(CardId.Raye), RozeAccess = Access(CardId.Roze)
+                RayeAccess = Access(CardId.Raye), RozeAccess = Access(CardId.Roze),
+                RozeHand = !rozeHandSpent && Has(CardId.Roze)
             };
             foreach (int id in FinishIds)
                 // A Link summoned on a PREVIOUS turn does not consume this turn's
@@ -654,6 +660,13 @@ namespace WindBot.Game.AI.Decks
         {
             var best = FinishChoose(n, depth);
             if (depth <= 0) return best;
+            if (n.RozeHand && n.Bodies.Count(b => b.Main) < 5)
+            {
+                var z = n.Copy(); z.RozeHand = false;
+                z.Bodies.Add(new FinishBody { Id = CardId.Roze, Main = true, Atk = 1500 });
+                var extend = FinishWrap(FinishChoose(z, depth - 1), "roze", CardId.Roze, 0, false);
+                if (BetterFinish(extend, best, n.LP)) best = extend;
+            }
             var q = n.Copy();
             if (id == CardId.Kagari && q.GraveLinks > 0)
             {
@@ -691,7 +704,12 @@ namespace WindBot.Game.AI.Decks
             {
                 if ((Battle || Main1 && Duel.Turn > 1) && Enemy.GetMonsterCount() == 0 &&
                     (Access(CardId.Linkage) || CanSplit))
+                {
+                    var n = FinishSnapshot();
+                    if (n != null && FinishAfterSummon(n, CardId.Zero, 13).Damage < n.LP)
+                        return true; // nonlethal: preserve follow-up instead of forcing split
                     return PreferFinishRecovery(CardId.Zero);
+                }
                 // Kagari/other Linkage opener must reserve the shared HOPT for split.
                 if (Own && Duel.Turn > 1 && Duel.Phase < DuelPhase.Main2 && CanSplit &&
                     (!rayeTagSpent || summonedLinks.Contains(CardId.Kagari) && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= Card.Attack + 3000) &&
@@ -705,7 +723,7 @@ namespace WindBot.Game.AI.Decks
                 var plan = CurrentFinish();
                 if (plan != null)
                 {
-                    if (plan.Action != "split") return false;
+                    if (plan.Damage < Enemy.LifePoints || plan.Action != "split") return false;
                     plannedClearRoze = plan.ClearRoze;
                     Trace("replan split; self-clear Roze=" + plannedClearRoze + " potential=" + plan.Damage);
                 }
@@ -753,7 +771,7 @@ namespace WindBot.Game.AI.Decks
                 var plan = CurrentFinish();
                 if (plan != null)
                 {
-                    if (plan.Action != "linkage") return false;
+                    if (plan.Damage < Enemy.LifePoints || plan.Action != "linkage") return false;
                     next = plan.Id;
                 }
                 else if (ace == null && Ready(CardId.Kagari)) next = CardId.Kagari;
@@ -776,9 +794,9 @@ namespace WindBot.Game.AI.Decks
             else if (Own && Quiet && Duel.Phase == DuelPhase.End && ace != null &&
                 ace.IsCode(CardId.Shizuku) && shizukuSearchResolved && Ready(CardId.Zero) && !KnownLiveTributeNegate())
                 next = CardId.Zero;
-            else if (Main && Quiet && (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2))
+            else if (Main && Quiet && (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || Main1 && ace == null))
             {
-                if (ace == null && Ready(CardId.Kagari)) next = CardId.Kagari;
+                if (ace == null && Ready(CardId.Kagari) && (Bot.Graveyard.Any(SkySpell) || !Has(CardId.Raye) && !Has(CardId.Engage) && !Has(CardId.Rota) && !Has(CardId.HornetDrones))) next = CardId.Kagari;
                 else if (ace != null && !ace.IsCode(CardId.Zero, CardId.Shizuku) &&
                     Ready(CardId.Zero) && !Ready(CardId.Shizuku)) next = CardId.Zero;
             }
@@ -802,8 +820,9 @@ namespace WindBot.Game.AI.Decks
                     Trace("Kagari decline recovery; preserve lethal ATK=" + damage);
                     return false;
                 }
-                if (Bot.HasInGraveyard(CardId.Linkage) && !PreferFinishRecovery(CardId.Kagari))
-                    return false;
+                var finish = CurrentFinish();
+                if (finish != null && finish.Damage >= Enemy.LifePoints &&
+                    Bot.HasInGraveyard(CardId.Linkage) && !PreferFinishRecovery(CardId.Kagari)) return false;
             }
             return true;
         }
@@ -817,7 +836,14 @@ namespace WindBot.Game.AI.Decks
             // A hand Roze is not needed for the Raye OTK and blocks all Striker spells.
             if (Card.Location != CardLocation.Hand) return false;
             if (Battle && Quiet && Enemy.GetMonsterCount() == 0)
-                return Bot.GetMonsters().Where(c => c.IsAttack() && !c.Attacked).Sum(c => Math.Max(0, c.Attack)) + 1500 >= Enemy.LifePoints;
+            {
+                var n = FinishSnapshot();
+                if (n == null || rozeHandSpent || n.Bodies.Count(b => b.Main) >= 5) return false;
+                var before = FinishChoose(n, 13);
+                n.RozeHand = false;
+                n.Bodies.Add(new FinishBody { Id = CardId.Roze, Main = true, Atk = 1500 });
+                return before.Damage < n.LP && FinishChoose(n, 13).Damage >= n.LP;
+            }
             return Main && Duel.Turn == 1 && Ready(CardId.Zero) &&
                 Bot.GetMonsters().Count == 1 && IsAce(Bot.GetMonsters()[0]) && !Bot.HasInMonstersZone(CardId.Zero) &&
                 !Has(CardId.Engage) && !Bot.HasInGraveyard(CardId.Engage);
@@ -1397,7 +1423,7 @@ namespace WindBot.Game.AI.Decks
         private List<int> SearchOrder(bool zero, bool kagari, bool shizuku)
         {
             List<int> ids = new List<int>();
-            if (Battle && (zero || kagari))
+            if (Battle && (zero || kagari) && (CurrentFinish() == null || PreferFinishRecovery(zero ? CardId.Zero : CardId.Kagari)))
             {
                 // If the current Linkage already supports the remaining lethal route,
                 // preserve Engage follow-up; otherwise recover Linkage for another attack.
@@ -1416,8 +1442,8 @@ namespace WindBot.Game.AI.Decks
                         ids.Add(CardId.Linkage);
                 }
             }
-            if (zero && Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0)
-                ids.Add(CardId.Linkage);
+            if (zero && Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0 &&
+                PreferFinishRecovery(CardId.Zero)) ids.Add(CardId.Linkage);
             if (shizuku && Ready(CardId.Zero) && !LiveLinkage) ids.Add(CardId.Linkage);
             if (!Has(CardId.Raye) && !Bot.HasInMonstersZone(CardId.Raye) &&
                 Bot.GetMonsterCount() == 0 && !kagari && !zero && !shizuku) ids.Add(CardId.Raye);
