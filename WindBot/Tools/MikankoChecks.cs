@@ -1112,6 +1112,94 @@ internal static class MikankoChecks
             Require((int)ExecutorClass.GetField("_ownSummonsThisTurn", Flags).GetValue(f.Executor) == 0,
                 "Summon count leaked across turns");
         });
+        Run("Arena Chain Burn: never take our own Sword-equipped enemy with Rondo", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            ClientCard enemy = f.Add(41999284, CardLocation.MonsterZone, 1);
+            f.Add(DoubleEdgedSword, CardLocation.SpellZone).SetEquipTarget(enemy);
+            ClientCard rondo = f.Add(79912449, CardLocation.Hand);
+            f.Add(Spiritwalk, CardLocation.Hand);
+            ExecutorClass.GetField("_attacksBlocked", Flags).SetValue(f.Executor, true);
+            Require(f.Score("ScoreActivation", rondo, 0) == 0, "Rondo stole a Sword damage source");
+        });
+        Run("Rondo chooses a safe threat rather than our Sword target", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(HuLi, CardLocation.MonsterZone);
+            ClientCard swordTarget = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(DoubleEdgedSword, CardLocation.SpellZone).SetEquipTarget(swordTarget);
+            ClientCard other = f.Add(Baronne, CardLocation.MonsterZone, 1);
+            var targets = (IEnumerable<ClientCard>)ExecutorClass.GetMethod("EquipTargetOrder", Flags)
+                .Invoke(f.Executor, new object[] { new[] { swordTarget, other }, 79912449 });
+            Require(ReferenceEquals(targets.First(), other), "Rondo chose Sword target first");
+        });
+        Run("Arena Chain Burn: reserve set and resolution slots before Ring or Rondo", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(FireDance, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(57736667, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard spiritwalk = f.Add(Spiritwalk, CardLocation.Hand);
+            ClientCard ring = f.Add(Ring, CardLocation.Hand);
+            ClientCard rondo = f.Add(79912449, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", ring, 0) == 0, "Ring crowded out Spiritwalk");
+            Require(f.Score("ScoreActivation", rondo, 0) == 0, "Rondo crowded out Spiritwalk");
+            Require(f.Score("ScoreSet", spiritwalk) > 0, "Spiritwalk not set despite reserved slots");
+        });
+        Run("Arena Orcust: Ceremony summons Sanaki and mills second Sanaki", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard sanaki = f.Add(Sanaki, CardLocation.Hand);
+            f.Add(14558127, CardLocation.Hand);
+            f.Add(Ring, CardLocation.Hand);
+            f.Add(Promise, CardLocation.Hand);
+            ClientCard ceremony = f.Add(GreatCeremony, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", ceremony, Util.GetStringId(GreatCeremony, 0)) > 0,
+                "Rejected a reachable Ceremony starter");
+            f.Resolve(ceremony);
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, sanaki), Sanaki);
+            f.Move(sanaki, CardLocation.MonsterZone);
+            f.Move(ceremony, CardLocation.Grave);
+            Require(f.Score("ScoreActivation", ceremony, Util.GetStringId(GreatCeremony, 1)) > 0,
+                "Rejected independent Ceremony mill");
+            f.Resolve(ceremony);
+            IsCard(f.Select(HintMsg.ToGrave, 1, 1, Card(Sanaki, CardLocation.Deck),
+                Card(57736667, CardLocation.Deck)), Sanaki);
+            ClientCard milled = f.Add(Sanaki, CardLocation.Grave);
+            f.Resolve(milled);
+            IsCard(f.Select(HintMsg.Equip, 1, 1, sanaki), Sanaki);
+            f.Move(milled, CardLocation.SpellZone);
+            milled.SetEquipTarget(sanaki);
+            f.Resolve(sanaki);
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, Card(HaRe, CardLocation.Deck),
+                Card(HuLi, CardLocation.Deck)), HaRe);
+        });
+        Run("Ceremony Sanaki bridge is not invented when second Sanaki is unavailable", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Sanaki, CardLocation.Hand);
+            f.Add(Sanaki, CardLocation.Hand);
+            ClientCard ceremony = f.Add(GreatCeremony, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", ceremony, Util.GetStringId(GreatCeremony, 0)) == 0,
+                "Assumed a second Sanaki remained in Deck");
+        });
+        Run("Arena Maliss: Diviner plus Ohime chooses Noble instead of isolated Ceremony", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Diviner, CardLocation.MonsterZone);
+            ClientCard ohime = f.Add(Ohime, CardLocation.Hand);
+            f.Add(Ring, CardLocation.Hand);
+            f.Add(Nini, CardLocation.Hand);
+            f.Resolve(ohime);
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(GreatCeremony, CardLocation.Deck),
+                Card(NobleTwins, CardLocation.Deck), Card(WaterArabesque, CardLocation.Deck)), NobleTwins);
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -1155,7 +1243,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v12" },
+            { "format", "mikanko-focused-checks-v13" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
