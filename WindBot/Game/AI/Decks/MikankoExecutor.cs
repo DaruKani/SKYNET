@@ -249,12 +249,79 @@ namespace WindBot.Game.AI.Decks
             return Bot.GetMonsters().Any(c => c.IsFaceup() && c.HasSetcode(MikankoSetcode));
         }
 
+        private bool RondoTargetSafe(ClientCard c)
+        {
+            // A Sword-equipped opponent is our damage source. Taking control
+            // of it reverses the liability and can expose us to double damage.
+            return c != null && c.Controller == 1 && c.IsFaceup() && !HasLiveSword(c);
+        }
+
+        private int ReservedInteractionSlots()
+        {
+            // Spiritwalk/Rivalry need a destination for the new Equip even
+            // while the Trap itself is still resolving.
+            if (Bot.Hand.Any(c => c.Id == CardId.Spiritwalk || c.Id == CardId.Rivalry)) return 2;
+            if (Bot.GetSpells().Any(c => !c.IsFaceup() &&
+                (c.Id == CardId.Spiritwalk || c.Id == CardId.Rivalry))) return 1;
+            if (Bot.HasInHand(CardId.Promise)) return 1;
+            return 0;
+        }
+
+        private bool CanSpendOptionalEquipSlot(int slots)
+        {
+            return FreeSpellSlots() >= slots + ReservedInteractionSlots();
+        }
+
+        private bool RondoControlUseful()
+        {
+            var targets = Enemy.GetMonsters().Where(RondoTargetSafe).ToList();
+            if (targets.Count == 0 || !Bot.MonsterZone.Take(5).Any(c => c == null))
+                return false;
+            if (OwnBattleWindow() && HasReflector() &&
+                EstimatedReflectionDamage() >= Enemy.LifePoints) return false;
+            // Keep the only good battle target rather than stealing it for no
+            // improvement. On a defensive board take a real threat, not filler.
+            if (HasReflector())
+            {
+                if (OwnBattleWindow() && Enemy.GetMonsterCount() == 1 && !CriticalEnemyBoard())
+                    return false;
+                return targets.Any(c => !c.IsDisabled() &&
+                    (c.IsFloodgate() || c.IsMonsterDangerous() || c.Attack >= 2300 ||
+                     Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 1 && x.RelatedCard == c)));
+            }
+            return true;
+        }
+
         private bool RondoBridgeAvailable()
         {
-            return FreeSpellSlots() > 0 && Bot.HasInHandOrInSpellZone(CardId.ReflectionRondo) &&
+            int slots = Bot.HasInHand(CardId.ReflectionRondo) ? 1 :
+                Bot.GetSpells().Any(c => c.Id == CardId.ReflectionRondo && !c.IsFaceup()) ? 0 : 1;
+            return CanSpendOptionalEquipSlot(slots) &&
+                Bot.HasInHandOrInSpellZone(CardId.ReflectionRondo) &&
                 !Bot.GetSpells().Any(c => c.Id == CardId.ReflectionRondo && c.IsFaceup()) &&
-                Enemy.GetMonsters().Any(c => c.IsFaceup()) &&
-                Bot.MonsterZone.Take(5).Any(c => c == null);
+                RondoControlUseful();
+        }
+
+        private bool SanakiRecruitAvailable()
+        {
+            return !_allSummonsLocked && !Used(CardId.Sanaki, 1) &&
+                (Bot.HasInDeck(CardId.HaRe) || Bot.HasInDeck(CardId.HuLi) || Bot.HasInDeck(CardId.Nini));
+        }
+
+        private bool CeremonySanakiMillReady()
+        {
+            return SanakiRecruitAvailable() && !Used(CardId.Sanaki, 2) &&
+                Bot.HasInDeck(CardId.Sanaki) && FreeSpellSlots() >= 1 &&
+                Bot.MonsterZone.Take(5).Any(c => c == null) &&
+                Bot.GetMonsters().Any(c => c.Id == CardId.Sanaki && c.IsFaceup() && !c.IsDisabled());
+        }
+
+        private bool CeremonySanakiStartAvailable()
+        {
+            return !HasReflector() && SanakiRecruitAvailable() && !Used(CardId.Sanaki, 2) &&
+                !Used(CardId.GreatCeremony, 1) && Bot.HasInHand(CardId.Sanaki) &&
+                Bot.HasInDeck(CardId.Sanaki) && FreeSpellSlots() >= 1 &&
+                Bot.MonsterZone.Take(5).Count(c => c == null) >= 2;
         }
 
         private bool RivalryBridgeAvailable()
@@ -513,7 +580,7 @@ namespace WindBot.Game.AI.Decks
             {
                 accept = !NibiruSafeStop();
                 reason = accept ? "equip trigger recruits a non-Illusion Mikanko" :
-                    "hold optional recruit to preserve four-summon control";
+                    "hold optional recruit: preserve existing control (summons=" + _ownSummonsThisTurn + ")";
             }
             else if (Card.Id == CardId.Sanaki && Card.Location == CardLocation.Grave &&
                 (effect == 2 || effect < 0))
@@ -877,7 +944,21 @@ namespace WindBot.Game.AI.Decks
                         (enemyCards > 0 && Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss))) ? 2100 : 0;
                 case CardId.Ring:
                     reason = "keep automatic spell-effect negate on an equipped body";
-                    return card.Location == CardLocation.SpellZone && card.IsFaceup() ? 0 : 9900;
+                    if (card.Location == CardLocation.SpellZone && card.IsFaceup()) return 0;
+                    if (!CanSpendOptionalEquipSlot(card.Location == CardLocation.Hand ? 1 : 0))
+                    {
+                        reason = "hold Ring: reserve room to set and resolve Spiritwalk/Rivalry";
+                        return 0;
+                    }
+                    if (!HasReflector() && Bot.HasInMonstersZone(CardId.Sanaki) &&
+                        !Bot.HasInMonstersZone(CardId.Uzuhime) &&
+                        Bot.GetMonsters().Any(c => c.Id == CardId.HaRe && c.IsFaceup()) &&
+                        !_extraDeckLocked && Bot.ExtraDeck.Any(c => c.Id == CardId.Uzuhime))
+                    {
+                        reason = "hold Ring: avoid locking the Sanaki recovery Xyz materials";
+                        return 0;
+                    }
+                    return 9900;
                 case CardId.Kagura:
                     if (HoldEstablishedBoard() || NibiruSafeStop()) return 0;
                     reason = "ritual summon only when it supplies removal or an otherwise missing body";
@@ -972,6 +1053,12 @@ namespace WindBot.Game.AI.Decks
                     reason = card.Location == CardLocation.Grave ?
                         "send an Equip Spell for Ohime/Mayowashidori recovery" :
                         "Special Summon Ohime or a missing Mikanko body";
+                    if (card.Location == CardLocation.Grave && CeremonySanakiMillReady() &&
+                        !HoldEstablishedBoard() && !NibiruSafeStop())
+                    {
+                        reason = "Ceremony Sanaki bridge: mill second Sanaki to equip and recruit";
+                        return 12350;
+                    }
                     if (card.Location == CardLocation.Grave)
                         return HoldEstablishedBoard() ? 0 : Bot.HasInDeck(CardId.Mayowashidori) &&
                             Bot.Graveyard.Any(c => c.Id == CardId.HuLi || c.Id == CardId.HaRe ||
@@ -980,6 +1067,11 @@ namespace WindBot.Game.AI.Decks
                     if (drawTax || _allSummonsLocked || HoldEstablishedBoard() || NibiruSafeStop()) return 0;
                     if (Bot.HasInHand(CardId.Ohime) && !Bot.HasInMonstersZone(CardId.Ohime))
                         return _extraDeckLocked ? 12400 : 9700;
+                    if (CeremonySanakiStartAvailable() && !Bot.HasInMonstersZone(CardId.Sanaki))
+                    {
+                        reason = "Ceremony Sanaki bridge: summon first Sanaki, mill second, recruit from Deck";
+                        return 11200;
+                    }
                     if (!HasFaceUpMikanko() && Bot.Hand.Any(c => c.IsMonster() && c.HasSetcode(MikankoSetcode)) &&
                         (RondoBridgeAvailable() || RivalryBridgeAvailable() || HasUsableOwnEquip()))
                     {
@@ -1104,12 +1196,14 @@ namespace WindBot.Game.AI.Decks
                         Bot.GetMonsters().Any(c => c.HasSetcode(MikankoSetcode) && NeedsEquipTrigger(c) &&
                             c.EquipCards.Count == 0) ? 6500 : 0);
                 case CardId.ReflectionRondo:
-                    reason = "Rondo needs a face-up Mikanko, not an equipped reflector; seize a public threat";
+                    reason = "Rondo: seize a meaningful safe target without consuming interaction space";
                     if (card.Location == CardLocation.SpellZone && card.IsFaceup()) return 0;
-                    return HasFaceUpMikanko() && RondoBridgeAvailable() &&
-                        (!OwnBattleWindow() || !reflector || EstimatedReflectionDamage() < Enemy.LifePoints) &&
-                        (!reflector || !OwnBattleWindow() || enemyMonsters > 1 ||
-                            Enemy.GetMonsters().Any(c => c.IsFloodgate() || c.IsMonsterDangerous())) ? 10600 : 0;
+                    if (!RondoBridgeAvailable())
+                    {
+                        reason = "hold Rondo: preserve Sword target, control slots or existing battle plan";
+                        return 0;
+                    }
+                    return HasFaceUpMikanko() ? (reflector ? 8400 : 10600) : 0;
                 case CardId.DoubleEdgedSword:
                     if (OwnBattleWindow() && BestDirectSwordGain() > 0)
                     {
@@ -1439,7 +1533,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (NibiruSafeStop())
             {
-                reason = "hold fifth summon: preserve protected control against Nibiru";
+                reason = _ownSummonsThisTurn == 4 ? "hold fifth summon: preserve protected control against Nibiru" :
+                    "hold additional summon: control already sufficient after threshold";
                 return 0;
             }
             if (_opponentMaxxCResolved && Duel.Turn == 1 && ProtectedControl()) return 0;
@@ -1510,7 +1605,8 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             if (NibiruSafeStop())
             {
-                reason = "hold fifth summon: live Hu-Li, interaction and recovery alternative";
+                reason = _ownSummonsThisTurn == 4 ? "hold fifth summon: live Hu-Li, interaction and recovery alternative" :
+                    "hold additional Normal Summon: preserve existing control";
                 return 0;
             }
             if (NobleOpening() && !_normalCommitted && Bot.HasInMonstersZone(CardId.Sanaki) &&
@@ -1565,6 +1661,12 @@ namespace WindBot.Game.AI.Decks
                 reason = "Normal Summon Mikanko anchor for Rondo control or Rivalry equip";
                 return card.Id == CardId.Sanaki && RivalryBridgeAvailable() ? 10400 :
                     card.Id == CardId.HuLi ? 10300 : card.Id == CardId.HaRe ? 10200 : 10100;
+            }
+            if (card.Id == CardId.Sanaki && !HasReflector() && CeremonySanakiStartAvailable() &&
+                Bot.Graveyard.Any(c => c.Id == CardId.GreatCeremony))
+            {
+                reason = "Normal Summon Sanaki to enable Ceremony GY equip/recruit";
+                return 10800;
             }
             if (!usableEquip && !spareXyz)
             {
@@ -1656,7 +1758,11 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsterCount() + ":" + Bot.GetSpellCount() + ":" + Enemy.GetMonsterCount() +
                 ":" + Enemy.GetSpellCount() + "|" + string.Join(",", decisions.Select(d =>
                     d.Type + "/" + d.Card.Id + "/" + d.Description + "/" + d.Score));
-            string route = NibiruSafeStop() ? "four-summon control: avoid Nibiru exposure" :
+            string route = NibiruSafeStop() && _ownSummonsThisTurn == 4 ?
+                "four-summon control: avoid fifth summon" :
+                NibiruSafeStop() ? "post-threshold control: avoid needless extension" :
+                CeremonySanakiMillReady() && Bot.Graveyard.Any(c => c.Id == CardId.GreatCeremony) ?
+                "Ceremony Sanaki recovery" :
                 HoldEstablishedBoard() ? "control secured: preserve hand / set interaction" :
                 _attacksBlocked ? "attacks blocked: preserve resources / control" :
                 _allSummonsLocked ? "TY-PHON locked: battle / interaction only" :
@@ -1671,7 +1777,8 @@ namespace WindBot.Game.AI.Decks
             {
                 _routeLog = route;
                 Logger.DebugWriteLine("[Mikanko] route=" + route + " freeST=" + FreeSpellSlots() +
-                    " projectedReflection=" + EstimatedReflectionDamage());
+                    " projectedReflection=" + EstimatedReflectionDamage() +
+                    " ownSummons=" + _ownSummonsThisTurn);
             }
             if (key == _lastCoverageKey)
                 return;
@@ -1864,7 +1971,9 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.SpSummon)
                     return Pick(cards, MikankoSummonOrder(cards)
-                        .OrderByDescending(c => c.Id == CardId.Ohime && !Bot.HasInMonstersZone(CardId.Ohime)),
+                        .OrderByDescending(c => c.Id == CardId.Ohime && !Bot.HasInMonstersZone(CardId.Ohime))
+                        .ThenByDescending(c => c.Id == CardId.Sanaki && CeremonySanakiStartAvailable() &&
+                            !Bot.HasInMonstersZone(CardId.Sanaki)),
                         min, max, cancelable, false);
                 if (hint == HintMsg.ToGrave)
                     return Pick(cards, CeremonyMillOrder(cards), min, max, cancelable, false);
@@ -1928,13 +2037,16 @@ namespace WindBot.Game.AI.Decks
                     ClientCard target = resolving == null ? null : resolving.Targets.FirstOrDefault();
                     IEnumerable<ClientCard> ordered = EquipSearchOrder(cards);
                     if (target != null && target.Controller == 1 && Duel.Player == 1)
-                        ordered = cards.OrderByDescending(c => c.Id == CardId.ReflectionRondo)
-                            .ThenByDescending(c => c.Id == _selectedEquipId);
+                        ordered = cards.OrderByDescending(c => c.Id == _selectedEquipId &&
+                                (c.Id != CardId.ReflectionRondo || RondoTargetSafe(target)))
+                            .ThenByDescending(c => c.Id == CardId.ReflectionRondo && RondoTargetSafe(target))
+                            .ThenBy(c => c.Id == CardId.ReflectionRondo && !RondoTargetSafe(target));
                     else if (target != null && target.Controller == 1 && Duel.Player == 0)
                         ordered = EquipSearchOrder(cards).OrderByDescending(c => c.Id == _selectedEquipId);
                     else if (target != null && target.Controller == 0)
-                        ordered = cards.OrderByDescending(c => c.Id == CardId.Ring && target.EquipCards.Count > 0)
-                            .ThenByDescending(c => c.Id == _selectedEquipId)
+                        ordered = cards.OrderByDescending(c => c.Id == _selectedEquipId)
+                            .ThenByDescending(c => c.Id == CardId.Ring && target.EquipCards.Count > 0 &&
+                                CanSpendOptionalEquipSlot(1))
                             .ThenByDescending(c => c.Id == CardId.Mayowashidori);
                     IList<ClientCard> selected = Pick(cards, ordered, min, max, cancelable, false);
                     if (selected.Count > 0) _selectedEquipId = selected[0].Id;
@@ -2247,6 +2359,10 @@ namespace WindBot.Game.AI.Decks
                 // finishing equip for next turn, even against an empty enemy field.
                 c.Id == CardId.WaterArabesque && Bot.GetMonsters().Any(x => x.Id == CardId.HuLi &&
                     x.EquipCards.Count == 0) && !Bot.HasInHandOrInSpellZone(CardId.WaterArabesque) ? 2300 :
+                c.Id == CardId.WaterArabesque && !Bot.HasInMonstersZone(CardId.HuLi) &&
+                    Bot.HasInHandOrInSpellZone(CardId.Promise) &&
+                    !Bot.HasInHandOrInSpellZone(CardId.WaterArabesque) &&
+                    !OwnBattleWindow() ? 2250 :
                 c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 &&
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
                     (Bot.HasInMonstersZone(CardId.Uzuhime) || ProtectedControl()) ? 2100 :
@@ -2279,6 +2395,7 @@ namespace WindBot.Game.AI.Decks
         {
             return cards.OrderByDescending(c =>
                 // Ceremony mills Mikanko cards only, not Double-Edged Sword.
+                c.Id == CardId.Sanaki && CeremonySanakiMillReady() ? 3000 :
                 c.Id == CardId.Sanaki && Bot.GetMonsters().Any(NeedsEquipTrigger) &&
                     !Used(CardId.Sanaki, 2) ? 1600 :
                 c.Id == CardId.Mayowashidori && Bot.Graveyard.Any(x => x.HasSetcode(MikankoSetcode) && x.IsMonster()) ? 1050 :
@@ -2389,7 +2506,7 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInDeck(CardId.Sanaki) && own.Any(c => c.Id == CardId.HaRe && c.EquipCards.Count > 0))
                 return own.OrderByDescending(c => c.Id == CardId.HaRe).Concat(enemies.OrderByDescending(ThreatScore));
             if (equipId == CardId.ReflectionRondo)
-                return enemies.OrderByDescending(ThreatScore).Concat(own);
+                return enemies.OrderByDescending(RondoTargetSafe).ThenByDescending(ThreatScore).Concat(own);
             if (equipId == CardId.WaterArabesque)
                 return own.Where(c => c.Id == CardId.Sanaki && c.EquipCards.Count == 0 && !Used(CardId.Sanaki, 1))
                     .Concat(own.Where(c => c.Id == CardId.HaRe && c.EquipCards.Count == 0 && !Used(CardId.HaRe, 0)))
@@ -2408,6 +2525,8 @@ namespace WindBot.Game.AI.Decks
                     .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
             if (equipId == CardId.Sanaki)
                 return own.OrderByDescending(c =>
+                    c.Id == CardId.Sanaki && !HasReflector() && SanakiRecruitAvailable() &&
+                        !c.IsDisabled() ? 7 :
                     c.Id == CardId.HuLi && c.EquipCards.Count == 0 ? 6 :
                     c.Id == CardId.Nini && c.EquipCards.Count == 0 ? 5 :
                     c.Id == CardId.Sanaki && !Used(CardId.Sanaki, 1) ? 4 :
@@ -2440,8 +2559,8 @@ namespace WindBot.Game.AI.Decks
                     (BestDirectSwordGain() > 0 ||
                      Enemy.GetMonsters().Any(e => e.IsFaceup() && e.IsAttack()) && HasReflector()) ||
                  c.Id == CardId.ReflectionRondo && Duel.Player == 1 &&
-                    Enemy.GetMonsters().Any(e => e.IsFaceup()) && HasFaceUpMikanko() ||
-                 c.Id == CardId.Ring && !Bot.HasInHandOrInSpellZone(CardId.Ring) &&
+                    RondoControlUseful() && CanSpendOptionalEquipSlot(1) && HasFaceUpMikanko() ||
+                 c.Id == CardId.Ring && CanSpendOptionalEquipSlot(1) && !Bot.HasInHandOrInSpellZone(CardId.Ring) &&
                     Bot.GetMonsters().Any(e => e.EquipCards.Count > 0) ||
                  FreeSpellSlots() >= 2 && Bot.GetMonsters().Any(e => e.IsFaceup() &&
                     (e.Id == CardId.HuLi || e.Id == CardId.HaRe || e.Id == CardId.Nini ||
@@ -2460,10 +2579,10 @@ namespace WindBot.Game.AI.Decks
                 if (Bot.HasInDeck(CardId.Mayowashidori)) return CardId.Mayowashidori;
                 if (Bot.HasInDeck(CardId.DoubleEdgedSword)) return CardId.DoubleEdgedSword;
             }
-            if (Duel.Player == 1 && HasFaceUpMikanko() && Enemy.GetMonsters().Any(c => c.IsFaceup()) &&
+            if (Duel.Player == 1 && HasFaceUpMikanko() && RondoControlUseful() && CanSpendOptionalEquipSlot(1) &&
                 Bot.HasInDeck(CardId.ReflectionRondo) && !Bot.HasInHandOrInSpellZone(CardId.ReflectionRondo))
                 return CardId.ReflectionRondo;
-            if (Duel.Player == 1 && Bot.GetMonsters().Any(c => c.EquipCards.Count > 0) &&
+            if (Duel.Player == 1 && CanSpendOptionalEquipSlot(1) && Bot.GetMonsters().Any(c => c.EquipCards.Count > 0) &&
                 Bot.HasInDeck(CardId.Ring) && !Bot.HasInHandOrInSpellZone(CardId.Ring))
                 return CardId.Ring;
             if (OwnBattleWindow() && !HoldRiskySword() &&
@@ -2473,7 +2592,7 @@ namespace WindBot.Game.AI.Decks
                 return CardId.DoubleEdgedSword;
             if (Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.WaterArabesque))
                 return CardId.WaterArabesque;
-            if (HasFaceUpMikanko() && Enemy.GetMonsterCount() > 0 && Bot.HasInDeck(CardId.ReflectionRondo))
+            if (HasFaceUpMikanko() && RondoControlUseful() && CanSpendOptionalEquipSlot(1) && Bot.HasInDeck(CardId.ReflectionRondo))
                 return CardId.ReflectionRondo;
             if (Bot.HasInDeck(CardId.Mayowashidori))
                 return CardId.Mayowashidori;
