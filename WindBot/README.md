@@ -1377,6 +1377,38 @@ paths on another machine. Use a Debug client for its authoritative result logs.
 Exact source/script/deck hashes and separate focused, native and Arena evidence
 are recorded in [voiceless-provenance.json](voiceless-provenance.json).
 
+## Mikanko executor
+
+`Deck=Mikanko` loads `Decks/AI_Mikanko.ydk` (40 Main / 15 Extra).
+The executor compares legal action offers using the current public board and
+own resources, rather than following an unconditional opening script. It
+supports Noble Twins, Diviner, Ohime and Ceremony/Sanaki recovery, protects
+established control boards, and plans reflection and Double-Edged Sword OTKs.
+It reassesses legal attack targets at the engine's selection prompt and can
+cancel an unprofitable attack when the engine permits it. The shared callback
+is opt-in; other executors retain their existing default behavior.
+
+Opening references: [Game8](https://game8.jp/yugioh-masterduel/548939) and
+[Konami](https://www.yugioh-card.com/japan/products/ttp1/).
+The supplied deck list and installed card scripts determine available actions.
+
+Focused checks (use an installed compatible MDPro4 database):
+
+```powershell
+msbuild .\WindBot\WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+.\WindBot\Tools\Invoke-MikankoChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database 'D:/Games/MDPro4/Data/locales/en-US/cards.cdb' -Deck WindBot/Decks/AI_Mikanko.ydk -OutputDirectory Artifacts/mikanko-focused-checks
+```
+
+The development branch completed six randomized Arena runs (780 matches).
+The final run finished 110/150 matches and 245/370 duels as wins; the
+Mikanko logs contained no tick/run errors, invalid attack-target or invalid
+card-selection warnings, or warnings about being unable to leave Battle Phase.
+Sixteen legal attack-target replans and two intentional cancellations were
+logged. These results describe the tested development runtime, not a
+fixed-seed comparison or proof of perfect play. The 90 synthetic checks
+have not been verified as passing, and the isolated integration on main
+requires a fresh build and smoke test.
+
 ## Current validation and Arena results
 
 The loss-analysis update preserves all three deck lists. Voiceless now targets

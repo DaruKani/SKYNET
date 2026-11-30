@@ -382,6 +382,27 @@ namespace WindBot.Game
             // Some scripts also use this HintMsg so check _pendingAttacker.
             if (hint == HintMsg.AttackTarget && _pendingAttacker != null)
             {
+                // The initial battle command contains attackable monsters, not
+                // each attacker's legal defenders. Opt-in executors can replan
+                // here, using the authoritative selection offer.
+                result = Executor.OnSelectLegalAttackTarget(_pendingAttacker,
+                    _pendingAttackTarget, cards, cancelable);
+                result = ValidateCardSelection(result, cards, min, max, cancelable);
+                if (result != null)
+                {
+                    if (result.Count == 0 && cancelable)
+                    {
+                        // Prevent selecting the same canceled attacker again
+                        // until an attack or phase/turn reset changes the state.
+                        _attackersWithInvalidPreselectedTarget.Add(_pendingAttacker);
+                        _pendingAttacker = null;
+                        _pendingAttackTarget = null;
+                    }
+                    else if (result.Count == 1)
+                        _pendingAttackTarget = result[0];
+                    return result;
+                }
+
                 if (_pendingAttackTarget != null && cards.Contains(_pendingAttackTarget))
                 {
                     var target = new List<ClientCard> { _pendingAttackTarget };
