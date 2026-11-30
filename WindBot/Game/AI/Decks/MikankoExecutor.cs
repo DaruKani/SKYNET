@@ -256,9 +256,7 @@ namespace WindBot.Game.AI.Decks
         // This is a conservative route estimate, not a guaranteed resolution.
         private bool WaterSwordRouteAvailable()
         {
-            return !_allSummonsLocked && !_waterIgnitionAttempted &&
-                Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
-                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+            return !_allSummonsLocked && !_waterIgnitionAttempted && OwnBattleWindow() &&
                 FreeSpellSlots() >= 2 && Bot.HasInHand(CardId.DoubleEdgedSword) &&
                 !Bot.HasInMonstersZone(CardId.Sanaki) && !Used(CardId.Sanaki, 1) &&
                 Bot.HasInDeck(CardId.Sanaki) && Bot.HasInDeck(CardId.HaRe) &&
@@ -1215,8 +1213,7 @@ namespace WindBot.Game.AI.Decks
             if (existingUzuhime)
             {
                 // A second copy must open a new lethal line rather than consume resources.
-                if (Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
-                    !Duel.MainPhase.CanBattlePhase || Enemy.GetMonsterCount() == 0) return false;
+                if (!OwnBattleWindow() || Enemy.GetMonsterCount() == 0) return false;
                 var pair = usable.OrderBy(MaterialCost).Take(2).ToList();
                 int damagePerAttack = Enemy.GetMonsters().Where(c => c.IsFaceup())
                     .Select(ProjectedBattleDamage).DefaultIfEmpty(0).Max();
@@ -1392,7 +1389,7 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.Promise || card.Id == CardId.CalledBy)
                 return FreeSpellSlots() >= (NeedsInteractionSpace() ? 2 : 1) ? 1700 : 0;
             if (card.Id == CardId.GreatCeremony && FreeSpellSlots() >= (NeedsInteractionSpace() ? 2 : 1) &&
-                (Duel.Phase == DuelPhase.Main2 ||
+                (Duel.Phase == DuelPhase.Main2 || _attacksBlocked ||
                 Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase) &&
                 Bot.Hand.Any(c => c.Id == CardId.Ohime || c.Id == CardId.HuLi))
                 return 1200;
@@ -1438,7 +1435,8 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsterCount() + ":" + Bot.GetSpellCount() + ":" + Enemy.GetMonsterCount() +
                 ":" + Enemy.GetSpellCount() + "|" + string.Join(",", decisions.Select(d =>
                     d.Type + "/" + d.Card.Id + "/" + d.Description + "/" + d.Score));
-            string route = _allSummonsLocked ? "TY-PHON locked: battle / interaction only" :
+            string route = _attacksBlocked ? "attacks blocked: preserve resources / control" :
+                _allSummonsLocked ? "TY-PHON locked: battle / interaction only" :
                 _extraDeckLocked ? "Dogmatika locked: main-deck control / recovery" :
                 NobleOpening() ? "Noble Twins one-card" :
                 Bot.HasInMonstersZone(CardId.Diviner) ? "Diviner" :
@@ -1840,8 +1838,7 @@ namespace WindBot.Game.AI.Decks
                     .DefaultIfEmpty(0).Max();
                 int gravePower = Enemy.Graveyard.Where(c => c.IsMonster())
                     .Select(c => Math.Max(c.Attack, c.Defense)).DefaultIfEmpty(0).Max();
-                return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
-                    (Duel.MainPhase == null || Duel.MainPhase.CanBattlePhase) &&
+                return OwnBattleWindow() &&
                     HasReflector() && (Enemy.GetMonsterCount() == 0 || gravePower > fieldPower);
             }
             if (source == CardId.PreparationOfRites)
@@ -1948,10 +1945,18 @@ namespace WindBot.Game.AI.Decks
                 ClientCard hidden = defenders.FirstOrDefault(c => c.IsFacedown());
                 return hidden == null ? null : AI.Attack(attacker, hidden);
             }
-            if (attacker.Attack <= 0) return null;
-            // A non-reflector must not take a fatal Sword-assisted loss.
-            var safe = defenders.Where(c => !c.IsFaceup() ||
-                Math.Max(0, (c.IsAttack() ? c.Attack : c.Defense) - attacker.Attack) < Bot.LifePoints).ToList();
+            if (attacker.Attack <= 0 || _attacksBlocked) return null;
+            // Ordinary bodies do not reflect. Never allow known lethal self-damage,
+            // including the equal damage caused by either monster's Sword.
+            var safe = defenders.Where(c =>
+            {
+                if (!c.IsFaceup()) return true;
+                int power = c.IsAttack() ? c.Attack : c.Defense;
+                int loss = Math.Max(0, power - attacker.Attack);
+                if ((HasLiveSword(c) || HasLiveSword(attacker)) && c.IsAttack())
+                    loss = Math.Abs(power - attacker.Attack);
+                return loss < Bot.LifePoints;
+            }).ToList();
             if (safe.Count == 0) return null;
             return base.OnSelectAttackTarget(attacker, safe);
         }
