@@ -1249,6 +1249,54 @@ internal static class MikankoChecks
             Require((bool)ExecutorClass.GetMethod("EnterBattlePhase", Flags).Invoke(f.Executor, null),
                 "No fallback to force Blazar off field");
         });
+        Run("Arena Yubel: Nightmare Pain invalidates lethal against non-Yubel monsters", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard yubel = f.Add(78371393, CardLocation.MonsterZone, 1);
+            ClientCard liebe = f.Add(26096328, CardLocation.MonsterZone, 1);
+            ClientCard pain = f.Add(65261141, CardLocation.SpellZone, 1);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
+            MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            main.ActivableCards.Add(sword);
+            main.ActivableDescs.Add(0);
+            Require((bool)ExecutorClass.GetMethod("NightmarePainActive", Flags).Invoke(f.Executor, null),
+                "Missed public Nightmare Pain restriction");
+            Require(!(bool)ExecutorClass.GetMethod("IsPublicBattleTarget", Flags).Invoke(f.Executor,
+                new object[] { liebe }), "Forecast used an illegal non-Yubel target");
+            Require((bool)ExecutorClass.GetMethod("IsPublicBattleTarget", Flags).Invoke(f.Executor,
+                new object[] { yubel }), "Rejected legal Yubel target");
+            Require(f.Score("ScoreActivation", sword, 0, main) == 0, "Wasted Sword against Nightmare Pain");
+            Require((int)ExecutorClass.GetMethod("EstimatedReflectionDamage", Flags).Invoke(f.Executor, null) == 0,
+                "Reported blocked battle damage as lethal");
+            Require(!(bool)ExecutorClass.GetMethod("EnterBattlePhase", Flags).Invoke(f.Executor, null),
+                "Entered mandatory-attack battle unnecessarily");
+            f.Duel.Fields[1].SpellZone[pain.Sequence] = null;
+            Require((bool)ExecutorClass.GetMethod("IsPublicBattleTarget", Flags).Invoke(f.Executor,
+                new object[] { liebe }), "Attack restriction persisted after Nightmare Pain left");
+            Require((int)ExecutorClass.GetMethod("EstimatedReflectionDamage", Flags).Invoke(f.Executor, null) > 0,
+                "Failed to restore reflection forecast after removal");
+        });
+        Run("Arena Yubel: Ring frees a full backrow only with a live follow-up", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            ClientCard ring = f.Add(Ring, CardLocation.SpellZone);
+            ring.SetEquipTarget(huli);
+            f.Add(57736667, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(79912449, CardLocation.SpellZone);
+            f.Add(41927278, CardLocation.SpellZone);
+            f.Add(78371393, CardLocation.MonsterZone, 1);
+            f.Add(65261141, CardLocation.SpellZone, 1);
+            Require(f.Score("ScoreActivation", ring, Util.GetStringId(Ring, 1)) == 0,
+                "Sacrificed Ring without a follow-up");
+            f.Add(NobleTwins, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", ring, Util.GetStringId(Ring, 1)) > 0,
+                "Failed to free backrow for recovery");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -1292,7 +1340,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v14" },
+            { "format", "mikanko-focused-checks-v15" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
