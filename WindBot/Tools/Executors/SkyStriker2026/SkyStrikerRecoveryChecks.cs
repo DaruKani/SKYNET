@@ -710,6 +710,98 @@ internal static class SkyStrikerRecoveryChecks
             ((HashSet<ClientCard>)typeof(SkyStriker2026Executor).GetField("borrowedMonsters", Flags).GetValue(f.Bot)).Add(borrowed);
             return Call(f.Bot, "SummonZeke");
         });
+        Check("Do not feed spell-only Droplet into several live counters", "Arena BE2025 M#498985862 duel 1", "False", () =>
+        {
+            var f = Otk();
+            f.Add(89604813, 1, CardLocation.MonsterZone);
+            f.Add(12381100, 1, CardLocation.MonsterZone, 1);
+            f.Add(52340444, 0, CardLocation.Hand);
+            f.Add(63166095, 0, CardLocation.Hand);
+            f.Add(20508881, 0, CardLocation.Hand);
+            return f.Handler("Droplet", f.Add(24299458, 0, CardLocation.Hand));
+        });
+        Check("Retain independent Drones even when Engage is held", "Arena BE2025 M#498985862 duel 1", "True", () =>
+        {
+            var f = Otk();
+            var drone = f.Add(52340444, 0, CardLocation.Hand);
+            f.Add(63166095, 0, CardLocation.Hand);
+            return (int)Call(f.Bot, "DropletCostValue", drone) >= 90;
+        });
+        Check("Droplet can pay a duplicate monster to suppress independent counters", "Legal monster response lock", "2", () =>
+        {
+            var f = Otk();
+            f.Add(89604813, 1, CardLocation.MonsterZone);
+            f.Add(12381100, 1, CardLocation.MonsterZone, 1);
+            f.Add(26077387, 0, CardLocation.Hand);
+            f.Add(26077387, 0, CardLocation.Hand);
+            f.Add(20508881, 0, CardLocation.Hand);
+            if (!f.Handler("Droplet", f.Add(24299458, 0, CardLocation.Hand))) return 0;
+            return typeof(SkyStriker2026Executor).GetField("plannedDropletCount", Flags).GetValue(f.Bot);
+        });
+        Check("Limit cost pool to one of two duplicate starters", "Never pay both copies as a single Droplet cost", "1", () =>
+        {
+            var f = Otk();
+            f.Add(26077387, 0, CardLocation.Hand);
+            f.Add(26077387, 0, CardLocation.Hand);
+            return ((List<ClientCard>)Call(f.Bot, "DropletCosts")).Count;
+        });
+        Check("Observe spent spell negate without exhausting a second boss", "Number 38 plus Magia", "1", () =>
+        {
+            var f = Otk();
+            var number38 = f.Add(63767246, 1, CardLocation.MonsterZone);
+            f.Add(12381100, 1, CardLocation.MonsterZone, 1);
+            f.Chain(f.Add(63166095, 0, CardLocation.SpellZone), 0);
+            f.Bot.OnChaining(1, number38);
+            return Call(f.Bot, "SpellNegateCount");
+        });
+        Check("Zero does not split for nonlethal direct damage", "Arena Blue-Eyes M#498986087 duel 2", "False", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 9000;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            f.Add(9726840, 0, CardLocation.Hand);
+            return f.Handler("Zero", zero, 1);
+        });
+        Check("Linkage is retained when known follow-up cannot finish", "Control instead of damage-only conversion", "False", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 9000;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            return f.Handler("Linkage", f.Add(9726840, 0, CardLocation.Hand));
+        });
+        Check("Model hand Roze after Raye tags into Kagari", "V8 01:00:12; known hand extender", "3000", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[1].LifePoints = 3000;
+            f.Duel.Fields[0].ExtraDeck.RemoveAll(c => !c.IsCode(63288573));
+            var raye = f.Add(26077387, 0, CardLocation.MonsterZone);
+            raye.Attacked = true;
+            f.Add(37351133, 0, CardLocation.Hand);
+            var plan = Call(f.Bot, "CurrentFinish");
+            return plan.GetType().GetField("Damage", Flags).GetValue(plan);
+        });
+        Check("One visible battle target can be cleared for lethal", "No unnecessary breaker on ordinary small body", "True", () =>
+        {
+            var f = Otk();
+            f.Duel.Fields[1].LifePoints = 1000;
+            f.Add(26077387, 0, CardLocation.MonsterZone);
+            f.Add(79814787, 1, CardLocation.MonsterZone);
+            var plan = Call(f.Bot, "FinishThroughBattle");
+            return plan != null && (int)plan.GetType().GetField("Damage", Flags).GetValue(plan) >= 1000;
+        });
+        Check("Talent chooses control when stolen monster opens a material route", "Non-targeted board breaker option", "True", () =>
+        {
+            var f = Otk();
+            f.Add(8491308, 0, CardLocation.MonsterZone, 5);
+            f.Add(75147529, 0, CardLocation.Extra);
+            var target = f.Add(38517737, 1, CardLocation.MonsterZone);
+            return Call(f.Bot, "TalentStealTarget") == target;
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
