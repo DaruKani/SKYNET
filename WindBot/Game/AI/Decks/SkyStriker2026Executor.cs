@@ -359,7 +359,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main || !Quiet || normalUsed) return false;
             if (Bot.GetMonsterCount() != 0 &&
-                !CanExpandExistingAce() && !CanClearTyphonWithAzalea()) return false;
+                !CanExpandExistingAce() && !CanClearTyphonWithAzalea() &&
+                !(Bot.GetMonsterCount() == 1 && Bot.GetMonsters().Any(c => borrowedMonsters.Contains(c)) && Ready(CardId.Zeke))) return false;
             if (Card.IsCode(CardId.Roze) && Has(CardId.Raye)) return false;
             if (Card.IsCode(CardId.Roze) && Main1 && LinkageDamage() >= Enemy.LifePoints &&
                 Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage))) return false;
@@ -417,6 +418,21 @@ namespace WindBot.Game.AI.Decks
         }
 
         private bool DrawTalent() { return Main && Quiet && !ImmediateRoute() && !DefaultCheckWhetherCardIsNegated(Card); }
+
+        private ClientCard TalentStealTarget()
+        {
+            if (!Main1 || !Open || Enemy.GetMonsterCount() == 0) return null;
+            var candidates = Enemy.GetMonsters().Where(c => c.IsFaceup() && !crownProtected.Contains(c))
+                .OrderByDescending(RemovalPriority).ThenByDescending(Power).ToList();
+            var target = candidates.FirstOrDefault();
+            if (target == null) return null;
+            int ownAttack = Bot.GetMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack));
+            bool lethal = Enemy.GetMonsterCount() == 1 && ownAttack + Math.Max(0, target.Attack) >= Enemy.LifePoints;
+            bool material = Ready(CardId.Zeke) &&
+                (Ace != null && !Ace.IsCode(CardId.Zero) && Bot.GetMonsterCount() == 1 ||
+                 Bot.GetMonsterCount() == 0 && !normalUsed && (Has(CardId.Raye) || Has(CardId.Roze)));
+            return lethal || material && RemovalPriority(target) >= 65 ? target : null;
+        }
         private bool DrawVision()
         {
             if (Card.Location == CardLocation.Grave) return true;
@@ -725,6 +741,13 @@ namespace WindBot.Game.AI.Decks
             if (n == null) return true;
             return FinishAfterSummon(n, id, 13).Action == "recover";
         }
+        private bool RecoveryForLethal(int id)
+        {
+            var n = FinishSnapshot();
+            if (n == null) return false;
+            var p = FinishAfterSummon(n, id, 13);
+            return p.Action == "recover" && p.Damage >= n.LP;
+        }
         private bool plannedClearRoze, lemnisgateLethalClear;
         private int lemnisgateGraveLink;
 
@@ -840,7 +863,8 @@ namespace WindBot.Game.AI.Decks
                 next = CardId.Zero;
             else if (Main && Quiet && (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || Main1 && ace == null))
             {
-                if (Main1 && CurrentFinish() != null && CurrentFinish().Damage >= Enemy.LifePoints) return false;
+                var opening = Main1 ? CurrentFinish() : null;
+                if (opening != null && opening.Damage >= Enemy.LifePoints) return false;
                 if (ace == null && Ready(CardId.Kagari) && (Bot.Graveyard.Any(SkySpell) || !Has(CardId.Raye) && !Has(CardId.Engage) && !Has(CardId.Rota) && !Has(CardId.HornetDrones))) next = CardId.Kagari;
                 else if (ace != null && !ace.IsCode(CardId.Zero, CardId.Shizuku) &&
                     Ready(CardId.Zero) && !Ready(CardId.Shizuku)) next = CardId.Zero;
@@ -984,12 +1008,12 @@ namespace WindBot.Game.AI.Decks
         }
         private bool SummonTyphon()
         {
-            if (!Main || !Quiet || linkageLock || ImmediateRoute() || DirectLethal() ||
+            if (!Main1 || !Quiet || linkageLock || ImmediateRoute() || DirectLethal() ||
                 Enemy.GetMonsterCount() == 0 || Bot.GetMonsterCount() == 0) return false;
             // Last resort, not a generic upgrade. Its alternate Xyz summon locks
             // summoning for the turn and occupies the Main Monster Zone afterward.
             // One blocker + lethal after bounce is the narrow exception.
-            if (Main1 && Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
+            if (Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
                 !Enemy.GetMonsters().Any(c => crownProtected.Contains(c))) return true;
             if (StarterInHand() || LiveLinkage || CanExpandExistingAce() ||
                 Bot.HasInMonstersZone(CardId.Zero) && CanSplit ||
@@ -1496,7 +1520,7 @@ namespace WindBot.Game.AI.Decks
         private List<int> SearchOrder(bool zero, bool kagari, bool shizuku)
         {
             List<int> ids = new List<int>();
-            if (Battle && (zero || kagari) && (CurrentFinish() == null || PreferFinishRecovery(zero ? CardId.Zero : CardId.Kagari)))
+            if (Battle && (zero || kagari) && RecoveryForLethal(zero ? CardId.Zero : CardId.Kagari))
             {
                 // If the current Linkage already supports the remaining lethal route,
                 // preserve Engage follow-up; otherwise recover Linkage for another attack.
@@ -1516,7 +1540,7 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             if (zero && Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0 &&
-                PreferFinishRecovery(CardId.Zero)) ids.Add(CardId.Linkage);
+                RecoveryForLethal(CardId.Zero)) ids.Add(CardId.Linkage);
             if (shizuku && Ready(CardId.Zero) && !LiveLinkage) ids.Add(CardId.Linkage);
             if (!Has(CardId.Raye) && !Bot.HasInMonstersZone(CardId.Raye) &&
                 Bot.GetMonsterCount() == 0 && !kagari && !zero && !shizuku) ids.Add(CardId.Raye);
@@ -1582,7 +1606,15 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, pair, min, max, Math.Min(max, 2));
             }
             if ((id == CardId.Engage || id == CardId.Zero || id == CardId.Kagari || id == CardId.Shizuku) && hint == HintMsg.AddToHand)
-                return ById(cards, SearchOrder(id == CardId.Zero, id == CardId.Kagari, id == CardId.Shizuku), min, max);
+            {
+                var order = SearchOrder(id == CardId.Zero, id == CardId.Kagari, id == CardId.Shizuku);
+                // For Zero, prefer the same-name Deck copy before depleting GY
+                // attributes/Spell count; this matches the lethal simulation.
+                if (id == CardId.Zero)
+                    return Pick(cards, cards.OrderBy(c => order.Contains(c.Id) ? order.IndexOf(c.Id) : int.MaxValue)
+                        .ThenBy(c => c.Location == CardLocation.Deck ? 0 : 1), min, max);
+                return ById(cards, order, min, max);
+            }
             if ((id == CardId.Hayate || id == CardId.Camellia) && hint == HintMsg.ToGrave && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck))
             {
                 if (!Bot.HasInGraveyard(CardId.Raye) && !Has(CardId.Raye)) return ById(cards, new[] { CardId.Raye, CardId.Engage, CardId.Roze }, min, max);
@@ -1662,6 +1694,8 @@ namespace WindBot.Game.AI.Decks
                 // A mandatory prompt cannot be cancelled. Prefer an enemy if offered.
                 return Pick(cards, cards.OrderByDescending(c => c.Controller == 1).ThenBy(CostValue), min, max);
             }
+            if (id == CardId.Talent && cards.All(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone))
+                return Pick(cards, cards.OrderByDescending(RemovalPriority).ThenByDescending(Power), min, max);
             if (id == CardId.Zero || id == CardId.Fallen || id == CardId.Ecclesia || id == CardId.Amatsu ||
                 id == CardId.Azalea || id == CardId.Zeke || id == CardId.WidowAnchor ||
                 id == CardId.Roze || id == CardId.Typhon || id == CardId.Lemnisgate || id == CardId.Talent)
@@ -1734,6 +1768,12 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectOption(IList<int> options)
         {
+            int steal = options.IndexOf(StringId(CardId.Talent, 1));
+            if (steal >= 0 && TalentStealTarget() != null)
+            {
+                Logger.DebugWriteLine("[SkyStriker2026:break] Talent take control for lethal or material");
+                return steal;
+            }
             int[] desired = { StringId(CardId.Vision, 2), StringId(CardId.Fallen, 1),
                 StringId(CardId.Talent, 0), 1153 };
             foreach (int option in desired)
