@@ -193,9 +193,9 @@ namespace WindBot.Game.AI.Decks
             {
                 // Public chain evidence: selected negate effects responding to our Spell.
                 var previous = Duel.CurrentChainInfo.LastOrDefault();
-                if (previous != null && previous.ActivatePlayer == 0 &&
-                    previous.RelatedCard != null && previous.RelatedCard.IsSpell() &&
-                    card.IsCode(89604813, 12381100, 63767246, 27548199, 84815190))
+                if (previous != null && previous.ActivatePlayer == 0 && previous.RelatedCard != null &&
+                    (card.IsCode(89604813, 27548199, 84815190) ||
+                    previous.RelatedCard.IsSpell() && card.IsCode(12381100, 63767246)))
                 {
                     spellNegateUsed.Add(card);
                     if (card.IsCode(84815190)) baronneUsed.Add(card);
@@ -504,7 +504,7 @@ namespace WindBot.Game.AI.Decks
                     next = CardId.Zero;
                 else next = BestFinalLink();
             }
-            else if (UnderLosingAttack(Card)) next = Ready(CardId.Shizuku) ? CardId.Shizuku : BestFinalLink();
+            else if (UnderLosingAttack(Card)) next = DefensiveTag();
             else if (!Own && Quiet && Duel.Phase == DuelPhase.End)
                 next = Ready(CardId.Shizuku) ? CardId.Shizuku : BestFinalLink();
             if (next == 0) return false;
@@ -634,7 +634,7 @@ namespace WindBot.Game.AI.Decks
                         q.RayeGY = false; q.RozeGY = clear == 1;
                         q.Bodies.Add(new FinishBody { Id = CardId.Raye, Main = true, Atk = 1500 });
                         if (clear == 0) q.Bodies.Add(new FinishBody { Id = CardId.Roze, Main = true, Atk = 1500 });
-                        var a = FinishWrap(FinishChoose(q, depth - 1), "split", CardId.Zero, 0, clear == 1);
+                        var a = FinishWrap(FinishAfterRoze(q, depth - 1), "split", CardId.Zero, 0, clear == 1);
                         if (BetterFinish(a, best, n.LP)) best = a;
                     }
                 }
@@ -656,17 +656,20 @@ namespace WindBot.Game.AI.Decks
             }
             return best;
         }
-        private FinishPlan FinishAfterSummon(FinishState n, int id, int depth)
+        private FinishPlan FinishAfterRoze(FinishState n, int depth)
         {
             var best = FinishChoose(n, depth);
+            if (depth <= 0 || !n.RozeHand || n.Bodies.Count(b => b.Main) >= 5) return best;
+            var z = n.Copy(); z.RozeHand = false;
+            z.Bodies.Add(new FinishBody { Id = CardId.Roze, Main = true, Atk = 1500 });
+            var extend = FinishWrap(FinishChoose(z, depth - 1), "roze", CardId.Roze, 0, false);
+            return BetterFinish(extend, best, n.LP) ? extend : best;
+        }
+
+        private FinishPlan FinishAfterSummon(FinishState n, int id, int depth)
+        {
+            var best = FinishAfterRoze(n, depth);
             if (depth <= 0) return best;
-            if (n.RozeHand && n.Bodies.Count(b => b.Main) < 5)
-            {
-                var z = n.Copy(); z.RozeHand = false;
-                z.Bodies.Add(new FinishBody { Id = CardId.Roze, Main = true, Atk = 1500 });
-                var extend = FinishWrap(FinishChoose(z, depth - 1), "roze", CardId.Roze, 0, false);
-                if (BetterFinish(extend, best, n.LP)) best = extend;
-            }
             var q = n.Copy();
             if (id == CardId.Kagari && q.GraveLinks > 0)
             {
@@ -679,7 +682,7 @@ namespace WindBot.Game.AI.Decks
                 else { q.GraveLinks--; q.Spells--; }
             }
             else return best;
-            var a = FinishWrap(FinishChoose(q, depth - 1), "recover", id, 0, false);
+            var a = FinishWrap(FinishAfterRoze(q, depth - 1), "recover", id, 0, false);
             return BetterFinish(a, best, n.LP) ? a : best;
         }
         private FinishPlan CurrentFinish()
@@ -743,6 +746,18 @@ namespace WindBot.Game.AI.Decks
 
         private int KagariBaseDamage() { return 1500 + Spells * 100; }
 
+        private int DefensiveTag()
+        {
+            int enemy = Enemy.BattlingMonster == null ? 0 : Enemy.BattlingMonster.Attack;
+            if (Ready(CardId.Zero) && !zeroSpent && CanSplit) return CardId.Zero;
+            if (Ready(CardId.Kagari) && KagariBaseDamage() > enemy) return CardId.Kagari;
+            if (Ready(CardId.Shizuku) && 1500 + Spells * 100 > enemy) return CardId.Shizuku;
+            if (Ready(CardId.Amatsu)) return CardId.Amatsu;
+            // A weak replacement with no revival left just consumes the Extra Deck.
+            if (rayeReviveSpent) return 0;
+            return Ready(CardId.Shizuku) ? CardId.Shizuku : BestFinalLink();
+        }
+
         private int BestFinalLink()
         {
             // On an open board Hayate's direct-attack effect has no advantage.
@@ -796,6 +811,7 @@ namespace WindBot.Game.AI.Decks
                 next = CardId.Zero;
             else if (Main && Quiet && (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || Main1 && ace == null))
             {
+                if (Main1 && CurrentFinish() != null && CurrentFinish().Damage >= Enemy.LifePoints) return false;
                 if (ace == null && Ready(CardId.Kagari) && (Bot.Graveyard.Any(SkySpell) || !Has(CardId.Raye) && !Has(CardId.Engage) && !Has(CardId.Rota) && !Has(CardId.HornetDrones))) next = CardId.Kagari;
                 else if (ace != null && !ace.IsCode(CardId.Zero, CardId.Shizuku) &&
                     Ready(CardId.Zero) && !Ready(CardId.Shizuku)) next = CardId.Zero;
@@ -831,11 +847,19 @@ namespace WindBot.Game.AI.Decks
         private bool Roze()
         {
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
-            if (Card.Location == CardLocation.Grave) return !Own || !LiveLinkage ||
-                Battle && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= 1500;
+            if (Card.Location == CardLocation.Grave)
+            {
+                bool useful = Enemy.GetMonsters().Any(c => Threat(c) && RemovalPriority(c) >= 65);
+                if (!Own) return useful || Bot.GetMonsterCount() == 0;
+                if (Battle) return Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= 1500 ||
+                    useful && !LiveLinkage;
+                return useful && !LiveLinkage && !Has(CardId.Engage) &&
+                    !Bot.GetSpells().Any(c => c.IsCode(CardId.WidowAnchor));
+            }
             // A hand Roze is not needed for the Raye OTK and blocks all Striker spells.
             if (Card.Location != CardLocation.Hand) return false;
-            if (Battle && Quiet && Enemy.GetMonsterCount() == 0)
+            if (Battle && Enemy.GetMonsterCount() == 0 &&
+                (Quiet || Duel.CurrentChainInfo.All(x => x.ActivatePlayer == 0)))
             {
                 var n = FinishSnapshot();
                 if (n == null || rozeHandSpent || n.Bodies.Count(b => b.Main) >= 5) return false;
@@ -1052,10 +1076,10 @@ namespace WindBot.Game.AI.Decks
                 return -20;
             if (c.IsCode(CardId.Raye, CardId.Roze, CardId.HornetDrones, CardId.Rota))
             {
-                bool spare = Bot.Hand.Any(x => x != c && x.IsCode(CardId.Raye, CardId.Roze, CardId.HornetDrones, CardId.Rota, CardId.Engage));
-                if (!spare) return 10000;
+                // Reserve independent routes even when a different starter is
+                // present; that route may be the one that survives a negate.
                 if (c.IsCode(CardId.Raye, CardId.Roze) && Bot.Hand.Any(x => x != c && x.IsCode(c.Id))) return 35;
-                return 85;
+                return 10000;
             }
             if (c.IsCode(CardId.Engage, CardId.Linkage)) return 10000;
             if (c.IsMonster() && c.Location == CardLocation.MonsterZone) return 10000;
@@ -1067,8 +1091,22 @@ namespace WindBot.Game.AI.Decks
 
         private List<ClientCard> DropletCosts()
         {
-            return Bot.Hand.Concat(Bot.GetSpells()).Where(c => c != Card &&
-                DropletCostValue(c) < 90).OrderBy(DropletCostValue).ToList();
+            return LimitDropletCosts(Bot.Hand.Concat(Bot.GetSpells()).Where(c => c != Card &&
+                DropletCostValue(c) < 90));
+        }
+
+        private List<ClientCard> LimitDropletCosts(IEnumerable<ClientCard> cards)
+        {
+            // Multiple individually affordable copies are not necessarily
+            // affordable together. Always leave one copy of each starter.
+            var result = new List<ClientCard>();
+            foreach (var c in cards.OrderBy(DropletCostValue))
+            {
+                if (c.IsCode(CardId.Raye, CardId.Roze) &&
+                    result.Count(x => x.Id == c.Id) >= Bot.Hand.Count(x => x.Id == c.Id) - 1) continue;
+                result.Add(c);
+            }
+            return result;
         }
 
         private bool CheapSpellBait()
@@ -1523,10 +1561,9 @@ namespace WindBot.Game.AI.Decks
                 {
                     // Reacting to one activation needs one cost, unless another
                     // independent threat is deliberately being handled in Main1.
-                    int safe = cards.Count(c => DropletCostValue(c) < 90);
-                    dropletCount = Math.Min(max, Math.Max(min, Math.Min(Math.Max(1, plannedDropletCount), safe)));
-                    var ordered = cards.OrderBy(c => SpellNegateCount() > 0 && c.IsMonster() &&
-                        DropletCostValue(c) < 90 ? -100 : DropletCostValue(c));
+                    var safe = LimitDropletCosts(cards.Where(c => DropletCostValue(c) < 90));
+                    dropletCount = Math.Min(max, Math.Max(min, Math.Min(Math.Max(1, plannedDropletCount), safe.Count)));
+                    var ordered = safe.OrderBy(c => SpellNegateCount() > 0 && c.IsMonster() ? -100 : DropletCostValue(c));
                     return Pick(cards, ordered, min, max, dropletCount);
                 }
                 if (hint == HintMsg.OperateCard || hint == HintMsg.Disable)
