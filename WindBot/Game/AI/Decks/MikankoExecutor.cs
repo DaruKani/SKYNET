@@ -360,7 +360,7 @@ namespace WindBot.Game.AI.Decks
         private int SwordEscapeRisk(ClientCard target)
         {
             if (target == null || target.Controller != 1 || !target.IsFaceup()) return 0;
-            if (HasLiveBattleStopper()) return 4;
+            if (HasLiveBattleStopper() || NightmarePainActive()) return 4;
             if (target.Id == 59822133 && !target.IsDisabled()) return 3; // Blue-Eyes Spirit Dragon
             if (Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
                 (c.Id == 95515789 && !_enemyFieldEffectsThisTurn.Contains(95515789) ||
@@ -384,7 +384,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool HoldRiskySword()
         {
-            if (HasLiveBattleStopper() && HasReflector()) return true;
+            if (NightmarePainActive() || HasLiveBattleStopper() && HasReflector()) return true;
             return Enemy.GetMonsterCount() > 0 && !HasStableSwordTarget() &&
                 Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && SwordEscapeRisk(c) > 0) &&
                 (HasBankedInteraction() || EstimatedReflectionDamage() > 0 &&
@@ -715,6 +715,12 @@ namespace WindBot.Game.AI.Decks
         private bool EnterBattlePhase()
         {
             if (!OwnBattleWindow()) return false;
+            if (NightmarePainActive())
+            {
+                // The card only forces attacks during Battle, not entry
+                // into Battle. Clear the continuous Spell before attacking.
+                return false;
+            }
             if (HasLiveBattleStopper())
             {
                 // Prefer productive legal Main Phase offers while Blazar
@@ -769,7 +775,7 @@ namespace WindBot.Game.AI.Decks
         private bool EndWithoutPointlessBattle()
         {
             return IsOwnMainPhase() && Duel.Phase == DuelPhase.Main1 &&
-                (_attacksBlocked || Enemy.GetMonsterCount() == 0 && DirectDamage() == 0) &&
+                (_attacksBlocked || NightmarePainActive() || Enemy.GetMonsterCount() == 0 && DirectDamage() == 0) &&
                 BestMainDecision(false) == null;
         }
 
@@ -960,7 +966,24 @@ namespace WindBot.Game.AI.Decks
                         (enemyCards > 0 && Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss))) ? 2100 : 0;
                 case CardId.Ring:
                     reason = "keep automatic spell-effect negate on an equipped body";
-                    if (card.Location == CardLocation.SpellZone && card.IsFaceup()) return 0;
+                    if (card.Location == CardLocation.SpellZone && card.IsFaceup())
+                    {
+                        // The separate ignition destroys Ring, heals 500
+                        // and grants its host protection against targeting.
+                        // Only trade the spell negate when a jammed backrow
+                        // prevents a real removal/recovery action.
+                        if (effect == 1 && NightmarePainActive() && FreeSpellSlots() == 0 &&
+                            card.EquipTarget != null && IsLiveReflector(card.EquipTarget) &&
+                            card.EquipTarget.EquipCards.Count >= 2 &&
+                            Bot.Hand.Any(c => c.Id == CardId.WaterArabesque ||
+                                c.Id == CardId.NobleTwins || c.Id == CardId.Nadir ||
+                                c.Id == CardId.GreatCeremony || c.Id == CardId.FeatherDuster))
+                        {
+                            reason = "Ring ignition frees jammed spell zone for live removal/recovery";
+                            return 11300;
+                        }
+                        return 0;
+                    }
                     if (!CanSpendOptionalEquipSlot(card.Location == CardLocation.Hand ? 1 : 0))
                     {
                         reason = "hold Ring: reserve room to set and resolve Spiritwalk/Rivalry";
@@ -1235,6 +1258,11 @@ namespace WindBot.Game.AI.Decks
                     }
                     return HasFaceUpMikanko() ? (reflector ? 8400 : 10600) : 0;
                 case CardId.DoubleEdgedSword:
+                    if (NightmarePainActive() && HasReflector())
+                    {
+                        reason = "hold Sword: Nightmare Pain forces Yubel targets and reflects battle damage";
+                        return 0;
+                    }
                     if (OwnBattleWindow() && BestDirectSwordGain() > 0)
                     {
                         bool lethalDirect = DirectDamage() + BestDirectSwordGain() >= Enemy.LifePoints;
@@ -1409,7 +1437,7 @@ namespace WindBot.Game.AI.Decks
         // This forecast is conditional on Sword resolving and reflection staying live.
         private bool HasSwordSingleHitOffer()
         {
-            if (!OwnBattleWindow() || HasLiveBattleStopper() || FreeSpellSlots() == 0 ||
+            if (!OwnBattleWindow() || HasLiveBattleStopper() || NightmarePainActive() || FreeSpellSlots() == 0 ||
                 !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ||
                 !Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.DoubleEdgedSword &&
                     !DefaultCheckWhetherCardIsNegated(c))) return false;
@@ -1470,9 +1498,27 @@ namespace WindBot.Game.AI.Decks
             return Enemy.GetMonsters().Any(IsLiveBattleStopper);
         }
 
+        private bool NightmarePainActive()
+        {
+            return Enemy.GetSpells().Any(c => c.Id == 65261141 && c.IsFaceup() && !c.IsDisabled()) &&
+                Enemy.GetMonsters().Any(IsYubelTarget);
+        }
+
+        private bool IsYubelTarget(ClientCard card)
+        {
+            return card != null && card.Controller == 1 && card.IsFaceup() && card.HasSetcode(0x1a5);
+        }
+
+        private bool IsPublicBattleTarget(ClientCard card)
+        {
+            // Nightmare Pain forces attacks against face-up Yubel monsters.
+            // This restriction does not depend on the Yubel's own effects.
+            return !NightmarePainActive() || IsYubelTarget(card);
+        }
+
         private bool CriticalEnemyBoard()
         {
-            return HasLiveBattleStopper() || Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+            return NightmarePainActive() || HasLiveBattleStopper() || Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
                 (c.IsFloodgate() || c.IsMonsterDangerous())) ||
                 Enemy.GetSpells().Any(c => c.IsFaceup() && c.IsFloodgate());
         }
@@ -2280,7 +2326,8 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
-            if (_attacksBlocked)
+            defenders = defenders.Where(IsPublicBattleTarget).ToList();
+            if (_attacksBlocked || NightmarePainActive())
             {
                 if (Duel.BattlePhase != null && Duel.BattlePhase.CanMainPhaseTwo) return AI.ToMainPhase2();
                 if (Duel.BattlePhase != null && Duel.BattlePhase.CanEndPhase) return AI.ToEndPhase();
@@ -2334,6 +2381,7 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
+            defenders = defenders.Where(IsPublicBattleTarget).ToList();
             if (IsLiveReflector(attacker))
             {
                 ClientCard target = defenders.Where(c => c.IsFaceup() && ReflectedDamage(attacker, c) > 0)
@@ -2342,7 +2390,7 @@ namespace WindBot.Game.AI.Decks
                 ClientCard hidden = defenders.FirstOrDefault(c => c.IsFacedown());
                 return hidden == null ? null : AI.Attack(attacker, hidden);
             }
-            if (attacker.Attack <= 0 || _attacksBlocked) return null;
+            if (attacker.Attack <= 0 || _attacksBlocked || NightmarePainActive()) return null;
             // Ordinary bodies do not reflect. Never allow known lethal self-damage,
             // including the equal damage caused by either monster's Sword.
             var safe = defenders.Where(c =>
@@ -2405,7 +2453,7 @@ namespace WindBot.Game.AI.Decks
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
                     BestDirectSwordGain() > 0 &&
                     DirectDamage() + BestDirectSwordGain() >= Enemy.LifePoints ? 3000 :
-                c.Id == CardId.DoubleEdgedSword && OwnBattleWindow() && HasReflector() && !HasLiveBattleStopper() &&
+                c.Id == CardId.DoubleEdgedSword && OwnBattleWindow() && HasReflector() && !HasLiveBattleStopper() && !NightmarePainActive() &&
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
                     Enemy.GetMonsters().Any(x => x.IsFaceup() && x.IsAttack()) ? 2400 :
                 c.Id == CardId.FireDance && !Bot.HasInMonstersZone(CardId.HuLi) &&
@@ -2734,6 +2782,7 @@ namespace WindBot.Game.AI.Decks
                 card.IsDisabled(), Duel.Player == card.Controller);
             int score = (int)Math.Round(assessment.Removal * 100);
             if (IsLiveBattleStopper(card)) score += 9000;
+            if (card.Controller == 1 && card.Id == 65261141 && NightmarePainActive()) score += 12000;
             if (card.IsFloodgate()) score += 5000;
             if (card.IsMonsterDangerous()) score += 3000;
             if (card.IsMonsterInvincible()) score += 2000;
@@ -2791,7 +2840,14 @@ namespace WindBot.Game.AI.Decks
 
         private int ReflectedDamage(ClientCard attacker, ClientCard defender)
         {
-            if (!IsLiveReflector(attacker) || defender == null || !defender.IsFaceup()) return 0;
+            if (!IsLiveReflector(attacker) || defender == null || !defender.IsFaceup() ||
+                !IsPublicBattleTarget(defender)) return 0;
+            // Yubel's own battle-damage prevention and Nightmare Pain's
+            // reflection are not ordinary ATK/DEF comparisons.
+            if (IsYubelTarget(defender) && (NightmarePainActive() ||
+                !defender.IsDisabled() && (defender.Id == 78371393 ||
+                    defender.Id == 4779091 || defender.Id == 31764700 || defender.Id == 90829280)))
+                return 0;
             // Attacking a Defense Position monster does not inflict ordinary battle
             // damage on the defender's controller; the attacker can reflect its shortfall.
             int power = defender.IsAttack() ? defender.Attack : defender.Defense;
@@ -2806,7 +2862,7 @@ namespace WindBot.Game.AI.Decks
             // Current-turn damage is not available after a resolved attack
             // prohibition or once our Battle Phase has already ended.
             if (_attacksBlocked || Duel.Player == 0 && Duel.Phase == DuelPhase.Main2) return 0;
-            if (Duel.Player == 0 && HasLiveBattleStopper()) return 0;
+            if (Duel.Player == 0 && (HasLiveBattleStopper() || NightmarePainActive())) return 0;
             return RawReflectionDamage();
         }
 
