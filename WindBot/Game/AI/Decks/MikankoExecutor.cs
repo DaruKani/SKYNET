@@ -919,6 +919,11 @@ namespace WindBot.Game.AI.Decks
             switch (card.Id)
             {
                 case CardId.Nadir:
+                    if (CanNadirRemoveNightmarePain())
+                    {
+                        reason = "Nadir sends Ntss to clear mandatory attack restriction before committing Battle";
+                        return 12500;
+                    }
                     if (HoldEstablishedBoard() || NibiruSafeStop() || HasSwordSingleHitOffer())
                     {
                         reason = "hold Nadir: established control or immediate Sword finish";
@@ -975,9 +980,9 @@ namespace WindBot.Game.AI.Decks
                         if (effect == 1 && NightmarePainActive() && FreeSpellSlots() == 0 &&
                             card.EquipTarget != null && IsLiveReflector(card.EquipTarget) &&
                             card.EquipTarget.EquipCards.Count >= 2 &&
-                            Bot.Hand.Any(c => c.Id == CardId.WaterArabesque ||
-                                c.Id == CardId.NobleTwins || c.Id == CardId.Nadir ||
-                                c.Id == CardId.GreatCeremony || c.Id == CardId.FeatherDuster))
+                            (Bot.HasInHand(CardId.Nadir) && CanNadirRemoveNightmarePain() ||
+                             Bot.HasInHand(CardId.FeatherDuster) || Bot.HasInHand(CardId.LightningStorm) &&
+                                !Bot.GetMonsters().Any(c => c.IsFaceup())))
                         {
                             reason = "Ring ignition frees jammed spell zone for live removal/recovery";
                             return 11300;
@@ -1504,6 +1509,13 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsters().Any(IsYubelTarget);
         }
 
+        private bool CanNadirRemoveNightmarePain()
+        {
+            return NightmarePainActive() && !Used(CardId.Nadir, 0) &&
+                Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss) &&
+                (Bot.HasInDeck(CardId.Maximus) || Bot.Graveyard.Any(c => c.Id == CardId.Maximus));
+        }
+
         private bool IsYubelTarget(ClientCard card)
         {
             return card != null && card.Controller == 1 && card.IsFaceup() && card.HasSetcode(0x1a5);
@@ -1930,7 +1942,9 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, cards.OrderBy(DiscardCost), min, max, cancelable, false);
 
             if (source == CardId.Diviner && hint == HintMsg.ToGrave)
-                return Pick(cards, cards.OrderByDescending(c => c.Id == CardId.ArcLight && !Bot.HasInHand(CardId.Ohime) ? 1000 :
+                return Pick(cards, cards.OrderByDescending(c =>
+                    c.Id == CardId.Ntss && NightmarePainActive() ? 2000 :
+                    c.Id == CardId.ArcLight && !Bot.HasInHand(CardId.Ohime) ? 1000 :
                     c.Id == CardId.Ntss && Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0 ? 900 :
                     c.Id == CardId.ArcLight ? 800 : 0), min, max, cancelable, false);
             if (source == CardId.ArcLight && hint == HintMsg.AddToHand)
@@ -1943,6 +1957,7 @@ namespace WindBot.Game.AI.Decks
                     c.Id == CardId.Ferrijit ? 800 : 0), min, max, cancelable, false);
             if (source == CardId.Maximus)
                 return Pick(cards, cards.OrderByDescending(c =>
+                    c.Id == CardId.Ntss && c.Location == CardLocation.Extra && NightmarePainActive() ? 2000 :
                     c.Id == CardId.ArcLight && c.Location == CardLocation.Extra && !Bot.HasInHand(CardId.Ohime) ? 1200 :
                     c.Id == CardId.Ntss && c.Location == CardLocation.Extra && Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0 ? 1100 :
                     c.Id == CardId.Garura ? 1000 : c.Id == CardId.Ferrijit ? 900 :
@@ -2331,6 +2346,17 @@ namespace WindBot.Game.AI.Decks
             {
                 if (Duel.BattlePhase != null && Duel.BattlePhase.CanMainPhaseTwo) return AI.ToMainPhase2();
                 if (Duel.BattlePhase != null && Duel.BattlePhase.CanEndPhase) return AI.ToEndPhase();
+                if (NightmarePainActive())
+                {
+                    // Already in a forced battle (e.g. Pain resolved after entry).
+                    // Prefer an offered reflector with the lowest ATK to limit
+                    // Yubel's effect damage. The server still validates targets.
+                    ClientCard forced = attackers.OrderByDescending(IsLiveReflector)
+                        .ThenBy(c => Math.Max(0, c.Attack)).FirstOrDefault();
+                    ClientCard forcedTarget = defenders.OrderBy(c =>
+                        c.Id == 90829280 || c.IsDisabled() ? 0 : 1).FirstOrDefault();
+                    if (forced != null && forcedTarget != null) return AI.Attack(forced, forcedTarget);
+                }
             }
             // ChainAttack belongs to this particular monster. Do not spend a
             // different attack first and accidentally forfeit that continuation.
