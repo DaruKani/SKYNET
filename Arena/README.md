@@ -155,6 +155,35 @@ as training demonstrations.
 Native launch profiles configure participants. They do not yet author card
 effects, combo routes or strategy goals. Those remain separate SKYNET work.
 
+## Persistent local WindBot duel logs
+
+Rebuild the normal WindBot runtime (Debug or Release) and restart Arena after
+updating both projects. Arena enables action logging for its **Local WindBot**
+clients and writes UTF-8 files under:
+
+```text
+Arena/Logs/run-20261129-210900-Challenge-Toon-defc302db928/vs-<decks>/room-M#<number>/seat-<n>-<deck>/
+  Match.log
+  Duel-0001.log
+  Duel-0002.log
+  Duel-0003.log
+```
+
+Run folder names use the Arena machine's local creation time (YYYYMMDD-HHMMSS),
+experiment mode, challenger deck when applicable, and the first 12 hexadecimal
+characters of the run ID. Older UUID-only log folders remain unchanged.
+Match.log captures the client
+session including lobby, failures and sideboarding. Each Duel file starts at
+the actual game-start message and ends at the game-win message (or disconnect
+or next game). Each seat is isolated even in parallel rooms. Files survive Arena
+restarts; no existing log is overwritten. Deck names in paths are sanitized and
+shortened; full names appear in Match.log. File output is capped at eight million
+combined UTF-16 characters per client (match and duel copies), with a warning.
+Delete old log folders manually when no longer needed; Git ignores them.
+Old executables ignore the new optional request parameters and will not produce
+these files. Remote WindBot and native SKYNET modes retain existing output
+capture; the new logging does not change SRVPro match statistics.
+
 ## Dedicated local server (Windows)
 
 Arena's explicit bootstrap uses pinned

@@ -15,6 +15,7 @@ namespace WindBot
         public int Hand { get; set; }
         public bool Debug { get; set; }
         public bool Chat { get; set; }
+        internal string ArenaLogDirectory { get; set; }
         public WindBotInfo()
         {
             Name = "WindBot";

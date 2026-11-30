@@ -152,6 +152,26 @@ function sanitizeEnvironment() {
     return result;
 }
 
+function arenaRunLogName(id, kind, targetDeck, createdAt) {
+    const date = new Date(createdAt);
+    const pad = (value) => String(value).padStart(2, '0');
+    const timestamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+    const mode = kind[0].toUpperCase() + kind.slice(1);
+    const deck = targetDeck ? '-' + targetDeck.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24) : '';
+    return `${timestamp}-${mode}${deck}-${id.replace(/-/g, '').slice(0, 12)}`;
+}
+
+// Keep log components filesystem-safe and bounded.
+function arenaLogDirectory(runId, players, password, seat) {
+    const slug = (value, limit) => String(value).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, limit) || 'unknown';
+    if (!/^[MT]#[0-9]{9}$/.test(password) || !Number.isInteger(seat) || seat < 0 || seat >= players.length || seat >= 4) {
+        throw new Error('Invalid Arena log room or seat');
+    }
+    const matchup = [...players].sort((a, b) => a.slot - b.slot)
+        .map((player) => slug(player.deck, 20)).join('-');
+    return `run-${slug(runId, 80)}/vs-${matchup}/room-${password}/seat-${seat + 1}-${slug(players[seat].deck, 24)}`;
+}
+
 function getRoomLaunchRate(context) {
     const configuredRate = context.settings.srvpro.roomsPerSecond ?? 1;
     return context.kind === 'tag' ? configuredRate / 2 : configuredRate;
@@ -547,6 +567,7 @@ class ArenaService {
             throw requestError(error.message);
         }
         const id = crypto.randomUUID();
+        const createdAt = new Date().toISOString();
         const stored = this.database.createRun({
             config: {
                 ...(kind === 'challenge' ? { challengerVersion } : {}),
@@ -564,7 +585,7 @@ class ArenaService {
                 selection: input.decks?.length ? 'selected' : 'all',
                 targetDeck: normalizedTargetDeck,
             },
-            createdAt: new Date().toISOString(),
+            createdAt,
             gamesPerMatchup,
             id,
             kind,
@@ -583,6 +604,7 @@ class ArenaService {
             id,
             kind,
             latestObserved: new Map(),
+            logRunName: arenaRunLogName(id, kind, normalizedTargetDeck, createdAt),
             // Schedule from the creation snapshot so refreshed catalogs cannot alter active run parameters.
             matchups: matchups.map((matchup) => ({
                 ...matchup,
@@ -708,6 +730,7 @@ class ArenaService {
 
     startWindBot(name, label, instance) {
         const command = buildWindBotCommand(instance);
+        command.args.push(`ArenaLogRoot=${path.resolve(__dirname, '..', 'Logs')}`);
         const child = childProcess.spawn(command.executable, command.args, {
             cwd: instance.runtimeDir,
             env: sanitizeEnvironment(),
@@ -1039,7 +1062,7 @@ class ArenaService {
         return `${context.kind === 'tag' ? 'T' : 'M'}#${roomNumber}`;
     }
 
-    async addBot(context, competitor, password) {
+    async addBot(context, competitor, password, logDirectory) {
         if (competitor.executionMode === 'skynet') {
             return this.skynetRuntime.launch(context, competitor, password);
         }
@@ -1051,6 +1074,10 @@ class ArenaService {
         url.searchParams.set('password', password);
         url.searchParams.set('deck', competitor.deck);
         url.searchParams.set('chat', 'false');
+        if (competitor.executionMode === 'local' && logDirectory) {
+            url.searchParams.set('arenalog', logDirectory);
+            url.searchParams.set('debug', 'true');
+        }
         if (competitor.dialog) {
             url.searchParams.set('dialog', competitor.dialog);
         }
@@ -1112,8 +1139,11 @@ class ArenaService {
             const password = this.nextDuelPassword(context);
             try {
                 await this.skynetRuntime.reserveRoom(context, players, password);
-                for (const player of players) {
-                    await this.addBot(context, player, password);
+                for (let seat = 0; seat < players.length; seat++) {
+                    const player = players[seat];
+                    const logDirectory = player.executionMode === 'local'
+                        ? arenaLogDirectory(context.logRunName || context.id, players, password, seat) : undefined;
+                    await this.addBot(context, player, password, logDirectory);
                     await sleep(joinDelayMs, context.abortController.signal);
                 }
                 return;
@@ -1540,6 +1570,8 @@ class ArenaService {
 
 module.exports = {
     ArenaService,
+    arenaLogDirectory,
+    arenaRunLogName,
     getRoomLaunchRate,
     SCORE_POLL_MS,
     requestError,

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Net;
 using System.Web;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using WindBot.Game;
 using WindBot.Game.AI;
 using YGOSharp.OCGWrapper;
@@ -87,6 +88,7 @@ namespace WindBot
 
         private static void RunAsServer(int ServerPort)
         {
+            string arenaLogRoot = Config.GetString("ArenaLogRoot");
             using (HttpListener MainServer = new HttpListener())
             {
                 MainServer.AuthenticationSchemes = AuthenticationSchemes.Anonymous;
@@ -128,7 +130,20 @@ namespace WindBot
                     if (chat != null)
                         Info.Chat = bool.Parse(chat);
 
-                    if (Info.Name == null || Info.Host == null || port == null || deckfile != null)
+                    // Only allow a bounded relative log directory from the local Arena.
+                    string arenaLog = queryParams.Get("arenalog");
+                    bool invalidArenaLog = false;
+                    if (!string.IsNullOrEmpty(arenaLog) && !string.IsNullOrEmpty(arenaLogRoot))
+                    {
+                        invalidArenaLog = ctx.Request.RemoteEndPoint == null ||
+                            !IPAddress.IsLoopback(ctx.Request.RemoteEndPoint.Address) ||
+                            !Regex.IsMatch(arenaLog,
+                                @"\Arun-[A-Za-z0-9_-]{1,80}/vs-[A-Za-z0-9_-]{1,100}/room-[MT]#[0-9]{9}/seat-[1-4]-[A-Za-z0-9_-]{1,24}\z");
+                        if (!invalidArenaLog)
+                            Info.ArenaLogDirectory = Path.Combine(arenaLogRoot, arenaLog);
+                    }
+
+                    if (invalidArenaLog || Info.Name == null || Info.Host == null || port == null || deckfile != null)
                     {
                         ctx.Response.StatusCode = 400;
                         ctx.Response.Close();
@@ -173,6 +188,8 @@ namespace WindBot
             try
             {
                 WindBotInfo Info = (WindBotInfo)o;
+                Logger.BeginMatch(Info.ArenaLogDirectory,
+                    "Bot=" + Info.Name + ", Deck=" + Info.Deck + ", Room=" + Info.HostInfo);
                 client = new GameClient(Info);
                 Logger.SetContext(client.GetLogContext);
                 client.Start();
@@ -205,6 +222,7 @@ namespace WindBot
             }
             finally
             {
+                Logger.EndMatch();
                 Logger.ClearContext();
             }
         }
