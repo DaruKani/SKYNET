@@ -747,6 +747,11 @@ namespace WindBot.Game.AI.Decks
             switch (card.Id)
             {
                 case CardId.Nadir:
+                    if (HoldEstablishedBoard() || HasSwordSingleHitOffer())
+                    {
+                        reason = "hold Nadir: established control or immediate Sword finish";
+                        return 0;
+                    }
                     string nadirStep = !_extraDeckLocked ? ReachableEngineStep() : null;
                     if (nadirStep != null)
                     {
@@ -760,7 +765,24 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Maximus:
                     reason = "late Dogmatika extension; avoid feeding opposing GY without a payoff";
                     if (card.Location == CardLocation.Hand && (effect == 0 || effect < 0))
-                        return drawTax || _allSummonsLocked ? 0 : 2200;
+                    {
+                        if (drawTax || _allSummonsLocked || HoldEstablishedBoard() || HasSwordSingleHitOffer())
+                        {
+                            reason = "hold Maximus: avoid unnecessary exposed body";
+                            return 0;
+                        }
+                        bool millPayoff = !Used(CardId.Maximus, 1) &&
+                            ((!reflector && !Bot.HasInHand(CardId.Ohime) &&
+                                Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight)) ||
+                             CriticalEnemyBoard() && Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss));
+                        bool ritualPayoff = !reflector && Bot.HasInHand(CardId.Ohime) &&
+                            Bot.HasInHand(CardId.Kagura);
+                        reason = millPayoff ? "Maximus enables useful Extra Deck mill" :
+                            ritualPayoff ? "Maximus supplies ritual tribute" :
+                            "Maximus only for a useful wall or direct finish";
+                        return millPayoff || ritualPayoff || MaximusWallUseful() ? 2200 : 0;
+                    }
+                    if (HoldEstablishedBoard() || HasSwordSingleHitOffer()) return 0;
                     string maximusStep = !_extraDeckLocked ? ReachableEngineStep() : null;
                     if (maximusStep != null)
                     {
@@ -774,6 +796,7 @@ namespace WindBot.Game.AI.Decks
                     reason = "keep automatic spell-effect negate on an equipped body";
                     return card.Location == CardLocation.SpellZone && card.IsFaceup() ? 0 : 9900;
                 case CardId.Kagura:
+                    if (HoldEstablishedBoard()) return 0;
                     reason = "ritual summon only when it supplies removal or an otherwise missing body";
                     return !Bot.HasInMonstersZone(CardId.Ohime) &&
                         (Bot.Hand.Any(c => c.Id == CardId.Maximus) ||
@@ -822,6 +845,14 @@ namespace WindBot.Game.AI.Decks
                     if (card.Location == CardLocation.Hand && (effect == 0 || effect < 0))
                     {
                         reason = "search the missing Mikanko route, then discard a GY-value card";
+                        if (HoldEstablishedBoard() && !Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) &&
+                            !Bot.HasInHand(CardId.DoubleEdgedSword) && !Bot.HasInDeck(CardId.GreatCeremony))
+                            return 0;
+                        if (HoldEstablishedBoard() && Bot.HasInHand(CardId.DoubleEdgedSword))
+                        {
+                            reason = "hold Ohime search: board and next-turn Sword already available";
+                            return 0;
+                        }
                         return Bot.Hand.Count == 1 && ProtectedControl() ? 0 : 10100;
                     }
                     if (card.Location == CardLocation.MonsterZone && effect == 1)
@@ -844,6 +875,7 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (card.Location == CardLocation.Grave) return 0;
                     reason = "send a Mikanko card and set follow-up; accept the verified Extra Deck lock";
+                    if (HoldEstablishedBoard()) return 0;
                     if (ProtectedControl() && Bot.HasInMonstersZone(CardId.Uzuhime) &&
                         Bot.HasInHandOrInSpellZone(CardId.Spiritwalk) &&
                         Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
@@ -860,7 +892,7 @@ namespace WindBot.Game.AI.Decks
                             Bot.Graveyard.Any(c => c.Id == CardId.HuLi || c.Id == CardId.HaRe ||
                                 c.Id == CardId.Sanaki || c.Id == CardId.Uzuhime) ? 7900 :
                             Bot.HasInMonstersZone(CardId.Ohime) ? 7200 : 0;
-                    if (drawTax || _allSummonsLocked) return 0;
+                    if (drawTax || _allSummonsLocked || HoldEstablishedBoard()) return 0;
                     if (Bot.HasInHand(CardId.Ohime) && !Bot.HasInMonstersZone(CardId.Ohime))
                         return _extraDeckLocked ? 12400 : 9700;
                     return Bot.GetMonsterCount() == 0 && !Bot.Hand.Any(c =>
@@ -875,6 +907,11 @@ namespace WindBot.Game.AI.Decks
                         return !(card.Location == CardLocation.SpellZone && card.IsFaceup()) &&
                             Bot.GetMonsters().Any(c => c.Id == CardId.TyPhon &&
                                 c.IsFaceup() && c.EquipCards.Count == 0) && FreeSpellSlots() > 0 ? 5500 : 0;
+                    }
+                    if (HoldEstablishedBoard())
+                    {
+                        reason = "retain Water: control board already established";
+                        return 0;
                     }
                     if (card.Location == CardLocation.SpellZone && card.IsFaceup())
                     {
@@ -939,6 +976,7 @@ namespace WindBot.Game.AI.Decks
                     return 0;
                 case CardId.FireDance:
                     reason = "revive/summon a Mikanko and optionally create a disabled battle target";
+                    if (HoldEstablishedBoard()) return 0;
                     // An equipped Hu-Li is not a reason to stop if Fire Dance
                     // supplies the second material for an empty-board Sword OTK.
                     if (!drawTax && !_extraDeckLocked && OwnBattleWindow() &&
@@ -1115,6 +1153,55 @@ namespace WindBot.Game.AI.Decks
             return HasReflector() && Bot.GetMonsters().Any(c => c.Id == CardId.HuLi &&
                 c.IsFaceup() && !c.IsDisabled()) && Bot.GetSpells().Any(c =>
                     c.IsFaceup() && (c.HasType(CardType.Equip) || c.EquipTarget != null));
+        }
+
+        // A finished control board has an active Mikanko core, real interaction
+        // and enough space to resolve it. Recompute after each action; never
+        // latch a finished-board flag that survives disruption.
+        private bool EstablishedControl()
+        {
+            if (!ProtectedControl() || CriticalEnemyBoard() ||
+                !Bot.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                    (c.Id == CardId.Uzuhime || c.Id == CardId.Ohime)) ||
+                !Bot.GetMonsters().Any(c => c.Id == CardId.HuLi && IsLiveReflector(c)))
+                return false;
+            int free = FreeSpellSlots();
+            bool interaction = Bot.GetMonsters().Any(c => c.Id == CardId.Nini && IsLiveReflector(c)) ||
+                Bot.GetSpells().Any(c => c.Id == CardId.Ring && c.IsFaceup() && !c.IsDisabled()) ||
+                Bot.GetSpells().Any(c => (c.Id == CardId.Spiritwalk || c.Id == CardId.Rivalry) &&
+                    !c.IsFaceup() && free >= 1) ||
+                Bot.Hand.Any(c => c.Id == CardId.Spiritwalk || c.Id == CardId.Rivalry) && free >= 2;
+            return interaction;
+        }
+
+        private bool HoldEstablishedBoard()
+        {
+            return Duel.Player == 0 && !OwnBattleWindow() && EstablishedControl();
+        }
+
+        // Prefer a legal immediate one-hit Sword finish to redundant searches.
+        // This forecast is conditional on Sword resolving and reflection staying live.
+        private bool HasSwordSingleHitOffer()
+        {
+            if (!OwnBattleWindow() || FreeSpellSlots() == 0 ||
+                !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ||
+                !Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.DoubleEdgedSword &&
+                    !DefaultCheckWhetherCardIsNegated(c))) return false;
+            if (Enemy.GetMonsterCount() == 0)
+                return BestDirectSwordGain() > 0 &&
+                    DirectDamage() + BestDirectSwordGain() >= Enemy.LifePoints;
+            return Bot.GetMonsters().Any(a => IsLiveReflector(a) && a.IsAttack() &&
+                Enemy.GetMonsters().Any(d => d.IsFaceup() && d.IsAttack() &&
+                    2L * Math.Max(0, d.Attack + 2000 - a.Attack) >= Enemy.LifePoints));
+        }
+
+        private bool MaximusWallUseful()
+        {
+            if (OwnBattleWindow() && Enemy.GetMonsterCount() == 0 &&
+                DirectDamage() < Enemy.LifePoints && DirectDamage() + 1500 >= Enemy.LifePoints)
+                return true;
+            return !HasReflector() &&
+                !Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && c.Attack > 3000);
         }
 
         private List<ClientCard> SpareLinkBodies()
@@ -1324,8 +1411,18 @@ namespace WindBot.Game.AI.Decks
             }
             if (NobleOpening() && !_normalCommitted && Bot.GetMonsterCount() == 0 &&
                 Bot.HasInHandOrInSpellZone(CardId.FireDance)) return 0;
+            if (HoldEstablishedBoard())
+            {
+                reason = "hold Normal Summon: live control board and interaction already available";
+                return 0;
+            }
             if (card.Id == CardId.Diviner)
             {
+                if (HasSwordSingleHitOffer())
+                {
+                    reason = "defer Diviner: immediate Sword finish available";
+                    return 0;
+                }
                 reason = "Diviner sends Arc Light for a ritual search and becomes an Arabesque target";
                 if (DivinerMillPayoff())
                     return Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight) ? 12200 : 7100;
@@ -1435,7 +1532,8 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsterCount() + ":" + Bot.GetSpellCount() + ":" + Enemy.GetMonsterCount() +
                 ":" + Enemy.GetSpellCount() + "|" + string.Join(",", decisions.Select(d =>
                     d.Type + "/" + d.Card.Id + "/" + d.Description + "/" + d.Score));
-            string route = _attacksBlocked ? "attacks blocked: preserve resources / control" :
+            string route = HoldEstablishedBoard() ? "control secured: preserve hand / set interaction" :
+                _attacksBlocked ? "attacks blocked: preserve resources / control" :
                 _allSummonsLocked ? "TY-PHON locked: battle / interaction only" :
                 _extraDeckLocked ? "Dogmatika locked: main-deck control / recovery" :
                 NobleOpening() ? "Noble Twins one-card" :
@@ -1873,7 +1971,15 @@ namespace WindBot.Game.AI.Decks
         {
             if (IsReflectorId(cardId) && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
-            if ((cardId == CardId.Maximus || cardId == CardId.Zeus || cardId == CardId.TyPhon) &&
+            if (cardId == CardId.Maximus)
+            {
+                bool directFinish = OwnBattleWindow() && Enemy.GetMonsterCount() == 0 &&
+                    DirectDamage() < Enemy.LifePoints && DirectDamage() + 1500 >= Enemy.LifePoints;
+                if (!directFinish && positions.Contains(CardPosition.FaceUpDefence))
+                    return CardPosition.FaceUpDefence;
+                if (positions.Contains(CardPosition.FaceUpAttack)) return CardPosition.FaceUpAttack;
+            }
+            if ((cardId == CardId.Zeus || cardId == CardId.TyPhon) &&
                 positions.Contains(CardPosition.FaceUpAttack)) return CardPosition.FaceUpAttack;
             if ((cardId == CardId.Sanaki || cardId == CardId.Diviner) &&
                 positions.Contains(CardPosition.FaceUpDefence))
@@ -2385,6 +2491,14 @@ namespace WindBot.Game.AI.Decks
             if (IsReflectorId(Card.Id))
                 return Card.IsDefense() && (IsLiveReflector(Card) ||
                     Bot.Hand.Any(c => c.HasType(CardType.Equip)));
+            if (Card.Id == CardId.Maximus)
+            {
+                bool directFinish = OwnBattleWindow() && Enemy.GetMonsterCount() == 0 &&
+                    DirectDamage() < Enemy.LifePoints &&
+                    DirectDamage() + Math.Max(0, Card.Attack) >= Enemy.LifePoints;
+                return directFinish ? Card.IsDefense() :
+                    Card.IsAttack() && (!OwnBattleWindow() || Enemy.GetMonsters().Any());
+            }
             if (Card.Id == CardId.Sanaki || Card.Id == CardId.Diviner)
                 return Card.IsAttack() && (!OwnBattleWindow() ||
                     Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && c.Attack > Card.Attack));
