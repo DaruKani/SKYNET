@@ -1294,8 +1294,19 @@ internal static class MikankoChecks
             Require(f.Score("ScoreActivation", ring, Util.GetStringId(Ring, 1)) == 0,
                 "Sacrificed Ring without a follow-up");
             f.Add(NobleTwins, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", ring, Util.GetStringId(Ring, 1)) == 0,
+                "Noble requires two free zones; one freed slot is not enough");
+            ClientCard nadir = f.Add(Nadir, CardLocation.Hand);
             Require(f.Score("ScoreActivation", ring, Util.GetStringId(Ring, 1)) > 0,
-                "Failed to free backrow for recovery");
+                "Failed to free backrow for Nadir/Ntss removal");
+            f.Move(ring, CardLocation.Grave);
+            Require(f.Score("ScoreActivation", nadir, 0) > 0,
+                "Failed to take legal removal route after freeing the zone");
+            ClientCard pain = f.Duel.Fields[1].GetSpells().First(c => c.Id == 65261141);
+            ClientCard yubel = f.Duel.Fields[1].GetMonsters().First(c => c.Id == 78371393);
+            ClientCard ntss = f.Add(Ntss, CardLocation.Grave);
+            f.Resolve(ntss);
+            IsCard(f.Select(HintMsg.Destroy, 1, 1, yubel, pain), 65261141);
         });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
