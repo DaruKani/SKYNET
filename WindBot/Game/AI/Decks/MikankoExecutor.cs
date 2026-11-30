@@ -845,12 +845,13 @@ namespace WindBot.Game.AI.Decks
                     if (card.Location == CardLocation.Hand && (effect == 0 || effect < 0))
                     {
                         reason = "search the missing Mikanko route, then discard a GY-value card";
-                        if (HoldEstablishedBoard() && !Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) &&
-                            !Bot.HasInHand(CardId.DoubleEdgedSword) && !Bot.HasInDeck(CardId.GreatCeremony))
-                            return 0;
-                        if (HoldEstablishedBoard() && Bot.HasInHand(CardId.DoubleEdgedSword))
+                        if (HoldEstablishedBoard() &&
+                            (Bot.HasInHand(CardId.DoubleEdgedSword) ||
+                             Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) ||
+                             Bot.Graveyard.Any(c => c.Id == CardId.NobleTwins) &&
+                             Bot.GetMonsters().Any(c => c.Overlays.Count > 0)))
                         {
-                            reason = "hold Ohime search: board and next-turn Sword already available";
+                            reason = "hold Ohime search: established board and banked follow-up";
                             return 0;
                         }
                         return Bot.Hand.Count == 1 && ProtectedControl() ? 0 : 10100;
@@ -866,6 +867,7 @@ namespace WindBot.Game.AI.Decks
                     if (card.Location == CardLocation.Grave && (effect == 1 || effect < 0))
                     {
                         reason = "banish and detach an offered material to summon Ohime";
+                        if (HoldEstablishedBoard()) return 0;
                         return !Bot.HasInMonstersZone(CardId.Ohime) &&
                             (Bot.HasInHand(CardId.Ohime) || Bot.HasInDeck(CardId.Ohime)) &&
                             !Used(CardId.NobleTwins, 0) && !Used(CardId.NobleTwins, 1) &&
@@ -888,7 +890,7 @@ namespace WindBot.Game.AI.Decks
                         "send an Equip Spell for Ohime/Mayowashidori recovery" :
                         "Special Summon Ohime or a missing Mikanko body";
                     if (card.Location == CardLocation.Grave)
-                        return Bot.HasInDeck(CardId.Mayowashidori) &&
+                        return HoldEstablishedBoard() ? 0 : Bot.HasInDeck(CardId.Mayowashidori) &&
                             Bot.Graveyard.Any(c => c.Id == CardId.HuLi || c.Id == CardId.HaRe ||
                                 c.Id == CardId.Sanaki || c.Id == CardId.Uzuhime) ? 7900 :
                             Bot.HasInMonstersZone(CardId.Ohime) ? 7200 : 0;
@@ -1008,7 +1010,7 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Mayowashidori:
                     reason = card.Location == CardLocation.Grave ?
                         "revive a Mikanko and re-equip from GY" : "protect a reflector and enable post-battle bounce";
-                    return card.Location == CardLocation.Grave ? (drawTax || FreeSpellSlots() == 0 ||
+                    return card.Location == CardLocation.Grave ? (drawTax || HoldEstablishedBoard() || FreeSpellSlots() == 0 ||
                         ProtectedControl() && (enemyMonsters == 0 ||
                             EstimatedReflectionDamage() >= Enemy.LifePoints) ? 0 : 8000) :
                         (FreeSpellSlots() > (NeedsInteractionSpace() ? 2 : 1) &&
@@ -1335,6 +1337,11 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             }
             if (_opponentMaxxCResolved && Duel.Turn == 1 && ProtectedControl()) return 0;
+            if (HoldEstablishedBoard() && card.Location == CardLocation.Extra)
+            {
+                reason = "hold extra deck: established control board";
+                return 0;
+            }
             int enemyMonsters = Enemy.GetMonsterCount(), enemySpells = Enemy.GetSpellCount();
             var spare = SpareLinkBodies();
             bool battle = OwnBattleWindow();
