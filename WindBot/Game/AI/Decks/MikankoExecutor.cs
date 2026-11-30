@@ -280,7 +280,8 @@ namespace WindBot.Game.AI.Decks
         {
             return Duel.Player == 0 && !OwnBattleWindow() && _ownSummonsThisTurn >= 4 &&
                 !(_enemyFieldEffectsThisTurn.Contains(CardId.Nibiru)) &&
-                ProtectedControl() && Bot.GetMonsters().Any(c => c.Id == CardId.HuLi && IsLiveReflector(c)) &&
+                !CriticalEnemyBoard() && ProtectedControl() &&
+                Bot.GetMonsters().Any(c => c.Id == CardId.HuLi && IsLiveReflector(c)) &&
                 HasBankedInteraction() && (Bot.GetMonsters().Count(IsLiveReflector) >= 2 ||
                     FreeSpellSlots() >= 3 && Bot.HasInHand(CardId.Mayowashidori) &&
                     Bot.GetMonsters().Any(c => c.Id == CardId.HaRe && c.IsFaceup() && c.EquipCards.Count == 0));
@@ -510,8 +511,9 @@ namespace WindBot.Game.AI.Decks
                 (effect == 1 || (effect < 0 && (AI.SelectingEffectYn || Card.EquipCards.Count > 0))) &&
                 !Used(CardId.Sanaki, 1))
             {
-                accept = true;
-                reason = "equip trigger recruits a non-Illusion Mikanko";
+                accept = !NibiruSafeStop();
+                reason = accept ? "equip trigger recruits a non-Illusion Mikanko" :
+                    "hold optional recruit to preserve four-summon control";
             }
             else if (Card.Id == CardId.Sanaki && Card.Location == CardLocation.Grave &&
                 (effect == 2 || effect < 0))
@@ -693,7 +695,7 @@ namespace WindBot.Game.AI.Decks
         // battle when the first step is a legal offer and a better hit exists.
         private bool ShouldCompleteSwordBridge()
         {
-            if (!OwnBattleWindow() || FreeSpellSlots() == 0 ||
+            if (!OwnBattleWindow() || FreeSpellSlots() == 0 || HoldRiskySword() ||
                 Bot.GetSpells().Any(c => c.Id == CardId.DoubleEdgedSword && c.IsFaceup()) ||
                 !Bot.Graveyard.Any(c => c.Id == CardId.DoubleEdgedSword)) return false;
             var reflectors = Bot.GetMonsters().Where(c => IsLiveReflector(c) && c.IsAttack()).ToList();
@@ -828,7 +830,7 @@ namespace WindBot.Game.AI.Decks
             switch (card.Id)
             {
                 case CardId.Nadir:
-                    if (HoldEstablishedBoard() || HasSwordSingleHitOffer())
+                    if (HoldEstablishedBoard() || NibiruSafeStop() || HasSwordSingleHitOffer())
                     {
                         reason = "hold Nadir: established control or immediate Sword finish";
                         return 0;
@@ -847,7 +849,7 @@ namespace WindBot.Game.AI.Decks
                     reason = "late Dogmatika extension; avoid feeding opposing GY without a payoff";
                     if (card.Location == CardLocation.Hand && (effect == 0 || effect < 0))
                     {
-                        if (drawTax || _allSummonsLocked || HoldEstablishedBoard() || HasSwordSingleHitOffer())
+                        if (drawTax || _allSummonsLocked || HoldEstablishedBoard() || NibiruSafeStop() || HasSwordSingleHitOffer())
                         {
                             reason = "hold Maximus: avoid unnecessary exposed body";
                             return 0;
@@ -1140,7 +1142,7 @@ namespace WindBot.Game.AI.Decks
                     reason = card.Location == CardLocation.Grave ?
                         "recover an Equip Spell sent to GY" : "equip the best legal card directly from the Deck";
                     return card.Location == CardLocation.Grave ? 5800 :
-                        (OwnBattleWindow() && reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
+                        (OwnBattleWindow() && !HoldRiskySword() && reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
                          Bot.HasInDeck(CardId.DoubleEdgedSword) &&
                          !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ? 11900 :
                          OwnBattleWindow() && BestDirectSwordGain() > 0 &&
@@ -2392,7 +2394,9 @@ namespace WindBot.Game.AI.Decks
                 return own.OrderByDescending(c => c.EquipCards.Count > 0)
                     .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
             if (equipId == CardId.Mayowashidori)
-                return own.OrderByDescending(c => NeedsEquipTrigger(c) && c.EquipCards.Count == 0)
+                return own.OrderByDescending(c => NibiruSafeStop() && c.Id == CardId.HaRe &&
+                    c.EquipCards.Count == 0)
+                    .ThenByDescending(c => NeedsEquipTrigger(c) && c.EquipCards.Count == 0)
                     .ThenByDescending(c => c.Id == CardId.Sanaki && !Used(CardId.Sanaki, 1))
                     .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
             if (equipId == CardId.Sanaki)
@@ -2455,7 +2459,7 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player == 1 && Bot.GetMonsters().Any(c => c.EquipCards.Count > 0) &&
                 Bot.HasInDeck(CardId.Ring) && !Bot.HasInHandOrInSpellZone(CardId.Ring))
                 return CardId.Ring;
-            if (OwnBattleWindow() &&
+            if (OwnBattleWindow() && !HoldRiskySword() &&
                 (BestDirectSwordGain() > 0 ||
                  HasReflector() && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack())) &&
                 !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) && Bot.HasInDeck(CardId.DoubleEdgedSword))
@@ -2675,9 +2679,15 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             _opponent.Observe(Duel.CurrentChainInfo);
-            if (player == 1 && card != null &&
-                (card.Location == CardLocation.MonsterZone || card.Id == CardId.Nibiru))
-                _enemyFieldEffectsThisTurn.Add(card.Id);
+            if (player == 1 && card != null)
+            {
+                ChainInfo chain = Duel.CurrentChainInfo.LastOrDefault();
+                if (card.Id == CardId.Nibiru ||
+                    card.Location == CardLocation.MonsterZone && card.Id == 95515789 ||
+                    card.Id == CardId.LittleKnight && chain != null &&
+                        EffectIndex(card.Id, chain.ActivateDescription) == 1)
+                    _enemyFieldEffectsThisTurn.Add(card.Id);
+            }
             _acceptedId = 0;
             _acceptedDescription = -1;
             _lastCoverageKey = null;
