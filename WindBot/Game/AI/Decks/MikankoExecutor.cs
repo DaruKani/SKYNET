@@ -48,6 +48,7 @@ namespace WindBot.Game.AI.Decks
             public const int MaxxC = 23434538;
             public const int Ohime = 81260679;
             public const int FeatherDuster = 18144506;
+            public const int ThreateningRoar = 36361633;
             public const int LightningStorm = 14532163;
             public const int PotOfSloth = 98476659;
             public const int TripleTacticsThrust = 35269904;
@@ -159,6 +160,8 @@ namespace WindBot.Game.AI.Decks
         private bool _waterIgnitionAttempted;
         private bool _tyPhonSummonPending;
         private bool _allSummonsLocked;
+        private bool _attacksBlocked;
+        private ClientCard _repeatAttacker;
         private string _routeLog;
 
         public MikankoExecutor(GameAI ai, Duel duel)
@@ -444,7 +447,7 @@ namespace WindBot.Game.AI.Decks
             {
                 bool battle = effect == 2 || (effect < 0 &&
                     (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2));
-                accept = battle ? Duel.Player == 0 && Card.Overlays.Count > 0 &&
+                accept = battle ? !_attacksBlocked && Duel.Player == 0 && Card.Overlays.Count > 0 &&
                     (Enemy.GetMonsterCount() == 0 && DirectHit(Card) > 0 ||
                      Enemy.GetMonsters().Any(c => c.IsFaceup() && ReflectedDamage(Card, c) > 0))
                     : !Used(CardId.Uzuhime, 0);
@@ -560,11 +563,15 @@ namespace WindBot.Game.AI.Decks
 
         private bool EnterBattlePhase()
         {
-            if (!IsOwnMainPhase() || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase)
-                return false;
+            if (!OwnBattleWindow()) return false;
             int damage = Enemy.GetMonsterCount() == 0 ? DirectDamage() : EstimatedReflectionDamage();
             if (damage >= Enemy.LifePoints && Enemy.LifePoints > 0)
             {
+                // A multi-hit estimate can fail if the repeat attack is lost,
+                // the target changes, or a battle effect interrupts it. Prefer
+                // a reachable Sword finish over spending every Xyz material.
+                if (Enemy.GetMonsterCount() > 0 && ShouldCompleteSwordBridge())
+                    return false;
                 // Prefer a legal Sword setup if it converts a multi-hit estimate
                 // into a single reflected lethal attack. Never require it if
                 // the current board already has a single-hit finish.
@@ -598,8 +605,48 @@ namespace WindBot.Game.AI.Decks
         private bool EndWithoutPointlessBattle()
         {
             return IsOwnMainPhase() && Duel.Phase == DuelPhase.Main1 &&
-                Enemy.GetMonsterCount() == 0 && DirectDamage() == 0 &&
+                (_attacksBlocked || Enemy.GetMonsterCount() == 0 && DirectDamage() == 0) &&
                 BestMainDecision(false) == null;
+        }
+
+        // Bounded pre-battle bridge: Diviner -> Arc Light -> Ohime ->
+        // Ceremony -> Sword from GY (or Rivalry's GY recovery). Only defer
+        // battle when the first step is a legal offer and a better hit exists.
+        private bool ShouldCompleteSwordBridge()
+        {
+            if (!OwnBattleWindow() || FreeSpellSlots() == 0 ||
+                Bot.GetSpells().Any(c => c.Id == CardId.DoubleEdgedSword && c.IsFaceup()) ||
+                !Bot.Graveyard.Any(c => c.Id == CardId.DoubleEdgedSword)) return false;
+            var reflectors = Bot.GetMonsters().Where(c => IsLiveReflector(c) && c.IsAttack()).ToList();
+            var targets = Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack()).ToList();
+            int single = reflectors.SelectMany(a => targets.Select(d => ReflectedDamage(a, d)))
+                .DefaultIfEmpty(0).Max();
+            int swordHit = reflectors.SelectMany(a => targets.Select(d =>
+                2 * Math.Max(0, d.Attack + 2000 - a.Attack))).DefaultIfEmpty(0).Max();
+            if (single >= Enemy.LifePoints || swordHit < Enemy.LifePoints) return false;
+            bool ohimeLive = Bot.GetMonsters().Any(c => c.Id == CardId.Ohime &&
+                c.IsFaceup() && !c.IsDisabled() && !Used(CardId.Ohime, 1));
+            bool ceremonyLive = !_allSummonsLocked &&
+                Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) &&
+                !Used(CardId.GreatCeremony, 0);
+            foreach (Decision d in CurrentMainDecisions().Where(d => d.Score > 0))
+            {
+                bool recovery = d.Type == ExecutorType.Activate &&
+                    (d.Card.Id == CardId.Rivalry && d.Card.Location == CardLocation.Grave ||
+                     d.Card.Id == CardId.Ohime && d.Card.Location == CardLocation.MonsterZone && ohimeLive ||
+                     d.Card.Id == CardId.GreatCeremony && d.Card.Location != CardLocation.Grave &&
+                        ceremonyLive && Bot.HasInHand(CardId.Ohime));
+                bool diviner = d.Type == ExecutorType.Summon && d.Card.Id == CardId.Diviner &&
+                    ceremonyLive && !Bot.HasInHand(CardId.Ohime) &&
+                    Bot.HasInDeck(CardId.Ohime) && Bot.ExtraDeck.Any(c => c.Id == CardId.ArcLight);
+                if (recovery || diviner)
+                {
+                    Logger.DebugWriteLine("[Mikanko] defer Battle: live Sword bridge via " + d.Card.Id +
+                        ", projected single hit=" + swordHit);
+                    return true;
+                }
+            }
+            return false;
         }
 
         private bool PlannedMainAction()
@@ -915,11 +962,10 @@ namespace WindBot.Game.AI.Decks
                     }
                     return !drawTax && OwnMikankoInHandOrGrave() &&
                         (!HasReflector() || !Bot.HasInMonstersZone(CardId.HuLi) ||
-                        (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
-                        Duel.MainPhase.CanBattlePhase && enemyMonsters == 0 &&
+                        (OwnBattleWindow() && enemyMonsters == 0 &&
                         Enemy.Graveyard.Any(c => c.IsMonster() && c.Attack > 0) &&
                         FreeSpellSlots() >= 2) ||
-                        Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                        OwnBattleWindow() &&
                         EstimatedReflectionDamage() < Enemy.LifePoints && enemyMonsters > 0) ?
                         (NobleOpening() && Bot.GetMonsterCount() == 0 ? 12500 :
                          Bot.HasInMonstersZone(CardId.Uzuhime) && !Bot.HasInMonstersZone(CardId.HuLi) ? 11400 : 8200) : 0;
@@ -946,7 +992,7 @@ namespace WindBot.Game.AI.Decks
                         return lethalDirect ? 14000 : 10400;
                     }
                     if (reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
-                        Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase)
+                        OwnBattleWindow())
                     {
                         reason = "double reflected battle damage on the strongest opponent monster";
                         return 12000;
@@ -958,7 +1004,7 @@ namespace WindBot.Game.AI.Decks
                     reason = card.Location == CardLocation.Grave ?
                         "recover an Equip Spell sent to GY" : "equip the best legal card directly from the Deck";
                     return card.Location == CardLocation.Grave ? 5800 :
-                        (reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
+                        (OwnBattleWindow() && reflector && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()) &&
                          Bot.HasInDeck(CardId.DoubleEdgedSword) &&
                          !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ? 11900 :
                          OwnBattleWindow() && BestDirectSwordGain() > 0 &&
@@ -1104,7 +1150,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool OwnBattleWindow()
         {
-            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
+            return !_attacksBlocked && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
                 Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase;
         }
 
@@ -1207,9 +1253,8 @@ namespace WindBot.Game.AI.Decks
             if (_opponentMaxxCResolved && Duel.Turn == 1 && ProtectedControl()) return 0;
             int enemyMonsters = Enemy.GetMonsterCount(), enemySpells = Enemy.GetSpellCount();
             var spare = SpareLinkBodies();
-            bool battle = Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
-                Duel.MainPhase.CanBattlePhase;
-            bool lethal = (enemyMonsters > 0 ? EstimatedReflectionDamage() : DirectDamage()) >= Enemy.LifePoints;
+            bool battle = OwnBattleWindow();
+            bool lethal = battle && (enemyMonsters > 0 ? EstimatedReflectionDamage() : DirectDamage()) >= Enemy.LifePoints;
             bool pressure = enemyMonsters == 0 && battle;
             bool urgent = CriticalEnemyBoard();
             switch (card.Id)
@@ -1833,13 +1878,33 @@ namespace WindBot.Game.AI.Decks
                 return CardPosition.FaceUpAttack;
             if ((cardId == CardId.Maximus || cardId == CardId.Zeus || cardId == CardId.TyPhon) &&
                 positions.Contains(CardPosition.FaceUpAttack)) return CardPosition.FaceUpAttack;
-            if (cardId == CardId.Sanaki && positions.Contains(CardPosition.FaceUpDefence))
+            if ((cardId == CardId.Sanaki || cardId == CardId.Diviner) &&
+                positions.Contains(CardPosition.FaceUpDefence))
                 return CardPosition.FaceUpDefence;
             return base.OnSelectPosition(cardId, positions);
         }
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
+            if (_attacksBlocked)
+            {
+                if (Duel.BattlePhase != null && Duel.BattlePhase.CanMainPhaseTwo) return AI.ToMainPhase2();
+                if (Duel.BattlePhase != null && Duel.BattlePhase.CanEndPhase) return AI.ToEndPhase();
+            }
+            // ChainAttack belongs to this particular monster. Do not spend a
+            // different attack first and accidentally forfeit that continuation.
+            ClientCard repeat = _repeatAttacker;
+            _repeatAttacker = null;
+            if (repeat != null && attackers.Contains(repeat) && IsLiveReflector(repeat))
+            {
+                ClientCard target = defenders.Where(c => c.IsFaceup() && ReflectedDamage(repeat, c) > 0)
+                    .OrderByDescending(c => ReflectedDamage(repeat, c)).FirstOrDefault();
+                if (target != null) return AI.Attack(repeat, target);
+                if (defenders.Count == 0 && repeat.CanDirectAttack && DirectHit(repeat) > 0)
+                    return AI.Attack(repeat, null);
+            }
+            else if (repeat != null)
+                Logger.DebugWriteLine("[Mikanko] resolved repeat attacker not in legal attack offers; replan");
             var pair = (from a in attackers.Where(IsLiveReflector)
                         from d in defenders.Where(c => c.IsFaceup())
                         let damage = ReflectedDamage(a, d)
@@ -1884,7 +1949,11 @@ namespace WindBot.Game.AI.Decks
                 return hidden == null ? null : AI.Attack(attacker, hidden);
             }
             if (attacker.Attack <= 0) return null;
-            return base.OnSelectAttackTarget(attacker, defenders);
+            // A non-reflector must not take a fatal Sword-assisted loss.
+            var safe = defenders.Where(c => !c.IsFaceup() ||
+                Math.Max(0, (c.IsAttack() ? c.Attack : c.Defense) - attacker.Attack) < Bot.LifePoints).ToList();
+            if (safe.Count == 0) return null;
+            return base.OnSelectAttackTarget(attacker, safe);
         }
 
         private IEnumerable<ClientCard> OhimeSearchOrder(IEnumerable<ClientCard> cards)
@@ -1925,11 +1994,9 @@ namespace WindBot.Game.AI.Decks
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
                     BestDirectSwordGain() > 0 &&
                     DirectDamage() + BestDirectSwordGain() >= Enemy.LifePoints ? 3000 :
-                c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 && HasReflector() &&
+                c.Id == CardId.DoubleEdgedSword && OwnBattleWindow() && HasReflector() &&
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
-                    Enemy.GetMonsters().Any(x => x.IsFaceup() && x.IsAttack()) &&
-                    Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
-                    Duel.MainPhase.CanBattlePhase ? 2400 :
+                    Enemy.GetMonsters().Any(x => x.IsFaceup() && x.IsAttack()) ? 2400 :
                 c.Id == CardId.FireDance && !Bot.HasInMonstersZone(CardId.HuLi) &&
                     Bot.Hand.Concat(Bot.Graveyard).Any(x => x.Id == CardId.HuLi) &&
                     !Bot.HasInHandOrInSpellZone(CardId.FireDance) ? 2200 :
@@ -2122,8 +2189,8 @@ namespace WindBot.Game.AI.Decks
         {
             // Ohime equips only; it does not resolve Fire Dance's revival.
             var useful = cards.Where(c => FreeSpellSlots() > 0 &&
-                (c.Id == CardId.DoubleEdgedSword && Duel.Player == 0 &&
-                    (OwnBattleWindow() && BestDirectSwordGain() > 0 ||
+                (c.Id == CardId.DoubleEdgedSword && OwnBattleWindow() &&
+                    (BestDirectSwordGain() > 0 ||
                      Enemy.GetMonsters().Any(e => e.IsFaceup() && e.IsAttack()) && HasReflector()) ||
                  c.Id == CardId.ReflectionRondo && Duel.Player == 1 &&
                     Enemy.GetMonsters().Any(e => e.IsFaceup()) && HasReflector() ||
@@ -2145,8 +2212,8 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player == 1 && Bot.GetMonsters().Any(c => c.EquipCards.Count > 0) &&
                 Bot.HasInDeck(CardId.Ring) && !Bot.HasInHandOrInSpellZone(CardId.Ring))
                 return CardId.Ring;
-            if (Duel.Player == 0 &&
-                (OwnBattleWindow() && BestDirectSwordGain() > 0 ||
+            if (OwnBattleWindow() &&
+                (BestDirectSwordGain() > 0 ||
                  HasReflector() && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack())) &&
                 !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) && Bot.HasInDeck(CardId.DoubleEdgedSword))
                 return CardId.DoubleEdgedSword;
@@ -2298,6 +2365,9 @@ namespace WindBot.Game.AI.Decks
 
         private int EstimatedReflectionDamage()
         {
+            // Current-turn damage is not available after a resolved attack
+            // prohibition or once our Battle Phase has already ended.
+            if (_attacksBlocked || Duel.Player == 0 && Duel.Phase == DuelPhase.Main2) return 0;
             var defenders = Enemy.GetMonsters().Where(c => c.IsFaceup()).ToList();
             if (defenders.Count == 0) return 0;
             return Bot.GetMonsters().Where(c => IsLiveReflector(c) && c.IsAttack()).Sum(c =>
@@ -2310,8 +2380,9 @@ namespace WindBot.Game.AI.Decks
             if (IsReflectorId(Card.Id))
                 return Card.IsDefense() && (IsLiveReflector(Card) ||
                     Bot.Hand.Any(c => c.HasType(CardType.Equip)));
-            if (Card.Id == CardId.Sanaki)
-                return Card.IsAttack() && Enemy.GetMonsters().Any();
+            if (Card.Id == CardId.Sanaki || Card.Id == CardId.Diviner)
+                return Card.IsAttack() && (!OwnBattleWindow() ||
+                    Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && c.Attack > Card.Attack));
             return DefaultMonsterRepos();
         }
 
@@ -2382,6 +2453,16 @@ namespace WindBot.Game.AI.Decks
                 }
                 else if (info.ActivateId == CardId.MaxxC)
                     _opponentMaxxCResolved = true;
+                else if (info.ActivateId == CardId.ThreateningRoar && Duel.Player == 0)
+                {
+                    _attacksBlocked = true;
+                    Logger.DebugWriteLine("[Mikanko] restriction=Threatening Roar prevents attack declarations this turn");
+                }
+                if (info.ActivatePlayer == 0 && info.ActivateId == CardId.Uzuhime &&
+                    (EffectIndex(info.ActivateId, info.ActivateDescription) == 2 ||
+                     EffectIndex(info.ActivateId, info.ActivateDescription) < 0 &&
+                     Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2))
+                    _repeatAttacker = info.RelatedCard;
             }
             _lastCoverageKey = null;
             base.OnChainSolved(chainIndex);
@@ -2451,6 +2532,8 @@ namespace WindBot.Game.AI.Decks
             _waterIgnitionAttempted = false;
             _tyPhonSummonPending = false;
             _allSummonsLocked = false;
+            _attacksBlocked = false;
+            _repeatAttacker = null;
             _routeLog = null;
             _acceptedThisTurn.Clear();
             _resolvedThisTurn.Clear();
