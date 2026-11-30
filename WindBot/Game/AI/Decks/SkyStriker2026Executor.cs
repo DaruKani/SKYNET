@@ -427,7 +427,7 @@ namespace WindBot.Game.AI.Decks
             var target = candidates.FirstOrDefault();
             if (target == null) return null;
             int ownAttack = Bot.GetMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack));
-            bool lethal = Enemy.GetMonsterCount() == 1 && ownAttack + Math.Max(0, target.Attack) >= Enemy.LifePoints;
+            bool lethal = Enemy.GetMonsterCount() == 1 && target.IsAttack() && ownAttack + Math.Max(0, target.Attack) >= Enemy.LifePoints;
             bool material = Ready(CardId.Zeke) &&
                 (Ace != null && !Ace.IsCode(CardId.Zero) && Bot.GetMonsterCount() == 1 ||
                  Bot.GetMonsterCount() == 0 && !normalUsed && (Has(CardId.Raye) || Has(CardId.Roze)));
@@ -623,7 +623,41 @@ namespace WindBot.Game.AI.Decks
             return new FinishPlan { Damage = damage + next.Damage, Steps = next.Steps + 1,
                 Id = id, Action = action, ClearRoze = clear };
         }
+        // Each root query owns its cache; no predictions survive a real action,
+        // interruption, or another duel. Limit retained entries, not legal offers.
+        private Dictionary<string, FinishPlan> finishCache;
+
+        private string FinishKey(FinishState n, int depth)
+        {
+            return depth + ":" + n.LP + ":" + n.Spells + ":" + n.Links + ":" + n.GraveLinks +
+                ":" + n.DeckLinks + ":" + n.Fuel + ":" + n.Mask + ":" +
+                (n.Tag ? 1 : 0) + (n.Split ? 1 : 0) + (n.RayeGY ? 1 : 0) +
+                (n.RozeGY ? 1 : 0) + (n.ZeroGY ? 1 : 0) + (n.RayeAccess ? 1 : 0) +
+                (n.RozeAccess ? 1 : 0) + (n.RozeHand ? 1 : 0) + ":" +
+                string.Join(";", n.Bodies.Select(b => b.Id + "," + b.Atk + "," +
+                    (b.Main ? 1 : 0) + (b.Attacked ? 1 : 0) + (b.Kagari ? 1 : 0) + (b.Disabled ? 1 : 0)));
+        }
+
         private FinishPlan FinishChoose(FinishState n, int depth)
+        {
+            bool root = finishCache == null;
+            if (root) finishCache = new Dictionary<string, FinishPlan>();
+            try
+            {
+                string key = FinishKey(n, depth);
+                FinishPlan result;
+                if (finishCache.TryGetValue(key, out result)) return result;
+                result = FinishChooseCore(n, depth);
+                if (finishCache.Count < 12000) finishCache[key] = result;
+                return result;
+            }
+            finally
+            {
+                if (root) finishCache = null;
+            }
+        }
+
+        private FinishPlan FinishChooseCore(FinishState n, int depth)
         {
             var best = new FinishPlan();
             if (depth <= 0 || n.LP <= 0) return best;
@@ -1008,12 +1042,12 @@ namespace WindBot.Game.AI.Decks
         }
         private bool SummonTyphon()
         {
-            if (!Main1 || !Quiet || linkageLock || ImmediateRoute() || DirectLethal() ||
+            if (!Main || !Quiet || linkageLock || ImmediateRoute() || DirectLethal() ||
                 Enemy.GetMonsterCount() == 0 || Bot.GetMonsterCount() == 0) return false;
             // Last resort, not a generic upgrade. Its alternate Xyz summon locks
             // summoning for the turn and occupies the Main Monster Zone afterward.
             // One blocker + lethal after bounce is the narrow exception.
-            if (Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
+            if (Main1 && Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
                 !Enemy.GetMonsters().Any(c => crownProtected.Contains(c))) return true;
             if (StarterInHand() || LiveLinkage || CanExpandExistingAce() ||
                 Bot.HasInMonstersZone(CardId.Zero) && CanSplit ||
