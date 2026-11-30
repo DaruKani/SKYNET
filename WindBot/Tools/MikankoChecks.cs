@@ -1200,6 +1200,55 @@ internal static class MikankoChecks
             IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(GreatCeremony, CardLocation.Deck),
                 Card(NobleTwins, CardLocation.Deck), Card(WaterArabesque, CardLocation.Deck)), NobleTwins);
         });
+        Run("Arena BE2025: live Cosmic Blazar invalidates projected lethal", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard blazar = f.Add(21123811, CardLocation.MonsterZone, 1);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Duel.Fields[1].LifePoints = 4000;
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
+            ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
+            MainPhase main = new MainPhase { CanBattlePhase = true };
+            main.ActivableCards.Add(water);
+            main.ActivableDescs.Add(0);
+            main.ActivableCards.Add(sword);
+            main.ActivableDescs.Add(0);
+            Require(f.Score("ScoreActivation", sword, 0, main) == 0, "Sword wasted into battle skip");
+            Require(f.Score("ScoreActivation", water, 0, main) > 0, "No live answer to Blazar considered");
+            Require((int)ExecutorClass.GetMethod("EstimatedReflectionDamage", Flags).Invoke(f.Executor, null) == 0,
+                "False lethal despite active battle skip");
+            Require(!(bool)ExecutorClass.GetMethod("EnterBattlePhase", Flags).Invoke(f.Executor, null),
+                "Entered battle instead of using available interaction");
+            var targets = (IEnumerable<ClientCard>)ExecutorClass.GetMethod("EquipTargetOrder", Flags)
+                .Invoke(f.Executor, new object[] { f.Duel.Fields[1].GetMonsters(), WaterArabesque });
+            Require(ReferenceEquals(targets.First(), blazar), "Water did not prioritize battle stopper");
+            f.Duel.Fields[1].MonsterZone[blazar.Sequence] = null;
+            Require((int)ExecutorClass.GetMethod("EstimatedReflectionDamage", Flags).Invoke(f.Executor, null) > 0,
+                "Forecast remained blocked after Blazar left");
+        });
+        Run("Cosmic Blazar is not a battle stopper under active TY-PHON", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Add(21123811, CardLocation.MonsterZone, 1);
+            f.Add(93039339, CardLocation.MonsterZone);
+            Require(!(bool)ExecutorClass.GetMethod("HasLiveBattleStopper", Flags).Invoke(f.Executor, null),
+                "Ignored TY-PHON's continuous activation restriction");
+        });
+        Run("Live Blazar with no main action permits bait but not a lethal forecast", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Add(21123811, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase = new MainPhase { CanBattlePhase = true };
+            Require((int)ExecutorClass.GetMethod("EstimatedReflectionDamage", Flags).Invoke(f.Executor, null) == 0,
+                "Reported blocked damage as available");
+            Require((bool)ExecutorClass.GetMethod("EnterBattlePhase", Flags).Invoke(f.Executor, null),
+                "No fallback to force Blazar off field");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -1243,7 +1292,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v13" },
+            { "format", "mikanko-focused-checks-v14" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
