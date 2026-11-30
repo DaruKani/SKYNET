@@ -936,6 +936,78 @@ internal static class MikankoChecks
             Require(f.Score("ScoreActivation", ohime, Util.GetStringId(Ohime, 1)) == 0,
                 "Sword recovered to empower an opponent after Battle");
         });
+        Run("Blue-Eyes 13:32: established control holds Nadir and spare Normal Summon", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            uzu.Overlays.Add(Sanaki);
+            uzu.Overlays.Add(HaRe);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            ClientCard trap = f.Add(Spiritwalk, CardLocation.Hand);
+            f.Add(DoubleEdgedSword, CardLocation.Hand);
+            ClientCard nadir = f.Add(Nadir, CardLocation.Hand);
+            ClientCard diviner = f.Add(Diviner, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", nadir, 0) == 0, "Nadir overextended a finished board");
+            Require(f.Score("ScoreNormalSummon", diviner) == 0, "Unnecessary Diviner after control setup");
+            Require(f.Score("ScoreSet", trap) > 0, "Stopped before setting the required interaction");
+        });
+        Run("Maximus held on secured board but allowed as a brick recovery engine", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(Spiritwalk, CardLocation.Hand);
+            ClientCard maximus = f.Add(Maximus, CardLocation.Hand);
+            Require(f.Score("ScoreActivation", maximus, Util.GetStringId(Maximus, 0)) == 0,
+                "Maximus exposed unnecessary body");
+            Fixture recovery = new Fixture();
+            recovery.Add(Garura, CardLocation.Grave);
+            Require(recovery.Score("ScoreActivation", recovery.Add(Maximus, CardLocation.Hand),
+                Util.GetStringId(Maximus, 0)) > 0, "Lost useful Dogmatika recovery");
+        });
+        Run("Maximus defaults to defense unless attack completes direct lethal", () =>
+        {
+            Fixture f = new Fixture();
+            CardPosition[] choices = { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+            Require(f.Executor.OnSelectPosition(Maximus, choices) == CardPosition.FaceUpDefence,
+                "Maximus exposed its lower ATK on the first turn");
+            f.Duel.Turn = 3;
+            f.Duel.Fields[1].LifePoints = 1500;
+            f.Duel.MainPhase = new MainPhase { CanBattlePhase = true };
+            Require(f.Executor.OnSelectPosition(Maximus, choices) == CardPosition.FaceUpAttack,
+                "Maximus lost a direct lethal attack");
+        });
+        Run("Blue-Eyes 13:32: prioritize Sword lethal over redundant Diviner", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Set(enemy, "Attack", 2500);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
+            ClientCard diviner = f.Add(Diviner, CardLocation.Hand);
+            MainPhase main = new MainPhase { CanBattlePhase = true };
+            main.ActivableCards.Add(sword);
+            main.ActivableDescs.Add(0);
+            main.SummonableCards.Add(diviner);
+            Require(f.Score("ScoreNormalSummon", diviner, null, main) == 0,
+                "Diviner consumed resources before Sword lethal");
+            Require(f.Score("ScoreActivation", sword, 0, main) > 0, "Sword lethal rejected");
+        });
+        Run("Control stop condition is released after Hu-Li is removed", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(Spiritwalk, CardLocation.Hand);
+            ClientCard diviner = f.Add(Diviner, CardLocation.Hand);
+            Require(f.Score("ScoreNormalSummon", diviner) == 0, "Failed to preserve follow-up");
+            f.Move(huli, CardLocation.Grave);
+            Require(f.Score("ScoreNormalSummon", diviner) > 0, "Board stop condition blocked recovery");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -979,7 +1051,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v10" },
+            { "format", "mikanko-focused-checks-v11" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
