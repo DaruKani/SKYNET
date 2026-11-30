@@ -360,6 +360,7 @@ namespace WindBot.Game.AI.Decks
         private int SwordEscapeRisk(ClientCard target)
         {
             if (target == null || target.Controller != 1 || !target.IsFaceup()) return 0;
+            if (HasLiveBattleStopper()) return 4;
             if (target.Id == 59822133 && !target.IsDisabled()) return 3; // Blue-Eyes Spirit Dragon
             if (Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
                 (c.Id == 95515789 && !_enemyFieldEffectsThisTurn.Contains(95515789) ||
@@ -383,6 +384,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool HoldRiskySword()
         {
+            if (HasLiveBattleStopper() && HasReflector()) return true;
             return Enemy.GetMonsterCount() > 0 && !HasStableSwordTarget() &&
                 Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && SwordEscapeRisk(c) > 0) &&
                 (HasBankedInteraction() || EstimatedReflectionDamage() > 0 &&
@@ -713,6 +715,19 @@ namespace WindBot.Game.AI.Decks
         private bool EnterBattlePhase()
         {
             if (!OwnBattleWindow()) return false;
+            if (HasLiveBattleStopper())
+            {
+                // Prefer productive legal Main Phase offers while Blazar
+                // is live. If there are none, an attack can still force it
+                // to banish itself and open a Main Phase 2 window.
+                if (BestMainDecision(false) != null) return false;
+                if (RawReflectionDamage() > 0)
+                {
+                    Logger.DebugWriteLine("[Mikanko] Battle bait only: live Cosmic Blazar can skip Battle; replan Main2");
+                    return true;
+                }
+                return false;
+            }
             int damage = Enemy.GetMonsterCount() == 0 ? DirectDamage() : EstimatedReflectionDamage();
             if (damage >= Enemy.LifePoints && Enemy.LifePoints > 0)
             {
@@ -1100,6 +1115,11 @@ namespace WindBot.Game.AI.Decks
                         reason = "summon a different Mikanko and bounce the equipped public threat";
                         ClientCard target = card.EquipTarget;
                         if (target == null || _waterIgnitionAttempted || NibiruSafeStop()) return 0;
+                        if (target.Controller == 1 && IsLiveBattleStopper(target))
+                        {
+                            reason = "force the public Battle Phase stopper to leave or respond";
+                            return 12800;
+                        }
                         if (target.Controller == 1)
                             return EstimatedReflectionDamage() >= Enemy.LifePoints ? 0 :
                                 (Enemy.GetMonsterCount() == 1 && HasReflector() &&
@@ -1129,6 +1149,15 @@ namespace WindBot.Game.AI.Decks
                     reason = enemyMonsters > 0 ?
                         "equip a strategic target before Arabesque summons and bounces it" :
                         "equip an own body to start the Mikanko route";
+                    if (HasLiveBattleStopper() && !_waterIgnitionAttempted &&
+                        Bot.MonsterZone.Take(5).Any(c => c == null) &&
+                        (Bot.HasInDeck(CardId.Sanaki) || Bot.HasInDeck(CardId.HaRe) ||
+                         Bot.HasInDeck(CardId.HuLi) || Bot.HasInDeck(CardId.Nini)) &&
+                        CanSpendOptionalEquipSlot(card.Location == CardLocation.Hand ? 1 : 0))
+                    {
+                        reason = "Water forces a public Battle Phase stopper to respond before Battle";
+                        return 11800;
+                    }
                     if (WaterSwordRouteAvailable() && Bot.GetMonsters().Any(c => c.IsFaceup() &&
                         !c.IsDisabled() && c.Id != CardId.HuLi && c.Id != CardId.Ohime &&
                         c.Id != CardId.Uzuhime && !c.EquipCards.Any(e => e.Id == CardId.Ring)))
@@ -1380,7 +1409,7 @@ namespace WindBot.Game.AI.Decks
         // This forecast is conditional on Sword resolving and reflection staying live.
         private bool HasSwordSingleHitOffer()
         {
-            if (!OwnBattleWindow() || FreeSpellSlots() == 0 ||
+            if (!OwnBattleWindow() || HasLiveBattleStopper() || FreeSpellSlots() == 0 ||
                 !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) ||
                 !Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.DoubleEdgedSword &&
                     !DefaultCheckWhetherCardIsNegated(c))) return false;
@@ -1424,9 +1453,26 @@ namespace WindBot.Game.AI.Decks
                 Enemy.LifePoints > 0 && Enemy.GetMonsters().Any(c => c.IsFaceup());
         }
 
+        // Cosmic Blazar's attack-announcement effect banishes itself as
+        // cost, negates the attack and skips the entire Battle Phase. A large
+        // damage forecast against another monster does not bypass that effect.
+        private bool IsLiveBattleStopper(ClientCard c)
+        {
+            if (c == null || c.Controller != 1 || c.Id != 21123811 ||
+                !c.IsFaceup() || c.IsDisabled()) return false;
+            // TY-PHON prevents activation by monsters with 3000+ ATK.
+            return c.Attack < 3000 || !Bot.GetMonsters().Concat(Enemy.GetMonsters()).Any(x =>
+                x.Id == CardId.TyPhon && x.IsFaceup() && !x.IsDisabled());
+        }
+
+        private bool HasLiveBattleStopper()
+        {
+            return Enemy.GetMonsters().Any(IsLiveBattleStopper);
+        }
+
         private bool CriticalEnemyBoard()
         {
-            return Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+            return HasLiveBattleStopper() || Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
                 (c.IsFloodgate() || c.IsMonsterDangerous())) ||
                 Enemy.GetSpells().Any(c => c.IsFaceup() && c.IsFloodgate());
         }
@@ -2359,7 +2405,7 @@ namespace WindBot.Game.AI.Decks
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
                     BestDirectSwordGain() > 0 &&
                     DirectDamage() + BestDirectSwordGain() >= Enemy.LifePoints ? 3000 :
-                c.Id == CardId.DoubleEdgedSword && OwnBattleWindow() && HasReflector() &&
+                c.Id == CardId.DoubleEdgedSword && OwnBattleWindow() && HasReflector() && !HasLiveBattleStopper() &&
                     !Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
                     Enemy.GetMonsters().Any(x => x.IsFaceup() && x.IsAttack()) ? 2400 :
                 c.Id == CardId.FireDance && !Bot.HasInMonstersZone(CardId.HuLi) &&
@@ -2478,6 +2524,9 @@ namespace WindBot.Game.AI.Decks
                     .ThenByDescending(c => c.Attack).ThenByDescending(ThreatScore)
                     .Concat(own.OrderByDescending(c => IsLiveReflector(c)));
             }
+            if (equipId == CardId.WaterArabesque && !_allSummonsLocked && !_waterIgnitionAttempted &&
+                HasLiveBattleStopper() && enemies.Any(IsLiveBattleStopper))
+                return enemies.OrderByDescending(IsLiveBattleStopper).ThenByDescending(ThreatScore).Concat(own);
             if (equipId == CardId.WaterArabesque && _allSummonsLocked)
                 return own.OrderByDescending(c => c.Id == CardId.TyPhon && c.EquipCards.Count == 0)
                     .Concat(enemies);
@@ -2684,6 +2733,7 @@ namespace WindBot.Game.AI.Decks
             OpponentThreat assessment = _opponent.Assess(card, Duel.CurrentChainInfo, negated,
                 card.IsDisabled(), Duel.Player == card.Controller);
             int score = (int)Math.Round(assessment.Removal * 100);
+            if (IsLiveBattleStopper(card)) score += 9000;
             if (card.IsFloodgate()) score += 5000;
             if (card.IsMonsterDangerous()) score += 3000;
             if (card.IsMonsterInvincible()) score += 2000;
@@ -2756,6 +2806,12 @@ namespace WindBot.Game.AI.Decks
             // Current-turn damage is not available after a resolved attack
             // prohibition or once our Battle Phase has already ended.
             if (_attacksBlocked || Duel.Player == 0 && Duel.Phase == DuelPhase.Main2) return 0;
+            if (Duel.Player == 0 && HasLiveBattleStopper()) return 0;
+            return RawReflectionDamage();
+        }
+
+        private int RawReflectionDamage()
+        {
             var defenders = Enemy.GetMonsters().Where(c => c.IsFaceup()).ToList();
             if (defenders.Count == 0) return 0;
             return Bot.GetMonsters().Where(c => IsLiveReflector(c) && c.IsAttack()).Sum(c =>
@@ -2858,6 +2914,12 @@ namespace WindBot.Game.AI.Decks
                 }
                 else if (info.ActivateId == CardId.MaxxC)
                     _opponentMaxxCResolved = true;
+                else if (info.ActivateId == 21123811 && Duel.Player == 0 &&
+                    EffectIndex(info.ActivateId, info.ActivateDescription) == 2)
+                {
+                    _attacksBlocked = true;
+                    Logger.DebugWriteLine("[Mikanko] restriction=Cosmic Blazar skipped Battle; replan remaining Main Phase");
+                }
                 else if (info.ActivateId == CardId.ThreateningRoar && Duel.Player == 0)
                 {
                     _attacksBlocked = true;
