@@ -371,7 +371,8 @@ namespace WindBot.Game.AI.Decks
 
         private int SwordEnemyHit(ClientCard target)
         {
-            if (target == null || !target.IsFaceup() || !target.IsAttack()) return 0;
+            if (target == null || !target.IsFaceup() || !target.IsAttack() ||
+                !IsPublicBattleTarget(target)) return 0;
             return Bot.GetMonsters().Where(c => IsLiveReflector(c) && c.IsAttack())
                 .Select(c => 2 * Math.Max(0, target.Attack + 2000 - c.Attack)).DefaultIfEmpty(0).Max();
         }
@@ -1451,7 +1452,7 @@ namespace WindBot.Game.AI.Decks
                     DirectDamage() + BestDirectSwordGain() >= Enemy.LifePoints;
             return Bot.GetMonsters().Any(a => IsLiveReflector(a) && a.IsAttack() &&
                 Enemy.GetMonsters().Any(d => d.IsFaceup() && d.IsAttack() &&
-                    SwordEscapeRisk(d) == 0 &&
+                    IsPublicBattleTarget(d) && SwordEscapeRisk(d) == 0 &&
                     2L * Math.Max(0, d.Attack + 2000 - a.Attack) >= Enemy.LifePoints));
         }
 
@@ -1525,7 +1526,12 @@ namespace WindBot.Game.AI.Decks
         {
             // Nightmare Pain forces attacks against face-up Yubel monsters.
             // This restriction does not depend on the Yubel's own effects.
-            return !NightmarePainActive() || IsYubelTarget(card);
+            if (NightmarePainActive() && !IsYubelTarget(card)) return false;
+            // Dupe Frog's continuous effect forbids every other defender.
+            // This is only a public pre-battle estimate; the actual offer
+            // is still checked for all cards and all deck matchups.
+            return !Enemy.GetMonsters().Any(c => c.Id == 46239604 && c.IsFaceup() &&
+                !c.IsDisabled() && !ReferenceEquals(c, card));
         }
 
         private bool CriticalEnemyBoard()
@@ -2341,6 +2347,7 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
+            bool enemyFieldEmpty = defenders.Count == 0;
             defenders = defenders.Where(IsPublicBattleTarget).ToList();
             if (_attacksBlocked || NightmarePainActive())
             {
@@ -2367,7 +2374,7 @@ namespace WindBot.Game.AI.Decks
                 ClientCard target = defenders.Where(c => c.IsFaceup() && ReflectedDamage(repeat, c) > 0)
                     .OrderByDescending(c => ReflectedDamage(repeat, c)).FirstOrDefault();
                 if (target != null) return AI.Attack(repeat, target);
-                if (defenders.Count == 0 && repeat.CanDirectAttack && DirectHit(repeat) > 0)
+                if (enemyFieldEmpty && repeat.CanDirectAttack && DirectHit(repeat) > 0)
                     return AI.Attack(repeat, null);
             }
             else if (repeat != null)
@@ -2387,7 +2394,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard hidden = defenders.FirstOrDefault(c => c.IsFacedown());
             ClientCard safeScout = attackers.FirstOrDefault(IsLiveReflector);
             if (hidden != null && safeScout != null) return AI.Attack(safeScout, hidden);
-            if (defenders.Count == 0)
+            if (enemyFieldEmpty)
             {
                 ClientCard direct = attackers.Where(c => c.CanDirectAttack && c.Attack > 0 &&
                     (!HasLiveSword(c) || IsLiveReflector(c) || c.Attack < Bot.LifePoints))
@@ -2403,6 +2410,79 @@ namespace WindBot.Game.AI.Decks
                 if (Duel.BattlePhase != null && Duel.BattlePhase.CanEndPhase) return AI.ToEndPhase();
             }
             return null;
+        }
+
+        // The Engine may offer only a subset of the public field (e.g. Dupe
+        // Frog, attack protection or newly resolved continuous effects).
+        // Never synthesize a target or reuse the old unvalidated target.
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker,
+            ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
+        {
+            if (attacker == null || legalTargets == null || legalTargets.Count == 0)
+                return cancelable ? new List<ClientCard>() : null;
+
+            bool reflector = IsLiveReflector(attacker);
+            var ranked = legalTargets.Where(c => c != null)
+                .OrderBy(c => BattleSelfLoss(attacker, c) >= Bot.LifePoints)
+                .ThenByDescending(c => ActualOfferedAttackValue(attacker, c))
+                .ThenBy(c => BattleSelfLoss(attacker, c))
+                .ThenByDescending(c => ReferenceEquals(c, preferred))
+                .ToList();
+
+            ClientCard target = ranked.FirstOrDefault(c => !_attacksBlocked &&
+                !NightmarePainActive() && BattleSelfLoss(attacker, c) < Bot.LifePoints &&
+                (reflector ? OfferedReflectionDamage(attacker, c) > 0 || c.IsFacedown() :
+                    ActualOfferedAttackValue(attacker, c) > 0));
+            if (target == null && cancelable)
+            {
+                Logger.DebugWriteLine("[Mikanko] legal attack canceled: no profitable safe target for " + attacker.Id);
+                return new List<ClientCard>();
+            }
+            // When cancellation is not permitted, select the least harmful
+            // offered target. The engine is authoritative even if a local
+            // prediction is stale. Prefer lower self-loss before damage.
+            if (target == null)
+                target = ranked.OrderBy(c => BattleSelfLoss(attacker, c))
+                    .ThenByDescending(c => ActualOfferedAttackValue(attacker, c)).FirstOrDefault();
+            if (target == null) return null;
+            if (!ReferenceEquals(target, preferred))
+                Logger.DebugWriteLine("[Mikanko] legal attack replanned: attacker=" + attacker.Id +
+                    " preferred=" + (preferred == null ? 0 : preferred.Id) +
+                    " selected=" + target.Id + " offered=" + legalTargets.Count);
+            return new List<ClientCard> { target };
+        }
+
+        private int BattleSelfLoss(ClientCard attacker, ClientCard defender)
+        {
+            if (attacker == null || defender == null || !defender.IsFaceup()) return 0;
+            int attack = Math.Max(0, attacker.Attack);
+            int power = Math.Max(0, defender.IsAttack() ? defender.Attack : defender.Defense);
+            if (IsYubelTarget(defender))
+            {
+                if (NightmarePainActive()) return Math.Max(attack, Math.Abs(power - attack));
+                if (!defender.IsDisabled() && (defender.Id == 78371393 ||
+                    defender.Id == 4779091 || defender.Id == 31764700)) return attack;
+            }
+            if (IsLiveReflector(attacker)) return 0;
+            if ((HasLiveSword(defender) || HasLiveSword(attacker)) && defender.IsAttack())
+                return Math.Abs(power - attack);
+            return Math.Max(0, power - attack);
+        }
+
+        private int ActualOfferedAttackValue(ClientCard attacker, ClientCard defender)
+        {
+            if (attacker == null || defender == null || BattleSelfLoss(attacker, defender) >= Bot.LifePoints)
+                return -100000;
+            if (IsLiveReflector(attacker))
+                return OfferedReflectionDamage(attacker, defender);
+            if (!defender.IsFaceup() || IsYubelTarget(defender) && !defender.IsDisabled()) return 0;
+            int power = defender.IsAttack() ? defender.Attack : defender.Defense;
+            if (attacker.Attack <= power) return 0;
+            // Positive value for defeating a smaller monster. Avoid taking
+            // even nonlethal Sword damage if the trade is not worthwhile.
+            int gain = defender.IsAttack() ? attacker.Attack - power : 0;
+            int loss = BattleSelfLoss(attacker, defender);
+            return loss > 0 ? gain - loss : 1 + gain;
         }
 
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
@@ -2593,7 +2673,7 @@ namespace WindBot.Game.AI.Decks
                     return own.OrderByDescending(c => NeedsEquipTrigger(c) && c.EquipCards.Count == 0)
                         .ThenByDescending(c => c.Id == CardId.Nini)
                         .ThenByDescending(c => c.Id == CardId.HuLi).Concat(enemies);
-                return enemies.OrderByDescending(c => c.IsAttack())
+                return enemies.OrderByDescending(IsPublicBattleTarget).ThenByDescending(c => c.IsAttack())
                     .ThenBy(c => SwordEscapeRisk(c)).ThenByDescending(SwordEnemyHit)
                     .ThenByDescending(c => c.Attack).ThenByDescending(ThreatScore)
                     .Concat(own.OrderByDescending(c => IsLiveReflector(c)));
@@ -2866,8 +2946,12 @@ namespace WindBot.Game.AI.Decks
 
         private int ReflectedDamage(ClientCard attacker, ClientCard defender)
         {
-            if (!IsLiveReflector(attacker) || defender == null || !defender.IsFaceup() ||
-                !IsPublicBattleTarget(defender)) return 0;
+            return IsPublicBattleTarget(defender) ? OfferedReflectionDamage(attacker, defender) : 0;
+        }
+
+        private int OfferedReflectionDamage(ClientCard attacker, ClientCard defender)
+        {
+            if (!IsLiveReflector(attacker) || defender == null || !defender.IsFaceup()) return 0;
             // Yubel's own battle-damage prevention and Nightmare Pain's
             // reflection are not ordinary ATK/DEF comparisons.
             if (IsYubelTarget(defender) && (NightmarePainActive() ||

@@ -1308,6 +1308,60 @@ internal static class MikankoChecks
             f.Resolve(ntss);
             IsCard(f.Select(HintMsg.Destroy, 1, 1, yubel, pain), 65261141);
         });
+        Run("Actual legal attack offer replans instead of canceling a profitable attack", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard oldTarget = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard legal = f.Add(90809975, CardLocation.MonsterZone, 1);
+            f.AI.Attack(uzu, oldTarget);
+            var result = f.AI.OnSelectCard(new[] { legal }, 1, 1, HintMsg.AttackTarget, true);
+            Require(result.Count == 1 && ReferenceEquals(result[0], legal),
+                "Canceled rather than selecting profitable offered target");
+        });
+        Run("Actual legal attack offer cancels unprofitable reflection without retrying", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard oldTarget = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard legal = f.Add(78371393, CardLocation.MonsterZone, 1);
+            f.AI.Attack(uzu, oldTarget);
+            var result = f.AI.OnSelectCard(new[] { legal }, 1, 1, HintMsg.AttackTarget, true);
+            Require(result.Count == 0, "Forced unprofitable attack");
+            var blocked = (ISet<ClientCard>)typeof(GameAI).GetField(
+                "_attackersWithInvalidPreselectedTarget", Flags).GetValue(f.AI);
+            Require(blocked.Contains(uzu), "Canceled attacker not excluded from immediate retry");
+        });
+        Run("Noncancelable attack selects least harmful legal target", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard attacker = f.Add(Diviner, CardLocation.MonsterZone);
+            ClientCard high = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard low = f.Add(90809975, CardLocation.MonsterZone, 1);
+            f.Duel.Fields[0].LifePoints = 100;
+            f.AI.Attack(attacker, high);
+            var result = f.AI.OnSelectCard(new[] { high, low }, 1, 1, HintMsg.AttackTarget, false);
+            Require(result.Count == 1 && ReferenceEquals(result[0], low),
+                "Mandatory attack chose more damaging target");
+        });
+        Run("Dupe Frog prevents false lethal against Toadally Awesome", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard toad = f.Add(90809975, CardLocation.MonsterZone, 1);
+            ClientCard frog = f.Add(46239604, CardLocation.MonsterZone, 1);
+            Set(frog, "Attack", 100);
+            f.Add(DoubleEdgedSword, CardLocation.SpellZone).SetEquipTarget(toad);
+            f.Duel.Turn = 2;
+            f.Duel.MainPhase = new MainPhase { CanBattlePhase = true };
+            Require(!(bool)ExecutorClass.GetMethod("IsPublicBattleTarget", Flags)
+                .Invoke(f.Executor, new object[] { toad }), "Dupe Frog restriction ignored");
+            Require((int)ExecutorClass.GetMethod("EstimatedReflectionDamage", Flags)
+                .Invoke(f.Executor, null) == 100, "Forecast included protected Toadally Awesome");
+            f.Duel.Fields[1].MonsterZone[frog.Sequence] = null;
+            Require((bool)ExecutorClass.GetMethod("IsPublicBattleTarget", Flags)
+                .Invoke(f.Executor, new object[] { toad }), "Restriction persisted after Dupe Frog left");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -1351,7 +1405,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v15" },
+            { "format", "mikanko-focused-checks-v16" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
