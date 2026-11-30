@@ -840,6 +840,102 @@ internal static class MikankoChecks
             Require(f.Score("ScoreActivation", fire, Util.GetStringId(FireDance, 0), main) > 0,
                 "Protected board stopped a reachable direct OTK");
         });
+        Run("Mathmech replay Turn 3: resolved Threatening Roar preserves Sword", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            uzu.Overlays.Add(Sanaki);
+            uzu.Overlays.Add(HaRe);
+            ClientCard enemy = f.Add(85692042, CardLocation.MonsterZone, 1);
+            Set(enemy, "Attack", 2000);
+            ClientCard roar = f.Add(36361633, CardLocation.SpellZone, 1);
+            f.Resolve(roar);
+            f.Executor.OnChainSolved(1);
+            ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
+            MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            Require(f.Score("ScoreActivation", sword, 0, main) == 0,
+                "Wasted Sword when attacks were prohibited");
+            Require(!(bool)ExecutorClass.GetMethod("EnterBattlePhase", Flags).Invoke(f.Executor, null),
+                "Attempted to battle after Threatening Roar");
+            Require((int)ExecutorClass.GetMethod("EstimatedReflectionDamage", Flags).Invoke(f.Executor, null) == 0,
+                "Phantom lethal under attack lock");
+            f.Executor.OnNewTurn();
+            Require(!(bool)ExecutorClass.GetField("_attacksBlocked", Flags).GetValue(f.Executor),
+                "Attack prohibition survived turn change");
+        });
+        Run("Negated Threatening Roar does not prevent a legal Sword finish", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Resolve(f.Add(36361633, CardLocation.SpellZone, 1));
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Executor.OnChainSolved(1);
+            MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            Require(f.Score("ScoreActivation", f.Add(DoubleEdgedSword, CardLocation.Hand), 0, main) > 0,
+                "Negated Roar blocked Sword");
+        });
+        Run("Mathmech replay Turn 5: complete Diviner Sword recovery before battle", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 5;
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            uzu.Overlays.Add(Sanaki);
+            uzu.Overlays.Add(HaRe);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(Promise, CardLocation.SpellZone);
+            f.Add(Ring, CardLocation.SpellZone).SetEquipTarget(huli);
+            f.Add(85692042, CardLocation.SpellZone, 1);
+            ClientCard enemy = f.Add(85692042, CardLocation.MonsterZone, 1);
+            Set(enemy, "Attack", 2000);
+            f.Add(DoubleEdgedSword, CardLocation.Grave);
+            f.Add(GreatCeremony, CardLocation.Hand);
+            ClientCard diviner = f.Add(Diviner, CardLocation.Hand);
+            MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            main.SummonableCards.Add(diviner);
+            f.Duel.MainPhase = main;
+            Require((int)ExecutorClass.GetMethod("EstimatedReflectionDamage", Flags).Invoke(f.Executor, null) == 8000,
+                "Fixture did not reproduce the multi-hit forecast");
+            Require((bool)ExecutorClass.GetMethod("ShouldCompleteSwordBridge", Flags).Invoke(f.Executor, null),
+                "Missed Diviner/Ceremony/Ohime recovery");
+            Require(!(bool)ExecutorClass.GetMethod("EnterBattlePhase", Flags).Invoke(f.Executor, null),
+                "Entered Battle before the reachable one-hit finish");
+        });
+        Run("Resolved Uzuhime repeat attack takes precedence over Hu-Li", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 5;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
+            ClientCard enemy = f.Add(85692042, CardLocation.MonsterZone, 1);
+            Set(enemy, "Attack", 2000);
+            f.Resolve(uzu);
+            f.Executor.OnChainSolved(1);
+            Require(ReferenceEquals(ExecutorClass.GetField("_repeatAttacker", Flags).GetValue(f.Executor), uzu),
+                "Repeat attack source not recorded");
+            BattlePhaseAction action = f.Executor.OnBattle(new[] { huli, uzu }, new[] { enemy });
+            Require(action != null && action.Action == BattlePhaseAction.BattleAction.Attack &&
+                ReferenceEquals(typeof(GameAI).GetField("_pendingAttacker", Flags).GetValue(f.AI), uzu),
+                "Another attacker consumed the repeat opportunity");
+        });
+        Run("Main Phase 2: Ohime does not recover Sword solely to buff an enemy", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 5;
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Add(Uzuhime, CardLocation.MonsterZone);
+            f.Add(Diviner, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(DoubleEdgedSword, CardLocation.Grave);
+            ClientCard ohime = f.Add(Ohime, CardLocation.MonsterZone);
+            Require(f.Score("ScoreActivation", ohime, Util.GetStringId(Ohime, 1)) == 0,
+                "Sword recovered to empower an opponent after Battle");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -883,7 +979,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v9" },
+            { "format", "mikanko-focused-checks-v10" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },
