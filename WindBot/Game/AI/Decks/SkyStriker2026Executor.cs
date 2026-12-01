@@ -285,7 +285,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool StarterInHand()
         {
-            bool normal = !normalUsed && (Bot.GetMonsterCount() == 0 || CanExpandExistingAce()) &&
+            // Keep this test independent of threat ranking: that ranking itself
+            // queries starter availability to estimate battle power.
+            bool normal = !normalUsed && (Bot.GetMonsterCount() == 0 ||
+                Open && Bot.GetMonsterCount() == 1 && IsAceLink(Ace) && !Ace.IsCode(CardId.Zero) && Ready(CardId.Zero)) &&
                 (Has(CardId.Raye) || Has(CardId.Roze) || Has(CardId.Rota) && Bot.HasInDeck(CardId.Raye, CardId.Roze));
             return normal || Open && Has(CardId.Engage) && DefaultCheckWhetherBotCanSearch() ||
                 Has(CardId.HornetDrones) && Open && (Ready(CardId.Kagari) || Ready(CardId.Zero)) ||
