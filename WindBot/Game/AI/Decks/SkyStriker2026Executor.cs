@@ -43,7 +43,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v12 (legal offers and effect compatibility)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v12 (executor-only effect and state compatibility)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -2127,13 +2127,6 @@ namespace WindBot.Game.AI.Decks
                 .ThenByDescending(c => EngineHub(c) || SpellNegator(c))
                 .ThenByDescending(RemovalPriority)
                 .ThenBy(c => c.IsAttack() ? 0 : 1).ThenBy(Power).FirstOrDefault();
-        }
-
-        public override ClientCard OnSelectLegalAttackTarget(ClientCard attacker, IList<ClientCard> legalTargets)
-        {
-            // Replan using ONLY the offered defenders; never force an unsafe
-            // replacement just to avoid cancelling the original attack.
-            return SelectSafeBattleTarget(attacker, legalTargets);
         }
 
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
