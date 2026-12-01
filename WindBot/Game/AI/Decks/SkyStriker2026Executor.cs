@@ -109,7 +109,7 @@ namespace WindBot.Game.AI.Decks
 
         // Bounded, executor-local forward search. Its state is a projection of
         // public cards and our own inventory, not a second duel engine.
-        private const int RouteDepth = 5, RouteWidth = 10;
+        private const int RouteDepth = 5, RouteWidth = 5;
         private int redirectThroughTurn;
         private List<RouteChoice> routeCache;
         private List<RouteEnemy> routeEnemies;
@@ -227,7 +227,7 @@ namespace WindBot.Game.AI.Decks
             // An uncommon own redirect source is not modeled as removable.
             if (Bot.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(30241314,81674782))) return null;
             var n = new RouteState { Normal = !normalUsed, Split = !zeroSpent, Tag = !rayeTagSpent,
-                Fallen = !fallenSpent, Droplet = true, Crown = true, Lock = linkageLock, Vision = !visionUsed,
+                Fallen = !fallenSpent, Droplet = !routeDropletUsed, Crown = !routeCrownUsed, Lock = linkageLock, Vision = !visionUsed,
                 Desires = !desiresUsed, Spells = Spells, LP = Enemy.LifePoints,
                 CanDraw = DefaultCheckWhetherBotCanDraw(), CanSearch = DefaultCheckWhetherBotCanSearch(),
                 RayeGY = Bot.HasInGraveyard(CardId.Raye) };
@@ -285,7 +285,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if(n.Bodies.Count!=2) return false;
                 if(id==CardId.Camellia && n.Bodies.Contains(CardId.Token)) return false;
-                if(id==CardId.Azalea && n.Bodies.Any(x=>x!=CardId.Raye && x!=CardId.Roze && x!=CardId.Zeke && x!=CardId.Token)) return false;
+                if(id==CardId.Azalea && n.Bodies.Any(x=>x!=CardId.Raye && x!=CardId.Roze && x!=CardId.Zeke && x!=CardId.Token && x!=CardId.Azalea)) return false;
                 return true;
             }
             return n.Bodies.Count==1 && n.Bodies[0]!=id;
@@ -361,7 +361,7 @@ namespace WindBot.Game.AI.Decks
                 bool body=n.Bodies.Count==1;
                 int fuel=body?n.Bodies[0]:n.B.Keys.Where(x=>x!=CardId.Linkage).OrderBy(x=>RouteSacrifice(n,x)).FirstOrDefault();
                 if(fuel!=0 && !RouteRedirect(n,body))
-                    foreach(int id in RouteLinks.Where(x=>x!=CardId.Azalea && RouteReady(n,x)))
+                    foreach(int id in RouteLinks.Where(x=>x!=CardId.Azalea && x!=CardId.Zeke && RouteReady(n,x)))
                     {
                         var a=SpellRoute(n,CardId.Linkage); a.Fuel=fuel; a.Next=id;
                         // Linkage sends as effect, not cost: failure keeps fuel.
@@ -445,11 +445,13 @@ namespace WindBot.Game.AI.Decks
             yield return a; // Declining an optional search is itself a route.
             var n=a.Success;
             if(id!=CardId.Kagari && (id!=CardId.Zero || !n.Split)) yield break;
+            if(DefaultCheckWhetherCardIdIsNegated(id)) yield break;
             foreach(int target in RouteSearches.Where(RouteSkySpell))
             {
                 bool grave=N(n.G,target)>0;
+                if(!n.CanSearch && N(n.D,target)>0 && id==CardId.Zero && !grave) continue;
                 if(id==CardId.Kagari && !grave || id==CardId.Zero && !grave && N(n.D,target)==0) continue;
-                bool fromGrave=id==CardId.Kagari || N(n.D,target)==0;
+                bool fromGrave=id==CardId.Kagari || N(n.D,target)==0 || !n.CanSearch;
                 var q=n.Copy();RouteTake(q,target,fromGrave);if(id==CardId.Zero)q.Split=false;
                 yield return new RouteChoice{Type=a.Type,Id=a.Id,Next=a.Next,Fuel=a.Fuel,Target=a.Target,
                     Cost=a.Cost,Search=target,FromGrave=fromGrave,Success=q,Failure=a.Failure,Label=a.Label};
@@ -604,7 +606,7 @@ namespace WindBot.Game.AI.Decks
                 " score="+a.Score.ToString("F1")+" depth="+RouteDepth+" rank="+rank);
             InvalidateRoute();return true;
         }
-        private bool visionUsed, desiresUsed;
+        private bool visionUsed, desiresUsed, routeCrownUsed, routeDropletUsed;
         private int routeDropletCost;
         private ClientCard routeRemovalTarget;
 
@@ -665,7 +667,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             InvalidateRoute();
-            visionUsed=desiresUsed=false;
+            visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
             routeSearchId=routeSearchSource=routeDropletCost=0;routeRemovalTarget=null;
             summonedLinks.Clear();
             crownProtected.Clear();
@@ -736,6 +738,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (card.IsCode(CardId.Vision) && Duel.LastChainLocation!=CardLocation.Grave) visionUsed=true;
             if (card.IsCode(CardId.PotOfDesires)) desiresUsed=true;
+            if (card.IsCode(CardId.Crown)) routeCrownUsed=true;
+            if (card.IsCode(CardId.Droplet)) routeDropletUsed=true;
             if (card.IsCode(CardId.Roze) && Duel.LastChainLocation == CardLocation.Hand) rozeHandSpent = true;
             if (card.IsCode(CardId.Zero)) { zeroSpent = true; zeroJustSummoned = false; }
             if (card.IsCode(CardId.Fallen)) fallenSpent = true;
