@@ -404,19 +404,7 @@ namespace WindBot.Game
                 }
                 else
                 {
-                    // The initial battle prompt provides attackers, not the
-                    // legal defender list. Give opted-in executors a chance to
-                    // re-evaluate the actual offer before cancelling the attack.
-                    if (min <= 1 && max >= 1)
-                    {
-                        ClientCard alternative = Executor.OnSelectLegalAttackTarget(_pendingAttacker, cards);
-                        if (alternative != null && cards.Contains(alternative))
-                        {
-                            _pendingAttackTarget = alternative;
-                            Logger.DebugWriteLine("Re-selected a legal attack target: " + alternative.Name);
-                            return new List<ClientCard> { alternative };
-                        }
-                    }
+                    // TODO: Avoid this by redefining the attack logic.
                     Logger.DebugWriteLine("The preselected attack target is not in the list of legal targets.", true);
                     if (cancelable)
                     {
