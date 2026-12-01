@@ -889,6 +889,95 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(34909328, 1, CardLocation.MonsterZone, 1);
             return Call(f.Bot, "PreferAmatsu");
         });
+        Check("Linkage must not send fuel into a full grave redirect", "V12 M#917777126 duel 2; c9726840 requires arrival in GY", "False", () =>
+        {
+            var f = Otk();
+            f.Add(48626373, 1, CardLocation.MonsterZone);
+            f.Add(98338152, 0, CardLocation.SpellZone);
+            return f.Handler("Linkage", f.Add(9726840, 0, CardLocation.Hand));
+        });
+        Check("Monster-only redirect is not a spell redirect", "Lua c81674782", "True", () =>
+        {
+            var f = Otk();
+            f.Add(81674782, 1, CardLocation.SpellZone);
+            return !(bool)Call(f.Bot, "GraveRedirect", false) && (bool)Call(f.Bot, "GraveRedirect", true);
+        });
+        Check("Forced Extra loss preserves essential unique engine links", "V12 M#917777122 duel 1; enemy chooses effect, bot chooses own cards", "True", () =>
+        {
+            var f = new Fixture(2, 1);
+            foreach(int id in new[]{76072561,76072561,76072561,63288573,63288573,63288573,
+                90673288,8491308,87746184,78397661,93039339,98462037})
+                f.Add(id,0,CardLocation.Extra);
+            var cards=f.Duel.Fields[0].ExtraDeck;
+            var result=(IList<ClientCard>)Call(f.Bot,"SelectForcedLoss",cards,5,5,HintMsg.ToGrave);
+            return result.Count==5 && cards.Except(result).Any(c=>c.IsCode(76072561)) &&
+                cards.Except(result).Any(c=>c.IsCode(63288573)) &&
+                cards.Except(result).Any(c=>c.IsCode(90673288)) && cards.Except(result).Any(c=>c.IsCode(8491308));
+        });
+        Check("Projection does not mutate the real hand or Extra Deck", "Forward search state isolation", "True", () =>
+        {
+            var f = new Fixture(1,0);
+            f.Add(26077387,0,CardLocation.Hand);
+            f.Add(63288573,0,CardLocation.Extra);
+            f.Add(90673288,0,CardLocation.Extra);
+            var state=Call(f.Bot,"RouteSnapshot");
+            string before=(string)Call(f.Bot,"RouteKey",state);
+            var edges=(System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",state);
+            foreach(var ignored in edges) {}
+            return before==(string)Call(f.Bot,"RouteKey",state) &&
+                f.Duel.Fields[0].Hand.Count==1 && f.Duel.Fields[0].ExtraDeck.Count==2;
+        });
+        Check("Lookahead compares a real normal summon and downstream link conversions", "Turn one no opponent information required", "True", () =>
+        {
+            var f = new Fixture(1,0);
+            var raye=f.Add(26077387,0,CardLocation.Hand);
+            f.Add(63288573,0,CardLocation.Extra);
+            f.Add(90673288,0,CardLocation.Extra);
+            f.Bot.SetCard(ExecutorType.Summon,raye,-1);
+            return Call(f.Bot,"ExecuteMainRoute",0);
+        });
+        Check("Never plan Linkage into link-summon-only monsters", "Lua c75147529, c98462037, c63013339", "True", () =>
+        {
+            var f = new Fixture(1,0);
+            f.Add(9726840,0,CardLocation.Hand);
+            f.Add(70368879,0,CardLocation.SpellZone);
+            foreach(int id in new[]{75147529,98462037,63013339,63288573})
+                f.Add(id,0,CardLocation.Extra);
+            var state=Call(f.Bot,"RouteSnapshot");
+            var edges=(System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",state);
+            bool kagari=false;
+            foreach(var edge in edges)
+            {
+                var t=edge.GetType();
+                if((int)t.GetField("Id",Flags).GetValue(edge)!=9726840)continue;
+                int next=(int)t.GetField("Next",Flags).GetValue(edge);
+                if(next==75147529 || next==98462037 || next==63013339)return false;
+                if(next==63288573)kagari=true;
+            }
+            return kagari;
+        });
+        Check("Visible spell counter produces a failed activation branch without spending another starter", "Public response model", "True", () =>
+        {
+            var f = new Fixture(2,0);
+            f.Add(12381100,1,CardLocation.MonsterZone);
+            f.Add(63166095,0,CardLocation.Hand);
+            f.Add(26077387,0,CardLocation.Hand);
+            var state=Call(f.Bot,"RouteSnapshot");
+            var edge=Call(f.Bot,"SpellRoute",state,63166095,-1,0,false);
+            var failure=edge.GetType().GetField("Failure",Flags).GetValue(edge);
+            if(failure==null)return false;
+            var hand=(Dictionary<int,int>)failure.GetType().GetField("H",Flags).GetValue(failure);
+            return hand.ContainsKey(26077387) && !hand.ContainsKey(63166095);
+        });
+        Check("Replan after a public move discards the previous route cache", "Actual action invalidates speculative choices", "True", () =>
+        {
+            var f=new Fixture(1,0);
+            var raye=f.Add(26077387,0,CardLocation.Hand);
+            f.Add(63288573,0,CardLocation.Extra);
+            Call(f.Bot,"MainRoutes");
+            f.Bot.OnMove(raye,0,(int)CardLocation.Hand,0,(int)CardLocation.MonsterZone);
+            return typeof(SkyStriker2026Executor).GetField("routeCache",Flags).GetValue(f.Bot)==null;
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
