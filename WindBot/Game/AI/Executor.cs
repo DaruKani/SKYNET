@@ -69,16 +69,6 @@ namespace WindBot.Game.AI
             return null;
         }
 
-        /// <summary>
-        /// Optional recovery when a preselected attack target is not among the
-        /// server's authoritative legal choices. Returning null preserves the
-        /// existing cancellation behavior. Do not issue another attack here.
-        /// </summary>
-        public virtual ClientCard OnSelectLegalAttackTarget(ClientCard attacker, IList<ClientCard> legalTargets)
-        {
-            return null;
-        }
-
         public virtual BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
             // Overrided in DefaultExecutor
