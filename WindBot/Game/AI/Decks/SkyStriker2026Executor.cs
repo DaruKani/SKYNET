@@ -45,7 +45,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v16 (resolved protection, resilient lethal preparation and response-aware costs)");
+            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v17 (conservative survival, adversarial counter selection and verified control search)");
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -457,12 +457,27 @@ namespace WindBot.Game.AI.Decks
                     if(routeEnemies[enemyIndex].Card.IsCode(84330567)) applicableCounters &= ~(1<<enemyIndex);
             if(!lockMonster && id!=CardId.Crown && applicableCounters!=0)
             {
-                int bit=applicableCounters & -applicableCounters;
-                choice.Failure=q.Copy(); choice.Failure.Counters &= ~bit;
-                int i=0;while((1<<i)!=bit)i++;
-                if(routeEnemies[i].SharedCounter)choice.Failure.MonsterCounters&=~bit;
+                // Preserve the most dangerous remaining counter rather than assuming zone order.
+                for(int i=0;i<routeEnemies.Count;i++)
+                {
+                    int bit=1<<i;if((applicableCounters&bit)==0)continue;
+                    var fail=q.Copy();fail.Counters&=~bit;
+                    if(routeEnemies[i].SharedCounter)fail.MonsterCounters&=~bit;
+                    if(choice.Failure==null || CounterReserve(fail)>CounterReserve(choice.Failure))choice.Failure=fail;
+                }
             }
             return choice;
+        }
+        private int CounterReserve(RouteState n)
+        {
+            int value=0;
+            for(int i=0;i<routeEnemies.Count;i++)
+            {
+                int bit=1<<i;
+                if((n.Counters&bit)!=0)value+=routeEnemies[i].Card.IsCode(84330567)?10:20;
+                if((n.MonsterCounters&bit)!=0)value+=15;
+            }
+            return value;
         }
         private IEnumerable<RouteChoice> RouteEdges(RouteState n)
         {
@@ -645,10 +660,15 @@ namespace WindBot.Game.AI.Decks
                 {
                     var m=n.Copy();
                     if(id==CardId.Zero)m.Split=false;
-                    int bit=n.MonsterCounters & -n.MonsterCounters;
-                    m.MonsterCounters&=~bit;
-                    int i=0;while((1<<i)!=bit)i++;
-                    if(routeEnemies[i].SharedCounter)m.Counters&=~bit;
+                    RouteState worst=null;
+                    for(int i=0;i<routeEnemies.Count;i++)
+                    {
+                        int bit=1<<i;if((n.MonsterCounters&bit)==0)continue;
+                        var stopped=m.Copy();stopped.MonsterCounters&=~bit;
+                        if(routeEnemies[i].SharedCounter)stopped.Counters&=~bit;
+                        if(worst==null || CounterReserve(stopped)>CounterReserve(worst))worst=stopped;
+                    }
+                    m=worst??m;
                     // Keep the more costly visible failure branch when the
                     // initiating spell and the resulting trigger can both be stopped.
                     if(fail==null || RouteValue(m)<RouteValue(fail))fail=m;
@@ -783,14 +803,19 @@ namespace WindBot.Game.AI.Decks
                 var target=remaining.FirstOrDefault(e=>id==CardId.Fallen?e.DestroySpell:
                     id==CardId.WidowAnchor?e.Anchor:id==CardId.Lemnisgate?e.BounceSpell:e.NegateSpell);
                 if(target==null)continue;
-                residual-=id==CardId.Droplet?target.Attack/2:target.Attack;
-                remaining.Remove(target);
+                // Negating a monster does not remove its ATK. Crown is an attack
+                // stop, Anchor only removes pressure when control is legal.
+                int reduction=id==CardId.Droplet?target.Attack/2:
+                    id==CardId.WidowAnchor?(target.Control?target.Attack:0):target.Attack;
+                residual-=reduction;
+                if(reduction==target.Attack)remaining.Remove(target);
             }
             int bodies=n.Bodies.Count;
             int blocked=bodies>0&&attackers.Count>0?Math.Min(1500,attackers.Max(e=>e.Attack)):0;
             if(n.RayeGY && bodies>0)blocked+=Math.Min(1500,Math.Max(0,residual-blocked));
             f.CanSurviveVisible=Math.Max(0,residual-blocked)<Bot.LifePoints;
-            f.CanSurviveNoBackrow=Math.Max(0,f.CurrentPressure-blocked)<Bot.LifePoints;
+            // The board-loss stress case must not credit a body or Raye revival.
+            f.CanSurviveNoBackrow=f.CurrentPressure<Bot.LifePoints;
             f.Recovery=CountRecovery(n,true);
             f.RecoveryWithoutBoard=CountRecovery(n,false);
             return f;
@@ -843,7 +868,8 @@ namespace WindBot.Game.AI.Decks
                         var q=a.Success.Copy();
                         q.Path=n.Path+" -> "+a.Label+(a.Search==0?"":" search="+a.Search)+(a.Next==0?"":" next="+a.Next);
                         if(a.Failure!=null)
-                        { q.Risk+=Math.Min(24,Math.Max(0,RouteValue(q)-RouteValue(a.Failure))*0.35); }
+                        { q.Risk+=Math.Min(40,Math.Max(0,RouteValue(q)-RouteValue(a.Failure))*0.55);
+                          if(!Forecast(a.Failure).CanSurviveVisible)q.Risk+=12; }
                         candidates.Add(new KeyValuePair<double,RouteState>(RouteValue(q),q));
                     }
                 }
@@ -927,7 +953,7 @@ namespace WindBot.Game.AI.Decks
                 if(a.Failure!=null){a.Failure.Path=a.Label+" [interrupted]";failure=RouteRollout(a.Failure,Math.Min(3,RouteDepth-1));a.FailurePath=lastRolloutPath;}
                 else a.FailurePath="unmodeled response";
                 a.SuccessScore=success;a.FailureScore=failure;
-                a.Score=0.65*success+0.35*Math.Min(success,failure);
+                a.Score=0.50*success+0.50*Math.Min(success,failure);
             }
             routeCache=roots
                 .OrderByDescending(a=>a.Score).GroupBy(a=>a.Type+":"+a.Id).Select(g=>g.First()).Take(4).ToList();
@@ -3186,13 +3212,19 @@ namespace WindBot.Game.AI.Decks
             // Do not replace the established search with a speculative scalar
             // improvement. Require an independently checkable additional
             // recovery family after board loss, with no worse visible survival.
+            bool survivalGain=baseForecast!=null && bestForecast!=null &&
+                (!baseForecast.CanSurviveVisible && bestForecast.CanSurviveVisible ||
+                 !baseForecast.CanSurviveNoBackrow && bestForecast.CanSurviveNoBackrow);
             bool verified=best!=null && baseForecast!=null && bestForecast!=null && best.Id!=baseline.Id &&
-                bestScore>=baseScore+12 && bestForecast.RecoveryWithoutBoard>baseForecast.RecoveryWithoutBoard &&
+                bestScore>=baseScore+12 &&
+                (bestForecast.RecoveryWithoutBoard>baseForecast.RecoveryWithoutBoard ||
+                 survivalGain && bestForecast.RecoveryWithoutBoard>=baseForecast.RecoveryWithoutBoard) &&
                 bestForecast.Responses>=baseForecast.Responses &&
                 (!baseForecast.CanSurviveVisible || bestForecast.CanSurviveVisible) &&
+                (!baseForecast.CanSurviveNoBackrow || bestForecast.CanSurviveNoBackrow) &&
                 !baseline.IsCode(CardId.Linkage) && !best.IsCode(CardId.Roze);
             Audit("searchDecision source="+source+" baseline="+baseline.Id+" projected="+(best==null?0:best.Id)+
-                " verifiedOverride="+verified+" reason="+(verified?"additional independent recovery":"preserve validated baseline"));
+                " verifiedOverride="+verified+" reason="+(verified?(survivalGain?"verified survival improvement":"additional independent recovery"):"preserve validated baseline"));
             return verified?best:null;
         }
 
