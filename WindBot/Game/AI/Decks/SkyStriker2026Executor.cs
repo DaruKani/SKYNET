@@ -2152,7 +2152,7 @@ namespace WindBot.Game.AI.Decks
                 var counter=Enemy.GetMonsters().Where(m=>CanAnchor(m) && SpellNegator(m) &&
                     !AlreadyCovered(m)).OrderByDescending(RemovalPriority).FirstOrDefault();
                 if(counter!=null && !CheapSpellBait() &&
-                    (!HasLiveQuick(CardId.Droplet) || !DropletCosts().Any(c=>c.IsMonster())))
+                    (!HasLiveQuick(CardId.Droplet) || !DropletCosts().Any(cost=>cost.IsMonster())))
                 {
                     pendingAnchor=counter;stealAnchor=false;
                     Audit("Plan A: Anchor suppress visible counter; no steal");
