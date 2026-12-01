@@ -378,11 +378,14 @@ internal static class SkyStrikerRecoveryChecks
         Check("TY-PHON probes unknown set defense", "V3 repeated empty Battle Phase; no hidden DEF inspection", "True", () =>
         {
             var f = new Fixture(6, 0);
+            f.Duel.Fields[1].MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
             return Call(f.Bot, "CanProbeSetMonster", f.Add(93039339, 0, CardLocation.MonsterZone));
         });
         Check("Raye can probe set defense with healthy LP", "Avoid permanent set-monster stall", "True", () =>
         {
             var f = new Fixture(2, 0);
+            f.Duel.Fields[1].MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            f.Add(8491308, 0, CardLocation.Extra);
             return Call(f.Bot, "CanProbeSetMonster", f.Add(26077387, 0, CardLocation.MonsterZone));
         });
         Check("Do not stack Fallen on own resolved-intent disruption", "V3 Droplet then Fallen on same monster", "False", () =>
@@ -801,6 +804,90 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(75147529, 0, CardLocation.Extra);
             var target = f.Add(38517737, 1, CardLocation.MonsterZone);
             return Call(f.Bot, "TalentStealTarget") == target;
+        });
+        Check("Do not probe five unknown defenders with 2000 ATK", "Arena Enneacraft M#456779314 duel 1", "False", () =>
+        {
+            var f = Otk();
+            for (int i = 0; i < 5; i++)
+                f.Duel.Fields[1].MonsterZone[i] = new ClientCard(0, CardLocation.MonsterZone, i, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            return Call(f.Bot, "CanProbeSetMonster", f.Add(76072561, 0, CardLocation.MonsterZone, 5));
+        });
+        Check("No repeated unknown probe after a previous attack", "Arena Enneacraft 2500 self-inflicted damage", "False", () =>
+        {
+            var f = Otk();
+            f.Duel.Fields[1].MonsterZone[0] = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            typeof(SkyStriker2026Executor).GetField("probedSetThisTurn", Flags).SetValue(f.Bot, true);
+            return Call(f.Bot, "CanProbeSetMonster", f.Add(26077387, 0, CardLocation.MonsterZone));
+        });
+        Check("Do not attack Phantom of Yubel even with high ATK", "Lua c80453041 battle indestructibility and battle damage prevention", "False", () =>
+        {
+            var f = Otk();
+            return Call(f.Bot, "SafeBattleRemoval", f.Add(80453041, 1, CardLocation.MonsterZone), 3000);
+        });
+        Check("Do not attack Spirit of Yubel under live Nightmare Pain", "Arena Yubel; continuous damage redirection", "False", () =>
+        {
+            var f = Otk();
+            f.Add(65261141, 1, CardLocation.SpellZone);
+            return Call(f.Bot, "SafeBattleRemoval", f.Add(90829280, 1, CardLocation.MonsterZone), 3000);
+        });
+        Check("Use Crown on declared dangerous attack", "Arena Enneacraft held Crown and lost multiple bodies", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].LifePoints = 2200;
+            f.Duel.Fields[0].UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Add(38517737, 1, CardLocation.MonsterZone);
+            return f.Handler("Crown", f.Add(98829635, 0, CardLocation.SpellZone));
+        });
+        Check("Anchor steals attacking effect monster when three spells are available", "Survival rather than hold negation for an effect", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].LifePoints = 2200;
+            f.Duel.Fields[0].UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Add(38517737, 1, CardLocation.MonsterZone);
+            foreach (int id in new[] { 63166095, 9726840, 20508881 }) f.Add(id, 0, CardLocation.Grave);
+            if (!f.Handler("Anchor", f.Add(98338152, 0, CardLocation.SpellZone))) return false;
+            return typeof(SkyStriker2026Executor).GetField("stealAnchor", Flags).GetValue(f.Bot);
+        });
+        Check("Drop an attacker below lethal damage", "Battle survival when other answers are absent", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].LifePoints = 2200;
+            f.Duel.Fields[0].UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Add(38517737, 1, CardLocation.MonsterZone);
+            f.Add(70368879, 0, CardLocation.Hand);
+            return f.Handler("Droplet", f.Add(24299458, 0, CardLocation.SpellZone));
+        });
+        Check("Crimson Dragon is an engine hub before it makes the boss", "Lua c63436931 quick summon", "True", () =>
+        {
+            var f = Otk();
+            return Call(f.Bot, "EngineHub", f.Add(63436931, 1, CardLocation.MonsterZone));
+        });
+        Check("Detonator is an engine hub despite lower attack than many bosses", "Lua c34909328 repeated destruction", "True", () =>
+        {
+            var f = Otk();
+            return Call(f.Bot, "EngineHub", f.Add(34909328, 1, CardLocation.MonsterZone));
+        });
+        Check("Zero preserves split in an emergency enemy battle", "Newly summoned Zero must not search away its defense", "False", () =>
+        {
+            var f = Otk();
+            f.Duel.Player = 1;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Duel.Fields[0].UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Add(38517737, 1, CardLocation.MonsterZone);
+            return f.Handler("Zero", f.Add(76072561, 0, CardLocation.MonsterZone, 5), 0);
+        });
+        Check("Amatsu is considered instead of a passive Shizuku into multiple live threats", "Lua c25072579 rewrites a field monster effect", "True", () =>
+        {
+            var f = Otk();
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Add(25072579, 0, CardLocation.Extra);
+            f.Add(8491308, 0, CardLocation.MonsterZone, 5);
+            f.Add(37818794, 1, CardLocation.MonsterZone);
+            f.Add(34909328, 1, CardLocation.MonsterZone, 1);
+            return Call(f.Bot, "PreferAmatsu");
         });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
