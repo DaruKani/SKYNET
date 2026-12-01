@@ -45,7 +45,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v19 (engine disruption, safer breaker sequencing and legal route planning)");
+            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v20 (ranked legal offers and public opponent model)");
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -54,6 +54,15 @@ namespace WindBot.Game.AI.Decks
             // V13's generic priority passes could bypass the card-specific
             // handler and assume a trigger was resolved. V14 deliberately
             // routes every real activation through its verified handler.
+            // Each rank is tried against actual engine offers before the next rank.
+            // No speculative handler invocation and no changes to shared dispatcher.
+            for(int rank=0;rank<8;rank++)
+            {
+                int slot=rank;
+                AddExecutor(ExecutorType.Activate,()=>TryRankedOffer(slot,ExecutorType.Activate));
+                AddExecutor(ExecutorType.Summon,()=>TryRankedOffer(slot,ExecutorType.Summon));
+                AddExecutor(ExecutorType.SpSummon,()=>TryRankedOffer(slot,ExecutorType.SpSummon));
+            }
             Register(ExecutorType.Activate, CardId.Amatsu, Amatsu);
             Register(ExecutorType.Activate, CardId.WidowAnchor, Anchor);
             Register(ExecutorType.Activate, CardId.Crown, Crown);
@@ -73,19 +82,6 @@ namespace WindBot.Game.AI.Decks
             Register(ExecutorType.Activate, CardId.Camellia, Camellia);
             Register(ExecutorType.Activate, CardId.Azalea, Azalea);
             Register(ExecutorType.Activate, CardId.Typhon, Typhon);
-
-            // A projected action can take precedence over the fixed development
-            // order, but only if the real engine offers it and its existing
-            // handler accepts it. Reactive effects above remain authoritative.
-            RegisterPlanned(ExecutorType.Activate, CardId.Engage, Engage);
-            RegisterPlanned(ExecutorType.Activate, CardId.Rota, Rota);
-            RegisterPlanned(ExecutorType.Activate, CardId.HornetDrones, Drones);
-            RegisterPlanned(ExecutorType.Summon, CardId.Raye, NormalAce);
-            RegisterPlanned(ExecutorType.Summon, CardId.Roze, NormalAce);
-            RegisterPlanned(ExecutorType.SpSummon, CardId.Zero, SummonZero);
-            RegisterPlanned(ExecutorType.SpSummon, CardId.Kagari, SummonKagari);
-            RegisterPlanned(ExecutorType.SpSummon, CardId.Hayate, SummonHayate);
-            RegisterPlanned(ExecutorType.SpSummon, CardId.Shizuku, SummonShizuku);
 
             Register(ExecutorType.Activate, CardId.Engage, Engage);
             Register(ExecutorType.Activate, CardId.Rota, Rota);
@@ -163,35 +159,71 @@ namespace WindBot.Game.AI.Decks
         {
             AddExecutor(type,()=>EvaluateOffer(type,type==ExecutorType.GoToBattlePhase||Card==null?0:Card.Id,handler));
         }
-        private void RegisterPlanned(ExecutorType type,int id,Func<bool> handler)
+        private Func<bool> RankedHandler(ExecutorType type,int id)
         {
-            AddExecutor(type,id,()=>EvaluatePlannedOffer(type,id,handler));
+            if(type==ExecutorType.Summon && (id==CardId.Raye || id==CardId.Roze))return NormalAce;
+            if(type==ExecutorType.SpSummon)
+            {
+                switch(id)
+                {
+                    case CardId.Zero:return SummonZero;
+                    case CardId.Kagari:return SummonKagari;
+                    case CardId.Hayate:return SummonHayate;
+                    case CardId.Shizuku:return SummonShizuku;
+                    case CardId.Zeke:return SummonZeke;
+                    case CardId.Azalea:return SummonAzalea;
+                }
+            }
+            if(type==ExecutorType.Activate && Card!=null &&
+                (Card.Location==CardLocation.Hand || Card.Location==CardLocation.SpellZone))
+            {
+                switch(id)
+                {
+                    case CardId.Engage:return Engage;
+                    case CardId.Rota:return Rota;
+                    case CardId.HornetDrones:return Drones;
+                    case CardId.Linkage:return Linkage;
+                    case CardId.Upstart:return DrawUpstart;
+                    case CardId.Vision:return DrawVision;
+                    case CardId.Fallen:return Fallen;
+                    case CardId.Droplet:return Droplet;
+                    case CardId.WidowAnchor:return Anchor;
+                }
+            }
+            return null;
         }
-        private bool EvaluatePlannedOffer(ExecutorType type,int id,Func<bool> handler)
+        private bool TryRankedOffer(int rank,ExecutorType type)
         {
-            if(!Main || !Quiet || Card==null || ImmediateRoute())return false;
-            // Avoid promoting development past a proven immediate kill, or
-            // converting two bodies before the established removal handlers.
-            if(Main1 && DirectLethal() || Bot.GetMonsterCount()>1 || HasBorrowedMaterial() || CanConvertCamellia())return false;
-            RouteChoice best=null;
+            if(!Main || !Quiet || AI.SelectingEffectYn || Card==null || DirectLethal())return false;
+            int id=Card.Id;
+            var handler=RankedHandler(type,id);
+            if(handler==null)return false;
+            // A real summon trigger and emergency defensive chain retain the
+            // baseline path; this dispatcher handles quiet development only.
+            if(HasBorrowedMaterial() || CanConvertCamellia())return false;
+            RouteChoice choice;
             try
             {
                 var routes=MainRoutes();
-                if(routes.Count<2)return false;
-                best=routes[0];
-                if(best.Type!=type || best.Id!=id)return false;
-                double margin=best.Score-routes[1].Score;
-                if(margin<10 || best.Score<routeHoldScore+8 || best.FailureScore<routeHoldScore-12)return false;
-                Audit("planner promote "+type+" card="+id+" margin="+margin.ToString("F1")+
-                    " hold="+routeHoldScore.ToString("F1")+" score="+best.Score.ToString("F1")+
-                    " path="+best.BestPath+" response="+best.FailurePath);
+                if(rank>=routes.Count)return false;
+                choice=routes[rank];
+                if(choice.Type!=type || choice.Id!=id)return false;
+                if(choice.Score<routeHoldScore+3 || choice.FailureScore<routeHoldScore-25)return false;
             }
-            catch(Exception ex){Audit("planner unavailable "+ex.GetType().Name);InvalidateRoute();return false;}
-            // Never invoke a handler speculatively: it can reserve HOPT or
-            // queue a selection. Normal registrations remain the fallback.
+            catch(Exception ex){Audit("ranked planner unavailable "+ex.GetType().Name);InvalidateRoute();return false;}
+            Audit("planner ranked offer rank="+rank+" "+type+" card="+id+" goal="+StrategicGoal()+
+                " score="+choice.Score.ToString("F1")+" hold="+routeHoldScore.ToString("F1")+
+                " path="+choice.BestPath+" response="+choice.FailurePath);
             bool accepted=EvaluateOffer(type,id,handler);
-            Audit("planner result card="+id+" accepted="+accepted);
+            Audit("planner ranked result rank="+rank+" card="+id+" accepted="+accepted);
             return accepted;
+        }
+        private string StrategicGoal()
+        {
+            if(DirectLethal())return "lethal";
+            if(Enemy.GetMonsters().Any(LiveDisruptor) || KnownCounterTraps()>0)return "break-board";
+            if(SurvivalRisk())return "survive";
+            return StarterInHand() || Ace!=null?"control":"recover";
         }
         private bool EvaluateOffer(ExecutorType type,int id,Func<bool> handler)
         {
@@ -308,7 +340,7 @@ namespace WindBot.Game.AI.Decks
         {
             public ClientCard Card;
             public int Value, Attack;
-            public bool Recurring;
+            public bool Recurring, TrapCounter;
             public bool Monster, Counter, MonsterCounter, SharedCounter, DestroySpell, DestroyMonster, DestroyNonTarget, BanishMonster, BounceSpell, NegateSpell, Anchor, Control, RedirectAll, RedirectMonster;
         }
         private sealed class RouteState
@@ -421,6 +453,7 @@ namespace WindBot.Game.AI.Decks
                     e.RedirectMonster = !c.IsDisabled() && c.IsCode(81674782);
                     if (e.RedirectAll || e.RedirectMonster) e.Value = Math.Max(e.Value,110);
                 }
+                if(KnownCounterTrap(c)){e.Counter=true;e.TrapCounter=true;e.Value=98;}
                 routeEnemies.Add(e);
             }
             // An uncommon own redirect source is not modeled as removable.
@@ -504,7 +537,9 @@ namespace WindBot.Game.AI.Decks
             if(id!=CardId.HornetDrones && id!=CardId.Linkage)
                 for(int enemyIndex=0;enemyIndex<routeEnemies.Count;enemyIndex++)
                     if(routeEnemies[enemyIndex].Card.IsCode(84330567)) applicableCounters &= ~(1<<enemyIndex);
-            if(!lockMonster && id!=CardId.Crown && applicableCounters!=0)
+            if(lockMonster || id==CardId.Crown)
+                for(int i=0;i<routeEnemies.Count;i++)if(!routeEnemies[i].TrapCounter)applicableCounters&=~(1<<i);
+            if(applicableCounters!=0)
             {
                 // Preserve the most dangerous remaining counter rather than assuming zone order.
                 for(int i=0;i<routeEnemies.Count;i++)
@@ -1014,7 +1049,7 @@ namespace WindBot.Game.AI.Decks
                 a.Score=0.50*success+0.50*Math.Min(success,failure);
             }
             routeCache=roots
-                .OrderByDescending(a=>a.Score).GroupBy(a=>a.Type+":"+a.Id).Select(g=>g.First()).Take(4).ToList();
+                .OrderByDescending(a=>a.Score).GroupBy(a=>a.Type+":"+a.Id).Select(g=>g.First()).Take(8).ToList();
             return routeCache;
         }
         private void InvalidateRoute() { routeCache=null; routeHoldScore=0; }
@@ -1109,6 +1144,10 @@ namespace WindBot.Game.AI.Decks
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             InvalidateRoute();rejectedOffers.Clear();
             if (card == null) return;
+            knownEnemySets.Remove(card);
+            if(previousControler==1 && previousLocation==(int)CardLocation.Grave && currentControler==1 &&
+                currentLocation==(int)CardLocation.SpellZone && card.IsFacedown() && card.Id!=0)
+            {knownEnemySets[card]=card.Id;Audit("public set tracked from GY card="+card.Id);}
             if(pendingDecision!=null && pendingDecision.Action!=ExecutorType.Activate.ToString() &&
                 currentControler==0 && card.Id==pendingDecision.CardId &&
                 (currentLocation==(int)CardLocation.MonsterZone || currentLocation==(int)CardLocation.SpellZone))
@@ -1445,7 +1484,7 @@ namespace WindBot.Game.AI.Decks
         private bool Engage()
         {
             if (!Main || !Quiet || !Open || !DefaultCheckWhetherBotCanSearch()) return false;
-            if (Main1 && SpellNegateCount() > 0 && !Has(CardId.Crown) &&
+            if (Main1 && (SpellNegateCount() > 0 || KnownCounterTraps()>0) && !Has(CardId.Crown) &&
                 Has(CardId.Upstart) && DefaultCheckWhetherBotCanDraw() &&
                 !ImmediateRoute()) return false;
             // Engage can bait a visible negate while a normal starter remains.
@@ -1520,7 +1559,7 @@ namespace WindBot.Game.AI.Decks
         private bool DrawUpstart()
         {
             if (!Main || !Quiet || ImmediateRoute() || !DefaultCheckWhetherBotCanDraw()) return false;
-            if (Main1 && SpellNegateCount() > 0 && (Has(CardId.Engage) || Has(CardId.Linkage) || Has(CardId.Rota))) return true;
+            if (Main1 && (SpellNegateCount() > 0 || KnownCounterTraps()>0) && (Has(CardId.Engage) || Has(CardId.Linkage) || Has(CardId.Rota))) return true;
             if (StarterInHand() || Enemy.LifePoints <= 1500 && Ace != null) return false;
             // Before giving the opponent 1000 LP, try free Kagari recovery first.
             if (Ace != null && Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell)) return false;
@@ -2335,10 +2374,35 @@ namespace WindBot.Game.AI.Decks
         // Classify public, script-verified effect capabilities. These are
         // card properties, never an assumption about an opponent's deck.
         // Known public resource hubs; distinguish recurring recovery from raw ATK.
+        private readonly Dictionary<ClientCard,int> knownEnemySets=new Dictionary<ClientCard,int>();
+        private string PublicEffectText(ClientCard c)
+        {
+            if(c==null || c.Data==null)return "";
+            if(c.Controller==1 && (c.Location==CardLocation.Hand ||
+                c.Location==CardLocation.Deck || c.IsFacedown() && c.Location!=CardLocation.Grave))return "";
+            return (c.Data.Description??"").ToLowerInvariant();
+        }
+        private bool KnownCounterTrap(ClientCard c)
+        {
+            if(c==null || c.Controller!=1 || c.Location!=CardLocation.SpellZone)return false;
+            int id;
+            if(!knownEnemySets.TryGetValue(c,out id))return false;
+            // Publicly moved to the set zone from the graveyard, not guessed
+            // from hidden card IDs. Check known activation requirements.
+            if(id==51339637)return Enemy.GetMonsters().Any(m=>m.IsFaceup() && m.HasType(CardType.Link) && m.HasSetcode(0x119));
+            if(id==703897)return Enemy.GetMonsters().Any(m=>m.IsFaceup() && m.HasSetcode(0x11b) && m.HasType(CardType.Link));
+            return id==41420027;
+        }
+        private int KnownCounterTraps(){return Enemy.GetSpells().Count(KnownCounterTrap);}
+        private bool PublicRecursion(ClientCard c)
+        {
+            string t=PublicEffectText(c);
+            return t.Contains("from your gy") && (t.Contains("special summon") || t.Contains("add") && t.Contains("hand"));
+        }
         private bool RecurringEngine(ClientCard c)
         {
             return c!=null && c.Controller==1 && c.IsFaceup() && !c.IsDisabled() &&
-                (c.IsCode(87871125,26889158,87327776,56003780,20618081) && c.Location==CardLocation.MonsterZone ||
+                (PublicRecursion(c) || c.IsCode(87871125,26889158,87327776,56003780,20618081) && c.Location==CardLocation.MonsterZone ||
                  c.IsCode(1295111) && c.Location==CardLocation.SpellZone && Enemy.GetMonsters().Any(m=>m.IsFaceup() && m.IsCode(87871125,14812471,41463181)));
         }
         private bool EngineHub(ClientCard c)
@@ -2552,7 +2616,10 @@ namespace WindBot.Game.AI.Decks
             if (DangerousAttacker(c)) return 110;
             if (PendingEnemyFieldEffect(c) && (c.IsMonster() || PersistentSpellTrap(c))) return 100;
             if (c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()) return 95;
-            if (RecurringEngine(c) && (c.IsCode(87871125,26889158,87327776) || !c.IsMonster())) return 92;
+            if (KnownCounterTrap(c)) return 98;
+            if (RecurringEngine(c)) return 92;
+            if(c.IsFaceup() && !c.IsDisabled() && c.IsCode(90351981) &&
+                Enemy.Graveyard.Any(g=>g.IsCode(4055337,57835716,21441617,93920420)))return 100;
             if (c.IsMonster())
             {
                 if (c.IsFacedown()) return Main1 ? 25 : 0;
@@ -2631,6 +2698,8 @@ namespace WindBot.Game.AI.Decks
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints) return false;
             if (PreferFallenRemoval()) return false;
+            if (KnownCounterTraps()>0 && CheapSpellBait())
+            {Audit("Droplet hold: publicly tracked counter trap; bait first");return false;}
             if (SpellNegateCount() > 0 && !monsterLock && (CheapSpellBait() || HasLiveQuick(CardId.Crown) ||
                 HasLiveQuick(CardId.WidowAnchor) && Open && Enemy.GetMonsters().Any(CanAnchor)))
             {
@@ -2748,7 +2817,7 @@ namespace WindBot.Game.AI.Decks
             if (c.Location == CardLocation.MonsterZone)
                 return c.IsFaceup() || Own && bounce;
             if (c.Location != CardLocation.SpellZone) return false;
-            if (c.IsFacedown()) return Main1 && bounce;
+            if (c.IsFacedown()) return Main1 && (bounce || KnownCounterTrap(c));
             if (!PersistentSpellTrap(c)) return false;
             // Returning a Field Spell on its controller's turn lets them replay it.
             if (bounce && !Own && c.HasType(CardType.Field)) return false;
