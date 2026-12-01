@@ -43,7 +43,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v14 (verified decisions and turn horizon)");
+            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v15 (lethal gates, counter bait and fallback)");
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -96,6 +96,8 @@ namespace WindBot.Game.AI.Decks
             Register(ExecutorType.SpSummon, CardId.Shizuku, SummonShizuku);
             Register(ExecutorType.SpSummon, CardId.Amatsu, SummonAmatsu);
             Register(ExecutorType.SpSummon, CardId.Typhon, SummonTyphon);
+            // Only an immediate lethal receives early battle priority.
+            Register(ExecutorType.GoToBattlePhase, FallbackBattle);
             Register(ExecutorType.SpellSet, SetDefense);
             Register(ExecutorType.Repos, DefaultMonsterRepos);
         }
@@ -811,8 +813,10 @@ namespace WindBot.Game.AI.Decks
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY;
         }
         private string lastRolloutPath="";
+        private bool lastRolloutLethal;
         private double RouteRollout(RouteState start,int depth)
         {
+            lastRolloutLethal=false;
             double best=RouteValue(start);
             lastRolloutPath=start.Path+" [stop "+ForecastText(start)+"]";
             int generated=0;
@@ -853,7 +857,9 @@ namespace WindBot.Game.AI.Decks
             // opportunity estimate; actual battle is re-planned after resolution.
             if(bestClear!=null)
             {
-                double projected=RouteValue(bestClear)+ProjectedBattleBonus(bestClear);
+                double bonus=ProjectedBattleBonus(bestClear);
+                lastRolloutLethal=bonus>=60 && bestClear.Counters==0 && bestClear.MonsterCounters==0;
+                double projected=RouteValue(bestClear)+bonus;
                 if(projected>best){best=projected;lastRolloutPath=bestClear.Path+" [projected battle; "+ForecastText(bestClear)+"]";}
             }
             return best;
@@ -1176,7 +1182,7 @@ namespace WindBot.Game.AI.Decks
             {
                 var clear = FinishThroughBattle();
                 return clear != null && clear.Damage >= Enemy.LifePoints ||
-                    Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) && c.IsAttack() && c.Attack >= Enemy.LifePoints) &&
+                    Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) && BattleReady(c) && !c.IsDisabled() && c.Attack >= Enemy.LifePoints) &&
                     !Enemy.GetMonsters().Any(LiveDisruptor);
             }
             var plan = CurrentFinish();
@@ -1196,8 +1202,7 @@ namespace WindBot.Game.AI.Decks
             if (Open && !GraveRedirect(false) && !GraveRedirect(true) && LinkageDamage() >= Enemy.LifePoints &&
                 (Bot.GetMonstersInExtraZone().Count > 0 || Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) ||
                  !Has(CardId.Engage) && !Has(CardId.Rota) && Bot.Hand.Any(c => c.IsSpell() && !c.IsCode(CardId.Linkage) && CostValue(c) < 100))) return true;
-            return Bot.GetMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints &&
-                Enemy.GetMonsterCount() == 0;
+            return DirectLethal();
         }
 
         private void Trace(string route)
@@ -1205,10 +1210,24 @@ namespace WindBot.Game.AI.Decks
             Logger.DebugWriteLine("[SkyStriker2026:OTK] " + route + " LP=" + Enemy.LifePoints + " phase=" + Duel.Phase);
         }
 
+        private bool BattleReady(ClientCard c)
+        {
+            return c != null && c.IsFaceup() && c.IsAttack() && !c.Attacked && c.Attack > 0 && !Threatened(c);
+        }
+
         private bool DirectLethal()
         {
             return Enemy.GetMonsterCount() == 0 &&
-                Bot.GetMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
+                Bot.GetMonsters().Where(BattleReady).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
+        }
+
+        private bool ProfitableAttack(ClientCard c)
+        {
+            if (!BattleReady(c)) return false;
+            var defenders = Enemy.GetMonsters();
+            if (defenders.Count == 0) return true;
+            if (c.IsCode(CardId.Hayate) && !c.IsDisabled()) return true;
+            return defenders.Any(d => SafeBattleRemoval(d,c.Attack)) || CanProbeSetMonster(c);
         }
 
         private bool CanExpandExistingAce()
@@ -1228,41 +1247,29 @@ namespace WindBot.Game.AI.Decks
         private bool StartBattle()
         {
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
-            if (DirectLethal()) return true;
-            if (Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) && c.IsAttack() && !c.Attacked && c.Attack >= Enemy.LifePoints) &&
-                !Enemy.GetMonsters().Any(LiveDisruptor)) return true;
-            if (HasBorrowedMaterial() || CanConvertCamellia()) return false;
+            if (DirectLethal()) { Trace("Plan A: direct lethal"); return true; }
+            if (Bot.GetMonsters().Any(c => BattleReady(c) && c.IsCode(CardId.Hayate) &&
+                !c.IsDisabled() && c.Attack >= Enemy.LifePoints) &&
+                !Enemy.GetMonsters().Any(LiveDisruptor))
+            { Trace("Plan A: Hayate direct lethal"); return true; }
+            if (Bot.GetMonsters().Any(Threatened) || HasBorrowedMaterial() || CanConvertCamellia()) return false;
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints)
-            { Trace("battle-clear lethal: " + through.Damage); return true; }
+            { Trace("Plan A: battle-clear lethal " + through.Damage); return true; }
             var finish = CurrentFinish();
             if (finish != null && finish.Damage >= Enemy.LifePoints)
-            {
-                Trace("replan enter battle: potential=" + finish.Damage + " first=" + finish.Action);
-                return true;
-            }
-            if (!LiveLinkage && Has(CardId.HornetDrones) && Open && Ace != null &&
-                IsAceLink(Ace) && !Ace.IsCode(CardId.Zero) && Ready(CardId.Zero)) return false;
-            if (CanExpandExistingAce() || CanClearTyphonWithAzalea() ||
-                Bot.GetMonsterCount() >= 2 && !Bot.HasInMonstersZone(CardId.Zero) && CanPrepareRemovalLink()) return false;
-            if (!Open && Bot.GetMonsters().Count(IsAce) >= 2 && Ready(CardId.Zero) &&
-                !Bot.HasInMonstersZone(CardId.Zero)) return false;
-            ClientCard ace = Ace;
-            if (finish == null && Enemy.GetMonsterCount() == 0 && ace != null && ace.IsCode(CardId.Raye) && RayeDamage() >= Enemy.LifePoints)
-            { Trace("Raye -> Zero -> Kagari -> final Link"); return true; }
-            if (finish == null && ace != null && ace.IsCode(CardId.Raye) && Enemy.GetMonsterCount() == 0 &&
-                Ready(CardId.Zero) && (Access(CardId.Linkage) || LiveLinkage))
-            { Trace("Raye battle conversion"); return true; }
-            if (finish == null && !GraveRedirect(false) && Bot.GetMonsterCount() == 0 && LiveLinkage && Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) &&
-                Ready(CardId.Kagari) && LinkageDamage() >= Enemy.LifePoints)
-            { Trace("Linkage -> Kagari -> Zero -> Raye/Roze -> final Link"); return true; }
-            if (ace != null && IsAceLink(ace) && ace.IsAttack() &&
-                (ace.IsCode(CardId.Hayate) || Enemy.GetMonsterCount() == 0 ||
-                 Enemy.GetMonsters().Any(c => SafeBattleRemoval(c, ace.Attack) || c.IsFacedown() && CanProbeSetMonster(ace))))
-            { Trace("attack before converting existing Ace"); return true; }
-            if (ace != null && ace.IsCode(CardId.Roze) && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= ace.Attack)
-                return true;
+            { Trace("Plan A: battle lethal " + finish.Damage + " first=" + finish.Action); return true; }
+            // Nonlethal attacks must not pre-empt available Main1 development.
             return false;
+        }
+
+        private bool FallbackBattle()
+        {
+            if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
+            if (HasBorrowedMaterial() || CanConvertCamellia()) return false;
+            if (!Bot.GetMonsters().Any(ProfitableAttack)) return false;
+            Trace("Plan B: useful battle after Main1 development");
+            return true;
         }
 
         private bool NormalAce()
@@ -1290,7 +1297,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main || !Quiet || !Open || !DefaultCheckWhetherBotCanSearch()) return false;
             if (Main1 && SpellNegateCount() > 0 && !Has(CardId.Crown) &&
-                (Has(CardId.Upstart) && DefaultCheckWhetherBotCanDraw() || !normalUsed && Has(CardId.Raye) && Bot.GetMonsterCount() == 0)) return false;
+                Has(CardId.Upstart) && DefaultCheckWhetherBotCanDraw() &&
+                !ImmediateRoute()) return false;
+            // Engage can bait a visible negate while a normal starter remains.
             if (Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0)
             {
                 if (DirectLethal()) return false;
@@ -1501,7 +1510,7 @@ namespace WindBot.Game.AI.Decks
                 // summon allowance. Its next copy becomes legal when the old body leaves.
                 if (Ready(id)) n.Mask |= FinishBit(id);
             foreach (var c in Bot.GetMonsters())
-                n.Bodies.Add(new FinishBody { Id = c.Id, Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack(),
+                n.Bodies.Add(new FinishBody { Id = c.Id, Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack() || Threatened(c),
                     Disabled = c.IsDisabled(), Kagari = c.IsCode(CardId.Kagari) && !c.IsDisabled(),
                     Atk = Math.Max(0, c.Attack) - (c.IsCode(CardId.Kagari) && !c.IsDisabled() ? Spells * 100 : 0) });
             return n;
@@ -1919,8 +1928,13 @@ namespace WindBot.Game.AI.Decks
             if ((Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2) && Bot.HasInMonstersZone(CardId.Shizuku)) return false;
             if((Duel.Turn==1 || Duel.Phase==DuelPhase.Main2) && Ready(CardId.Shizuku) &&
                 !Bot.Graveyard.Any(SkySpell) && !CanConvertCamellia())return false;
-            if (Main1 && Duel.Turn > 1 && Bot.HasInMonstersZone(CardId.Raye) &&
-                Enemy.GetMonsterCount()==0 && RayeDamage() >= Enemy.LifePoints) return false;
+            if (Main1 && Duel.Turn > 1 && StartBattle()) return false;
+            // Preserve a useful Hayate attack before conversion when Kagari
+            // cannot recover a spell that opens a new OTK route.
+            if (Main1 && Ace != null && Ace.IsCode(CardId.Hayate) && ProfitableAttack(Ace) &&
+                Bot.GetMonsterCount()==1 && !StarterInHand() &&
+                !Enemy.GetMonsters().Any(LiveDisruptor) &&
+                !Bot.Graveyard.Any(c=>c.IsCode(CardId.Engage,CardId.Linkage))) return false;
             if (Main1 && Duel.Turn > 1 && Bot.HasInMonstersZone(CardId.Roze) && LiveLinkage && Ready(CardId.Hayate))
                 return false;
             return CanConvertCamellia() || Bot.Graveyard.Any(SkySpell) || Bot.HasInMonstersZone(CardId.Token) ||
@@ -1929,7 +1943,8 @@ namespace WindBot.Game.AI.Decks
         private bool SummonHayate()
         {
             return Main1 && Duel.Turn > 1 && Quiet && Ready(CardId.Hayate) && !CanClearTyphonWithAzalea() &&
-                !Bot.HasInMonstersZone(CardId.Zero) && !(Enemy.GetMonsterCount() == 0 && Bot.HasInMonstersZone(CardId.Raye) && RayeDamage() >= Enemy.LifePoints);
+                !Bot.HasInMonstersZone(CardId.Zero) && !StartBattle() &&
+                !(Ace != null && Ace.IsCode(CardId.Hayate) && ProfitableAttack(Ace));
         }
         private bool PreferAmatsu()
         {
@@ -1982,6 +1997,14 @@ namespace WindBot.Game.AI.Decks
             var target=Enemy.GetMonsters().Where(c=>c.IsFaceup()&&LinkRemovalTarget(c))
                 .OrderByDescending(RemovalPriority).ThenByDescending(Power).FirstOrDefault();
             if(target==null&&!HasBorrowedMaterial())return false;
+            // If a second visible threat can interrupt this temporary removal,
+            // recover an actual spell before risking the last two bodies.
+            if (target!=null && Main1 && !HasBorrowedMaterial() &&
+                Enemy.GetMonsters().Any(c=>c!=target && LiveDisruptor(c)) &&
+                !SurvivalRisk() && Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell) &&
+                Bot.GetMonsters().Any(c=>IsAce(c) && !c.IsCode(CardId.Zero)) &&
+                !Bot.Hand.Any(c=>c.IsCode(CardId.Engage,CardId.Linkage,CardId.Raye,CardId.Roze)))
+            { Audit("Plan B: prefer Kagari recovery to vulnerable Zeke investment"); return false; }
             plannedZekeTarget=target;
             return true;
         }
@@ -2123,6 +2146,19 @@ namespace WindBot.Game.AI.Decks
                 Logger.DebugWriteLine("[SkyStriker2026:defend] Anchor steals attacking monster");
                 return true;
             }
+            // Negation without stealing keeps Main Monster Zones open.
+            if (Main1 && Quiet && !ImmediateRoute() && (StarterInHand() || Ace!=null))
+            {
+                var counter=Enemy.GetMonsters().Where(m=>CanAnchor(m) && SpellNegator(m) &&
+                    !AlreadyCovered(m)).OrderByDescending(RemovalPriority).FirstOrDefault();
+                if(counter!=null && !CheapSpellBait() &&
+                    (!HasLiveQuick(CardId.Droplet) || !DropletCosts().Any(c=>c.IsMonster())))
+                {
+                    pendingAnchor=counter;stealAnchor=false;
+                    Audit("Plan A: Anchor suppress visible counter; no steal");
+                    return true;
+                }
+            }
             if (Main1 && Quiet && Spells >= 3 && Enemy.GetMonsterCount() > 0 &&
                 Enemy.GetMonsters().Any(m => Threat(m) && !crownProtected.Contains(m) &&
                     (m.Attack >= 1800 || Enemy.GetMonsterCount() == 1)) && !ImmediateRoute())
@@ -2260,11 +2296,12 @@ namespace WindBot.Game.AI.Decks
         private bool CheapSpellBait()
         {
             // Only defer a breaker for a bait which a handler can actually play.
-            return Has(CardId.Upstart) && DefaultCheckWhetherBotCanDraw() ||
+            return Has(CardId.Upstart) && DefaultCheckWhetherBotCanDraw() &&
+                    (Has(CardId.Engage) || Has(CardId.Linkage) || Has(CardId.Rota)) ||
                 !normalUsed && !Has(CardId.Raye) && Has(CardId.Rota) && Has(CardId.Engage) &&
                     Bot.HasInDeck(CardId.Raye, CardId.Roze) ||
                 Open && Has(CardId.Engage) && DefaultCheckWhetherBotCanSearch() &&
-                    (Has(CardId.HornetDrones) || !normalUsed && Has(CardId.Raye));
+                    (Has(CardId.Linkage) || Has(CardId.Fallen) || Has(CardId.HornetDrones) || !normalUsed && Has(CardId.Raye));
         }
 
         private bool LiveDisruptor(ClientCard c)
@@ -2400,9 +2437,7 @@ namespace WindBot.Game.AI.Decks
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints) return false;
             if (PreferFallenRemoval()) return false;
-            if (SpellNegateCount() > 0 && !monsterLock &&
-                (CheapSpellBait() || Has(CardId.Crown) ||
-                 Has(CardId.Engage) && !normalUsed && Has(CardId.Raye) && Bot.GetMonsterCount() == 0))
+            if (SpellNegateCount() > 0 && !monsterLock && CheapSpellBait())
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Droplet: preserve breaker until spell negate is baited");
                 return false;
@@ -3014,6 +3049,7 @@ namespace WindBot.Game.AI.Decks
                 {Change(n.B,source,-1);Change(n.L,source,-1);RouteToGrave(n,source,false);}
             }
             ClientCard best=null;double bestScore=double.MinValue,baseScore=double.MinValue;
+            ClientCard lethalCandidate=null;double lethalScore=double.MinValue;bool baselineLethal=false;
             TurnForecast bestForecast=null,baseForecast=null;
             foreach(var c in offered.Where(c=>c.Controller==0 &&
                 (c.Location==CardLocation.Deck || c.Location==CardLocation.Grave))
@@ -3029,10 +3065,22 @@ namespace WindBot.Game.AI.Decks
                 var forecast=Forecast(q);
                 Audit("searchCandidate source="+source+" card="+c.Id+" loc="+c.Location+" score="+score.ToString("F1")+
                     " "+ForecastText(q)+" path="+lastRolloutPath);
-                if(c.Id==baseline.Id && c.Location==baseline.Location){baseScore=score;baseForecast=forecast;}
+                if(c.Id==baseline.Id && c.Location==baseline.Location)
+                {baseScore=score;baseForecast=forecast;baselineLethal=lastRolloutLethal;}
+                if(Main1 && lastRolloutLethal && score>lethalScore)
+                {lethalCandidate=c;lethalScore=score;}
                 if(score>bestScore){bestScore=score;best=c;bestForecast=forecast;}
             }
             InvalidateRoute();
+            // The actual legal search offer is authoritative. Prefer a newly
+            // projected lethal route over a recovery-only scalar improvement;
+            // re-evaluate from real state after the search resolves.
+            if(Main1 && lethalCandidate!=null && !baselineLethal && baseForecast!=null &&
+                (lethalCandidate.Id!=baseline.Id || lethalCandidate.Location!=baseline.Location))
+            {
+                Audit("Plan A: projected lethal search "+lethalCandidate.Id+" instead of "+baseline.Id);
+                return lethalCandidate;
+            }
             // Do not replace the established search with a speculative scalar
             // improvement. Require an independently checkable additional
             // recovery family after board loss, with no worse visible survival.

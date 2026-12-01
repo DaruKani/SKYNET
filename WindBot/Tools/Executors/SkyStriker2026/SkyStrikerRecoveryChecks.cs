@@ -1056,6 +1056,32 @@ internal static class SkyStrikerRecoveryChecks
             f.Chain(boss,0);
             return Call(f.Bot,"SpellNegator",boss);
         });
+        Check("V15 nonlethal Hayate cannot preempt Main1 setup", "OTK first; nonlethal battle is fallback", "False", () =>
+        {
+            var f=new Fixture(2,0);
+            f.Add(8491308,0,CardLocation.MonsterZone,5);
+            return Call(f.Bot,"StartBattle");
+        });
+        Check("V15 Hayate chip remains available as fallback", "Control fallback", "True", () =>
+        {
+            var f=new Fixture(2,0);
+            f.Add(8491308,0,CardLocation.MonsterZone,5);
+            return Call(f.Bot,"FallbackBattle");
+        });
+        Check("V15 immediate direct lethal takes battle priority", "Plan A", "True", () =>
+        {
+            var f=new Fixture(2,0);
+            f.Duel.Fields[1].LifePoints=1500;
+            f.Add(8491308,0,CardLocation.MonsterZone,5);
+            return Call(f.Bot,"StartBattle");
+        });
+        Check("V15 stronger blocker prevents a nonlethal ordinary attack", "Control fallback", "False", () =>
+        {
+            var f=new Fixture(2,0);
+            f.Add(90673288,0,CardLocation.MonsterZone,5);
+            f.Add(89631139,1,CardLocation.MonsterZone);
+            return Call(f.Bot,"FallbackBattle");
+        });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
             var f = Otk();
