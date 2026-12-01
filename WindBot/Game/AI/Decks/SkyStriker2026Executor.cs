@@ -45,7 +45,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v18 (guarded action planning and state-driven replanning)");
+            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v19 (engine disruption, safer breaker sequencing and legal route planning)");
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -308,6 +308,7 @@ namespace WindBot.Game.AI.Decks
         {
             public ClientCard Card;
             public int Value, Attack;
+            public bool Recurring;
             public bool Monster, Counter, MonsterCounter, SharedCounter, DestroySpell, DestroyMonster, DestroyNonTarget, BanishMonster, BounceSpell, NegateSpell, Anchor, Control, RedirectAll, RedirectMonster;
         }
         private sealed class RouteState
@@ -402,6 +403,7 @@ namespace WindBot.Game.AI.Decks
                     Value = publicCard ? Math.Max(15,RemovalPriority(c)) : 25 };
                 if (publicCard)
                 {
+                    e.Recurring = RecurringEngine(c);
                     e.Counter = SpellNegator(c) || SpecialSummonNegator(c);
                     e.SharedCounter=c.IsCode(89604813,21123811,84815190,27548199,61257789,70636044,37818794);
                     e.MonsterCounter=Threat(c) && !CounterSpentInChain(c,false) &&
@@ -529,9 +531,12 @@ namespace WindBot.Game.AI.Decks
         private IEnumerable<RouteChoice> RouteEdges(RouteState n)
         {
             bool open=RouteOpen(n);
-            if(n.Normal && n.Bodies.Count<2 && !n.Bodies.Contains(CardId.Zero))
+            if(n.Normal && (n.Bodies.Count==0 || n.Bodies.Count==1 && !RouteMainBody(n.Bodies[0]) &&
+                n.Bodies[0]!=CardId.Zero && (RouteReady(n,CardId.Zero) || RouteReady(n,CardId.Zeke) ||
+                RouteReady(n,CardId.Camellia) || RouteReady(n,CardId.Azalea)) &&
+                (!RouteHas(n,CardId.Linkage) || routeEnemies.Any(e=>e.Monster && e.Value>=65))))
             {
-                foreach(int id in new[]{CardId.Raye,CardId.Roze}) if(N(n.H,id)>0)
+                foreach(int id in new[]{CardId.Raye,CardId.Roze}) if(N(n.H,id)>0 && (id==CardId.Raye || N(n.H,CardId.Raye)==0))
                 {
                     var q=n.Copy(); q.Normal=false; Change(q.H,id,-1); q.Bodies.Add(id); q.Steps++;
                     yield return new RouteChoice{Type=ExecutorType.Summon,Id=id,Success=q,Label="normal "+id};
@@ -545,12 +550,14 @@ namespace WindBot.Game.AI.Decks
                     if(n.CanDraw && n.Spells>=3) a.Success.DrawCredit+=1;
                     yield return a;
                 }
-            if(n.CanSearch && n.Normal && RouteHas(n,CardId.Rota))
+            if(n.CanSearch && n.Normal && N(n.H,CardId.Raye)==0 && !n.Bodies.Contains(CardId.Raye) && RouteHas(n,CardId.Rota))
                 foreach(int id in new[]{CardId.Raye,CardId.Roze}.Where(x=>N(n.D,x)>0))
                 {
                     var a=SpellRoute(n,CardId.Rota); a.Search=id; RouteTake(a.Success,id,false); yield return a;
                 }
-            if(open && n.Bodies.Count<2 && !n.Bodies.Contains(CardId.Zero) && RouteHas(n,CardId.HornetDrones))
+            if(open && n.Bodies.Count<2 && !n.Bodies.Contains(CardId.Zero) && RouteHas(n,CardId.HornetDrones) &&
+                (n.Bodies.Count==0 || RouteReady(n,CardId.Zero) || RouteReady(n,CardId.Zeke) ||
+                 RouteReady(n,CardId.Camellia) || RouteReady(n,CardId.Azalea)))
             {
                 var a=SpellRoute(n,CardId.HornetDrones); a.Success.Bodies.Add(CardId.Token); yield return a;
             }
@@ -754,6 +761,9 @@ namespace WindBot.Game.AI.Decks
             {
                 var e=routeEnemies[i];
                 score-=e.Value*(RouteActive(n,i)?0.38:0.16);
+                // Negation expires before the next enemy turn. A recurring
+                // engine left in play is not equivalent to permanent removal.
+                if(e.Recurring)score-=18;
                 if((n.Protected&(1<<i))!=0)score-=3;
                 if(e.Monster && (n.Protected&(1<<i))==0)pressure+=e.Attack;
                 if(RouteActive(n,i) && e.RedirectAll)score-=20;
@@ -1311,7 +1321,8 @@ namespace WindBot.Game.AI.Decks
             if (Enemy.GetMonsterCount() > 0)
             {
                 var clear = FinishThroughBattle();
-                return clear != null && clear.Damage >= Enemy.LifePoints ||
+                return clear != null && clear.Damage >= Enemy.LifePoints &&
+                    !Enemy.GetMonsters().Any(LiveDisruptor) && !Enemy.GetSpells().Any(c=>c.IsFacedown()) ||
                     Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) && BattleReady(c) && !c.IsDisabled() && c.Attack >= Enemy.LifePoints) &&
                     !Enemy.GetMonsters().Any(LiveDisruptor);
             }
@@ -1387,7 +1398,13 @@ namespace WindBot.Game.AI.Decks
             { Trace("Plan A: develop independent route before Battle"); return false; }
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints)
-            { Trace("Plan A: battle-clear lethal " + through.Damage); return true; }
+            {
+                // An effect-dependent clear is not guaranteed against visible
+                // interaction. Let the remaining Main1 handlers prepare first.
+                if(Enemy.GetMonsters().Any(LiveDisruptor) || Enemy.GetSpells().Any(c=>c.IsFacedown()))
+                {Trace("Plan A: contested battle-clear; allow Main1 preparation");return false;}
+                Trace("Plan A: battle-clear lethal " + through.Damage); return true;
+            }
             var finish = CurrentFinish();
             if (finish != null && finish.Damage >= Enemy.LifePoints)
             { Trace("Plan A: battle lethal " + finish.Damage + " first=" + finish.Action); return true; }
@@ -2285,7 +2302,7 @@ namespace WindBot.Game.AI.Decks
             {
                 var counter=Enemy.GetMonsters().Where(m=>CanAnchor(m) && (SpellNegator(m) || SpecialSummonNegator(m)) &&
                     !AlreadyCovered(m)).OrderByDescending(RemovalPriority).FirstOrDefault();
-                if(counter!=null && !CheapSpellBait() &&
+                if(counter!=null && (!CheapSpellBait() || !SpellNegator(counter)) &&
                     (!HasLiveQuick(CardId.Droplet) || !DropletCosts().Any(cost=>cost.IsMonster())))
                 {
                     pendingAnchor=counter;stealAnchor=false;
@@ -2317,11 +2334,18 @@ namespace WindBot.Game.AI.Decks
         // Public effect categories from bundled card scripts, not opponent deck identity.
         // Classify public, script-verified effect capabilities. These are
         // card properties, never an assumption about an opponent's deck.
+        // Known public resource hubs; distinguish recurring recovery from raw ATK.
+        private bool RecurringEngine(ClientCard c)
+        {
+            return c!=null && c.Controller==1 && c.IsFaceup() && !c.IsDisabled() &&
+                (c.IsCode(87871125,26889158,87327776,56003780,20618081) && c.Location==CardLocation.MonsterZone ||
+                 c.IsCode(1295111) && c.Location==CardLocation.SpellZone && Enemy.GetMonsters().Any(m=>m.IsFaceup() && m.IsCode(87871125,14812471,41463181)));
+        }
         private bool EngineHub(ClientCard c)
         {
-            return Threat(c) && c.IsCode(63436931, 73542331, 95474755, 7511613,
+            return Threat(c) && (RecurringEngine(c) || c.IsCode(63436931, 73542331, 95474755, 7511613,
                 34909328, 9603252, 69964858, 22623509, 7656689, 84523092,
-                21522601, 62318994, 67680512, 80453041);
+                21522601, 62318994, 67680512, 80453041));
         }
 
         private bool CanAnchor(ClientCard c)
@@ -2528,6 +2552,7 @@ namespace WindBot.Game.AI.Decks
             if (DangerousAttacker(c)) return 110;
             if (PendingEnemyFieldEffect(c) && (c.IsMonster() || PersistentSpellTrap(c))) return 100;
             if (c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()) return 95;
+            if (RecurringEngine(c) && (c.IsCode(87871125,26889158,87327776) || !c.IsMonster())) return 92;
             if (c.IsMonster())
             {
                 if (c.IsFacedown()) return Main1 ? 25 : 0;
@@ -2606,7 +2631,8 @@ namespace WindBot.Game.AI.Decks
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints) return false;
             if (PreferFallenRemoval()) return false;
-            if (SpellNegateCount() > 0 && !monsterLock && CheapSpellBait())
+            if (SpellNegateCount() > 0 && !monsterLock && (CheapSpellBait() || HasLiveQuick(CardId.Crown) ||
+                HasLiveQuick(CardId.WidowAnchor) && Open && Enemy.GetMonsters().Any(CanAnchor)))
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Droplet: preserve breaker until spell negate is baited");
                 return false;
@@ -2750,6 +2776,9 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
             if (Own && Quiet && ImmediateRoute()) return false;
+            if(Own && Quiet && SpellNegateCount()>0 && (CheapSpellBait() ||
+                HasLiveQuick(CardId.Droplet) && DropletCosts().Any(cost=>cost.IsMonster())))
+            {Audit("Fallen hold: preserve removal until visible counter is addressed");return false;}
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints && Quiet) return false;
             if (!RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
