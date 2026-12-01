@@ -43,7 +43,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v11 (battle safety and proactive control)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v12 (legal offers and effect compatibility)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -443,7 +443,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard TalentStealTarget()
         {
             if (!Main1 || !Open || Enemy.GetMonsterCount() == 0) return null;
-            var candidates = Enemy.GetMonsters().Where(c => c.IsFaceup() && !crownProtected.Contains(c))
+            var candidates = Enemy.GetMonsters().Where(c => c.IsFaceup() && CompatibleRemoval(c, RemovalMethod.Control, false, false))
                 .OrderByDescending(RemovalPriority).ThenByDescending(Power).ToList();
             var target = candidates.FirstOrDefault();
             if (target == null) return null;
@@ -843,7 +843,7 @@ namespace WindBot.Game.AI.Decks
                     // Split on a blocked board only if the destruction clears a
                     // genuine obstacle or the resulting Hayate line finishes.
                     bool clear = Enemy.GetMonsters().Any(c => c.IsFaceup() &&
-                        RemovalPriority(c) >= 65 && UsefulRemoval(c, false));
+                        RemovalPriority(c) >= 65 && ZeroDestroyTarget(c));
                     bool hayateLethal = !rayeTagSpent && Ready(CardId.Hayate) && Enemy.LifePoints <= 1500;
                     if (!clear && !hayateLethal || probedSetThisTurn && Bot.LifePoints < probeLifePoints &&
                         Enemy.GetMonsters().Count(c => c.IsFacedown()) > 1 && !hayateLethal) return false;
@@ -863,9 +863,10 @@ namespace WindBot.Game.AI.Decks
             if (Threatened(Card)) return true;
             if (!Own && UnderLosingAttack(Card)) return !AlreadyCovered(Enemy.BattlingMonster);
             if (!Own && Quiet && SurvivalRisk() && !Enemy.GetMonsters().Any(SpellNegator) &&
-                Enemy.GetMonsters().Count(c => c.IsFaceup() && RemovalPriority(c) >= 65) >= 2) return true;
+                Enemy.GetMonsters().Count(c => c.IsFaceup() && RemovalPriority(c) >= 65) >= 2 &&
+                Enemy.GetMonsters().Any(c => ZeroDestroyTarget(c) && RemovalPriority(c) >= 65)) return true;
             if (!Own && Quiet && Duel.Phase == DuelPhase.End && !KnownLiveTributeNegate() &&
-                Enemy.GetMonsters().Any(c => c.IsFaceup() && Power(c) >= Card.Attack && !crownProtected.Contains(c)))
+                Enemy.GetMonsters().Any(c => c.IsFaceup() && Power(c) >= Card.Attack && ZeroDestroyTarget(c)))
                 return true;
             return false;
         }
@@ -1055,8 +1056,7 @@ namespace WindBot.Game.AI.Decks
             (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || CanConvertCamellia()); }
         private bool LinkRemovalTarget(ClientCard c)
         {
-            return c.Controller == 1 && !crownProtected.Contains(c) && !AlreadyCovered(c) &&
-                !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget() &&
+            return CompatibleRemoval(c, RemovalMethod.Banish, true, true) && !AlreadyCovered(c) &&
                 RemovalPriority(c) >= 65;
         }
 
@@ -1105,7 +1105,7 @@ namespace WindBot.Game.AI.Decks
             // Azalea destroys itself after successful removal with <=3 spells.
             // Prefer a lasting body when possible; use Zeke/Camellia in that case.
             return Spells >= 4 && Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c) &&
-                !c.IsCode(44508094, 61257789));
+                CompatibleRemoval(c, RemovalMethod.Destroy, true, true) && !c.IsCode(44508094, 61257789));
         }
         private bool SummonTyphon()
         {
@@ -1115,7 +1115,7 @@ namespace WindBot.Game.AI.Decks
             // summoning for the turn and occupies the Main Monster Zone afterward.
             // One blocker + lethal after bounce is the narrow exception.
             if (Main1 && Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
-                !Enemy.GetMonsters().Any(c => crownProtected.Contains(c))) return true;
+                Enemy.GetMonsters().Any(c => CompatibleRemoval(c, RemovalMethod.Bounce, true, false))) return true;
             bool emergency = SurvivalRisk() && Enemy.GetMonsters().Any(c => c.IsFaceup() &&
                 (c.Attack >= 3000 && LiveDisruptor(c) || BattleProtected(c))) &&
                 !Bot.GetSpells().Any(c => c.IsCode(CardId.Crown, CardId.WidowAnchor, CardId.Droplet, CardId.Fallen));
@@ -1160,7 +1160,7 @@ namespace WindBot.Game.AI.Decks
         {
             ClientCard c = EnemyChain;
             // Crown also prevents attack and destruction; never use it as a generic board breaker.
-            if (Threat(c) && c.Location == CardLocation.MonsterZone && !crownProtected.Contains(c) && !AlreadyCovered(c) &&
+            if (Threat(c) && c.Location == CardLocation.MonsterZone && CompatibleRemoval(c, RemovalMethod.Negate, false, false) && !PendingNegation(c) &&
                 (!Own || !ImmediateRoute() || Bot.GetMonsters().Any(Threatened)))
             {
                 pendingCrown = c;
@@ -1169,7 +1169,7 @@ namespace WindBot.Game.AI.Decks
             // Crown is non-targeting and blocks attacks, not merely effects.
             // Spend it when a declared attack threatens the body or survival.
             var attacker = Enemy.BattlingMonster;
-            if (DangerousAttacker(attacker))
+            if (DangerousAttacker(attacker) && CompatibleRemoval(attacker, RemovalMethod.Negate, false, false))
             {
                 pendingCrown = attacker;
                 Logger.DebugWriteLine("[SkyStriker2026:defend] Crown stops dangerous attack");
@@ -1245,8 +1245,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanAnchor(ClientCard c)
         {
-            return Threat(c) && !crownProtected.Contains(c) && !AlreadyCovered(c) &&
-                !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget();
+            return Threat(c) && CompatibleRemoval(c, RemovalMethod.Negate, false, true) && !PendingNegation(c);
         }
 
         private int EnemyAttackPressure()
@@ -1407,7 +1406,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool NeedsProactiveSuppression(ClientCard c)
         {
-            if (!Threat(c) || crownProtected.Contains(c)) return false;
+            if (!Threat(c) || !CompatibleRemoval(c, RemovalMethod.Negate, false, false)) return false;
             if (LiveDisruptor(c) || BattleProtected(c)) return true;
             int power = AvailableBattlePower();
             return power > 0 && Power(c) >= power && c.IsAttack() && c.Attack / 2 < power;
@@ -1434,7 +1433,8 @@ namespace WindBot.Game.AI.Decks
             var costs = DropletCosts();
             if (costs.Count == 0) return false;
             var active = EnemyChain;
-            bool reactive = Threat(active) && active.Location == CardLocation.MonsterZone && !AlreadyCovered(active);
+            bool reactive = Threat(active) && active.Location == CardLocation.MonsterZone &&
+                CompatibleRemoval(active, RemovalMethod.Negate, false, false) && !PendingNegation(active);
             var problems = Enemy.GetMonsters().Where(c => NeedsProactiveSuppression(c) && !AlreadyCovered(c))
                 .OrderByDescending(RemovalPriority).ToList();
             int counters = Enemy.GetMonsters().Count(c => SpellNegator(c) && c != active);
@@ -1453,7 +1453,8 @@ namespace WindBot.Game.AI.Decks
                     plannedDropletCount = Math.Min(costs.Count, Math.Max(1, problems.Count + (problems.Contains(active) ? 0 : 1)));
                 return true;
             }
-            if (DangerousAttacker(Enemy.BattlingMonster) && Threat(Enemy.BattlingMonster))
+            if (DangerousAttacker(Enemy.BattlingMonster) && Threat(Enemy.BattlingMonster) &&
+                CompatibleRemoval(Enemy.BattlingMonster, RemovalMethod.Negate, false, false))
             {
                 pendingDropletTarget = Enemy.BattlingMonster;
                 plannedDropletCount = 1;
@@ -1484,6 +1485,25 @@ namespace WindBot.Game.AI.Decks
                 c.HasType(CardType.Equip) || c.HasType(CardType.Pendulum);
         }
 
+        private bool PendingNegation(ClientCard c)
+        {
+            if (c == null) return false;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                var x = Duel.CurrentChainInfo[i];
+                if (x.ActivatePlayer != 0 || Duel.NegatedChainIndexList.Contains(i + 1) ||
+                    Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex) continue;
+                if (x.IsActivateCode(CardId.WidowAnchor) &&
+                    (c == pendingAnchor || x.Targets != null && x.Targets.Contains(c))) return true;
+                if (x.IsActivateCode(CardId.Droplet) && c == pendingDropletTarget ||
+                    x.IsActivateCode(CardId.Crown) && c == pendingCrown) return true;
+                if (x.IsActivateCode(CardId.Crossout) && pendingCrossoutLink > 0 &&
+                    pendingCrossoutLink <= Duel.CurrentChainInfo.Count &&
+                    Duel.CurrentChainInfo[pendingCrossoutLink - 1].RelatedCard == c) return true;
+            }
+            return false;
+        }
+
         private bool AlreadyCovered(ClientCard c)
         {
             if (c == null) return false;
@@ -1505,13 +1525,50 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        // The intended operation and its source matter more than threat rank.
+        // These properties come from the bundled Lua scripts, not opponent
+        // deck labels. Unknown/conditional protections are not guaranteed.
+        private enum RemovalMethod { Destroy, Bounce, Banish, Send, Negate, Control }
+
+        private bool EffectImmune(ClientCard c, bool monsterSource)
+        {
+            if (c == null || !c.IsFaceup()) return false;
+            if (crownProtected.Contains(c)) return true;
+            if (c.IsDisabled()) return false;
+            if (c.IsCode(86221741, 11738489, 54082269) ||
+                c.IsCode(42632209) && c.Sequence >= 5) return true;
+            if (monsterSource && c.HasSetcode(0x145) && Enemy.GetMonsters().Any(m =>
+                m.IsCode(51522296) && m.IsFaceup() && !m.IsDisabled())) return true;
+            return false;
+        }
+
+        private bool EffectDestructionProtected(ClientCard c)
+        {
+            return c != null && c.IsFaceup() && !c.IsDisabled() &&
+                c.IsCode(55410871, 20654247, 37818794, 94977269, 98630720);
+        }
+
+        private bool CompatibleRemoval(ClientCard c, RemovalMethod method, bool monsterSource, bool targets)
+        {
+            if (c == null || c.Controller != 1 || EffectImmune(c, monsterSource)) return false;
+            if (c.Location != CardLocation.MonsterZone && c.Location != CardLocation.SpellZone) return false;
+            if (method == RemovalMethod.Destroy && EffectDestructionProtected(c)) return false;
+            if (targets && c.IsFaceup() && (c.IsShouldNotBeTarget() ||
+                (monsterSource ? c.IsShouldNotBeMonsterTarget() : c.IsShouldNotBeSpellTrapTarget()))) return false;
+            return true;
+        }
+
+        private bool ZeroDestroyTarget(ClientCard c)
+        {
+            return CompatibleRemoval(c, RemovalMethod.Destroy, true, false) && !AlreadyCovered(c);
+        }
+
         private bool UsefulRemoval(ClientCard c, bool bounce)
         {
-            if (c == null || c.Controller != 1 || crownProtected.Contains(c) || AlreadyCovered(c)) return false;
+            if (!CompatibleRemoval(c, bounce ? RemovalMethod.Bounce : RemovalMethod.Destroy, false, !bounce) ||
+                AlreadyCovered(c)) return false;
             if (c.Location == CardLocation.MonsterZone)
-                return (c.IsFaceup() || Own && bounce) &&
-                    !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget() &&
-                    (bounce || c.IsDisabled() || !c.IsCode(37818794));
+                return c.IsFaceup() || Own && bounce;
             if (c.Location != CardLocation.SpellZone) return false;
             if (c.IsFacedown()) return Main1 && bounce;
             if (!PersistentSpellTrap(c)) return false;
@@ -1790,6 +1847,15 @@ namespace WindBot.Game.AI.Decks
                 var roze = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(CardId.Roze));
                 if (roze != null) return Pick(cards, new[] { roze }, min, max);
             }
+            if (id == CardId.Zero && hint == HintMsg.Destroy)
+            {
+                var valid = cards.Where(ZeroDestroyTarget).OrderByDescending(RemovalPriority).ThenByDescending(Power).ToList();
+                if (valid.Count >= min && valid.Count > 0) return Pick(cards, valid, min, max);
+                if (cancelable || min == 0) return new List<ClientCard>();
+                // Mandatory selection: avoid destroying our own resources if a
+                // previously compatible enemy disappeared during resolution.
+                return Pick(cards, cards.OrderByDescending(c => c.Controller == 1).ThenBy(CostValue), min, max);
+            }
             if (id == CardId.Zero && cards.All(c => c.IsCode(CardId.Raye, CardId.Roze) &&
                 (c.Location == CardLocation.Deck || c.Location == CardLocation.Grave)))
             {
@@ -1890,8 +1956,16 @@ namespace WindBot.Game.AI.Decks
                 // A mandatory prompt cannot be cancelled. Prefer an enemy if offered.
                 return Pick(cards, cards.OrderByDescending(c => c.Controller == 1).ThenBy(CostValue), min, max);
             }
+            if (id == CardId.Typhon && hint == HintMsg.ReturnToHand)
+                return Pick(cards, cards.OrderByDescending(c =>
+                    CompatibleRemoval(c, RemovalMethod.Bounce, true, false)).ThenByDescending(RemovalPriority)
+                    .ThenByDescending(c => c.Controller == 1), min, max);
+            if ((id == CardId.Azalea || id == CardId.Amatsu) && hint == HintMsg.Destroy && cards.Any(c => c.Controller == 1))
+                return Pick(cards, cards.OrderByDescending(c => CompatibleRemoval(c, RemovalMethod.Destroy, true, true))
+                    .ThenByDescending(RemovalPriority).ThenByDescending(c => c.Controller == 1), min, max);
             if (id == CardId.Talent && cards.All(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone))
-                return Pick(cards, cards.OrderByDescending(RemovalPriority).ThenByDescending(Power), min, max);
+                return Pick(cards, cards.OrderByDescending(c => CompatibleRemoval(c, RemovalMethod.Control, false, false))
+                    .ThenByDescending(RemovalPriority).ThenByDescending(Power), min, max);
             if (id == CardId.Zero || id == CardId.Fallen || id == CardId.Ecclesia || id == CardId.Amatsu ||
                 id == CardId.Azalea || id == CardId.Zeke || id == CardId.WidowAnchor ||
                 id == CardId.Roze || id == CardId.Typhon || id == CardId.Lemnisgate || id == CardId.Talent)
@@ -1949,7 +2023,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (desc == StringId(CardId.Zero, 2))
                 return plannedClearRoze && Bot.HasInMonstersZone(CardId.Roze) ||
-                    BestEnemy(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
+                    Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(ZeroDestroyTarget);
             if (desc == StringId(CardId.Lemnisgate, 1))
             {
                 bool bounce = RemovalTargets(true).Any(WorthLemnisgateBounce) || Bot.GetSpells().Any(RescueBackrow);
@@ -2045,13 +2119,26 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
-        public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
+        private ClientCard SelectSafeBattleTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
-            ClientCard target = defenders.Where(c => SafeBattleRemoval(c, attacker.Attack))
+            if (attacker == null) return null;
+            return defenders.Where(c => SafeBattleRemoval(c, attacker.Attack))
                 .OrderByDescending(c => c.IsAttack() && attacker.Attack - Power(c) >= Enemy.LifePoints)
                 .ThenByDescending(c => EngineHub(c) || SpellNegator(c))
                 .ThenByDescending(RemovalPriority)
                 .ThenBy(c => c.IsAttack() ? 0 : 1).ThenBy(Power).FirstOrDefault();
+        }
+
+        public override ClientCard OnSelectLegalAttackTarget(ClientCard attacker, IList<ClientCard> legalTargets)
+        {
+            // Replan using ONLY the offered defenders; never force an unsafe
+            // replacement just to avoid cancelling the original attack.
+            return SelectSafeBattleTarget(attacker, legalTargets);
+        }
+
+        public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
+        {
+            ClientCard target = SelectSafeBattleTarget(attacker, defenders);
             if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack &&
                 (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1)) return AI.Attack(attacker, null);
             if (target != null) return AI.Attack(attacker, target);
