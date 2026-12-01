@@ -350,7 +350,9 @@ namespace WindBot.Game.AI.Decks
                 {
                     e.Counter = SpellNegator(c);
                     e.SharedCounter=c.IsCode(89604813,21123811,84815190,27548199,61257789,70636044,37818794);
-                    e.MonsterCounter=Threat(c) && (e.SharedCounter && e.Counter || c.IsCode(12381100,50954680,80453041) && !monsterCounterUsed.Contains(c));
+                    e.MonsterCounter=Threat(c) && !CounterSpentInChain(c,false) &&
+                        (e.SharedCounter && e.Counter || c.IsCode(12381100,50954680,80453041) &&
+                        !monsterCounterUsed.Contains(c) && !(c.IsCode(12381100)&&magiaMonsterUsed));
                     e.DestroySpell = CompatibleRemoval(c,RemovalMethod.Destroy,false,true) && UsefulRemoval(c,false);
                     e.DestroyMonster = CompatibleRemoval(c,RemovalMethod.Destroy,true,true);
                     e.DestroyNonTarget = ZeroDestroyTarget(c);
@@ -919,6 +921,7 @@ namespace WindBot.Game.AI.Decks
         private void InvalidateRoute() { routeCache=null; }
         private bool visionUsed, desiresUsed, routeCrownUsed, routeDropletUsed;
         private readonly HashSet<ClientCard> monsterCounterUsed=new HashSet<ClientCard>();
+        private bool magiaSpellUsed, magiaMonsterUsed;
         private ClientCard plannedZekeTarget;
 
         private bool Own { get { return Duel.Player == 0; } }
@@ -988,7 +991,7 @@ namespace WindBot.Game.AI.Decks
             pendingCrossoutLink = 0;
             rayeReviveSpent = fallenSpent = normalUsed = rozeHandSpent = false;
             spellNegateUsed.Clear();
-            monsterCounterUsed.Clear();
+            monsterCounterUsed.Clear(); magiaSpellUsed=magiaMonsterUsed=false;
             plannedDropletCount = 0;
             probedSetThisTurn = false;
             probeLifePoints = observedSetDefense = 0;
@@ -1045,19 +1048,9 @@ namespace WindBot.Game.AI.Decks
             if(player==0 && pendingDecision!=null && pendingDecision.CardId==card.Id)
             {chainAudit[index]=pendingDecision;pendingDecision=null;}
             Audit("chainAdd index="+index+" player="+player+" card="+card.Id+" location="+Duel.LastChainLocation);
-            if (player == 1)
-            {
-                // Public chain evidence: selected negate effects responding to our Spell.
-                var previous = Duel.CurrentChainInfo.LastOrDefault();
-                if (previous != null && previous.ActivatePlayer == 0 && previous.RelatedCard != null &&
-                    (card.IsCode(89604813, 27548199, 84815190, 37818794, 70636044) ||
-                    previous.RelatedCard.IsSpell() && card.IsCode(12381100, 63767246)))
-                {
-                    spellNegateUsed.Add(card);
-                    if (card.IsCode(84815190)) baronneUsed.Add(card);
-                }
-                return;
-            }
+            // The new ChainInfo is not appended yet. Do not infer a negate
+            // from a card name alone; inspect the actual description below.
+            if(player==1)return;
             if (card.IsCode(CardId.Vision) && Duel.LastChainLocation!=CardLocation.Grave) visionUsed=true;
             if (card.IsCode(CardId.PotOfDesires)) desiresUsed=true;
             if (card.IsCode(CardId.Crown)) routeCrownUsed=true;
@@ -1094,12 +1087,22 @@ namespace WindBot.Game.AI.Decks
             for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
             {
                 var x=Duel.CurrentChainInfo[i];var previous=Duel.CurrentChainInfo[i-1];
-                if(x.ActivatePlayer==1 && previous.ActivatePlayer==0 &&
-                    (previous.ActivateType & (int)CardType.Monster)!=0 &&
-                    (x.IsActivateCode(12381100) && x.ActivateDescription==StringId(12381100,1) ||
-                     x.IsActivateCode(50954680) && x.ActivateDescription==StringId(50954680,0) ||
-                     x.IsActivateCode(80453041) && x.ActivateDescription==StringId(80453041,0)))
+                if(x.ActivatePlayer!=1 || previous.ActivatePlayer!=0 || x.RelatedCard==null)continue;
+                if(!IsCounterDescription(x))continue;
+                bool spell=(previous.ActivateType&(int)CardType.Spell)!=0;
+                bool monster=(previous.ActivateType&(int)CardType.Monster)!=0;
+                if(x.IsActivateCode(12381100))
+                { if(spell)magiaSpellUsed=true;if(monster)magiaMonsterUsed=true; }
+                else if(x.IsActivateCode(50954680,80453041))
+                {if(monster)monsterCounterUsed.Add(x.RelatedCard);}
+                else if(x.IsActivateCode(63767246))
+                {if(spell)spellNegateUsed.Add(x.RelatedCard);}
+                else
+                {
+                    spellNegateUsed.Add(x.RelatedCard);
                     monsterCounterUsed.Add(x.RelatedCard);
+                    if(x.IsActivateCode(84815190))baronneUsed.Add(x.RelatedCard);
+                }
             }
             InvalidateRoute();
             chainAudit.Clear();pendingDecision=null;rejectedOffers.Clear();
@@ -2064,7 +2067,8 @@ namespace WindBot.Game.AI.Decks
             // Crown also prevents attack and destruction; never use it as a generic board breaker.
             if (Threat(c) && c.Location == CardLocation.MonsterZone && CompatibleRemoval(c, RemovalMethod.Negate, false, false) && !PendingNegation(c) &&
                 (!Own || !ImmediateRoute() || Bot.GetMonsters().Any(Threatened) ||
-                    Duel.CurrentChainInfo.Any(x=>x.ActivatePlayer==0) && LiveDisruptor(c)))
+                    Duel.CurrentChainInfo.Any(x=>x.ActivatePlayer==0) &&
+                    (LiveDisruptor(c) || IsCounterDescription(Duel.CurrentChainInfo.LastOrDefault()))))
             {
                 pendingCrown = c;
                 return true;
@@ -2179,11 +2183,32 @@ namespace WindBot.Game.AI.Decks
                 c.GetAttackPower() >= Power(Bot.BattlingMonster) || SurvivalRisk());
         }
 
+        private bool IsCounterDescription(ChainInfo x)
+        {
+            return x!=null && (x.IsActivateCode(89604813,12381100,27548199,37818794,84815190,70636044) &&
+                x.ActivateDescription==StringId(x.ActivateId,1) ||
+                x.IsActivateCode(63767246,50954680,80453041) && x.ActivateDescription==StringId(x.ActivateId,0));
+        }
+        private bool CounterSpentInChain(ClientCard c,bool spell)
+        {
+            if(c==null)return false;
+            for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
+            {
+                var x=Duel.CurrentChainInfo[i];var prev=Duel.CurrentChainInfo[i-1];
+                if(x.ActivatePlayer!=1 || prev.ActivatePlayer!=0 || !IsCounterDescription(x))continue;
+                if(x.IsActivateCode(12381100) && c.IsCode(12381100))
+                {if((prev.ActivateType&(int)(spell?CardType.Spell:CardType.Monster))!=0)return true;continue;}
+                if(x.RelatedCard!=c)continue;
+                if(spell && x.IsActivateCode(50954680,80453041) || !spell && x.IsActivateCode(63767246))continue;
+                return true;
+            }
+            return false;
+        }
         private bool SpellNegator(ClientCard c)
         {
             return Threat(c) && !crownProtected.Contains(c) && !spellNegateUsed.Contains(c) &&
-                !baronneUsed.Contains(c) && c.IsCode(89604813, 12381100, 21123811, 84815190,
-                    27548199, 63767246, 61257789, 33198837, 99916754, 70636044, 37818794);
+                !baronneUsed.Contains(c) && !(c.IsCode(12381100)&&magiaSpellUsed) && !CounterSpentInChain(c,true) &&
+                c.IsCode(89604813,12381100,21123811,84815190,27548199,63767246,61257789,33198837,99916754,70636044,37818794);
         }
 
         private int SpellNegateCount()
