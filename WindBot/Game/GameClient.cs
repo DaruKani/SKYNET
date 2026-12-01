@@ -85,6 +85,8 @@ namespace WindBot.Game
             GameClient client = null;
             try
             {
+                Logger.BeginMatch(info.ArenaLogDirectory,
+                    "Bot=" + info.Name + ", Deck=" + info.Deck + ", Room=" + info.HostInfo);
                 client = new GameClient(info);
                 Logger.SetContext(client.GetLogContext);
                 client.Start();
@@ -124,8 +126,15 @@ namespace WindBot.Game
                 }
                 finally
                 {
-                    client?.CloseTrace();
-                    Logger.ClearContext();
+                    try
+                    {
+                        client?.CloseTrace();
+                    }
+                    finally
+                    {
+                        Logger.EndMatch();
+                        Logger.ClearContext();
+                    }
                 }
             }
         }

@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Web;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using WindBot.Game;
 using WindBot.Game.AI;
 using YGOSharp.OCGWrapper;
@@ -190,6 +191,16 @@ namespace WindBot
                         || dialog.IndexOfAny(new[] { '/', '\\', ':' }) >= 0)
                         throw new ArgumentException("A dialog name is required.");
                     Info.Dialog = dialog;
+                }
+                string arenaLog = queryParams.Get("arenalog");
+                string arenaLogRoot = Config.GetString("ArenaLogRoot");
+                if (!string.IsNullOrEmpty(arenaLog) && !string.IsNullOrEmpty(arenaLogRoot))
+                {
+                    if (!IPAddress.IsLoopback(((IPEndPoint)client.Client.RemoteEndPoint).Address) ||
+                        !Regex.IsMatch(arenaLog,
+                            @"\Arun-[A-Za-z0-9_-]{1,80}/vs-[A-Za-z0-9_-]{1,100}/room-[MT]#[0-9]{9}/seat-[1-4]-[A-Za-z0-9_-]{1,24}\z"))
+                        throw new ArgumentException("Invalid Arena log directory.");
+                    Info.ArenaLogDirectory = Path.Combine(arenaLogRoot, arenaLog);
                 }
                 string traceData = queryParams.Get("tracedata");
                 if (traceData != null)
