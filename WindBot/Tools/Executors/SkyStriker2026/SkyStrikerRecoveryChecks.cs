@@ -755,6 +755,7 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(12381100, 1, CardLocation.MonsterZone, 1);
             f.Chain(f.Add(63166095, 0, CardLocation.SpellZone), 0);
             f.Bot.OnChaining(1, number38);
+            f.Chain(number38,0); // actual server description arrives after callback
             return Call(f.Bot, "SpellNegateCount");
         });
         Check("Zero does not split for nonlethal direct damage", "Arena Blue-Eyes M#498986087 duel 2", "False", () =>
@@ -934,7 +935,9 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(63288573,0,CardLocation.Extra);
             f.Add(90673288,0,CardLocation.Extra);
             f.Bot.SetCard(ExecutorType.Summon,raye,-1);
-            return Call(f.Bot,"ExecuteMainRoute",0);
+            var routes=(System.Collections.IEnumerable)Call(f.Bot,"MainRoutes");
+            bool normal=routes.Cast<object>().Any(x=> (int)x.GetType().GetField("Id",Flags).GetValue(x)==26077387);
+            return normal && (bool)Call(f.Bot,"NormalAce");
         });
         Check("Never plan Linkage into link-summon-only monsters", "Lua c75147529, c98462037, c63013339", "True", () =>
         {
@@ -977,6 +980,81 @@ internal static class SkyStrikerRecoveryChecks
             Call(f.Bot,"MainRoutes");
             f.Bot.OnMove(raye,0,(int)CardLocation.Hand,0,(int)CardLocation.MonsterZone);
             return typeof(SkyStriker2026Executor).GetField("routeCache",Flags).GetValue(f.Bot)==null;
+        });
+        Check("No generic activation or summon pass bypasses a card handler", "V13 regression: predicted Zeke removal without actual trigger", "True", () =>
+        {
+            var f=new Fixture(1,0);
+            return !f.Bot.Executors.Any(e=>e.CardId==-1 &&
+                (e.Type==ExecutorType.Activate || e.Type==ExecutorType.Summon || e.Type==ExecutorType.SpSummon));
+        });
+        Check("Zeke retains the compatible target justified before spending materials", "V13 M#463318108 duel 1", "True", () =>
+        {
+            var f=new Fixture(2,0);
+            var zeke=f.Add(75147529,0,CardLocation.Extra);
+            f.Add(63288573,0,CardLocation.MonsterZone,5);
+            f.Add(26077387,0,CardLocation.MonsterZone,0);
+            var enemy=f.Add(89631139,1,CardLocation.MonsterZone);
+            f.Bot.SetCard(ExecutorType.SpSummon,zeke,-1);
+            if(!(bool)Call(f.Bot,"SummonZeke"))return false;
+            var intended=typeof(SkyStriker2026Executor).GetField("plannedZekeTarget",Flags).GetValue(f.Bot);
+            if(intended!=enemy)return false;
+            f.Duel.Fields[0].MonsterZone[0]=null;
+            f.Duel.Fields[0].MonsterZone[5]=null;
+            var onField=f.Add(75147529,0,CardLocation.MonsterZone,5);
+            if(!f.Handler("Zeke",onField,0))return false;
+            f.Chain(onField,0);
+            return f.Bot.OnSelectCard(new List<ClientCard>{enemy},1,1,HintMsg.Remove,false).Single()==enemy;
+        });
+        Check("Do not spend Kagari with no recoverable spell before Shizuku", "Resource economy; turn one", "False", () =>
+        {
+            var f=new Fixture(1,0);
+            f.Add(26077387,0,CardLocation.MonsterZone);
+            f.Add(90673288,0,CardLocation.Extra);
+            return f.Handler("SummonKagari",f.Add(63288573,0,CardLocation.Extra));
+        });
+        Check("Temporary removal returns to future pressure", "Zeke Lua c75147529 returns at opposing end phase", "True", () =>
+        {
+            var f=new Fixture(2,0);
+            f.Add(89631139,1,CardLocation.MonsterZone);
+            var state=Call(f.Bot,"RouteSnapshot");
+            state.GetType().GetField("Removed",Flags).SetValue(state,1);
+            state.GetType().GetField("Temporary",Flags).SetValue(state,1);
+            var forecast=Call(f.Bot,"Forecast",state);
+            return (int)forecast.GetType().GetField("CurrentPressure",Flags).GetValue(forecast)==0 &&
+                (int)forecast.GetType().GetField("EndPhasePressure",Flags).GetValue(forecast)==3000;
+        });
+        Check("Droplet defense halves pressure rather than removing all damage", "Lua c24299458", "False", () =>
+        {
+            var f=new Fixture(2,0);
+            f.Duel.Fields[0].LifePoints=1000;
+            f.Add(37818794,1,CardLocation.MonsterZone);
+            f.Add(24299458,0,CardLocation.Hand);
+            f.Add(70368879,0,CardLocation.Hand);
+            var state=Call(f.Bot,"RouteSnapshot");
+            var forecast=Call(f.Bot,"Forecast",state);
+            return forecast.GetType().GetField("CanSurviveVisible",Flags).GetValue(forecast);
+        });
+        Check("Open board search remains with existing exact battle policy", "Protect established OTK paths", "True", () =>
+        {
+            var f=Otk();
+            var c=f.Add(9726840,0,CardLocation.Deck);
+            return Call(f.Bot,"VerifiedSearch",new List<ClientCard>{c},63166095,c)==null;
+        });
+        Check("Magia monster negate does not consume the spell allowance", "Lua c12381100 distinct flags", "True", () =>
+        {
+            var f=Otk();
+            var magia=f.Add(12381100,1,CardLocation.MonsterZone);
+            f.Chain(f.Add(26077387,0,CardLocation.MonsterZone),0);
+            f.Chain(magia,1);
+            return Call(f.Bot,"SpellNegator",magia);
+        });
+        Check("Unrecognized boss effect description does not consume the negate allowance", "Only observed counter descriptions", "True", () =>
+        {
+            var f=Otk();
+            var boss=f.Add(84815190,1,CardLocation.MonsterZone);
+            f.Chain(f.Add(63166095,0,CardLocation.SpellZone),0);
+            f.Chain(boss,0);
+            return Call(f.Bot,"SpellNegator",boss);
         });
         Check("No battle on turn one", "Game rules", "False", () =>
         {
