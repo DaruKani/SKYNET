@@ -4,6 +4,7 @@ namespace WindBot
 {
     public class WindBotInfo
     {
+        public string ArenaLogDirectory { get; set; }
         public string Name { get; set; }
         public string Deck { get; set; }
         public string DeckFile { get; set; }

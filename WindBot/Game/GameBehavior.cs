@@ -422,6 +422,7 @@ namespace WindBot.Game
 
         private void OnStart(BinaryReader packet)
         {
+            Logger.BeginDuel();
             int type = packet.ReadByte();
             _duel.IsFirst = (type & 0xF) == 0;
             // The server may reorder player types for turn order, while room names remain in lobby slots.
@@ -495,6 +496,7 @@ namespace WindBot.Game
             }
             string textResult = (result == 2 ? "Draw" : result == 0 ? "Win" : "Lose");
             Logger.DebugWriteLine("Duel finished against " + otherName + ", result: " + textResult);
+            Logger.EndDuel();
         }
 
         private void OnDraw(BinaryReader packet)

@@ -8,6 +8,8 @@ const test = require('node:test');
 const {
     ArenaService,
     getRoomLaunchRate,
+    arenaLogDirectory,
+    arenaRunLogName,
     SCORE_POLL_MS,
 } = require('../server/arena-service');
 const { createDefaultArenaSettings } = require('../server/arena-settings');
@@ -1802,4 +1804,27 @@ test('manual stop queries scores once more after the regular poller exits', asyn
     assert.deepEqual(statuses.map((entry) => entry[1]), ['stopping', 'stopped']);
     assert.deepEqual(events.map((entry) => entry[2]), ['stopping']);
     assert.equal(service.contexts.size, 0);
+});
+
+test('Arena log paths isolate rooms and seats, sanitize names and reject unsafe room names', () => {
+    const players = [{ deck: 'Toon', slot: 1 }, { deck: '../Blue:Eyes', slot: 2 }];
+    const first = arenaLogDirectory('run/id', players, 'M#123456789', 0);
+    const second = arenaLogDirectory('run/id', players, 'M#123456789', 1);
+    assert.equal(first, 'run-run_id/vs-Toon-___Blue_Eyes/room-M#123456789/seat-1-Toon');
+    assert.notEqual(first, second);
+    assert.notEqual(first, arenaLogDirectory('run/id', players, 'M#123456790', 0));
+    assert.throws(() => arenaLogDirectory('run/id', players, '../outside', 0), /Invalid Arena log/);
+    assert.throws(() => arenaLogDirectory('run/id', players, 'M#123456789', 2), /Invalid Arena log/);
+});
+
+test('Arena run folders use a stable local timestamp, experiment name and run ID prefix', () => {
+    const date = new Date(2026, 10, 29, 21, 9, 0);
+    const id = 'defc302d-b928-496e-8e8c-71367fb20000';
+    const name = arenaRunLogName(id, 'challenge', 'Toon', date);
+    assert.equal(name, '20261129-210900-Challenge-Toon-defc302db928');
+    assert.equal(arenaRunLogName(id, 'ranking', null, date), '20261129-210900-Ranking-defc302db928');
+    assert.notEqual(name, arenaRunLogName('abc12345-1234-496e-8e8c-71367fb20000', 'challenge', 'Toon', date));
+    const safeName = arenaRunLogName(id, 'challenge', '../' + 'A'.repeat(100), date);
+    assert.match(safeName, /^[A-Za-z0-9_-]{1,80}$/);
+    assert.equal(arenaLogDirectory(name, [{ deck: 'Toon', slot: 1 }], 'M#123456789', 0).split('/')[0], 'run-' + name);
 });

@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using System.Net;
 using System.Web;
+using System.Text.RegularExpressions;
 using System.Diagnostics;
 using WindBot.Game;
 using WindBot.Game.AI;
@@ -112,6 +113,20 @@ namespace WindBot
                     string dialog = queryParams.Get("dialog");
                     if (dialog != null)
                         Info.Dialog = dialog;
+                    string arenaLog = queryParams.Get("arenalog");
+                    string arenaLogRoot = Config.GetString("ArenaLogRoot");
+                    if (!string.IsNullOrEmpty(arenaLog) && !string.IsNullOrEmpty(arenaLogRoot))
+                    {
+                        if (!IPAddress.IsLoopback(ctx.Request.RemoteEndPoint.Address) ||
+                            !Regex.IsMatch(arenaLog,
+                                @"\Arun-[A-Za-z0-9_-]{1,80}/vs-[A-Za-z0-9_-]{1,100}/room-[MT]#[0-9]{9}/seat-[1-4]-[A-Za-z0-9_-]{1,24}\z"))
+                        {
+                            ctx.Response.StatusCode = 400;
+                            ctx.Response.Close();
+                            continue;
+                        }
+                        Info.ArenaLogDirectory = Path.Combine(arenaLogRoot, arenaLog);
+                    }
                     string version = queryParams.Get("version");
                     if (version != null)
                         Info.Version = Int16.Parse(version);
@@ -173,6 +188,8 @@ namespace WindBot
             try
             {
                 WindBotInfo Info = (WindBotInfo)o;
+                Logger.BeginMatch(Info.ArenaLogDirectory,
+                    "Bot=" + Info.Name + ", Deck=" + Info.Deck + ", Room=" + Info.HostInfo);
                 client = new GameClient(Info);
                 Logger.SetContext(client.GetLogContext);
                 client.Start();
@@ -205,6 +222,7 @@ namespace WindBot
             }
             finally
             {
+                Logger.EndMatch();
                 Logger.ClearContext();
             }
         }

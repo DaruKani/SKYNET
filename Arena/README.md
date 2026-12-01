@@ -295,3 +295,29 @@ Tests use owned process fixtures and mocked SRVPro responses. They do not restar
 a real duel server. Native SKYNET launch tests use Node as a harmless executable
 fixture; actual binary/protocol completion is checked separately by the parent
 project's native-duel tool.
+
+## Persistent local WindBot duel logs
+
+The central Arena sends the log root and per-room/per-seat relative paths to
+Local WindBot runtimes. After pulling main, close and restart the central
+Arena dashboard. Set Settings > Agents > Current > Runtime Directory to the
+desired worktree's built runtime. There is no need to launch Arena in that
+worktree.
+
+Rebuild each runtime that lacks persistent logging support (Debug or Release).
+Older executables ignore these optional parameters and do not create files.
+Remote agents and native SKYNET agents are unchanged.
+
+Logs are written under the central Arena's own directory:
+
+```text
+Arena/Logs/run-<timestamp>-<mode>-<deck>-<id>/vs-<decks>/room-M#<number>/seat-<n>-<deck>/
+  Match.log
+  Duel-0001.log
+  Duel-0002.log
+```
+
+Match logs include lobby and sideboarding; duel logs cover individual games.
+Logs are UTF-8, isolated per seat and persist after restart. Existing logs are
+never overwritten; delete old runs manually. Check one Match.log for the
+expected executor version before starting a long challenge.
