@@ -65,6 +65,21 @@ These fixtures are not native duel tests. The original experimental branch
 was tested in Arena; the isolated integration into current main requires
 a fresh build and regression/duel validation.
 
+### Optional Extra Deck rescue coverage (development branch)
+
+The rescue handlers are appended after the original Toon handlers. They
+only consider an engine-offered summon on a later turn, with no active
+Toon World, no committed burn route, no protected engine monsters or
+starter in hand, and two expendable bodies (or a lone rescue Xyz for Zeus).
+Tornado Dragon, Exciton Knight, S:P Little Knight (temporary banish only)
+and Zeus (field wipe only) have conservative fallback decisions.
+Do not force archetype-locked Xyz summons: Exosister Karmael and Ophion
+require their own archetype materials, though Ophion can be reached via
+Four Heavenly Dragons. Dark Rebellion, Dharc, I:P, and optional effects
+such as Zeus's overlay refill remain unimplemented in this pass.
+The Bifrost cost route and original planner have not been changed.
+These fixtures and native duels must be run before merging this branch.
+
 ## Duel traces
 
 To inspect a decision, start a compatible room. From the workspace root, set an absolute trace directory and database path **before** entering the runtime directory. The native client loads its deck and dialogs from the working directory.

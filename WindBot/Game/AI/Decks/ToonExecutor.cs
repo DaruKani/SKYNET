@@ -602,6 +602,140 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Imperm, DefaultSpellSet);
             AddExecutor(ExecutorType.MonsterSet, CardId.Eyes, () => OwnMain() && Bot.GetMonsterCount() == 0);
             AddExecutor(ExecutorType.Repos, () => Duel.Turn > 1 && DefaultMonsterRepos());
+
+            // Rescue only: all existing handlers retain their original priority.
+            AddExecutor(ExecutorType.SpSummon, 46772449, RescueExcitonSummon);
+            AddExecutor(ExecutorType.SpSummon, 6983839, RescueTornadoSummon);
+            AddExecutor(ExecutorType.SpSummon, 29301450, RescueLittleKnightSummon);
+            AddExecutor(ExecutorType.SpSummon, 90448279, RescueZeusSummon);
+            AddExecutor(ExecutorType.Activate, 46772449, RescueExcitonEffect);
+            AddExecutor(ExecutorType.Activate, 6983839, RescueTornadoEffect);
+            AddExecutor(ExecutorType.Activate, 29301450, RescueLittleKnightEffect);
+            AddExecutor(ExecutorType.Activate, 90448279, RescueZeusEffect);
+        }
+
+        // Deliberately conservative: do not turn an intact Toon board or a
+        // recoverable opening into a generic Extra Deck line. No planner calls
+        // here, because Ftk() also updates the original route state.
+        private bool RescueResourcesExhausted()
+        {
+            return !_ftk && !WorldUp() && !Live(CardId.Warlock) &&
+                !Bot.Hand.Any(c => c.IsCode(CardId.Blue, CardId.Magician, CardId.Warlock,
+                    CardId.Cannon, CardId.Rabbit, CardId.Cat, CardId.Box, CardId.Eyes,
+                    CardId.World, CardId.Table, CardId.Bookmark, CardId.Bifrost,
+                    CardId.Terraforming, CardId.OneForOne, CardId.Mind)) &&
+                !HasMonster(CardId.Cat) && !HasMonster(CardId.Magician) &&
+                !HasMonster(CardId.Destruction) && !HasMonster(CardId.Blue) &&
+                !HasMonster(CardId.Ultimate) && !HasMonster(CardId.Cannon) &&
+                !HasMonster(CardId.Warlock);
+        }
+
+        private bool RescueWindow()
+        {
+            return OwnMain() && Duel.Turn > 1 && Duel.CurrentChain.Count == 0 &&
+                RescueResourcesExhausted() && DirectDamage() < Enemy.LifePoints;
+        }
+
+        private bool RescueMaterial(ClientCard c)
+        {
+            if (c.Controller != 0 || !c.IsFaceup() || !c.HasType(CardType.Effect))
+                return false;
+            if (c.IsCode(CardId.Rabbit))
+                return DeckCount(CardId.World) == 0 && GraveCount(CardId.World) == 0;
+            if (c.IsCode(CardId.Box))
+                return Enemy.Graveyard.Count == 0 && GraveCount(CardId.World) == 0 &&
+                    GraveCount(CardId.Table) == 0;
+            return c.IsCode(CardId.Ash, CardId.Ogre, CardId.Fuwalos, CardId.Maxx, CardId.Droll);
+        }
+
+        private bool RescuePair(bool rankFour)
+        {
+            var bodies = Bot.GetMonsters();
+            return bodies.Count == 2 && bodies.All(c => RescueMaterial(c) &&
+                (!rankFour || c.Level == 4 && !c.IsExtraCard()));
+        }
+
+        private int EnemyFieldCount()
+        {
+            return Enemy.GetMonsterCount() + Enemy.GetSpellCount();
+        }
+
+        private bool RescueExcitonSummon()
+        {
+            return RescueWindow() && RescuePair(true) && Bot.GetSpellCount() == 0 &&
+                EnemyFieldCount() >= 3 &&
+                EnemyFieldCount() + Enemy.Hand.Count > 1 + Bot.Hand.Count &&
+                AcceptSummon(46772449);
+        }
+
+        private bool RescueTornadoSummon()
+        {
+            return RescueWindow() && RescuePair(true) &&
+                Enemy.GetSpells().Any(c => !c.IsShouldNotBeTarget()) &&
+                AcceptSummon(6983839);
+        }
+
+        private bool RescueLittleKnightSummon()
+        {
+            return RescueWindow() && RescuePair(false) &&
+                Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsShouldNotBeTarget() &&
+                    c.Attack > Bot.GetMonsters().Max(m => m.Attack)) &&
+                AcceptSummon(29301450);
+        }
+
+        private bool RescueZeusSummon()
+        {
+            var bodies = Bot.GetMonsters();
+            return RescueWindow() && Duel.Phase == DuelPhase.Main2 &&
+                Bot.GetSpellCount() == 0 && EnemyFieldCount() >= 2 && bodies.Count == 1 &&
+                bodies[0].IsFaceup() && bodies[0].IsCode(6983839, 46772449) &&
+                bodies[0].Overlays.Count >= 1 && AcceptSummon(90448279);
+        }
+
+        private bool RescueExcitonEffect()
+        {
+            // The engine supplies the phase/card-count legality. Exciton also
+            // prevents opponent damage for the rest of this turn.
+            return Card.Location == CardLocation.MonsterZone && Usable() &&
+                RescueResourcesExhausted() && Bot.GetMonsterCount() == 1 &&
+                Bot.GetSpellCount() == 0 && EnemyFieldCount() >= 2 &&
+                Card.Overlays.Count >= 1 &&
+                (!OwnMain() || DirectDamage() < Enemy.LifePoints) &&
+                Accept(46772449);
+        }
+
+        private bool RescueTornadoEffect()
+        {
+            if (Card.Location != CardLocation.MonsterZone || !Usable() ||
+                Card.Overlays.Count < 1) return false;
+            // On the opponent's turn prioritize persistent cards, not a Normal
+            // Spell which will normally resolve even if destroyed in chain.
+            return Enemy.GetSpells().Any(c => !c.IsShouldNotBeTarget() &&
+                (OwnMain() || c.IsFaceup() &&
+                    (c.HasType(CardType.Continuous) || c.HasType(CardType.Field) ||
+                     c.HasType(CardType.Equip)))) && Accept(6983839);
+        }
+
+        private bool _rescueSpOwnPicked;
+
+        private bool RescueLittleKnightEffect()
+        {
+            if (Card.Location != CardLocation.MonsterZone || !Usable() ||
+                ActivateDescription != Util.GetStringId(29301450, 1) ||
+                Duel.LastChainPlayer != 1 || !RescueResourcesExhausted() ||
+                !Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsShouldNotBeTarget()))
+                return false;
+            _rescueSpOwnPicked = false;
+            return Accept(29301450);
+        }
+
+        private bool RescueZeusEffect()
+        {
+            return ActivateDescription == Util.GetStringId(90448279, 1) &&
+                Card.Location == CardLocation.MonsterZone && Usable() &&
+                Card.Overlays.Count >= 2 && RescueResourcesExhausted() &&
+                Bot.GetMonsterCount() == 1 && Bot.GetSpellCount() == 0 &&
+                EnemyFieldCount() >= 2 && Accept(90448279);
         }
 
         public override bool OnSelectHand() { return true; }
@@ -1741,6 +1875,48 @@ namespace WindBot.Game.AI.Decks
             }
 
             int source = PromptSource();
+            // Only new rescue summon/effect contexts enter this block.
+            if (Duel.CurrentChain.Count == 0 &&
+                (hint == HintMsg.XyzMaterial || hint == HintMsg.LinkMaterial || hint == HintMsg.Select) &&
+                (_summonSource == 46772449 || _summonSource == 6983839 ||
+                 _summonSource == 29301450 || _summonSource == 90448279) &&
+                cards.All(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone))
+            {
+                int need = _summonSource == 90448279 ? 1 : 2;
+                var legal = cards.Where(c => !_materialPicks.Contains(c) &&
+                    (_summonSource == 90448279 ? c.IsCode(6983839, 46772449) :
+                     RescueMaterial(c) && (_summonSource == 29301450 ||
+                        c.Level == 4 && !c.IsExtraCard()))).ToList();
+                int count = Math.Min(max, need - _materialPicks.Count);
+                if (count >= min && legal.Count >= count)
+                {
+                    var selected = legal.Take(count).ToList();
+                    foreach (ClientCard c in selected) _materialPicks.Add(c);
+                    return selected;
+                }
+                if (cancelable && min == 0) return new List<ClientCard>();
+            }
+            if (source == 6983839 && hint == HintMsg.Destroy && min <= 1 && max >= 1)
+            {
+                var target = cards.Where(c => c.Controller == 1 && c.Location == CardLocation.SpellZone)
+                    .OrderByDescending(c => c.IsFaceup() &&
+                        (c.HasType(CardType.Continuous) || c.HasType(CardType.Field) ||
+                         c.HasType(CardType.Equip))).FirstOrDefault();
+                if (target != null) return new List<ClientCard> { target };
+            }
+            if (source == 29301450 && hint == HintMsg.Remove && min <= 1 && max >= 1)
+            {
+                // MyCard issues two separate target prompts: our monster first.
+                var target = !_rescueSpOwnPicked
+                    ? cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(29301450))
+                    : cards.Where(c => c.Controller == 1 && c.IsFaceup())
+                        .OrderByDescending(c => c.Attack).FirstOrDefault();
+                if (target != null)
+                {
+                    _rescueSpOwnPicked = true;
+                    return new List<ClientCard> { target };
+                }
+            }
             if (_burnStep != null && Live(CardId.Warlock) && min <= 1 && max >= 1)
             {
                 int target = BurnId(_burnStep.Target);
@@ -2049,6 +2225,7 @@ namespace WindBot.Game.AI.Decks
             _catTarget = _pureBoxRecycles = 0;
             _magicianWorldBridge = false;
             _fuwalosResolved = 0;
+            _rescueSpOwnPicked = false;
             _recoverRabbitWithEyes = false;
             _boxInterruptTarget = null;
             _battleFusionRecipe = null;

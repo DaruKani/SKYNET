@@ -116,6 +116,54 @@ internal static class ToonFtkChecks
 
     private static void Run()
     {
+        Check("Coverage rescue: first turn remains untouched", () =>
+        {
+            var f = new Fixture();
+            return !(bool)f.Call("RescueWindow");
+        });
+        Check("Coverage rescue: World and hand starters protect existing engine", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            if ((bool)f.Call("RescueWindow")) return false;
+            var g = new Fixture(); g.Duel.Turn = 3;
+            g.Card(C.Table, CardLocation.Hand);
+            return !(bool)g.Call("RescueWindow");
+        });
+        Check("Coverage rescue: live Cat and Warlock are never sacrificed", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Card(C.Cat, CardLocation.MonsterZone);
+            if ((bool)f.Call("RescueResourcesExhausted")) return false;
+            var g = new Fixture(); g.Duel.Turn = 3;
+            g.Card(C.Warlock, CardLocation.MonsterZone);
+            return !(bool)g.Call("RescueResourcesExhausted");
+        });
+        Check("Coverage rescue: Rabbit is not material while World remains in Deck", () =>
+        {
+            var f = new Fixture();
+            return !(bool)f.Call("RescueMaterial", f.Card(C.Rabbit, CardLocation.MonsterZone));
+        });
+        Check("Coverage rescue: two stranded Rabbits can make Tornado against backrow", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            for (int i = 0; i < 3; i++) f.Card(C.World, CardLocation.Removed);
+            var a = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var b = f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            var backrow = f.Card(C.Imperm, CardLocation.SpellZone, 0, false);
+            backrow.Controller = 1; f.Duel.Fields[1].SpellZone[0] = backrow;
+            var xyz = f.Card(6983839, CardLocation.Extra, 0, false);
+            if (!f.Handler("RescueTornadoSummon", xyz, -1, ExecutorType.SpSummon)) return false;
+            var materials = f.Bot.OnSelectCard(new List<ClientCard> { a, b }, 2, 2, HintMsg.XyzMaterial, false);
+            return materials != null && materials.Count == 2 && materials.Contains(a) && materials.Contains(b);
+        });
+        Check("Coverage rescue: avoid Exciton when our backrow would be lost", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Card(C.Imperm, CardLocation.SpellZone);
+            var xyz = f.Card(46772449, CardLocation.Extra, 0, false);
+            return !f.Handler("RescueExcitonSummon", xyz, -1, ExecutorType.SpSummon);
+        });
         // Toon-20261129-194048.log, lines 119-140: Warlock and Bifrost
         // are already held, but Rabbit has just returned and the third
         // World is still in Deck. Test the actual competing summon offer.
