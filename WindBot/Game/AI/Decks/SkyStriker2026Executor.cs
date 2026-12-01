@@ -36,12 +36,14 @@ namespace WindBot.Game.AI.Decks
         private int pendingCrossoutLink;
         private bool rayeReviveSpent, fallenSpent, normalUsed, rozeHandSpent;
         private int plannedDropletCount;
+        private bool probedSetThisTurn;
+        private int probeLifePoints, observedSetDefense;
         private readonly HashSet<ClientCard> spellNegateUsed = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> baronneUsed = new HashSet<ClientCard>();
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v10 (interruption and control planning)");
+            Logger.DebugWriteLine("[SkyStriker2026] battle-first routes v11 (battle safety and proactive control)");
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -147,6 +149,8 @@ namespace WindBot.Game.AI.Decks
             rayeReviveSpent = fallenSpent = normalUsed = rozeHandSpent = false;
             spellNegateUsed.Clear();
             plannedDropletCount = 0;
+            probedSetThisTurn = false;
+            probeLifePoints = observedSetDefense = 0;
             zeroSpent = rayeTagSpent = zeroJustSummoned = enemySearched = linkageLock = shizukuSearchResolved = false;
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
             linkageFuel = null;
@@ -279,6 +283,13 @@ namespace WindBot.Game.AI.Decks
         private bool ImmediateRoute()
         {
             if (!Main1 || Duel.Turn <= 1) return false;
+            if (Enemy.GetMonsterCount() > 0)
+            {
+                var clear = FinishThroughBattle();
+                return clear != null && clear.Damage >= Enemy.LifePoints ||
+                    Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) && c.IsAttack() && c.Attack >= Enemy.LifePoints) &&
+                    !Enemy.GetMonsters().Any(LiveDisruptor);
+            }
             var plan = CurrentFinish();
             if (plan != null && plan.Damage >= Enemy.LifePoints) return true;
             if (plan != null && Bot.GetMonsterCount() > 0) return false;
@@ -338,7 +349,7 @@ namespace WindBot.Game.AI.Decks
             if (!Open && Bot.GetMonsters().Count(IsAce) >= 2 && Ready(CardId.Zero) &&
                 !Bot.HasInMonstersZone(CardId.Zero)) return false;
             ClientCard ace = Ace;
-            if (finish == null && ace != null && ace.IsCode(CardId.Raye) && RayeDamage() >= Enemy.LifePoints)
+            if (finish == null && Enemy.GetMonsterCount() == 0 && ace != null && ace.IsCode(CardId.Raye) && RayeDamage() >= Enemy.LifePoints)
             { Trace("Raye -> Zero -> Kagari -> final Link"); return true; }
             if (finish == null && ace != null && ace.IsCode(CardId.Raye) && Enemy.GetMonsterCount() == 0 &&
                 Ready(CardId.Zero) && (Access(CardId.Linkage) || LiveLinkage))
@@ -799,6 +810,7 @@ namespace WindBot.Game.AI.Decks
                         return true; // nonlethal: preserve follow-up instead of forcing split
                     return PreferFinishRecovery(CardId.Zero);
                 }
+                if (Main1 && Enemy.GetMonsterCount() > 1 && Enemy.GetMonsters().Any(c => c.IsFacedown() || BattleProtected(c))) return true;
                 // Kagari/other Linkage opener must reserve the shared HOPT for split.
                 if (Own && Duel.Turn > 1 && Duel.Phase < DuelPhase.Main2 && CanSplit &&
                     (!rayeTagSpent || summonedLinks.Contains(CardId.Kagari) && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= Card.Attack + 3000) &&
@@ -810,6 +822,16 @@ namespace WindBot.Game.AI.Decks
             if (Battle && Quiet && Card.Attacked)
             {
                 var plan = CurrentFinish();
+                if (plan == null && Enemy.GetMonsterCount() > 0)
+                {
+                    // Split on a blocked board only if the destruction clears a
+                    // genuine obstacle or the resulting Hayate line finishes.
+                    bool clear = Enemy.GetMonsters().Any(c => c.IsFaceup() &&
+                        RemovalPriority(c) >= 65 && UsefulRemoval(c, false));
+                    bool hayateLethal = !rayeTagSpent && Ready(CardId.Hayate) && Enemy.LifePoints <= 1500;
+                    if (!clear && !hayateLethal || probedSetThisTurn && Bot.LifePoints < probeLifePoints &&
+                        Enemy.GetMonsters().Count(c => c.IsFacedown()) > 1 && !hayateLethal) return false;
+                }
                 if (plan != null)
                 {
                     if (plan.Damage < Enemy.LifePoints || plan.Action != "split") return false;
@@ -878,8 +900,16 @@ namespace WindBot.Game.AI.Decks
                 else if (ace == null && Ready(CardId.Kagari)) next = CardId.Kagari;
                 else if (ace != null && ace.Attacked)
                 {
-                    if (ace.IsCode(CardId.Zero) && CanSplit && !rayeTagSpent) return false;
-                    if (ace.IsCode(CardId.Zero) && Ready(CardId.Kagari)) next = CardId.Kagari;
+                    if (Enemy.GetMonsterCount() > 0)
+                    {
+                        if (!Ready(CardId.Hayate) || Enemy.LifePoints > 2500) return false;
+                        bool boosted = Bot.HasInGraveyard(CardId.Raye) && (Bot.HasInGraveyard(CardId.Roze) ||
+                            Bot.HasInGraveyard(CardId.Zero) || ace.IsCode(CardId.Zero));
+                        if (Enemy.LifePoints > (boosted ? 2500 : 1500)) return false;
+                        next = CardId.Hayate;
+                    }
+                    else if (ace.IsCode(CardId.Zero) && CanSplit && !rayeTagSpent) return false;
+                    else if (ace.IsCode(CardId.Zero) && Ready(CardId.Kagari)) next = CardId.Kagari;
                     else if (ace.IsCode(CardId.Kagari, CardId.Hayate, CardId.Shizuku) &&
                         Ready(CardId.Zero) && CanSplit && (!rayeTagSpent || Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= 5000)) next = CardId.Zero;
                     else next = BestFinalLink();
@@ -976,7 +1006,7 @@ namespace WindBot.Game.AI.Decks
         private bool SummonHayate()
         {
             return Main1 && Duel.Turn > 1 && Quiet && Ready(CardId.Hayate) && !CanClearTyphonWithAzalea() &&
-                !Bot.HasInMonstersZone(CardId.Zero) && !(Bot.HasInMonstersZone(CardId.Raye) && RayeDamage() >= Enemy.LifePoints);
+                !Bot.HasInMonstersZone(CardId.Zero) && !(Enemy.GetMonsterCount() == 0 && Bot.HasInMonstersZone(CardId.Raye) && RayeDamage() >= Enemy.LifePoints);
         }
         private bool SummonShizuku()
         {
@@ -1209,10 +1239,17 @@ namespace WindBot.Game.AI.Decks
                 SpellNegator(c) || c.IsCode(50954680, 44508094, 26268488));
         }
 
+        private bool BattleProtected(ClientCard c)
+        {
+            if (c == null) return false;
+            if (crownProtected.Contains(c)) return true;
+            return !c.IsDisabled() && (c.IsMonsterInvincible() || c.IsMonsterDangerous() ||
+                c.IsCode(80453041, 78371393, 4779091, 31764700, 90829280, 47172959));
+        }
+
         private bool SafeBattleRemoval(ClientCard c, int attack)
         {
-            return c != null && c.IsFaceup() && !crownProtected.Contains(c) &&
-                !c.IsMonsterInvincible() && !c.IsMonsterDangerous() && Power(c) < attack;
+            return c != null && c.IsFaceup() && !BattleProtected(c) && Power(c) < attack;
         }
 
         private int AvailableBattlePower()
@@ -1253,7 +1290,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (c.IsFacedown()) return Main1 ? 25 : 0;
                 if (LiveDisruptor(c)) return 90;
-                if (c.IsMonsterInvincible() || c.IsMonsterDangerous()) return 85;
+                if (BattleProtected(c)) return 85;
                 int power = AvailableBattlePower();
                 if (power > 0 && Power(c) >= power) return 65;
                     if (!Own && c.Attack >= Bot.LifePoints) return 65;
@@ -1267,7 +1304,7 @@ namespace WindBot.Game.AI.Decks
         private bool NeedsProactiveSuppression(ClientCard c)
         {
             if (!Threat(c) || crownProtected.Contains(c)) return false;
-            if (LiveDisruptor(c) || c.IsMonsterInvincible() || c.IsMonsterDangerous()) return true;
+            if (LiveDisruptor(c) || BattleProtected(c)) return true;
             int power = AvailableBattlePower();
             return power > 0 && Power(c) >= power && c.IsAttack() && c.Attack / 2 < power;
         }
@@ -1390,7 +1427,7 @@ namespace WindBot.Game.AI.Decks
                 if (EnemyChain != null) Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen has no useful destruction target");
                 return false;
             }
-            if (Own && ImmediateRoute()) return false;
+            if (Own && Quiet && ImmediateRoute()) return false;
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints && Quiet) return false;
             if (!RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
@@ -1835,11 +1872,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanProbeSetMonster(ClientCard attacker)
         {
-            if (attacker == null || attacker.Attack < 1500) return false;
-            // Unknown DEF must not be treated as unbeatable. Accept a reasonable
-            // battle risk from public ATK and LP, never hidden identity/DEF.
-            return attacker.Attack >= 2500 || Bot.LifePoints > 2000 ||
-                attacker.IsCode(CardId.Raye) && !rayeTagSpent;
+            if (attacker == null || attacker.Attack < 1500 || probedSetThisTurn) return false;
+            // One bounded probe, never a sequence of attacks into unknown DEF.
+            // A revealed defender is public information; unseen identities are not.
+            int knownDefense = Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsDefense())
+                .Select(c => Math.Max(0, c.Defense)).DefaultIfEmpty(0).Max();
+            if (knownDefense >= attacker.Attack || observedSetDefense >= attacker.Attack) return false;
+            int sets = Enemy.GetMonsters().Count(c => c.IsFacedown());
+            if (sets > 1 && attacker.Attack < 2500) return false;
+            if (Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) && c.IsAttack() && !c.Attacked)) return false;
+            return Bot.LifePoints > 3000 && (attacker.Attack >= 2000 ||
+                sets == 1 && attacker.IsCode(CardId.Raye) && !rayeTagSpent && Ready(CardId.Hayate));
         }
 
         public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
@@ -1853,8 +1896,8 @@ namespace WindBot.Game.AI.Decks
                     defenders.Any(d => SafeBattleRemoval(d, c.Attack)));
                 if (clear != null) return clear;
             }
-            if (defenders.Any(c => c.IsFacedown()))
-                return attackers.OrderByDescending(c => c.IsCode(CardId.Hayate) && c.CanDirectAttack && c.Attack >= Enemy.LifePoints)
+            if (defenders.Any(c => c.IsFacedown() || BattleProtected(c)))
+                return attackers.OrderByDescending(c => c.IsCode(CardId.Hayate) && c.CanDirectAttack)
                     .ThenByDescending(c => c.Attack).FirstOrDefault();
             return attackers.OrderBy(c => c.IsCode(CardId.Roze) ? 0 : c.IsCode(CardId.Raye) ? 1 : 2)
                 .ThenByDescending(c => c.Attack).FirstOrDefault();
@@ -1890,7 +1933,10 @@ namespace WindBot.Game.AI.Decks
                 ClientCard set = defenders.FirstOrDefault(c => c.IsFacedown());
                 if (set != null)
                 {
-                    Logger.DebugWriteLine("[SkyStriker2026:battle] probe unknown set monster with ATK=" + attacker.Attack);
+                    probedSetThisTurn = true;
+                    probeLifePoints = Bot.LifePoints;
+                    observedSetDefense = attacker.Attack;
+                    Logger.DebugWriteLine("[SkyStriker2026:battle] one bounded probe with ATK=" + attacker.Attack);
                     return AI.Attack(attacker, set);
                 }
             }
