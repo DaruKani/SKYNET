@@ -10,6 +10,7 @@ const {
     getRoomLaunchRate,
     arenaLogDirectory,
     arenaRunLogName,
+    waitForArenaMatchLog,
     SCORE_POLL_MS,
 } = require('../server/arena-service');
 const { createDefaultArenaSettings } = require('../server/arena-settings');
@@ -1827,4 +1828,22 @@ test('Arena run folders use a stable local timestamp, experiment name and run ID
     const safeName = arenaRunLogName(id, 'challenge', '../' + 'A'.repeat(100), date);
     assert.match(safeName, /^[A-Za-z0-9_-]{1,80}$/);
     assert.equal(arenaLogDirectory(name, [{ deck: 'Toon', slot: 1 }], 'M#123456789', 0).split('/')[0], 'run-' + name);
+});
+
+test('local match log must contain actual data', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-log-check-'));
+    const file = path.join(directory, 'Match.log');
+    const signal = new AbortController().signal;
+    try {
+        assert.equal(await waitForArenaMatchLog(file, signal, 0), false);
+        fs.writeFileSync(file, '');
+        assert.equal(await waitForArenaMatchLog(file, signal, 0), false);
+        fs.writeFileSync(file, 'match started');
+        assert.equal(await waitForArenaMatchLog(file, signal, 0), true);
+    } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
 });

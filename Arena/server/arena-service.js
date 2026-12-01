@@ -4,6 +4,7 @@ const { Notifications } = require('./notifications');
 
 const childProcess = require('child_process');
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const {
     getPublicArenaSettings,
@@ -30,6 +31,7 @@ const SCHEDULE_POLL_MS = 1000;
 const SETTLE_TIMEOUT_MS = 10 * 60 * 1000;
 const WINDBOT_REQUEST_ATTEMPTS = 3;
 const WINDBOT_REQUEST_TIMEOUT_MS = 3000;
+const ARENA_LOG_ROOT = path.resolve(__dirname, '..', 'Logs');
 const USER_STOP_REASON = 'User stopped the run from the web interface';
 const TERMINAL_RUN_STATUSES = new Set(['completed', 'stopped', 'failed', 'interrupted']);
 const INTERRUPTION_ERROR_CODES = new Set([
@@ -55,6 +57,20 @@ function arenaLogDirectory(runId, players, password, seat) {
     const matchup = [...players].sort((a, b) => a.slot - b.slot)
         .map((player) => slug(player.deck, 20)).join('-');
     return `run-${slug(runId, 80)}/vs-${matchup}/room-${password}/seat-${seat + 1}-${slug(players[seat].deck, 24)}`;
+}
+
+async function waitForArenaMatchLog(filename, signal, timeoutMs = 5000) {
+    const deadline = Date.now() + timeoutMs;
+    do {
+        if (signal.aborted) throw signal.reason;
+        try {
+            if (fs.statSync(filename).size > 0) return true;
+        } catch (error) {
+            if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+        }
+        if (Date.now() >= deadline) return false;
+        await sleep(Math.min(100, Math.max(0, deadline - Date.now())), signal);
+    } while (true);
 }
 
 function requestError(message, statusCode = 400) {
@@ -603,6 +619,7 @@ class ArenaService {
             kind,
             latestObserved: new Map(),
             logRunName: arenaRunLogName(id, kind, normalizedTargetDeck, stored.createdAt || new Date().toISOString()),
+            verifiedLogAgents: new Set(),
             // Schedule from the creation snapshot so refreshed catalogs cannot alter active run parameters.
             matchups: matchups.map((matchup) => ({
                 ...matchup,
@@ -727,11 +744,15 @@ class ArenaService {
     }
 
     startWindBot(name, label, instance) {
-        const child = childProcess.spawn(path.join(instance.runtimeDir, 'WindBot.exe'), [
+        const executable = path.resolve(instance.runtimeDir, 'WindBot.exe');
+        fs.mkdirSync(ARENA_LOG_ROOT, { recursive: true });
+        console.log(`[${label}] WindBot executable: ${executable}`);
+        console.log(`[${label}] Arena log root: ${ARENA_LOG_ROOT}`);
+        const child = childProcess.spawn(executable, [
             'ServerMode=True',
             `ServerPort=${instance.port}`,
             'Chat=False',
-            `ArenaLogRoot=${path.resolve(__dirname, '..', 'Logs')}`,
+            `ArenaLogRoot=${ARENA_LOG_ROOT}`,
         ], {
             cwd: instance.runtimeDir,
             env: sanitizeEnvironment(),
@@ -1113,6 +1134,28 @@ class ArenaService {
                 throw error;
             }
             throw new Error(`${competitor.rankName} WindBot request returned HTTP ${response.status}`);
+        }
+        if (logDirectory && competitor.executionMode === 'local' && context.verifiedLogAgents) {
+            const target = context.kind === 'challenge' && competitor.source === 'target';
+            const key = `${competitor.endpointPort}:${target ? 'target' : 'other'}`;
+            if (!context.verifiedLogAgents.has(key)) {
+                const filename = path.join(ARENA_LOG_ROOT, logDirectory, 'Match.log');
+                const available = await waitForArenaMatchLog(filename, context.abortController.signal);
+                if (!available) {
+                    const message = `No Match.log from ${competitor.rankName} at ${filename}. Check Local WindBot runtime and stale Arena/WindBot processes.`;
+                    if (target) {
+                        const error = new Error(message);
+                        error.code = 'WINDBOT_LOG_MISSING';
+                        throw error;
+                    }
+                    console.warn(message);
+                    this.database.addEvent(context.id, 'warning', 'windbot-log-missing', message);
+                } else {
+                    console.log(`[Arena] Match log verified: ${filename}`);
+                    this.database.addEvent(context.id, 'info', 'windbot-log-ready', `Match log verified: ${filename}`);
+                }
+                context.verifiedLogAgents.add(key);
+            }
         }
     }
 
@@ -1574,6 +1617,7 @@ module.exports = {
     getRoomLaunchRate,
     arenaLogDirectory,
     arenaRunLogName,
+    waitForArenaMatchLog,
     SCORE_POLL_MS,
     requestError,
 };
