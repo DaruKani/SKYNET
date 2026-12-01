@@ -570,18 +570,24 @@ namespace WindBot.Game.AI.Decks
         private double RouteRollout(RouteState start,int depth)
         {
             double best=RouteValue(start);
+            int generated=0;
+            RouteState bestClear=RouteCanProjectBattle(start)?start:null;
             var beam=new List<RouteState>{start};
-            for(int k=0;k<depth;k++)
+            for(int k=0;k<depth && generated<480;k++)
             {
                 var candidates=new List<KeyValuePair<double,RouteState>>();
                 foreach(var n in beam)
+                {
+                    if(generated>=480)break;
                     foreach(var a in RouteEdges(n))
                     {
+                        if(generated++>=480)break;
                         var q=a.Success;
                         if(a.Failure!=null)
                         { q=q.Copy();q.Risk+=Math.Min(24,Math.Max(0,RouteValue(q)-RouteValue(a.Failure))*0.35); }
                         candidates.Add(new KeyValuePair<double,RouteState>(RouteValue(q),q));
                     }
+                }
                 // Deduplicate only competitive states; do not build thousands
                 // of large inventory keys for obviously inferior leaves.
                 var seen=new HashSet<string>();
@@ -590,11 +596,49 @@ namespace WindBot.Game.AI.Decks
                 {
                     if(!seen.Add(RouteKey(candidate.Value)))continue;
                     beam.Add(candidate.Value);best=Math.Max(best,candidate.Key);
+                    if(RouteCanProjectBattle(candidate.Value) && (bestClear==null || candidate.Key>RouteValue(bestClear)))bestClear=candidate.Value;
                     if(beam.Count>=RouteWidth)break;
                 }
                 if(beam.Count==0)break;
             }
+            // Reuse the battle search on one competitive projected clear state,
+            // rather than measuring only nominal attack. This is a bounded
+            // opportunity estimate; actual battle is re-planned after resolution.
+            if(bestClear!=null)
+                best=Math.Max(best,RouteValue(bestClear)+ProjectedBattleBonus(bestClear));
             return best;
+        }
+        private bool RouteCanProjectBattle(RouteState n)
+        {
+            return Main1 && Duel.Turn>1 && n.Bodies.Count>0 &&
+                !routeEnemies.Where((e,i)=>e.Monster && RouteLive(n,i)).Any() &&
+                n.Bodies.All(x=>FinishIds.Contains(x)||x==CardId.Raye||x==CardId.Roze) &&
+                !RouteRedirect(n,false) && !RouteRedirect(n,true) &&
+                !Bot.GetMonsters().Any(c=>!c.IsAttack());
+        }
+        private double ProjectedBattleBonus(RouteState n)
+        {
+            var finish=new FinishState {LP=n.LP,Spells=n.Spells,
+                Links=N(n.H,CardId.Linkage)+N(n.L,CardId.Linkage),
+                GraveLinks=N(n.G,CardId.Linkage),DeckLinks=N(n.D,CardId.Linkage),
+                Fuel=n.B.Where(x=>x.Key!=CardId.Linkage).Sum(x=>x.Value),
+                Tag=n.Tag,Split=n.Split,RayeGY=N(n.G,CardId.Raye)>0,
+                RozeGY=N(n.G,CardId.Roze)>0,ZeroGY=N(n.G,CardId.Zero)>0,
+                RayeAccess=N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0,
+                RozeAccess=N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0,
+                RozeHand=!rozeHandSpent&&N(n.H,CardId.Roze)>0};
+            foreach(int id in FinishIds)if(RouteReady(n,id))finish.Mask|=FinishBit(id);
+            foreach(int id in n.Bodies)
+            {
+                // Use conservative base damage; do not invent Linkage boosts
+                // or effects from hidden information in projected states.
+                int atk=id==CardId.Zero?2000:1500;
+                var existing=Bot.GetMonsters().FirstOrDefault(c=>c.Id==id);
+                if(existing!=null)atk=Math.Min(atk,Math.Max(0,existing.Attack-(id==CardId.Kagari?Spells*100:0)));
+                finish.Bodies.Add(new FinishBody{Id=id,Atk=atk,Main=RouteMainBody(id),Kagari=id==CardId.Kagari});
+            }
+            var plan=FinishChoose(finish,8);
+            return plan.Damage>=n.LP?60:Math.Min(25,plan.Damage/300.0);
         }
         private List<RouteChoice> MainRoutes()
         {
@@ -605,8 +649,9 @@ namespace WindBot.Game.AI.Decks
             double baseline=RouteValue(n);
             // Retain distinct first actions before pruning. Every accepted
             // action is re-evaluated after the authoritative game events.
-            var roots=RouteEdges(n).OrderByDescending(a=>RouteValue(a.Success))
-                .GroupBy(a=>a.Type+":"+a.Id).SelectMany(g=>g.Take(3)).OrderByDescending(a=>RouteValue(a.Success)).Take(24).ToList();
+            var groups=RouteEdges(n).OrderByDescending(a=>RouteValue(a.Success))
+                .GroupBy(a=>a.Type+":"+a.Id).Select(g=>g.Take(3).ToList()).ToList();
+            var roots=groups.Select(g=>g[0]).Concat(groups.SelectMany(g=>g.Skip(1))).Take(24).ToList();
             foreach(var a in roots)
             {
                 double success=RouteRollout(a.Success,RouteDepth-1);
@@ -2679,8 +2724,9 @@ namespace WindBot.Game.AI.Decks
             if(source==CardId.Engage)
             {
                 // The resolving spell is not reusable fuel or a second Engage.
-                if(N(n.B,source)>0){Change(n.B,source,-1);Change(n.L,source,-1);}
-                RouteToGrave(n,source,false);
+                var resolving=Duel.GetCurrentSolvingChainInfo() ?? Duel.CurrentChainInfo.LastOrDefault();
+                if(resolving!=null && resolving.RelatedCard!=null && resolving.RelatedCard.Location==CardLocation.SpellZone)
+                {Change(n.B,source,-1);Change(n.L,source,-1);RouteToGrave(n,source,false);}
             }
             ClientCard best=null;double bestScore=double.MinValue;
             foreach(var c in offered.Where(c=>c.Controller==0 &&
