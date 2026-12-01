@@ -50,8 +50,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.DrollLockBird, Droll);
             AddExecutor(ExecutorType.Activate, CardId.Crossout, Crossout);
             AddExecutor(ExecutorType.Activate, CardId.WidowAnchor, Anchor);
-            AddExecutor(ExecutorType.Activate, CardId.Droplet, Droplet);
             AddExecutor(ExecutorType.Activate, CardId.Crown, Crown);
+            AddExecutor(ExecutorType.Activate, CardId.Droplet, Droplet);
             AddExecutor(ExecutorType.Activate, CardId.Amatsu, Amatsu);
             AddExecutor(ExecutorType.Activate, CardId.Fallen, Fallen);
             AddExecutor(ExecutorType.Activate, CardId.Ecclesia, Ecclesia);
@@ -845,7 +845,7 @@ namespace WindBot.Game.AI.Decks
             // Do not tribute Zero just because an unrelated opposing effect was activated.
             // Keep a live board and force the opponent to commit removal first.
             if (Threatened(Card)) return true;
-            if (!Own && UnderLosingAttack(Card)) return true;
+            if (!Own && UnderLosingAttack(Card)) return !AlreadyCovered(Enemy.BattlingMonster);
             if (!Own && Quiet && Duel.Phase == DuelPhase.End && !KnownLiveTributeNegate() &&
                 Enemy.GetMonsters().Any(c => c.IsFaceup() && Power(c) >= Card.Attack && !crownProtected.Contains(c)))
                 return true;
@@ -1121,6 +1121,15 @@ namespace WindBot.Game.AI.Decks
                 pendingCrown = c;
                 return true;
             }
+            // Crown is non-targeting and blocks attacks, not merely effects.
+            // Spend it when a declared attack threatens the body or survival.
+            var attacker = Enemy.BattlingMonster;
+            if (DangerousAttacker(attacker))
+            {
+                pendingCrown = attacker;
+                Logger.DebugWriteLine("[SkyStriker2026:defend] Crown stops dangerous attack");
+                return true;
+            }
             // Against a known self-tribute omni-negate on the opponent's turn,
             // Crown's chain limit prevents monster responses; successful resolution
             // locks attacks, effects and tribute. Do not use it proactively on our
@@ -1142,13 +1151,20 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Open) return false;
             ClientCard c = EnemyChain;
-            if (Threat(c) && c.Location == CardLocation.MonsterZone && !AlreadyCovered(c))
+            if (CanAnchor(c) && c.Location == CardLocation.MonsterZone)
             {
                 pendingAnchor = c;
                 // Stealing on the opponent's turn is useful only when a material or
                 // attack needs denying; do not block our own remaining Striker spells.
-                stealAnchor = !Own && Spells >= 3 &&
-                    !Bot.GetSpells().Any(z => z != Card && z.IsCode(CardId.WidowAnchor, CardId.Linkage));
+                stealAnchor = !Own && Spells >= 3 && (SurvivalRisk() || EngineHub(c) &&
+                    !Bot.GetSpells().Any(z => z != Card && z.IsCode(CardId.WidowAnchor, CardId.Linkage)));
+                return true;
+            }
+            if (DangerousAttacker(Enemy.BattlingMonster) && CanAnchor(Enemy.BattlingMonster) && Spells >= 3)
+            {
+                pendingAnchor = Enemy.BattlingMonster;
+                stealAnchor = true;
+                Logger.DebugWriteLine("[SkyStriker2026:defend] Anchor steals attacking monster");
                 return true;
             }
             if (Main1 && Quiet && Spells >= 3 && Enemy.GetMonsterCount() > 0 &&
@@ -1173,11 +1189,50 @@ namespace WindBot.Game.AI.Decks
         // Distinguish a live disruptive effect from a monster merely having
         // EFFECT type. Use the shared public-card classifications first.
         // Public effect categories from bundled card scripts, not opponent deck identity.
+        // Classify public, script-verified effect capabilities. These are
+        // card properties, never an assumption about an opponent's deck.
+        private bool EngineHub(ClientCard c)
+        {
+            return Threat(c) && c.IsCode(63436931, 73542331, 95474755, 7511613,
+                34909328, 9603252, 69964858, 22623509, 7656689, 84523092,
+                21522601, 62318994, 67680512, 80453041);
+        }
+
+        private bool CanAnchor(ClientCard c)
+        {
+            return Threat(c) && !crownProtected.Contains(c) && !AlreadyCovered(c) &&
+                !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget();
+        }
+
+        private int EnemyAttackPressure()
+        {
+            return Enemy.GetMonsters().Where(c => c.IsFaceup() &&
+                !crownProtected.Contains(c) && (c.IsAttack() || c.IsMonsterAttackWhileInDefPos()) &&
+                !borrowedMonsters.Contains(c)).Sum(c => Math.Max(0, c.GetAttackPower()));
+        }
+
+        private bool SurvivalRisk()
+        {
+            int pressure = EnemyAttackPressure();
+            // Gross visible pressure, not guaranteed damage: bodies, replay,
+            // revival and unknown attack restrictions can change the result.
+            return pressure >= Math.Max(1500, Bot.LifePoints - 1500) ||
+                Bot.LifePoints <= 2500 && pressure >= 1500;
+        }
+
+        private bool DangerousAttacker(ClientCard c)
+        {
+            return !Own && Bot.UnderAttack && c != null && c == Enemy.BattlingMonster &&
+                c.Controller == 1 && c.IsFaceup() && !crownProtected.Contains(c) &&
+                !AlreadyCovered(c) && (Bot.BattlingMonster == null ||
+                c.GetAttackPower() >= Power(Bot.BattlingMonster) || SurvivalRisk());
+        }
+
         private bool SpellNegator(ClientCard c)
         {
             return Threat(c) && !crownProtected.Contains(c) && !spellNegateUsed.Contains(c) &&
                 !baronneUsed.Contains(c) && c.IsCode(89604813, 12381100, 21123811, 84815190,
-                    27548199, 63767246, 61257789, 33198837, 99916754);
+                    27548199, 63767246, 61257789, 33198837, 99916754, 70636044, 37818794);
         }
 
         private int SpellNegateCount()
@@ -1236,13 +1291,15 @@ namespace WindBot.Game.AI.Decks
         private bool LiveDisruptor(ClientCard c)
         {
             return Threat(c) && (c.IsFloodgate() || c.IsMonsterShouldBeDisabledBeforeItUseEffect() ||
-                SpellNegator(c) || c.IsCode(50954680, 44508094, 26268488));
+                SpellNegator(c) || EngineHub(c) || c.IsCode(50954680, 44508094, 26268488));
         }
 
         private bool BattleProtected(ClientCard c)
         {
             if (c == null) return false;
             if (crownProtected.Contains(c)) return true;
+            if (c.IsCode(78371393, 4779091, 31764700, 90829280, 80453041, 47172959) &&
+                Enemy.GetSpells().Any(x => x.IsCode(65261141) && x.IsFaceup() && !x.IsDisabled())) return true;
             return !c.IsDisabled() && (c.IsMonsterInvincible() || c.IsMonsterDangerous() ||
                 c.IsCode(80453041, 78371393, 4779091, 31764700, 90829280, 47172959));
         }
@@ -1284,12 +1341,14 @@ namespace WindBot.Game.AI.Decks
         private int RemovalPriority(ClientCard c)
         {
             if (c == null || c.Controller != 1 || crownProtected.Contains(c)) return 0;
+            if (DangerousAttacker(c)) return 110;
             if (PendingEnemyFieldEffect(c) && (c.IsMonster() || PersistentSpellTrap(c))) return 100;
             if (c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()) return 95;
             if (c.IsMonster())
             {
                 if (c.IsFacedown()) return Main1 ? 25 : 0;
                 if (LiveDisruptor(c)) return 90;
+                if (!Own && SurvivalRisk() && c.IsAttack() && c.Attack >= 1500) return 75;
                 if (BattleProtected(c)) return 85;
                 int power = AvailableBattlePower();
                 if (power > 0 && Power(c) >= power) return 65;
@@ -1337,7 +1396,7 @@ namespace WindBot.Game.AI.Decks
             bool monsterLock = costs.Any(c => c.IsMonster());
             if (reactive)
             {
-                if (counters > 0 && !monsterLock && Own &&
+                if (counters > 0 && !monsterLock && Own && !EngineHub(active) && !SurvivalRisk() &&
                     !Bot.GetMonsters().Any(Threatened) && !Bot.UnderAttack)
                 {
                     Logger.DebugWriteLine("[SkyStriker2026:hold] Droplet: live secondary negate and no safe monster cost");
@@ -1349,12 +1408,19 @@ namespace WindBot.Game.AI.Decks
                     plannedDropletCount = Math.Min(costs.Count, Math.Max(1, problems.Count + (problems.Contains(active) ? 0 : 1)));
                 return true;
             }
+            if (DangerousAttacker(Enemy.BattlingMonster) && Threat(Enemy.BattlingMonster))
+            {
+                pendingDropletTarget = Enemy.BattlingMonster;
+                plannedDropletCount = 1;
+                Logger.DebugWriteLine("[SkyStriker2026:defend] Droplet reduces dangerous attack");
+                return true;
+            }
             if (!Main1 || !Quiet || ImmediateRoute() || problems.Count == 0) return false;
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints) return false;
             if (PreferFallenRemoval()) return false;
-            if (SpellNegateCount() > 0 && !monsterLock &&
-                (CheapSpellBait() || Has(CardId.Crown) || SpellNegateCount() > 1 || Has(CardId.Raye)))
+            if (SpellNegateCount() > 0 && !monsterLock && !SurvivalRisk() &&
+                (CheapSpellBait() || Has(CardId.Crown)))
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Droplet: preserve breaker until spell negate is baited");
                 return false;
@@ -1398,7 +1464,8 @@ namespace WindBot.Game.AI.Decks
             if (c == null || c.Controller != 1 || crownProtected.Contains(c) || AlreadyCovered(c)) return false;
             if (c.Location == CardLocation.MonsterZone)
                 return (c.IsFaceup() || Own && bounce) &&
-                    (bounce || !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget());
+                    !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget() &&
+                    (bounce || c.IsDisabled() || !c.IsCode(37818794));
             if (c.Location != CardLocation.SpellZone) return false;
             if (c.IsFacedown()) return Main1 && bounce;
             if (!PersistentSpellTrap(c)) return false;
