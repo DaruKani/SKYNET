@@ -1362,6 +1362,120 @@ internal static class MikankoChecks
             Require((bool)ExecutorClass.GetMethod("IsPublicBattleTarget", Flags)
                 .Invoke(f.Executor, new object[] { toad }), "Restriction persisted after Dupe Frog left");
         });
+        Run("Fallback Break Sword uses stranded Level 3 bodies against board pressure", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Sanaki, CardLocation.MonsterZone);
+            f.Add(Nini, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(f.Score("ScoreSpecialSummon", Card(62709239, CardLocation.Extra)) > 0,
+                "Stranded bodies could not access Break Sword");
+        });
+        Run("Fallback Break Sword preserves equipped Hu-Li when choosing own destruction target", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(FireDance, CardLocation.SpellZone).SetEquipTarget(huli);
+            ClientCard sword = f.Add(62709239, CardLocation.MonsterZone);
+            f.Resolve(sword);
+            IsCard(f.Select(HintMsg.Destroy, 1, 1, huli, sword), 62709239);
+        });
+        Run("Fallback Locust King accepts stranded Level 3 pair but preserves Hu-Li", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Sanaki, CardLocation.MonsterZone);
+            f.Add(Nini, CardLocation.MonsterZone);
+            Require(f.Score("ScoreSpecialSummon", Card(4997565, CardLocation.Extra)) > 0,
+                "No negate fallback from stranded pair");
+            Fixture protectedBoard = new Fixture();
+            ClientCard huli = protectedBoard.Add(HuLi, CardLocation.MonsterZone);
+            protectedBoard.Add(FireDance, CardLocation.SpellZone).SetEquipTarget(huli);
+            protectedBoard.Add(Nini, CardLocation.MonsterZone);
+            Require(protectedBoard.Score("ScoreSpecialSummon", Card(4997565, CardLocation.Extra)) == 0,
+                "Locust King would consume live Hu-Li");
+        });
+        Run("Fallback Locust King chooses defense boost or changes an attacking Insect", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard locust = f.Add(4997565, CardLocation.MonsterZone);
+            f.Resolve(locust);
+            IsCard(f.Select(HintMsg.OperateCard, 1, 1, locust), 4997565);
+            int[] options = { Util.GetStringId(4997565, 2), Util.GetStringId(4997565, 3) };
+            Require(f.Executor.OnSelectOption(options) == 1, "Did not move own attacking Locust King to defense");
+            Set(locust, "Position", (int)CardPosition.FaceUpDefence);
+            IsCard(f.Select(HintMsg.OperateCard, 1, 1, locust), 4997565);
+            Require(f.Executor.OnSelectOption(options) == 0, "Did not retain defensive position");
+        });
+        Run("Fallback I:P requires a third body and an available S:P", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Diviner, CardLocation.MonsterZone);
+            f.Add(Nini, CardLocation.MonsterZone);
+            ClientCard ip = Card(65741786, CardLocation.Extra);
+            Require(f.Score("ScoreSpecialSummon", ip) == 0, "I:P stranded without a second Link material");
+            f.Add(HaRe, CardLocation.MonsterZone);
+            Require(f.Score("ScoreSpecialSummon", ip) > 0, "I:P route with a third body was rejected");
+            foreach (ClientCard sp in f.Bot.ExtraDeck.Where(c => c.Id == 29301450).ToList())
+                f.Bot.ExtraDeck.Remove(sp);
+            Require(f.Score("ScoreSpecialSummon", ip) == 0, "I:P created with no S:P remaining");
+        });
+        Run("Fallback I:P resolves into S:P rather than arbitrary Link", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard ip = f.Add(65741786, CardLocation.MonsterZone);
+            f.Add(Diviner, CardLocation.MonsterZone);
+            f.Duel.Player = 1;
+            f.Resolve(ip);
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, Card(2857636, CardLocation.Extra),
+                Card(29301450, CardLocation.Extra)), 29301450);
+        });
+        Run("Fallback Phoenix selects opposing Traps as well as Spells", () =>
+        {
+            Fixture f = new Fixture();
+            f.Resolve(f.Add(2857636, CardLocation.MonsterZone));
+            ClientCard trap = f.Add(Spiritwalk, CardLocation.SpellZone, 1);
+            IsCard(f.Select(HintMsg.Destroy, 1, 1, trap), Spiritwalk);
+        });
+        Run("Fallback Downerd requires a legal ZEUS route and creates enough material", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard xyz = f.Add(62709239, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(Baronne, CardLocation.MonsterZone, 1);
+            f.Duel.Phase = DuelPhase.Main2;
+            ClientCard downerd = Card(72167543, CardLocation.Extra);
+            ClientCard zeus = Card(90448279, CardLocation.Extra);
+            Require(f.Score("ScoreSpecialSummon", downerd) == 0, "Downerd summoned with no legal ZEUS offer");
+            MainPhase main = new MainPhase { CanEndPhase = true };
+            main.SpecialSummonableCards.Add(zeus);
+            Require(f.Score("ScoreSpecialSummon", downerd, null, main) > 0, "Zero-material Xyz cannot bridge through Downerd");
+            Require(f.Score("ScoreSpecialSummon", zeus) == 0, "One-material ZEUS considered sufficient");
+            xyz.Overlays.Add(Nini);
+            Require(f.Score("ScoreSpecialSummon", zeus) > 0, "Two-material ZEUS route was rejected");
+            Require(f.Score("ScoreSpecialSummon", downerd, null, main) == 0, "Unnecessary Downerd consumed another Extra Deck card");
+        });
+        Run("Fallback ZEUS chooses a base with material for a real wipe", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard empty = f.Add(62709239, CardLocation.MonsterZone);
+            ClientCard downerd = f.Add(72167543, CardLocation.MonsterZone);
+            downerd.Overlays.Add(Nini);
+            f.Resolve(f.Add(90448279, CardLocation.MonsterZone));
+            IsCard(f.Select(HintMsg.XyzMaterial, 1, 1, empty, downerd), 72167543);
+        });
+        Run("Fallback ZEUS does not wipe a protected Mikanko board", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
+            f.Add(FireDance, CardLocation.SpellZone).SetEquipTarget(huli);
+            ClientCard zeus = f.Add(90448279, CardLocation.MonsterZone);
+            zeus.Overlays.Add(Nini);
+            zeus.Overlays.Add(Sanaki);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(Baronne, CardLocation.MonsterZone, 1);
+            Require(f.Score("ScoreActivation", zeus, Util.GetStringId(90448279, 1)) == 0,
+                "ZEUS would destroy established Mikanko protection");
+        });
         Run("Extra Deck contains all three Uzuhime copies", () =>
         {
             Require(ExtraDeck.Count(id => id == Uzuhime) == 3, "Uzuhime count drifted from the supplied deck");
@@ -1405,7 +1519,7 @@ internal static class MikankoChecks
         Effects();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
-            { "format", "mikanko-focused-checks-v16" },
+            { "format", "mikanko-focused-checks-v17" },
             { "evidence", "Synthetic legal-offer, dispatcher, battle and prompt fixtures; no Lua execution or duel-strength claim." },
             { "executableSha256", Hash(typeof(Executor).Assembly.Location) },
             { "databaseSha256", Hash(args[0]) },

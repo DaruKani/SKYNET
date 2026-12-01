@@ -166,6 +166,7 @@ namespace WindBot.Game.AI.Decks
         private bool _attacksBlocked;
         private ClientCard _repeatAttacker;
         private string _routeLog;
+        private ClientCard _locustPositionTarget;
 
         public MikankoExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
@@ -530,10 +531,25 @@ namespace WindBot.Game.AI.Decks
                 accept = true;
                 reason = "resolve a Fairy/Extra Deck value trigger";
             }
-            else if (Card.Id == CardId.ArcLight || Card.Id == CardId.LocustKing)
+            else if (Card.Id == CardId.ArcLight)
             {
                 accept = Duel.LastChainPlayer == 1;
                 reason = "negate an opposing legal chain";
+            }
+            else if (Card.Id == CardId.LocustKing)
+            {
+                accept = effect == 1 && Duel.LastChainPlayer == 1 ||
+                    effect == 0 && !_allSummonsLocked &&
+                    Bot.Hand.Concat(Bot.Graveyard).Any(c => c.HasRace(CardRace.Insect));
+                reason = effect == 0 ? "resolve legal Insect revival after position change" :
+                    "negate an opposing monster effect from the field";
+            }
+            else if (Card.Id == CardId.BreakSword && effect == 1)
+            {
+                // This deck has no Phantom Knights to revive. Do not accept the
+                // DARK-only summon restriction for a nonexistent Mikanko route.
+                accept = false;
+                reason = "no Phantom Knights revival package in the supplied deck";
             }
             else if (Card.Id == CardId.Ntss && Card.Location == CardLocation.Grave)
             {
@@ -644,29 +660,31 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.Masquerena && Duel.Player == 1)
             {
-                accept = SpareLinkBodies().Count >= 2 &&
-                    (Enemy.GetMonsters().Any(c => c.IsFloodgate() || c.IsMonsterDangerous()) ||
-                    Enemy.GetMonsterCount() >= 2);
-                reason = "I:P converts public bodies into a reactive Link";
+                accept = CanResolveMasquerena(Card) &&
+                    (Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0 ||
+                     IncomingTarget(Card));
+                reason = "I:P uses a spare effect monster to make available S:P";
             }
             else if (Card.Id == CardId.LittleKnight && effect == 1 && Duel.LastChainPlayer == 1)
             {
-                accept = Enemy.GetMonsters().Any(c => c.IsFaceup());
-                reason = "temporary banish interrupts a live opponent chain";
+                accept = Enemy.GetMonsters().Any(c => c.IsFaceup() &&
+                    (IncomingTarget(Card) || IncomingTarget(c) || c.IsFloodgate() ||
+                     c.IsMonsterDangerous() || Duel.Player == 1 && c.Attack >= Bot.LifePoints ||
+                     Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 1 && x.RelatedCard == c))) ||
+                    Bot.GetMonsters().Any(IncomingTarget);
+                reason = "temporary banish protects a threatened body or removes a live threat";
             }
             else if (Card.Id == CardId.LittleKnight && effect == 0)
             {
                 accept = Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any() &&
-                    !(Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 &&
-                        Enemy.GetMonsterCount() == 0 && DirectDamage() > 0 && !CriticalEnemyBoard());
+                    !(OwnBattleWindow() && Enemy.GetMonsterCount() == 0 &&
+                        DirectDamage() >= Enemy.LifePoints);
                 reason = "Link summon removal only if not blocking direct lethal";
             }
             else if (Card.Id == CardId.Zeus && effect == 1)
             {
-                int enemyCards = Enemy.GetMonsterCount() + Enemy.GetSpellCount();
-                int ownOtherCards = Bot.GetMonsterCount() + Bot.GetSpellCount() - 1;
-                accept = enemyCards >= 2 && enemyCards > ownOtherCards;
-                reason = "Zeus wipe gains observable card advantage";
+                accept = Card.Overlays.Count >= 2 && ZeusWipeUseful(Card);
+                reason = "Zeus wipe against a meaningful board without sacrificing established control";
             }
             else if (Card.Id == CardId.Zeus && effect == 2)
             {
@@ -675,7 +693,8 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.KnightmarePhoenix || Card.Id == CardId.KnightmareUnicorn)
             {
-                accept = Bot.Hand.Count > 0 && Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any();
+                accept = Bot.Hand.Count > 0 && (Card.Id == CardId.KnightmarePhoenix ?
+                    Enemy.GetSpellCount() > 0 : Enemy.GetMonsterCount() + Enemy.GetSpellCount() > 0);
                 reason = "Link summon removal trigger";
             }
             else if (Card.Id == CardId.Accesscode && effect == 0)
@@ -1026,7 +1045,8 @@ namespace WindBot.Game.AI.Decks
                     return !NibiruSafeStop() && (!HasReflector() || !Bot.HasInMonstersZone(CardId.HuLi)) ? 8300 : 0;
                 case CardId.BreakSword:
                     reason = "trade expendable own card for opposing threat";
-                    return effect == 0 && enemyCards > 0 ? 8900 : 0;
+                    return effect == 0 && enemyCards > 0 && card.Overlays.Count > 0 &&
+                        !(OwnBattleWindow() && EstimatedReflectionDamage() >= Enemy.LifePoints) ? 8900 : 0;
                 case CardId.FeatherDuster:
                     reason = "remove observable opponent backrow before committing a face-up card";
                     return enemySpells == 0 ? 0 : 11800 + enemySpells * 300;
@@ -1335,13 +1355,14 @@ namespace WindBot.Game.AI.Decks
                     if (effect == 1)
                     {
                         reason = "send the larger observable opponent board to GY";
-                        return enemyCards >= 2 && enemyCards > Bot.GetMonsterCount() + Bot.GetSpellCount() - 1 ? 10600 : 0;
+                        return card.Overlays.Count >= 2 && ZeusWipeUseful(card) ? 10600 : 0;
                     }
-                    reason = "attach a replacement material";
-                    return 4200;
+                    reason = "attach a replacement material only for the destruction trigger";
+                    return effect == 2 ? 4200 : 0;
                 case CardId.TyPhon:
                     reason = "detach to bounce the highest-value visible monster";
-                    return enemyMonsters > 0 ? 9300 : 0;
+                    return enemyMonsters > 0 && card.Overlays.Count > 0 &&
+                        !(OwnBattleWindow() && EstimatedReflectionDamage() >= Enemy.LifePoints) ? 9300 : 0;
                 case CardId.KnightmarePhoenix:
                     reason = "discard the lowest-value card to destroy backrow";
                     return enemySpells > 0 && Bot.Hand.Count > 0 ? 8100 : 0;
@@ -1359,7 +1380,7 @@ namespace WindBot.Game.AI.Decks
                     return 6000;
                 case CardId.Masquerena:
                     reason = "save I:P for the opponent Main Phase";
-                    return Duel.Player == 1 ? 7800 : 0;
+                    return Duel.Player == 1 && CanResolveMasquerena(card) ? 7800 : 0;
                 case CardId.Selene:
                     reason = "revive a Spellcaster into a linked zone";
                     return Bot.Graveyard.Any(c => c.HasRace(CardRace.SpellCaster)) ? 5900 : 0;
@@ -1405,6 +1426,8 @@ namespace WindBot.Game.AI.Decks
         {
             return c != null && (c.Id == CardId.HuLi || c.Id == CardId.Ohime ||
                 c.Id == CardId.Uzuhime || c.Id == CardId.LittleKnight || c.Id == CardId.Zeus ||
+                c.Id == CardId.Masquerena ||
+                c.Id == CardId.LocustKing && c.Overlays.Count > 0 && !c.IsDisabled() ||
                 c.Id == CardId.Nini && c.EquipCards.Count > 0 ||
                 c.EquipCards.Any(e => e.Id == CardId.Ring) || IsLiveReflector(c));
         }
@@ -1479,6 +1502,55 @@ namespace WindBot.Game.AI.Decks
                     Enemy.GetMonsterCount() == 0 && ProtectedControl() &&
                     c.EquipCards.All(e => e.Id == CardId.WaterArabesque));
             return c.EquipCards.Count == 0;
+        }
+
+        // Fallbacks consume otherwise stranded bodies, never a live Mikanko
+        // board. Unused bare Sanaki is expendable only when no legal engine
+        // continuation remains; a negated/absent recruit is not a reason to pass.
+        private List<ClientCard> FallbackBodies()
+        {
+            bool noEngine = ReachableEngineStep() == null;
+            return Bot.GetMonsters().Where(c => IsSpareLinkBody(c) ||
+                noEngine && c.Id == CardId.Sanaki && c.IsFaceup() &&
+                c.EquipCards.Count == 0).Where(c => c.Id != CardId.Masquerena &&
+                    !(c.Id == CardId.LocustKing && c.Overlays.Count > 0 && !c.IsDisabled()))
+                .OrderBy(MaterialCost).ToList();
+        }
+
+        private bool IncomingTarget(ClientCard card)
+        {
+            return card != null && Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 1 &&
+                x.Targets.Contains(card));
+        }
+
+        private bool CanResolveMasquerena(ClientCard ip)
+        {
+            return !_allSummonsLocked && !_extraDeckLocked && !_mikankoExtraOnly &&
+                Bot.ExtraDeck.Any(c => c.Id == CardId.LittleKnight) &&
+                Bot.GetMonsters().Any(c => c != ip && c.HasType(CardType.Effect) &&
+                    IsSpareLinkBody(c));
+        }
+
+        private bool ZeusWipeUseful(ClientCard zeus)
+        {
+            if (ProtectedControl()) return false;
+            int enemy = Enemy.GetMonsterCount() + Enemy.GetSpellCount();
+            int own = Bot.GetMonsterCount() + Bot.GetSpellCount() - 1;
+            return enemy >= 2 && enemy > own || enemy > 0 && CriticalEnemyBoard() &&
+                own == 0;
+        }
+
+        private bool IsZeusBase(ClientCard c)
+        {
+            return c != null && c.IsFaceup() && c.HasType(CardType.Xyz) &&
+                c.Id != CardId.Zeus && c.EquipCards.Count == 0;
+        }
+
+        private bool IsDownerdBase(ClientCard c)
+        {
+            return IsZeusBase(c) && (c.Rank > 0 && c.Rank <= 3 ||
+                c.Id == CardId.Uzuhime || c.Id == CardId.BreakSword ||
+                c.Id == CardId.LocustKing);
         }
 
         private bool SpiritwalkBurnLethal()
@@ -1667,11 +1739,13 @@ namespace WindBot.Game.AI.Decks
                     reason = "guide route: consume spare Level 3 bodies only; preserve Hu-Li and Ring";
                     return !lethal && CanBuildUzuhime() ? 10500 : 0;
                 case CardId.BreakSword:
-                    reason = "Rank 3 emergency removal with no protected reflector";
-                    return urgent && !HasReflector() && spare.Count(c => c.Level == 3) >= 2 ? 7700 : 0;
+                    reason = "Rank 3 emergency removal from two expendable Level 3 bodies";
+                    return !lethal && (urgent || !HasReflector() && OpposingBoardPressure()) &&
+                        FallbackBodies().Count(c => c.Level == 3) >= 2 ? 7700 : 0;
                 case CardId.LocustKing:
-                    reason = "Rank 3 negate fallback from two spare Level 3 bodies";
-                    return !HasReflector() && spare.Count(c => c.Level == 3) >= 2 ? 6800 : 0;
+                    reason = "Rank 3 live negate from stranded Level 3 bodies";
+                    return !lethal && FallbackBodies().Count(c => c.Level == 3) >= 2 &&
+                        ReachableEngineStep() == null ? 6800 : 0;
                 case CardId.TyPhon:
                     string nextStep = ReachableEngineStep();
                     if (nextStep != null)
@@ -1684,26 +1758,35 @@ namespace WindBot.Game.AI.Decks
                         !Bot.GetMonsters().Any(c => c.Attack > spare.Max(x => x.Attack)) ? 1900 : 0;
                 case CardId.Zeus:
                     reason = "emergency Xyz conversion only against a threatening board";
-                    return Duel.Phase == DuelPhase.Main2 && urgent &&
-                        enemyMonsters + enemySpells >= 2 && !ProtectedControl() &&
-                        Bot.GetMonsters().Any(c => c.HasType(CardType.Xyz) &&
-                            (c.Id == CardId.DownerdMagician || c.Overlays.Count >= 1)) ? 9700 : 0;
+                    return Duel.Phase == DuelPhase.Main2 && ZeusWipeUseful(card) &&
+                        Bot.GetMonsters().Any(c => IsZeusBase(c) && c.Overlays.Count >= 1) ? 9700 : 0;
                 case CardId.DownerdMagician:
                     reason = "only add material for a justified Zeus wipe";
-                    return Duel.Phase == DuelPhase.Main2 && urgent &&
-                        enemyMonsters + enemySpells >= 2 && !ProtectedControl() &&
-                        Bot.ExtraDeck.Any(c => c.Id == CardId.Zeus) && Bot.GetMonsters().Any(c => c.HasType(CardType.Xyz)) ? 9800 : 0;
+                    // The engine offers ZEUS only after an Xyz has battled.
+                    // Do not make Downerd blindly when that route is unavailable.
+                    return Duel.Phase == DuelPhase.Main2 && ZeusWipeUseful(card) &&
+                        Duel.MainPhase != null && Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Zeus) &&
+                        Bot.GetMonsters().Any(c => IsDownerdBase(c) &&
+                            (c.Overlays.Count == 0 || c.Overlays.Count >= 2)) ? 9800 : 0;
                 case CardId.LittleKnight:
                     reason = "use spare bodies for relevant removal or empty-board pressure";
-                    return !lethal && spare.Count >= 2 && (urgent || pressure &&
-                        DirectDamage() + 1600 - spare.Take(2).Sum(c => Math.Max(0, c.Attack)) > DirectDamage()) ? 7600 : 0;
+                    return !lethal && FallbackBodies().Count(c => c.HasType(CardType.Effect)) >= 2 &&
+                        (urgent || pressure && DirectDamage() + 1600 -
+                            FallbackBodies().Where(c => c.HasType(CardType.Effect)).Take(2)
+                                .Sum(c => Math.Max(0, c.Attack)) > DirectDamage()) ? 7600 : 0;
                 case CardId.KnightmarePhoenix:
                     reason = "backrow removal only from spare bodies and a disposable hand card";
-                    return !lethal && spare.Count >= 2 && enemySpells > 0 &&
-                        Bot.Hand.Any(c => DiscardCost(c) <= 35) && (urgent || pressure) ? 7800 : 0;
+                    return !lethal && FallbackBodies().Select(c => c.Id).Distinct().Count() >= 2 &&
+                        enemySpells > 0 && Bot.Hand.Any(c => DiscardCost(c) <= (urgent ? 100 : 35)) &&
+                        (urgent || pressure) ? 7800 : 0;
                 case CardId.Masquerena:
                     reason = "extra interaction from two spare non-Link bodies";
-                    return !lethal && spare.Count(c => !c.HasType(CardType.Link)) >= 2 &&
+                    // Two materials make I:P, a third effect body must remain.
+                    // The current deck has no other intended reactive Link route.
+                    return !lethal && Bot.ExtraDeck.Any(c => c.Id == CardId.LittleKnight) &&
+                        spare.Count(c => !c.HasType(CardType.Link)) >= 2 &&
+                        spare.Any(c => c.HasType(CardType.Effect) &&
+                            spare.Count(x => x != c && !x.HasType(CardType.Link)) >= 2) &&
                         (!battle || enemyMonsters > 0) ? 4200 : 0;
             }
             return 0;
@@ -1971,14 +2054,26 @@ namespace WindBot.Game.AI.Decks
                     c.Id == CardId.ArcLight ? 800 : 0).GroupBy(c => c.Id).Select(g => g.First()), min, max, cancelable, false);
             if (source == CardId.Ferrijit && hint == HintMsg.ToDeck)
                 return Pick(cards, cards.OrderBy(DiscardCost), min, max, cancelable, false);
-            if (source == CardId.Ntss || source == CardId.Nini ||
-                (source == CardId.LocustKing && cards.Any(c => c.Controller == 1)))
+            if (source == CardId.LocustKing && hint == HintMsg.OperateCard)
+            {
+                var selected = Pick(cards, cards.OrderByDescending(c => c.Controller == 1 &&
+                    c.IsAttack() && c.Defense < c.Attack).ThenByDescending(c => c.Id == CardId.LocustKing)
+                    .ThenBy(c => c.Controller == 0 ? MaterialCost(c) : 0),
+                    min, max, cancelable, false);
+                _locustPositionTarget = selected.FirstOrDefault();
+                return selected;
+            }
+            if (source == CardId.Masquerena && hint == HintMsg.SpSummon)
+                return Pick(cards, cards.OrderByDescending(c => c.Id == CardId.LittleKnight),
+                    min, max, cancelable, false);
+            if (source == CardId.Ntss || source == CardId.Nini)
                 return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(ThreatScore),
                     min, max, cancelable, false);
-            if (source == CardId.BreakSword)
+            if (source == CardId.BreakSword && hint == HintMsg.Destroy)
                 return Pick(cards, cards.Any(c => c.Controller == 1) ?
                     cards.Where(c => c.Controller == 1).OrderByDescending(ThreatScore) :
-                    cards.OrderBy(c => c.Id == CardId.BreakSword ? 0 : MaterialCost(c) + 100),
+                    cards.OrderBy(c => c.Id == CardId.BreakSword ? 0 :
+                        100 + MaterialCost(c) + (IsProtectedBody(c) ? 10000 : 0)),
                     min, max, cancelable, false);
             if (source == CardId.Kagura && hint == HintMsg.Destroy)
                 return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(ThreatScore),
@@ -2005,9 +2100,20 @@ namespace WindBot.Game.AI.Decks
             if (hint == HintMsg.ToDeck && source == CardId.PotOfSloth)
                 return Pick(cards, cards.OrderBy(DiscardCost), min, max, cancelable, true);
 
+            if (source == CardId.Zeus && hint == HintMsg.XyzMaterial &&
+                cards.Any(c => c.Location != CardLocation.MonsterZone))
+                return Pick(cards, cards.OrderBy(c => c.Id == CardId.Sanaki ? 0 :
+                    c.Location == CardLocation.Hand ? 100 + DiscardCost(c) :
+                    c.Location == CardLocation.Extra && c.Id == CardId.Uzuhime ? 30 : 200),
+                    min, max, cancelable, false);
+
+            if (hint == HintMsg.XyzMaterial && (source == CardId.Zeus || source == CardId.DownerdMagician))
+                return Pick(cards, ZeusMaterialOrder(cards, source), min, max, cancelable, false);
+
             if (hint == HintMsg.XyzMaterial || hint == HintMsg.LinkMaterial ||
                 hint == HintMsg.FusionMaterial || hint == HintMsg.SynchroMaterial)
-                return Pick(cards, hint == HintMsg.LinkMaterial ? cards.OrderBy(LinkMaterialCost) :
+                return Pick(cards, hint == HintMsg.LinkMaterial ? FallbackLinkOrder(cards, source) :
+                    hint == HintMsg.XyzMaterial ? FallbackXyzOrder(cards, source) :
                     cards.OrderBy(MaterialCost), min, max, cancelable, false);
 
             if (hint == HintMsg.RemoveXyz)
@@ -2194,9 +2300,22 @@ namespace WindBot.Game.AI.Decks
                 return base.OnSelectCard(cards, min, max, hint, cancelable);
 
             if (source == CardId.KnightmarePhoenix)
-                return Pick(cards, cards.Where(c => c.Controller == 1 && c.IsSpell())
+                return Pick(cards, cards.Where(c => c.Controller == 1 &&
+                    (c.IsSpell() || c.HasType(CardType.Trap) || c.Location == CardLocation.SpellZone))
                     .OrderByDescending(ThreatScore), min, max, cancelable, false);
 
+            if (source == CardId.LittleKnight && hint == HintMsg.Remove)
+            {
+                // S:P's quick effect first offers an own monster. Save a
+                // threatened monster, otherwise use an unequipped expendable
+                // body or S:P itself rather than stripping Mikanko equips.
+                return Pick(cards, cards.OrderByDescending(c => c.Controller == 1)
+                    .ThenByDescending(c => c.Controller == 0 && IncomingTarget(c))
+                    .ThenBy(c => c.Controller == 0 ? c.EquipCards.Count : 0)
+                    .ThenByDescending(c => c.Controller == 1 ? ThreatScore(c) :
+                        c.Id == CardId.LittleKnight ? 1000 : -MaterialCost(c)),
+                    min, max, cancelable, false);
+            }
             if (source == CardId.KnightmareUnicorn || source == CardId.TyPhon ||
                 source == CardId.LittleKnight || source == CardId.Accesscode)
                 return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(ThreatScore)
@@ -2234,12 +2353,47 @@ namespace WindBot.Game.AI.Decks
 
         public override IList<ClientCard> OnSelectXyzMaterial(IList<ClientCard> cards, int min, int max)
         {
-            return Pick(cards, cards.OrderBy(MaterialCost), min, max, false, false);
+            int source = PromptSource();
+            return Pick(cards, FallbackXyzOrder(cards, source), min, max, false, false);
         }
 
         public override IList<ClientCard> OnSelectLinkMaterial(IList<ClientCard> cards, int min, int max)
         {
-            return Pick(cards, cards.OrderBy(LinkMaterialCost), min, max, false, false);
+            return Pick(cards, FallbackLinkOrder(cards, PromptSource()), min, max, false, false);
+        }
+
+        private IEnumerable<ClientCard> ZeusMaterialOrder(IEnumerable<ClientCard> cards, int source)
+        {
+            return cards.OrderByDescending(c => source == CardId.Zeus && IsZeusBase(c) && c.Overlays.Count >= 1 ||
+                source == CardId.DownerdMagician && IsDownerdBase(c) &&
+                (c.Overlays.Count == 0 || c.Overlays.Count >= 2))
+                .ThenBy(c => c.EquipCards.Count).ThenBy(MaterialCost)
+                .ThenByDescending(c => c.Overlays.Count);
+        }
+
+        private IEnumerable<ClientCard> FallbackXyzOrder(IEnumerable<ClientCard> cards, int source)
+        {
+            if (source == CardId.Zeus || source == CardId.DownerdMagician)
+                return ZeusMaterialOrder(cards, source);
+            if (source == CardId.BreakSword || source == CardId.LocustKing)
+            {
+                var spare = FallbackBodies();
+                return cards.OrderByDescending(spare.Contains).ThenBy(MaterialCost);
+            }
+            return cards.OrderBy(MaterialCost);
+        }
+
+        private IEnumerable<ClientCard> FallbackLinkOrder(IEnumerable<ClientCard> cards, int source)
+        {
+            if (source == CardId.LittleKnight || source == CardId.KnightmarePhoenix)
+            {
+                var spare = FallbackBodies();
+                return cards.OrderByDescending(spare.Contains).ThenBy(LinkMaterialCost);
+            }
+            if (source == CardId.Masquerena && Duel.Player == 1)
+                return cards.OrderByDescending(c => c.Id == CardId.Masquerena)
+                    .ThenBy(LinkMaterialCost);
+            return cards.OrderBy(LinkMaterialCost);
         }
 
         private int LinkMaterialCost(ClientCard card)
@@ -2250,6 +2404,17 @@ namespace WindBot.Game.AI.Decks
         public override int OnSelectOption(IList<int> options)
         {
             int source = PromptSource();
+            if (source == CardId.LocustKing)
+            {
+                int boost = options.IndexOf(Util.GetStringId(CardId.LocustKing, 2));
+                int turn = options.IndexOf(Util.GetStringId(CardId.LocustKing, 3));
+                if (turn >= 0 && _locustPositionTarget != null &&
+                    (_locustPositionTarget.Controller == 1 && _locustPositionTarget.IsAttack() ||
+                     _locustPositionTarget.Controller == 0 && _locustPositionTarget.IsAttack()))
+                    return turn;
+                if (boost >= 0) return boost;
+                if (turn >= 0) return turn;
+            }
             if (source == CardId.LightningStorm)
             {
                 int monster = options.IndexOf(Util.GetStringId(CardId.LightningStorm, 0));
@@ -2340,6 +2505,8 @@ namespace WindBot.Game.AI.Decks
             }
             if ((cardId == CardId.Zeus || cardId == CardId.TyPhon) &&
                 positions.Contains(CardPosition.FaceUpAttack)) return CardPosition.FaceUpAttack;
+            if (cardId == CardId.LocustKing && positions.Contains(CardPosition.FaceUpDefence))
+                return CardPosition.FaceUpDefence;
             if ((cardId == CardId.Sanaki || cardId == CardId.Diviner) &&
                 positions.Contains(CardPosition.FaceUpDefence))
                 return CardPosition.FaceUpDefence;
@@ -3175,6 +3342,7 @@ namespace WindBot.Game.AI.Decks
             _attacksBlocked = false;
             _repeatAttacker = null;
             _routeLog = null;
+            _locustPositionTarget = null;
             _acceptedThisTurn.Clear();
             _resolvedThisTurn.Clear();
             _acceptedId = 0;
