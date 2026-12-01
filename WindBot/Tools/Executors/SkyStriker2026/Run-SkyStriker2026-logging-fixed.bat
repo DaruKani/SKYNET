@@ -24,34 +24,22 @@ if errorlevel 1 (
     exit /b 1
 )
 echo Log: "%logPath%"
-set "windbot=%~dp0"
-:findroot
-if exist "%windbot%\WindBot.sln" goto :rootfound
-for %%I in ("%windbot%\..") do set "parent=%%~fI"
-for %%I in ("%windbot%") do set "windbot=%%~fI"
-if /i "%parent%"=="%windbot%" goto :noroot
-set "windbot=%parent%"
-goto :findroot
-:rootfound
-for %%I in ("%windbot%") do set "windbot=%%~fI"
+for %%I in ("%~dp0..\..\..") do set "windbot=%%~fI"
+if not exist "%windbot%\WindBot.sln" goto :noroot
 set "runtime=%windbot%\bin\Debug"
-set "builder="
-for /f "delims=" %%I in ('where msbuild.exe 2^>nul') do if not defined builder set "builder=%%I"
-if defined builder goto :build
-set "vswhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-if exist "%vswhere%" for /f "usebackq delims=" %%I in (`"%vswhere%" -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe`) do if not defined builder set "builder=%%I"
-if not defined builder (
-    call :error MSBuild not found. Install Visual Studio Build Tools.
-    goto :failure
-)
-:build
 set "teePython="
 python -c "import sys" >nul 2>&1 && set "teePython=python"
 if not defined teePython py -3 -c "import sys" >nul 2>&1 && set "teePython=py -3"
-echo Building WindBot Debug...
-call :logged "%builder%" "%windbot%\WindBot.sln" /p:Configuration=Debug "/p:Platform=Any CPU" /v:minimal
+if not defined teePython (
+    call :error Python 3 is required to verify the build and executor version.
+    goto :failure
+)
+if /i "%~1"=="--verify-only" goto :arenaCheck
+echo Rebuilding Debug and Release in this worktree...
+call :logged %teePython% "%~dp0build_skystriker.py"
 if errorlevel 1 goto :failure
-if /i "%~1"=="--build-only" goto :success
+if /i "%~1"=="--build-only" goto :arenaCheck
+echo Direct duel uses Debug to retain detailed decision logging.
 set "serverHost=%~1"
 if not defined serverHost set "serverHost=127.0.0.1"
 set "port=%~2"
@@ -73,12 +61,20 @@ call :logged "%runtime%\WindBot.exe" "Name=%deck%" "Deck=%deck%" "Dialog=%dialog
 set "botExit=%ERRORLEVEL%"
 popd
 if not "%botExit%"=="0" goto :failure
+goto :success
+:arenaCheck
+set "arenaUrl=%~2"
+if not defined arenaUrl set "arenaUrl=http://127.0.0.1:3000"
+set "arenaAgent=%~3"
+if not defined arenaAgent set "arenaAgent=current"
+call :logged %teePython% "%~dp0build_skystriker.py" --verify-only --check-arena --arena-url "%arenaUrl%" --agent "%arenaAgent%"
+if errorlevel 1 goto :failure
 :success
 echo Log saved: "%logPath%"
 if "%~1"=="" pause
 exit /b 0
 :noroot
-call :error WindBot.sln not found. Place this BAT inside the WindBot directory tree.
+call :error WindBot.sln not found. Keep this BAT in WindBot\Tools\Executors\SkyStriker2026.
 :failure
 echo FAILED. See "%logPath%"
 >>"%logPath%" echo === FAILED ===

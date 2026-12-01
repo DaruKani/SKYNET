@@ -11,7 +11,9 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $windBotRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $repo = Split-Path -Parent $windBotRoot
+# Native direct-client traces require Debug; Arena runs Release.
 $bot = Join-Path $windBotRoot 'bin/Debug/WindBot.exe'
+$releaseBot = Join-Path $windBotRoot 'bin/Release/WindBot.exe'
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $repo ('Artifacts/skystriker-check-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
@@ -21,15 +23,17 @@ if (Test-Path -LiteralPath $outputPath) { throw 'Use a new output directory.' }
 if ($LASTEXITCODE -ne 0) { throw 'Native runner requires Python 3.11 or newer; pass -Python with its executable path.' }
 $database = (Resolve-Path -LiteralPath (Join-Path $DataRoot 'locales/en-US/cards.cdb')).Path
 $serverPath = (Resolve-Path -LiteralPath $Server).Path
-$buildArgs = @((Join-Path $windBotRoot 'Tools/bot_tool.py'), 'build', '--configuration', 'Both')
+$buildArgs = @((Join-Path $PSScriptRoot 'build_skystriker.py'))
 if ($MSBuild) {
-    $buildArgs += @('--msbuild', (Get-Command $MSBuild -CommandType Application).Source)
+    $buildArgs += @('--msbuild', (Get-Command $MSBuild -CommandType Application -ErrorAction Stop).Source)
 }
 & $Python @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'WindBot build failed.' }
 
 & (Join-Path $PSScriptRoot 'Invoke-SkyStrikerRecoveryChecks.ps1') `
-    -BotExecutable $bot -CardDatabase $database -OutputDirectory (Join-Path $outputPath 'recovery-checks')
+    -BotExecutable $bot -CardDatabase $database -OutputDirectory (Join-Path $outputPath 'recovery-checks-debug')
+& (Join-Path $PSScriptRoot 'Invoke-SkyStrikerRecoveryChecks.ps1') `
+    -BotExecutable $releaseBot -CardDatabase $database -OutputDirectory (Join-Path $outputPath 'recovery-checks-release')
 & $Python (Join-Path $PSScriptRoot 'skystriker_native_checks.py') `
     --bot-exe $bot --data-root $DataRoot --server $serverPath `
     --deck (Join-Path $windBotRoot 'Decks/AI_SkyStriker2026.ydk') --output-dir (Join-Path $outputPath 'native') `

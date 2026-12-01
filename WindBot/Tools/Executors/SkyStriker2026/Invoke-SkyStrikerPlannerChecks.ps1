@@ -9,6 +9,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $botPath = (Resolve-Path -LiteralPath $BotExecutable).Path
+$source = Join-Path $PSScriptRoot '../../../Game/AI/Decks/SkyStriker2026Executor.cs'
+if (-not (Select-String -LiteralPath $source -Pattern 'class SkyStrategicState' -Quiet)) {
+    throw 'Legacy planner harness does not match this executor. Use Test-SkyStriker2026.bat (current RecoveryChecks plus native checks).'
+}
 $compilerPath = (Resolve-Path -LiteralPath $Compiler).Path
 $outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 if (Test-Path -LiteralPath $outputPath) {

@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Build both SkyStriker worktree runtimes and verify the compiled executor."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from urllib.error import URLError
+from urllib.request import urlopen
+
+ROOT = Path(__file__).resolve().parents[3]
+REPO = ROOT.parent
+SOURCE = ROOT / "Game/AI/Decks/SkyStriker2026Executor.cs"
+DECK = ROOT / "Decks/AI_SkyStriker2026.ydk"
+sys.path.insert(0, str(ROOT / "Tools"))
+from bot_tool import find_msbuild
+
+
+def marker():
+    source = SOURCE.read_text(encoding="utf-8-sig")
+    matches = re.findall(r'Logger\.DebugWriteLine\("(\[SkyStriker2026\] [^"\r\n]+ routes v\d+[^"\r\n]*)"\)', source)
+    if len(matches) != 1:
+        raise ValueError("Cannot identify exactly one executor version marker: " + str(SOURCE))
+    return matches[0]
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify(runtime, expected):
+    exe = runtime / "WindBot.exe"
+    if not exe.is_file():
+        raise ValueError("Missing executable: " + str(exe))
+    data = exe.read_bytes()
+    if expected.encode("utf-16-le") not in data:
+        raise ValueError("Stale or incorrect executable (version marker missing): " + str(exe))
+    if not (runtime / "Decks" / DECK.name).is_file():
+        raise ValueError("Missing runtime deck: " + str(runtime / "Decks" / DECK.name))
+    if digest(runtime / "Decks" / DECK.name) != digest(DECK):
+        raise ValueError("Runtime deck differs from this worktree: " + str(runtime))
+    print("VERIFIED: " + str(exe), flush=True)
+    print("Executor: " + expected, flush=True)
+    print("SHA256: " + hashlib.sha256(data).hexdigest(), flush=True)
+
+
+def git_info():
+    try:
+        head = subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"],
+                                       text=True).strip()
+        branch = subprocess.check_output(["git", "-C", str(REPO), "rev-parse",
+                                          "--abbrev-ref", "HEAD"], text=True).strip()
+        top = subprocess.check_output(["git", "-C", str(REPO), "rev-parse",
+                                       "--show-toplevel"], text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        raise ValueError("Cannot identify git worktree: " + str(REPO))
+    if Path(top).resolve() != REPO.resolve():
+        raise ValueError("Unexpected git worktree root: " + top)
+    print("Worktree: " + top, flush=True)
+    print("Branch: " + branch + " / HEAD: " + head, flush=True)
+    if branch != "Fix-Sky-striker":
+        print("NOTE: not Fix-Sky-striker; verify this is the intended branch.", flush=True)
+
+
+def read_api(url):
+    with urlopen(url, timeout=3) as response:
+        return json.load(response)
+
+
+def check_arena(url, agent):
+    # Read-only: never change Settings, kill a process or touch other worktrees.
+    expected = (ROOT / "bin/Release").resolve()
+    try:
+        settings = read_api(url.rstrip("/") + "/api/settings")["settings"]["windbots"]
+    except URLError as exc:
+        print("Arena unavailable; runtime settings NOT verified: " + str(exc), flush=True)
+        print("Before Challenge, set " + agent + " Runtime Directory to " + str(expected), flush=True)
+        return
+    except (KeyError, ValueError) as exc:
+        raise ValueError("Unexpected Arena settings response: " + str(exc))
+    instance = settings[agent]
+    print("Arena agent: " + agent + " / mode: " + str(instance.get("mode")), flush=True)
+    if instance.get("mode") != "local":
+        raise ValueError("Arena agent is not Local WindBot; cannot verify its binary.")
+    value = instance.get("runtimeDir") or ""
+    actual = Path(value).resolve() if value else None
+    print("Arena runtime: " + str(actual), flush=True)
+    if actual != expected:
+        raise ValueError("Arena runtime mismatch. Set Settings > Agents > " + agent +
+                         " > Runtime Directory to " + str(expected))
+    status = read_api(url.rstrip("/") + "/api/windbots/" + agent + "/output")
+    if status.get("active"):
+        raise ValueError("Arena still owns an active WindBot process. Close/restart the Arena "
+                         "dashboard before Challenge; do not kill another worktree's process.")
+    print("Arena settings match this worktree's Release; no active managed bot reported.", flush=True)
+    print("Check the executor version in the first Match.log before a full Challenge.", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--msbuild")
+    parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--check-arena", action="store_true")
+    parser.add_argument("--arena-url", default="http://127.0.0.1:3000")
+    parser.add_argument("--agent", choices=("current", "old"), default="current")
+    args = parser.parse_args()
+    git_info()
+    expected = marker()
+    print("Expected executor: " + expected, flush=True)
+    if not (ROOT / "WindBot.sln").is_file():
+        raise ValueError("WindBot solution missing: " + str(ROOT))
+    if not args.verify_only:
+        tool = find_msbuild(args.msbuild)
+        if not tool:
+            raise ValueError("MSBuild not found. Install Visual Studio Build Tools.")
+        for configuration in ("Debug", "Release"):
+            runtime = ROOT / "bin" / configuration
+            print("Rebuilding " + configuration + " in " + str(ROOT), flush=True)
+            subprocess.run([tool, str(ROOT / "WindBot.sln"), "/t:Rebuild",
+                            "/p:Configuration=" + configuration, "/p:Platform=Any CPU",
+                            "/nologo", "/v:minimal"], cwd=str(ROOT), check=True)
+            verify(runtime, expected)
+            # HTTP server mode needs a local database; keep custom existing databases.
+            database = runtime / "cards.cdb"
+            if not database.exists():
+                source = REPO / "DeckWorkshop/Data/standard/cards.cdb"
+                if not source.is_file():
+                    raise ValueError("Missing cards database: " + str(source))
+                shutil.copy2(str(source), str(database))
+                print("Copied missing cards.cdb to " + str(database), flush=True)
+    else:
+        for configuration in ("Debug", "Release"):
+            verify(ROOT / "bin" / configuration, expected)
+    if args.check_arena:
+        check_arena(args.arena_url, args.agent)
+    else:
+        print("Arena Release runtime: " + str(ROOT / "bin/Release"), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, subprocess.CalledProcessError, URLError) as exc:
+        print("ERROR: " + str(exc), file=sys.stderr, flush=True)
+        sys.exit(1)
