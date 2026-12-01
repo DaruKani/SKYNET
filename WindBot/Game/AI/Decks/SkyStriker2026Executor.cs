@@ -45,7 +45,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v17 (conservative survival, adversarial counter selection and verified control search)");
+            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v18 (guarded action planning and state-driven replanning)");
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -73,6 +73,19 @@ namespace WindBot.Game.AI.Decks
             Register(ExecutorType.Activate, CardId.Camellia, Camellia);
             Register(ExecutorType.Activate, CardId.Azalea, Azalea);
             Register(ExecutorType.Activate, CardId.Typhon, Typhon);
+
+            // A projected action can take precedence over the fixed development
+            // order, but only if the real engine offers it and its existing
+            // handler accepts it. Reactive effects above remain authoritative.
+            RegisterPlanned(ExecutorType.Activate, CardId.Engage, Engage);
+            RegisterPlanned(ExecutorType.Activate, CardId.Rota, Rota);
+            RegisterPlanned(ExecutorType.Activate, CardId.HornetDrones, Drones);
+            RegisterPlanned(ExecutorType.Summon, CardId.Raye, NormalAce);
+            RegisterPlanned(ExecutorType.Summon, CardId.Roze, NormalAce);
+            RegisterPlanned(ExecutorType.SpSummon, CardId.Zero, SummonZero);
+            RegisterPlanned(ExecutorType.SpSummon, CardId.Kagari, SummonKagari);
+            RegisterPlanned(ExecutorType.SpSummon, CardId.Hayate, SummonHayate);
+            RegisterPlanned(ExecutorType.SpSummon, CardId.Shizuku, SummonShizuku);
 
             Register(ExecutorType.Activate, CardId.Engage, Engage);
             Register(ExecutorType.Activate, CardId.Rota, Rota);
@@ -150,6 +163,36 @@ namespace WindBot.Game.AI.Decks
         {
             AddExecutor(type,()=>EvaluateOffer(type,type==ExecutorType.GoToBattlePhase||Card==null?0:Card.Id,handler));
         }
+        private void RegisterPlanned(ExecutorType type,int id,Func<bool> handler)
+        {
+            AddExecutor(type,id,()=>EvaluatePlannedOffer(type,id,handler));
+        }
+        private bool EvaluatePlannedOffer(ExecutorType type,int id,Func<bool> handler)
+        {
+            if(!Main || !Quiet || Card==null || ImmediateRoute())return false;
+            // Avoid promoting development past a proven immediate kill, or
+            // converting two bodies before the established removal handlers.
+            if(Main1 && DirectLethal() || Bot.GetMonsterCount()>1 || HasBorrowedMaterial() || CanConvertCamellia())return false;
+            RouteChoice best=null;
+            try
+            {
+                var routes=MainRoutes();
+                if(routes.Count<2)return false;
+                best=routes[0];
+                if(best.Type!=type || best.Id!=id)return false;
+                double margin=best.Score-routes[1].Score;
+                if(margin<10 || best.Score<routeHoldScore+8 || best.FailureScore<routeHoldScore-12)return false;
+                Audit("planner promote "+type+" card="+id+" margin="+margin.ToString("F1")+
+                    " hold="+routeHoldScore.ToString("F1")+" score="+best.Score.ToString("F1")+
+                    " path="+best.BestPath+" response="+best.FailurePath);
+            }
+            catch(Exception ex){Audit("planner unavailable "+ex.GetType().Name);InvalidateRoute();return false;}
+            // Never invoke a handler speculatively: it can reserve HOPT or
+            // queue a selection. Normal registrations remain the fallback.
+            bool accepted=EvaluateOffer(type,id,handler);
+            Audit("planner result card="+id+" accepted="+accepted);
+            return accepted;
+        }
         private bool EvaluateOffer(ExecutorType type,int id,Func<bool> handler)
         {
             // State is captured before handlers that mutate HOPT or selection
@@ -190,6 +233,9 @@ namespace WindBot.Game.AI.Decks
                 try { AuditAdvisory(a.Number); }
                 catch(Exception ex){Audit("advisory unavailable "+ex.GetType().Name);}
             }
+            // Accepted actions invalidate the pre-action projection even if
+            // the next engine callback does not contain a movement event.
+            InvalidateRoute();
             return true;
         }
         private string RejectReason(ExecutorType type,int id,string handler)
@@ -256,6 +302,7 @@ namespace WindBot.Game.AI.Decks
         }
         private int redirectThroughTurn;
         private List<RouteChoice> routeCache;
+        private double routeHoldScore;
         private List<RouteEnemy> routeEnemies;
         private sealed class RouteEnemy
         {
@@ -938,6 +985,7 @@ namespace WindBot.Game.AI.Decks
             if(!Main || !Quiet || ImmediateRoute())return routeCache;
             var n=RouteSnapshot();if(n==null)return routeCache;
             double baseline=RouteValue(n);
+            routeHoldScore=baseline;
             Audit("advisory hold score="+baseline.ToString("F1")+" "+ForecastText(n));
             // Retain distinct first actions before pruning. Every accepted
             // action is re-evaluated after the authoritative game events.
@@ -959,7 +1007,7 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(a=>a.Score).GroupBy(a=>a.Type+":"+a.Id).Select(g=>g.First()).Take(4).ToList();
             return routeCache;
         }
-        private void InvalidateRoute() { routeCache=null; }
+        private void InvalidateRoute() { routeCache=null; routeHoldScore=0; }
         private bool visionUsed, desiresUsed, routeCrownUsed, routeDropletUsed;
         private readonly HashSet<ClientCard> monsterCounterUsed=new HashSet<ClientCard>();
         private bool magiaSpellUsed, magiaMonsterUsed;
