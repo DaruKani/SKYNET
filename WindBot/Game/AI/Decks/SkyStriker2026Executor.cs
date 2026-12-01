@@ -30,6 +30,8 @@ namespace WindBot.Game.AI.Decks
         private bool stealAnchor;
         private int dropletCount;
         private readonly HashSet<ClientCard> crownProtected = new HashSet<ClientCard>();
+        private readonly Dictionary<int, ClientCard> crownSelections = new Dictionary<int, ClientCard>();
+        private bool rulkallosUsed;
         private readonly HashSet<ClientCard> setThisTurn = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> borrowedMonsters = new HashSet<ClientCard>();
         private ClientCard pendingCrown, pendingDropletTarget, pendingAnchor;
@@ -43,7 +45,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v15 (lethal gates, counter bait and fallback)");
+            Logger.DebugWriteLine("[SkyStriker2026] OTK-first routes v16 (resolved protection, resilient lethal preparation and response-aware costs)");
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -237,6 +239,9 @@ namespace WindBot.Game.AI.Decks
             if(x==null){Audit("select no-chain hint="+hint+" chosen="+string.Join(",",chosen.Select(AuditCard)));return;}
             int index=Duel.SolvingChainIndex>0?Duel.SolvingChainIndex:Duel.CurrentChainInfo.Count;
             DecisionAudit a;
+            if (x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Crown) &&
+                (hint == HintMsg.Faceup || hint == HintMsg.Disable) && chosen.Count == 1)
+                crownSelections[index] = chosen[0];
             if(!chainAudit.TryGetValue(index,out a))a=pendingDecision;
             if(a!=null && x.ActivatePlayer==0 && a.CardId==x.ActivateId && chosen.Count>0)
             {
@@ -350,7 +355,7 @@ namespace WindBot.Game.AI.Decks
                     Value = publicCard ? Math.Max(15,RemovalPriority(c)) : 25 };
                 if (publicCard)
                 {
-                    e.Counter = SpellNegator(c);
+                    e.Counter = SpellNegator(c) || SpecialSummonNegator(c);
                     e.SharedCounter=c.IsCode(89604813,21123811,84815190,27548199,61257789,70636044,37818794);
                     e.MonsterCounter=Threat(c) && !CounterSpentInChain(c,false) &&
                         (e.SharedCounter && e.Counter || c.IsCode(12381100,50954680,80453041) &&
@@ -446,9 +451,13 @@ namespace WindBot.Game.AI.Decks
                 LockMonster=lockMonster, Success=q,Label="spell "+id };
             // One publicly observed response is a branch, not an invented
             // probability of hidden hand traps. Pay the actual cost in both.
-            if(!lockMonster && id!=CardId.Crown && n.Counters!=0)
+            int applicableCounters=n.Counters;
+            if(id!=CardId.HornetDrones && id!=CardId.Linkage)
+                for(int enemyIndex=0;enemyIndex<routeEnemies.Count;enemyIndex++)
+                    if(routeEnemies[enemyIndex].Card.IsCode(84330567)) applicableCounters &= ~(1<<enemyIndex);
+            if(!lockMonster && id!=CardId.Crown && applicableCounters!=0)
             {
-                int bit=n.Counters & -n.Counters;
+                int bit=applicableCounters & -applicableCounters;
                 choice.Failure=q.Copy(); choice.Failure.Counters &= ~bit;
                 int i=0;while((1<<i)!=bit)i++;
                 if(routeEnemies[i].SharedCounter)choice.Failure.MonsterCounters&=~bit;
@@ -947,7 +956,7 @@ namespace WindBot.Game.AI.Decks
         private bool IsAce(ClientCard c) { return c != null && (c.IsCode(CardId.Raye, CardId.Roze, CardId.Token) || c.HasSetcode(0x1115)); }
         private bool IsAceLink(ClientCard c) { return IsAce(c) && c.HasType(CardType.Link); }
         private bool SkySpell(ClientCard c) { return c != null && c.IsSpell() && c.HasSetcode(0x115); }
-        private bool Threat(ClientCard c) { return c != null && c.Controller == 1 && c.IsFaceup() && c.IsMonster() && !c.IsDisabled() && c.HasType(CardType.Effect); }
+        private bool Threat(ClientCard c) { return c != null && c.Controller == 1 && c.IsFaceup() && c.IsMonster() && !c.IsDisabled() && !crownProtected.Contains(c) && c.HasType(CardType.Effect); }
         private int Power(ClientCard c) { return c.IsAttack() ? Math.Max(0, c.Attack) : Math.Max(0, c.Defense); }
         private int StringId(int id, int offset) { return Util.GetStringId(id, offset); }
         private bool Desc(int id, int offset) { return ActivateDescription == StringId(id, offset); }
@@ -992,6 +1001,8 @@ namespace WindBot.Game.AI.Decks
             plannedZekeTarget=null;
             summonedLinks.Clear();
             crownProtected.Clear();
+            crownSelections.Clear();
+            rulkallosUsed = false;
             setThisTurn.Clear();
             pendingCrown = pendingDropletTarget = pendingAnchor = null;
             pendingCrossoutLink = 0;
@@ -1040,7 +1051,12 @@ namespace WindBot.Game.AI.Decks
             }
             if (previousControler == 1 && currentControler == 1 && previousLocation == (int)CardLocation.Deck &&
                 currentLocation == (int)CardLocation.Hand && Duel.Phase != DuelPhase.Draw) enemySearched = true;
-            if (currentLocation != (int)CardLocation.MonsterZone) crownProtected.Remove(card);
+            if (currentLocation != (int)CardLocation.MonsterZone)
+            {
+                crownProtected.Remove(card);
+                foreach (int link in crownSelections.Where(entry => entry.Value == card).Select(entry => entry.Key).ToList())
+                    crownSelections.Remove(link);
+            }
         }
 
         public override void OnChaining(int player, ClientCard card)
@@ -1083,8 +1099,20 @@ namespace WindBot.Game.AI.Decks
                 linkageLock = true;
             if (x != null && x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Shizuku) && !Duel.IsCurrentSolvingChainNegated())
                 shizukuSearchResolved = true;
-            if (x != null && x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Crown) && pendingCrown != null &&
-                !Duel.IsCurrentSolvingChainNegated() && pendingCrown.IsDisabled()) crownProtected.Add(pendingCrown);
+            // MSG_CHAIN_SOLVED may precede the field's disabled-status refresh.
+            // Track the actual resolution selection rather than a predicted target.
+            ClientCard crownChoice;
+            if (crownSelections.TryGetValue(chainIndex, out crownChoice))
+            {
+                crownSelections.Remove(chainIndex);
+                if (x != null && x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Crown) &&
+                    !Duel.IsCurrentSolvingChainNegated() && crownChoice.Location == CardLocation.MonsterZone &&
+                    crownChoice.IsFaceup() && !EffectImmune(crownChoice, false))
+                {
+                    crownProtected.Add(crownChoice);
+                    Audit("Crown resolved protection card=" + AuditCard(crownChoice));
+                }
+            }
         }
 
         public override void OnChainEnd()
@@ -1097,7 +1125,8 @@ namespace WindBot.Game.AI.Decks
                 if(!IsCounterDescription(x))continue;
                 bool spell=(previous.ActivateType&(int)CardType.Spell)!=0;
                 bool monster=(previous.ActivateType&(int)CardType.Monster)!=0;
-                if(x.IsActivateCode(12381100))
+                if(x.IsActivateCode(84330567)) rulkallosUsed=true;
+                else if(x.IsActivateCode(12381100))
                 { if(spell)magiaSpellUsed=true;if(monster)magiaMonsterUsed=true; }
                 else if(x.IsActivateCode(50954680,80453041))
                 {if(monster)monsterCounterUsed.Add(x.RelatedCard);}
@@ -1111,7 +1140,7 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             InvalidateRoute();
-            chainAudit.Clear();pendingDecision=null;rejectedOffers.Clear();
+            chainAudit.Clear();crownSelections.Clear();pendingDecision=null;rejectedOffers.Clear();
             // A Linkage/Link summon may offer a follow-up search in a new chain.
             // Keep its source-specific preference until the next real search.
             linkageTarget = tagTarget = recycleClicks = recyclePairs = announceId = dropletCount = 0;
@@ -1131,7 +1160,10 @@ namespace WindBot.Game.AI.Decks
             if(pendingDecision!=null){Audit("#"+pendingDecision.Number+" phaseChanged "+AuditState());pendingDecision=null;}
             Audit("phase "+AuditState()); }
         public override void OnPosChange(ClientCard card,int previousPosition,int currentPosition)
-        { base.OnPosChange(card,previousPosition,currentPosition); InvalidateRoute(); }
+        {
+            base.OnPosChange(card,previousPosition,currentPosition); InvalidateRoute();
+            if(card != null && !card.IsFaceup()) crownProtected.Remove(card);
+        }
         public override void OnDraw(int player) { base.OnDraw(player); InvalidateRoute(); }
 
         private int FirstDamage(int attack)
@@ -1175,8 +1207,32 @@ namespace WindBot.Game.AI.Decks
                  Bot.Hand.Any(c => c.IsSpell() && !c.IsCode(CardId.Linkage)));
         }
 
+        // Hidden cards are not identified or assumed to be negates. They
+        // justify preparing an available independent route before committing
+        // to an effect-dependent OTK, but never delay direct attack lethal.
+        private bool BattlePreparationAvailable()
+        {
+            if (!Main1 || Duel.Turn <= 1 || !Quiet || DirectLethal()) return false;
+            bool risk = Enemy.GetSpells().Any(c => c.IsFacedown()) || Enemy.Hand.Count >= 2 ||
+                Enemy.GetMonsters().Any(LiveDisruptor);
+            if (!risk) return false;
+            if (Open && Has(CardId.Engage) && DefaultCheckWhetherBotCanSearch() &&
+                Bot.HasInDeck(CardId.Linkage, CardId.HornetDrones, CardId.Raye, CardId.Roze, CardId.WidowAnchor))
+                return true;
+            if (Open && Has(CardId.HornetDrones) && !Bot.HasInMonstersZone(CardId.Zero) &&
+                (Bot.GetMonsterCount() == 0 && Ready(CardId.Kagari) ||
+                 Bot.GetMonsterCount() == 1 && Ready(CardId.Zero)))
+                return true;
+            if (Bot.GetMonsterCount() == 1 && Ace != null && Ace.IsCode(CardId.Raye, CardId.Roze) &&
+                Has(CardId.Engage) && DefaultCheckWhetherBotCanSearch() &&
+                (Ready(CardId.Hayate) || Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell)))
+                return true;
+            return false;
+        }
+
         private bool ImmediateRoute()
         {
+            if (BattlePreparationAvailable()) return false;
             if (!Main1 || Duel.Turn <= 1) return false;
             if (Enemy.GetMonsterCount() > 0)
             {
@@ -1212,7 +1268,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool BattleReady(ClientCard c)
         {
-            return c != null && c.IsFaceup() && c.IsAttack() && !c.Attacked && c.Attack > 0 && !Threatened(c);
+            return c != null && c.IsFaceup() && c.IsAttack() && !c.Attacked && c.Attack > 0 && !crownProtected.Contains(c) && !Threatened(c);
         }
 
         private bool DirectLethal()
@@ -1253,6 +1309,8 @@ namespace WindBot.Game.AI.Decks
                 !Enemy.GetMonsters().Any(LiveDisruptor))
             { Trace("Plan A: Hayate direct lethal"); return true; }
             if (Bot.GetMonsters().Any(Threatened) || HasBorrowedMaterial() || CanConvertCamellia()) return false;
+            if (BattlePreparationAvailable())
+            { Trace("Plan A: develop independent route before Battle"); return false; }
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints)
             { Trace("Plan A: battle-clear lethal " + through.Damage); return true; }
@@ -1307,7 +1365,7 @@ namespace WindBot.Game.AI.Decks
                 if (n != null && n.Bodies.Count > 0)
                 {
                     var before = FinishChoose(n, 13);
-                    if (before.Damage >= n.LP) return false;
+                    if (before.Damage >= n.LP && !BattlePreparationAvailable()) return false;
                     // Known search + the resolving Engage entering GY; no invented draw.
                     if (n.DeckLinks > 0)
                     {
@@ -1332,7 +1390,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main || !Quiet || !Open || ImmediateRoute()) return false;
             if (Bot.HasInMonstersZone(CardId.Zero)) return false;
-            if (Main1 && (Has(CardId.Raye) || Has(CardId.Roze)) && Bot.GetMonsterCount() == 0) return false;
+            if (Main1 && (Has(CardId.Raye) || Has(CardId.Roze)) && Bot.GetMonsterCount() == 0 &&
+                !(BattlePreparationAvailable() && Ready(CardId.Kagari))) return false;
             return Bot.GetMonsterCount() == 0 || Ready(CardId.Zero) || CanPrepareRemovalLink();
         }
 
@@ -1383,6 +1442,7 @@ namespace WindBot.Game.AI.Decks
         private bool SetBattleFuel()
         {
             return Main1 && Quiet && Bot.GetMonsterCount() == 0 && LiveLinkage &&
+                !(BattlePreparationAvailable() && Has(CardId.HornetDrones) && Ready(CardId.Kagari)) &&
                 !Has(CardId.Raye) && !Has(CardId.Rota) && !Has(CardId.Engage) &&
                 !Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) &&
                 Card.IsSpell() && !Card.IsCode(CardId.Linkage) && CostValue(Card) < 100;
@@ -1510,8 +1570,8 @@ namespace WindBot.Game.AI.Decks
                 // summon allowance. Its next copy becomes legal when the old body leaves.
                 if (Ready(id)) n.Mask |= FinishBit(id);
             foreach (var c in Bot.GetMonsters())
-                n.Bodies.Add(new FinishBody { Id = c.Id, Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack() || Threatened(c),
-                    Disabled = c.IsDisabled(), Kagari = c.IsCode(CardId.Kagari) && !c.IsDisabled(),
+                n.Bodies.Add(new FinishBody { Id = c.Id, Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack() || crownProtected.Contains(c) || Threatened(c),
+                    Disabled = c.IsDisabled() || crownProtected.Contains(c), Kagari = c.IsCode(CardId.Kagari) && !c.IsDisabled() && !crownProtected.Contains(c),
                     Atk = Math.Max(0, c.Attack) - (c.IsCode(CardId.Kagari) && !c.IsDisabled() ? Spells * 100 : 0) });
             return n;
         }
@@ -2149,7 +2209,7 @@ namespace WindBot.Game.AI.Decks
             // Negation without stealing keeps Main Monster Zones open.
             if (Main1 && Quiet && !ImmediateRoute() && (StarterInHand() || Ace!=null))
             {
-                var counter=Enemy.GetMonsters().Where(m=>CanAnchor(m) && SpellNegator(m) &&
+                var counter=Enemy.GetMonsters().Where(m=>CanAnchor(m) && (SpellNegator(m) || SpecialSummonNegator(m)) &&
                     !AlreadyCovered(m)).OrderByDescending(RemovalPriority).FirstOrDefault();
                 if(counter!=null && !CheapSpellBait() &&
                     (!HasLiveQuick(CardId.Droplet) || !DropletCosts().Any(cost=>cost.IsMonster())))
@@ -2223,7 +2283,7 @@ namespace WindBot.Game.AI.Decks
         {
             return x!=null && (x.IsActivateCode(89604813,12381100,27548199,37818794,84815190,70636044) &&
                 x.ActivateDescription==StringId(x.ActivateId,1) ||
-                x.IsActivateCode(63767246,50954680,80453041) && x.ActivateDescription==StringId(x.ActivateId,0));
+                x.IsActivateCode(63767246,50954680,80453041,84330567) && x.ActivateDescription==StringId(x.ActivateId,0));
         }
         private bool CounterSpentInChain(ClientCard c,bool spell)
         {
@@ -2255,6 +2315,7 @@ namespace WindBot.Game.AI.Decks
         private int DropletCostValue(ClientCard c)
         {
             if (c == null || c == Card || c.IsCode(CardId.Token)) return 10000;
+            if (CanSpendFieldRaye(c)) return 85;
             if (c.Location == CardLocation.SpellZone && c.IsSpell() && !PersistentSpellTrap(c) &&
                 Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.RelatedCard == c))
                 return -20;
@@ -2275,7 +2336,7 @@ namespace WindBot.Game.AI.Decks
 
         private List<ClientCard> DropletCosts()
         {
-            return LimitDropletCosts(Bot.Hand.Concat(Bot.GetSpells()).Where(c => c != Card &&
+            return LimitDropletCosts(Bot.Hand.Concat(Bot.GetSpells()).Concat(Bot.GetMonsters()).Where(c => c != Card &&
                 !DefaultCheckWhetherBotWillBeBanished(c) && DropletCostValue(c) < 90));
         }
 
@@ -2286,8 +2347,8 @@ namespace WindBot.Game.AI.Decks
             var result = new List<ClientCard>();
             foreach (var c in cards.OrderBy(DropletCostValue))
             {
-                if (c.IsCode(CardId.Raye, CardId.Roze) &&
-                    result.Count(x => x.Id == c.Id) >= Bot.Hand.Count(x => x.Id == c.Id) - 1) continue;
+                if (c.Location == CardLocation.Hand && c.IsCode(CardId.Raye, CardId.Roze) &&
+                    result.Count(x => x.Location == CardLocation.Hand && x.Id == c.Id) >= Bot.Hand.Count(x => x.Id == c.Id) - 1) continue;
                 result.Add(c);
             }
             return result;
@@ -2304,10 +2365,43 @@ namespace WindBot.Game.AI.Decks
                     (Has(CardId.Linkage) || Has(CardId.Fallen) || Has(CardId.HornetDrones) || !normalUsed && Has(CardId.Raye));
         }
 
+        // Rulkallos negates effects that include Special Summoning, not
+        // arbitrary Spells. Keep its once-per-turn allowance separate.
+        private bool SpecialSummonNegator(ClientCard c)
+        {
+            return Threat(c) && c.IsCode(84330567) && !rulkallosUsed && !CounterSpentInChain(c,true);
+        }
+
+        private bool DropletEscapeResponse(ClientCard c)
+        {
+            // Public effects which can move a threatened monster out of the
+            // resolution pool (I:P, S:P), rather than every generic engine card.
+            return Threat(c) && c.IsCode(65741786, 29301450) &&
+                (c.IsCode(29301450) || Enemy.GetMonsterCount() >= 2);
+        }
+
+        private bool NeedMonsterDropletCost()
+        {
+            return SpellNegateCount() > 0 || Enemy.GetMonsters().Any(DropletEscapeResponse);
+        }
+
+        private bool CanSpendFieldRaye(ClientCard c)
+        {
+            // Only trade the on-field starter when its replacement is already
+            // available: Droplet opens the main zone for Drones -> Kagari,
+            // while Raye is retained in GY for future revival.
+            return Own && Main1 && c != null && c.IsCode(CardId.Raye) &&
+                c.Location == CardLocation.MonsterZone && c.Controller == 0 &&
+                Bot.GetMonsterCount() == 1 && !crownProtected.Contains(c) &&
+                Enemy.GetMonsters().Any(DropletEscapeResponse) && Has(CardId.HornetDrones) &&
+                Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell) &&
+                !GraveRedirect(true) && !DirectLethal();
+        }
+
         private bool LiveDisruptor(ClientCard c)
         {
             return Threat(c) && (c.IsFloodgate() || c.IsMonsterShouldBeDisabledBeforeItUseEffect() ||
-                SpellNegator(c) || EngineHub(c) || c.IsCode(50954680, 44508094, 26268488));
+                SpellNegator(c) || SpecialSummonNegator(c) || DropletEscapeResponse(c) || EngineHub(c) || c.IsCode(50954680, 44508094, 26268488, 94977269));
         }
 
         private bool BattleProtected(ClientCard c)
@@ -2411,9 +2505,10 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(RemovalPriority).ToList();
             int counters = Enemy.GetMonsters().Count(c => SpellNegator(c) && c != active);
             bool monsterLock = costs.Any(c => c.IsMonster());
+            bool escapeResponse = Enemy.GetMonsters().Any(DropletEscapeResponse);
             if (reactive)
             {
-                if (counters > 0 && !monsterLock && Own && !EngineHub(active) && !SurvivalRisk() &&
+                if ((counters > 0 || escapeResponse) && !monsterLock && Own && !EngineHub(active) && !SurvivalRisk() &&
                     !Bot.GetMonsters().Any(Threatened) && !Bot.UnderAttack)
                 {
                     Logger.DebugWriteLine("[SkyStriker2026:hold] Droplet: live secondary negate and no safe monster cost");
@@ -2489,6 +2584,7 @@ namespace WindBot.Game.AI.Decks
         private bool AlreadyCovered(ClientCard c)
         {
             if (c == null) return false;
+            if (crownProtected.Contains(c)) return true;
             for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
             {
                 ChainInfo x = Duel.CurrentChainInfo[i];
@@ -2788,7 +2884,7 @@ namespace WindBot.Game.AI.Decks
                 RecoveryForLethal(CardId.Zero)) ids.Add(CardId.Linkage);
             if (Enemy.GetMonsters().Any(c => CanAnchor(c) && (LiveDisruptor(c) || SurvivalRisk())) &&
                 !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) &&
-                (Main1 && Spells >= 3 || shizuku && SurvivalRisk()))
+                (Main1 || shizuku && SurvivalRisk()))
                 ids.Add(CardId.WidowAnchor);
             if (Enemy.GetMonsters().Count(c => c.IsFaceup() && RemovalPriority(c) >= 65) >= 2 &&
                 Bot.Graveyard.Count(IsAce) >= 2 && Bot.Graveyard.Count(SkySpell) >= 2 &&
@@ -2808,6 +2904,9 @@ namespace WindBot.Game.AI.Decks
             if (Main1 && Duel.Turn > 1 && Enemy.GetMonsters().Any(Threat) &&
                 !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) && !ImmediateRoute())
                 ids.Add(CardId.WidowAnchor);
+            if ((Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || shizuku) &&
+                !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) &&
+                (SurvivalRisk() || Enemy.GetMonsters().Any(LiveDisruptor))) ids.Add(CardId.WidowAnchor);
             if (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2)
                 if (!Bot.HasInHandOrInSpellZone(CardId.Lemnisgate)) ids.Add(CardId.Lemnisgate);
             if (!LiveLinkage) ids.Add(CardId.Linkage);
@@ -2911,7 +3010,9 @@ namespace WindBot.Game.AI.Decks
                     // independent threat is deliberately being handled in Main1.
                     var safe = LimitDropletCosts(cards.Where(c => DropletCostValue(c) < 90));
                     dropletCount = Math.Min(max, Math.Max(min, Math.Min(Math.Max(1, plannedDropletCount), safe.Count)));
-                    var ordered = safe.OrderBy(c => SpellNegateCount() > 0 && c.IsMonster() ? -100 : DropletCostValue(c));
+                    var ordered = safe.OrderBy(cost => NeedMonsterDropletCost() && cost.IsMonster() ? -100 : DropletCostValue(cost));
+                    if (NeedMonsterDropletCost() && safe.Any(cost => cost.IsMonster()))
+                        Audit("Droplet cost: block live monster response");
                     return Pick(cards, ordered, min, max, dropletCount);
                 }
                 if (hint == HintMsg.OperateCard || hint == HintMsg.Disable)
@@ -2967,7 +3068,8 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Azalea && hint == HintMsg.Remove && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
                 return Pick(cards, cards.OrderBy(CostValue), min, max);
             if (id == CardId.Camellia && hint == HintMsg.ToGrave && cards.Any(c => c.Controller == 1))
-                return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(RemovalPriority).ThenByDescending(Power), min, max);
+                return Pick(cards, cards.Where(c => CompatibleRemoval(c, RemovalMethod.Send, true, true))
+                    .OrderByDescending(RemovalPriority).ThenByDescending(Power), min, max);
             if (id == CardId.Lemnisgate && hint == HintMsg.ReturnToHand)
             {
                 var useful = cards.Where(WorthLemnisgateBounce).ToList();
@@ -3185,7 +3287,8 @@ namespace WindBot.Game.AI.Decks
                 return bounce;
             }
             if (desc == StringId(CardId.WidowAnchor, 0)) return stealAnchor;
-            if (desc == StringId(CardId.Roze, 2)) return Enemy.GetMonsters().Any(Threat);
+            if (desc == StringId(CardId.Roze, 2)) return Enemy.GetMonsters().Any(c => Threat(c) &&
+                CompatibleRemoval(c, RemovalMethod.Negate, true, true));
             if (desc == StringId(CardId.Engage, 0)) return DefaultCheckWhetherBotCanDraw();
             return base.OnSelectYesNo(desc);
         }
