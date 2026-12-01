@@ -118,10 +118,22 @@ namespace WindBot.Game.AI.Decks
         private int Power(ClientCard c) { return c.IsAttack() ? Math.Max(0, c.Attack) : Math.Max(0, c.Defense); }
         private int StringId(int id, int offset) { return Util.GetStringId(id, offset); }
         private bool Desc(int id, int offset) { return ActivateDescription == StringId(id, offset); }
+        private bool PendingLink(int index)
+        {
+            return !Duel.NegatedChainIndexList.Contains(index + 1) &&
+                (Duel.SolvingChainIndex == 0 || index + 1 < Duel.SolvingChainIndex);
+        }
+
         private bool Threatened(ClientCard c)
         {
-            ChainInfo x = Duel.CurrentChainInfo.LastOrDefault();
-            return x != null && x.ActivatePlayer == 1 && x.Targets != null && x.Targets.Contains(c);
+            if (c == null) return false;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                var x = Duel.CurrentChainInfo[i];
+                if (PendingLink(i) && x.ActivatePlayer == 1 && x.Targets != null &&
+                    x.Targets.Contains(c) && !NegationAbove(x.RelatedCard, i)) return true;
+            }
+            return false;
         }
 
         // Publicly observed recurring omni-negate; its Lua tributes itself as cost.
@@ -273,9 +285,11 @@ namespace WindBot.Game.AI.Decks
 
         private bool StarterInHand()
         {
-            return Has(CardId.Raye) || Has(CardId.Rota) || Has(CardId.Engage) ||
+            bool normal = !normalUsed && (Bot.GetMonsterCount() == 0 || CanExpandExistingAce()) &&
+                (Has(CardId.Raye) || Has(CardId.Roze) || Has(CardId.Rota) && Bot.HasInDeck(CardId.Raye, CardId.Roze));
+            return normal || Open && Has(CardId.Engage) && DefaultCheckWhetherBotCanSearch() ||
                 Has(CardId.HornetDrones) && Open && (Ready(CardId.Kagari) || Ready(CardId.Zero)) ||
-                Has(CardId.Roze) && LiveLinkage || LiveLinkage &&
+                Open && LiveLinkage &&
                 (Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) ||
                  Bot.Hand.Any(c => c.IsSpell() && !c.IsCode(CardId.Linkage)));
         }
@@ -324,7 +338,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanExpandExistingAce()
         {
-            return Open && Bot.GetMonsterCount() == 1 && Ace != null && IsAceLink(Ace) &&
+            return !normalUsed && Open && Bot.GetMonsterCount() == 1 && Ace != null && IsAceLink(Ace) &&
                 !Ace.IsCode(CardId.Zero) && (Ready(CardId.Zero) || CanPrepareRemovalLink()) &&
                 (Has(CardId.Raye) || Has(CardId.Roze)) && (!LiveLinkage || CanPrepareRemovalLink());
         }
@@ -332,7 +346,7 @@ namespace WindBot.Game.AI.Decks
         private bool CanClearTyphonWithAzalea()
         {
             return !linkageLock && Ready(CardId.Azalea) && Bot.HasInMonstersZone(CardId.Typhon) &&
-                (Bot.GetMonsterCount() == 1 && (Has(CardId.Raye) || Has(CardId.Roze)) ||
+                (Bot.GetMonsterCount() == 1 && !normalUsed && (Has(CardId.Raye) || Has(CardId.Roze)) ||
                  Bot.GetMonsters().Any(c => c.IsCode(CardId.Raye, CardId.Roze)));
         }
 
@@ -401,7 +415,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main || !Quiet || !Open || !DefaultCheckWhetherBotCanSearch()) return false;
             if (Main1 && SpellNegateCount() > 0 && !Has(CardId.Crown) &&
-                (Has(CardId.Upstart) || !normalUsed && Has(CardId.Raye) && Bot.GetMonsterCount() == 0)) return false;
+                (Has(CardId.Upstart) && DefaultCheckWhetherBotCanDraw() || !normalUsed && Has(CardId.Raye) && Bot.GetMonsterCount() == 0)) return false;
             if (Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0)
             {
                 if (DirectLethal()) return false;
@@ -499,7 +513,8 @@ namespace WindBot.Game.AI.Decks
             return Card.IsCode(CardId.Lemnisgate, CardId.WidowAnchor, CardId.Linkage, CardId.Droplet,
                 CardId.Crown, CardId.Fallen, CardId.Crossout) &&
                 !(Card.IsCode(CardId.Linkage) && Bot.HasInMonstersZone(CardId.Shizuku) && Ready(CardId.Zero) &&
-                  !KnownLiveTributeNegate() && Bot.Hand.Count(c => c.IsCode(CardId.Linkage)) == 1);
+                  summonedLinks.Contains(CardId.Shizuku) && !KnownLiveTributeNegate() && SpellNegateCount() == 0 &&
+                  Bot.Hand.Count(c => c.IsCode(CardId.Linkage)) == 1);
         }
 
         private bool Raye()
@@ -994,7 +1009,8 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
             if (Card.Location == CardLocation.Grave)
             {
-                bool useful = Enemy.GetMonsters().Any(c => Threat(c) && RemovalPriority(c) >= 65);
+                bool useful = Enemy.GetMonsters().Any(c => Threat(c) && RemovalPriority(c) >= 65 &&
+                    CompatibleRemoval(c, RemovalMethod.Negate, true, true));
                 if (!Own) return useful || Bot.GetMonsterCount() == 0;
                 if (Battle) return Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= 1500 ||
                     useful && !LiveLinkage;
@@ -1069,7 +1085,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanConvertCamellia()
         {
-            return Bot.HasInMonstersZone(CardId.Camellia) && Enemy.GetMonsters().Any(LinkRemovalTarget) &&
+            return Bot.HasInMonstersZone(CardId.Camellia) && Enemy.GetMonstersInMainZone().Count < 5 &&
+                Enemy.GetMonsters().Any(c => LinkRemovalTarget(c) && CompatibleRemoval(c, RemovalMethod.Send, true, true)) &&
                 (Ready(CardId.Kagari) || Ready(CardId.Hayate) || Ready(CardId.Shizuku) || Ready(CardId.Amatsu));
         }
 
@@ -1094,14 +1111,15 @@ namespace WindBot.Game.AI.Decks
             // Camellia can send a problem monster to GY when converted into
             // another Ace. Only commit if a follow-up Link-1 is available.
             bool convert = Ready(CardId.Kagari) || Ready(CardId.Hayate) || Ready(CardId.Shizuku) || Ready(CardId.Amatsu);
-            return convert && Enemy.GetMonsters().Any(LinkRemovalTarget);
+            return convert && Enemy.GetMonstersInMainZone().Count < 5 && Enemy.GetMonsters().Any(c =>
+                LinkRemovalTarget(c) && CompatibleRemoval(c, RemovalMethod.Send, true, true));
         }
 
         private bool SummonAzalea()
         {
             if (!Main || !Quiet || linkageLock || !Ready(CardId.Azalea) || DirectLethal() ||
                 Bot.GetMonsterCount() < 2 || Bot.HasInMonstersZone(CardId.Zero)) return false;
-            if (Bot.HasInMonstersZone(CardId.Typhon)) return Enemy.GetFieldCount() > 0;
+            if (Bot.HasInMonstersZone(CardId.Typhon)) return true; // restore access to empty-main-zone spells, even on a clear field
             // Azalea destroys itself after successful removal with <=3 spells.
             // Prefer a lasting body when possible; use Zeke/Camellia in that case.
             return Spells >= 4 && Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c) &&
@@ -1220,8 +1238,8 @@ namespace WindBot.Game.AI.Decks
                 bool lethal = Enemy.GetMonsterCount() == 1 && Enemy.GetMonsters().Any(m => Threat(m) && m.Attack +
                     Bot.GetMonsters().Where(a => a.IsAttack()).Sum(a => Math.Max(0, a.Attack)) >= Enemy.LifePoints);
                 if (!lethal && (Ace == null || Ace.IsCode(CardId.Zero) || !Ready(CardId.Zeke))) return false;
-                pendingAnchor = Enemy.GetMonsters().Where(m => Threat(m) && !crownProtected.Contains(m) &&
-                    !m.IsShouldNotBeTarget() && !m.IsShouldNotBeSpellTrapTarget() && (lethal || RemovalPriority(m) >= 65))
+                pendingAnchor = Enemy.GetMonsters().Where(m => CanAnchor(m) &&
+                    (lethal || RemovalPriority(m) >= 65))
                     .OrderByDescending(RemovalPriority).ThenByDescending(m => m.Attack).FirstOrDefault();
                 stealAnchor = true;
                 return pendingAnchor != null;
@@ -1327,9 +1345,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool CheapSpellBait()
         {
+            // Only defer a breaker for a bait which a handler can actually play.
             return Has(CardId.Upstart) && DefaultCheckWhetherBotCanDraw() ||
-                Has(CardId.Rota) && (Has(CardId.Raye) || Has(CardId.Engage)) ||
-                Has(CardId.Engage) && (Has(CardId.Raye) || Has(CardId.HornetDrones));
+                !normalUsed && !Has(CardId.Raye) && Has(CardId.Rota) && Has(CardId.Engage) &&
+                    Bot.HasInDeck(CardId.Raye, CardId.Roze) ||
+                Open && Has(CardId.Engage) && DefaultCheckWhetherBotCanSearch() &&
+                    (Has(CardId.HornetDrones) || !normalUsed && Has(CardId.Raye));
         }
 
         private bool LiveDisruptor(ClientCard c)
@@ -1488,7 +1509,19 @@ namespace WindBot.Game.AI.Decks
         private bool PendingNegation(ClientCard c)
         {
             if (c == null) return false;
+            // A lower chain link cannot negate an effect which resolves
+            // before it. Locate the latest activation of the card.
+            int activation = -1;
             for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+                if (Duel.CurrentChainInfo[i].ActivatePlayer == 1 &&
+                    Duel.CurrentChainInfo[i].RelatedCard == c && PendingLink(i)) activation = i;
+            return NegationAbove(c, activation);
+        }
+
+        private bool NegationAbove(ClientCard c, int activation)
+        {
+            if (c == null) return false;
+            for (int i = activation + 1; i < Duel.CurrentChainInfo.Count; i++)
             {
                 var x = Duel.CurrentChainInfo[i];
                 if (x.ActivatePlayer != 0 || Duel.NegatedChainIndexList.Contains(i + 1) ||
@@ -1622,9 +1655,19 @@ namespace WindBot.Game.AI.Decks
         private bool Zeke() { return !DefaultCheckWhetherCardIsNegated(Card) &&
             Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c)) && Desc(CardId.Zeke, 0); }
         private bool Camellia() { return !DefaultCheckWhetherCardIsNegated(Card) &&
-            (Card.Location != CardLocation.Grave || Enemy.GetMonsters().Any(LinkRemovalTarget)); }
-        private bool Azalea() { return !DefaultCheckWhetherCardIsNegated(Card) && Enemy.GetFieldCount() > 0; }
-        private bool Typhon() { return !DefaultCheckWhetherCardIsNegated(Card) && Enemy.GetMonsterCount() > 0; }
+            (Card.Location != CardLocation.Grave || Enemy.GetMonstersInMainZone().Count < 5 &&
+                Enemy.GetMonsters().Any(c => LinkRemovalTarget(c) && CompatibleRemoval(c, RemovalMethod.Send, true, true))); }
+        private bool Azalea()
+        {
+            return !DefaultCheckWhetherCardIsNegated(Card) && (Desc(CardId.Azalea, 1) ?
+                Enemy.BattlingMonster != null && CompatibleRemoval(Enemy.BattlingMonster, RemovalMethod.Destroy, true, false) :
+                Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => CompatibleRemoval(c, RemovalMethod.Destroy, true, true)));
+        }
+        private bool Typhon()
+        {
+            return !DefaultCheckWhetherCardIsNegated(Card) &&
+                Enemy.GetMonsters().Any(c => CompatibleRemoval(c, RemovalMethod.Bounce, true, false));
+        }
 
         private bool RescueBackrow(ClientCard c)
         {
