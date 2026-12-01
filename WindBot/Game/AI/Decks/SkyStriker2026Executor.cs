@@ -293,7 +293,17 @@ namespace WindBot.Game.AI.Decks
             var plan = CurrentFinish();
             if (plan != null && plan.Damage >= Enemy.LifePoints) return true;
             if (plan != null && Bot.GetMonsterCount() > 0) return false;
-            if ((Has(CardId.Raye) || Bot.HasInMonstersZone(CardId.Raye)) && RayeDamage() >= Enemy.LifePoints) return true;
+            // Evaluate a known hand starter with its actual summon allowance,
+            // rather than assuming a fixed 8500 route on every empty board.
+            if (Bot.GetMonsterCount() == 0 && !normalUsed && Has(CardId.Raye))
+            {
+                var opener = FinishSnapshot();
+                if (opener != null)
+                {
+                    opener.Bodies.Add(new FinishBody { Id = CardId.Raye, Main = true, Atk = 1500 });
+                    if (FinishAfterRoze(opener, 13).Damage >= opener.LP) return true;
+                }
+            }
             if (Open && LinkageDamage() >= Enemy.LifePoints &&
                 (Bot.GetMonstersInExtraZone().Count > 0 || Bot.GetSpells().Any(c => !c.IsCode(CardId.Linkage)) ||
                  !Has(CardId.Engage) && !Has(CardId.Rota) && Bot.Hand.Any(c => c.IsSpell() && !c.IsCode(CardId.Linkage) && CostValue(c) < 100))) return true;
@@ -1856,7 +1866,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Ecclesia && hint == HintMsg.ToDeck && cards.All(c => c.Controller == 0))
                 return ById(cards, new[] { CardId.Albion }, min, max);
-            if (id == CardId.Amatsu && hint == HintMsg.Destroy && cards.All(c => c.Controller == 0))
+            if (hint == HintMsg.Destroy && cards.All(c => c.Controller == 0) &&
+                (id == CardId.Amatsu || Bot.HasInMonstersZone(CardId.Amatsu) && cards.All(IsAceLink)))
                 return Pick(cards, cards.OrderBy(c => c.IsCode(CardId.Amatsu) ? 0 : c.IsCode(CardId.Zero) ? 2 : 1), min, max);
             if (id == CardId.Crown && (hint == HintMsg.Faceup || hint == HintMsg.Disable))
             {
@@ -1995,7 +2006,7 @@ namespace WindBot.Game.AI.Decks
             int sets = Enemy.GetMonsters().Count(c => c.IsFacedown());
             if (sets > 1 && attacker.Attack < 2500) return false;
             if (Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) && c.IsAttack() && !c.Attacked)) return false;
-            return Bot.LifePoints > 3000 && (attacker.Attack >= 2000 ||
+            return sets > 0 && Bot.LifePoints > 3000 && (attacker.Attack >= 2000 ||
                 sets == 1 && attacker.IsCode(CardId.Raye) && !rayeTagSpent && Ready(CardId.Hayate));
         }
 
@@ -2037,7 +2048,10 @@ namespace WindBot.Game.AI.Decks
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
             ClientCard target = defenders.Where(c => SafeBattleRemoval(c, attacker.Attack))
-                .OrderBy(c => c.IsAttack() ? 0 : 1).ThenBy(Power).FirstOrDefault();
+                .OrderByDescending(c => c.IsAttack() && attacker.Attack - Power(c) >= Enemy.LifePoints)
+                .ThenByDescending(c => EngineHub(c) || SpellNegator(c))
+                .ThenByDescending(RemovalPriority)
+                .ThenBy(c => c.IsAttack() ? 0 : 1).ThenBy(Power).FirstOrDefault();
             if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack &&
                 (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1)) return AI.Attack(attacker, null);
             if (target != null) return AI.Attack(attacker, target);
