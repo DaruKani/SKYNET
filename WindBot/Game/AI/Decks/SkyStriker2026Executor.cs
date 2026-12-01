@@ -102,7 +102,7 @@ namespace WindBot.Game.AI.Decks
 
         // Bounded, executor-local forward search. Its state is a projection of
         // public cards and our own inventory, not a second duel engine.
-        private const int RouteDepth = 5, RouteWidth = 5;
+        private const int RouteDepth = 5, RouteWidth = 4;
         private int decisionNumber, auditedPhaseTurn=-1, auditedPhase=-1;
         private readonly HashSet<string> rejectedOffers=new HashSet<string>();
         private readonly Dictionary<int,DecisionAudit> chainAudit=new Dictionary<int,DecisionAudit>();
@@ -816,15 +816,15 @@ namespace WindBot.Game.AI.Decks
             int generated=0;
             RouteState bestClear=RouteCanProjectBattle(start)?start:null;
             var beam=new List<RouteState>{start};
-            for(int k=0;k<depth && generated<480;k++)
+            for(int k=0;k<depth && generated<180;k++)
             {
                 var candidates=new List<KeyValuePair<double,RouteState>>();
                 foreach(var n in beam)
                 {
-                    if(generated>=480)break;
+                    if(generated>=180)break;
                     foreach(var a in RouteEdges(n))
                     {
-                        if(generated++>=480)break;
+                        if(generated++>=180)break;
                         var q=a.Success.Copy();
                         q.Path=n.Path+" -> "+a.Label+(a.Search==0?"":" search="+a.Search)+(a.Next==0?"":" next="+a.Next);
                         if(a.Failure!=null)
@@ -900,7 +900,7 @@ namespace WindBot.Game.AI.Decks
             // action is re-evaluated after the authoritative game events.
             var groups=RouteEdges(n).OrderByDescending(a=>RouteValue(a.Success))
                 .GroupBy(a=>a.Type+":"+a.Id).Select(g=>g.Take(3).ToList()).ToList();
-            var roots=groups.Select(g=>g[0]).Concat(groups.SelectMany(g=>g.Skip(1))).Take(24).ToList();
+            var roots=groups.Select(g=>g[0]).Concat(groups.SelectMany(g=>g.Skip(1))).Take(16).ToList();
             foreach(var a in roots)
             {
                 a.Success.Path=a.Label+(a.Search==0?"":" search="+a.Search)+(a.Next==0?"":" next="+a.Next);
@@ -2822,7 +2822,12 @@ namespace WindBot.Game.AI.Decks
                 var order = SearchOrder(id == CardId.Zero, id == CardId.Kagari, id == CardId.Shizuku);
                 var baseline=cards.OrderBy(c=>order.Contains(c.Id)?order.IndexOf(c.Id):int.MaxValue)
                     .ThenBy(c=>id==CardId.Zero && c.Location==CardLocation.Deck?0:1).FirstOrDefault();
-                var revised=min==1?VerifiedSearch(cards,id,baseline):null;
+                ClientCard revised=null;
+                if(min==1)
+                {
+                    try { revised=VerifiedSearch(cards,id,baseline); }
+                    catch(Exception ex){Audit("search advisory unavailable "+ex.GetType().Name);InvalidateRoute();}
+                }
                 if(revised!=null)return Pick(cards,new[]{revised},min,max);
                 // For Zero, prefer the same-name Deck copy before depleting GY
                 // attributes/Spell count; this matches the lethal simulation.
@@ -3016,6 +3021,41 @@ namespace WindBot.Game.AI.Decks
             return verified?best:null;
         }
 
+        public override IList<ClientCard> OnSelectLinkMaterial(IList<ClientCard> cards,int min,int max)
+        {
+            // Variable/incremental material offers are left to the existing
+            // dispatcher. Choose a full fixed-size group only for the exact
+            // requested Striker Link, from actual offered cards.
+            int link=pendingDecision!=null && pendingDecision.Action==ExecutorType.SpSummon.ToString()?
+                pendingDecision.CardId:0;
+            if(min!=max || min<1 || min>2 || !RouteLinks.Contains(link))return base.OnSelectLinkMaterial(cards,min,max);
+            var eligible=cards.Where(c=>c.Controller==0 && c.IsFaceup()&&!c.IsCode(CardId.Zero)).ToList();
+            IList<ClientCard> chosen=null;
+            if(min==1 && new[]{CardId.Kagari,CardId.Hayate,CardId.Shizuku,CardId.Amatsu}.Contains(link))
+                chosen=Pick(cards,eligible.Where(IsAce).OrderBy(c=>borrowedMonsters.Contains(c)?0:
+                    c.IsCode(CardId.Token)?1:c.IsCode(CardId.Raye)&&!Bot.HasInGraveyard(CardId.Raye)?2:
+                    c.IsCode(CardId.Roze)?3:5),min,max);
+            if(min==2 && (link==CardId.Zero || link==CardId.Zeke || link==CardId.Camellia))
+            {
+                var pairs=new List<List<ClientCard>>();
+                for(int i=0;i<eligible.Count;i++)for(int j=i+1;j<eligible.Count;j++)
+                {
+                    var pair=new List<ClientCard>{eligible[i],eligible[j]};
+                    bool valid=link==CardId.Zero?pair.All(IsAce):
+                        link==CardId.Zeke?pair.Any(IsAce):
+                        pair.All(c=>c.HasType(CardType.Effect));
+                    if(valid)pairs.Add(pair);
+                }
+                chosen=pairs.OrderByDescending(pair=>pair.Count(c=>borrowedMonsters.Contains(c))*100+
+                    pair.Count(c=>c.IsCode(CardId.Token))*20+
+                    pair.Count(c=>c.IsCode(CardId.Raye)&&!Bot.HasInGraveyard(CardId.Raye))*15).FirstOrDefault();
+            }
+            if(chosen!=null)
+                Audit("material link="+link+" offered="+string.Join(",",cards.Select(AuditCard))+
+                    " chosen="+string.Join(",",chosen.Select(AuditCard)));
+            return chosen??base.OnSelectLinkMaterial(cards,min,max);
+        }
+
         private IList<ClientCard> SelectForcedLoss(IList<ClientCard> cards,int min,int max,int hint)
         {
             var selected=new List<ClientCard>();
@@ -3166,6 +3206,7 @@ namespace WindBot.Game.AI.Decks
                 if (a != null)
                 {
                     if (plan != null) Trace("replan attack " + a.Id + " potential=" + plan.Damage);
+                    Audit("attack direct attacker="+AuditCard(a)+" "+AuditState());
                     return AI.Attack(a, null);
                 }
             }
@@ -3186,9 +3227,12 @@ namespace WindBot.Game.AI.Decks
         {
             ClientCard target = SelectSafeBattleTarget(attacker, defenders);
             if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack &&
-                (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1)) return AI.Attack(attacker, null);
-            if (target != null) return AI.Attack(attacker, target);
-            if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack) return AI.Attack(attacker, null);
+                (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1))
+            { Audit("attack direct attacker="+AuditCard(attacker)+" reason=Hayate direct route "+AuditState());return AI.Attack(attacker,null); }
+            if (target != null)
+            { Audit("attack attacker="+AuditCard(attacker)+" target="+AuditCard(target)+" reason=compatible battle "+AuditState());return AI.Attack(attacker,target); }
+            if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack)
+            { Audit("attack direct attacker="+AuditCard(attacker)+" reason=Hayate direct route "+AuditState());return AI.Attack(attacker,null); }
             if (CanProbeSetMonster(attacker))
             {
                 ClientCard set = defenders.FirstOrDefault(c => c.IsFacedown());
@@ -3202,6 +3246,7 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             // No suicidal attack to manufacture a route. A face-down monster's DEF is unknown.
+            Audit("attack hold attacker="+AuditCard(attacker)+" reason=no safe known target "+AuditState());
             return null;
         }
 
