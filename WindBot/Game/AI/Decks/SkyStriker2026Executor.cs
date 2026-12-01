@@ -49,10 +49,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
             AddExecutor(ExecutorType.Activate, CardId.DrollLockBird, Droll);
             AddExecutor(ExecutorType.Activate, CardId.Crossout, Crossout);
+            AddExecutor(ExecutorType.Activate, CardId.Amatsu, Amatsu);
             AddExecutor(ExecutorType.Activate, CardId.WidowAnchor, Anchor);
             AddExecutor(ExecutorType.Activate, CardId.Crown, Crown);
             AddExecutor(ExecutorType.Activate, CardId.Droplet, Droplet);
-            AddExecutor(ExecutorType.Activate, CardId.Amatsu, Amatsu);
             AddExecutor(ExecutorType.Activate, CardId.Fallen, Fallen);
             AddExecutor(ExecutorType.Activate, CardId.Ecclesia, Ecclesia);
             AddExecutor(ExecutorType.Activate, CardId.Albion, Albion);
@@ -198,7 +198,7 @@ namespace WindBot.Game.AI.Decks
                 // Public chain evidence: selected negate effects responding to our Spell.
                 var previous = Duel.CurrentChainInfo.LastOrDefault();
                 if (previous != null && previous.ActivatePlayer == 0 && previous.RelatedCard != null &&
-                    (card.IsCode(89604813, 27548199, 84815190) ||
+                    (card.IsCode(89604813, 27548199, 84815190, 37818794, 70636044) ||
                     previous.RelatedCard.IsSpell() && card.IsCode(12381100, 63767246)))
                 {
                     spellNegateUsed.Add(card);
@@ -536,7 +536,11 @@ namespace WindBot.Game.AI.Decks
                     next = CardId.Zero;
                 else next = BestFinalLink();
             }
-            else if (UnderLosingAttack(Card)) next = DefensiveTag();
+            else if (UnderLosingAttack(Card))
+            {
+                if (AlreadyCovered(Enemy.BattlingMonster)) return false;
+                next = DefensiveTag();
+            }
             else if (!Own && Quiet && Duel.Phase == DuelPhase.End)
                 next = Ready(CardId.Shizuku) ? CardId.Shizuku : BestFinalLink();
             if (next == 0) return false;
@@ -811,6 +815,8 @@ namespace WindBot.Game.AI.Decks
                     return PreferFinishRecovery(CardId.Zero);
                 }
                 if (Main1 && Enemy.GetMonsterCount() > 1 && Enemy.GetMonsters().Any(c => c.IsFacedown() || BattleProtected(c))) return true;
+                if (!Own && CanSplit && (Bot.UnderAttack || SurvivalRisk() || Enemy.GetMonsters().Any(LiveDisruptor)))
+                { Trace("reserve Zero split for defense"); return false; }
                 // Kagari/other Linkage opener must reserve the shared HOPT for split.
                 if (Own && Duel.Turn > 1 && Duel.Phase < DuelPhase.Main2 && CanSplit &&
                     (!rayeTagSpent || summonedLinks.Contains(CardId.Kagari) && Enemy.GetMonsterCount() == 0 && Enemy.LifePoints <= Card.Attack + 3000) &&
@@ -846,6 +852,8 @@ namespace WindBot.Game.AI.Decks
             // Keep a live board and force the opponent to commit removal first.
             if (Threatened(Card)) return true;
             if (!Own && UnderLosingAttack(Card)) return !AlreadyCovered(Enemy.BattlingMonster);
+            if (!Own && Quiet && SurvivalRisk() && !Enemy.GetMonsters().Any(SpellNegator) &&
+                Enemy.GetMonsters().Count(c => c.IsFaceup() && RemovalPriority(c) >= 65) >= 2) return true;
             if (!Own && Quiet && Duel.Phase == DuelPhase.End && !KnownLiveTributeNegate() &&
                 Enemy.GetMonsters().Any(c => c.IsFaceup() && Power(c) >= Card.Attack && !crownProtected.Contains(c)))
                 return true;
@@ -922,8 +930,17 @@ namespace WindBot.Game.AI.Decks
                 next = Own && Battle && Ready(CardId.Kagari) ? CardId.Kagari :
                     Ready(CardId.Zero) ? CardId.Zero : BestFinalLink();
             }
+            else if (!Own && Bot.UnderAttack && DangerousAttacker(Enemy.BattlingMonster) &&
+                (ace == null || UnderLosingAttack(ace)) && !AlreadyCovered(Enemy.BattlingMonster))
+            {
+                if (Ready(CardId.Zero) && CanSplit && (ace == null || !ace.IsCode(CardId.Zero)))
+                    next = CardId.Zero;
+                else if (Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell)) next = CardId.Kagari;
+                else if (Ready(CardId.Shizuku)) next = CardId.Shizuku;
+            }
             else if (Own && Quiet && Duel.Phase == DuelPhase.End && ace != null &&
-                ace.IsCode(CardId.Shizuku) && shizukuSearchResolved && Ready(CardId.Zero) && !KnownLiveTributeNegate())
+                ace.IsCode(CardId.Shizuku) && shizukuSearchResolved && Ready(CardId.Zero) && !KnownLiveTributeNegate() &&
+                SpellNegateCount() == 0)
                 next = CardId.Zero;
             else if (Main && Quiet && (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || Main1 && ace == null))
             {
@@ -1008,13 +1025,23 @@ namespace WindBot.Game.AI.Decks
             return Main1 && Duel.Turn > 1 && Quiet && Ready(CardId.Hayate) && !CanClearTyphonWithAzalea() &&
                 !Bot.HasInMonstersZone(CardId.Zero) && !(Enemy.GetMonsterCount() == 0 && Bot.HasInMonstersZone(CardId.Raye) && RayeDamage() >= Enemy.LifePoints);
         }
+        private bool PreferAmatsu()
+        {
+            // Rewrite a >=2000 ATK monster field effect into destruction of
+            // an Ace Link. Raye recovery can preserve a body afterward.
+            return Ready(CardId.Amatsu) && Bot.GetMonsters().Any(c => IsAceLink(c) && !c.IsCode(CardId.Zero)) &&
+                Bot.HasInGraveyard(CardId.Raye) && Enemy.GetMonsters().Any(c =>
+                    Threat(c) && c.Attack >= 2000 && (EngineHub(c) || SpellNegator(c))) &&
+                (SurvivalRisk() || Enemy.GetMonsters().Count(LiveDisruptor) >= 2);
+        }
+
         private bool SummonShizuku()
         {
-            return Main && Quiet && Ready(CardId.Shizuku) && !CanClearTyphonWithAzalea() && !Bot.HasInMonstersZone(CardId.Zero) &&
+            return Main && Quiet && Ready(CardId.Shizuku) && !PreferAmatsu() && !CanClearTyphonWithAzalea() && !Bot.HasInMonstersZone(CardId.Zero) &&
                 (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || CanConvertCamellia());
         }
         private bool SummonAmatsu() { return Main && Quiet && Ready(CardId.Amatsu) && !CanClearTyphonWithAzalea() && !Bot.HasInMonstersZone(CardId.Zero) &&
-            !Ready(CardId.Shizuku) && !Bot.HasInMonstersZone(CardId.Shizuku) &&
+            (PreferAmatsu() || !Ready(CardId.Shizuku) && !Bot.HasInMonstersZone(CardId.Shizuku)) &&
             (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2 || CanConvertCamellia()); }
         private bool LinkRemovalTarget(ClientCard c)
         {
@@ -1079,6 +1106,14 @@ namespace WindBot.Game.AI.Decks
             // One blocker + lethal after bounce is the narrow exception.
             if (Main1 && Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
                 !Enemy.GetMonsters().Any(c => crownProtected.Contains(c))) return true;
+            bool emergency = SurvivalRisk() && Enemy.GetMonsters().Any(c => c.IsFaceup() &&
+                (c.Attack >= 3000 && LiveDisruptor(c) || BattleProtected(c))) &&
+                !Bot.GetSpells().Any(c => c.IsCode(CardId.Crown, CardId.WidowAnchor, CardId.Droplet, CardId.Fallen));
+            if (emergency && (Duel.Phase == DuelPhase.Main2 || !Open && normalUsed))
+            {
+                Logger.DebugWriteLine("[SkyStriker2026:defend] TY-PHON emergency over stalled engine");
+                return true;
+            }
             if (StarterInHand() || LiveLinkage || CanExpandExistingAce() ||
                 Bot.HasInMonstersZone(CardId.Zero) && CanSplit ||
                 Ace != null && Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell))
@@ -1419,8 +1454,9 @@ namespace WindBot.Game.AI.Decks
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints) return false;
             if (PreferFallenRemoval()) return false;
-            if (SpellNegateCount() > 0 && !monsterLock && !SurvivalRisk() &&
-                (CheapSpellBait() || Has(CardId.Crown)))
+            if (SpellNegateCount() > 0 && !monsterLock &&
+                (CheapSpellBait() || Has(CardId.Crown) ||
+                 Has(CardId.Engage) && !normalUsed && Has(CardId.Raye) && Bot.GetMonsterCount() == 0))
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Droplet: preserve breaker until spell negate is baited");
                 return false;
@@ -1509,8 +1545,12 @@ namespace WindBot.Game.AI.Decks
         private bool Amatsu()
         {
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
-            if (Desc(CardId.Amatsu, 0)) return EnemyChain != null;
-            return Desc(CardId.Amatsu, 1) && Enemy.GetFieldCount() > 0 && (!Own || !ImmediateRoute());
+            if (Desc(CardId.Amatsu, 0))
+                return EnemyChain != null && !AlreadyCovered(EnemyChain) &&
+                    (EngineHub(EnemyChain) || SpellNegator(EnemyChain) || Bot.GetMonsters().Any(Threatened) ||
+                     Bot.HasInGraveyard(CardId.Raye) && !rayeReviveSpent);
+            return Desc(CardId.Amatsu, 1) && Enemy.GetFieldCount() > 0 &&
+                (!Own && DangerousAttacker(Enemy.BattlingMonster) || Own && !ImmediateRoute());
         }
         private bool Zeke() { return !DefaultCheckWhetherCardIsNegated(Card) &&
             Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c)) && Desc(CardId.Zeke, 0); }
@@ -1585,7 +1625,7 @@ namespace WindBot.Game.AI.Decks
             if (through != null && through.Damage >= Enemy.LifePoints && Quiet) return false;
             // Do not spend the bounce merely because the opponent has a body.
             // Let them commit a play, unless a floodgate or attack needs an answer now.
-            if (!Own && Quiet && !Bot.UnderAttack &&
+            if (!Own && Quiet && !Bot.UnderAttack && !SurvivalRisk() &&
                 !RemovalTargets(true).Any(c => c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()))
                 return false;
             if (!Quiet && EnemyChain == null) return false;
@@ -1679,7 +1719,14 @@ namespace WindBot.Game.AI.Decks
             }
             if (zero && Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0 &&
                 RecoveryForLethal(CardId.Zero)) ids.Add(CardId.Linkage);
-            if (shizuku && Ready(CardId.Zero) && !LiveLinkage) ids.Add(CardId.Linkage);
+            if (Enemy.GetMonsters().Any(c => CanAnchor(c) && (LiveDisruptor(c) || SurvivalRisk())) &&
+                !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) &&
+                (Main1 && Spells >= 3 || shizuku && SurvivalRisk()))
+                ids.Add(CardId.WidowAnchor);
+            if (Enemy.GetMonsters().Count(c => c.IsFaceup() && RemovalPriority(c) >= 65) >= 2 &&
+                Bot.Graveyard.Count(IsAce) >= 2 && Bot.Graveyard.Count(SkySpell) >= 2 &&
+                !Bot.HasInHandOrInSpellZone(CardId.Lemnisgate)) ids.Add(CardId.Lemnisgate);
+            if (shizuku && Ready(CardId.Zero) && !LiveLinkage && SpellNegateCount() == 0) ids.Add(CardId.Linkage);
             if (!Has(CardId.Raye) && !Bot.HasInMonstersZone(CardId.Raye) &&
                 Bot.GetMonsterCount() == 0 && !kagari && !zero && !shizuku) ids.Add(CardId.Raye);
             if (zero || kagari) ids.Add(CardId.Engage);
@@ -1810,7 +1857,7 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Ecclesia && hint == HintMsg.ToDeck && cards.All(c => c.Controller == 0))
                 return ById(cards, new[] { CardId.Albion }, min, max);
             if (id == CardId.Amatsu && hint == HintMsg.Destroy && cards.All(c => c.Controller == 0))
-                return Pick(cards, cards.OrderBy(c => c.IsCode(CardId.Amatsu) ? 0 : 1), min, max);
+                return Pick(cards, cards.OrderBy(c => c.IsCode(CardId.Amatsu) ? 0 : c.IsCode(CardId.Zero) ? 2 : 1), min, max);
             if (id == CardId.Crown && (hint == HintMsg.Faceup || hint == HintMsg.Disable))
             {
                 ClientCard target = pendingCrown != null && cards.Contains(pendingCrown) ? pendingCrown : BestEnemy(cards);
