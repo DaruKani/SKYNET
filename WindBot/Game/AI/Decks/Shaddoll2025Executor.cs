@@ -146,6 +146,8 @@ namespace WindBot.Game.AI.Decks
         private List<ClientCard> _selectedFusionGroup;
         private int _queuedTargetOwner;
         private int _grystaCopyId;
+        private readonly HashSet<ClientCard> _wendikuruhuFlipped = new HashSet<ClientCard>();
+        private bool _wendikuruhuFlipDownPrompt;
         private bool _dragonDestroyMode;
         private bool _levRecycledWendikuruhu;
         private readonly HashSet<ClientCard> _properlySummonedFusions = new HashSet<ClientCard>();
@@ -326,7 +328,8 @@ namespace WindBot.Game.AI.Decks
         }
         private int FlipDownControlScore(ClientCard c)
         {
-            if (c == null || !c.IsFaceup() || c.HasType(CardType.Link)) return -10000;
+            if (c == null || !c.IsFaceup() || c.HasType(CardType.Link) || c.HasType(CardType.Token)) return -10000;
+            if (c.Controller == 0 && c.IsCode(CardId.ReeshaddollWendikuruhu, CardId.ElShaddollWinda)) return -10000;
             if (c.Controller == 1) return CanFlipEnemy(c) && IsWorthWendikuruhuInterruption(c) ? 200 + OpponentThreatScore(c) / 4 : -10000;
             if (!IsShaddollMonster(c) || !c.HasType(CardType.Flip) || c.HasType(CardType.Fusion)) return -10000;
             if (c.IsCode(CardId.TohushaddollGrysta) && HasCopyFuel()) return 360;
@@ -722,6 +725,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            _wendikuruhuFlipped.Clear();
+            _wendikuruhuFlipDownPrompt = false;
             // If Hedgehog resolved without adding Wendi (negated or no longer
             // available), release the planned wait so legal fallback Fusions
             // can be reconsidered instead of deadlocking the turn.
@@ -947,13 +952,26 @@ namespace WindBot.Game.AI.Decks
                     return SelectByScore(cards,min,max,DiscardScore);
             }
 
-            if (PromptIs(CardId.ReeshaddollWendikuruhu))
+            if (PromptIs(CardId.ReeshaddollWendikuruhu) || _wendikuruhuFlipDownPrompt)
             {
                 if (hint == HintMsg.PosChange || hint == HintMsg.Position ||
                     (hint == HintMsg.Target && cards.All(c => c.Location == CardLocation.MonsterZone)))
                 {
-                    if (cards.Any(c => c.IsFacedown())) return SelectUsefulFlips(cards, min, max, FlipUpControlScore);
-                    return SelectUsefulFlips(cards, min, max, FlipDownControlScore);
+                    if (cards.All(c => c.IsFacedown()))
+                    {
+                        IList<ClientCard> selected = SelectUsefulFlips(cards, min, max, FlipUpControlScore);
+                        foreach (ClientCard c in selected) _wendikuruhuFlipped.Add(c);
+                        return selected;
+                    }
+                    _wendikuruhuFlipDownPrompt = false;
+                    List<ClientCard> good = cards.Where(c => !_wendikuruhuFlipped.Contains(c) && FlipDownControlScore(c) > 0)
+                        .OrderByDescending(FlipDownControlScore).Take(max).ToList();
+                    if (good.Count >= min || cancelable) return good.Count >= min ? good : new List<ClientCard>();
+                    // The script requires at least one card after Yes. If the
+                    // predicted pool differs, preserve our Fusion engines first.
+                    return cards.OrderByDescending(c => c.Controller == 1 ? 2 :
+                        c.IsCode(CardId.ReeshaddollWendikuruhu, CardId.ElShaddollWinda) ? 0 : 1)
+                        .ThenByDescending(FlipDownControlScore).Take(min).ToList();
                 }
                 if (hint == HintMsg.AddToHand || hint == HintMsg.Target)
                     return SelectByScore(cards, min, max, ShaddollRecoveryScore);
@@ -985,7 +1003,13 @@ namespace WindBot.Game.AI.Decks
                 return summoned != null && Enemy.GetMonsters().Any(c => CanCreditSchismRemoval(c) && (c.Attribute & summoned.Attribute) != 0 && SchismRemovalScore(c)>0);
             }
             if (desc == Util.GetStringId(CardId.ReeshaddollWendikuruhu, 2))
-                return Bot.GetMonsters().Concat(Enemy.GetMonsters()).Any(c => FlipDownControlScore(c) > 0);
+            {
+                // The Lua script excludes every monster flipped by the first step.
+                // Never answer Yes based on those newly revealed Flip monsters.
+                _wendikuruhuFlipDownPrompt = Bot.GetMonsters().Concat(Enemy.GetMonsters())
+                    .Any(c => !_wendikuruhuFlipped.Contains(c) && FlipDownControlScore(c) > 0);
+                return _wendikuruhuFlipDownPrompt;
+            }
             return base.OnSelectYesNo(desc);
         }
 
