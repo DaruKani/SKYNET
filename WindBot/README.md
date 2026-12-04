@@ -45,6 +45,26 @@ python WindBot/Tools/bot_tool.py run --configuration Release --database DeckWork
 
 Keep each deck's implementation in one registered `Game/AI/Decks/*Executor.cs` file, its `.ydk` in `Decks/`, and its fixtures and launchers in `Tools/Executors/<deck>/`. The folder name matches the registration exactly. A generated starter registers as `Test` and needs implemented card effects and prompt handling before it can play its intended strategy. [Executor tools](Tools/Executors/) · [Contributor instructions](AGENTS.md)
 
+## Toon FTK / OTK (experimental)
+
+`Deck=Toon` loads the custom `Decks/AI_Toon.ydk` and is registered as
+`Test`. Use a compatible custom/offline room, card database and scripts.
+The executor follows the [Toon FTK guide](https://www.ygocombo.com/guides/toon-ftk/)
+and uses a bounded, deck-local burn planner, with control and battle
+fallbacks when immediate lethal is unavailable. Only engine-offered legal
+actions are executed; a predicted lethal is not a guaranteed duel result.
+
+From the WindBot root, after building Debug, run the observed-state
+regression harness with the matching database:
+
+```bat
+Tools\Executors\Toon\Test-ToonFTK.bat "PATH_TO_CARDS.CDB"
+```
+
+These fixtures are not native duel tests. The original experimental branch
+was tested in Arena; the isolated integration into current main requires
+a fresh build and regression/duel validation.
+
 ## Duel traces
 
 To inspect a decision, start a compatible room. From the workspace root, set an absolute trace directory and database path **before** entering the runtime directory. The native client loads its deck and dialogs from the working directory.
