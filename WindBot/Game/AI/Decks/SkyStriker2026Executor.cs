@@ -48,7 +48,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v25 (live Lua evidence and depth-10 outcome planning)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v26 (planner-owned development and damage progression)");
             InitializeScriptRoot();
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
@@ -155,9 +155,16 @@ namespace WindBot.Game.AI.Decks
         }
         private void Audit(string message)
         { Logger.DebugWriteLine("[SkyStriker2026:decision] "+message); }
+        private RouteChoice pendingSearchRoute;
+        private int pendingSearchSource;
         private void Register(ExecutorType type,int id,Func<bool> handler)
         {
-            AddExecutor(type,id,()=>EvaluateOffer(type,id,handler));
+            AddExecutor(type,id,()=>{
+                if(Main && Quiet && !AI.SelectingEffectYn && !DirectLethal() &&
+                    RankedHandler(type,id)!=null && !HasBorrowedMaterial() && !CanConvertCamellia())
+                {MainRoutes();if(routeHoldScore!=null)return false;}
+                return EvaluateOffer(type,id,handler);
+            });
         }
         private void Register(ExecutorType type,Func<bool> handler)
         {
@@ -176,6 +183,7 @@ namespace WindBot.Game.AI.Decks
                     case CardId.Shizuku:return SummonShizuku;
                     case CardId.Zeke:return SummonZeke;
                     case CardId.Azalea:return SummonAzalea;
+                    case CardId.Amatsu:return SummonAmatsu;
                 }
             }
             if(type==ExecutorType.Activate && Card!=null &&
@@ -212,17 +220,38 @@ namespace WindBot.Game.AI.Decks
                 if(rank>=routes.Count)return false;
                 choice=routes[rank];
                 if(choice.Type!=type || choice.Id!=id)return false;
-                if(choice.Score.CompareTo(routeHoldScore)<=0 ||
-                    choice.FailureScore.Safe<routeHoldScore.Safe ||
-                    choice.FailureScore.Recovery<routeHoldScore.Recovery && choice.FailureScore.Safe<=routeHoldScore.Safe)return false;
+                if(choice.Score.CompareTo(routeHoldScore)<=0)return false;
             }
             catch(Exception ex){Audit("ranked planner unavailable "+ex.GetType().Name);InvalidateRoute();return false;}
             Audit("planner ranked offer rank="+rank+" "+type+" card="+id+" goal="+StrategicGoal()+
                 " score="+choice.Score.ToString("F1")+" hold="+routeHoldScore.ToString("F1")+
                 " path="+choice.BestPath+" response="+choice.FailurePath);
-            bool accepted=EvaluateOffer(type,id,handler);
+            bool accepted=EvaluateOffer(type,id,()=>ExecutePlanned(choice,handler));
+            if(accepted && choice.Search!=0)
+            {
+                pendingSearchRoute=choice;
+                pendingSearchSource=choice.Id==CardId.Engage||choice.Id==CardId.Rota?choice.Id:
+                    choice.Next!=0?choice.Next:choice.Id;
+            }
             Audit("planner ranked result rank="+rank+" card="+id+" accepted="+accepted);
             return accepted;
+        }
+        private bool ExecutePlanned(RouteChoice a,Func<bool> fallback)
+        {
+            // Engine offers establish legality. Do not re-run strategic vetoes.
+            if(a.Type==ExecutorType.Summon)
+            {if(normalUsed)return false;normalUsed=true;return true;}
+            if(a.Type==ExecutorType.SpSummon && new[]{CardId.Zero,CardId.Kagari,CardId.Hayate,CardId.Shizuku,CardId.Amatsu}.Contains(a.Id))
+                return Ready(a.Id);
+            if(a.Id==CardId.Linkage && a.Next!=0)
+            {
+                var fuel=Bot.GetMonsters().Concat(Bot.GetSpells()).FirstOrDefault(c=>c.Id==a.Fuel && c!=Card && !CannotReachGrave(c));
+                if(!Open||fuel==null||!Ready(a.Next))return false;
+                linkageFuel=fuel;linkageTarget=a.Next;return true;
+            }
+            if(a.Id==CardId.Engage)return Open && DefaultCheckWhetherBotCanSearch();
+            if(a.Id==CardId.Rota)return DefaultCheckWhetherBotCanSearch();
+            return fallback();
         }
         private string StrategicGoal()
         {
@@ -512,6 +541,7 @@ namespace WindBot.Game.AI.Decks
             // Unknown effects need actual evidence rather than raw attack.
             return (x.Targets!=null && x.Targets.Any(t=>t.Controller==0)) ||
                 (c!=null && PublicLuaCard(c) && Profile(c.Id).Found && LuaUnknown(c)) ||
+                (c!=null && Bot.GetSpells().Count>=2 && (scriptRoot==null || !Profile(x.ActivateId).Found)) ||
                 ActiveRuleThreat(c) || EngineHub(c) ||
                 c!=null && c.IsMonsterShouldBeDisabledBeforeItUseEffect();
         }
@@ -679,9 +709,7 @@ namespace WindBot.Game.AI.Decks
         {
             bool open=RouteOpen(n);
             if(n.Normal && (n.Bodies.Count==0 || n.Bodies.Count==1 && !RouteMainBody(n.Bodies[0]) &&
-                n.Bodies[0]!=CardId.Zero && (RouteReady(n,CardId.Zero) || RouteReady(n,CardId.Zeke) ||
-                RouteReady(n,CardId.Camellia) || RouteReady(n,CardId.Azalea)) &&
-                (!RouteHas(n,CardId.Linkage) || routeEnemies.Any(e=>e.Monster && e.Value>=65))))
+                n.Bodies[0]!=CardId.Zero))
             {
                 foreach(int id in new[]{CardId.Raye,CardId.Roze}) if(N(n.H,id)>0 && (id==CardId.Raye || N(n.H,CardId.Raye)==0))
                 {
@@ -883,20 +911,20 @@ namespace WindBot.Game.AI.Decks
         // cannot buy back a failed higher-priority requirement.
         private sealed class RouteGoal : IComparable<RouteGoal>
         {
-            public int Lethal, Safe, FreeZone, RuleClear, Engine, Counters, Recurring,
+            public int Lethal, Safe, FreeZone, RuleClear, Pressure, Engine, Counters, Recurring,
                 Recovery, Robust, Defense, Access, Resources, Damage, Steps;
             public int CompareTo(RouteGoal other)
             {
                 if(other==null)return 1;
-                int[] a={Lethal,Safe,FreeZone,RuleClear,Engine,Counters,Recurring,Recovery,Robust,Defense,Access,Resources,Damage,Steps};
-                int[] b={other.Lethal,other.Safe,other.FreeZone,other.RuleClear,other.Engine,other.Counters,other.Recurring,other.Recovery,other.Robust,other.Defense,other.Access,other.Resources,other.Damage,other.Steps};
+                int[] a={Lethal,Safe,FreeZone,RuleClear,Engine,Counters,Recurring,Recovery,Robust,Defense,Access,Pressure,Resources,Damage,Steps};
+                int[] b={other.Lethal,other.Safe,other.FreeZone,other.RuleClear,other.Engine,other.Counters,other.Recurring,other.Recovery,other.Robust,other.Defense,other.Access,other.Pressure,other.Resources,other.Damage,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
                 return 0;
             }
             public string ToString(string ignored)
             {return "kill="+Lethal+"/safe="+Safe+"/zone="+FreeZone+"/ruleClear="+RuleClear+"/engine="+Engine+"/counters="+Counters+
                 "/recurring="+Recurring+"/recovery="+Recovery+"/robust="+Robust+"/defense="+Defense+
-                "/access="+Access+"/resources="+Resources+"/damage="+Damage+"/steps="+(-Steps);}
+                "/access="+Access+"/resources="+Resources+"/pressure="+Pressure+"/damage="+Damage+"/steps="+(-Steps);}
         }
         private RouteGoal RouteValue(RouteState n)
         {
@@ -1068,7 +1096,12 @@ namespace WindBot.Game.AI.Decks
             var value=RouteValue(n);
             if(RouteCanProjectBattle(n) && n.Counters==0 && n.MonsterCounters==0 &&
                 !routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect || !e.Monster && e.Card.IsFacedown()) &&
-                ProjectedBattleDamage(n)>=n.LP)value.Lethal=1;
+                true)
+            {
+                int damage=ProjectedBattleDamage(n);
+                value.Pressure=Math.Min(n.LP,damage);
+                if(damage>=n.LP)value.Lethal=1;
+            }
             return value;
         }
         private string RouteLabel(RouteChoice a)
@@ -1164,7 +1197,7 @@ namespace WindBot.Game.AI.Decks
             routeCache=new List<RouteChoice>();
             if(!Main || !Quiet || ImmediateRoute())return routeCache;
             var n=RouteSnapshot();if(n==null)return routeCache;
-            var baseline=RouteValue(n);
+            var baseline=BfsTerminal(n);
             routeHoldScore=baseline;
             Audit("advisory hold score="+baseline.ToString("F1")+" "+ForecastText(n));
             // Enumerate every modeled first action; rank only AFTER evaluating
@@ -1270,6 +1303,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            pendingSearchRoute=null;
             RefreshScripts();
             InvalidateRoute();
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
@@ -1803,6 +1837,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (plan.Damage < Enemy.LifePoints)
                     {
+                        if(plan.Action=="tag" && Enemy.GetMonsterCount()==0 && SafeDamageConversion(plan.Id))
+                        {tagTarget=plan.Id;return true;}
                         if (Bot.GetMonsterCount() != 1) return false;
                         next = Ready(CardId.Shizuku) ? CardId.Shizuku : Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell) ? CardId.Kagari : 0;
                     }
@@ -2193,6 +2229,13 @@ namespace WindBot.Game.AI.Decks
             return 0;
         }
 
+        private bool SafeDamageConversion(int id)
+        {
+            if(!Ready(id) || Enemy.GetMonsters().Any(LiveDisruptor))return false;
+            return id==CardId.Kagari && Bot.Graveyard.Any(SkySpell) || id==CardId.Shizuku ||
+                id==CardId.Zero || Has(CardId.Raye)||Has(CardId.Roze)||Has(CardId.Engage)||
+                Bot.GetSpells().Any(c=>c.IsCode(CardId.WidowAnchor,CardId.Droplet,CardId.Fallen));
+        }
         private bool Linkage()
         {
             if (!Open || Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Linkage)))
@@ -2209,7 +2252,10 @@ namespace WindBot.Game.AI.Decks
                 var plan = CurrentFinish();
                 if (plan != null)
                 {
-                    if (plan.Damage < Enemy.LifePoints || plan.Action != "linkage") return false;
+                    if (plan.Action != "linkage") return false;
+                    if(plan.Damage<Enemy.LifePoints && (Enemy.GetMonsterCount()>0 ||
+                        ace==null || !ace.Attacked || Enemy.GetSpells().Any(c=>c.IsFacedown()) ||
+                        !SafeDamageConversion(plan.Id)))return false;
                     next = plan.Id;
                 }
                 else if (ace == null && Ready(CardId.Kagari)) next = CardId.Kagari;
@@ -2438,6 +2484,11 @@ namespace WindBot.Game.AI.Decks
             // One blocker + lethal after bounce is the narrow exception.
             if (Main1 && Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
                 Enemy.GetMonsters().Any(c => CompatibleRemoval(c, RemovalMethod.Bounce, true, false))) return true;
+            if(Enemy.GetMonsters().Any(c=>Threat(c) && c.Attack<3000 &&
+                Profile(c.Id).Effects.Any(e=>e.Code.Contains("EVENT_SPSUMMON_SUCCESS") && (e.Kind&LuaKind.Remove)!=0)))
+            {Audit("TY-PHON rejected: visible summon-trigger removal survives its ATK lock");return false;}
+            if(Enemy.GetMonsters().Any(c=>Threat(c)&&c.Attack<3000&&!Profile(c.Id).Found))
+            {Audit("TY-PHON hold: unknown lower-ATK response");return false;}
             bool emergency = SurvivalRisk() && Enemy.GetMonsters().Any(c => c.IsFaceup() &&
                 (c.Attack >= 3000 && LiveDisruptor(c) || BattleProtected(c))) &&
                 !Bot.GetSpells().Any(c => c.IsCode(CardId.Crown, CardId.WidowAnchor, CardId.Droplet, CardId.Fallen));
@@ -3657,6 +3708,14 @@ namespace WindBot.Game.AI.Decks
                 if (r != null) pair.Add(r);
                 if (z != null) pair.Add(z);
                 return Pick(cards, pair, min, max, Math.Min(max, 2));
+            }
+            if (hint==HintMsg.AddToHand && pendingSearchRoute!=null && id==pendingSearchSource)
+            {
+                var intent=pendingSearchRoute;pendingSearchRoute=null;
+                var chosen=cards.FirstOrDefault(c=>c.Id==intent.Search &&
+                    (intent.FromGrave?c.Location==CardLocation.Grave:c.Location==CardLocation.Deck));
+                if(chosen!=null){Audit("planner selection applied card="+chosen.Id);return Pick(cards,new[]{chosen},min,max);}
+                Audit("planner selection unavailable; replan after resolution");
             }
             if ((id == CardId.Engage || id == CardId.Zero || id == CardId.Kagari || id == CardId.Shizuku) && hint == HintMsg.AddToHand)
             {
