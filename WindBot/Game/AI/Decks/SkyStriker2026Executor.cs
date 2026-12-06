@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Reflection;
 using YGOSharp.OCGWrapper.Enums;
 
 namespace WindBot.Game.AI.Decks
@@ -45,7 +48,8 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v24 (depth-10 bounded BFS and adversarial outcome planning)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v25 (live Lua evidence and depth-10 outcome planning)");
+            InitializeScriptRoot();
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -342,7 +346,7 @@ namespace WindBot.Game.AI.Decks
         {
             public ClientCard Card;
             public int Value, Attack, ReturnAttack, BattleBoost;
-            public bool ReturningRule, GraveDirectAttack;
+            public bool ReturningRule, GraveDirectAttack, UnknownEffect;
             public bool Recurring, TrapCounter;
             public bool Monster, Counter, MonsterCounter, SharedCounter, DestroySpell, DestroyMonster, DestroyNonTarget, BanishMonster, BounceSpell, NegateSpell, Anchor, Control, RedirectAll, RedirectMonster;
         }
@@ -434,24 +438,38 @@ namespace WindBot.Game.AI.Decks
         {
             return DefaultCheckWhetherBotWillBeBanished(monster?CardType.Monster:CardType.Spell,
                 monster?CardLocation.MonsterZone:CardLocation.SpellZone) ||
-                monster && Enemy.GetMonsters().Any(OceanusRedirect);
+                monster && Enemy.GetMonsters().Any(OceanusRedirect) ||
+                Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c=>LuaRedirect(c,monster));
         }
         private bool CannotReachGrave(ClientCard c)
         {
             return c==null || DefaultCheckWhetherBotWillBeBanished(c) ||
-                c.IsMonster() && Enemy.GetMonsters().Any(OceanusRedirect);
+                c.IsMonster() && Enemy.GetMonsters().Any(OceanusRedirect) ||
+                Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(e=>LuaRedirect(e,c.IsMonster()));
         }
         private bool ActiveRuleThreat(ClientCard c)
         {
             return c!=null && c.Controller==1 && c.IsFaceup() && !c.IsDisabled() &&
                 !crownProtected.Contains(c) && (c.IsCode(6772168)?
                     c.Location==CardLocation.MonsterZone && (OceanusRedirect(c) || c.Sequence<5):
-                    c.IsFloodgate());
+                    c.IsFloodgate() || LuaHas(c,LuaKind.Rule,true));
         }
         private enum OpponentEffect { Unknown, AttributeChange, Removal, Engine, Counter, Persistent }
         private OpponentEffect ReadOpponentEffect(ChainInfo x)
         {
             if(x==null || x.ActivatePlayer!=1)return OpponentEffect.Unknown;
+            var profile=Profile(x.ActivateId);
+            int index=Enumerable.Range(0,16).FirstOrDefault(i=>x.ActivateDescription==StringId(x.ActivateId,i));
+            var matches=profile.Effects.Where(e=>e.Description==index && x.ActivateDescription==StringId(x.ActivateId,index)).ToList();
+            if(matches.Count==1)
+            {
+                var k=matches[0].Kind;
+                if((k&LuaKind.Negate)!=0)return OpponentEffect.Counter;
+                if((k&LuaKind.Remove)!=0)return OpponentEffect.Removal;
+                if((k&(LuaKind.Engine|LuaKind.Direct|LuaKind.Boost|LuaKind.Rule))!=0)return OpponentEffect.Engine;
+                if(k==LuaKind.Attribute)return OpponentEffect.AttributeChange;
+            }
+            if(profile.Found)return OpponentEffect.Unknown;
             // Verified against bundled scripts. Description identifies an
             // effect, not a generic measure of the danger of its source.
             if(x.IsActivateCode(33166263))
@@ -516,14 +534,15 @@ namespace WindBot.Game.AI.Decks
                 var e = new RouteEnemy { Card = c, Monster = c.Location == CardLocation.MonsterZone,
                     Attack = publicCard && c.IsMonster() ? Math.Max(0,c.Attack) : 0,
                     Value = publicCard ? Math.Max(15,RemovalPriority(c)) : 25,
-                    ReturningRule=publicCard && ReturningRule(c), GraveDirectAttack=publicCard && c.IsCode(6772168),
+                    ReturningRule=publicCard && ReturningRule(c), GraveDirectAttack=publicCard && (LuaGraveDirect(c)||c.IsCode(6772168)),
                     ReturnAttack=publicCard && c.IsMonster()?Math.Max(c.Attack,c.BaseAttack):0,
                     BattleBoost=publicCard?KnownBattleBoost(c):0 };
                 if (publicCard)
                 {
                     e.Recurring = RecurringEngine(c);
+                    e.UnknownEffect=LuaUnknown(c);
                     e.Counter = SpellNegator(c) || SpecialSummonNegator(c);
-                    e.SharedCounter=c.IsCode(89604813,21123811,84815190,27548199,61257789,70636044,37818794);
+                    e.SharedCounter=LuaCounter(c)||c.IsCode(89604813,21123811,84815190,27548199,61257789,70636044,37818794);
                     e.MonsterCounter=Threat(c) && !CounterSpentInChain(c,false) &&
                         (e.SharedCounter && e.Counter || c.IsCode(12381100,50954680,80453041) &&
                         !monsterCounterUsed.Contains(c) && !(c.IsCode(12381100)&&magiaMonsterUsed));
@@ -535,8 +554,8 @@ namespace WindBot.Game.AI.Decks
                     e.NegateSpell = Threat(c) && CompatibleRemoval(c,RemovalMethod.Negate,false,false);
                     e.Anchor = CanAnchor(c);
                     e.Control = CompatibleRemoval(c,RemovalMethod.Control,false,true);
-                    e.RedirectAll = !c.IsDisabled() && c.IsCode(48626373,58481572,30241314);
-                    e.RedirectMonster = !c.IsDisabled() && (c.IsCode(81674782) || OceanusRedirect(c));
+                    e.RedirectAll = !c.IsDisabled() && (LuaRedirect(c,false)||c.IsCode(48626373,58481572,30241314));
+                    e.RedirectMonster = !c.IsDisabled() && (LuaRedirect(c,true)||c.IsCode(81674782) || OceanusRedirect(c));
                     if (e.RedirectAll || e.RedirectMonster || e.ReturningRule) e.Value = Math.Max(e.Value,110);
                 }
                 if(KnownCounterTrap(c)){e.Counter=true;e.TrapCounter=true;e.Value=98;}
@@ -1047,7 +1066,7 @@ namespace WindBot.Game.AI.Decks
         {
             var value=RouteValue(n);
             if(RouteCanProjectBattle(n) && n.Counters==0 && n.MonsterCounters==0 &&
-                !routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>!e.Monster && e.Card.IsFacedown()) &&
+                !routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect || !e.Monster && e.Card.IsFacedown()) &&
                 ProjectedBattleDamage(n)>=n.LP)value.Lethal=1;
             return value;
         }
@@ -1250,6 +1269,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            RefreshScripts();
             InvalidateRoute();
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
             visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
@@ -2584,11 +2604,11 @@ namespace WindBot.Game.AI.Decks
         private bool ReturningRule(ClientCard c)
         {
             return c!=null && c.Controller==1 && c.IsFaceup() &&
-                (c.IsCode(6772168) && c.Sequence>=5 || c.IsFloodgate());
+                (c.IsCode(6772168) && c.Sequence>=5 || c.IsFloodgate() || LuaHas(c,LuaKind.Rule,true));
         }
         private bool OceanusGraveThreat()
         {
-            return Enemy.Graveyard.Any(c=>c.IsCode(6772168));
+            return Enemy.Graveyard.Any(c=>LuaGraveDirect(c)||c.IsCode(6772168));
         }
         private bool SplitLocksLiveAnchor()
         {
@@ -2601,6 +2621,261 @@ namespace WindBot.Game.AI.Decks
         {
             return ReturningRule(c) && SafeBattleRemoval(c,attack);
         }
+
+        // Read-only resolver. No Lua execution, extraction, network or hidden card IDs.
+        // Reflection keeps the optional framework ZIP assembly out of the shared csproj.
+        private string scriptRoot;
+        private string scriptRevision="";
+        private readonly Dictionary<int,LuaProfile> luaProfiles=new Dictionary<int,LuaProfile>();
+        private readonly Dictionary<string,string> scriptSources=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        private void InitializeScriptRoot()
+        {
+            try
+            {
+                string configured=Environment.GetEnvironmentVariable("MDPRO4_ROOT");
+                var candidates=new List<string>();
+                if(!string.IsNullOrWhiteSpace(configured))candidates.Add(configured);
+                foreach(string start in new[]{Environment.CurrentDirectory,AppDomain.CurrentDomain.BaseDirectory})
+                {
+                    var d=new DirectoryInfo(start);
+                    for(int i=0;d!=null && i<6;i++,d=d.Parent)
+                    {candidates.Add(d.FullName);candidates.Add(Path.Combine(d.FullName,"MDPro4"));}
+                }
+                scriptRoot=candidates.FirstOrDefault(p=>File.Exists(Path.Combine(p,"Data","script.zip")));
+                if(scriptRoot==null)Audit("lua resolver unavailable: set MDPRO4_ROOT to MDPro4 directory");
+                else {Audit("lua resolver root="+scriptRoot);RefreshScripts();}
+            }
+            catch(Exception e){Audit("lua resolver error "+e.GetType().Name);}
+        }
+        private void RefreshScripts()
+        {
+            if(scriptRoot==null)return;
+            try
+            {
+                string official=Path.Combine(scriptRoot,"Data","script.zip");
+                string expansion=Path.Combine(scriptRoot,"Expansions");
+                string loose=Path.Combine(expansion,"script");
+                var archives=new List<string>{official};
+                if(Directory.Exists(expansion))archives.AddRange(Directory.GetFiles(expansion,"*.ypk").OrderBy(p=>p,StringComparer.OrdinalIgnoreCase));
+                var files=Directory.Exists(loose)?Directory.GetFiles(loose,"*.lua",SearchOption.AllDirectories).OrderBy(p=>p,StringComparer.OrdinalIgnoreCase).ToArray():new string[0];
+                string revision=string.Join("|",archives.Concat(files).Select(p=>p+":"+File.GetLastWriteTimeUtc(p).Ticks+":"+new FileInfo(p).Length));
+                if(revision==scriptRevision)return;
+                scriptSources.Clear();luaProfiles.Clear();
+                foreach(string archive in archives)
+                {
+                    try {IndexArchive(archive);}
+                    catch(Exception ex){Audit("lua archive unavailable "+archive+" "+ex.GetType().Name);}
+                }
+                foreach(string file in files)scriptSources[Path.GetFileName(file)]=file;
+                scriptRevision=revision;
+                InvalidateRoute();
+                Audit("lua index scripts="+scriptSources.Count+" archives="+archives.Count+" loose="+files.Length+
+                    " priority=official<sorted expansion<loose");
+            }
+            catch(Exception ex){Audit("lua refresh failed "+ex.GetType().Name);}
+        }
+        private static object OpenScriptArchive(string path)
+        {
+            var asm=Assembly.Load("System.IO.Compression.FileSystem, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+            var type=asm.GetType("System.IO.Compression.ZipFile",true);
+            return type.GetMethod("OpenRead",new[]{typeof(string)}).Invoke(null,new object[]{path});
+        }
+        private void IndexArchive(string path)
+        {
+            object archive=OpenScriptArchive(path);
+            try
+            {
+                var entries=(System.Collections.IEnumerable)archive.GetType().GetProperty("Entries").GetValue(archive,null);
+                foreach(object entry in entries)
+                {
+                    string name=(string)entry.GetType().GetProperty("FullName").GetValue(entry,null);
+                    if(!name.EndsWith(".lua",StringComparison.OrdinalIgnoreCase))continue;
+                    scriptSources[Path.GetFileName(name)]=path+"|"+name;
+                }
+            }
+            finally{((IDisposable)archive).Dispose();}
+        }
+        private string ReadScript(string source)
+        {
+            int bar=source.IndexOf('|');
+            if(bar<0)return new FileInfo(source).Length<=1048576?File.ReadAllText(source):null;
+            object archive=OpenScriptArchive(source.Substring(0,bar));
+            try
+            {
+                object entry=archive.GetType().GetMethod("GetEntry").Invoke(archive,new object[]{source.Substring(bar+1)});
+                if(entry==null || (long)entry.GetType().GetProperty("Length").GetValue(entry,null)>1048576)return null;
+                using(var stream=(Stream)entry.GetType().GetMethod("Open").Invoke(entry,null))
+                using(var reader=new StreamReader(stream))return reader.ReadToEnd();
+            }
+            finally{((IDisposable)archive).Dispose();}
+        }
+        [Flags]
+        private enum LuaKind { None=0, Unknown=1, Redirect=2, Rule=4, Negate=8, Remove=16,
+            Engine=32, Attribute=64, Direct=128, BattleProtection=256, Recur=512, Boost=1024 }
+        private sealed class LuaEffect
+        {
+            public string Code="",Range="",Condition="",Target="",Value="",Operation="",Cost="",Type="",TargetRange="";
+            public int Description=-1;
+            public LuaKind Kind;
+            public LuaEffect Copy(){return (LuaEffect)MemberwiseClone();}
+        }
+        private sealed class LuaProfile
+        {
+            public bool Found;
+            public List<LuaEffect> Effects=new List<LuaEffect>();
+        }
+        private static string LuaStrip(string text)
+        {
+            // Preserve quoted strings while removing ordinary and long comments.
+            return Regex.Replace(text,@"--\[(=*)\[.*?\]\1\]|--[^\r\n]*|""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'",
+                m=>m.Value.StartsWith("--",StringComparison.Ordinal)?" ":m.Value,RegexOptions.Singleline);
+        }
+        private static string LuaBody(string text,string name,HashSet<string> seen,int depth)
+        {
+            if(string.IsNullOrEmpty(name)||depth>5||!seen.Add(name))return "";
+            var m=Regex.Match(text,@"(?:^|\n)\s*(?:local\s+)?function\s+"+Regex.Escape(name)+@"\s*\(",RegexOptions.Multiline);
+            if(!m.Success)return "";
+            int start=m.Index+m.Length;
+            // Named top-level functions in card scripts normally end on an
+            // unindented end. Unsupported layout remains a partial profile.
+            var end=Regex.Match(text.Substring(start),@"(?m)^end\b");
+            if(!end.Success)return "";
+            string body=text.Substring(start,end.Index);
+            foreach(Match call in Regex.Matches(body,@"\b(?:s|c\d+)\.\w+(?=\s*\()"))
+                body+="\n"+LuaBody(text,call.Value,seen,depth+1);
+            return body;
+        }
+        private static string LuaCallback(string text,string name)
+        {
+            return name+" "+LuaBody(text,name.Trim(),new HashSet<string>(),0);
+        }
+        private LuaProfile Profile(int id)
+        {
+            LuaProfile p;
+            if(luaProfiles.TryGetValue(id,out p))return p;
+            p=new LuaProfile();luaProfiles[id]=p;
+            if(id<=0)return p;
+            string source;
+            if(!scriptSources.TryGetValue("c"+id+".lua",out source))return p;
+            try
+            {
+                string raw=ReadScript(source);if(string.IsNullOrEmpty(raw))return p;
+                string text=LuaStrip(raw);
+                var effects=new Dictionary<string,LuaEffect>();
+                // Recognize registrations and clones in source order.
+                foreach(Match m in Regex.Matches(text,@"(?m)^\s*(?:local\s+)?(\w+)\s*=\s*(?:Effect\.CreateEffect\([^\r\n]*?\)|(\w+):Clone\(\))|^\s*(\w+):Set(\w+)\((.*?)\)\s*(?:;)?\s*$|^\s*\w+:RegisterEffect\((\w+)\)",RegexOptions.Multiline))
+                {
+                    if(m.Groups[1].Success)
+                    {
+                        LuaEffect parent;
+                        effects[m.Groups[1].Value]=m.Groups[2].Success&&effects.TryGetValue(m.Groups[2].Value,out parent)?parent.Copy():new LuaEffect();
+                    }
+                    else if(m.Groups[3].Success)
+                    {
+                        LuaEffect e;if(!effects.TryGetValue(m.Groups[3].Value,out e))continue;
+                        string value=m.Groups[5].Value.Trim();
+                        switch(m.Groups[4].Value)
+                        {
+                            case "Code":e.Code=value;break;
+                            case "Range":e.Range=value;break;
+                            case "Type":e.Type=value;break;
+                            case "Condition":e.Condition=value;break;
+                            case "Target":e.Target=value;break;
+                            case "TargetRange":e.TargetRange=value;break;
+                            case "Value":e.Value=value;break;
+                            case "Operation":e.Operation=value;break;
+                            case "Cost":e.Cost=value;break;
+                            case "Description":
+                                var d=Regex.Match(value,@",\s*(\d+)\s*\)");
+                                int desc;if(d.Success&&int.TryParse(d.Groups[1].Value,out desc))e.Description=desc;
+                                break;
+                        }
+                    }
+                    else if(m.Groups[6].Success)
+                    {
+                        LuaEffect e;if(!effects.TryGetValue(m.Groups[6].Value,out e))continue;
+                        e=e.Copy();
+                        e.Condition=LuaCallback(text,e.Condition);
+                        e.Target=LuaCallback(text,e.Target);
+                        e.Value=LuaCallback(text,e.Value);
+                        e.Cost=LuaCallback(text,e.Cost);
+                        e.Operation=LuaCallback(text,e.Operation);
+                        string op=e.Operation;
+                        if(e.Code.Contains("EFFECT_TO_GRAVE_REDIRECT") && e.Value.Contains("LOCATION_REMOVED"))e.Kind|=LuaKind.Redirect|LuaKind.Rule;
+                        if(e.Code.Contains("EFFECT_CANNOT_")||e.Code.Contains("EFFECT_DISABLE")||e.Code.Contains("EFFECT_IMMUNE_EFFECT"))e.Kind|=LuaKind.Rule;
+                        if(e.Code.Contains("EFFECT_INDESTRUCTABLE_BATTLE"))e.Kind|=LuaKind.BattleProtection;
+                        if(Regex.IsMatch(op,@"Duel\.Negate(?:Activation|Effect)\s*\("))e.Kind|=LuaKind.Negate;
+                        if(Regex.IsMatch(op,@"Duel\.(?:Destroy|Remove|SendtoGrave|SendtoDeck|SendtoHand)\s*\("))e.Kind|=LuaKind.Remove;
+                        if(Regex.IsMatch(op,@"Duel\.(?:SpecialSummon|Summon|Draw|SendtoHand|SSet)\s*\("))e.Kind|=LuaKind.Engine;
+                        if(e.Range.Contains("LOCATION_GRAVE") && (e.Kind&LuaKind.Engine)!=0)e.Kind|=LuaKind.Recur;
+                        if(op.Contains("EFFECT_DIRECT_ATTACK"))e.Kind|=LuaKind.Direct;
+                        if(op.Contains("EFFECT_UPDATE_ATTACK")||op.Contains("EFFECT_SET_ATTACK"))e.Kind|=LuaKind.Boost;
+                        if(op.Contains("EFFECT_CHANGE_ATTRIBUTE"))e.Kind|=LuaKind.Attribute;
+                        if(e.Kind==LuaKind.None)e.Kind=LuaKind.Unknown;
+                        p.Effects.Add(e);
+                    }
+                }
+                p.Found=p.Effects.Count>0;
+                Audit("lua profile card="+id+" source="+source+" effects="+p.Effects.Count+
+                    " kinds="+string.Join(",",p.Effects.Select(e=>e.Description+":"+e.Kind)));
+            }
+            catch(Exception ex){Audit("lua profile failed card="+id+" "+ex.GetType().Name);}
+            return p;
+        }
+        private bool PublicLuaCard(ClientCard c)
+        {
+            return c!=null && c.Id>0 && c.Controller==1 &&
+                (c.Location==CardLocation.Grave || c.IsFaceup() &&
+                 (c.Location==CardLocation.MonsterZone||c.Location==CardLocation.SpellZone||c.Location==CardLocation.Removed));
+        }
+        private bool LuaRange(LuaEffect e,ClientCard c)
+        {
+            if(e.Range.Length==0)return true;
+            return c.Location==CardLocation.MonsterZone&&e.Range.Contains("LOCATION_MZONE") ||
+                c.Location==CardLocation.SpellZone&&(e.Range.Contains("LOCATION_SZONE")||e.Range.Contains("LOCATION_FZONE")) ||
+                c.Location==CardLocation.Grave&&e.Range.Contains("LOCATION_GRAVE");
+        }
+        // Three-valued conditions: only recognized exact zone tests and empty
+        // conditions are proved true. Unknown is not an unconditional rule.
+        private int LuaCondition(LuaEffect e,ClientCard c)
+        {
+            string cond=e.Condition.Trim();
+            if(cond.Length==0)return 1;
+            var m=Regex.Match(cond,@"^[\w.]+\s*e\s*\)\s*return\s+e:GetHandler\(\):GetSequence\(\)\s*(<|>)\s*(\d+)\s*$");
+            if(!m.Success)return -1;
+            int limit;if(!int.TryParse(m.Groups[2].Value,out limit))return -1;
+            return (m.Groups[1].Value=="<"?c.Sequence<limit:c.Sequence>limit)?1:0;
+        }
+        private bool LuaHas(ClientCard c,LuaKind kind,bool possible=false)
+        {
+            return PublicLuaCard(c)&&Profile(c.Id).Effects.Any(e=>(e.Kind&kind)!=0&&LuaRange(e,c)&&
+                (possible?LuaCondition(e,c)!=0:LuaCondition(e,c)==1));
+        }
+        private bool LuaGraveDirect(ClientCard c)
+        {
+            return PublicLuaCard(c)&&Profile(c.Id).Effects.Any(e=>e.Range.Contains("LOCATION_GRAVE")&&(e.Kind&LuaKind.Direct)!=0);
+        }
+        private bool LuaRedirect(ClientCard c,bool monster)
+        {
+            if(!PublicLuaCard(c)||!c.IsFaceup()||c.IsDisabled()||crownProtected.Contains(c))return false;
+            return Profile(c.Id).Effects.Any(e=>(e.Kind&LuaKind.Redirect)!=0&&LuaRange(e,c)&&LuaCondition(e,c)==1&&
+                (e.TargetRange.Replace(" ","").StartsWith("1,1",StringComparison.Ordinal)||
+                 e.TargetRange.Replace(" ","").StartsWith("0,",StringComparison.Ordinal)&&e.Target.Contains("GetOwner()~=e:GetHandlerPlayer()"))&&
+                (e.Target.Trim().Length==0 || monster&&e.Target.Contains("aux.DimensionalFissureTarget")));
+        }
+        private bool LuaCounter(ClientCard c)
+        {
+            return PublicLuaCard(c)&&Profile(c.Id).Effects.Any(e=>(e.Kind&LuaKind.Negate)!=0&&LuaRange(e,c)&&
+                e.Code.Contains("EVENT_CHAINING")&&LuaCondition(e,c)!=0);
+        }
+        private bool LuaUnknown(ClientCard c)
+        {
+            if(!PublicLuaCard(c))return false;
+            var p=Profile(c.Id);
+            return !p.Found || p.Effects.Any(e=>LuaRange(e,c)&&
+                ((e.Kind&LuaKind.Unknown)!=0||LuaCondition(e,c)<0));
+        }
+
         private string PublicEffectText(ClientCard c)
         {
             if(c==null || c.Data==null)return "";
@@ -2622,8 +2897,8 @@ namespace WindBot.Game.AI.Decks
         private int KnownCounterTraps(){return Enemy.GetSpells().Count(KnownCounterTrap);}
         private bool PublicRecursion(ClientCard c)
         {
-            string t=PublicEffectText(c);
-            return t.Contains("from your gy") && (t.Contains("special summon") || t.Contains("add") && t.Contains("hand"));
+            return LuaHas(c,LuaKind.Recur,true) || PublicLuaCard(c)&&Profile(c.Id).Effects.Any(e=>
+                (e.Kind&LuaKind.Engine)!=0&&e.Operation.Contains("LOCATION_GRAVE"));
         }
         private bool RecurringEngine(ClientCard c)
         {
@@ -2692,7 +2967,7 @@ namespace WindBot.Game.AI.Decks
         {
             return Threat(c) && !crownProtected.Contains(c) && !spellNegateUsed.Contains(c) &&
                 !baronneUsed.Contains(c) && !(c.IsCode(12381100)&&magiaSpellUsed) && !CounterSpentInChain(c,true) &&
-                c.IsCode(89604813,12381100,21123811,84815190,27548199,63767246,61257789,33198837,99916754,70636044,37818794);
+                (LuaCounter(c)||c.IsCode(89604813,12381100,21123811,84815190,27548199,63767246,61257789,33198837,99916754,70636044,37818794));
         }
 
         private int SpellNegateCount()
@@ -2798,7 +3073,7 @@ namespace WindBot.Game.AI.Decks
             if (crownProtected.Contains(c)) return true;
             if (c.IsCode(78371393, 4779091, 31764700, 90829280, 80453041, 47172959) &&
                 Enemy.GetSpells().Any(x => x.IsCode(65261141) && x.IsFaceup() && !x.IsDisabled())) return true;
-            return !c.IsDisabled() && (c.IsMonsterInvincible() || c.IsMonsterDangerous() ||
+            return !c.IsDisabled() && (LuaHas(c,LuaKind.BattleProtection,true)||c.IsMonsterInvincible() || c.IsMonsterDangerous() ||
                 c.IsCode(80453041, 78371393, 4779091, 31764700, 90829280, 47172959));
         }
 
