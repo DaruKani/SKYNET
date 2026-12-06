@@ -45,7 +45,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v22 (effect-aware interaction and conditional floodgates)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v23 (public evidence, expiring suppression and battle consequences)");
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -341,7 +341,8 @@ namespace WindBot.Game.AI.Decks
         private sealed class RouteEnemy
         {
             public ClientCard Card;
-            public int Value, Attack;
+            public int Value, Attack, ReturnAttack, BattleBoost;
+            public bool ReturningRule, GraveDirectAttack;
             public bool Recurring, TrapCounter;
             public bool Monster, Counter, MonsterCounter, SharedCounter, DestroySpell, DestroyMonster, DestroyNonTarget, BanishMonster, BounceSpell, NegateSpell, Anchor, Control, RedirectAll, RedirectMonster;
         }
@@ -509,7 +510,10 @@ namespace WindBot.Game.AI.Decks
                 bool publicCard = c.IsFaceup();
                 var e = new RouteEnemy { Card = c, Monster = c.Location == CardLocation.MonsterZone,
                     Attack = publicCard && c.IsMonster() ? Math.Max(0,c.Attack) : 0,
-                    Value = publicCard ? Math.Max(15,RemovalPriority(c)) : 25 };
+                    Value = publicCard ? Math.Max(15,RemovalPriority(c)) : 25,
+                    ReturningRule=publicCard && ReturningRule(c), GraveDirectAttack=publicCard && c.IsCode(6772168),
+                    ReturnAttack=publicCard && c.IsMonster()?Math.Max(c.Attack,c.BaseAttack):0,
+                    BattleBoost=publicCard?KnownBattleBoost(c):0 };
                 if (publicCard)
                 {
                     e.Recurring = RecurringEngine(c);
@@ -528,7 +532,7 @@ namespace WindBot.Game.AI.Decks
                     e.Control = CompatibleRemoval(c,RemovalMethod.Control,false,true);
                     e.RedirectAll = !c.IsDisabled() && c.IsCode(48626373,58481572,30241314);
                     e.RedirectMonster = !c.IsDisabled() && (c.IsCode(81674782) || OceanusRedirect(c));
-                    if (e.RedirectAll || e.RedirectMonster) e.Value = Math.Max(e.Value,110);
+                    if (e.RedirectAll || e.RedirectMonster || e.ReturningRule) e.Value = Math.Max(e.Value,110);
                 }
                 if(KnownCounterTrap(c)){e.Counter=true;e.TrapCounter=true;e.Value=98;}
                 routeEnemies.Add(e);
@@ -846,18 +850,18 @@ namespace WindBot.Game.AI.Decks
         // cannot buy back a failed higher-priority requirement.
         private sealed class RouteGoal : IComparable<RouteGoal>
         {
-            public int Lethal, Safe, FreeZone, Engine, Counters, Recurring,
+            public int Lethal, Safe, FreeZone, RuleClear, Engine, Counters, Recurring,
                 Recovery, Robust, Defense, Access, Resources, Damage, Steps;
             public int CompareTo(RouteGoal other)
             {
                 if(other==null)return 1;
-                int[] a={Lethal,Safe,FreeZone,Engine,Counters,Recurring,Recovery,Robust,Defense,Access,Resources,Damage,Steps};
-                int[] b={other.Lethal,other.Safe,other.FreeZone,other.Engine,other.Counters,other.Recurring,other.Recovery,other.Robust,other.Defense,other.Access,other.Resources,other.Damage,other.Steps};
+                int[] a={Lethal,Safe,FreeZone,RuleClear,Engine,Counters,Recurring,Recovery,Robust,Defense,Access,Resources,Damage,Steps};
+                int[] b={other.Lethal,other.Safe,other.FreeZone,other.RuleClear,other.Engine,other.Counters,other.Recurring,other.Recovery,other.Robust,other.Defense,other.Access,other.Resources,other.Damage,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
                 return 0;
             }
             public string ToString(string ignored)
-            {return "kill="+Lethal+"/safe="+Safe+"/zone="+FreeZone+"/engine="+Engine+"/counters="+Counters+
+            {return "kill="+Lethal+"/safe="+Safe+"/zone="+FreeZone+"/ruleClear="+RuleClear+"/engine="+Engine+"/counters="+Counters+
                 "/recurring="+Recurring+"/recovery="+Recovery+"/robust="+Robust+"/defense="+Defense+
                 "/access="+Access+"/resources="+Resources+"/damage="+Damage+"/steps="+(-Steps);}
         }
@@ -880,6 +884,7 @@ namespace WindBot.Game.AI.Decks
             return new RouteGoal {
                 Safe=f.CanSurviveVisible?1:0,
                 FreeZone=n.B.Values.Sum()<5?1:0,
+                RuleClear=-routeEnemies.Where((e,i)=>e.ReturningRule && (RouteLive(n,i)||(n.Temporary&(1<<i))!=0)).Count(),
                 Engine=body && open?2:starter || access || n.Bodies.Any(RouteMainBody)?1:0,
                 Counters=-counters,Recurring=-recurring,
                 Recovery=f.RecoveryWithoutBoard,Robust=f.CanSurviveNoBackrow?1:0,
@@ -925,11 +930,11 @@ namespace WindBot.Game.AI.Decks
                 if(RouteLive(n,i))
                 {
                     f.CurrentPressure+=e.Attack;
-                    if(e.Attack>0)attackers.Add(e);
+                    if(e.ReturnAttack>0)attackers.Add(e);
                 }
-                if((n.Temporary&(1<<i))!=0 || RouteLive(n,i))f.EndPhasePressure+=e.Attack;
+                if((n.Temporary&(1<<i))!=0 || RouteLive(n,i))f.EndPhasePressure+=e.ReturnAttack;
             }
-            int slots=Math.Max(0,5-n.B.Values.Sum());
+            int slots=Math.Max(0,4-n.B.Values.Sum());
             var answers=new List<int>();
             bool open=RouteOpen(n);
             // An un-set quick-play in hand is not live on the opposing turn.
@@ -953,8 +958,10 @@ namespace WindBot.Game.AI.Decks
             f.Responses=answers.Count;
             // Only a rough visible battle-pressure scenario, not predicted
             // enemy draws, summons, damage or a guarantee of survival.
-            var remaining=attackers.OrderByDescending(e=>e.Attack).ToList();
-            int residual=f.CurrentPressure;
+            var remaining=attackers.OrderByDescending(e=>e.ReturnAttack).ToList();
+            int boost=remaining.Any(e=>e.BattleBoost>0)?1000*KnownAleisterCount():0;
+            int residual=remaining.Sum(e=>e.ReturnAttack)+boost;
+            bool directThreat=OceanusGraveThreat() || routeEnemies.Where((e,i)=>e.GraveDirectAttack && !RouteLive(n,i) && (n.Temporary&(1<<i))==0).Any();
             foreach(int id in answers)
             {
                 var target=remaining.FirstOrDefault(e=>id==CardId.Fallen?e.DestroySpell:
@@ -962,17 +969,17 @@ namespace WindBot.Game.AI.Decks
                 if(target==null)continue;
                 // Negating a monster does not remove its ATK. Crown is an attack
                 // stop, Anchor only removes pressure when control is legal.
-                int reduction=id==CardId.Droplet?target.Attack/2:
-                    id==CardId.WidowAnchor?(target.Control?target.Attack:0):target.Attack;
+                int reduction=id==CardId.Droplet?target.ReturnAttack/2:
+                    id==CardId.WidowAnchor?(target.Control?target.ReturnAttack:0):target.ReturnAttack;
                 residual-=reduction;
-                if(reduction==target.Attack)remaining.Remove(target);
+                if(reduction==target.ReturnAttack)remaining.Remove(target);
             }
             int bodies=n.Bodies.Count;
-            int blocked=bodies>0&&attackers.Count>0?Math.Min(1500,attackers.Max(e=>e.Attack)):0;
-            if(n.RayeGY && bodies>0)blocked+=Math.Min(1500,Math.Max(0,residual-blocked));
+            int blocked=!directThreat && bodies>0&&remaining.Count>0?Math.Min(1500,remaining.Max(e=>e.ReturnAttack)):0;
+            if(!directThreat && n.RayeGY && bodies>0 && !routeEnemies.Where((e,i)=>e.ReturningRule && RouteLive(n,i)).Any())blocked+=Math.Min(1500,Math.Max(0,residual-blocked));
             f.CanSurviveVisible=Math.Max(0,residual-blocked)<Bot.LifePoints;
             // The board-loss stress case must not credit a body or Raye revival.
-            f.CanSurviveNoBackrow=f.CurrentPressure<Bot.LifePoints;
+            f.CanSurviveNoBackrow=attackers.Sum(e=>e.ReturnAttack)+boost<Bot.LifePoints;
             f.Recovery=CountRecovery(n,true);
             f.RecoveryWithoutBoard=CountRecovery(n,false);
             return f;
@@ -980,7 +987,7 @@ namespace WindBot.Game.AI.Decks
         private string ForecastText(RouteState n)
         {
             var f=Forecast(n);
-            return "visiblePressure="+f.CurrentPressure+" pressureAfterReturn="+f.EndPhasePressure+
+            return "knownAleister="+KnownAleisterCount()+" oceanusGY="+OceanusGraveThreat()+" visiblePressure="+f.CurrentPressure+" pressureAfterReturn="+f.EndPhasePressure+
                 " possibleResponses="+f.Responses+" survivesVisibleScenario="+f.CanSurviveVisible+
                 " survivesBackrowLossScenario="+f.CanSurviveNoBackrow+" recovery="+f.Recovery+
                 " recoveryAfterBoardLoss="+f.RecoveryWithoutBoard;
@@ -1199,6 +1206,25 @@ namespace WindBot.Game.AI.Decks
             InvalidateRoute();rejectedOffers.Clear();
             if (card == null) return;
             knownEnemySets.Remove(card);
+            publicHand.Remove(card);
+            if(currentControler==1 && currentLocation==(int)CardLocation.Hand &&
+                previousControler==1 && (previousLocation==(int)CardLocation.Grave ||
+                previousLocation==(int)CardLocation.Removed && card.IsFaceup() ||
+                previousLocation==(int)CardLocation.MonsterZone && card.IsFaceup()) && card.Id!=0)
+            {publicHand[card]=card.Id;Audit("public hand return card="+card.Id);}
+            // Invocation returns a publicly selected banished Aleister. Some
+            // clients hide the move ID; the chain target is public evidence.
+            if(currentControler==1 && currentLocation==(int)CardLocation.Hand &&
+                previousLocation==(int)CardLocation.Removed && card.Id==0)
+            {
+                var x=Duel.GetCurrentSolvingChainInfo();
+                if(x!=null && x.ActivatePlayer==1 && x.IsActivateCode(74063034) &&
+                    x.Targets!=null && x.Targets.Any(t=>t.IsCode(86120751)))
+                {publicHand[card]=86120751;Audit("public hand return: Invocation recovered Aleister");}
+            }
+            // If the client replaces a hand object, discard uncertain identity
+            // instead of retaining an unsupported exact hand claim.
+            foreach(var key in publicHand.Keys.Where(k=>!Enemy.Hand.Contains(k) && k!=card).ToList())publicHand.Remove(key);
             if(previousControler==1 && previousLocation==(int)CardLocation.Grave && currentControler==1 &&
                 currentLocation==(int)CardLocation.SpellZone && card.IsFacedown() && card.Id!=0)
             {knownEnemySets[card]=card.Id;Audit("public set tracked from GY card="+card.Id);}
@@ -1482,6 +1508,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
             if (DirectLethal()) { Trace("Plan A: direct lethal"); return true; }
+            if(Bot.GetMonsters().Any(a=>BattleReady(a) && Enemy.GetMonsters().Any(c=>CanClearReturningRule(c,a.Attack))))
+            {Audit("battle goal: permanently clear returning floodgate");return true;}
             if (Bot.GetMonsters().Any(c => BattleReady(c) && c.IsCode(CardId.Hayate) &&
                 !c.IsDisabled() && c.Attack >= Enemy.LifePoints) &&
                 !Enemy.GetMonsters().Any(LiveDisruptor))
@@ -1992,6 +2020,8 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             if (!Desc(CardId.Zero, 1) || !CanSplit) return false;
+            if(SplitLocksLiveAnchor() && !Threatened(Card) && !Bot.UnderAttack)
+            {Audit("Zero hold: split closes Anchor against known direct-attack threat");return false;}
             if (Battle && Quiet && Card.Attacked)
             {
                 var plan = CurrentFinish();
@@ -2024,6 +2054,10 @@ namespace WindBot.Game.AI.Decks
             {Audit("Zero split: interrupt persistent spell/trap activation");return true;}
             // Do not tribute Zero just because an unrelated opposing effect was activated.
             // Keep a live board and force the opponent to commit removal first.
+            if(!Own && !SplitLocksLiveAnchor() && !KnownLiveTributeNegate() &&
+                Enemy.GetMonsters().Any(c=>ActiveRuleThreat(c) && ZeroDestroyTarget(c)) &&
+                Duel.Phase==DuelPhase.Main1 && !Quiet)
+            {Audit("Zero split: remove active rule source before opponent extends");return true;}
             if (Threatened(Card)) return true;
             if (!Own && UnderLosingAttack(Card)) return !AlreadyCovered(Enemy.BattlingMonster);
             if (!Own && Quiet && SurvivalRisk() && !Enemy.GetMonsters().Any(SpellNegator) &&
@@ -2194,6 +2228,7 @@ namespace WindBot.Game.AI.Decks
             if ((Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2) && Bot.HasInMonstersZone(CardId.Shizuku)) return false;
             if((Duel.Turn==1 || Duel.Phase==DuelPhase.Main2) && Ready(CardId.Shizuku) &&
                 !Bot.Graveyard.Any(SkySpell) && !CanConvertCamellia())return false;
+            if(Main1 && Duel.Turn>1 && Enemy.GetMonsters().Any(c=>CanClearReturningRule(c,KagariBaseDamage())))return true;
             if (Main1 && Duel.Turn > 1 && StartBattle()) return false;
             // Preserve a useful Hayate attack before conversion when Kagari
             // cannot recover a spell that opens a new OTK route.
@@ -2209,6 +2244,7 @@ namespace WindBot.Game.AI.Decks
         private bool SummonHayate()
         {
             return Main1 && Duel.Turn > 1 && Quiet && Ready(CardId.Hayate) && !CanClearTyphonWithAzalea() &&
+                !(Ready(CardId.Kagari) && Enemy.GetMonsters().Any(c=>CanClearReturningRule(c,KagariBaseDamage()))) &&
                 !Bot.HasInMonstersZone(CardId.Zero) && !StartBattle() &&
                 !(Ace != null && Ace.IsCode(CardId.Hayate) && ProfitableAttack(Ace));
         }
@@ -2405,6 +2441,13 @@ namespace WindBot.Game.AI.Decks
                     !Bot.GetSpells().Any(z => z != Card && z.IsCode(CardId.WidowAnchor, CardId.Linkage)));
                 return true;
             }
+            if(!Own && Quiet && Spells>=3 && OceanusGraveThreat() &&
+                (Battle) )
+            {
+                var direct=Enemy.GetMonsters().Where(m=>CanAnchor(m) && m.HasType(CardType.Fusion) &&
+                    m.Attack+KnownBattleBoost(m)>=Bot.LifePoints).OrderByDescending(m=>m.Attack).FirstOrDefault();
+                if(direct!=null){pendingAnchor=direct;stealAnchor=true;Audit("Anchor: deny known GY direct-attack route");return true;}
+            }
             if (DangerousAttacker(Enemy.BattlingMonster) && CanAnchor(Enemy.BattlingMonster) && Spells >= 3)
             {
                 pendingAnchor = Enemy.BattlingMonster;
@@ -2451,6 +2494,38 @@ namespace WindBot.Game.AI.Decks
         // card properties, never an assumption about an opponent's deck.
         // Known public resource hubs; distinguish recurring recovery from raw ATK.
         private readonly Dictionary<ClientCard,int> knownEnemySets=new Dictionary<ClientCard,int>();
+        // Track only identities obtained from public locations, never inspect
+        // the IDs of unknown cards in the opponent's hand.
+        private readonly Dictionary<ClientCard,int> publicHand=new Dictionary<ClientCard,int>();
+        private int KnownAleisterCount()
+        {
+            return Math.Min(Enemy.Hand.Count,publicHand.Values.Count(id=>id==86120751));
+        }
+        private int KnownBattleBoost(ClientCard c)
+        {
+            return c!=null && c.Controller==1 && c.HasType(CardType.Fusion)?
+                1000*KnownAleisterCount():0;
+        }
+        private bool ReturningRule(ClientCard c)
+        {
+            return c!=null && c.Controller==1 && c.IsFaceup() &&
+                (c.IsCode(6772168) && c.Sequence>=5 || c.IsFloodgate());
+        }
+        private bool OceanusGraveThreat()
+        {
+            return Enemy.Graveyard.Any(c=>c.IsCode(6772168));
+        }
+        private bool SplitLocksLiveAnchor()
+        {
+            return !Own && Open && HasLiveQuick(CardId.WidowAnchor) &&
+                Bot.LifePoints<=Enemy.GetMonsters().Where(c=>c.IsFaceup() && c.HasType(CardType.Fusion))
+                    .Select(c=>Math.Max(c.Attack,c.BaseAttack)+KnownBattleBoost(c)).DefaultIfEmpty(0).Max() &&
+                (OceanusGraveThreat() || Enemy.GetMonsters().Any(c=>c.IsFaceup() && c.IsCode(6772168)));
+        }
+        private bool CanClearReturningRule(ClientCard c,int attack)
+        {
+            return ReturningRule(c) && SafeBattleRemoval(c,attack);
+        }
         private string PublicEffectText(ClientCard c)
         {
             if(c==null || c.Data==null)return "";
@@ -2654,7 +2729,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SafeBattleRemoval(ClientCard c, int attack)
         {
-            return c != null && c.IsFaceup() && !BattleProtected(c) && Power(c) < attack;
+            return c != null && c.IsFaceup() && !BattleProtected(c) && Power(c)+KnownBattleBoost(c) < attack;
         }
 
         private int AvailableBattlePower()
@@ -3650,6 +3725,7 @@ namespace WindBot.Game.AI.Decks
             if (attacker == null) return null;
             return defenders.Where(c => SafeBattleRemoval(c, attacker.Attack))
                 .OrderByDescending(c => c.IsAttack() && attacker.Attack - Power(c) >= Enemy.LifePoints)
+                .ThenByDescending(ReturningRule)
                 .ThenByDescending(c => EngineHub(c) || SpellNegator(c))
                 .ThenByDescending(RemovalPriority)
                 .ThenBy(c => c.IsAttack() ? 0 : 1).ThenBy(Power).FirstOrDefault();
@@ -3659,7 +3735,7 @@ namespace WindBot.Game.AI.Decks
         {
             ClientCard target = SelectSafeBattleTarget(attacker, defenders);
             if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack &&
-                (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1))
+                (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1 && !ReturningRule(target)))
             { Audit("attack direct attacker="+AuditCard(attacker)+" reason=Hayate direct route "+AuditState());return AI.Attack(attacker,null); }
             if (target != null)
             { Audit("attack attacker="+AuditCard(attacker)+" target="+AuditCard(target)+" reason=compatible battle "+AuditState());return AI.Attack(attacker,target); }
