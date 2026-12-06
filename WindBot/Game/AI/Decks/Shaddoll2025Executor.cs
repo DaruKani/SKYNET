@@ -2540,6 +2540,9 @@ namespace WindBot.Game.AI.Decks
             public Dictionary<int,int> Deck=new Dictionary<int,int>(), Choices=new Dictionary<int,int>();
             public HashSet<int> Used=new HashSet<int>();
             public int FirstOwner,FirstTarget,FirstA,FirstB,Depth;
+            public string Outcome="";
+            public HashSet<int> SimulatedResponses=new HashSet<int>();
+            public string FirstKey(){return FirstOwner+":"+FirstTarget+":"+FirstA+":"+FirstB;}
             public bool Normal,Schism;
             public PublicOpponentState Opponent;
             public OpeningState Clone()
@@ -2548,7 +2551,7 @@ namespace WindBot.Game.AI.Decks
                 n.Hand=new List<int>(Hand);n.Field=new List<int>(Field);n.Set=new List<int>(Set);
                 n.Grave=new List<int>(Grave);n.Extra=new List<int>(Extra);
                 n.Deck=new Dictionary<int,int>(Deck);n.Choices=new Dictionary<int,int>(Choices);
-                n.Used=new HashSet<int>(Used);return n;
+                n.Used=new HashSet<int>(Used);n.SimulatedResponses=new HashSet<int>(SimulatedResponses);return n;
             }
             public bool Take(int id)
             {int count;if(!Deck.TryGetValue(id,out count)||count<=0)return false;Deck[id]=count-1;return true;}
@@ -2556,7 +2559,7 @@ namespace WindBot.Game.AI.Decks
             public string Key()
             {
                 return string.Join("|",new[]{Hand,Field,Set,Grave,Extra,Used.ToList()}.Select(a=>string.Join(",",a.OrderBy(i=>i))))+
-                    "|"+string.Join(",",Deck.OrderBy(x=>x.Key).Select(x=>x.Key+":"+x.Value))+"|"+Normal+"|"+Schism+"|"+Opponent.Key();
+                    "|"+string.Join(",",Deck.OrderBy(x=>x.Key).Select(x=>x.Key+":"+x.Value))+"|"+Normal+"|"+Schism+"|"+Opponent.Key()+"|"+FirstKey()+"|"+Outcome+"|"+string.Join(",",SimulatedResponses.OrderBy(i=>i));
             }
         }
         private OpeningState _openingCommit;
@@ -2690,6 +2693,27 @@ namespace WindBot.Game.AI.Decks
             }
             return states;
         }
+        private IEnumerable<int> OpeningInterruptions(OpeningState x,int owner)
+        {
+            // Known or hypothetical Ash: only Shaddoll Fusion has the deck
+            // material effect. Faimena and El Fusion are not Ash targets.
+            if(owner==CardId.ShaddollFusion && (x.Opponent.KnownHand.Contains(CardId.AshBlossomJoyousSpring)||
+                x.Opponent.HandCount>x.Opponent.KnownHand.Count) &&
+                !x.SimulatedResponses.Contains(CardId.AshBlossomJoyousSpring))
+                yield return CardId.AshBlossomJoyousSpring;
+            if(owner==CardId.BlazingCartesia)
+            {
+                foreach(int id in new[]{CardId.EffectVeiler,10045474})
+                    if((x.Opponent.KnownHand.Contains(id)||x.Opponent.HandCount>x.Opponent.KnownHand.Count) &&
+                        !x.SimulatedResponses.Contains(id))yield return id;
+            }
+            // Query the actual revealed negate bodies, with source-type
+            // restrictions, instead of treating all negates as omninegates.
+            var type=owner==CardId.ShaddollFusion||owner==CardId.ElShaddollFusion?CardType.Spell:CardType.Monster;
+            foreach(var c in Enemy.GetMonsters().Concat(Enemy.GetSpells()))
+                if(c.IsFaceup()&&!x.SimulatedResponses.Contains(c.Id)&&EnemyNegateCanAnswer(c,null,type,owner==CardId.BlazingCartesia))
+                    yield return c.Id;
+        }
         private IEnumerable<OpeningState> OpeningMoves(OpeningState x)
         {
             if(x.Normal&&x.Field.Count+x.Set.Count<5)
@@ -2719,6 +2743,16 @@ namespace WindBot.Game.AI.Decks
                         n.Field.Add(target);n.Depth++;
                         if(n.Depth==1){n.FirstOwner=owner;n.FirstTarget=target;n.FirstA=a;n.FirstB=b;}
                         foreach(var q in OpeningAfterFusion(n,a,b,target))yield return q;
+                        // A negated activation spends its cost/OPT, but does
+                        // not consume Fusion materials or summon a monster.
+                        foreach(int response in OpeningInterruptions(x,owner).Distinct())
+                        {
+                            var fail=b0.Clone();fail.Depth++;
+                            fail.SimulatedResponses.Add(response);
+                            if(fail.Depth==1){fail.FirstOwner=owner;fail.FirstTarget=target;fail.FirstA=a;fail.FirstB=b;}
+                            fail.Outcome+=(fail.Outcome.Length==0?"":",")+fail.Depth+":"+response;
+                            yield return fail;
+                        }
                     }
                 }
             }
@@ -2729,36 +2763,59 @@ namespace WindBot.Game.AI.Decks
             var root=ReadOpeningState();string key=root.Key();
             OpeningState cached;if(_openingCache.TryGetValue(key,out cached))return cached;
             if(_openingCache.Count>=32)_openingCache.Clear();
-            // Bounded best-first frontier per layer: preserve promising states
-            // and continue toward depth ten rather than exhaust shallow branches.
-            const int maxDepth=10, maxVisited=100000, beamWidth=256;
+            // BFS retains every distinct reachable state until the explicit
+            // global budget. Keep success and interruption outcomes separate.
+            const int maxDepth=10,maxVisited=100000;
             var watch=System.Diagnostics.Stopwatch.StartNew();
-            var frontier=new List<OpeningState>{root};
-            var seen=new HashSet<string>{root.Key()};OpeningState best=null;int visited=0,reached=0;
-            for(int depth=0;depth<maxDepth&&frontier.Count>0&&visited<maxVisited&&watch.ElapsedMilliseconds<1000;depth++)
+            var queue=new Queue<OpeningState>();queue.Enqueue(root);
+            var seen=new HashSet<string>{root.Key()};
+            var success=new Dictionary<string,OpeningState>();
+            var recovery=new Dictionary<string,Dictionary<string,OpeningState>>();
+            int visited=0,reached=0;
+            while(queue.Count>0&&visited<maxVisited&&watch.ElapsedMilliseconds<2000)
             {
-                var next=new List<OpeningState>();
-                foreach(var x in frontier)
+                var x=queue.Dequeue();visited++;reached=Math.Max(reached,x.Depth);
+                if(x.Depth>0)
                 {
-                    if(visited>=maxVisited||watch.ElapsedMilliseconds>=1000)break;
-                    foreach(var n in OpeningMoves(x))
+                    string first=x.FirstKey();
+                    if(x.Outcome.Length==0)
                     {
-                        if(++visited>=maxVisited||watch.ElapsedMilliseconds>=1000)break;
-                        if(!seen.Add(n.Key()))continue;
-                        reached=Math.Max(reached,n.Depth);
-                        bool improves=OpeningGoal(n)>OpeningGoal(root)||
-                            (OpeningGoal(n)>=OpeningGoal(root)&&OpeningHasAnswer(n)&&!OpeningHasAnswer(root));
-                        if(improves&&OpeningBetter(n,best))best=n;
-                        next.Add(n);
+                        OpeningState old;
+                        if(!success.TryGetValue(first,out old)||OpeningBetter(x,old))success[first]=x;
+                    }
+                    else
+                    {
+                        Dictionary<string,OpeningState> outcomes;
+                        if(!recovery.TryGetValue(first,out outcomes))recovery[first]=outcomes=new Dictionary<string,OpeningState>();
+                        OpeningState old;
+                        if(!outcomes.TryGetValue(x.Outcome,out old)||OpeningBetter(x,old))outcomes[x.Outcome]=x;
                     }
                 }
-                frontier=next.OrderByDescending(OpeningHasAnswer).ThenByDescending(OpeningGoal)
-                    .ThenByDescending(n=>n.Hand.Count(ControlHandTrap)).ThenByDescending(n=>n.Hand.Count)
-                    .Take(beamWidth).ToList();
+                if(x.Depth>=maxDepth)continue;
+                foreach(var n in OpeningMoves(x))
+                {
+                    if(watch.ElapsedMilliseconds>=2000||seen.Count>=maxVisited)break;
+                    if(seen.Add(n.Key()))queue.Enqueue(n);
+                }
             }
-            TraceDecision("SEARCH","depth="+reached+"/"+maxDepth+" states="+visited+" enemy field="+
-                string.Join(",",root.Opponent.Field)+" revealed hand="+string.Join(",",root.Opponent.KnownHand)+
-                " blocks="+root.Opponent.Blocks+" fusion threat="+root.Opponent.HasFusionThreat);
+            OpeningState best=null;int bestWorst=-1;
+            foreach(var p in success)
+            {
+                var x=p.Value;
+                if(OpeningGoal(x)<=OpeningGoal(root)&&!(OpeningHasAnswer(x)&&!OpeningHasAnswer(root)))continue;
+                Dictionary<string,OpeningState> outcomes;
+                int worst=OpeningGoal(x);
+                if(recovery.TryGetValue(p.Key,out outcomes))
+                    worst=Math.Min(worst,outcomes.Values.Min(OpeningGoal));
+                // Compare the reachable recovery board first, then the
+                // uninterrupted board. No additive card weights or beam cut.
+                if(best==null||worst>bestWorst||worst==bestWorst&&OpeningBetter(x,best))
+                {best=x;bestWorst=worst;}
+            }
+            TraceDecision("SEARCH","BFS depth="+reached+"/"+maxDepth+" states="+visited+
+                " pending="+queue.Count+" success="+success.Count+" interruption roots="+recovery.Count+
+                " worst recovery="+bestWorst+" enemy field="+string.Join(",",root.Opponent.Field)+
+                " revealed hand="+string.Join(",",root.Opponent.KnownHand));
             _openingCache[key]=best;return best;
         }
         private bool OpeningAllows(int owner)
