@@ -49,6 +49,7 @@ namespace WindBot.Game.AI.Decks
         private bool _magicianWorldBridge;
         private int _fuwalosResolved;
         private bool _recoverRabbitWithEyes;
+        private bool _destructionSearchNegated;
 
         private bool DrollOpponent()
         {
@@ -794,10 +795,27 @@ namespace WindBot.Game.AI.Decks
             return tables + book + recycle + fields + one + box;
         }
 
+        // Destruction searches on summon, not as an idle ignition. A
+        // negated search cannot be retried by simply keeping it on the field.
+        private bool DestructionSearchBlocked()
+        {
+            return _destructionSearchNegated && HasMonster(CardId.Destruction) &&
+                !HasHand(CardId.Warlock) && !HasMonster(CardId.Warlock);
+        }
+
         private bool Ftk()
         {
             if (!OwnMain()) return false;
             if (Live(CardId.Warlock)) return true;
+            if (DestructionSearchBlocked())
+            {
+                if (_ftk || !_routeChosen)
+                    Logger.DebugWriteLine("Toon route: control (Destruction search negated; Warlock inaccessible)");
+                _routeChosen = true;
+                _ftk = false;
+                _pureLine = false;
+                return false;
+            }
             bool search = DefaultCheckWhetherBotCanSearch();
             bool magician = HasMonster(CardId.Magician), destruction = HasMonster(CardId.Destruction);
             bool warlockAccess = HasHand(CardId.Warlock) || search && DeckCount(CardId.Warlock) > 0;
@@ -1292,6 +1310,37 @@ namespace WindBot.Game.AI.Decks
             if (Ftk() && !Live(CardId.Warlock) && (HasHand(CardId.Rabbit) || HasMonster(CardId.Rabbit))) return false;
             bool book = Card.IsCode(CardId.Bookmark);
             if (book && _bookmarkUsed) return false;
+            // After the Warlock search is stopped, build actual interaction
+            // instead of burning Table for a redundant search. Bookmark can
+            // find Box; Table can bridge to Bookmark or get Terror directly.
+            if (DestructionSearchBlocked() && WorldUp() && HasMonster(CardId.Rabbit) &&
+                Card.Location == CardLocation.Hand)
+            {
+                bool boxNeeded = !HasHand(CardId.Box) && !HasMonster(CardId.Box) &&
+                    DeckCount(CardId.Box) > 0;
+                bool terrorNeeded = !HasHand(CardId.Terror) && !HasSpell(CardId.Terror) &&
+                    !Bot.GetSpells().Any(c => c.IsCode(CardId.Terror)) &&
+                    DeckCount(CardId.Terror) > 0;
+                if (book && boxNeeded)
+                {
+                    _bookmarkUsed = true;
+                    return Accept(CardId.Bookmark);
+                }
+                if (!book && boxNeeded && !_bookmarkUsed)
+                {
+                    if (HasHand(CardId.Bookmark)) return false;
+                    if (DeckCount(CardId.Bookmark) > 0) return Accept(CardId.Table);
+                }
+                if (terrorNeeded && !HasHand(CardId.Box) && !HasMonster(CardId.Box))
+                {
+                    if (book && HasHand(CardId.Table)) return false;
+                    if (book) _bookmarkUsed = true;
+                    return Accept(Card.Id);
+                }
+                // Preserve the remaining spells for next turn when the
+                // existing Cat/Box/Terror control line is established.
+                return false;
+            }
             bool needRabbit = !HasHand(CardId.Rabbit) && !HasMonster(CardId.Rabbit) &&
                 DeckCount(CardId.Rabbit) > 0 && !_normalUsed;
             bool needCat = !HasHand(CardId.Cat) && !HasMonster(CardId.Cat) &&
@@ -1523,7 +1572,8 @@ namespace WindBot.Game.AI.Decks
                  GraveCount(CardId.Cannon) > 0 && !HasMonster(CardId.Cannon)) &&
                 (Enemy.LifePoints <= 2500 || _ultimateSummons >= 3))
                 _eyesMode = 2;
-            else if (Ftk() || PreserveOpening() || Live(CardId.Warlock)) return false;
+            else if (Ftk() || (!DestructionSearchBlocked() && PreserveOpening()) ||
+                Live(CardId.Warlock)) return false;
             else if (!HasSpell(CardId.Mind) && Available(CardId.Mind) && !Ftk()) _eyesMode = 1;
             else if (!Ftk() && Bot.Graveyard.Any(c => c.IsCode(CardId.Rabbit, CardId.Cat, CardId.Box, CardId.Blue, CardId.Magician)))
                 _eyesMode = 2;
@@ -1615,6 +1665,20 @@ namespace WindBot.Game.AI.Decks
             int id = c.Id;
             bool ftk = Ftk(), warlock = Live(CardId.Warlock);
             if (source == CardId.Destruction) return id == CardId.Warlock ? 1000 : 0;
+            if (DestructionSearchBlocked() && WorldUp() && HasMonster(CardId.Rabbit) &&
+                (source == CardId.Table || source == CardId.Bookmark))
+            {
+                bool needBox = !HasHand(CardId.Box) && !HasMonster(CardId.Box) &&
+                    DeckCount(CardId.Box) > 0;
+                if (source == CardId.Bookmark && needBox && id == CardId.Box)
+                    return 100000;
+                if (source == CardId.Table && needBox && !_bookmarkUsed &&
+                    !HasHand(CardId.Bookmark) && id == CardId.Bookmark)
+                    return 100000;
+                if (id == CardId.Terror && !HasHand(id) &&
+                    !Bot.GetSpells().Any(x => x.IsCode(id)))
+                    return 90000;
+            }
             if (!warlock && source == CardId.Table && !WorldUp() && !HasHand(CardId.World) &&
                 !HasHand(CardId.Rabbit) && !HasMonster(CardId.Rabbit) && id == CardId.World)
                 return 50000;
@@ -2148,6 +2212,11 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
+            // A genuinely new Destruction summon from Extra can search again
+            // if the engine offers it; a temporary return from banishment cannot.
+            if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone &&
+                previousLocation == (int)CardLocation.Extra && card.IsCode(CardId.Destruction))
+                _destructionSearchNegated = false;
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone &&
                 previousLocation != (int)CardLocation.MonsterZone && previousLocation != (int)CardLocation.Removed)
                 _summonedThisTurn.Add(card);
@@ -2165,6 +2234,9 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
+            if (info != null && info.ActivatePlayer == 0 && info.IsActivateCode(CardId.Destruction) &&
+                Duel.IsCurrentSolvingChainNegated())
+                _destructionSearchNegated = true;
             if (info != null && info.ActivatePlayer == 0 && info.IsActivateCode(CardId.Fuwalos) &&
                 !Duel.IsCurrentSolvingChainNegated()) _fuwalosResolved++;
             if (info != null && Duel.Player == 0 && _ftk)

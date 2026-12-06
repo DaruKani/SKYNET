@@ -116,6 +116,57 @@ internal static class ToonFtkChecks
 
     private static void Run()
     {
+        Check("20261206 231329: negated Destruction search exits impossible burn route and restores Cat", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Set("_pureLine", true); f.Set("_catUsed", true);
+            f.Set("_normalUsed", true); f.Set("_worldSearches", 3);
+            f.Set("_rabbitPlacements", 2);
+            f.Card(C.World, CardLocation.Grave);
+            f.Card(C.World, CardLocation.Grave);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            var destruction = f.Card(C.Destruction, CardLocation.MonsterZone, 2);
+            f.Card(C.Magician, CardLocation.Removed);
+            var cat = f.Card(C.Cat, CardLocation.Grave);
+            f.Card(C.Blue, CardLocation.Grave);
+            f.Card(C.Blue, CardLocation.Hand);
+            f.Card(C.Ogre, CardLocation.Hand);
+            var table = f.Card(C.Table, CardLocation.Hand);
+            var book = f.Card(C.Bookmark, CardLocation.Hand);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            f.Chain(destruction, -1); f.Duel.NegatedChainIndexList.Add(1);
+            f.Bot.OnChainSolved(1); f.ClearChain();
+            if ((bool)f.Call("Ftk")) return false;
+            if (!f.Handler("EyesEffect", eyes, C.Eyes * 16)) return false;
+            var selected = f.Bot.OnSelectCard(new List<ClientCard> { cat }, 1, 1, HintMsg.AddToHand, false);
+            if (selected == null || selected.Count != 1 || selected[0] != cat) return false;
+            f.Duel.Fields[0].Hand.Remove(eyes);
+            f.Duel.Fields[0].Graveyard.Add(eyes);
+            f.Duel.Fields[0].Graveyard.Remove(cat);
+            f.Duel.Fields[0].MonsterZone[3] = cat;
+            if (f.Handler("StarterSearch", table, -1)) return false;
+            if (!f.Handler("StarterSearch", book, -1)) return false;
+            if (f.Search(C.Bookmark, C.Box, C.Mind, C.Terror, C.Cat) != C.Box) return false;
+            var box = f.Card(C.Box, CardLocation.Hand);
+            return f.Handler("BoxSummon", box, C.Box * 16);
+        });
+        Check("20261206: drawn Warlock is still accessible after negated search", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Destruction, CardLocation.MonsterZone);
+            f.Card(C.Warlock, CardLocation.Hand);
+            f.Set("_destructionSearchNegated", true);
+            return !(bool)f.Call("DestructionSearchBlocked") &&
+                f.Handler("SummonWarlock", f.Card(C.Warlock, CardLocation.Hand, 0, false),
+                    -1, ExecutorType.SpSummon);
+        });
+        Check("20261206: intact Destruction route is not classified as blocked", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Destruction, CardLocation.MonsterZone);
+            return !(bool)f.Call("DestructionSearchBlocked");
+        });
         Check("Coverage rescue: first turn remains untouched", () =>
         {
             var f = new Fixture();
