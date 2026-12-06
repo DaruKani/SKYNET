@@ -45,7 +45,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v21 (lexicographic planning, Zero timing, reserve spell zone)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v22 (effect-aware interaction and conditional floodgates)");
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -352,7 +352,6 @@ namespace WindBot.Game.AI.Decks
                 B = new Dictionary<int,int>(), L = new Dictionary<int,int>();
             public List<int> Bodies = new List<int>();
             public int Removed, Muted, Protected, Counters, MonsterCounters, Spells, LP, Mask, DrawCredit, Steps;
-            public double Risk;
             public int Temporary;
             public string Path="";
             public bool Normal, Split, Tag, Fallen, Droplet, Crown, Lock, Vision, Desires, CanDraw, CanSearch, RayeGY;
@@ -416,10 +415,86 @@ namespace WindBot.Game.AI.Decks
                 if (RouteActive(n,i) && (routeEnemies[i].RedirectAll || monster && routeEnemies[i].RedirectMonster)) return true;
             return false;
         }
+        // c6772168.lua: Oceanus in EMZ redirects opponent-owned monsters;
+        // in MMZ it instead restricts attack targets.
+        private bool OceanusRedirect(ClientCard c)
+        {
+            return c!=null && c.Controller==1 && c.IsCode(6772168) &&
+                c.Location==CardLocation.MonsterZone && c.Sequence>=5 &&
+                c.IsFaceup() && !c.IsDisabled() && !crownProtected.Contains(c) &&
+                !Bot.HasInSpellZone(30459350,true,true) && !Enemy.HasInSpellZone(30459350,true,true);
+        }
         private bool GraveRedirect(bool monster)
         {
             return DefaultCheckWhetherBotWillBeBanished(monster?CardType.Monster:CardType.Spell,
-                monster?CardLocation.MonsterZone:CardLocation.SpellZone);
+                monster?CardLocation.MonsterZone:CardLocation.SpellZone) ||
+                monster && Enemy.GetMonsters().Any(OceanusRedirect);
+        }
+        private bool CannotReachGrave(ClientCard c)
+        {
+            return c==null || DefaultCheckWhetherBotWillBeBanished(c) ||
+                c.IsMonster() && Enemy.GetMonsters().Any(OceanusRedirect);
+        }
+        private bool ActiveRuleThreat(ClientCard c)
+        {
+            return c!=null && c.Controller==1 && c.IsFaceup() && !c.IsDisabled() &&
+                !crownProtected.Contains(c) && (c.IsCode(6772168)?
+                    c.Location==CardLocation.MonsterZone && (OceanusRedirect(c) || c.Sequence<5):
+                    c.IsFloodgate());
+        }
+        private enum OpponentEffect { Unknown, AttributeChange, Removal, Engine, Counter, Persistent }
+        private OpponentEffect ReadOpponentEffect(ChainInfo x)
+        {
+            if(x==null || x.ActivatePlayer!=1)return OpponentEffect.Unknown;
+            // Verified against bundled scripts. Description identifies an
+            // effect, not a generic measure of the danger of its source.
+            if(x.IsActivateCode(33166263))
+            {
+                if(x.ActivateDescription==StringId(x.ActivateId,1))return OpponentEffect.AttributeChange;
+                if(x.ActivateDescription==StringId(x.ActivateId,0))return OpponentEffect.Removal;
+            }
+            if(x.IsActivateCode(10673071))
+            {
+                if(x.ActivateDescription==StringId(x.ActivateId,2))return OpponentEffect.Counter;
+                if(x.ActivateDescription==StringId(x.ActivateId,1) || x.ActivateDescription==StringId(x.ActivateId,0))
+                    return OpponentEffect.Engine;
+            }
+            if(x.IsActivateCode(70383419) && x.ActivateDescription==StringId(x.ActivateId,0))return OpponentEffect.Engine;
+            if(IsCounterDescription(x))return OpponentEffect.Counter;
+            if(x.RelatedCard!=null && x.ActivateLocation==CardLocation.SpellZone &&
+                PersistentSpellTrap(x.RelatedCard))return OpponentEffect.Persistent;
+            return OpponentEffect.Unknown;
+        }
+        private ChainInfo PendingHostileEffect(ClientCard c)
+        {
+            for(int i=Duel.CurrentChainInfo.Count-1;i>=0;i--)
+            {
+                var x=Duel.CurrentChainInfo[i];
+                if(x.ActivatePlayer==1 && x.RelatedCard==c && PendingLink(i))return x;
+            }
+            return null;
+        }
+        private bool MeaningfulHostileEffect(ClientCard c)
+        {
+            var x=PendingHostileEffect(c);
+            if(x==null)return false;
+            var effect=ReadOpponentEffect(x);
+            if(effect==OpponentEffect.AttributeChange)
+            {
+                Audit("interaction hold: attribute-only effect card="+x.ActivateId+" desc="+x.ActivateDescription);
+                return false;
+            }
+            if(effect!=OpponentEffect.Unknown)return true;
+            // Unknown effects need actual evidence rather than raw attack.
+            return (x.Targets!=null && x.Targets.Any(t=>t.Controller==0)) ||
+                ActiveRuleThreat(c) || EngineHub(c) ||
+                c!=null && c.IsMonsterShouldBeDisabledBeforeItUseEffect();
+        }
+        private bool UrgentOpponentRemoval(ClientCard c)
+        {
+            return ActiveRuleThreat(c) || DangerousAttacker(c) ||
+                PendingEnemyFieldEffect(c) && c.Location==CardLocation.SpellZone && PersistentSpellTrap(c) ||
+                MeaningfulHostileEffect(c) && (c.Location==CardLocation.MonsterZone && EngineHub(c));
         }
         private RouteState RouteSnapshot()
         {
@@ -452,7 +527,7 @@ namespace WindBot.Game.AI.Decks
                     e.Anchor = CanAnchor(c);
                     e.Control = CompatibleRemoval(c,RemovalMethod.Control,false,true);
                     e.RedirectAll = !c.IsDisabled() && c.IsCode(48626373,58481572,30241314);
-                    e.RedirectMonster = !c.IsDisabled() && c.IsCode(81674782);
+                    e.RedirectMonster = !c.IsDisabled() && (c.IsCode(81674782) || OceanusRedirect(c));
                     if (e.RedirectAll || e.RedirectMonster) e.Value = Math.Max(e.Value,110);
                 }
                 if(KnownCounterTrap(c)){e.Counter=true;e.TrapCounter=true;e.Value=98;}
@@ -594,7 +669,8 @@ namespace WindBot.Game.AI.Decks
             {
                 var a=SpellRoute(n,CardId.HornetDrones); a.Success.Bodies.Add(CardId.Token); yield return a;
             }
-            if(n.CanDraw && RouteHas(n,CardId.Upstart))
+            if(n.CanDraw && RouteHas(n,CardId.Upstart) && n.Bodies.Count==0 &&
+                N(n.H,CardId.Raye)+N(n.H,CardId.Roze)+N(n.H,CardId.Rota)+N(n.H,CardId.Engage)+N(n.H,CardId.HornetDrones)==0)
             {
                 var a=SpellRoute(n,CardId.Upstart); a.Success.LP+=1000; a.Success.DrawCredit++; yield return a;
             }
@@ -617,7 +693,9 @@ namespace WindBot.Game.AI.Decks
                     var q=n.Copy(); Change(q.H,id,-1); Change(q.B,id,1); q.Steps++;
                     yield return new RouteChoice {Type=ExecutorType.SpellSet,Id=id,Success=q,Label="fuel "+id};
                 }
-            if(open && RouteHas(n,CardId.Linkage) && n.Bodies.Count<=1)
+            if(open && RouteHas(n,CardId.Linkage) && n.Bodies.Count<=1 &&
+                (n.Bodies.Count==0 || !n.Bodies.Contains(CardId.Zero) && !n.Bodies.Contains(CardId.Shizuku) &&
+                 RouteReady(n,CardId.Zero) && !RouteReady(n,CardId.Shizuku)))
             {
                 bool body=n.Bodies.Count==1;
                 int fuel=body?n.Bodies[0]:n.B.Keys.Where(x=>x!=CardId.Linkage).OrderBy(x=>RouteSacrifice(n,x)).FirstOrDefault();
@@ -1883,6 +1961,18 @@ namespace WindBot.Game.AI.Decks
             bool search = Desc(CardId.Zero, 0) || ActivateDescription == -1 && zeroJustSummoned;
             if (search)
             {
+                if(Battle && CanSplit)
+                {
+                    var live=FinishSnapshot();
+                    if(live!=null)
+                    {
+                        var keep=FinishChoose(live,13);
+                        var spend=live.Copy();spend.Split=false;
+                        if(keep.Damage>=live.LP && FinishChoose(spend,13).Damage<live.LP &&
+                            !RecoveryForLethal(CardId.Zero))
+                        {Audit("Zero hold search: split is required for lethal");return false;}
+                    }
+                }
                 if ((Battle || Main1 && Duel.Turn > 1) && Enemy.GetMonsterCount() == 0 &&
                     (Access(CardId.Linkage) || CanSplit))
                 {
@@ -1980,8 +2070,9 @@ namespace WindBot.Game.AI.Decks
             ClientCard ace = Ace;
             ClientCard fuel = ace != null && ace.Sequence >= 5 ? ace :
                 Bot.GetSpells().Where(c => c != Card && !c.IsCode(CardId.Linkage) &&
-                    !DefaultCheckWhetherBotWillBeBanished(c)).OrderBy(CostValue).FirstOrDefault();
-            if (fuel == null || DefaultCheckWhetherBotWillBeBanished(fuel)) return false;
+                    !CannotReachGrave(c)).OrderBy(CostValue).FirstOrDefault();
+            if(CannotReachGrave(fuel))
+            {Audit("precondition Linkage: fuel cannot reach GY");return false;}
             int next = 0;
             if (Battle && Quiet)
             {
@@ -2263,7 +2354,7 @@ namespace WindBot.Game.AI.Decks
         {
             ClientCard c = EnemyChain;
             // Crown also prevents attack and destruction; never use it as a generic board breaker.
-            if (Threat(c) && c.Location == CardLocation.MonsterZone && CompatibleRemoval(c, RemovalMethod.Negate, false, false) && !PendingNegation(c) &&
+            if (Threat(c) && MeaningfulHostileEffect(c) && c.Location == CardLocation.MonsterZone && CompatibleRemoval(c, RemovalMethod.Negate, false, false) && !PendingNegation(c) &&
                 (!Own || !ImmediateRoute() || Bot.GetMonsters().Any(Threatened) ||
                     Duel.CurrentChainInfo.Any(x=>x.ActivatePlayer==0) &&
                     (LiveDisruptor(c) || IsCounterDescription(Duel.CurrentChainInfo.LastOrDefault()))))
@@ -2301,7 +2392,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Open) return false;
             ClientCard c = EnemyChain;
-            if (CanAnchor(c) && c.Location == CardLocation.MonsterZone)
+            if (CanAnchor(c) && MeaningfulHostileEffect(c) && c.Location == CardLocation.MonsterZone)
             {
                 if(HasLiveQuick(CardId.Crown) && CompatibleRemoval(c,RemovalMethod.Negate,false,false) &&
                     Enemy.GetMonsters().Any(m=>m!=c&&SpellNegator(m)) &&
@@ -2484,7 +2575,7 @@ namespace WindBot.Game.AI.Decks
         private List<ClientCard> DropletCosts()
         {
             return LimitDropletCosts(Bot.Hand.Concat(Bot.GetSpells()).Concat(Bot.GetMonsters()).Where(c => c != Card &&
-                !DefaultCheckWhetherBotWillBeBanished(c) && DropletCostValue(c) < 90));
+                !CannotReachGrave(c) && DropletCostValue(c) < 90));
         }
 
         private List<ClientCard> LimitDropletCosts(IEnumerable<ClientCard> cards)
@@ -2547,7 +2638,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool LiveDisruptor(ClientCard c)
         {
-            return Threat(c) && (c.IsFloodgate() || c.IsMonsterShouldBeDisabledBeforeItUseEffect() ||
+            return Threat(c) && (ActiveRuleThreat(c) || c.IsMonsterShouldBeDisabledBeforeItUseEffect() ||
                 SpellNegator(c) || SpecialSummonNegator(c) || DropletEscapeResponse(c) || EngineHub(c) || c.IsCode(50954680, 44508094, 26268488, 94977269));
         }
 
@@ -2599,8 +2690,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (c == null || c.Controller != 1 || crownProtected.Contains(c)) return 0;
             if (DangerousAttacker(c)) return 110;
-            if (PendingEnemyFieldEffect(c) && (c.IsMonster() || PersistentSpellTrap(c))) return 100;
-            if (c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()) return 95;
+            if (MeaningfulHostileEffect(c) && (c.IsMonster() || PersistentSpellTrap(c))) return 100;
+            if (ActiveRuleThreat(c)) return 95;
             if (KnownCounterTrap(c)) return 98;
             if (RecurringEngine(c)) return 92;
             if(c.IsFaceup() && !c.IsDisabled() && c.IsCode(90351981) &&
@@ -2650,7 +2741,7 @@ namespace WindBot.Game.AI.Decks
             var costs = DropletCosts();
             if (GraveRedirect(false) || costs.Count == 0) return false;
             var active = EnemyChain;
-            bool reactive = Threat(active) && active.Location == CardLocation.MonsterZone &&
+            bool reactive = Threat(active) && MeaningfulHostileEffect(active) && active.Location == CardLocation.MonsterZone &&
                 CompatibleRemoval(active, RemovalMethod.Negate, false, false) && !PendingNegation(active);
             var problems = Enemy.GetMonsters().Where(c => NeedsProactiveSuppression(c) && !AlreadyCovered(c))
                 .OrderByDescending(RemovalPriority).ToList();
@@ -2821,7 +2912,8 @@ namespace WindBot.Game.AI.Decks
             if (!Main1 && EnemyChain == null && Own) return false;
             // Don't destroy a spent search spell (e.g. Tenki) in Draw/Standby
             // merely because it remains face-up. Save the interaction for a live effect.
-            if (!Own && Quiet && !RemovalTargets(false).Any(c => RemovalPriority(c) >= 65)) return false;
+            if (!Own && !RemovalTargets(false).Any(UrgentOpponentRemoval))
+            {Audit("Fallen hold: no demonstrated urgent removal; preserve interaction");return false;}
             if (GraveRedirect(true) || !Bot.HasInExtra(CardId.Albion) && !Bot.HasInExtra(CardId.Ecclesia)) return false;
             // Preserve this disruption for an actual board card rather than CL1 draw/search.
             if (RemovalTargets(false).Count == 0)
@@ -2835,7 +2927,7 @@ namespace WindBot.Game.AI.Decks
             {Audit("Fallen hold: preserve removal until visible counter is addressed");return false;}
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints && Quiet) return false;
-            if (!RemovalTargets(false).Any(c => RemovalPriority(c) >= 65))
+            if (!RemovalTargets(false).Any(c => Own ? RemovalPriority(c)>=65 : UrgentOpponentRemoval(c)))
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen: no urgent blocker; preserve disruption");
                 return false;
@@ -2946,7 +3038,7 @@ namespace WindBot.Game.AI.Decks
             // Do not spend the bounce merely because the opponent has a body.
             // Let them commit a play, unless a floodgate or attack needs an answer now.
             if (!Own && Quiet && !Bot.UnderAttack && !SurvivalRisk() &&
-                !RemovalTargets(true).Any(c => c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()))
+                !RemovalTargets(true).Any(ActiveRuleThreat))
                 return false;
             if (!Quiet && EnemyChain == null) return false;
             if (Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Kagari, CardId.Zero)))
@@ -3104,7 +3196,7 @@ namespace WindBot.Game.AI.Decks
             int id = x.ActivateId;
             if (id == CardId.Linkage)
             {
-                if (hint == HintMsg.ToGrave) return Pick(cards, cards.OrderBy(c => c == linkageFuel ? -1 : CostValue(c)), min, max);
+                if (hint == HintMsg.ToGrave) return Pick(cards, cards.OrderBy(c=>CannotReachGrave(c)).ThenBy(c => c == linkageFuel ? -1 : CostValue(c)), min, max);
                 if (hint == HintMsg.SpSummon) return ById(cards, new[] { linkageTarget, CardId.Kagari, CardId.Zero, CardId.Hayate, CardId.Shizuku, CardId.Amatsu }, min, max);
             }
             if (id == CardId.Raye && hint == HintMsg.SpSummon)
@@ -3186,8 +3278,8 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.ToGrave) return ById(cards, new[] { CardId.Albion, CardId.Ecclesia }, min, max);
                 if (hint == HintMsg.SpSummon) return Pick(cards, cards.OrderByDescending(c => c.Controller == 0 && c.IsCode(CardId.Raye)).ThenByDescending(c => c.Attack), min, max);
                 if (hint == HintMsg.Destroy)
-                    return Pick(cards, cards.Where(c => UsefulRemoval(c, false)).OrderByDescending(RemovalPriority)
-                        .ThenByDescending(Power), min, max);
+                    return Pick(cards, cards.Where(c => UsefulRemoval(c, false)).OrderByDescending(c=>!Own && UrgentOpponentRemoval(c))
+                        .ThenByDescending(RemovalPriority).ThenByDescending(Power), min, max);
             }
             if (id == CardId.Albion) return ById(cards, new[] { CardId.Fallen }, min, max);
             if (id == CardId.Lemnisgate)
