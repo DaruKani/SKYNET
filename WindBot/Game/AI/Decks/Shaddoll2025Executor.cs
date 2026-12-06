@@ -690,7 +690,7 @@ namespace WindBot.Game.AI.Decks
             bool evilAvailable=Bot.HasInExtra(CardId.InfernoidEvil);
             if(meshPrompt) root.MeshSearch=true; // the current engine prompt proves this action exists
             var offers=offered==null?null:new HashSet<int>(offered.Select(c=>c.Id));
-            string cacheKey=root.Key()+"|"+constructAvailable+"|"+evilAvailable+"|"+meshPrompt+"|"+
+            string cacheKey=root.Key()+"|"+ReadPublicOpponent().Key()+"|"+constructAvailable+"|"+evilAvailable+"|"+meshPrompt+"|"+
                 (offers==null?"":string.Join(",",offers.OrderBy(x=>x)));
             List<ControlStep> cached;
             if(_goapCache.TryGetValue(cacheKey,out cached)) return cached;
@@ -715,7 +715,7 @@ namespace WindBot.Game.AI.Decks
                           (x.ReshInGrave==fallback.ReshInGrave && x.HasResh && !fallback.HasResh)))) fallback=x;
                     continue;
                 }
-                if (x.Path.Count>=7) continue;
+                if (x.Path.Count>=10) continue;
                 foreach(var n in ControlSuccessors(x,constructAvailable,evilAvailable))
                 {
                     if (meshPrompt && x.Path.Count==0 &&
@@ -2486,6 +2486,54 @@ namespace WindBot.Game.AI.Decks
         }
         // Forward search for the non-Lev Fusion opening. Each successor includes
         // the material movement and known deterministic trigger outcomes.
+        // Only public information is read. Unknown hand identities remain unknown.
+        private sealed class PublicOpponentState
+        {
+            public int HandCount, Summons, Life;
+            public EngineBlock Blocks;
+            public List<int> Field=new List<int>(), Grave=new List<int>(), Removed=new List<int>(), KnownHand=new List<int>(), KnownSet=new List<int>(), Spent=new List<int>(), Chain=new List<int>();
+            public bool HasNegate, HasGraveThreat, HasFusionThreat, HasSummonThreat, HasRemoval;
+            public string Key()
+            {
+                return string.Join("|",new[]{Field,Grave,Removed,KnownHand,KnownSet,Spent}.Select(a=>string.Join(",",a.OrderBy(i=>i))))+
+                    "|"+string.Join(",",Chain)+"|"+HandCount+"|"+Summons+"|"+Life+"|"+Blocks+"|"+HasNegate+"|"+HasGraveThreat+"|"+HasFusionThreat+"|"+HasSummonThreat+"|"+HasRemoval;
+            }
+        }
+        private PublicOpponentState ReadPublicOpponent()
+        {
+            var x=new PublicOpponentState{HandCount=Enemy.Hand.Count,Summons=_opponentSpecialSummonsThisTurn,Life=Enemy.LifePoints,Blocks=CurrentEngineBlocks()};
+            foreach(var c in Enemy.GetMonsters().Concat(Enemy.GetSpells()))
+            {
+                if(c==null)continue;
+                if(c.IsFacedown())
+                {int known;if(_goapTurnedEnemy.TryGetValue(c,out known))x.KnownSet.Add(known);else x.KnownSet.Add(0);continue;}
+                x.Field.Add(c.Id);
+                if(c.IsDisabled()) {x.Spent.Add(c.Id);continue;}
+                var cap=GetOpponentCapabilities(c);
+                x.HasNegate|=EnemyNegateCanAnswer(c,null,CardType.Monster,true);
+                x.HasRemoval|=(cap&OpponentCapability.Removal)!=0;
+                string t=EffectText(c);
+                x.HasFusionThreat|=t.Contains("fusion summon");
+                x.HasSummonThreat|=t.Contains("special summon");
+            }
+            x.Grave.AddRange(Enemy.Graveyard.Where(c=>c!=null).Select(c=>c.Id));
+            x.Removed.AddRange(Enemy.Banished.Where(c=>c!=null&&c.IsFaceup()).Select(c=>c.Id));
+            // The client represents unconfirmed hand cards by id zero.
+            // Do not read unknown deck identities or face-down card data.
+            x.KnownHand.AddRange(Enemy.Hand.Where(c=>c!=null&&c.Id!=0).Select(c=>c.Id));
+            x.Spent.AddRange(_enemySpentNegateNames);
+            x.Spent.AddRange(enemyResolvedEffectIdList);
+            foreach(var l in Duel.CurrentChainInfo)if(l.ActivatePlayer==1)x.Chain.Add(l.ActivateId);
+            foreach(int id in x.KnownHand.Concat(x.Grave).Concat(x.Removed))
+            {
+                var d=NamedCard.Get(id);if(d==null)continue;
+                string t=(d.Description??"").ToLowerInvariant();
+                x.HasFusionThreat|=t.Contains("fusion summon");
+                x.HasSummonThreat|=t.Contains("special summon");
+                x.HasGraveThreat|=x.Grave.Contains(id)&&(t.Contains("from your gy")||t.Contains("from the gy")||t.Contains("banish this card from your gy"));
+            }
+            return x;
+        }
         private sealed class OpeningState
         {
             public List<int> Hand=new List<int>(), Field=new List<int>(), Set=new List<int>(), Grave=new List<int>(), Extra=new List<int>();
@@ -2493,6 +2541,7 @@ namespace WindBot.Game.AI.Decks
             public HashSet<int> Used=new HashSet<int>();
             public int FirstOwner,FirstTarget,FirstA,FirstB,Depth;
             public bool Normal,Schism;
+            public PublicOpponentState Opponent;
             public OpeningState Clone()
             {
                 var n=(OpeningState)MemberwiseClone();
@@ -2507,7 +2556,7 @@ namespace WindBot.Game.AI.Decks
             public string Key()
             {
                 return string.Join("|",new[]{Hand,Field,Set,Grave,Extra,Used.ToList()}.Select(a=>string.Join(",",a.OrderBy(i=>i))))+
-                    "|"+string.Join(",",Deck.OrderBy(x=>x.Key).Select(x=>x.Key+":"+x.Value))+"|"+Normal+"|"+Schism;
+                    "|"+string.Join(",",Deck.OrderBy(x=>x.Key).Select(x=>x.Key+":"+x.Value))+"|"+Normal+"|"+Schism+"|"+Opponent.Key();
             }
         }
         private OpeningState _openingCommit;
@@ -2532,7 +2581,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool OpeningWindow()
         {
-            return Duel.Player==0 && IsMainPhase() && Enemy.GetMonsterCount()==0 &&
+            return Duel.Player==0 && IsMainPhase() &&
                 !GraveEngineBlocked() && !HasCriticalBlocker() && !FunctionalWinda() &&
                 !WindaBlocksFurtherSummon() && !ShouldStopSpecialSummoning(CardLocation.Extra) &&
                 !LiveMonster(CardId.ElShaddollMeshachrer) && !IsLevRouteActive() &&
@@ -2540,7 +2589,7 @@ namespace WindBot.Game.AI.Decks
         }
         private OpeningState ReadOpeningState()
         {
-            var x=new OpeningState{Normal=!_normalSpent,Schism=Bot.HasInSpellZone(CardId.ShaddollSchism)};
+            var x=new OpeningState{Normal=!_normalSpent,Schism=Bot.HasInSpellZone(CardId.ShaddollSchism),Opponent=ReadPublicOpponent()};
             x.Hand.AddRange(Bot.Hand.Select(c=>c.Id));x.Grave.AddRange(Bot.Graveyard.Select(c=>c.Id));
             x.Field.AddRange(Bot.GetMonsters().Where(c=>!c.IsFacedown()).Select(c=>c.Id));
             x.Set.AddRange(Bot.GetMonsters().Where(c=>c.IsFacedown()).Select(c=>c.Id));
@@ -2573,9 +2622,24 @@ namespace WindBot.Game.AI.Decks
             if(x.Set.Any(i=>i==CardId.ShaddollSquamata||i==CardId.ShaddollDragon||i==CardId.ShaddollBeast||i==CardId.ShaddollHedgehog||i==CardId.ReeshaddollWendi))return 2;
             return 0;
         }
+        // Capability coverage is an ordered predicate, not a sum of threat weights.
+        private bool OpeningHasAnswer(OpeningState x)
+        {
+            var o=x.Opponent;
+            bool flip=x.Field.Contains(CardId.ReeshaddollWendikuruhu)&&x.Set.Any(i=>ShaddollMainMonsterIds.Contains(i));
+            bool removal=x.Set.Contains(CardId.ShaddollSquamata)||x.Set.Contains(CardId.ShaddollDragon)||
+                (x.Set.Contains(CardId.TohushaddollGrysta)&&x.Grave.Any(i=>i==CardId.ShaddollSquamata||i==CardId.ShaddollDragon));
+            bool lockReady=x.Field.Contains(CardId.ElShaddollWinda)||OpeningSchismReady(x);
+            bool negate=x.Field.Contains(CardId.ElShaddollShekhinaga)&&x.Hand.Any(i=>OpeningShaddoll(i)||ShaddollSpellTrapIds.Contains(i));
+            if(o.HasFusionThreat||o.HasSummonThreat)return lockReady||negate||(flip&&removal);
+            if(o.HasNegate||o.HasRemoval)return negate||(flip&&removal)||OpeningSchismReady(x);
+            if(o.HasGraveThreat)return x.Hand.Contains(CardId.DrollLockBird)||x.Set.Contains(CardId.NaelshaddollAriel)||lockReady;
+            return true;
+        }
         private bool OpeningBetter(OpeningState a,OpeningState b)
         {
             if(b==null)return true;
+            bool aa=OpeningHasAnswer(a),ab=OpeningHasAnswer(b);if(aa!=ab)return aa;
             int ga=OpeningGoal(a),gb=OpeningGoal(b);if(ga!=gb)return ga>gb;
             int ha=a.Hand.Count(ControlHandTrap),hb=b.Hand.Count(ControlHandTrap);if(ha!=hb)return ha>hb;
             if(a.Hand.Count!=b.Hand.Count)return a.Hand.Count>b.Hand.Count;
@@ -2665,23 +2729,43 @@ namespace WindBot.Game.AI.Decks
             var root=ReadOpeningState();string key=root.Key();
             OpeningState cached;if(_openingCache.TryGetValue(key,out cached))return cached;
             if(_openingCache.Count>=32)_openingCache.Clear();
-            var queue=new Queue<OpeningState>();queue.Enqueue(root);
-            var seen=new HashSet<string>{root.Key()};OpeningState best=null;int visited=0;
-            while(queue.Count>0&&visited++<1200)
+            // Bounded best-first frontier per layer: preserve promising states
+            // and continue toward depth ten rather than exhaust shallow branches.
+            const int maxDepth=10, maxVisited=100000, beamWidth=256;
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            var frontier=new List<OpeningState>{root};
+            var seen=new HashSet<string>{root.Key()};OpeningState best=null;int visited=0,reached=0;
+            for(int depth=0;depth<maxDepth&&frontier.Count>0&&visited<maxVisited&&watch.ElapsedMilliseconds<1000;depth++)
             {
-                var x=queue.Dequeue();
-                if(x.Depth>0&&OpeningGoal(x)>OpeningGoal(root)&&OpeningBetter(x,best))best=x;
-                if(x.Depth>=3)continue;
-                foreach(var n in OpeningMoves(x))
-                    if(queue.Count<2400&&seen.Add(n.Key()))queue.Enqueue(n);
+                var next=new List<OpeningState>();
+                foreach(var x in frontier)
+                {
+                    if(visited>=maxVisited||watch.ElapsedMilliseconds>=1000)break;
+                    foreach(var n in OpeningMoves(x))
+                    {
+                        if(++visited>=maxVisited||watch.ElapsedMilliseconds>=1000)break;
+                        if(!seen.Add(n.Key()))continue;
+                        reached=Math.Max(reached,n.Depth);
+                        bool improves=OpeningGoal(n)>OpeningGoal(root)||
+                            (OpeningGoal(n)>=OpeningGoal(root)&&OpeningHasAnswer(n)&&!OpeningHasAnswer(root));
+                        if(improves&&OpeningBetter(n,best))best=n;
+                        next.Add(n);
+                    }
+                }
+                frontier=next.OrderByDescending(OpeningHasAnswer).ThenByDescending(OpeningGoal)
+                    .ThenByDescending(n=>n.Hand.Count(ControlHandTrap)).ThenByDescending(n=>n.Hand.Count)
+                    .Take(beamWidth).ToList();
             }
+            TraceDecision("SEARCH","depth="+reached+"/"+maxDepth+" states="+visited+" enemy field="+
+                string.Join(",",root.Opponent.Field)+" revealed hand="+string.Join(",",root.Opponent.KnownHand)+
+                " blocks="+root.Opponent.Blocks+" fusion threat="+root.Opponent.HasFusionThreat);
             _openingCache[key]=best;return best;
         }
         private bool OpeningAllows(int owner)
         {
             var p=FindOpeningPlan();
             if(p==null||p.FirstOwner!=owner)return false;
-            _openingCommit=p;
+            _openingCommit=p.Clone();
             TraceDecision("FORWARD",owner+" -> "+p.FirstTarget+" goal="+OpeningGoal(p)+" depth="+p.Depth);
             return true;
         }
