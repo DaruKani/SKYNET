@@ -388,7 +388,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (!_normalSpent && Bot.HasInHand(CardId.ArmageddonKnight) && CanStartArmageddonRoute() &&
                     Bot.HasInDeck(CardId.ShaddollSquamata) && !mesh && !construct)
-                    OfferRoute(ref best, RouteGoal.Knight, 180, "Knight into Mesh", CardId.ArmageddonKnight);
+                    OfferRoute(ref best, RouteGoal.Knight, 220, "Knight into Mesh", CardId.ArmageddonKnight);
                 if (!lev && !mesh && !construct && !EffectUsed(CardId.LevShaddollFusion) &&
                     Bot.HasInHand(CardId.LevShaddollFusion) && CanStartLevPrimaryRoute())
                     OfferRoute(ref best, RouteGoal.LevStart, 205, "Apkallone into Mesh", CardId.LevShaddollFusion);
@@ -1433,6 +1433,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool LevPrimaryActivate()
         {
+            if (ReserveArmageddonStarter()) return false;
             if (DefaultCheckWhetherCardIsNegated(Card) || HasSafeLethalOnBoard())
                 return false;
             if (Card.Location == CardLocation.SpellZone && Card.IsFaceup())
@@ -2148,10 +2149,16 @@ namespace WindBot.Game.AI.Decks
             if (ownerId == CardId.LevShaddollFusion &&
                 (_levTributedMesh || Bot.HasInMonstersZone(CardId.ElShaddollMeshachrer)))
             {
-                if (CanReachLevControlExtension() && card.IsCode(CardId.ElShaddollConstruct))
-                    return 240;
-                if (!CanReachLevControlExtension() && card.IsCode(CardId.ElShaddollWinda))
-                    return 235;
+                // The tribute removes Mesh before this prompt, so route evaluation
+                // can transiently report Hold. Preserve the committed extension.
+                if (card.IsCode(CardId.ElShaddollConstruct) && Duel.Player == 0 &&
+                    (CanReachLevControlExtension() || (Bot.HasInHandOrInSpellZone(CardId.ElShaddollFusion) &&
+                     Bot.HasInExtra(CardId.ReeshaddollWendikuruhu) && !EffectUsed(CardId.ReeshaddollWendi) &&
+                     (Bot.HasInHand(CardId.ReeshaddollWendi) || (!EffectUsed(CardId.ShaddollHedgehog) &&
+                      Bot.HasInDeck(CardId.ShaddollHedgehog) && Bot.HasInDeck(CardId.ReeshaddollWendi))))))
+                    return 400;
+                if (card.IsCode(CardId.ElShaddollWinda) && !CanReachLevControlExtension())
+                    return Duel.Player == 0 && Bot.HasInHandOrInSpellZone(CardId.ElShaddollFusion) ? 20 : 235;
             }
             if (ownerId == CardId.ElShaddollFusion && HasLevControlExtension() &&
                 Bot.HasInMonstersZone(CardId.ElShaddollConstruct) &&
@@ -2410,6 +2417,8 @@ namespace WindBot.Game.AI.Decks
 
         private int VoidDiscardScore(ClientCard card)
         {
+            // Preserve an unused starter and turn a duplicate Knight into discard fuel.
+            if (card.IsCode(CardId.ArmageddonKnight) && Bot.Hand.Count(c => c.IsCode(card.Id)) > 1) return 300;
             // Void may discard any card, not only the revealed Shaddoll. Preserve
             // unique continuation pieces, then compare live GY value with the
             // opportunity cost of spending a non-engine card.
@@ -2459,9 +2468,9 @@ namespace WindBot.Game.AI.Decks
 
         private int ArmageddonSendScore(ClientCard card)
         {
-            if (card.IsCode(CardId.ShaddollSquamata) && Bot.HasInDeck(CardId.TohushaddollGrysta) &&
-                Bot.HasInExtra(CardId.ElShaddollMeshachrer)) return 220;
-            return ShaddollSendScore(card);
+            if (EffectUsed(card.Id)) return -1000;
+            if (card.IsCode(CardId.ShaddollSquamata) && CanStartArmageddonRoute()) return 220;
+            return ContextualShaddollSendScore(card);
         }
 
         private bool CanDevelopArmageddonRoute()
@@ -2566,6 +2575,7 @@ namespace WindBot.Game.AI.Decks
 
         private int MeshSearchScore(ClientCard card)
         {
+            if (card.IsCode(CardId.VoidUnleashing) && Bot.HasInHand(CardId.VoidUnleashing)) return -500;
             if (!IsLevRouteActive() && IsArmageddonLevRoute() &&
                 !Bot.HasInHandOrInSpellZone(CardId.LevShaddollFusion) &&
                 card.IsCode(CardId.LevShaddollFusion)) return 2000;
