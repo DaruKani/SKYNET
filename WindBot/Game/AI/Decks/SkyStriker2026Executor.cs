@@ -227,6 +227,7 @@ namespace WindBot.Game.AI.Decks
                 " score="+choice.Score.ToString("F1")+" hold="+routeHoldScore.ToString("F1")+
                 " path="+choice.BestPath+" response="+choice.FailurePath);
             bool accepted=EvaluateOffer(type,id,()=>ExecutePlanned(choice,handler));
+            if(accepted)pendingSearchRoute=null;
             if(accepted && choice.Search!=0)
             {
                 pendingSearchRoute=choice;
@@ -250,7 +251,8 @@ namespace WindBot.Game.AI.Decks
                 linkageFuel=fuel;linkageTarget=a.Next;return true;
             }
             if(a.Id==CardId.Engage)return Open && DefaultCheckWhetherBotCanSearch();
-            if(a.Id==CardId.Rota)return DefaultCheckWhetherBotCanSearch();
+            if(a.Id==CardId.Rota)
+            {if(!DefaultCheckWhetherBotCanSearch())return false;AI.SelectCard(a.Search);return true;}
             return fallback();
         }
         private string StrategicGoal()
@@ -916,8 +918,8 @@ namespace WindBot.Game.AI.Decks
             public int CompareTo(RouteGoal other)
             {
                 if(other==null)return 1;
-                int[] a={Lethal,Safe,FreeZone,RuleClear,Engine,Counters,Recurring,Recovery,Robust,Defense,Access,Pressure,Resources,Damage,Steps};
-                int[] b={other.Lethal,other.Safe,other.FreeZone,other.RuleClear,other.Engine,other.Counters,other.Recurring,other.Recovery,other.Robust,other.Defense,other.Access,other.Pressure,other.Resources,other.Damage,other.Steps};
+                int[] a={Lethal,Safe,FreeZone,RuleClear,Engine,Counters,Recurring,Recovery,Robust,Defense,Pressure,Access,Resources,Damage,Steps};
+                int[] b={other.Lethal,other.Safe,other.FreeZone,other.RuleClear,other.Engine,other.Counters,other.Recurring,other.Recovery,other.Robust,other.Defense,other.Pressure,other.Access,other.Resources,other.Damage,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
                 return 0;
             }
@@ -1095,8 +1097,7 @@ namespace WindBot.Game.AI.Decks
         {
             var value=RouteValue(n);
             if(RouteCanProjectBattle(n) && n.Counters==0 && n.MonsterCounters==0 &&
-                !routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect || !e.Monster && e.Card.IsFacedown()) &&
-                true)
+                !routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect || !e.Monster && e.Card.IsFacedown()))
             {
                 int damage=ProjectedBattleDamage(n);
                 value.Pressure=Math.Min(n.LP,damage);
@@ -2482,13 +2483,13 @@ namespace WindBot.Game.AI.Decks
             // Last resort, not a generic upgrade. Its alternate Xyz summon locks
             // summoning for the turn and occupies the Main Monster Zone afterward.
             // One blocker + lethal after bounce is the narrow exception.
-            if (Main1 && Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
-                Enemy.GetMonsters().Any(c => CompatibleRemoval(c, RemovalMethod.Bounce, true, false))) return true;
             if(Enemy.GetMonsters().Any(c=>Threat(c) && c.Attack<3000 &&
                 Profile(c.Id).Effects.Any(e=>e.Code.Contains("EVENT_SPSUMMON_SUCCESS") && (e.Kind&LuaKind.Remove)!=0)))
             {Audit("TY-PHON rejected: visible summon-trigger removal survives its ATK lock");return false;}
             if(Enemy.GetMonsters().Any(c=>Threat(c)&&c.Attack<3000&&!Profile(c.Id).Found))
             {Audit("TY-PHON hold: unknown lower-ATK response");return false;}
+            if (Main1 && Enemy.GetMonsterCount() == 1 && Enemy.LifePoints <= 2900 &&
+                Enemy.GetMonsters().Any(c => CompatibleRemoval(c, RemovalMethod.Bounce, true, false))) return true;
             bool emergency = SurvivalRisk() && Enemy.GetMonsters().Any(c => c.IsFaceup() &&
                 (c.Attack >= 3000 && LiveDisruptor(c) || BattleProtected(c))) &&
                 !Bot.GetSpells().Any(c => c.IsCode(CardId.Crown, CardId.WidowAnchor, CardId.Droplet, CardId.Fallen));
