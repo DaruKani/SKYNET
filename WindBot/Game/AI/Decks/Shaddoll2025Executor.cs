@@ -1604,8 +1604,8 @@ namespace WindBot.Game.AI.Decks
             if(CriticalBlocker(card)) return true;
             // Turning a monster face-down does not negate an already activated
             // summon trigger, nor prevent its use as ordinary Fusion material.
-            if(Duel.CurrentChainInfo.Any(l=>l.ActivatePlayer==1 && l.RelatedCard==card) &&
-                (GetOpponentCapabilities(card)&OpponentCapability.QuickInteraction)==0) return false;
+            if(Duel.CurrentChainInfo.Any(l=>l.ActivatePlayer==1 && l.RelatedCard==card))
+                return false; // the current activation will still resolve
             if(_answeredOpponentBodies.Contains(card)) return false;
             return (GetOpponentCapabilities(card)&(OpponentCapability.Floodgate|OpponentCapability.QuickInteraction))!=0 ||
                 (Duel.Player==1 && IsExtraDeckMonster(card));
@@ -1738,9 +1738,52 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
+        private bool ReservedFlipBody(ClientCard c)
+        {
+            if(c==null || c.Controller!=0 || c.Location!=CardLocation.MonsterZone) return false;
+            if(!Bot.GetMonsters().Any(m=>m.IsCode(CardId.ReeshaddollWendikuruhu))) return false;
+            return c.IsCode(CardId.ReeshaddollWendikuruhu) ||
+                (IsShaddollMonster(c) && c.HasType(CardType.Flip));
+        }
+        private bool ReservedFlipName(int id)
+        {
+            return Bot.GetMonsters().Any(c=>ReservedFlipBody(c) && c.IsCode(id) &&
+                c.IsFacedown() && !EffectUsed(id));
+        }
+        private bool PendingActualLoss(ClientCard c)
+        {
+            return c!=null && Duel.CurrentChainInfo.Any(l=>l.ActivatePlayer==1 && l.Targets.Contains(c) &&
+                (GetOpponentCapabilities(l.RelatedCard)&OpponentCapability.Removal)!=0 &&
+                !l.IsActivateCode(10045474,97268402));
+        }
+        private bool ControlContractAllows(int owner,int id,IList<ClientCard> group)
+        {
+            // The standing objective survives changes of phase, OPT and
+            // current targets. An idle flip body is still future interaction.
+            if(!Bot.GetMonsters().Any(c=>c.IsCode(CardId.ReeshaddollWendikuruhu))) return true;
+            if(owner==CardId.ShaddollSchism && OpensDirectFinish(id,group)) return true;
+            if(group.Any(c=>ReservedFlipBody(c) && !PendingActualLoss(c))) return false;
+            if(owner!=CardId.ShaddollSchism && owner!=CardId.TohushaddollGrysta &&
+                group.Any(c=>c.Location!=CardLocation.Grave && ReservedFlipName(c.Id))) return false;
+            if(owner==CardId.ShaddollSchism || owner==CardId.TohushaddollGrysta)
+            {
+                var fuel=Bot.Graveyard.Where(c=>IsShaddollMonster(c) && c.HasType(CardType.Flip) &&
+                    !c.IsCode(CardId.TohushaddollGrysta)).ToList();
+                if(HasGrystaBody() && fuel.Count>0 && fuel.All(group.Contains)) return false;
+                foreach(int name in new[]{CardId.ShaddollDragon,CardId.ShaddollSquamata})
+                    if(HasGrystaBody() && fuel.Any(c=>c.IsCode(name)) &&
+                        !fuel.Any(c=>c.IsCode(name) && !group.Contains(c))) return false;
+            }
+            return true;
+        }
         private bool PreserveControlBeforeFusion(int owner, FusionPlan plan, bool trace = true)
         {
             if (plan == null) return false;
+            if(!ControlContractAllows(owner,plan.Target,plan.Materials))
+            {
+                if(trace) TraceDecision("HOLD","control contract: preserve reserved Flip bodies and copy fuel");
+                return false;
+            }
             if(plan.Materials.Any(c=>c.Location==CardLocation.MonsterZone &&
                 c.IsCode(CardId.ReeshaddollWendikuruhu) && !c.IsDisabled() &&
                 Bot.GetMonsters().Any(m=>m.IsFacedown() && m.HasType(CardType.Flip))) &&
@@ -1830,6 +1873,8 @@ namespace WindBot.Game.AI.Decks
                 FusionPlan response = PlanFusion(CardId.ElShaddollFusion);
                 bool rescue = ThreatenedMaterial(response);
                 bool extension = IsImmediateControlNeed(response);
+                answerPersistentThreat = answerPersistentThreat && response!=null && response.Target==CardId.ElShaddollApkallone;
+                fallbackWindaWindow = fallbackWindaWindow && response!=null && response.Target==CardId.ElShaddollWinda;
                 return (threatened || rescue || answerPersistentThreat || fallbackWindaWindow || extension) && response != null &&
                     response.Score >= (threatened || rescue ? -100 : 30) && PreserveControlBeforeFusion(CardId.ElShaddollFusion,response);
             }
@@ -2108,7 +2153,7 @@ namespace WindBot.Game.AI.Decks
                 _queuedTargetOwner = CardId.ShaddollSquamata;
                 return true;
             }
-            return !GraveEngineBlocked() && CanUseSpiritOrderedTrigger(Card) &&
+            return !ReservedFlipName(CardId.ShaddollSquamata) && !GraveEngineBlocked() && CanUseSpiritOrderedTrigger(Card) &&
                 HasShaddollSendTarget() && MarkUsed(CardId.ShaddollSquamata);
         }
 
@@ -2159,12 +2204,16 @@ namespace WindBot.Game.AI.Decks
             {
                 ClientCard copy = Bot.Graveyard.Where(c=>IsShaddollMonster(c) && c.HasType(CardType.Flip) && !c.IsCode(CardId.TohushaddollGrysta) && CopyEffectValue(c.Id)>0)
                     .OrderByDescending(c=>CopyAnswersBlocker(c.Id)).ThenByDescending(FlipCopyScore).FirstOrDefault();
-                if (copy == null || !MarkUsed(CardId.TohushaddollGrysta)) return false;
+                if(copy==null) { TraceDecision("HOLD","Grysta flip: no usable copy target"); return false; }
+                if(!MarkUsed(CardId.TohushaddollGrysta))
+                { TraceDecision("HOLD","Grysta flip: shared OPT already spent"); return false; }
                 _grystaCopyId = copy.Id;
                 AI.SelectCard(copy);
                 TraceDecision("COPY", "Grysta -> " + copy.Id);
                 return true;
             }
+            if(ReservedFlipName(CardId.TohushaddollGrysta))
+            { TraceDecision("HOLD","Grysta GY: reserve shared OPT for field copy"); return false; }
             if (!CanUseSpiritOrderedTrigger(Card) || FunctionalWinda() ||
                 ShouldStopSpecialSummoning(CardLocation.Extra) || !HasFusionResources(true))
                 return false;
@@ -2454,6 +2503,7 @@ namespace WindBot.Game.AI.Decks
         private bool SchismGroupAllowed(int id,IList<ClientCard> group)
         {
             if (OpensDirectFinish(id,group)) return true; // preserve attackers that can actually deliver damage
+            if(!ControlContractAllows(CardId.ShaddollSchism,id,group)) return false;
             if(HasGrystaBody() && HasCopyFuel() &&
                 group.Any(c=>c.Location==CardLocation.Grave && c.HasType(CardType.Flip) && IsShaddollMonster(c)) &&
                 !Bot.Graveyard.Any(c=>!group.Contains(c) && c.HasType(CardType.Flip) && IsShaddollMonster(c) && !c.IsCode(CardId.TohushaddollGrysta)))
@@ -2470,6 +2520,7 @@ namespace WindBot.Game.AI.Decks
         private void ConsiderFusion(ref FusionPlan best, int owner, int id, int targetValue, RoutePlan route, List<ClientCard> group, bool screen)
         {
             if (!LegalMaterialGroup(id, group) || !FusionGroupAllowedByEffect(owner,group)) return;
+            if(!ControlContractAllows(owner,id,group)) return;
             if (owner == CardId.ShaddollSchism && !SchismGroupAllowed(id,group)) return;
             if(HasCriticalBlocker() && !FusionAnswersBlocker(owner,id,group) &&
                 (CurrentEngineBlocks()&(EngineBlock.GraveDestination|EngineBlock.GraveEffects|EngineBlock.MonsterEffects))!=0)
@@ -3070,6 +3121,7 @@ namespace WindBot.Game.AI.Decks
         private int ContextualShaddollSendScore(ClientCard card)
         {
             if (card.IsCode(CardId.LevShaddollFusion) && (LiveLev() || Bot.HasInHand(CardId.LevShaddollFusion))) return -250;
+            if(ReservedFlipName(card.Id)) return -10000;
             if (EffectUsed(card.Id)) return -100;
             if (card.IsCode(CardId.TohushaddollGrysta) &&
                 (FunctionalWinda() || ShouldStopSpecialSummoning(CardLocation.Extra))) return -100;
