@@ -1860,7 +1860,17 @@ namespace WindBot.Game.AI.Decks
             bool response = IsImmediateControlNeed(plan);
             bool rescue = ThreatenedMaterial(plan);
             bool refreshWinda = plan.Target==CardId.ElShaddollWinda && plan.Materials.Any(c=>c.IsCode(CardId.ElShaddollWinda) && (c.IsDisabled() || EnemyThreatens(c)));
-            if (Duel.Player == 0 && !rescue && !refreshWinda) return false;
+            // Faimena is legal during either Main Phase. When we have no
+            // established interaction, it is also a starter, not only a rescue.
+            if (Duel.Player == 0 && !rescue && !refreshWinda)
+            {
+                if (Duel.CurrentChain.Count != 0 || FunctionalBoard() ||
+                    ShouldStopSpecialSummoning(CardLocation.Extra)) return false;
+                if (GraveEngineBlocked() &&
+                    !FusionAnswersBlocker(CardId.DracotailFaimena,plan.Target,plan.Materials)) return false;
+                TraceDecision("PLAN","Faimena starter: "+plan.Target);
+                return true;
+            }
             if (Duel.Player == 1 && !response && !refreshWinda)
             {
                 TraceDecision("HOLD", "Faimena: no urgent response; keep flexible Fusion for later");
