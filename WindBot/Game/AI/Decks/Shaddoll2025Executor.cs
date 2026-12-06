@@ -1226,21 +1226,53 @@ namespace WindBot.Game.AI.Decks
         {
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
+            if (Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer == 0)
+                return false;
+
+            bool opponentTurn = Duel.Player == 1;
+            bool endWindow = Duel.Phase == DuelPhase.End;
+            bool threatenedTrap = EnemyThreatens(Card);
+            bool battleEmergency = opponentTurn && Enemy.BattlingMonster != null &&
+                (Bot.BattlingMonster == null || Bot.BattlingMonster.IsFacedown());
             if (Card.Location == CardLocation.Grave)
             {
                 bool hasCost = Bot.Graveyard.Any(c => c != Card && IsShaddollCard(c));
                 bool flipNow = Bot.GetMonsters().Any(IsUsefulFacedownFlip);
-                // Never reset a control Fusion. Resh is an optional flip tool, not a way
-                // to turn a completed board off. Do not race our own pending flip.
-                if (Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer == 0) return false;
-                bool reset = LiveMonster(CardId.ReeshaddollWendikuruhu) && Bot.GetMonsters().Any(c=>c.IsFaceup() && c.IsCode(CardId.TohushaddollGrysta) && HasCopyFuel()) && !flipNow;
-                return hasCost && (flipNow || reset) && MarkUsed(CardId.ReshShaddollIncarnation);
+                bool reset = LiveMonster(CardId.ReeshaddollWendikuruhu) &&
+                    Bot.GetMonsters().Any(c => c.IsFaceup() && c.IsCode(CardId.TohushaddollGrysta) && HasCopyFuel()) && !flipNow;
+                if (!hasCost || (!flipNow && !reset)) return false;
+
+                // A legal flip is not itself a reason to spend our interruption.
+                // Wait for an actual target, threatened flip body, or end phase.
+                if (opponentTurn && !endWindow)
+                {
+                    bool rescueFlip = Bot.GetMonsters().Any(c => IsUsefulFacedownFlip(c) && EnemyThreatens(c));
+                    bool liveRemoval = Bot.GetMonsters().Any(c => IsUsefulFacedownFlip(c) &&
+                        (c.IsCode(CardId.ShaddollDragon, CardId.ShaddollSquamata) ||
+                         (c.IsCode(CardId.TohushaddollGrysta) && Bot.Graveyard.Any(g =>
+                            g.IsCode(CardId.ShaddollDragon, CardId.ShaddollSquamata) && CopyEffectValue(g.Id) > 0)))) &&
+                        Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(e => e.IsFaceup() &&
+                            !PendingRemoval(e) && IsPersistentOpponentThreat(e));
+                    if (!rescueFlip && !liveRemoval && !(battleEmergency && flipNow))
+                    {
+                        TraceDecision("HOLD", "Incarnation GY: wait for a meaningful flip window");
+                        return false;
+                    }
+                }
+                return MarkUsed(CardId.ReshShaddollIncarnation);
             }
-            if (Card.Location != CardLocation.SpellZone || Bot.GetMonsterCount() >= 5)
+            if (Card.Location != CardLocation.SpellZone || Bot.GetMonsterCount() >= 5 ||
+                WindaBlocksFurtherSummon())
                 return false;
-            return Bot.Graveyard.Any(c => IsShaddollMonster(c) ||
-                c.IsCode(CardId.ElShaddollWinda, CardId.ElShaddollConstruct,
-                    CardId.ElShaddollApkallone, CardId.ReeshaddollWendikuruhu)) &&
+
+            // Do not spend the revival on Draw/Standby or merely because
+            // the opponent has priority. Keep it for rescue or their end phase.
+            if (opponentTurn && !endWindow && !threatenedTrap && !battleEmergency)
+            {
+                TraceDecision("HOLD", "Incarnation trap: preserve revival until threat or end phase");
+                return false;
+            }
+            return Bot.Graveyard.Any(c => IsShaddollMonster(c)) &&
                 MarkUsed(CardId.ReshShaddollIncarnation);
         }
 
