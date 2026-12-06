@@ -451,7 +451,7 @@ namespace WindBot.Game.AI.Decks
         {
             return c!=null && c.Controller==1 && c.IsFaceup() && !c.IsDisabled() &&
                 !crownProtected.Contains(c) && (c.IsCode(6772168)?
-                    c.Location==CardLocation.MonsterZone && (OceanusRedirect(c) || c.Sequence<5):
+                    c.Location==CardLocation.MonsterZone && (OceanusRedirect(c) || c.Sequence<5 || LuaHas(c,LuaKind.Rule,true)):
                     c.IsFloodgate() || LuaHas(c,LuaKind.Rule,true));
         }
         private enum OpponentEffect { Unknown, AttributeChange, Removal, Engine, Counter, Persistent }
@@ -469,7 +469,7 @@ namespace WindBot.Game.AI.Decks
                 if((k&(LuaKind.Engine|LuaKind.Direct|LuaKind.Boost|LuaKind.Rule))!=0)return OpponentEffect.Engine;
                 if(k==LuaKind.Attribute)return OpponentEffect.AttributeChange;
             }
-            if(profile.Found)return OpponentEffect.Unknown;
+            if(profile.Found){Audit("lua chain unknown card="+x.ActivateId+" desc="+x.ActivateDescription);return OpponentEffect.Unknown;}
             // Verified against bundled scripts. Description identifies an
             // effect, not a generic measure of the danger of its source.
             if(x.IsActivateCode(33166263))
@@ -511,6 +511,7 @@ namespace WindBot.Game.AI.Decks
             if(effect!=OpponentEffect.Unknown)return true;
             // Unknown effects need actual evidence rather than raw attack.
             return (x.Targets!=null && x.Targets.Any(t=>t.Controller==0)) ||
+                (c!=null && PublicLuaCard(c) && Profile(c.Id).Found && LuaUnknown(c)) ||
                 ActiveRuleThreat(c) || EngineHub(c) ||
                 c!=null && c.IsMonsterShouldBeDisabledBeforeItUseEffect();
         }
@@ -2642,7 +2643,7 @@ namespace WindBot.Game.AI.Decks
                     {candidates.Add(d.FullName);candidates.Add(Path.Combine(d.FullName,"MDPro4"));}
                 }
                 scriptRoot=candidates.FirstOrDefault(p=>File.Exists(Path.Combine(p,"Data","script.zip")));
-                if(scriptRoot==null)Audit("lua resolver unavailable: set MDPRO4_ROOT to MDPro4 directory");
+                if(scriptRoot==null)Audit("lua resolver unavailable: set MDPRO4_ROOT to MDPro4 directory; legacy fallback only");
                 else {Audit("lua resolver root="+scriptRoot);RefreshScripts();}
             }
             catch(Exception e){Audit("lua resolver error "+e.GetType().Name);}
@@ -2762,8 +2763,13 @@ namespace WindBot.Game.AI.Decks
                 string raw=ReadScript(source);if(string.IsNullOrEmpty(raw))return p;
                 string text=LuaStrip(raw);
                 var effects=new Dictionary<string,LuaEffect>();
+                // Only initial registrations describe standing or available effects.
+                // Effects dynamically created in operations are consequences,
+                // not standing rules on the card that created them.
+                var initial=Regex.Match(text,@"(?m)^\s*function\s+((?:s|c\d+)\.initial_effect)\s*\(");
+                string registrations=initial.Success?LuaBody(text,initial.Groups[1].Value,new HashSet<string>(),0):"";
                 // Recognize registrations and clones in source order.
-                foreach(Match m in Regex.Matches(text,@"(?m)^\s*(?:local\s+)?(\w+)\s*=\s*(?:Effect\.CreateEffect\([^\r\n]*?\)|(\w+):Clone\(\))|^\s*(\w+):Set(\w+)\((.*?)\)\s*(?:;)?\s*$|^\s*\w+:RegisterEffect\((\w+)\)",RegexOptions.Multiline))
+                foreach(Match m in Regex.Matches(registrations,@"(?m)^\s*(?:local\s+)?(\w+)\s*=\s*(?:Effect\.CreateEffect\([^\r\n]*?\)|(\w+):Clone\(\))|^\s*(\w+):Set(\w+)\((.*?)\)\s*(?:;)?\s*$|^\s*\w+:RegisterEffect\((\w+)\)",RegexOptions.Multiline))
                 {
                     if(m.Groups[1].Success)
                     {
@@ -2802,7 +2808,8 @@ namespace WindBot.Game.AI.Decks
                         e.Operation=LuaCallback(text,e.Operation);
                         string op=e.Operation;
                         if(e.Code.Contains("EFFECT_TO_GRAVE_REDIRECT") && e.Value.Contains("LOCATION_REMOVED"))e.Kind|=LuaKind.Redirect|LuaKind.Rule;
-                        if(e.Code.Contains("EFFECT_CANNOT_")||e.Code.Contains("EFFECT_DISABLE")||e.Code.Contains("EFFECT_IMMUNE_EFFECT"))e.Kind|=LuaKind.Rule;
+                        if((e.Type.Contains("EFFECT_TYPE_FIELD")||e.Type.Contains("EFFECT_TYPE_SINGLE")) &&
+                            (e.Code.Contains("EFFECT_CANNOT_")||e.Code.Contains("EFFECT_DISABLE")||e.Code.Contains("EFFECT_IMMUNE_EFFECT")))e.Kind|=LuaKind.Rule;
                         if(e.Code.Contains("EFFECT_INDESTRUCTABLE_BATTLE"))e.Kind|=LuaKind.BattleProtection;
                         if(Regex.IsMatch(op,@"Duel\.Negate(?:Activation|Effect)\s*\("))e.Kind|=LuaKind.Negate;
                         if(Regex.IsMatch(op,@"Duel\.(?:Destroy|Remove|SendtoGrave|SendtoDeck|SendtoHand)\s*\("))e.Kind|=LuaKind.Remove;
