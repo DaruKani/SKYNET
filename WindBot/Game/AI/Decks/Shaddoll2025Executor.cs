@@ -120,7 +120,7 @@ namespace WindBot.Game.AI.Decks
         private bool _armageddonMeshSummoned;
         private readonly HashSet<ClientCard> _answeredOpponentBodies = new HashSet<ClientCard>();
 
-        private enum RouteGoal { Hold, Knight, LevStart, MeshRecovery, ConstructControl, FinishControl, FlipEngine, RestoreEngine }
+        private enum RouteGoal { Hold, RemoveBlocker, Knight, LevStart, MeshRecovery, ConstructControl, FinishControl, FlipEngine, RestoreEngine }
         private sealed class RoutePlan
         {
             public RouteGoal Goal;
@@ -320,6 +320,13 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.ShaddollHedgehog) return ShaddollSpellTrapIds.Any(Bot.HasInDeck) ? (!Bot.HasInHandOrInSpellZone(CardId.ShaddollSchism) ? 210 : 140) : -100;
             return -100;
         }
+        private bool CopyAnswersBlocker(int id)
+        {
+            if(id==CardId.ShaddollDragon) return CanRemoveCriticalWith(CardId.TohushaddollGrysta,EffectUse.Bounce,true);
+            if(id==CardId.ShaddollSquamata) return Enemy.GetMonsters().Any(c=>CriticalBlocker(c) &&
+                !PendingRemoval(c) && CanApplyEffect(c,CardType.Monster,CardId.TohushaddollGrysta,EffectUse.Destroy,true));
+            return false;
+        }
         private int BestCopyEffectValue()
         {
             return Bot.Graveyard.Where(c => IsShaddollMonster(c) && c.HasType(CardType.Flip) && !c.IsCode(CardId.TohushaddollGrysta))
@@ -427,9 +434,110 @@ namespace WindBot.Game.AI.Decks
             if (ShaddollSpellTrapIds.Contains(id)) return 2;
             return 0;
         }
+        [Flags]
+        private enum EngineBlock { None=0, GraveDestination=1, GraveEffects=2, Search=4, Summon=8, MonsterEffects=16, FusionResponse=32 }
+
+        private EngineBlock ReadEngineBlock(ClientCard c)
+        {
+            if(c==null || !c.IsFaceup() || c.IsDisabled() ||
+                !(c.IsMonster() || c.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum)))
+                return EngineBlock.None;
+            string t=EffectText(c).Replace('’','\'');
+            EngineBlock b=EngineBlock.None;
+            // Known replacement cards are an exact fallback for localized text.
+            if(c.IsCode(30241314,81674782,48626373,58481572))
+                b|=EngineBlock.GraveDestination; // Macro Cosmos, Dimensional Fissure, Arise-Heart, Dark Law
+            foreach(string raw in t.Split(new[]{'.','\n','\r'},StringSplitOptions.RemoveEmptyEntries))
+            {
+                string p=raw.Trim();
+                if(p.Contains("instead") && p.Contains("banish") &&
+                    (p.Contains("sent to the gy") || p.Contains("sent to your opponent's gy") ||
+                     p.Contains("sent to the graveyard") || p.Contains("sent to your opponent's graveyard")) &&
+                    (p.Contains("any card") || p.Contains("any monster") || p.Contains("cards") || p.Contains("monsters")) &&
+                    !p.Contains("you can") && !p.Contains("target") &&
+                    !p.Contains("sent to your gy") && !p.Contains("sent to your graveyard"))
+                    b|=EngineBlock.GraveDestination;
+                if((p.Contains("neither player") || p.Contains("your opponent")) &&
+                   (p.Contains("cannot activate") || p.Contains("can't activate")) &&
+                   (p.Contains("in the gy") || p.Contains("in their gy") || p.Contains("in their graveyard") || p.Contains("in the graveyard")))
+                    b|=EngineBlock.GraveEffects;
+                if((p.Contains("neither player") || p.Contains("your opponent")) &&
+                   p.Contains("cannot add") && p.Contains("deck") && p.Contains("hand"))
+                    b|=EngineBlock.Search;
+                if((p.Contains("neither player can special summon") || p.Contains("your opponent cannot special summon") ||
+                    p.Contains("your opponent can only special summon")) && !p.Contains("except"))
+                    b|=EngineBlock.Summon;
+                if((p.Contains("negate the effects of all") || p.Contains("effects of all") && p.Contains("are negated")) &&
+                    p.Contains("monster")) b|=EngineBlock.MonsterEffects;
+                if(p.Contains("cannot activate") && p.Contains("fusion") &&
+                    (p.Contains("in response") || p.Contains("when") || p.Contains("activated")) &&
+                    (p.Contains("your opponent") || p.Contains("neither player")))
+                    b|=EngineBlock.FusionResponse;
+            }
+            // Do not apply a hand-activated lingering effect merely because
+            // the physical monster happens to be on the field.
+            if(c.IsCode(91800273)) b &= ~EngineBlock.GraveDestination;
+            return b;
+        }
+        private EngineBlock CurrentEngineBlocks()
+        {
+            EngineBlock result=EngineBlock.None;
+            foreach(var c in Enemy.GetMonsters().Concat(Enemy.GetSpells())) result|=ReadEngineBlock(c);
+            foreach(var c in Bot.GetMonsters().Concat(Bot.GetSpells()))
+            {
+                // Only symmetrical replacement effects on our own field.
+                if(c!=null && c.IsFaceup() && !c.IsDisabled() && c.IsCode(30241314,81674782,48626373))
+                    result|=EngineBlock.GraveDestination;
+            }
+            if(enemyResolvedEffectIdList.Contains(91800273)) result|=EngineBlock.GraveDestination;
+            return result;
+        }
+        private bool GraveEngineBlocked()
+        {
+            return (CurrentEngineBlocks() & (EngineBlock.GraveDestination|EngineBlock.GraveEffects))!=0;
+        }
+        private bool GraveDestinationBlocked()
+        {
+            return (CurrentEngineBlocks() & EngineBlock.GraveDestination)!=0;
+        }
+        private bool CriticalBlocker(ClientCard c)
+        {
+            return c!=null && c.Controller==1 && ReadEngineBlock(c)!=EngineBlock.None;
+        }
+        private bool HasCriticalBlocker()
+        {
+            return Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(CriticalBlocker);
+        }
+        private bool CanRemoveCriticalWith(int source,EffectUse use,bool target)
+        {
+            return Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c=>CriticalBlocker(c) &&
+                !PendingRemoval(c) && !PendingNegation(c) && CanApplyEffect(c,CardType.Monster,source,use,target) &&
+                (use!=EffectUse.Destroy || source!=CardId.ShaddollSquamata || c.IsMonster()));
+        }
+        private bool FusionAnswersBlocker(int owner,int id,IList<ClientCard> group)
+        {
+            var blockers=Enemy.GetMonsters().Concat(Enemy.GetSpells()).Where(CriticalBlocker).ToList();
+            if(blockers.Count==0) return false;
+            if(id==CardId.ElShaddollApkallone && !EffectUsed(CardId.ElShaddollApkallone+1) &&
+                blockers.Any(c=>!PendingNegation(c) && CanApplyEffect(c,CardType.Monster,id,EffectUse.Negate,true))) return true;
+            if(owner==CardId.ShaddollSchism)
+            {
+                var f=NamedCard.Get(id);
+                if(f!=null && !GraveDestinationBlocked() &&
+                    blockers.Any(c=>c.IsMonster() && CanCreditSchismRemoval(c) && (c.Attribute&f.Attribute)!=0)) return true;
+            }
+            if(id==CardId.ElShaddollConstruct && Duel.Player==0 && Duel.Phase==DuelPhase.Main1 &&
+                blockers.Any(c=>c.IsMonster() && c.IsSpecialSummoned &&
+                    CanApplyEffect(c,CardType.Monster,id,EffectUse.Destroy,false))) return true;
+            if(id==CardId.ReeshaddollWendikuruhu && !EffectUsed(id) &&
+                blockers.Any(c=>c.IsMonster() && CanFlipEnemy(c)) &&
+                Bot.GetMonsters().Any(c=>c.IsFacedown() && c.HasType(CardType.Flip) && !group.Contains(c))) return true;
+            return false;
+        }
         private bool ControlRouteWindow()
         {
             return Duel.Player == 0 && IsMainPhase() && !FunctionalWinda() &&
+                (CurrentEngineBlocks() & (EngineBlock.GraveDestination|EngineBlock.GraveEffects|EngineBlock.Search|EngineBlock.Summon|EngineBlock.MonsterEffects))==0 &&
                 !WindaBlocksFurtherSummon() && !ShouldStopSpecialSummoning(CardLocation.Extra) &&
                 !LiveMonster(CardId.ReeshaddollWendikuruhu) && !EffectUsed(CardId.ReeshaddollWendi) &&
                 Bot.HasInExtra(CardId.ReeshaddollWendikuruhu) &&
@@ -649,6 +757,8 @@ namespace WindBot.Game.AI.Decks
         }
         private RoutePlan EvaluateRoute()
         {
+            if(HasCriticalBlocker())
+                return MakeRoute(RouteGoal.RemoveBlocker,"remove active engine blocker before development");
             if (Duel.Player!=0 || !IsMainPhase() || HasSafeLethalOnBoard())
                 return MakeRoute(RouteGoal.Hold,"preserve resources");
             if (HasActiveControlShell())
@@ -1245,7 +1355,9 @@ namespace WindBot.Game.AI.Decks
 
             if (PromptIs(CardId.TohushaddollGrysta) && hint == HintMsg.Target && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.HasType(CardType.Flip)))
             {
-                IList<ClientCard> selected = SelectByScore(cards, min, max, FlipCopyScore);
+                var preferred=cards.Where(c=>CopyAnswersBlocker(c.Id) && CopyEffectValue(c.Id)>0).ToList();
+                IList<ClientCard> selected = preferred.Count>=Math.Max(1,min) ? FillSelection(preferred,cards,min,max) :
+                    SelectByScore(cards, min, max, FlipCopyScore);
                 if (selected.Count > 0) { _grystaCopyId = selected[0].Id; TraceDecision("COPY", _grystaCopyId.ToString()); }
                 return selected;
             }
@@ -1441,8 +1553,11 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location == CardLocation.Grave)
                 return CanUseSpiritOrderedTrigger(Card) && HasRecoverableShaddollCard();
-            if (Card.Location != CardLocation.MonsterZone || Card.IsDisabled() ||
-                !Bot.GetMonsters().Any(c=>FlipUpControlScore(c)>0)) return false;
+            if (Card.Location != CardLocation.MonsterZone || Card.IsDisabled() || EffectUsed(CardId.ReeshaddollWendikuruhu)) return false;
+            bool selfThreat=EnemyThreatens(Card) || DefaultOnBecomeTarget();
+            bool usefulFlip=Bot.GetMonsters().Any(c=>c.IsFacedown() && c.HasType(CardType.Flip) &&
+                (FlipUpControlScore(c)>0 || (selfThreat && c.IsCode(CardId.TohushaddollGrysta) && HasCopyFuel())));
+            if(!usefulFlip) return false;
             if (Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer == 0) return false;
             bool enemyWindow = Enemy.GetMonsters().Any(IsWorthWendikuruhuInterruption);
             bool ownReset = Bot.GetMonsters().Any(c => FlipDownControlScore(c) > 0);
@@ -1453,6 +1568,12 @@ namespace WindBot.Game.AI.Decks
             bool lateWindow = Duel.Phase == DuelPhase.End;
             bool threatened = DefaultOnBecomeTarget() || Bot.GetMonsters().Any(c=>EnemyThreatens(c) &&
                 (c.IsFacedown() || c.IsCode(CardId.ElShaddollWinda,CardId.ReeshaddollWendikuruhu,CardId.TohushaddollGrysta)));
+            if(selfThreat && usefulFlip)
+            {
+                if(!MarkUsed(CardId.ReeshaddollWendikuruhu)) return false;
+                TraceDecision("CONTROL","Wendikuruhu: resolve useful flip before targeted interruption");
+                return true;
+            }
             if(!threatened && CurrentOpponentChainIsCovered()) return false;
             if(!threatened && (Duel.Phase==DuelPhase.Draw || Duel.Phase==DuelPhase.Standby)) return false;
             // Use the repeatable loop on either turn. Preserve reactive flip fuel
@@ -1479,11 +1600,15 @@ namespace WindBot.Game.AI.Decks
                 (card.Attack>=Bot.LifePoints || Bot.GetMonsters().Any(c=>c.IsFaceup() &&
                     (c.IsCode(CardId.ElShaddollWinda,CardId.ReeshaddollWendikuruhu,CardId.TohushaddollGrysta) ||
                      ControlEngineValue(c)>=140) && card.Attack>=c.GetDefensePower()))) return true;
-            if (_answeredOpponentBodies.Contains(card) || PendingNegation(card) || card.IsDisabled()) return false;
-            return IsExtraDeckMonster(card) || OpponentThreatScore(card) >= 750 ||
-                (card.IsSpecialSummoned && OpponentThreatScore(card) >= 500) ||
-                (GetOpponentCapabilities(card) & (OpponentCapability.Floodgate |
-                    OpponentCapability.QuickInteraction)) != 0;
+            if (PendingNegation(card) || card.IsDisabled()) return false;
+            if(CriticalBlocker(card)) return true;
+            // Turning a monster face-down does not negate an already activated
+            // summon trigger, nor prevent its use as ordinary Fusion material.
+            if(Duel.CurrentChainInfo.Any(l=>l.ActivatePlayer==1 && l.RelatedCard==card) &&
+                (GetOpponentCapabilities(card)&OpponentCapability.QuickInteraction)==0) return false;
+            if(_answeredOpponentBodies.Contains(card)) return false;
+            return (GetOpponentCapabilities(card)&(OpponentCapability.Floodgate|OpponentCapability.QuickInteraction))!=0 ||
+                (Duel.Player==1 && IsExtraDeckMonster(card));
         }
 
         private bool SafeSchismMaterial(ClientCard c)
@@ -1521,6 +1646,12 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherCardIsNegated(Card) || !IsMainPhase() ||
                 HasSafeLethalOnBoard() ||
                 (FunctionalWinda() && _specialSummonsThisTurn >= 1)) return false;
+            if(Duel.Player==1 && !DefaultOnBecomeTarget() &&
+                Duel.CurrentChainInfo.Any(l=>l.ActivatePlayer==1 && l.IsActivateCode(CardId.MaxxC,CardId.MulcharmyFuwalos,CardId.MulcharmyPurulia)))
+            { TraceDecision("HOLD","Schism: wait for draw-tax chain to resolve"); return false; }
+            if(Duel.Player==1 && ShouldStopSpecialSummoning(CardLocation.Extra) &&
+                !DefaultOnBecomeTarget() && !HasCriticalBlocker() && Enemy.GetMonsterCount()==0)
+            { TraceDecision("HOLD","Schism: no immediate threat under draw tax"); return false; }
             if (Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer == 0 && !DefaultOnBecomeTarget())
                 return false;
             if (Card.IsFacedown() && Duel.Player != 1) return false;
@@ -1610,6 +1741,16 @@ namespace WindBot.Game.AI.Decks
         private bool PreserveControlBeforeFusion(int owner, FusionPlan plan, bool trace = true)
         {
             if (plan == null) return false;
+            if(plan.Materials.Any(c=>c.Location==CardLocation.MonsterZone &&
+                c.IsCode(CardId.ReeshaddollWendikuruhu) && !c.IsDisabled() &&
+                Bot.GetMonsters().Any(m=>m.IsFacedown() && m.HasType(CardType.Flip))) &&
+                Duel.CurrentChainInfo.Any(l=>l.ActivatePlayer==1 &&
+                    l.IsActivateCode(10045474,97268402) && l.Targets.Any(t=>plan.Materials.Contains(t))) &&
+                !FusionAnswersBlocker(owner,plan.Target,plan.Materials))
+            {
+                if(trace) TraceDecision("HOLD","fusion: temporary negate is not removal of recurring engine");
+                return false;
+            }
             if (!HasActiveControlShell()) return true;
             bool losesFuel = plan.Materials.Any(c=>c.Location==CardLocation.MonsterZone && !EnemyThreatens(c) &&
                 (ControlEngineValue(c)>=140 || IsUsefulFacedownFlip(c)));
@@ -1760,6 +1901,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (DefaultCheckWhetherCardIsNegated(Card) || HasSafeLethalOnBoard())
                 return false;
+            if(GraveEngineBlocked()) { TraceDecision("HOLD","Void: preserve discard until grave engine restored"); return false; }
             ControlStep step=NextControlAction();
             if(step!=null && step.Action!=ControlAction.VoidSearch) return false;
             _goapVoidStep=null;
@@ -1794,6 +1936,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool LevPrimaryActivate()
         {
+            if(GraveEngineBlocked()) { TraceDecision("HOLD","Lev: Extra Deck dump cannot produce GY value"); return false; }
             if (ReserveArmageddonStarter()) return false;
             if (DefaultCheckWhetherCardIsNegated(Card) || HasSafeLethalOnBoard())
                 return false;
@@ -1912,7 +2055,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location == CardLocation.Hand)
             {
-                if (FunctionalWinda() || ShouldStopSpecialSummoning(CardLocation.Hand) ||
+                if (GraveEngineBlocked() || FunctionalWinda() || ShouldStopSpecialSummoning(CardLocation.Hand) ||
                     HasSafeLethalOnBoard() || Bot.GetMonsterCount() >= 5 ||
                     Bot.Deck.Count < 3 ||
                     !Bot.Hand.Any(c => c != Card && IsShaddollMonster(c)))
@@ -1935,6 +2078,7 @@ namespace WindBot.Game.AI.Decks
             if(HasActiveControlShell() && Bot.GetMonsterCount()>=4 && Bot.HasInSpellZone(CardId.ShaddollSchism) &&
                 !(Bot.HasInDeck(CardId.ShaddollDragon) && !EffectUsed(CardId.ShaddollDragon) && HasUrgentPersistentSpellTrapEngine()))
             { TraceDecision("HOLD","Knight: reserve space for Schism"); return false; }
+            if(GraveEngineBlocked()) return false;
             if (!Bot.HasInDeck(CardId.ShaddollSquamata) && !HasShaddollSendTarget()) return false;
             _normalSpent = true;
             TraceDecision("SUMMON", "Armageddon; evaluate next action after resolution");
@@ -1943,7 +2087,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool ArmageddonKnightActivate()
         {
-            return Card.Location == CardLocation.MonsterZone && HasShaddollSendTarget();
+            return Card.Location == CardLocation.MonsterZone && !GraveEngineBlocked() && HasShaddollSendTarget();
         }
 
         private bool SquamataActivate()
@@ -1954,7 +2098,7 @@ namespace WindBot.Game.AI.Decks
                 _queuedTargetOwner = CardId.ShaddollSquamata;
                 return true;
             }
-            return CanUseSpiritOrderedTrigger(Card) &&
+            return !GraveEngineBlocked() && CanUseSpiritOrderedTrigger(Card) &&
                 HasShaddollSendTarget() && MarkUsed(CardId.ShaddollSquamata);
         }
 
@@ -2004,7 +2148,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.MonsterZone)
             {
                 ClientCard copy = Bot.Graveyard.Where(c=>IsShaddollMonster(c) && c.HasType(CardType.Flip) && !c.IsCode(CardId.TohushaddollGrysta) && CopyEffectValue(c.Id)>0)
-                    .OrderByDescending(FlipCopyScore).FirstOrDefault();
+                    .OrderByDescending(c=>CopyAnswersBlocker(c.Id)).ThenByDescending(FlipCopyScore).FirstOrDefault();
                 if (copy == null || !MarkUsed(CardId.TohushaddollGrysta)) return false;
                 _grystaCopyId = copy.Id;
                 AI.SelectCard(copy);
@@ -2023,7 +2167,10 @@ namespace WindBot.Game.AI.Decks
         private bool ConstructActivate()
         {
             if (Card.Location == CardLocation.MonsterZone)
+            {
+                if(GraveEngineBlocked()) { TraceDecision("HOLD","Construct: grave outcome blocked"); return false; }
                 return HasShaddollSendTarget();
+            }
             return CanUseSpiritOrderedTrigger(Card) && HasRecoverableSpellTrap();
         }
 
@@ -2086,7 +2233,7 @@ namespace WindBot.Game.AI.Decks
         private bool GranguignolActivate()
         {
             if (Card.Location == CardLocation.MonsterZone)
-                return Bot.ExtraDeck.Any(c => c.Level >= 6 && c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
+                return !GraveEngineBlocked() && Bot.ExtraDeck.Any(c => c.Level >= 6 && c.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
             return false; // No Dogmatika or Despia summon target exists in the supplied deck.
         }
 
@@ -2207,7 +2354,7 @@ namespace WindBot.Game.AI.Decks
         }
         private int MaterialValue(ClientCard c, int owner, int target, RoutePlan route)
         {
-            bool banish = owner == CardId.ShaddollSchism || owner == CardId.TohushaddollGrysta;
+            bool banish = owner == CardId.ShaddollSchism || owner == CardId.TohushaddollGrysta || GraveDestinationBlocked();
             int score = c.Location == CardLocation.Grave ? 55 : c.Location == CardLocation.Deck ? 85 : -45;
             if (c.Location == CardLocation.Deck && !IsShaddollMonster(c)) score -= IsHandTrap(c) ? 95 : 60;
             if (c.Location == CardLocation.Deck && IsShaddollMonster(c) && EffectUsed(c.Id)) score -= 60;
@@ -2314,6 +2461,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (!LegalMaterialGroup(id, group) || !FusionGroupAllowedByEffect(owner,group)) return;
             if (owner == CardId.ShaddollSchism && !SchismGroupAllowed(id,group)) return;
+            if(HasCriticalBlocker() && !FusionAnswersBlocker(owner,id,group) &&
+                (CurrentEngineBlocks()&(EngineBlock.GraveDestination|EngineBlock.GraveEffects|EngineBlock.MonsterEffects))!=0)
+                return;
             int score = targetValue + group.Sum(c => MaterialValue(c, owner, id, route));
             if (owner == CardId.ShaddollSchism && OpensDirectFinish(id,group)) score += 1100;
             if (id == CardId.ElShaddollWinda && FunctionalWinda() && owner != CardId.ShaddollSchism) score -= 150;
@@ -2321,7 +2471,9 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.ElShaddollMeshachrer && owner != CardId.TohushaddollGrysta && !LiveLev()) score -= 45;
             score += ControlFusionGroupValue(owner,id,group);
             if (id == CardId.ElShaddollShekhinaga && !Bot.Hand.Any(c=>IsShaddollCard(c) && !group.Contains(c))) score -= 160;
-            if (best != null && score <= best.Score) return;
+            bool clears=FusionAnswersBlocker(owner,id,group);
+            bool bestClears=best!=null && FusionAnswersBlocker(owner,best.Target,best.Materials);
+            if (best != null && (bestClears && !clears || bestClears==clears && score <= best.Score)) return;
             FusionPlan candidate = new FusionPlan { Target = id, Score = score, Materials = group };
             if (screen && (owner == CardId.ElShaddollFusion || owner == CardId.DracotailFaimena || owner == CardId.BlazingCartesia || owner == CardId.ShaddollFusion) &&
                 !PreserveControlBeforeFusion(owner,candidate,false)) return;
@@ -2329,7 +2481,7 @@ namespace WindBot.Game.AI.Decks
         }
         private int ControlFusionGroupValue(int owner, int id, IList<ClientCard> group)
         {
-            bool banish = owner == CardId.ShaddollSchism || owner == CardId.TohushaddollGrysta;
+            bool banish = owner == CardId.ShaddollSchism || owner == CardId.TohushaddollGrysta || GraveDestinationBlocked();
             int value = 0;
             if (id == CardId.ReeshaddollWendikuruhu && !LiveMonster(id))
             {
@@ -2471,7 +2623,8 @@ namespace WindBot.Game.AI.Decks
             if (negate) score = ApkalloneNegateScore;
             else if (schism) score = SchismRemovalScore;
             else score = c => CanApplyEffect(c, CardType.Monster, owner, use, true) ? RemovalScore(c) : -10000;
-            List<ClientCard> ranked = cards.OrderByDescending(score).ToList();
+            List<ClientCard> ranked = cards.OrderByDescending(c=>CriticalBlocker(c) && score(c)>=0)
+                .ThenByDescending(score).ToList();
             if (cancelable && ranked.All(c=>score(c)<0)) return new List<ClientCard>();
             IList<ClientCard> chosen=FillSelection(ranked,cards,min,max);
             foreach(ClientCard c in chosen) { if (score(c)<0) continue; if(negate) _pendingNegation.Add(c); else _pendingRemoval.Add(c); }
@@ -2481,7 +2634,8 @@ namespace WindBot.Game.AI.Decks
         private IList<ClientCard> SelectEnemyThreat(IList<ClientCard> cards, int min, int max)
         {
             List<ClientCard> ordered = cards
-                .OrderByDescending(RemovalScore)
+                .OrderByDescending(c=>CriticalBlocker(c) && RemovalScore(c)>=0)
+                .ThenByDescending(RemovalScore)
                 .ToList();
             return FillSelection(ordered, cards, min, max);
         }
@@ -3237,7 +3391,7 @@ namespace WindBot.Game.AI.Decks
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker,IList<ClientCard> defenders)
         {
             // No direct attack from a Schism-created monster; engine flag remains authoritative.
-            foreach(ClientCard defender in defenders.OrderByDescending(c=>c.IsFaceup() ? OpponentThreatScore(c) : 0))
+            foreach(ClientCard defender in defenders.OrderByDescending(CriticalBlocker).ThenByDescending(c=>c.IsFaceup() ? OpponentThreatScore(c) : 0))
             {
                 attacker.RealPower=attacker.GetAttackPower(); defender.RealPower=defender.GetDefensePower();
                 if (!OnPreBattleBetween(attacker,defender)) continue;
@@ -3333,7 +3487,7 @@ namespace WindBot.Game.AI.Decks
             if (text.Contains("cannot be destroyed") || text.Contains("unaffected by") ||
                 text.Contains("cannot target") || text.Contains("cannot be targeted"))
                 capability |= OpponentCapability.Protection;
-            if (card.IsFloodgate() || text.Contains("your opponent cannot special summon") ||
+            if (ReadEngineBlock(card)!=EngineBlock.None || card.IsFloodgate() || text.Contains("your opponent cannot special summon") ||
                 text.Contains("neither player can special summon") ||
                 text.Contains("your opponent can only special summon") ||
                 text.Contains("neither player can activate"))
@@ -3380,7 +3534,7 @@ namespace WindBot.Game.AI.Decks
         private bool HasUrgentPersistentSpellTrapEngine()
         {
             return Enemy.GetSpells().Any(c =>
-                IsPersistentOpponentThreat(c) && OpponentThreatScore(c) >= 800);
+                IsPersistentOpponentThreat(c) && (CriticalBlocker(c) || OpponentThreatScore(c) >= 800));
         }
 
         private bool IsSpiritOrderableGraveTrigger(ClientCard card)
