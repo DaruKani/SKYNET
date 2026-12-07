@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v36-dev (legal Fallen modes and conditional battle routes; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v37-dev (Hayate mill and attack-first lethal routes; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -1387,6 +1387,10 @@ namespace WindBot.Game.AI.Decks
             public int CompareTo(RouteGoal other)
             {
                 if(other==null)return 1;
+                // When both paths can end this duel with equal certainty,
+                // do not spend additional Main1 actions to inflate resources.
+                if(Lethal==other.Lethal&&Safe==other.Safe&&PotentialLethal==other.PotentialLethal&&PotentialLethal>0&&Steps!=other.Steps)
+                    return Steps.CompareTo(other.Steps);
                 int[] a={Lethal,Safe,PotentialLethal,GoalTier,BoardClear,Control,RuleClear,Counters,Recurring,Robust,Recovery,Defense,Engine,FreeZone,Pressure,DrawCost,Access,Resources,Damage,Steps};
                 int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.GoalTier,other.BoardClear,other.Control,other.RuleClear,other.Counters,other.Recurring,other.Robust,other.Recovery,other.Defense,other.Engine,other.FreeZone,other.Pressure,other.DrawCost,other.Access,other.Resources,other.Damage,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
@@ -1798,12 +1802,14 @@ namespace WindBot.Game.AI.Decks
             var finish=new FinishState {LP=n.LP,Spells=n.Spells,
                 Links=N(n.H,CardId.Linkage)+N(n.L,CardId.Linkage),
                 GraveLinks=N(n.G,CardId.Linkage),DeckLinks=N(n.D,CardId.Linkage),
+                DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>N(n.D,id)),
+                DeckMillRaye=N(n.D,CardId.Raye),DeckMillRoze=N(n.D,CardId.Roze),
                 Fuel=n.B.Where(x=>x.Key!=CardId.Linkage).Sum(x=>x.Value),
                 Tag=n.Tag,Split=n.Split,RayeGY=N(n.G,CardId.Raye)>0,
                 RozeGY=N(n.G,CardId.Roze)>0,ZeroGY=N(n.G,CardId.Zero)>0,
                 RayeAccess=N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0,
                 RozeAccess=N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0,
-                RozeHand=!rozeHandSpent&&N(n.H,CardId.Roze)>0};
+                RozeHand=!n.RozeHandUsed&&N(n.H,CardId.Roze)>0};
             foreach(int id in FinishIds)if(RouteReady(n,id))finish.Mask|=FinishBit(id);
             foreach(int id in n.Bodies)
             {
@@ -1812,7 +1818,9 @@ namespace WindBot.Game.AI.Decks
                 int atk=(id==CardId.Zero?2000:1500)+N(n.BodyBonus,id);
                 var existing=Bot.GetMonsters().FirstOrDefault(c=>c.Id==id);
                 if(existing!=null)atk=Math.Min(atk,Math.Max(0,existing.Attack-(id==CardId.Kagari?Spells*100:0)));
-                finish.Bodies.Add(new FinishBody{Id=id,Atk=atk,Main=RouteMainBody(id),Kagari=id==CardId.Kagari});
+                finish.Bodies.Add(new FinishBody{Id=id,Atk=atk,Main=RouteMainBody(id),Kagari=id==CardId.Kagari,
+                    Attacked=existing!=null&&(existing.Attacked||!existing.IsAttack()||crownProtected.Contains(existing)),
+                    Disabled=existing!=null&&(existing.IsDisabled()||crownProtected.Contains(existing))});
             }
             var plan=FinishChoose(finish,8);
             return plan.Damage;
@@ -2547,6 +2555,7 @@ namespace WindBot.Game.AI.Decks
         {
             public List<FinishBody> Bodies = new List<FinishBody>();
             public int LP, Spells, Links, GraveLinks, DeckLinks, Fuel, Mask;
+            public int DeckMillSpells,DeckMillRaye,DeckMillRoze;
             public bool Tag, Split, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess, RozeHand;
             public FinishState Copy()
             {
@@ -2575,6 +2584,8 @@ namespace WindBot.Game.AI.Decks
                     Bot.GetSpells().Count(c => c.IsCode(CardId.Linkage) && !setThisTurn.Contains(c)),
                 GraveLinks = Bot.Graveyard.Count(c => c.IsCode(CardId.Linkage)),
                 DeckLinks = Bot.GetCardCountInDeck(CardId.Linkage),
+                DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>Bot.GetCardCountInDeck(id)),
+                DeckMillRaye=Bot.GetCardCountInDeck(CardId.Raye),DeckMillRoze=Bot.GetCardCountInDeck(CardId.Roze),
                 Fuel = Bot.GetSpells().Count(c => !c.IsCode(CardId.Linkage)),
                 Tag = !rayeTagSpent, Split = !zeroSpent,
                 RayeGY = Bot.HasInGraveyard(CardId.Raye), RozeGY = Bot.HasInGraveyard(CardId.Roze),
@@ -2631,7 +2642,7 @@ namespace WindBot.Game.AI.Decks
         private string FinishKey(FinishState n, int depth)
         {
             return depth + ":" + n.LP + ":" + n.Spells + ":" + n.Links + ":" + n.GraveLinks +
-                ":" + n.DeckLinks + ":" + n.Fuel + ":" + n.Mask + ":" +
+                ":" + n.DeckLinks + ":" + n.DeckMillSpells + ":" + n.DeckMillRaye + ":" + n.DeckMillRoze + ":" + n.Fuel + ":" + n.Mask + ":" +
                 (n.Tag ? 1 : 0) + (n.Split ? 1 : 0) + (n.RayeGY ? 1 : 0) +
                 (n.RozeGY ? 1 : 0) + (n.ZeroGY ? 1 : 0) + (n.RayeAccess ? 1 : 0) +
                 (n.RozeAccess ? 1 : 0) + (n.RozeHand ? 1 : 0) + ":" +
@@ -2669,7 +2680,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     var q = n.Copy(); int d = FinishAttack(n, b);
                     q.Bodies[i].Attacked = true; q.LP -= d;
-                    var a = FinishWrap(FinishChoose(q, depth - 1), "attack", b.Id, d, false);
+                    var continuation=b.Id==CardId.Hayate&&!b.Disabled?FinishAfterHayate(q,depth-1):FinishChoose(q,depth-1);
+                    var a = FinishWrap(continuation, "attack", b.Id, d, false);
                     if (BetterFinish(a, best, n.LP)) best = a;
                 }
                 if (b.Id == CardId.Raye && !b.Disabled && n.Tag && b.Attacked && !n.Bodies.Any(c => !c.Main))
@@ -2711,6 +2723,49 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             return best;
+        }
+        // c8491308 EVENT_BATTLED: optional mill resolves after the attack.
+        // Branch on known Deck cards; no invented draw or extra summon.
+        private bool FinishMill(FinishState n,int id)
+        {
+            if(id==CardId.Linkage && n.DeckLinks>0)
+            {n.DeckLinks--;n.GraveLinks++;n.Spells++;return true;}
+            if(id==CardId.Raye && n.DeckMillRaye>0)
+            {n.DeckMillRaye--;n.RayeGY=n.RayeAccess=true;return true;}
+            if(id==CardId.Roze && n.DeckMillRoze>0)
+            {n.DeckMillRoze--;n.RozeGY=n.RozeAccess=true;return true;}
+            if(id!=CardId.Linkage && RouteSkySpell(id) && n.DeckMillSpells>0)
+            {n.DeckMillSpells--;n.Spells++;return true;}
+            return false;
+        }
+        private FinishPlan FinishAfterHayate(FinishState n,int depth)
+        {
+            var best=FinishChoose(n,depth);
+            if(depth<=0||n.LP<=0)return best;
+            // All non-Linkage Sky spells are equivalent for this battle-only
+            // projection: one additional spell for Kagari.
+            foreach(int id in new[]{CardId.Linkage,CardId.Engage,CardId.Raye,CardId.Roze})
+            {
+                var q=n.Copy();if(!FinishMill(q,id))continue;
+                var route=FinishWrap(FinishChoose(q,depth-1),"mill",id,0,false);
+                if(BetterFinish(route,best,n.LP))best=route;
+            }
+            return best;
+        }
+        private ClientCard BattleMillChoice(IList<ClientCard> cards)
+        {
+            if(!Own||!Battle)return null;
+            var state=FinishSnapshot();if(state==null)return null;
+            var baseline=FinishChoose(state,12);FinishPlan best=baseline;
+            ClientCard chosen=null;
+            foreach(var c in cards.Where(c=>c.Controller==0&&c.Location==CardLocation.Deck))
+            {
+                var q=state.Copy();if(!FinishMill(q,c.Id))continue;
+                var plan=FinishChoose(q,12);
+                if(BetterFinish(plan,best,state.LP)){best=plan;chosen=c;}
+            }
+            if(chosen!=null)Audit("Hayate battle mill="+chosen.Id+" projected remaining damage="+best.Damage+" LP="+state.LP);
+            return chosen;
         }
         private FinishPlan FinishAfterRoze(FinishState n, int depth)
         {
@@ -2759,7 +2814,8 @@ namespace WindBot.Game.AI.Decks
                 var q = n.Copy(); q.Bodies[i].Attacked = true;
                 int damage = blocker.IsAttack() ? attack - Power(blocker) : 0;
                 q.LP -= damage;
-                var route = FinishWrap(FinishChoose(q, 12), "clear-attack", b.Id, damage, false);
+                var continuation=b.Id==CardId.Hayate&&!b.Disabled?FinishAfterHayate(q,12):FinishChoose(q,12);
+                var route = FinishWrap(continuation, "clear-attack", b.Id, damage, false);
                 if (best == null || BetterFinish(route, best, n.LP)) best = route;
             }
             return best;
@@ -4633,6 +4689,11 @@ namespace WindBot.Game.AI.Decks
                     return Pick(cards, cards.OrderBy(c => order.Contains(c.Id) ? order.IndexOf(c.Id) : int.MaxValue)
                         .ThenBy(c => c.Location == CardLocation.Deck ? 0 : 1), min, max);
                 return ById(cards, order, min, max);
+            }
+            if(id==CardId.Hayate && hint==HintMsg.ToGrave)
+            {
+                var mill=BattleMillChoice(cards);
+                if(mill!=null)return Pick(cards,new[]{mill},min,max);
             }
             if ((id == CardId.Hayate || id == CardId.Camellia) && hint == HintMsg.ToGrave && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck))
             {
