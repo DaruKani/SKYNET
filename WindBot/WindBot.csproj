@@ -195,6 +195,13 @@
     <None Include="Dialogs\*.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- Keep the generated and reviewed card KB beside the executable. -->
+    <None Include="Knowledge\cards.generated.json" Condition="Exists('Knowledge\cards.generated.json')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="Knowledge\cards.json" Condition="Exists('Knowledge\cards.json')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
   <ItemGroup>
     <Content Include="WindBot.ico" />
