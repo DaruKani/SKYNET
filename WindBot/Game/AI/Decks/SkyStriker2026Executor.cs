@@ -523,6 +523,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<string> observedChainOffers=new HashSet<string>();
         private RouteGoal routeHoldScore;
         private List<RouteEnemy> routeEnemies;
+        private List<ControlThreat> routeControlThreats;
         private sealed class RouteEnemy
         {
             public ClientCard Card;
@@ -761,6 +762,7 @@ namespace WindBot.Game.AI.Decks
                 if(KnownCounterTrap(c)){e.Counter=true;e.TrapCounter=true;e.Value=98;}
                 routeEnemies.Add(e);
             }
+            CaptureControlThreats();
             // An uncommon own redirect source is not modeled as removable.
             if (Bot.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(30241314,81674782))) return null;
             var n = new RouteState { Normal = !normalUsed, Split = !zeroSpent, Tag = !rayeTagSpent,
@@ -789,7 +791,7 @@ namespace WindBot.Game.AI.Decks
                 }
                 else n.Bodies.Add(c.Id);
             }
-            foreach(int id in RouteSearches.Concat(new[]{CardId.Rota}).Distinct())
+            foreach(int id in RouteSearches.Concat(new[]{CardId.Rota,CardId.AshBlossom,CardId.GhostBelle,CardId.MaxxC,CardId.DrollLockBird,CardId.Crossout,CardId.Fallen,CardId.Vision,CardId.Droplet,CardId.Crown,CardId.Talent,CardId.PotOfDesires,CardId.Upstart}).Distinct())
                 Change(n.D,id,Bot.GetCardCountInDeck(id));
             for(int i=0;i<RouteLinks.Length;i++) if(summonedLinks.Contains(RouteLinks[i])) n.Mask |= 1<<i;
             for(int i=0;i<routeEnemies.Count;i++)
@@ -1233,9 +1235,8 @@ namespace WindBot.Game.AI.Decks
                 RouteHas(n,CardId.HornetDrones) || RouteHas(n,CardId.Linkage) &&
                 (body || n.B.Any(p=>p.Key!=CardId.Linkage)));
             int remaining=routeEnemies.Where((e,i)=>RouteLive(n,i)||n.Bodies.Contains(-i-1)).Count();
-            bool control=open && f.Recovery>0 && (f.Responses>0 || body && n.Split && n.Bodies.Contains(CardId.Zero));
-            int enemyEngines=recurring+n.EnemyRecursion;
-            bool durableControl=control && f.Responses+(n.Split&&n.Bodies.Contains(CardId.Zero)?1:0)>=Math.Max(1,Math.Min(3,enemyEngines));
+            bool control=f.Recovery>0 && f.Interruptions>0;
+            bool durableControl=control && f.UnansweredKnown==0 && f.CanSurviveVisible;
             return new RouteGoal {
                 GoalTier=f.CanSurviveVisible?(remaining==0&&durableControl?3:durableControl?2:1):0,
                 BoardClear=-remaining,Control=durableControl?1:0,
@@ -1245,14 +1246,14 @@ namespace WindBot.Game.AI.Decks
                 Engine=body && open?2:starter || access || n.Bodies.Any(RouteMainBody)?1:0,
                 Counters=-counters,Recurring=-recurring,
                 Recovery=f.RecoveryWithoutBoard,Robust=f.CanSurviveNoBackrow?1:0,
-                Defense=f.Responses,Access=f.Recovery,
+                Defense=f.Interruptions,Access=f.Recovery,
                 Resources=n.H.Values.Sum()+n.B.Values.Sum()+n.Bodies.Count+n.DrawCredit,
                 Damage=-n.LP,Steps=-n.Steps
             };
         }
         private sealed class TurnForecast
         {
-            public int CurrentPressure, EndPhasePressure, Responses, Recovery, RecoveryWithoutBoard;
+            public int CurrentPressure, EndPhasePressure, Responses, Recovery, RecoveryWithoutBoard, Interruptions, UnansweredKnown;
             public bool CanSurviveVisible, CanSurviveNoBackrow;
         }
         private int CountRecovery(RouteState n,bool intact)
@@ -1273,6 +1274,73 @@ namespace WindBot.Game.AI.Decks
                 RouteSearches.Any(id=>RouteSkySpell(id)&&N(n.D,id)>0&&N(n.G,id)==0))recovery++;
             if(intact && n.Bodies.Any(id=>!RouteMainBody(id)) && n.RayeGY)recovery++;
             return recovery;
+        }
+        private sealed class ControlThreat
+        {
+            public int Index, Id, Attack;
+            public bool MonsterField, Deck, Grave, Persistent, Unknown;
+        }
+        private void CaptureControlThreats()
+        {
+            // Public, possible effects only. Do not read unrevealed hand or deck.
+            routeControlThreats=new List<ControlThreat>();
+            var seen=new HashSet<string>();
+            foreach(var card in routeEnemies.Select(e=>e.Card).Where(PublicLuaCard)
+                .Concat(Enemy.Graveyard.Where(PublicLuaCard)))
+            {
+                int index=routeEnemies.FindIndex(e=>e.Card==card);
+                var profile=Profile(card.Id);
+                foreach(var effect in profile.Effects)
+                {
+                    if(!LuaRange(effect,card)||LuaCondition(effect,card)==0||
+                        !effect.Type.Contains("EFFECT_TYPE_ACTIVATE")&&!effect.Type.Contains("EFFECT_TYPE_TRIGGER")&&
+                        !effect.Type.Contains("EFFECT_TYPE_IGNITION")&&!effect.Type.Contains("EFFECT_TYPE_QUICK"))continue;
+                    if((effect.Kind&(LuaKind.Engine|LuaKind.Remove|LuaKind.Negate|LuaKind.Rule|LuaKind.Recur))==0)continue;
+                    string key=card.Id+":"+effect.Description+":"+effect.Code+":"+card.Location;
+                    if(!seen.Add(key))continue;
+                    string operation=effect.Target+" "+effect.Operation;
+                    routeControlThreats.Add(new ControlThreat{Index=index,Id=card.Id,Attack=card.Attack,
+                        MonsterField=card.Location==CardLocation.MonsterZone&&card.IsMonster(),
+                        Deck=operation.Contains("LOCATION_DECK")||operation.Contains("Duel.Draw"),
+                        Grave=operation.Contains("LOCATION_GRAVE")&&(operation.Contains("Duel.SpecialSummon")||
+                            operation.Contains("Duel.SendtoHand")||operation.Contains("Duel.Remove")||operation.Contains("Duel.SendtoDeck")),
+                        Persistent=card.Location==CardLocation.SpellZone&&PersistentSpellTrap(card),
+                        Unknown=!profile.VersionVerified});
+                }
+            }
+        }
+        private bool CanAnswerControlThreat(int answer,ControlThreat threat,RouteState n)
+        {
+            if(answer==CardId.AshBlossom)return threat.Deck;
+            if(answer==CardId.GhostBelle)return threat.Grave;
+            if(answer==CardId.Crossout)return N(n.D,threat.Id)>0;
+            if(answer==CardId.Amatsu)return threat.MonsterField&&threat.Attack>=2000;
+            if(answer==CardId.WidowAnchor||answer==CardId.Crown||answer==CardId.Droplet)
+                return threat.MonsterField && (threat.Index<0||routeEnemies[threat.Index].NegateSpell);
+            if(answer==CardId.Fallen||answer==CardId.Lemnisgate)
+                return threat.Persistent&&(threat.Index<0||(answer==CardId.Fallen?
+                    routeEnemies[threat.Index].DestroySpell:routeEnemies[threat.Index].BounceSpell));
+            return false;
+        }
+        private int UnansweredControlThreats(RouteState n,List<int> responses)
+        {
+            if(routeControlThreats==null)return 0;
+            var threats=routeControlThreats.Where(t=>t.Index<0||RouteLive(n,t.Index)||n.Bodies.Contains(-t.Index-1)).ToList();
+            if(threats.Count==0)return 0;
+            var assigned=Enumerable.Repeat(-1,responses.Count).ToArray();
+            Func<int,bool[],bool> match=null;
+            match=(i,visited)=>{
+                for(int j=0;j<responses.Count;j++)
+                {
+                    if(visited[j]||!CanAnswerControlThreat(responses[j],threats[i],n))continue;
+                    visited[j]=true;
+                    if(assigned[j]<0||match(assigned[j],visited)){assigned[j]=i;return true;}
+                }
+                return false;
+            };
+            int covered=0;
+            for(int i=0;i<threats.Count;i++)if(match(i,new bool[responses.Count]))covered++;
+            return threats.Count-covered;
         }
         private TurnForecast Forecast(RouteState n)
         {
@@ -1298,7 +1366,7 @@ namespace WindBot.Game.AI.Decks
             // An un-set quick-play in hand is not live on the opposing turn.
             foreach(int id in new[]{CardId.WidowAnchor,CardId.Crown,CardId.Fallen,CardId.Droplet,CardId.Lemnisgate})
             {
-                bool can=id==CardId.WidowAnchor?open && n.Spells>=3:
+                bool can=id==CardId.WidowAnchor?open:
                     id==CardId.Fallen?N(n.E,CardId.Albion)+N(n.E,CardId.Ecclesia)>0&&!RouteRedirect(n,true):
                     id==CardId.Droplet?!RouteRedirect(n,false)&&n.H.Keys.Any(c=>c!=id&&RouteSacrifice(n,c)<90):
                     id==CardId.Lemnisgate?n.G.Where(p=>RouteSkySpell(p.Key)).Sum(p=>p.Value)>=2&&
@@ -1307,12 +1375,19 @@ namespace WindBot.Game.AI.Decks
                 bool target=routeEnemies.Where((e,i)=>e.Monster&&RouteLive(n,i)).Any(e=>
                     id==CardId.Fallen?e.DestroySpell:id==CardId.WidowAnchor?e.Anchor:
                     id==CardId.Lemnisgate?e.BounceSpell:e.NegateSpell);
-                if(!target && n.EnemyHand==0 && n.EnemyRecursion==0)continue;
+                if(!target && n.EnemyHand==0 && n.EnemyRecursion==0 && !(routeControlThreats??new List<ControlThreat>()).Any(t=>t.Persistent))continue;
                 int set=N(n.B,id)>0?1:0;
                 int hand=N(n.H,id)>0&&set==0&&slots>0?1:0;
                 if(set>0)answers.Add(id); // only actual set cards are available next turn
             }
             f.Responses=answers.Count;
+            var controlAnswers=answers.ToList();
+            foreach(int id in new[]{CardId.AshBlossom,CardId.GhostBelle})
+                if(N(n.H,id)>0&&!DefaultCheckWhetherCardIdIsNegated(id))controlAnswers.Add(id);
+            if(N(n.B,CardId.Crossout)>0)controlAnswers.Add(CardId.Crossout);
+            if(n.Bodies.Contains(CardId.Amatsu))controlAnswers.Add(CardId.Amatsu);
+            f.Interruptions=controlAnswers.Count;
+            f.UnansweredKnown=UnansweredControlThreats(n,controlAnswers);
             // Only a rough visible battle-pressure scenario, not predicted
             // enemy draws, summons, damage or a guarantee of survival.
             var remaining=attackers.OrderByDescending(e=>e.ReturnAttack).ToList();
@@ -1327,7 +1402,7 @@ namespace WindBot.Game.AI.Decks
                 // Negating a monster does not remove its ATK. Crown is an attack
                 // stop, Anchor only removes pressure when control is legal.
                 int reduction=id==CardId.Droplet?target.ReturnAttack/2:
-                    id==CardId.WidowAnchor?(target.Control?target.ReturnAttack:0):target.ReturnAttack;
+                    id==CardId.WidowAnchor?(n.Spells>=3&&target.Control?target.ReturnAttack:0):target.ReturnAttack;
                 residual-=reduction;
                 if(reduction==target.ReturnAttack)remaining.Remove(target);
             }
@@ -1345,7 +1420,7 @@ namespace WindBot.Game.AI.Decks
         {
             var f=Forecast(n);
             return "knownAleister="+KnownAleisterCount()+" oceanusGY="+OceanusGraveThreat()+" visiblePressure="+f.CurrentPressure+" pressureAfterReturn="+f.EndPhasePressure+
-                " possibleResponses="+f.Responses+" survivesVisibleScenario="+f.CanSurviveVisible+
+                " possibleResponses="+f.Responses+" controlAnswers="+f.Interruptions+" unmatchedPublicThreats="+f.UnansweredKnown+" survivesVisibleScenario="+f.CanSurviveVisible+
                 " survivesBackrowLossScenario="+f.CanSurviveNoBackrow+" recovery="+f.Recovery+
                 " recoveryAfterBoardLoss="+f.RecoveryWithoutBoard;
         }
