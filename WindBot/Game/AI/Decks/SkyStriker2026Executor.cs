@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -52,7 +53,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v41-dev (public information and shared combat projection; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v42-dev (shared bounded BFS and combat search; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -137,7 +138,44 @@ namespace WindBot.Game.AI.Decks
 
         // Bounded, executor-local forward search. Its state is a projection of
         // public cards and our own inventory, not a second duel engine.
-        private const int RouteDepth = 10, RouteNodeLimit = 131072, RouteEdgeLimit = 1048576, RouteDispatchLimit = 128;
+        private const int RouteDepth = 10, RouteNodeLimit = 4096, RouteEdgeLimit = 16384, RouteDispatchLimit = 128;
+        private const int RouteTimeMs = 2000, RouteExpandMs = 1500, FinishWorkLimit = 12000, FinishProjectionLimit = 256;
+        // One cooperative deadline and work budget for the whole planning operation.
+        // Reserve time for scoring/back-up and dispatch; no thread survives a prompt.
+        private sealed class SearchBudget
+        {
+            public readonly Stopwatch Clock=Stopwatch.StartNew();
+            public readonly Dictionary<string,FinishPlan> Combat=new Dictionary<string,FinishPlan>();
+            public int Nodes, Edges, FinishWork, Cuts, NextProgress=500;
+            public bool Limited;
+        }
+        private SearchBudget searchBudget;
+        private bool EnterSearch()
+        {
+            if(searchBudget!=null)return false;
+            searchBudget=new SearchBudget();return true;
+        }
+        private void LeaveSearch(bool owner)
+        {
+            if(!owner)return;
+            var b=searchBudget;
+            searchBudget=null;
+            Audit("search budget elapsedMs="+b.Clock.ElapsedMilliseconds+" nodes="+b.Nodes+
+                " edges="+b.Edges+" combatWork="+b.FinishWork+" combatCache="+b.Combat.Count+" cuts="+b.Cuts+" limited="+b.Limited);
+        }
+        private bool SearchExpired(int milliseconds)
+        {
+            if(searchBudget==null||searchBudget.Clock.ElapsedMilliseconds<milliseconds)return false;
+            searchBudget.Limited=true;return true;
+        }
+        private void SearchProgress(int depth)
+        {
+            var b=searchBudget;
+            if(b==null||b.Clock.ElapsedMilliseconds<b.NextProgress)return;
+            b.NextProgress=(int)b.Clock.ElapsedMilliseconds+500;
+            Audit("search progress elapsedMs="+b.Clock.ElapsedMilliseconds+" depth="+depth+
+                " nodes="+b.Nodes+" edges="+b.Edges+" combatWork="+b.FinishWork+" cuts="+b.Cuts);
+        }
         private int decisionNumber, auditedPhaseTurn=-1, auditedPhase=-1;
         private readonly HashSet<string> rejectedOffers=new HashSet<string>();
         private readonly Dictionary<int,DecisionAudit> chainAudit=new Dictionary<int,DecisionAudit>();
@@ -1679,9 +1717,29 @@ namespace WindBot.Game.AI.Decks
                 // do not spend additional Main1 actions to inflate resources.
                 if(Lethal==other.Lethal&&Safe==other.Safe&&PotentialLethal==other.PotentialLethal&&PotentialLethal>0&&Steps!=other.Steps)
                     return Steps.CompareTo(other.Steps);
-                int[] a={Lethal,Safe,PotentialLethal,RuleClear,Counters,GoalTier,Recurring,BoardClear,Control,Robust,DrawCost,Setup,Defense,Recovery,Access,Engine,ExtraReserve,RecycleCost,Resources,FreeZone,Pressure,Damage,Steps};
-                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.RuleClear,other.Counters,other.GoalTier,other.Recurring,other.BoardClear,other.Control,other.Robust,other.DrawCost,other.Setup,other.Defense,other.Recovery,other.Access,other.Engine,other.ExtraReserve,other.RecycleCost,other.Resources,other.FreeZone,other.Pressure,other.Damage,other.Steps};
-                for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
+                if(Lethal!=other.Lethal)return Lethal.CompareTo(other.Lethal);
+                if(Safe!=other.Safe)return Safe.CompareTo(other.Safe);
+                if(PotentialLethal!=other.PotentialLethal)return PotentialLethal.CompareTo(other.PotentialLethal);
+                if(RuleClear!=other.RuleClear)return RuleClear.CompareTo(other.RuleClear);
+                if(Counters!=other.Counters)return Counters.CompareTo(other.Counters);
+                if(GoalTier!=other.GoalTier)return GoalTier.CompareTo(other.GoalTier);
+                if(Recurring!=other.Recurring)return Recurring.CompareTo(other.Recurring);
+                if(BoardClear!=other.BoardClear)return BoardClear.CompareTo(other.BoardClear);
+                if(Control!=other.Control)return Control.CompareTo(other.Control);
+                if(Robust!=other.Robust)return Robust.CompareTo(other.Robust);
+                if(DrawCost!=other.DrawCost)return DrawCost.CompareTo(other.DrawCost);
+                if(Setup!=other.Setup)return Setup.CompareTo(other.Setup);
+                if(Defense!=other.Defense)return Defense.CompareTo(other.Defense);
+                if(Recovery!=other.Recovery)return Recovery.CompareTo(other.Recovery);
+                if(Access!=other.Access)return Access.CompareTo(other.Access);
+                if(Engine!=other.Engine)return Engine.CompareTo(other.Engine);
+                if(ExtraReserve!=other.ExtraReserve)return ExtraReserve.CompareTo(other.ExtraReserve);
+                if(RecycleCost!=other.RecycleCost)return RecycleCost.CompareTo(other.RecycleCost);
+                if(Resources!=other.Resources)return Resources.CompareTo(other.Resources);
+                if(FreeZone!=other.FreeZone)return FreeZone.CompareTo(other.FreeZone);
+                if(Pressure!=other.Pressure)return Pressure.CompareTo(other.Pressure);
+                if(Damage!=other.Damage)return Damage.CompareTo(other.Damage);
+                if(Steps!=other.Steps)return Steps.CompareTo(other.Steps);
                 return 0;
             }
             public string ToString(string ignored)
@@ -2000,8 +2058,9 @@ namespace WindBot.Game.AI.Decks
             string key=depth+"|"+RouteKey(state);
             BfsNode node;
             if(seen.TryGetValue(key,out node))return node;
-            node=new BfsNode{State=state,Depth=depth};
-            seen.Add(key,node);nodes.Add(node);
+            node=new BfsNode{State=state,Depth=depth,Goal=BfsTerminal(state),Path="[stop]"};
+            if(node.Goal.Lethal>0)node.Path="[projected lethal]";
+            seen.Add(key,node);nodes.Add(node);searchBudget.Nodes++;
             return node;
         }
         private RouteGoal BfsTerminal(RouteState n)
@@ -2025,7 +2084,7 @@ namespace WindBot.Game.AI.Decks
                     if(id==CardId.Hayate)direct+=1500;
                 value.Pressure=Math.Max(value.Pressure,Math.Min(n.LP,direct));
             }
-            if(RouteCanProjectBattle(n))
+            if(RouteCanProjectBattle(n) && !SearchExpired(RouteExpandMs) && (searchBudget==null||searchBudget.FinishWork<FinishWorkLimit))
             {
                 int damage=ProjectedBattleDamage(n);
                 value.Pressure=Math.Max(value.Pressure,Math.Min(n.LP,damage));
@@ -2067,6 +2126,7 @@ namespace WindBot.Game.AI.Decks
         }
         private KeyValuePair<RouteGoal,string> GuideOpeningSuffix(RouteState state,int stage)
         {
+            if(SearchExpired(RouteExpandMs))return new KeyValuePair<RouteGoal,string>(null,"");
             if(stage==GuideOpeningLength)
                 return RouteControlSetup(state)>=3?
                     new KeyValuePair<RouteGoal,string>(BfsTerminal(state),"[Zero + two-bounce Lemnisgate prepared]"):
@@ -2116,45 +2176,50 @@ namespace WindBot.Game.AI.Decks
         }
         private int lastBfsNodes,lastBfsDepth,lastBfsEdges;
         private bool lastBfsLimited;
-        private RouteGoal RouteRollout(RouteState start,int depth)
+        // All offered roots and all their adverse outcomes enter one depth-layered
+        // graph before expansion. Equivalent states at equal depth share nodes.
+        // The stop value is computed on insertion, so a cutoff leaves a valid
+        // lower-bound continuation for every admitted state, never half an edge.
+        private void BfsSearch(List<BfsNode> nodes,Dictionary<string,BfsNode> seen,int depth,int localNodes,int localMs)
         {
-            var seen=new Dictionary<string,BfsNode>();
-            var nodes=new List<BfsNode>();
-            var root=BfsGet(start,0,seen,nodes);
-            int edges=0,reached=0;bool limited=false;
+            int reached=0;
+            int startNodes=searchBudget.Nodes;
+            long deadline=Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+localMs);
+            bool limited=false;
             for(int head=0;head<nodes.Count;head++)
             {
                 var node=nodes[head];reached=Math.Max(reached,node.Depth);
+                SearchProgress(node.Depth);
                 if(node.Depth>=depth)continue;
+                if(searchBudget.Clock.ElapsedMilliseconds>=deadline||searchBudget.Nodes>=RouteNodeLimit||
+                    searchBudget.Edges>=RouteEdgeLimit||searchBudget.Nodes-startNodes>=localNodes)
+                {limited=true;break;}
                 var distinctActions=new HashSet<string>();
                 foreach(var a in RouteEdges(node.State))
                 {
+                    if(searchBudget.Clock.ElapsedMilliseconds>=deadline){limited=true;break;}
                     AddPublicRemovalOutcomes(node.State,a);
-                    var failures=a.Failures().ToList();
-                    // Canonical equivalent outcome sets share a single edge.
-                    // Count only genuinely new states against the node limit.
-                    // Preserve success and every distinct adverse outcome atomically.
-                    string successKey=(node.Depth+1)+"|"+RouteKey(a.Success);
-                    var uniqueFailures=failures.GroupBy(f=>(node.Depth+1)+"|"+RouteKey(f))
+                    string prefix=(node.Depth+1)+"|";
+                    string successKey=prefix+RouteKey(a.Success);
+                    var uniqueFailures=a.Failures().GroupBy(f=>prefix+RouteKey(f))
                         .Where(g=>g.Key!=successKey).ToDictionary(g=>g.Key,g=>g.First());
                     string signature=successKey+"#"+string.Join("#",uniqueFailures.Keys.OrderBy(k=>k,StringComparer.Ordinal));
                     if(!distinctActions.Add(signature))continue;
                     int added=(seen.ContainsKey(successKey)?0:1)+uniqueFailures.Keys.Count(k=>!seen.ContainsKey(k));
-                    if(nodes.Count+added>RouteNodeLimit || edges+1+uniqueFailures.Count>RouteEdgeLimit)
+                    if(searchBudget.Nodes+added>RouteNodeLimit||searchBudget.Edges+1+uniqueFailures.Count>RouteEdgeLimit||
+                        searchBudget.Nodes-startNodes+added>localNodes)
                     {limited=true;break;}
                     var edge=new BfsAction{Label=RouteLabel(a),Success=BfsGet(a.Success,node.Depth+1,seen,nodes)};
                     foreach(var f in uniqueFailures.Values)edge.Failures.Add(BfsGet(f,node.Depth+1,seen,nodes));
-                    node.Actions.Add(edge);edges+=1+uniqueFailures.Count;
+                    node.Actions.Add(edge);searchBudget.Edges+=1+uniqueFailures.Count;
                 }
                 if(limited)break;
             }
-            // Nodes are in nondecreasing depth. The best continuation after
-            // each possible result is chosen independently, not a fixed combo.
+            // Every materialized state already has a stop score. Back up only
+            // fully admitted actions and keep worst-case interruption semantics.
             for(int i=nodes.Count-1;i>=0;i--)
             {
                 var node=nodes[i];
-                node.Goal=BfsTerminal(node.State);
-                node.Path=node.Goal.Lethal>0?"[projected lethal]":"[stop]";
                 foreach(var a in node.Actions)
                 {
                     var worst=a.Success;
@@ -2162,19 +2227,45 @@ namespace WindBot.Game.AI.Decks
                     if(worst.Goal.CompareTo(node.Goal)>0)
                     {
                         node.Goal=worst.Goal;
-                        node.Path=a.Label+" -> "+a.Success.Path+
+                        string path=a.Label+" -> "+a.Success.Path+
                             (worst==a.Success?"":" [if interrupted: "+worst.Path+"]");
+                        node.Path=path.Length>640?path.Substring(0,640)+"...":path;
                     }
                 }
             }
-            var guide=GuideOpening(start,depth);
+            searchBudget.Limited|=limited;
+            lastBfsNodes=nodes.Count;lastBfsDepth=reached;lastBfsEdges=searchBudget.Edges;lastBfsLimited=limited;
+        }
+        private void BfsGuide(BfsNode root,int depth)
+        {
+            var guide=GuideOpening(root.State,depth);
             if(guide.Key!=null&&guide.Key.CompareTo(root.Goal)>0)
             {root.Goal=guide.Key;root.Path="[Game8 witness] "+guide.Value;}
-            lastBfsNodes=nodes.Count;lastBfsDepth=reached;lastBfsEdges=edges;lastBfsLimited=limited;
-            lastRolloutLethal=root.Goal.Lethal>0;
-            lastRolloutPath=start.Path+" -> "+root.Path+" [BFS nodes="+nodes.Count+
-                " depth="+reached+"/"+depth+" edges="+edges+" limited="+limited+"]";
-            return root.Goal;
+        }
+        private RouteGoal RouteRollout(RouteState start,int depth)
+        {
+            bool owner=EnterSearch();
+            try
+            {
+                var seen=new Dictionary<string,BfsNode>();
+                var nodes=new List<BfsNode>();
+                // Once the shared budget is spent, return a cheap stop value;
+                // do not start another graph or claim a speculative combo.
+                if(searchBudget.Nodes>=RouteNodeLimit||SearchExpired(RouteExpandMs))
+                {
+                    searchBudget.Limited=true;lastBfsNodes=lastBfsDepth=lastBfsEdges=0;lastBfsLimited=true;
+                    var stopped=BfsTerminal(start);lastRolloutLethal=stopped.Lethal>0;lastRolloutPath="[budget stop]";
+                    return stopped;
+                }
+                var root=BfsGet(start,0,seen,nodes);
+                BfsGuide(root,depth);
+                BfsSearch(nodes,seen,depth,owner?RouteNodeLimit:768,owner?RouteExpandMs:250);
+                lastRolloutLethal=root.Goal.Lethal>0;
+                lastRolloutPath=start.Path+" -> "+root.Path+" [BFS nodes="+nodes.Count+
+                    " depth="+lastBfsDepth+"/"+depth+" limited="+lastBfsLimited+"]";
+                return root.Goal;
+            }
+            finally{LeaveSearch(owner);}
         }
         // Search attack ordering and target assignments on public combat state.
         // No speculative battle-trigger resolutions or concealed stats.
@@ -2267,52 +2358,65 @@ namespace WindBot.Game.AI.Decks
         {
             if(!IsIdlePrompt)return new List<RouteChoice>();
             if(routeCache!=null && ReferenceEquals(routePrompt,Duel.MainPhase))return routeCache;
-            routePrompt=Duel.MainPhase;routeCache=new List<RouteChoice>();routeHoldScore=null;
-            var n=RouteSnapshot();if(n==null){AuditRootCoverage(routeCache);return routeCache;}
-            var baseline=BfsTerminal(n);
-            routeHoldScore=baseline;
-            Audit("advisory hold score="+baseline.ToString("F1")+" "+ForecastText(n));
-            // Enumerate every modeled first action; rank only AFTER evaluating
-            // its outcomes. Equivalent roots may share a cached continuation.
-            var roots=RouteEdges(n).Concat(RootOnlyEdges(n)).Where(RootOffered).ToList();AuditRootCoverage(roots);
-            var cache=new Dictionary<string,KeyValuePair<RouteGoal,string>>();
-            int totalNodes=0,maxDepth=0,limitedCount=0;
-            Func<RouteState,KeyValuePair<RouteGoal,string>> evaluate=state=>{
-                string key=RouteKey(state);
-                KeyValuePair<RouteGoal,string> cached;
-                if(cache.TryGetValue(key,out cached))return cached;
-                var goal=RouteRollout(state,RouteDepth-1);
-                cached=new KeyValuePair<RouteGoal,string>(goal,lastRolloutPath);
-                cache.Add(key,cached);totalNodes+=lastBfsNodes;
-                maxDepth=Math.Max(maxDepth,lastBfsDepth);
-                if(lastBfsLimited)limitedCount++;
-                return cached;
-            };
-            foreach(var a in roots)
+            bool owner=EnterSearch();
+            try
             {
-                AddPublicRemovalOutcomes(n,a);
-                a.Success.Path=RouteLabel(a);
-                var success=evaluate(a.Success);
-                a.BestPath=success.Value;
-                a.SuccessScore=success.Key;
-                a.FailureScore=success.Key;
-                var failures=a.Failures().ToList();
-                a.FailurePath=failures.Count==0?"no modeled interruption (unknown responses possible)":"";
-                bool first=true;
-                foreach(var f in failures)
+                routePrompt=Duel.MainPhase;routeCache=new List<RouteChoice>();routeHoldScore=null;
+                var n=RouteSnapshot();if(n==null){AuditRootCoverage(routeCache);return routeCache;}
+                var baseline=BfsTerminal(n);
+                routeHoldScore=baseline;
+                Audit("advisory hold score="+baseline.ToString("F1")+" "+ForecastText(n));
+                var roots=RouteEdges(n).Concat(RootOnlyEdges(n)).Where(RootOffered).ToList();AuditRootCoverage(roots);
+                var nodes=new List<BfsNode>();
+                var seen=new Dictionary<string,BfsNode>();
+                var rootNodes=new List<KeyValuePair<RouteChoice,List<BfsNode>>>();
+                foreach(var action in roots)
                 {
-                    f.Path=RouteLabel(a)+" [interrupted]";
-                    var result=evaluate(f);
-                    if(first || result.Key.CompareTo(a.FailureScore)<0)
-                    {a.FailureScore=result.Key;a.FailurePath=result.Value;first=false;}
+                    AddPublicRemovalOutcomes(n,action);
+                    var outcomes=new List<BfsNode>();
+                    // Root offers are small but must always be scored, even
+                    // if expansion has exhausted the time allowance.
+                    foreach(var state in new[]{action.Success}.Concat(action.Failures()))
+                    {
+                        string key="0|"+RouteKey(state);
+                        BfsNode node;
+                        if(!seen.TryGetValue(key,out node))
+                        {
+                            if(searchBudget.Nodes<RouteNodeLimit)node=BfsGet(state,0,seen,nodes);
+                            else
+                            {
+                                searchBudget.Limited=true;
+                                node=new BfsNode{State=state,Goal=BfsTerminal(state),Path="[budget stop]"};
+                            }
+                        }
+                        outcomes.Add(node);
+                    }
+                    rootNodes.Add(new KeyValuePair<RouteChoice,List<BfsNode>>(action,outcomes));
                 }
-                a.Score=a.SuccessScore.CompareTo(a.FailureScore)<=0?a.SuccessScore:a.FailureScore;
+                Audit("BFS shared roots="+roots.Count+" outcomeStates="+nodes.Count);
+                foreach(var node in nodes)
+                {
+                    if(SearchExpired(RouteExpandMs))break;
+                    BfsGuide(node,RouteDepth-1);
+                }
+                BfsSearch(nodes,seen,RouteDepth-1,RouteNodeLimit,RouteExpandMs);
+                foreach(var entry in rootNodes)
+                {
+                    var action=entry.Key;var outcomes=entry.Value;
+                    var success=outcomes[0];
+                    action.SuccessScore=success.Goal;action.BestPath=RouteLabel(action)+" -> "+success.Path;
+                    var worst=outcomes.Skip(1).OrderBy(x=>x.Goal).FirstOrDefault();
+                    action.FailureScore=worst==null?success.Goal:worst.Goal;
+                    action.FailurePath=worst==null?"no modeled interruption (unknown responses possible)":worst.Path;
+                    action.Score=action.SuccessScore.CompareTo(action.FailureScore)<=0?action.SuccessScore:action.FailureScore;
+                }
+                Audit("BFS depth limit="+RouteDepth+" roots="+roots.Count+" shared graph nodes="+nodes.Count+
+                    " edges="+searchBudget.Edges+" reached="+(lastBfsDepth+1)+" limited="+searchBudget.Limited);
+                routeCache=roots.OrderByDescending(x=>x.Score).ThenByDescending(x=>x.SuccessScore)
+                    .ThenBy(x=>x.Type==ExecutorType.SpellSet?1:0).Take(RouteDispatchLimit).ToList();
+                return routeCache;
             }
-            Audit("BFS depth limit="+RouteDepth+" roots="+roots.Count+" unique rollouts="+cache.Count+
-                " total nodes="+totalNodes+" reached="+(maxDepth+1)+" limited rollouts="+limitedCount);
-            routeCache=roots.OrderByDescending(a=>a.Score).ThenByDescending(a=>a.SuccessScore)
-                .ThenBy(a=>a.Type==ExecutorType.SpellSet?1:0).Take(RouteDispatchLimit).ToList();
-            return routeCache;
+            finally{LeaveSearch(owner);}
         }
         private void InvalidateRoute() { routeCache=null; routePrompt=null;routeHoldScore=null; }
         private bool visionUsed, desiresUsed, routeCrownUsed, routeDropletUsed;
@@ -3115,6 +3219,7 @@ namespace WindBot.Game.AI.Decks
         // Each root query owns its cache; no predictions survive a real action,
         // interruption, or another duel. Limit retained entries, not legal offers.
         private Dictionary<string, FinishPlan> finishCache;
+        private int finishQueryWork, finishQueryLimit;
 
         private string FinishKey(FinishState n, int depth)
         {
@@ -3130,20 +3235,38 @@ namespace WindBot.Game.AI.Decks
 
         private FinishPlan FinishChoose(FinishState n, int depth)
         {
-            bool root = finishCache == null;
-            if (root) finishCache = new Dictionary<string, FinishPlan>();
+            bool root=finishCache==null;
+            bool owner=false;
+            if(root)
+            {
+                owner=EnterSearch();
+                finishCache=searchBudget.Combat;
+                finishQueryWork=0;
+                finishQueryLimit=owner?FinishWorkLimit:FinishProjectionLimit;
+            }
             try
             {
-                string key = FinishKey(n, depth);
+                if(depth<=0||n.LP<=0)return new FinishPlan();
+                // Bound actual recursive work, including cache misses after the
+                // cache fills. Partial results are legal lower bounds but are
+                // never stored as exact results for other queries.
+                if(finishQueryWork>=finishQueryLimit||searchBudget.FinishWork>=FinishWorkLimit||
+                    SearchExpired(owner?RouteTimeMs:RouteExpandMs))
+                {
+                    searchBudget.Cuts++;searchBudget.Limited=true;return new FinishPlan();
+                }
+                finishQueryWork++;searchBudget.FinishWork++;
+                string key=FinishKey(n,depth);
                 FinishPlan result;
-                if (finishCache.TryGetValue(key, out result)) return result;
-                result = FinishChooseCore(n, depth);
-                if (finishCache.Count < 12000) finishCache[key] = result;
+                if(finishCache.TryGetValue(key,out result))return result;
+                int cuts=searchBudget.Cuts;
+                result=FinishChooseCore(n,depth);
+                if(cuts==searchBudget.Cuts&&finishCache.Count<FinishWorkLimit)finishCache[key]=result;
                 return result;
             }
             finally
             {
-                if (root) finishCache = null;
+                if(root){finishCache=null;LeaveSearch(owner);}
             }
         }
 
@@ -3247,6 +3370,11 @@ namespace WindBot.Game.AI.Decks
             return best;
         }
         private ClientCard BattleMillChoice(IList<ClientCard> cards)
+        {
+            bool owner=EnterSearch();
+            try{return BattleMillChoiceCore(cards);}finally{LeaveSearch(owner);}
+        }
+        private ClientCard BattleMillChoiceCore(IList<ClientCard> cards)
         {
             if(!Own||!Battle)return null;
             var state=FinishSnapshot();if(state==null)return null;
@@ -3511,6 +3639,11 @@ namespace WindBot.Game.AI.Decks
         // handler's field presence. c9726840 sends during resolution.
         private int FallenLinkageOpening(out ClientCard fuel)
         {
+            bool owner=EnterSearch();
+            try{return FallenLinkageOpeningCore(out fuel);}finally{LeaveSearch(owner);}
+        }
+        private int FallenLinkageOpeningCore(out ClientCard fuel)
+        {
             fuel=null;
             if(!Main1||!Open||Bot.GetMonsterCount()!=0||
                 Duel.CurrentChainInfo.Count!=1||
@@ -3684,6 +3817,11 @@ namespace WindBot.Game.AI.Decks
         private bool Hayate() { return !DefaultCheckWhetherCardIsNegated(Card); }
         private bool Shizuku() { return !DefaultCheckWhetherCardIsNegated(Card); }
         private bool Roze()
+        {
+            bool owner=EnterSearch();
+            try{return RozeCore();}finally{LeaveSearch(owner);}
+        }
+        private bool RozeCore()
         {
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
             if (Main && Quiet && (Card.Location==CardLocation.Grave||Card.Location==CardLocation.Hand))
@@ -5092,6 +5230,11 @@ namespace WindBot.Game.AI.Decks
 
         private bool Lemnisgate()
         {
+            bool owner=EnterSearch();
+            try{return LemnisgateCore();}finally{LeaveSearch(owner);}
+        }
+        private bool LemnisgateCore()
+        {
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
             if (Card.Location == CardLocation.Grave)
             {
@@ -5560,6 +5703,11 @@ namespace WindBot.Game.AI.Decks
         }
 
         private ClientCard VerifiedSearch(IList<ClientCard> offered,int source,ClientCard baseline)
+        {
+            bool owner=EnterSearch();
+            try{return VerifiedSearchCore(offered,source,baseline);}finally{LeaveSearch(owner);}
+        }
+        private ClientCard VerifiedSearchCore(IList<ClientCard> offered,int source,ClientCard baseline)
         {
             if(!Main || offered.Count==0 || baseline==null || ImmediateRoute() || Enemy.GetMonsterCount()==0&&Duel.Turn!=1)return null;
             var n=RouteSnapshot();if(n==null)return null;
