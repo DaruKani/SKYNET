@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v27 (shared knowledge and live script precedence)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v28 (bulk card knowledge and live script precedence)");
             LoadKnowledge();
             InitializeScriptRoot();
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
@@ -2825,6 +2825,7 @@ namespace WindBot.Game.AI.Decks
         {
             [DataMember(Name="id")] public int Id;
             [DataMember(Name="sha")] public string Sha;
+            [DataMember(Name="reviewed")] public bool? Reviewed;
             [DataMember(Name="effects")] public List<KnowledgeEffect> Effects;
         }
         [DataContract]
@@ -2844,26 +2845,59 @@ namespace WindBot.Game.AI.Decks
             [DataMember(Name="impact")] public string[] Impact;
         }
         private readonly Dictionary<int,KnowledgeCard> knowledge=new Dictionary<int,KnowledgeCard>();
-        private void LoadKnowledge()
+        private readonly Dictionary<int,KnowledgeCard> generatedKnowledge=new Dictionary<int,KnowledgeCard>();
+        private sealed class KnowledgeFileCache
+        {
+            public long Length, Ticks;
+            public KnowledgeDocument Document;
+        }
+        private static readonly object KnowledgeCacheLock=new object();
+        private static readonly Dictionary<string,KnowledgeFileCache> KnowledgeCache=new Dictionary<string,KnowledgeFileCache>();
+        private string FindKnowledgeFile(string name,string environmentKey)
+        {
+            var paths=new List<string>();
+            var explicitPath=Environment.GetEnvironmentVariable(environmentKey);
+            if(!string.IsNullOrWhiteSpace(explicitPath))paths.Add(explicitPath);
+            foreach(string start in new[]{AppDomain.CurrentDomain.BaseDirectory,Environment.CurrentDirectory})
+                for(var d=new DirectoryInfo(start);d!=null;d=d.Parent)
+                {paths.Add(Path.Combine(d.FullName,"Knowledge",name));paths.Add(Path.Combine(d.FullName,"WindBot","Knowledge",name));}
+            return paths.FirstOrDefault(File.Exists);
+        }
+        private KnowledgeDocument ReadKnowledgeFile(string file)
+        {
+            lock(KnowledgeCacheLock)
+            {
+                var info=new FileInfo(file);
+                KnowledgeFileCache cached;
+                if(KnowledgeCache.TryGetValue(info.FullName,out cached) &&
+                    cached.Length==info.Length && cached.Ticks==info.LastWriteTimeUtc.Ticks)return cached.Document;
+                KnowledgeDocument doc;
+                using(var stream=File.OpenRead(file))
+                    doc=(KnowledgeDocument)new DataContractJsonSerializer(typeof(KnowledgeDocument),
+                        new DataContractJsonSerializerSettings{MaxItemsInObjectGraph=int.MaxValue}).ReadObject(stream);
+                KnowledgeCache[info.FullName]=new KnowledgeFileCache{Length=info.Length,Ticks=info.LastWriteTimeUtc.Ticks,Document=doc};
+                return doc;
+            }
+        }
+        private void LoadKnowledgeTable(string name,string environmentKey,Dictionary<int,KnowledgeCard> table)
         {
             try
             {
-                var paths=new List<string>();
-                var explicitPath=Environment.GetEnvironmentVariable("SKYNET_KB_PATH");
-                if(!string.IsNullOrWhiteSpace(explicitPath))paths.Add(explicitPath);
-                foreach(string start in new[]{AppDomain.CurrentDomain.BaseDirectory,Environment.CurrentDirectory})
-                    for(var d=new DirectoryInfo(start);d!=null;d=d.Parent)
-                    {paths.Add(Path.Combine(d.FullName,"Knowledge","cards.json"));paths.Add(Path.Combine(d.FullName,"WindBot","Knowledge","cards.json"));}
-                var file=paths.FirstOrDefault(File.Exists);
-                if(file==null){Audit("KB unavailable: Knowledge/cards.json not found");return;}
-                KnowledgeDocument doc;
-                using(var stream=File.OpenRead(file))doc=(KnowledgeDocument)new DataContractJsonSerializer(typeof(KnowledgeDocument)).ReadObject(stream);
-                if(doc==null||doc.Schema!=1||doc.Cards==null){Audit("KB unsupported schema");return;}
+                string file=FindKnowledgeFile(name,environmentKey);
+                if(file==null){Audit("KB unavailable: "+name);return;}
+                var doc=ReadKnowledgeFile(file);
+                if(doc==null||doc.Schema!=1||doc.Cards==null){Audit("KB unsupported schema: "+name);return;}
                 foreach(var card in doc.Cards)
-                    if(card.Id>0 && card.Effects!=null && Regex.IsMatch(card.Sha??"","^[0-9a-f]{40}$"))knowledge[card.Id]=card;
-                Audit("KB loaded cards="+knowledge.Count+" source="+file);
+                    if(card!=null && card.Id>0 && card.Effects!=null && Regex.IsMatch(card.Sha??"","^[0-9a-f]{40}$"))table[card.Id]=card;
+                Audit("KB loaded cards="+table.Count+" table="+name+" source="+file);
             }
-            catch(Exception ex){knowledge.Clear();Audit("KB load failed "+ex.GetType().Name);}
+            catch(Exception ex){table.Clear();Audit("KB load failed "+name+" "+ex.GetType().Name);}
+        }
+        private void LoadKnowledge()
+        {
+            LoadKnowledgeTable("cards.json","SKYNET_KB_PATH",knowledge);
+            LoadKnowledgeTable("cards.generated.json","SKYNET_GENERATED_KB_PATH",generatedKnowledge);
+            Audit("KB unique cards="+knowledge.Keys.Union(generatedKnowledge.Keys).Count());
         }
         private static string GitBlobHash(string raw)
         {
@@ -2873,11 +2907,31 @@ namespace WindBot.Game.AI.Decks
         }
         private bool UseKnowledge(int id,LuaProfile p,string raw)
         {
-            KnowledgeCard k;if(!knowledge.TryGetValue(id,out k))return false;
-            if(raw!=null && GitBlobHash(raw)!=k.Sha){Audit("KB revision mismatch card="+id+"; use live script");return false;}
-            // Without the actual script this is a hypothesis about the version,
-            // not verified current behavior. Do not assert active rules from it.
-            p.VersionVerified=raw!=null;
+            KnowledgeCard reviewed,generated,k=null;
+            knowledge.TryGetValue(id,out reviewed);
+            generatedKnowledge.TryGetValue(id,out generated);
+            bool machine=false;
+            string hash=raw==null?null:GitBlobHash(raw);
+            if(hash!=null)
+            {
+                if(reviewed!=null && reviewed.Sha==hash){k=reviewed;machine=reviewed.Reviewed==false;}
+                else if(generated!=null && generated.Sha==hash){k=generated;machine=true;}
+                else
+                {
+                    if(reviewed!=null||generated!=null)Audit("KB revision mismatch card="+id+"; use live script");
+                    return false;
+                }
+            }
+            else
+            {
+                // Generated snapshot reflects the selected expansion. A reviewed
+                // record takes precedence only for the same script revision.
+                if(generated!=null && (reviewed==null||reviewed.Sha!=generated.Sha)){k=generated;machine=true;}
+                else if(reviewed!=null){k=reviewed;machine=reviewed.Reviewed==false;}
+                else return false;
+            }
+            // Extraction is not semantic verification, even if the version matches.
+            p.VersionVerified=hash!=null && !machine;
             foreach(var e in k.Effects)
             {
                 LuaKind kind;if(!Enum.TryParse<LuaKind>(e.Kind??"Unknown",out kind))kind=LuaKind.Unknown;
@@ -2886,7 +2940,8 @@ namespace WindBot.Game.AI.Decks
                     Value=e.Value??"",Operation=e.Operation??"",Cost=e.Cost??"",Impact=e.Impact??new string[0]});
             }
             p.Found=p.Effects.Count>0;
-            Audit("KB profile card="+id+" version="+(p.VersionVerified?"hash-match":"unverified")+" effects="+p.Effects.Count);
+            Audit("KB profile card="+id+" version="+(hash!=null?"hash-match":"unverified")+
+                " review="+(machine?"generated":"reviewed")+" effects="+p.Effects.Count);
             return p.Found;
         }
         private LuaProfile Profile(int id)
