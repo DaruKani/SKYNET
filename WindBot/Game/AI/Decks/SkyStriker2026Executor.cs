@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (Zero control forecast and proactive public engine denial; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (control-tier ranking and distinct root alternatives; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -75,7 +75,7 @@ namespace WindBot.Game.AI.Decks
             // No speculative handler invocation and no changes to shared dispatcher.
             // Take an already available lethal before spending Main1 resources.
             AddExecutor(ExecutorType.GoToBattlePhase,()=>EvaluateOffer(ExecutorType.GoToBattlePhase,0,EarlyBattleLethal));
-            for(int rank=0;rank<32;rank++)
+            for(int rank=0;rank<RouteDispatchLimit;rank++)
             {
                 int slot=rank;
                 AddExecutor(ExecutorType.Activate,()=>TryRankedOffer(slot,ExecutorType.Activate));
@@ -135,7 +135,7 @@ namespace WindBot.Game.AI.Decks
 
         // Bounded, executor-local forward search. Its state is a projection of
         // public cards and our own inventory, not a second duel engine.
-        private const int RouteDepth = 10, RouteNodeLimit = 4096, RouteEdgeLimit = 32768;
+        private const int RouteDepth = 10, RouteNodeLimit = 8192, RouteEdgeLimit = 65536, RouteDispatchLimit = 128;
         private int decisionNumber, auditedPhaseTurn=-1, auditedPhase=-1;
         private readonly HashSet<string> rejectedOffers=new HashSet<string>();
         private readonly Dictionary<int,DecisionAudit> chainAudit=new Dictionary<int,DecisionAudit>();
@@ -1428,8 +1428,8 @@ namespace WindBot.Game.AI.Decks
                 // do not spend additional Main1 actions to inflate resources.
                 if(Lethal==other.Lethal&&Safe==other.Safe&&PotentialLethal==other.PotentialLethal&&PotentialLethal>0&&Steps!=other.Steps)
                     return Steps.CompareTo(other.Steps);
-                int[] a={Lethal,Safe,PotentialLethal,RuleClear,Counters,Recurring,BoardClear,Control,Robust,DrawCost,Defense,Recovery,Access,Resources,ExtraReserve,RecycleCost,Pressure,Damage,Engine,FreeZone,Steps};
-                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.RuleClear,other.Counters,other.Recurring,other.BoardClear,other.Control,other.Robust,other.DrawCost,other.Defense,other.Recovery,other.Access,other.Resources,other.ExtraReserve,other.RecycleCost,other.Pressure,other.Damage,other.Engine,other.FreeZone,other.Steps};
+                int[] a={Lethal,Safe,PotentialLethal,RuleClear,Counters,GoalTier,Recurring,BoardClear,Control,Robust,DrawCost,Defense,Recovery,Access,Engine,FreeZone,Resources,ExtraReserve,RecycleCost,Pressure,Damage,Steps};
+                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.RuleClear,other.Counters,other.GoalTier,other.Recurring,other.BoardClear,other.Control,other.Robust,other.DrawCost,other.Defense,other.Recovery,other.Access,other.Engine,other.FreeZone,other.Resources,other.ExtraReserve,other.RecycleCost,other.Pressure,other.Damage,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
                 return 0;
             }
@@ -1491,7 +1491,7 @@ namespace WindBot.Game.AI.Decks
             if(N(n.H,CardId.HornetDrones)>0)recovery++;
             if(N(n.H,CardId.Linkage)>0 && (intact && n.Bodies.Count>0 ||
                 n.H.Keys.Any(id=>id!=CardId.Linkage && RouteSpell(id))))recovery++;
-            if(intact && n.Bodies.Any(id=>id==CardId.Shizuku) &&
+            if(intact && n.Bodies.Contains(CardId.Shizuku)&&!n.DisabledBodies.Contains(CardId.Shizuku) &&
                 RouteSearches.Any(id=>RouteSkySpell(id)&&N(n.D,id)>0&&N(n.G,id)==0))recovery++;
             if(intact && n.Bodies.Any(id=>!RouteMainBody(id)) && n.RayeGY)recovery++;
             return recovery;
@@ -1533,6 +1533,9 @@ namespace WindBot.Game.AI.Decks
         private bool CanAnswerControlThreat(int answer,ControlThreat threat,RouteState n)
         {
             if(answer==CardId.AshBlossom)return threat.Deck;
+            // Droll needs a completed search before it can constrain later searches.
+            // Do not count it as an answer to the first public effect.
+            if(answer==CardId.DrollLockBird)return false;
             if(answer==CardId.GhostBelle)return threat.Grave;
             if(answer==CardId.Crossout)return N(n.D,threat.Id)>0;
             if(answer==CardId.Amatsu)return threat.MonsterField&&threat.Attack>=2000;
@@ -1614,7 +1617,7 @@ namespace WindBot.Game.AI.Decks
             // Zero resets its shared once-per-turn on the opposing turn. Count
             // only a board with room and both required summonable pilots.
             bool zeroReady=n.Bodies.Contains(CardId.Zero)&&!n.DisabledBodies.Contains(CardId.Zero)&&
-                n.Bodies.Count<=4&&N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0&&
+                n.Bodies.Count(RouteMainBody)<=3&&N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0&&
                 N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0;
             if(zeroReady)controlAnswers.Add(CardId.Zero);
             f.Interruptions=controlAnswers.Count;
@@ -1921,7 +1924,7 @@ namespace WindBot.Game.AI.Decks
             Audit("BFS depth limit="+RouteDepth+" roots="+roots.Count+" unique rollouts="+cache.Count+
                 " total nodes="+totalNodes+" reached="+(maxDepth+1)+" limited rollouts="+limitedCount);
             routeCache=roots.OrderByDescending(a=>a.Score).ThenByDescending(a=>a.SuccessScore)
-                .GroupBy(a=>a.Type+":"+a.Id+":"+a.Source).Select(g=>g.First()).Take(32).ToList();
+                .Take(RouteDispatchLimit).ToList();
             return routeCache;
         }
         private void InvalidateRoute() { routeCache=null; routePrompt=null;routeHoldScore=null; }
