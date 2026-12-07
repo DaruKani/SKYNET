@@ -88,6 +88,15 @@ namespace WindBot.Game.AI
             return GetBattleTargetPower(first).CompareTo(GetBattleTargetPower(second));
         }
 
+        // Optional opt-in for executors that want to reassess the actual server
+        // attack-target offer. Null preserves the original preselection path;
+        // an empty list cancels only when the server permits cancellation.
+        public virtual IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker,
+            ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
+        {
+            return null;
+        }
+
         public virtual bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
         {
             // Overrided in DefaultExecutor

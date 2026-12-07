@@ -338,6 +338,32 @@ their behavior/completion audits (designated client: one win, one loss).
 These checks are not a frozen Arena comparison or a competitive-strength claim.
 Normal registration is a selection category, not a certification of playing skill.
 
+## Mikanko executor
+
+`Deck=Mikanko` loads `WindBot/Decks/AI_Mikanko.ydk` (40 Main / 15 Extra).
+The executor ranks legal action offers using public board state and own resources,
+supports Noble Twins, Diviner, Ohime and Ceremony–Sanaki recovery, protects
+established control boards and plans reflection/Double-Edged Sword OTKs.
+Its opt-in callback reassesses the engine's actual legal attack-target offers
+and cancels unprofitable attacks when permitted.
+
+Opening references: [Game8](https://game8.jp/yugioh-masterduel/548939)
+and [Konami](https://www.yugioh-card.com/japan/products/ttp1/).
+
+```powershell
+python WindBot/Tools/bot_tool.py build --configuration Release
+python WindBot/Tools/bot_tool.py check --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Mikanko.ydk --registration Mikanko --output Artifacts/mikanko-check
+.\WindBot\Tools\Executors\Mikanko\Invoke-MikankoChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -Deck WindBot/Decks/AI_Mikanko.ydk -OutputDirectory Artifacts/mikanko-focused-checks
+```
+
+Development Arena evidence (2026-11-30): six randomized runs, 780 matches across
+revisions. The final run recorded 110/150 match wins and 245/370 duel wins
+against 30 decks, with no invalid attack-target, invalid card-selection, tick,
+run, or Battle Phase loop warnings in the Mikanko logs. Sixteen target replans
+and two intentional attack cancellations were logged. The 90 synthetic checks
+and this upstream-based integration still require fresh build and execution;
+the randomized runs are not a fixed-seed comparison.
+
 ## Recorded validation and Arena results
 
 The loss-analysis update preserves all three deck lists. Voiceless now targets
