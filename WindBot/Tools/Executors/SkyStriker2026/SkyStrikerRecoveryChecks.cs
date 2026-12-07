@@ -105,6 +105,148 @@ internal static class SkyStrikerRecoveryChecks
         f.Add(37351133, 0, CardLocation.Grave);
         return f;
     }
+    private static object Field(object target,string name)
+    {
+        return target.GetType().GetField(name,Flags).GetValue(target);
+    }
+    private static void Put(object target,string name,object value)
+    {
+        target.GetType().GetField(name,Flags).SetValue(target,value);
+    }
+    private static Dictionary<int,int> Map(object state,string name)
+    {
+        return (Dictionary<int,int>)Field(state,name);
+    }
+    private static object OpeningState(Fixture f)
+    {
+        object state=Call(f.Bot,"RouteSnapshot");
+        Map(state,"H")[63166095]=1;
+        foreach(var p in new Dictionary<int,int>{{63166095,2},{52340444,1},{9726840,3},
+            {26077387,3},{37351133,2},{34433770,2},{98338152,3}})
+            Map(state,"D")[p.Key]=p.Value;
+        foreach(var p in new Dictionary<int,int>{{76072561,3},{63288573,3},{8491308,1},
+            {90673288,1},{25072579,1},{75147529,1}})
+            Map(state,"E")[p.Key]=p.Value;
+        Put(state,"DeckRemaining",35);
+        Put(state,"CanSearch",true);Put(state,"CanDraw",true);
+        return state;
+    }
+    private static object WitnessGoal(Fixture f,object state,int depth)
+    {
+        object pair=Call(f.Bot,"GuideOpening",state,depth);
+        return pair.GetType().GetProperty("Key").GetValue(pair,null);
+    }
+    private static object Endboard(Fixture f,object state)
+    {
+        for(int stage=0;stage<8;stage++)
+        {
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",state)).Cast<object>();
+            object edge=edges.FirstOrDefault(a=>(bool)Call(f.Bot,"GuideOpeningEdge",a,stage)&&
+                (stage!=5||!(bool)Field(a,"FromGrave")));
+            if(edge==null)throw new InvalidOperationException("Game8 edge missing at stage "+stage);
+            state=Field(edge,"Success");
+        }
+        return state;
+    }
+    private static void RunV39()
+    {
+        Check("Game8 Engage opening: all eight projected actions exist",
+            "Game8 424029; real RouteEdges, no duel server","True",()=>{
+            var f=new Fixture(1,0);
+            object start=OpeningState(f);
+            string key=(string)Call(f.Bot,"RouteKey",start);
+            object end=Endboard(f,start);
+            return (int)Call(f.Bot,"RouteControlSetup",end)==3&&
+                ((List<int>)Field(end,"Bodies")).SequenceEqual(new[]{76072561})&&
+                Map(end,"B").ContainsKey(34433770)&&
+                (int)Field(end,"DrawCredit")==1&&
+                (int)Field(end,"Steps")==8&&key==(string)Call(f.Bot,"RouteKey",start);
+        });
+        Check("Game8 opening is a selectable scored continuation",
+            "Real GuideOpening and BfsTerminal","True",()=>{
+            var f=new Fixture(1,0);object start=OpeningState(f);
+            object goal=WitnessGoal(f,start,10);
+            return goal!=null&&(int)Field(goal,"Setup")==3;
+        });
+        Check("Game8 opening is not invented beyond depth limit",
+            "Only the initial Engage exists","True",()=>{
+            var f=new Fixture(1,0);return WitnessGoal(f,OpeningState(f),7)==null;
+        });
+        Check("Droll invalidates the search-dependent reference opening",
+            "No fictional Deck searches","True",()=>{
+            var f=new Fixture(1,0);object s=OpeningState(f);Put(s,"CanSearch",false);
+            return WitnessGoal(f,s,10)==null;
+        });
+        Check("Missing Hornet Drones invalidates the Engage reference opening",
+            "No fictional Deck targets","True",()=>{
+            var f=new Fixture(1,0);object s=OpeningState(f);Map(s,"D").Remove(52340444);
+            return WitnessGoal(f,s,10)==null;
+        });
+        Check("Missing Roze invalidates the two-bounce control setup",
+            "Zero requires both pilots","True",()=>{
+            var f=new Fixture(1,0);object s=OpeningState(f);Map(s,"D").Remove(37351133);
+            return WitnessGoal(f,s,10)==null;
+        });
+        Check("Zero spent this turn still contributes next-turn interruption",
+            "Shared HOPT resets on opponent turn","True",()=>{
+            var f=new Fixture(1,0);object s=Endboard(f,OpeningState(f));
+            return !(bool)Field(s,"Split")&&(bool)Call(f.Bot,"RouteZeroReadyNextTurn",s);
+        });
+        Check("Disabled Zero is not counted as usable",
+            "Negative control","True",()=>{
+            var f=new Fixture(1,0);object s=Endboard(f,OpeningState(f));
+            ((HashSet<int>)Field(s,"DisabledBodies")).Add(76072561);
+            return !(bool)Call(f.Bot,"RouteZeroReadyNextTurn",s)&&
+                (int)Call(f.Bot,"RouteControlSetup",s)==0;
+        });
+        Check("Lemnisgate in hand is not a prepared opponent-turn bounce",
+            "Quick-play spell must be set","True",()=>{
+            var f=new Fixture(1,0);object s=Endboard(f,OpeningState(f));
+            Map(s,"B").Remove(34433770);Map(s,"H")[34433770]=1;
+            return (int)Call(f.Bot,"RouteControlSetup",s)==1;
+        });
+        Check("Grave-first pilots are not counted as remaining recycle resources",
+            "Zero tribute adds one monster; both pilots leave GY","True",()=>{
+            var f=new Fixture(1,0);object s=Endboard(f,OpeningState(f));
+            Map(s,"G")[26077387]=1;Map(s,"G")[37351133]=1;
+            return (int)Call(f.Bot,"RouteLemnisgatePairs",s,false)==4&&
+                (int)Call(f.Bot,"RouteLemnisgatePairs",s,true)==3;
+        });
+        Check("Known interruption prevents a guaranteed guide reward",
+            "Visible Magia counter; success and failure separately scored","True",()=>{
+            var f=new Fixture(1,0);
+            f.Add(12381100,1,CardLocation.MonsterZone);
+            object s=OpeningState(f);
+            object goal=WitnessGoal(f,s,10);
+            return goal==null||(int)Field(goal,"Setup")<3;
+        });
+        Check("GoalTier and prepared setup participate in comparison",
+            "Real RouteGoal comparator","True",()=>{
+            var f=new Fixture(1,0);object end=Endboard(f,OpeningState(f));
+            object a=Call(f.Bot,"BfsTerminal",end);object b=Call(f.Bot,"BfsTerminal",end);
+            Put(b,"GoalTier",(int)Field(a,"GoalTier")-1);
+            if((int)Call(a,"CompareTo",b)<=0)return false;
+            Put(b,"GoalTier",Field(a,"GoalTier"));Put(b,"Setup",0);
+            return (int)Call(a,"CompareTo",b)>0;
+        });
+        Check("Raye opening still projects 8500","Game8 clear-board OTK","8500",()=>{
+            var f=Otk();f.Add(26077387,0,CardLocation.MonsterZone);
+            f.Add(9726840,0,CardLocation.Grave);return Call(f.Bot,"RayeDamage");
+        });
+        Check("Linkage opening still projects 8000","Game8 clear-board OTK","8000",()=>{
+            var f=Otk();f.Add(9726840,0,CardLocation.Hand);
+            return Call(f.Bot,"LinkageDamage");
+        });
+        Check("Every current deck ID has generated KB or reviewed data",
+            "Packaged KB lookup; profile extraction is not full semantic verification","True",()=>{
+            var f=new Fixture(1,0);
+            var ids=new[]{26077387,37351133,73642296,14558127,23434538,94145021,35261759,
+                63166095,20508881,25311006,30271097,34433770,9726840,52340444,32807846,
+                70368879,65681983,98338152,24299458,98829635,76072561,87746184,78397661,
+                93039339,98462037,75147529,63013339,90673288,63288573,8491308,25072579};
+            return ids.All(id=>(bool)Field(Call(f.Bot,"Profile",id),"Found"));
+        });
+    }
     private static void Run()
     {
         Check("Raye projects 8500", "Game8 / combo 46; clear board", "8500", () =>
@@ -1092,7 +1234,7 @@ internal static class SkyStrikerRecoveryChecks
     public static int Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
-        Run();
+        if(args.Length>2&&args[2]=="--v39-only")RunV39();else {RunV39();Run();}
         File.WriteAllText(args[1], new JavaScriptSerializer().Serialize(new {
             kind = "observed-state-dispatcher; not engine legality", checks = Results,
             passed = Failures == 0, failures = Failures }));
