@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v31.1 (goal tiers, column safety and Lemnisgate compile fix)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v32 (effect coverage audit, Zeke conversion and executable control)");
             LoadKnowledge();
             InitializeScriptRoot();
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
@@ -183,6 +183,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if(id==CardId.Zero && Desc(CardId.Zero,1))return Zero;
                 if(id==CardId.Raye && Desc(CardId.Raye,0))return Raye;
+                if(id==CardId.Zeke && Desc(CardId.Zeke,1))return Zeke;
             }
             if(type==ExecutorType.Summon && (id==CardId.Raye || id==CardId.Roze))return NormalAce;
             if(type==ExecutorType.SpSummon)
@@ -255,6 +256,12 @@ namespace WindBot.Game.AI.Decks
         private bool ExecutePlanned(RouteChoice a,Func<bool> fallback)
         {
             // Engine offers establish legality. Do not re-run strategic vetoes.
+            if(a.Type==ExecutorType.Activate && a.Id==CardId.Zeke && a.Fuel!=0)
+            {
+                if(!Desc(CardId.Zeke,1)||zekeBoostUsed||DefaultCheckWhetherCardIsNegated(Card))return false;
+                plannedZekeFuel=Bot.GetSpells().Concat(Bot.GetMonsters()).FirstOrDefault(c=>c!=Card&&c.Id==a.Fuel);
+                if(plannedZekeFuel==null)return false;zekeBoostUsed=true;return true;
+            }
             if(a.Id==CardId.Lemnisgate && a.Recycle!=null)
             {
                 if(Card.Location==CardLocation.Grave)return false;
@@ -321,6 +328,8 @@ namespace WindBot.Game.AI.Decks
             // State is captured before handlers that mutate HOPT or selection
             // preferences. It is not an enumeration of all server offers.
             string before=AuditState();
+            if(type==ExecutorType.Activate && Card!=null && Main && Quiet && RankedHandler(type,id)==null)
+                Audit("UNMODELED_ACTION card="+id+" desc="+ActivateDescription+" location="+Card.Location+" handler="+handler.Method.Name);
             bool accepted=!(type==ExecutorType.Activate && Card!=null && (Card.IsSpell()||Card.IsTrap()) &&
                 (Card.Location==CardLocation.Hand||Card.Location==CardLocation.SpellZone) &&
                 DefaultCheckWhetherSpellActivateWillBeNegated(Card)) && handler();
@@ -342,7 +351,7 @@ namespace WindBot.Game.AI.Decks
                 if(id==CardId.Crown){a.Target=pendingCrown;a.ExpectNegation=true;}
                 if(id==CardId.WidowAnchor){a.Target=pendingAnchor;a.ExpectNegation=true;}
                 if(id==CardId.Droplet){a.Target=pendingDropletTarget;a.ExpectNegation=true;}
-                if(id==CardId.Zeke || id==CardId.Azalea || id==CardId.Fallen || id==CardId.Typhon)
+                if((id==CardId.Zeke && !Desc(CardId.Zeke,1)) || id==CardId.Azalea || id==CardId.Fallen || id==CardId.Typhon)
                     a.ExpectRemoval=true; // exact target populated by actual selection
                 pendingDecision=a;
             }
@@ -444,7 +453,8 @@ namespace WindBot.Game.AI.Decks
                 B = new Dictionary<int,int>(), L = new Dictionary<int,int>();
             public List<int> Bodies = new List<int>();
             public int Removed, Muted, Protected, Counters, MonsterCounters, Spells, LP, Mask, DrawCredit, Steps;
-            public int Temporary, EnemyDraws, RemovalSpent;
+            public int Temporary, EnemyDraws, RemovalSpent, ZekeBoost;
+            public bool ZekeUsed;
             public string Path="";
             public bool Normal, Split, Tag, Fallen, Droplet, Crown, Lock, Vision, Desires, CanDraw, CanSearch, RayeGY;
             public RouteState Copy()
@@ -669,7 +679,8 @@ namespace WindBot.Game.AI.Decks
                 Fallen = !fallenSpent, Droplet = !routeDropletUsed, Crown = !routeCrownUsed, Lock = linkageLock, Vision = !visionUsed,
                 Desires = !desiresUsed, Spells = Spells, LP = Enemy.LifePoints,
                 CanDraw = DefaultCheckWhetherBotCanDraw(), CanSearch = DefaultCheckWhetherBotCanSearch(),
-                RayeGY = Bot.HasInGraveyard(CardId.Raye) };
+                RayeGY = Bot.HasInGraveyard(CardId.Raye), ZekeUsed=zekeBoostUsed,
+                ZekeBoost=Bot.GetMonsters().Where(c=>c.IsCode(CardId.Zeke)).Select(c=>Math.Max(0,c.Attack-1500)).DefaultIfEmpty(0).Max() };
             foreach(var c in Bot.Hand) Change(n.H,c.Id,1);
             foreach(var c in Bot.Graveyard) Change(n.G,c.Id,1);
             foreach(var c in Bot.ExtraDeck) Change(n.E,c.Id,1);
@@ -707,7 +718,7 @@ namespace WindBot.Game.AI.Decks
         private static void RouteTake(RouteState n,int id,bool grave)
         {
             Change(grave?n.G:n.D,id,-1); Change(n.H,id,1);
-            if(grave && RouteSkySpell(id)) n.Spells=Math.Max(0,n.Spells-1);
+            if(grave && RouteSpell(id)) n.Spells=Math.Max(0,n.Spells-1);
         }
         private void RouteRemove(RouteState n,int i,bool suppress,bool protect)
         {
@@ -804,6 +815,23 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
             }
+            if(n.Bodies.Contains(CardId.Zeke) && !n.ZekeUsed)
+            {
+                foreach(int fuel in n.B.Keys.Concat(n.Bodies.Where(id=>id!=CardId.Zeke && id>0)).Distinct())
+                {
+                    var q=n.Copy();q.ZekeUsed=true;q.ZekeBoost+=1000;q.Steps++;
+                    if(N(q.B,fuel)>0){Change(q.B,fuel,-1);Change(q.L,fuel,-1);RouteToGrave(q,fuel,false);}
+                    else{q.Bodies.Remove(fuel);RouteToGrave(q,fuel,true);}
+                    var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zeke,Fuel=fuel,Success=q,Label="Zeke boost/send "+fuel};
+                    var paid=n.Copy();paid.ZekeUsed=true;paid.Steps++;AddMonsterFailures(a,paid);yield return a;
+                }
+            }
+            if(n.B.Values.Sum()<4)
+                foreach(int id in n.H.Keys.Where(id=>RouteQuick(id)&&N(n.B,id)==0))
+                {
+                    var q=n.Copy();Change(q.H,id,-1);Change(q.B,id,1);q.Steps++;
+                    yield return new RouteChoice{Type=ExecutorType.SpellSet,Id=id,Success=q,Label="set interaction "+id};
+                }
             if(n.Normal && (n.Bodies.Count==0 || n.Bodies.Count==1 && !RouteMainBody(n.Bodies[0]) &&
                 n.Bodies[0]!=CardId.Zero))
             {
@@ -821,7 +849,7 @@ namespace WindBot.Game.AI.Decks
                     if(n.CanDraw && n.Spells>=3) a.Success.DrawCredit+=1;
                     yield return a;
                 }
-            if(n.CanSearch && n.Normal && N(n.H,CardId.Raye)==0 && !n.Bodies.Contains(CardId.Raye) && RouteHas(n,CardId.Rota))
+            if(n.CanSearch && RouteHas(n,CardId.Rota))
                 foreach(int id in new[]{CardId.Raye,CardId.Roze}.Where(x=>N(n.D,x)>0))
                 {
                     var a=SpellRoute(n,CardId.Rota); a.Search=id; RouteTake(a.Success,id,false); yield return a;
@@ -832,8 +860,7 @@ namespace WindBot.Game.AI.Decks
             {
                 var a=SpellRoute(n,CardId.HornetDrones); a.Success.Bodies.Add(CardId.Token);if(enemyMaxxActive)a.Success.EnemyDraws++; yield return a;
             }
-            if(n.CanDraw && RouteHas(n,CardId.Upstart) && n.Bodies.Count==0 &&
-                N(n.H,CardId.Raye)+N(n.H,CardId.Roze)+N(n.H,CardId.Rota)+N(n.H,CardId.Engage)+N(n.H,CardId.HornetDrones)==0)
+            if(n.CanDraw && RouteHas(n,CardId.Upstart))
             {
                 var a=SpellRoute(n,CardId.Upstart); a.Success.LP+=1000; a.Success.DrawCredit++; yield return a;
             }
@@ -1170,7 +1197,7 @@ namespace WindBot.Game.AI.Decks
         {
             return RouteMapKey(n.H)+"|"+RouteMapKey(n.D)+"|"+RouteMapKey(n.G)+"|"+RouteMapKey(n.E)+"|"+
                 RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
-                n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
+                n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY+
                 ":"+n.CanDraw+n.CanSearch+":"+n.Steps;
         }
@@ -1220,6 +1247,8 @@ namespace WindBot.Game.AI.Decks
         private RouteGoal BfsTerminal(RouteState n)
         {
             var value=RouteValue(n);
+            if(Main1 && Duel.Turn>1 && n.Bodies.Contains(CardId.Zeke))
+                value.Pressure=Math.Max(value.Pressure,Math.Max(0,1500+n.ZekeBoost-routeEnemies.Where((e,i)=>e.Monster&&RouteLive(n,i)).Select(e=>e.Attack).DefaultIfEmpty(0).Max()));
             if(RouteCanProjectBattle(n) && n.Counters==0 && n.MonsterCounters==0 &&
                 !routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect || !e.Monster && e.Card.IsFacedown()))
             {
@@ -1374,6 +1403,8 @@ namespace WindBot.Game.AI.Decks
         private bool magiaSpellUsed, magiaMonsterUsed;
         private ClientCard plannedZekeTarget,plannedSplitTarget;
         private List<int> plannedRecycle;
+        private ClientCard plannedZekeFuel;
+        private bool zekeBoostUsed;
         private List<ClientCard> plannedBounce;
         private bool? plannedZeroSearch;
         private bool enemyMaxxActive;
@@ -1435,6 +1466,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            zekeBoostUsed=false;plannedZekeFuel=null;
             plannedRecycle=null;plannedBounce=null;
             pendingSearchRoute=null;
             RefreshScripts();
@@ -3737,6 +3769,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool Zeke()
         {
+            if(Desc(CardId.Zeke,1))return false; // ignition is selected by planner, not summon-trigger handler
             if(DefaultCheckWhetherCardIsNegated(Card) || !(Desc(CardId.Zeke,0) || ActivateDescription==-1 && zekeSummonTrigger))return false;
             zekeSummonTrigger=false;
             if(plannedZekeTarget!=null && Enemy.GetMonsters().Contains(plannedZekeTarget) &&
@@ -3984,6 +4017,8 @@ namespace WindBot.Game.AI.Decks
                 return SelectForcedLoss(cards,min,max,hint);
             if (x == null || x.ActivatePlayer != 0) return base.OnSelectCard(cards, min, max, hint, cancelable);
             int id = x.ActivateId;
+            if(id==CardId.Zeke && hint==HintMsg.ToGrave && plannedZekeFuel!=null && cards.Contains(plannedZekeFuel))
+                return Pick(cards,new[]{plannedZekeFuel},min,max);
             if (id == CardId.Linkage)
             {
                 if (hint == HintMsg.ToGrave) return Pick(cards, cards.OrderBy(c=>CannotReachGrave(c)).ThenBy(c => c == linkageFuel ? -1 : CostValue(c)), min, max);
