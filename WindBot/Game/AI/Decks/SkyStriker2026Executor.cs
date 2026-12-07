@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (Game8 control setup and interruption-state accounting; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (Game8 opening witness and deeper legal search; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -1789,6 +1789,76 @@ namespace WindBot.Game.AI.Decks
             return a.Label+(a.Search==0?"":" search="+a.Search)+(a.Next==0?"":" next="+a.Next)+
                 (a.Target<0?"":" target="+a.Target)+(a.Cost==0?"":" cost="+a.Cost)+(a.TakeControl?" take-control":"");
         }
+        // A reference witness for the documented Engage opening. It is a
+        // candidate continuation through the SAME state transitions as BFS,
+        // not an unconditional script or a new executor. Each root is still
+        // constrained by the live legal offers and every modeled failure.
+        // Source: https://game8.jp/yugioh-masterduel/424029
+        private const int GuideOpeningLength=8;
+        private static bool GuideOpeningEdge(RouteChoice a,int stage)
+        {
+            switch(stage)
+            {
+                case 0:return a.Id==CardId.Engage&&a.Search==CardId.HornetDrones;
+                case 1:return a.Id==CardId.HornetDrones&&a.Type==ExecutorType.Activate;
+                case 2:return a.Id==CardId.Kagari&&a.Type==ExecutorType.SpSummon&&a.Search==CardId.Engage&&a.FromGrave;
+                case 3:return a.Id==CardId.Engage&&a.Search==CardId.Linkage;
+                case 4:return a.Id==CardId.Hayate&&a.Type==ExecutorType.SpSummon;
+                case 5:return a.Id==CardId.Linkage&&a.Fuel==CardId.Hayate&&a.Next==CardId.Zero&&a.Search==CardId.Engage;
+                case 6:return a.Id==CardId.Engage&&a.Search==CardId.Lemnisgate;
+                case 7:return a.Id==CardId.Lemnisgate&&a.Type==ExecutorType.SpellSet;
+                default:return false;
+            }
+        }
+        private KeyValuePair<RouteGoal,string> GuideOpeningSuffix(RouteState state,int stage)
+        {
+            if(stage==GuideOpeningLength)
+                return RouteControlSetup(state)>=3?
+                    new KeyValuePair<RouteGoal,string>(BfsTerminal(state),"[Zero + two-bounce Lemnisgate prepared]"):
+                    new KeyValuePair<RouteGoal,string>(null,"");
+            RouteGoal best=null;string path="";
+            foreach(var edge in RouteEdges(state).Where(a=>GuideOpeningEdge(a,stage)))
+            {
+                var next=GuideOpeningSuffix(edge.Success,stage+1);
+                if(next.Key==null)continue;
+                AddPublicRemovalOutcomes(state,edge);
+                var worst=next.Key;
+                string interruption="";
+                foreach(var failure in edge.Failures())
+                {
+                    // A failure never inherits the success reward. This
+                    // supplemental witness takes the immediate stop value;
+                    // general BFS can independently find better recovery.
+                    var stopped=BfsTerminal(failure);
+                    if(stopped.CompareTo(worst)<0)
+                    {worst=stopped;interruption=" [if interrupted: stop]";}
+                }
+                if(worst.CompareTo(best)>0)
+                {best=worst;path=RouteLabel(edge)+" -> "+next.Value+interruption;}
+            }
+            return new KeyValuePair<RouteGoal,string>(best,path);
+        }
+        private KeyValuePair<RouteGoal,string> GuideOpening(RouteState state,int depth)
+        {
+            var best=new KeyValuePair<RouteGoal,string>(null,"");
+            if(!Main1||Duel.Turn!=1||!state.CanSearch||!RouteOpen(state)&&
+                !(state.Bodies.Count==1&&state.Bodies[0]==CardId.Token))return best;
+            // Only start suffixes for which the relevant intermediate board
+            // is present; do not invent materials or cards to finish the guide.
+            for(int stage=Math.Max(0,GuideOpeningLength-depth);stage<GuideOpeningLength;stage++)
+            {
+                bool relevant=stage==0?state.Bodies.Count==0&&RouteHas(state,CardId.Engage):
+                    stage==1?state.Bodies.Count==0&&RouteHas(state,CardId.HornetDrones):
+                    stage==2?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Token):
+                    stage==3||stage==4?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Kagari):
+                    stage==5?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Hayate):
+                    state.Bodies.Count==1&&state.Bodies.Contains(CardId.Zero);
+                if(!relevant)continue;
+                var candidate=GuideOpeningSuffix(state,stage);
+                if(candidate.Key!=null&&candidate.Key.CompareTo(best.Key)>0)best=candidate;
+            }
+            return best;
+        }
         private int lastBfsNodes,lastBfsDepth,lastBfsEdges;
         private bool lastBfsLimited;
         private RouteGoal RouteRollout(RouteState start,int depth)
@@ -1834,6 +1904,9 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
             }
+            var guide=GuideOpening(start,depth);
+            if(guide.Key!=null&&guide.Key.CompareTo(root.Goal)>0)
+            {root.Goal=guide.Key;root.Path="[Game8 witness] "+guide.Value;}
             lastBfsNodes=nodes.Count;lastBfsDepth=reached;lastBfsEdges=edges;lastBfsLimited=limited;
             lastRolloutLethal=root.Goal.Lethal>0;
             lastRolloutPath=start.Path+" -> "+root.Path+" [BFS nodes="+nodes.Count+
@@ -5014,7 +5087,7 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard VerifiedSearch(IList<ClientCard> offered,int source,ClientCard baseline)
         {
-            if(!Main || offered.Count==0 || baseline==null || ImmediateRoute() || Enemy.GetMonsterCount()==0)return null;
+            if(!Main || offered.Count==0 || baseline==null || ImmediateRoute() || Enemy.GetMonsterCount()==0&&Duel.Turn!=1)return null;
             var n=RouteSnapshot();if(n==null)return null;
             if(source==CardId.Engage)
             {
@@ -5036,7 +5109,7 @@ namespace WindBot.Game.AI.Decks
                 bool grave=c.Location==CardLocation.Grave;
                 RouteTake(q,c.Id,grave);
                 if(source==CardId.Zero)q.Split=false;
-                var score=RouteRollout(q,2);
+                var score=RouteRollout(q,RouteDepth-1);
                 var forecast=Forecast(q);
                 Audit("searchCandidate source="+source+" card="+c.Id+" loc="+c.Location+" score="+score.ToString("F1")+
                     " "+ForecastText(q)+" path="+lastRolloutPath);
@@ -5070,6 +5143,9 @@ namespace WindBot.Game.AI.Decks
                 (!baseForecast.CanSurviveVisible || bestForecast.CanSurviveVisible) &&
                 (!baseForecast.CanSurviveNoBackrow || bestForecast.CanSurviveNoBackrow) &&
                 !baseline.IsCode(CardId.Linkage) && !best.IsCode(CardId.Roze);
+            bool setupGain=Duel.Turn==1&&best!=null&&baseScore!=null&&bestScore.Setup>baseScore.Setup&&
+                bestScore.CompareTo(baseScore)>0&&bestScore.Safe>=baseScore.Safe;
+            verified|=setupGain;
             Audit("searchDecision source="+source+" baseline="+baseline.Id+" projected="+(best==null?0:best.Id)+
                 " verifiedOverride="+verified+" reason="+(verified?(survivalGain?"verified survival improvement":"additional independent recovery"):"preserve validated baseline"));
             return verified?best:null;
