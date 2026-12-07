@@ -55,6 +55,14 @@ namespace WindBot.Game.AI.Decks
             Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v34-dev (battle search and trigger planning; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
+            // The dispatcher visits every offered activation for each executor.
+            // Collect the real prompt first without activating anything.
+            AddExecutor(ExecutorType.Activate,()=>false);
+            var collector=Executors[Executors.Count-1];
+            Executors.RemoveAt(Executors.Count-1);Executors.Insert(0,collector);
+            AddExecutor(ExecutorType.Activate,TryOpponentResponse);
+            var reaction=Executors[Executors.Count-1];
+            Executors.RemoveAt(Executors.Count-1);Executors.Insert(1,reaction);
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             Register(ExecutorType.Activate, CardId.GhostBelle, DefaultGhostBelleAndHauntedMansion);
@@ -231,21 +239,146 @@ namespace WindBot.Game.AI.Decks
             get{return Main && Quiet && !AI.SelectingEffectYn && Duel.MainPhase!=null &&
                 !ReferenceEquals(chainPromptMain,Duel.MainPhase);}
         }
+        private sealed class OfferedReaction
+        {
+            public ClientCard Card;
+            public int Description;
+            public bool Allowed;
+        }
+        private sealed class ReactionPlan
+        {
+            public OfferedReaction Offer;
+            public ClientCard Target,Cost;
+            public bool Steal;
+            // Ordered goal predicates, never a weighted sum.
+            public int Survival, StopEffect, DenyMaterial, PreserveEngine, Reliable, Resources, PreserveAccess;
+        }
+        private readonly List<OfferedReaction> reactionOffers=new List<OfferedReaction>();
+        private bool reactionPrompt,reactionEvaluated;
+        private ReactionPlan reactionPlan;
+        private ClientCard plannedReactionCost;
+        private bool IsReactionPrompt
+        {
+            get{return reactionPrompt&&!Own&&!AI.SelectingEffectYn&&ReferenceEquals(chainPromptMain,Duel.MainPhase);}
+        }
+        private void ResetReaction()
+        {
+            reactionPrompt=reactionEvaluated=false;reactionOffers.Clear();reactionPlan=null;plannedReactionCost=null;
+        }
+        private int CompareReaction(ReactionPlan a,ReactionPlan b)
+        {
+            if(b==null)return 1;
+            var x=new[]{a.Survival,a.StopEffect,a.DenyMaterial,a.PreserveEngine,a.Reliable,a.Resources,a.PreserveAccess};
+            var y=new[]{b.Survival,b.StopEffect,b.DenyMaterial,b.PreserveEngine,b.Reliable,b.Resources,b.PreserveAccess};
+            for(int i=0;i<x.Length;i++)if(x[i]!=y[i])return x[i].CompareTo(y[i]);
+            return 0;
+        }
+        private bool TryOpponentResponse()
+        {
+            if(!IsReactionPrompt)return false;
+            if(!reactionEvaluated)
+            {
+                reactionEvaluated=true;
+                var active=EnemyChain;
+                var attack=Enemy.BattlingMonster;
+                bool hostile=active!=null&&!AlreadyCovered(active)&&MeaningfulHostileEffect(active);
+                bool danger=DangerousAttacker(attack);
+                // Pass is a real candidate. Only claim a response outcome for
+                // known operations; other legal effects still use their handlers.
+                var best=new ReactionPlan{PreserveEngine=1,Resources=1,PreserveAccess=1};
+                foreach(var offer in reactionOffers.Where(o=>o.Allowed))
+                {
+                    var c=offer.Card;
+                    if(c==null||c.IsDisabled()||((c.IsSpell()||c.IsTrap())&&
+                        DefaultCheckWhetherSpellActivateWillBeNegated(c)))continue;
+                    if(hostile&&c.IsCode(CardId.AshBlossom,CardId.GhostBelle))
+                    {
+                        // The native offer confirms that this immediate response
+                        // is legal. It does not prove the opponent cannot counter.
+                        var a=new ReactionPlan{Offer=offer,Target=active,StopEffect=1,PreserveEngine=1,
+                            Reliable=1,Resources=0,PreserveAccess=1};
+                        if(CompareReaction(a,best)>0)best=a;
+                    }
+                    if(hostile&&c.IsCode(CardId.Crossout)&&active.Id!=0&&Bot.HasInDeck(active.Id))
+                    {
+                        var a=new ReactionPlan{Offer=offer,Target=active,StopEffect=1,PreserveEngine=1,
+                            Reliable=1,Resources=-1,PreserveAccess=1};
+                        if(CompareReaction(a,best)>0)best=a;
+                    }
+                    var target=hostile&&Threat(active)&&active.Location==CardLocation.MonsterZone?active:
+                        danger?attack:null;
+                    if(target==null||PendingNegation(target)||!Threat(target))continue;
+                    bool stop=hostile&&target==active;
+                    bool defend=danger&&target==attack;
+                    bool lethal=defend&&Bot.BattlingMonster==null&&target.GetAttackPower()>=Bot.LifePoints;
+                    if(c.IsCode(CardId.Crown)&&CompatibleRemoval(target,RemovalMethod.Negate,false,false))
+                    {
+                        var a=new ReactionPlan{Offer=offer,Target=target,Survival=lethal?1:0,StopEffect=stop?1:0,
+                            DenyMaterial=defend?1:0,PreserveEngine=1,Reliable=2,Resources=0,PreserveAccess=1};
+                        if(CompareReaction(a,best)>0)best=a;
+                    }
+                    if(c.IsCode(CardId.WidowAnchor)&&Open&&CanAnchor(target))
+                    {
+                        foreach(bool steal in new[]{false,true})
+                        {
+                            if(steal&&!ShouldTakeAnchor(target)||!steal&&!stop)continue;
+                            var a=new ReactionPlan{Offer=offer,Target=target,Steal=steal,Survival=lethal&&steal?1:0,
+                                StopEffect=stop?1:0,DenyMaterial=steal?1:0,PreserveEngine=1,
+                                Reliable=SpellNegateCount()==0?1:0,Resources=0,PreserveAccess=steal?0:1};
+                            if(CompareReaction(a,best)>0)best=a;
+                        }
+                    }
+                    if(c.IsCode(CardId.Droplet)&&CompatibleRemoval(target,RemovalMethod.Negate,false,false)&&!GraveRedirect(false))
+                    {
+                        foreach(var cost in Bot.Hand.Concat(Bot.GetSpells()).Concat(Bot.GetMonsters()).Where(k=>
+                            k!=null&&k!=c&&!k.IsCode(CardId.Token)&&!CannotReachGrave(k)))
+                        {
+                            bool engine=cost.IsCode(CardId.Engage,CardId.Linkage,CardId.Raye,CardId.Roze,CardId.Zero)||
+                                cost.Location==CardLocation.MonsterZone;
+                            bool preventsLethal=lethal&&target.GetAttackPower()/2<Bot.LifePoints;
+                            if(!stop&&!preventsLethal&&!defend)continue;
+                            var a=new ReactionPlan{Offer=offer,Target=target,Cost=cost,Survival=preventsLethal?1:0,
+                                StopEffect=stop?1:0,DenyMaterial=0,PreserveEngine=engine?0:1,
+                                Reliable=cost.IsMonster()||SpellNegateCount()==0?1:0,Resources=-1,PreserveAccess=1};
+                            if(CompareReaction(a,best)>0)best=a;
+                        }
+                    }
+                }
+                reactionPlan=best.Offer==null?null:best;
+                Audit("opponent-goal immediate legal responses="+reactionOffers.Count+
+                    " selected="+(reactionPlan==null?"pass-to-other-effects":AuditCard(reactionPlan.Offer.Card))+
+                    " horizon=current-prompt; future engine responses not simulated");
+            }
+            var plan=reactionPlan;
+            if(plan==null||Card!=plan.Offer.Card||ActivateDescription!=plan.Offer.Description)return false;
+            return EvaluateOffer(ExecutorType.Activate,Card.Id,()=>{
+                if(Card.IsCode(CardId.Crossout)){pendingCrossoutLink=Duel.CurrentChainInfo.Count;announceId=plan.Target.Id;}
+                else if(Card.IsCode(CardId.Crown))pendingCrown=plan.Target;
+                else if(Card.IsCode(CardId.WidowAnchor)){pendingAnchor=plan.Target;stealAnchor=plan.Steal;}
+                else if(Card.IsCode(CardId.Droplet)){pendingDropletTarget=plan.Target;plannedDropletCount=1;plannedReactionCost=plan.Cost;}
+                return true;
+            });
+        }
         public override void OnSelectChain(IList<ClientCard> cards)
         {
             base.OnSelectChain(cards);
+            ResetReaction();reactionPrompt=true;
             chainPromptMain=Duel.MainPhase;observedChainOffers.Clear();InvalidateRoute();
             Audit("chain legal candidates="+string.Join(",",cards.Select(AuditCard)));
         }
         public override bool OnPreActivate(ClientCard card)
         {
+            bool allowed=base.OnPreActivate(card);
+            if(card!=null&&IsReactionPrompt&&!reactionEvaluated&&
+                !reactionOffers.Any(o=>o.Card==card&&o.Description==ActivateDescription))
+                reactionOffers.Add(new OfferedReaction{Card=card,Description=ActivateDescription,Allowed=allowed});
             if(card!=null && (!IsIdlePrompt || AI.SelectingEffectYn))
             {
                 string key=AuditCard(card)+":"+ActivateDescription;
                 if(observedChainOffers.Add(key))
                     Audit("chain legal activation "+key+" profile="+Profile(card.Id).Found);
             }
-            return base.OnPreActivate(card);
+            return allowed;
         }
         private bool MatchesRoot(RouteChoice a,ClientCard c,ExecutorType type,int description)
         {
@@ -1757,6 +1890,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            ResetReaction();
             zekeBoostUsed=false;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
             plannedRozeDecision=false;plannedRozeNegate=null;
             plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;plannedControlTarget=plannedEcclesiaTarget=null;
@@ -1917,6 +2051,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            ResetReaction();
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
             plannedZekeFuel=plannedControlTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;
             for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
@@ -4443,6 +4578,11 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.ToGrave)
                 {
+                    if(plannedReactionCost!=null&&cards.Contains(plannedReactionCost)&&min<=1&&max>=1)
+                    {
+                        var cost=plannedReactionCost;plannedReactionCost=null;dropletCount=1;
+                        return Pick(cards,new[]{cost},min,max,1);
+                    }
                     // Reacting to one activation needs one cost, unless another
                     // independent threat is deliberately being handled in Main1.
                     var safe = LimitDropletCosts(cards.Where(c => DropletCostValue(c) < 90));
