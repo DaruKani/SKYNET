@@ -306,15 +306,15 @@ internal static class SkyStrikerRecoveryChecks
             var f=new Fixture(2,0);f.Bot.OnSelectChain(new List<ClientCard>());
             return (bool)Call(f.Bot,"HoldQuietMainReaction",98829635)&&(bool)Call(f.Bot,"HoldQuietMainReaction",24299458);
         });
-        Check("V42 global BFS and battle budgets are installed","Depth 10; bounded total graph and combat work","True",()=>{
+        Check("V43 global BFS and battle budgets are installed","Depth 10; bounded total graph and combat work","True",()=>{
             var type=typeof(SkyStriker2026Executor);
             return (int)type.GetField("RouteDepth",Flags).GetRawConstantValue()==10&&
-                (int)type.GetField("RouteNodeLimit",Flags).GetRawConstantValue()==4096&&
-                (int)type.GetField("RouteEdgeLimit",Flags).GetRawConstantValue()==16384&&
+                (int)type.GetField("RouteNodeLimit",Flags).GetRawConstantValue()==16384&&
+                (int)type.GetField("RouteEdgeLimit",Flags).GetRawConstantValue()==65536&&
                 (int)type.GetField("RouteTimeMs",Flags).GetRawConstantValue()==2000&&
-                (int)type.GetField("FinishWorkLimit",Flags).GetRawConstantValue()==12000;
+                (int)type.GetField("FinishWorkLimit",Flags).GetRawConstantValue()==32000;
         });
-        Check("V42 observed Branded board returns a ranked decision under bounded work",
+        Check("V43 observed Branded board returns a ranked decision under bounded work",
             "Reconstructed Turn 2 from 23:06:55 log; revealed information only","True",()=>{
             var f=new Fixture(2,0);
             f.Duel.Fields[0].SetInitialDeck(new[]{26077387,37351133,63166095,63166095,52340444,9726840,9726840,34433770,98338152,98829635,30271097,24299458,35261759,20508881}.Select(NamedCard.Get).ToList());
@@ -336,9 +336,9 @@ internal static class SkyStrikerRecoveryChecks
             var watch=System.Diagnostics.Stopwatch.StartNew();
             var routes=((System.Collections.IEnumerable)Call(f.Bot,"MainRoutes")).Cast<object>().ToList();
             watch.Stop();
-            Console.WriteLine("V42 Branded planning elapsedMs="+watch.ElapsedMilliseconds+" routes="+routes.Count+" nodes="+Field(f.Bot,"lastBfsNodes")+" edges="+Field(f.Bot,"lastBfsEdges"));
-            return routes.Count>0&&routes.All(a=>Field(a,"Score")!=null)&&watch.ElapsedMilliseconds<8000&&
-                (int)Field(f.Bot,"lastBfsNodes")<=4096&&(int)Field(f.Bot,"lastBfsEdges")<=16384&&Field(f.Bot,"searchBudget")==null;
+            Console.WriteLine("V43 Branded planning elapsedMs="+watch.ElapsedMilliseconds+" routes="+routes.Count+" nodes="+Field(f.Bot,"lastBfsNodes")+" edges="+Field(f.Bot,"lastBfsEdges"));
+            return routes.Count>0&&routes.All(a=>Field(a,"Outcome")!=null)&&watch.ElapsedMilliseconds<8000&&
+                (int)Field(f.Bot,"lastBfsNodes")<=16384&&(int)Field(f.Bot,"lastBfsEdges")<=65536&&Field(f.Bot,"searchBudget")==null;
         });
         Check("Chain Linkage to Fallen and preserve Widow Anchor",
             "V39 21:48:59 log; Fallen CL1 destroys final blocker, Linkage CL2 sends Fallen","True",()=>{
@@ -415,7 +415,7 @@ internal static class SkyStrikerRecoveryChecks
                 (int)Field(end,"DrawCredit")==1&&
                 (int)Field(end,"Steps")==8&&key==(string)Call(f.Bot,"RouteKey",start);
         });
-        Check("Game8 opening is a selectable scored continuation",
+        Check("Game8 opening is a selectable proved continuation",
             "Real GuideOpening and BfsTerminal","True",()=>{
             var f=new Fixture(1,0);object start=OpeningState(f);
             object goal=WitnessGoal(f,start,10);
@@ -466,21 +466,91 @@ internal static class SkyStrikerRecoveryChecks
                 (int)Call(f.Bot,"RouteLemnisgatePairs",s,true)==3;
         });
         Check("Known interruption prevents a guaranteed guide reward",
-            "Visible Magia counter; success and failure separately scored","True",()=>{
+            "Visible Magia counter; success and failure have separate goal witnesses","True",()=>{
             var f=new Fixture(1,0);
             f.Add(12381100,1,CardLocation.MonsterZone);
             object s=OpeningState(f);
             object goal=WitnessGoal(f,s,10);
             return goal==null||(int)Field(goal,"Setup")<3;
         });
-        Check("GoalTier and prepared setup participate in comparison",
-            "Real RouteGoal comparator","True",()=>{
-            var f=new Fixture(1,0);object end=Endboard(f,OpeningState(f));
-            object a=Call(f.Bot,"BfsTerminal",end);object b=Call(f.Bot,"BfsTerminal",end);
-            Put(b,"GoalTier",(int)Field(a,"GoalTier")-1);
-            if((int)Call(a,"CompareTo",b)<=0)return false;
-            Put(b,"GoalTier",Field(a,"GoalTier"));Put(b,"Setup",0);
-            return (int)Call(a,"CompareTo",b)>0;
+        Check("No score comparator; each goal needs a common witness across interruptions",
+            "Real goal proof intersection, disjoint successful and adverse objectives cannot be combined","True",()=>{
+            var f=new Fixture(1,0);
+            var objective=typeof(SkyStriker2026Executor).GetNestedType("RouteObjective",Flags);
+            var goal=typeof(SkyStriker2026Executor).GetNestedType("RouteGoal",Flags);
+            var success=Call(f.Bot,"GoalProof",Enum.Parse(objective,"Win, Survive"));
+            var failure=Call(f.Bot,"GoalProof",Enum.Parse(objective,"Recover, Survive"));
+            var common=Call(f.Bot,"CommonGoals",success,failure);
+            return goal.GetMethod("CompareTo",Flags)==null&&
+                Field(common,"Objectives").ToString()=="Survive"&&
+                Call(f.Bot,"NewObjective",success,common).ToString()=="Win"&&
+                Call(f.Bot,"NewObjective",common,common).ToString()=="None";
+        });
+        Check("Public Quaeritis leaving the field creates an unresolved trigger obligation",
+            "23:16:06-07 Zeke banishes Quaeritis then Fallen of Albaz appears; KB or public text","True",()=>{
+            var f=Otk();var quaeritis=f.Add(72272462,1,CardLocation.MonsterZone);
+            var n=Call(f.Bot,"RouteSnapshot");
+            if(Call(f.Bot,"PublicLeaveEvents",quaeritis).ToString()=="None")return false;
+            var dep=typeof(SkyStriker2026Executor).GetNestedType("Departure",Flags);
+            var control=Call(n,"Copy");
+            Call(f.Bot,"RouteRemoveCore",control,0,false,false,Enum.Parse(dep,"None"));
+            Call(f.Bot,"RouteRemoveCore",n,0,false,false,Enum.Parse(dep,"Leave, Banish"));
+            var proof=Call(f.Bot,"BfsTerminal",n);
+            return (int)Field(control,"PendingEnemyTrigger")==0&&(int)Field(n,"PendingEnemyTrigger")!=0&&
+                !Field(proof,"Objectives").ToString().Contains("ClearBoard")&&(int)Field(proof,"Lethal")==0;
+        });
+        Check("Cartesia quick Fusion is an adverse outcome for Anchor",
+            "23:16:05 Anchor target escapes via Fusion; no invented exact Extra Deck card","True",()=>{
+            var f=Otk();var cartesia=f.Add(95515789,1,CardLocation.MonsterZone);
+            f.Add(98338152,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");
+            if(!(bool)Call(f.Bot,"PublicQuickFusion",cartesia))return false;
+            var action=Call(f.Bot,"SpellRoute",n,98338152,0,0,false);
+            Call(f.Bot,"AddPublicRemovalOutcomes",n,action);
+            return ((System.Collections.IEnumerable)Call(action,"Failures")).Cast<object>()
+                .Any(x=>(int)Field(x,"PendingEnemyTrigger")!=0);
+        });
+        Check("Sanctifire-injected own Maxx C is a real occupied zone, not a Sky Striker material",
+            "23:13:18-19 Maxx C returned to our Main Monster Zone","True",()=>{
+            var f=Otk();f.Add(23434538,0,CardLocation.MonsterZone,0);
+            var n=Call(f.Bot,"RouteSnapshot");
+            return n!=null&&!(bool)Call(f.Bot,"RouteOpen",n)&&!(bool)Call(f.Bot,"RouteSkyBody",23434538)&&
+                !((System.Collections.IEnumerable)Call(f.Bot,"RouteMaterials",n,63288573)).Cast<object>().Any();
+        });
+        Check("Crown fuel is not a nonlethal goal when Engage and ROTA are usable",
+            "23:16:03 Crown set and consumed by Linkage while starters remain","True",()=>{
+            var f=Otk();f.Add(62962630,1,CardLocation.MonsterZone);
+            f.Add(98829635,0,CardLocation.SpellZone);
+            f.Add(9726840,0,CardLocation.Hand);
+            f.Add(63166095,0,CardLocation.Hand);
+            f.Add(32807846,0,CardLocation.Hand);
+            f.Duel.Fields[0].SetInitialDeck(new[]{26077387,37351133,52340444,63166095,34433770}.Select(NamedCard.Get).ToList());
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>();
+            var burn=edges.FirstOrDefault(x=>(int)Field(x,"Id")==9726840&&(int)Field(x,"Fuel")==98829635);
+            if(burn==null)return false;
+            var paid=Field(burn,"Success");
+            var proof=Call(f.Bot,"BfsTerminal",paid);
+            return (bool)Field(paid,"SpentProtectedFuel")&&
+                !Field(proof,"Objectives").ToString().Contains("KeepEngine")&&
+                !Field(proof,"Objectives").ToString().Contains("Control");
+        });
+        Check("Maxx C draws persist between real planning prompts",
+            "OnDraw event and next snapshot; do not reset opponent draws on each action","True",()=>{
+            var f=Otk();Put(f.Bot,"enemyMaxxActive",true);
+            f.Bot.OnDraw(1);f.Bot.OnDraw(1);
+            var n=Call(f.Bot,"RouteSnapshot");
+            return (int)Field(n,"EnemyDraws")==2;
+        });
+        Check("Fallen of Albaz receives Anchor before Crown when no other monster counter is present",
+            "23:13:15 missed Fusion disruption; actual legal chain choices","True",()=>{
+            var f=new Fixture(3,1);f.Add(25072579,0,CardLocation.MonsterZone,5);
+            var anchor=f.Add(98338152,0,CardLocation.SpellZone,0);
+            var crown=f.Add(98829635,0,CardLocation.SpellZone,1);
+            var albaz=f.Add(68468459,1,CardLocation.MonsterZone,0);
+            f.Chain(albaz,0);
+            if(!(bool)Call(f.Bot,"MeaningfulHostileEffect",albaz))return false;
+            return f.Offer(anchor,crown)==0;
         });
         Check("Removing public Colossus unlocks subsequent Deck search",
             "Going-second projection, no unresolved Droll","True",()=>{
