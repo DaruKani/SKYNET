@@ -171,11 +171,13 @@ internal static class SkyStrikerRecoveryChecks
             if(!f.Handler("Linkage",link))return false;
             return Field(f.Bot,"linkageFuel")==fallen&&(int)Field(f.Bot,"linkageTarget")==63288573;
         });
-        Check("Do not project board clear when Fallen targets backrow",
-            "Negative control; enemy monster still present","False",()=>{
+        Check("Use Fallen for development even when targeting backrow",
+            "Nonlethal continuation; enemy monster stays","True",()=>{
             ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard>());
+            f.Duel.Fields[0].Hand.Remove(f.Duel.Fields[0].Hand.First(c=>c.IsCode(98338152)));
             f.Chain(fallen,0,f.Add(57103969,1,CardLocation.SpellZone));
-            return f.Handler("Linkage",link);
+            return f.Handler("Linkage",link)&&Field(f.Bot,"linkageFuel")==fallen;
         });
         Check("Do not chain Linkage to negated Fallen",
             "Negative control; no guaranteed pending destruction","False",()=>{
@@ -183,12 +185,25 @@ internal static class SkyStrikerRecoveryChecks
             f.Chain(fallen,0,blocker);f.Duel.NegatedChainIndexList.Add(1);
             return f.Handler("Linkage",link);
         });
-        Check("Do not assume Fallen clears two enemy monsters",
-            "Negative control; additional blocker remains","False",()=>{
+        Check("Use Fallen for development with multiple enemy monsters",
+            "Nonlethal continuation; second blocker stays","True",()=>{
             ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard>());
+            f.Duel.Fields[0].Hand.Remove(f.Duel.Fields[0].Hand.First(c=>c.IsCode(98338152)));
             f.Add(3431737,1,CardLocation.MonsterZone,1);
             f.Chain(fallen,0,blocker);
-            return f.Handler("Linkage",link);
+            return f.Handler("Linkage",link)&&Field(f.Bot,"linkageFuel")==fallen;
+        });
+        Check("Fallen-Linkage opens an engine with no lethal route",
+            "Only Kagari in Extra; no pilots or further Links","True",()=>{
+            ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard>());
+            f.Duel.Fields[0].Hand.Remove(f.Duel.Fields[0].Hand.First(c=>c.IsCode(98338152)));
+            foreach(var c in f.Duel.Fields[0].ExtraDeck.Where(c=>!c.IsCode(63288573)).ToList())
+                f.Duel.Fields[0].ExtraDeck.Remove(c);
+            f.Chain(fallen,0,blocker);
+            return f.Handler("Linkage",link)&&Field(f.Bot,"linkageFuel")==fallen&&
+                (int)Field(f.Bot,"linkageTarget")==63288573;
         });
         Check("Game8 Engage opening: all eight projected actions exist",
             "Game8 424029; real RouteEdges, no duel server","True",()=>{

@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v40-dev (reuse resolving Fallen for Linkage lethal; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v40-dev (reuse resolving Fallen for Linkage development and lethal; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -3169,42 +3169,85 @@ namespace WindBot.Game.AI.Decks
         // card rather than let it leave and consume another hand card.
         // c30271097.activate checks its TARGET's chain relation, not the
         // handler's field presence. c9726840 sends during resolution.
-        private FinishPlan FallenLinkageOpening(out ClientCard fuel)
+        private int FallenLinkageOpening(out ClientCard fuel)
         {
             fuel=null;
-            if(!Main1||Duel.Turn<=1||!Open||Bot.GetMonsterCount()!=0||
-                Duel.CurrentChainInfo.Count!=1||Enemy.GetMonsterCount()!=1||
+            if(!Main1||!Open||Bot.GetMonsterCount()!=0||
+                Duel.CurrentChainInfo.Count!=1||
                 SpellNegateCount()>0||KnownCounterTraps()>0||
-                DefaultCheckWhetherCardIdIsNegated(CardId.Fallen))return null;
+                DefaultCheckWhetherCardIdIsNegated(CardId.Fallen)||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Linkage))return 0;
             var chain=Duel.CurrentChainInfo[0];
-            var blocker=Enemy.GetMonsters().First();
             if(chain.ActivatePlayer!=0||!chain.IsActivateCode(CardId.Fallen)||
                 chain.ActivateLocation!=CardLocation.SpellZone||!PendingLink(0)||
                 chain.RelatedCard==null||chain.RelatedCard.Location!=CardLocation.SpellZone||
                 !chain.RelatedCard.IsFaceup()||CannotReachGrave(chain.RelatedCard)||
-                chain.Targets==null||chain.Targets.Count!=1||!chain.Targets.Contains(blocker)||
-                !blocker.IsFaceup()||!CompatibleRemoval(blocker,RemovalMethod.Destroy,false,true))return null;
-            // Conditional on CL1 resolving. Do not count a discarded extra
-            // hand card or a second spell in GY. BuildFinishSnapshot counts
-            // current GY only; Fallen will be sent by CL2.
-            var state=BuildFinishSnapshot(true);
-            if(state==null)return null;
-            state.Fuel=1;state.Spells++;
-            var plan=FinishChoose(state,13);
-            if(plan.Action!="linkage"||plan.Damage<Enemy.LifePoints||!Ready(plan.Id))return null;
-            fuel=chain.RelatedCard;
-            return plan;
+                chain.Targets==null||chain.Targets.Count!=1)return 0;
+            var target=chain.Targets.First();
+            if(target==null||!target.IsFaceup()||
+                !CompatibleRemoval(target,RemovalMethod.Destroy,false,true))return 0;
+            // The destruction is conditional on the lower link resolving.
+            // Only that target may leave; other enemy monsters stay.
+            // An open-field lethal is one candidate, not a requirement.
+            if(Duel.Turn>1&&Enemy.GetMonsterCount()==1&&Enemy.GetMonsters().Contains(target))
+            {
+                var finish=BuildFinishSnapshot(true);
+                if(finish!=null)
+                {
+                    finish.Fuel=1;finish.Spells++;
+                    var plan=FinishChoose(finish,13);
+                    if(plan.Action=="linkage"&&plan.Damage>=Enemy.LifePoints&&Ready(plan.Id))
+                    {fuel=chain.RelatedCard;return plan.Id;}
+                }
+            }
+            var state=RouteSnapshot();
+            if(state==null)return 0;
+            int index=routeEnemies.FindIndex(e=>e.Card==target);
+            if(index<0||N(state.B,CardId.Fallen)==0)return 0;
+            // Compare waiting for CL1 against using the already-spent
+            // spell. The pending Fallen is not a fresh activation.
+            state.Fallen=false;
+            Change(state.L,CardId.Fallen,-N(state.L,CardId.Fallen));
+            var wait=state.Copy();
+            Change(wait.B,CardId.Fallen,-1);RouteToGrave(wait,CardId.Fallen,false);
+            RouteRemove(wait,index,false,false);
+            const int followDepth=5;
+            var baseline=RouteRollout(wait,followDepth);
+            RouteGoal best=baseline;int next=0;
+            foreach(var edge in RouteEdges(state).Where(a=>a.Id==CardId.Linkage&&
+                a.Type==ExecutorType.Activate&&a.Fuel==CardId.Fallen&&Ready(a.Next)))
+            {
+                var resolved=edge.Success.Copy();
+                RouteRemove(resolved,index,false,false);
+                var score=RouteRollout(resolved,followDepth-1);
+                foreach(var outcome in edge.Failures())
+                {
+                    var failure=outcome.Copy();
+                    // A negated CL2 leaves Fallen on field until CL1 ends.
+                    if(N(failure.B,CardId.Fallen)>0)
+                    {Change(failure.B,CardId.Fallen,-1);RouteToGrave(failure,CardId.Fallen,false);}
+                    var adverse=RouteRollout(failure,followDepth-1);
+                    if(adverse.CompareTo(score)<0)score=adverse;
+                }
+                if(score.CompareTo(best)>0){best=score;next=edge.Next;}
+            }
+            if(next!=0)
+            {
+                fuel=chain.RelatedCard;
+                Audit("Fallen-Linkage continuation: "+best.ToString("")+" vs wait "+baseline.ToString(""));
+            }
+            return next;
         }
         private bool Linkage()
         {
             if (!Open || Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Linkage)))
                 return false;
             ClientCard chainFuel;
-            var chainOpening=FallenLinkageOpening(out chainFuel);
-            if(chainOpening!=null)
+            int chainOpening=FallenLinkageOpening(out chainFuel);
+            if(chainOpening!=0)
             {
-                linkageFuel=chainFuel;linkageTarget=chainOpening.Id;
-                Trace("Linkage chains to Fallen; reuse resolving spell, conditional damage="+chainOpening.Damage);
+                linkageFuel=chainFuel;linkageTarget=chainOpening;
+                Trace("Linkage chains to Fallen; reuse resolving spell, next="+chainOpening);
                 return true;
             }
             ClientCard ace = Ace;
