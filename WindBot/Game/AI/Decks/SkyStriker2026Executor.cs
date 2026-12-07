@@ -53,7 +53,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v45-dev (verified guide continuation, explicit uncertain progress, conservative defense; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v45-dev (cost-aware endboard witnesses, optional guide, explicit uncertain progress; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -534,7 +534,7 @@ namespace WindBot.Game.AI.Decks
             catch(Exception ex){Audit("ranked planner unavailable "+ex.GetType().Name);InvalidateRoute();return false;}
             Audit("planner ranked offer rank="+rank+" "+type+" card="+id+" goal="+StrategicGoal()+
                 " objective="+choice.SelectedObjective+" proved="+choice.Outcome.ToString("")+" hold="+routeHoldOutcome.ToString("")+
-                " maxxDraws="+choice.ProofDraws+" attempt="+(choice.AttemptReason??"-")+" guide="+choice.GuideContinuation+" path="+choice.BestPath+" response="+choice.FailurePath);
+                " maxxDraws="+choice.ProofDraws+" attempt="+(choice.AttemptReason??"-")+" guide="+choice.GuideContinuation+" resources="+(choice.ResourceCost==null?"unproved":choice.ResourceCost.ToString())+" path="+choice.BestPath+" response="+choice.FailurePath);
             bool accepted=EvaluateOffer(type,id,()=>ExecutePlanned(choice,handler));
             if(accepted){pendingSearchRoute=null;plannedZeroSearch=null;plannedKagariSearch=null;
                 if(choice.Next==CardId.Zero || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Zero)plannedZeroSearch=choice.Search!=0;
@@ -833,6 +833,7 @@ namespace WindBot.Game.AI.Decks
             public int ProofActions, ProofDraws;
             public string AttemptReason;
             public bool GuideContinuation;
+            public EndboardCost ResourceCost;
             public string BestPath,FailurePath;
             public RouteState Success, Failure;
             public List<RouteState> OtherFailures = new List<RouteState>();
@@ -2170,6 +2171,7 @@ namespace WindBot.Game.AI.Decks
             public int Depth;
             public RouteGoal Goal;
             public int[] Distance, Draws;
+            public EndboardCost[] Costs;
             public BfsAction[] Witness;
             public RouteObjective GuideGoals;
             public string GuidePath;
@@ -2197,6 +2199,7 @@ namespace WindBot.Game.AI.Decks
             return new BfsNode{State=state,Depth=depth,Goal=proof,Path="[stop]",
                 Distance=ObjectiveOrder.Select(o=>HasObjective(proof,o)?0:-1).ToArray(),
                 Draws=ObjectiveOrder.Select(o=>HasObjective(proof,o)?state.EnemyDraws:int.MaxValue).ToArray(),
+                Costs=ObjectiveOrder.Select(o=>HasObjective(proof,o)?EndboardResources(state):null).ToArray(),
                 Witness=new BfsAction[ObjectiveOrder.Length]};
         }
         private RouteGoal BfsTerminal(RouteState n)
@@ -2304,31 +2307,67 @@ namespace WindBot.Game.AI.Decks
             }
             return best;
         }
-        // The documented uncontested opening is a full witnessed continuation,
-        // not a shortest-path tie breaker against unrelated actions.
-        private bool GuideRoot(RouteState state,RouteChoice edge)
+        // Measured terminal resources, not points or a rating per card.
+        // Unknown draws are deliberately not counted as known usable cards.
+        private sealed class EndboardCost
         {
-            if(!Main1||Duel.Turn!=1||state.MaxxActive||routePublicMaxx||routePublicDroll||
-                CounterReserve(state)!=0||edge.Failures().Any()||
-                routeEnemies.Where((e,i)=>RouteLive(state,i)).Any())return false;
-            for(int stage=0;stage<GuideOpeningLength;stage++)
+            public int Draws, KnownCards, Extra, Normal, Summons;
+            public override string ToString()
+            {return "opponentDraws="+Draws+" knownHandSet="+KnownCards+" extraLeft="+Extra+
+                " normalLeft="+Normal+" specialSummonEvents="+Summons;}
+        }
+        private EndboardCost EndboardResources(RouteState n)
+        {
+            return new EndboardCost{Draws=n.EnemyDraws,KnownCards=n.H.Values.Sum()+n.B.Values.Sum(),
+                Extra=n.E.Values.Sum(),Normal=n.Normal?1:0,Summons=n.SummonEvents};
+        }
+        private static EndboardCost WorstResources(IEnumerable<EndboardCost> outcomes)
+        {
+            var a=outcomes.ToList();
+            if(a.Count==0||a.Any(x=>x==null))return null;
+            // Conservative bounds across the modeled opponent outcomes.
+            return new EndboardCost{Draws=a.Max(x=>x.Draws),KnownCards=a.Min(x=>x.KnownCards),
+                Extra=a.Min(x=>x.Extra),Normal=a.Min(x=>x.Normal),Summons=a.Max(x=>x.Summons)};
+        }
+        private static bool CheaperEndboard(EndboardCost a,int steps,EndboardCost b,int otherSteps)
+        {
+            if(a==null)return false;
+            if(b==null)return true;
+            // Explicit resource policy for incomparable outcomes: opponent
+            // draws, remaining known hand/set, Extra reserve, normal, summons,
+            // then actions. No weighted sum and no per-card value.
+            if(a.Draws!=b.Draws)return a.Draws<b.Draws;
+            if(a.KnownCards!=b.KnownCards)return a.KnownCards>b.KnownCards;
+            if(a.Extra!=b.Extra)return a.Extra>b.Extra;
+            if(a.Normal!=b.Normal)return a.Normal>b.Normal;
+            if(a.Summons!=b.Summons)return a.Summons<b.Summons;
+            return steps<otherSteps;
+        }
+        private sealed class GuideWitness
+        {
+            public RouteState Terminal;
+            public int Actions;
+            public string Path;
+        }
+        private GuideWitness GuideResourceSuffix(RouteState state,int stage,int depth)
+        {
+            if(SearchExpired(RouteExpandMs)||depth<0)return null;
+            if(stage==GuideOpeningLength)
+                return RouteControlSetup(state)>=3?new GuideWitness{Terminal=state,Actions=0,
+                    Path="[Zero + two-bounce Lemnisgate prepared]"}:null;
+            GuideWitness best=null;
+            foreach(var a in RouteEdges(state).Where(x=>GuideOpeningEdge(x,stage)))
             {
-                if(!GuideOpeningEdge(edge,stage))continue;
-                bool relevant=stage==0?state.Bodies.Count==0&&RouteHas(state,CardId.Engage):
-                    stage==1?state.Bodies.Count==0&&RouteHas(state,CardId.HornetDrones):
-                    stage==2?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Token):
-                    stage==3||stage==4?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Kagari):
-                    stage==5?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Hayate):
-                    state.Bodies.Count==1&&state.Bodies.Contains(CardId.Zero);
-                if(!relevant)continue;
-                var suffix=GuideOpeningSuffix(edge.Success,stage+1);
-                if(!HasObjective(suffix.Key,RouteObjective.PreparedControl))continue;
-                edge.GuideContinuation=true;edge.SelectedObjective=RouteObjective.PreparedControl;
-                edge.BestPath=RouteLabel(edge)+" -> "+suffix.Value;
-                edge.ProofActions=GuideOpeningLength-stage;
-                return true;
+                AddPublicRemovalOutcomes(state,a);
+                // The general BFS, not the guide, handles disputed continuations.
+                if(a.Failures().Any())continue;
+                var tail=GuideResourceSuffix(a.Success,stage+1,depth-1);
+                if(tail==null)continue;
+                if(best==null||CheaperEndboard(EndboardResources(tail.Terminal),tail.Actions+1,
+                    EndboardResources(best.Terminal),best.Actions))
+                    best=new GuideWitness{Terminal=tail.Terminal,Actions=tail.Actions+1,Path=RouteLabel(a)+" -> "+tail.Path};
             }
-            return false;
+            return best;
         }
         // An attempt is NOT a proof of survival. It is permitted when stopping
         // is already unsafe or the engine is undeveloped. Every condition below
@@ -2434,15 +2473,15 @@ namespace WindBot.Game.AI.Decks
                         if((common&objective)==0)continue;
                         int distance=1+edge.Success.Distance[k];
                         foreach(var failure in edge.Failures)distance=Math.Max(distance,1+failure.Distance[k]);
-                        int draws=edge.Success.Draws[k];
-                        foreach(var failure in edge.Failures)draws=Math.Max(draws,failure.Draws[k]);
+                        var resources=WorstResources(new[]{edge.Success.Costs[k]}.Concat(edge.Failures.Select(f=>f.Costs[k])));
+                        int draws=resources==null?int.MaxValue:resources.Draws;
                         // Maxx C is a real resource cost, not an action veto.
                         // Minimize the worst draw count only among witnesses
                         // of the SAME goal. Winning is never postponed for it.
                         bool winning=objective==RouteObjective.Win||objective==RouteObjective.ContestedWin;
                         if(node.Distance[k]>=0&&(winning?node.Distance[k]<=distance:
-                            node.Draws[k]<draws||node.Draws[k]==draws&&node.Distance[k]<=distance))continue;
-                        node.Distance[k]=distance;node.Draws[k]=draws;node.Witness[k]=edge;
+                            !CheaperEndboard(resources,distance,node.Costs[k],node.Distance[k])))continue;
+                        node.Distance[k]=distance;node.Draws[k]=draws;node.Costs[k]=resources;node.Witness[k]=edge;
                         node.Goal.Objectives|=objective;
                     }
                 }
@@ -2453,15 +2492,34 @@ namespace WindBot.Game.AI.Decks
         }
         private void BfsGuide(BfsNode root,int depth)
         {
-            if(root.State.MaxxActive||routePublicMaxx)return; // use exact graph draw witnesses
-            var guide=GuideOpening(root.State,depth);
-            if(guide.Key==null)return;
-            root.GuidePath=guide.Value;
+            var state=root.State;
+            if(!Main1||Duel.Turn!=1||state.MaxxActive||routePublicMaxx||routePublicDroll||
+                CounterReserve(state)!=0||routeEnemies.Where((e,i)=>RouteLive(state,i)).Any())return;
+            GuideWitness best=null;
+            for(int stage=Math.Max(0,GuideOpeningLength-depth);stage<GuideOpeningLength;stage++)
+            {
+                bool relevant=stage==0?state.Bodies.Count==0&&RouteHas(state,CardId.Engage):
+                    stage==1?state.Bodies.Count==0&&RouteHas(state,CardId.HornetDrones):
+                    stage==2?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Token):
+                    stage==3||stage==4?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Kagari):
+                    stage==5?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Hayate):
+                    state.Bodies.Count==1&&state.Bodies.Contains(CardId.Zero);
+                if(!relevant)continue;
+                var candidate=GuideResourceSuffix(state,stage,depth);
+                if(candidate!=null&&(best==null||CheaperEndboard(EndboardResources(candidate.Terminal),
+                    candidate.Actions,EndboardResources(best.Terminal),best.Actions)))best=candidate;
+            }
+            if(best==null)return;
+            var proof=BfsTerminal(best.Terminal);
+            var resources=EndboardResources(best.Terminal);
+            root.GuidePath=best.Path;
             for(int k=0;k<ObjectiveOrder.Length;k++)
-                if(HasObjective(guide.Key,ObjectiveOrder[k])&&root.Distance[k]<0)
+                if(HasObjective(proof,ObjectiveOrder[k])&&(root.Distance[k]<0||
+                    CheaperEndboard(resources,best.Actions,root.Costs[k],root.Distance[k])))
                 {
-                    root.Distance[k]=GuideOpeningLength;
-                    root.Draws[k]=root.State.EnemyDraws;
+                    root.Distance[k]=best.Actions;
+                    root.Draws[k]=resources.Draws;
+                    root.Costs[k]=resources;
                     root.GuideGoals|=ObjectiveOrder[k];
                     root.Goal.Objectives|=ObjectiveOrder[k];
                 }
@@ -2618,8 +2676,6 @@ namespace WindBot.Game.AI.Decks
                     }
                     rootNodes.Add(new KeyValuePair<RouteChoice,List<BfsNode>>(action,outcomes));
                 }
-                // Reserve time for exact guide witnesses before general BFS consumes the budget.
-                foreach(var action in roots)if(!SearchExpired(RouteExpandMs))GuideRoot(n,action);
                 Audit("BFS shared roots="+roots.Count+" outcomeStates="+nodes.Count);
                 foreach(var node in nodes)
                 {
@@ -2636,8 +2692,7 @@ namespace WindBot.Game.AI.Decks
                     action.FailureOutcome=outcomes.Count==1?success.Goal:
                         outcomes.Skip(1).Select(x=>x.Goal).Aggregate(CommonGoals);
                     action.Outcome=common;
-                    var guidePath=action.BestPath;var guideActions=action.ProofActions;
-                    action.SelectedObjective=action.GuideContinuation?RouteObjective.PreparedControl:NewObjective(common,baseline);
+                    action.SelectedObjective=NewObjective(common,baseline);
                     var chosen=action.SelectedObjective==RouteObjective.None?FirstObjective(common):action.SelectedObjective;
                     int slot=Array.IndexOf(ObjectiveOrder,chosen);
                     action.ProofActions=slot<0?int.MaxValue:1+outcomes.Max(x=>x.Distance[slot]);
@@ -2645,17 +2700,26 @@ namespace WindBot.Game.AI.Decks
                     action.BestPath=RouteLabel(action)+" -> "+ProofPath(success,chosen);
                     action.FailurePath=outcomes.Count==1?"no modeled interruption (unknown responses possible)":
                         ProofPath(outcomes.Skip(1).First(),chosen);
-                    if(action.GuideContinuation){action.BestPath=guidePath;action.ProofActions=guideActions;action.Outcome=GoalProof(common.Objectives|RouteObjective.PreparedControl);}
+                    action.ResourceCost=slot<0?null:WorstResources(outcomes.Select(x=>x.Costs[slot]));
+                    action.GuideContinuation=slot>=0&&(success.GuideGoals&chosen)!=0&&success.Witness[slot]==null;
                     if(action.SelectedObjective==RouteObjective.None)action.AttemptReason=ProgressAttempt(n,action);
                 }
                 Audit("BFS depth limit="+RouteDepth+" roots="+roots.Count+" shared graph nodes="+nodes.Count+
                     " edges="+searchBudget.Edges+" reached="+(lastBfsDepth+1)+" limited="+searchBudget.Limited);
                 routeCache=new List<RouteChoice>();
-                routeCache.AddRange(roots.Where(x=>x.GuideContinuation).OrderBy(x=>x.ProofActions));
                 foreach(var objective in ObjectiveOrder.Where(o=>o!=RouteObjective.Survive))
-                    routeCache.AddRange(roots.Where(x=>!x.GuideContinuation&&x.SelectedObjective==objective)
-                        .OrderBy(x=>objective==RouteObjective.Win||objective==RouteObjective.ContestedWin?0:x.ProofDraws)
-                        .ThenBy(x=>x.ProofActions).ThenBy(x=>x.Type==ExecutorType.SpellSet?1:0));
+                {
+                    var candidates=roots.Where(x=>x.SelectedObjective==objective);
+                    if(objective==RouteObjective.Win||objective==RouteObjective.ContestedWin)
+                        routeCache.AddRange(candidates.OrderBy(x=>x.ProofActions));
+                    else
+                        routeCache.AddRange(candidates.OrderBy(x=>x.ResourceCost==null?int.MaxValue:x.ResourceCost.Draws)
+                            .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.KnownCards)
+                            .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.Extra)
+                            .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.Normal)
+                            .ThenBy(x=>x.ResourceCost==null?int.MaxValue:x.ResourceCost.Summons)
+                            .ThenBy(x=>x.ProofActions).ThenBy(x=>x.Type==ExecutorType.SpellSet?1:0));
+                }
                 // A limited survival scenario must not block trying to build an
                 // engine or contest a lethal board. Defensive body is last.
                 routeCache.AddRange(roots.Where(x=>x.AttemptReason!=null&&x.Type!=ExecutorType.MonsterSet)
