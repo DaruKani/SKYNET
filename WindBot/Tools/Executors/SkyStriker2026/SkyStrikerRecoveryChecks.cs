@@ -541,6 +541,50 @@ internal static class SkyStrikerRecoveryChecks
                 !Field(proof,"Objectives").ToString().Contains("KeepEngine")&&
                 !Field(proof,"Objectives").ToString().Contains("Control");
         });
+        Check("V44 temporary Anchor control is not permanent board removal",
+            "Borrowed monster returns in End Phase unless used; no false ClearBoard or recovery witness","True",()=>{
+            var f=Otk();f.Add(89631139,1,CardLocation.MonsterZone,0);
+            f.Add(98338152,0,CardLocation.Hand);f.Add(63166095,0,CardLocation.Hand);
+            f.Add(9726840,0,CardLocation.Grave);f.Add(63166095,0,CardLocation.Grave);
+            f.Add(98338152,0,CardLocation.Grave);
+            var n=Call(f.Bot,"RouteSnapshot");
+            Put(n,"Spells",3);
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>();
+            var steal=edges.FirstOrDefault(x=>(int)Field(x,"Id")==98338152&&(bool)Field(x,"TakeControl"));
+            if(steal==null)return false;
+            var borrowed=Field(steal,"Success");
+            var proof=Call(f.Bot,"RouteValue",borrowed);
+            bool held=!(bool)Call(f.Bot,"RoutePermanentlyGone",borrowed,0)&&
+                !(bool)Call(f.Bot,"RouteOpen",borrowed)&&!Field(proof,"Objectives").ToString().Contains("ClearBoard");
+            ((List<int>)Field(borrowed,"Bodies")).Remove(-1);
+            Call(f.Bot,"RouteToGrave",borrowed,-1,true);
+            return held&&(bool)Call(f.Bot,"RoutePermanentlyGone",borrowed,0)&&(bool)Call(f.Bot,"RouteOpen",borrowed);
+        });
+        Check("V44 Fallen holds against Branded Retribution in our Draw Phase",
+            "Fallen cannot stop GY recovery and should not spend interaction for an unrelated target","True",()=>{
+            var f=new Fixture(2,0);f.Duel.Phase=DuelPhase.Draw;
+            f.Add(87746184,0,CardLocation.Extra);f.Add(78397661,0,CardLocation.Extra);
+            f.Add(32731036,1,CardLocation.MonsterZone,0);f.Add(95515789,1,CardLocation.MonsterZone,2);
+            f.Add(44146295,1,CardLocation.MonsterZone,4);f.Add(32756828,1,CardLocation.SpellZone,0);
+            f.Chain(f.Add(17751597,1,CardLocation.Grave),0);
+            var fallen=f.Add(30271097,0,CardLocation.Hand);
+            return !f.Handler("Fallen",fallen);
+        });
+        Check("V44 Fallen holds in opposing Draw Phase until committed action",
+            "Beast is face-up but has not activated; retain interruption","True",()=>{
+            var f=new Fixture(3,1);f.Duel.Phase=DuelPhase.Draw;
+            f.Add(78397661,0,CardLocation.Extra);f.Add(95515789,1,CardLocation.MonsterZone,2);
+            f.Add(32756828,1,CardLocation.SpellZone,0);
+            return !f.Handler("Fallen",f.Add(30271097,0,CardLocation.SpellZone));
+        });
+        Check("V44 Maxx C does not veto a real control and recovery endboard",
+            "Three additional draws do not erase an achieved defensive objective","True",()=>{
+            var f=new Fixture(1,0);var n=Endboard(f,OpeningState(f));
+            var before=Call(f.Bot,"RouteValue",n);
+            Put(n,"MaxxActive",true);Put(n,"EnemyDraws",3);
+            var after=Call(f.Bot,"RouteValue",n);
+            return (int)Field(before,"Setup")==3&&(int)Field(after,"Setup")==3;
+        });
         Check("Maxx C draws persist between real planning prompts",
             "OnDraw event and next snapshot; do not reset opponent draws on each action","True",()=>{
             var f=Otk();Put(f.Bot,"enemyMaxxActive",true);
