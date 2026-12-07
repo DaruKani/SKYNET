@@ -4,6 +4,10 @@ using System.Linq;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Reflection;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Security.Cryptography;
+using System.Text;
 using YGOSharp.OCGWrapper.Enums;
 
 namespace WindBot.Game.AI.Decks
@@ -48,7 +52,8 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v26 (planner-owned development and damage progression)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v27 (shared knowledge and live script precedence)");
+            LoadKnowledge();
             InitializeScriptRoot();
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             Register(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
@@ -498,9 +503,15 @@ namespace WindBot.Game.AI.Decks
                 if((k&LuaKind.Negate)!=0)return OpponentEffect.Counter;
                 if((k&LuaKind.Remove)!=0)return OpponentEffect.Removal;
                 if((k&(LuaKind.Engine|LuaKind.Direct|LuaKind.Boost|LuaKind.Rule))!=0)return OpponentEffect.Engine;
-                if(k==LuaKind.Attribute)return OpponentEffect.AttributeChange;
+                if(k==LuaKind.Attribute && profile.VersionVerified)return OpponentEffect.AttributeChange;
             }
-            if(profile.Found){Audit("lua chain unknown card="+x.ActivateId+" desc="+x.ActivateDescription);return OpponentEffect.Unknown;}
+            if(profile.Found){
+                // Some clients report no usable description for a trigger. A
+                // possible wipe is enough to protect resources, not proof it resolves.
+                if(Bot.GetSpells().Count>0 && profile.Effects.Any(e=>e.Impact.Contains("backrow_wipe")))
+                {Audit("KB possible backrow wipe card="+x.ActivateId);return OpponentEffect.Removal;}
+                Audit("lua chain unknown card="+x.ActivateId+" desc="+x.ActivateDescription);return OpponentEffect.Unknown;
+            }
             // Verified against bundled scripts. Description identifies an
             // effect, not a generic measure of the danger of its source.
             if(x.IsActivateCode(33166263))
@@ -2484,7 +2495,7 @@ namespace WindBot.Game.AI.Decks
             // summoning for the turn and occupies the Main Monster Zone afterward.
             // One blocker + lethal after bounce is the narrow exception.
             if(Enemy.GetMonsters().Any(c=>Threat(c) && c.Attack<3000 &&
-                Profile(c.Id).Effects.Any(e=>e.Code.Contains("EVENT_SPSUMMON_SUCCESS") && (e.Kind&LuaKind.Remove)!=0)))
+                Profile(c.Id).Effects.Any(e=>e.Code.Contains("EVENT_SPSUMMON_SUCCESS") && (e.Kind&LuaKind.Remove)!=0 && e.Type.Contains("EFFECT_TYPE_FIELD"))))
             {Audit("TY-PHON rejected: visible summon-trigger removal survives its ATK lock");return false;}
             if(Enemy.GetMonsters().Any(c=>Threat(c)&&c.Attack<3000&&!Profile(c.Id).Found))
             {Audit("TY-PHON hold: unknown lower-ATK response");return false;}
@@ -2695,7 +2706,7 @@ namespace WindBot.Game.AI.Decks
                     {candidates.Add(d.FullName);candidates.Add(Path.Combine(d.FullName,"MDPro4"));}
                 }
                 scriptRoot=candidates.FirstOrDefault(p=>File.Exists(Path.Combine(p,"Data","script.zip")));
-                if(scriptRoot==null)Audit("lua resolver unavailable: set MDPRO4_ROOT to MDPro4 directory; legacy fallback only");
+                if(scriptRoot==null)Audit("lua resolver unavailable: using packaged KB as unverified-version evidence where available");
                 else {Audit("lua resolver root="+scriptRoot);RefreshScripts();}
             }
             catch(Exception e){Audit("lua resolver error "+e.GetType().Name);}
@@ -2769,12 +2780,13 @@ namespace WindBot.Game.AI.Decks
         {
             public string Code="",Range="",Condition="",Target="",Value="",Operation="",Cost="",Type="",TargetRange="";
             public int Description=-1;
+            public string[] Impact=new string[0];
             public LuaKind Kind;
             public LuaEffect Copy(){return (LuaEffect)MemberwiseClone();}
         }
         private sealed class LuaProfile
         {
-            public bool Found;
+            public bool Found, VersionVerified;
             public List<LuaEffect> Effects=new List<LuaEffect>();
         }
         private static string LuaStrip(string text)
@@ -2802,6 +2814,81 @@ namespace WindBot.Game.AI.Decks
         {
             return name+" "+LuaBody(text,name.Trim(),new HashSet<string>(),0);
         }
+        [DataContract]
+        private sealed class KnowledgeDocument
+        {
+            [DataMember(Name="schema")] public int Schema;
+            [DataMember(Name="cards")] public List<KnowledgeCard> Cards;
+        }
+        [DataContract]
+        private sealed class KnowledgeCard
+        {
+            [DataMember(Name="id")] public int Id;
+            [DataMember(Name="sha")] public string Sha;
+            [DataMember(Name="effects")] public List<KnowledgeEffect> Effects;
+        }
+        [DataContract]
+        private sealed class KnowledgeEffect
+        {
+            [DataMember(Name="description")] public int Description;
+            [DataMember(Name="kind")] public string Kind;
+            [DataMember(Name="code")] public string Code;
+            [DataMember(Name="type")] public string Type;
+            [DataMember(Name="range")] public string Range;
+            [DataMember(Name="condition")] public string Condition;
+            [DataMember(Name="target")] public string Target;
+            [DataMember(Name="targetRange")] public string TargetRange;
+            [DataMember(Name="value")] public string Value;
+            [DataMember(Name="operation")] public string Operation;
+            [DataMember(Name="cost")] public string Cost;
+            [DataMember(Name="impact")] public string[] Impact;
+        }
+        private readonly Dictionary<int,KnowledgeCard> knowledge=new Dictionary<int,KnowledgeCard>();
+        private void LoadKnowledge()
+        {
+            try
+            {
+                var paths=new List<string>();
+                var explicitPath=Environment.GetEnvironmentVariable("SKYNET_KB_PATH");
+                if(!string.IsNullOrWhiteSpace(explicitPath))paths.Add(explicitPath);
+                foreach(string start in new[]{AppDomain.CurrentDomain.BaseDirectory,Environment.CurrentDirectory})
+                    for(var d=new DirectoryInfo(start);d!=null;d=d.Parent)
+                    {paths.Add(Path.Combine(d.FullName,"Knowledge","cards.json"));paths.Add(Path.Combine(d.FullName,"WindBot","Knowledge","cards.json"));}
+                var file=paths.FirstOrDefault(File.Exists);
+                if(file==null){Audit("KB unavailable: Knowledge/cards.json not found");return;}
+                KnowledgeDocument doc;
+                using(var stream=File.OpenRead(file))doc=(KnowledgeDocument)new DataContractJsonSerializer(typeof(KnowledgeDocument)).ReadObject(stream);
+                if(doc==null||doc.Schema!=1||doc.Cards==null){Audit("KB unsupported schema");return;}
+                foreach(var card in doc.Cards)
+                    if(card.Id>0 && card.Effects!=null && Regex.IsMatch(card.Sha??"","^[0-9a-f]{40}$"))knowledge[card.Id]=card;
+                Audit("KB loaded cards="+knowledge.Count+" source="+file);
+            }
+            catch(Exception ex){knowledge.Clear();Audit("KB load failed "+ex.GetType().Name);}
+        }
+        private static string GitBlobHash(string raw)
+        {
+            byte[] bytes=Encoding.UTF8.GetBytes(raw);
+            byte[] header=Encoding.ASCII.GetBytes("blob "+bytes.Length+"\0");
+            using(var sha=SHA1.Create())return BitConverter.ToString(sha.ComputeHash(header.Concat(bytes).ToArray())).Replace("-","").ToLowerInvariant();
+        }
+        private bool UseKnowledge(int id,LuaProfile p,string raw)
+        {
+            KnowledgeCard k;if(!knowledge.TryGetValue(id,out k))return false;
+            if(raw!=null && GitBlobHash(raw)!=k.Sha){Audit("KB revision mismatch card="+id+"; use live script");return false;}
+            // Without the actual script this is a hypothesis about the version,
+            // not verified current behavior. Do not assert active rules from it.
+            p.VersionVerified=raw!=null;
+            foreach(var e in k.Effects)
+            {
+                LuaKind kind;if(!Enum.TryParse<LuaKind>(e.Kind??"Unknown",out kind))kind=LuaKind.Unknown;
+                p.Effects.Add(new LuaEffect{Description=e.Description,Kind=kind,Code=e.Code??"",Type=e.Type??"",
+                    Range=e.Range??"",Condition=e.Condition??"",Target=e.Target??"",TargetRange=e.TargetRange??"",
+                    Value=e.Value??"",Operation=e.Operation??"",Cost=e.Cost??"",Impact=e.Impact??new string[0]});
+            }
+            p.Found=p.Effects.Count>0;
+            Audit("KB profile card="+id+" version="+(p.VersionVerified?"hash-match":"unverified")+" effects="+p.Effects.Count);
+            return p.Found;
+        }
         private LuaProfile Profile(int id)
         {
             LuaProfile p;
@@ -2809,10 +2896,12 @@ namespace WindBot.Game.AI.Decks
             p=new LuaProfile();luaProfiles[id]=p;
             if(id<=0)return p;
             string source;
-            if(!scriptSources.TryGetValue("c"+id+".lua",out source))return p;
+            if(!scriptSources.TryGetValue("c"+id+".lua",out source)){UseKnowledge(id,p,null);return p;}
             try
             {
                 string raw=ReadScript(source);if(string.IsNullOrEmpty(raw))return p;
+                if(UseKnowledge(id,p,raw))return p;
+                p.VersionVerified=true;
                 string text=LuaStrip(raw);
                 var effects=new Dictionary<string,LuaEffect>();
                 // Only initial registrations describe standing or available effects.
@@ -2900,6 +2989,8 @@ namespace WindBot.Game.AI.Decks
         {
             string cond=e.Condition.Trim();
             if(cond.Length==0)return 1;
+            if(cond=="emz")return c.Sequence>=5?1:0;
+            if(cond=="mmz")return c.Sequence<5?1:0;
             var m=Regex.Match(cond,@"^[\w.]+\s*e\s*\)\s*return\s+e:GetHandler\(\):GetSequence\(\)\s*(<|>)\s*(\d+)\s*$");
             if(!m.Success)return -1;
             int limit;if(!int.TryParse(m.Groups[2].Value,out limit))return -1;
@@ -2907,7 +2998,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool LuaHas(ClientCard c,LuaKind kind,bool possible=false)
         {
-            return PublicLuaCard(c)&&Profile(c.Id).Effects.Any(e=>(e.Kind&kind)!=0&&LuaRange(e,c)&&
+            return PublicLuaCard(c)&&(possible||Profile(c.Id).VersionVerified)&&Profile(c.Id).Effects.Any(e=>(e.Kind&kind)!=0&&LuaRange(e,c)&&
                 (possible?LuaCondition(e,c)!=0:LuaCondition(e,c)==1));
         }
         private bool LuaGraveDirect(ClientCard c)
@@ -2917,7 +3008,7 @@ namespace WindBot.Game.AI.Decks
         private bool LuaRedirect(ClientCard c,bool monster)
         {
             if(!PublicLuaCard(c)||!c.IsFaceup()||c.IsDisabled()||crownProtected.Contains(c))return false;
-            return Profile(c.Id).Effects.Any(e=>(e.Kind&LuaKind.Redirect)!=0&&LuaRange(e,c)&&LuaCondition(e,c)==1&&
+            return Profile(c.Id).VersionVerified && Profile(c.Id).Effects.Any(e=>(e.Kind&LuaKind.Redirect)!=0&&LuaRange(e,c)&&LuaCondition(e,c)==1&&
                 (e.TargetRange.Replace(" ","").StartsWith("1,1",StringComparison.Ordinal)||
                  e.TargetRange.Replace(" ","").StartsWith("0,",StringComparison.Ordinal)&&e.Target.Contains("GetOwner()~=e:GetHandlerPlayer()"))&&
                 (e.Target.Trim().Length==0 || monster&&e.Target.Contains("aux.DimensionalFissureTarget")));
@@ -2931,7 +3022,7 @@ namespace WindBot.Game.AI.Decks
         {
             if(!PublicLuaCard(c))return false;
             var p=Profile(c.Id);
-            return !p.Found || p.Effects.Any(e=>LuaRange(e,c)&&
+            return !p.Found || !p.VersionVerified || p.Effects.Any(e=>LuaRange(e,c)&&
                 ((e.Kind&LuaKind.Unknown)!=0||LuaCondition(e,c)<0));
         }
 
