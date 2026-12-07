@@ -138,6 +138,8 @@ namespace WindBot.Game.AI
             // Some AI need do something on new turn
         }
 		
+        public virtual void OnConfirmCard(ClientCard card,int id) { }
+        public virtual void OnShuffleHand(int player) { }
         public virtual void OnDraw(int player)
         {
             // Some AI need do something on draw

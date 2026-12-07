@@ -164,6 +164,39 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("Public confirm and shuffle preserve a known Mercourier",
+            "Albaz turn 1 explicit confirm, then shuffled hand; no hidden IDs read","True",()=>{
+            var f=new Fixture(2,0);var c=f.Add(19096726,1,CardLocation.Hand);
+            f.AI.OnConfirmCard(c,19096726);f.AI.OnShuffleHand(1);
+            return ((System.Collections.IEnumerable)Call(f.Bot,"KnownPublicHandIds")).Cast<int>().Contains(19096726);
+        });
+        Check("Known Mercourier creates a monster-negate outcome with Albaz Fusion",
+            "Albaz Mirrorjade public; Zero monster effect can be negated","True",()=>{
+            var f=new Fixture(2,0);var c=f.Add(19096726,1,CardLocation.Hand);f.AI.OnConfirmCard(c,19096726);
+            f.Add(44146295,1,CardLocation.MonsterZone);
+            object s=OpeningState(f);((List<int>)Field(s,"Bodies")).Add(76072561);
+            var edge=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",s)).Cast<object>()
+                .First(a=>(int)Field(a,"Id")==76072561&&(ExecutorType)Field(a,"Type")==ExecutorType.Activate);
+            return ((System.Collections.IEnumerable)Call(edge,"Failures")).Cast<object>().Any(x=>(int)Field(x,"HandCountersSpent")!=0);
+        });
+        Check("No phantom Mercourier without a listed fusion",
+            "Known hand alone cannot negate a monster effect","True",()=>{
+            var f=new Fixture(2,0);var c=f.Add(19096726,1,CardLocation.Hand);f.AI.OnConfirmCard(c,19096726);
+            f.Add(38517737,1,CardLocation.MonsterZone);
+            object s=OpeningState(f);((List<int>)Field(s,"Bodies")).Add(76072561);
+            var edge=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",s)).Cast<object>().First(a=>(int)Field(a,"Id")==76072561&&(ExecutorType)Field(a,"Type")==ExecutorType.Activate);
+            return !((System.Collections.IEnumerable)Call(edge,"Failures")).Cast<object>().Any(x=>(int)Field(x,"HandCountersSpent")!=0);
+        });
+        Check("Branded Opening preserves a fusion against Zero destruction",
+            "Albaz known grave replacement, preserve split bodies and consume only replacement","True",()=>{
+            var f=new Fixture(2,0);f.Add(36637374,1,CardLocation.Grave);f.Add(38811586,1,CardLocation.MonsterZone);
+            object s=OpeningState(f);((List<int>)Field(s,"Bodies")).Add(76072561);
+            var edge=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",s)).Cast<object>()
+                .First(a=>(int)Field(a,"Id")==76072561&&(int)Field(a,"Target")==0);
+            return (bool)Field(s,"OpeningAvailable")&&((System.Collections.IEnumerable)Call(edge,"Failures")).Cast<object>().Any(x=>
+                !(bool)Field(x,"OpeningAvailable")&&(int)Field(x,"Removed")==0&&
+                ((List<int>)Field(x,"Bodies")).Contains(26077387)&&((List<int>)Field(x,"Bodies")).Contains(37351133));
+        });
         Check("Quiet Main chain does not spend Crown or Droplet ahead of planner",
             "Blue-Eyes Alternative; voluntary suppression belongs to Main command","True",()=>{
             var f=new Fixture(2,0);f.Bot.OnSelectChain(new List<ClientCard>());

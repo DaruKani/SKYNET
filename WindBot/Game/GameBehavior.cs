@@ -551,6 +551,7 @@ namespace WindBot.Game
             packet.ReadByte();
             foreach (ClientCard card in _duel.Fields[player].Hand)
                 card.SetId(packet.ReadInt32());
+            _ai.OnShuffleHand(player);
         }
 
         private void OnShuffleExtra(BinaryReader packet)
@@ -2244,7 +2245,8 @@ namespace WindBot.Game
                 int loc = packet.ReadByte();
                 int seq = packet.ReadByte();
                 ClientCard card = _duel.GetCard(player, (CardLocation)loc, seq);
-                if (cardId > 0) card.SetId(cardId);
+                if (cardId > 0 && card!=null) {card.SetId(cardId);_ai.OnConfirmCard(card,cardId);}
+                if (card==null)continue;
                 if (_debug)
                     Logger.WriteLine("(Confirm " + player.ToString() + "'s " + (CardLocation)loc + " card: " + (card.Name ?? "UnKnowCard") + ")");
             }
