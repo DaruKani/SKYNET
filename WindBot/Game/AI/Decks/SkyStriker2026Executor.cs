@@ -798,16 +798,36 @@ namespace WindBot.Game.AI.Decks
                     c.IsFloodgate() || LuaHas(c,LuaKind.Rule,true));
         }
         private enum OpponentEffect { Unknown, AttributeChange, Removal, Engine, Counter, Persistent }
+        private List<LuaEffect> ChainKnowledge(ChainInfo x)
+        {
+            if(x==null)return new List<LuaEffect>();
+            var p=Profile(x.ActivateId);
+            var exact=p.Effects.Where(e=>e.Description>=0 && x.ActivateDescription==StringId(x.ActivateId,e.Description)).ToList();
+            if(exact.Count>0)return exact;
+            if(x.ActivateDescription!=0 && x.ActivateDescription!=-1)return exact;
+            var candidates=p.Effects.Where(e=>e.Type.Contains("EFFECT_TYPE_ACTIVATE") && x.ActivateLocation==CardLocation.SpellZone ||
+                e.Type.Contains("EFFECT_TYPE_TRIGGER") && x.ActivateLocation==CardLocation.MonsterZone && e.Code.Contains("EVENT_SPSUMMON_SUCCESS") ||
+                e.Range.Contains("LOCATION_GRAVE") && x.ActivateLocation==CardLocation.Grave && (e.Type.Contains("EFFECT_TYPE_TRIGGER")||e.Type.Contains("EFFECT_TYPE_QUICK"))).ToList();
+            return candidates.Count==1?candidates:exact;
+        }
+        private bool PendingNonTargetMonsterEffect()
+        {
+            for(int i=0;i<Duel.CurrentChainInfo.Count;i++)
+            {
+                var x=Duel.CurrentChainInfo[i];
+                if(x.ActivatePlayer!=1||!PendingLink(i)||PendingNegation(x.RelatedCard))continue;
+                if(ChainKnowledge(x).Any(e=>e.Impact.Any(v=>v=="non_target_monster_banish"||v=="non_target_monster_negate_all") ||
+                    (e.Kind&(LuaKind.Remove|LuaKind.Negate))!=0 && e.Target.IndexOf("Duel.SelectTarget",StringComparison.Ordinal)<0 &&
+                    e.Operation.Contains("LOCATION_MZONE") && (e.Operation.Contains("Duel.Remove")||e.Operation.Contains("Duel.Destroy")||e.Operation.Contains("EFFECT_DISABLE")) &&
+                    !e.Operation.Contains("Duel.GetFirstTarget") && !e.Operation.Contains("CHAININFO_TARGET_CARDS")))return true;
+            }
+            return false;
+        }
         private OpponentEffect ReadOpponentEffect(ChainInfo x)
         {
             if(x==null || x.ActivatePlayer!=1)return OpponentEffect.Unknown;
             var profile=Profile(x.ActivateId);
-            var matches=profile.Effects.Where(e=>e.Description>=0 && x.ActivateDescription==StringId(x.ActivateId,e.Description)).ToList();
-            if(matches.Count==0 && (x.ActivateDescription==0 || x.ActivateDescription==-1))
-            {
-                var candidates=profile.Effects.Where(e=>e.Type.Contains("EFFECT_TYPE_ACTIVATE") && x.ActivateLocation==CardLocation.SpellZone || e.Type.Contains("EFFECT_TYPE_TRIGGER") && x.ActivateLocation==CardLocation.MonsterZone && e.Code.Contains("EVENT_SPSUMMON_SUCCESS")).ToList();
-                if(candidates.Count==1)matches=candidates;
-            }
+            var matches=ChainKnowledge(x);
             // Cloned registrations can share the same description and outcome.
             if(matches.Count>0 && matches.Select(e=>e.Kind).Distinct().Count()==1)
             {
@@ -1218,7 +1238,7 @@ namespace WindBot.Game.AI.Decks
                     {
                         var a=SpellRoute(n,CardId.Linkage); a.Fuel=fuel; a.Next=id;
                         // Linkage sends as effect, not cost: failure keeps fuel.
-                        if(body) a.Success.Bodies.Clear();
+                        if(body) {a.Success.Bodies.Clear();a.Success.DisabledBodies.Remove(fuel);a.Success.BodyBonus.Remove(fuel);}
                         else {Change(a.Success.B,fuel,-1); if(N(a.Success.L,fuel)>0)Change(a.Success.L,fuel,-1);}
                         RouteToGrave(a.Success,fuel,body); a.Success.Lock=true;
                         RouteSummon(a.Success,id);
@@ -1276,7 +1296,7 @@ namespace WindBot.Game.AI.Decks
             foreach(int id in RouteLinks.Where(x=>RouteMaterial(n,x)))
             {
                 var q=n.Copy(); foreach(int body in q.Bodies) RouteToGrave(q,body,true);
-                q.Bodies.Clear(); RouteSummon(q,id); q.Steps++;
+                q.Bodies.Clear();q.DisabledBodies.Clear();q.BodyBonus.Clear(); RouteSummon(q,id); q.Steps++;
                 var a=new RouteChoice{Type=ExecutorType.SpSummon,Id=id,Success=q,Label="link "+id};
                 if(id==CardId.Zeke || id==CardId.Azalea)
                 {
@@ -1825,9 +1845,9 @@ namespace WindBot.Game.AI.Decks
                 if(existing!=null)atk=Math.Min(atk,Math.Max(0,existing.Attack-(id==CardId.Kagari?Spells*100:0)));
                 finish.Bodies.Add(new FinishBody{Id=id,Atk=atk,Main=RouteMainBody(id),Kagari=id==CardId.Kagari,
                     Attacked=existing!=null&&(existing.Attacked||!existing.IsAttack()||crownProtected.Contains(existing)),
-                    Disabled=existing!=null&&(existing.IsDisabled()||crownProtected.Contains(existing))});
+                    Disabled=n.DisabledBodies.Contains(id)||existing!=null&&(existing.IsDisabled()||crownProtected.Contains(existing))});
             }
-            var plan=FinishChoose(finish,8);
+            var plan=FinishChoose(finish,13);
             return plan.Damage;
         }
         private List<RouteChoice> MainRoutes()
@@ -2508,7 +2528,7 @@ namespace WindBot.Game.AI.Decks
                     Ready(CardId.Hayate) ? CardId.Hayate : Ready(CardId.Amatsu) ? CardId.Amatsu : 0;
                 if (next != 0) Logger.DebugWriteLine("[SkyStriker2026:react] Mirror Force: tag for Raye graveyard recovery");
             }
-            else if (Threatened(Card))
+            else if (Threatened(Card) && !PendingNonTargetMonsterEffect())
             {
                 // Dimensional Prison / targeted removal: preserve the body on EITHER turn.
                 // This is an escape, not a claim that the interrupted attack dealt damage.
@@ -3023,7 +3043,7 @@ namespace WindBot.Game.AI.Decks
                     else next = BestFinalLink();
                 }
             }
-            else if (ace != null && Threatened(ace))
+            else if (ace != null && Threatened(ace) && !PendingNonTargetMonsterEffect())
             {
                 // After an interrupted Zero attack, Kagari can recover the resolving
                 // Linkage and extend instead of spending our last conversion on Hayate.
@@ -3724,7 +3744,7 @@ namespace WindBot.Game.AI.Decks
             {
                 string raw=ReadScript(source);if(string.IsNullOrEmpty(raw))return p;
                 if(UseKnowledge(id,p,raw))return p;
-                p.VersionVerified=true;
+                p.VersionVerified=false; // Static extraction is not a semantic review.
                 string text=LuaStrip(raw);
                 var effects=new Dictionary<string,LuaEffect>();
                 // Only initial registrations describe standing or available effects.
