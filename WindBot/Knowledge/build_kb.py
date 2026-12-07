@@ -52,7 +52,7 @@ def args(text,start):
 
 def closure(name,funcs,seen=None):
     seen=set() if seen is None else seen
-    if name in seen or len(seen)>=24 or name not in funcs: return ''
+    if name in seen or name not in funcs: return ''
     seen.add(name); body=funcs[name]
     return body+'\n'+'\n'.join(closure(m[1],funcs,seen) for m in CALL.finditer(body) if m[1] in funcs)
 
@@ -75,32 +75,76 @@ def classify(e,op):
 def analyze(cid,raw,source):
     text=raw.decode('utf-8-sig',errors='replace'); clean=mask(text); funcs,bad=functions(clean)
     initial=[name for name in funcs if name.endswith('.initial_effect')]
-    effects=[]; unresolved=set(); seen=set()
-    def scan(name):
-        if name in seen or len(seen)>=32: return
-        seen.add(name); body=funcs[name]; state={}
+    effects=[]; dynamic=[]; unresolved=set(); seen=set()
+    unresolved_registrations=[]; helper_calls=[]; pending=[]
+    # Separate initial registrations from effects created during callbacks.
+    # Both are source evidence, not unconditional effects on the live board.
+    def scan(name, phase):
+        key=(name,phase)
+        if key in seen: return
+        seen.add(key)
+        body=funcs[name]; state={}
+        destination=effects if phase=='initial' else dynamic
         events=sorted([(m.start(),0,m) for m in CREATE.finditer(body)]+[(m.start(),1,m) for m in SET.finditer(body)]+[(m.start(),2,m) for m in REGISTER.finditer(body)],key=lambda x:x[0])
         for _,typ,m in events:
-            if typ==0: state[m[1]]=dict(state.get(m[2],{})) if m[2] else {}
-            elif typ==1 and m[1] in state: state[m[1]][m[2]]=args(body,m.end())
-            elif typ==2 and m[1] in state:
+            if typ==0:
+                clone_missing=bool(m[2] and m[2] not in state)
+                state[m[1]]=dict(state.get(m[2],{})) if m[2] else {}
+                if clone_missing:
+                    unresolved_registrations.append(dict(function=name,phase=phase,expression=m[0],reason='unknown_clone_source'))
+            elif typ==1 and m[1] in state:
+                state[m[1]][m[2]]=args(body,m.end())
+            elif typ==2:
+                if m[1] not in state:
+                    unresolved_registrations.append(dict(function=name,phase=phase,expression=m[0],reason='untracked_effect_object'))
+                    continue
                 e=state[m[1]].copy(); desc=re.search(r'Stringid\s*\([^,]+,\s*(\d+)\s*\)',e.get('Description',''),re.I)
-                callbacks={k:closure(e.get(k,''),funcs) for k in ('Condition','Target','Operation','Cost','Value')}
-                def evidence(k):
-                    v=e.get(k,''); b=callbacks.get(k,''); return (v+' '+b).strip()[:700]
-                op=callbacks['Operation']; kind=classify(e,op)
-                effects.append(dict(description=int(desc[1]) if desc else -1,description_raw=e.get('Description',''),kind=kind,code=e.get('Code',''),type=e.get('Type',''),range=e.get('Range',''),condition=evidence('Condition'),target=evidence('Target'),value=evidence('Value'),operation=evidence('Operation'),cost=evidence('Cost'),targetRange=e.get('TargetRange',''),category=e.get('Category',''),countLimit=e.get('CountLimit',''),property=e.get('Property',''),reset=e.get('Reset',''),impact=[]))
+                roles=('Condition','Target','Operation','Cost','Value')
+                callbacks={k:closure(e.get(k,''),funcs) for k in roles}
+                # Keep complete, untruncated callback evidence. Existing schema-1
+                # fields are retained for consumers of the short previews.
+                complete={k:(e.get(k,'')+' '+callbacks[k]).strip() for k in roles}
+                def evidence(k): return complete[k][:700]
+                op=callbacks['Operation'] or e.get('Operation','')
+                kind=classify(e,op)
+                record=dict(description=int(desc[1]) if desc else -1,description_raw=e.get('Description',''),kind=kind,code=e.get('Code',''),type=e.get('Type',''),range=e.get('Range',''),condition=evidence('Condition'),target=evidence('Target'),value=evidence('Value'),operation=evidence('Operation'),cost=evidence('Cost'),targetRange=e.get('TargetRange',''),category=e.get('Category',''),countLimit=e.get('CountLimit',''),property=e.get('Property',''),reset=e.get('Reset',''),impact=[],registrationPhase=phase,registrationFunction=name,registrationOffset=m.start(),setters=e,callbackEvidence=complete)
+                destination.append(record)
+                for role in roles:
+                    callback=e.get(role,'')
+                    if callback in funcs: pending.append(callback)
+                    elif callback.startswith('function'):
+                        # Anonymous functions may register effects; they require
+                        # separate lexical scope analysis before semantic use.
+                        if REGISTER.search(callback):
+                            unresolved_registrations.append(dict(function=name,phase=phase,expression=callback,reason='inline_callback_registration'))
         for m in CALL.finditer(body):
             fn=m[1]
-            if fn in funcs and fn!=name: scan(fn)
-            elif fn.startswith(('aux.','Fusion.','Synchro.','Xyz.','Link.','Pendulum.','Ritual.')): unresolved.add(fn)
-    for name in initial: scan(name)
+            if fn in funcs and fn!=name: scan(fn,phase)
+            elif fn.startswith(('aux.','Auxiliary.','Fusion.','Synchro.','Xyz.','Link.','Pendulum.','Ritual.','Spirit.','Gemini.','Union.','Skill.')):
+                unresolved.add(fn)
+                helper_calls.append(dict(function=name,phase=phase,helper=fn,arguments=args(body,m.end())))
+    for name in initial: scan(name,'initial')
+    # Callbacks referenced through SetOperation/SetCost/etc are not necessarily
+    # called by initial_effect, so follow them explicitly.
+    while pending:
+        scan(pending.pop(),'callback')
+    # Catch helper use within local filters and other functions even when static
+    # call tracing could not resolve the path.
+    for name,body in funcs.items():
+        if any((name,phase) in seen for phase in ('initial','callback')): continue
+        for m in CALL.finditer(body):
+            fn=m[1]
+            if fn.startswith(('aux.','Auxiliary.','Fusion.','Synchro.','Xyz.','Link.','Pendulum.','Ritual.','Spirit.','Gemini.','Union.','Skill.')):
+                unresolved.add(fn)
+                helper_calls.append(dict(function=name,phase='unresolved',helper=fn,arguments=args(body,m.end())))
     reasons=['static_extraction_not_semantic_verification']
     if bad: reasons.append('unbalanced_or_unsupported_block_structure')
     if not initial: reasons.append('no_named_initial_effect')
     if not effects: reasons.append('no_direct_registration_extracted')
     if unresolved: reasons.append('external_helper_semantics_not_expanded')
-    return dict(id=cid,sha=sha(raw),source=source,reviewed=False,effects=effects,unknownReasons=reasons,helpers=sorted(unresolved))
+    if unresolved_registrations: reasons.append('unresolved_effect_registration')
+    if dynamic: reasons.append('callback_registrations_require_path_verification')
+    return dict(id=cid,sha=sha(raw),source=source,reviewed=False,effects=effects,dynamicEffects=dynamic,unknownReasons=reasons,helpers=sorted(unresolved),helperCalls=helper_calls,unresolvedRegistrations=unresolved_registrations)
 
 def official_entries(official):
     if official.is_dir():
@@ -172,7 +216,7 @@ def main():
     if not selected: p.error('no official c<ID>.lua scripts found')
     cards=[analyze(cid,*selected[cid]) for cid in sorted(selected)]
     if source_fingerprint(official)!=fingerprint: p.exit(1,'Official scripts changed during generation; rerun.\n')
-    report=dict(sources=counts,uniqueCards=len(cards),overrides=len(overrides),changedOverrides=sum(x['changed'] for x in overrides),cardsWithExtractedEffects=sum(bool(c['effects']) for c in cards),cardsWithoutExtractedEffects=sum(not c['effects'] for c in cards),effectProfiles=sum(len(c['effects']) for c in cards),reviewedCards=0,kinds=dict(Counter(k.strip() for c in cards for e in c['effects'] for k in e['kind'].split(','))),overrideDetails=overrides)
+    report=dict(sources=counts,uniqueCards=len(cards),overrides=len(overrides),changedOverrides=sum(x['changed'] for x in overrides),cardsWithExtractedEffects=sum(bool(c['effects']) for c in cards),cardsWithoutExtractedEffects=sum(not c['effects'] for c in cards),effectProfiles=sum(len(c['effects']) for c in cards),callbackEffectProfiles=sum(len(c['dynamicEffects']) for c in cards),unresolvedRegistrationSites=sum(len(c['unresolvedRegistrations']) for c in cards),cardsWithHelperReferences=sum(bool(c['helperCalls']) for c in cards),reviewedCards=0,kinds=dict(Counter(k.strip() for c in cards for e in c['effects'] for k in e['kind'].split(','))),overrideDetails=overrides)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     atomic_json(a.output,dict(schema=1,source={'scope':'official-only','status':'generated hypotheses; not verified semantics','hash_algorithm':'git-blob-sha1','archive_sha256':fingerprint},cards=cards))
     atomic_json(a.output.with_name('build-report.json'),report)
