@@ -543,7 +543,8 @@ internal static class SkyStrikerRecoveryChecks
         });
         Check("V44 temporary Anchor control is not permanent board removal",
             "Borrowed monster returns in End Phase unless used; no false ClearBoard or recovery witness","True",()=>{
-            var f=Otk();f.Add(89631139,1,CardLocation.MonsterZone,0);
+            // Anchor must target an EFFECT monster, not normal Blue-Eyes.
+            var f=Otk();f.Add(38517737,1,CardLocation.MonsterZone,0);
             f.Add(98338152,0,CardLocation.Hand);f.Add(63166095,0,CardLocation.Hand);
             f.Add(9726840,0,CardLocation.Grave);f.Add(63166095,0,CardLocation.Grave);
             f.Add(98338152,0,CardLocation.Grave);
