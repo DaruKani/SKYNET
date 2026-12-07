@@ -164,22 +164,25 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
-        Check("V45 Game8 opening is selected from actual offers before incidental sets",
-            "Turn 1, Engage, Crown, and full legal guide resources; assert dispatched first search","True",()=>{
+        Check("V45 equivalent endboards retain actual resources before minimizing action count",
+            "Same goal; more known retained cards and extra deck reserve beat shorter but wasteful route","True",()=>{
             var f=new Fixture(1,0);
-            f.Duel.Fields[0].SetInitialDeck(new[]{63166095,63166095,52340444,9726840,9726840,
-                26077387,37351133,34433770,98338152,98829635,70368879}.Select(NamedCard.Get).ToList());
-            foreach(int id in new[]{76072561,63288573,8491308,90673288,25072579,75147529})
-                f.Add(id,0,CardLocation.Extra);
-            var engage=f.Add(63166095,0,CardLocation.Hand);
-            var crown=f.Add(98829635,0,CardLocation.Hand);
-            f.Duel.MainPhase=new MainPhase();
-            f.Duel.MainPhase.ActivableCards.Add(engage);f.Duel.MainPhase.ActivableDescs.Add(0);
-            f.Duel.MainPhase.SpellSetableCards.Add(engage);f.Duel.MainPhase.SpellSetableCards.Add(crown);
-            f.Duel.MainPhase.CanEndPhase=true;
-            var routes=((System.Collections.IEnumerable)Call(f.Bot,"MainRoutes")).Cast<object>().ToList();
-            return routes.Count>0&&(bool)Field(routes[0],"GuideContinuation")&&
-                (int)Field(routes[0],"Id")==63166095&&(int)Field(routes[0],"Search")==52340444;
+            var n=Call(f.Bot,"RouteSnapshot");
+            var cheap=Call(n,"Copy");var expensive=Call(n,"Copy");
+            Map(cheap,"H")[26077387]=1;Map(cheap,"E")[63288573]=2;
+            Map(expensive,"E")[63288573]=1;
+            var c=Call(f.Bot,"EndboardResources",cheap);var e=Call(f.Bot,"EndboardResources",expensive);
+            return (bool)Call(f.Bot,"CheaperEndboard",c,5,e,3)&&
+                !(bool)Call(f.Bot,"CheaperEndboard",e,3,c,5);
+        });
+        Check("V45 Game8 is an available costed witness, not a mandatory root",
+            "Legal reference combo retains actual terminal state for comparison","True",()=>{
+            var f=new Fixture(1,0);var n=OpeningState(f);
+            var guide=Call(f.Bot,"GuideResourceSuffix",n,0,10);
+            if(guide==null)return false;
+            var terminal=Field(guide,"Terminal");
+            return (int)Call(f.Bot,"RouteControlSetup",terminal)>=3&&
+                (int)Field(guide,"Actions")==8&&Call(f.Bot,"EndboardResources",terminal)!=null;
         });
         Check("V45 a lethal visible board cannot be called survival by setting against Dragoon",
             "Observed Witchcrafter board: actual exposed counter and 11200 visible ATK; no simulated resolved response","True",()=>{
