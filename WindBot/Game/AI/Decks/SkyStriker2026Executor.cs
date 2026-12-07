@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v38-dev (BFS recovery, resource conservation and public threat tracking; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (disabled-effect guards and chain escape correction; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -1144,7 +1144,7 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
             }
-            if(n.Bodies.Contains(CardId.Zeke) && !n.DisabledBodies.Contains(CardId.Zeke) && !n.ZekeUsed)
+            if(Main1 && Duel.Turn>1 && n.Bodies.Contains(CardId.Zeke) && !n.DisabledBodies.Contains(CardId.Zeke) && !n.ZekeUsed)
             {
                 foreach(int fuel in n.B.Keys.Concat(n.Bodies.Where(id=>id!=CardId.Zeke && id>0)).Distinct())
                 {
@@ -1231,7 +1231,7 @@ namespace WindBot.Game.AI.Decks
             // Model Raye's tribute as a cost and Zero's shared search/split
             // allowance as one resource. A split only removes a card if that
             // destruction would actually be compatible.
-            if(n.Tag && n.Bodies.Contains(CardId.Raye) && n.Bodies.All(x=>x>0 && RouteMainBody(x)))
+            if(n.Tag && n.Bodies.Contains(CardId.Raye) && !n.DisabledBodies.Contains(CardId.Raye) && n.Bodies.All(x=>x>0 && RouteMainBody(x)))
                 foreach(int id in RouteLinks.Where(x=>x!=CardId.Azalea && x!=CardId.Zeke && x!=CardId.Camellia && RouteReady(n,x)))
                 {
                     var q=n.Copy();q.Tag=false;q.Bodies.Remove(CardId.Raye);
@@ -1241,7 +1241,7 @@ namespace WindBot.Game.AI.Decks
                     AddMonsterFailures(a,paid);
                     foreach(var branch in RouteAfterSummon(a,id))yield return branch;
                 }
-            if(n.Split && n.Bodies.Contains(CardId.Zero) && n.Bodies.Count<=2 &&
+            if(n.Split && n.Bodies.Contains(CardId.Zero) && !n.DisabledBodies.Contains(CardId.Zero) && n.Bodies.Count<=2 &&
                 N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0 && N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0)
             {
                 var q=n.Copy();q.Split=false;q.Bodies.Remove(CardId.Zero);RouteToGrave(q,CardId.Zero,true);q.Steps++;
@@ -1395,8 +1395,8 @@ namespace WindBot.Game.AI.Decks
                 // do not spend additional Main1 actions to inflate resources.
                 if(Lethal==other.Lethal&&Safe==other.Safe&&PotentialLethal==other.PotentialLethal&&PotentialLethal>0&&Steps!=other.Steps)
                     return Steps.CompareTo(other.Steps);
-                int[] a={Lethal,Safe,PotentialLethal,GoalTier,Control,RuleClear,Counters,Recurring,Robust,Recovery,Defense,Engine,Access,DrawCost,Resources,ExtraReserve,Pressure,BoardClear,FreeZone,RecycleCost,Damage,Steps};
-                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.GoalTier,other.Control,other.RuleClear,other.Counters,other.Recurring,other.Robust,other.Recovery,other.Defense,other.Engine,other.Access,other.DrawCost,other.Resources,other.ExtraReserve,other.Pressure,other.BoardClear,other.FreeZone,other.RecycleCost,other.Damage,other.Steps};
+                int[] a={Lethal,Safe,PotentialLethal,RuleClear,Counters,Recurring,BoardClear,Control,Robust,DrawCost,Defense,Recovery,Access,Resources,ExtraReserve,RecycleCost,Pressure,Damage,Engine,FreeZone,Steps};
+                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.RuleClear,other.Counters,other.Recurring,other.BoardClear,other.Control,other.Robust,other.DrawCost,other.Defense,other.Recovery,other.Access,other.Resources,other.ExtraReserve,other.RecycleCost,other.Pressure,other.Damage,other.Engine,other.FreeZone,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
                 return 0;
             }
@@ -3023,7 +3023,7 @@ namespace WindBot.Game.AI.Decks
                     else next = BestFinalLink();
                 }
             }
-            else if (ace != null && PendingBoardRemoval(ace))
+            else if (ace != null && Threatened(ace))
             {
                 // After an interrupted Zero attack, Kagari can recover the resolving
                 // Linkage and extend instead of spending our last conversion on Hayate.
@@ -4326,7 +4326,7 @@ namespace WindBot.Game.AI.Decks
             if (!Main1 && EnemyChain == null && Own) return false;
             // Don't destroy a spent search spell (e.g. Tenki) in Draw/Standby
             // merely because it remains face-up. Save the interaction for a live effect.
-            if (!Own && !RemovalTargets(false).Any(UrgentOpponentRemoval))
+            if (!Own && !Threatened(Card) && !RemovalTargets(false).Any(UrgentOpponentRemoval))
             {Audit("Fallen hold: no demonstrated urgent removal; preserve interaction");return false;}
             if (GraveRedirect(true) || !Bot.HasInExtra(CardId.Albion) && !Bot.HasInExtra(CardId.Ecclesia)) return false;
             // Preserve this disruption for an actual board card rather than CL1 draw/search.
@@ -4341,7 +4341,7 @@ namespace WindBot.Game.AI.Decks
             {Audit("Fallen hold: preserve removal until visible counter is addressed");return false;}
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints && Quiet) return false;
-            if (!RemovalTargets(false).Any(c => c.IsFaceup() && (Own ? RemovalPriority(c)>=65 : UrgentOpponentRemoval(c))))
+            if (!Threatened(Card) && !RemovalTargets(false).Any(c => c.IsFaceup() && (Own ? RemovalPriority(c)>=65 : UrgentOpponentRemoval(c))))
             {
                 Logger.DebugWriteLine("[SkyStriker2026:hold] Fallen: no urgent blocker; preserve disruption");
                 return false;
