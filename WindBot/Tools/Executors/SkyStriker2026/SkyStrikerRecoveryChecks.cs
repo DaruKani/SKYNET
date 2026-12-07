@@ -148,8 +148,48 @@ internal static class SkyStrikerRecoveryChecks
         }
         return state;
     }
+    private static Fixture FallenOpening(out ClientCard fallen,out ClientCard link,out ClientCard blocker)
+    {
+        var f=new Fixture(2,0);
+        f.Duel.Fields[0].SetInitialDeck(new[]{NamedCard.Get(26077387),NamedCard.Get(37351133),
+            NamedCard.Get(9726840),NamedCard.Get(63166095)});
+        foreach(int id in new[]{76072561,63288573,8491308,90673288})f.Add(id,0,CardLocation.Extra);
+        f.Add(35261759,0,CardLocation.Grave);
+        f.Add(87746184,0,CardLocation.Grave);
+        f.Add(98338152,0,CardLocation.Hand);
+        fallen=f.Add(30271097,0,CardLocation.SpellZone);
+        link=f.Add(9726840,0,CardLocation.Hand);
+        blocker=f.Add(3431737,1,CardLocation.MonsterZone);
+        return f;
+    }
     private static void RunV39()
     {
+        Check("Chain Linkage to Fallen and preserve Widow Anchor",
+            "V39 21:48:59 log; Fallen CL1 destroys final blocker, Linkage CL2 sends Fallen","True",()=>{
+            ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);
+            f.Chain(fallen,0,blocker);
+            if(!f.Handler("Linkage",link))return false;
+            return Field(f.Bot,"linkageFuel")==fallen&&(int)Field(f.Bot,"linkageTarget")==63288573;
+        });
+        Check("Do not project board clear when Fallen targets backrow",
+            "Negative control; enemy monster still present","False",()=>{
+            ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);
+            f.Chain(fallen,0,f.Add(57103969,1,CardLocation.SpellZone));
+            return f.Handler("Linkage",link);
+        });
+        Check("Do not chain Linkage to negated Fallen",
+            "Negative control; no guaranteed pending destruction","False",()=>{
+            ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);
+            f.Chain(fallen,0,blocker);f.Duel.NegatedChainIndexList.Add(1);
+            return f.Handler("Linkage",link);
+        });
+        Check("Do not assume Fallen clears two enemy monsters",
+            "Negative control; additional blocker remains","False",()=>{
+            ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);
+            f.Add(3431737,1,CardLocation.MonsterZone,1);
+            f.Chain(fallen,0,blocker);
+            return f.Handler("Linkage",link);
+        });
         Check("Game8 Engage opening: all eight projected actions exist",
             "Game8 424029; real RouteEdges, no duel server","True",()=>{
             var f=new Fixture(1,0);

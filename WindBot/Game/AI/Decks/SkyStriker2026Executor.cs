@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (Game8 opening, search-lock recovery and name-negation guards; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v40-dev (reuse resolving Fallen for Linkage lethal; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -3164,10 +3164,49 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
+        // A resolving normal/quick-play spell need not remain on the field
+        // to resolve. For Fallen's destruction mode, reuse the already-paid
+        // card rather than let it leave and consume another hand card.
+        // c30271097.activate checks its TARGET's chain relation, not the
+        // handler's field presence. c9726840 sends during resolution.
+        private FinishPlan FallenLinkageOpening(out ClientCard fuel)
+        {
+            fuel=null;
+            if(!Main1||Duel.Turn<=1||!Open||Bot.GetMonsterCount()!=0||
+                Duel.CurrentChainInfo.Count!=1||Enemy.GetMonsterCount()!=1||
+                SpellNegateCount()>0||KnownCounterTraps()>0||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Fallen))return null;
+            var chain=Duel.CurrentChainInfo[0];
+            var blocker=Enemy.GetMonsters().First();
+            if(chain.ActivatePlayer!=0||!chain.IsActivateCode(CardId.Fallen)||
+                chain.ActivateLocation!=CardLocation.SpellZone||!PendingLink(0)||
+                chain.RelatedCard==null||chain.RelatedCard.Location!=CardLocation.SpellZone||
+                !chain.RelatedCard.IsFaceup()||CannotReachGrave(chain.RelatedCard)||
+                chain.Targets==null||chain.Targets.Count!=1||!chain.Targets.Contains(blocker)||
+                !blocker.IsFaceup()||!CompatibleRemoval(blocker,RemovalMethod.Destroy,false,true))return null;
+            // Conditional on CL1 resolving. Do not count a discarded extra
+            // hand card or a second spell in GY. BuildFinishSnapshot counts
+            // current GY only; Fallen will be sent by CL2.
+            var state=BuildFinishSnapshot(true);
+            if(state==null)return null;
+            state.Fuel=1;state.Spells++;
+            var plan=FinishChoose(state,13);
+            if(plan.Action!="linkage"||plan.Damage<Enemy.LifePoints||!Ready(plan.Id))return null;
+            fuel=chain.RelatedCard;
+            return plan;
+        }
         private bool Linkage()
         {
             if (!Open || Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Linkage)))
                 return false;
+            ClientCard chainFuel;
+            var chainOpening=FallenLinkageOpening(out chainFuel);
+            if(chainOpening!=null)
+            {
+                linkageFuel=chainFuel;linkageTarget=chainOpening.Id;
+                Trace("Linkage chains to Fallen; reuse resolving spell, conditional damage="+chainOpening.Damage);
+                return true;
+            }
             ClientCard ace = Ace;
             ClientCard fuel = ace != null && ace.Sequence >= 5 ? ace :
                 Bot.GetSpells().Where(c => c != Card && !CannotReachGrave(c)).OrderBy(CostValue).FirstOrDefault();
