@@ -184,6 +184,42 @@ internal static class SkyStrikerRecoveryChecks
             return (int)Call(f.Bot,"RouteControlSetup",terminal)>=3&&
                 (int)Field(guide,"Actions")==8&&Call(f.Bot,"EndboardResources",terminal)!=null;
         });
+        Check("V46 resolved Dragon protection persists independently of source and expires",
+            "Real Lua c40908371: existing face-up Dragons, two End Phases; later Dragons are not granted protection","True",()=>{
+            var f=new Fixture(2,0);
+            var dragon=f.Add(89631139,1,CardLocation.MonsterZone,0);
+            var azure=f.Add(40908371,1,CardLocation.MonsterZone,1);
+            Call(f.Bot,"ObserveResolvedGrants",new ChainInfo(azure,1,Util.GetStringId(40908371,0)));
+            var later=f.Add(89631139,1,CardLocation.MonsterZone,2);
+            bool granted=(bool)Call(f.Bot,"EffectDestructionProtected",dragon)&&
+                (bool)Call(f.Bot,"EffectDestructionProtected",azure)&&
+                !(bool)Call(f.Bot,"EffectDestructionProtected",later);
+            f.Duel.Fields[1].MonsterZone[1]=null;
+            f.Duel.Turn=3;
+            bool persists=(bool)Call(f.Bot,"EffectDestructionProtected",dragon);
+            f.Duel.Turn=4;
+            return granted&&persists&&!(bool)Call(f.Bot,"EffectDestructionProtected",dragon);
+        });
+        Check("V46 Spirit Dragon blocks simultaneous Zero split but not search",
+            "c76072561 checks player effect 59822133; no illegal split edges","True",()=>{
+            var f=Otk();f.Add(59822133,1,CardLocation.MonsterZone,0);
+            f.Add(76072561,0,CardLocation.MonsterZone,5);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>().ToList();
+            return (bool)Call(f.Bot,"RouteGroupSummonBlocked",n)&&
+                !edges.Any(e=>(int)Field(e,"Id")==76072561&&(ExecutorType)Field(e,"Type")==ExecutorType.Activate);
+        });
+        Check("V46 no protected target removal edge after Azure resolution",
+            "Protected Blue-Eyes and Azure; split and Azalea must not pretend to destroy either","True",()=>{
+            var f=Otk();f.Add(89631139,1,CardLocation.MonsterZone,0);
+            var azure=f.Add(40908371,1,CardLocation.MonsterZone,1);
+            Call(f.Bot,"ObserveResolvedGrants",new ChainInfo(azure,1,Util.GetStringId(40908371,0)));
+            f.Add(76072561,0,CardLocation.MonsterZone,5);f.Add(98462037,0,CardLocation.Extra);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>().ToList();
+            return !edges.Any(e=>((int)Field(e,"Id")==76072561||(int)Field(e,"Id")==98462037)&&
+                (int)Field(e,"Target")>=0);
+        });
         Check("V45 a lethal visible board cannot be called survival by setting against Dragoon",
             "Observed Witchcrafter board: actual exposed counter and 11200 visible ATK; no simulated resolved response","True",()=>{
             var f=new Fixture(2,0);f.Add(37818794,1,CardLocation.MonsterZone,0);
