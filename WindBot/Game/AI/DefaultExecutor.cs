@@ -2206,11 +2206,14 @@ namespace WindBot.Game.AI
         /// Check whether bot can search cards from deck.
         /// </summary>
         /// <returns></returns>
+        protected bool DefaultHasLingeringSearchLock()
+        {
+            return resolvedEffectIdList.Contains(_CardId.LockBird) || mistakenArrestAffectedCount > 0;
+        }
+
         protected bool DefaultCheckWhetherBotCanSearch()
         {
-            if (resolvedEffectIdList.Contains(_CardId.LockBird))
-                return false;
-            if (mistakenArrestAffectedCount > 0)
+            if (DefaultHasLingeringSearchLock())
                 return false;
             if (Bot.HasInMonstersZone(_CardId.ThunderKingRaiOh, notDisabled: true, faceUp: true)
                 || Enemy.HasInMonstersZone(_CardId.ThunderKingRaiOh, notDisabled: true, faceUp: true))

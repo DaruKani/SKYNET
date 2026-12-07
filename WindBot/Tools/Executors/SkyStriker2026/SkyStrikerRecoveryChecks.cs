@@ -229,6 +229,34 @@ internal static class SkyStrikerRecoveryChecks
             Put(b,"GoalTier",Field(a,"GoalTier"));Put(b,"Setup",0);
             return (int)Call(a,"CompareTo",b)>0;
         });
+        Check("Removing public Colossus unlocks subsequent Deck search",
+            "Going-second projection, no unresolved Droll","True",()=>{
+            var f=new Fixture(2,0);f.Add(15291624,1,CardLocation.MonsterZone);
+            object s=OpeningState(f);if((bool)Field(s,"CanSearch")&&
+                (bool)Call(f.Bot,"DefaultCheckWhetherBotCanSearch"))return false;
+            Put(s,"CanSearch",false);
+            Call(f.Bot,"RouteRemove",s,0,false,false);
+            return (bool)Field(s,"CanSearch");
+        });
+        Check("Removing Colossus does not erase a resolved Droll restriction",
+            "Independent lingering restriction","True",()=>{
+            var f=new Fixture(2,0);f.Add(15291624,1,CardLocation.MonsterZone);
+            var resolved=(List<int>)typeof(DefaultExecutor).GetField("resolvedEffectIdList",Flags).GetValue(f.Bot);
+            resolved.Add(94145021);
+            object s=OpeningState(f);Put(s,"CanSearch",false);
+            Call(f.Bot,"RouteRemove",s,0,false,false);
+            return !(bool)Field(s,"CanSearch");
+        });
+        Check("Name-negated Engage is not a successful future action",
+            "Crossout known name, no invented searches","True",()=>{
+            var f=new Fixture(1,0);
+            var names=(List<int>)typeof(DefaultExecutor).GetField("crossoutDesignatorIdList",Flags).GetValue(f.Bot);
+            names.Add(63166095);
+            object s=OpeningState(f);
+            return !((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",s)).Cast<object>()
+                .Any(edge=>(int)Field(edge,"Id")==63166095&&
+                    (ExecutorType)Field(edge,"Type")==ExecutorType.Activate);
+        });
         Check("Raye opening still projects 8500","Game8 clear-board OTK","8500",()=>{
             var f=Otk();f.Add(26077387,0,CardLocation.MonsterZone);
             f.Add(9726840,0,CardLocation.Grave);return Call(f.Bot,"RayeDamage");
