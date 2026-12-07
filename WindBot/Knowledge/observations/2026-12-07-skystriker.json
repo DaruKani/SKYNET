@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "source": "SkyStriker2026-2026-12-07-00-26-25-57-19524.log",
+  "executor_commit": "b5b215939b5cdd6f951220d98ece1a95e16dada0",
+  "live_script_resolver": false,
+  "observations": [
+    {
+      "turn": 8,
+      "lines": [
+        1270,
+        1276
+      ],
+      "card": 80635735,
+      "event": "special summon trigger",
+      "offered_rejected": [
+        98338152,
+        24299458
+      ],
+      "observed_removed": [
+        24299458,
+        98338152,
+        9726840
+      ],
+      "lesson": "Account for non-targeting loss of usable interactions; offer does not establish optimal response."
+    },
+    {
+      "turn": 9,
+      "lines": [
+        1352,
+        1363
+      ],
+      "card": 97300502,
+      "action": 93039339,
+      "observed": "TY-PHON summoned using Raye, Augoeides triggered and destroyed TY-PHON before its ignition effect",
+      "lesson": "Evaluate opponent summon-trigger consequences before committing material and summon locks."
+    },
+    {
+      "turn": 3,
+      "lines": [
+        549,
+        575
+      ],
+      "card": 9726840,
+      "observed": "Engage extension projected 3400 to 5000 against 9000 LP; Linkage rejected and Hayate chosen",
+      "lesson": "Compare nonlethal progress and retained recovery; not an unconditional instruction to spend all resources."
+    }
+  ]
+}
