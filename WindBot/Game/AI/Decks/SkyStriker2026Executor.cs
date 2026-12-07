@@ -306,8 +306,9 @@ namespace WindBot.Game.AI.Decks
                 " score="+choice.Score.ToString("F1")+" hold="+routeHoldScore.ToString("F1")+
                 " path="+choice.BestPath+" response="+choice.FailurePath);
             bool accepted=EvaluateOffer(type,id,()=>ExecutePlanned(choice,handler));
-            if(accepted){pendingSearchRoute=null;plannedZeroSearch=null;
-                if(choice.Next==CardId.Zero || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Zero)plannedZeroSearch=choice.Search!=0;}
+            if(accepted){pendingSearchRoute=null;plannedZeroSearch=null;plannedKagariSearch=null;
+                if(choice.Next==CardId.Zero || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Zero)plannedZeroSearch=choice.Search!=0;
+                if(choice.Next==CardId.Kagari || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Kagari)plannedKagariSearch=choice.Search!=0;}
             if(accepted && choice.Search!=0)
             {
                 pendingSearchRoute=choice;
@@ -353,7 +354,8 @@ namespace WindBot.Game.AI.Decks
             if(a.Type==ExecutorType.Activate && a.Id==CardId.Zero)
             {
                 if(!Desc(CardId.Zero,1)||!CanSplit||DefaultCheckWhetherCardIsNegated(Card))return false;
-                plannedSplitTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;return true;
+                plannedSplitTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
+                plannedSplitDecision=true;plannedSplitSelf=a.SelfDestroy;return true;
             }
             if(a.Type==ExecutorType.Activate && a.Id==CardId.Raye && a.Next!=0)
             {
@@ -555,7 +557,7 @@ namespace WindBot.Game.AI.Decks
         private sealed class RouteChoice
         {
             public ExecutorType Type;
-            public int Id, Search, Target = -1, Fuel, Cost, Next, Mode;
+            public int Id, Search, Target = -1, Fuel, Cost, Next, Mode, SelfDestroy;
             public CardLocation Source;
             public bool FromGrave, LockMonster, TakeControl;
             public int[] Recycle, Bounce;
@@ -1014,7 +1016,7 @@ namespace WindBot.Game.AI.Decks
             }
             if(n.CanDraw && n.Vision && RouteHas(n,CardId.Vision))
             {
-                foreach(int cost in n.H.Keys.Where(x=>RouteQuick(x) && (x!=CardId.Vision||N(n.H,x)>1)))
+                foreach(int cost in n.H.Keys.Where(x=>RouteQuick(x) && (x!=CardId.Vision||N(n.H,x)>1||N(n.L,x)>0)))
                 {
                     var a=SpellRoute(n,CardId.Vision); a.Cost=cost;a.Success.Vision=false;
                     foreach(var f in a.Failures())f.Vision=false;
@@ -1032,8 +1034,8 @@ namespace WindBot.Game.AI.Decks
             if(open && RouteHas(n,CardId.Linkage) && n.Bodies.Count<=1)
             {
                 bool body=n.Bodies.Count==1;
-                int fuel=body?n.Bodies[0]:n.B.Keys.Where(x=>x!=CardId.Linkage || N(n.B,x)>(N(n.H,x)>0?0:1)).OrderBy(x=>RouteSacrifice(n,x)).FirstOrDefault();
-                if(fuel!=0 && !RouteRedirect(n,body))
+                var fuels=body?n.Bodies.ToArray():n.B.Keys.Where(x=>x!=CardId.Linkage || N(n.B,x)>(N(n.L,x)>0?1:0)).ToArray();
+                foreach(int fuel in fuels.Where(id=>id!=0 && !RouteRedirect(n,body)))
                     foreach(int id in RouteLinks.Where(x=>x!=CardId.Azalea && x!=CardId.Zeke && x!=CardId.Camellia && RouteReady(n,x)))
                     {
                         var a=SpellRoute(n,CardId.Linkage); a.Fuel=fuel; a.Next=id;
@@ -1072,13 +1074,22 @@ namespace WindBot.Game.AI.Decks
                 var splitPaid=n.Copy();splitPaid.Split=false;splitPaid.Bodies.Remove(CardId.Zero);RouteToGrave(splitPaid,CardId.Zero,true);splitPaid.Steps++;
                 AddMonsterFailures(noDestroy,splitPaid);yield return noDestroy;
                 for(int i=0;i<routeEnemies.Count;i++)
-                    if(RouteLive(q,i) && (q.Protected&(1<<i))==0 && routeEnemies[i].DestroyNonTarget && routeEnemies[i].Value>=65)
+                    if(RouteLive(q,i) && (q.Protected&(1<<i))==0 && routeEnemies[i].DestroyNonTarget)
                     {
                         var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Target=i,Success=q.Copy(),Label="split"};
                         RouteRemove(a.Success,i,false,false);
                         var paid=n.Copy();paid.Split=false;paid.Bodies.Remove(CardId.Zero);RouteToGrave(paid,CardId.Zero,true);paid.Steps++;
                         AddMonsterFailures(a,paid);yield return a;
                     }
+                foreach(int sacrifice in q.Bodies.Where(id=>id>0).Distinct().Concat(q.B.Keys).Distinct())
+                {
+                    var result=q.Copy();
+                    if(result.Bodies.Contains(sacrifice)){result.Bodies.Remove(sacrifice);RouteToGrave(result,sacrifice,true);}
+                    else{Change(result.B,sacrifice,-1);Change(result.L,sacrifice,-1);RouteToGrave(result,sacrifice,false);}
+                    var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,SelfDestroy=sacrifice,Success=result,Label="split destroy own "+sacrifice};
+                    var paid=n.Copy();paid.Split=false;paid.Bodies.Remove(CardId.Zero);RouteToGrave(paid,CardId.Zero,true);paid.Steps++;
+                    AddMonsterFailures(a,paid);yield return a;
+                }
             }
             foreach(int id in RouteLinks.Where(x=>RouteMaterial(n,x)))
             {
@@ -1167,7 +1178,8 @@ namespace WindBot.Game.AI.Decks
                 bool grave=N(n.G,target)>0;
                 if(!n.CanSearch && N(n.D,target)>0 && id==CardId.Zero && !grave) continue;
                 if(id==CardId.Kagari && !grave || id==CardId.Zero && !grave && N(n.D,target)==0) continue;
-                bool fromGrave=id==CardId.Kagari || N(n.D,target)==0 || !n.CanSearch;
+                foreach(bool fromGrave in new[]{true,false}.Where(g=>g?grave:id==CardId.Zero&&n.CanSearch&&N(n.D,target)>0))
+                {
                 var q=n.Copy();RouteTake(q,target,fromGrave);if(id==CardId.Zero)q.Split=false;
                 var result=new RouteChoice{Type=a.Type,Id=a.Id,Next=a.Next,Fuel=a.Fuel,Target=a.Target,
                     Cost=a.Cost,Source=a.Source,Search=target,FromGrave=fromGrave,Success=q,Label=a.Label};
@@ -1182,6 +1194,7 @@ namespace WindBot.Game.AI.Decks
                     result.AddFailure(stopped);
                 }
                 yield return result;
+                }
             }
         }
         // Ordered predicates, never a weighted sum. A lower-priority benefit
@@ -1607,7 +1620,9 @@ namespace WindBot.Game.AI.Decks
         private bool plannedRozeDecision;
         private bool zekeBoostUsed;
         private List<ClientCard> plannedBounce;
-        private bool? plannedZeroSearch;
+        private bool? plannedZeroSearch, plannedKagariSearch;
+        private bool plannedSplitDecision;
+        private int plannedSplitSelf;
         private bool enemyMaxxActive;
         private bool zekeSummonTrigger;
 
@@ -1676,7 +1691,7 @@ namespace WindBot.Game.AI.Decks
             InvalidateRoute();
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
             visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
-            plannedZekeTarget=null;plannedSplitTarget=null;plannedZeroSearch=null;enemyMaxxActive=false;
+            plannedZekeTarget=null;plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;enemyMaxxActive=false;
             zekeSummonTrigger=false;
             summonedLinks.Clear();
             crownProtected.Clear();
@@ -1828,7 +1843,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainEnd();
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
-            plannedZekeFuel=plannedControlTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;
+            plannedZekeFuel=plannedControlTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;
             for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
             {
                 var x=Duel.CurrentChainInfo[i];var previous=Duel.CurrentChainInfo[i-1];
@@ -2707,6 +2722,7 @@ namespace WindBot.Game.AI.Decks
         private bool Kagari()
         {
             if (Card.Location != CardLocation.MonsterZone || DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if(plannedKagariSearch.HasValue){bool use=plannedKagariSearch.Value;plannedKagariSearch=null;return use;}
             if (Battle && Enemy.GetMonsterCount() == 0 && !Card.Attacked)
             {
                 int damage = Card.Attack + Bot.GetMonsters().Where(c => c != Card && c.IsAttack() && !c.Attacked)
@@ -4282,6 +4298,13 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Raye && hint == HintMsg.SpSummon)
                 return ById(cards, new[] { tagTarget, CardId.Zero, CardId.Hayate, CardId.Kagari, CardId.Shizuku, CardId.Amatsu }, min, max);
+            if(id==CardId.Zero && hint==HintMsg.Destroy && plannedSplitDecision)
+            {
+                var target=plannedSplitSelf!=0?cards.FirstOrDefault(c=>c.Controller==0&&c.Id==plannedSplitSelf):plannedSplitTarget;
+                if(target!=null&&cards.Contains(target))return Pick(cards,new[]{target},min,max);
+                Audit("planned Zero destruction target no longer offered; replanning required");
+                if(cancelable||min==0)return new List<ClientCard>();
+            }
             if (id == CardId.Zero && hint == HintMsg.Destroy && plannedClearRoze)
             {
                 var roze = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(CardId.Roze));
@@ -4637,6 +4660,8 @@ namespace WindBot.Game.AI.Decks
         }
         private bool SelectYesNoCore(int desc)
         {
+            if(desc==StringId(CardId.Zero,2) && plannedSplitDecision)
+                return plannedSplitSelf!=0||plannedSplitTarget!=null;
             if (desc == StringId(CardId.Zero, 2))
                 return plannedClearRoze && Bot.HasInMonstersZone(CardId.Roze) ||
                     Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(ZeroDestroyTarget);
