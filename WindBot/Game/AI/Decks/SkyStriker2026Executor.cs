@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v34-dev (battle search and trigger planning; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v35-dev (planner execution parity and resource accounting; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -467,7 +467,23 @@ namespace WindBot.Game.AI.Decks
             }
             if(a.Id==CardId.Fallen && a.Mode==2)
             {
-                plannedOption=StringId(CardId.Fallen,2);plannedRevive=a.Search;return true;
+                plannedOption=StringId(CardId.Fallen,2);plannedRevive=a.Search;plannedFallenTarget=null;plannedFallenExtra=0;return true;
+            }
+            if(a.Id==CardId.Fallen && a.Target>=0 && a.Target<routeEnemies.Count)
+            {
+                var target=routeEnemies[a.Target].Card;
+                if(fallenSpent || GraveRedirect(true) || !UsefulRemoval(target,false) ||
+                    !Bot.HasInExtra(a.Cost))return false;
+                plannedFallenTarget=target;plannedFallenExtra=a.Cost;return true;
+            }
+            if(a.Id==CardId.Droplet && a.Target>=0 && a.Target<routeEnemies.Count && a.Cost!=0)
+            {
+                var target=routeEnemies[a.Target].Card;
+                var cost=Bot.Hand.FirstOrDefault(c=>c!=Card && c.Id==a.Cost &&
+                    !c.IsCode(CardId.Token) && !CannotReachGrave(c));
+                if(cost==null || !Enemy.GetMonsters().Contains(target) ||
+                    !CompatibleRemoval(target,RemovalMethod.Negate,false,false))return false;
+                pendingDropletTarget=target;plannedDropletCount=1;plannedReactionCost=cost;return true;
             }
             if(a.Id==CardId.Vision && a.Cost!=0){plannedVisionDiscard=a.Cost;return DefaultCheckWhetherBotCanDraw();}
             if(a.Id==CardId.PotOfDesires)return Bot.Deck.Count>=12&&DefaultCheckWhetherBotCanDraw();
@@ -953,6 +969,8 @@ namespace WindBot.Game.AI.Decks
         {
             Change(grave?n.G:n.D,id,-1); Change(n.H,id,1);
             if(grave && RouteSpell(id)) n.Spells=Math.Max(0,n.Spells-1);
+            if(!grave)n.DeckRemaining=Math.Max(0,n.DeckRemaining-1);
+            if(grave && id==CardId.Raye)n.RayeGY=N(n.G,id)>0;
         }
         private void RouteRemove(RouteState n,int i,bool suppress,bool protect)
         {
@@ -1094,7 +1112,7 @@ namespace WindBot.Game.AI.Decks
                         var a=SpellRoute(n,CardId.Lemnisgate,bounce.Length==0?-1:bounce[0]);
                         a.Recycle=recycle;a.Bounce=bounce;
                         foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.LemnisgateUsed=true;
-                        foreach(int id in recycle){Change(a.Success.G,id,-1);Change(RouteLinks.Contains(id)?a.Success.E:a.Success.D,id,1);if(RouteSkySpell(id))a.Success.Spells=Math.Max(0,a.Success.Spells-1);}
+                        foreach(int id in recycle){Change(a.Success.G,id,-1);Change(RouteLinks.Contains(id)?a.Success.E:a.Success.D,id,1);if(!RouteLinks.Contains(id))a.Success.DeckRemaining++;if(RouteSkySpell(id))a.Success.Spells=Math.Max(0,a.Success.Spells-1);}
                         a.Success.RayeGY=N(a.Success.G,CardId.Raye)>0;
                         foreach(int t in a.Bounce)RouteRemove(a.Success,t,false,false);
                         yield return a;
@@ -1131,7 +1149,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     var a=SpellRoute(n,CardId.Engage); a.Search=id;
                     RouteTake(a.Success,id,false);
-                    if(n.CanDraw && n.Spells>=3) a.Success.DrawCredit+=1;
+                    if(n.CanDraw && n.Spells>=3 && a.Success.DeckRemaining>0){a.Success.DrawCredit++;a.Success.DeckRemaining--;}
                     yield return a;
                 }
             if(n.CanSearch && RouteHas(n,CardId.Rota))
@@ -1145,11 +1163,11 @@ namespace WindBot.Game.AI.Decks
             {
                 var a=SpellRoute(n,CardId.HornetDrones); a.Success.Bodies.Add(CardId.Token);if(enemyMaxxActive)a.Success.EnemyDraws++; yield return a;
             }
-            if(n.CanDraw && RouteHas(n,CardId.Upstart))
+            if(n.CanDraw && n.DeckRemaining>0 && RouteHas(n,CardId.Upstart))
             {
-                var a=SpellRoute(n,CardId.Upstart); a.Success.LP+=1000; a.Success.DrawCredit++; yield return a;
+                var a=SpellRoute(n,CardId.Upstart); a.Success.LP+=1000; a.Success.DrawCredit++;a.Success.DeckRemaining--; yield return a;
             }
-            if(n.CanDraw && n.Vision && RouteHas(n,CardId.Vision))
+            if(n.CanDraw && n.DeckRemaining>=2 && n.Vision && RouteHas(n,CardId.Vision))
             {
                 foreach(int cost in n.H.Keys.Where(x=>RouteQuick(x) && (x!=CardId.Vision||N(n.H,x)>1||N(n.L,x)>0)))
                 {
@@ -1201,7 +1219,8 @@ namespace WindBot.Game.AI.Decks
                 var q=n.Copy();q.Split=false;q.Bodies.Remove(CardId.Zero);RouteToGrave(q,CardId.Zero,true);q.Steps++;
                 foreach(int id in new[]{CardId.Raye,CardId.Roze})
                 {
-                    Change(N(q.G,id)>0?q.G:q.D,id,-1);q.Bodies.Add(id);
+                    bool fromGrave=N(q.G,id)>0;
+                    Change(fromGrave?q.G:q.D,id,-1);if(!fromGrave)q.DeckRemaining=Math.Max(0,q.DeckRemaining-1);q.Bodies.Add(id);
                     if(id==CardId.Raye)q.RayeGY=N(q.G,id)>0;
                 }
                 if(enemyMaxxActive)q.EnemyDraws++;
@@ -1255,14 +1274,17 @@ namespace WindBot.Game.AI.Decks
                 if(n.Fallen && RouteHas(n,CardId.Fallen) && e.DestroySpell && !RouteRedirect(n,true) &&
                     (N(n.E,CardId.Albion)>0 || N(n.E,CardId.Ecclesia)>0))
                 {
-                    var a=SpellRoute(n,CardId.Fallen,i); int id=N(n.E,CardId.Albion)>0?CardId.Albion:CardId.Ecclesia;
-                    foreach(var q in new[]{a.Success}.Concat(a.Failures()))
-                    {q.Fallen=false;Change(q.E,id,-1);RouteToGrave(q,id,true);}
-                    RouteRemove(a.Success,i,false,false); yield return a;
+                    foreach(int extra in new[]{CardId.Albion,CardId.Ecclesia}.Where(id=>N(n.E,id)>0))
+                    {
+                        var a=SpellRoute(n,CardId.Fallen,i);a.Cost=extra;
+                        foreach(var q in new[]{a.Success}.Concat(a.Failures()))
+                        {q.Fallen=false;Change(q.E,extra,-1);RouteToGrave(q,extra,true);}
+                        RouteRemove(a.Success,i,false,false);yield return a;
+                    }
                 }
                 if(RouteActive(n,i) && e.NegateSpell && n.Crown && RouteHas(n,CardId.Crown) && ((n.Counters|n.MonsterCounters)&(1<<i))!=0)
                 {
-                    var a=SpellRoute(n,CardId.Crown,i);a.Success.Crown=false;RouteRemove(a.Success,i,true,true);yield return a;
+                    var a=SpellRoute(n,CardId.Crown,i);foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.Crown=false;RouteRemove(a.Success,i,true,true);yield return a;
                 }
                 if(e.Anchor && open && RouteHas(n,CardId.WidowAnchor))
                 {
@@ -1278,7 +1300,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     var costs=n.H.Keys.Where(x=>x!=CardId.Droplet && RouteSacrifice(n,x)<90 &&
                         (RouteSpell(x)||!RouteRedirect(n,true))).OrderBy(x=>RouteSacrifice(n,x)).ToList();
-                    foreach(int cost in costs.Where(RouteSpell).Take(1).Concat(costs.Where(x=>!RouteSpell(x)).Take(1)))
+                    foreach(int cost in costs)
                     {
                         var a=SpellRoute(n,CardId.Droplet,i,cost,!RouteSpell(cost));
                         a.Success.Droplet=false;foreach(var f in a.Failures())f.Droplet=false;
@@ -1822,6 +1844,8 @@ namespace WindBot.Game.AI.Decks
         private ClientCard plannedZekeTarget,plannedSplitTarget;
         private List<int> plannedRecycle;
         private ClientCard plannedZekeFuel, plannedControlTarget, plannedEcclesiaTarget;
+        private ClientCard plannedFallenTarget;
+        private int plannedFallenExtra;
         private int plannedOption=-1, plannedMill, plannedRevive, plannedVisionDiscard;
         private bool enemyMainEffect, talentUsed, camelliaMillUsed, ecclesiaUsed, lemnisgateUsed;
         private ClientCard plannedRozeNegate;
@@ -1894,6 +1918,7 @@ namespace WindBot.Game.AI.Decks
             zekeBoostUsed=false;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
             plannedRozeDecision=false;plannedRozeNegate=null;
             plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;plannedControlTarget=plannedEcclesiaTarget=null;
+            plannedFallenTarget=null;plannedFallenExtra=0;
             plannedRecycle=null;plannedBounce=null;
             pendingSearchRoute=null;
             RefreshScripts();
@@ -2053,6 +2078,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
             ResetReaction();
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
+            plannedFallenTarget=null;plannedFallenExtra=0;
             plannedZekeFuel=plannedControlTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;
             for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
             {
@@ -4602,8 +4628,10 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Crossout && hint == HintMsg.Remove) return ById(cards, new[] { announceId }, min, max);
             if (id == CardId.Fallen)
             {
-                if (hint == HintMsg.ToGrave) return ById(cards, new[] { CardId.Albion, CardId.Ecclesia }, min, max);
+                if (hint == HintMsg.ToGrave) return ById(cards, new[] { plannedFallenExtra, CardId.Albion, CardId.Ecclesia }, min, max);
                 if (hint == HintMsg.SpSummon) return Pick(cards, cards.OrderByDescending(c => c.Controller == 0 && c.IsCode(CardId.Raye)).ThenByDescending(c => c.Attack), min, max);
+                if (hint == HintMsg.Destroy && plannedFallenTarget!=null && cards.Contains(plannedFallenTarget))
+                    return Pick(cards,new[]{plannedFallenTarget},min,max);
                 if (hint == HintMsg.Destroy)
                     return Pick(cards, cards.Where(c => UsefulRemoval(c, false)).OrderByDescending(c=>!Own && UrgentOpponentRemoval(c))
                         .ThenByDescending(RemovalPriority).ThenByDescending(Power), min, max);
