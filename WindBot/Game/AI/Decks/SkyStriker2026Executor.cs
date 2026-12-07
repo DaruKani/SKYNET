@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (control-tier ranking and distinct root alternatives; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (Game8 control setup and interruption-state accounting; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -503,7 +503,7 @@ namespace WindBot.Game.AI.Decks
                 plannedRecycle=a.Recycle.ToList();plannedBounce=a.Bounce.Select(i=>routeEnemies[i].Card).ToList();
                 recyclePairs=a.Recycle.Length/2;recycleClicks=0;return true;
             }
-            if(a.Type==ExecutorType.SpellSet)return Bot.GetSpells().Count(c=>c.Sequence<5)<4;
+            if(a.Type==ExecutorType.SpellSet)return Bot.GetSpells().Count(c=>c.Sequence<5)<5;
             if(a.Type==ExecutorType.Activate && a.Id==CardId.Zero)
             {
                 if(!Desc(CardId.Zero,1)||!CanSplit||DefaultCheckWhetherCardIsNegated(Card))return false;
@@ -752,6 +752,38 @@ namespace WindBot.Game.AI.Decks
                 id == CardId.WidowAnchor || id == CardId.Lemnisgate;
         }
         private static bool RouteOpen(RouteState n) { return !n.Bodies.Any(RouteMainBody); }
+        // Opponent-turn forecast: the shared Zero HOPT resets at turn change.
+        // The extra zone occupied by Zero does not count toward the two MMZs.
+        private static bool RouteZeroReadyNextTurn(RouteState n)
+        {
+            return n.Bodies.Contains(CardId.Zero)&&!n.DisabledBodies.Contains(CardId.Zero)&&
+                n.Bodies.Count(RouteMainBody)<=3&&
+                N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0&&
+                N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0;
+        }
+        private static int RouteLemnisgatePairs(RouteState n,bool afterSplit)
+        {
+            int monsters=n.G.Where(p=>RouteLinks.Contains(p.Key)||p.Key==CardId.Raye||p.Key==CardId.Roze).Sum(p=>p.Value);
+            int spells=n.G.Where(p=>RouteSkySpell(p.Key)).Sum(p=>p.Value);
+            if(afterSplit&&RouteZeroReadyNextTurn(n))
+            {
+                // Tribute adds Zero. The two pilots leave the GY if available.
+                // Match the executor's grave-first selection, not double-count.
+                monsters+=1-(N(n.G,CardId.Raye)>0?1:0)-(N(n.G,CardId.Roze)>0?1:0);
+            }
+            return Math.Max(0,Math.Min(monsters,spells));
+        }
+        private int RouteControlSetup(RouteState n)
+        {
+            if(!RouteOpen(n))return 0;
+            bool split=RouteZeroReadyNextTurn(n)&&!RouteRedirect(n,true);
+            if(!split)return 0;
+            // Game8 Engage opening: two spent links + Zero + three spells
+            // allow two bounces after the split. A set card, not a hand card,
+            // is required. This is a resource witness, not guaranteed resolution.
+            int pairs=Math.Max(RouteLemnisgatePairs(n,false),RouteLemnisgatePairs(n,true));
+            return N(n.B,CardId.Lemnisgate)>0&&pairs>=2?1+Math.Min(2,pairs*2/3):1;
+        }
         private static bool RouteHas(RouteState n, int id) { return N(n.H,id) + N(n.L,id) > 0; }
         private static bool RouteReady(RouteState n, int id)
         {
@@ -1188,7 +1220,7 @@ namespace WindBot.Game.AI.Decks
                     var paid=n.Copy();paid.ZekeUsed=true;paid.Steps++;AddMonsterFailures(a,paid);yield return a;
                 }
             }
-            if(n.B.Values.Sum()<4)
+            if(n.B.Values.Sum()<5)
                 foreach(int id in n.H.Keys.Where(id=>RouteQuick(id)&&N(n.B,id)==0))
                 {
                     var q=n.Copy();Change(q.H,id,-1);Change(q.B,id,1);q.Steps++;
@@ -1419,7 +1451,7 @@ namespace WindBot.Game.AI.Decks
         // cannot buy back a failed higher-priority requirement.
         private sealed class RouteGoal : IComparable<RouteGoal>
         {
-            public int Lethal, PotentialLethal, Safe, GoalTier, BoardClear, Control, FreeZone, RuleClear, Pressure, Engine, Counters, Recurring, DrawCost, ExtraReserve, RecycleCost,
+            public int Lethal, PotentialLethal, Safe, GoalTier, Setup, BoardClear, Control, FreeZone, RuleClear, Pressure, Engine, Counters, Recurring, DrawCost, ExtraReserve, RecycleCost,
                 Recovery, Robust, Defense, Access, Resources, Damage, Steps;
             public int CompareTo(RouteGoal other)
             {
@@ -1428,14 +1460,14 @@ namespace WindBot.Game.AI.Decks
                 // do not spend additional Main1 actions to inflate resources.
                 if(Lethal==other.Lethal&&Safe==other.Safe&&PotentialLethal==other.PotentialLethal&&PotentialLethal>0&&Steps!=other.Steps)
                     return Steps.CompareTo(other.Steps);
-                int[] a={Lethal,Safe,PotentialLethal,RuleClear,Counters,GoalTier,Recurring,BoardClear,Control,Robust,DrawCost,Defense,Recovery,Access,Engine,FreeZone,Resources,ExtraReserve,RecycleCost,Pressure,Damage,Steps};
-                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.RuleClear,other.Counters,other.GoalTier,other.Recurring,other.BoardClear,other.Control,other.Robust,other.DrawCost,other.Defense,other.Recovery,other.Access,other.Engine,other.FreeZone,other.Resources,other.ExtraReserve,other.RecycleCost,other.Pressure,other.Damage,other.Steps};
+                int[] a={Lethal,Safe,PotentialLethal,RuleClear,Counters,GoalTier,Recurring,BoardClear,Control,Robust,DrawCost,Setup,Defense,Recovery,Access,Engine,FreeZone,Resources,ExtraReserve,RecycleCost,Pressure,Damage,Steps};
+                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.RuleClear,other.Counters,other.GoalTier,other.Recurring,other.BoardClear,other.Control,other.Robust,other.DrawCost,other.Setup,other.Defense,other.Recovery,other.Access,other.Engine,other.FreeZone,other.Resources,other.ExtraReserve,other.RecycleCost,other.Pressure,other.Damage,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
                 return 0;
             }
             public string ToString(string ignored)
             {return "kill="+Lethal+"/potentialKill="+PotentialLethal+"/goalTier="+GoalTier+"/boardClear="+BoardClear+"/control="+Control+"/safe="+Safe+"/zone="+FreeZone+"/ruleClear="+RuleClear+"/engine="+Engine+"/counters="+Counters+
-                "/recurring="+Recurring+"/recovery="+Recovery+"/robust="+Robust+"/defense="+Defense+
+                "/setup="+Setup+"/recurring="+Recurring+"/recovery="+Recovery+"/robust="+Robust+"/defense="+Defense+
                 "/access="+Access+"/resources="+Resources+"/pressure="+Pressure+"/damage="+Damage+"/steps="+(-Steps);}
         }
         private RouteGoal RouteValue(RouteState n)
@@ -1459,6 +1491,7 @@ namespace WindBot.Game.AI.Decks
             bool durableControl=control && f.UnansweredKnown==0 && f.CanSurviveVisible;
             return new RouteGoal {
                 GoalTier=f.CanSurviveVisible?(durableControl?2:1):0,
+                Setup=RouteControlSetup(n),
                 BoardClear=-routeEnemies.Where((e,i)=>RouteLive(n,i)).Sum(e=>e.Value),Control=durableControl?1:0,
                 ExtraReserve=n.E.Values.Sum(),RecycleCost=-n.RecycleSpent,
                 Safe=f.CanSurviveVisible?1:0,DrawCost=-n.EnemyDraws,
@@ -1494,6 +1527,8 @@ namespace WindBot.Game.AI.Decks
             if(intact && n.Bodies.Contains(CardId.Shizuku)&&!n.DisabledBodies.Contains(CardId.Shizuku) &&
                 RouteSearches.Any(id=>RouteSkySpell(id)&&N(n.D,id)>0&&N(n.G,id)==0))recovery++;
             if(intact && n.Bodies.Any(id=>!RouteMainBody(id)) && n.RayeGY)recovery++;
+            if(intact && RouteZeroReadyNextTurn(n)&&!RouteRedirect(n,true)&&!n.RayeGY)recovery++;
+            if(intact && N(n.B,CardId.Lemnisgate)>0&&RouteLemnisgatePairs(n,false)>=2)recovery++;
             return recovery;
         }
         private sealed class ControlThreat
@@ -1597,8 +1632,8 @@ namespace WindBot.Game.AI.Decks
                 bool can=id==CardId.WidowAnchor?open:
                     id==CardId.Fallen?N(n.E,CardId.Albion)+N(n.E,CardId.Ecclesia)>0&&!RouteRedirect(n,true):
                     id==CardId.Droplet?!RouteRedirect(n,false)&&n.H.Keys.Any(c=>c!=id&&RouteSacrifice(n,c)<90):
-                    id==CardId.Lemnisgate?n.G.Where(p=>RouteSkySpell(p.Key)).Sum(p=>p.Value)>=2&&
-                        n.G.Where(p=>RouteLinks.Contains(p.Key)||RouteMainBody(p.Key)).Sum(p=>p.Value)>=2:true;
+                    id==CardId.Lemnisgate?Math.Max(RouteLemnisgatePairs(n,false),
+                        RouteRedirect(n,true)?0:RouteLemnisgatePairs(n,true))>=2:true;
                 if(!can)continue;
                 bool target=routeEnemies.Where((e,i)=>e.Monster&&RouteLive(n,i)).Any(e=>
                     id==CardId.Fallen?e.DestroySpell:id==CardId.WidowAnchor?e.Anchor:
@@ -1616,9 +1651,7 @@ namespace WindBot.Game.AI.Decks
             if(n.Bodies.Contains(CardId.Amatsu)&&!n.DisabledBodies.Contains(CardId.Amatsu))controlAnswers.Add(CardId.Amatsu);
             // Zero resets its shared once-per-turn on the opposing turn. Count
             // only a board with room and both required summonable pilots.
-            bool zeroReady=n.Bodies.Contains(CardId.Zero)&&!n.DisabledBodies.Contains(CardId.Zero)&&
-                n.Bodies.Count(RouteMainBody)<=3&&N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0&&
-                N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0;
+            bool zeroReady=RouteZeroReadyNextTurn(n);
             if(zeroReady)controlAnswers.Add(CardId.Zero);
             f.Interruptions=controlAnswers.Count;
             f.UnansweredKnown=UnansweredControlThreats(n,controlAnswers);
@@ -1678,8 +1711,13 @@ namespace WindBot.Game.AI.Decks
                 if(!RouteActive(a.Success,i)&&!before.Bodies.Any())continue;
                 foreach(int body in a.Success.Bodies.Where(x=>x>0).Distinct().ToList())
                 {
+                    // The exact operation may be unknown: retain a conservative
+                    // banish-like outcome and a grave outcome, not a free revival.
                     var f=a.Success.Copy();f.RemovalSpent|=bit;f.Bodies.Remove(body);
+                    f.BodyBonus.Remove(body);f.DisabledBodies.Remove(body);
                     a.AddFailure(f);
+                    if(!RouteRedirect(f,true)&&body!=CardId.Token)
+                    {var g=f.Copy();RouteToGrave(g,body,true);a.AddFailure(g);}
                 }
             }
         }
