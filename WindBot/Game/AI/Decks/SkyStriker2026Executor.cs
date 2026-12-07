@@ -1494,7 +1494,9 @@ namespace WindBot.Game.AI.Decks
                     {
                         var a=SpellRoute(n,CardId.Talent,i);a.Mode=2;a.TakeControl=true;
                         foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.TalentUsed=true;
-                        RouteRemoveCore(a.Success,i,false,false,Departure.None);a.Success.Temporary|=1<<i;a.Success.Bodies.Add(-i-1);yield return a;
+                        RouteRemoveCore(a.Success,i,false,false,Departure.None);a.Success.Temporary|=1<<i;a.Success.Bodies.Add(-i-1);
+                        if(!routeEnemies[i].Card.IsAttack())a.Success.DefenseBodies.Add(-i-1);
+                        yield return a;
                     }
                 if(n.EnemyHand>0)
                 {
@@ -1722,7 +1724,9 @@ namespace WindBot.Game.AI.Decks
                     {
                         var steal=SpellRoute(n,CardId.WidowAnchor,i);steal.TakeControl=true;
                         RouteRemoveCore(steal.Success,i,false,false,Departure.None);steal.Success.Temporary|=1<<i;
-                        steal.Success.Bodies.Add(-i-1);yield return steal;
+                        steal.Success.Bodies.Add(-i-1);
+                        if(!e.Card.IsAttack())steal.Success.DefenseBodies.Add(-i-1);
+                        yield return steal;
                     }
                 }
                 if(RouteActive(n,i) && e.NegateSpell && n.Droplet && RouteEffectAvailable(n,CardId.Droplet) && !RouteRedirect(n,false))
@@ -1838,12 +1842,18 @@ namespace WindBot.Game.AI.Decks
                 HasObjective(candidate,current);
         }
         private RouteState routeInitialState;
+        private static bool RoutePermanentlyGone(RouteState n,int i)
+        {return !RouteLive(n,i)&&(n.Temporary&(1<<i))==0;}
+        private static bool RouteHasUnspentBorrowedBody(RouteState n)
+        {return n.Bodies.Any(id=>id<0);}
         private RouteGoal RouteValue(RouteState n)
         {
             var f=Forecast(n);
             var goals=RouteObjective.None;
-            if(f.CanSurviveVisible)goals|=RouteObjective.Survive;
-            bool preserve=!n.SpentProtectedFuel&&n.PendingEnemyTrigger==0;
+            if(f.CanSurviveVisible&&!RouteHasUnspentBorrowedBody(n))goals|=RouteObjective.Survive;
+            // Do not call a borrowed monster a completed nonlethal plan.
+            // Keep searching for material conversion; lethal is checked separately.
+            bool preserve=!n.SpentProtectedFuel&&n.PendingEnemyTrigger==0&&!RouteHasUnspentBorrowedBody(n);
             bool recovery=f.Recovery>0;
             bool usableLink=n.Bodies.Any(id=>RouteLinks.Contains(id)&&!n.DisabledBodies.Contains(id)&&!n.FaceDownBodies.Contains(id));
             bool futureEngine=usableLink&&(recovery||RouteOpen(n)&&
@@ -1856,17 +1866,18 @@ namespace WindBot.Game.AI.Decks
                 // Visible pressure below LP is not a sufficient endboard when
                 // the opponent has disclosed engine continuations. Require a
                 // real available interruption plus a recovery route.
-                if(recovery&&f.Interruptions>0&&routeControlThreats!=null&&routeControlThreats.Count>0)
+                if(recovery&&f.Interruptions>0&&routeControlThreats!=null&&routeControlThreats.Count>0&&
+                    f.UnansweredKnown<routeControlThreats.Count)
                     goals|=RouteObjective.Stabilize;
                 if(recovery&&f.Interruptions>0&&f.UnansweredKnown==0)goals|=RouteObjective.CoverKnown;
                 if(RouteControlSetup(n)>=3)goals|=RouteObjective.PreparedControl;
                 if(routeInitialState!=null)
                 {
                     var initial=routeInitialState;
-                    bool hasBoard=routeEnemies.Where((e,i)=>e.Monster&&RouteLive(initial,i)).Any();
-                    bool cleared=hasBoard&&!routeEnemies.Where((e,i)=>e.Monster&&RouteLive(n,i)).Any();
-                    bool threatRemoved=routeEnemies.Where((e,i)=>RouteLive(initial,i)&&
-                        (e.Monster||e.Counter||e.ReturningRule)&&!RouteLive(n,i)).Any();
+                    bool hasBoard=routeEnemies.Where((e,i)=>e.Monster&&!RoutePermanentlyGone(initial,i)).Any();
+                    bool cleared=hasBoard&&!routeEnemies.Where((e,i)=>e.Monster&&!RoutePermanentlyGone(n,i)).Any();
+                    bool threatRemoved=routeEnemies.Where((e,i)=>!RoutePermanentlyGone(initial,i)&&
+                        (e.Monster||e.Counter||e.ReturningRule)&&RoutePermanentlyGone(n,i)).Any();
                     if(recovery||futureEngine)
                     {
                         if(cleared)goals|=RouteObjective.ClearBoard;
@@ -4235,8 +4246,9 @@ namespace WindBot.Game.AI.Decks
             if(!Own)return true; // returns at this End Phase; denies materials and attacks
             bool lethal=Main1 && Enemy.GetMonsterCount()==1 && c.Attack+Bot.GetMonsters().Where(m=>m.IsAttack()).Sum(m=>Math.Max(0,m.Attack))>=Enemy.LifePoints;
             if(lethal)return true;
-            bool convert=Ready(CardId.Zeke) && Ace!=null && !Ace.IsCode(CardId.Zero) && Bot.GetMonsterCount()==1;
-            return convert && !Bot.Hand.Any(m=>m.IsCode(CardId.Engage,CardId.Linkage,CardId.HornetDrones));
+            // On our turn a reaction must not speculate about a later conversion.
+            // The main planner alone can prove a continuation after taking control.
+            return false;
         }
         private bool Anchor()
         {
@@ -4268,33 +4280,7 @@ namespace WindBot.Game.AI.Decks
                 Logger.DebugWriteLine("[SkyStriker2026:defend] Anchor steals attacking monster");
                 return true;
             }
-            // Negation without stealing keeps Main Monster Zones open.
-            if (Main1 && Quiet && !ImmediateRoute() && (StarterInHand() || Ace!=null))
-            {
-                var counter=Enemy.GetMonsters().Where(m=>CanAnchor(m) && (SpellNegator(m) || SpecialSummonNegator(m)) &&
-                    !AlreadyCovered(m)).OrderByDescending(MustAddressThreat).FirstOrDefault();
-                if(counter!=null && (!CheapSpellBait() || !SpellNegator(counter)) &&
-                    (!HasLiveQuick(CardId.Droplet) || !DropletCosts().Any(cost=>cost.IsMonster())))
-                {
-                    pendingAnchor=counter;stealAnchor=ShouldTakeAnchor(counter);
-                    Audit("Anchor counter response control="+stealAnchor);
-                    return true;
-                }
-            }
-            if (Main1 && Quiet && Spells >= 3 && Enemy.GetMonsterCount() > 0 &&
-                Enemy.GetMonsters().Any(m => Threat(m) && !crownProtected.Contains(m) &&
-                    (m.Attack >= 1800 || Enemy.GetMonsterCount() == 1)) && !ImmediateRoute())
-            {
-                // Stealing turns off Engage and Linkage; do it only for immediate damage or a usable link pair.
-                bool lethal = Enemy.GetMonsterCount() == 1 && Enemy.GetMonsters().Any(m => Threat(m) && m.Attack +
-                    Bot.GetMonsters().Where(a => a.IsAttack()).Sum(a => Math.Max(0, a.Attack)) >= Enemy.LifePoints);
-                if (!lethal && (Ace == null || Ace.IsCode(CardId.Zero) || !Ready(CardId.Zeke))) return false;
-                pendingAnchor = Enemy.GetMonsters().Where(m => CanAnchor(m) &&
-                    (lethal || MustAddressThreat(m)))
-                    .OrderByDescending(MustAddressThreat).ThenByDescending(m => m.Attack).FirstOrDefault();
-                stealAnchor = true;
-                return pendingAnchor != null;
-            }
+            // Quiet main decisions must carry a BFS witness through ExecutePlanned.
             return false;
         }
         // Choose removal before paying for temporary suppression when a single
