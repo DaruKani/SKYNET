@@ -1,0 +1,646 @@
+{
+  "schemaVersion": 1,
+  "generator": "MDPro4 Deck Workshop",
+  "format": "standard",
+  "name": "Hero",
+  "className": "HeroExecutor",
+  "deckName": "AI_Hero",
+  "registrationLevel": "Test",
+  "modelImplemented": false,
+  "template": "WindBot/Templates/RdaPlannerExecutor.cs.template",
+  "templateSha256": "c4b2202947cfedf0b64a7e43cb9768792f57f6e7b2ffb3bf353f7c862c4787b4",
+  "provenance": {
+    "database": "DeckWorkshop/Data/standard/cards.cdb",
+    "databaseSha256": "1f4a9afbec2133fd9c051fb53e940aaeb9d5603af74a29dc7dae62ef630086c8",
+    "manifest": "DeckWorkshop/data-provenance.json",
+    "manifestSha256": "5aa2b60c2f228f32ea0aa97e8eab654b0647e78b857d7bd21be7d648287b9ec2",
+    "relatedIndexSha256": "f01e1317baf48e696926974ed4feb6021896faa71065f3d98bd697c451ec2aa3",
+    "relatedIndexUsed": true,
+    "relatedSource": {
+      "revision": "878b7070a91272074438e118390b25d551b2e86b",
+      "toolSha256": "9de44b44b169c20fffd7b27cc7dead7f7e30b4eb6c928d0c866d7f51368dfb86",
+      "databaseSha256": "1f4a9afbec2133fd9c051fb53e940aaeb9d5603af74a29dc7dae62ef630086c8",
+      "archiveSha256": "7638c79ebcc7fbfa03980a3cf32375558d2633fd053de2b8f8c2ecff372885cb"
+    }
+  },
+  "cards": [
+    {
+      "id": 89943724,
+      "name": "Elemental HERO Neos",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": null,
+      "scriptSha256": null
+    },
+    {
+      "id": 40237840,
+      "name": "Winged Kuriboh Sabatiel LV10",
+      "counts": {
+        "main": 2,
+        "extra": 0,
+        "side": 1,
+        "total": 3
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c40237839.lua",
+      "scriptSha256": "75c891310aa8e3bb5d438df19181a31155d20a77943bbbc0acbe8ecdc7fc7ca8"
+    },
+    {
+      "id": 83965310,
+      "name": "Destiny HERO - Plasma",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c83965310.lua",
+      "scriptSha256": "0380ff52bb29e31410a16f63e04fd319d9f0905aa0e383b30365852a09f5085e"
+    },
+    {
+      "id": 58288218,
+      "name": "Masked HERO Furnace",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c58288218.lua",
+      "scriptSha256": "ca3958181f4362c85547f0d539db5c91112b52386978e75d3bac718232c164ca"
+    },
+    {
+      "id": 9411399,
+      "name": "Destiny HERO - Malicious",
+      "counts": {
+        "main": 3,
+        "extra": 0,
+        "side": 0,
+        "total": 3
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c9411399.lua",
+      "scriptSha256": "a6aeb128f1565a5f9a510c78effbc38388715a031c07bf532e215f7b43d77d2c"
+    },
+    {
+      "id": 18094166,
+      "name": "Vision HERO Faris",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c18094166.lua",
+      "scriptSha256": "6ac3e55d7d98cfea7877c9676e693a474c3f8cd7c63834138d0a20f65ab126c4"
+    },
+    {
+      "id": 40044918,
+      "name": "Elemental HERO Stratos",
+      "counts": {
+        "main": 3,
+        "extra": 0,
+        "side": 0,
+        "total": 3
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c40044918.lua",
+      "scriptSha256": "61125485eb3b4e70b85dc07c13c7317f76c255d65cc34d06174621986bc02335"
+    },
+    {
+      "id": 10808715,
+      "name": "Masked HERO Dusk Crow",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c10808715.lua",
+      "scriptSha256": "ae216969d38a5a2dc5d8a9dac0903ae7d6e97e4f48737048d64ec46ca5aab097"
+    },
+    {
+      "id": 66206748,
+      "name": "Masked HERO Fountain",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c66206748.lua",
+      "scriptSha256": "0744d4a35449e4adcf83464ddaa9e6a70e0b6deac50eb50f20608a79cc8211e1"
+    },
+    {
+      "id": 50720316,
+      "name": "Elemental HERO Shadow Mist",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c50720316.lua",
+      "scriptSha256": "3708565397c3ef233133817923c410159afcc10559fa9ee60627afaefd300811"
+    },
+    {
+      "id": 27780618,
+      "name": "Vision HERO Vyon",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c27780618.lua",
+      "scriptSha256": "e35d31c42cb6a192dd8d5f5304c4ac6301c064e12318fbc35248f8f0ec63b267"
+    },
+    {
+      "id": 42141493,
+      "name": "Mulcharmy Fuwalos",
+      "counts": {
+        "main": 2,
+        "extra": 0,
+        "side": 0,
+        "total": 2
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c42141493.lua",
+      "scriptSha256": "223fe91b9bd116bd1a8434e9587725050fd6c0f01e903d5127e59c2fe6cd4d39"
+    },
+    {
+      "id": 16605586,
+      "name": "Destiny HERO - Denier",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c16605586.lua",
+      "scriptSha256": "8531cc87f1c8300fe2b0f0e321d7566b412876c17feb9eaf895b672d8414dee9"
+    },
+    {
+      "id": 22865492,
+      "name": "Vision HERO Increase",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c22865492.lua",
+      "scriptSha256": "aaa095a9e75925087f2a31795f00e148b0cd07fdbf332247243e4ebc22f3aefa"
+    },
+    {
+      "id": 17955766,
+      "name": "Neo-Spacian Aqua Dolphin",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c17955766.lua",
+      "scriptSha256": "11049387df0d2b7c05a266ac33112dd4eb91d33a9f58e51882515a88906a5e09"
+    },
+    {
+      "id": 30875635,
+      "name": "Miracle Ejector",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c30875635.lua",
+      "scriptSha256": "1cea490c6849f3f4e23fd289ac3d7a2c6df7beef523339061a1d0051b741f611"
+    },
+    {
+      "id": 14558127,
+      "name": "Ash Blossom & Joyous Spring",
+      "counts": {
+        "main": 2,
+        "extra": 0,
+        "side": 0,
+        "total": 2
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c14558127.lua",
+      "scriptSha256": "0afff1fadd6be7e6301e4d72d5457eab179c3aa966e4d3a3ac909ef25a4b0667"
+    },
+    {
+      "id": 23434538,
+      "name": "Maxx \"C\"",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c23434538.lua",
+      "scriptSha256": "997212b26aa01d52096a7bbc03757220a43db36a065e8f405d81dcc8c999e651"
+    },
+    {
+      "id": 94145021,
+      "name": "Droll & Lock Bird",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c94145021.lua",
+      "scriptSha256": "c280468b08f71f25a4e126157a300632393294db291c91ecb6b337be472d7bc1"
+    },
+    {
+      "id": 21143940,
+      "name": "Mask Change",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c21143940.lua",
+      "scriptSha256": "755919327ae72934e4be37a94cae51b22c0523265c216d3adaae91b078895a56"
+    },
+    {
+      "id": 8949584,
+      "name": "A Hero Lives",
+      "counts": {
+        "main": 3,
+        "extra": 0,
+        "side": 0,
+        "total": 3
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c8949584.lua",
+      "scriptSha256": "b2cbe01374a449c67412fd308e35eb2d494b4db4bbac62d43752c44448c9ca0f"
+    },
+    {
+      "id": 10186633,
+      "name": "EN Shuffle",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c10186633.lua",
+      "scriptSha256": "01fb48e09f459a769dfc19b314756258d4a811e1df221fb4f9ca16d8239db33d"
+    },
+    {
+      "id": 1845204,
+      "name": "Instant Fusion",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c1845204.lua",
+      "scriptSha256": "fa03454b73f45cb30339ac95a39fc33fc66355afe748a9ac5468c44284c0c2f8"
+    },
+    {
+      "id": 52947044,
+      "name": "Fusion Destiny",
+      "counts": {
+        "main": 2,
+        "extra": 0,
+        "side": 0,
+        "total": 2
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c52947044.lua",
+      "scriptSha256": "4d01aafbc69f80fbe266f43ca445efd126a8b2f7ffcaefba23851f088ed61a39"
+    },
+    {
+      "id": 45906428,
+      "name": "Miracle Fusion",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c45906428.lua",
+      "scriptSha256": "d06553d419eb086f1b5eb770fad25fea5737e9c9f4435660c643c41e7c13345c"
+    },
+    {
+      "id": 24094653,
+      "name": "Polymerization",
+      "counts": {
+        "main": 2,
+        "extra": 0,
+        "side": 0,
+        "total": 2
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c24094653.lua",
+      "scriptSha256": "154182328523d598c3a5c0dc7de79550c0d0168a7fb7e2c572f889845c141d41"
+    },
+    {
+      "id": 48130398,
+      "name": "Super Polymerization",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c48130397.lua",
+      "scriptSha256": "049688b28f18eee0381c1fff4eb12be2585bc0240a81789012a222c8c747dce0"
+    },
+    {
+      "id": 24299458,
+      "name": "Forbidden Droplet",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c24299458.lua",
+      "scriptSha256": "a4bf649767207d70a6a5265bb9b33b9554144d19ad61679ca346d7ca2e4c58e3"
+    },
+    {
+      "id": 75047173,
+      "name": "Favorite Contact",
+      "counts": {
+        "main": 1,
+        "extra": 0,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c75047173.lua",
+      "scriptSha256": "5c0f9143e62743e4e074604d1dbd265dc0bcca1f98e592adf3d0ffbd0845c774"
+    },
+    {
+      "id": 32828467,
+      "name": "Wake Up Your Elemental HERO",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c32828466.lua",
+      "scriptSha256": "76f8bc196ed9ca9f98a6e37109d4e62d8135321ca4e025a1a3c87ecda820e3ba"
+    },
+    {
+      "id": 23204029,
+      "name": "Contrast HERO Chaos",
+      "counts": {
+        "main": 0,
+        "extra": 2,
+        "side": 0,
+        "total": 2
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c23204029.lua",
+      "scriptSha256": "c9dedaaaf5516cb6e078387887b42abfa4316c844c190505f89d70a8c7a7ec8f"
+    },
+    {
+      "id": 56733747,
+      "name": "Elemental HERO Shining Neos Wingman",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c56733747.lua",
+      "scriptSha256": "80d2adc47a347dc69a773eb58ee9f00983cecd838c0a3e4c0057a69aa5f66c66"
+    },
+    {
+      "id": 87758526,
+      "name": "Favorite HERO Shining Flare Wingman",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c87758525.lua",
+      "scriptSha256": "e435c3f047072d5f4ae038137ec800f30632b5ecae92b1581a75532e0e9c8d77"
+    },
+    {
+      "id": 60461804,
+      "name": "Destiny HERO - Destroyer Phoenix Enforcer",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c60461804.lua",
+      "scriptSha256": "cfa085d1f97aaf4f70e6abc1c4c81a43a2a3ec1803794368ef7ba83f6c243184"
+    },
+    {
+      "id": 93347961,
+      "name": "Elemental HERO Flame Wingman - Infernal Rage",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c93347961.lua",
+      "scriptSha256": "77aa6ffca2679690dc414c78104e59b15fddcf18e7135292d4a36821127f64f8"
+    },
+    {
+      "id": 22908820,
+      "name": "Elemental HERO Sunrise",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c22908820.lua",
+      "scriptSha256": "31fcc31b27706ed439ec21ff596f15f49f5ba272088d0a04de9de6a224a68726"
+    },
+    {
+      "id": 19222426,
+      "name": "Elemental HERO Thunder Giant - Voltic Thunder",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c19222426.lua",
+      "scriptSha256": "44e1ddee4063ac45bea54924cfe3a207a4d309e1bfa039ceeca7f52b037248f0"
+    },
+    {
+      "id": 58481572,
+      "name": "Masked HERO Dark Law",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c58481572.lua",
+      "scriptSha256": "ef7c2b1844e9e0ce9a98f8bb74fbe0243002278ae89a9957d98595812bc987c0"
+    },
+    {
+      "id": 13243125,
+      "name": "Favorite HERO Flame Wingman",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c13243124.lua",
+      "scriptSha256": "c95f212a2c70d91c76bb240f8193b1e83a2fe51c39d0817fb7850d5d004c5940"
+    },
+    {
+      "id": 8593259,
+      "name": "Elemental HERO Clay Guardian",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c8593259.lua",
+      "scriptSha256": "3cf46ec3d46995f42795c4598496eca040eaed68823fc969318229ca52e4d5aa"
+    },
+    {
+      "id": 1948619,
+      "name": "Xtra HERO Wonder Driver",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c1948619.lua",
+      "scriptSha256": "99a230396ed95d4a67f9c136970d91b6e0a23ccb000e57a3b0f1c4417b4f8115"
+    },
+    {
+      "id": 19324993,
+      "name": "Xtra HERO Infernal Devicer",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c19324993.lua",
+      "scriptSha256": "573c22047eccfc32176a796a04cb671f7a90e462340e31cb494f04dfe241b4ca"
+    },
+    {
+      "id": 58004362,
+      "name": "Xtra HERO Cross Crusader",
+      "counts": {
+        "main": 0,
+        "extra": 1,
+        "side": 0,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c58004362.lua",
+      "scriptSha256": "28429e63e5fc808b4abaee4e3c72e486911c711cc0fbd00afadb605cda737436"
+    },
+    {
+      "id": 48486809,
+      "name": "Winged Kuriboh LV6",
+      "counts": {
+        "main": 0,
+        "extra": 0,
+        "side": 1,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c48486809.lua",
+      "scriptSha256": "fffb04a0fc82cf76650fdff0f8326f37a8b369219027719c753e79d5f0faddb7"
+    },
+    {
+      "id": 59392529,
+      "name": "Elemental HERO Liquid Soldier",
+      "counts": {
+        "main": 0,
+        "extra": 0,
+        "side": 1,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c59392529.lua",
+      "scriptSha256": "c2c6d7cbed67ec3849419514ea710b1f6b43b2b317746240d9654b177842da18"
+    },
+    {
+      "id": 90050480,
+      "name": "Elemental HERO Cosmo Neos",
+      "counts": {
+        "main": 0,
+        "extra": 0,
+        "side": 1,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c90050480.lua",
+      "scriptSha256": "5cf65dc006a59cd2ccdea6b568862c5b32464e9c883b52096f86f4f95bb5d80e"
+    },
+    {
+      "id": 46759931,
+      "name": "Vision HERO Trinity",
+      "counts": {
+        "main": 0,
+        "extra": 0,
+        "side": 1,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c46759931.lua",
+      "scriptSha256": "3beadd9516ad13785934f13f60d3338cb32209f046e2b3a89113413a9c59eb8a"
+    },
+    {
+      "id": 18482473,
+      "name": "H.E.R.O. Flash!",
+      "counts": {
+        "main": 0,
+        "extra": 0,
+        "side": 1,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c18482473.lua",
+      "scriptSha256": "0dcec11c09de18eac950133e3afec92e1e8ba4e1ba8dd0fbf66877d7103e34ff"
+    },
+    {
+      "id": 66367984,
+      "name": "Protection of the Elements",
+      "counts": {
+        "main": 0,
+        "extra": 0,
+        "side": 1,
+        "total": 1
+      },
+      "script": "DeckWorkshop/Data/standard/scripts/c66367984.lua",
+      "scriptSha256": "3a50dfcc62544faa1f4b9556fcbafe0913ce181c902caaef3b2d814565047bc2"
+    },
+    {
+      "id": 100270003,
+      "name": "Unknown card 100270003",
+      "counts": {
+        "main": 0,
+        "extra": 0,
+        "side": 1,
+        "total": 1
+      },
+      "script": null,
+      "scriptSha256": null
+    }
+  ],
+  "files": [
+    {
+      "name": "Game/AI/Decks/HeroExecutor.cs",
+      "sha256": "470a76ae7b6c0cfeb1926dffbbabd8072a5afa72285196109eadf74e3ad86e01"
+    },
+    {
+      "name": "Decks/AI_Hero.ydk",
+      "sha256": "cb20e56c0ed6890c56b2d32f9b91384b75b1e15468a6af79af4966610466efae"
+    },
+    {
+      "name": "README.txt",
+      "sha256": "3cfebeff0f3c00628e32b82452259a27b3c407de02718ab05bed89d7398de3db"
+    },
+    {
+      "name": "analysis.txt",
+      "sha256": "ff9358930b549d0d41af2fd732265648df9c57fe341c758ae5d4eb80b16f76f1"
+    }
+  ]
+}
