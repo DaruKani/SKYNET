@@ -566,8 +566,16 @@ namespace WindBot.Game.AI.Decks
             if(a.Type==ExecutorType.Summon||a.Type==ExecutorType.MonsterSet)
             {if(normalUsed)return false;normalUsed=true;return true;}
             if(a.Type==ExecutorType.Repos)return true;
-            if(a.Type==ExecutorType.SpSummon && new[]{CardId.Zero,CardId.Kagari,CardId.Hayate,CardId.Shizuku,CardId.Amatsu,CardId.Camellia,CardId.Azalea}.Contains(a.Id))
-                return Ready(a.Id);
+            if(a.Type==ExecutorType.SpSummon && RouteLinks.Contains(a.Id))
+            {
+                if(!Ready(a.Id))return false;
+                var materials=ResolvePlannedMaterials(a.Materials);
+                if(materials==null||materials.Count==0)return false;
+                plannedLinkMaterials=materials;
+                if(a.Id==CardId.Zeke)plannedZekeTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
+                if(a.Id==CardId.Azalea)plannedAzaleaTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
+                return true;
+            }
             if(a.Id==CardId.Linkage && a.Next!=0)
             {
                 var fuel=Bot.GetMonsters().Concat(Bot.GetSpells()).FirstOrDefault(c=>c.Id==a.Fuel && c!=Card && !CannotReachGrave(c));
@@ -762,7 +770,7 @@ namespace WindBot.Game.AI.Decks
             public int Id, Search, Target = -1, Fuel, Cost, Next, Mode, SelfDestroy;
             public CardLocation Source;
             public bool FromGrave, LockMonster, TakeControl;
-            public int[] Recycle, Bounce;
+            public int[] Recycle, Bounce, Materials;
             public RouteGoal Score,SuccessScore,FailureScore;
             public string BestPath,FailurePath;
             public RouteState Success, Failure;
@@ -1002,7 +1010,7 @@ namespace WindBot.Game.AI.Decks
             // or links in MMZ as though they were in the extra zone.
             if (!Main || Bot.GetMonsters().Any(c => (!c.IsFaceup()&&!c.IsCode(CardId.Raye,CardId.Roze)) || !borrowedMonsters.Contains(c) && (!IsAce(c) ||
                 (c.Sequence < 5) != RouteMainBody(c.Id))) ||
-                Bot.GetMonsterCount() > 2) return null;
+                Bot.GetMonsterCount() > 3) return null;
             routeEnemies = new List<RouteEnemy>();
             foreach (var c in Enemy.GetMonsters().Concat(Enemy.GetSpells()).Concat(Bot.GetMonsters().Where(c=>borrowedMonsters.Contains(c))).Take(20))
             {
@@ -1194,18 +1202,65 @@ namespace WindBot.Game.AI.Decks
             n.Bodies.Add(id);
             RouteSpecialSummon(n);
         }
-        private bool RouteMaterial(RouteState n,int id)
+        // Match the checked-in Lua Link procedures, including attributes and
+        // exact two-material requirements. Material groups are choices, not
+        // an assumption that every monster must be consumed.
+        private int RouteAttribute(int body)
         {
-            if(!RouteReady(n,id) || n.Bodies.Count==0 || n.Bodies.Contains(CardId.Zero)||n.FaceDownBodies.Count>0) return false;
-            if(n.Bodies.Any(x=>x<0))return id==CardId.Zeke && n.Bodies.Count==2 && n.Bodies.Count(x=>x<0)==1 && n.Bodies.Any(x=>x>0 && x!=CardId.Token);
-            if(id==CardId.Zero || id==CardId.Zeke || id==CardId.Camellia || id==CardId.Azalea)
+            if(body<0)return routeEnemies[-body-1].Card.Attribute;
+            if(body==CardId.Token)return 32; // DARK Sky Striker Ace Token
+            var c=YGOSharp.OCGWrapper.NamedCard.Get(body);return c==null?0:c.Attribute;
+        }
+        private bool RouteEffectMonster(int body)
+        {
+            if(body<0)return routeEnemies[-body-1].Card.HasType(CardType.Effect);
+            return body!=CardId.Token;
+        }
+        private bool RouteSkyBody(int body)
+        {
+            return body>0||IsAce(routeEnemies[-body-1].Card);
+        }
+        private IEnumerable<int[]> RouteMaterials(RouteState n,int id)
+        {
+            if(!RouteReady(n,id))yield break;
+            bool two=id==CardId.Zero||id==CardId.Zeke||id==CardId.Camellia||id==CardId.Azalea;
+            var eligible=n.Bodies.Where(x=>x!=CardId.Zero&&!n.FaceDownBodies.Contains(x)).ToArray();
+            var seen=new HashSet<string>();
+            for(int i=0;i<eligible.Length;i++)
+            for(int j=two?i+1:i;j<(two?eligible.Length:i+1);j++)
             {
-                if(n.Bodies.Count!=2) return false;
-                if(id==CardId.Camellia && n.Bodies.Contains(CardId.Token)) return false;
-                if(id==CardId.Azalea && n.Bodies.Any(x=>x!=CardId.Raye && x!=CardId.Roze && x!=CardId.Zeke && x!=CardId.Token && x!=CardId.Azalea)) return false;
-                return true;
+                int[] group=two?new[]{eligible[i],eligible[j]}:new[]{eligible[i]};
+                bool valid;
+                if(id==CardId.Zero)valid=group.All(RouteSkyBody);
+                else if(id==CardId.Zeke)valid=group.Any(RouteSkyBody);
+                else if(id==CardId.Camellia)valid=group.All(RouteEffectMonster);
+                else if(id==CardId.Azalea)valid=group.All(x=>(RouteAttribute(x)&48)!=0);
+                else
+                {
+                    int attr=RouteAttribute(group[0]);
+                    int forbidden=id==CardId.Kagari?4:id==CardId.Hayate?8:id==CardId.Shizuku?2:0;
+                    valid=RouteSkyBody(group[0])&&group[0]!=id&&(forbidden==0||attr!=0&&(attr&~forbidden)!=0);
+                }
+                if(!valid)continue;
+                var remaining=n.Bodies.ToList();foreach(int body in group)remaining.Remove(body);
+                // Only model the free-EMZ route; linked-zone geometry is not
+                // yet part of this projection.
+                if(remaining.Any(x=>!RouteMainBody(x)))continue;
+                string key=string.Join(",",group.OrderBy(x=>x));if(seen.Add(key))yield return group;
             }
-            return n.Bodies.Count==1 && n.Bodies[0]!=id && (id!=CardId.Amatsu || RouteLinks.Contains(n.Bodies[0]));
+        }
+        private bool RouteMaterial(RouteState n,int id){return RouteMaterials(n,id).Any();}
+        private List<ClientCard> ResolvePlannedMaterials(int[] ids)
+        {
+            var available=Bot.GetMonsters().Where(c=>c.IsFaceup()&&!c.IsCode(CardId.Zero)).ToList();
+            var result=new List<ClientCard>();
+            foreach(int id in ids??new int[0])
+            {
+                var c=id<0&&-id-1<routeEnemies.Count?routeEnemies[-id-1].Card:available.FirstOrDefault(x=>x.Id==id);
+                if(c==null||!available.Remove(c))return null;
+                result.Add(c);
+            }
+            return result;
         }
         private RouteChoice SpellRoute(RouteState n,int id,int target=-1,int cost=0,bool lockMonster=false)
         {
@@ -1498,11 +1553,13 @@ namespace WindBot.Game.AI.Decks
                     AddMonsterFailures(a,paid);yield return a;
                 }
             }
-            foreach(int id in RouteLinks.Where(x=>RouteMaterial(n,x)))
+            foreach(int id in RouteLinks)
+            foreach(var materials in RouteMaterials(n,id))
             {
-                var q=n.Copy(); foreach(int body in q.Bodies) RouteToGrave(q,body,true);
-                q.Bodies.Clear();q.DisabledBodies.Clear();q.BodyBonus.Clear(); RouteSummon(q,id); q.Steps++;
-                var a=new RouteChoice{Type=ExecutorType.SpSummon,Id=id,Success=q,Label="link "+id};
+                var q=n.Copy();
+                foreach(int body in materials){q.Bodies.Remove(body);RouteToGrave(q,body,true);}
+                RouteSummon(q,id); q.Steps++;
+                var a=new RouteChoice{Type=ExecutorType.SpSummon,Id=id,Materials=materials,Success=q,Label="link "+id};
                 if(id==CardId.Zeke || id==CardId.Azalea)
                 {
                     for(int i=0;i<routeEnemies.Count;i++)
@@ -1510,11 +1567,11 @@ namespace WindBot.Game.AI.Decks
                         var e=routeEnemies[i];
                         if(!RouteLive(q,i) || (q.Protected&(1<<i))!=0 || e.Value<65 && id!=CardId.Zeke ||
                             !(id==CardId.Zeke?e.BanishMonster && e.Monster:e.DestroyMonster)) continue;
-                        var b=new RouteChoice{Type=a.Type,Id=id,Success=q.Copy(),Target=i,Label=a.Label};
+                        var b=new RouteChoice{Type=a.Type,Id=id,Materials=materials,Success=q.Copy(),Target=i,Label=a.Label};
                         AddMonsterFailures(b,q);
                         if(id==CardId.Azalea)RouteDestroy(b,i);else RouteRemove(b.Success,i,false,false);
                         if(id==CardId.Zeke)b.Success.Temporary|=1<<i; // returns at opposing End Phase
-                        if(id==CardId.Azalea && q.Spells<=3) {b.Success.Bodies.Clear();RouteToGrave(b.Success,id,true);}
+                        if(id==CardId.Azalea && q.Spells<=3) {b.Success.Bodies.Remove(id);RouteToGrave(b.Success,id,true);}
                         yield return b;
                     }
                 }
@@ -1592,7 +1649,7 @@ namespace WindBot.Game.AI.Decks
                 {
                 var q=n.Copy();RouteTake(q,target,fromGrave);if(id==CardId.Zero)q.Split=false;
                 var result=new RouteChoice{Type=a.Type,Id=a.Id,Next=a.Next,Fuel=a.Fuel,Target=a.Target,
-                    Cost=a.Cost,Source=a.Source,Search=target,FromGrave=fromGrave,Success=q,Label=a.Label};
+                    Cost=a.Cost,Source=a.Source,Search=target,FromGrave=fromGrave,Materials=a.Materials,Success=q,Label=a.Label};
                 foreach(var f in a.Failures())result.AddFailure(f);
                 for(int i=0;i<routeEnemies.Count;i++)
                 {
@@ -1984,7 +2041,7 @@ namespace WindBot.Game.AI.Decks
         }
         private string RouteLabel(RouteChoice a)
         {
-            return a.Label+(a.Search==0?"":" search="+a.Search)+(a.Next==0?"":" next="+a.Next)+
+            return a.Label+(a.Materials==null?"":" materials="+string.Join(",",a.Materials))+(a.Search==0?"":" search="+a.Search)+(a.Next==0?"":" next="+a.Next)+
                 (a.Target<0?"":" target="+a.Target)+(a.Cost==0?"":" cost="+a.Cost)+(a.TakeControl?" take-control":"");
         }
         // A reference witness for the documented Engage opening. It is a
@@ -2261,7 +2318,8 @@ namespace WindBot.Game.AI.Decks
         private bool visionUsed, desiresUsed, routeCrownUsed, routeDropletUsed;
         private readonly HashSet<ClientCard> monsterCounterUsed=new HashSet<ClientCard>();
         private bool magiaSpellUsed, magiaMonsterUsed;
-        private ClientCard plannedZekeTarget,plannedSplitTarget;
+        private ClientCard plannedZekeTarget,plannedSplitTarget,plannedAzaleaTarget;
+        private List<ClientCard> plannedLinkMaterials=new List<ClientCard>();
         private List<int> plannedRecycle;
         private ClientCard plannedZekeFuel, plannedControlTarget, plannedEcclesiaTarget;
         private ClientCard plannedFallenTarget;
@@ -2346,7 +2404,7 @@ namespace WindBot.Game.AI.Decks
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
             visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
             observedEnemyHandEffects.Clear();openingReplacementSpent=false;
-            plannedZekeTarget=null;plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;enemyMaxxActive=false;
+            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;enemyMaxxActive=false;
             zekeSummonTrigger=false;
             summonedLinks.Clear();
             crownProtected.Clear();
@@ -5230,6 +5288,7 @@ namespace WindBot.Game.AI.Decks
         }
         private IList<ClientCard> SelectCardCore(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
+            if(hint==HintMsg.LinkMaterial&&plannedLinkMaterials.Count>0){var selected=SelectPlannedLinkMaterials(cards,min,max);if(selected!=null)return selected;}
             ChainInfo x = Duel.GetCurrentSolvingChainInfo() ?? Duel.CurrentChainInfo.LastOrDefault();
             if(x!=null && x.ActivatePlayer==0 && x.IsActivateCode(CardId.Vision) && plannedVisionDiscard!=0 &&
                 cards.All(c=>c.Controller==0&&c.Location==CardLocation.Hand) && cards.Any(c=>c.Id==plannedVisionDiscard))
@@ -5453,6 +5512,8 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, cards.OrderByDescending(c =>
                     CompatibleRemoval(c, RemovalMethod.Bounce, true, false)).ThenByDescending(RemovalPriority)
                     .ThenByDescending(c => c.Controller == 1), min, max);
+            if(id==CardId.Azalea&&hint==HintMsg.Destroy&&plannedAzaleaTarget!=null&&cards.Contains(plannedAzaleaTarget))
+            {var target=plannedAzaleaTarget;plannedAzaleaTarget=null;return Pick(cards,new[]{target},min,max);}
             if ((id == CardId.Azalea || id == CardId.Amatsu) && hint == HintMsg.Destroy && cards.Any(c => c.Controller == 1))
                 return Pick(cards, cards.OrderByDescending(c => CompatibleRemoval(c, RemovalMethod.Destroy, true, true))
                     .ThenByDescending(RemovalPriority).ThenByDescending(c => c.Controller == 1), min, max);
@@ -5564,8 +5625,21 @@ namespace WindBot.Game.AI.Decks
             return verified?best:null;
         }
 
+        private IList<ClientCard> SelectPlannedLinkMaterials(IList<ClientCard> cards,int min,int max)
+        {
+            var selected=plannedLinkMaterials.Where(cards.Contains).Take(max).ToList();
+            if(selected.Count==0||selected.Count<min)return null;
+            foreach(var c in selected)plannedLinkMaterials.Remove(c);
+            Audit("planner material selected="+string.Join(",",selected.Select(AuditCard)));
+            return selected;
+        }
         public override IList<ClientCard> OnSelectLinkMaterial(IList<ClientCard> cards,int min,int max)
         {
+            if(plannedLinkMaterials.Count>0)
+            {
+                var selected=SelectPlannedLinkMaterials(cards,min,max);if(selected!=null)return selected;
+                Audit("planner material selection unavailable; fallback to legal offers");plannedLinkMaterials.Clear();
+            }
             // Variable/incremental material offers are left to the existing
             // dispatcher. Choose a full fixed-size group only for the exact
             // requested Striker Link, from actual offered cards.

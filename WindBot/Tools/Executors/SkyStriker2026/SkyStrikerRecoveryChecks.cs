@@ -164,6 +164,33 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("Link material enumeration preserves the second pilot","Lua exact Link-1 material; no need to consume every body","True",()=>{
+            var f=Otk();var n=Call(f.Bot,"RouteSnapshot");
+            ((List<int>)Field(n,"Bodies")).AddRange(new[]{26077387,37351133});
+            var groups=((System.Collections.IEnumerable)Call(f.Bot,"RouteMaterials",n,63288573)).Cast<int[]>().ToList();
+            return groups.Count==2&&groups.All(g=>g.Length==1);
+        });
+        Check("Incremental material prompt follows planned group","Actual cards; do not silently consume another monster","True",()=>{
+            var f=Otk();var a=f.Add(26077387,0,CardLocation.MonsterZone,0);var b=f.Add(37351133,0,CardLocation.MonsterZone,1);
+            Put(f.Bot,"plannedLinkMaterials",new List<ClientCard>{b,a});
+            var first=f.Bot.OnSelectLinkMaterial(new List<ClientCard>{a,b},1,1).Single();
+            var second=f.Bot.OnSelectLinkMaterial(new List<ClientCard>{a},1,1).Single();
+            return first==b&&second==a;
+        });
+        Check("Ranked Blue-Eyes offer takes control instead of Crown","Known lone Alternative; stolen 3000 plus normal Raye is lethal","True",()=>{
+            var f=new Fixture(2,0);f.Duel.Fields[1].LifePoints=4500;
+            f.Add(38517737,1,CardLocation.MonsterZone);
+            foreach(int id in new[]{63166095,9726840,52340444})f.Add(id,0,CardLocation.Grave);
+            var anchor=f.Add(98338152,0,CardLocation.Hand);var crown=f.Add(98829635,0,CardLocation.Hand);var raye=f.Add(26077387,0,CardLocation.Hand);
+            f.Duel.MainPhase=new MainPhase();
+            f.Duel.MainPhase.ActivableCards.Add(anchor);f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.Duel.MainPhase.ActivableCards.Add(crown);f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.Duel.MainPhase.SummonableCards.Add(raye);
+            f.Duel.MainPhase.CanBattlePhase=true;
+            var routes=((System.Collections.IEnumerable)Call(f.Bot,"MainRoutes")).Cast<object>().ToList();
+            return routes.Count>0&&(int)Field(routes[0],"Id")==98338152&&(bool)Field(routes[0],"TakeControl")&&
+                !routes.Any(e=>(int)Field(e,"Id")==98829635);
+        });
         Check("Known Droll preserves completed Engage search then locks later adds","Revealed hand; response timing not a negate","True",()=>{
             var f=new Fixture(2,0);var n=OpeningState(f);Put(f.Bot,"routePublicDroll",true);
             var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
