@@ -18,9 +18,9 @@ def main():
     p.add_argument("--check", action="store_true")
     p.add_argument("command", nargs=argparse.REMAINDER)
     a = p.parse_args()
-    official = a.official or ((a.root or Path(os.environ["MDPRO4_ROOT"])) / "Data" / "script.zip" if a.root or os.environ.get("MDPRO4_ROOT") else None)
-    if official is None or not official.is_file():
-        p.error("specify --official, --root or MDPRO4_ROOT with Data/script.zip")
+    official = a.official or ((a.root or Path(os.environ["MDPRO4_ROOT"])) / "Data" / "script.zip" if a.root or os.environ.get("MDPRO4_ROOT") else HERE.parents[1] / "DeckWorkshop/Data/standard/scripts")
+    if not official.exists():
+        p.error("specify --official archive/directory, --root or MDPRO4_ROOT with Data/script.zip")
     if a.watch and (a.command or a.check):
         p.error("--watch cannot be combined with a build command or --check")
     cmd = [sys.executable, str(HERE / "build_kb.py"), "--official", str(official), "--output", str(HERE / "cards.generated.json")]
@@ -34,8 +34,8 @@ def main():
     try:
         while True:
             try:
-                paths = [official, HERE / "build_kb.py"]
-                signature = tuple((x.stat().st_mtime_ns, x.stat().st_size) for x in paths)
+                paths = [HERE / "build_kb.py"] + (sorted(official.rglob('*.lua')) if official.is_dir() else [official])
+                signature = tuple((str(x), x.stat().st_mtime_ns, x.stat().st_size) for x in paths)
                 if signature != previous or not (HERE / "cards.generated.json").exists():
                     subprocess.run(cmd, check=True)
                     previous = signature
