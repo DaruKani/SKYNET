@@ -164,6 +164,34 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("Droplet does not halve DEF","Lua c24299458 modifies ATK only","2500",()=>{
+            var f=new Fixture(2,0);var c=f.Add(89631139,1,CardLocation.MonsterZone);
+            Set(c,"Position",CardPosition.FaceUpDefence);
+            var n=Call(f.Bot,"RouteSnapshot");Put(n,"HalfAttack",1);
+            return Call(f.Bot,"RouteCombatStrength",n,0);
+        });
+        Check("Set normal spell remains usable this turn","Root set of a known normal spell is not quick-play timing","True",()=>{
+            var f=new Fixture(2,0);var c=f.Add(63166095,0,CardLocation.Hand);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpellSetableCards.Add(c);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edge=((System.Collections.IEnumerable)Call(f.Bot,"RootOnlyEdges",n)).Cast<object>().Single();
+            return Map(Field(edge,"Success"),"L")[63166095]==1;
+        });
+        Check("Set pilot cannot attack or be link material","Actual engine set offer; consumes normal summon","True",()=>{
+            var f=new Fixture(2,0);var c=f.Add(26077387,0,CardLocation.Hand);f.Add(63288573,0,CardLocation.Extra);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.MonsterSetableCards.Add(c);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edge=((System.Collections.IEnumerable)Call(f.Bot,"RootOnlyEdges",n)).Cast<object>().Single();
+            var q=Field(edge,"Success");
+            return !(bool)Field(q,"Normal")&&!(bool)Call(f.Bot,"RouteMaterial",q,63288573)&&(int)Call(f.Bot,"StaticBattleDamage",q)==0;
+        });
+        Check("Zero does not reserve split against weaker replay attacker","Albaz turn 3; boosted Zero already walls attacker","False",()=>{
+            var f=Otk();f.Duel.Player=1;f.Duel.Phase=DuelPhase.BattleStart;
+            var zero=f.Add(76072561,0,CardLocation.MonsterZone,5);Set(zero,"Attack",3000);
+            var enemy=f.Add(89631139,1,CardLocation.MonsterZone);Set(enemy,"Attack",2500);
+            f.Duel.Fields[0].UnderAttack=true;f.Duel.Fields[1].BattlingMonster=enemy;
+            return Call(f.Bot,"ZeroNeedsSplitThisTurn",zero);
+        });
         Check("Zero split clears a known blocker before attacking for lethal",
             "Blue-Eyes Alternative 3000 ATK; two pilots deal 3000 after split","True",()=>{
             var f=Otk();f.Duel.Phase=DuelPhase.BattleStart;f.Duel.Fields[1].LifePoints=3000;
