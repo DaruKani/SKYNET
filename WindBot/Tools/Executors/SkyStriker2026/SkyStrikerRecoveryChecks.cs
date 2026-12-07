@@ -164,6 +164,17 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("Quiet Main chain does not spend Crown or Droplet ahead of planner",
+            "Blue-Eyes Alternative; voluntary suppression belongs to Main command","True",()=>{
+            var f=new Fixture(2,0);f.Bot.OnSelectChain(new List<ClientCard>());
+            return (bool)Call(f.Bot,"HoldQuietMainReaction",98829635)&&(bool)Call(f.Bot,"HoldQuietMainReaction",24299458);
+        });
+        Check("Agreed BFS budgets are installed","Depth 10 and expanded node/edge caps","True",()=>{
+            var type=typeof(SkyStriker2026Executor);
+            return (int)type.GetField("RouteDepth",Flags).GetRawConstantValue()==10&&
+                (int)type.GetField("RouteNodeLimit",Flags).GetRawConstantValue()==131072&&
+                (int)type.GetField("RouteEdgeLimit",Flags).GetRawConstantValue()==1048576;
+        });
         Check("Chain Linkage to Fallen and preserve Widow Anchor",
             "V39 21:48:59 log; Fallen CL1 destroys final blocker, Linkage CL2 sends Fallen","True",()=>{
             ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);

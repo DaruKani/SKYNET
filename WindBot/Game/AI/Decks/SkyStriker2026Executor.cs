@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v40-dev (Fallen reuse and lethal-safe Zero search; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v41-dev (larger BFS and resource-aware Main decisions; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -135,7 +135,7 @@ namespace WindBot.Game.AI.Decks
 
         // Bounded, executor-local forward search. Its state is a projection of
         // public cards and our own inventory, not a second duel engine.
-        private const int RouteDepth = 10, RouteNodeLimit = 8192, RouteEdgeLimit = 65536, RouteDispatchLimit = 128;
+        private const int RouteDepth = 10, RouteNodeLimit = 131072, RouteEdgeLimit = 1048576, RouteDispatchLimit = 128;
         private int decisionNumber, auditedPhaseTurn=-1, auditedPhase=-1;
         private readonly HashSet<string> rejectedOffers=new HashSet<string>();
         private readonly Dictionary<int,DecisionAudit> chainAudit=new Dictionary<int,DecisionAudit>();
@@ -179,6 +179,7 @@ namespace WindBot.Game.AI.Decks
                 if(IsIdlePrompt && !DirectLethal() &&
                     RankedHandler(type,id)!=null)
                 {var routes=MainRoutes();if(routeHoldScore!=null && routes.Any(a=>MatchesRoot(a,Card,type,ActivateDescription)))return false;}
+                if(type==ExecutorType.Activate&&HoldQuietMainReaction(id))return false;
                 return EvaluateOffer(type,id,handler);
             });
         }
@@ -235,6 +236,14 @@ namespace WindBot.Game.AI.Decks
             }
             if(type==ExecutorType.Activate && Card!=null && Card.Location==CardLocation.Grave && id==CardId.Ecclesia)return Ecclesia;
             return null;
+        }
+        // Quiet fast-effect windows between Main Phase commands must not
+        // independently spend breakers ahead of the ranked Main decision.
+        // Real hostile chains and mandatory/optional summon triggers remain.
+        private bool HoldQuietMainReaction(int id)
+        {
+            return Main && Quiet && !AI.SelectingEffectYn && !IsIdlePrompt &&
+                (id==CardId.Crown||id==CardId.Droplet||id==CardId.WidowAnchor);
         }
         private bool IsIdlePrompt
         {
@@ -1476,8 +1485,8 @@ namespace WindBot.Game.AI.Decks
                 // do not spend additional Main1 actions to inflate resources.
                 if(Lethal==other.Lethal&&Safe==other.Safe&&PotentialLethal==other.PotentialLethal&&PotentialLethal>0&&Steps!=other.Steps)
                     return Steps.CompareTo(other.Steps);
-                int[] a={Lethal,Safe,PotentialLethal,RuleClear,Counters,GoalTier,Recurring,BoardClear,Control,Robust,DrawCost,Setup,Defense,Recovery,Access,Engine,FreeZone,Resources,ExtraReserve,RecycleCost,Pressure,Damage,Steps};
-                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.RuleClear,other.Counters,other.GoalTier,other.Recurring,other.BoardClear,other.Control,other.Robust,other.DrawCost,other.Setup,other.Defense,other.Recovery,other.Access,other.Engine,other.FreeZone,other.Resources,other.ExtraReserve,other.RecycleCost,other.Pressure,other.Damage,other.Steps};
+                int[] a={Lethal,Safe,PotentialLethal,RuleClear,Counters,GoalTier,Recurring,BoardClear,Control,Robust,DrawCost,Setup,Defense,Recovery,Access,ExtraReserve,RecycleCost,Resources,Engine,FreeZone,Pressure,Damage,Steps};
+                int[] b={other.Lethal,other.Safe,other.PotentialLethal,other.RuleClear,other.Counters,other.GoalTier,other.Recurring,other.BoardClear,other.Control,other.Robust,other.DrawCost,other.Setup,other.Defense,other.Recovery,other.Access,other.ExtraReserve,other.RecycleCost,other.Resources,other.Engine,other.FreeZone,other.Pressure,other.Damage,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
                 return 0;
             }
@@ -1639,7 +1648,7 @@ namespace WindBot.Game.AI.Decks
                 else if(n.Bodies.Contains(-i-1) && e.ReturnAttack>0)attackers.Add(e); // returns at our End Phase
                 if((n.Temporary&(1<<i))!=0 || RouteLive(n,i))f.EndPhasePressure+=e.ReturnAttack;
             }
-            int slots=Math.Max(0,4-n.B.Values.Sum());
+            int slots=Math.Max(0,5-n.B.Values.Sum());
             var answers=new List<int>();
             bool open=RouteOpen(n);
             // An un-set quick-play in hand is not live on the opposing turn.
@@ -1887,17 +1896,25 @@ namespace WindBot.Game.AI.Decks
             {
                 var node=nodes[head];reached=Math.Max(reached,node.Depth);
                 if(node.Depth>=depth)continue;
+                var distinctActions=new HashSet<string>();
                 foreach(var a in RouteEdges(node.State))
                 {
                     AddPublicRemovalOutcomes(node.State,a);
                     var failures=a.Failures().ToList();
-                    // Insert an action atomically: never retain its success
-                    // while dropping its adverse outcomes to fit the budget.
-                    if(nodes.Count+1+failures.Count>RouteNodeLimit || edges+1+failures.Count>RouteEdgeLimit)
+                    // Canonical equivalent outcome sets share a single edge.
+                    // Count only genuinely new states against the node limit.
+                    // Preserve success and every distinct adverse outcome atomically.
+                    string successKey=(node.Depth+1)+"|"+RouteKey(a.Success);
+                    var uniqueFailures=failures.GroupBy(f=>(node.Depth+1)+"|"+RouteKey(f))
+                        .Where(g=>g.Key!=successKey).ToDictionary(g=>g.Key,g=>g.First());
+                    string signature=successKey+"#"+string.Join("#",uniqueFailures.Keys.OrderBy(k=>k,StringComparer.Ordinal));
+                    if(!distinctActions.Add(signature))continue;
+                    int added=(seen.ContainsKey(successKey)?0:1)+uniqueFailures.Keys.Count(k=>!seen.ContainsKey(k));
+                    if(nodes.Count+added>RouteNodeLimit || edges+1+uniqueFailures.Count>RouteEdgeLimit)
                     {limited=true;break;}
                     var edge=new BfsAction{Label=RouteLabel(a),Success=BfsGet(a.Success,node.Depth+1,seen,nodes)};
-                    foreach(var f in failures)edge.Failures.Add(BfsGet(f,node.Depth+1,seen,nodes));
-                    node.Actions.Add(edge);edges+=1+failures.Count;
+                    foreach(var f in uniqueFailures.Values)edge.Failures.Add(BfsGet(f,node.Depth+1,seen,nodes));
+                    node.Actions.Add(edge);edges+=1+uniqueFailures.Count;
                 }
                 if(limited)break;
             }
@@ -1983,7 +2000,7 @@ namespace WindBot.Game.AI.Decks
                 DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>N(n.D,id)),
                 DeckMillRaye=N(n.D,CardId.Raye),DeckMillRoze=N(n.D,CardId.Roze),
                 Fuel=n.B.Where(x=>x.Key!=CardId.Linkage).Sum(x=>x.Value),
-                Tag=n.Tag,Split=n.Split,RayeGY=N(n.G,CardId.Raye)>0,
+                Tag=n.Tag,Split=n.Split,CanSearch=n.CanSearch,RayeGY=N(n.G,CardId.Raye)>0,
                 RozeGY=N(n.G,CardId.Roze)>0,ZeroGY=N(n.G,CardId.Zero)>0,
                 RayeAccess=N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0,
                 RozeAccess=N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0,
@@ -4520,7 +4537,7 @@ namespace WindBot.Game.AI.Decks
                 Logger.DebugWriteLine("[SkyStriker2026:defend] Droplet reduces dangerous attack");
                 return true;
             }
-            if (!Main1 || !Quiet || ImmediateRoute() || problems.Count == 0) return false;
+            if (!Main1 || !Quiet || ImmediateRoute() || problems.Count == 0 || HoldQuietMainReaction(CardId.Droplet)) return false;
             var through = FinishThroughBattle();
             if (through != null && through.Damage >= Enemy.LifePoints) return false;
             if (PreferFallenRemoval()) return false;
