@@ -164,6 +164,57 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("V45 Game8 opening is selected from actual offers before incidental sets",
+            "Turn 1, Engage, Crown, and full legal guide resources; assert dispatched first search","True",()=>{
+            var f=new Fixture(1,0);
+            f.Duel.Fields[0].SetInitialDeck(new[]{63166095,63166095,52340444,9726840,9726840,
+                26077387,37351133,34433770,98338152,98829635,70368879}.Select(NamedCard.Get).ToList());
+            foreach(int id in new[]{76072561,63288573,8491308,90673288,25072579,75147529})
+                f.Add(id,0,CardLocation.Extra);
+            var engage=f.Add(63166095,0,CardLocation.Hand);
+            var crown=f.Add(98829635,0,CardLocation.Hand);
+            f.Duel.MainPhase=new MainPhase();
+            f.Duel.MainPhase.ActivableCards.Add(engage);f.Duel.MainPhase.ActivableDescs.Add(0);
+            f.Duel.MainPhase.SpellSetableCards.Add(engage);f.Duel.MainPhase.SpellSetableCards.Add(crown);
+            f.Duel.MainPhase.CanEndPhase=true;
+            var routes=((System.Collections.IEnumerable)Call(f.Bot,"MainRoutes")).Cast<object>().ToList();
+            return routes.Count>0&&(bool)Field(routes[0],"GuideContinuation")&&
+                (int)Field(routes[0],"Id")==63166095&&(int)Field(routes[0],"Search")==52340444;
+        });
+        Check("V45 a lethal visible board cannot be called survival by setting against Dragoon",
+            "Observed Witchcrafter board: actual exposed counter and 11200 visible ATK; no simulated resolved response","True",()=>{
+            var f=new Fixture(2,0);f.Add(37818794,1,CardLocation.MonsterZone,0);
+            f.Add(89631139,1,CardLocation.MonsterZone,1);f.Add(89631139,1,CardLocation.MonsterZone,2);
+            f.Add(98829635,0,CardLocation.SpellZone,0);f.Add(30271097,0,CardLocation.SpellZone,1);
+            f.Add(87746184,0,CardLocation.Extra);
+            var n=Call(f.Bot,"RouteSnapshot");
+            return !(bool)Field(Call(f.Bot,"Forecast",n),"CanSurviveVisible")&&
+                !Field(Call(f.Bot,"RouteValue",n),"Objectives").ToString().Contains("Survive");
+        });
+        Check("V45 no certain win does not forbid a safe starter attempt",
+            "Unproved hold against two 3000 ATK threats with Raye and available Link-1","True",()=>{
+            var f=Otk();f.Duel.Fields[0].LifePoints=2000;
+            f.Add(89631139,1,CardLocation.MonsterZone,0);f.Add(89631139,1,CardLocation.MonsterZone,1);
+            f.Add(26077387,0,CardLocation.Hand);f.Add(26077387,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");Put(f.Bot,"routeHoldOutcome",Call(f.Bot,"RouteValue",n));
+            var action=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(ExecutorType)Field(x,"Type")==ExecutorType.Summon);
+            return Call(f.Bot,"ProgressAttempt",n,action).ToString()=="develop legal starter";
+        });
+        Check("V45 brick draw is a legal attempt, not invented recovery or survival",
+            "Two Vision and Upstart versus visible lethal, unknown cards remain unknown","True",()=>{
+            var f=new Fixture(2,0);f.Add(37818794,1,CardLocation.MonsterZone,0);
+            f.Add(89631139,1,CardLocation.MonsterZone,1);f.Duel.Fields[0].LifePoints=2000;
+            f.Add(20508881,0,CardLocation.Hand);f.Add(20508881,0,CardLocation.Hand);
+            f.Add(70368879,0,CardLocation.Hand);f.Add(76072561,0,CardLocation.Extra);
+            f.Duel.Fields[0].SetInitialDeck(new[]{63166095,26077387,37351133,9726840,98338152}.Select(NamedCard.Get).ToList());
+            var n=Call(f.Bot,"RouteSnapshot");Put(f.Bot,"routeHoldOutcome",Call(f.Bot,"RouteValue",n));
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==20508881&&(int)Field(x,"Cost")==20508881);
+            var after=Field(a,"Success");
+            return Call(f.Bot,"ProgressAttempt",n,a)!=null&&Map(after,"H").Values.Sum()==1&&
+                (int)Field(after,"DrawCredit")==2&&!Field(Call(f.Bot,"RouteValue",after),"Objectives").ToString().Contains("Survive");
+        });
         Check("Link material enumeration preserves the second pilot","Lua exact Link-1 material; no need to consume every body","True",()=>{
             var f=Otk();var n=Call(f.Bot,"RouteSnapshot");
             ((List<int>)Field(n,"Bodies")).AddRange(new[]{26077387,37351133});
