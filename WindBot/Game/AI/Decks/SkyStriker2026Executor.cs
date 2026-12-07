@@ -838,6 +838,19 @@ namespace WindBot.Game.AI.Decks
                 if((k&(LuaKind.Engine|LuaKind.Direct|LuaKind.Boost|LuaKind.Rule))!=0)return OpponentEffect.Engine;
                 if(k==LuaKind.Attribute && profile.VersionVerified)return OpponentEffect.AttributeChange;
             }
+            // Extracted tags are clues, not authoritative outcomes. Require an
+            // exact/unambiguous chain match and explicit operation evidence before
+            // treating a formerly unclassified activation as a possible threat.
+            if(matches.Count>0)
+            {
+                if(matches.All(e=>e.Evidence.Contains("phase_or_chain_rule") && e.Operation.Contains("Duel.ChangeChainOperation")))
+                {Audit("KB possible chain replacement card="+x.ActivateId);return OpponentEffect.Counter;}
+                if(matches.All(e=>e.Evidence.Contains("control_change") && e.Operation.Contains("Duel.GetControl") &&
+                    (e.Target.Contains("0,LOCATION_MZONE")||e.Operation.Contains("0,LOCATION_MZONE"))))
+                {Audit("KB possible opposing control change card="+x.ActivateId);return OpponentEffect.Removal;}
+                if(matches.Any(e=>e.Evidence.Length>0))
+                    Audit("KB effect evidence card="+x.ActivateId+" tags="+string.Join(",",matches.SelectMany(e=>e.Evidence).Distinct()));
+            }
             if(profile.Found){
                 // Some clients report no usable description for a trigger. A
                 // possible wipe is enough to protect resources, not proof it resolves.
@@ -3569,6 +3582,7 @@ namespace WindBot.Game.AI.Decks
             public string Code="",Range="",Condition="",Target="",Value="",Operation="",Cost="",Type="",TargetRange="";
             public int Description=-1;
             public string[] Impact=new string[0];
+            public string[] Evidence=new string[0];
             public LuaKind Kind;
             public LuaEffect Copy(){return (LuaEffect)MemberwiseClone();}
         }
@@ -3607,6 +3621,20 @@ namespace WindBot.Game.AI.Decks
         {
             [DataMember(Name="schema")] public int Schema;
             [DataMember(Name="cards")] public List<KnowledgeCard> Cards;
+            [DataMember(Name="generatedEvidence")] public KnowledgeEvidence GeneratedEvidence;
+        }
+        [DataContract]
+        private sealed class KnowledgeEvidence
+        {
+            [DataMember(Name="tags")] public string[] Tags;
+            [DataMember(Name="cards")] public List<KnowledgeEvidenceCard> Cards;
+        }
+        [DataContract]
+        private sealed class KnowledgeEvidenceCard
+        {
+            [DataMember(Name="id")] public int Id;
+            [DataMember(Name="sha")] public string Sha;
+            [DataMember(Name="effects")] public List<int[]> Effects;
         }
         [DataContract]
         private sealed class KnowledgeCard
@@ -3634,6 +3662,8 @@ namespace WindBot.Game.AI.Decks
         }
         private readonly Dictionary<int,KnowledgeCard> knowledge=new Dictionary<int,KnowledgeCard>();
         private readonly Dictionary<int,KnowledgeCard> generatedKnowledge=new Dictionary<int,KnowledgeCard>();
+        private readonly Dictionary<int,KnowledgeEvidenceCard> evidenceByCard=new Dictionary<int,KnowledgeEvidenceCard>();
+        private string[] evidenceTags=new string[0];
         private sealed class KnowledgeFileCache
         {
             public long Length, Ticks;
@@ -3667,25 +3697,51 @@ namespace WindBot.Game.AI.Decks
                 return doc;
             }
         }
-        private void LoadKnowledgeTable(string name,string environmentKey,Dictionary<int,KnowledgeCard> table)
+        private KnowledgeDocument LoadKnowledgeTable(string name,string environmentKey,Dictionary<int,KnowledgeCard> table)
         {
             try
             {
                 string file=FindKnowledgeFile(name,environmentKey);
-                if(file==null){Audit("KB unavailable: "+name);return;}
+                if(file==null){Audit("KB unavailable: "+name);return null;}
                 var doc=ReadKnowledgeFile(file);
-                if(doc==null||doc.Schema!=1||doc.Cards==null){Audit("KB unsupported schema: "+name);return;}
+                if(doc==null||doc.Schema!=1||doc.Cards==null){Audit("KB unsupported schema: "+name);return null;}
                 foreach(var card in doc.Cards)
                     if(card!=null && card.Id>0 && card.Effects!=null && Regex.IsMatch(card.Sha??"","^[0-9a-f]{40}$"))table[card.Id]=card;
                 Audit("KB loaded cards="+table.Count+" table="+name+" source="+file);
+                return doc;
             }
-            catch(Exception ex){table.Clear();Audit("KB load failed "+name+" "+ex.GetType().Name);}
+            catch(Exception ex){table.Clear();Audit("KB load failed "+name+" "+ex.GetType().Name);return null;}
         }
         private void LoadKnowledge()
         {
-            LoadKnowledgeTable("cards.json","SKYNET_KB_PATH",knowledge);
+            var overlay=LoadKnowledgeTable("cards.json","SKYNET_KB_PATH",knowledge);
             LoadKnowledgeTable("cards.generated.json","SKYNET_GENERATED_KB_PATH",generatedKnowledge);
+            var evidence=overlay==null?null:overlay.GeneratedEvidence;
+            if(evidence!=null && evidence.Tags!=null && evidence.Tags.Length>0 && evidence.Tags.Length<=30 && evidence.Cards!=null)
+            {
+                evidenceTags=evidence.Tags;
+                int records=0;
+                foreach(var card in evidence.Cards)
+                {
+                    KnowledgeCard generated;
+                    if(card==null || card.Effects==null || !generatedKnowledge.TryGetValue(card.Id,out generated) || card.Sha!=generated.Sha)continue;
+                    if(card.Effects.Any(row=>row==null || row.Length!=2 || row[0]<0 || row[0]>=generated.Effects.Count ||
+                        row[1]<=0 || (row[1]>>evidenceTags.Length)!=0))continue;
+                    if(card.Effects.Select(row=>row[0]).Distinct().Count()!=card.Effects.Count)continue;
+                    evidenceByCard[card.Id]=card;
+                    records+=card.Effects.Count;
+                }
+                Audit("KB generated evidence cards="+evidenceByCard.Count+" effects="+records);
+            }
             Audit("KB unique cards="+knowledge.Keys.Union(generatedKnowledge.Keys).Count());
+        }
+        private string[] EffectEvidence(KnowledgeCard card,int index)
+        {
+            KnowledgeEvidenceCard entry;
+            if(!evidenceByCard.TryGetValue(card.Id,out entry) || entry.Sha!=card.Sha)return new string[0];
+            var row=entry.Effects.FirstOrDefault(e=>e[0]==index);
+            if(row==null)return new string[0];
+            return evidenceTags.Where((tag,i)=>(row[1]&(1<<i))!=0).ToArray();
         }
         private static string GitBlobHash(string raw)
         {
@@ -3720,12 +3776,16 @@ namespace WindBot.Game.AI.Decks
             }
             // Extraction is not semantic verification, even if the version matches.
             p.VersionVerified=hash!=null && !machine;
-            foreach(var e in k.Effects)
+            for(int index=0;index<k.Effects.Count;index++)
             {
+                var e=k.Effects[index];
                 LuaKind kind;if(!Enum.TryParse<LuaKind>(e.Kind??"Unknown",out kind))kind=LuaKind.Unknown;
+                // Evidence indices belong to the generated registration order only.
+                // Reviewed overlay registrations may be grouped or reordered.
+                string[] evidence=ReferenceEquals(k,generated)?EffectEvidence(k,index):new string[0];
                 p.Effects.Add(new LuaEffect{Description=e.Description,Kind=kind,Code=e.Code??"",Type=e.Type??"",
                     Range=e.Range??"",Condition=e.Condition??"",Target=e.Target??"",TargetRange=e.TargetRange??"",
-                    Value=e.Value??"",Operation=e.Operation??"",Cost=e.Cost??"",Impact=e.Impact??new string[0]});
+                    Value=e.Value??"",Operation=e.Operation??"",Cost=e.Cost??"",Impact=e.Impact??new string[0],Evidence=evidence});
             }
             p.Found=p.Effects.Count>0;
             Audit("KB profile card="+id+" version="+(hash!=null?"hash-match":"unverified")+
