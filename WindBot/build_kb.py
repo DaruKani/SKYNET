@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Extract provisional effect profiles from official Lua scripts only. Never executes Lua."""
+import argparse, hashlib, json, re, zipfile
+from collections import Counter
+from pathlib import Path
+
+CARD = re.compile(r'(?:^|[/\\])c(\d+)\.lua$', re.I)
+LEX = re.compile(r'--\[(=*)\[.*?\]\1\]|--[^\r\n]*|\[(=*)\[.*?\]\2\]|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\d+|[^\s]', re.S)
+CALL = re.compile(r'\b([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\(')
+SET = re.compile(r'\b([A-Za-z_]\w*)\s*:\s*Set([A-Za-z_]\w*)\s*\(')
+CREATE = re.compile(r'\b([A-Za-z_]\w*)\s*=\s*(?:Effect\.CreateEffect\s*\(|([A-Za-z_]\w*)\s*:\s*Clone\s*\()')
+REGISTER = re.compile(r'\b(?:[A-Za-z_]\w*\s*:\s*RegisterEffect|Duel\.RegisterEffect)\s*\(\s*([A-Za-z_]\w*)\b')
+FUNCTION = re.compile(r'\bfunction\s+([A-Za-z_]\w*(?:[.:][A-Za-z_]\w*)*)\s*\(')
+
+def sha(raw):
+    return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
+
+def mask(text):
+    # Keep offsets/newlines intact, but prevent strings/comments from acting as Lua code.
+    return LEX.sub(lambda m: re.sub(r'[^\r\n]', ' ', m[0]) if m[0].startswith(('--','"',"'",'[')) and len(m[0])>1 else m[0], text)
+
+def functions(clean):
+    tokens=list(re.finditer(r'\b(?:function|if|for|while|do|repeat|end|until)\b',clean))
+    stack=[]; found={}; incomplete=False
+    for t in tokens:
+        word=t[0]
+        if word in ('function','if','for','while','repeat'):
+            name=None
+            if word=='function':
+                m=FUNCTION.match(clean,t.start()); name=m[1] if m else None
+            stack.append([word,t.start(),name,word in ('for','while')])
+        elif word=='do':
+            if stack and stack[-1][3]: stack[-1][3]=False
+            else: stack.append(['do',t.start(),None,False])
+        elif word=='end':
+            if not stack or stack[-1][0]=='repeat': incomplete=True; continue
+            kind,start,name,_=stack.pop()
+            if kind=='function' and name: found[name]=clean[start:t.end()]
+        elif word=='until':
+            if stack and stack[-1][0]=='repeat': stack.pop()
+            else: incomplete=True
+    return found,incomplete or bool(stack)
+
+def args(text,start):
+    depth=1
+    for i in range(start,len(text)):
+        if text[i]=='(': depth+=1
+        elif text[i]==')':
+            depth-=1
+            if depth==0: return text[start:i].strip()
+    return ''
+
+def closure(name,funcs,seen=None):
+    seen=set() if seen is None else seen
+    if name in seen or len(seen)>=24 or name not in funcs: return ''
+    seen.add(name); body=funcs[name]
+    return body+'\n'+'\n'.join(closure(m[1],funcs,seen) for m in CALL.finditer(body) if m[1] in funcs)
+
+def classify(e,op):
+    code,cat=e.get('Code',''),e.get('Category',''); flags=[]
+    def add(name,test):
+        if test: flags.append(name)
+    add('Redirect','EFFECT_TO_GRAVE_REDIRECT' in code and 'LOCATION_REMOVED' in e.get('Value',''))
+    add('Rule',bool(re.search(r'EFFECT_(?:CANNOT_|DISABLE|IMMUNE_EFFECT|TO_GRAVE_REDIRECT)',code)))
+    add('Negate',bool(re.search(r'Duel\.Negate(?:Activation|Effect|Summon|SpecialSummon)\s*\(',op) or re.search(r'CATEGORY_(?:NEGATE|DISABLE)',cat)))
+    add('Remove',bool(re.search(r'Duel\.(?:Destroy|Remove|SendtoGrave|SendtoDeck|SendtoHand)\s*\(',op) or re.search(r'CATEGORY_(?:DESTROY|REMOVE|TOGRAVE|TODECK|TOHAND)',cat)))
+    add('Engine',bool(re.search(r'Duel\.(?:SpecialSummon(?:Step)?|Summon|Draw|SendtoHand|SSet)\s*\(',op) or re.search(r'CATEGORY_(?:SPECIAL_SUMMON|DRAW|SEARCH)',cat)))
+    add('Recur','LOCATION_GRAVE' in e.get('Range','') and 'Engine' in flags)
+    add('Attribute','EFFECT_CHANGE_ATTRIBUTE' in code+' '+op)
+    add('Direct','EFFECT_DIRECT_ATTACK' in code+' '+op)
+    add('BattleProtection','EFFECT_INDESTRUCTABLE_BATTLE' in code)
+    add('Boost',bool(re.search(r'EFFECT_(?:UPDATE|SET|SET_BASE)_ATTACK',code+' '+op) or 'CATEGORY_ATKCHANGE' in cat))
+    return ', '.join(flags or ['Unknown'])
+
+def analyze(cid,raw,source):
+    text=raw.decode('utf-8-sig',errors='replace'); clean=mask(text); funcs,bad=functions(clean)
+    initial=[name for name in funcs if name.endswith('.initial_effect')]
+    effects=[]; unresolved=set(); seen=set()
+    def scan(name):
+        if name in seen or len(seen)>=32: return
+        seen.add(name); body=funcs[name]; state={}
+        events=sorted([(m.start(),0,m) for m in CREATE.finditer(body)]+[(m.start(),1,m) for m in SET.finditer(body)]+[(m.start(),2,m) for m in REGISTER.finditer(body)],key=lambda x:x[0])
+        for _,typ,m in events:
+            if typ==0: state[m[1]]=dict(state.get(m[2],{})) if m[2] else {}
+            elif typ==1 and m[1] in state: state[m[1]][m[2]]=args(body,m.end())
+            elif typ==2 and m[1] in state:
+                e=state[m[1]].copy(); desc=re.search(r'Stringid\s*\([^,]+,\s*(\d+)\s*\)',e.get('Description',''),re.I)
+                callbacks={k:closure(e.get(k,''),funcs) for k in ('Condition','Target','Operation','Cost','Value')}
+                def evidence(k):
+                    v=e.get(k,''); b=callbacks.get(k,''); return (v+' '+b).strip()[:700]
+                op=callbacks['Operation']; kind=classify(e,op)
+                effects.append(dict(description=int(desc[1]) if desc else -1,description_raw=e.get('Description',''),kind=kind,code=e.get('Code',''),type=e.get('Type',''),range=e.get('Range',''),condition=evidence('Condition'),target=evidence('Target'),value=evidence('Value'),operation=evidence('Operation'),cost=evidence('Cost'),targetRange=e.get('TargetRange',''),category=e.get('Category',''),countLimit=e.get('CountLimit',''),property=e.get('Property',''),reset=e.get('Reset',''),impact=[]))
+        for m in CALL.finditer(body):
+            fn=m[1]
+            # Only directly invoked helpers; callback references alone are not registrations.
+            if fn in funcs and fn!=name: scan(fn)
+            elif fn.startswith(('aux.','Fusion.','Synchro.','Xyz.','Link.','Pendulum.','Ritual.')): unresolved.add(fn)
+    for name in initial: scan(name)
+    # Unknown records are deliberately retained, not silently omitted.
+    reasons=['static_extraction_not_semantic_verification']
+    if bad: reasons.append('unbalanced_or_unsupported_block_structure')
+    if not initial: reasons.append('no_named_initial_effect')
+    if not effects: reasons.append('no_direct_registration_extracted')
+    if unresolved: reasons.append('external_helper_semantics_not_expanded')
+    return dict(id=cid,sha=sha(raw),source=source,reviewed=False,effects=effects,unknownReasons=reasons,helpers=sorted(unresolved))
+
+def load(official):
+    selected={}; count=0; overrides=[]
+    with zipfile.ZipFile(official) as z:
+        for entry in z.infolist():
+            m=CARD.search(entry.filename)
+            if m and not entry.is_dir():
+                cid=int(m[1]); raw=z.read(entry); source=official.name+'!'+entry.filename
+                if cid in selected:
+                    overrides.append(dict(id=cid,previous=selected[cid][1],winner=source,changed=selected[cid][0]!=raw))
+                selected[cid]=(raw,source);count+=1
+    return selected,[dict(source=official.name,cardScripts=count)],overrides
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path);p.add_argument('--official',type=Path);p.add_argument('--output',type=Path,default=Path('Knowledge/cards.generated.json'));a=p.parse_args()
+    official=a.official or (a.root/'Data'/'script.zip' if a.root else None)
+    if not official: p.error('provide --root or --official')
+    selected,counts,overrides=load(official)
+    cards=[analyze(cid,*selected[cid]) for cid in sorted(selected)]
+    report=dict(sources=counts,uniqueCards=len(cards),overrides=len(overrides),changedOverrides=sum(x['changed'] for x in overrides),cardsWithExtractedEffects=sum(bool(c['effects']) for c in cards),cardsWithoutExtractedEffects=sum(not c['effects'] for c in cards),effectProfiles=sum(len(c['effects']) for c in cards),reviewedCards=0,kinds=dict(Counter(k.strip() for c in cards for e in c['effects'] for k in e['kind'].split(','))),overrideDetails=overrides)
+    a.output.parent.mkdir(parents=True,exist_ok=True)
+    a.output.write_text(json.dumps(dict(schema=1,source={'scope':'official-only','status':'generated hypotheses; not verified semantics','hash_algorithm':'git-blob-sha1'},cards=cards),ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
+    a.output.with_name('build-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    print(json.dumps({k:v for k,v in report.items() if k!='overrideDetails'},indent=2))
+if __name__=='__main__': main()
