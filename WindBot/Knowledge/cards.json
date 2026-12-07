@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "source": {
+    "repository": "DaruKani/SKYNET",
+    "ref": "41b4c0d80aa35ac7afd9f1701947fafda5e1b5e0",
+    "directory": "DeckWorkshop/Data/standard/scripts",
+    "hash_algorithm": "git-blob-sha1",
+    "status": "verified against repository script; actual duel version may differ"
+  },
+  "cards": [
+    {
+      "id": 80635735,
+      "name": "Invoked Dee Anima",
+      "sha": "9b13fc01a5cc3b73314ddc104f18d853c8e66045",
+      "effects": [
+        {
+          "description": 0,
+          "code": "EVENT_SPSUMMON_SUCCESS",
+          "type": "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O",
+          "range": "LOCATION_MZONE",
+          "kind": "Remove",
+          "condition": "self_special_summon",
+          "target": "opponent Extra-Deck-summoned monsters OR all opponent on-field Spell/Trap cards",
+          "operation": "Duel.Destroy group; non-targeting; option selected on activation",
+          "cost": "none",
+          "limit": "1/card ID/turn",
+          "impact": [
+            "monster_wipe",
+            "backrow_wipe"
+          ]
+        },
+        {
+          "description": 1,
+          "code": "EVENT_CHAINING",
+          "type": "EFFECT_TYPE_QUICK_O",
+          "range": "LOCATION_MZONE",
+          "kind": "Negate, Engine",
+          "condition": "opponent chain originating in LOCATION_GRAVE; disablable; legal Invoked summon from Deck and space",
+          "target": "opponent GY chain",
+          "operation": "Special Summon Invoked from Deck then Duel.NegateEffect if successful",
+          "cost": "aux.bfgcost",
+          "limit": "1/second effect/turn",
+          "impact": [
+            "grave_chain_negate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 97300502,
+      "name": "Invoked Augoeides",
+      "sha": "4f7faba04a304b1cf5835209857c2e8a796a79aa",
+      "effects": [
+        {
+          "description": 0,
+          "code": "EVENT_SPSUMMON_SUCCESS",
+          "type": "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O",
+          "range": "LOCATION_MZONE",
+          "kind": "Remove",
+          "condition": "self_special_summon",
+          "target": "one opponent monster; targeting",
+          "operation": "Duel.Destroy target if related",
+          "limit": "shared 1/card ID/turn"
+        },
+        {
+          "description": 1,
+          "code": "EVENT_SPSUMMON_SUCCESS",
+          "type": "EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_O",
+          "range": "LOCATION_MZONE",
+          "kind": "Remove",
+          "condition": "opponent_special_summon",
+          "target": "one opponent monster; targeting",
+          "operation": "Duel.Destroy target if related",
+          "limit": "shared 1/card ID/turn",
+          "impact": [
+            "opponent_summon_removal"
+          ]
+        },
+        {
+          "description": 2,
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_IGNITION",
+          "range": "LOCATION_MZONE",
+          "kind": "Boost",
+          "condition": "fusion in own GY can be banished as cost",
+          "operation": "ATK increases by banished Fusion ATK until opponent End Phase, reset on disable",
+          "cost": "banish own GY Fusion",
+          "limit": "1/turn"
+        }
+      ]
+    },
+    {
+      "id": 6772168,
+      "name": "Invoked Oceanus",
+      "sha": "227e3c50920f1c5e0b5a913b6a128c27422f4ab2",
+      "effects": [
+        {
+          "description": -1,
+          "code": "EFFECT_CANNOT_SELECT_BATTLE_TARGET",
+          "type": "EFFECT_TYPE_FIELD",
+          "range": "LOCATION_MZONE",
+          "kind": "Rule",
+          "condition": "mmz",
+          "target": "other own monsters cannot be selected by opponent attacks",
+          "targetRange": "0,LOCATION_MZONE",
+          "value": "c~=e:GetHandler()"
+        },
+        {
+          "description": -1,
+          "code": "EFFECT_TO_GRAVE_REDIRECT",
+          "type": "EFFECT_TYPE_FIELD",
+          "range": "LOCATION_MZONE",
+          "kind": "Redirect, Rule",
+          "condition": "emz",
+          "target": "c:GetOwner()~=e:GetHandlerPlayer() and aux.DimensionalFissureTarget(e,c)",
+          "targetRange": "0,LOCATION_DECK",
+          "value": "LOCATION_REMOVED",
+          "operation": "opponent-owned monsters redirected to banishment"
+        },
+        {
+          "description": 1,
+          "code": "",
+          "type": "EFFECT_TYPE_IGNITION",
+          "range": "LOCATION_GRAVE",
+          "kind": "Direct",
+          "condition": "aux.bpcon; valid own face-up Fusion",
+          "target": "own face-up Fusion without direct-attack effect or restriction",
+          "operation": "grant EFFECT_DIRECT_ATTACK until End Phase",
+          "cost": "aux.bfgcost",
+          "limit": "1/card ID/turn"
+        }
+      ]
+    },
+    {
+      "id": 33166263,
+      "name": "Hyperinvoked Aeon",
+      "sha": "0bca35b00ee0361da0a82212be1fa7abe2c904a7",
+      "effects": [
+        {
+          "description": 0,
+          "code": "EVENT_SPSUMMON_SUCCESS",
+          "type": "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O",
+          "range": "LOCATION_MZONE",
+          "kind": "Remove",
+          "condition": "fusion_summoned",
+          "target": "non-targeting cards on either field or GY",
+          "operation": "banish up to material count; if >2 materials, may also reveal opponent Extra Deck and banish 1–3 cards",
+          "limit": "shared 1/card ID/turn"
+        },
+        {
+          "description": 1,
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_QUICK_O",
+          "range": "LOCATION_MZONE",
+          "kind": "Attribute",
+          "condition": "another face-up monster exists",
+          "target": "all other face-up monsters",
+          "operation": "change attribute until End Phase",
+          "limit": "shared 1/card ID/turn"
+        }
+      ]
+    },
+    {
+      "id": 93039339,
+      "name": "Super Starslayer TY-PHON - Sky Crisis",
+      "sha": "2889ef6c0536644005c182ff989c787653f08048",
+      "effects": [
+        {
+          "description": -1,
+          "code": "EVENT_SPSUMMON_SUCCESS",
+          "type": "EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS",
+          "range": "LOCATION_MZONE",
+          "kind": "Rule",
+          "condition": "alternate_xyz_summon",
+          "operation": "controller cannot Normal or Special Summon for rest of turn even if TY-PHON leaves",
+          "impact": [
+            "summon_lock"
+          ]
+        },
+        {
+          "description": -1,
+          "code": "EFFECT_CANNOT_ACTIVATE",
+          "type": "EFFECT_TYPE_FIELD",
+          "range": "LOCATION_MZONE",
+          "kind": "Rule",
+          "condition": "xyz_summoned",
+          "targetRange": "1,1",
+          "value": "monster effects with current ATK >=3000",
+          "operation": "both players cannot activate qualifying monster effects"
+        },
+        {
+          "description": 1,
+          "code": "",
+          "type": "EFFECT_TYPE_IGNITION",
+          "range": "LOCATION_MZONE",
+          "kind": "Remove",
+          "condition": "overlay material and returnable monster",
+          "target": "non-targeting monster on either field",
+          "operation": "return selected monster to hand/Extra Deck",
+          "cost": "detach 1",
+          "limit": "1/turn"
+        }
+      ]
+    }
+  ]
+}
