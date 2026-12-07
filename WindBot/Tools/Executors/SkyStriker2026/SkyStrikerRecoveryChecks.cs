@@ -924,7 +924,7 @@ internal static class SkyStrikerRecoveryChecks
             var f = Otk();
             f.Duel.Phase = DuelPhase.BattleStart;
             f.Duel.Fields[1].LifePoints = 3000;
-            f.Duel.Fields[0].ExtraDeck.RemoveAll(c => !c.IsCode(63288573));
+            foreach(var c in f.Duel.Fields[0].ExtraDeck.Where(c=>!c.IsCode(63288573)).ToList())f.Duel.Fields[0].ExtraDeck.Remove(c);
             var raye = f.Add(26077387, 0, CardLocation.MonsterZone);
             raye.Attacked = true;
             f.Add(37351133, 0, CardLocation.Hand);
