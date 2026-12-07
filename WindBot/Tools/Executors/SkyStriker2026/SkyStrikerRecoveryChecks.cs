@@ -164,6 +164,38 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("Zero split clears a known blocker before attacking for lethal",
+            "Blue-Eyes Alternative 3000 ATK; two pilots deal 3000 after split","True",()=>{
+            var f=Otk();f.Duel.Phase=DuelPhase.BattleStart;f.Duel.Fields[1].LifePoints=3000;
+            var zero=f.Add(76072561,0,CardLocation.MonsterZone,5);
+            var enemy=f.Add(38517737,1,CardLocation.MonsterZone);
+            Put(f.Bot,"rayeTagSpent",true);
+            var plan=Call(f.Bot,"CurrentFinish");
+            return (string)Field(plan,"Action")=="split"&&(int)Field(plan,"Damage")>=3000&&
+                f.Handler("Zero",zero,1)&&Field(f.Bot,"plannedSplitTarget")==enemy;
+        });
+        Check("Main projection can see the same blocked-board lethal",
+            "No assumption that an enemy disappears before Battle","True",()=>{
+            var f=Otk();f.Duel.Fields[1].LifePoints=3000;f.Add(76072561,0,CardLocation.MonsterZone,5);
+            f.Add(38517737,1,CardLocation.MonsterZone);Put(f.Bot,"rayeTagSpent",true);
+            object state=Call(f.Bot,"RouteSnapshot");
+            return (bool)Call(f.Bot,"RouteCanProjectBattle",state)&&(int)Call(f.Bot,"ProjectedBattleDamage",state)>=3000;
+        });
+        Check("Crown protection cannot be mistaken for a destructible blocker",
+            "Public protected Alternative; split cannot remove it","True",()=>{
+            var f=Otk();f.Duel.Phase=DuelPhase.BattleStart;f.Duel.Fields[1].LifePoints=3000;
+            f.Add(76072561,0,CardLocation.MonsterZone,5);var enemy=f.Add(38517737,1,CardLocation.MonsterZone);
+            Put(f.Bot,"rayeTagSpent",true);((HashSet<ClientCard>)Field(f.Bot,"crownProtected")).Add(enemy);
+            var plan=Call(f.Bot,"CurrentFinish");
+            return (int)Field(plan,"Damage")<3000;
+        });
+        Check("Projected stolen Blue-Eyes contributes its actual 3000 ATK",
+            "Widow Anchor control and attack, not a fictitious Sky Link","True",()=>{
+            var f=new Fixture(2,0);f.Duel.Fields[1].LifePoints=3000;f.Add(38517737,1,CardLocation.MonsterZone);
+            var state=Call(f.Bot,"RouteSnapshot");((List<int>)Field(state,"Bodies")).Add(-1);Put(state,"Removed",1);
+            return (int)Call(f.Bot,"ProjectedBattleDamage",state)==3000;
+        });
+
         Check("Public confirm and shuffle preserve a known Mercourier",
             "Albaz turn 1 explicit confirm, then shuffled hand; no hidden IDs read","True",()=>{
             var f=new Fixture(2,0);var c=f.Add(19096726,1,CardLocation.Hand);
