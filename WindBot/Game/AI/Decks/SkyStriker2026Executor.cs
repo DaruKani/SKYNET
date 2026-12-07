@@ -166,9 +166,9 @@ namespace WindBot.Game.AI.Decks
         private void Register(ExecutorType type,int id,Func<bool> handler)
         {
             AddExecutor(type,id,()=>{
-                if(Main && Quiet && !AI.SelectingEffectYn && !DirectLethal() &&
+                if(IsIdlePrompt && !DirectLethal() &&
                     RankedHandler(type,id)!=null)
-                {var routes=MainRoutes();if(routeHoldScore!=null && routes.Any(a=>a.Type==type && a.Id==id))return false;}
+                {var routes=MainRoutes();if(routeHoldScore!=null && routes.Any(a=>MatchesRoot(a,Card,type,ActivateDescription)))return false;}
                 return EvaluateOffer(type,id,handler);
             });
         }
@@ -226,9 +226,67 @@ namespace WindBot.Game.AI.Decks
             if(type==ExecutorType.Activate && Card!=null && Card.Location==CardLocation.Grave && id==CardId.Ecclesia)return Ecclesia;
             return null;
         }
+        private bool IsIdlePrompt
+        {
+            get{return Main && Quiet && !AI.SelectingEffectYn && Duel.MainPhase!=null &&
+                !ReferenceEquals(chainPromptMain,Duel.MainPhase);}
+        }
+        public override void OnSelectChain(IList<ClientCard> cards)
+        {
+            base.OnSelectChain(cards);
+            chainPromptMain=Duel.MainPhase;observedChainOffers.Clear();InvalidateRoute();
+            Audit("chain legal candidates="+string.Join(",",cards.Select(AuditCard)));
+        }
+        public override bool OnPreActivate(ClientCard card)
+        {
+            if(card!=null && (!IsIdlePrompt || AI.SelectingEffectYn))
+            {
+                string key=AuditCard(card)+":"+ActivateDescription;
+                if(observedChainOffers.Add(key))
+                    Audit("chain legal activation "+key+" profile="+Profile(card.Id).Found);
+            }
+            return base.OnPreActivate(card);
+        }
+        private bool MatchesRoot(RouteChoice a,ClientCard c,ExecutorType type,int description)
+        {
+            if(c==null || a.Id!=c.Id || a.Type!=type || a.Source!=0&&c.Location!=a.Source)return false;
+            if(type!=ExecutorType.Activate)return true;
+            if(a.Id==CardId.Raye)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,0);
+            if(a.Id==CardId.Zero)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,1);
+            if(a.Id==CardId.Zeke||a.Id==CardId.Ecclesia)return description==StringId(a.Id,1);
+            if(a.Id==CardId.Camellia)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,0);
+            return c.Location==CardLocation.Hand||c.Location==CardLocation.SpellZone;
+        }
+        private bool RootOffered(RouteChoice a)
+        {
+            var main=Duel.MainPhase;
+            if(a.Type==ExecutorType.Activate)
+                return Enumerable.Range(0,main.ActivableCards.Count).Any(i=>MatchesRoot(a,main.ActivableCards[i],a.Type,main.ActivableDescs[i]));
+            if(a.Type==ExecutorType.Summon)return main.SummonableCards.Any(c=>MatchesRoot(a,c,a.Type,-1));
+            if(a.Type==ExecutorType.SpSummon)return main.SpecialSummonableCards.Any(c=>MatchesRoot(a,c,a.Type,-1));
+            if(a.Type==ExecutorType.SpellSet)return main.SpellSetableCards.Any(c=>MatchesRoot(a,c,a.Type,-1));
+            return false;
+        }
+        private void AuditRootCoverage(List<RouteChoice> roots)
+        {
+            var main=Duel.MainPhase;
+            int missing=0,total=0;
+            Action<ExecutorType,ClientCard,int> check=(type,c,desc)=>{
+                if(c==null)return;total++;
+                if(!roots.Any(a=>MatchesRoot(a,c,type,desc)))
+                {missing++;Audit("UNMODELED_ROOT "+type+" card="+c.Id+" desc="+desc+" location="+c.Location);}
+            };
+            for(int i=0;i<main.ActivableCards.Count;i++)check(ExecutorType.Activate,main.ActivableCards[i],main.ActivableDescs[i]);
+            foreach(var c in main.SummonableCards)check(ExecutorType.Summon,c,-1);
+            foreach(var c in main.SpecialSummonableCards)check(ExecutorType.SpSummon,c,-1);
+            foreach(var c in main.SpellSetableCards)check(ExecutorType.SpellSet,c,-1);
+            foreach(var c in main.MonsterSetableCards){total++;missing++;Audit("UNMODELED_ROOT monster-set "+AuditCard(c));}
+            foreach(var c in main.ReposableCards){total++;missing++;Audit("UNMODELED_ROOT reposition "+AuditCard(c));}
+            Audit("root coverage="+(total-missing)+"/"+total+" battle="+main.CanBattlePhase+" end="+main.CanEndPhase);
+        }
         private bool TryRankedOffer(int rank,ExecutorType type)
         {
-            if(!Main || !Quiet || AI.SelectingEffectYn || Card==null || DirectLethal())return false;
+            if(!IsIdlePrompt || Card==null || DirectLethal())return false;
             int id=Card.Id;
             var handler=RankedHandler(type,id);
             if(handler==null)return false;
@@ -240,7 +298,7 @@ namespace WindBot.Game.AI.Decks
                 var routes=MainRoutes();
                 if(rank>=routes.Count)return false;
                 choice=routes[rank];
-                if(choice.Type!=type || choice.Id!=id || choice.Source!=0&&Card.Location!=choice.Source)return false;
+                if(!MatchesRoot(choice,Card,type,ActivateDescription))return false;
                 if(choice.Score.CompareTo(routeHoldScore)<=0)return false;
             }
             catch(Exception ex){Audit("ranked planner unavailable "+ex.GetType().Name);InvalidateRoute();return false;}
@@ -351,7 +409,7 @@ namespace WindBot.Game.AI.Decks
             // State is captured before handlers that mutate HOPT or selection
             // preferences. It is not an enumeration of all server offers.
             string before=AuditState();
-            if(type==ExecutorType.Activate && Card!=null && Main && Quiet && RankedHandler(type,id)==null)
+            if(type==ExecutorType.Activate && Card!=null && IsIdlePrompt && RankedHandler(type,id)==null)
                 Audit("UNMODELED_ACTION card="+id+" desc="+ActivateDescription+" location="+Card.Location+" handler="+handler.Method.Name);
             bool accepted=!(type==ExecutorType.Activate && Card!=null && (Card.IsSpell()||Card.IsTrap()) &&
                 (Card.Location==CardLocation.Hand||Card.Location==CardLocation.SpellZone) &&
@@ -459,6 +517,8 @@ namespace WindBot.Game.AI.Decks
         }
         private int redirectThroughTurn;
         private List<RouteChoice> routeCache;
+        private MainPhase routePrompt, chainPromptMain;
+        private readonly HashSet<string> observedChainOffers=new HashSet<string>();
         private RouteGoal routeHoldScore;
         private List<RouteEnemy> routeEnemies;
         private sealed class RouteEnemy
@@ -745,9 +805,9 @@ namespace WindBot.Game.AI.Decks
             if (!monster && RouteSpell(id)) n.Spells++;
             if (id == CardId.Raye) n.RayeGY = true;
         }
-        private void RoutePaySpell(RouteState n,int id)
+        private void RoutePaySpell(RouteState n,int id,CardLocation source)
         {
-            if(N(n.H,id)>0) Change(n.H,id,-1);
+            if(source==CardLocation.Hand) Change(n.H,id,-1);
             else { Change(n.L,id,-1); Change(n.B,id,-1); }
             RouteToGrave(n,id,false);
             n.Steps++;
@@ -785,9 +845,10 @@ namespace WindBot.Game.AI.Decks
         }
         private RouteChoice SpellRoute(RouteState n,int id,int target=-1,int cost=0,bool lockMonster=false)
         {
-            var q=n.Copy(); RoutePaySpell(q,id);
+            var source=N(n.L,id)>0?CardLocation.SpellZone:CardLocation.Hand;
+            var q=n.Copy(); RoutePaySpell(q,id,source);
             if(cost!=0) { Change(q.H,cost,-1); RouteToGrave(q,cost,!RouteSpell(cost)); }
-            var choice=new RouteChoice { Type=ExecutorType.Activate,Id=id,Target=target,Cost=cost,
+            var choice=new RouteChoice { Type=ExecutorType.Activate,Id=id,Source=source,Target=target,Cost=cost,
                 LockMonster=lockMonster, Success=q,Label="spell "+id };
             // One publicly observed response is a branch, not an invented
             // probability of hidden hand traps. Pay the actual cost in both.
@@ -1109,7 +1170,7 @@ namespace WindBot.Game.AI.Decks
                 bool fromGrave=id==CardId.Kagari || N(n.D,target)==0 || !n.CanSearch;
                 var q=n.Copy();RouteTake(q,target,fromGrave);if(id==CardId.Zero)q.Split=false;
                 var result=new RouteChoice{Type=a.Type,Id=a.Id,Next=a.Next,Fuel=a.Fuel,Target=a.Target,
-                    Cost=a.Cost,Search=target,FromGrave=fromGrave,Success=q,Label=a.Label};
+                    Cost=a.Cost,Source=a.Source,Search=target,FromGrave=fromGrave,Success=q,Label=a.Label};
                 foreach(var f in a.Failures())result.AddFailure(f);
                 for(int i=0;i<routeEnemies.Count;i++)
                 {
@@ -1484,16 +1545,16 @@ namespace WindBot.Game.AI.Decks
         }
         private List<RouteChoice> MainRoutes()
         {
-            if(routeCache!=null)return routeCache;
-            routeCache=new List<RouteChoice>();
-            if(!Main || !Quiet || ImmediateRoute())return routeCache;
-            var n=RouteSnapshot();if(n==null)return routeCache;
+            if(!IsIdlePrompt)return new List<RouteChoice>();
+            if(routeCache!=null && ReferenceEquals(routePrompt,Duel.MainPhase))return routeCache;
+            routePrompt=Duel.MainPhase;routeCache=new List<RouteChoice>();routeHoldScore=null;
+            var n=RouteSnapshot();if(n==null){AuditRootCoverage(routeCache);return routeCache;}
             var baseline=BfsTerminal(n);
             routeHoldScore=baseline;
             Audit("advisory hold score="+baseline.ToString("F1")+" "+ForecastText(n));
             // Enumerate every modeled first action; rank only AFTER evaluating
             // its outcomes. Equivalent roots may share a cached continuation.
-            var roots=RouteEdges(n).ToList();
+            var roots=RouteEdges(n).Where(RootOffered).ToList();AuditRootCoverage(roots);
             var cache=new Dictionary<string,KeyValuePair<RouteGoal,string>>();
             int totalNodes=0,maxDepth=0,limitedCount=0;
             Func<RouteState,KeyValuePair<RouteGoal,string>> evaluate=state=>{
@@ -1533,7 +1594,7 @@ namespace WindBot.Game.AI.Decks
                 .GroupBy(a=>a.Type+":"+a.Id+":"+a.Source).Select(g=>g.First()).Take(32).ToList();
             return routeCache;
         }
-        private void InvalidateRoute() { routeCache=null; routeHoldScore=null; }
+        private void InvalidateRoute() { routeCache=null; routePrompt=null;routeHoldScore=null; }
         private bool visionUsed, desiresUsed, routeCrownUsed, routeDropletUsed;
         private readonly HashSet<ClientCard> monsterCounterUsed=new HashSet<ClientCard>();
         private bool magiaSpellUsed, magiaMonsterUsed;
@@ -1985,7 +2046,7 @@ namespace WindBot.Game.AI.Decks
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
             if (HasBorrowedMaterial() || CanConvertCamellia()) return false;
             if (!Bot.GetMonsters().Any(ProfitableAttack)) return false;
-            if(MainRoutes().Any(a=>a.Type==ExecutorType.Activate&&a.Id==CardId.Zero&&a.Score.CompareTo(routeHoldScore)>0))return false;
+            if(MainRoutes().Any(a=>a.Score.CompareTo(routeHoldScore)>0))return false;
             Trace("Plan B: useful battle after Main1 development");
             return true;
         }
