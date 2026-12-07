@@ -205,6 +205,28 @@ internal static class SkyStrikerRecoveryChecks
             return f.Handler("Linkage",link)&&Field(f.Bot,"linkageFuel")==fallen&&
                 (int)Field(f.Bot,"linkageTarget")==63288573;
         });
+        Check("Zero searches when a known deck resource keeps lethal without split",
+            "One Linkage already sufficient, search Engage does not change damage","True",()=>{
+            var f=Otk();f.Duel.Phase=DuelPhase.BattleStart;f.Duel.Fields[1].LifePoints=3500;
+            var zero=f.Add(76072561,0,CardLocation.MonsterZone,5);
+            f.Add(9726840,0,CardLocation.Hand);
+            f.Duel.Fields[0].SetInitialDeck(new[]{NamedCard.Get(63166095)});
+            return f.Handler("Zero",zero,0);
+        });
+        Check("Zero keeps split if search would lose lethal",
+            "No Linkage; Raye and Roze are needed to reach 5000","False",()=>{
+            var f=Otk();f.Duel.Phase=DuelPhase.BattleStart;f.Duel.Fields[1].LifePoints=5000;
+            var zero=f.Add(76072561,0,CardLocation.MonsterZone,5);
+            f.Duel.Fields[0].SetInitialDeck(new[]{NamedCard.Get(63166095)});
+            return f.Handler("Zero",zero,0);
+        });
+        Check("Zero cannot search or split a second time in the same turn",
+            "Shared name-based HOPT; previous Zero split in Draw","True",()=>{
+            var f=Otk();f.Duel.Phase=DuelPhase.BattleStart;f.Duel.Fields[1].LifePoints=1500;
+            var zero=f.Add(76072561,0,CardLocation.MonsterZone,5);
+            Put(f.Bot,"zeroSpent",true);
+            return !f.Handler("Zero",zero,0)&&!f.Handler("Zero",zero,1);
+        });
         Check("Game8 Engage opening: all eight projected actions exist",
             "Game8 424029; real RouteEdges, no duel server","True",()=>{
             var f=new Fixture(1,0);

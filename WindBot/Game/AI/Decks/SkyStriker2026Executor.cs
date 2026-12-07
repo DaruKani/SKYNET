@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v40-dev (reuse resolving Fallen for Linkage development and lethal; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v40-dev (Fallen reuse and lethal-safe Zero search; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -2736,7 +2736,7 @@ namespace WindBot.Game.AI.Decks
             public List<FinishBody> Bodies = new List<FinishBody>();
             public int LP, Spells, Links, GraveLinks, DeckLinks, Fuel, Mask;
             public int DeckMillSpells,DeckMillRaye,DeckMillRoze;
-            public bool Tag, Split, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess, RozeHand;
+            public bool Tag, Split, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess, RozeHand, CanSearch;
             public FinishState Copy()
             {
                 var n = (FinishState)MemberwiseClone();
@@ -2759,7 +2759,7 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsters().Any(c => !c.IsFaceup() || !IsAce(c))) return null;
             var n = new FinishState
             {
-                LP = Enemy.LifePoints, Spells = Spells,
+                LP = Enemy.LifePoints, Spells = Spells, CanSearch=DefaultCheckWhetherBotCanSearch(),
                 Links = Bot.Hand.Count(c => c.IsCode(CardId.Linkage)) +
                     Bot.GetSpells().Count(c => c.IsCode(CardId.Linkage) && !setThisTurn.Contains(c)),
                 GraveLinks = Bot.Graveyard.Count(c => c.IsCode(CardId.Linkage)),
@@ -2825,7 +2825,7 @@ namespace WindBot.Game.AI.Decks
                 ":" + n.DeckLinks + ":" + n.DeckMillSpells + ":" + n.DeckMillRaye + ":" + n.DeckMillRoze + ":" + n.Fuel + ":" + n.Mask + ":" +
                 (n.Tag ? 1 : 0) + (n.Split ? 1 : 0) + (n.RayeGY ? 1 : 0) +
                 (n.RozeGY ? 1 : 0) + (n.ZeroGY ? 1 : 0) + (n.RayeAccess ? 1 : 0) +
-                (n.RozeAccess ? 1 : 0) + (n.RozeHand ? 1 : 0) + ":" +
+                (n.RozeAccess ? 1 : 0) + (n.RozeHand ? 1 : 0) + (n.CanSearch ? 1 : 0) + ":" +
                 string.Join(";", n.Bodies.Select(b => b.Id + "," + b.Atk + "," +
                     (b.Main ? 1 : 0) + (b.Attacked ? 1 : 0) + (b.Kagari ? 1 : 0) + (b.Disabled ? 1 : 0)));
         }
@@ -2966,10 +2966,10 @@ namespace WindBot.Game.AI.Decks
             {
                 q.GraveLinks--; q.Spells--; q.Links++;
             }
-            else if (id == CardId.Zero && q.Split && (q.GraveLinks > 0 || q.DeckLinks > 0))
+            else if (id == CardId.Zero && q.Split && (q.GraveLinks > 0 || q.CanSearch&&q.DeckLinks > 0))
             {
                 q.Split = false; q.Links++;
-                if (q.DeckLinks > 0) q.DeckLinks--;
+                if (q.CanSearch&&q.DeckLinks > 0) q.DeckLinks--;
                 else { q.GraveLinks--; q.Spells--; }
             }
             else return best;
@@ -3022,6 +3022,32 @@ namespace WindBot.Game.AI.Decks
         private bool plannedClearRoze, lemnisgateLethalClear;
         private int lemnisgateGraveLink;
 
+        // Search is not worthless just because it adds no damage. When the
+        // already-available battle line is lethal, take a real resource if
+        // the shared HOPT and possible loss of a GY spell do not break it.
+        private bool ZeroSearchKeepsLethal(FinishState state,int id,bool grave)
+        {
+            if(state==null||!RouteSkySpell(id)||!grave&&!state.CanSearch)return false;
+            var q=state.Copy();q.Split=false;
+            if(grave)q.Spells=Math.Max(0,q.Spells-1);
+            if(id==CardId.Linkage)
+            {
+                if(grave){if(q.GraveLinks<=0)return false;q.GraveLinks--;}
+                else{if(q.DeckLinks<=0)return false;q.DeckLinks--;}
+                q.Links++;
+            }
+            return FinishChoose(q,13).Damage>=q.LP;
+        }
+        private bool ZeroHasLethalSearch()
+        {
+            var state=FinishSnapshot();
+            if(state==null||FinishChoose(state,13).Damage<state.LP)return false;
+            // Never invent a search target; only tracked Deck or actual GY.
+            foreach(int id in RouteSearches.Where(RouteSkySpell))
+                if(Bot.HasInDeck(id)&&ZeroSearchKeepsLethal(state,id,false)||
+                    Bot.HasInGraveyard(id)&&ZeroSearchKeepsLethal(state,id,true))return true;
+            return false;
+        }
         private bool Zero()
         {
             if (zeroSpent || DefaultCheckWhetherCardIsNegated(Card)) return false;
@@ -3029,6 +3055,8 @@ namespace WindBot.Game.AI.Decks
             if (search)
             {
                 if(plannedZeroSearch.HasValue){bool use=plannedZeroSearch.Value;plannedZeroSearch=null;Audit("planner Zero search="+use);return use;}
+                if(Battle&&ZeroHasLethalSearch())
+                {Audit("Zero search: legal resource retains projected lethal without split");return true;}
                 if(Battle && CanSplit)
                 {
                     var live=FinishSnapshot();
@@ -4998,6 +5026,15 @@ namespace WindBot.Game.AI.Decks
                 var order = SearchOrder(id == CardId.Zero, id == CardId.Kagari, id == CardId.Shizuku);
                 var baseline=cards.OrderBy(c=>order.Contains(c.Id)?order.IndexOf(c.Id):int.MaxValue)
                     .ThenBy(c=>id==CardId.Zero && c.Location==CardLocation.Deck?0:1).FirstOrDefault();
+                if(id==CardId.Zero&&Battle&&min==1)
+                {
+                    var state=FinishSnapshot();
+                    var safe=cards.Where(c=>c.Controller==0&&(c.Location==CardLocation.Deck||c.Location==CardLocation.Grave)&&
+                        ZeroSearchKeepsLethal(state,c.Id,c.Location==CardLocation.Grave))
+                        .OrderBy(c=>order.Contains(c.Id)?order.IndexOf(c.Id):int.MaxValue)
+                        .ThenBy(c=>c.Location==CardLocation.Deck?0:1).FirstOrDefault();
+                    if(safe!=null)return Pick(cards,new[]{safe},min,max);
+                }
                 ClientCard revised=null;
                 if(min==1)
                 {
