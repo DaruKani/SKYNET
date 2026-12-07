@@ -473,6 +473,12 @@ internal static class SkyStrikerRecoveryChecks
             object goal=WitnessGoal(f,s,10);
             return goal==null||(int)Field(goal,"Setup")<3;
         });
+        Check("No numeric card ratings remain in local fallback selectors",
+            "Threat, cost, material and recycling decisions use explicit predicates","True",()=>{
+            var t=typeof(SkyStriker2026Executor);
+            return new[]{"RemovalPriority","CostValue","DropletCostValue","RecycleValue","LemnisgateBouncePriority","RouteSacrifice","CompareReaction"}
+                .All(name=>t.GetMethod(name,Flags)==null);
+        });
         Check("No score comparator; each goal needs a common witness across interruptions",
             "Real goal proof intersection, disjoint successful and adverse objectives cannot be combined","True",()=>{
             var f=new Fixture(1,0);
@@ -1121,13 +1127,13 @@ internal static class SkyStrikerRecoveryChecks
             f.Chain(ravine, 0);
             return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.SpellZone));
         });
-        Check("Negate threat ranks above ordinary beatable body", "Crystal Wing versus Assault Beast", "True", () =>
+        Check("Negate threat requires an answer, ordinary beatable body does not", "Crystal Wing versus Assault Beast", "True", () =>
         {
             var f = Otk();
             f.Add(26077387, 0, CardLocation.Hand);
             var boss = f.Add(50954680, 1, CardLocation.MonsterZone);
             var body = f.Add(3431737, 1, CardLocation.MonsterZone, 1);
-            return (int)Call(f.Bot, "RemovalPriority", boss) > (int)Call(f.Bot, "RemovalPriority", body);
+            return (bool)Call(f.Bot, "MustAddressThreat", boss) && !(bool)Call(f.Bot, "MustAddressThreat", body);
         });
         Check("Hold Lemnisgate on quiet opponent board", "Wait for committed action", "False", () =>
         {
@@ -1221,7 +1227,7 @@ internal static class SkyStrikerRecoveryChecks
             var f = Otk();
             var drone = f.Add(52340444, 0, CardLocation.Hand);
             f.Add(63166095, 0, CardLocation.Hand);
-            return (int)Call(f.Bot, "DropletCostValue", drone) >= 90;
+            return !(bool)Call(f.Bot, "CanPayDroplet", drone);
         });
         Check("Droplet can pay a duplicate monster to suppress independent counters", "Legal monster response lock", "2", () =>
         {
