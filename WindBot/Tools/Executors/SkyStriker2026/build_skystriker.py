@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[3]
 REPO = ROOT.parent
 SOURCE = ROOT / "Game/AI/Decks/SkyStriker2026Executor.cs"
 DECK = ROOT / "Decks/AI_SkyStriker2026.ydk"
+KB_FILES = ("cards.generated.json", "cards.json")
 sys.path.insert(0, str(ROOT / "Tools"))
 from bot_tool import find_msbuild
 
@@ -43,7 +44,15 @@ def verify(runtime, expected):
         raise ValueError("Missing runtime deck: " + str(runtime / "Decks" / DECK.name))
     if digest(runtime / "Decks" / DECK.name) != digest(DECK):
         raise ValueError("Runtime deck differs from this worktree: " + str(runtime))
+    for name in KB_FILES:
+        source = ROOT / "Knowledge" / name
+        deployed = runtime / "Knowledge" / name
+        if not source.is_file() or not deployed.is_file():
+            raise ValueError("Required KB missing: " + str(deployed))
+        if digest(source) != digest(deployed):
+            raise ValueError("Runtime KB differs from this worktree: " + str(deployed))
     print("VERIFIED: " + str(exe), flush=True)
+    print("Verified both KB hashes against this worktree.", flush=True)
     print("Executor: " + expected, flush=True)
     print("SHA256: " + hashlib.sha256(data).hexdigest(), flush=True)
 
@@ -104,6 +113,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--msbuild")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--refresh-kb", type=Path, metavar="OFFICIAL",
+                        help="Regenerate official KB from an explicitly selected Lua archive/directory before build")
     parser.add_argument("--check-arena", action="store_true")
     parser.add_argument("--arena-url", default="http://127.0.0.1:3000")
     parser.add_argument("--agent", choices=("current", "old"), default="current")
@@ -113,6 +124,13 @@ def main():
     print("Expected executor: " + expected, flush=True)
     if not (ROOT / "WindBot.sln").is_file():
         raise ValueError("WindBot solution missing: " + str(ROOT))
+    if args.refresh_kb:
+        if args.verify_only:
+            parser.error("--refresh-kb cannot be used with --verify-only")
+        subprocess.run([sys.executable, str(ROOT / "Knowledge/build_kb.py"),
+                        "--official", str(args.refresh_kb.resolve(strict=True)),
+                        "--output", str(ROOT / "Knowledge/cards.generated.json")],
+                       cwd=str(ROOT), check=True)
     if not args.verify_only:
         tool = find_msbuild(args.msbuild)
         if not tool:
