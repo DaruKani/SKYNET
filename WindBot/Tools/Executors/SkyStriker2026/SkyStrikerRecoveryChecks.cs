@@ -164,6 +164,23 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("Known Droll preserves completed Engage search then locks later adds","Revealed hand; response timing not a negate","True",()=>{
+            var f=new Fixture(2,0);var n=OpeningState(f);Put(f.Bot,"routePublicDroll",true);
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(e=>(int)Field(e,"Id")==63166095&&(int)Field(e,"Search")==52340444);
+            Call(f.Bot,"AddPublicTimingOutcomes",n,a);
+            var q=((System.Collections.IEnumerable)Call(a,"Failures")).Cast<object>().First(e=>(bool)Field(e,"PublicDrollSpent"));
+            return Map(q,"H")[52340444]==1&&!(bool)Field(q,"CanSearch")&&!(bool)Field(q,"CanDraw")&&(bool)Field(q,"LingeringSearchLock");
+        });
+        Check("Known Maxx C models successful summons, not fictitious negation","Public hand timing; draws unknown","True",()=>{
+            var f=new Fixture(2,0);var n=OpeningState(f);Map(n,"H")[52340444]=1;Put(f.Bot,"routePublicMaxx",true);
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(e=>(int)Field(e,"Id")==52340444&&(ExecutorType)Field(e,"Type")==ExecutorType.Activate);
+            Call(f.Bot,"AddPublicTimingOutcomes",n,a);
+            var q=((System.Collections.IEnumerable)Call(a,"Failures")).Cast<object>().First(e=>(bool)Field(e,"MaxxActive"));
+            int old=(int)Field(q,"EnemyDraws");Call(f.Bot,"RouteSpecialSummon",q);
+            return old==1&&(int)Field(q,"EnemyDraws")==2&&((List<int>)Field(q,"Bodies")).Count==1;
+        });
         Check("Droplet does not halve DEF","Lua c24299458 modifies ATK only","2500",()=>{
             var f=new Fixture(2,0);var c=f.Add(89631139,1,CardLocation.MonsterZone);
             Set(c,"Position",CardPosition.FaceUpDefence);
