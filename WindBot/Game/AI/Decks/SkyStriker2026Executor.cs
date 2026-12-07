@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v29 (effect identity, scoped counters and planned control)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v29.1 (counter condition crash hotfix)");
             LoadKnowledge();
             InitializeScriptRoot();
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
@@ -3121,7 +3121,7 @@ namespace WindBot.Game.AI.Decks
                 string cond=e.Condition;
                 if(cond.Length==0)return true;
                 return (cond.Contains("Duel.IsChainDisablable")||cond.Contains("Duel.IsChainNegatable")) &&
-                    !Regex.IsMatch(cond,@"LOCATION_|CHAININFO_TRIGGERING_LOCATION|IsActiveType|IsHasType|IsType|TYPE_|IsSetCard|IsCode|GetHandler\\(|GetAttack|GetTurnPlayer|GetCurrentPhase|GetFlagEffect|IsSummonType");
+                    !new[]{"LOCATION_","CHAININFO_TRIGGERING_LOCATION","IsActiveType","IsHasType","IsType","TYPE_","IsSetCard","IsCode","GetHandler","GetAttack","GetTurnPlayer","GetCurrentPhase","GetFlagEffect","IsSummonType"}.Any(token=>cond.Contains(token));
             });
         }
         private bool LuaUnknown(ClientCard c)
