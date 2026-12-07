@@ -189,7 +189,7 @@ internal static class SkyStrikerRecoveryChecks
             var f=new Fixture(2,0);
             var dragon=f.Add(89631139,1,CardLocation.MonsterZone,0);
             var azure=f.Add(40908371,1,CardLocation.MonsterZone,1);
-            Call(f.Bot,"ObserveResolvedGrants",new ChainInfo(azure,1,Util.GetStringId(40908371,0)));
+            Call(f.Bot,"ObserveResolvedGrants",new ChainInfo(azure,1,40908371*16));
             var later=f.Add(89631139,1,CardLocation.MonsterZone,2);
             bool granted=(bool)Call(f.Bot,"EffectDestructionProtected",dragon)&&
                 (bool)Call(f.Bot,"EffectDestructionProtected",azure)&&
@@ -213,7 +213,7 @@ internal static class SkyStrikerRecoveryChecks
             "Protected Blue-Eyes and Azure; split and Azalea must not pretend to destroy either","True",()=>{
             var f=Otk();f.Add(89631139,1,CardLocation.MonsterZone,0);
             var azure=f.Add(40908371,1,CardLocation.MonsterZone,1);
-            Call(f.Bot,"ObserveResolvedGrants",new ChainInfo(azure,1,Util.GetStringId(40908371,0)));
+            Call(f.Bot,"ObserveResolvedGrants",new ChainInfo(azure,1,40908371*16));
             f.Add(76072561,0,CardLocation.MonsterZone,5);f.Add(98462037,0,CardLocation.Extra);
             var n=Call(f.Bot,"RouteSnapshot");
             var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>().ToList();
