@@ -897,7 +897,7 @@ namespace WindBot.Game.AI.Decks
         private int RouteControlSetup(RouteState n)
         {
             if(!RouteOpen(n))return 0;
-            bool split=RouteZeroReadyNextTurn(n)&&!RouteRedirect(n,true);
+            bool split=RouteZeroReadyNextTurn(n)&&!RouteRedirect(n,true)&&!RouteGroupSummonBlocked(n);
             if(!split)return 0;
             // Game8 Engage opening: two spent links + Zero + three spells
             // allow two bounces after the split. A set card, not a hand card,
@@ -958,7 +958,7 @@ namespace WindBot.Game.AI.Decks
             return c!=null && c.Controller==1 && c.IsFaceup() && !c.IsDisabled() &&
                 !crownProtected.Contains(c) && (c.IsCode(6772168)?
                     c.Location==CardLocation.MonsterZone && (OceanusRedirect(c) || c.Sequence<5 || LuaHas(c,LuaKind.Rule,true)):
-                    c.IsFloodgate() || LuaHas(c,LuaKind.Rule,true));
+                    PublicGroupSummonLock(c)||c.IsFloodgate() || LuaHas(c,LuaKind.Rule,true));
         }
         private enum OpponentEffect { Unknown, AttributeChange, Removal, Engine, Counter, Persistent }
         private List<LuaEffect> ChainKnowledge(ChainInfo x)
@@ -1475,6 +1475,9 @@ namespace WindBot.Game.AI.Decks
                 {
                     int id=c.Id;
                     if(RouteQuick(id)&&N(n.B,id)==0)continue; // existing general edge
+                    // No arbitrary normal-spell set or duplicate quick-play as
+                    // progress. Permit a non-interaction set only as real Zeke fuel.
+                    if(!n.Bodies.Contains(CardId.Zeke)||n.ZekeUsed||n.DisabledBodies.Contains(CardId.Zeke))continue;
                     if(n.B.Count==0&&RouteEffectAvailable(n,CardId.Linkage)&&n.Bodies.Count==0&&RouteOpen(n)&&
                         (id!=CardId.Linkage||N(n.H,id)>1))continue; // existing fuel edge
                     var q=n.Copy();Change(q.H,id,-1);Change(q.B,id,1);
@@ -1584,7 +1587,7 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             if(n.B.Values.Sum()<5)
-                foreach(int id in n.H.Keys.Where(id=>RouteQuick(id)&&N(n.B,id)==0))
+                foreach(int id in n.H.Keys.Where(id=>RouteQuick(id)&&id!=CardId.Vision&&id!=CardId.HornetDrones&&N(n.B,id)==0))
                 {
                     var q=n.Copy();Change(q.H,id,-1);Change(q.B,id,1);q.Steps++;
                     yield return new RouteChoice{Type=ExecutorType.SpellSet,Id=id,Success=q,Label="set interaction "+id};
@@ -1943,7 +1946,7 @@ namespace WindBot.Game.AI.Decks
             if(intact && n.Bodies.Contains(CardId.Shizuku)&&!n.DisabledBodies.Contains(CardId.Shizuku) &&
                 RouteSearches.Any(id=>RouteSkySpell(id)&&N(n.D,id)>0&&N(n.G,id)==0))recovery++;
             if(intact && n.Bodies.Any(id=>!RouteMainBody(id)) && n.RayeGY)recovery++;
-            if(intact && RouteZeroReadyNextTurn(n)&&!RouteRedirect(n,true)&&!n.RayeGY)recovery++;
+            if(intact && RouteZeroReadyNextTurn(n)&&!RouteRedirect(n,true)&&!RouteGroupSummonBlocked(n)&&!n.RayeGY)recovery++;
             if(intact && N(n.B,CardId.Lemnisgate)>0&&RouteLemnisgatePairs(n,false)>=2)recovery++;
             return recovery;
         }
@@ -2049,7 +2052,7 @@ namespace WindBot.Game.AI.Decks
                     id==CardId.Fallen?N(n.E,CardId.Albion)+N(n.E,CardId.Ecclesia)>0&&!RouteRedirect(n,true):
                     id==CardId.Droplet?!RouteRedirect(n,false)&&n.H.Keys.Any(c=>c!=id&&CanSpendRouteCard(n,c)):
                     id==CardId.Lemnisgate?Math.Max(RouteLemnisgatePairs(n,false),
-                        RouteRedirect(n,true)?0:RouteLemnisgatePairs(n,true))>=2:true;
+                        RouteRedirect(n,true)||RouteGroupSummonBlocked(n)?0:RouteLemnisgatePairs(n,true))>=2:true;
                 if(!can)continue;
                 bool target=routeEnemies.Where((e,i)=>e.Monster&&RouteLive(n,i)).Any(e=>
                     id==CardId.Fallen?e.DestroySpell:id==CardId.WidowAnchor?e.Anchor:
@@ -2067,7 +2070,7 @@ namespace WindBot.Game.AI.Decks
             if(n.Bodies.Contains(CardId.Amatsu)&&!n.DisabledBodies.Contains(CardId.Amatsu))controlAnswers.Add(CardId.Amatsu);
             // Zero resets its shared once-per-turn on the opposing turn. Count
             // only a board with room and both required summonable pilots.
-            bool zeroReady=RouteZeroReadyNextTurn(n);
+            bool zeroReady=RouteZeroReadyNextTurn(n)&&!RouteGroupSummonBlocked(n);
             if(zeroReady)controlAnswers.Add(CardId.Zero);
             f.Interruptions=controlAnswers.Count;
             f.UnansweredKnown=UnansweredControlThreats(n,controlAnswers);
@@ -2258,7 +2261,7 @@ namespace WindBot.Game.AI.Decks
             if(damage>=n.LP)
             {
                 value.Objectives|=RouteObjective.ContestedWin;
-                if(CounterReserve(n)==0&&!routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect||e.Card.IsFacedown()||e.ReturningRule))
+                if(CounterReserve(n)==0&&!routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect||e.Card.IsFacedown()||e.ReturningRule||e.QuickReplacement))
                     value.Objectives|=RouteObjective.Win;
             }
             return GoalProof(value.Objectives);
@@ -2353,15 +2356,16 @@ namespace WindBot.Game.AI.Decks
         // Unknown draws are deliberately not counted as known usable cards.
         private sealed class EndboardCost
         {
-            public int Draws, KnownCards, Extra, Normal, Summons;
+            public int Draws, KnownCards, Extra, Normal, Summons, InertSets;
             public override string ToString()
             {return "opponentDraws="+Draws+" knownHandSet="+KnownCards+" extraLeft="+Extra+
-                " normalLeft="+Normal+" specialSummonEvents="+Summons;}
+                " normalLeft="+Normal+" specialSummonEvents="+Summons+" inertSets="+InertSets;}
         }
         private EndboardCost EndboardResources(RouteState n)
         {
             return new EndboardCost{Draws=n.EnemyDraws,KnownCards=n.H.Values.Sum()+n.B.Values.Sum(),
-                Extra=n.E.Values.Sum(),Normal=n.Normal?1:0,Summons=n.SummonEvents};
+                Extra=n.E.Values.Sum(),Normal=n.Normal?1:0,Summons=n.SummonEvents,
+                InertSets=n.B.Where(x=>!RouteQuick(x.Key)||x.Key==CardId.Vision||x.Key==CardId.HornetDrones).Sum(x=>x.Value)};
         }
         private static EndboardCost WorstResources(IEnumerable<EndboardCost> outcomes)
         {
@@ -2369,7 +2373,7 @@ namespace WindBot.Game.AI.Decks
             if(a.Count==0||a.Any(x=>x==null))return null;
             // Conservative bounds across the modeled opponent outcomes.
             return new EndboardCost{Draws=a.Max(x=>x.Draws),KnownCards=a.Min(x=>x.KnownCards),
-                Extra=a.Min(x=>x.Extra),Normal=a.Min(x=>x.Normal),Summons=a.Max(x=>x.Summons)};
+                Extra=a.Min(x=>x.Extra),Normal=a.Min(x=>x.Normal),Summons=a.Max(x=>x.Summons),InertSets=a.Max(x=>x.InertSets)};
         }
         private static bool CheaperEndboard(EndboardCost a,int steps,EndboardCost b,int otherSteps)
         {
@@ -2382,6 +2386,7 @@ namespace WindBot.Game.AI.Decks
             if(a.KnownCards!=b.KnownCards)return a.KnownCards>b.KnownCards;
             if(a.Extra!=b.Extra)return a.Extra>b.Extra;
             if(a.Normal!=b.Normal)return a.Normal>b.Normal;
+            if(a.InertSets!=b.InertSets)return a.InertSets<b.InertSets;
             if(a.Summons!=b.Summons)return a.Summons<b.Summons;
             return steps<otherSteps;
         }
@@ -2759,6 +2764,7 @@ namespace WindBot.Game.AI.Decks
                             .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.KnownCards)
                             .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.Extra)
                             .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.Normal)
+                            .ThenBy(x=>x.ResourceCost==null?int.MaxValue:x.ResourceCost.InertSets)
                             .ThenBy(x=>x.ResourceCost==null?int.MaxValue:x.ResourceCost.Summons)
                             .ThenBy(x=>x.ProofActions).ThenBy(x=>x.Type==ExecutorType.SpellSet?1:0));
                 }
@@ -3082,7 +3088,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card,int previousPosition,int currentPosition)
         {
             base.OnPosChange(card,previousPosition,currentPosition); InvalidateRoute();
-            if(card != null && !card.IsFaceup()) crownProtected.Remove(card);
+            if(card != null && !card.IsFaceup()) {crownProtected.Remove(card);resolvedGrants.Remove(card);}
         }
         public override void OnDraw(int player) { base.OnDraw(player); if(player==1&&Own&&enemyMaxxActive)actualMaxxDraws++; InvalidateRoute(); }
 
