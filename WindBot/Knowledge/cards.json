@@ -5,7 +5,7 @@
     "ref": "41b4c0d80aa35ac7afd9f1701947fafda5e1b5e0",
     "directory": "DeckWorkshop/Data/standard/scripts",
     "hash_algorithm": "git-blob-sha1",
-    "status": "verified against repository script; actual duel version may differ"
+    "status": "Manual semantic review against repository Lua hashes; not native execution certification; live version may differ"
   },
   "cards": [
     {
@@ -199,6 +199,342 @@
           "operation": "return selected monster to hand/Extra Deck",
           "cost": "detach 1",
           "limit": "1/turn"
+        }
+      ]
+    },
+    {
+      "id": 44362883,
+      "name": "Branded Fusion",
+      "sha": "cfefd97cb34332073983fcd1b31420447f46fc88",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": -1,
+          "kind": "Engine",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_ACTIVATE",
+          "range": "",
+          "condition": "No prior non-Fusion Extra Deck summon this turn",
+          "target": "No card target; select Fusion and materials on resolution",
+          "operation": "Duel.SendtoGrave Fusion materials including Deck; Duel.SpecialSummon Fusion listing Albaz",
+          "cost": "Fusion-only Extra Deck restriction applied on activation",
+          "impact": [
+            "deck_send",
+            "deck_fusion",
+            "fusion_lock"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 44146295,
+      "name": "Mirrorjade the Iceblade Dragon",
+      "sha": "d4555a9810419c765aa8fc1dbadad72a8b6accbd",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": 0,
+          "kind": "Remove",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_QUICK_O",
+          "range": "LOCATION_MZONE",
+          "condition": "Cannot use in turn following prior resolved use",
+          "target": "Non-targeting; one removable monster on either field selected at resolution",
+          "operation": "Duel.Remove monster face-up",
+          "cost": "Send Albaz-listed Fusion from Extra Deck to GY as cost",
+          "impact": [
+            "non_target_monster_banish",
+            "extra_to_gy_cost"
+          ]
+        },
+        {
+          "description": 1,
+          "kind": "Remove",
+          "code": "EVENT_LEAVE_FIELD",
+          "type": "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O",
+          "range": "",
+          "condition": "Fusion Summoned; leaves owner's monster zone by opponent",
+          "target": "No target",
+          "operation": "Register End Phase effect; Duel.Destroy all opponent monsters",
+          "cost": "",
+          "impact": [
+            "delayed_monster_wipe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 22634473,
+      "name": "Destined Rivals",
+      "sha": "9ba73c971f110c061e3bc678633707242f045dd4",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": -1,
+          "kind": "Negate",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_ACTIVATE",
+          "range": "",
+          "condition": "Controller has face-up Dark Magician or Blue-Eyes White Dragon",
+          "target": "Non-targeting; all opponent eligible face-up monsters at resolution",
+          "operation": "Duel.NegateRelatedChain; EFFECT_DISABLE and EFFECT_DISABLE_EFFECT until End Phase",
+          "cost": "",
+          "impact": [
+            "non_target_monster_negate_all"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 48680970,
+      "name": "Eternal Soul",
+      "sha": "bf0038581d97e6f8cb9170921a290bd88b12a596",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": -1,
+          "kind": "Unknown",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_ACTIVATE",
+          "range": "",
+          "condition": "",
+          "target": "No target",
+          "operation": "Activate continuous trap",
+          "cost": "",
+          "impact": []
+        },
+        {
+          "description": -1,
+          "kind": "Engine, Recur",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_QUICK_O",
+          "range": "LOCATION_SZONE",
+          "condition": "Once per turn; legal summon or search available",
+          "target": "No target; choose mode at activation",
+          "operation": "Duel.SpecialSummon Dark Magician from hand or GY; or Duel.SendtoHand listed spell from deck",
+          "cost": "",
+          "impact": [
+            "persistent_engine"
+          ]
+        },
+        {
+          "description": -1,
+          "kind": "Rule",
+          "code": "EFFECT_IMMUNE_EFFECT",
+          "type": "EFFECT_TYPE_FIELD",
+          "range": "LOCATION_SZONE",
+          "condition": "",
+          "target": "Own monsters named Dark Magician",
+          "operation": "Immune to opponent effects",
+          "cost": "",
+          "impact": [
+            "continuous_protection"
+          ]
+        },
+        {
+          "description": -1,
+          "kind": "Remove",
+          "code": "EVENT_LEAVE_FIELD",
+          "type": "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_F",
+          "range": "",
+          "condition": "Previously face-up",
+          "target": "No target",
+          "operation": "Duel.Destroy all monsters of controller",
+          "cost": "",
+          "impact": [
+            "own_monster_wipe"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 25072579,
+      "name": "Prototype Sky Striker Ace - Amatsu",
+      "sha": "5b6b68113332632b0860a63880787627e4780ce5",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": 0,
+          "kind": "Negate, Remove",
+          "code": "EVENT_CHAINING",
+          "type": "EFFECT_TYPE_QUICK_O",
+          "range": "LOCATION_MZONE",
+          "condition": "Opponent on-field monster effect with triggering ATK at least 2000; own face-up Sky Striker Link exists",
+          "target": "No target at activation; controller selects own Sky Striker Link at changed chain resolution",
+          "operation": "Duel.ChangeTargetCard; Duel.ChangeChainOperation to Duel.Destroy own selected Sky Striker Link",
+          "cost": "",
+          "impact": [
+            "rewrite_monster_chain",
+            "own_link_destroy"
+          ]
+        },
+        {
+          "description": 1,
+          "kind": "Remove",
+          "code": "EVENT_ATTACK_ANNOUNCE",
+          "type": "EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_O",
+          "range": "LOCATION_MZONE",
+          "condition": "Amatsu has opposing battle target",
+          "target": "One own face-up Sky Striker and one opponent field card; targeting",
+          "operation": "Duel.Destroy remaining related targets",
+          "cost": "",
+          "impact": [
+            "battle_trade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 76072561,
+      "name": "Sky Striker Ace = Zero",
+      "sha": "0f7912bb4bf34cdb684b11fcf0156fdb1b066994",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": -1,
+          "kind": "Rule",
+          "code": "EFFECT_CANNOT_BE_LINK_MATERIAL",
+          "type": "EFFECT_TYPE_SINGLE",
+          "range": "",
+          "condition": "",
+          "target": "Self",
+          "operation": "Cannot be Link Material",
+          "cost": "",
+          "impact": []
+        },
+        {
+          "description": 0,
+          "kind": "Engine",
+          "code": "EVENT_SPSUMMON_SUCCESS",
+          "type": "EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O",
+          "range": "",
+          "condition": "Shared HOPT with split",
+          "target": "No target; select Sky Striker Spell in Deck or GY",
+          "operation": "Duel.SendtoHand and reveal",
+          "cost": "",
+          "impact": [
+            "shared_zero_limit"
+          ]
+        },
+        {
+          "description": 1,
+          "kind": "Engine, Remove",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_QUICK_O",
+          "range": "LOCATION_MZONE",
+          "condition": "Shared HOPT with search; two free zones after tribute; Raye and Roze available in Deck/GY; no restriction against simultaneous summon",
+          "target": "Non-targeting; select Raye and Roze at resolution; optional one field card after summon",
+          "operation": "Duel.SpecialSummon both simultaneously; optional Duel.Destroy one card on either field",
+          "cost": "Tribute Zero",
+          "impact": [
+            "shared_zero_limit",
+            "non_target_field_destroy",
+            "simultaneous_summon"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 26077387,
+      "name": "Sky Striker Ace - Raye",
+      "sha": "5a8680efc01561e7a8db2210b2d9377d2dddc94e",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": 0,
+          "kind": "Engine",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_QUICK_O",
+          "range": "LOCATION_MZONE",
+          "condition": "Legal Sky Striker Ace Extra Deck summon to EMZ; once per turn",
+          "target": "No target",
+          "operation": "Duel.SpecialSummon Sky Striker Ace in EMZ",
+          "cost": "Tribute self",
+          "impact": []
+        },
+        {
+          "description": 1,
+          "kind": "Engine, Recur",
+          "code": "EVENT_LEAVE_FIELD",
+          "type": "EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_O",
+          "range": "LOCATION_GRAVE",
+          "condition": "Own face-up Sky Striker Ace Link leaves due to battle or opponent effect; once per turn",
+          "target": "Self",
+          "operation": "Duel.SpecialSummon self",
+          "cost": "",
+          "impact": [
+            "revive_after_opponent_removal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 30271097,
+      "name": "The Fallen & The Virtuous",
+      "sha": "2e8ac2d59a76c0b7b6029a475128507448369721",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": -1,
+          "kind": "Remove, Engine",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_ACTIVATE",
+          "range": "",
+          "condition": "Shared activation limit; destroy or revive mode",
+          "target": "Target another face-up field card OR monster in either GY; revive requires Dogmatika monster on field or GY",
+          "operation": "Duel.Destroy related target OR Duel.SpecialSummon related GY target",
+          "cost": "Destroy mode sends Albaz-listed monster from Extra Deck to GY as cost",
+          "impact": [
+            "targeted_destroy",
+            "targeted_revive"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 9726840,
+      "name": "Sky Striker Mobilize - Linkage!",
+      "sha": "3fdada7573c28b256f98e8a6ab174f4d26adf8bb",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": -1,
+          "kind": "Engine, Boost",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_ACTIVATE",
+          "range": "",
+          "condition": "No own Main Monster Zone monster; valid own field fuel and available Ace in Extra",
+          "target": "Non-targeting; choose own fuel at resolution",
+          "operation": "Duel.SendtoGrave as effect; if reaches GY, Duel.SpecialSummon Ace; +1000 if LIGHT and DARK Ace in field/GY; Extra Deck Ace-only lock for turn",
+          "cost": "No activation cost",
+          "impact": [
+            "send_as_effect",
+            "extra_lock",
+            "battle_extension"
+          ]
+        }
+      ]
+    },
+    {
+      "id": 63166095,
+      "name": "Sky Striker Mobilize - Engage!",
+      "sha": "04233468d2997c4b16c5f82a1ed4de4269fc7607",
+      "reviewed": true,
+      "effects": [
+        {
+          "description": -1,
+          "kind": "Engine",
+          "code": "EVENT_FREE_CHAIN",
+          "type": "EFFECT_TYPE_ACTIVATE",
+          "range": "",
+          "condition": "No own Main Monster Zone monster; legal search",
+          "target": "Non-targeting; select non-Engage Sky Striker card from Deck",
+          "operation": "Duel.SendtoHand; reveal; optionally Duel.Draw one if at least 3 spells in own GY at resolution",
+          "cost": "No activation cost",
+          "impact": [
+            "optional_draw",
+            "search_deck"
+          ]
         }
       ]
     }
