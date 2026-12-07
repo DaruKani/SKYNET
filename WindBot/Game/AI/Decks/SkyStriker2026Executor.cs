@@ -53,7 +53,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v45-dev (cost-aware endboard witnesses, optional guide, explicit uncertain progress; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v46-dev (public effect lifecycle, summon restrictions, target verification; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -603,6 +603,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if(!Desc(CardId.Zero,1)||!CanSplit||DefaultCheckWhetherCardIsNegated(Card))return false;
                 plannedSplitTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
+                if(plannedSplitTarget!=null&&!ZeroDestroyTarget(plannedSplitTarget))return false;
                 plannedSplitDecision=true;plannedSplitSelf=a.SelfDestroy;return true;
             }
             if(a.Type==ExecutorType.Activate && a.Id==CardId.Raye && a.Next!=0)
@@ -628,7 +629,12 @@ namespace WindBot.Game.AI.Decks
                 if(materials==null||materials.Count==0)return false;
                 plannedLinkMaterials=materials;
                 if(a.Id==CardId.Zeke)plannedZekeTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
-                if(a.Id==CardId.Azalea)plannedAzaleaTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
+                if(a.Id==CardId.Azalea)
+                {
+                    plannedAzaleaTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
+                    if(plannedAzaleaTarget!=null&&!CompatibleRemoval(plannedAzaleaTarget,RemovalMethod.Destroy,true,true))return false;
+                    plannedAzaleaTrigger=true;
+                }
                 return true;
             }
             if(a.Id==CardId.Linkage && a.Next!=0)
@@ -788,7 +794,7 @@ namespace WindBot.Game.AI.Decks
         {
             public ClientCard Card;
             public int Attack, ReturnAttack, BattleBoost;
-            public bool ReturningRule, GraveDirectAttack, UnknownEffect, QuickRemoval, LeaveTrigger, QuickFusion;
+            public bool ReturningRule, GraveDirectAttack, UnknownEffect, QuickRemoval, LeaveTrigger, QuickFusion, QuickReplacement, GroupSummonLock;
             public Departure LeaveEvents;
             public bool Recurring, TrapCounter, SearchLock, AlbazFusion, Fusion, BrandedKing;
             public bool Monster, Counter, MonsterCounter, SharedCounter, DestroySpell, DestroyMonster, DestroyNonTarget, BanishMonster, BounceSpell, NegateSpell, Anchor, Control, RedirectAll, RedirectMonster;
@@ -1090,6 +1096,8 @@ namespace WindBot.Game.AI.Decks
                     e.UnknownEffect=LuaUnknown(c);
                     e.LeaveEvents=PublicLeaveEvents(c);e.LeaveTrigger=e.LeaveEvents!=Departure.None;
                     e.QuickFusion=PublicQuickFusion(c);
+                    e.QuickReplacement=PublicQuickExtraReplacement(c);
+                    e.GroupSummonLock=PublicGroupSummonLock(c);
                     e.QuickRemoval=Threat(c)&&Profile(c.Id).Effects.Any(f=>LuaRange(f,c) && f.Type.Contains("EFFECT_TYPE_QUICK") && (f.Kind&LuaKind.Remove)!=0 && (f.Operation.Contains("Duel.Remove")||f.Operation.Contains("Duel.Destroy")) && !f.Operation.Contains("Duel.GetFirstTarget") && !f.Target.Contains("Duel.SelectTarget"));
                     e.Counter = SpellNegator(c) || SpecialSummonNegator(c);
                     e.SharedCounter=LuaCounter(c)||c.IsCode(89604813,21123811,84815190,27548199,61257789,70636044,37818794);
@@ -1241,6 +1249,24 @@ namespace WindBot.Game.AI.Decks
             }
             return result;
         }
+        // A quick self-replacement from Extra is not an omni-negate; it can
+        // evade a selected target or introduce an entirely different effect.
+        private bool PublicQuickExtraReplacement(ClientCard c)
+        {
+            if(!Threat(c))return false;
+            return Profile(c.Id).Effects.Any(e=>LuaRange(e,c)&&LuaCondition(e,c)!=0&&
+                e.Type.Contains("EFFECT_TYPE_QUICK")&&e.Cost.Contains("Duel.Release")&&
+                (e.Target.Contains("LOCATION_EXTRA")||e.Operation.Contains("LOCATION_EXTRA"))&&
+                e.Operation.Contains("Duel.SpecialSummon"))||c.IsCode(59822133);
+        }
+        // The engine's c76072561 explicitly checks this registered player effect.
+        // Muting/removing its field source in a projected state lifts the rule.
+        private bool PublicGroupSummonLock(ClientCard c)
+        {return c!=null&&c.IsFaceup()&&!c.IsDisabled()&&c.Location==CardLocation.MonsterZone&&c.IsCode(59822133);}
+        private bool GroupSummonBlocked()
+        {return Bot.GetMonsters().Concat(Enemy.GetMonsters()).Any(PublicGroupSummonLock);}
+        private bool RouteGroupSummonBlocked(RouteState n)
+        {return routeEnemies.Where((e,i)=>RouteActive(n,i)).Any(e=>e.GroupSummonLock)||Bot.GetMonsters().Any(PublicGroupSummonLock);}
         private bool PublicQuickFusion(ClientCard c)
         {
             if(!Threat(c))return false;
@@ -1645,7 +1671,7 @@ namespace WindBot.Game.AI.Decks
                     AddMonsterFailures(a,paid);
                     foreach(var branch in RouteAfterSummon(a,id))yield return branch;
                 }
-            if(n.Split && n.Bodies.Contains(CardId.Zero) && !n.DisabledBodies.Contains(CardId.Zero)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Zero) && n.Bodies.Count<=2 &&
+            if(n.Split && !RouteGroupSummonBlocked(n) && n.Bodies.Contains(CardId.Zero) && !n.DisabledBodies.Contains(CardId.Zero)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Zero) && n.Bodies.Count<=2 &&
                 N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0 && N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0)
             {
                 var q=n.Copy();q.Split=false;q.Bodies.Remove(CardId.Zero);RouteToGrave(q,CardId.Zero,true);q.Steps++;
@@ -2055,7 +2081,7 @@ namespace WindBot.Game.AI.Decks
             // unknown live interaction, keep the adverse no-response battle
             // scenario instead of subtracting its full attack optimistically.
             bool contested=routeEnemies.Where((e,i)=>RouteLive(n,i)||n.Bodies.Contains(-i-1))
-                .Any(e=>e.Counter||e.MonsterCounter||e.QuickRemoval||e.QuickFusion||e.UnknownEffect||e.Card.IsFacedown());
+                .Any(e=>e.Counter||e.MonsterCounter||e.QuickRemoval||e.QuickFusion||e.QuickReplacement||e.UnknownEffect||e.Card.IsFacedown());
             foreach(int id in contested?new List<int>():answers)
             {
                 var target=remaining.FirstOrDefault(e=>id==CardId.Fallen?e.DestroySpell:
@@ -2140,6 +2166,22 @@ namespace WindBot.Game.AI.Decks
                 for(int j=0;j<routeEnemies.Count;j++)if(routeEnemies[j].QuickFusion&&RouteActive(before,j)&&(before.RemovalSpent&(1<<j))==0)
                 {
                     var f=a.Success.Copy();f.RemovalSpent|=1<<j;f.PendingEnemyTrigger|=1<<j;f.EnemyRecursion++;
+                    a.AddFailure(f);
+                }
+            // A public quick Extra replacement can evade removal even when
+            // the chosen target is different (e.g. a new protection grant).
+            // Do not manufacture the unrevealed Extra monster. Keep an
+            // unresolved adverse branch, which cannot certify board clearance.
+            if(a.Target>=0 && a.Target<routeEnemies.Count &&
+                (a.Id==CardId.Zero||a.Id==CardId.Azalea||a.Id==CardId.Zeke||
+                 a.Id==CardId.WidowAnchor||a.Id==CardId.Fallen||a.Id==CardId.Droplet||a.Id==CardId.Crown))
+                for(int i=0;i<routeEnemies.Count;i++)
+                {
+                    int bit=1<<i;
+                    if(!routeEnemies[i].QuickReplacement||!RouteActive(before,i)||(before.RemovalSpent&bit)!=0)continue;
+                    // Droplet sending a monster as cost prevents monster chaining.
+                    if(a.Id==CardId.Droplet&&a.Cost!=0&&!RouteSpell(a.Cost))continue;
+                    var f=a.Success.Copy();f.RemovalSpent|=bit;f.PendingEnemyTrigger|=bit;
                     a.AddFailure(f);
                 }
             // Adverse post-action outcomes, not a full chain interpreter.
@@ -2611,7 +2653,7 @@ namespace WindBot.Game.AI.Decks
                 DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>N(n.D,id)),
                 DeckMillRaye=N(n.D,CardId.Raye),DeckMillRoze=N(n.D,CardId.Roze),
                 Fuel=n.B.Where(x=>x.Key!=CardId.Linkage).Sum(x=>x.Value),
-                Tag=n.Tag,Split=n.Split,CanSearch=n.CanSearch,RayeGY=N(n.G,CardId.Raye)>0,
+                Tag=n.Tag,Split=n.Split&&!RouteGroupSummonBlocked(n),CanSearch=n.CanSearch,RayeGY=N(n.G,CardId.Raye)>0,
                 RozeGY=N(n.G,CardId.Roze)>0,ZeroGY=N(n.G,CardId.Zero)>0,
                 RayeAccess=N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0,
                 RozeAccess=N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0,
@@ -2738,6 +2780,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> monsterCounterUsed=new HashSet<ClientCard>();
         private bool magiaSpellUsed, magiaMonsterUsed;
         private ClientCard plannedZekeTarget,plannedSplitTarget,plannedAzaleaTarget;
+        private bool plannedAzaleaTrigger;
         private List<ClientCard> plannedLinkMaterials=new List<ClientCard>();
         private List<int> plannedRecycle;
         private ClientCard plannedZekeFuel, plannedControlTarget, plannedEcclesiaTarget;
@@ -2766,7 +2809,7 @@ namespace WindBot.Game.AI.Decks
         private bool Ready(int id) { return Bot.HasInExtra(id) && !summonedLinks.Contains(id); }
         private bool Access(int id) { return Bot.HasInDeck(id) || Bot.HasInGraveyard(id); }
         private bool LiveLinkage { get { return Has(CardId.Linkage) || Bot.GetSpells().Any(c => c.IsCode(CardId.Linkage) && !setThisTurn.Contains(c)); } }
-        private bool CanSplit { get { return !zeroSpent && Access(CardId.Raye) && Access(CardId.Roze); } }
+        private bool CanSplit { get { return !zeroSpent && !GroupSummonBlocked() && Access(CardId.Raye) && Access(CardId.Roze); } }
         private int Spells { get { return Bot.GetGraveyardSpells().Count; } }
         private ClientCard Ace { get { return Bot.GetMonsters().FirstOrDefault(c => c.IsFaceup() && IsAce(c)); } }
         private ClientCard EnemyChain { get { return Duel.LastChainPlayer == 1 ? Duel.GetCurrentChainCard() : null; } }
@@ -2812,6 +2855,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            foreach(var c in resolvedGrants.Keys.Where(c=>resolvedGrants[c].ThroughTurn<Duel.Turn||!c.IsFaceup()||c.Location!=CardLocation.MonsterZone).ToList())resolvedGrants.Remove(c);
             ResetReaction();
             zekeBoostUsed=false;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
             plannedRozeDecision=false;plannedRozeNegate=null;
@@ -2824,7 +2868,7 @@ namespace WindBot.Game.AI.Decks
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
             visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
             observedEnemyHandEffects.Clear();openingReplacementSpent=false;
-            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;enemyMaxxActive=false;actualMaxxDraws=0;
+            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedAzaleaTrigger=false;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;enemyMaxxActive=false;actualMaxxDraws=0;
             zekeSummonTrigger=false;
             summonedLinks.Clear();
             crownProtected.Clear();
@@ -2852,6 +2896,7 @@ namespace WindBot.Game.AI.Decks
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             InvalidateRoute();rejectedOffers.Clear();
             if (card == null) return;
+            if(previousLocation==(int)CardLocation.MonsterZone&&(currentLocation!=(int)CardLocation.MonsterZone||previousControler!=currentControler||!card.IsFaceup()))resolvedGrants.Remove(card);
             if(card.IsCode(CardId.Zeke) && currentControler==0 && currentLocation==(int)CardLocation.MonsterZone && previousLocation==(int)CardLocation.Extra)zekeSummonTrigger=true;
             if(card.IsCode(CardId.Zeke) && previousControler==0 && previousLocation==(int)CardLocation.MonsterZone && (currentControler!=0 || currentLocation!=(int)CardLocation.MonsterZone))zekeSummonTrigger=false;
             int previouslyRevealed;publicHand.TryGetValue(card,out previouslyRevealed);
@@ -2961,6 +3006,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChainSolved(chainIndex);
             InvalidateRoute();
             ChainInfo x = Duel.GetCurrentSolvingChainInfo();
+            ObserveResolvedGrants(x);
             DecisionAudit audit;
             if(chainAudit.TryGetValue(chainIndex,out audit))AuditChainResult(audit,Duel.IsCurrentSolvingChainNegated());
             if(x!=null && x.ActivatePlayer==1 && x.IsActivateCode(CardId.MaxxC) && !Duel.IsCurrentSolvingChainNegated())enemyMaxxActive=true;
@@ -3476,7 +3522,7 @@ namespace WindBot.Game.AI.Decks
                 DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>Bot.GetCardCountInDeck(id)),
                 DeckMillRaye=Bot.GetCardCountInDeck(CardId.Raye),DeckMillRoze=Bot.GetCardCountInDeck(CardId.Roze),
                 Fuel = Bot.GetSpells().Count(c => !c.IsCode(CardId.Linkage)),
-                Tag = !rayeTagSpent, Split = !zeroSpent,
+                Tag = !rayeTagSpent, Split = !zeroSpent&&!GroupSummonBlocked(),
                 RayeGY = Bot.HasInGraveyard(CardId.Raye), RozeGY = Bot.HasInGraveyard(CardId.Roze),
                 ZeroGY = Bot.HasInGraveyard(CardId.Zero),
                 RayeAccess = Access(CardId.Raye), RozeAccess = Access(CardId.Roze),
@@ -5366,10 +5412,48 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        [Flags]
+        private enum GrantedRule { None=0, Destroy=1, Target=2 }
+        private sealed class ResolvedGrant
+        {
+            public GrantedRule Rules;
+            public int ThroughTurn;
+        }
+        // Per affected card, not per source: effects registered on another
+        // monster may remain after their source leaves or is negated.
+        private readonly Dictionary<ClientCard,ResolvedGrant> resolvedGrants=new Dictionary<ClientCard,ResolvedGrant>();
+        private bool HasResolvedGrant(ClientCard c,GrantedRule rule)
+        {
+            ResolvedGrant g;
+            return c!=null&&c.IsFaceup()&&c.Location==CardLocation.MonsterZone&&
+                resolvedGrants.TryGetValue(c,out g)&&Duel.Turn<=g.ThroughTurn&&(g.Rules&rule)!=0;
+        }
+        private void ObserveResolvedGrants(ChainInfo x)
+        {
+            if(x==null||Duel.IsCurrentSolvingChainNegated())return;
+            // Verified c40908371.effop: take the face-up Dragons at resolution,
+            // register SINGLE protection with CANNOT_DISABLE and END reset=2.
+            // The standby revival has a different description.
+            if(!x.IsActivateCode(40908371)||
+                (x.ActivateDescription!=StringId(40908371,0)&&
+                 !(x.ActivateDescription==-1&&Duel.Phase!=DuelPhase.Standby)))return;
+            var field=x.ActivatePlayer==0?Bot:Enemy;
+            foreach(var c in field.GetMonsters().Where(c=>c.IsFaceup()&&c.HasRace(CardRace.Dragon)))
+            {
+                resolvedGrants[c]=new ResolvedGrant{Rules=GrantedRule.Destroy|GrantedRule.Target,ThroughTurn=Duel.Turn+1};
+                Audit("resolved grant destroy+target card="+AuditCard(c)+" throughTurn="+(Duel.Turn+1));
+            }
+        }
         private bool EffectDestructionProtected(ClientCard c)
         {
-            return c != null && c.IsFaceup() && !c.IsDisabled() &&
-                c.IsCode(55410871, 20654247, 37818794, 94977269, 98630720);
+            if(HasResolvedGrant(c,GrantedRule.Destroy))return true;
+            if(c==null||!c.IsFaceup()||c.IsDisabled())return false;
+            // Exact unconditional SINGLE registrations in the verified KB.
+            // Do not confuse a conditional cost/replacement with immunity.
+            var p=Profile(c.Id);
+            return c.IsCode(55410871,20654247,37818794,94977269,98630720)||
+                p.VersionVerified&&p.Effects.Any(e=>e.Code=="EFFECT_INDESTRUCTABLE_EFFECT"&&
+                    e.Type=="EFFECT_TYPE_SINGLE"&&LuaRange(e,c)&&LuaCondition(e,c)==1&&e.Value.Trim()=="1");
         }
 
         private bool CompatibleRemoval(ClientCard c, RemovalMethod method, bool monsterSource, bool targets)
@@ -5377,7 +5461,7 @@ namespace WindBot.Game.AI.Decks
             if (c == null || c.Controller != 1 || EffectImmune(c, monsterSource)) return false;
             if (c.Location != CardLocation.MonsterZone && c.Location != CardLocation.SpellZone) return false;
             if (method == RemovalMethod.Destroy && EffectDestructionProtected(c)) return false;
-            if (targets && c.IsFaceup() && (c.IsShouldNotBeTarget() ||
+            if (targets && c.IsFaceup() && (HasResolvedGrant(c,GrantedRule.Target) || c.IsShouldNotBeTarget() ||
                 (monsterSource ? c.IsShouldNotBeMonsterTarget() : c.IsShouldNotBeSpellTrapTarget()))) return false;
             return true;
         }
@@ -5483,6 +5567,12 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsters().Any(c => LinkRemovalTarget(c) && CompatibleRemoval(c, RemovalMethod.Send, true, true))); }
         private bool Azalea()
         {
+            if(plannedAzaleaTrigger&&!Desc(CardId.Azalea,1))
+            {
+                plannedAzaleaTrigger=false;
+                return !DefaultCheckWhetherCardIsNegated(Card)&&plannedAzaleaTarget!=null&&
+                    CompatibleRemoval(plannedAzaleaTarget,RemovalMethod.Destroy,true,true);
+            }
             return !DefaultCheckWhetherCardIsNegated(Card) && (Desc(CardId.Azalea, 1) ?
                 Enemy.BattlingMonster != null && CompatibleRemoval(Enemy.BattlingMonster, RemovalMethod.Destroy, true, false) :
                 Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => CompatibleRemoval(c, RemovalMethod.Destroy, true, true)));
@@ -5763,8 +5853,8 @@ namespace WindBot.Game.AI.Decks
             if(id==CardId.Zero && hint==HintMsg.Destroy && plannedSplitDecision)
             {
                 var target=plannedSplitSelf!=0?cards.FirstOrDefault(c=>c.Controller==0&&c.Id==plannedSplitSelf):plannedSplitTarget;
-                if(target!=null&&cards.Contains(target))return Pick(cards,new[]{target},min,max);
-                Audit("planned Zero destruction target no longer offered; replanning required");
+                if(target!=null&&cards.Contains(target)&&(target.Controller==0||ZeroDestroyTarget(target)))return Pick(cards,new[]{target},min,max);
+                InvalidateRoute();Audit("PLAN_MISMATCH Zero destruction target no longer compatible; replanning required");
                 if(cancelable||min==0)return new List<ClientCard>();
             }
             if (id == CardId.Zero && hint == HintMsg.Destroy && plannedClearRoze)
@@ -5968,8 +6058,17 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, cards.OrderByDescending(c =>
                     CompatibleRemoval(c, RemovalMethod.Bounce, true, false)).ThenByDescending(MustAddressThreat)
                     .ThenByDescending(c => c.Controller == 1), min, max);
-            if(id==CardId.Azalea&&hint==HintMsg.Destroy&&plannedAzaleaTarget!=null&&cards.Contains(plannedAzaleaTarget))
-            {var target=plannedAzaleaTarget;plannedAzaleaTarget=null;return Pick(cards,new[]{target},min,max);}
+            if(id==CardId.Azalea&&hint==HintMsg.Destroy)
+            {
+                var target=plannedAzaleaTarget;plannedAzaleaTarget=null;
+                var legal=cards.Where(c=>CompatibleRemoval(c,RemovalMethod.Destroy,true,true)).ToList();
+                if(target!=null&&legal.Contains(target))return Pick(cards,new[]{target},min,max);
+                if(legal.Count>0)return Pick(cards,legal.OrderByDescending(MustAddressThreat).ThenByDescending(Power),min,max);
+                InvalidateRoute();Audit("PLAN_MISMATCH Azalea no compatible enemy in actual target offer");
+                if(cancelable||min==0)return new List<ClientCard>();
+                // Activation already committed; mandatory legal selection only.
+                return Pick(cards,cards.OrderByDescending(c=>c.Controller==1).ThenByDescending(IsSpentActivation).ThenByDescending(CanSpendCard),min,max);
+            }
             if ((id == CardId.Azalea || id == CardId.Amatsu) && hint == HintMsg.Destroy && cards.Any(c => c.Controller == 1))
                 return Pick(cards, cards.OrderByDescending(c => CompatibleRemoval(c, RemovalMethod.Destroy, true, true))
                     .ThenByDescending(MustAddressThreat).ThenByDescending(c => c.Controller == 1), min, max);
@@ -6176,7 +6275,8 @@ namespace WindBot.Game.AI.Decks
         private bool SelectYesNoCore(int desc)
         {
             if(desc==StringId(CardId.Zero,2) && plannedSplitDecision)
-                return plannedSplitSelf!=0||plannedSplitTarget!=null;
+                return plannedSplitSelf!=0&&Bot.GetMonsters().Concat(Bot.GetSpells()).Any(c=>c.Id==plannedSplitSelf)||
+                    plannedSplitTarget!=null&&ZeroDestroyTarget(plannedSplitTarget);
             if (desc == StringId(CardId.Zero, 2))
                 return plannedClearRoze && Bot.HasInMonstersZone(CardId.Roze) ||
                     Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(ZeroDestroyTarget);
