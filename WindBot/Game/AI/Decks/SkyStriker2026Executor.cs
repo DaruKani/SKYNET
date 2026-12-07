@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (disabled-effect guards and chain escape correction; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v39-dev (Zero control forecast and proactive public engine denial; coverage incomplete)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -1536,6 +1536,10 @@ namespace WindBot.Game.AI.Decks
             if(answer==CardId.GhostBelle)return threat.Grave;
             if(answer==CardId.Crossout)return N(n.D,threat.Id)>0;
             if(answer==CardId.Amatsu)return threat.MonsterField&&threat.Attack>=2000;
+            // Destroying a persistent source can interrupt its effect; destroying
+            // an ordinary monster does not negate its already activated effect.
+            if(answer==CardId.Zero)return threat.Persistent&&threat.Index>=0&&
+                routeEnemies[threat.Index].DestroyNonTarget;
             if(answer==CardId.WidowAnchor||answer==CardId.Crown||answer==CardId.Droplet)
                 return threat.MonsterField && (threat.Index<0||routeEnemies[threat.Index].NegateSpell);
             if(answer==CardId.Fallen||answer==CardId.Lemnisgate)
@@ -1606,7 +1610,13 @@ namespace WindBot.Game.AI.Decks
             foreach(int id in new[]{CardId.AshBlossom,CardId.GhostBelle})
                 if(N(n.H,id)>0&&!DefaultCheckWhetherCardIdIsNegated(id))controlAnswers.Add(id);
             if(N(n.B,CardId.Crossout)>0)controlAnswers.Add(CardId.Crossout);
-            if(n.Bodies.Contains(CardId.Amatsu))controlAnswers.Add(CardId.Amatsu);
+            if(n.Bodies.Contains(CardId.Amatsu)&&!n.DisabledBodies.Contains(CardId.Amatsu))controlAnswers.Add(CardId.Amatsu);
+            // Zero resets its shared once-per-turn on the opposing turn. Count
+            // only a board with room and both required summonable pilots.
+            bool zeroReady=n.Bodies.Contains(CardId.Zero)&&!n.DisabledBodies.Contains(CardId.Zero)&&
+                n.Bodies.Count<=4&&N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0&&
+                N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0;
+            if(zeroReady)controlAnswers.Add(CardId.Zero);
             f.Interruptions=controlAnswers.Count;
             f.UnansweredKnown=UnansweredControlThreats(n,controlAnswers);
             // Only a rough visible battle-pressure scenario, not predicted
@@ -2959,6 +2969,12 @@ namespace WindBot.Game.AI.Decks
                 Enemy.GetMonsters().Any(c=>ActiveRuleThreat(c) && ZeroDestroyTarget(c)) &&
                 Duel.Phase==DuelPhase.Main1 && !Quiet)
             {Audit("Zero split: remove active rule source before opponent extends");return true;}
+            // Deny a demonstrated live engine or floodgate before the opponent
+            // converts it into material. Do not claim to negate a monster chain.
+            if(!Own && Quiet && Duel.Phase==DuelPhase.Main1 && !SplitLocksLiveAnchor() &&
+                !KnownLiveTributeNegate() && Enemy.GetMonsters().Any(c=>ZeroDestroyTarget(c)&&
+                    (ActiveRuleThreat(c)||RecurringEngine(c))))
+            {Audit("Zero split: deny live public engine before extension");return true;}
             if (Threatened(Card)) return true;
             if (!Own && UnderLosingAttack(Card)) return !AlreadyCovered(Enemy.BattlingMonster);
             if (!Own && Quiet && SurvivalRisk() && !Enemy.GetMonsters().Any(SpellNegator) &&
