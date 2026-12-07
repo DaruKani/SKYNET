@@ -5440,7 +5440,7 @@ namespace WindBot.Game.AI.Decks
             if(Bot.Hand.Count(x=>x.Id==c.Id)>1)return true;
             if(c.IsCode(CardId.Raye,CardId.Roze,CardId.Engage,CardId.Linkage,CardId.Rota,CardId.HornetDrones))return false;
             if(c.IsCode(CardId.WidowAnchor,CardId.Droplet,CardId.Crown,CardId.Crossout,CardId.Fallen,CardId.Lemnisgate))
-                return !StarterInHand()&&!Has(CardId.Engage)&&!Has(CardId.Rota)&&!Has(CardId.Raye);
+                return !Has(CardId.Engage)&&!Has(CardId.Rota)&&!Has(CardId.Raye)&&!Has(CardId.Roze)&&!Has(CardId.HornetDrones);
             return true;
         }
         private bool CanSpendForDraw(ClientCard c)
