@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "archiveBlob": "347969442127dded8da4485f5c339eca89a9cdbd",
+  "generatedBlob": "6571eea54ecca3508d4e079a932507c8f95ec2ce",
+  "dbBlob": "de0f7934e428daf804e51cae28f6dd9fe1396e2f",
+  "scope": "official snapshot only",
+  "cardsInTexts": 15250,
+  "cardsInDatas": 15250,
+  "cardTextAndLua": 13716,
+  "cardTextWithoutLua": 1534,
+  "luaWithoutText": 0,
+  "format": "card ID modulo 16; strings are [zero-based description index, text]; data columns follow SQLite datas table excluding id",
+  "files": [
+    {
+      "path": "WindBot/Knowledge/catalog/cards-0.json",
+      "cards": 971,
+      "blob": "694b9e753cb278c560fe3dc3c2874c40f125377c"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-1.json",
+      "cards": 987,
+      "blob": "f27cf1942a532f25db26717259ad9a60a99738a1"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-2.json",
+      "cards": 934,
+      "blob": "5f45f987647ef0edf543efff977add7b86235607"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-3.json",
+      "cards": 949,
+      "blob": "15b0250c1f8265f9af76814363a960b439e912bf"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-4.json",
+      "cards": 951,
+      "blob": "2ef34aa685df3eefa41f48eb60035ceee6bcd620"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-5.json",
+      "cards": 926,
+      "blob": "4af5f5c786831b0a478610c2163631e713cb1c39"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-6.json",
+      "cards": 932,
+      "blob": "7f4b0c5e42eec476eea36180c84ec6892e3f932e"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-7.json",
+      "cards": 909,
+      "blob": "b8a32121a32d2187ce8278ed2f783bf273905879"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-8.json",
+      "cards": 929,
+      "blob": "a2d33f6010462170d030f6e0adcdbd2f8f472a5f"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-9.json",
+      "cards": 957,
+      "blob": "2b5eaa87a3e42f245cd45f06a1b29d9ec7a3c77d"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-a.json",
+      "cards": 1001,
+      "blob": "1acf83ca4e7ca1db4bfaaebb30658299bac139ab"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-b.json",
+      "cards": 964,
+      "blob": "26b7bb24c0a97832344543ab6dd7e418861bd849"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-c.json",
+      "cards": 975,
+      "blob": "3892633d8ec1cd9d73904e12ac9c2efdcebb25d9"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-d.json",
+      "cards": 949,
+      "blob": "43275a4850afde0c3116c9c2be9df2bd507f66ba"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-e.json",
+      "cards": 933,
+      "blob": "3f373a85990238e155271938c6683fbab40b2d4a"
+    },
+    {
+      "path": "WindBot/Knowledge/catalog/cards-f.json",
+      "cards": 983,
+      "blob": "27fcb76290448ab794c6ebfc67dbeb1b5906c2da"
+    }
+  ]
+}
