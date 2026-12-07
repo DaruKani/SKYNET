@@ -211,7 +211,9 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(20508881,0,CardLocation.Hand);f.Add(20508881,0,CardLocation.Hand);
             f.Add(70368879,0,CardLocation.Hand);f.Add(76072561,0,CardLocation.Extra);
             f.Duel.Fields[0].SetInitialDeck(new[]{63166095,26077387,37351133,9726840,98338152}.Select(NamedCard.Get).ToList());
-            var n=Call(f.Bot,"RouteSnapshot");Put(f.Bot,"routeHoldOutcome",Call(f.Bot,"RouteValue",n));
+            // SetInitialDeck initializes counts, not the physical Deck list in this fixture.
+            var n=Call(f.Bot,"RouteSnapshot");Put(n,"DeckRemaining",5);
+            Put(f.Bot,"routeHoldOutcome",Call(f.Bot,"RouteValue",n));
             var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
                 .First(x=>(int)Field(x,"Id")==20508881&&(int)Field(x,"Cost")==20508881);
             var after=Field(a,"Success");
