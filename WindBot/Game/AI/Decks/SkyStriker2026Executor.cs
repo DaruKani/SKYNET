@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v31 (goal tiers, column safety and Lemnisgate board breaking)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v31.1 (goal tiers, column safety and Lemnisgate compile fix)");
             LoadKnowledge();
             InitializeScriptRoot();
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
@@ -4089,7 +4089,7 @@ namespace WindBot.Game.AI.Decks
                         var selected=new List<ClientCard>();
                         foreach(int wanted in plannedRecycle.ToList())
                         {
-                            var c=cards.FirstOrDefault(x=>x.Id==wanted&&!selected.Contains(x));
+                            var c=cards.FirstOrDefault(candidate=>candidate.Id==wanted&&!selected.Contains(candidate));
                             if(c==null)continue;
                             if(max<=1 && (recycleClicks%2==0)!=c.IsSpell())continue;
                             selected.Add(c);if(selected.Count>=max)break;
