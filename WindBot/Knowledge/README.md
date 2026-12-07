@@ -12,4 +12,15 @@ SkyStriker v27 looks for `Knowledge/cards.json` relative to its executable and w
 4. Test matching and mismatching script versions and a missing script. Verify decisions against actual legal offers. Never inspect unrevealed opponent cards.
 5. Other decks may consume the same JSON schema; no other executor has been integrated yet.
 
-The initial seed contains five cards and three replay observations. It is not a complete card database, a Lua VM, or an automatic learning pipeline. Runtime integration is currently SkyStriker-specific; deployment packaging and Android execution have not been validated.
+The reviewed overlay contains five cards and three replay observations. It is not a complete card database, a Lua VM, or an automatic learning pipeline. Runtime integration is currently SkyStriker-specific; deployment packaging and Android execution have not been validated.
+
+## Bulk official KB (v28)
+Run from the repository root:
+
+```sh
+python WindBot/Knowledge/build_kb.py --official /path/to/MDPro4/Data/script.zip --output WindBot/Knowledge/cards.generated.json
+```
+
+The builder intentionally ignores every expansion and custom script. The generated table is a separate layer from `cards.json`; the reviewed overlay is preferred for matching hashes. V28 reads both tables automatically. Live scripts with different hashes take precedence, including expansion overrides at runtime. No live script is executed by the builder. All generated effects are unreviewed hypotheses; a hash match confirms script identity, not semantic correctness.
+
+The supplied official archive was processed locally: 13,716 unique IDs, 30,506 extracted effect records, 135 IDs with no extracted registrations. All source hashes were verified. The generated JSON (34,270,514 bytes) is distributed separately, not committed through the current connector. Copy it to `WindBot/Knowledge/cards.generated.json` or regenerate it with the command above. The report is in `build-report.json`.
