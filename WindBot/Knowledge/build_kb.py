@@ -102,16 +102,39 @@ def analyze(cid,raw,source):
     if unresolved: reasons.append('external_helper_semantics_not_expanded')
     return dict(id=cid,sha=sha(raw),source=source,reviewed=False,effects=effects,unknownReasons=reasons,helpers=sorted(unresolved))
 
+def official_entries(official):
+    if official.is_dir():
+        for path in sorted(official.rglob('*.lua')):
+            if path.is_file():
+                yield path.relative_to(official).as_posix(), path.read_bytes()
+    else:
+        with zipfile.ZipFile(official) as z:
+            for entry in z.infolist():
+                if not entry.is_dir() and entry.filename.lower().endswith('.lua'):
+                    yield entry.filename, z.read(entry)
+
+def source_fingerprint(official):
+    # Include helpers as well: their changes can change card semantics.
+    h=hashlib.sha256()
+    if not official.is_dir():
+        with official.open('rb') as f:
+            for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
+        return h.hexdigest()
+    for name,raw in official_entries(official):
+        encoded=name.encode('utf-8')
+        h.update(len(encoded).to_bytes(8,'little'));h.update(encoded)
+        h.update(len(raw).to_bytes(8,'little'));h.update(raw)
+    return h.hexdigest()
+
 def load(official):
     selected={}; count=0; overrides=[]
-    with zipfile.ZipFile(official) as z:
-        for entry in z.infolist():
-            m=CARD.search(entry.filename)
-            if m and not entry.is_dir():
-                cid=int(m[1]); raw=z.read(entry); source=official.name+'!'+entry.filename
-                if cid in selected:
-                    overrides.append(dict(id=cid,previous=selected[cid][1],winner=source,changed=selected[cid][0]!=raw))
-                selected[cid]=(raw,source);count+=1
+    for name,raw in official_entries(official):
+        m=CARD.search(name)
+        if not m: continue
+        cid=int(m[1]); source=official.name+'!'+name
+        if cid in selected:
+            overrides.append(dict(id=cid,previous=selected[cid][1],winner=source,changed=selected[cid][0]!=raw))
+        selected[cid]=(raw,source);count+=1
     return selected,[dict(source=official.name,cardScripts=count)],overrides
 
 def atomic_json(path, data):
@@ -126,13 +149,13 @@ def atomic_json(path, data):
         if os.path.exists(tmp): os.unlink(tmp)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path);p.add_argument('--official',type=Path);p.add_argument('--output',type=Path,default=Path('Knowledge/cards.generated.json'));p.add_argument('--force',action='store_true');p.add_argument('--check',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path);p.add_argument('--official',type=Path);p.add_argument('--output',type=Path,default=Path(__file__).resolve().with_name('cards.generated.json'));p.add_argument('--force',action='store_true');p.add_argument('--check',action='store_true');a=p.parse_args()
     official=a.official or (a.root/'Data'/'script.zip' if a.root else None)
     if not official and os.environ.get('MDPRO4_ROOT'):
         official=Path(os.environ['MDPRO4_ROOT'])/'Data'/'script.zip'
     if not official: p.error('provide --root, --official or MDPRO4_ROOT')
-    if not official.is_file(): p.error('official archive missing: '+str(official))
-    fingerprint=hashlib.sha256(official.read_bytes()).hexdigest()
+    if not official.exists(): p.error('official script archive/directory missing: '+str(official))
+    fingerprint=source_fingerprint(official)
     generator=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     stamp=a.output.with_name('build-stamp.json')
     expected={'archive_sha256':fingerprint,'generator_sha256':generator}
@@ -146,7 +169,9 @@ def main():
     if current and not a.force:
         print('KB current; generation skipped');return
     selected,counts,overrides=load(official)
+    if not selected: p.error('no official c<ID>.lua scripts found')
     cards=[analyze(cid,*selected[cid]) for cid in sorted(selected)]
+    if source_fingerprint(official)!=fingerprint: p.exit(1,'Official scripts changed during generation; rerun.\n')
     report=dict(sources=counts,uniqueCards=len(cards),overrides=len(overrides),changedOverrides=sum(x['changed'] for x in overrides),cardsWithExtractedEffects=sum(bool(c['effects']) for c in cards),cardsWithoutExtractedEffects=sum(not c['effects'] for c in cards),effectProfiles=sum(len(c['effects']) for c in cards),reviewedCards=0,kinds=dict(Counter(k.strip() for c in cards for e in c['effects'] for k in e['kind'].split(','))),overrideDetails=overrides)
     a.output.parent.mkdir(parents=True,exist_ok=True)
     atomic_json(a.output,dict(schema=1,source={'scope':'official-only','status':'generated hypotheses; not verified semantics','hash_algorithm':'git-blob-sha1','archive_sha256':fingerprint},cards=cards))
