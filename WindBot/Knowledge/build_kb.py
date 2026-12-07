@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Extract provisional effect profiles from official Lua scripts only. Never executes Lua."""
-import argparse, hashlib, json, re, zipfile
+import argparse, hashlib, json, re, zipfile, os, tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -114,15 +114,43 @@ def load(official):
                 selected[cid]=(raw,source);count+=1
     return selected,[dict(source=official.name,cardScripts=count)],overrides
 
+def atomic_json(path, data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix=path.name+'.',dir=path.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8',newline='\n') as f:
+            json.dump(data,f,ensure_ascii=False,separators=(',',':'))
+            f.write('\n')
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path);p.add_argument('--official',type=Path);p.add_argument('--output',type=Path,default=Path('Knowledge/cards.generated.json'));a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path);p.add_argument('--official',type=Path);p.add_argument('--output',type=Path,default=Path('Knowledge/cards.generated.json'));p.add_argument('--force',action='store_true');p.add_argument('--check',action='store_true');a=p.parse_args()
     official=a.official or (a.root/'Data'/'script.zip' if a.root else None)
-    if not official: p.error('provide --root or --official')
+    if not official and os.environ.get('MDPRO4_ROOT'):
+        official=Path(os.environ['MDPRO4_ROOT'])/'Data'/'script.zip'
+    if not official: p.error('provide --root, --official or MDPRO4_ROOT')
+    if not official.is_file(): p.error('official archive missing: '+str(official))
+    fingerprint=hashlib.sha256(official.read_bytes()).hexdigest()
+    generator=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    stamp=a.output.with_name('build-stamp.json')
+    expected={'archive_sha256':fingerprint,'generator_sha256':generator}
+    try:
+        previous=json.loads(stamp.read_text(encoding='utf-8'))
+        current=all(previous.get(k)==v for k,v in expected.items()) and a.output.is_file() and previous.get('output_sha256')==hashlib.sha256(a.output.read_bytes()).hexdigest()
+    except (OSError,ValueError): current=False
+    if a.check:
+        if not current: p.exit(1,'KB stale or missing\n')
+        print('KB current');return
+    if current and not a.force:
+        print('KB current; generation skipped');return
     selected,counts,overrides=load(official)
     cards=[analyze(cid,*selected[cid]) for cid in sorted(selected)]
     report=dict(sources=counts,uniqueCards=len(cards),overrides=len(overrides),changedOverrides=sum(x['changed'] for x in overrides),cardsWithExtractedEffects=sum(bool(c['effects']) for c in cards),cardsWithoutExtractedEffects=sum(not c['effects'] for c in cards),effectProfiles=sum(len(c['effects']) for c in cards),reviewedCards=0,kinds=dict(Counter(k.strip() for c in cards for e in c['effects'] for k in e['kind'].split(','))),overrideDetails=overrides)
     a.output.parent.mkdir(parents=True,exist_ok=True)
-    a.output.write_text(json.dumps(dict(schema=1,source={'scope':'official-only','status':'generated hypotheses; not verified semantics','hash_algorithm':'git-blob-sha1'},cards=cards),ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
-    a.output.with_name('build-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    atomic_json(a.output,dict(schema=1,source={'scope':'official-only','status':'generated hypotheses; not verified semantics','hash_algorithm':'git-blob-sha1','archive_sha256':fingerprint},cards=cards))
+    atomic_json(a.output.with_name('build-report.json'),report)
+    atomic_json(stamp,dict(expected,output_sha256=hashlib.sha256(a.output.read_bytes()).hexdigest()))
     print(json.dumps({k:v for k,v in report.items() if k!='overrideDetails'},indent=2))
 if __name__=='__main__': main()
