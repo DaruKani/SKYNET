@@ -52,7 +52,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v29.1 (counter condition crash hotfix)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v30 (executable routes and public removal response branches)");
             LoadKnowledge();
             InitializeScriptRoot();
             Register(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
@@ -71,6 +71,7 @@ namespace WindBot.Game.AI.Decks
                 AddExecutor(ExecutorType.Activate,()=>TryRankedOffer(slot,ExecutorType.Activate));
                 AddExecutor(ExecutorType.Summon,()=>TryRankedOffer(slot,ExecutorType.Summon));
                 AddExecutor(ExecutorType.SpSummon,()=>TryRankedOffer(slot,ExecutorType.SpSummon));
+                AddExecutor(ExecutorType.SpellSet,()=>TryRankedOffer(slot,ExecutorType.SpellSet));
             }
             Register(ExecutorType.Activate, CardId.Amatsu, Amatsu);
             Register(ExecutorType.Activate, CardId.WidowAnchor, Anchor);
@@ -177,6 +178,12 @@ namespace WindBot.Game.AI.Decks
         }
         private Func<bool> RankedHandler(ExecutorType type,int id)
         {
+            if(type==ExecutorType.SpellSet && Card!=null && Card.IsSpell())return SetBattleFuel;
+            if(type==ExecutorType.Activate && Card!=null && Card.Location==CardLocation.MonsterZone)
+            {
+                if(id==CardId.Zero && Desc(CardId.Zero,1))return Zero;
+                if(id==CardId.Raye && Desc(CardId.Raye,0))return Raye;
+            }
             if(type==ExecutorType.Summon && (id==CardId.Raye || id==CardId.Roze))return NormalAce;
             if(type==ExecutorType.SpSummon)
             {
@@ -205,6 +212,7 @@ namespace WindBot.Game.AI.Decks
                     case CardId.Fallen:return Fallen;
                     case CardId.Droplet:return Droplet;
                     case CardId.WidowAnchor:return Anchor;
+                    case CardId.Crown:return Crown;
                 }
             }
             return null;
@@ -232,7 +240,8 @@ namespace WindBot.Game.AI.Decks
                 " score="+choice.Score.ToString("F1")+" hold="+routeHoldScore.ToString("F1")+
                 " path="+choice.BestPath+" response="+choice.FailurePath);
             bool accepted=EvaluateOffer(type,id,()=>ExecutePlanned(choice,handler));
-            if(accepted)pendingSearchRoute=null;
+            if(accepted){pendingSearchRoute=null;plannedZeroSearch=null;
+                if(choice.Next==CardId.Zero || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Zero)plannedZeroSearch=choice.Search!=0;}
             if(accepted && choice.Search!=0)
             {
                 pendingSearchRoute=choice;
@@ -245,6 +254,25 @@ namespace WindBot.Game.AI.Decks
         private bool ExecutePlanned(RouteChoice a,Func<bool> fallback)
         {
             // Engine offers establish legality. Do not re-run strategic vetoes.
+            if(a.Type==ExecutorType.SpellSet)return Bot.GetSpells().Count(c=>c.Sequence<5)<4;
+            if(a.Type==ExecutorType.Activate && a.Id==CardId.Zero)
+            {
+                if(!Desc(CardId.Zero,1)||!CanSplit||DefaultCheckWhetherCardIsNegated(Card))return false;
+                plannedSplitTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;return true;
+            }
+            if(a.Type==ExecutorType.Activate && a.Id==CardId.Raye && a.Next!=0)
+            {
+                if(rayeTagSpent||!Ready(a.Next)||DefaultCheckWhetherCardIsNegated(Card))return false;
+                tagTarget=a.Next;return true;
+            }
+            if(a.Type==ExecutorType.Activate && a.Id==CardId.Crown && a.Target>=0 && a.Target<routeEnemies.Count)
+            {
+                var target=routeEnemies[a.Target].Card;
+                if(!Threat(target)||!CompatibleRemoval(target,RemovalMethod.Negate,false,false))return false;
+                pendingCrown=target;return true;
+            }
+            if(a.Type==ExecutorType.Activate && a.Id==CardId.HornetDrones)return Open;
+            if(a.Type==ExecutorType.Activate && a.Id==CardId.Upstart)return DefaultCheckWhetherBotCanDraw();
             if(a.Type==ExecutorType.Summon)
             {if(normalUsed)return false;normalUsed=true;return true;}
             if(a.Type==ExecutorType.SpSummon && new[]{CardId.Zero,CardId.Kagari,CardId.Hayate,CardId.Shizuku,CardId.Amatsu}.Contains(a.Id))
@@ -396,7 +424,7 @@ namespace WindBot.Game.AI.Decks
         {
             public ClientCard Card;
             public int Value, Attack, ReturnAttack, BattleBoost;
-            public bool ReturningRule, GraveDirectAttack, UnknownEffect;
+            public bool ReturningRule, GraveDirectAttack, UnknownEffect, QuickRemoval;
             public bool Recurring, TrapCounter;
             public bool Monster, Counter, MonsterCounter, SharedCounter, DestroySpell, DestroyMonster, DestroyNonTarget, BanishMonster, BounceSpell, NegateSpell, Anchor, Control, RedirectAll, RedirectMonster;
         }
@@ -407,7 +435,7 @@ namespace WindBot.Game.AI.Decks
                 B = new Dictionary<int,int>(), L = new Dictionary<int,int>();
             public List<int> Bodies = new List<int>();
             public int Removed, Muted, Protected, Counters, MonsterCounters, Spells, LP, Mask, DrawCredit, Steps;
-            public int Temporary;
+            public int Temporary, EnemyDraws, RemovalSpent;
             public string Path="";
             public bool Normal, Split, Tag, Fallen, Droplet, Crown, Lock, Vision, Desires, CanDraw, CanSearch, RayeGY;
             public RouteState Copy()
@@ -604,6 +632,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     e.Recurring = RecurringEngine(c);
                     e.UnknownEffect=LuaUnknown(c);
+                    e.QuickRemoval=Threat(c)&&Profile(c.Id).Effects.Any(f=>LuaRange(f,c) && f.Type.Contains("EFFECT_TYPE_QUICK") && (f.Kind&LuaKind.Remove)!=0 && (f.Operation.Contains("Duel.Remove")||f.Operation.Contains("Duel.Destroy")) && !f.Operation.Contains("Duel.GetFirstTarget") && !f.Target.Contains("Duel.SelectTarget"));
                     e.Counter = SpellNegator(c) || SpecialSummonNegator(c);
                     e.SharedCounter=LuaCounter(c)||c.IsCode(89604813,21123811,84815190,27548199,61257789,70636044,37818794);
                     e.MonsterCounter=Threat(c) && !CounterSpentInChain(c,false) &&
@@ -681,6 +710,7 @@ namespace WindBot.Game.AI.Decks
             Change(n.E,id,-1);
             n.Mask |= 1<<Array.IndexOf(RouteLinks,id);
             n.Bodies.Add(id);
+            if(enemyMaxxActive)n.EnemyDraws++;
         }
         private bool RouteMaterial(RouteState n,int id)
         {
@@ -768,7 +798,7 @@ namespace WindBot.Game.AI.Decks
                 (n.Bodies.Count==0 || RouteReady(n,CardId.Zero) || RouteReady(n,CardId.Zeke) ||
                  RouteReady(n,CardId.Camellia) || RouteReady(n,CardId.Azalea)))
             {
-                var a=SpellRoute(n,CardId.HornetDrones); a.Success.Bodies.Add(CardId.Token); yield return a;
+                var a=SpellRoute(n,CardId.HornetDrones); a.Success.Bodies.Add(CardId.Token);if(enemyMaxxActive)a.Success.EnemyDraws++; yield return a;
             }
             if(n.CanDraw && RouteHas(n,CardId.Upstart) && n.Bodies.Count==0 &&
                 N(n.H,CardId.Raye)+N(n.H,CardId.Roze)+N(n.H,CardId.Rota)+N(n.H,CardId.Engage)+N(n.H,CardId.HornetDrones)==0)
@@ -789,17 +819,15 @@ namespace WindBot.Game.AI.Decks
             }
             // Unknown draws never create a known starter in the projection.
             if(open && n.Bodies.Count==0 && RouteHas(n,CardId.Linkage) && n.B.Count==0)
-                foreach(int id in n.H.Keys.Where(x=>x!=CardId.Linkage && RouteSpell(x)).OrderBy(x=>RouteSacrifice(n,x)).Take(2))
+                foreach(int id in n.H.Keys.Where(x=>RouteSpell(x) && (x!=CardId.Linkage||N(n.H,x)>1)))
                 {
                     var q=n.Copy(); Change(q.H,id,-1); Change(q.B,id,1); q.Steps++;
                     yield return new RouteChoice {Type=ExecutorType.SpellSet,Id=id,Success=q,Label="fuel "+id};
                 }
-            if(open && RouteHas(n,CardId.Linkage) && n.Bodies.Count<=1 &&
-                (n.Bodies.Count==0 || !n.Bodies.Contains(CardId.Zero) && !n.Bodies.Contains(CardId.Shizuku) &&
-                 RouteReady(n,CardId.Zero) && !RouteReady(n,CardId.Shizuku)))
+            if(open && RouteHas(n,CardId.Linkage) && n.Bodies.Count<=1)
             {
                 bool body=n.Bodies.Count==1;
-                int fuel=body?n.Bodies[0]:n.B.Keys.Where(x=>x!=CardId.Linkage).OrderBy(x=>RouteSacrifice(n,x)).FirstOrDefault();
+                int fuel=body?n.Bodies[0]:n.B.Keys.Where(x=>x!=CardId.Linkage || N(n.B,x)>(N(n.H,x)>0?0:1)).OrderBy(x=>RouteSacrifice(n,x)).FirstOrDefault();
                 if(fuel!=0 && !RouteRedirect(n,body))
                     foreach(int id in RouteLinks.Where(x=>x!=CardId.Azalea && x!=CardId.Zeke && x!=CardId.Camellia && RouteReady(n,x)))
                     {
@@ -834,6 +862,10 @@ namespace WindBot.Game.AI.Decks
                     Change(N(q.G,id)>0?q.G:q.D,id,-1);q.Bodies.Add(id);
                     if(id==CardId.Raye)q.RayeGY=N(q.G,id)>0;
                 }
+                if(enemyMaxxActive)q.EnemyDraws++;
+                var noDestroy=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Success=q.Copy(),Label="split without destruction"};
+                var splitPaid=n.Copy();splitPaid.Split=false;splitPaid.Bodies.Remove(CardId.Zero);RouteToGrave(splitPaid,CardId.Zero,true);splitPaid.Steps++;
+                AddMonsterFailures(noDestroy,splitPaid);yield return noDestroy;
                 for(int i=0;i<routeEnemies.Count;i++)
                     if(RouteLive(q,i) && (q.Protected&(1<<i))==0 && routeEnemies[i].DestroyNonTarget && routeEnemies[i].Value>=65)
                     {
@@ -953,13 +985,13 @@ namespace WindBot.Game.AI.Decks
         // cannot buy back a failed higher-priority requirement.
         private sealed class RouteGoal : IComparable<RouteGoal>
         {
-            public int Lethal, Safe, FreeZone, RuleClear, Pressure, Engine, Counters, Recurring,
+            public int Lethal, Safe, FreeZone, RuleClear, Pressure, Engine, Counters, Recurring, DrawCost,
                 Recovery, Robust, Defense, Access, Resources, Damage, Steps;
             public int CompareTo(RouteGoal other)
             {
                 if(other==null)return 1;
-                int[] a={Lethal,Safe,FreeZone,RuleClear,Engine,Counters,Recurring,Recovery,Robust,Defense,Pressure,Access,Resources,Damage,Steps};
-                int[] b={other.Lethal,other.Safe,other.FreeZone,other.RuleClear,other.Engine,other.Counters,other.Recurring,other.Recovery,other.Robust,other.Defense,other.Pressure,other.Access,other.Resources,other.Damage,other.Steps};
+                int[] a={Lethal,Safe,FreeZone,RuleClear,Engine,Counters,Recurring,Recovery,Robust,Defense,Pressure,DrawCost,Access,Resources,Damage,Steps};
+                int[] b={other.Lethal,other.Safe,other.FreeZone,other.RuleClear,other.Engine,other.Counters,other.Recurring,other.Recovery,other.Robust,other.Defense,other.Pressure,other.DrawCost,other.Access,other.Resources,other.Damage,other.Steps};
                 for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return a[i].CompareTo(b[i]);
                 return 0;
             }
@@ -985,7 +1017,7 @@ namespace WindBot.Game.AI.Decks
                 RouteHas(n,CardId.HornetDrones) || RouteHas(n,CardId.Linkage) &&
                 (body || n.B.Any(p=>p.Key!=CardId.Linkage)));
             return new RouteGoal {
-                Safe=f.CanSurviveVisible?1:0,
+                Safe=f.CanSurviveVisible?1:0,DrawCost=-n.EnemyDraws,
                 FreeZone=n.B.Values.Sum()<5?1:0,
                 RuleClear=-routeEnemies.Where((e,i)=>e.ReturningRule && (RouteLive(n,i)||(n.Temporary&(1<<i))!=0)).Count(),
                 Engine=body && open?2:starter || access || n.Bodies.Any(RouteMainBody)?1:0,
@@ -1102,9 +1134,24 @@ namespace WindBot.Game.AI.Decks
         {
             return RouteMapKey(n.H)+"|"+RouteMapKey(n.D)+"|"+RouteMapKey(n.G)+"|"+RouteMapKey(n.E)+"|"+
                 RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
-                n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
+                n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY+
                 ":"+n.CanDraw+n.CanSearch+":"+n.Steps;
+        }
+        private void AddPublicRemovalOutcomes(RouteState before,RouteChoice a)
+        {
+            // Adverse post-action outcomes, not a full chain interpreter.
+            for(int i=0;i<routeEnemies.Count;i++)
+            {
+                int bit=1<<i;var enemy=routeEnemies[i];
+                if(!enemy.QuickRemoval||!RouteActive(before,i)||(before.RemovalSpent&bit)!=0)continue;
+                if(!RouteActive(a.Success,i)&&!before.Bodies.Any())continue;
+                foreach(int body in a.Success.Bodies.Where(x=>x>0).Distinct().ToList())
+                {
+                    var f=a.Success.Copy();f.RemovalSpent|=bit;f.Bodies.Remove(body);
+                    a.AddFailure(f);
+                }
+            }
         }
         private string lastRolloutPath="";
         private bool lastRolloutLethal;
@@ -1165,6 +1212,7 @@ namespace WindBot.Game.AI.Decks
                 if(node.Depth>=depth)continue;
                 foreach(var a in RouteEdges(node.State))
                 {
+                    AddPublicRemovalOutcomes(node.State,a);
                     var failures=a.Failures().ToList();
                     // Insert an action atomically: never retain its success
                     // while dropping its adverse outcomes to fit the budget.
@@ -1260,6 +1308,7 @@ namespace WindBot.Game.AI.Decks
             };
             foreach(var a in roots)
             {
+                AddPublicRemovalOutcomes(n,a);
                 a.Success.Path=RouteLabel(a);
                 var success=evaluate(a.Success);
                 a.BestPath=success.Value;
@@ -1287,7 +1336,9 @@ namespace WindBot.Game.AI.Decks
         private bool visionUsed, desiresUsed, routeCrownUsed, routeDropletUsed;
         private readonly HashSet<ClientCard> monsterCounterUsed=new HashSet<ClientCard>();
         private bool magiaSpellUsed, magiaMonsterUsed;
-        private ClientCard plannedZekeTarget;
+        private ClientCard plannedZekeTarget,plannedSplitTarget;
+        private bool? plannedZeroSearch;
+        private bool enemyMaxxActive;
         private bool zekeSummonTrigger;
 
         private bool Own { get { return Duel.Player == 0; } }
@@ -1351,7 +1402,7 @@ namespace WindBot.Game.AI.Decks
             InvalidateRoute();
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
             visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
-            plannedZekeTarget=null;
+            plannedZekeTarget=null;plannedSplitTarget=null;plannedZeroSearch=null;enemyMaxxActive=false;
             zekeSummonTrigger=false;
             summonedLinks.Clear();
             crownProtected.Clear();
@@ -1473,6 +1524,7 @@ namespace WindBot.Game.AI.Decks
             ChainInfo x = Duel.GetCurrentSolvingChainInfo();
             DecisionAudit audit;
             if(chainAudit.TryGetValue(chainIndex,out audit))AuditChainResult(audit,Duel.IsCurrentSolvingChainNegated());
+            if(x!=null && x.ActivatePlayer==1 && x.IsActivateCode(CardId.MaxxC) && !Duel.IsCurrentSolvingChainNegated())enemyMaxxActive=true;
             if(x!=null && x.IsActivateCode(91800273) && !Duel.IsCurrentSolvingChainNegated()) redirectThroughTurn=Duel.Turn+1;
             if (x != null && x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Linkage) && !Duel.IsCurrentSolvingChainNegated())
                 linkageLock = true;
@@ -1714,6 +1766,7 @@ namespace WindBot.Game.AI.Decks
             if (!Main1 || Duel.Turn <= 1 || !Quiet) return false;
             if (HasBorrowedMaterial() || CanConvertCamellia()) return false;
             if (!Bot.GetMonsters().Any(ProfitableAttack)) return false;
+            if(MainRoutes().Any(a=>a.Type==ExecutorType.Activate&&a.Id==CardId.Zero&&a.Score.CompareTo(routeHoldScore)>0))return false;
             Trace("Plan B: useful battle after Main1 development");
             return true;
         }
@@ -2167,6 +2220,7 @@ namespace WindBot.Game.AI.Decks
             bool search = Desc(CardId.Zero, 0) || ActivateDescription == -1 && zeroJustSummoned;
             if (search)
             {
+                if(plannedZeroSearch.HasValue){bool use=plannedZeroSearch.Value;plannedZeroSearch=null;Audit("planner Zero search="+use);return use;}
                 if(Battle && CanSplit)
                 {
                     var live=FinishSnapshot();
@@ -2198,6 +2252,7 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             if (!Desc(CardId.Zero, 1) || !CanSplit) return false;
+            if(PendingBoardRemoval(Card)){Audit("Zero split: pending removal threatens board");return true;}
             if(SplitLocksLiveAnchor() && !Threatened(Card) && !Bot.UnderAttack)
             {Audit("Zero hold: split closes Anchor against known direct-attack threat");return false;}
             if (Battle && Quiet && Card.Attacked)
@@ -2282,14 +2337,25 @@ namespace WindBot.Game.AI.Decks
                 id==CardId.Zero || Has(CardId.Raye)||Has(CardId.Roze)||Has(CardId.Engage)||
                 Bot.GetSpells().Any(c=>c.IsCode(CardId.WidowAnchor,CardId.Droplet,CardId.Fallen));
         }
+        private bool PendingBoardRemoval(ClientCard body)
+        {
+            if(body==null)return false;
+            if(Threatened(body))return true;
+            foreach(var x in Duel.CurrentChainInfo.Where(x=>x.ActivatePlayer==1 && x.ActivateLocation==CardLocation.MonsterZone))
+            {
+                if(PendingNegation(x.RelatedCard))continue;
+                var effects=Profile(x.ActivateId).Effects.Where(e=>e.Description>=0 && x.ActivateDescription==StringId(x.ActivateId,e.Description)).ToList();
+                if(effects.Any(e=>(e.Kind&LuaKind.Remove)!=0 && (e.Operation.Contains("Duel.Remove")||e.Operation.Contains("Duel.Destroy")) && !e.Operation.Contains("Duel.GetFirstTarget") && !e.Target.Contains("Duel.SelectTarget")))return true;
+            }
+            return false;
+        }
         private bool Linkage()
         {
             if (!Open || Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Linkage)))
                 return false;
             ClientCard ace = Ace;
             ClientCard fuel = ace != null && ace.Sequence >= 5 ? ace :
-                Bot.GetSpells().Where(c => c != Card && !c.IsCode(CardId.Linkage) &&
-                    !CannotReachGrave(c)).OrderBy(CostValue).FirstOrDefault();
+                Bot.GetSpells().Where(c => c != Card && !CannotReachGrave(c)).OrderBy(CostValue).FirstOrDefault();
             if(CannotReachGrave(fuel))
             {Audit("precondition Linkage: fuel cannot reach GY");return false;}
             int next = 0;
@@ -2322,13 +2388,15 @@ namespace WindBot.Game.AI.Decks
                     else next = BestFinalLink();
                 }
             }
-            else if (ace != null && Threatened(ace))
+            else if (ace != null && PendingBoardRemoval(ace))
             {
                 // After an interrupted Zero attack, Kagari can recover the resolving
                 // Linkage and extend instead of spending our last conversion on Hayate.
                 next = Own && Battle && Ready(CardId.Kagari) ? CardId.Kagari :
                     Ready(CardId.Zero) ? CardId.Zero : BestFinalLink();
             }
+            else if (!Own && ace==null && SurvivalRisk())
+                next=Ready(CardId.Zero)&&CanSplit?CardId.Zero:Ready(CardId.Kagari)?CardId.Kagari:BestFinalLink();
             else if (!Own && Bot.UnderAttack && DangerousAttacker(Enemy.BattlingMonster) &&
                 (ace == null || UnderLosingAttack(ace)) && !AlreadyCovered(Enemy.BattlingMonster))
             {
@@ -3890,7 +3958,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Zero && hint == HintMsg.Destroy)
             {
-                var valid = cards.Where(ZeroDestroyTarget).OrderByDescending(c=>c.Location==CardLocation.SpellZone &&
+                var valid = cards.Where(ZeroDestroyTarget).OrderByDescending(c=>c==plannedSplitTarget).ThenByDescending(c=>c.Location==CardLocation.SpellZone &&
                     PersistentSpellTrap(c) && PendingEnemyFieldEffect(c)).ThenByDescending(RemovalPriority).ThenByDescending(Power).ToList();
                 if (valid.Count >= min && valid.Count > 0) return Pick(cards, valid, min, max);
                 if (cancelable || min == 0) return new List<ClientCard>();
