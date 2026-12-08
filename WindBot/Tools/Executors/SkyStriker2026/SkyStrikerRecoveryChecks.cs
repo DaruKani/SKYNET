@@ -352,6 +352,93 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV50ActionModelChecks()
     {
+        Check("V50 actual MMZ Link does not enable empty-main-zone spells",
+            "Returned Camellia or other Link in MMZ, not its default Extra zone","True",()=>{
+            var f=new Fixture(2,0);f.Add(63013339,0,CardLocation.MonsterZone,2);
+            f.Add(63166095,0,CardLocation.Hand);var n=Call(f.Bot,"RouteSnapshot");
+            Map(n,"D")[26077387]=1;
+            return n!=null&&!(bool)Call(f.Bot,"RouteOpen",n)&&
+                !((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                    .Any(x=>(int)Field(x,"Id")==63166095&&(ExecutorType)Field(x,"Type")==ExecutorType.Activate);
+        });
+        Check("V50 actual EMZ TY-PHON permits empty-main-zone spell",
+            "Native zone, not Xyz type, decides whether our MMZ is occupied","True",()=>{
+            var f=new Fixture(2,0);f.Add(93039339,0,CardLocation.MonsterZone,5);
+            f.Add(63166095,0,CardLocation.Hand);var n=Call(f.Bot,"RouteSnapshot");
+            Map(n,"D")[26077387]=1;
+            return n!=null&&(bool)Call(f.Bot,"RouteOpen",n)&&
+                ((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                    .Any(x=>(int)Field(x,"Id")==63166095&&(ExecutorType)Field(x,"Type")==ExecutorType.Activate);
+        });
+        Check("V50 zone overrides survive copy and separate otherwise identical states",
+            "BFS must not merge a body in Main Zone with the same body in Extra Zone","True",()=>{
+            var f=new Fixture(2,0);f.Add(63013339,0,CardLocation.MonsterZone,2);
+            var n=Call(f.Bot,"RouteSnapshot");var q=Call(n,"Copy");
+            ((Dictionary<int,bool>)Field(q,"MainZoneOverrides")).Clear();
+            return !(bool)Call(f.Bot,"RouteOpen",n)&&(bool)Call(f.Bot,"RouteOpen",q)&&
+                !Equals(Call(f.Bot,"RouteKey",n),Call(f.Bot,"RouteKey",q));
+        });
+        Check("V50 sending another copy from deck does not erase existing body state",
+            "Mill Raye while same-name disabled face-up Raye is still present","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.MonsterZone,0);
+            var n=Call(f.Bot,"RouteSnapshot");((HashSet<int>)Field(n,"DisabledBodies")).Add(26077387);
+            Call(f.Bot,"RouteToGrave",n,26077387,true);
+            return ((HashSet<int>)Field(n,"DisabledBodies")).Contains(26077387)&&
+                ((List<int>)Field(n,"Bodies")).Contains(26077387)&&Map(n,"G").ContainsKey(26077387);
+        });
+        Check("V50 Ash cannot negate a Hornet Drones token summon",
+            "Token summon is not a Special Summon from Deck","True",()=>{
+            var f=new Fixture(2,0);f.Add(52340444,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");Put(f.Bot,"routeHandCounters",new List<int>{14558127});
+            Put(n,"EnemyHand",1);
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==52340444&&(ExecutorType)Field(x,"Type")==ExecutorType.Activate);
+            return !((System.Collections.IEnumerable)Call(a,"Failures")).Cast<object>()
+                .Any(x=>(int)Field(x,"HandCountersSpent")!=0);
+        });
+        Check("V50 Ash negates Talent draw mode but not hand disruption mode",
+            "Public Ash branch depends on selected Talent effect","True",()=>{
+            var f=new Fixture(2,0);f.Add(25311006,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");Put(f.Bot,"routeHandCounters",new List<int>{14558127});
+            Put(n,"EnemyHand",2);Put(n,"EnemyMainEffect",true);Put(n,"DeckRemaining",10);
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .Where(x=>(int)Field(x,"Id")==25311006).ToList();
+            var draw=edges.First(x=>(int)Field(x,"Mode")==1);var hand=edges.First(x=>(int)Field(x,"Mode")==3);
+            return ((System.Collections.IEnumerable)Call(draw,"Failures")).Cast<object>()
+                .Any(x=>(int)Field(x,"HandCountersSpent")==1&&(int)Field(x,"DeckRemaining")==10&&(bool)Field(x,"TalentUsed"))&&
+                !((System.Collections.IEnumerable)Call(hand,"Failures")).Cast<object>()
+                .Any(x=>(int)Field(x,"HandCountersSpent")!=0);
+        });
+        Check("V50 Rulkallos can negate activated Raye tag but not native Link",
+            "Effect including Special Summon, distinct from native summon","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.MonsterZone);
+            var kagari=f.Add(63288573,0,CardLocation.Extra);
+            f.Add(84330567,1,CardLocation.MonsterZone);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpecialSummonableCards.Add(kagari);
+            var n=Call(f.Bot,"RouteSnapshot");Put(n,"Counters",1);Put(n,"MonsterCounters",1);
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>().ToList();
+            var tag=edges.First(x=>(int)Field(x,"Id")==26077387&&(int)Field(x,"Next")==63288573);
+            var link=edges.First(x=>(int)Field(x,"Id")==63288573&&(int)Field(x,"Search")==0);
+            return ((System.Collections.IEnumerable)Call(tag,"Failures")).Cast<object>()
+                .Any(x=>(int)Field(x,"Counters")==0&&Map(x,"G").ContainsKey(26077387)&&
+                    !((List<int>)Field(x,"Bodies")).Contains(63288573)&&Map(x,"E").ContainsKey(63288573))&&
+                !((System.Collections.IEnumerable)Call(link,"Failures")).Cast<object>().Any();
+        });
+        Check("V50 Fallen revival admits Rulkallos and Belle without losing revival target on failure",
+            "Fallen mode 2 includes grave Special Summon; mode 1 is destruction only","True",()=>{
+            var f=new Fixture(2,0);f.Add(30271097,0,CardLocation.Hand);
+            f.Add(87746184,0,CardLocation.Grave);f.Add(26077387,0,CardLocation.Grave);
+            f.Add(84330567,1,CardLocation.MonsterZone);var n=Call(f.Bot,"RouteSnapshot");
+            Put(f.Bot,"routeFallenEnablers",new HashSet<int>{87746184});
+            Put(f.Bot,"routeHandCounters",new List<int>{73642296});Put(n,"EnemyHand",1);Put(n,"Counters",1);
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>().ToList();
+            var revive=edges.First(x=>(int)Field(x,"Id")==30271097&&(int)Field(x,"Mode")==2);
+            var failures=((System.Collections.IEnumerable)Call(revive,"Failures")).Cast<object>().ToList();
+            return failures.Any(x=>(int)Field(x,"HandCountersSpent")==1)&&
+                failures.Any(x=>(int)Field(x,"Counters")==0)&&
+                failures.All(x=>Map(x,"G").ContainsKey(26077387)&&!(bool)Field(x,"Fallen"))&&
+                !Map(Field(revive,"Success"),"G").ContainsKey(26077387);
+        });
         Check("V50 native Link negation pays materials but never grants summon or trigger",
             "Public Solemn Judgment versus native Link; no Maxx draw on failed summon","True",()=>{
             var f=new Fixture(2,0);
