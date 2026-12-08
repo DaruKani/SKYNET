@@ -469,7 +469,7 @@ internal static class SkyStrikerRecoveryChecks
         Check("V49 existing spell placement avoids opposing facedown",
             "Preserve V48 column logic: avoid known risk when a safe zone exists","True",()=>{
             var f=new Fixture(2,0);var set=f.Add(10045474,1,CardLocation.SpellZone,4);
-            Set(set,"Position",(int)CardPosition.FaceDownDefense);
+            Set(set,"Position",(int)CardPosition.FaceDownDefence);
             return f.Bot.OnSelectPlace(63166095,0,CardLocation.SpellZone,3)==2;
         });
     }
