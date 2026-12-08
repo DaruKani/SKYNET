@@ -164,6 +164,26 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("V47 Arena Mikanko regression: field and equip protection are not legal targeted destruction",
+            "Room 562549308 duel 1: Furi grants target protection to all Mikanko cards while an Equip exists","True",()=>{
+            var f=new Fixture(2,0);
+            var furi=f.Add(6327734,1,CardLocation.MonsterZone,2);
+            var other=f.Add(81260679,1,CardLocation.MonsterZone,3);
+            var equip=f.Add(43527730,1,CardLocation.SpellZone,0);equip.SetEquipTarget(other);
+            var azalea=f.Add(98462037,0,CardLocation.MonsterZone,5);
+            bool shield=(bool)Call(f.Bot,"PublicStandingProtection",furi,"EFFECT_CANNOT_BE_EFFECT_TARGET")&&
+                (bool)Call(f.Bot,"PublicStandingProtection",other,"EFFECT_CANNOT_BE_EFFECT_TARGET")&&
+                (bool)Call(f.Bot,"PublicStandingProtection",equip,"EFFECT_CANNOT_BE_EFFECT_TARGET")&&
+                (bool)Call(f.Bot,"EffectDestructionProtected",other);
+            return shield&&!f.Handler("Azalea",azalea);
+        });
+        Check("V47 optional removal trigger respects explicit no-target plan",
+            "A planned Azalea summon without a removal target cannot independently destroy another card","True",()=>{
+            var f=new Fixture(2,0);var azalea=f.Add(98462037,0,CardLocation.MonsterZone,5);
+            f.Add(89631139,1,CardLocation.MonsterZone,0);
+            Put(f.Bot,"plannedAzaleaTrigger",true);
+            return !f.Handler("Azalea",azalea);
+        });
         Check("V47 Arena Dragunity regression: no lower goal at expense of prepared control",
             "Room 562549318 duel 1: PreparedControl was traded for Set Raye and Vision discard","True",()=>{
             var f=new Fixture(1,0);var obj=typeof(SkyStriker2026Executor).GetNestedType("RouteObjective",Flags);
