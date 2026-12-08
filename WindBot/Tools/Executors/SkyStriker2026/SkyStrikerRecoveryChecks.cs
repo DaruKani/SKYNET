@@ -164,6 +164,38 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("Arena KB Eternal Soul actually grants protection through runtime KB reader",
+            "Arena 221 unknown observations; hash-matched Lua e3 grants immunity only to Dark Magician","True",()=>{
+            var f=new Fixture(2,0);
+            var soul=f.Add(48680970,1,CardLocation.SpellZone,0);
+            var dm=f.Add(46986414,1,CardLocation.MonsterZone,0);
+            var other=f.Add(89631139,1,CardLocation.MonsterZone,1);
+            return (bool)Field(Call(f.Bot,"Profile",48680970),"ScriptMatched")&&
+                (bool)Call(f.Bot,"EffectImmune",dm,true)&&
+                !(bool)Call(f.Bot,"EffectImmune",other,true)&&
+                Call(f.Bot,"ReadOpponentEffect",new ChainInfo(soul,1,0)).ToString()=="Persistent";
+        });
+        Check("Arena KB Schism is possible quick Fusion and persistent source",
+            "Arena 179 unknown observations; Lua allows Fusion and non-target send during Main Phase","True",()=>{
+            var f=new Fixture(2,0);var schism=f.Add(21011044,1,CardLocation.SpellZone,0);
+            return (bool)Field(Call(f.Bot,"Profile",21011044),"ScriptMatched")&&
+                (bool)Call(f.Bot,"PublicQuickFusion",schism)&&
+                Call(f.Bot,"ReadOpponentEffect",new ChainInfo(schism,1,0)).ToString()=="Persistent";
+        });
+        Check("Arena KB Arise-Heart attachment is not banishment removal",
+            "Arena 88 unknown descriptions: offset 1 overlays, offset 2 banishes","True",()=>{
+            var f=new Fixture(2,0);var arise=f.Add(48626373,1,CardLocation.MonsterZone,0);
+            return Call(f.Bot,"ReadOpponentEffect",new ChainInfo(arise,1,48626373*16+1)).ToString()=="Engine"&&
+                Call(f.Bot,"ReadOpponentEffect",new ChainInfo(arise,1,48626373*16+2)).ToString()=="Removal";
+        });
+        Check("Arena KB Ghost Ogre is removal and Skill Drain is a field rule",
+            "Arena 71+56 unknown observations; Ogre destroys without negation; Skill Drain does not negate activation","True",()=>{
+            var f=new Fixture(2,0);var ogre=f.Add(59438930,1,CardLocation.Hand);
+            var drain=f.Add(82732705,1,CardLocation.SpellZone,0);
+            return Call(f.Bot,"ReadOpponentEffect",new ChainInfo(ogre,1,0)).ToString()=="Removal"&&
+                (bool)Call(f.Bot,"ActiveRuleThreat",drain)&&
+                Call(f.Bot,"ReadOpponentEffect",new ChainInfo(drain,1,0)).ToString()=="Engine";
+        });
         Check("V47 generic KB attribute, race and code protection predicates",
             "Voiceless Barrier protects LIGHT; Witchcrafter Haine protects other Spellcasters; True Light protects Blue-Eyes","True",()=>{
             var f=new Fixture(2,0);
