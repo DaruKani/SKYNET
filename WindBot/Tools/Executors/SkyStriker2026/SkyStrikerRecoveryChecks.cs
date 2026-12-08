@@ -190,6 +190,52 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunArenaPriorityKnowledge()
     {
+        CheckArenaKnowledge(32731036,CardLocation.Hand,-1,"Engine");
+        CheckArenaKnowledge(32731036,CardLocation.MonsterZone,-1,"Engine");
+        CheckArenaKnowledge(27053506,CardLocation.SpellZone,-1,"Damage");
+        CheckArenaKnowledge(50907446,CardLocation.MonsterZone,0,"Counter");
+        CheckArenaKnowledge(50907446,CardLocation.Grave,1,"Engine");
+        CheckArenaKnowledge(86132414,CardLocation.SpellZone,0,"Engine");
+        CheckArenaKnowledge(86132414,CardLocation.SpellZone,1,"BattleInterference");
+        CheckArenaKnowledge(86132414,CardLocation.Grave,2,"Engine");
+        CheckArenaKnowledge(8324284,CardLocation.SpellZone,0,"BattleInterference");
+        CheckArenaKnowledge(8324284,CardLocation.SpellZone,1,"Counter");
+        CheckArenaKnowledge(16528181,CardLocation.SpellZone,1,"Removal");
+        CheckArenaKnowledge(16528181,CardLocation.SpellZone,-1,"Persistent");
+        CheckArenaKnowledge(62256492,CardLocation.SpellZone,-1,"Persistent");
+        CheckArenaKnowledge(8240199,CardLocation.MonsterZone,-1,"Engine");
+        CheckArenaKnowledge(8240199,CardLocation.Hand,-1,"Engine");
+        CheckArenaKnowledge(8567955,CardLocation.MonsterZone,0,"Engine");
+        CheckArenaKnowledge(8567955,CardLocation.Removed,1,"Engine");
+        CheckArenaKnowledge(85742772,CardLocation.SpellZone,-1,"Persistent");
+        CheckArenaKnowledge(95515789,CardLocation.Hand,-1,"Engine");
+        CheckArenaKnowledge(95515789,CardLocation.MonsterZone,-1,"Engine");
+        CheckArenaKnowledge(95515789,CardLocation.Grave,-1,"Engine");
+        CheckArenaKnowledge(54842941,CardLocation.SpellZone,0,"Removal");
+        CheckArenaKnowledge(54842941,CardLocation.Hand,1,"Engine");
+        CheckArenaKnowledge(54842941,CardLocation.MonsterZone,2,"Counter");
+        CheckArenaKnowledge(54842941,CardLocation.MonsterZone,3,"BattleInterference");
+        Check("Arena KB Cartesia quick fusion Main1/Main2 only",
+            "Actual Lua hash; potential Fusion is not guaranteed available","True",()=>{
+            var f=new Fixture(2,0);f.BindBundledScript(95515789);
+            var c=f.Add(95515789,1,CardLocation.MonsterZone,0);
+            bool main1=(bool)Call(f.Bot,"PublicQuickFusion",c);
+            f.Duel.Phase=DuelPhase.Main2;
+            bool main2=(bool)Call(f.Bot,"PublicQuickFusion",c);
+            f.Duel.Phase=DuelPhase.End;
+            return main1&&main2&&!(bool)Call(f.Bot,"PublicQuickFusion",c);
+        });
+        Check("Arena KB Horus Sarcophagus non-target destruction only",
+            "Source hash; non-target destruction is blocked, targeting and banish remain distinct","True",()=>{
+            var f=new Fixture(2,0);f.BindBundledScript(16528181);
+            f.Add(16528181,1,CardLocation.SpellZone,0);
+            var horus=f.Add(84941194,1,CardLocation.MonsterZone,0);
+            var other=f.Add(89631139,1,CardLocation.MonsterZone,1);
+            return (bool)Call(f.Bot,"PublicNonTargetDestructionProtection",horus)&&
+                !(bool)Call(f.Bot,"PublicNonTargetDestructionProtection",other)&&
+                !(bool)Call(f.Bot,"EffectDestructionProtected",horus);
+        });
+
         CheckArenaKnowledge(16625614,CardLocation.SpellZone,-1,"Persistent");
         CheckArenaKnowledge(41999284,CardLocation.MonsterZone,-1,"BattleInterference");
         CheckArenaKnowledge(41999284,CardLocation.Grave,-1,"Engine");
