@@ -23,6 +23,7 @@ namespace WindBot.Game.AI.Decks
             public const int Pittore = 95245544;
             public const int AshBlossom = 14558127;
             public const int MaxxC = 23434538;
+            public const int Fuwalos = 42141493;
             public const int Potterie = 59851535;
             public const int Terracottan = 70686400;
             public const int MaidGenni = 7656689;
@@ -58,6 +59,7 @@ namespace WindBot.Game.AI.Decks
 
         private const int WitchcrafterSetcode = 0x128;
         private bool _spellActivity, _normalUsed, _extraLock, _maxx;
+        private int _fuwalos;
         private bool _awaitingChain;
         private readonly HashSet<string> _used = new HashSet<string>();
         private readonly OpponentAwareness _opponent = new OpponentAwareness();
@@ -76,6 +78,10 @@ namespace WindBot.Game.AI.Decks
                 AI.Game.Connection.Disconnected += error => _shutdown.Cancel();
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
+            // Escape a targeted interruption before spending a general-purpose negate.
+            AddExecutor(ExecutorType.Activate, CardId.MaidGenni, TargetedDodgeAction);
+            foreach (int id in LowIds)
+                AddExecutor(ExecutorType.Activate, id, TargetedDodgeAction);
             AddExecutor(ExecutorType.Activate, GraveWindowAction);
             AddExecutor(ExecutorType.Activate, CardId.Distortion, DistortionEffect);
             AddExecutor(ExecutorType.Activate, CardId.RedEyesDarkDragoon, DragoonEffect);
@@ -113,6 +119,7 @@ namespace WindBot.Game.AI.Decks
             _freshBystreetShields.Clear();
             _bystreetSeenThisTurn = Bot.GetSpells().Any(c => c.IsFaceup() && c.Id == CardId.Bystreet);
             _spellActivity = _normalUsed = _extraLock = _maxx = false;
+            _fuwalos = 0;
             _unveilingProtection = false;
             _used.Clear();
             _prompts.Clear();
@@ -183,6 +190,8 @@ namespace WindBot.Game.AI.Decks
                 ObserveGraveResolution(info);
                 if (info.ActivatePlayer == 1 && info.ActivateId == CardId.MaxxC)
                     _maxx = true;
+                if (info.ActivatePlayer == 1 && info.ActivateId == CardId.Fuwalos)
+                    _fuwalos++;
                 if (info.ActivatePlayer == 0 && info.ActivateId == CardId.Terracottan &&
                     info.ActivateLocation == CardLocation.Hand)
                     _extraLock = true;
@@ -249,7 +258,7 @@ namespace WindBot.Game.AI.Decks
             WState s = new WState
             {
                 Normal = !_normalUsed, SpellActivity = _spellActivity,
-                ExtraLock = _extraLock, Maxx = _maxx,
+                ExtraLock = _extraLock, Maxx = _maxx, Fuwalos = _fuwalos,
                 OpponentTurn = Duel.Player == 1, EnemyChain = Duel.LastChainPlayer == 1,
                 IncomingAttack = Enemy.GetMonsters().Where(c => c.IsFaceup()).Sum(c => Math.Max(0, c.Attack)),
                 LifePoints = Bot.LifePoints,
@@ -545,7 +554,7 @@ namespace WindBot.Game.AI.Decks
                     ClientCard cost = cards.FirstOrDefault(c => c.Id == action.Cost && Zone(c.Location) == action.CostZone);
                     if (cost != null && min <= 1) return new[] { cost };
                 }
-                if (hint == HintMsg.SpSummon && action.Kind == WKind.LacrimaRecruit)
+                if (hint == HintMsg.SpSummon && (action.Kind == WKind.LacrimaRecruit || action.Kind == WKind.GenniLacrima))
                 {
                     WState state = Observe();
                     WZone origin = RecruitOrigin(state, action);
@@ -553,7 +562,14 @@ namespace WindBot.Game.AI.Decks
                     if (target != null && min <= 1) return new[] { target };
                 }
                 if (hint == HintMsg.SpSummon && action.Kind == WKind.RillieRecruit)
+                {
+                    // Match the model's Hand-before-Deck choice; Fuwalos taxes Deck, not Hand.
+                    var recruits = action.Recruits.Select(id => cards.Where(c => c.Id == id)
+                        .OrderByDescending(c => c.Location == CardLocation.Hand).FirstOrDefault())
+                        .Where(c => c != null).Take(max).ToList();
+                    if (recruits.Count >= min) return recruits;
                     return Pick(cards, action.Recruits, min, max, action.Recruits.Length);
+                }
                 if (hint == HintMsg.AddToHand || hint == HintMsg.SpSummon ||
                     (hint == HintMsg.ToGrave && (action.Kind == WKind.Send || action.Kind == WKind.LacrimaSend)))
                     if (action.Target != 0) return Pick(cards, new[] { action.Target }, min, max);
@@ -562,7 +578,11 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.Remove && action.Kind == WKind.GenniLacrima)
                     return Pick(cards, new[] { CardId.Lacrima }, min, max);
                 if (hint == HintMsg.Remove && action.Kind == WKind.MaidExchange)
+                {
+                    if (action.DodgeTarget != null && cards.Contains(action.DodgeTarget) && min <= 1 && max >= 1)
+                        return new[] { action.DodgeTarget };
                     return Pick(cards, action.Materials, min, max);
+                }
                 if (hint == HintMsg.Remove && action.Kind == WKind.DarkSummon)
                     return Pick(cards, action.Materials, min, max);
                 if (hint == HintMsg.Remove && action.Source == CardId.RainbowBridgeBifrost)

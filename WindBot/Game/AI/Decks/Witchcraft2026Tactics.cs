@@ -87,12 +87,12 @@ namespace WindBot.Game.AI.Decks
                             target.Location == CardLocation.MonsterZone && !f.Removed.Contains(target)) f.Disabled.Add(target);
                     f.Trace.Add(i + ":negate currently surviving opposing monsters");
                 }
-                else if (link.ActivateId == 98338152) // Widow Anchor: removing its spell is NOT negation.
+                else if (TargetedDisable(link.ActivateId)) // The target must survive; removing the activating spell alone is not negation.
                 {
                     foreach (ClientCard target in link.Targets)
                         if (!f.Removed.Contains(target) && target.Location == CardLocation.MonsterZone)
                             f.Disabled.Add(target);
-                    f.Trace.Add(i + ":Anchor checks surviving monster, not spell presence");
+                    f.Trace.Add(i + ":targeted disable checks surviving monster");
                 }
                 else f.Trace.Add(i + ":" + (known == null ? "unknown/other outcome " + link.ActivateId :
                     known.Name + (known.RequiresFaceup ? "/requires face-up source" : "/removal alone does not negate")));
@@ -138,7 +138,7 @@ namespace WindBot.Game.AI.Decks
                 !target.HasType(CardType.Field) && !target.HasType(CardType.Equip)) return 0;
             OpponentThreat threat = OpponentAssessment(target, forecast);
             // Floodgate restriction profiles are separately verified by Outcomes.
-            double restriction = target.IsCode(SummonLimiter, SpellSummonLimiter) && !target.IsDisabled() &&
+            double restriction = target.IsFaceup() && HardFloodgate(target.Id) && !target.IsDisabled() &&
                 !forecast.Disabled.Contains(target) ? 20 : 0;
             return Math.Max(0, threat.Removal + restriction);
         }
@@ -171,7 +171,7 @@ namespace WindBot.Game.AI.Decks
                 double live = threat.NegateNow;
                 if (!threat.Supported && Duel.CurrentChainInfo.Select((c, i) => new { c, i }).Any(x =>
                     ReferenceEquals(x.c.RelatedCard, monster) && !forecast.Negated.Contains(x.i))) live = 12;
-                gain += live + threat.Future * .25; // temporary disable, not permanent removal
+                gain += live + threat.Future * .25 + (HardFloodgate(monster.Id) ? 20 : 0); // temporary disable, not permanent removal
                 reasons.Add(monster.Id + ":" + threat.Explain());
             }
             return TacticalDecision("Verre", gain, InterruptionCost(7),
@@ -248,6 +248,70 @@ namespace WindBot.Game.AI.Decks
             return TacticalDecision(name, gain, cost + reserve, "live effect=" +
                 (semantics == null ? "unsupported/uncertain" : semantics.Name) +
                 "; committed activation != source removal; future reserve=" + reserve.ToString("0.0"));
+        }
+
+        internal static bool TargetedDisable(int id)
+        {
+            // Veiler, Imperm, Widow Anchor, Forbidden Chalice.
+            return id == 97268402 || id == 10045474 || id == 98338152 || id == 25789292;
+        }
+
+        private bool TargetedDodgeAction()
+        {
+            if ((Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) ||
+                Duel.LastChainPlayer != 1 || Duel.CurrentChainInfo.Count == 0 ||
+                Card == null || Card.Location != CardLocation.MonsterZone || Card.IsDisabled()) return false;
+            bool maid = Card.Id == CardId.MaidGenni && ActivateDescription == UtilString(Card.Id, 1);
+            bool low = LowIds.Contains(Card.Id) && ActivateDescription == UtilString(Card.Id, 0);
+            if (!maid && !low) return false;
+            int last = Duel.CurrentChainInfo.Count - 1;
+            ChainInfo hostile = Duel.CurrentChainInfo[last];
+            if (hostile.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(last + 1)) return false;
+            bool disable = TargetedDisable(hostile.ActivateId);
+            // Reviewed removal/control/flip effects with a surviving target dependency.
+            bool displacement = hostile.ActivateId == 94192409 || hostile.ActivateId == 14087893 ||
+                hostile.ActivateId == 5318639 || hostile.ActivateId == 29401950 ||
+                hostile.ActivateId == 12444060 || hostile.ActivateId == 55144522 ||
+                hostile.ActivateId == 50078509 || hostile.ActivateId == 84523092;
+            OpponentEffect known = _opponent.Identify(hostile);
+            if (!disable && !displacement && (known == null ||
+                (known.Outcome & (OpponentOutcome.Destroy | OpponentOutcome.Control)) == 0)) return false;
+            WState state = Observe();
+            WAction best = null;
+            double bestGain = 0;
+            foreach (ClientCard victim in hostile.Targets.Where(t => t.Controller == 0 &&
+                t.Location == CardLocation.MonsterZone && t.IsFaceup() && IsSpellcasterMaterial(t.Id)))
+            {
+                if (low && !ReferenceEquals(victim, Card)) continue;
+                if (disable && victim.IsDisabled()) continue;
+                bool pending = Duel.CurrentChainInfo.Take(last).Any(link => link.ActivatePlayer == 0 &&
+                    ReferenceEquals(link.RelatedCard, victim) && link.ActivateLocation == CardLocation.MonsterZone);
+                WState pass = state.Copy();
+                if (disable) pass.Disabled.Add(victim.Id);
+                else if (pass.Has(victim.Id, WZone.Board)) pass.Move(victim.Id, WZone.Board, WZone.Grave);
+                foreach (WAction action in WPlanner.Actions(state).Where(a => Matches(a, Card, ActivateDescription)))
+                {
+                    if (maid && (action.Kind != WKind.MaidExchange || action.Materials.Length != 1 ||
+                        action.Materials[0] != victim.Id)) continue;
+                    if (low && action.Kind != WKind.Recruit) continue;
+                    WState after = WPlanner.Apply(state, action);
+                    // Preserve a still-resolving field effect rather than losing both
+                    // the original activation and the resource spent on it. This is
+                    // a tactical estimate, not a simulated resolution guarantee.
+                    double gain = WPlanner.Evaluate(after) - WPlanner.Evaluate(pass) +
+                        (pending && disable ? 32 : 0);
+                    if (gain <= bestGain) continue;
+                    bestGain = gain;
+                    best = action;
+                    best.DodgeTarget = victim;
+                }
+            }
+            if (best == null) return false;
+            if (!TacticalDecision("targeted-dodge", bestGain, .01,
+                "chain before hostile resolution; " + best + "; preserve resolving activation when possible",
+                best.DodgeTarget)) return false;
+            AcceptAction(best);
+            return true;
         }
 
         private bool QuickResourceAction()

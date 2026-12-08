@@ -37,6 +37,8 @@ namespace WindBot.Game.AI.Decks
             public string Route;
             public int EnemyKey;
             public int CopiedSpell;
+            // Runtime-only identity for a targeted dodge; never a speculative hidden card.
+            public ClientCard DodgeTarget;
             public string Usage { get { return Source + ":" + Kind; } }
             public string Identity { get { return Kind + ":" + Source + ":" + Location; } }
             public override string ToString()
@@ -59,6 +61,10 @@ namespace WindBot.Game.AI.Decks
             public bool SpellActivity;
             public bool ExtraLock;
             public bool Maxx;
+            public int Fuwalos;
+            public int FutureDeckExtraSummons;
+            public bool DrawTax { get { return Maxx || Fuwalos > 0; } }
+            public int EnemyDraws { get { return (Maxx ? FutureSummons : 0) + Fuwalos * FutureDeckExtraSummons; } }
             public bool ViceWindow;
             public bool OpponentTurn;
             public bool EnemyChain;
@@ -134,7 +140,7 @@ namespace WindBot.Game.AI.Decks
                 return string.Join(",", Cards.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value)) +
                     "|" + string.Join(",", Used.OrderBy(k => k)) + "|" +
                     string.Join(",", Disabled.OrderBy(k => k)) + "|" +
-                    Normal + "|" + SpellActivity + "|" + ExtraLock + "|" + Maxx +
+                    Normal + "|" + SpellActivity + "|" + ExtraLock + "|" + Maxx + "|" + Fuwalos + "|" + FutureDeckExtraSummons +
                     "|" + Pending + "|" + ViceWindow + "|" + FutureSummons + "|" +
                     ExtraOccupant + "|" + UnknownHand + "|" + OtherMonsters + "|" +
                     OpponentTurn + "|" + EnemyChain + "|" + IncomingAttack + "|" + LifePoints +
@@ -823,6 +829,7 @@ namespace WindBot.Game.AI.Decks
                     case WKind.SetTrap:
                         s.Move(a.Source, WZone.Hand, WZone.Backrow); break;
                 }
+                if (IsSummon(a) && SummonsFromDeckOrExtra(state, a)) s.FutureDeckExtraSummons++;
                 if (IsSummon(a))
                     foreach (WRestriction restriction in s.Restrictions.Where(r => r.SummonLimit > 0))
                         restriction.Used++;
@@ -866,7 +873,7 @@ namespace WindBot.Game.AI.Decks
                 if (s.Active(CardId.Terracottan) && s.Active(CardId.RedEyesDarkDragoon)) p += 35;
                 if (s.Active(CardId.Pupils) && s.Has(CardId.Celebration, WZone.Hand)) p += 40;
                 if (s.Pending != 0) p += 30;
-                return s.Maxx ? p * .2 : p;
+                return s.DrawTax ? p * .25 : p;
             }
 
             public static double Evaluate(WState s)
@@ -935,17 +942,38 @@ namespace WindBot.Game.AI.Decks
                 if (s.IncomingAttack >= s.LifePoints && s.LifePoints > 0 &&
                     (s.Active(CardId.MadameVerre) || s.Active(CardId.RedEyesDarkDragoon) ||
                     (s.Active(CardId.Haine) && cost))) score += 18;
-                score -= s.FutureSummons * (s.Maxx ? 21 : .15);
+                // Do not confuse a body with a usable interruption. A tax is not a
+                // command to pass an undefended board. Reward the first funded negate,
+                // then make each additional donated card increasingly expensive.
+                if (s.DrawTax)
+                {
+                    if (!s.OpponentTurn && HasFundedNegate(s, cost)) score += 42;
+                    score -= 24 * s.EnemyDraws + 6 * Math.Max(0, s.EnemyDraws - 1);
+                }
+                score -= s.FutureSummons * .15;
+                score -= s.Restrictions.Count(r => r.Player == 1 && r.Active) * 12;
                 score -= s.Steps * .3;
                 // A board waiting on an optional trigger is not a completed endpoint.
                 if (s.Pending != 0) score -= 15;
                 return score;
             }
 
+            private static bool HasFundedNegate(WState s, bool spellCost)
+            {
+                if (s.Active(CardId.RedEyesDarkDragoon) && s.Size(WZone.Hand) + s.UnknownHand > 0) return true;
+                if (s.Active(CardId.MadameVerre) && spellCost) return true;
+                // Distortion needs a Level 5+ Witchcrafter, not merely a Witch body.
+                return s.Has(CardId.Distortion, WZone.Backrow) && !s.Disabled.Contains(CardId.Distortion) &&
+                    s.In(WZone.Board).Any(id => id == CardId.Haine || id == CardId.MadameVerre ||
+                        id == CardId.Edel || id == CardId.ViceMadame || id == CardId.MadameRillie ||
+                        id == CardId.Pupils);
+            }
+
             public static string BoardSummary(WState s)
             {
                 return string.Join(",", s.In(WZone.Board)) + ";hand=" +
-                    s.Size(WZone.Hand) + ";draws=" + s.FutureSummons +
+                    s.Size(WZone.Hand) + ";summons=" + s.FutureSummons + ";deck-extra=" + s.FutureDeckExtraSummons +
+                    ";enemy-draws=" + s.EnemyDraws +
                     ";visible-response=" + s.OpposingResponses + ";denial-floor=" + s.DenialFloor +
                     ";vulnerable=" + s.Vulnerability + ";commitment=" + s.CommitmentCost.ToString("0.0");
             }

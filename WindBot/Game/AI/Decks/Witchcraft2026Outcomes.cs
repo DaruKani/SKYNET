@@ -40,6 +40,49 @@ namespace WindBot.Game.AI.Decks
                 a.Kind == WKind.EdelRevive || a.Kind == WKind.MaidSummon || a.Kind == WKind.Unveiling;
         }
 
+        internal static bool SummonsFromDeckOrExtra(WState s, WAction a)
+        {
+            switch (a.Kind)
+            {
+                case WKind.Recruit:
+                case WKind.DarkSummon:
+                case WKind.Gaze:
+                case WKind.Fusion:
+                case WKind.MaidExchange:
+                    return true;
+                case WKind.LacrimaRecruit:
+                case WKind.GenniLacrima:
+                    return RecruitOrigin(s, a) == WZone.Deck;
+                case WKind.RillieRecruit:
+                    // The entire simultaneous group generates at most one draw per tax.
+                    return a.Recruits.Any(id => !s.Has(id, WZone.Hand));
+                default:
+                    return false;
+            }
+        }
+
+        // Only reviewed persistent restrictions receive the hard-floodgate bonus.
+        // The broad IsFloodgate list also contains ordinary reactive bosses.
+        internal static bool HardFloodgate(int id)
+        {
+            switch (id)
+            {
+                case SummonLimiter: case SpellSummonLimiter:
+                case 10963799: case 19740112: case 46145256: case 47961808:
+                case 73356503: case 84478195: case 71564252: case 42009836:
+                case 47084486: case 33746252: case 72634965: case 59509952:
+                case 12435193: case 13974207: case 77585513: case 84636823:
+                case 86099788: case 91279700: case 58481572: case 15397015:
+                case 15291624: case 23931679: case 80611581: case 48626373:
+                case 81674782: case 47355498: case 68462976: case 61740673:
+                case 30241314: case 68937720: case 73599290: case 82732705:
+                case 53334471: case 90846359: case 58921041: case 5851097:
+                case 23516703: case 51452091: case 30459350: case 24207889:
+                    return true;
+                default: return false;
+            }
+        }
+
         internal static WZone RecruitOrigin(WState s, WAction a)
         {
             // A copied spell resolves as a monster effect. The same printed spell
@@ -73,7 +116,8 @@ namespace WindBot.Game.AI.Decks
             s.Turn = Duel.Turn;
             foreach (ClientCard card in Bot.GetMonsters().Concat(Enemy.GetMonsters()).Where(c => c.IsFaceup()))
             {
-                if (card.Id == SummonLimiter || card.Id == SpellSummonLimiter)
+                if (card.Id == SummonLimiter || card.Id == SpellSummonLimiter ||
+                    (card.Controller == 1 && HardFloodgate(card.Id)))
                 {
                     int used;
                     _limitCounts.TryGetValue(card, out used);
