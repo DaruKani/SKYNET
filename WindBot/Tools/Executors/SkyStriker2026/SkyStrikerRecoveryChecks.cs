@@ -188,8 +188,48 @@ internal static class SkyStrikerRecoveryChecks
                 Call(f.Bot,"ReadOpponentEffect",new ChainInfo(c,1,offset<0?0:id*16+offset)).ToString()==expected;
         });
     }
+    private static void AuditArenaBacklog()
+    {
+        Check("Arena KB full queue runtime lookup coverage",
+            "All observed IDs; packaged profile lookup plus bundled script comparison; not semantic or native certification","True",()=>{
+            string queue=null;
+            for(var d=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);d!=null;d=d.Parent)
+            {
+                string candidate=Path.Combine(d.FullName,"WindBot","Knowledge","arena-review-queue.json");
+                if(File.Exists(candidate)){queue=candidate;break;}
+            }
+            if(queue==null)throw new FileNotFoundException("Arena review queue not found");
+            var root=(Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(File.ReadAllText(queue));
+            var rows=((object[])root["cards"]).Cast<Dictionary<string,object>>().ToList();
+            var f=new Fixture(2,0);
+            var missing=new List<int>();var noSource=new List<int>();var noLiveProfile=new List<int>();
+            var sourceBound=new List<int>();int packaged=0;
+            foreach(var row in rows)
+            {
+                int id=Convert.ToInt32(row["id"]);
+                var p=Call(f.Bot,"Profile",id);
+                bool has=(bool)Field(p,"Found");
+                if(has)packaged++;else missing.Add(id);
+                try{f.BindBundledScript(id);}
+                catch(FileNotFoundException){noSource.Add(id);continue;}
+                p=Call(f.Bot,"Profile",id);
+                if((bool)Field(p,"ScriptMatched"))sourceBound.Add(id);
+                if(!(bool)Field(p,"Found"))noLiveProfile.Add(id);
+            }
+            Console.WriteLine("ARENA_KB_AUDIT total="+rows.Count+" packaged="+packaged+
+                " sourceBound="+sourceBound.Count+" missingPackaged="+string.Join(",",missing)+
+                " noBundledSource="+string.Join(",",noSource)+" noLiveProfile="+string.Join(",",noLiveProfile));
+            // Missing packaged entries are not automatically missing at runtime:
+            // the bot can parse the selected live Lua. Do not silently count an
+            // empty profile as successful coverage when neither layer works.
+            var uncovered=missing.Where(id=>noSource.Contains(id)||noLiveProfile.Contains(id)).ToList();
+            Console.WriteLine("ARENA_KB_AUDIT uncovered="+string.Join(",",uncovered));
+            return rows.Count>0&&rows.Select(row=>Convert.ToInt32(row["id"])).Distinct().Count()==rows.Count&&uncovered.Count==0;
+        });
+    }
     private static void RunArenaPriorityKnowledge()
     {
+        AuditArenaBacklog();
         CheckArenaKnowledge(32731036,CardLocation.Hand,-1,"Engine");
         CheckArenaKnowledge(32731036,CardLocation.MonsterZone,-1,"Engine");
         CheckArenaKnowledge(27053506,CardLocation.SpellZone,-1,"Damage");
