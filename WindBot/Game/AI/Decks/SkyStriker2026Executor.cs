@@ -53,7 +53,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v47-dev (joint goal witnesses, retained endboards, legal root restrictions; coverage incomplete)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v48-dev (Arena KB, linked protection, conditional destruction and fusion responses)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -1344,10 +1344,12 @@ namespace WindBot.Game.AI.Decks
             // Arena-reviewed continuous quick Fusion (e.g. Schism). It is
             // not an invented exact Fusion or a guarantee of legal materials.
             // A matching script is required for this semantic annotation.
-            if(c.Location==CardLocation.SpellZone&&PersistentSpellTrap(c))
-                return p.ScriptMatched&&(Duel.Phase==DuelPhase.Main1||Duel.Phase==DuelPhase.Main2)&&
-                    p.Effects.Any(e=>e.Impact.Contains("quick_fusion")&&LuaRange(e,c)&&e.Type.Contains("EFFECT_TYPE_QUICK"));
+            bool main=Duel.Phase==DuelPhase.Main1||Duel.Phase==DuelPhase.Main2;
+            bool annotated=p.ScriptMatched&&p.Effects.Any(e=>e.Impact.Contains("quick_fusion")&&
+                LuaRange(e,c)&&e.Type.Contains("EFFECT_TYPE_QUICK"));
+            if(c.Location==CardLocation.SpellZone&&PersistentSpellTrap(c))return main&&annotated;
             if(!Threat(c))return false;
+            if(annotated)return main;
             if(p.Effects.Any(e=>LuaRange(e,c)&&LuaCondition(e,c)!=0&&
                 e.Type.Contains("EFFECT_TYPE_QUICK")&&
                 (e.Operation.Contains("Fusion.Summon")||e.Operation.Contains("FusionSummon")||
@@ -5676,6 +5678,10 @@ namespace WindBot.Game.AI.Decks
             }
             var simple=Regex.Match(target,@"^aux\.TargetBoolFunction\(\s*Card\.(IsSetCard|IsCode|IsAttribute|IsRace|IsType)\s*,\s*([\w]+)\s*\)$");
             if(simple.Success)return MatchRuleLiteral(affected,simple.Groups[1].Value,simple.Groups[2].Value);
+            // A set-code callback may accept more than one archetype.
+            var multiSet=Regex.Match(target,@"^[\w.]+\s*e\s*,\s*c\s*\)\s*return\s+c:IsSetCard\(\s*([\w]+)\s*,\s*([\w]+)\s*\)\s*$");
+            if(multiSet.Success)return MatchRuleLiteral(affected,"IsSetCard",multiSet.Groups[1].Value)||
+                MatchRuleLiteral(affected,"IsSetCard",multiSet.Groups[2].Value);
             // A common aura excludes its own handler (e.g. Haine).
             var callback=Regex.Match(target,@"^[\w.]+\s*e\s*,\s*c\s*\)\s*return\s+(c\s*~=\s*e:GetHandler\(\)\s+and\s+)?c:(IsSetCard|IsCode|IsAttribute|IsRace|IsType)\(\s*([\w]+)\s*\)\s*$");
             return callback.Success&&(!callback.Groups[1].Success||affected!=source)&&
@@ -5724,11 +5730,34 @@ namespace WindBot.Game.AI.Decks
                     e.Type=="EFFECT_TYPE_SINGLE"&&LuaRange(e,c)&&LuaCondition(e,c)==1&&e.Value.Trim()=="1");
         }
 
+        // Conditional protection against non-targeting destruction is not
+        // blanket immunity (King's Sarcophagus). Only the verified source
+        // predicate is used, and only for destruction without a card target.
+        private bool PublicNonTargetDestructionProtection(ClientCard affected)
+        {
+            if(affected==null||!affected.IsFaceup()||affected.Location!=CardLocation.MonsterZone)return false;
+            var field=affected.Controller==0?Bot:Enemy;
+            foreach(var source in field.GetSpells().Where(c=>c.IsFaceup()&&!c.IsDisabled()))
+            {
+                var profile=Profile(source.Id);
+                if(!profile.ScriptMatched)continue;
+                if(profile.Effects.Any(e=>e.Code=="EFFECT_INDESTRUCTABLE_EFFECT"&&
+                    e.Type=="EFFECT_TYPE_FIELD"&&LuaRange(e,source)&&
+                    e.TargetRange.Replace(" ","")=="LOCATION_MZONE,0"&&
+                    e.Impact.Contains("non_target_destruction_protection")&&
+                    e.Target=="c16528181.intg e,c) return c:IsFaceup() and c:IsSetCard(0x19d)"&&
+                    e.Value=="c16528181.efilter conditional on card target property and CHAININFO_TARGET_CARDS"&&
+                    affected.HasSetcode(0x19d)))return true;
+            }
+            return false;
+        }
+
         private bool CompatibleRemoval(ClientCard c, RemovalMethod method, bool monsterSource, bool targets)
         {
             if (c == null || c.Controller != 1 || EffectImmune(c, monsterSource)) return false;
             if (c.Location != CardLocation.MonsterZone && c.Location != CardLocation.SpellZone) return false;
-            if (method == RemovalMethod.Destroy && EffectDestructionProtected(c)) return false;
+            if (method == RemovalMethod.Destroy && (EffectDestructionProtected(c) ||
+                !targets&&PublicNonTargetDestructionProtection(c))) return false;
             if (targets && c.IsFaceup() && (HasResolvedGrant(c,GrantedRule.Target) || PublicStandingProtection(c,"EFFECT_CANNOT_BE_EFFECT_TARGET") || c.IsShouldNotBeTarget() ||
                 (monsterSource ? c.IsShouldNotBeMonsterTarget() : c.IsShouldNotBeSpellTrapTarget()))) return false;
             return true;
