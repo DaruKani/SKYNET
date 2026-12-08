@@ -355,7 +355,8 @@ internal static class SkyStrikerRecoveryChecks
         Check("V50 native Link negation pays materials but never grants summon or trigger",
             "Public Solemn Judgment versus native Link; no Maxx draw on failed summon","True",()=>{
             var f=new Fixture(2,0);
-            f.Add(26077387,0,CardLocation.MonsterZone);f.Add(63288573,0,CardLocation.Extra);
+            f.Add(26077387,0,CardLocation.MonsterZone);var kagari=f.Add(63288573,0,CardLocation.Extra);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpecialSummonableCards.Add(kagari);
             f.Add(63166095,0,CardLocation.Grave);PublicJudgment(f);
             var n=Call(f.Bot,"RouteSnapshot");Put(n,"MaxxActive",true);
             var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
