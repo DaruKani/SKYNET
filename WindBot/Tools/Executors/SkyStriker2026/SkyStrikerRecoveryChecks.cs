@@ -177,8 +177,76 @@ internal static class SkyStrikerRecoveryChecks
         blocker=f.Add(3431737,1,CardLocation.MonsterZone);
         return f;
     }
+    private static void CheckArenaKnowledge(int id, CardLocation location, int offset, string expected)
+    {
+        Check("Arena KB source-matched classification "+id+" zone="+location+" offset="+offset,
+            "Bundled Lua revision and activation snapshot; not native effect legality","True",()=>{
+            var f=new Fixture(2,0);f.BindBundledScript(id);
+            var c=f.Add(id,1,location,0);
+            var p=Call(f.Bot,"Profile",id);
+            return (bool)Field(p,"ScriptMatched")&&
+                Call(f.Bot,"ReadOpponentEffect",new ChainInfo(c,1,offset<0?0:id*16+offset)).ToString()==expected;
+        });
+    }
+    private static void RunArenaPriorityKnowledge()
+    {
+        CheckArenaKnowledge(16625614,CardLocation.SpellZone,-1,"Persistent");
+        CheckArenaKnowledge(41999284,CardLocation.MonsterZone,-1,"BattleInterference");
+        CheckArenaKnowledge(41999284,CardLocation.Grave,-1,"Engine");
+        CheckArenaKnowledge(73542331,CardLocation.MonsterZone,0,"Engine");
+        CheckArenaKnowledge(73542331,CardLocation.MonsterZone,1,"Engine");
+        CheckArenaKnowledge(94212438,CardLocation.SpellZone,0,"Engine");
+        CheckArenaKnowledge(85562745,CardLocation.SpellZone,0,"Damage");
+        CheckArenaKnowledge(25801745,CardLocation.MonsterZone,-1,"Engine");
+        CheckArenaKnowledge(25801745,CardLocation.Grave,-1,"Engine");
+        CheckArenaKnowledge(95072744,CardLocation.MonsterZone,0,"Unknown");
+        CheckArenaKnowledge(95072744,CardLocation.Grave,1,"Engine");
+        CheckArenaKnowledge(27541563,CardLocation.SpellZone,1,"Counter");
+        CheckArenaKnowledge(8852158,CardLocation.MonsterZone,0,"BattleInterference");
+        CheckArenaKnowledge(8852158,CardLocation.Grave,1,"Engine");
+        CheckArenaKnowledge(27381364,CardLocation.MonsterZone,-1,"Engine");
+        CheckArenaKnowledge(53582587,CardLocation.SpellZone,-1,"Removal");
+        CheckArenaKnowledge(7733560,CardLocation.MonsterZone,1,"Engine");
+        CheckArenaKnowledge(29432356,CardLocation.SpellZone,0,"Engine");
+        CheckArenaKnowledge(29432356,CardLocation.MonsterZone,3,"Engine");
+        CheckArenaKnowledge(36361633,CardLocation.SpellZone,-1,"BattleInterference");
+        CheckArenaKnowledge(17621695,CardLocation.SpellZone,1,"Engine");
+        CheckArenaKnowledge(6637331,CardLocation.Hand,-1,"Removal");
+        CheckArenaKnowledge(6637331,CardLocation.Grave,-1,"Removal");
+        CheckArenaKnowledge(29401950,CardLocation.SpellZone,-1,"Removal");
+        CheckArenaKnowledge(36975314,CardLocation.SpellZone,-1,"Removal");
+        CheckArenaKnowledge(50251045,CardLocation.Hand,0,"Engine");
+        CheckArenaKnowledge(50251045,CardLocation.MonsterZone,1,"Damage");
+        CheckArenaKnowledge(50251045,CardLocation.Grave,2,"BattleInterference");
+        CheckArenaKnowledge(62279055,CardLocation.SpellZone,-1,"Damage");
+        Check("Arena KB Spright Elf linked protection only on its actual arrows",
+            "Linked-group Lua predicate; linked enemy target forbidden, unlinked allowed, disabled source lifts protection","True",()=>{
+            var f=new Fixture(2,0);f.BindBundledScript(27381364);
+            var elf=f.Add(27381364,1,CardLocation.MonsterZone,5);
+            Set(elf,"LinkMarker",(int)(CardLinkMarker.BottomLeft|CardLinkMarker.BottomRight));
+            var linked=f.Add(89631139,1,CardLocation.MonsterZone,0);
+            var unlinked=f.Add(89631139,1,CardLocation.MonsterZone,1);
+            return (bool)Call(f.Bot,"PublicStandingProtection",linked,"EFFECT_CANNOT_BE_EFFECT_TARGET")&&
+                !(bool)Call(f.Bot,"PublicStandingProtection",unlinked,"EFFECT_CANNOT_BE_EFFECT_TARGET")&&
+                !(bool)Call(f.Bot,"PublicStandingProtection",elf,"EFFECT_CANNOT_BE_EFFECT_TARGET");
+        });
+        Check("Arena KB Michion destruction immunity is not blanket effect immunity",
+            "Unconditional Lua EFFECT_INDESTRUCTABLE_EFFECT does not prohibit banish/bounce","True",()=>{
+            var f=new Fixture(2,0);f.BindBundledScript(7733560);
+            var c=f.Add(7733560,1,CardLocation.MonsterZone,0);
+            return (bool)Call(f.Bot,"EffectDestructionProtected",c)&&
+                !(bool)Call(f.Bot,"EffectImmune",c,true);
+        });
+        Check("Arena KB Grysta grave effect cannot be inferred from a field snapshot",
+            "Wrong explicit activation zone must not inherit grave Fusion","True",()=>{
+            var f=new Fixture(2,0);f.BindBundledScript(95072744);
+            var c=f.Add(95072744,1,CardLocation.MonsterZone,0);
+            return !((System.Collections.IEnumerable)Call(f.Bot,"ChainKnowledge",new ChainInfo(c,1,95072744*16+1))).Cast<object>().Any();
+        });
+    }
     private static void RunV39()
     {
+        RunArenaPriorityKnowledge();
         Check("Arena KB Eternal Soul actually grants protection through runtime KB reader",
             "Arena 221 unknown observations; hash-matched Lua e3 grants immunity only to Dark Magician","True",()=>{
             var f=new Fixture(2,0);
