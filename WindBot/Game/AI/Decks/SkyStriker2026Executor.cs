@@ -321,13 +321,14 @@ namespace WindBot.Game.AI.Decks
         private bool reactionPrompt,reactionEvaluated;
         private ReactionPlan reactionPlan;
         private ClientCard plannedReactionCost;
+        private List<ClientCard> plannedDropletCosts,plannedDropletTargets;
         private bool IsReactionPrompt
         {
             get{return reactionPrompt&&(!Own||EnemyChain!=null)&&!AI.SelectingEffectYn&&ReferenceEquals(chainPromptMain,Duel.MainPhase);}
         }
         private void ResetReaction()
         {
-            reactionPrompt=reactionEvaluated=false;reactionOffers.Clear();reactionPlan=null;plannedReactionCost=null;
+            reactionPrompt=reactionEvaluated=false;reactionOffers.Clear();reactionPlan=null;plannedReactionCost=null;plannedDropletCosts=null;plannedDropletTargets=null;
         }
         private bool ProvesReaction(ReactionPlan a,ReactionPlan b)
         {
@@ -624,6 +625,24 @@ namespace WindBot.Game.AI.Decks
                     !Bot.HasInExtra(a.Cost))return false;
                 plannedOption=StringId(CardId.Fallen,1);plannedRevive=0;plannedFallenTarget=target;plannedFallenExtra=a.Cost;return true;
             }
+            if(a.Id==CardId.Droplet && a.DropletCosts!=null&&a.DropletTargets!=null)
+            {
+                var available=Bot.Hand.Concat(Bot.GetSpells()).Concat(Bot.GetMonsters()).Where(c=>c!=Card&&
+                    !c.IsCode(CardId.Token)&&!CannotReachGrave(c)).ToList();
+                var costs=new List<ClientCard>();
+                foreach(var spec in a.DropletCosts)
+                {
+                    var cost=spec.Id<0&&-spec.Id-1<routeEnemies.Count?routeEnemies[-spec.Id-1].Card:
+                        available.FirstOrDefault(c=>c.Id==spec.Id&&c.Location==spec.Source);
+                    if(cost==null||cost.Location!=spec.Source||!available.Remove(cost))return false;
+                    costs.Add(cost);
+                }
+                var targets=a.DropletTargets.Select(i=>routeEnemies[i].Card).ToList();
+                if(targets.Count!=costs.Count||targets.Any(t=>!Enemy.GetMonsters().Contains(t)||
+                    !CompatibleRemoval(t,RemovalMethod.Negate,false,false)))return false;
+                plannedDropletCosts=costs;plannedDropletTargets=targets;plannedReactionCost=null;
+                pendingDropletTarget=targets[0];plannedDropletCount=costs.Count;return true;
+            }
             if(a.Id==CardId.Droplet && a.Target>=0 && a.Target<routeEnemies.Count && a.Cost!=0)
             {
                 var target=routeEnemies[a.Target].Card;
@@ -891,6 +910,11 @@ namespace WindBot.Game.AI.Decks
                 return n;
             }
         }
+        private sealed class RouteCost
+        {
+            public int Id;
+            public CardLocation Source;
+        }
         private sealed class RouteChoice
         {
             public ExecutorType Type;
@@ -899,6 +923,9 @@ namespace WindBot.Game.AI.Decks
             public bool FromGrave, LockMonster, TakeControl;
             public int[] Recycle, Bounce, Materials;
             public int SplitSources=-1;
+            public RouteCost[] DropletCosts;
+            public int[] DropletTargets;
+            public int DropletLockTypes;
             public RouteGoal Outcome,SuccessOutcome,FailureOutcome;
             public RouteObjective SelectedObjective;
             public int ProofActions, ProofDraws;
@@ -1605,7 +1632,7 @@ namespace WindBot.Game.AI.Decks
             }
             return result;
         }
-        private RouteChoice SpellRoute(RouteState n,int id,int target=-1,int cost=0,bool lockMonster=false)
+        private RouteChoice SpellRoute(RouteState n,int id,int target=-1,int cost=0,bool lockMonster=false,RouteCost[] dropletCosts=null)
         {
             var source=N(n.L,id)>0?CardLocation.SpellZone:CardLocation.Hand;
             // A live set copy is not necessarily the copy offered by the core
@@ -1621,9 +1648,25 @@ namespace WindBot.Game.AI.Decks
                     source=CardLocation.Hand;
             }
             var q=n.Copy(); RoutePaySpell(q,id,source);
-            if(cost!=0) { Change(q.H,cost,-1); RouteToGrave(q,cost,!RouteSpell(cost)); }
+            int lockTypes=0;
+            if(dropletCosts!=null)
+            {
+                foreach(var paid in dropletCosts)
+                {
+                    int type=RouteOriginalType(paid.Id);
+                    lockTypes|=type;
+                    if(paid.Id>0&&!CanSpendRouteCard(q,paid.Id))RouteMarkProtected(q,paid.Id);
+                    if(paid.Source==CardLocation.Hand)Change(q.H,paid.Id,-1);
+                    else if(paid.Source==CardLocation.SpellZone)
+                    {Change(q.B,paid.Id,-1);Change(q.L,paid.Id,-1);}
+                    else q.Bodies.Remove(paid.Id);
+                    RouteToGrave(q,paid.Id,(type&(int)CardType.Monster)!=0);
+                }
+                lockMonster=(lockTypes&(int)CardType.Monster)!=0;
+            }
+            else if(cost!=0) { Change(q.H,cost,-1); RouteToGrave(q,cost,!RouteSpell(cost)); }
             var choice=new RouteChoice { Type=ExecutorType.Activate,Id=id,Source=source,Target=target,Cost=cost,
-                LockMonster=lockMonster, Success=q,Label="spell "+id };
+                LockMonster=lockMonster,DropletCosts=dropletCosts,DropletLockTypes=lockTypes,Success=q,Label="spell "+id };
             // One publicly observed response is a branch, not an invented
             // probability of hidden hand traps. Pay the actual cost in both.
             int applicableCounters=n.Counters;
@@ -1631,7 +1674,10 @@ namespace WindBot.Game.AI.Decks
             if(id!=CardId.HornetDrones && id!=CardId.Linkage)
                 for(int enemyIndex=0;enemyIndex<routeEnemies.Count;enemyIndex++)
                     if(routeEnemies[enemyIndex].Card.IsCode(84330567)) applicableCounters &= ~(1<<enemyIndex);
-            if(lockMonster || id==CardId.Crown)
+            if(dropletCosts!=null)
+                for(int i=0;i<routeEnemies.Count;i++)
+                    if(!RouteActive(q,i)||DropletBlocksResponse(choice,routeEnemies[i]))applicableCounters&=~(1<<i);
+            else if(lockMonster || id==CardId.Crown)
                 for(int i=0;i<routeEnemies.Count;i++)if(!routeEnemies[i].TrapCounter)applicableCounters&=~(1<<i);
             if(applicableCounters!=0)
             {
@@ -1651,6 +1697,57 @@ namespace WindBot.Game.AI.Decks
         // Summon negation is a different window from negating an activated
         // effect that summons. Only a positively identified, available
         // Judgment is projected here; never infer the identity of a set card.
+        private int RouteOriginalType(int id)
+        {
+            var data=id<0?routeEnemies[-id-1].Card.Data:YGOSharp.OCGWrapper.NamedCard.Get(id);
+            if(data==null)return RouteSpell(id)?(int)CardType.Spell:0;
+            return data.Type&((int)CardType.Monster|(int)CardType.Spell|(int)CardType.Trap);
+        }
+        private bool DropletBlocksResponse(RouteChoice a,RouteEnemy e)
+        {
+            if(a.Id!=CardId.Droplet)return false;
+            if(a.DropletCosts==null)return a.Cost!=0&&(RouteSpell(a.Cost)?e.Card.IsSpell():e.Card.IsMonster());
+            int type=e.TrapCounter?(int)CardType.Trap:e.Monster?(int)CardType.Monster:RouteOriginalType(e.Card.Id);
+            return (a.DropletLockTypes&type)!=0;
+        }
+        private IEnumerable<RouteCost[]> DropletCostGroups(RouteCost[] pool,int start,int count)
+        {
+            if(count==0){yield return new RouteCost[0];yield break;}
+            for(int i=start;i<=pool.Length-count;i++)
+            {
+                if(i>start&&pool[i].Id==pool[i-1].Id&&pool[i].Source==pool[i-1].Source)continue;
+                foreach(var tail in DropletCostGroups(pool,i+1,count-1))
+                    yield return new[]{pool[i]}.Concat(tail).ToArray();
+            }
+        }
+        private IEnumerable<RouteChoice> RouteDropletEdges(RouteState n)
+        {
+            if(!n.Droplet||!RouteEffectAvailable(n,CardId.Droplet))yield break;
+            var targets=Enumerable.Range(0,routeEnemies.Count).Where(i=>RouteActive(n,i)&&
+                routeEnemies[i].Monster&&routeEnemies[i].NegateSpell&&(n.Protected&(1<<i))==0).ToArray();
+            if(targets.Length==0)yield break;
+            var inventory=SpellRoute(n,CardId.Droplet).Success;
+            var pool=new List<RouteCost>();
+            foreach(var pair in inventory.H.OrderBy(x=>x.Key))
+                for(int j=0;j<pair.Value;j++)pool.Add(new RouteCost{Id=pair.Key,Source=CardLocation.Hand});
+            foreach(var pair in inventory.B.OrderBy(x=>x.Key))
+                for(int j=0;j<pair.Value;j++)pool.Add(new RouteCost{Id=pair.Key,Source=CardLocation.SpellZone});
+            foreach(int body in inventory.Bodies.OrderBy(x=>x))
+                pool.Add(new RouteCost{Id=body,Source=CardLocation.MonsterZone});
+            var legal=pool.Where(x=>x.Id!=CardId.Token&&RouteOriginalType(x.Id)!=0&&
+                !RouteRedirect(n,(RouteOriginalType(x.Id)&(int)CardType.Monster)!=0)).ToArray();
+            for(int count=1;count<=Math.Min(targets.Length,legal.Length);count++)
+                foreach(var costs in DropletCostGroups(legal,0,count))
+                    foreach(var set in RouteSubsets(targets,0,count).Where(x=>x.Length==count))
+                    {
+                        if(SearchExpired(RouteExpandMs)&&count>1)yield break;
+                        var a=SpellRoute(n,CardId.Droplet,set[0],costs[0].Id,false,costs);
+                        a.DropletTargets=set;a.Success.Droplet=false;
+                        foreach(var f in a.Failures())f.Droplet=false;
+                        foreach(int i in set){RouteRemove(a.Success,i,true,false);a.Success.HalfAttack|=1<<i;}
+                        yield return a;
+                    }
+        }
         private bool IsPublicSolemn(int i)
         {
             int id;
@@ -2157,18 +2254,8 @@ namespace WindBot.Game.AI.Decks
                         yield return steal;
                     }
                 }
-                if(RouteActive(n,i) && e.NegateSpell && n.Droplet && RouteEffectAvailable(n,CardId.Droplet) && !RouteRedirect(n,false))
-                {
-                    var costs=n.H.Keys.Where(x=>x!=CardId.Droplet && CanSpendRouteCard(n,x) &&
-                        (RouteSpell(x)||!RouteRedirect(n,true))).ToList();
-                    foreach(int cost in costs)
-                    {
-                        var a=SpellRoute(n,CardId.Droplet,i,cost,!RouteSpell(cost));
-                        a.Success.Droplet=false;foreach(var f in a.Failures())f.Droplet=false;
-                        RouteRemove(a.Success,i,true,false);a.Success.HalfAttack|=1<<i;yield return a;
-                    }
-                }
             }
+            foreach(var a in RouteDropletEdges(n))yield return a;
         }
         private static bool RouteQuick(int id)
         {
@@ -2624,7 +2711,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     var source=routeEnemies[j].Card;
                     if(a.Id==CardId.Crown&&a.Type==ExecutorType.Activate&&source.IsMonster())continue;
-                    if(a.Id==CardId.Droplet&&a.Cost!=0&&(RouteSpell(a.Cost)?source.IsSpell():source.IsMonster()))continue;
+                    if(DropletBlocksResponse(a,routeEnemies[j]))continue;
                     var f=a.Success.Copy();f.RemovalSpent|=1<<j;f.PendingEnemyTrigger|=1<<j;f.EnemyRecursion++;
                     a.AddFailure(f);
                 }
@@ -2640,7 +2727,7 @@ namespace WindBot.Game.AI.Decks
                     int bit=1<<i;
                     if(!routeEnemies[i].QuickReplacement||!RouteActive(before,i)||RouteTyphonStops(before,i)||(before.RemovalSpent&bit)!=0)continue;
                     // Droplet sending a monster as cost prevents monster chaining.
-                    if(a.Id==CardId.Droplet&&a.Cost!=0&&!RouteSpell(a.Cost))continue;
+                    if(DropletBlocksResponse(a,routeEnemies[i]))continue;
                     var f=a.Success.Copy();f.RemovalSpent|=bit;f.PendingEnemyTrigger|=bit;
                     a.AddFailure(f);
                 }
@@ -2649,7 +2736,7 @@ namespace WindBot.Game.AI.Decks
             {
                 int bit=1<<i;var enemy=routeEnemies[i];
                 if(!enemy.QuickRemoval||!RouteActive(before,i)||RouteTyphonStops(before,i)||(before.RemovalSpent&bit)!=0)continue;
-                if(!RouteActive(a.Success,i)&&!before.Bodies.Any())continue;
+                if(!RouteActive(a.Success,i)&&(!before.Bodies.Any()||DropletBlocksResponse(a,enemy)))continue;
                 foreach(int body in a.Success.Bodies.Where(x=>x>0).Distinct().ToList())
                 {
                     // The exact operation may be unknown: retain a conservative
@@ -3203,7 +3290,9 @@ namespace WindBot.Game.AI.Decks
             return a.Type+":"+a.Id+":"+a.Source+":"+a.Search+":"+a.FromGrave+":"+a.Next+":"+a.Mode+
                 ":"+a.TakeControl+":"+a.LockMonster+":"+a.SplitSources+":"+a.Cost+":"+body(a.Fuel)+":"+a.SelfDestroy+":"+target(a.Target)+
                 ":"+string.Join(",",(a.Materials??new int[0]).Select(body).OrderBy(x=>x))+
-                ":"+string.Join(",",a.Recycle??new int[0])+":"+string.Join(",",(a.Bounce??new int[0]).Select(target).OrderBy(x=>x));
+                ":"+string.Join(",",a.Recycle??new int[0])+":"+string.Join(",",(a.Bounce??new int[0]).Select(target).OrderBy(x=>x))+
+                ":"+string.Join(",",(a.DropletCosts??new RouteCost[0]).Select(x=>body(x.Id)+"@"+x.Source).OrderBy(x=>x))+
+                ":"+string.Join(",",(a.DropletTargets??new int[0]).Select(target).OrderBy(x=>x));
         }
         private WinWitness CaptureWinWitness(BfsNode node,RouteObjective goal,ref int remaining)
         {
@@ -6815,6 +6904,13 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.ToGrave)
                 {
+                    if(plannedDropletCosts!=null)
+                    {
+                        var costs=plannedDropletCosts;plannedDropletCosts=null;
+                        if(costs.Count>=min&&costs.Count<=max&&costs.All(cards.Contains))
+                        {dropletCount=costs.Count;return Pick(cards,costs,min,max,costs.Count);}
+                        Audit("PLAN_MISMATCH Droplet costs");InvalidateRoute();retainedWin.Clear();plannedDropletTargets=null;
+                    }
                     if(plannedReactionCost!=null&&cards.Contains(plannedReactionCost)&&min<=1&&max>=1)
                     {
                         var cost=plannedReactionCost;plannedReactionCost=null;dropletCount=1;
@@ -6830,8 +6926,17 @@ namespace WindBot.Game.AI.Decks
                     return Pick(cards, ordered, min, max, dropletCount);
                 }
                 if (hint == HintMsg.OperateCard || hint == HintMsg.Disable)
+                {
+                    if(plannedDropletTargets!=null)
+                    {
+                        var targets=plannedDropletTargets;plannedDropletTargets=null;
+                        if(targets.Count>=min&&targets.Count<=max&&targets.All(cards.Contains))
+                            return Pick(cards,targets,min,max,targets.Count);
+                        Audit("PLAN_MISMATCH Droplet targets");InvalidateRoute();retainedWin.Clear();
+                    }
                     return Pick(cards, cards.OrderByDescending(c=>CompatibleRemoval(c,RemovalMethod.Negate,false,false))
                         .ThenByDescending(c=>c==pendingDropletTarget).ThenByDescending(MustAddressThreat).ThenByDescending(Power), min, max, Math.Max(min, dropletCount));
+                }
             }
             if (id == CardId.WidowAnchor && pendingAnchor != null && cards.Contains(pendingAnchor) &&
                 (hint == HintMsg.Disable || hint == HintMsg.Faceup))
