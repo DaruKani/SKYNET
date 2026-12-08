@@ -330,8 +330,152 @@ internal static class SkyStrikerRecoveryChecks
             return !((System.Collections.IEnumerable)Call(f.Bot,"ChainKnowledge",new ChainInfo(c,1,95072744*16+1))).Cast<object>().Any();
         });
     }
+    private static object NewRouteChoice(int id, ExecutorType type)
+    {
+        var c=Activator.CreateInstance(typeof(SkyStriker2026Executor).GetNestedType("RouteChoice",Flags),true);
+        Put(c,"Id",id);Put(c,"Type",type);return c;
+    }
+    private static void RunV49ReasonChecks()
+    {
+        Check("V49 Yosenju: planned Pot set is not activation",
+            "Arena 708929759 D1 T6; ranked SpellSet Pot rejected by activation handler","True",()=>{
+            var f=new Fixture(6,0);var pot=f.Add(35261759,0,CardLocation.Hand);
+            f.Bot.SetCard(ExecutorType.SpellSet,pot,-1);
+            var a=NewRouteChoice(35261759,ExecutorType.SpellSet);
+            bool invoked=false;
+            bool result=(bool)Call(f.Bot,"ExecutePlanned",a,new Func<bool>(()=>{invoked=true;return false;}));
+            return result&&!invoked;
+        });
+        Check("V49 generic sets do not call card-specific activation predicates",
+            "Set Engage, ROTA, Vision, Droplet, Crossout and Fallen for valid fuel or interaction","True",()=>{
+            foreach(int id in new[]{63166095,32807846,20508881,24299458,65681983,30271097,98338152})
+            {
+                var f=new Fixture(2,0);var c=f.Add(id,0,CardLocation.Hand);
+                f.Bot.SetCard(ExecutorType.SpellSet,c,-1);
+                if(!(bool)Call(f.Bot,"ExecutePlanned",NewRouteChoice(id,ExecutorType.SpellSet),new Func<bool>(()=>false)))return false;
+            }
+            return true;
+        });
+        Check("V49 Vision is a legal modeled root set without Linkage",
+            "V48 root coverage; Vision was excluded by both generators","True",()=>{
+            var f=new Fixture(1,0);var c=f.Add(20508881,0,CardLocation.Hand);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpellSetableCards.Add(c);
+            var n=Call(f.Bot,"RouteSnapshot");
+            return ((System.Collections.IEnumerable)Call(f.Bot,"RootOnlyEdges",n)).Cast<object>()
+                .Any(a=>(int)Field(a,"Id")==20508881&&(ExecutorType)Field(a,"Type")==ExecutorType.SpellSet);
+        });
+        Check("V49 empty Kagari is not a completed KeepEngine goal",
+            "Arena 708930265 D2 T1; Roze to Kagari without any Sky spell, then end","True",()=>{
+            var f=new Fixture(1,0);
+            f.Add(63288573,0,CardLocation.MonsterZone,5);f.Add(26077387,0,CardLocation.Grave);
+            f.Add(90673288,0,CardLocation.Extra);f.Add(76072561,0,CardLocation.Extra);
+            f.Add(26077387,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");var goal=Call(f.Bot,"RouteValue",n);
+            return !Field(goal,"Objectives").ToString().Contains("KeepEngine");
+        });
+        Check("V49 Kagari recovery is still valuable",
+            "Positive control; do not ban a useful Kagari or Linkage recovery","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.MonsterZone);
+            f.Add(63288573,0,CardLocation.Extra);f.Add(76072561,0,CardLocation.Extra);
+            f.Add(63166095,0,CardLocation.Grave);f.Add(26077387,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==63288573&&(int)Field(x,"Search")==63166095);
+            var q=Field(a,"Success");
+            return (bool)Field(q,"KagariRecovered")&&Map(q,"H").ContainsKey(63166095);
+        });
+        Check("V49 Village blocks all projected spell activations until restriction lifted",
+            "Arena 708929991 D1 T2; c68462976.lua face-up Spellcaster asymmetry","True",()=>{
+            var f=new Fixture(2,0);
+            f.Add(42790071,1,CardLocation.MonsterZone);f.Add(68462976,1,CardLocation.SpellZone,5);
+            f.Add(63166095,0,CardLocation.Hand);f.Add(9726840,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");
+            if(!(bool)Call(f.Bot,"RouteSpellActivationBlocked",n))return false;
+            if((bool)Call(f.Bot,"RouteEffectAvailable",n,63166095))return false;
+            Put(n,"Removed",1);
+            return !(bool)Call(f.Bot,"RouteSpellActivationBlocked",n);
+        });
+        Check("V49 stolen Eater of Millions cannot retain its original self-boost",
+            "Arena 708930205 D1 T8; Anchor negates Eater field effects","True",()=>{
+            var f=new Fixture(2,0);var enemy=f.Add(63845230,1,CardLocation.MonsterZone);
+            Set(enemy,"Attack",2500);f.Add(98338152,0,CardLocation.Hand);
+            foreach(int id in new[]{63166095,9726840,52340444})f.Add(id,0,CardLocation.Grave);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==98338152&&(bool)Field(x,"TakeControl"));
+            return (int)Call(f.Bot,"RouteBorrowedAttack",Field(a,"Success"),-1)==0;
+        });
+        Check("V49 warrior search uses Roze when Raye and Engage already held",
+            "ROTA is a legal search and grave spell while a normal starter is retained","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.Hand);f.Add(63166095,0,CardLocation.Hand);
+            f.Add(32807846,0,CardLocation.Hand);
+            f.Duel.Fields[0].SetInitialDeck(new[]{26077387,37351133,52340444}.Select(NamedCard.Get).ToList());
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>();
+            return edges.Any(x=>(int)Field(x,"Id")==32807846&&(int)Field(x,"Search")==37351133&&
+                (bool)Call(f.Bot,"UsefulEarlyWarriorSearch",n,x));
+        });
+        Check("V49 scarce key reserve outranks expendable duplicate",
+            "Equivalent end state; preserve unique interruption over excess card","True",()=>{
+            var f=new Fixture(2,0);var n=Call(f.Bot,"RouteSnapshot");
+            var a=Call(n,"Copy");var b=Call(n,"Copy");
+            Map(a,"H")[98829635]=1;Map(a,"H")[20508881]=1;Map(b,"H")[20508881]=2;
+            return (bool)Call(f.Bot,"CheaperEndboard",Call(f.Bot,"EndboardResources",a),2,
+                Call(f.Bot,"EndboardResources",b),2);
+        });
+        Check("V49 duplicate resource is spendable; unique Anchor is not",
+            "No arbitrary three-spell threshold over a unique live interaction","True",()=>{
+            var f=new Fixture(2,0);var n=Call(f.Bot,"RouteSnapshot");Map(n,"H")[98338152]=1;
+            if((bool)Call(f.Bot,"CanSpendRouteCard",n,98338152))return false;
+            Map(n,"H")[98338152]=2;
+            return (bool)Call(f.Bot,"CanSpendRouteCard",n,98338152);
+        });
+        Check("V49 Fallen does not invent a reason to destroy Mountain",
+            "Arena 708930274 D1; face-up stat field spell with no opposing monsters","True",()=>{
+            var f=new Fixture(2,0);f.Add(50913601,1,CardLocation.SpellZone,5);
+            f.Add(30271097,0,CardLocation.Hand);f.Add(78397661,0,CardLocation.Extra);
+            var n=Call(f.Bot,"RouteSnapshot");
+            return !((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .Any(a=>(int)Field(a,"Id")==30271097&&(int)Field(a,"Target")>=0);
+        });
+        Check("V49 Camellia can clear occupied MMZ without requiring mill",
+            "User strategy: main purpose is MMZ clearance; mill is optional","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.MonsterZone,0);f.Add(37351133,0,CardLocation.MonsterZone,1);
+            f.Add(63013339,0,CardLocation.Extra);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==63013339&&(ExecutorType)Field(x,"Type")==ExecutorType.SpSummon);
+            return (bool)Call(f.Bot,"RouteOpen",Field(a,"Success"));
+        });
+        Check("V49 Azalea battle destruction clears a defender before a different direct attacker",
+            "c98462037.lua EVENT_BATTLE_START; no damage from destroyed battle target","1500",()=>{
+            var f=new Fixture(2,0);f.Add(98462037,0,CardLocation.MonsterZone,5);
+            f.Add(26077387,0,CardLocation.MonsterZone,0);f.Add(89631139,1,CardLocation.MonsterZone,0);
+            f.Add(70368879,0,CardLocation.Grave);
+            var n=Call(f.Bot,"RouteSnapshot");return Call(f.Bot,"StaticBattleDamage",n);
+        });
+        Check("V49 do not Ash or Crossout an optional Upstart when opponent retains hand",
+            "Arena 708930022 D1 and 708930251 D1; later engine actions mattered","True",()=>{
+            var f=new Fixture(1,1);var up=f.Add(70368879,1,CardLocation.SpellZone,0);
+            f.Add(26077387,1,CardLocation.Hand);f.Chain(up,0);
+            return !(bool)Call(f.Bot,"WorthHandInterruption",up);
+        });
+        Check("V49 Maxx C not blind-fired against empty hand and backrow only",
+            "Arena 708930278 D1 T5; no demonstrated summon source","False",()=>{
+            var f=new Fixture(5,1);f.Duel.Phase=DuelPhase.Draw;
+            var maxx=f.Add(23434538,0,CardLocation.Hand);
+            return f.Handler("MaxxStrategic",maxx);
+        });
+        Check("V49 existing spell placement avoids opposing facedown",
+            "Preserve V48 column logic: avoid known risk when a safe zone exists","True",()=>{
+            var f=new Fixture(2,0);var set=f.Add(10045474,1,CardLocation.SpellZone,4);
+            Set(set,"Position",(int)CardPosition.FaceDownDefense);
+            return f.Bot.OnSelectPlace(63166095,0,CardLocation.SpellZone,3)==2;
+        });
+    }
     private static void RunV39()
     {
+        RunV49ReasonChecks();
         RunArenaPriorityKnowledge();
         Check("Arena KB Eternal Soul actually grants protection through runtime KB reader",
             "Arena 221 unknown observations; hash-matched Lua e3 grants immunity only to Dark Magician","True",()=>{
