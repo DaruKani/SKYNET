@@ -41,6 +41,21 @@ internal static class SkyStrikerRecoveryChecks
             Bot = new SkyStriker2026Executor(AI, Duel);
             AI.Executor = Bot;
         }
+        public void BindBundledScript(int id)
+        {
+            // Offline fixtures have no MDPro4 installation. Verify against the
+            // repository Lua bytes, not an unverified packaged KB snapshot.
+            string name = "c" + id + ".lua";
+            for (var d = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory); d != null; d = d.Parent)
+            {
+                string source = Path.Combine(d.FullName, "DeckWorkshop", "Data", "standard", "scripts", name);
+                if (!File.Exists(source)) continue;
+                ((Dictionary<string,string>)Field(Bot,"scriptSources"))[name] = source;
+                ((System.Collections.IDictionary)Field(Bot,"luaProfiles")).Remove(id);
+                return;
+            }
+            throw new FileNotFoundException("Bundled Lua fixture missing: " + name);
+        }
         public ClientCard Add(int id, int player, CardLocation location, int zone = 0)
         {
             var c = new ClientCard(id, location, zone, (int)CardPosition.FaceUpAttack);
@@ -167,6 +182,7 @@ internal static class SkyStrikerRecoveryChecks
         Check("Arena KB Eternal Soul actually grants protection through runtime KB reader",
             "Arena 221 unknown observations; hash-matched Lua e3 grants immunity only to Dark Magician","True",()=>{
             var f=new Fixture(2,0);
+            f.BindBundledScript(48680970);
             var soul=f.Add(48680970,1,CardLocation.SpellZone,0);
             var dm=f.Add(46986414,1,CardLocation.MonsterZone,0);
             var other=f.Add(89631139,1,CardLocation.MonsterZone,1);
@@ -177,7 +193,7 @@ internal static class SkyStrikerRecoveryChecks
         });
         Check("Arena KB Schism is possible quick Fusion and persistent source",
             "Arena 179 unknown observations; Lua allows Fusion and non-target send during Main Phase","True",()=>{
-            var f=new Fixture(2,0);var schism=f.Add(21011044,1,CardLocation.SpellZone,0);
+            var f=new Fixture(2,0);f.BindBundledScript(21011044);var schism=f.Add(21011044,1,CardLocation.SpellZone,0);
             return (bool)Field(Call(f.Bot,"Profile",21011044),"ScriptMatched")&&
                 (bool)Call(f.Bot,"PublicQuickFusion",schism)&&
                 Call(f.Bot,"ReadOpponentEffect",new ChainInfo(schism,1,0)).ToString()=="Persistent";
