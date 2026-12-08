@@ -379,11 +379,11 @@ internal static class SkyStrikerRecoveryChecks
         });
         Check("V49 Zeke unique Anchor fuel is marked protected; excess duplicate is not",
             "Boost only when its payoff justifies losing a unique interaction","True",()=>{
-            var f=new Fixture(2,0);f.Add(25072579,0,CardLocation.MonsterZone,5);
+            var f=new Fixture(2,0);f.Add(75147529,0,CardLocation.MonsterZone,5);
             f.Add(98338152,0,CardLocation.SpellZone);
             var n=Call(f.Bot,"RouteSnapshot");
             Func<object,object> boost=state=>((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",state)).Cast<object>()
-                .First(a=>(int)Field(a,"Id")==25072579&&(int)Field(a,"Fuel")==98338152);
+                .First(a=>(int)Field(a,"Id")==75147529&&(int)Field(a,"Fuel")==98338152);
             if(!(bool)Field(Field(boost(n),"Success"),"SpentProtectedFuel"))return false;
             Map(n,"H")[98338152]=1;
             return !(bool)Field(Field(boost(n),"Success"),"SpentProtectedFuel");
