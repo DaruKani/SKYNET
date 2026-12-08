@@ -637,7 +637,7 @@ namespace WindBot.Game.AI.Decks
                 var materials=ResolvePlannedMaterials(a.Materials);
                 if(materials==null||materials.Count==0)return false;
                 plannedLinkMaterials=materials;
-                if(a.Id==CardId.Zeke)plannedZekeTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
+                if(a.Id==CardId.Zeke){plannedZekeTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;plannedZekeTrigger=true;}
                 if(a.Id==CardId.Azalea)
                 {
                     plannedAzaleaTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
@@ -1120,7 +1120,7 @@ namespace WindBot.Game.AI.Decks
                     e.BounceSpell=CompatibleRemoval(c,RemovalMethod.Bounce,false,false);
                     e.NegateSpell = Threat(c) && CompatibleRemoval(c,RemovalMethod.Negate,false,false);
                     e.Anchor = CanAnchor(c);
-                    e.Control = CompatibleRemoval(c,RemovalMethod.Control,false,true);
+                    e.Control = CompatibleRemoval(c,RemovalMethod.Control,false,false);
                     e.RedirectAll = !c.IsDisabled() && (LuaRedirect(c,false)||c.IsCode(48626373,58481572,30241314));
                     e.RedirectMonster = !c.IsDisabled() && (LuaRedirect(c,true)||c.IsCode(81674782) || OceanusRedirect(c));
                 }
@@ -2314,7 +2314,7 @@ namespace WindBot.Game.AI.Decks
             int slot=Array.IndexOf(ObjectiveOrder,objective);
             var edge=node.Witness[slot];
             if(edge==null)return (node.GuideGoals&objective)!=0&&node.Distance[slot]>0?
-                "[Game8 witness] "+node.GuidePath:"["+objective+" achieved]";
+                "[Game8 witness] "+node.GuidePath:(objective==RouteObjective.Win||objective==RouteObjective.ContestedWin?"["+objective+" projected; battle not resolved]":"["+objective+" achieved in projection]");
             string path=edge.Label+" -> "+ProofPath(edge.Success,objective);
             if(edge.Failures.Count>0)path+=" [alternative outcomes proved: "+edge.Failures.Count+"]";
             return path.Length>640?path.Substring(0,640)+"...":path;
@@ -2839,7 +2839,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> monsterCounterUsed=new HashSet<ClientCard>();
         private bool magiaSpellUsed, magiaMonsterUsed;
         private ClientCard plannedZekeTarget,plannedSplitTarget,plannedAzaleaTarget;
-        private bool plannedAzaleaTrigger;
+        private bool plannedAzaleaTrigger,plannedZekeTrigger;
         private List<ClientCard> plannedLinkMaterials=new List<ClientCard>();
         private List<int> plannedRecycle;
         private ClientCard plannedZekeFuel, plannedControlTarget, plannedEcclesiaTarget;
@@ -2927,7 +2927,7 @@ namespace WindBot.Game.AI.Decks
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
             visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
             observedEnemyHandEffects.Clear();openingReplacementSpent=false;
-            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedAzaleaTrigger=false;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;enemyMaxxActive=false;actualMaxxDraws=0;
+            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedAzaleaTrigger=plannedZekeTrigger=false;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;enemyMaxxActive=false;actualMaxxDraws=0;
             zekeSummonTrigger=false;
             summonedLinks.Clear();
             crownProtected.Clear();
@@ -4718,7 +4718,7 @@ namespace WindBot.Game.AI.Decks
         }
         private sealed class LuaProfile
         {
-            public bool Found, VersionVerified;
+            public bool Found, VersionVerified, ScriptMatched;
             public List<LuaEffect> Effects=new List<LuaEffect>();
         }
         private static string LuaStrip(string text)
@@ -4906,6 +4906,7 @@ namespace WindBot.Game.AI.Decks
             }
             // Extraction is not semantic verification, even if the version matches.
             p.VersionVerified=hash!=null && !machine;
+            p.ScriptMatched=hash!=null;
             for(int index=0;index<k.Effects.Count;index++)
             {
                 var e=k.Effects[index];
@@ -4935,6 +4936,7 @@ namespace WindBot.Game.AI.Decks
                 string raw=ReadScript(source);if(string.IsNullOrEmpty(raw))return p;
                 if(UseKnowledge(id,p,raw))return p;
                 p.VersionVerified=false; // Static extraction is not a semantic review.
+                p.ScriptMatched=true; // exact live text, not a reviewed semantic profile
                 string text=LuaStrip(raw);
                 var effects=new Dictionary<string,LuaEffect>();
                 // Only initial registrations describe standing or available effects.
@@ -5024,6 +5026,35 @@ namespace WindBot.Game.AI.Decks
             if(cond.Length==0)return 1;
             if(cond=="emz")return c.Sequence>=5?1:0;
             if(cond=="mmz")return c.Sequence<5?1:0;
+            // Exact public equip-count predicates, not an inference from tags.
+            var eq=Regex.Match(cond,@"^[\w.]+\s*e\s*\)\s*return\s+e:GetHandler\(\):GetEquipCount\(\)\s*(==|>|>=)\s*(\d+)\s*$");
+            if(eq.Success)
+            {
+                int count=c.EquipCards.Count(t=>t.IsFaceup()&&t.Location==CardLocation.SpellZone);
+                int value=int.Parse(eq.Groups[2].Value);
+                return (eq.Groups[1].Value=="=="?count==value:eq.Groups[1].Value==">"?count>value:count>=value)?1:0;
+            }
+            // Some exact field conditions pass a callback as an argument.
+            // Recover that callback from the matching script instead of
+            // assuming an arbitrary IsExistingMatchingCard is true.
+            var fieldEquip=Regex.Match(cond,@"^[\w.]+\s*e\s*\)\s*return\s+Duel\.IsExistingMatchingCard\(\s*((?:s|c\d+)\.\w+)\s*,\s*e:GetHandlerPlayer\(\)\s*,\s*LOCATION_ONFIELD\s*,\s*0\s*,\s*1\s*,\s*nil\s*\)\s*$");
+            if(fieldEquip.Success)
+            {
+                string source;
+                if(scriptSources.TryGetValue("c"+c.Id+".lua",out source))
+                {
+                    try
+                    {
+                        string body=LuaBody(LuaStrip(ReadScript(source)??""),fieldEquip.Groups[1].Value,new HashSet<string>(),0);
+                        if(Regex.IsMatch(body,@"^\s*c\s*\)\s*return\s+c:GetEquipTarget\(\)\s+or\s+\(c:IsFaceup\(\)\s+and\s+c:IsType\(TYPE_EQUIP\)\)\s*$"))
+                        {
+                            var field=c.Controller==0?Bot:Enemy;
+                            return field.GetSpells().Any(t=>t.IsFaceup()&&(t.EquipTarget!=null||t.HasType(CardType.Equip)))?1:0;
+                        }
+                    }
+                    catch(IOException){}
+                }
+            }
             var m=Regex.Match(cond,@"^[\w.]+\s*e\s*\)\s*return\s+e:GetHandler\(\):GetSequence\(\)\s*(<|>)\s*(\d+)\s*$");
             if(!m.Success)return -1;
             int limit;if(!int.TryParse(m.Groups[2].Value,out limit))return -1;
@@ -5503,10 +5534,55 @@ namespace WindBot.Game.AI.Decks
                 Audit("resolved grant destroy+target card="+AuditCard(c)+" throughTurn="+(Duel.Turn+1));
             }
         }
+        // Interpret a narrow exact subset of initial Lua registrations.
+        // It applies to any matching card in the KB, including field-wide
+        // protection granted by another monster and equipped-card rules.
+        // Unsupported conditions are conservative possible restrictions,
+        // not evidence that a removal will succeed.
+        private bool PublicStandingProtection(ClientCard affected,string code)
+        {
+            if(affected==null||!affected.IsFaceup())return false;
+            var sources=Bot.GetMonsters().Concat(Bot.GetSpells()).Concat(Enemy.GetMonsters()).Concat(Enemy.GetSpells());
+            foreach(var source in sources.Where(c=>c.IsFaceup()&&!c.IsDisabled()&&c.Id>0))
+            {
+                var profile=Profile(source.Id);
+                foreach(var e in profile.Effects.Where(e=>e.Code.Trim()==code&&LuaRange(e,source)))
+                {
+                    var value=e.Value.Trim();
+                    if(value!="1"&&value!="aux.tgoval")continue;
+                    if(value=="aux.tgoval"&&source.Controller==0)continue;
+                    if(LuaCondition(e,source)==0)continue;
+                    string type=e.Type.Trim();
+                    if(type=="EFFECT_TYPE_EQUIP"&&source.EquipTarget==affected)return true;
+                    if((type=="EFFECT_TYPE_SINGLE"||type=="EFFECT_TYPE_SINGLE+EFFECT_TYPE_CONTINUOUS")&&source==affected)return true;
+                    if(type!="EFFECT_TYPE_FIELD")continue;
+                    var range=e.TargetRange.Replace(" ","").Split(',');
+                    if(range.Length!=2)continue;
+                    string zone=range[source.Controller==affected.Controller?0:1];
+                    if(zone!="LOCATION_ONFIELD"&&!(affected.Location==CardLocation.MonsterZone&&zone=="LOCATION_MZONE")&&
+                        !(affected.Location==CardLocation.SpellZone&&zone=="LOCATION_SZONE"))continue;
+                    string target=e.Target.Trim();
+                    if(target==""||target=="aux.TRUE")return true;
+                    var set=Regex.Match(target,@"^aux\.TargetBoolFunction\(\s*Card\.IsSetCard\s*,\s*(0x[0-9a-fA-F]+|\d+)\s*\)$");
+                    if(set.Success)
+                    {
+                        int setcode;
+                        string literal=set.Groups[1].Value;
+                        if(literal.StartsWith("0x",StringComparison.Ordinal))
+                        {if(!int.TryParse(literal.Substring(2),System.Globalization.NumberStyles.HexNumber,null,out setcode))continue;}
+                        else if(!int.TryParse(literal,out setcode))continue;
+                        if(affected.HasSetcode(setcode))return true;
+                    }
+                }
+            }
+            return false;
+        }
         private bool EffectDestructionProtected(ClientCard c)
         {
             if(HasResolvedGrant(c,GrantedRule.Destroy))return true;
-            if(c==null||!c.IsFaceup()||c.IsDisabled())return false;
+            if(c==null||!c.IsFaceup())return false;
+            if(PublicStandingProtection(c,"EFFECT_INDESTRUCTABLE_EFFECT"))return true;
+            if(c.IsDisabled())return false;
             // Exact unconditional SINGLE registrations in the verified KB.
             // Do not confuse a conditional cost/replacement with immunity.
             var p=Profile(c.Id);
@@ -5520,7 +5596,7 @@ namespace WindBot.Game.AI.Decks
             if (c == null || c.Controller != 1 || EffectImmune(c, monsterSource)) return false;
             if (c.Location != CardLocation.MonsterZone && c.Location != CardLocation.SpellZone) return false;
             if (method == RemovalMethod.Destroy && EffectDestructionProtected(c)) return false;
-            if (targets && c.IsFaceup() && (HasResolvedGrant(c,GrantedRule.Target) || c.IsShouldNotBeTarget() ||
+            if (targets && c.IsFaceup() && (HasResolvedGrant(c,GrantedRule.Target) || PublicStandingProtection(c,"EFFECT_CANNOT_BE_EFFECT_TARGET") || c.IsShouldNotBeTarget() ||
                 (monsterSource ? c.IsShouldNotBeMonsterTarget() : c.IsShouldNotBeSpellTrapTarget()))) return false;
             return true;
         }
@@ -5614,6 +5690,12 @@ namespace WindBot.Game.AI.Decks
             if(Desc(CardId.Zeke,1))return false; // ignition is selected by planner, not summon-trigger handler
             if(DefaultCheckWhetherCardIsNegated(Card) || !(Desc(CardId.Zeke,0) || ActivateDescription==-1 && zekeSummonTrigger))return false;
             zekeSummonTrigger=false;
+            if(plannedZekeTrigger)
+            {
+                plannedZekeTrigger=false;
+                return plannedZekeTarget!=null&&Enemy.GetMonsters().Contains(plannedZekeTarget)&&
+                    plannedZekeTarget.IsFaceup()&&CompatibleRemoval(plannedZekeTarget,RemovalMethod.Banish,true,true)&&!AlreadyCovered(plannedZekeTarget);
+            }
             if(plannedZekeTarget!=null && Enemy.GetMonsters().Contains(plannedZekeTarget) &&
                 plannedZekeTarget.IsFaceup() && CompatibleRemoval(plannedZekeTarget,RemovalMethod.Banish,true,true) &&
                 !AlreadyCovered(plannedZekeTarget))return true;
@@ -5632,9 +5714,13 @@ namespace WindBot.Game.AI.Decks
                 return !DefaultCheckWhetherCardIsNegated(Card)&&plannedAzaleaTarget!=null&&
                     CompatibleRemoval(plannedAzaleaTarget,RemovalMethod.Destroy,true,true);
             }
-            return !DefaultCheckWhetherCardIsNegated(Card) && (Desc(CardId.Azalea, 1) ?
-                Enemy.BattlingMonster != null && CompatibleRemoval(Enemy.BattlingMonster, RemovalMethod.Destroy, true, false) :
-                Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => CompatibleRemoval(c, RemovalMethod.Destroy, true, true)));
+            if(DefaultCheckWhetherCardIsNegated(Card))return false;
+            if(Desc(CardId.Azalea,1))
+                return Enemy.BattlingMonster!=null&&CompatibleRemoval(Enemy.BattlingMonster,RemovalMethod.Destroy,true,false);
+            plannedAzaleaTarget=Enemy.GetMonsters().Concat(Enemy.GetSpells())
+                .Where(c=>CompatibleRemoval(c,RemovalMethod.Destroy,true,true))
+                .OrderByDescending(MustAddressThreat).FirstOrDefault();
+            return plannedAzaleaTarget!=null;
         }
         private bool Typhon()
         {
