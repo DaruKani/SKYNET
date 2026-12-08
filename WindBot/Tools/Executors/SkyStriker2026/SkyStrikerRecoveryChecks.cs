@@ -164,6 +164,45 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("V47 generic KB attribute, race and code protection predicates",
+            "Voiceless Barrier protects LIGHT; Witchcrafter Haine protects other Spellcasters; True Light protects Blue-Eyes","True",()=>{
+            var f=new Fixture(2,0);
+            var lo=f.Add(25801745,1,CardLocation.MonsterZone,0);
+            var barrier=f.Add(98477480,1,CardLocation.SpellZone,0);
+            var haine=f.Add(84523092,1,CardLocation.MonsterZone,1);
+            var verre=f.Add(21522601,1,CardLocation.MonsterZone,2);
+            var blue=f.Add(89631139,1,CardLocation.MonsterZone,3);
+            var light=f.Add(62089826,1,CardLocation.SpellZone,1);
+            return (bool)Call(f.Bot,"MatchStandingTarget",lo,barrier,"aux.TargetBoolFunction(Card.IsAttribute,ATTRIBUTE_LIGHT)")&&
+                (bool)Call(f.Bot,"MatchStandingTarget",verre,haine,"c84523092.tgtg e,c) return c~=e:GetHandler() and c:IsRace(RACE_SPELLCASTER)")&&
+                !(bool)Call(f.Bot,"MatchStandingTarget",haine,haine,"c84523092.tgtg e,c) return c~=e:GetHandler() and c:IsRace(RACE_SPELLCASTER)")&&
+                (bool)Call(f.Bot,"MatchStandingTarget",blue,light,"aux.TargetBoolFunction(Card.IsCode,89631139)");
+        });
+        Check("V47 no-description hand counter is identified from activation zone",
+            "Ash's Lua has no SetDescription; activation snapshot identifies its single hand quick effect","True",()=>{
+            var f=new Fixture(2,0);var ash=f.Add(14558127,1,CardLocation.Hand);
+            var x=new ChainInfo(ash,1,0);
+            return Call(f.Bot,"ReadOpponentEffect",x).ToString()=="Counter";
+        });
+        Check("V47 unknown draws are not a known resource improvement",
+            "Draw credit alone cannot certify Replenish","True",()=>{
+            var f=new Fixture(1,0);var n=Endboard(f,OpeningState(f));
+            Put(f.Bot,"routeInitialState",n);var q=Call(n,"Copy");
+            Put(q,"DrawCredit",(int)Field(q,"DrawCredit")+2);
+            return !Field(Call(f.Bot,"RouteValue",q),"Objectives").ToString().Contains("Replenish");
+        });
+        Check("V47 additional defensive interaction preserves completed Game8 control",
+            "Keep Zero and Lemnisgate, normal summon and hand resources; setting Anchor adds actual response access","True",()=>{
+            var f=new Fixture(1,0);var n=Endboard(f,OpeningState(f));
+            Map(n,"H")[98338152]=1;Put(n,"EnemyHand",5);
+            Put(f.Bot,"routeInitialState",n);var hold=Call(f.Bot,"RouteValue",n);
+            Put(f.Bot,"searchHold",hold);
+            var e=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(ExecutorType)Field(x,"Type")==ExecutorType.SpellSet&&(int)Field(x,"Id")==98338152);
+            var after=Call(f.Bot,"RouteValue",Field(e,"Success"));
+            return Field(after,"Objectives").ToString().Contains("PreparedControl")&&
+                Field(after,"Objectives").ToString().Contains("ExpandControl");
+        });
         Check("V47 Arena Mikanko regression: field and equip protection are not legal targeted destruction",
             "Room 562549308 duel 1: Furi grants target protection to all Mikanko cards while an Equip exists","True",()=>{
             var f=new Fixture(2,0);
