@@ -170,16 +170,45 @@ def source_fingerprint(official):
         h.update(len(raw).to_bytes(8,'little'));h.update(raw)
     return h.hexdigest()
 
+def live_sources(root):
+    """Match the WindBot resolver's documented priority; do not assume this is
+    proof of the core's load order when its host uses different settings."""
+    official=root/'Data'/'script.zip'
+    expansion=root/'Expansions'
+    loose=expansion/'script'
+    sources=[official]
+    if expansion.is_dir():
+        sources.extend(sorted((p for p in expansion.iterdir() if p.is_file() and p.suffix.lower()=='.ypk'),
+                              key=lambda p: str(p).lower()))
+    if loose.is_dir():
+        sources.append(loose)
+    return sources
+
+def combined_fingerprint(sources):
+    if len(sources)==1:
+        return source_fingerprint(sources[0])
+    h=hashlib.sha256()
+    for source in sources:
+        h.update(source.name.encode('utf-8')+b'\0')
+        h.update(source_fingerprint(source).encode('ascii')+b'\0')
+    return h.hexdigest()
+
+def load_sources(sources):
+    selected={}; overrides=[]; counts=[]
+    for source_path in sources:
+        count=0
+        for name,raw in official_entries(source_path):
+            m=CARD.search(name)
+            if not m: continue
+            cid=int(m[1]); source=source_path.name+'!'+name
+            if cid in selected:
+                overrides.append(dict(id=cid,previous=selected[cid][1],winner=source,changed=selected[cid][0]!=raw))
+            selected[cid]=(raw,source);count+=1
+        counts.append(dict(source=source_path.name,cardScripts=count))
+    return selected,counts,overrides
+
 def load(official):
-    selected={}; count=0; overrides=[]
-    for name,raw in official_entries(official):
-        m=CARD.search(name)
-        if not m: continue
-        cid=int(m[1]); source=official.name+'!'+name
-        if cid in selected:
-            overrides.append(dict(id=cid,previous=selected[cid][1],winner=source,changed=selected[cid][0]!=raw))
-        selected[cid]=(raw,source);count+=1
-    return selected,[dict(source=official.name,cardScripts=count)],overrides
+    return load_sources([official])
 
 def atomic_json(path, data):
     path.parent.mkdir(parents=True,exist_ok=True)
@@ -193,16 +222,23 @@ def atomic_json(path, data):
         if os.path.exists(tmp): os.unlink(tmp)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path);p.add_argument('--official',type=Path);p.add_argument('--output',type=Path,default=Path(__file__).resolve().with_name('cards.generated.json'));p.add_argument('--force',action='store_true');p.add_argument('--check',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--root',type=Path);p.add_argument('--official',type=Path);p.add_argument('--output',type=Path,default=Path(__file__).resolve().with_name('cards.generated.json'));p.add_argument('--force',action='store_true');p.add_argument('--check',action='store_true');p.add_argument('--live',action='store_true',help='Include sorted expansion YPKs and loose scripts from --root or MDPRO4_ROOT');a=p.parse_args()
     official=a.official or (a.root/'Data'/'script.zip' if a.root else None)
     if not official and os.environ.get('MDPRO4_ROOT'):
         official=Path(os.environ['MDPRO4_ROOT'])/'Data'/'script.zip'
     if not official: p.error('provide --root, --official or MDPRO4_ROOT')
     if not official.exists(): p.error('official script archive/directory missing: '+str(official))
-    fingerprint=source_fingerprint(official)
+    if a.live:
+        if a.official: p.error('--live requires --root or MDPRO4_ROOT rather than --official')
+        root=a.root or Path(os.environ['MDPRO4_ROOT'])
+        sources=live_sources(root)
+    else:
+        sources=[official]
+    fingerprint=combined_fingerprint(sources)
+    scope='live-resolver' if a.live else 'official-only'
     generator=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     stamp=a.output.with_name('build-stamp.json')
-    expected={'archive_sha256':fingerprint,'generator_sha256':generator}
+    expected={'archive_sha256':fingerprint,'generator_sha256':generator,'scope':scope}
     try:
         previous=json.loads(stamp.read_text(encoding='utf-8'))
         current=all(previous.get(k)==v for k,v in expected.items()) and a.output.is_file() and previous.get('output_sha256')==hashlib.sha256(a.output.read_bytes()).hexdigest()
@@ -212,13 +248,13 @@ def main():
         print('KB current');return
     if current and not a.force:
         print('KB current; generation skipped');return
-    selected,counts,overrides=load(official)
+    selected,counts,overrides=load_sources(sources)
     if not selected: p.error('no official c<ID>.lua scripts found')
     cards=[analyze(cid,*selected[cid]) for cid in sorted(selected)]
-    if source_fingerprint(official)!=fingerprint: p.exit(1,'Official scripts changed during generation; rerun.\n')
+    if combined_fingerprint(live_sources(root) if a.live else sources)!=fingerprint: p.exit(1,'Scripts changed during generation; rerun.\n')
     report=dict(sources=counts,uniqueCards=len(cards),overrides=len(overrides),changedOverrides=sum(x['changed'] for x in overrides),cardsWithExtractedEffects=sum(bool(c['effects']) for c in cards),cardsWithoutExtractedEffects=sum(not c['effects'] for c in cards),effectProfiles=sum(len(c['effects']) for c in cards),callbackEffectProfiles=sum(len(c['dynamicEffects']) for c in cards),unresolvedRegistrationSites=sum(len(c['unresolvedRegistrations']) for c in cards),cardsWithHelperReferences=sum(bool(c['helperCalls']) for c in cards),reviewedCards=0,kinds=dict(Counter(k.strip() for c in cards for e in c['effects'] for k in e['kind'].split(','))),overrideDetails=overrides)
     a.output.parent.mkdir(parents=True,exist_ok=True)
-    atomic_json(a.output,dict(schema=1,source={'scope':'official-only','status':'generated hypotheses; not verified semantics','hash_algorithm':'git-blob-sha1','archive_sha256':fingerprint},cards=cards))
+    atomic_json(a.output,dict(schema=1,source={'scope':scope,'status':'generated hypotheses; not verified semantics','hash_algorithm':'git-blob-sha1','archive_sha256':fingerprint},cards=cards))
     atomic_json(a.output.with_name('build-report.json'),report)
     atomic_json(stamp,dict(expected,output_sha256=hashlib.sha256(a.output.read_bytes()).hexdigest()))
     print(json.dumps({k:v for k,v in report.items() if k!='overrideDetails'},indent=2))
