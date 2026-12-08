@@ -999,10 +999,12 @@ namespace WindBot.Game.AI.Decks
             {
                 var x=Duel.CurrentChainInfo[i];
                 if(x.ActivatePlayer!=1||!PendingLink(i)||PendingNegation(x.RelatedCard))continue;
-                if(ChainKnowledge(x).Any(e=>e.Impact.Any(v=>v=="non_target_monster_banish"||v=="non_target_monster_negate_all") ||
+                if(ChainKnowledge(x).Any(e=>e.Impact.Any(v=>v=="non_target_monster_banish"||v=="non_target_monster_negate_all"||v=="non_target_monster_send") ||
                     (e.Kind&(LuaKind.Remove|LuaKind.Negate))!=0 && e.Target.IndexOf("Duel.SelectTarget",StringComparison.Ordinal)<0 &&
                     e.Operation.Contains("LOCATION_MZONE") && (e.Operation.Contains("Duel.Remove")||e.Operation.Contains("Duel.Destroy")||e.Operation.Contains("EFFECT_DISABLE")) &&
                     !e.Operation.Contains("Duel.GetFirstTarget") && !e.Operation.Contains("CHAININFO_TARGET_CARDS")))return true;
+                if(x.ActivateLocation==CardLocation.SpellZone&&PublicQuickFusion(x.RelatedCard)&&
+                    Profile(x.ActivateId).Effects.Any(e=>e.Impact.Contains("non_target_monster_send")))return true;
             }
             return false;
         }
@@ -1035,6 +1037,17 @@ namespace WindBot.Game.AI.Decks
                     Audit("KB effect evidence card="+x.ActivateId+" tags="+string.Join(",",matches.SelectMany(e=>e.Evidence).Distinct()));
             }
             if(profile.Found){
+                // With description 0 the activation and a face-up continuous
+                // effect may be indistinguishable. Use only the shared
+                // persistent-source property, not a made-up exact operation.
+                if(profile.ScriptMatched&&x.ActivateLocation==CardLocation.SpellZone&&
+                    x.RelatedCard!=null&&PersistentSpellTrap(x.RelatedCard)&&
+                    (x.ActivateDescription==0||x.ActivateDescription==-1||x.ActivateDescription==StringId(x.ActivateId,0))&&
+                    profile.Effects.Any(e=>e.Impact.Contains("persistent_rule")&&e.Type.Contains("EFFECT_TYPE_ACTIVATE")))
+                {
+                    Audit("KB persistent-source response card="+x.ActivateId+" exact effect unresolved");
+                    return OpponentEffect.Persistent;
+                }
                 // Some clients report no usable description for a trigger. A
                 // possible wipe is enough to protect resources, not proof it resolves.
                 if(Bot.GetSpells().Count>0 && profile.Effects.Any(e=>e.Impact.Contains("backrow_wipe")))
@@ -1289,8 +1302,15 @@ namespace WindBot.Game.AI.Decks
         {return routeEnemies.Where((e,i)=>RouteActive(n,i)).Any(e=>e.GroupSummonLock)||Bot.GetMonsters().Any(PublicGroupSummonLock);}
         private bool PublicQuickFusion(ClientCard c)
         {
-            if(!Threat(c))return false;
+            if(c==null||c.Controller!=1||!c.IsFaceup()||c.IsDisabled())return false;
             var p=Profile(c.Id);
+            // Arena-reviewed continuous quick Fusion (e.g. Schism). It is
+            // not an invented exact Fusion or a guarantee of legal materials.
+            // A matching script is required for this semantic annotation.
+            if(c.Location==CardLocation.SpellZone&&PersistentSpellTrap(c))
+                return p.ScriptMatched&&(Duel.Phase==DuelPhase.Main1||Duel.Phase==DuelPhase.Main2)&&
+                    p.Effects.Any(e=>e.Impact.Contains("quick_fusion")&&LuaRange(e,c)&&e.Type.Contains("EFFECT_TYPE_QUICK"));
+            if(!Threat(c))return false;
             if(p.Effects.Any(e=>LuaRange(e,c)&&LuaCondition(e,c)!=0&&
                 e.Type.Contains("EFFECT_TYPE_QUICK")&&
                 (e.Operation.Contains("Fusion.Summon")||e.Operation.Contains("FusionSummon")||
