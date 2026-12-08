@@ -592,6 +592,13 @@ namespace WindBot.Game.AI.Decks
                 if(typhonBounceUsed||!Card.HasXyzMaterial()||!CompatibleRemoval(target,RemovalMethod.Bounce,true,false))return false;
                 plannedTyphonTarget=target;return true;
             }
+            if(a.Type==ExecutorType.Activate&&a.Id==CardId.Ecclesia&&a.Target>=0&&a.Target<routeEnemies.Count)
+            {
+                var target=routeEnemies[a.Target].Card;
+                if(ecclesiaUsed||Card.Location!=CardLocation.Grave||!Bot.HasInGraveyard(CardId.Albion)||
+                    !CompatibleRemoval(target,RemovalMethod.Bounce,true,true))return false;
+                plannedEcclesiaTarget=target;return true;
+            }
             if(a.Type==ExecutorType.Activate && a.Id==CardId.Camellia && a.Search!=0)
             {
                 if(!Desc(CardId.Camellia,0)||camelliaMillUsed||DefaultCheckWhetherCardIsNegated(Card))return false;
@@ -859,6 +866,7 @@ namespace WindBot.Game.AI.Decks
             public bool OpeningAvailable, MaxxActive, PublicMaxxSpent, PublicDrollSpent;
             public int SummonEvents, PendingEnemyTrigger;
             public bool SpentProtectedFuel, KagariRecovered;
+            public HashSet<int> ProtectedSpent=new HashSet<int>();
             public bool TyphonLocked, TyphonActive, TyphonUsed;
             public int TyphonOverlay, TyphonOwnMaterial;
             public HashSet<int> DisabledBodies=new HashSet<int>(), FaceDownBodies=new HashSet<int>(), DefenseBodies=new HashSet<int>();
@@ -874,6 +882,7 @@ namespace WindBot.Game.AI.Decks
                 n.G = new Dictionary<int,int>(G); n.E = new Dictionary<int,int>(E);
                 n.B = new Dictionary<int,int>(B); n.L = new Dictionary<int,int>(L);
                 n.Bodies = new List<int>(Bodies);n.BodyBonus=new Dictionary<int,int>(BodyBonus);n.DisabledBodies=new HashSet<int>(DisabledBodies);n.FaceDownBodies=new HashSet<int>(FaceDownBodies);n.DefenseBodies=new HashSet<int>(DefenseBodies);
+                n.ProtectedSpent=new HashSet<int>(ProtectedSpent);
                 return n;
             }
         }
@@ -1256,7 +1265,7 @@ namespace WindBot.Game.AI.Decks
             var n = new RouteState { Normal = !normalUsed&&!typhonSummonLocked, Split = !zeroSpent&&!typhonSummonLocked, Tag = !rayeTagSpent&&!typhonSummonLocked,
                 TyphonLocked=typhonSummonLocked,TyphonUsed=typhonBounceUsed,
                 TyphonActive=typhon!=null&&(typhonXyzSummoned||typhon.HasXyzMaterial()),
-                TyphonOverlay=typhon==null?0:typhon.Overlays.Count,
+                TyphonOverlay=typhon==null?0:typhon.Overlays.Count,KagariRecovered=kagariRecoveryResolved,
                 Fallen = !fallenSpent, Droplet = !routeDropletUsed, Crown = !routeCrownUsed, Lock = linkageLock, Vision = !visionUsed,
                 Desires = !desiresUsed, Spells = Spells, LP = Enemy.LifePoints,
                 CanDraw = DefaultCheckWhetherBotCanDraw(), CanSearch = DefaultCheckWhetherBotCanSearch(),
@@ -1325,9 +1334,16 @@ namespace WindBot.Game.AI.Decks
             RouteToGrave(n,id,false);
             n.Steps++;
         }
+        private static void RouteMarkProtected(RouteState n,int id)
+        {
+            n.ProtectedSpent.Add(id);n.SpentProtectedFuel=true;
+        }
         private static void RouteTake(RouteState n,int id,bool grave)
         {
             Change(grave?n.G:n.D,id,-1); Change(n.H,id,1);
+            // Only a concrete successful search/recovery restores a spent
+            // unique resource. Theoretical searchability is not enough.
+            if(n.ProtectedSpent.Remove(id))n.SpentProtectedFuel=n.ProtectedSpent.Count>0;
             if(grave && RouteSpell(id)) n.Spells=Math.Max(0,n.Spells-1);
             if(!grave)n.DeckRemaining=Math.Max(0,n.DeckRemaining-1);
             if(grave && id==CardId.Raye)n.RayeGY=N(n.G,id)>0;
@@ -1593,7 +1609,7 @@ namespace WindBot.Game.AI.Decks
                 if(routeEnemies[i].SharedCounter||routeEnemies[i].BrandedKing)f.Counters&=~bit;
                 a.AddFailure(f);
             }
-            AddHandCounterFailures(a,paid,true,a.Id==CardId.Zero||a.Id==CardId.Camellia,a.Id==CardId.Zero);
+            AddHandCounterFailures(a,paid,true,a.Id==CardId.Zero||a.Id==CardId.Camellia,a.Id==CardId.Zero||a.Id==CardId.Ecclesia);
         }
         private bool RouteTyphonStops(RouteState n,int i)
         {
@@ -1694,6 +1710,23 @@ namespace WindBot.Game.AI.Decks
         private IEnumerable<RouteChoice> RouteEdges(RouteState n)
         {
             bool open=RouteOpen(n);
+            // c78397661.lua: the GY effect returns Ecclesia and a Level-8
+            // Fusion (Albion in this deck) plus a targeted field card to deck.
+            // All three must resolve; none is an activation cost.
+            if(!n.EcclesiaUsed&&N(n.G,CardId.Ecclesia)>0&&N(n.G,CardId.Albion)>0&&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Ecclesia))
+                for(int i=0;i<routeEnemies.Count;i++)
+                {
+                    var enemy=routeEnemies[i].Card;
+                    if(!RouteLive(n,i)||!CompatibleRemoval(enemy,RemovalMethod.Bounce,true,true))continue;
+                    var paid=n.Copy();paid.EcclesiaUsed=true;paid.Steps++;
+                    var q=paid.Copy();
+                    Change(q.G,CardId.Ecclesia,-1);Change(q.G,CardId.Albion,-1);
+                    Change(q.E,CardId.Ecclesia,1);Change(q.E,CardId.Albion,1);
+                    var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Ecclesia,Source=CardLocation.Grave,
+                        Target=i,Success=q,Label="Ecclesia recycle and bounce"};
+                    RouteRemoveCore(q,i,false,false,Departure.Leave);AddMonsterFailures(a,paid);yield return a;
+                }
             if(n.Bodies.Contains(CardId.Typhon)&&!n.DisabledBodies.Contains(CardId.Typhon)&&
                 !n.TyphonUsed&&n.TyphonOverlay>0&&!DefaultCheckWhetherCardIdIsNegated(CardId.Typhon))
                 for(int i=0;i<routeEnemies.Count;i++)
@@ -1784,12 +1817,12 @@ namespace WindBot.Game.AI.Decks
                     var q=n.Copy();q.ZekeUsed=true;q.ZekeBoost+=1000;q.Steps++;
                     if(N(q.B,fuel)>0)
                     {
-                        if(!CanSpendRouteCard(n,fuel))q.SpentProtectedFuel=true;
+                        if(!CanSpendRouteCard(n,fuel))RouteMarkProtected(q,fuel);
                         Change(q.B,fuel,-1);Change(q.L,fuel,-1);RouteToGrave(q,fuel,false);
                     }
                     else
                     {
-                        if((fuel==CardId.Raye||fuel==CardId.Roze)&&!CanSpendRouteCard(n,fuel))q.SpentProtectedFuel=true;
+                        if((fuel==CardId.Raye||fuel==CardId.Roze)&&!CanSpendRouteCard(n,fuel))RouteMarkProtected(q,fuel);
                         q.Bodies.Remove(fuel);RouteToGrave(q,fuel,true);
                     }
                     var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zeke,Fuel=fuel,Success=q,Label="Zeke boost/send "+fuel};
@@ -1839,7 +1872,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     var a=SpellRoute(n,CardId.Vision); a.Cost=cost;a.Success.Vision=false;
                     foreach(var f in a.Failures())f.Vision=false;
-                    if(!CanSpendRouteCard(n,cost))a.Success.SpentProtectedFuel=true;
+                    if(!CanSpendRouteCard(n,cost))RouteMarkProtected(a.Success,cost);
                      Change(a.Success.H,cost,-1); RouteToGrave(a.Success,cost,false);
                     a.Success.DrawCredit+=2;a.Success.DeckRemaining=Math.Max(0,a.Success.DeckRemaining-2);yield return a;
                 }
@@ -1862,7 +1895,7 @@ namespace WindBot.Game.AI.Decks
                         // Linkage sends as effect, not cost: failure keeps fuel.
                         if(body) {a.Success.Bodies.Clear();a.Success.DisabledBodies.Remove(fuel);a.Success.BodyBonus.Remove(fuel);}
                         else {Change(a.Success.B,fuel,-1); if(N(a.Success.L,fuel)>0)Change(a.Success.L,fuel,-1);}
-                        if(!body&&!CanSpendRouteCard(n,fuel)&&(HasIndependentStarter(n)||fuel==CardId.PotOfDesires&&n.H.Keys.Concat(n.B.Keys).Any(x=>x!=fuel&&x!=CardId.Linkage&&RouteSpell(x))))a.Success.SpentProtectedFuel=true;
+                        if(!body&&!CanSpendRouteCard(n,fuel)&&(HasIndependentStarter(n)||fuel==CardId.PotOfDesires&&n.H.Keys.Concat(n.B.Keys).Any(x=>x!=fuel&&x!=CardId.Linkage&&RouteSpell(x))))RouteMarkProtected(a.Success,fuel);
                          RouteToGrave(a.Success,fuel,body); a.Success.Lock=true;
                         RouteSummon(a.Success,id);
                         if((N(a.Success.G,CardId.Raye)>0||a.Success.Bodies.Contains(CardId.Raye)) &&
@@ -2145,11 +2178,11 @@ namespace WindBot.Game.AI.Decks
             bool usefulEndLink=n.Bodies.Any(id=>!n.DisabledBodies.Contains(id)&&!n.FaceDownBodies.Contains(id)&&
                 (id==CardId.Zero&&RouteZeroReadyNextTurn(n)||
                  id==CardId.Shizuku&&RouteSearches.Any(x=>RouteSkySpell(x)&&N(n.D,x)>0&&N(n.G,x)==0)||
-                 id==CardId.Kagari&&n.G.Keys.Any(RouteSkySpell)&&!RouteSpellActivationBlocked(n)||
+                 id==CardId.Kagari&&n.KagariRecovered||
                  id==CardId.Hayate&&Main1&&Duel.Turn>1&&n.D.Keys.Any(RouteSkySpell)));
             bool futureEngine=usableLink&&(usefulEndLink&&recovery||
                 n.Bodies.Contains(CardId.Kagari)&&!n.DisabledBodies.Contains(CardId.Kagari)&&
-                (n.KagariRecovered||n.G.Keys.Any(RouteSkySpell))&&RouteOpen(n));
+                n.KagariRecovered&&RouteOpen(n));
             if(f.CanSurviveVisible&&preserve&&(routeInitialState==null||CountRecovery(routeInitialState,false)==0||recovery||futureEngine))
             {
                 if(f.RecoveryWithoutBoard>0)goals|=RouteObjective.Recover;
@@ -2391,7 +2424,7 @@ namespace WindBot.Game.AI.Decks
                 RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+RouteMapKey(n.BodyBonus)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
                 n.LemnisgateUsed+":"+n.RozeHandUsed+":"+n.CamelliaMillUsed+":"+n.TalentUsed+":"+n.EcclesiaUsed+":"+n.DeckRemaining+":"+n.EnemyHand+":"+n.EnemyRecursion+":"+n.EnemyMainEffect+":"+n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY+
-                ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.SpentProtectedFuel+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x));
+                ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.SpentProtectedFuel+":"+string.Join(",",n.ProtectedSpent.OrderBy(x=>x))+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x));
         }
         private void AddPublicTimingOutcomes(RouteState before,RouteChoice a)
         {
@@ -3239,7 +3272,7 @@ namespace WindBot.Game.AI.Decks
         private bool enemyMainEffect, talentUsed, camelliaMillUsed, ecclesiaUsed, lemnisgateUsed;
         private ClientCard plannedRozeNegate;
         private bool plannedRozeDecision;
-        private bool zekeBoostUsed, azaleaBattleSpent;
+        private bool zekeBoostUsed, azaleaBattleSpent,kagariRecoveryResolved;
         private bool typhonSummonLocked,typhonXyzSummoned,typhonBounceUsed,typhonPendingExtra;
         private ClientCard plannedTyphonTarget;
         private List<ClientCard> plannedBounce;
@@ -3309,7 +3342,7 @@ namespace WindBot.Game.AI.Decks
             retainedWin.Clear();retainedWinTurn=0;
             foreach(var c in resolvedGrants.Keys.Where(c=>resolvedGrants[c].ThroughTurn<Duel.Turn||!c.IsFaceup()||c.Location!=CardLocation.MonsterZone).ToList())resolvedGrants.Remove(c);
             ResetReaction();
-            zekeBoostUsed=azaleaBattleSpent=typhonSummonLocked=typhonBounceUsed=typhonPendingExtra=false;plannedTyphonTarget=null;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
+            zekeBoostUsed=azaleaBattleSpent=kagariRecoveryResolved=typhonSummonLocked=typhonBounceUsed=typhonPendingExtra=false;plannedTyphonTarget=null;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
             plannedRozeDecision=false;plannedRozeNegate=null;
             plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;plannedControlTarget=plannedEcclesiaTarget=null;
             plannedFallenTarget=null;plannedFallenExtra=0;
@@ -3488,6 +3521,8 @@ namespace WindBot.Game.AI.Decks
                 linkageLock = true;
             if (x != null && x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Shizuku) && !Duel.IsCurrentSolvingChainNegated())
                 shizukuSearchResolved = true;
+            if(x!=null&&x.ActivatePlayer==0&&x.IsActivateCode(CardId.Kagari)&&!Duel.IsCurrentSolvingChainNegated())
+                kagariRecoveryResolved=true;
             // MSG_CHAIN_SOLVED may precede the field's disabled-status refresh.
             // Track the actual resolution selection rather than a predicted target.
             ClientCard crownChoice;
@@ -3510,7 +3545,7 @@ namespace WindBot.Game.AI.Decks
             ResetReaction();
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
             plannedFallenTarget=null;plannedFallenExtra=0;
-            plannedZekeFuel=plannedControlTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;
+            plannedZekeFuel=plannedControlTarget=plannedEcclesiaTarget=plannedTyphonTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;
             for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
             {
                 var x=Duel.CurrentChainInfo[i];var previous=Duel.CurrentChainInfo[i-1];
@@ -4950,7 +4985,9 @@ namespace WindBot.Game.AI.Decks
         {
             if(c==null || Spells<3 || !Open || !CompatibleRemoval(c,RemovalMethod.Control,false,true))return false;
             if(!Own)return true; // returns at this End Phase; denies materials and attacks
-            bool lethal=Main1 && Enemy.GetMonsterCount()==1 && c.Attack+Bot.GetMonsters().Where(m=>m.IsAttack()).Sum(m=>Math.Max(0,m.Attack))>=Enemy.LifePoints;
+            int afterNegate=Math.Min(Math.Max(0,c.Attack),RouteBaseAttack(c.Id));
+            bool lethal=Main1&&c.IsAttack()&&Enemy.GetMonsterCount()==1&&afterNegate+
+                Bot.GetMonsters().Where(m=>m.IsAttack()).Sum(m=>Math.Max(0,m.Attack))>=Enemy.LifePoints;
             if(lethal)return true;
             // On our turn a reaction must not speculate about a later conversion.
             // The main planner alone can prove a continuation after taking control.
@@ -6192,7 +6229,17 @@ namespace WindBot.Game.AI.Decks
             }
             return PlanFallenReaction(target);
         }
-        private bool Ecclesia() { return Main && Quiet && Card.Location == CardLocation.Grave && Enemy.GetFieldCount() > 0; }
+        private bool Ecclesia()
+        {
+            if(!Main||!Quiet||Card.Location!=CardLocation.Grave||ecclesiaUsed||
+                DefaultCheckWhetherCardIsNegated(Card))return false;
+            // Native offer confirms the companion Fusion is legal even if it
+            // is banished (not represented by the main GY projection).
+            plannedEcclesiaTarget=Enemy.GetMonsters().Concat(Enemy.GetSpells()).Where(c=>
+                CompatibleRemoval(c,RemovalMethod.Bounce,true,true)&&MustAddressThreat(c))
+                .OrderByDescending(LiveDisruptor).ThenByDescending(Power).FirstOrDefault();
+            return plannedEcclesiaTarget!=null;
+        }
         private bool Albion() { return Card.Location == CardLocation.Grave && Duel.Phase == DuelPhase.End; }
         private bool Amatsu()
         {
@@ -6690,8 +6737,19 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (hint == HintMsg.SpSummon) return ById(cards, new[] { lemnisgateGraveLink, CardId.Zeke, CardId.Amatsu, CardId.Kagari, CardId.Shizuku }, min, max);
             }
-            if (id == CardId.Ecclesia && hint == HintMsg.ToDeck && cards.All(c => c.Controller == 0))
-                return ById(cards, new[] { CardId.Albion }, min, max);
+            if(id==CardId.Ecclesia&&hint==HintMsg.ToDeck)
+            {
+                if(cards.All(c=>c.Controller==0&&(c.Location==CardLocation.Grave||c.Location==CardLocation.Removed)))
+                    return ById(cards,new[]{CardId.Albion},min,max);
+                if(plannedEcclesiaTarget!=null&&cards.Contains(plannedEcclesiaTarget))
+                {
+                    var target=plannedEcclesiaTarget;plannedEcclesiaTarget=null;
+                    return Pick(cards,new[]{target},min,max);
+                }
+                if(plannedEcclesiaTarget!=null){InvalidateRoute();Audit("PLAN_MISMATCH Ecclesia field target absent");plannedEcclesiaTarget=null;}
+                return Pick(cards,cards.OrderByDescending(c=>CompatibleRemoval(c,RemovalMethod.Bounce,true,true))
+                    .ThenByDescending(MustAddressThreat),min,max);
+            }
             if (hint == HintMsg.Destroy && cards.All(c => c.Controller == 0) &&
                 (id == CardId.Amatsu || Bot.HasInMonstersZone(CardId.Amatsu) && cards.All(IsAceLink)))
                 return Pick(cards, cards.OrderBy(c => c.IsCode(CardId.Amatsu) ? 0 : c.IsCode(CardId.Zero) ? 2 : 1), min, max);
