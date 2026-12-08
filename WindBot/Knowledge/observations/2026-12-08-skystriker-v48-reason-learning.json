@@ -22,7 +22,7 @@
     "unmodeled_root": 49810,
     "win_goal_downgrade_candidate": 8
   },
-  "note": "Observations are public-state evidence, not training labels or verified native replay. Patched means code changed; does not imply CI or native validation. Partial/open remain explicit release blockers. Trio counts include all Main1 turns with the trio, not only initial opening hands.",
+  "note": "Observations are public-state evidence, not training labels or verified native replay. Patched means code changed and offline regression suite passed, not native validation. Partial/open items remain unresolved; Expansion revision work is explicitly out of scope. Trio counts include all Main1 turns with the trio.",
   "observations": [
     {
       "id": "EXEC-01",
@@ -55,7 +55,8 @@
       "lines": [],
       "lesson": "Separate legal-but-pruned, unsupported and wrong source/effect matching. Include Vision sets; coverage counts are not misplay counts.",
       "test": "V49 Vision is a legal modeled root set without Linkage",
-      "status": "partial"
+      "status": "partial",
+      "implementation": "Explicit pruned versus unsupported roots; legal native TY-PHON root and overlay/bounce; Ecclesia GY recycle effect. Other unsupported states remain."
     },
     {
       "id": "MODEL-02",
@@ -93,8 +94,8 @@
         2140
       ],
       "lesson": "Do not downgrade a witnessed win due solely to budget. Preserve legal continuation only when current actual public state agrees.",
-      "test": "",
-      "status": "open"
+      "test": "V49 retained win witness revalidation; changed LP and adverse outcomes",
+      "status": "patched"
     },
     {
       "id": "PLAN-02",
@@ -104,7 +105,8 @@
       "lines": [],
       "lesson": "Depth 3 is an experiment, not a direct replacement; macro-goal must retain long plan. Distinguish no proof from disproved and avoid duplicate state exploration.",
       "test": "",
-      "status": "open"
+      "status": "partial",
+      "implementation": "Retained winning witness is revalidated; depth 10 retained, no unsupported claim of full hierarchical GOAP."
     },
     {
       "id": "RES-01",
@@ -117,7 +119,8 @@
       ],
       "lesson": "Preserve unique live starter and key; duplicate or demonstrably recoverable cards may be spent. Compare marginal benefit rather than spell count.",
       "test": "V49 scarce key reserve outranks expendable duplicate; V49 duplicate resource is spendable; unique Anchor is not",
-      "status": "partial"
+      "status": "partial",
+      "implementation": "Specific protected-card debt tracked, cleared only by successful modeled recovery."
     },
     {
       "id": "RES-02",
@@ -185,8 +188,9 @@
       "duel": null,
       "lines": [],
       "lesson": "Temporary banish, MMZ conversion and ATK boost are distinct payoffs. Do not spend a key for unnecessary +1000; account for return and departure triggers.",
-      "test": "",
-      "status": "open"
+      "test": "V49 Zeke unique Anchor fuel versus duplicate",
+      "status": "partial",
+      "implementation": "Protect unique fuel; full temporary-banish decision coverage not established."
     },
     {
       "id": "LINK-05",
@@ -199,7 +203,8 @@
       ],
       "lesson": "Primary job is removing unwanted MMZ monsters; early mill is optional with concrete payoff. Do not classify skipped mill as automatic error.",
       "test": "V49 Camellia can clear occupied MMZ without requiring mill",
-      "status": "partial"
+      "status": "partial",
+      "implementation": "Optional mill requires concrete recovery or threshold benefit; existing MMZ clearance test retained."
     },
     {
       "id": "LINK-06",
@@ -209,7 +214,8 @@
       "lines": [],
       "lesson": "Optional on-summon targeted destroy; self-send if successful with <=3 spells. Independent once-per-turn battle-start non-target destroy costs one GY spell. No battle damage on destroyed target.",
       "test": "V49 Azalea battle destruction clears a defender before a different direct attacker",
-      "status": "partial"
+      "status": "partial",
+      "implementation": "Battle target selection and once-per-turn battle destruction modeled and regression tested."
     },
     {
       "id": "REM-01",
@@ -299,8 +305,8 @@
         2881
       ],
       "lesson": "Crown on an unrelated monster cannot stop Ash from hand. Match response to exact hostile effect and preserve other resources.",
-      "test": "",
-      "status": "open"
+      "test": "V49 Crown cannot negate Ash from hand by selecting unrelated monster",
+      "status": "patched"
     },
     {
       "id": "INT-05",
@@ -320,7 +326,8 @@
       "lines": [],
       "lesson": "Keep known column avoidance and prefer safe columns to unknown sets; activation from already-set negated column must be filtered too.",
       "test": "V49 existing spell placement avoids opposing facedown",
-      "status": "preserve"
+      "status": "patched",
+      "implementation": "Already-set spell in known negated Imperm column filtered."
     },
     {
       "id": "KB-01",
@@ -329,8 +336,8 @@
       "duel": null,
       "lines": [],
       "lesson": "Bind semantic annotations to actual loaded Lua hash and mark unknown; a packaged script match isn't proof of the MDPro4 expansion revision.",
-      "test": "existing KB audit; requires live expansion",
-      "status": "open"
+      "test": "Official packaged KB audit only; expansion revision validation explicitly excluded by user.",
+      "status": "out-of-scope"
     },
     {
       "id": "QA-01",
@@ -340,7 +347,20 @@
       "lines": [],
       "lesson": "Classify win/loss misplays independently of win rate. Reconstruct observed states without unseen cards; require actual engine validation before release.",
       "test": "audit_reason_learning.py; native fixture runner",
-      "status": "open"
+      "status": "partial",
+      "implementation": "348 offline regression executions passed; native duel verification unavailable in current environment."
     }
-  ]
+  ],
+  "scope": {
+    "official_kb": true,
+    "expansion_revision_work": "excluded by user; not a release gate",
+    "search_depth": 10
+  },
+  "verification": {
+    "executor_and_tests_commit": "b868373e3ba56c86d1bbee2206b65650c9f64487",
+    "workflow_run": 48105565438,
+    "offline": "pass Debug and Release",
+    "offline_pass_records": 348,
+    "native_duels": 0
+  }
 }
