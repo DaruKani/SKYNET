@@ -376,7 +376,8 @@ internal static class SkyStrikerRecoveryChecks
         Check("V49 Kagari recovery is still valuable",
             "Positive control; do not ban a useful Kagari or Linkage recovery","True",()=>{
             var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.MonsterZone);
-            f.Add(63288573,0,CardLocation.Extra);f.Add(76072561,0,CardLocation.Extra);
+            var kagari=f.Add(63288573,0,CardLocation.Extra);f.Add(76072561,0,CardLocation.Extra);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpecialSummonableCards.Add(kagari);
             f.Add(63166095,0,CardLocation.Grave);f.Add(26077387,0,CardLocation.Hand);
             var n=Call(f.Bot,"RouteSnapshot");
             var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
@@ -441,7 +442,8 @@ internal static class SkyStrikerRecoveryChecks
         Check("V49 Camellia can clear occupied MMZ without requiring mill",
             "User strategy: main purpose is MMZ clearance; mill is optional","True",()=>{
             var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.MonsterZone,0);f.Add(37351133,0,CardLocation.MonsterZone,1);
-            f.Add(63013339,0,CardLocation.Extra);
+            var camellia=f.Add(63013339,0,CardLocation.Extra);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpecialSummonableCards.Add(camellia);
             var n=Call(f.Bot,"RouteSnapshot");
             var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
                 .First(x=>(int)Field(x,"Id")==63013339&&(ExecutorType)Field(x,"Type")==ExecutorType.SpSummon);
