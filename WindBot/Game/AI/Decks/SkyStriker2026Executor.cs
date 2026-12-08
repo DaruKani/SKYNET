@@ -1646,8 +1646,18 @@ namespace WindBot.Game.AI.Decks
                     Change(q.E,CardId.Typhon,-1);q.Bodies.Add(CardId.Typhon);
                     q.TyphonLocked=q.TyphonActive=true;q.TyphonOverlay=1;q.TyphonOwnMaterial=c.Id;
                     q.Normal=q.Split=q.Tag=false;q.Steps++;RouteSpecialSummon(q);
-                    yield return new RouteChoice{Type=ExecutorType.SpSummon,Id=CardId.Typhon,
+                    var a=new RouteChoice{Type=ExecutorType.SpSummon,Id=CardId.Typhon,
                         Materials=new[]{c.Id},Success=q,Label="native offered alternate Typhon"};
+                    for(int i=0;i<routeEnemies.Count;i++)
+                    {
+                        if(!RouteActive(n,i)||!SpecialSummonNegator(routeEnemies[i].Card)&&!routeEnemies[i].TrapCounter)continue;
+                        var failure=q.Copy();failure.Bodies.Remove(CardId.Typhon);
+                        failure.TyphonActive=failure.TyphonLocked=false;failure.Normal=n.Normal;
+                        failure.Tag=n.Tag;failure.Split=n.Split;failure.TyphonOverlay=failure.TyphonOwnMaterial=0;
+                        failure.PendingEnemyTrigger|=1<<i;failure.Counters&=~(1<<i);failure.MonsterCounters&=~(1<<i);
+                        a.AddFailure(failure);
+                    }
+                    yield return a;
                 }
             }
             if(n.B.Values.Sum()<5)
@@ -3230,7 +3240,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard plannedRozeNegate;
         private bool plannedRozeDecision;
         private bool zekeBoostUsed, azaleaBattleSpent;
-        private bool typhonSummonLocked,typhonXyzSummoned,typhonBounceUsed;
+        private bool typhonSummonLocked,typhonXyzSummoned,typhonBounceUsed,typhonPendingExtra;
         private ClientCard plannedTyphonTarget;
         private List<ClientCard> plannedBounce;
         private bool? plannedZeroSearch, plannedKagariSearch;
@@ -3299,7 +3309,7 @@ namespace WindBot.Game.AI.Decks
             retainedWin.Clear();retainedWinTurn=0;
             foreach(var c in resolvedGrants.Keys.Where(c=>resolvedGrants[c].ThroughTurn<Duel.Turn||!c.IsFaceup()||c.Location!=CardLocation.MonsterZone).ToList())resolvedGrants.Remove(c);
             ResetReaction();
-            zekeBoostUsed=azaleaBattleSpent=typhonSummonLocked=typhonBounceUsed=false;plannedTyphonTarget=null;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
+            zekeBoostUsed=azaleaBattleSpent=typhonSummonLocked=typhonBounceUsed=typhonPendingExtra=false;plannedTyphonTarget=null;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
             plannedRozeDecision=false;plannedRozeNegate=null;
             plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;plannedControlTarget=plannedEcclesiaTarget=null;
             plannedFallenTarget=null;plannedFallenExtra=0;
@@ -3333,6 +3343,17 @@ namespace WindBot.Game.AI.Decks
             stealAnchor = false;
         }
 
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            if(typhonPendingExtra&&Duel.SummoningCards.Any(c=>c!=null&&c.Controller==0&&c.IsCode(CardId.Typhon)))
+            {
+                // Mark restriction only on native successful summon, not a
+                // move that can still be negated. Our deck uses alternate Xyz.
+                typhonPendingExtra=false;typhonXyzSummoned=true;typhonSummonLocked=true;
+            }
+            InvalidateRoute();
+        }
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
@@ -3341,9 +3362,10 @@ namespace WindBot.Game.AI.Decks
             if(card.IsCode(CardId.Typhon))
             {
                 if(currentControler==0&&currentLocation==(int)CardLocation.MonsterZone&&previousLocation==(int)CardLocation.Extra)
-                {typhonXyzSummoned=true;typhonSummonLocked=true;}
+                {typhonPendingExtra=true;}
                 else if(previousControler==0&&previousLocation==(int)CardLocation.MonsterZone&&
-                    (currentControler!=0||currentLocation!=(int)CardLocation.MonsterZone))typhonXyzSummoned=false;
+                    (currentControler!=0||currentLocation!=(int)CardLocation.MonsterZone))
+                {typhonXyzSummoned=false;typhonPendingExtra=false;}
             }
             if(previousLocation==(int)CardLocation.MonsterZone&&(currentLocation!=(int)CardLocation.MonsterZone||previousControler!=currentControler||!card.IsFaceup()))resolvedGrants.Remove(card);
             if(card.IsCode(CardId.Zeke) && currentControler==0 && currentLocation==(int)CardLocation.MonsterZone && previousLocation==(int)CardLocation.Extra)zekeSummonTrigger=true;
