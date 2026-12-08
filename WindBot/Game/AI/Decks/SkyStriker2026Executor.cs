@@ -44,7 +44,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> borrowedMonsters = new HashSet<ClientCard>();
         private ClientCard pendingCrown, pendingDropletTarget, pendingAnchor;
         private int pendingCrossoutLink;
-        private bool rayeReviveSpent, fallenSpent, normalUsed, rozeHandSpent;
+        private bool rayeReviveSpent, fallenSpent, normalUsed, rozeHandSpent,rozeGraveSpent;
         private int plannedDropletCount;
         private bool probedSetThisTurn;
         private int probeLifePoints, observedSetDefense;
@@ -53,7 +53,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v50-dev (native summon, effect counter, zone and inventory model)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v51-dev (split source, conditional trigger and action model)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -484,7 +484,8 @@ namespace WindBot.Game.AI.Decks
             if(c==null || a.Id!=c.Id || a.Type!=type || a.Source!=0&&c.Location!=a.Source)return false;
             if(type!=ExecutorType.Activate)return true;
             if(c.Location==CardLocation.SpellZone&&infiniteImpermanenceNegatedColumns.Contains(c.Sequence))return false;
-            if(a.Id==CardId.Raye)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,0);
+            if(a.Id==CardId.Raye)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,0)||c.Location==CardLocation.Grave&&description==StringId(a.Id,1);
+            if(a.Id==CardId.Roze)return c.Location==CardLocation.Hand&&description==StringId(a.Id,0)||c.Location==CardLocation.Grave&&description==StringId(a.Id,1);
             if(a.Id==CardId.Zero)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,1);
             if(a.Id==CardId.Zeke||a.Id==CardId.Ecclesia||a.Id==CardId.Typhon)return description==StringId(a.Id,1);
             if(a.Id==CardId.Camellia)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,0);
@@ -658,7 +659,7 @@ namespace WindBot.Game.AI.Decks
                 if(!Desc(CardId.Zero,1)||!CanSplit||DefaultCheckWhetherCardIsNegated(Card))return false;
                 plannedSplitTarget=a.Target>=0&&a.Target<routeEnemies.Count?routeEnemies[a.Target].Card:null;
                 if(plannedSplitTarget!=null&&!ZeroDestroyTarget(plannedSplitTarget))return false;
-                plannedSplitDecision=true;plannedSplitSelf=a.SelfDestroy;return true;
+                plannedSplitDecision=true;plannedSplitSelf=a.SelfDestroy;plannedSplitSources=a.SplitSources;return true;
             }
             if(a.Type==ExecutorType.Activate && a.Id==CardId.Raye && a.Next!=0)
             {
@@ -873,6 +874,7 @@ namespace WindBot.Game.AI.Decks
             public int TyphonOverlay, TyphonOwnMaterial;
             public HashSet<int> DisabledBodies=new HashSet<int>(), FaceDownBodies=new HashSet<int>(), DefenseBodies=new HashSet<int>();
             public bool ZekeUsed, RozeHandUsed, CamelliaMillUsed, TalentUsed, EcclesiaUsed, LemnisgateUsed;
+            public bool RayeReviveUsed,RozeGraveUsed,PendingRayeRevive,PendingRozeHand,PendingRozeGrave;
             public int DeckRemaining, EnemyHand, EnemyRecursion;
             public bool EnemyMainEffect, LingeringSearchLock;
             public string Path="";
@@ -896,6 +898,7 @@ namespace WindBot.Game.AI.Decks
             public CardLocation Source;
             public bool FromGrave, LockMonster, TakeControl;
             public int[] Recycle, Bounce, Materials;
+            public int SplitSources=-1;
             public RouteGoal Outcome,SuccessOutcome,FailureOutcome;
             public RouteObjective SelectedObjective;
             public int ProofActions, ProofDraws;
@@ -1293,7 +1296,7 @@ namespace WindBot.Game.AI.Decks
                 Desires = !desiresUsed, Spells = Spells, LP = Enemy.LifePoints,
                 CanDraw = DefaultCheckWhetherBotCanDraw(), CanSearch = DefaultCheckWhetherBotCanSearch(),
                 RayeGY = Bot.HasInGraveyard(CardId.Raye), ZekeUsed=zekeBoostUsed,
-                RozeHandUsed=rozeHandSpent,CamelliaMillUsed=camelliaMillUsed,TalentUsed=talentUsed,EcclesiaUsed=ecclesiaUsed,LemnisgateUsed=lemnisgateUsed,
+                RozeHandUsed=rozeHandSpent,RayeReviveUsed=rayeReviveSpent,RozeGraveUsed=rozeGraveSpent,CamelliaMillUsed=camelliaMillUsed,TalentUsed=talentUsed,EcclesiaUsed=ecclesiaUsed,LemnisgateUsed=lemnisgateUsed,
                 DeckRemaining=Bot.Deck.Count,EnemyHand=Enemy.Hand.Count,EnemyMainEffect=enemyMainEffect,
                 EnemyRecursion=Enemy.Graveyard.Count(c=>PublicRecursion(c)),
                 OpeningAvailable=Enemy.Graveyard.Any(PublicDestructionReplacement),MaxxActive=enemyMaxxActive,EnemyDraws=actualMaxxDraws,
@@ -1378,7 +1381,12 @@ namespace WindBot.Game.AI.Decks
         {
             if(suppress) n.Muted |= 1<<i; else
             {
-                if(RouteLive(n,i))RecordDeparture(n,i,departure);
+                if(RouteLive(n,i))
+                {
+                    RecordDeparture(n,i,departure);
+                    if((departure&Departure.Leave)!=0&&routeEnemies[i].Monster&&routeEnemies[i].Card.Sequence>=5&&
+                        N(n.G,CardId.Roze)>0&&!n.RozeGraveUsed)n.PendingRozeGrave=true;
+                }
                 n.Removed |= 1<<i;
             }
             if(protect) n.Protected |= 1<<i;
@@ -1518,6 +1526,7 @@ namespace WindBot.Game.AI.Decks
             Change(n.E,id,-1);
             n.Mask |= 1<<Array.IndexOf(RouteLinks,id);
             n.Bodies.Add(id);
+            RouteRozeSummonWindow(n,id);
             RouteSpecialSummon(n);
         }
         // Match the checked-in Lua Link procedures, including attributes and
@@ -1679,7 +1688,7 @@ namespace WindBot.Game.AI.Decks
                 if(routeEnemies[i].SharedCounter||routeEnemies[i].BrandedKing)f.Counters&=~bit;
                 a.AddFailure(f);
             }
-            if(a.Type==ExecutorType.Activate&&(a.Id==CardId.Raye||a.Id==CardId.Zero))
+            if(a.Type==ExecutorType.Activate&&(a.Id==CardId.Raye||a.Id==CardId.Zero||a.Id==CardId.Roze))
                 AddSpecialSummonEffectFailures(a,paid);
             AddHandCounterFailures(a,paid,true,a.Id==CardId.Zero||a.Id==CardId.Camellia,a.Id==CardId.Zero||a.Id==CardId.Ecclesia);
         }
@@ -1785,7 +1794,56 @@ namespace WindBot.Game.AI.Decks
                 yield return new RouteChoice{Type=ExecutorType.Repos,Id=c.Id,Success=q,Label="position "+c.Id};
             }
         }
+        private void RouteRozeSummonWindow(RouteState n,int id)
+        {
+            if(id!=CardId.Roze&&id!=CardId.Token&&RouteSkyBody(id)&&N(n.H,CardId.Roze)>0&&!n.RozeHandUsed)
+                n.PendingRozeHand=true;
+        }
+        private IEnumerable<RouteChoice> RouteTriggerEdges(RouteState n)
+        {
+            if(n.TyphonLocked||n.Bodies.Count(id=>RouteMainBody(n,id))>=5)yield break;
+            foreach(int mode in new[]{1,2,3})
+            {
+                int id=mode==1?CardId.Raye:CardId.Roze;
+                bool grave=mode!=2;
+                if(mode==1&&(!n.PendingRayeRevive||n.RayeReviveUsed)||
+                    mode==2&&(!n.PendingRozeHand||n.RozeHandUsed)||
+                    mode==3&&(!n.PendingRozeGrave||n.RozeGraveUsed))continue;
+                if(N(grave?n.G:n.H,id)==0||DefaultCheckWhetherCardIdIsNegated(id))continue;
+                var paid=n.Copy();paid.PendingRayeRevive=paid.PendingRozeHand=paid.PendingRozeGrave=false;
+                if(mode==1)paid.RayeReviveUsed=true;
+                if(mode==2)paid.RozeHandUsed=true;
+                if(mode==3)paid.RozeGraveUsed=true;
+                paid.Steps++;
+                var q=paid.Copy();Change(grave?q.G:q.H,id,-1);q.Bodies.Add(id);
+                if(id==CardId.Raye){q.RayeGY=N(q.G,id)>0;RouteRozeSummonWindow(q,id);}
+                RouteSpecialSummon(q);
+                var targets=new[]{-1}.Concat(mode==3?Enumerable.Range(0,routeEnemies.Count)
+                    .Where(i=>RouteActive(q,i)&&routeEnemies[i].Monster&&routeEnemies[i].NegateSpell):Enumerable.Empty<int>());
+                foreach(int target in targets)
+                {
+                    var a=new RouteChoice{Type=ExecutorType.Activate,Id=id,Source=grave?CardLocation.Grave:CardLocation.Hand,
+                        Target=target,Mode=mode,Success=q.Copy(),Label="conditional pilot trigger "+mode};
+                    if(target>=0)RouteRemove(a.Success,target,true,false);
+                    AddMonsterFailures(a,paid);
+                    if(grave)AddHandCounterFailures(a,paid,true,false,true);
+                    yield return a;
+                }
+            }
+        }
         private IEnumerable<RouteChoice> RouteEdges(RouteState n)
+        {
+            foreach(var a in RouteTriggerEdges(n))yield return a;
+            // Optional triggers belong to the preceding event, not a later
+            // unrelated action. Declining them expires the old window.
+            var quiet=n;
+            if(n.PendingRayeRevive||n.PendingRozeHand||n.PendingRozeGrave)
+            {
+                quiet=n.Copy();quiet.PendingRayeRevive=quiet.PendingRozeHand=quiet.PendingRozeGrave=false;
+            }
+            foreach(var a in RouteEdgesCore(quiet))yield return a;
+        }
+        private IEnumerable<RouteChoice> RouteEdgesCore(RouteState n)
         {
             bool open=RouteOpen(n);
             // c78397661.lua: the GY effect returns Ecclesia and a Level-8
@@ -1869,7 +1927,7 @@ namespace WindBot.Game.AI.Decks
                     AddHandCounterFailures(a,a.Success,false,false,true);
                     foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.Fallen=false;
                     Change(a.Success.G,id,-1);a.Success.Bodies.Add(id);a.Success.RayeGY=N(a.Success.G,CardId.Raye)>0;
-                    RouteSpecialSummon(a.Success);yield return a;
+                    RouteRozeSummonWindow(a.Success,id);RouteSpecialSummon(a.Success);yield return a;
                 }
             if(!n.LemnisgateUsed && RouteEffectAvailable(n,CardId.Lemnisgate))
             {
@@ -1924,7 +1982,7 @@ namespace WindBot.Game.AI.Decks
                 foreach(int id in new[]{CardId.Raye,CardId.Roze}) if(N(n.H,id)>0)
                 {
                     var paid=n.Copy();paid.Normal=false;Change(paid.H,id,-1);paid.Steps++;
-                    var q=paid.Copy();q.Bodies.Add(id);
+                    var q=paid.Copy();q.Bodies.Add(id);RouteRozeSummonWindow(q,id);
                     var a=new RouteChoice{Type=ExecutorType.Summon,Id=id,Success=q,Label="normal "+id};
                     AddNativeSummonFailures(a,paid,false);yield return a;
                 }
@@ -2003,36 +2061,42 @@ namespace WindBot.Game.AI.Decks
                     AddMonsterFailures(a,paid);
                     foreach(var branch in RouteAfterSummon(a,id))yield return branch;
                 }
-            if(n.Split && !RouteGroupSummonBlocked(n) && n.Bodies.Contains(CardId.Zero) && !n.DisabledBodies.Contains(CardId.Zero)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Zero) && n.Bodies.Count<=2 &&
+            if(n.Split && !RouteGroupSummonBlocked(n) && n.Bodies.Contains(CardId.Zero) && !n.DisabledBodies.Contains(CardId.Zero)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Zero) &&
+                n.Bodies.Count(id=>id!=CardId.Zero&&RouteMainBody(n,id))<=3 &&
                 N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0 && N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0)
             {
-                var q=n.Copy();q.Split=false;q.Bodies.Remove(CardId.Zero);RouteToGrave(q,CardId.Zero,true);q.Steps++;
-                foreach(int id in new[]{CardId.Raye,CardId.Roze})
+                var paid=n.Copy();paid.Split=false;paid.Bodies.Remove(CardId.Zero);RouteToGrave(paid,CardId.Zero,true);paid.Steps++;
+                // Preserve grave-first enumeration for existing guide witnesses,
+                // but evaluate all four distinct legal Deck/GY source pairs.
+                foreach(int sources in new[]{3,1,2,0})
                 {
-                    bool fromGrave=N(q.G,id)>0;
-                    Change(fromGrave?q.G:q.D,id,-1);if(!fromGrave)q.DeckRemaining=Math.Max(0,q.DeckRemaining-1);q.Bodies.Add(id);
-                    if(id==CardId.Raye)q.RayeGY=N(q.G,id)>0;
-                }
-                RouteSpecialSummon(q);
-                var noDestroy=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Success=q.Copy(),Label="split without destruction"};
-                var splitPaid=n.Copy();splitPaid.Split=false;splitPaid.Bodies.Remove(CardId.Zero);RouteToGrave(splitPaid,CardId.Zero,true);splitPaid.Steps++;
-                AddMonsterFailures(noDestroy,splitPaid);yield return noDestroy;
-                for(int i=0;i<routeEnemies.Count;i++)
-                    if(RouteLive(q,i) && (q.Protected&(1<<i))==0 && routeEnemies[i].DestroyNonTarget)
+                    if(N((sources&1)!=0?paid.G:paid.D,CardId.Raye)==0||
+                        N((sources&2)!=0?paid.G:paid.D,CardId.Roze)==0)continue;
+                    var q=paid.Copy();
+                    foreach(int id in new[]{CardId.Raye,CardId.Roze})
                     {
-                        var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Target=i,Success=q.Copy(),Label="split"};
-                        RouteDestroy(a,i);
-                        var paid=n.Copy();paid.Split=false;paid.Bodies.Remove(CardId.Zero);RouteToGrave(paid,CardId.Zero,true);paid.Steps++;
+                        bool fromGrave=(sources&(id==CardId.Raye?1:2))!=0;
+                        Change(fromGrave?q.G:q.D,id,-1);
+                        if(!fromGrave)q.DeckRemaining=Math.Max(0,q.DeckRemaining-1);
+                        q.Bodies.Add(id);if(id==CardId.Raye)q.RayeGY=N(q.G,id)>0;
+                    }
+                    RouteRozeSummonWindow(q,CardId.Raye);RouteSpecialSummon(q);
+                    var noDestroy=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,Success=q.Copy(),Label="split without destruction"};
+                    AddMonsterFailures(noDestroy,paid);yield return noDestroy;
+                    for(int i=0;i<routeEnemies.Count;i++)
+                        if(RouteLive(q,i)&&(q.Protected&(1<<i))==0&&routeEnemies[i].DestroyNonTarget)
+                        {
+                            var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,Target=i,Success=q.Copy(),Label="split"};
+                            RouteDestroy(a,i);AddMonsterFailures(a,paid);yield return a;
+                        }
+                    foreach(int sacrifice in q.Bodies.Where(id=>id>0).Distinct().Concat(q.B.Keys).Distinct())
+                    {
+                        var result=q.Copy();
+                        if(result.Bodies.Contains(sacrifice)){result.Bodies.Remove(sacrifice);RouteToGrave(result,sacrifice,true);}
+                        else{Change(result.B,sacrifice,-1);Change(result.L,sacrifice,-1);RouteToGrave(result,sacrifice,false);}
+                        var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,SelfDestroy=sacrifice,Success=result,Label="split destroy own "+sacrifice};
                         AddMonsterFailures(a,paid);yield return a;
                     }
-                foreach(int sacrifice in q.Bodies.Where(id=>id>0).Distinct().Concat(q.B.Keys).Distinct())
-                {
-                    var result=q.Copy();
-                    if(result.Bodies.Contains(sacrifice)){result.Bodies.Remove(sacrifice);RouteToGrave(result,sacrifice,true);}
-                    else{Change(result.B,sacrifice,-1);Change(result.L,sacrifice,-1);RouteToGrave(result,sacrifice,false);}
-                    var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,SelfDestroy=sacrifice,Success=result,Label="split destroy own "+sacrifice};
-                    var paid=n.Copy();paid.Split=false;paid.Bodies.Remove(CardId.Zero);RouteToGrave(paid,CardId.Zero,true);paid.Steps++;
-                    AddMonsterFailures(a,paid);yield return a;
                 }
             }
             foreach(int id in RouteLinks)
@@ -2510,7 +2574,7 @@ namespace WindBot.Game.AI.Decks
         {
             return RouteMapKey(n.H)+"|"+RouteMapKey(n.D)+"|"+RouteMapKey(n.G)+"|"+RouteMapKey(n.E)+"|"+
                 RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+RouteMapKey(n.BodyBonus)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
-                n.LemnisgateUsed+":"+n.RozeHandUsed+":"+n.CamelliaMillUsed+":"+n.TalentUsed+":"+n.EcclesiaUsed+":"+n.DeckRemaining+":"+n.EnemyHand+":"+n.EnemyRecursion+":"+n.EnemyMainEffect+":"+n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
+                n.LemnisgateUsed+":"+n.RozeHandUsed+":"+n.RayeReviveUsed+":"+n.RozeGraveUsed+":"+n.PendingRayeRevive+":"+n.PendingRozeHand+":"+n.PendingRozeGrave+":"+n.CamelliaMillUsed+":"+n.TalentUsed+":"+n.EcclesiaUsed+":"+n.DeckRemaining+":"+n.EnemyHand+":"+n.EnemyRecursion+":"+n.EnemyMainEffect+":"+n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY+
                 ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.SpentProtectedFuel+":"+string.Join(",",n.ProtectedSpent.OrderBy(x=>x))+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x))+":"+string.Join(",",n.MainZoneOverrides.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value));
         }
@@ -2591,6 +2655,7 @@ namespace WindBot.Game.AI.Decks
                     // The exact operation may be unknown: retain a conservative
                     // banish-like outcome and a grave outcome, not a free revival.
                     var f=a.Success.Copy();f.RemovalSpent|=bit;f.Bodies.Remove(body);
+                    if(RouteLinks.Contains(body)&&N(f.G,CardId.Raye)>0&&!f.RayeReviveUsed)f.PendingRayeRevive=true;
                     RouteForgetBody(f,body);
                     a.AddFailure(f);
                     if(!RouteRedirect(f,true)&&body!=CardId.Token)
@@ -3136,7 +3201,7 @@ namespace WindBot.Game.AI.Decks
             Func<int,string> target=i=>i>=0&&i<routeEnemies.Count?
                 routeEnemies[i].Card.Id+":"+routeEnemies[i].Card.Sequence+":"+routeEnemies[i].Card.Location:"-";
             return a.Type+":"+a.Id+":"+a.Source+":"+a.Search+":"+a.FromGrave+":"+a.Next+":"+a.Mode+
-                ":"+a.TakeControl+":"+a.LockMonster+":"+a.Cost+":"+body(a.Fuel)+":"+a.SelfDestroy+":"+target(a.Target)+
+                ":"+a.TakeControl+":"+a.LockMonster+":"+a.SplitSources+":"+a.Cost+":"+body(a.Fuel)+":"+a.SelfDestroy+":"+target(a.Target)+
                 ":"+string.Join(",",(a.Materials??new int[0]).Select(body).OrderBy(x=>x))+
                 ":"+string.Join(",",a.Recycle??new int[0])+":"+string.Join(",",(a.Bounce??new int[0]).Select(target).OrderBy(x=>x));
         }
@@ -3366,7 +3431,7 @@ namespace WindBot.Game.AI.Decks
         private List<ClientCard> plannedBounce;
         private bool? plannedZeroSearch, plannedKagariSearch;
         private bool plannedSplitDecision;
-        private int plannedSplitSelf;
+        private int plannedSplitSelf,plannedSplitSources=-1;
         private bool enemyMaxxActive;
         private int actualMaxxDraws;
         private bool zekeSummonTrigger;
@@ -3441,7 +3506,7 @@ namespace WindBot.Game.AI.Decks
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
             visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
             observedEnemyHandEffects.Clear();openingReplacementSpent=false;
-            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedAzaleaTrigger=plannedZekeTrigger=false;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;enemyMaxxActive=false;actualMaxxDraws=0;
+            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedAzaleaTrigger=plannedZekeTrigger=false;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;plannedSplitSources=-1;enemyMaxxActive=false;actualMaxxDraws=0;
             zekeSummonTrigger=false;
             summonedLinks.Clear();
             crownProtected.Clear();
@@ -3450,7 +3515,7 @@ namespace WindBot.Game.AI.Decks
             setThisTurn.Clear();
             pendingCrown = pendingDropletTarget = pendingAnchor = null;
             pendingCrossoutLink = 0;
-            rayeReviveSpent = fallenSpent = normalUsed = rozeHandSpent = false;
+            rayeReviveSpent = fallenSpent = normalUsed = rozeHandSpent = rozeGraveSpent = false;
             spellNegateUsed.Clear();
             monsterCounterUsed.Clear(); magiaSpellUsed=magiaMonsterUsed=false;
             plannedDropletCount = 0;
@@ -3586,6 +3651,7 @@ namespace WindBot.Game.AI.Decks
             if (card.IsCode(CardId.Crown)) routeCrownUsed=true;
             if (card.IsCode(CardId.Droplet)) routeDropletUsed=true;
             if (card.IsCode(CardId.Roze) && Duel.LastChainLocation == CardLocation.Hand) rozeHandSpent = true;
+            if (card.IsCode(CardId.Roze) && Duel.LastChainLocation == CardLocation.Grave) rozeGraveSpent = true;
             if (card.IsCode(CardId.Zero)) { zeroSpent = true; zeroJustSummoned = false; }
             if (card.IsCode(CardId.Fallen)) fallenSpent = true;
             if (card.IsCode(CardId.Raye))
@@ -3633,7 +3699,7 @@ namespace WindBot.Game.AI.Decks
             ResetReaction();
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
             plannedFallenTarget=null;plannedFallenExtra=0;
-            plannedZekeFuel=plannedControlTarget=plannedEcclesiaTarget=plannedTyphonTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;
+            plannedZekeFuel=plannedControlTarget=plannedEcclesiaTarget=plannedTyphonTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;plannedSplitSources=-1;
             for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
             {
                 var x=Duel.CurrentChainInfo[i];var previous=Duel.CurrentChainInfo[i-1];
@@ -4789,7 +4855,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool RozeCore()
         {
-            if (DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if (DefaultCheckWhetherCardIsNegated(Card)||Card.Location==CardLocation.Grave&&rozeGraveSpent||Card.Location==CardLocation.Hand&&rozeHandSpent) return false;
             if (Main && Quiet && (Card.Location==CardLocation.Grave||Card.Location==CardLocation.Hand))
             {
                 var n=RouteSnapshot();
@@ -6685,8 +6751,14 @@ namespace WindBot.Game.AI.Decks
                 (c.Location == CardLocation.Deck || c.Location == CardLocation.Grave)))
             {
                 List<ClientCard> pair = new List<ClientCard>();
-                ClientCard r = cards.FirstOrDefault(c => c.IsCode(CardId.Raye) && c.Location == CardLocation.Grave) ?? cards.FirstOrDefault(c => c.IsCode(CardId.Raye));
-                ClientCard z = cards.FirstOrDefault(c => c.IsCode(CardId.Roze) && c.Location == CardLocation.Grave) ?? cards.FirstOrDefault(c => c.IsCode(CardId.Roze));
+                var rSource=plannedSplitSources<0||(plannedSplitSources&1)!=0?CardLocation.Grave:CardLocation.Deck;
+                var zSource=plannedSplitSources<0||(plannedSplitSources&2)!=0?CardLocation.Grave:CardLocation.Deck;
+                ClientCard r = cards.FirstOrDefault(c => c.IsCode(CardId.Raye) && c.Location == rSource);
+                ClientCard z = cards.FirstOrDefault(c => c.IsCode(CardId.Roze) && c.Location == zSource);
+                if(plannedSplitSources>=0&&((r==null&&cards.Any(c=>c.IsCode(CardId.Raye)))||
+                    (z==null&&cards.Any(c=>c.IsCode(CardId.Roze)))))
+                {Audit("PLAN_MISMATCH Zero split source");InvalidateRoute();retainedWin.Clear();}
+                r=r??cards.FirstOrDefault(c=>c.IsCode(CardId.Raye));z=z??cards.FirstOrDefault(c=>c.IsCode(CardId.Roze));
                 if (r != null) pair.Add(r);
                 if (z != null) pair.Add(z);
                 return Pick(cards, pair, min, max, Math.Min(max, 2));
