@@ -350,8 +350,115 @@ internal static class SkyStrikerRecoveryChecks
         ((Dictionary<ClientCard,int>)Field(f.Bot,"knownEnemySets"))[trap]=41420027;
         return trap;
     }
+    private static void RunV51ActionModelChecks()
+    {
+        Check("V51 Zero enumerates all four Deck/GY pilot source pairs",
+            "Both pilots present in Deck and GY; preserve chosen sources and inventory","True",()=>{
+            var f=new Fixture(2,0);f.Add(76072561,0,CardLocation.MonsterZone,5);
+            f.Add(26077387,0,CardLocation.Grave);f.Add(37351133,0,CardLocation.Grave);
+            var n=Call(f.Bot,"RouteSnapshot");Map(n,"D")[26077387]=1;Map(n,"D")[37351133]=1;Put(n,"DeckRemaining",10);
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .Where(a=>(int)Field(a,"Id")==76072561&&(int)Field(a,"SelfDestroy")==0&&(int)Field(a,"Target")==-1).ToList();
+            return edges.Count==4&&edges.Select(a=>(int)Field(a,"SplitSources")).Distinct().Count()==4&&
+                edges.All(a=>{
+                    int sources=(int)Field(a,"SplitSources");var q=Field(a,"Success");
+                    return Map(q,"G").ContainsKey(26077387)==((sources&1)==0)&&
+                        Map(q,"G").ContainsKey(37351133)==((sources&2)==0)&&
+                        Map(q,"D").ContainsKey(26077387)==((sources&1)!=0)&&
+                        Map(q,"D").ContainsKey(37351133)==((sources&2)!=0)&&
+                        (int)Field(q,"DeckRemaining")==10-((sources&1)==0?1:0)-((sources&2)==0?1:0)&&
+                        (int)Field(q,"SummonEvents")==1;
+                });
+        });
+        Check("V51 Zero selection follows planned Deck/GY pair",
+            "Native select prompt receives exact planned source, not grave-first fallback","True",()=>{
+            var f=new Fixture(2,0);var zero=f.Add(76072561,0,CardLocation.MonsterZone,5);
+            var rg=f.Add(26077387,0,CardLocation.Grave);var zg=f.Add(37351133,0,CardLocation.Grave);
+            var rd=new ClientCard(26077387,CardLocation.Deck,0,(int)CardPosition.FaceDownDefence);
+            var zd=new ClientCard(37351133,CardLocation.Deck,0,(int)CardPosition.FaceDownDefence);
+            Put(f.Bot,"plannedSplitSources",2);f.Chain(zero,1);
+            var picked=(IList<ClientCard>)Call(f.Bot,"SelectCardCore",new List<ClientCard>{rg,zg,rd,zd},2,2,HintMsg.SpSummon,false);
+            return picked.Count==2&&picked.Contains(rd)&&picked.Contains(zg);
+        });
+        Check("V51 Roze hand trigger exists only after qualifying summon",
+            "Normal Raye opens window; declining for another action expires it","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.Hand);f.Add(37351133,0,CardLocation.Hand);
+            f.Add(70368879,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");Put(n,"DeckRemaining",10);
+            Func<object,object[]> edges=s=>((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",s)).Cast<object>().ToArray();
+            if(edges(n).Any(a=>(int)Field(a,"Id")==37351133&&(int)Field(a,"Mode")==2))return false;
+            var normal=edges(n).First(a=>(int)Field(a,"Id")==26077387&&(ExecutorType)Field(a,"Type")==ExecutorType.Summon);
+            var q=Field(normal,"Success");var trigger=edges(q).First(a=>(int)Field(a,"Id")==37351133&&(int)Field(a,"Mode")==2);
+            var summoned=Field(trigger,"Success");
+            var draw=edges(q).First(a=>(int)Field(a,"Id")==70368879);
+            return (bool)Field(summoned,"RozeHandUsed")&&!Map(summoned,"H").ContainsKey(37351133)&&
+                ((List<int>)Field(summoned,"Bodies")).Contains(37351133)&&
+                !edges(Field(draw,"Success")).Any(a=>(int)Field(a,"Id")==37351133&&(int)Field(a,"Mode")==2);
+        });
+        Check("V51 grave Roze only triggers when opposing EMZ monster leaves by our effect",
+            "Roze GY event requires EMZ, not an ordinary MMZ departure or control change","True",()=>{
+            var f=new Fixture(2,0);f.Add(37351133,0,CardLocation.Grave);
+            f.Add(89631139,1,CardLocation.MonsterZone,0);f.Add(84815190,1,CardLocation.MonsterZone,5);
+            var n=Call(f.Bot,"RouteSnapshot");var mm=Call(n,"Copy");var em=Call(n,"Copy");
+            var departure=n.GetType().DeclaringType.GetNestedType("Departure",Flags);
+            var leave=Enum.Parse(departure,"Leave");
+            Call(f.Bot,"RouteRemoveCore",mm,0,false,false,leave);Call(f.Bot,"RouteRemoveCore",em,1,false,false,leave);
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",em)).Cast<object>();
+            return !(bool)Field(mm,"PendingRozeGrave")&&(bool)Field(em,"PendingRozeGrave")&&
+                edges.Any(a=>(int)Field(a,"Id")==37351133&&(int)Field(a,"Mode")==3&&
+                    (bool)Field(Field(a,"Success"),"RozeGraveUsed"));
+        });
+        Check("V51 Raye grave revival is conditional and consumes its own once per turn",
+            "No free GY special; qualifying opponent removal opens one window","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.Grave);
+            var n=Call(f.Bot,"RouteSnapshot");
+            Func<object,object[]> edges=s=>((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",s)).Cast<object>().ToArray();
+            if(edges(n).Any(a=>(int)Field(a,"Id")==26077387&&(int)Field(a,"Mode")==1))return false;
+            Put(n,"PendingRayeRevive",true);
+            var a1=edges(n).First(a=>(int)Field(a,"Id")==26077387&&(int)Field(a,"Mode")==1);
+            var q=Field(a1,"Success");
+            return (bool)Field(q,"RayeReviveUsed")&&!(bool)Field(q,"RayeGY")&&
+                ((List<int>)Field(q,"Bodies")).Contains(26077387)&&!(bool)Field(q,"PendingRayeRevive");
+        });
+        Check("V51 Droplet sends hand and field cards for two exact negates",
+            "Pay both costs even on failure; monster+spell response lock; no fabricated third target","True",()=>{
+            var f=new Fixture(2,0);f.Add(24299458,0,CardLocation.Hand);
+            f.Add(14558127,0,CardLocation.Hand);f.Add(70368879,0,CardLocation.SpellZone);
+            f.Add(84815190,1,CardLocation.MonsterZone,0);f.Add(89631139,1,CardLocation.MonsterZone,1);
+            PublicJudgment(f);
+            var n=Call(f.Bot,"RouteSnapshot");Put(n,"Counters",7);
+            var enemies=(System.Collections.IEnumerable)Field(f.Bot,"routeEnemies");
+            foreach(var e in enemies.Cast<object>().Where(e=>(bool)Field(e,"Monster")))Put(e,"NegateSpell",true);
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .Where(a=>(int)Field(a,"Id")==24299458&&(ExecutorType)Field(a,"Type")==ExecutorType.Activate);
+            var a2=edges.First(a=>((int[])Field(a,"DropletTargets")).Length==2);
+            var q=Field(a2,"Success");var fail=Field(a2,"Failure");
+            return (int)Field(a2,"DropletLockTypes")==((int)CardType.Monster|(int)CardType.Spell)&&
+                (int)Field(q,"Muted")==3&&(int)Field(q,"HalfAttack")==3&&!Map(q,"H").ContainsKey(14558127)&&
+                !Map(q,"B").ContainsKey(70368879)&&Map(q,"G").ContainsKey(14558127)&&Map(q,"G").ContainsKey(70368879)&&
+                fail!=null&&(int)Field(fail,"Muted")==0&&Map(fail,"G").ContainsKey(14558127)&&Map(fail,"G").ContainsKey(70368879);
+        });
+        Check("V51 linked MMZ is legal while EMZ occupied, but unrelated MMZ is not",
+            "Real link arrows plus occupied zones constrain projected native summon","True",()=>{
+            var f=new Fixture(2,0);var link=f.Add(63288573,0,CardLocation.MonsterZone,5);
+            f.Add(26077387,0,CardLocation.MonsterZone,4);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var zones=((System.Collections.IEnumerable)Call(f.Bot,"RouteLinkZones",n,false)).Cast<int>().ToArray();
+            int expected=(int)Call(f.Bot,"RouteOwnLinkedMMZ",n,63288573,5)&15;
+            return zones.All(z=>z<5)&&zones.Aggregate(0,(mask,z)=>mask|(1<<z))==expected&&
+                !((System.Collections.IEnumerable)Call(f.Bot,"RouteLinkZones",n,true)).Cast<int>().Any();
+        });
+        Check("V51 enemy EMZ occupancy excludes mirrored shared zone",
+            "Opponent sequence 5 occupies own sequence 6; cannot use both EMZs","True",()=>{
+            var f=new Fixture(2,0);f.Add(63288573,1,CardLocation.MonsterZone,5);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var zones=((System.Collections.IEnumerable)Call(f.Bot,"RouteLinkZones",n,true)).Cast<int>().ToArray();
+            return zones.SequenceEqual(new[]{5});
+        });
+    }
     private static void RunV50ActionModelChecks()
     {
+        RunV51ActionModelChecks();
         Check("V50 actual MMZ Link does not enable empty-main-zone spells",
             "Returned Camellia or other Link in MMZ, not its default Extra zone","True",()=>{
             var f=new Fixture(2,0);f.Add(63013339,0,CardLocation.MonsterZone,2);
@@ -1439,7 +1546,7 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(98338152,0,CardLocation.Hand);
             var n=Call(f.Bot,"RouteSnapshot");
             if(!(bool)Call(f.Bot,"PublicQuickFusion",cartesia))return false;
-            var action=Call(f.Bot,"SpellRoute",n,98338152,0,0,false);
+            var action=Call(f.Bot,"SpellRoute",n,98338152,0,0,false,null);
             Call(f.Bot,"AddPublicRemovalOutcomes",n,action);
             return ((System.Collections.IEnumerable)Call(action,"Failures")).Cast<object>()
                 .Any(x=>(int)Field(x,"PendingEnemyTrigger")!=0);
@@ -2438,7 +2545,7 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(63166095,0,CardLocation.Hand);
             f.Add(26077387,0,CardLocation.Hand);
             var state=Call(f.Bot,"RouteSnapshot");
-            var edge=Call(f.Bot,"SpellRoute",state,63166095,-1,0,false);
+            var edge=Call(f.Bot,"SpellRoute",state,63166095,-1,0,false,null);
             var failure=edge.GetType().GetField("Failure",Flags).GetValue(edge);
             if(failure==null)return false;
             var hand=(Dictionary<int,int>)failure.GetType().GetField("H",Flags).GetValue(failure);
