@@ -53,7 +53,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v48-dev (Arena KB, linked protection, conditional destruction and fusion responses)");
+            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v49-dev (revalidated goal witnesses, resource and interaction regressions)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -501,6 +501,18 @@ namespace WindBot.Game.AI.Decks
             if(a.Type==ExecutorType.Repos)return main.ReposableCards.Any(c=>MatchesRoot(a,c,a.Type,-1));
             return false;
         }
+        private string RootCoverageReason(ExecutorType type,ClientCard c,int desc)
+        {
+            if(type==ExecutorType.Activate)
+            {
+                if(DefaultCheckWhetherCardIdIsNegated(c.Id))return "negated-card";
+                if(c.Location==CardLocation.SpellZone&&infiniteImpermanenceNegatedColumns.Contains(c.Sequence))return "negated-column";
+                if(c.IsCode(CardId.PotOfDesires)&&routeInitialState!=null&&
+                    (HasIndependentStarter(routeInitialState)||CountRecovery(routeInitialState,true)>0))return "preserve-deck-with-engine";
+                if(c.IsCode(CardId.Camellia)&&c.Location==CardLocation.MonsterZone&&desc==StringId(c.Id,0)&&Spells>=4)return "mill-condition";
+            }
+            return "unsupported";
+        }
         private void AuditRootCoverage(List<RouteChoice> roots)
         {
             var main=Duel.MainPhase;
@@ -508,7 +520,12 @@ namespace WindBot.Game.AI.Decks
             Action<ExecutorType,ClientCard,int> check=(type,c,desc)=>{
                 if(c==null)return;total++;
                 if(!roots.Any(a=>MatchesRoot(a,c,type,desc)))
-                {missing++;Audit("UNMODELED_ROOT "+type+" card="+c.Id+" desc="+desc+" location="+c.Location);}
+                {
+                    missing++;
+                    string reason=RootCoverageReason(type,c,desc);
+                    Audit((reason=="unsupported"?"UNMODELED_ROOT ":"PRUNED_ROOT ")+type+" card="+c.Id+
+                        " desc="+desc+" location="+c.Location+" reason="+reason);
+                }
             };
             for(int i=0;i<main.ActivableCards.Count;i++)check(ExecutorType.Activate,main.ActivableCards[i],main.ActivableDescs[i]);
             foreach(var c in main.SummonableCards)check(ExecutorType.Summon,c,-1);
@@ -540,7 +557,7 @@ namespace WindBot.Game.AI.Decks
                 " objective="+choice.SelectedObjective+" proved="+choice.Outcome.ToString("")+" hold="+routeHoldOutcome.ToString("")+
                 " maxxDraws="+choice.ProofDraws+" attempt="+(choice.AttemptReason??"-")+" guide="+choice.GuideContinuation+" resources="+(choice.ResourceCost==null?"unproved":choice.ResourceCost.ToString())+" path="+choice.BestPath+" response="+choice.FailurePath);
             bool accepted=EvaluateOffer(type,id,()=>ExecutePlanned(choice,handler));
-            if(accepted){pendingSearchRoute=null;plannedZeroSearch=null;plannedKagariSearch=null;
+            if(accepted){RememberWin(choice);pendingSearchRoute=null;plannedZeroSearch=null;plannedKagariSearch=null;
                 if(choice.Next==CardId.Zero || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Zero)plannedZeroSearch=choice.Search!=0;
                 if(choice.Next==CardId.Kagari || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Kagari)plannedKagariSearch=choice.Search!=0;}
             if(accepted && choice.Search!=0)
@@ -695,7 +712,8 @@ namespace WindBot.Game.AI.Decks
             bool accepted=!(type==ExecutorType.Activate&&Card!=null&&DefaultCheckWhetherCardIdIsNegated(Card.Id)) &&
                 !(type==ExecutorType.Activate && Card!=null && (Card.IsSpell()||Card.IsTrap()) &&
                 (Card.Location==CardLocation.Hand||Card.Location==CardLocation.SpellZone) &&
-                DefaultCheckWhetherSpellActivateWillBeNegated(Card)) && handler();
+                (DefaultCheckWhetherSpellActivateWillBeNegated(Card)||
+                 Card.Location==CardLocation.SpellZone&&infiniteImpermanenceNegatedColumns.Contains(Card.Sequence))) && handler();
             string name=handler.Method.Name;
             if(!accepted)
             {
@@ -854,7 +872,8 @@ namespace WindBot.Game.AI.Decks
             public RouteObjective SelectedObjective;
             public int ProofActions, ProofDraws;
             public string AttemptReason;
-            public bool GuideContinuation;
+            public bool GuideContinuation, RetainedWitness;
+            public List<BfsNode> WitnessOutcomes;
             public EndboardCost ResourceCost;
             public string BestPath,FailurePath;
             public RouteState Success, Failure;
@@ -2392,6 +2411,7 @@ namespace WindBot.Game.AI.Decks
         private sealed class BfsAction
         {
             public string Label;
+            public RouteChoice Choice;
             public BfsNode Success;
             public List<BfsNode> Failures=new List<BfsNode>();
         }
@@ -2686,7 +2706,7 @@ namespace WindBot.Game.AI.Decks
                     if(searchBudget.Nodes+added>RouteNodeLimit||searchBudget.Edges+1+uniqueFailures.Count>RouteEdgeLimit||
                         searchBudget.Nodes-startNodes+added>localNodes)
                     {limited=true;break;}
-                    var edge=new BfsAction{Label=RouteLabel(a),Success=BfsGet(a.Success,node.Depth+1,seen,nodes)};
+                    var edge=new BfsAction{Label=RouteLabel(a),Choice=a,Success=BfsGet(a.Success,node.Depth+1,seen,nodes)};
                     foreach(var f in uniqueFailures.Values)edge.Failures.Add(BfsGet(f,node.Depth+1,seen,nodes));
                     node.Actions.Add(edge);searchBudget.Edges+=1+uniqueFailures.Count;
                 }
@@ -2831,7 +2851,7 @@ namespace WindBot.Game.AI.Decks
                         // Azalea can destroy a battle target before calculation.
                         // The spell banish is a cost; do not count battle damage
                         // or assume floating targets disappear without consequences.
-                        if(id==CardId.Azalea&&n.Spells>0&&!n.DisabledBodies.Contains(id)&&
+                        if(id==CardId.Azalea&&!azaleaBattleSpent&&n.Spells>0&&!n.DisabledBodies.Contains(id)&&
                             (actual==null||!actual.IsDisabled())&&c.IsFaceup()&&
                             !e.LeaveTrigger&&e.DestroyNonTarget&&!(n.OpeningAvailable&&e.Fusion))
                             best=Math.Max(best,visit(used|bit,remaining&~(1<<i)));
@@ -2891,6 +2911,104 @@ namespace WindBot.Game.AI.Decks
             var plan=FinishChoose(finish,13);
             return plan.Damage;
         }
+        // Retain only compact winning witnesses; replay against fresh state
+        // and every newly modeled response before using a previous plan.
+        private sealed class WinWitness
+        {
+            public string Action;
+            public RouteObjective Goal;
+            public List<WinWitness> Children=new List<WinWitness>();
+        }
+        private List<WinWitness> retainedWin=new List<WinWitness>();
+        private int retainedWinTurn;
+        private string WitnessActionKey(RouteChoice a)
+        {
+            Func<int,string> body=id=>id>=0?id.ToString():(-id-1<routeEnemies.Count?
+                "enemy:"+routeEnemies[-id-1].Card.Id+":"+routeEnemies[-id-1].Card.Sequence:"invalid");
+            Func<int,string> target=i=>i>=0&&i<routeEnemies.Count?
+                routeEnemies[i].Card.Id+":"+routeEnemies[i].Card.Sequence+":"+routeEnemies[i].Card.Location:"-";
+            return a.Type+":"+a.Id+":"+a.Source+":"+a.Search+":"+a.FromGrave+":"+a.Next+":"+a.Mode+
+                ":"+a.TakeControl+":"+a.LockMonster+":"+a.Cost+":"+body(a.Fuel)+":"+a.SelfDestroy+":"+target(a.Target)+
+                ":"+string.Join(",",(a.Materials??new int[0]).Select(body).OrderBy(x=>x))+
+                ":"+string.Join(",",a.Recycle??new int[0])+":"+string.Join(",",(a.Bounce??new int[0]).Select(target).OrderBy(x=>x));
+        }
+        private WinWitness CaptureWinWitness(BfsNode node,RouteObjective goal,ref int remaining)
+        {
+            if(node==null||remaining<=0||!HasObjective(node.Goal,goal))return null;
+            int slot=Array.IndexOf(ObjectiveOrder,goal);
+            if(slot<0||node.Witness[slot]==null||node.Witness[slot].Choice==null)return null;
+            remaining--;
+            var edge=node.Witness[slot];var w=new WinWitness{Action=WitnessActionKey(edge.Choice),Goal=goal};
+            foreach(var state in new[]{edge.Success}.Concat(edge.Failures))
+            {
+                var next=CaptureWinWitness(state,goal,ref remaining);
+                if(next!=null)w.Children.Add(next);
+            }
+            return w;
+        }
+        private void RememberWin(RouteChoice chosen)
+        {
+            if(chosen.RetainedWitness)
+            {
+                var key=WitnessActionKey(chosen);
+                retainedWin=retainedWin.Where(w=>w.Action==key).SelectMany(w=>w.Children).ToList();
+                return;
+            }
+            retainedWin.Clear();
+            if(chosen.SelectedObjective!=RouteObjective.Win&&chosen.SelectedObjective!=RouteObjective.ContestedWin)return;
+            if(chosen.WitnessOutcomes==null)return;
+            int remaining=96;
+            foreach(var node in chosen.WitnessOutcomes)
+            {
+                var w=CaptureWinWitness(node,chosen.SelectedObjective,ref remaining);
+                if(w!=null)retainedWin.Add(w);
+            }
+            retainedWinTurn=Duel.Turn;
+            Audit("goal witness saved goal="+chosen.SelectedObjective+" next="+retainedWin.Count);
+        }
+        private bool ReproveWinState(RouteState state,RouteObjective goal,List<WinWitness> options,ref int work)
+        {
+            if(work--<=0||SearchExpired(RouteExpandMs))return false;
+            if(HasObjective(JointTerminalGoals(BfsTerminal(state)),goal))return true;
+            if(options.Count==0)return false;
+            foreach(var edge in RouteEdges(state))
+            {
+                if(work<=0||SearchExpired(RouteExpandMs))return false;
+                foreach(var w in options.Where(x=>x.Goal==goal&&x.Action==WitnessActionKey(edge)))
+                {
+                    AddPublicRemovalOutcomes(state,edge);
+                    if(ReproveWinEdge(edge,w,ref work))return true;
+                    break;
+                }
+            }
+            return false;
+        }
+        private bool ReproveWinEdge(RouteChoice edge,WinWitness witness,ref int work)
+        {
+            foreach(var state in new[]{edge.Success}.Concat(edge.Failures()))
+                if(!ReproveWinState(state,witness.Goal,witness.Children,ref work))return false;
+            return true;
+        }
+        private void RestoreWinWitness(RouteState current,List<RouteChoice> roots)
+        {
+            if(retainedWinTurn!=Duel.Turn||!Main1||retainedWin.Count==0){retainedWin.Clear();return;}
+            int work=192;
+            foreach(var root in roots)
+            {
+                if(work<=0||SearchExpired(RouteExpandMs))break;
+                foreach(var w in retainedWin.Where(x=>x.Action==WitnessActionKey(root)).OrderBy(x=>x.Goal==RouteObjective.Win?0:1))
+                {
+                    if(!ReproveWinEdge(root,w,ref work))continue;
+                    root.RetainedWitness=true;
+                    root.SelectedObjective=w.Goal;
+                    root.Outcome=GoalProof(w.Goal);
+                    root.ProofActions=1;
+                    root.BestPath=RouteLabel(root)+" -> [revalidated previous goal witness]";
+                    Audit("goal witness revalidated "+w.Goal+" "+RouteLabel(root));
+                    break;
+                }
+            }
+        }
         private List<RouteChoice> MainRoutes()
         {
             if(!IsIdlePrompt)return new List<RouteChoice>();
@@ -2899,7 +3017,7 @@ namespace WindBot.Game.AI.Decks
             try
             {
                 routePrompt=Duel.MainPhase;routeCache=new List<RouteChoice>();routeHoldOutcome=null;
-                var n=RouteSnapshot();if(n==null){AuditRootCoverage(routeCache);return routeCache;}
+                routeInitialState=null;var n=RouteSnapshot();if(n==null){AuditRootCoverage(routeCache);return routeCache;}
                 // A forecast of a later battle is not an achieved hold state.
                 var baseline=RouteValue(n);
                 routeHoldOutcome=baseline;searchHold=baseline;
@@ -2931,6 +3049,7 @@ namespace WindBot.Game.AI.Decks
                     }
                     rootNodes.Add(new KeyValuePair<RouteChoice,List<BfsNode>>(action,outcomes));
                 }
+                RestoreWinWitness(n,roots);
                 Audit("BFS shared roots="+roots.Count+" outcomeStates="+nodes.Count);
                 foreach(var node in nodes)
                 {
@@ -2947,7 +3066,15 @@ namespace WindBot.Game.AI.Decks
                     action.FailureOutcome=outcomes.Count==1?success.Goal:
                         outcomes.Skip(1).Select(x=>x.Goal).Aggregate(CommonGoals);
                     action.Outcome=common;
-                    action.SelectedObjective=NewObjective(common,baseline);
+                    var fresh=NewObjective(common,baseline);
+                    if(action.RetainedWitness&&fresh!=RouteObjective.Win)
+                    {
+                        action.FailurePath="revalidated all newly modeled outcomes";
+                        continue;
+                    }
+                    action.RetainedWitness=false;
+                    action.SelectedObjective=fresh;
+                    action.WitnessOutcomes=outcomes;
                     var chosen=action.SelectedObjective==RouteObjective.None?FirstObjective(common):action.SelectedObjective;
                     int slot=Array.IndexOf(ObjectiveOrder,chosen);
                     action.ProofActions=slot<0?int.MaxValue:1+outcomes.Max(x=>x.Distance[slot]);
@@ -3021,7 +3148,7 @@ namespace WindBot.Game.AI.Decks
         private bool enemyMainEffect, talentUsed, camelliaMillUsed, ecclesiaUsed, lemnisgateUsed;
         private ClientCard plannedRozeNegate;
         private bool plannedRozeDecision;
-        private bool zekeBoostUsed;
+        private bool zekeBoostUsed, azaleaBattleSpent;
         private List<ClientCard> plannedBounce;
         private bool? plannedZeroSearch, plannedKagariSearch;
         private bool plannedSplitDecision;
@@ -3086,9 +3213,10 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            retainedWin.Clear();retainedWinTurn=0;
             foreach(var c in resolvedGrants.Keys.Where(c=>resolvedGrants[c].ThroughTurn<Duel.Turn||!c.IsFaceup()||c.Location!=CardLocation.MonsterZone).ToList())resolvedGrants.Remove(c);
             ResetReaction();
-            zekeBoostUsed=false;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
+            zekeBoostUsed=azaleaBattleSpent=false;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
             plannedRozeDecision=false;plannedRozeNegate=null;
             plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;plannedControlTarget=plannedEcclesiaTarget=null;
             plannedFallenTarget=null;plannedFallenExtra=0;
@@ -3215,6 +3343,7 @@ namespace WindBot.Game.AI.Decks
             if(player==1){if(Main && card.IsMonster())enemyMainEffect=true;
                 if(Duel.LastChainLocation==CardLocation.Hand)observedEnemyHandEffects.Add(card.Id);return;}
             if(card.IsCode(CardId.Talent))talentUsed=true;
+            if(card.IsCode(CardId.Azalea)&&Duel.Phase>DuelPhase.Main1&&Duel.Phase<DuelPhase.Main2)azaleaBattleSpent=true;
             if(card.IsCode(CardId.Lemnisgate)&&Duel.LastChainLocation!=CardLocation.Grave)lemnisgateUsed=true;
             if(card.IsCode(CardId.Camellia)&&Duel.LastChainLocation==CardLocation.MonsterZone)camelliaMillUsed=true;
             if(card.IsCode(CardId.Ecclesia)&&Duel.LastChainLocation==CardLocation.Grave)ecclesiaUsed=true;
@@ -3429,13 +3558,20 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsters().Where(BattleReady).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
         }
 
+        private bool AzaleaBattleRemoval(ClientCard attacker,ClientCard target)
+        {
+            return attacker!=null&&attacker.IsCode(CardId.Azalea)&&!attacker.IsDisabled()&&
+                !azaleaBattleSpent&&Spells>0&&target!=null&&target.Controller==1&&
+                CompatibleRemoval(target,RemovalMethod.Destroy,true,false)&&
+                (target.IsFacedown()||Power(target)+KnownBattleBoost(target)>=attacker.Attack||BattleProtected(target));
+        }
         private bool ProfitableAttack(ClientCard c)
         {
             if (!BattleReady(c)) return false;
             var defenders = Enemy.GetMonsters();
             if (defenders.Count == 0) return true;
             if (c.IsCode(CardId.Hayate) && !c.IsDisabled()) return true;
-            return defenders.Any(d => SafeBattleRemoval(d,c.Attack)) || CanProbeSetMonster(c);
+            return defenders.Any(d => SafeBattleRemoval(d,c.Attack)||AzaleaBattleRemoval(c,d)) || CanProbeSetMonster(c);
         }
 
         private bool CanExpandExistingAce()
@@ -5986,10 +6122,7 @@ namespace WindBot.Game.AI.Decks
             }
             if(DefaultCheckWhetherCardIsNegated(Card))return false;
             if(Desc(CardId.Azalea,1))
-                return Enemy.BattlingMonster!=null&&Spells>0&&
-                    CompatibleRemoval(Enemy.BattlingMonster,RemovalMethod.Destroy,true,false)&&
-                    (Power(Enemy.BattlingMonster)>=Card.Attack||BattleProtected(Enemy.BattlingMonster)||
-                     !Enemy.BattlingMonster.IsAttack()&&MustAddressThreat(Enemy.BattlingMonster));
+                return AzaleaBattleRemoval(Card,Enemy.BattlingMonster);
             plannedAzaleaTarget=Enemy.GetMonsters().Concat(Enemy.GetSpells())
                 .Where(c=>CompatibleRemoval(c,RemovalMethod.Destroy,true,true))
                 .OrderByDescending(MustAddressThreat).FirstOrDefault();
@@ -6794,6 +6927,9 @@ namespace WindBot.Game.AI.Decks
                     defenders.Any(d=>SafeBattleRemoval(d,c.Attack))));
                 if (clear != null) return clear;
             }
+            var azalea=attackers.FirstOrDefault(c=>defenders.Any(d=>AzaleaBattleRemoval(c,d)));
+            if(azalea!=null&&defenders.Count>0&&!attackers.Any(c=>defenders.Any(d=>SafeBattleRemoval(d,c.Attack))))
+                return azalea;
             if (defenders.Any(c => c.IsFacedown() || BattleProtected(c)))
                 return attackers.OrderByDescending(c => c.IsCode(CardId.Hayate) && c.CanDirectAttack)
                     .ThenByDescending(c => c.Attack).FirstOrDefault();
@@ -6822,7 +6958,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard SelectSafeBattleTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
             if (attacker == null) return null;
-            return defenders.Where(c => SafeBattleRemoval(c, attacker.Attack))
+            return defenders.Where(c => SafeBattleRemoval(c, attacker.Attack)||AzaleaBattleRemoval(attacker,c))
                 .OrderByDescending(c => c.IsAttack() && attacker.Attack - Power(c) >= Enemy.LifePoints)
                 .ThenByDescending(ReturningRule)
                 .ThenByDescending(c => EngineHub(c) || SpellNegator(c))
@@ -6837,7 +6973,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if(plan.Action=="attack"&&attacker.IsCode(CardId.Hayate)&&attacker.CanDirectAttack)return AI.Attack(attacker,null);
                 var chosen=plan.Target>=0?Enemy.GetMonsters().ElementAtOrDefault(plan.Target):null;
-                if(plan.Action=="clear-attack"&&chosen!=null&&defenders.Contains(chosen)&&SafeBattleRemoval(chosen,attacker.Attack))
+                if(plan.Action=="clear-attack"&&chosen!=null&&defenders.Contains(chosen)&&(SafeBattleRemoval(chosen,attacker.Attack)||AzaleaBattleRemoval(attacker,chosen)))
                     return AI.Attack(attacker,chosen);
             }
             ClientCard target = SelectSafeBattleTarget(attacker, defenders);
