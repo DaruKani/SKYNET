@@ -266,13 +266,13 @@ namespace WindBot.Game.AI.Decks
             if (!maid && !low) return false;
             int last = Duel.CurrentChainInfo.Count - 1;
             ChainInfo hostile = Duel.CurrentChainInfo[last];
-            if (hostile.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(last + 1)) return false;
+            if (hostile.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(last + 1) ||
+                ChainForecast().Negated.Contains(last)) return false;
             bool disable = TargetedDisable(hostile.ActivateId);
             // Reviewed removal/control/flip effects with a surviving target dependency.
             bool displacement = hostile.ActivateId == 94192409 || hostile.ActivateId == 14087893 ||
-                hostile.ActivateId == 5318639 || hostile.ActivateId == 29401950 ||
-                hostile.ActivateId == 12444060 || hostile.ActivateId == 55144522 ||
-                hostile.ActivateId == 50078509 || hostile.ActivateId == 84523092;
+                hostile.ActivateId == 84523092 || hostile.ActivateId == 32909498 ||
+                hostile.ActivateId == 29301450 || hostile.ActivateId == 29301451;
             OpponentEffect known = _opponent.Identify(hostile);
             if (!disable && !displacement && (known == null ||
                 (known.Outcome & (OpponentOutcome.Destroy | OpponentOutcome.Control)) == 0)) return false;

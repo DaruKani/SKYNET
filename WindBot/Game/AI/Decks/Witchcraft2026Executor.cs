@@ -59,7 +59,7 @@ namespace WindBot.Game.AI.Decks
 
         private const int WitchcrafterSetcode = 0x128;
         private bool _spellActivity, _normalUsed, _extraLock, _maxx;
-        private int _fuwalos;
+        private int _fuwalos, _givenDraws;
         private bool _awaitingChain;
         private readonly HashSet<string> _used = new HashSet<string>();
         private readonly OpponentAwareness _opponent = new OpponentAwareness();
@@ -119,7 +119,7 @@ namespace WindBot.Game.AI.Decks
             _freshBystreetShields.Clear();
             _bystreetSeenThisTurn = Bot.GetSpells().Any(c => c.IsFaceup() && c.Id == CardId.Bystreet);
             _spellActivity = _normalUsed = _extraLock = _maxx = false;
-            _fuwalos = 0;
+            _fuwalos = _givenDraws = 0;
             _unveilingProtection = false;
             _used.Clear();
             _prompts.Clear();
@@ -147,6 +147,15 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnSpSummoned()
         {
+            // One successful simultaneous group, not one draw per monster. LastLocation
+            // is captured by GameBehavior.OnMove before placing the card on the field.
+            var summoned = Duel.SummoningCards.Where(c => c != null && c.Controller == 0).ToList();
+            if (summoned.Count > 0)
+            {
+                if (_maxx) _givenDraws++;
+                if (summoned.Any(c => c.LastLocation == CardLocation.Deck || c.LastLocation == CardLocation.Extra))
+                    _givenDraws += _fuwalos;
+            }
             SummonOutcomes();
             Invalidate();
             base.OnSpSummoned();
@@ -258,7 +267,7 @@ namespace WindBot.Game.AI.Decks
             WState s = new WState
             {
                 Normal = !_normalUsed, SpellActivity = _spellActivity,
-                ExtraLock = _extraLock, Maxx = _maxx, Fuwalos = _fuwalos,
+                ExtraLock = _extraLock, Maxx = _maxx, Fuwalos = _fuwalos, PriorEnemyDraws = _givenDraws,
                 OpponentTurn = Duel.Player == 1, EnemyChain = Duel.LastChainPlayer == 1,
                 IncomingAttack = Enemy.GetMonsters().Where(c => c.IsFaceup()).Sum(c => Math.Max(0, c.Attack)),
                 LifePoints = Bot.LifePoints,

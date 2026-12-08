@@ -206,6 +206,8 @@ namespace WindBot.Game.AI.Decks
                 WRemovalTarget t = s.EnemyTargets.First(e => e.Key == a.EnemyKey);
                 s.RemovedThreat += t.Value * .5; // bounce preserves their card, unlike destruction
                 s.EnemyTargets.Remove(t);
+                if (!s.EnemyTargets.Any(e => e.Id == t.Id))
+                    s.Restrictions.RemoveAll(r => r.Player == 1 && r.Id == t.Id);
                 s.OpposingResponses &= s.EnemyTargets.Aggregate(OpponentResponse.None, (m, e) => m | e.Responses);
             }
             if (a.Kind == WKind.SeedRedraw)

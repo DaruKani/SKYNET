@@ -17,6 +17,8 @@ namespace WindBot.Game.AI.Decks
         {
             public int Id, Player, Used, SummonLimit;
             public bool Active, SpellHandGrave;
+            public bool MonsterSource = true;
+            public bool NoSpecial, NoMonsterActivation, NoSpellActivation, SpellNegation, FieldMonsterNegation;
             public WRestriction Copy() { return (WRestriction)MemberwiseClone(); }
         }
 
@@ -77,7 +79,7 @@ namespace WindBot.Game.AI.Decks
                 case 81674782: case 47355498: case 68462976: case 61740673:
                 case 30241314: case 68937720: case 73599290: case 82732705:
                 case 53334471: case 90846359: case 58921041: case 5851097:
-                case 23516703: case 51452091: case 30459350: case 24207889:
+                case 23516703: case 51452091: case 30459350:
                     return true;
                 default: return false;
             }
@@ -95,6 +97,7 @@ namespace WindBot.Game.AI.Decks
         internal static bool SummonAllowed(WState s, WAction a)
         {
             if (!IsSummon(a)) return true;
+            if (s.Restrictions.Any(r => r.Active && r.NoSpecial)) return false;
             if (s.Restrictions.Any(r => r.Active && r.SummonLimit > 0 && r.Used >= r.SummonLimit)) return false;
             if (!s.Restrictions.Any(r => r.Active && r.SpellHandGrave)) return true;
             if (a.Kind == WKind.Unveiling && a.CopiedSpell == 0) return false;
@@ -104,26 +107,58 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        internal static bool RestrictionAllowsEffect(WState s, WAction a)
+        {
+            if (a.Kind == WKind.Normal || a.Kind == WKind.SetTrap || a.Kind == WKind.DarkSummon) return true;
+            bool monster = IsSpellcasterMaterial(a.Source) || a.Source == CardId.AshBlossom || a.Source == CardId.MaxxC;
+            bool spell = IsModelSpell(a.Source);
+            if (monster && s.Restrictions.Any(r => r.Active && r.NoMonsterActivation)) return false;
+            if (spell && s.Restrictions.Any(r => r.Active && r.NoSpellActivation)) return false;
+            if (spell && (a.Location == WZone.Hand || a.Location == WZone.Backrow) &&
+                s.Restrictions.Any(r => r.Active && r.SpellNegation)) return false;
+            if (monster && a.Location == WZone.Board && s.Restrictions.Any(r => r.Active && r.FieldMonsterNegation))
+            {
+                // These modeled effects Tribute their source as activation cost.
+                // Skill Drain does not negate a monster absent at resolution.
+                return a.Kind == WKind.Recruit || a.Kind == WKind.EdelRevive;
+            }
+            return true;
+        }
+
         internal static string RestrictionSummary(WState s)
         {
             return string.Join(",", s.Restrictions.Select(r => r.Id + "/p" + r.Player +
                 "/active=" + r.Active + "/used=" + r.Used + "/limit=" + r.SummonLimit +
-                "/spell-hand-gy=" + r.SpellHandGrave));
+                "/spell-hand-gy=" + r.SpellHandGrave + "/monster=" + r.MonsterSource +
+                "/no-ss=" + r.NoSpecial + "/no-monster=" + r.NoMonsterActivation +
+                "/no-spell=" + r.NoSpellActivation + "/spell-negated=" + r.SpellNegation +
+                "/field-negated=" + r.FieldMonsterNegation));
         }
 
         private void ObserveOutcomes(WState s)
         {
             s.Turn = Duel.Turn;
-            foreach (ClientCard card in Bot.GetMonsters().Concat(Enemy.GetMonsters()).Where(c => c.IsFaceup()))
+            foreach (ClientCard card in Bot.GetMonsters().Concat(Enemy.GetMonsters())
+                .Concat(Bot.GetSpells()).Concat(Enemy.GetSpells()).Where(c => c.IsFaceup()))
             {
-                if (card.Id == SummonLimiter || card.Id == SpellSummonLimiter ||
-                    (card.Controller == 1 && HardFloodgate(card.Id)))
+                bool monster = card.Location == CardLocation.MonsterZone;
+                bool persistentBackrow = card.Location == CardLocation.SpellZone &&
+                    (card.HasType(CardType.Continuous) || card.HasType(CardType.Field) || card.HasType(CardType.Equip));
+                if ((monster || persistentBackrow) && (card.Id == SummonLimiter || card.Id == SpellSummonLimiter ||
+                    HardFloodgate(card.Id)))
                 {
                     int used;
                     _limitCounts.TryGetValue(card, out used);
-                    s.Restrictions.Add(new WRestriction { Id = card.Id, Player = card.Controller,
-                        Active = !card.IsDisabled(), Used = used, SummonLimit = card.Id == SummonLimiter ? 1 : 0,
-                        SpellHandGrave = card.Id == SpellSummonLimiter });
+                    int id = card.Id;
+                    s.Restrictions.Add(new WRestriction { Id = id, Player = card.Controller, MonsterSource = monster,
+                        Active = !card.IsDisabled(), Used = used, SummonLimit = id == SummonLimiter ? 1 : 0,
+                        SpellHandGrave = id == SpellSummonLimiter,
+                        NoSpecial = id == 42009836 || id == 47084486 || id == 59509952 ||
+                            id == 86099788 || id == 5851097 || (id == 72634965 && card.Controller == 1),
+                        NoMonsterActivation = id == 33746252,
+                        NoSpellActivation = id == 84636823,
+                        SpellNegation = id == 84636823 || id == 61740673,
+                        FieldMonsterNegation = id == 82732705 });
                 }
                 int expires;
                 if (card.Controller == 0 && _expires.TryGetValue(card, out expires)) s.Temporary[card.Id] = expires;

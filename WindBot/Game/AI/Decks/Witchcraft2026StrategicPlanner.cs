@@ -45,7 +45,8 @@ namespace WindBot.Game.AI.Decks
             {
                 return Kind + "(" + Source + ")->" + Target + " cost=" + Cost +
                     " materials=" + string.Join(",", Materials) + (EnemyKey == 0 ? "" : " enemy-slot=" + EnemyKey) +
-                    (CopiedSpell == 0 ? "" : " copy=" + CopiedSpell);
+                    (CopiedSpell == 0 ? "" : " copy=" + CopiedSpell) +
+                    (Recruits.Length == 0 ? "" : " recruits=" + string.Join(",", Recruits));
             }
         }
 
@@ -63,6 +64,7 @@ namespace WindBot.Game.AI.Decks
             public bool Maxx;
             public int Fuwalos;
             public int FutureDeckExtraSummons;
+            public int PriorEnemyDraws;
             public bool DrawTax { get { return Maxx || Fuwalos > 0; } }
             public int EnemyDraws { get { return (Maxx ? FutureSummons : 0) + Fuwalos * FutureDeckExtraSummons; } }
             public bool ViceWindow;
@@ -140,7 +142,7 @@ namespace WindBot.Game.AI.Decks
                 return string.Join(",", Cards.OrderBy(p => p.Key).Select(p => p.Key + "=" + p.Value)) +
                     "|" + string.Join(",", Used.OrderBy(k => k)) + "|" +
                     string.Join(",", Disabled.OrderBy(k => k)) + "|" +
-                    Normal + "|" + SpellActivity + "|" + ExtraLock + "|" + Maxx + "|" + Fuwalos + "|" + FutureDeckExtraSummons +
+                    Normal + "|" + SpellActivity + "|" + ExtraLock + "|" + Maxx + "|" + Fuwalos + "|" + FutureDeckExtraSummons + "|" + PriorEnemyDraws +
                     "|" + Pending + "|" + ViceWindow + "|" + FutureSummons + "|" +
                     ExtraOccupant + "|" + UnknownHand + "|" + OtherMonsters + "|" +
                     OpponentTurn + "|" + EnemyChain + "|" + IncomingAttack + "|" + LifePoints +
@@ -415,7 +417,7 @@ namespace WindBot.Game.AI.Decks
                     if (a.Source == CardId.Genni && a.Location == WZone.Grave && s.Used.Contains("64756282:grave-copy")) continue;
                     if (s.Used.Contains(a.Usage)) continue;
                     if (a.Location == WZone.Board && s.Disabled.Contains(a.Source)) continue;
-                    if (!SummonAllowed(s, a)) continue;
+                    if (!SummonAllowed(s, a) || !RestrictionAllowsEffect(s, a)) continue;
                     yield return a;
                 }
             }
@@ -442,6 +444,19 @@ namespace WindBot.Game.AI.Decks
                         a.Recruits = recruit;
                         a.Route = "guide:Rilliona recruits";
                         yield return a;
+                        if (s.Fuwalos > 0)
+                        {
+                            // A hand-only group avoids Fuwalos. Include it rather than
+                            // assuming all three names must come from the Deck.
+                            int[] handOnly = recruit.Where(id => s.Has(id, WZone.Hand)).ToArray();
+                            if (handOnly.Length > 0 && handOnly.Length < recruit.Length)
+                            {
+                                WAction b = A(WKind.RillieRecruit, s.Pending, WZone.Board, 0, 0);
+                                b.Recruits = handOnly;
+                                b.Route = "Fuwalos: hand-only simultaneous recruit";
+                                yield return b;
+                            }
+                        }
                     }
                     yield break;
                 }
@@ -489,7 +504,7 @@ namespace WindBot.Game.AI.Decks
                         }
                     }
                 }
-                if (s.Active(CardId.MadameVerre) && s.Restrictions.Any(r => r.Player == 1 && r.Active))
+                if (s.Active(CardId.MadameVerre) && s.Restrictions.Any(r => r.Player == 1 && r.Active && r.MonsterSource))
                     foreach (int cost in s.In(WZone.Hand).Where(IsModelSpell))
                     {
                         WAction a = A(WKind.NegateBoard, CardId.MadameVerre, WZone.Board, 0, 1);
@@ -738,7 +753,7 @@ namespace WindBot.Game.AI.Decks
                     case WKind.NegateBoard:
                         s.Move(a.Cost, WZone.Hand, WZone.Grave);
                         s.OpposingResponses &= OpponentResponse.ConditionalFieldMonster;
-                        foreach (WRestriction restriction in s.Restrictions.Where(r => r.Player == 1))
+                        foreach (WRestriction restriction in s.Restrictions.Where(r => r.Player == 1 && r.MonsterSource))
                             restriction.Active = false;
                         break;
                     case WKind.Marka:
@@ -903,7 +918,8 @@ namespace WindBot.Game.AI.Decks
                     CardId.Unveiling }.Count(id => s.Has(id, WZone.Grave) &&
                     !s.Used.Contains(id + ":" + (id == CardId.Creation ? WKind.Creation :
                     id == CardId.Unveiling ? WKind.Unveiling : WKind.Fusion))) : 0;
-                bool cost = spells + recoverable > 0 || s.Has(CardId.Bystreet, WZone.Backrow);
+                bool cost = spells + recoverable > 0 || (s.Has(CardId.Bystreet, WZone.Backrow) &&
+                    !s.Disabled.Contains(CardId.Bystreet) && !s.Used.Contains(CardId.Bystreet + ":cost-or-recovery"));
                 double score = s.Size(WZone.Hand) * 2 + s.UnknownHand * 2 + recoverable * 2 + s.RemovedThreat + s.DrawUtility;
                 foreach (int id in s.In(WZone.Board))
                 {
@@ -948,7 +964,8 @@ namespace WindBot.Game.AI.Decks
                 if (s.DrawTax)
                 {
                     if (!s.OpponentTurn && HasFundedNegate(s, cost)) score += 42;
-                    score -= 24 * s.EnemyDraws + 6 * Math.Max(0, s.EnemyDraws - 1);
+                    score -= 24 * s.EnemyDraws + 4 * s.PriorEnemyDraws * s.EnemyDraws +
+                        2 * s.EnemyDraws * Math.Max(0, s.EnemyDraws - 1);
                 }
                 score -= s.FutureSummons * .15;
                 score -= s.Restrictions.Count(r => r.Player == 1 && r.Active) * 12;
@@ -973,7 +990,7 @@ namespace WindBot.Game.AI.Decks
             {
                 return string.Join(",", s.In(WZone.Board)) + ";hand=" +
                     s.Size(WZone.Hand) + ";summons=" + s.FutureSummons + ";deck-extra=" + s.FutureDeckExtraSummons +
-                    ";enemy-draws=" + s.EnemyDraws +
+                    ";enemy-draws=" + s.EnemyDraws + ";already-donated=" + s.PriorEnemyDraws +
                     ";visible-response=" + s.OpposingResponses + ";denial-floor=" + s.DenialFloor +
                     ";vulnerable=" + s.Vulnerability + ";commitment=" + s.CommitmentCost.ToString("0.0");
             }
