@@ -335,8 +335,74 @@ internal static class SkyStrikerRecoveryChecks
         var c=Activator.CreateInstance(typeof(SkyStriker2026Executor).GetNestedType("RouteChoice",Flags),true);
         Put(c,"Id",id);Put(c,"Type",type);return c;
     }
+    private static object NewWinWitness(Fixture f,object edge,string goal)
+    {
+        var type=typeof(SkyStriker2026Executor).GetNestedType("WinWitness",Flags);
+        var w=Activator.CreateInstance(type,true);
+        Put(w,"Action",Call(f.Bot,"WitnessActionKey",edge));
+        Put(w,"Goal",Enum.Parse(typeof(SkyStriker2026Executor).GetNestedType("RouteObjective",Flags),goal));
+        return w;
+    }
     private static void RunV49ReasonChecks()
     {
+        Check("V49 retained win witness is proved on fresh public state and invalidated by changed LP",
+            "A search cutoff does not erase a valid continuation; an actual state change can","True",()=>{
+            var f=new Fixture(2,0);f.Duel.Fields[1].LifePoints=1500;
+            f.Add(26077387,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edge=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(a=>(int)Field(a,"Id")==26077387&&(ExecutorType)Field(a,"Type")==ExecutorType.Summon);
+            var w=NewWinWitness(f,edge,"Win");
+            if(!(bool)Call(f.Bot,"ReproveWinEdge",edge,w,192))return false;
+            Put(Field(edge,"Success"),"LP",8000);
+            return !(bool)Call(f.Bot,"ReproveWinEdge",edge,w,192);
+        });
+        Check("V49 retained win rejects newly modeled adverse outcome",
+            "A prior winning witness is not an unconditional script after interruption","True",()=>{
+            var f=new Fixture(2,0);f.Duel.Fields[1].LifePoints=1500;
+            f.Add(26077387,0,CardLocation.Hand);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edge=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(a=>(int)Field(a,"Id")==26077387&&(ExecutorType)Field(a,"Type")==ExecutorType.Summon);
+            var w=NewWinWitness(f,edge,"Win");
+            Call(edge,"AddFailure",n);
+            return !(bool)Call(f.Bot,"ReproveWinEdge",edge,w,192);
+        });
+        Check("V49 Azalea can choose attack against a stronger monster, but not after battle effect spent",
+            "Official c98462037.lua, damage step non-target destruction; no repeat HOPT","True",()=>{
+            var f=new Fixture(2,0);var a=f.Add(98462037,0,CardLocation.MonsterZone,5);
+            var b=f.Add(89631139,1,CardLocation.MonsterZone);
+            f.Add(70368879,0,CardLocation.Grave);
+            if(!(bool)Call(f.Bot,"AzaleaBattleRemoval",a,b)||!(bool)Call(f.Bot,"ProfitableAttack",a))return false;
+            Put(f.Bot,"azaleaBattleSpent",true);
+            return !(bool)Call(f.Bot,"AzaleaBattleRemoval",a,b);
+        });
+        Check("V49 Zeke unique Anchor fuel is marked protected; excess duplicate is not",
+            "Boost only when its payoff justifies losing a unique interaction","True",()=>{
+            var f=new Fixture(2,0);f.Add(25072579,0,CardLocation.MonsterZone,5);
+            f.Add(98338152,0,CardLocation.SpellZone);
+            var n=Call(f.Bot,"RouteSnapshot");
+            Func<object,object> boost=state=>((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",state)).Cast<object>()
+                .First(a=>(int)Field(a,"Id")==25072579&&(int)Field(a,"Fuel")==98338152);
+            if(!(bool)Field(Field(boost(n),"Success"),"SpentProtectedFuel"))return false;
+            Map(n,"H")[98338152]=1;
+            return !(bool)Field(Field(boost(n),"Success"),"SpentProtectedFuel");
+        });
+        Check("V49 Camellia mill is not mandatory without useful threshold or recovery",
+            "MMZ clearance is the primary purpose; avoid needless mill","False",()=>{
+            var f=new Fixture(2,0);var c=f.Add(63013339,0,CardLocation.MonsterZone,5);
+            return f.Handler("Camellia",c);
+        });
+        Check("V49 already-set negated column is not a legal planner witness",
+            "Preserve safe-column selection and reject activation in known Imperm column","True",()=>{
+            var f=new Fixture(2,0);
+            var c=f.Add(63166095,0,CardLocation.SpellZone,1);
+            ((System.Collections.Generic.IList<int>)Field(f.Bot,"infiniteImpermanenceNegatedColumns")).Add(1);
+            var a=NewRouteChoice(63166095,ExecutorType.Activate);
+            Put(a,"Source",CardLocation.SpellZone);
+            return !(bool)Call(f.Bot,"MatchesRoot",a,c,ExecutorType.Activate,-1);
+        });
+
         Check("V49 Yosenju: planned Pot set is not activation",
             "Arena 708929759 D1 T6; ranked SpellSet Pot rejected by activation handler","True",()=>{
             var f=new Fixture(6,0);var pot=f.Add(35261759,0,CardLocation.Hand);
