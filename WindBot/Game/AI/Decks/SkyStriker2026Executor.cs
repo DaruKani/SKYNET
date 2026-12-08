@@ -483,6 +483,7 @@ namespace WindBot.Game.AI.Decks
         {
             if(c==null || a.Id!=c.Id || a.Type!=type || a.Source!=0&&c.Location!=a.Source)return false;
             if(type!=ExecutorType.Activate)return true;
+            if(c.Location==CardLocation.SpellZone&&infiniteImpermanenceNegatedColumns.Contains(c.Sequence))return false;
             if(a.Id==CardId.Raye)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,0);
             if(a.Id==CardId.Zero)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,1);
             if(a.Id==CardId.Zeke||a.Id==CardId.Ecclesia)return description==StringId(a.Id,1);
@@ -1332,7 +1333,8 @@ namespace WindBot.Game.AI.Decks
         private enum Departure { None=0, Leave=1, Grave=2, Banish=4, Destroy=8, Any=15 }
         private Departure PublicLeaveEvents(ClientCard c)
         {
-            if(c==null||!PublicLuaCard(c))return Departure.None;
+            if(c==null||!PublicLuaCard(c)&&!(borrowedMonsters.Contains(c)&&c.IsFaceup()))return Departure.None;
+            // A previously public stolen card retains its owner's GY triggers.
             var result=Departure.None;
             // A destination-zone trigger is not filtered by the card's current
             // field range. Use the registered event and operation evidence.
@@ -1383,13 +1385,14 @@ namespace WindBot.Game.AI.Decks
             bool main=Duel.Phase==DuelPhase.Main1||Duel.Phase==DuelPhase.Main2;
             bool annotated=p.ScriptMatched&&p.Effects.Any(e=>e.Impact.Contains("quick_fusion")&&
                 LuaRange(e,c)&&e.Type.Contains("EFFECT_TYPE_QUICK"));
-            if(c.Location==CardLocation.SpellZone&&PersistentSpellTrap(c))return main&&annotated;
-            if(!Threat(c))return false;
-            if(annotated)return main;
-            if(p.Effects.Any(e=>LuaRange(e,c)&&LuaCondition(e,c)!=0&&
+            bool parsed=p.ScriptMatched&&p.Effects.Any(e=>LuaRange(e,c)&&LuaCondition(e,c)!=0&&
                 e.Type.Contains("EFFECT_TYPE_QUICK")&&
                 (e.Operation.Contains("Fusion.Summon")||e.Operation.Contains("FusionSummon")||
-                 e.Target.Contains("Fusion.Summon")||e.Target.Contains("FusionSummon"))))return true;
+                 e.Target.Contains("Fusion.Summon")||e.Target.Contains("FusionSummon")||
+                 e.Operation.Contains("Duel.SpecialSummon")&&e.Operation.Contains("SUMMON_TYPE_FUSION")));
+            if(c.Location==CardLocation.SpellZone&&PersistentSpellTrap(c))return main&&(annotated||parsed);
+            if(!Threat(c))return false;
+            if(annotated||parsed)return main;
             string t=PublicEffectText(c);
             return t.Contains("quick effect")&&t.Contains("fusion summon")&&Main1;
         }
@@ -1707,8 +1710,16 @@ namespace WindBot.Game.AI.Decks
                 foreach(int fuel in n.B.Keys.Concat(n.Bodies.Where(id=>id!=CardId.Zeke && id>0)).Distinct())
                 {
                     var q=n.Copy();q.ZekeUsed=true;q.ZekeBoost+=1000;q.Steps++;
-                    if(N(q.B,fuel)>0){Change(q.B,fuel,-1);Change(q.L,fuel,-1);RouteToGrave(q,fuel,false);}
-                    else{q.Bodies.Remove(fuel);RouteToGrave(q,fuel,true);}
+                    if(N(q.B,fuel)>0)
+                    {
+                        if(!CanSpendRouteCard(n,fuel))q.SpentProtectedFuel=true;
+                        Change(q.B,fuel,-1);Change(q.L,fuel,-1);RouteToGrave(q,fuel,false);
+                    }
+                    else
+                    {
+                        if((fuel==CardId.Raye||fuel==CardId.Roze)&&!CanSpendRouteCard(n,fuel))q.SpentProtectedFuel=true;
+                        q.Bodies.Remove(fuel);RouteToGrave(q,fuel,true);
+                    }
                     var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zeke,Fuel=fuel,Success=q,Label="Zeke boost/send "+fuel};
                     var paid=n.Copy();paid.ZekeUsed=true;paid.Steps++;AddMonsterFailures(a,paid);yield return a;
                 }
@@ -2349,10 +2360,14 @@ namespace WindBot.Game.AI.Decks
             // Public quick Fusion can evade the target or create a new threat.
             // Until the actual Fusion/material prompts resolve, this is an
             // unresolved outcome, not a phantom exact summoned monster.
-            if(a.Target>=0&&a.Target<routeEnemies.Count&&a.Type==ExecutorType.Activate&&
-                (a.Id==CardId.WidowAnchor||a.Id==CardId.Zero||a.Id==CardId.Fallen||a.Id==CardId.Droplet))
+            bool fusionWindow=a.Type==ExecutorType.Activate&&(a.Target>=0||a.Search!=0||
+                a.Success.SummonEvents>before.SummonEvents)||a.Type==ExecutorType.Summon||a.Type==ExecutorType.SpSummon;
+            if(fusionWindow)
                 for(int j=0;j<routeEnemies.Count;j++)if(routeEnemies[j].QuickFusion&&RouteActive(before,j)&&(before.RemovalSpent&(1<<j))==0)
                 {
+                    var source=routeEnemies[j].Card;
+                    if(a.Id==CardId.Crown&&a.Type==ExecutorType.Activate&&source.IsMonster())continue;
+                    if(a.Id==CardId.Droplet&&a.Cost!=0&&(RouteSpell(a.Cost)?source.IsSpell():source.IsMonster()))continue;
                     var f=a.Success.Copy();f.RemovalSpent|=1<<j;f.PendingEnemyTrigger|=1<<j;f.EnemyRecursion++;
                     a.AddFailure(f);
                 }
@@ -2989,6 +3004,8 @@ namespace WindBot.Game.AI.Decks
                 if(!ReproveWinState(state,witness.Goal,witness.Children,ref work))return false;
             return true;
         }
+        private static int WitnessLength(WinWitness w)
+        {return 1+(w.Children.Count==0?0:w.Children.Max(WitnessLength));}
         private void RestoreWinWitness(RouteState current,List<RouteChoice> roots)
         {
             if(retainedWinTurn!=Duel.Turn||!Main1||retainedWin.Count==0){retainedWin.Clear();return;}
@@ -3002,7 +3019,7 @@ namespace WindBot.Game.AI.Decks
                     root.RetainedWitness=true;
                     root.SelectedObjective=w.Goal;
                     root.Outcome=GoalProof(w.Goal);
-                    root.ProofActions=1;
+                    root.ProofActions=WitnessLength(w);
                     root.BestPath=RouteLabel(root)+" -> [revalidated previous goal witness]";
                     Audit("goal witness revalidated "+w.Goal+" "+RouteLabel(root));
                     break;
@@ -3069,12 +3086,14 @@ namespace WindBot.Game.AI.Decks
                     var fresh=NewObjective(common,baseline);
                     if(action.RetainedWitness&&fresh!=RouteObjective.Win)
                     {
+                        action.Outcome=GoalProof(action.SelectedObjective);
+                        action.SuccessOutcome=action.Outcome;action.FailureOutcome=action.Outcome;
                         action.FailurePath="revalidated all newly modeled outcomes";
                         continue;
                     }
                     action.RetainedWitness=false;
                     action.SelectedObjective=fresh;
-                    action.WitnessOutcomes=outcomes;
+                    action.WitnessOutcomes=fresh==RouteObjective.Win||fresh==RouteObjective.ContestedWin?outcomes:null;
                     var chosen=action.SelectedObjective==RouteObjective.None?FirstObjective(common):action.SelectedObjective;
                     int slot=Array.IndexOf(ObjectiveOrder,chosen);
                     action.ProofActions=slot<0?int.MaxValue:1+outcomes.Max(x=>x.Distance[slot]);
@@ -6109,9 +6128,19 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(MustAddressThreat).ThenByDescending(Power).FirstOrDefault();
             return plannedZekeTarget!=null;
         }
-        private bool Camellia() { return !DefaultCheckWhetherCardIsNegated(Card) &&
-            (Card.Location != CardLocation.Grave || Enemy.GetMonstersInMainZone().Count < 5 &&
-                Enemy.GetMonsters().Any(c => LinkRemovalTarget(c) && CompatibleRemoval(c, RemovalMethod.Send, true, true))); }
+        private bool Camellia()
+        {
+            if(DefaultCheckWhetherCardIsNegated(Card))return false;
+            if(Card.Location==CardLocation.Grave)
+                return Enemy.GetMonstersInMainZone().Count<5&&Enemy.GetMonsters().Any(c=>
+                    LinkRemovalTarget(c)&&CompatibleRemoval(c,RemovalMethod.Send,true,true));
+            // Mill is optional; the primary value is the cleared main zone.
+            if(!Main||!Quiet||camelliaMillUsed||Spells>=4)return false;
+            bool recover=Ready(CardId.Kagari)&&Bot.HasInDeck(CardId.Engage)&&!Bot.HasInGraveyard(CardId.Engage);
+            bool threshold=Spells==2&&(Has(CardId.Engage)||HasLiveQuick(CardId.WidowAnchor))||
+                Spells==3&&Ready(CardId.Azalea)&&Enemy.GetFieldCount()>1;
+            return recover||threshold;
+        }
         private bool Azalea()
         {
             if(plannedAzaleaTrigger&&!Desc(CardId.Azalea,1))
