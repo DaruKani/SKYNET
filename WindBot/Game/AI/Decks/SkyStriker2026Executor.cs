@@ -976,7 +976,9 @@ namespace WindBot.Game.AI.Decks
             if(!(e.Type.Contains("EFFECT_TYPE_TRIGGER")||e.Type.Contains("EFFECT_TYPE_QUICK")||
                 e.Type.Contains("EFFECT_TYPE_IGNITION")||e.Type.Contains("EFFECT_TYPE_FLIP")))return false;
             if(e.Range.Length>0)
-                return location==CardLocation.Hand&&e.Range.Contains("LOCATION_HAND")||
+                return (location==CardLocation.MonsterZone||location==CardLocation.SpellZone)&&e.Range.Contains("LOCATION_ONFIELD")||
+                    location==CardLocation.Deck&&e.Range.Contains("LOCATION_DECK")||
+                    location==CardLocation.Hand&&e.Range.Contains("LOCATION_HAND")||
                     location==CardLocation.Grave&&e.Range.Contains("LOCATION_GRAVE")||
                     location==CardLocation.Removed&&e.Range.Contains("LOCATION_REMOVED")||
                     location==CardLocation.MonsterZone&&e.Range.Contains("LOCATION_MZONE")||
@@ -1012,7 +1014,8 @@ namespace WindBot.Game.AI.Decks
                     (e.Type.Contains("EFFECT_TYPE_TRIGGER")||e.Type.Contains("EFFECT_TYPE_QUICK")||
                      e.Type.Contains("EFFECT_TYPE_IGNITION")||e.Type.Contains("EFFECT_TYPE_FLIP")) &&
                     e.Code!="EVENT_TO_GRAVE"&&e.Code!="EVENT_REMOVE"&&e.Code!="EVENT_SUMMON_SUCCESS"&&
-                    e.Code!="EVENT_SPSUMMON_SUCCESS"&&e.Code!="EVENT_FLIP_SUMMON_SUCCESS"&&e.Code!="EVENT_FLIP").ToList();
+                    e.Code!="EVENT_SPSUMMON_SUCCESS"&&e.Code!="EVENT_FLIP_SUMMON_SUCCESS"&&e.Code!="EVENT_FLIP"&&
+                    e.Code!="EVENT_LEAVE_FIELD"&&e.Code!="EVENT_DESTROYED").ToList();
             }
             bool generic=x.ActivateDescription==0||x.ActivateDescription==-1||
                 x.ActivateDescription==StringId(x.ActivateId,0);
@@ -5094,9 +5097,14 @@ namespace WindBot.Game.AI.Decks
         private bool LuaRange(LuaEffect e,ClientCard c)
         {
             if(e.Range.Length==0)return true;
-            return c.Location==CardLocation.MonsterZone&&e.Range.Contains("LOCATION_MZONE") ||
-                c.Location==CardLocation.SpellZone&&(e.Range.Contains("LOCATION_SZONE")||e.Range.Contains("LOCATION_FZONE")) ||
-                c.Location==CardLocation.Grave&&e.Range.Contains("LOCATION_GRAVE");
+            return (c.Location==CardLocation.MonsterZone||c.Location==CardLocation.SpellZone)&&e.Range.Contains("LOCATION_ONFIELD") ||
+                c.Location==CardLocation.MonsterZone&&e.Range.Contains("LOCATION_MZONE") ||
+                c.Location==CardLocation.SpellZone&&(e.Range.Contains("LOCATION_SZONE")||e.Range.Contains("LOCATION_FZONE")||e.Range.Contains("LOCATION_PZONE")) ||
+                c.Location==CardLocation.Grave&&e.Range.Contains("LOCATION_GRAVE") ||
+                c.Location==CardLocation.Hand&&e.Range.Contains("LOCATION_HAND") ||
+                c.Location==CardLocation.Removed&&e.Range.Contains("LOCATION_REMOVED") ||
+                c.Location==CardLocation.Extra&&e.Range.Contains("LOCATION_EXTRA") ||
+                c.Location==CardLocation.Deck&&e.Range.Contains("LOCATION_DECK");
         }
         // Three-valued conditions: only recognized exact zone tests and empty
         // conditions are proved true. Unknown is not an unconditional rule.
@@ -5657,6 +5665,15 @@ namespace WindBot.Game.AI.Decks
         {
             target=target.Trim();
             if(target==""||target=="aux.TRUE")return true;
+            // Linked-group protection is relative to the source controller.
+            // Use the public link markers, not adjacency or archetype guesses.
+            if(Regex.IsMatch(target,@"^(?:[\w.]+\s*;\s*|[\w.]+\s*e\s*,\s*c\s*\)\s*return\s+)e:GetHandler\(\):GetLinkedGroup\(\):IsContains\(c\)\s*$"))
+            {
+                if(source==null||affected.Location!=CardLocation.MonsterZone||
+                    affected.Sequence<0||affected.Sequence>6)return false;
+                int bit=affected.Sequence+(source.Controller==affected.Controller?0:16);
+                return (source.GetLinkedZones()&(1<<bit))!=0;
+            }
             var simple=Regex.Match(target,@"^aux\.TargetBoolFunction\(\s*Card\.(IsSetCard|IsCode|IsAttribute|IsRace|IsType)\s*,\s*([\w]+)\s*\)$");
             if(simple.Success)return MatchRuleLiteral(affected,simple.Groups[1].Value,simple.Groups[2].Value);
             // A common aura excludes its own handler (e.g. Haine).
