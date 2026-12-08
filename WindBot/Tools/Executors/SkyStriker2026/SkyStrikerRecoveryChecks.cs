@@ -343,8 +343,109 @@ internal static class SkyStrikerRecoveryChecks
         Put(w,"Goal",Enum.Parse(typeof(SkyStriker2026Executor).GetNestedType("RouteObjective",Flags),goal));
         return w;
     }
+    private static ClientCard PublicJudgment(Fixture f)
+    {
+        var trap=f.Add(41420027,1,CardLocation.SpellZone);
+        Set(trap,"Position",(int)CardPosition.FaceDownDefence);
+        ((Dictionary<ClientCard,int>)Field(f.Bot,"knownEnemySets"))[trap]=41420027;
+        return trap;
+    }
+    private static void RunV50ActionModelChecks()
+    {
+        Check("V50 native Link negation pays materials but never grants summon or trigger",
+            "Public Solemn Judgment versus native Link; no Maxx draw on failed summon","True",()=>{
+            var f=new Fixture(2,0);
+            f.Add(26077387,0,CardLocation.MonsterZone);f.Add(63288573,0,CardLocation.Extra);
+            f.Add(63166095,0,CardLocation.Grave);PublicJudgment(f);
+            var n=Call(f.Bot,"RouteSnapshot");Put(n,"MaxxActive",true);
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==63288573&&(int)Field(x,"Search")==63166095);
+            var q=Field(a,"Success");
+            var fail=((System.Collections.IEnumerable)Call(a,"Failures")).Cast<object>().FirstOrDefault(x=>
+                !((List<int>)Field(x,"Bodies")).Contains(63288573));
+            return fail!=null&&Map(fail,"G").ContainsKey(26077387)&&Map(fail,"G").ContainsKey(63288573)&&
+                Map(fail,"G").ContainsKey(63166095)&&!Map(fail,"H").ContainsKey(63166095)&&
+                !Map(fail,"E").ContainsKey(63288573)&&(int)Field(fail,"Mask")== (int)Field(n,"Mask")&&
+                (int)Field(fail,"LP")==4000&&(int)Field(fail,"Removed")==1&&(int)Field(fail,"Counters")==0&&
+                (int)Field(fail,"SummonEvents")== (int)Field(n,"SummonEvents")&&
+                (int)Field(fail,"EnemyDraws")== (int)Field(n,"EnemyDraws")&&
+                (int)Field(q,"EnemyDraws")== (int)Field(n,"EnemyDraws")+1;
+        });
+        Check("V50 native Normal Summon negation consumes the normal allowance",
+            "Public Judgment cannot turn a failed normal into a free retry","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.Hand);PublicJudgment(f);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(ExecutorType)Field(x,"Type")==ExecutorType.Summon);
+            var fail=Field(a,"Failure");
+            return fail!=null&&!(bool)Field(fail,"Normal")&&!Map(fail,"H").ContainsKey(26077387)&&
+                Map(fail,"G").ContainsKey(26077387)&&((List<int>)Field(fail,"Bodies")).Count==0&&
+                (int)Field(fail,"LP")==4000;
+        });
+        Check("V50 negated TY-PHON does not apply lock or retain phantom overlay",
+            "Public Judgment on native Xyz; both cards leave, no successful summon","True",()=>{
+            var f=new Fixture(2,0);
+            f.Add(26077387,0,CardLocation.MonsterZone);var t=f.Add(93039339,0,CardLocation.Extra);
+            PublicJudgment(f);f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpecialSummonableCards.Add(t);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RootOnlyEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==93039339);
+            var fail=Field(a,"Failure");
+            return fail!=null&&Map(fail,"G").ContainsKey(26077387)&&Map(fail,"G").ContainsKey(93039339)&&
+                !Map(fail,"E").ContainsKey(93039339)&&!(bool)Field(fail,"TyphonLocked")&&
+                !(bool)Field(fail,"TyphonActive")&&(int)Field(fail,"TyphonOverlay")==0&&
+                (bool)Field(fail,"Normal")&&(int)Field(fail,"SummonEvents")==0;
+        });
+        Check("V50 Rulkallos cannot negate a native TY-PHON Xyz summon",
+            "Activated special-summon effect is distinct from native summon procedure","True",()=>{
+            var f=new Fixture(2,0);f.Add(26077387,0,CardLocation.MonsterZone);
+            var t=f.Add(93039339,0,CardLocation.Extra);f.Add(84330567,1,CardLocation.MonsterZone);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpecialSummonableCards.Add(t);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RootOnlyEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==93039339);
+            return !((System.Collections.IEnumerable)Call(a,"Failures")).Cast<object>().Any();
+        });
+        Check("V50 Camellia mill reduces DeckRemaining only on successful resolution",
+            "Official mill sends one card from Deck; negation preserves deck","True",()=>{
+            var f=new Fixture(2,0);f.Add(63013339,0,CardLocation.MonsterZone,5);
+            f.Add(84815190,1,CardLocation.MonsterZone);
+            var n=Call(f.Bot,"RouteSnapshot");Map(n,"D")[63166095]=1;Put(n,"DeckRemaining",10);
+            Put(n,"MonsterCounters",1);
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==63013339&&(int)Field(x,"Search")==63166095);
+            var q=Field(a,"Success");var fail=Field(a,"Failure");
+            return (int)Field(q,"DeckRemaining")==9&&!Map(q,"D").ContainsKey(63166095)&&
+                Map(q,"G").ContainsKey(63166095)&&fail!=null&&(int)Field(fail,"DeckRemaining")==10&&
+                Map(fail,"D").ContainsKey(63166095)&&!Map(fail,"G").ContainsKey(63166095);
+        });
+        Check("V50 root chooses offered hand copy rather than unavailable set copy",
+            "Exact native activation source with duplicate Engage","True",()=>{
+            var f=new Fixture(2,0);var hand=f.Add(63166095,0,CardLocation.Hand);
+            var set=f.Add(63166095,0,CardLocation.SpellZone);Set(set,"Position",(int)CardPosition.FaceDownDefence);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.ActivableCards.Add(hand);
+            f.Duel.MainPhase.ActivableDescs.Add(-1);
+            var n=Call(f.Bot,"RouteSnapshot");Map(n,"D")[26077387]=1;Put(n,"DeckRemaining",10);
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==63166095&&(int)Field(x,"Search")==26077387);
+            var q=Field(a,"Success");
+            return (CardLocation)Field(a,"Source")==CardLocation.Hand&&
+                (bool)Call(f.Bot,"RootOffered",a)&&Map(q,"B").ContainsKey(63166095)&&!Map(q,"H").ContainsKey(63166095);
+        });
+        Check("V50 spell activation negated by public Judgment pays LP and consumes trap",
+            "Public counter resource cannot be reused in later projected states","True",()=>{
+            var f=new Fixture(2,0);f.Add(63166095,0,CardLocation.Hand);PublicJudgment(f);
+            var n=Call(f.Bot,"RouteSnapshot");Map(n,"D")[26077387]=1;Put(n,"DeckRemaining",10);
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==63166095&&(int)Field(x,"Search")==26077387);
+            var fail=Field(a,"Failure");
+            return fail!=null&&(int)Field(fail,"LP")==4000&&(int)Field(fail,"Removed")==1&&
+                (int)Field(fail,"Counters")==0&&!Map(fail,"H").ContainsKey(26077387)&&Map(fail,"G").ContainsKey(63166095);
+        });
+    }
     private static void RunV49ReasonChecks()
     {
+        RunV50ActionModelChecks();
         Check("V49 protected resource debt clears only after successful concrete recovery",
             "A recoverable key can be spent, but a hypothetical search is not a recovered card","True",()=>{
             var f=new Fixture(2,0);var n=Call(f.Bot,"RouteSnapshot");
