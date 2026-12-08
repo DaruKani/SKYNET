@@ -164,6 +164,46 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV39()
     {
+        Check("V47 Arena Dragunity regression: no lower goal at expense of prepared control",
+            "Room 562549318 duel 1: PreparedControl was traded for Set Raye and Vision discard","True",()=>{
+            var f=new Fixture(1,0);var obj=typeof(SkyStriker2026Executor).GetNestedType("RouteObjective",Flags);
+            var baseline=Call(f.Bot,"GoalProof",Enum.Parse(obj,"PreparedControl, CoverKnown, KeepEngine, Control, Recover, Survive"));
+            var worse=Call(f.Bot,"GoalProof",Enum.Parse(obj,"CoverKnown, KeepEngine, Replenish, Control, Survive"));
+            Put(f.Bot,"searchHold",baseline);
+            var joint=Call(f.Bot,"JointTerminalGoals",worse);
+            return Call(f.Bot,"NewObjective",worse,baseline).ToString()=="None"&&
+                !Field(joint,"Objectives").ToString().Contains("Replenish");
+        });
+        Check("V47 prepared opening forbids speculative resource burning",
+            "Arena room 562549318 duel 1: Set Raye closes spell access; Vision discards Anchor","True",()=>{
+            var f=new Fixture(1,0);var n=Endboard(f,OpeningState(f));
+            Map(n,"H")[26077387]=1;Map(n,"H")[20508881]=1;Map(n,"H")[98338152]=1;
+            var hold=Call(f.Bot,"RouteValue",n);Put(f.Bot,"routeHoldOutcome",hold);
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>().ToList();
+            return Field(hold,"Objectives").ToString().Contains("PreparedControl")&&
+                edges.All(e=>Call(f.Bot,"ProgressAttempt",n,e)==null)&&
+                !edges.Any(e=>(int)Field(e,"Id")==20508881&&(int)Field(e,"Cost")==98338152&&
+                    !(bool)Field(Field(e,"Success"),"SpentProtectedFuel"));
+        });
+        Check("V47 Arena Archfiend regression: a Set does not unlock unoffered Azalea",
+            "Room 562549123 duel 1 turn 4: Roze and Zeke present; only Linkage Set offered","True",()=>{
+            var f=new Fixture(4,0);f.Add(37351133,0,CardLocation.MonsterZone,2);
+            f.Add(75147529,0,CardLocation.MonsterZone,5);f.Add(98462037,0,CardLocation.Extra);
+            var set=f.Add(9726840,0,CardLocation.Hand);
+            f.Duel.MainPhase=new MainPhase();f.Duel.MainPhase.SpellSetableCards.Add(set);
+            var n=Call(f.Bot,"RouteSnapshot");
+            var edge=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(e=>(ExecutorType)Field(e,"Type")==ExecutorType.SpellSet&&(int)Field(e,"Id")==9726840);
+            var next=Field(edge,"Success");
+            return (bool)Call(f.Bot,"RootLinkUnavailable",next,98462037)&&
+                !((System.Collections.IEnumerable)Call(f.Bot,"RouteMaterials",next,98462037)).Cast<object>().Any();
+        });
+        Check("V47 Desires is not used when an independent starter exists",
+            "Opening Engage has known engine access; do not banish ten to chase a lower draw objective","True",()=>{
+            var f=new Fixture(1,0);var n=OpeningState(f);Map(n,"H")[35261759]=1;
+            return !((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .Any(e=>(int)Field(e,"Id")==35261759&&(ExecutorType)Field(e,"Type")==ExecutorType.Activate);
+        });
         Check("V45 equivalent endboards retain actual resources before minimizing action count",
             "Same goal; more known retained cards and extra deck reserve beat shorter but wasteful route","True",()=>{
             var f=new Fixture(1,0);
