@@ -345,6 +345,40 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV49ReasonChecks()
     {
+        Check("V49 protected resource debt clears only after successful concrete recovery",
+            "A recoverable key can be spent, but a hypothetical search is not a recovered card","True",()=>{
+            var f=new Fixture(2,0);var n=Call(f.Bot,"RouteSnapshot");
+            Call(f.Bot,"RouteMarkProtected",n,98338152);Call(f.Bot,"RouteMarkProtected",n,63166095);
+            Map(n,"D")[98338152]=1;Map(n,"G")[63166095]=1;
+            var q=Call(n,"Copy");
+            Call(f.Bot,"RouteTake",q,98338152,false);
+            if(!(bool)Field(q,"SpentProtectedFuel")||!(bool)Field(n,"SpentProtectedFuel"))return false;
+            Call(f.Bot,"RouteTake",q,63166095,true);
+            return !(bool)Field(q,"SpentProtectedFuel")&&(bool)Field(n,"SpentProtectedFuel")&&
+                Map(q,"H").ContainsKey(98338152)&&Map(q,"H").ContainsKey(63166095);
+        });
+        Check("V49 Ecclesia returns both Extra monsters only on successful resolution",
+            "Official c78397661.lua; targeted deck return, not a cost","True",()=>{
+            var f=new Fixture(2,0);
+            f.Add(78397661,0,CardLocation.Grave);f.Add(87746184,0,CardLocation.Grave);
+            f.Add(84815190,1,CardLocation.MonsterZone);
+            var n=Call(f.Bot,"RouteSnapshot");Put(n,"MonsterCounters",1);
+            var a=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",n)).Cast<object>()
+                .First(x=>(int)Field(x,"Id")==78397661);
+            var q=Field(a,"Success");var fail=Field(a,"Failure");
+            return (bool)Field(q,"EcclesiaUsed")&&Map(q,"E").ContainsKey(78397661)&&
+                Map(q,"E").ContainsKey(87746184)&&!Map(q,"G").ContainsKey(87746184)&&
+                (int)Field(q,"Removed")==1&&fail!=null&&Map(fail,"G").ContainsKey(87746184)&&
+                Map(fail,"G").ContainsKey(78397661)&&(int)Field(fail,"Removed")==0;
+        });
+        Check("V49 Kagari with GY spell but no resolved recovery is not engine completion",
+            "Do not credit an optional summon trigger that was skipped or negated","True",()=>{
+            var f=new Fixture(1,0);f.Add(63288573,0,CardLocation.MonsterZone,5);
+            f.Add(63166095,0,CardLocation.Grave);f.Add(26077387,0,CardLocation.Hand);
+            f.Add(90673288,0,CardLocation.Extra);
+            var n=Call(f.Bot,"RouteSnapshot");
+            return !Field(Call(f.Bot,"RouteValue",n),"Objectives").ToString().Contains("KeepEngine");
+        });
         Check("V49 Crown cannot negate Ash from hand by picking another monster",
             "Arena Albaz Room 708929840 D1 T13; preserve Crown","False",()=>{
             var f=new Fixture(13,0);var z=f.Add(76072561,0,CardLocation.MonsterZone,5);
