@@ -345,6 +345,52 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV49ReasonChecks()
     {
+        Check("V49 TY-PHON alternate Xyz is only modeled from native offer and material stays overlay",
+            "Official c93039339.lua; no future summon history guessed","True",()=>{
+            var f=new Fixture(2,0);
+            f.Add(26077387,0,CardLocation.MonsterZone,0);
+            f.Add(63288573,0,CardLocation.Extra);var typhon=f.Add(93039339,0,CardLocation.Extra);
+            f.Add(89631139,1,CardLocation.MonsterZone,0);
+            f.Add(52340444,0,CardLocation.Hand);
+            f.Duel.MainPhase=new MainPhase();
+            var n=Call(f.Bot,"RouteSnapshot");
+            Func<object[]> roots=()=>((System.Collections.IEnumerable)Call(f.Bot,"RootOnlyEdges",n)).Cast<object>().ToArray();
+            if(roots().Any(a=>(int)Field(a,"Id")==93039339))return false;
+            f.Duel.MainPhase.SpecialSummonableCards.Add(typhon);
+            var a=roots().First(x=>(int)Field(x,"Id")==93039339);
+            var q=Field(a,"Success");
+            if(!(bool)Field(q,"TyphonLocked")||!(bool)Field(q,"TyphonActive")||
+                (bool)Field(q,"Normal")||Map(q,"G").ContainsKey(26077387)||
+                (int)Field(q,"TyphonOwnMaterial")!=26077387)return false;
+            var edges=((System.Collections.IEnumerable)Call(f.Bot,"RouteEdges",q)).Cast<object>().ToList();
+            if(edges.Any(x=>(ExecutorType)Field(x,"Type")==ExecutorType.SpSummon||
+                (ExecutorType)Field(x,"Type")==ExecutorType.Summon||
+                (int)Field(x,"Id")==52340444&&(ExecutorType)Field(x,"Type")==ExecutorType.Activate))return false;
+            var bounce=edges.First(x=>(int)Field(x,"Id")==93039339);
+            var after=Field(bounce,"Success");
+            return (bool)Field(after,"TyphonUsed")&&(int)Field(after,"TyphonOverlay")==0&&
+                Map(after,"G").ContainsKey(26077387)&&(int)Field(after,"Removed")==1;
+        });
+        Check("V49 TY-PHON ATK activation lock does not suppress low-ATK or standing rules",
+            "Only monster effect activation at ATK >=3000 is blocked","True",()=>{
+            var f=new Fixture(2,0);
+            var t=f.Add(93039339,0,CardLocation.MonsterZone,0);t.Overlays.Add(26077387);
+            f.Add(89631139,1,CardLocation.MonsterZone,0);
+            f.Add(26077387,1,CardLocation.MonsterZone,1);
+            var n=Call(f.Bot,"RouteSnapshot");
+            return (bool)Call(f.Bot,"RouteTyphonStops",n,0)&&
+                !(bool)Call(f.Bot,"RouteTyphonStops",n,1)&&
+                (bool)Call(f.Bot,"RouteActive",n,0);
+        });
+        Check("V49 TY-PHON lock is applied only after successful native summon",
+            "OnMove is not successful summon; native SPSUMMONED is authoritative","True",()=>{
+            var f=new Fixture(2,0);var t=f.Add(93039339,0,CardLocation.MonsterZone,0);
+            f.Bot.OnMove(t,0,(int)CardLocation.Extra,0,(int)CardLocation.MonsterZone);
+            if((bool)Field(f.Bot,"typhonSummonLocked"))return false;
+            f.Duel.SummoningCards.Add(t);f.Bot.OnSpSummoned();
+            return (bool)Field(f.Bot,"typhonSummonLocked")&&(bool)Field(f.Bot,"typhonXyzSummoned");
+        });
+
         Check("V49 retained win witness is proved on fresh public state and invalidated by changed LP",
             "A search cutoff does not erase a valid continuation; an actual state change can","True",()=>{
             var f=new Fixture(2,0);f.Duel.Fields[1].LifePoints=1500;
