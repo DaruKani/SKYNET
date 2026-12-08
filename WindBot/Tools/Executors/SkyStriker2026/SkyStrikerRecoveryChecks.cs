@@ -216,6 +216,38 @@ internal static class SkyStrikerRecoveryChecks
             var x=new ChainInfo(ash,1,0);
             return Call(f.Bot,"ReadOpponentEffect",x).ToString()=="Counter";
         });
+        Check("Arena KB clone registrations agree without effect description",
+            "Torrential normal, flip and special summon registrations share non-targeting field wipe","True",()=>{
+            var f=new Fixture(2,0);var c=f.Add(53582587,1,CardLocation.SpellZone,0);
+            return Call(f.Bot,"ReadOpponentEffect",new ChainInfo(c,1,0)).ToString()=="Removal";
+        });
+        Check("Arena KB Lo summon clones agree but GY revival is separate",
+            "Implicit SINGLE summon triggers and explicit GY trigger use activation zone","True",()=>{
+            var f=new Fixture(2,0);var lo=f.Add(25801745,1,CardLocation.MonsterZone,0);
+            var gy=f.Add(25801745,1,CardLocation.Grave);
+            return Call(f.Bot,"ReadOpponentEffect",new ChainInfo(lo,1,0)).ToString()=="Engine"&&
+                Call(f.Bot,"ReadOpponentEffect",new ChainInfo(gy,1,0)).ToString()=="Engine";
+        });
+        Check("Arena KB Bystial hand clones and GY trigger classified separately",
+            "Druiswurm hand ignition/quick share targeted grave banish; GY effect targets opponent monster","True",()=>{
+            var f=new Fixture(2,0);var hand=f.Add(6637331,1,CardLocation.Hand);
+            var gy=f.Add(6637331,1,CardLocation.Grave);
+            return Call(f.Bot,"ReadOpponentEffect",new ChainInfo(hand,1,0)).ToString()=="Removal"&&
+                Call(f.Bot,"ReadOpponentEffect",new ChainInfo(gy,1,0)).ToString()=="Removal";
+        });
+        Check("Arena KB attack restriction and burn are not generic removal",
+            "Threatening Roar prevents future declarations; Magic Cylinder negates targeted attack and burns","True",()=>{
+            var f=new Fixture(2,0);var roar=f.Add(36361633,1,CardLocation.SpellZone,0);
+            var cylinder=f.Add(62279055,1,CardLocation.SpellZone,1);
+            return Call(f.Bot,"ReadOpponentEffect",new ChainInfo(roar,1,0)).ToString()=="BattleInterference"&&
+                Call(f.Bot,"ReadOpponentEffect",new ChainInfo(cylinder,1,0)).ToString()=="Damage";
+        });
+        Check("Arena KB exact description must match explicit activation range",
+            "Shangri-Ira Standby summon cannot activate from GY; exact description not a license to ignore zone","True",()=>{
+            var f=new Fixture(2,0);var c=f.Add(73542331,1,CardLocation.Grave);
+            var matches=(System.Collections.IEnumerable)Call(f.Bot,"ChainKnowledge",new ChainInfo(c,1,73542331*16));
+            return !matches.Cast<object>().Any();
+        });
         Check("V47 unknown draws are not a known resource improvement",
             "Draw credit alone cannot certify Replenish","True",()=>{
             var f=new Fixture(1,0);var n=Endboard(f,OpeningState(f));

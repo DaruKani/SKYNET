@@ -969,29 +969,60 @@ namespace WindBot.Game.AI.Decks
                     c.Location==CardLocation.MonsterZone && (OceanusRedirect(c) || c.Sequence<5 || LuaHas(c,LuaKind.Rule,true)):
                     PublicGroupSummonLock(c)||c.IsFloodgate() || LuaHas(c,LuaKind.Rule,true));
         }
-        private enum OpponentEffect { Unknown, AttributeChange, Removal, Engine, Counter, Persistent }
+        private enum OpponentEffect { Unknown, AttributeChange, Removal, Engine, Counter, Persistent, Damage, BattleInterference }
+        private static bool ChainActivationZone(LuaEffect e,CardLocation location)
+        {
+            if(e.Type.Contains("EFFECT_TYPE_ACTIVATE"))return location==CardLocation.SpellZone;
+            if(!(e.Type.Contains("EFFECT_TYPE_TRIGGER")||e.Type.Contains("EFFECT_TYPE_QUICK")||
+                e.Type.Contains("EFFECT_TYPE_IGNITION")||e.Type.Contains("EFFECT_TYPE_FLIP")))return false;
+            if(e.Range.Length>0)
+                return location==CardLocation.Hand&&e.Range.Contains("LOCATION_HAND")||
+                    location==CardLocation.Grave&&e.Range.Contains("LOCATION_GRAVE")||
+                    location==CardLocation.Removed&&e.Range.Contains("LOCATION_REMOVED")||
+                    location==CardLocation.MonsterZone&&e.Range.Contains("LOCATION_MZONE")||
+                    location==CardLocation.SpellZone&&(e.Range.Contains("LOCATION_SZONE")||
+                        e.Range.Contains("LOCATION_FZONE")||e.Range.Contains("LOCATION_PZONE"))||
+                    location==CardLocation.Extra&&e.Range.Contains("LOCATION_EXTRA");
+            // Single event triggers often have no SetRange in Lua.
+            if(e.Code=="EVENT_TO_GRAVE")return location==CardLocation.Grave;
+            if(e.Code=="EVENT_REMOVE")return location==CardLocation.Removed;
+            if(e.Code=="EVENT_SUMMON_SUCCESS"||e.Code=="EVENT_SPSUMMON_SUCCESS"||
+                e.Code=="EVENT_FLIP_SUMMON_SUCCESS"||e.Code=="EVENT_FLIP"||
+                e.Type.Contains("EFFECT_TYPE_FLIP"))return location==CardLocation.MonsterZone;
+            if(e.Code=="EVENT_LEAVE_FIELD"||e.Code=="EVENT_DESTROYED")
+                return location==CardLocation.Grave||location==CardLocation.Removed||
+                    location==CardLocation.Hand||location==CardLocation.Extra||location==CardLocation.Deck;
+            return false;
+        }
         private List<LuaEffect> ChainKnowledge(ChainInfo x)
         {
             if(x==null)return new List<LuaEffect>();
             var p=Profile(x.ActivateId);
-            var exact=p.Effects.Where(e=>e.Description>=0 && x.ActivateDescription==StringId(x.ActivateId,e.Description)).ToList();
-            if(exact.Count>0)return exact;
-            // No-description effects are common (Ash, Belle, etc.). Use the
-            // activation snapshot, not the card's current zone after cost.
+            var exact=p.Effects.Where(e=>e.Description>=0 &&
+                x.ActivateDescription==StringId(x.ActivateId,e.Description)).ToList();
+            // A description can be shared across registrations. Prefer a
+            // compatible activation snapshot; a range-less unusual callback
+            // remains usable by exact description if no known zone contradicts it.
+            if(exact.Count>0)
+            {
+                var located=exact.Where(e=>ChainActivationZone(e,x.ActivateLocation)).ToList();
+                if(located.Count>0)return located;
+                return exact.Where(e=>e.Range.Length==0 &&
+                    !e.Type.Contains("EFFECT_TYPE_ACTIVATE") &&
+                    (e.Type.Contains("EFFECT_TYPE_TRIGGER")||e.Type.Contains("EFFECT_TYPE_QUICK")||
+                     e.Type.Contains("EFFECT_TYPE_IGNITION")||e.Type.Contains("EFFECT_TYPE_FLIP")) &&
+                    e.Code!="EVENT_TO_GRAVE"&&e.Code!="EVENT_REMOVE"&&e.Code!="EVENT_SUMMON_SUCCESS"&&
+                    e.Code!="EVENT_SPSUMMON_SUCCESS"&&e.Code!="EVENT_FLIP_SUMMON_SUCCESS"&&e.Code!="EVENT_FLIP").ToList();
+            }
             bool generic=x.ActivateDescription==0||x.ActivateDescription==-1||
                 x.ActivateDescription==StringId(x.ActivateId,0);
             if(!generic)return exact;
-            var candidates=p.Effects.Where(e=>
+            // No-description clones (Torrential, Bystials, summon triggers)
+            // can share an outcome. Preserve all plausible candidates; callers
+            // require agreement and must not assume a particular event resolved.
+            return p.Effects.Where(e=>
                 (e.Description<0||x.ActivateDescription==0||x.ActivateDescription==-1)&&
-                (e.Type.Contains("EFFECT_TYPE_ACTIVATE")&&x.ActivateLocation==CardLocation.SpellZone||
-                 e.Type.Contains("EFFECT_TYPE_TRIGGER")&&x.ActivateLocation==CardLocation.MonsterZone&&e.Code.Contains("EVENT_SPSUMMON_SUCCESS")||
-                 (e.Type.Contains("EFFECT_TYPE_TRIGGER")||e.Type.Contains("EFFECT_TYPE_QUICK")||e.Type.Contains("EFFECT_TYPE_IGNITION"))&&
-                 (x.ActivateLocation==CardLocation.Hand&&e.Range.Contains("LOCATION_HAND")||
-                  x.ActivateLocation==CardLocation.Grave&&e.Range.Contains("LOCATION_GRAVE")||
-                  x.ActivateLocation==CardLocation.Removed&&e.Range.Contains("LOCATION_REMOVED")||
-                  x.ActivateLocation==CardLocation.MonsterZone&&e.Range.Contains("LOCATION_MZONE")||
-                  x.ActivateLocation==CardLocation.SpellZone&&e.Range.Contains("LOCATION_SZONE")))).ToList();
-            return candidates.Count==1?candidates:exact;
+                ChainActivationZone(e,x.ActivateLocation)).ToList();
         }
         private bool PendingNonTargetMonsterEffect()
         {
@@ -999,7 +1030,8 @@ namespace WindBot.Game.AI.Decks
             {
                 var x=Duel.CurrentChainInfo[i];
                 if(x.ActivatePlayer!=1||!PendingLink(i)||PendingNegation(x.RelatedCard))continue;
-                if(ChainKnowledge(x).Any(e=>e.Impact.Any(v=>v=="non_target_monster_banish"||v=="non_target_monster_negate_all"||v=="non_target_monster_send") ||
+                var matches=ChainKnowledge(x);
+                if(matches.Count>0 && matches.All(e=>e.Impact.Any(v=>v=="non_target_monster_banish"||v=="non_target_monster_negate_all"||v=="non_target_monster_send") ||
                     (e.Kind&(LuaKind.Remove|LuaKind.Negate))!=0 && e.Target.IndexOf("Duel.SelectTarget",StringComparison.Ordinal)<0 &&
                     e.Operation.Contains("LOCATION_MZONE") && (e.Operation.Contains("Duel.Remove")||e.Operation.Contains("Duel.Destroy")||e.Operation.Contains("EFFECT_DISABLE")) &&
                     !e.Operation.Contains("Duel.GetFirstTarget") && !e.Operation.Contains("CHAININFO_TARGET_CARDS")))return true;
@@ -1020,6 +1052,8 @@ namespace WindBot.Game.AI.Decks
                 if(matches.All(e=>e.Operation.Contains("Duel.SendtoHand") && e.Target.Contains("LOCATION_DECK") && !e.Operation.Contains("Duel.Destroy") && !e.Operation.Contains("Duel.Remove")))return OpponentEffect.Engine;
                 if((k&LuaKind.Negate)!=0)return OpponentEffect.Counter;
                 if((k&LuaKind.Remove)!=0)return OpponentEffect.Removal;
+                if((k&LuaKind.Damage)!=0)return OpponentEffect.Damage;
+                if((k&LuaKind.BattleInterference)!=0)return OpponentEffect.BattleInterference;
                 if((k&(LuaKind.Engine|LuaKind.Direct|LuaKind.Boost|LuaKind.Rule))!=0)return OpponentEffect.Engine;
                 if(k==LuaKind.Attribute && profile.VersionVerified)return OpponentEffect.AttributeChange;
             }
@@ -4095,7 +4129,7 @@ namespace WindBot.Game.AI.Decks
                 var x=Duel.CurrentChainInfo[i];
                 if(x.ActivatePlayer!=1||x.ActivateLocation!=CardLocation.MonsterZone||!PendingLink(i)||PendingNegation(x.RelatedCard))continue;
                 var effects=ChainKnowledge(x);
-                if(effects.Any(e=>(e.Kind&LuaKind.Remove)!=0 && (e.Operation.Contains("Duel.Remove")||e.Operation.Contains("Duel.Destroy")) && !e.Operation.Contains("Duel.GetFirstTarget") && !e.Target.Contains("Duel.SelectTarget")))return true;
+                if(effects.Count>0 && effects.All(e=>(e.Kind&LuaKind.Remove)!=0 && (e.Operation.Contains("Duel.Remove")||e.Operation.Contains("Duel.Destroy")) && !e.Operation.Contains("Duel.GetFirstTarget") && !e.Target.Contains("Duel.SelectTarget")))return true;
             }
             return false;
         }
@@ -4752,7 +4786,7 @@ namespace WindBot.Game.AI.Decks
         }
         [Flags]
         private enum LuaKind { None=0, Unknown=1, Redirect=2, Rule=4, Negate=8, Remove=16,
-            Engine=32, Attribute=64, Direct=128, BattleProtection=256, Recur=512, Boost=1024 }
+            Engine=32, Attribute=64, Direct=128, BattleProtection=256, Recur=512, Boost=1024, Damage=2048, BattleInterference=4096 }
         private sealed class LuaEffect
         {
             public string Code="",Range="",Condition="",Target="",Value="",Operation="",Cost="",Type="",TargetRange="";
