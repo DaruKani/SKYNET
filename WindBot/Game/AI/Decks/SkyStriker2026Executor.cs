@@ -1573,6 +1573,18 @@ namespace WindBot.Game.AI.Decks
         private RouteChoice SpellRoute(RouteState n,int id,int target=-1,int cost=0,bool lockMonster=false)
         {
             var source=N(n.L,id)>0?CardLocation.SpellZone:CardLocation.Hand;
+            // A live set copy is not necessarily the copy offered by the core
+            // (e.g. a different position restriction). At the actual root,
+            // prefer the offered hand copy when the set copy is not offered.
+            if(source==CardLocation.SpellZone&&N(n.H,id)>0&&routeInitialState!=null&&
+                n.Steps==routeInitialState.Steps&&IsIdlePrompt)
+            {
+                var offers=Duel.MainPhase.ActivableCards;
+                if(!offers.Any(c=>c.Id==id&&c.Location==CardLocation.SpellZone&&
+                    !infiniteImpermanenceNegatedColumns.Contains(c.Sequence))&&
+                    offers.Any(c=>c.Id==id&&c.Location==CardLocation.Hand))
+                    source=CardLocation.Hand;
+            }
             var q=n.Copy(); RoutePaySpell(q,id,source);
             if(cost!=0) { Change(q.H,cost,-1); RouteToGrave(q,cost,!RouteSpell(cost)); }
             var choice=new RouteChoice { Type=ExecutorType.Activate,Id=id,Source=source,Target=target,Cost=cost,
@@ -1594,11 +1606,41 @@ namespace WindBot.Game.AI.Decks
                     int bit=1<<i;if((applicableCounters&bit)==0)continue;
                     var fail=q.Copy();fail.Counters&=~bit;
                     if(routeEnemies[i].SharedCounter||routeEnemies[i].BrandedKing)fail.MonsterCounters&=~bit;
+                    if(IsPublicSolemn(i))SpendPublicSolemn(fail,i);
                     choice.AddFailure(fail);
                 }
             }
             if(!lockMonster)AddHandCounterFailures(choice,q,false,id==CardId.Engage||id==CardId.Rota||id==CardId.Upstart||id==CardId.PotOfDesires||id==CardId.Vision||id==CardId.HornetDrones,id==CardId.Lemnisgate);
             return choice;
+        }
+        // Summon negation is a different window from negating an activated
+        // effect that summons. Only a positively identified, available
+        // Judgment is projected here; never infer the identity of a set card.
+        private bool IsPublicSolemn(int i)
+        {
+            int id;
+            return routeEnemies[i].TrapCounter&&
+                knownEnemySets.TryGetValue(routeEnemies[i].Card,out id)&&id==41420027;
+        }
+        private void SpendPublicSolemn(RouteState n,int i)
+        {
+            n.LP-=n.LP/2;
+            RouteRemoveCore(n,i,false,false,Departure.Leave|
+                (RouteRedirect(n,false)?Departure.Banish:Departure.Grave));
+        }
+        private void AddNativeSummonFailures(RouteChoice a,RouteState paid,bool fromExtra)
+        {
+            for(int i=0;i<routeEnemies.Count;i++)
+            {
+                if(!RouteActive(paid,i)||(paid.Counters&(1<<i))==0||!IsPublicSolemn(i))continue;
+                var fail=paid.Copy();
+                SpendPublicSolemn(fail,i);
+                if(fromExtra)Change(fail.E,a.Id,-1);
+                // The summon never succeeded: no body, HOPT summon mask,
+                // summon-trigger search, or Maxx C draw.
+                RouteToGrave(fail,a.Id,true);
+                a.AddFailure(fail);
+            }
         }
         private void AddMonsterFailures(RouteChoice a,RouteState paid)
         {
@@ -1664,15 +1706,11 @@ namespace WindBot.Game.AI.Decks
                     q.Normal=q.Split=q.Tag=false;q.Steps++;RouteSpecialSummon(q);
                     var a=new RouteChoice{Type=ExecutorType.SpSummon,Id=CardId.Typhon,
                         Materials=new[]{c.Id},Success=q,Label="native offered alternate Typhon"};
-                    for(int i=0;i<routeEnemies.Count;i++)
-                    {
-                        if(!RouteActive(n,i)||!SpecialSummonNegator(routeEnemies[i].Card)&&!routeEnemies[i].TrapCounter)continue;
-                        var failure=q.Copy();failure.Bodies.Remove(CardId.Typhon);
-                        failure.TyphonActive=failure.TyphonLocked=false;failure.Normal=n.Normal;
-                        failure.Tag=n.Tag;failure.Split=n.Split;failure.TyphonOverlay=failure.TyphonOwnMaterial=0;
-                        failure.PendingEnemyTrigger|=1<<i;failure.Counters&=~(1<<i);failure.MonsterCounters&=~(1<<i);
-                        a.AddFailure(failure);
-                    }
+                    var paid=n.Copy();paid.Bodies.Remove(c.Id);
+                    // On a negated Xyz summon the attached material also goes
+                    // to the GY; the successful-summon lock never applies.
+                    RouteToGrave(paid,c.Id,true);paid.Steps++;
+                    AddNativeSummonFailures(a,paid,true);
                     yield return a;
                 }
             }
@@ -1774,8 +1812,10 @@ namespace WindBot.Game.AI.Decks
             if(n.Bodies.Contains(CardId.Camellia)&&!n.DisabledBodies.Contains(CardId.Camellia)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Camellia)&&!n.CamelliaMillUsed&&n.Spells<4)
                 foreach(int id in RouteSearches.Where(id=>N(n.D,id)>0))
                 {
-                    var q=n.Copy();q.CamelliaMillUsed=true;Change(q.D,id,-1);RouteToGrave(q,id,!RouteSpell(id));q.Steps++;
-                    var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Camellia,Search=id,Success=q,Label="Camellia mill "+id};
+                    var q=n.Copy();q.CamelliaMillUsed=true;Change(q.D,id,-1);
+                    q.DeckRemaining=Math.Max(0,q.DeckRemaining-1);
+                    RouteToGrave(q,id,!RouteSpell(id));q.Steps++;
+                    var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Camellia,Source=CardLocation.MonsterZone,Search=id,Success=q,Label="Camellia mill "+id};
                     var paid=n.Copy();paid.CamelliaMillUsed=true;paid.Steps++;AddMonsterFailures(a,paid);yield return a;
                 }
             if(!n.TyphonLocked&&n.Fallen&&RouteEffectAvailable(n,CardId.Fallen)&&n.Bodies.Count<2&&routeFallenEnablers!=null&&
@@ -1839,8 +1879,10 @@ namespace WindBot.Game.AI.Decks
             {
                 foreach(int id in new[]{CardId.Raye,CardId.Roze}) if(N(n.H,id)>0)
                 {
-                    var q=n.Copy(); q.Normal=false; Change(q.H,id,-1); q.Bodies.Add(id); q.Steps++;
-                    yield return new RouteChoice{Type=ExecutorType.Summon,Id=id,Success=q,Label="normal "+id};
+                    var paid=n.Copy();paid.Normal=false;Change(paid.H,id,-1);paid.Steps++;
+                    var q=paid.Copy();q.Bodies.Add(id);
+                    var a=new RouteChoice{Type=ExecutorType.Summon,Id=id,Success=q,Label="normal "+id};
+                    AddNativeSummonFailures(a,paid,false);yield return a;
                 }
             }
             if(n.CanSearch && open && RouteEffectAvailable(n,CardId.Engage))
@@ -1954,8 +1996,9 @@ namespace WindBot.Game.AI.Decks
             {
                 var q=n.Copy();
                 foreach(int body in materials){q.Bodies.Remove(body);RouteToGrave(q,body,true);}
-                RouteSummon(q,id); q.Steps++;
+                q.Steps++;var paid=q.Copy();RouteSummon(q,id);
                 var a=new RouteChoice{Type=ExecutorType.SpSummon,Id=id,Materials=materials,Success=q,Label="link "+id};
+                AddNativeSummonFailures(a,paid,true);
                 if(id==CardId.Zeke || id==CardId.Azalea)
                 {
                     for(int i=0;i<routeEnemies.Count;i++)
@@ -1964,6 +2007,7 @@ namespace WindBot.Game.AI.Decks
                         if(!RouteLive(q,i) || (q.Protected&(1<<i))!=0 ||
                             !(id==CardId.Zeke?e.BanishMonster && e.Monster:e.DestroyMonster)) continue;
                         var b=new RouteChoice{Type=a.Type,Id=id,Materials=materials,Success=q.Copy(),Target=i,Label=a.Label};
+                        foreach(var f in a.Failures())b.AddFailure(f);
                         AddMonsterFailures(b,q);
                         if(id==CardId.Azalea)RouteDestroy(b,i);else RouteRemoveCore(b.Success,i,false,false,Departure.Leave|Departure.Banish);
                         if(id==CardId.Zeke)b.Success.Temporary|=1<<i; // returns at opposing End Phase
