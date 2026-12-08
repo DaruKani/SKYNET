@@ -976,10 +976,21 @@ namespace WindBot.Game.AI.Decks
             var p=Profile(x.ActivateId);
             var exact=p.Effects.Where(e=>e.Description>=0 && x.ActivateDescription==StringId(x.ActivateId,e.Description)).ToList();
             if(exact.Count>0)return exact;
-            if(x.ActivateDescription!=0 && x.ActivateDescription!=-1)return exact;
-            var candidates=p.Effects.Where(e=>e.Type.Contains("EFFECT_TYPE_ACTIVATE") && x.ActivateLocation==CardLocation.SpellZone ||
-                e.Type.Contains("EFFECT_TYPE_TRIGGER") && x.ActivateLocation==CardLocation.MonsterZone && e.Code.Contains("EVENT_SPSUMMON_SUCCESS") ||
-                e.Range.Contains("LOCATION_GRAVE") && x.ActivateLocation==CardLocation.Grave && (e.Type.Contains("EFFECT_TYPE_TRIGGER")||e.Type.Contains("EFFECT_TYPE_QUICK"))).ToList();
+            // No-description effects are common (Ash, Belle, etc.). Use the
+            // activation snapshot, not the card's current zone after cost.
+            bool generic=x.ActivateDescription==0||x.ActivateDescription==-1||
+                x.ActivateDescription==StringId(x.ActivateId,0);
+            if(!generic)return exact;
+            var candidates=p.Effects.Where(e=>
+                (e.Description<0||x.ActivateDescription==0||x.ActivateDescription==-1)&&
+                (e.Type.Contains("EFFECT_TYPE_ACTIVATE")&&x.ActivateLocation==CardLocation.SpellZone||
+                 e.Type.Contains("EFFECT_TYPE_TRIGGER")&&x.ActivateLocation==CardLocation.MonsterZone&&e.Code.Contains("EVENT_SPSUMMON_SUCCESS")||
+                 (e.Type.Contains("EFFECT_TYPE_TRIGGER")||e.Type.Contains("EFFECT_TYPE_QUICK")||e.Type.Contains("EFFECT_TYPE_IGNITION"))&&
+                 (x.ActivateLocation==CardLocation.Hand&&e.Range.Contains("LOCATION_HAND")||
+                  x.ActivateLocation==CardLocation.Grave&&e.Range.Contains("LOCATION_GRAVE")||
+                  x.ActivateLocation==CardLocation.Removed&&e.Range.Contains("LOCATION_REMOVED")||
+                  x.ActivateLocation==CardLocation.MonsterZone&&e.Range.Contains("LOCATION_MZONE")||
+                  x.ActivateLocation==CardLocation.SpellZone&&e.Range.Contains("LOCATION_SZONE")))).ToList();
             return candidates.Count==1?candidates:exact;
         }
         private bool PendingNonTargetMonsterEffect()
@@ -1850,12 +1861,12 @@ namespace WindBot.Game.AI.Decks
         private enum RouteObjective
         {
             None=0, Win=1, ContestedWin=2, ClearBoard=4, ClearThreat=8, PreparedControl=16, Stabilize=4096,
-            CoverKnown=32, BattleMill=64, KeepEngine=128, Replenish=256, Control=512, Recover=1024, Survive=2048
+            CoverKnown=32, BattleMill=64, KeepEngine=128, Replenish=256, Control=512, Recover=1024, Survive=2048, ExpandControl=8192
         }
         // Explicit goal policy; each predicate has an independent path witness.
         private static readonly RouteObjective[] ObjectiveOrder={
             RouteObjective.Win,RouteObjective.ContestedWin,RouteObjective.ClearBoard,RouteObjective.Stabilize,RouteObjective.ClearThreat,
-            RouteObjective.PreparedControl,RouteObjective.CoverKnown,RouteObjective.BattleMill,RouteObjective.KeepEngine,
+            RouteObjective.PreparedControl,RouteObjective.CoverKnown,RouteObjective.ExpandControl,RouteObjective.BattleMill,RouteObjective.KeepEngine,
             RouteObjective.Replenish,RouteObjective.Control,RouteObjective.Recover,RouteObjective.Survive};
         private sealed class RouteGoal
         {
@@ -1909,7 +1920,14 @@ namespace WindBot.Game.AI.Decks
             bool retained=true;
             foreach(var objective in ObjectiveOrder)
             {
-                if(retained&&HasObjective(terminal,objective))allowed|=objective;
+                bool completed=HasObjective(searchHold,RouteObjective.PreparedControl);
+                bool secondary=Array.IndexOf(ObjectiveOrder,objective)>Array.IndexOf(ObjectiveOrder,RouteObjective.ExpandControl);
+                bool retainsSafety=!HasObjective(searchHold,RouteObjective.Survive)||HasObjective(terminal,RouteObjective.Survive);
+                bool preservesRecovery=!HasObjective(searchHold,RouteObjective.Recover)||
+                    HasObjective(terminal,RouteObjective.Recover|RouteObjective.KeepEngine|RouteObjective.PreparedControl|RouteObjective.ContestedWin);
+                if(retained&&HasObjective(terminal,objective)&&
+                    (objective==RouteObjective.Win||retainsSafety&&preservesRecovery)&&
+                    (!completed||!secondary||HasObjective(searchHold,objective)))allowed|=objective;
                 if(HasObjective(searchHold,objective)&&!HasObjective(terminal,objective))retained=false;
             }
             return GoalProof(allowed);
@@ -1947,6 +1965,14 @@ namespace WindBot.Game.AI.Decks
                 if(routeInitialState!=null)
                 {
                     var initial=routeInitialState;
+                    // A meaningful additional set is allowed only when it
+                    // improves actual control without spending the established
+                    // opening, normal summon, or known access.
+                    if(HasObjective(searchHold,RouteObjective.PreparedControl)&&RouteControlSetup(n)>=3&&
+                        n.Normal==initial.Normal&&n.E.Values.Sum()>=initial.E.Values.Sum()&&
+                        n.H.Values.Sum()+n.B.Values.Sum()>=initial.H.Values.Sum()+initial.B.Values.Sum()&&
+                        f.Recovery>=CountRecovery(initial,true)&&f.Interruptions>Forecast(initial).Interruptions)
+                        goals|=RouteObjective.ExpandControl;
                     bool hasBoard=routeEnemies.Where((e,i)=>e.Monster&&!RoutePermanentlyGone(initial,i)).Any();
                     bool cleared=hasBoard&&!routeEnemies.Where((e,i)=>e.Monster&&!RoutePermanentlyGone(n,i)).Any();
                     bool threatRemoved=routeEnemies.Where((e,i)=>!RoutePermanentlyGone(initial,i)&&
@@ -1956,8 +1982,8 @@ namespace WindBot.Game.AI.Decks
                         if(cleared)goals|=RouteObjective.ClearBoard;
                         if(threatRemoved)goals|=RouteObjective.ClearThreat;
                     }
-                    if(n.DrawCredit>initial.DrawCredit && (recovery||n.H.Values.Sum()>=initial.H.Values.Sum()-1) ||
-                        f.RecoveryWithoutBoard>CountRecovery(initial,false))goals|=RouteObjective.Replenish;
+                    if(n.H.Values.Sum()+n.B.Values.Sum()>initial.H.Values.Sum()+initial.B.Values.Sum()&&
+                        (recovery||futureEngine)||f.RecoveryWithoutBoard>CountRecovery(initial,false))goals|=RouteObjective.Replenish;
                 }
                 if(Main1&&Duel.Turn>1&&n.Bodies.Contains(CardId.Hayate)&&!n.DisabledBodies.Contains(CardId.Hayate)&&
                     !n.FaceDownBodies.Contains(CardId.Hayate)&&!n.DefenseBodies.Contains(CardId.Hayate)&&
@@ -5026,6 +5052,11 @@ namespace WindBot.Game.AI.Decks
             if(cond.Length==0)return 1;
             if(cond=="emz")return c.Sequence>=5?1:0;
             if(cond=="mmz")return c.Sequence<5?1:0;
+            if(Regex.IsMatch(cond,@"^[\w.]+\s*e\s*\)\s*return\s+Duel\.IsExistingMatchingCard\(\s*Card\.IsFacedown\s*,\s*e:GetHandlerPlayer\(\)\s*,\s*LOCATION_ONFIELD\s*,\s*0\s*,\s*1\s*,\s*nil\s*\)\s*$"))
+            {
+                var field=c.Controller==0?Bot:Enemy;
+                return field.GetMonsters().Concat(field.GetSpells()).Any(t=>t.IsFacedown())?1:0;
+            }
             // Exact public equip-count predicates, not an inference from tags.
             var eq=Regex.Match(cond,@"^[\w.]+\s*e\s*\)\s*return\s+e:GetHandler\(\):GetEquipCount\(\)\s*(==|>|>=)\s*(\d+)\s*$");
             if(eq.Success)
@@ -5494,6 +5525,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (c == null || !c.IsFaceup()) return false;
             if (crownProtected.Contains(c)) return true;
+            if(PublicStandingProtection(c,"EFFECT_IMMUNE_EFFECT"))return true;
             if (c.IsDisabled()) return false;
             if (c.IsCode(86221741, 11738489, 54082269) ||
                 c.IsCode(42632209) && c.Sequence >= 5) return true;
@@ -5539,6 +5571,45 @@ namespace WindBot.Game.AI.Decks
         // protection granted by another monster and equipped-card rules.
         // Unsupported conditions are conservative possible restrictions,
         // not evidence that a removal will succeed.
+        private static bool MatchRuleLiteral(ClientCard c,string predicate,string literal)
+        {
+            int id;
+            if(predicate=="IsCode"||predicate=="IsSetCard")
+            {
+                if(literal.StartsWith("0x",StringComparison.OrdinalIgnoreCase))
+                {if(!int.TryParse(literal.Substring(2),System.Globalization.NumberStyles.HexNumber,null,out id))return false;}
+                else if(!int.TryParse(literal,out id))return false;
+                return predicate=="IsCode"?c.IsCode(id):c.HasSetcode(id);
+            }
+            if(predicate=="IsAttribute"&&literal.StartsWith("ATTRIBUTE_",StringComparison.Ordinal))
+            {
+                CardAttribute attr;
+                return Enum.TryParse<CardAttribute>(literal.Substring(10).Replace("_",""),true,out attr)&&
+                    (c.Attribute&(int)attr)!=0;
+            }
+            if(predicate=="IsRace"&&literal.StartsWith("RACE_",StringComparison.Ordinal))
+            {
+                CardRace race;
+                return Enum.TryParse<CardRace>(literal.Substring(5).Replace("_",""),true,out race)&&c.HasRace(race);
+            }
+            if(predicate=="IsType"&&literal.StartsWith("TYPE_",StringComparison.Ordinal))
+            {
+                CardType type;
+                return Enum.TryParse<CardType>(literal.Substring(5).Replace("_",""),true,out type)&&c.HasType(type);
+            }
+            return false;
+        }
+        private static bool MatchStandingTarget(ClientCard affected,ClientCard source,string target)
+        {
+            target=target.Trim();
+            if(target==""||target=="aux.TRUE")return true;
+            var simple=Regex.Match(target,@"^aux\.TargetBoolFunction\(\s*Card\.(IsSetCard|IsCode|IsAttribute|IsRace|IsType)\s*,\s*([\w]+)\s*\)$");
+            if(simple.Success)return MatchRuleLiteral(affected,simple.Groups[1].Value,simple.Groups[2].Value);
+            // A common aura excludes its own handler (e.g. Haine).
+            var callback=Regex.Match(target,@"^[\w.]+\s*e\s*,\s*c\s*\)\s*return\s+(c\s*~=\s*e:GetHandler\(\)\s+and\s+)?c:(IsSetCard|IsCode|IsAttribute|IsRace|IsType)\(\s*([\w]+)\s*\)\s*$");
+            return callback.Success&&(!callback.Groups[1].Success||affected!=source)&&
+                MatchRuleLiteral(affected,callback.Groups[2].Value,callback.Groups[3].Value);
+        }
         private bool PublicStandingProtection(ClientCard affected,string code)
         {
             if(affected==null||!affected.IsFaceup())return false;
@@ -5549,8 +5620,10 @@ namespace WindBot.Game.AI.Decks
                 foreach(var e in profile.Effects.Where(e=>e.Code.Trim()==code&&LuaRange(e,source)))
                 {
                     var value=e.Value.Trim();
-                    if(value!="1"&&value!="aux.tgoval")continue;
-                    if(value=="aux.tgoval"&&source.Controller==0)continue;
+                    bool opposingImmunity=code=="EFFECT_IMMUNE_EFFECT"&&
+                        Regex.IsMatch(value,@"^[\w.]+\s*e\s*,\s*re\s*\)\s*return\s+re:GetOwnerPlayer\(\)\s*~=\s*e:GetHandlerPlayer\(\)\s*$");
+                    if(value!="1"&&value!="aux.tgoval"&&value!="aux.indoval"&&!opposingImmunity)continue;
+                    if((value=="aux.tgoval"||value=="aux.indoval"||opposingImmunity)&&source.Controller==0)continue;
                     if(LuaCondition(e,source)==0)continue;
                     string type=e.Type.Trim();
                     if(type=="EFFECT_TYPE_EQUIP"&&source.EquipTarget==affected)return true;
@@ -5561,18 +5634,7 @@ namespace WindBot.Game.AI.Decks
                     string zone=range[source.Controller==affected.Controller?0:1];
                     if(zone!="LOCATION_ONFIELD"&&!(affected.Location==CardLocation.MonsterZone&&zone=="LOCATION_MZONE")&&
                         !(affected.Location==CardLocation.SpellZone&&zone=="LOCATION_SZONE"))continue;
-                    string target=e.Target.Trim();
-                    if(target==""||target=="aux.TRUE")return true;
-                    var set=Regex.Match(target,@"^aux\.TargetBoolFunction\(\s*Card\.IsSetCard\s*,\s*(0x[0-9a-fA-F]+|\d+)\s*\)$");
-                    if(set.Success)
-                    {
-                        int setcode;
-                        string literal=set.Groups[1].Value;
-                        if(literal.StartsWith("0x",StringComparison.Ordinal))
-                        {if(!int.TryParse(literal.Substring(2),System.Globalization.NumberStyles.HexNumber,null,out setcode))continue;}
-                        else if(!int.TryParse(literal,out setcode))continue;
-                        if(affected.HasSetcode(setcode))return true;
-                    }
+                    if(MatchStandingTarget(affected,source,e.Target))return true;
                 }
             }
             return false;
