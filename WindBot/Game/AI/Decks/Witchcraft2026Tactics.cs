@@ -219,7 +219,7 @@ namespace WindBot.Game.AI.Decks
             if (forecast.Negated.Contains(Duel.CurrentChainInfo.Count - 1)) gain = 0;
             else if (threat.ActivateLocation == CardLocation.MonsterZone && threat.RelatedCard != null &&
                 (threat.RelatedCard.IsDisabled() || forecast.Disabled.Contains(threat.RelatedCard))) gain = 0;
-            else if (threat.ActivateId == 98338152 && threat.Targets.Count > 0 &&
+            else if (TargetedDisable(threat.ActivateId) && threat.Targets.Count > 0 &&
                 threat.Targets.All(t => forecast.Removed.Contains(t) || t.Location != CardLocation.MonsterZone)) gain = 0;
             else if (threat.ActivateId == CardId.AshBlossom)
             {

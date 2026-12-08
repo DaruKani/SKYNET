@@ -618,7 +618,8 @@ namespace WindBot.Game.AI.Decks
                 if (s.Active(CardId.MaidGenni))
                     foreach (int material in s.In(WZone.Board).Where(IsSpellcasterMaterial))
                         foreach (int target in new[] { CardId.MaidVerre, CardId.Genni,
-                            CardId.Marka, CardId.Haine, CardId.MadameVerre })
+                            CardId.Marka, CardId.Haine, CardId.MadameVerre }
+                            .Concat(WitchMonsters.Where(id => id != CardId.MaidGenni)).Distinct())
                             if (s.Has(target, WZone.Deck))
                             {
                                 WAction a = A(WKind.MaidExchange, CardId.MaidGenni, WZone.Board, target, 1);
@@ -933,7 +934,7 @@ namespace WindBot.Game.AI.Decks
                     if (id == CardId.MadameRillie) value = 8;
                     if (id == CardId.MaidGenni) value = 14;
                     if (id == CardId.Edel && s.Has(CardId.RedEyesDarkDragoon, WZone.Grave)) value = 8;
-                    if (s.Disabled.Contains(id)) value = 2;
+                    if (s.Disabled.Contains(id) || s.Restrictions.Any(r => r.Active && r.FieldMonsterNegation)) value = 2;
                     // Multiple copies share hard once-per-name interaction limits.
                     // Count extra bodies, not another full set of negates/recoveries.
                     score += value + 3 * (s.Count(id, WZone.Board) - 1);
@@ -977,10 +978,12 @@ namespace WindBot.Game.AI.Decks
 
             private static bool HasFundedNegate(WState s, bool spellCost)
             {
-                if (s.Active(CardId.RedEyesDarkDragoon) && s.Size(WZone.Hand) + s.UnknownHand > 0) return true;
-                if (s.Active(CardId.MadameVerre) && spellCost) return true;
+                bool monsterEffectsLive = !s.Restrictions.Any(r => r.Active && (r.NoMonsterActivation || r.FieldMonsterNegation));
+                if (monsterEffectsLive && s.Active(CardId.RedEyesDarkDragoon) && s.Size(WZone.Hand) + s.UnknownHand > 0) return true;
+                if (monsterEffectsLive && s.Active(CardId.MadameVerre) && spellCost) return true;
                 // Distortion needs a Level 5+ Witchcrafter, not merely a Witch body.
                 return s.Has(CardId.Distortion, WZone.Backrow) && !s.Disabled.Contains(CardId.Distortion) &&
+                    !s.Restrictions.Any(r => r.Active && (r.Id == 77585513 || r.Id == 51452091)) &&
                     s.In(WZone.Board).Any(id => id == CardId.Haine || id == CardId.MadameVerre ||
                         id == CardId.Edel || id == CardId.ViceMadame || id == CardId.MadameRillie ||
                         id == CardId.Pupils);

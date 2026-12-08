@@ -191,6 +191,40 @@ internal static class Witchcraft2026PlannerChecks
         bot.GetType().GetMethod("SetInitialDeck").Invoke(bot,
             new object[] { Array.CreateInstance(asm.GetType("YGOSharp.OCGWrapper.NamedCard"), 0) });
         Array monsters = (Array)Property(bot, "MonsterZone");
+        // Exercise the real response method, not just the forecast or selection callback.
+        object named = asm.GetType("YGOSharp.OCGWrapper.NamedCard").GetMethod("Get", new[] { typeof(int) })
+            .Invoke(null, new object[] { 21522601 });
+        Array oneCard = Array.CreateInstance(asm.GetType("YGOSharp.OCGWrapper.NamedCard"), 1);
+        oneCard.SetValue(named, 0);
+        bot.GetType().GetMethod("SetInitialDeck").Invoke(bot, new object[] { oneCard });
+        object dodgeMaid = card(7656689, "MonsterZone");
+        object terra = card(70686400, "MonsterZone");
+        monsters.SetValue(dodgeMaid, 0); monsters.SetValue(terra, 1);
+        Property(duel, "Player", 0);
+        Property(duel, "Phase", Enum.Parse(asm.GetType("YGOSharp.OCGWrapper.Enums.DuelPhase"), "Main1"));
+        Property(duel, "LastChainPlayer", 1);
+        object activateType = Enum.Parse(asm.GetType("WindBot.Game.AI.ExecutorType"), "Activate");
+        foreach (int id in new[] { 97268402, 10045474 })
+        {
+            links.Clear();
+            links.Add(link(terra, 0, 70686400 * 16 + 1));
+            object handtrap = card(id, id == 97268402 ? "Hand" : "SpellZone");
+            Property(handtrap, "Controller", 1);
+            object hostile = link(handtrap, 1, -1);
+            ((IList)Property(hostile, "Targets")).Add(terra);
+            links.Add(hostile);
+            executor.GetMethod("SetCard").Invoke(ex, new[] { activateType, dodgeMaid, (object)(7656689 * 16 + 1), -1 });
+            bool dodged = (bool)executor.GetMethod("TargetedDodgeAction", F).Invoke(ex, null);
+            object chosen = Get(ex, "_accepted");
+            Check("own-turn Terracottan dodge chains to " + id,
+                dodged && chosen != null && Kind(chosen) == "MaidExchange" &&
+                ReferenceEquals(Get(chosen, "DodgeTarget"), terra));
+            executor.GetMethod("OnNewTurn").Invoke(ex, null);
+        }
+        links.Clear();
+        bot.GetType().GetMethod("SetInitialDeck").Invoke(bot,
+            new object[] { Array.CreateInstance(asm.GetType("YGOSharp.OCGWrapper.NamedCard"), 0) });
+        monsters.SetValue(null, 1);
         monsters.SetValue(dragoon, 0); Property(dragoon, "Attack", 3000); Property(dragoon, "Type", 97);
         object vice = card(9603252, "MonsterZone"); Property(vice, "Type", 97); monsters.SetValue(vice, 1);
         object fieldCard = card(32353566, "SpellZone");
