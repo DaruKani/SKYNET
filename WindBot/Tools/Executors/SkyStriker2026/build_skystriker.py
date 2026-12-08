@@ -115,8 +115,6 @@ def main():
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--refresh-kb", type=Path, metavar="OFFICIAL",
                         help="Regenerate official KB from an explicitly selected Lua archive/directory before build")
-    parser.add_argument("--refresh-live-kb", type=Path, metavar="MDPRO4_ROOT",
-                        help="Incrementally generate KB from official + expansion + loose scripts")
     parser.add_argument("--check-arena", action="store_true")
     parser.add_argument("--arena-url", default="http://127.0.0.1:3000")
     parser.add_argument("--agent", choices=("current", "old"), default="current")
@@ -126,17 +124,6 @@ def main():
     print("Expected executor: " + expected, flush=True)
     if not (ROOT / "WindBot.sln").is_file():
         raise ValueError("WindBot solution missing: " + str(ROOT))
-    if args.refresh_kb and args.refresh_live_kb:
-        parser.error("select only one KB source")
-    if args.refresh_live_kb:
-        if args.verify_only:
-            parser.error("--refresh-live-kb cannot be used with --verify-only")
-        root = args.refresh_live_kb.resolve(strict=True)
-        os.environ["MDPRO4_ROOT"] = str(root)
-        subprocess.run([sys.executable, str(ROOT / "Knowledge/build_kb.py"),
-                        "--root", str(root), "--live",
-                        "--output", str(ROOT / "Knowledge/cards.generated.json")],
-                       cwd=str(ROOT), check=True)
     if args.refresh_kb:
         if args.verify_only:
             parser.error("--refresh-kb cannot be used with --verify-only")
