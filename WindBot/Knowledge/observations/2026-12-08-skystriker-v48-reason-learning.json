@@ -1,0 +1,346 @@
+{
+  "schema": 1,
+  "source": "run-20261208-182755-Challenge-SkyStriker2026-9131fb6d792e.zip",
+  "source_sha256": "d8369cb57b64ff5a66c2f04737bc7cdf670ebf0affb22deccfbebad070fa277a",
+  "executor_commit": "54025b0e5a936a267dcb0e274a102325a1214742",
+  "duel_logs": 1406,
+  "baseline_diagnostics": {
+    "bfs_limited": 9339,
+    "consecutive_link_candidate": 268,
+    "fallen_backrow_candidate": 246,
+    "kagari_no_sky_spell_pre_summon": 120,
+    "kb_revision_mismatch": 579,
+    "linkage_key_fuel_candidate": 378,
+    "maxx_empty_hand_draw_phase": 1,
+    "ranked_rejected": 701,
+    "response_to_upstart": 10,
+    "spell_column_choices": 12074,
+    "trio_first_26077387": 25,
+    "trio_first_32807846": 1,
+    "trio_first_63166095": 12,
+    "unmodeled_action": 3690,
+    "unmodeled_root": 49810,
+    "win_goal_downgrade_candidate": 8
+  },
+  "note": "Observations are public-state evidence, not training labels or verified native replay. Patched means code changed; does not imply CI or native validation. Partial/open remain explicit release blockers. Trio counts include all Main1 turns with the trio, not only initial opening hands.",
+  "observations": [
+    {
+      "id": "EXEC-01",
+      "topic": "typed dispatch",
+      "room": "708929759",
+      "duel": 1,
+      "lines": [
+        723,
+        730
+      ],
+      "lesson": "Set Pot must not run DrawDesires; ranked legal action should not be vetoed by old strategy.",
+      "test": "V49 Yosenju: planned Pot set is not activation",
+      "status": "patched"
+    },
+    {
+      "id": "EXEC-02",
+      "topic": "all typed sets",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Check action kind before card ID, preserve exact target/cost/material/option and replan on a real mismatch.",
+      "test": "V49 generic sets do not call card-specific activation predicates",
+      "status": "partial"
+    },
+    {
+      "id": "MODEL-01",
+      "topic": "root coverage",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Separate legal-but-pruned, unsupported and wrong source/effect matching. Include Vision sets; coverage counts are not misplay counts.",
+      "test": "V49 Vision is a legal modeled root set without Linkage",
+      "status": "partial"
+    },
+    {
+      "id": "MODEL-02",
+      "topic": "stolen ATK",
+      "room": "708930205",
+      "duel": 1,
+      "lines": [
+        1556,
+        1609
+      ],
+      "lesson": "Anchor negates field effects. Use current native ATK if available; do not carry Eater's pre-negate ATK. Talent control is distinct. Apply KB departure events when material leaves.",
+      "test": "V49 stolen Eater of Millions cannot retain its original self-boost",
+      "status": "patched"
+    },
+    {
+      "id": "MODEL-03",
+      "topic": "continuous spell lock",
+      "room": "708929991",
+      "duel": 1,
+      "lines": [
+        222,
+        269
+      ],
+      "lesson": "Secret Village requires controller Spellcaster and no opposing Spellcaster; negate does not remove race. Re-evaluate projected lock when bodies or field change.",
+      "test": "V49 Village blocks all projected spell activations until restriction lifted",
+      "status": "patched"
+    },
+    {
+      "id": "PLAN-01",
+      "topic": "goal persistence",
+      "room": "708929978",
+      "duel": 2,
+      "lines": [
+        1906,
+        2140
+      ],
+      "lesson": "Do not downgrade a witnessed win due solely to budget. Preserve legal continuation only when current actual public state agrees.",
+      "test": "",
+      "status": "open"
+    },
+    {
+      "id": "PLAN-02",
+      "topic": "depth/search",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Depth 3 is an experiment, not a direct replacement; macro-goal must retain long plan. Distinguish no proof from disproved and avoid duplicate state exploration.",
+      "test": "",
+      "status": "open"
+    },
+    {
+      "id": "RES-01",
+      "topic": "starter and key reserve",
+      "room": "708930197",
+      "duel": 1,
+      "lines": [
+        1207,
+        1207
+      ],
+      "lesson": "Preserve unique live starter and key; duplicate or demonstrably recoverable cards may be spent. Compare marginal benefit rather than spell count.",
+      "test": "V49 scarce key reserve outranks expendable duplicate; V49 duplicate resource is spendable; unique Anchor is not",
+      "status": "partial"
+    },
+    {
+      "id": "RES-02",
+      "topic": "grave thresholds",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Three spells is a conditional enabler, not a standalone target. Only pay cost if specific Engage/Anchor payoff or next-turn plan is justified. Four spells may keep Azalea after summon destruction.",
+      "test": "",
+      "status": "partial"
+    },
+    {
+      "id": "SEQ-01",
+      "topic": "ROTA Raye Engage",
+      "room": "708930142",
+      "duel": 2,
+      "lines": [
+        147,
+        147
+      ],
+      "lesson": "Prefer legal ROTA search before normal when it gives actual access and retains Engage without displacing a superior proven goal; avoid Droll/lock and don't hard-force ROTA.",
+      "test": "V49 warrior search uses Roze when Raye and Engage already held",
+      "status": "patched"
+    },
+    {
+      "id": "LINK-01",
+      "topic": "empty Kagari",
+      "room": "708930265",
+      "duel": 2,
+      "lines": [],
+      "lesson": "Do not certify a bare Kagari as KeepEngine. Keep legitimate Linkage, material, battle or recovery lines.",
+      "test": "V49 empty Kagari is not a completed KeepEngine goal; V49 Kagari recovery is still valuable",
+      "status": "patched"
+    },
+    {
+      "id": "LINK-02",
+      "topic": "Engage before Kagari",
+      "room": "708930065",
+      "duel": 1,
+      "lines": [
+        225,
+        267
+      ],
+      "lesson": "Value retrieval opportunity and spell access before spending the summon. Only skip if a demonstrably better line exists.",
+      "test": "V49 empty Kagari is not a completed KeepEngine goal",
+      "status": "partial"
+    },
+    {
+      "id": "LINK-03",
+      "topic": "link churn",
+      "room": "708929991",
+      "duel": 1,
+      "lines": [
+        222,
+        269
+      ],
+      "lesson": "Kagari/Hayate/Shizuku/Amatsu must have a purpose, or be deliberate material for an actual payoff; preserve finite extra copies.",
+      "test": "V49 Village blocks all projected spell activations until restriction lifted",
+      "status": "partial"
+    },
+    {
+      "id": "LINK-04",
+      "topic": "Zeke",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Temporary banish, MMZ conversion and ATK boost are distinct payoffs. Do not spend a key for unnecessary +1000; account for return and departure triggers.",
+      "test": "",
+      "status": "open"
+    },
+    {
+      "id": "LINK-05",
+      "topic": "Camellia",
+      "room": "708930085",
+      "duel": 3,
+      "lines": [
+        1802,
+        1802
+      ],
+      "lesson": "Primary job is removing unwanted MMZ monsters; early mill is optional with concrete payoff. Do not classify skipped mill as automatic error.",
+      "test": "V49 Camellia can clear occupied MMZ without requiring mill",
+      "status": "partial"
+    },
+    {
+      "id": "LINK-06",
+      "topic": "Azalea",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Optional on-summon targeted destroy; self-send if successful with <=3 spells. Independent once-per-turn battle-start non-target destroy costs one GY spell. No battle damage on destroyed target.",
+      "test": "V49 Azalea battle destruction clears a defender before a different direct attacker",
+      "status": "partial"
+    },
+    {
+      "id": "REM-01",
+      "topic": "Fallen target priority",
+      "room": "708930274",
+      "duel": 1,
+      "lines": [
+        1184,
+        1190
+      ],
+      "lesson": "Don't consume Fallen and Extra solely to destroy irrelevant Mountain; retain response or target a real threat. Backrow isn't intrinsically low priority.",
+      "test": "V49 Fallen does not invent a reason to destroy Mountain",
+      "status": "patched"
+    },
+    {
+      "id": "REM-02",
+      "topic": "protected and low impact backrow",
+      "room": "708929715",
+      "duel": 2,
+      "lines": [
+        269,
+        369
+      ],
+      "lesson": "If monsters are not legal targets, don't spend on unrelated backrow unless it removes actual obstruction or enables follow-up.",
+      "test": "",
+      "status": "partial"
+    },
+    {
+      "id": "REM-03",
+      "topic": "Shaddoll priority",
+      "room": "708930107",
+      "duel": 2,
+      "lines": [
+        251,
+        251
+      ],
+      "lesson": "Assess active fusion spell and monster threat; legal target does not establish highest value.",
+      "test": "",
+      "status": "partial"
+    },
+    {
+      "id": "INT-01",
+      "topic": "Ash/crossout bait",
+      "room": "708930022",
+      "duel": 1,
+      "lines": [
+        36,
+        44
+      ],
+      "lesson": "An optional one-card cantrip generally is not the choke point when opponent retains cards; preserve response for meaningful engine, unless survival or protection of own line requires it.",
+      "test": "V49 do not Ash or Crossout an optional Upstart when opponent retains hand",
+      "status": "patched"
+    },
+    {
+      "id": "INT-02",
+      "topic": "Crossout bait",
+      "room": "708930251",
+      "duel": 1,
+      "lines": [
+        353,
+        363
+      ],
+      "lesson": "Do not use Crossout just because the card is present in our deck; assess effect relevance.",
+      "test": "V49 do not Ash or Crossout an optional Upstart when opponent retains hand",
+      "status": "patched"
+    },
+    {
+      "id": "INT-03",
+      "topic": "Maxx C early",
+      "room": "708930278",
+      "duel": 1,
+      "lines": [
+        688,
+        689
+      ],
+      "lesson": "Do not blind fire into empty opposing hand and no demonstrated summon engine; legitimate proactive timing remains matchup/state dependent.",
+      "test": "V49 Maxx C not blind-fired against empty hand and backrow only",
+      "status": "patched"
+    },
+    {
+      "id": "INT-04",
+      "topic": "Crown mis-target",
+      "room": "708929840",
+      "duel": 1,
+      "lines": [
+        2881,
+        2881
+      ],
+      "lesson": "Crown on an unrelated monster cannot stop Ash from hand. Match response to exact hostile effect and preserve other resources.",
+      "test": "",
+      "status": "open"
+    },
+    {
+      "id": "INT-05",
+      "topic": "Anchor/Fallen blind early",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Preserve quiet-window hold behavior; live hostile chain/attack or threatened interaction may justify response. Distinguish timing and targeting.",
+      "test": "existing V48 regression suite",
+      "status": "preserve"
+    },
+    {
+      "id": "ZONE-01",
+      "topic": "Imperm and sets",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Keep known column avoidance and prefer safe columns to unknown sets; activation from already-set negated column must be filtered too.",
+      "test": "V49 existing spell placement avoids opposing facedown",
+      "status": "preserve"
+    },
+    {
+      "id": "KB-01",
+      "topic": "live script revisions",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Bind semantic annotations to actual loaded Lua hash and mark unknown; a packaged script match isn't proof of the MDPro4 expansion revision.",
+      "test": "existing KB audit; requires live expansion",
+      "status": "open"
+    },
+    {
+      "id": "QA-01",
+      "topic": "baseline and native",
+      "room": null,
+      "duel": null,
+      "lines": [],
+      "lesson": "Classify win/loss misplays independently of win rate. Reconstruct observed states without unseen cards; require actual engine validation before release.",
+      "test": "audit_reason_learning.py; native fixture runner",
+      "status": "open"
+    }
+  ]
+}
