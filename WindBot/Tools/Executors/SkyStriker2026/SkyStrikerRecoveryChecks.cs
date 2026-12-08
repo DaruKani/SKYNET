@@ -345,6 +345,28 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void RunV49ReasonChecks()
     {
+        Check("V49 Crown cannot negate Ash from hand by picking another monster",
+            "Arena Albaz Room 708929840 D1 T13; preserve Crown","False",()=>{
+            var f=new Fixture(13,0);var z=f.Add(76072561,0,CardLocation.MonsterZone,5);
+            var ash=f.Add(14558127,1,CardLocation.Hand);f.Add(60242223,1,CardLocation.MonsterZone,0);
+            var crown=f.Add(98829635,0,CardLocation.Hand);
+            f.Chain(z,0);f.Chain(ash,0);
+            return f.Handler("Crown",crown);
+        });
+        Check("V49 ROTA is ranked before normal Raye with Engage held on empty board",
+            "ROTA -> legal Roze search, preserves Engage and normal summon; actual ranked root","True",()=>{
+            var f=new Fixture(1,0);
+            var raye=f.Add(26077387,0,CardLocation.Hand);var engage=f.Add(63166095,0,CardLocation.Hand);
+            var rota=f.Add(32807846,0,CardLocation.Hand);
+            f.Duel.Fields[0].SetInitialDeck(new[]{26077387,37351133,52340444,9726840,34433770,98338152}.Select(NamedCard.Get).ToList());
+            foreach(int id in new[]{63288573,8491308,90673288,76072561,75147529})f.Add(id,0,CardLocation.Extra);
+            f.Duel.MainPhase=new MainPhase();
+            f.Duel.MainPhase.ActivableCards.Add(rota);f.Duel.MainPhase.ActivableDescs.Add(-1);
+            f.Duel.MainPhase.ActivableCards.Add(engage);f.Duel.MainPhase.ActivableDescs.Add(-1);
+            f.Duel.MainPhase.SummonableCards.Add(raye);
+            var first=((System.Collections.IEnumerable)Call(f.Bot,"MainRoutes")).Cast<object>().First();
+            return (int)Field(first,"Id")==32807846&&(int)Field(first,"Search")==37351133;
+        });
         Check("V49 TY-PHON alternate Xyz is only modeled from native offer and material stays overlay",
             "Official c93039339.lua; no future summon history guessed","True",()=>{
             var f=new Fixture(2,0);
@@ -355,7 +377,7 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.MainPhase=new MainPhase();
             var n=Call(f.Bot,"RouteSnapshot");
             Func<object[]> roots=()=>((System.Collections.IEnumerable)Call(f.Bot,"RootOnlyEdges",n)).Cast<object>().ToArray();
-            if(roots().Any(a=>(int)Field(a,"Id")==93039339))return false;
+            if(roots().Any(candidate=>(int)Field(candidate,"Id")==93039339))return false;
             f.Duel.MainPhase.SpecialSummonableCards.Add(typhon);
             var a=roots().First(x=>(int)Field(x,"Id")==93039339);
             var q=Field(a,"Success");
