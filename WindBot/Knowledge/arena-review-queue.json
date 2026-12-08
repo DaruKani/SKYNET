@@ -8,7 +8,7 @@
   "observedCards": 1246,
   "chainActivations": 96782,
   "unknownChainObservations": 4348,
-  "notes": "Review backlog. Counts are unknown-chain diagnostics, not proven errors or resolved cases. Source annotations live in cards.json; pending runtime regressions and pending semantic reviews are distinct. Runtime decisions require applicable chain matching and live version checks.",
+  "notes": "Review backlog. Counts are unknown-chain diagnostics, not proven errors or resolved cases. Runtime regression means source-matched offline projection/classification checks, not native legality or complete effect semantics. Pending semantic reviews are distinct; never automatically promote them. Full queue lookup coverage is checked separately in CI.",
   "cards": [
     {
       "id": 14558127,
@@ -38,26 +38,32 @@
     {
       "id": 16625614,
       "unknownChainObservations": 57,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c16625614.lua",
       "sha": "b203e2c4720f6fc053b5aa96b0790eba72a3a257",
-      "effectProfiles": 3
+      "effectProfiles": 3,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 41999284,
       "unknownChainObservations": 56,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c41999284.lua",
       "sha": "f4582bdee438909ad11a1490c990ac7f0529debb",
-      "effectProfiles": 2
+      "effectProfiles": 2,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 73542331,
       "unknownChainObservations": 56,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c73542331.lua",
       "sha": "c5ecf26f83c94decb165889c78c62d955e706b43",
-      "effectProfiles": 3
+      "effectProfiles": 3,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 82732705,
@@ -67,198 +73,292 @@
     {
       "id": 94212438,
       "unknownChainObservations": 51,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c94212438.lua",
       "sha": "0e4b6f76c84b50b70f3851c6b92cb13cdf02d59b",
-      "effectProfiles": 5
+      "effectProfiles": 5,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 85562745,
       "unknownChainObservations": 49,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c85562745.lua",
       "sha": "a39b180aeef5a48782a7213f0ebfd01d3f45806f",
-      "effectProfiles": 2
+      "effectProfiles": 2,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 25801745,
       "unknownChainObservations": 47,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c25801745.lua",
       "sha": "a9c3b1db665a5ab4cf92c4d3316555b3e46846a9",
-      "effectProfiles": 4
+      "effectProfiles": 4,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 95072744,
       "unknownChainObservations": 47,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c95072744.lua",
       "sha": "5b557a20cecfb90eb2cc60d787b0183ea56a0726",
-      "effectProfiles": 2
+      "effectProfiles": 2,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 27541563,
       "unknownChainObservations": 46,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c27541563.lua",
       "sha": "e8f7d6df1eddb36c15c4ba9394d80ced95b9bdcf",
-      "effectProfiles": 5
+      "effectProfiles": 5,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 8852158,
       "unknownChainObservations": 44,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c8852158.lua",
       "sha": "90079f3a04adab4e1be769fa492c9e54bbb4d052",
-      "effectProfiles": 3
+      "effectProfiles": 3,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 27381364,
       "unknownChainObservations": 44,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c27381364.lua",
       "sha": "5a410f0f1bbbec7e054ad17cc9d9b6ccaa6154f1",
-      "effectProfiles": 3
+      "effectProfiles": 3,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 53582587,
       "unknownChainObservations": 44,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c53582587.lua",
       "sha": "5619d76e70b2e92bb49698cbe50ccdfdcba135fe",
-      "effectProfiles": 3
+      "effectProfiles": 3,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 7733560,
       "unknownChainObservations": 40,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c7733560.lua",
       "sha": "e5e6b39eb21e733a10fc88329b95c7a5808071fa",
-      "effectProfiles": 7
+      "effectProfiles": 7,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 29432356,
       "unknownChainObservations": 40,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c29432356.lua",
       "sha": "2c94e3472c11e891f5bc1d2f2932c29f70651117",
-      "effectProfiles": 5
+      "effectProfiles": 5,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 36361633,
       "unknownChainObservations": 37,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c36361633.lua",
       "sha": "a4f40f169c62ae826899cb2ae3d7365d2de440ed",
-      "effectProfiles": 1
+      "effectProfiles": 1,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 17621695,
       "unknownChainObservations": 36,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c17621695.lua",
       "sha": "fb6f30403626338e3b04ccee5449df23711cef2d",
-      "effectProfiles": 4
+      "effectProfiles": 4,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 6637331,
       "unknownChainObservations": 35,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c6637331.lua",
       "sha": "4ddf5feaa5e62f004197694f05fa431262932df8",
-      "effectProfiles": 3
+      "effectProfiles": 3,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 29401950,
       "unknownChainObservations": 35,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c29401950.lua",
       "sha": "18e585ef8ab64cdb7f10dea0ce1c683dc4d01ff3",
-      "effectProfiles": 3
+      "effectProfiles": 3,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 36975314,
       "unknownChainObservations": 34,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c36975314.lua",
       "sha": "ebdb4d48b7354c8e40fe3dbe67e13f854e0986a8",
-      "effectProfiles": 5
+      "effectProfiles": 5,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 50251045,
       "unknownChainObservations": 33,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c50251045.lua",
       "sha": "0e7a00a65b6ca29a7a96414182010f02bf91b3f6",
-      "effectProfiles": 4
+      "effectProfiles": 4,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 62279055,
       "unknownChainObservations": 32,
-      "status": "source_annotation_pending_runtime_regression",
+      "status": "source_annotation_and_runtime_regression",
       "source": "DeckWorkshop/Data/standard/scripts/c62279055.lua",
       "sha": "69ddd4fc53cea6111a93829b2ef22be28d11b268",
-      "effectProfiles": 1
+      "effectProfiles": 1,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 32731036,
       "unknownChainObservations": 30,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c32731036.lua",
+      "sha": "ccfbc32bf76e9db760535dafb6f69048d687a15a",
+      "effectProfiles": 4,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 27053506,
       "unknownChainObservations": 29,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c27053506.lua",
+      "sha": "ecdd6e2012827c8514330025ed00e22196d09b88",
+      "effectProfiles": 1,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 50907446,
       "unknownChainObservations": 29,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c50907446.lua",
+      "sha": "d9963c07e848fb68314ce2a6d014a5210b9611ce",
+      "effectProfiles": 5,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 86132414,
       "unknownChainObservations": 29,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c86132414.lua",
+      "sha": "e1208ef123d5ee54bf412188e2e645a6037c6c32",
+      "effectProfiles": 4,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 8324284,
       "unknownChainObservations": 28,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c8324284.lua",
+      "sha": "c1301000bd73066818141d63a96ddcd40f286fc8",
+      "effectProfiles": 4,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 16528181,
       "unknownChainObservations": 28,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c16528181.lua",
+      "sha": "d3cc38aa001ff6ac69fb9cdb80edfff6d39cef9b",
+      "effectProfiles": 4,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 62256492,
       "unknownChainObservations": 27,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c62256492.lua",
+      "sha": "b32a634f013063fb832e450a4359e9029b9e3f36",
+      "effectProfiles": 5,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 8240199,
       "unknownChainObservations": 26,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c8240199.lua",
+      "sha": "3d26034831e7e181e0ac8c43c8f022d175c3cd5b",
+      "effectProfiles": 2,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 8567955,
       "unknownChainObservations": 26,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c8567955.lua",
+      "sha": "0458e49d902fee4750bc97ce6dde5e4d55caf9da",
+      "effectProfiles": 2,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 85742772,
       "unknownChainObservations": 26,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c85742772.lua",
+      "sha": "57d30a11ba687e7aabe83c8a1d149df300b04b44",
+      "effectProfiles": 2,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 95515789,
       "unknownChainObservations": 26,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c95515789.lua",
+      "sha": "0a2144b40473842711e48cfb6711c9ffda8e7026",
+      "effectProfiles": 3,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 54842941,
       "unknownChainObservations": 25,
-      "status": "pending_semantic_review"
+      "status": "source_annotation_and_runtime_regression",
+      "source": "DeckWorkshop/Data/standard/scripts/c54842941.lua",
+      "sha": "1f68f4726b1ce98e8d6fdbe0d6e11f37e64d1ee0",
+      "effectProfiles": 5,
+      "regressionCommit": "9db394ba4a813ecba996ae7766b0c588aed561f9",
+      "regressionRun": 48042078480
     },
     {
       "id": 67696066,
