@@ -58,25 +58,25 @@ def verify(runtime, expected):
 
 
 def verify_opening_regression(runtime):
-    """Run the production Game8 opening, OTK and opponent follow-up regressions."""
+    """Run Game8 and board-aware lethal/action legality regressions against the production build."""
     source = ROOT / "Tests/SkyStrikerOpeningRegression.cs"
     if not source.is_file():
-        raise ValueError("Missing SS-RL-054/055/056 Game8 regression: " + str(source))
+        raise ValueError("Missing SS-RL-054/055/056/057/058/059 Game8 regression: " + str(source))
     framework = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET"
     candidates = [framework / arch / "v4.0.30319/csc.exe"
                   for arch in ("Framework64", "Framework")]
     compiler = next((p for p in candidates if p.is_file()), None)
     if compiler is None:
-        raise ValueError("C# compiler required to run SS-RL-054/055/056 Game8 regression")
+        raise ValueError("C# compiler required to run SS-RL-054/055/056/057/058/059 Game8 regression")
     runner = runtime / "SkyStrikerOpeningRegression.exe"
     subprocess.run([str(compiler), "/nologo", "/target:exe",
                     "/reference:" + str(runtime / "WindBot.exe"),
                     "/out:" + str(runner), str(source)],
                    cwd=str(runtime), check=True)
-    print("Running SS-RL-054/055/056 Game8 regression against compiled Release...", flush=True)
+    print("Running SS-RL-054/055/056/057/058/059 Game8 regression against compiled Release...", flush=True)
     subprocess.run([str(runner), str(runtime / "cards.cdb"), str(DECK)],
                    cwd=str(runtime), check=True)
-    print("VERIFIED: SS-RL-054/055/056 Game8 regression passed.", flush=True)
+    print("VERIFIED: SS-RL-054/055/056/057/058/059 Game8 regression passed.", flush=True)
 
 
 def git_info():
