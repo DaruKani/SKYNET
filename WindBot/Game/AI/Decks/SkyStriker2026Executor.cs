@@ -2790,6 +2790,24 @@ namespace WindBot.Game.AI.Decks
         {return !RouteLive(n,i)&&(n.Temporary&(1<<i))==0;}
         private static bool RouteHasUnspentBorrowedBody(RouteState n)
         {return n.Bodies.Any(id=>id<0&&(n.Temporary&(1<<(-id-1)))!=0);}
+        private bool RouteRelevantObstacle(RouteState n,RouteEnemy e)
+        {
+            if(e.GraveReviveCandidate)return false;
+            if(e.Counter||e.MonsterCounter||e.TrapCounter||e.SearchLock||e.GroupSummonLock||
+                e.RedirectAll||e.RedirectMonster||e.ReturningRule||e.QuickRemoval||e.QuickFusion||
+                e.QuickReplacement||e.Recurring||e.UnknownEffect)return true;
+            if(e.Monster)
+            {
+                if(e.Card.IsFacedown())return false;
+                if(Game8MaterialThreat(e.Card)||BattleProtected(e.Card))return true;
+                int pilotPower=CountRecovery(n,true)>0?1500:0;
+                int power=n.Bodies.Select(id=>id<0?RouteBorrowedAttack(n,id):
+                    RouteBaseAttack(id)+N(n.BodyBonus,id)).DefaultIfEmpty(0).Max();
+                return e.ReturnAttack>=Bot.LifePoints||
+                    (Math.Max(power,pilotPower)>0&&e.Attack>=Math.Max(power,pilotPower));
+            }
+            return ActiveRuleThreat(e.Card)||KnownCounterTrap(e.Card);
+        }
         private RouteGoal RouteValue(RouteState n)
         {
             var f=Forecast(n);
@@ -2831,17 +2849,24 @@ namespace WindBot.Game.AI.Decks
                     // opening, normal summon, or known access.
                     if(RouteControlSetup(n)>=3&&f.Interruptions>Forecast(initial).Interruptions)
                         goals|=RouteObjective.ExpandControl;
-                    bool hasBoard=routeEnemies.Where((e,i)=>e.Monster&&!RoutePermanentlyGone(initial,i)).Any();
-                    bool cleared=hasBoard&&!routeEnemies.Where((e,i)=>e.Monster&&!RoutePermanentlyGone(n,i)).Any();
-                    bool threatRemoved=routeEnemies.Where((e,i)=>!RoutePermanentlyGone(initial,i)&&
-                        (e.Monster||e.Counter||e.ReturningRule)&&RoutePermanentlyGone(n,i)).Any();
+                    // Clearing a harmless normal monster is not itself an
+                    // engine/control goal. OTK remains evaluated separately.
+                    var obstacles=routeEnemies.Select((e,i)=>new{Enemy=e,Index=i})
+                        .Where(x=>!RoutePermanentlyGone(initial,x.Index)&&RouteRelevantObstacle(initial,x.Enemy)).ToList();
+                    bool cleared=obstacles.Any(x=>x.Enemy.Monster)&&
+                        obstacles.Where(x=>x.Enemy.Monster).All(x=>RoutePermanentlyGone(n,x.Index));
+                    bool threatRemoved=obstacles.Any(x=>RoutePermanentlyGone(n,x.Index));
                     if(recovery||futureEngine)
                     {
                         if(cleared)goals|=RouteObjective.ClearBoard;
                         if(threatRemoved)goals|=RouteObjective.ClearThreat;
                     }
                     if(n.H.Values.Sum()+n.B.Values.Sum()>initial.H.Values.Sum()+initial.B.Values.Sum()&&
-                        (recovery||futureEngine)||f.RecoveryWithoutBoard>CountRecovery(initial,false))goals|=RouteObjective.Replenish;
+                        (recovery||futureEngine)||f.RecoveryWithoutBoard>CountRecovery(initial,false)||
+                        FallenFutureAccess(n)>FallenFutureAccess(initial)||
+                        n.EcclesiaUsed&&!initial.EcclesiaUsed&&
+                        N(n.E,CardId.Albion)+N(n.E,CardId.Ecclesia)>N(initial.E,CardId.Albion)+N(initial.E,CardId.Ecclesia))
+                        goals|=RouteObjective.Replenish;
                 }
                 if(Main1&&Duel.Turn>1&&n.Bodies.Contains(CardId.Hayate)&&!n.DisabledBodies.Contains(CardId.Hayate)&&
                     !n.FaceDownBodies.Contains(CardId.Hayate)&&!n.DefenseBodies.Contains(CardId.Hayate)&&
@@ -3041,7 +3066,7 @@ namespace WindBot.Game.AI.Decks
             }
             f.Responses=answers.Count;
             var controlAnswers=answers.ToList();
-            if(n.AlbionSent&&N(n.G,CardId.Albion)>0&&N(n.D,CardId.Fallen)>0&&slots>0&&
+            if(n.AlbionSent&&!RouteGraveLocked(n)&&N(n.G,CardId.Albion)>0&&N(n.D,CardId.Fallen)>0&&slots>0&&
                 N(n.B,CardId.Fallen)==0&&N(n.E,CardId.Albion)+N(n.E,CardId.Ecclesia)>0&&!RouteRedirect(n,true)&&
                 !DefaultCheckWhetherCardIdIsNegated(CardId.Albion))
             {
@@ -3582,13 +3607,13 @@ namespace WindBot.Game.AI.Decks
             // Count copies reachable in the next cycle, not an arbitrary
             // card score. Pending EP add/set is a legal, conditional transition.
             int live=N(n.H,CardId.Fallen)+N(n.B,CardId.Fallen);
-            if(n.AlbionSent&&!RouteGraveLocked(n)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Albion)&&
-                (ApplyEndPhaseEffect(n,CardId.Albion,CardId.Fallen,false)!=null||
-                 ApplyEndPhaseEffect(n,CardId.Albion,CardId.Fallen,true)!=null))live++;
+            if(n.AlbionSent&&N(n.G,CardId.Albion)>0&&N(n.D,CardId.Fallen)>0&&n.DeckRemaining>0&&
+                !RouteGraveLocked(n)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Albion)&&
+                (n.CanSearch||n.B.Values.Sum()<5))live++;
             bool canDestroy=N(n.E,CardId.Albion)+N(n.E,CardId.Ecclesia)>0&&!RouteRedirect(n,true);
             bool canRevive=N(n.G,CardId.Ecclesia)>0&&!RouteGraveLocked(n)&&!RouteRedirect(n,true)&&
                 (N(n.G,CardId.Raye)+N(n.G,CardId.Roze)>0||
-                 routeEnemies.Any(e=>e.GraveReviveCandidate));
+                 routeEnemies.Where((e,i)=>e.GraveReviveCandidate&&(n.EnemyGraveTaken&(1<<i))==0).Any());
             bool canRecycle=N(n.G,CardId.Ecclesia)>0&&N(n.G,CardId.Albion)+N(n.R,CardId.Albion)>0&&
                 !RouteGraveLocked(n)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Ecclesia);
             return (canDestroy||canRevive||canRecycle)?live:0;
@@ -7416,7 +7441,7 @@ namespace WindBot.Game.AI.Decks
             plannedFallenTarget=target;
             plannedFallenExtra=FallenReactionExtra();
             if(plannedFallenExtra==0)return false;
-            plannedOption=StringId(CardId.Fallen,1);plannedRevive=0;
+            plannedOption=StringId(CardId.Fallen,1);plannedRevive=0;plannedFallenReviveTarget=null;
             Audit("Fallen reaction witness target="+AuditCard(target)+" extra="+plannedFallenExtra+
                 " reason="+(target==Enemy.BattlingMonster?"attack":target==EnemyChain?"persistent-chain":"interaction threatened"));
             return true;
