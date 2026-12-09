@@ -400,11 +400,18 @@ namespace WindBot.Game.AI.Decks
             return !Own&&Bot.HasInMonstersZone(CardId.Raye,true,false,true)&&
                 Bot.HasInMonstersZone(CardId.Roze,false,false,true);
         }
+        private bool Game8OpponentMain() { return !Own&&(Duel.Phase==DuelPhase.Main1||Duel.Phase==DuelPhase.Main2); }
+        private bool Game8HoldLemnisgateForRevive()
+        {
+            return !Own&&Bot.HasInMonstersZone(CardId.Amatsu,true,false,true)&&
+                Bot.HasInMonstersZone(CardId.Roze,false,false,true)&&
+                Bot.HasInGraveyard(CardId.Raye)&&!rayeReviveSpent&&!SurvivalRisk();
+        }
         private bool Game8AmatsuWindow()
         {
             // The tag must resolve BEFORE the monster effect to be replaced;
             // a tag chained to that same effect cannot retroactively answer it.
-            return Main&&!Own&&Quiet&&Game8Pilots()&&!rayeTagSpent&&
+            return Game8OpponentMain()&&Quiet&&Game8Pilots()&&!rayeTagSpent&&
                 !rayeReviveSpent&&!typhonSummonLocked&&Ready(CardId.Amatsu)&&
                 Bot.GetMonstersInExtraZone().Count==0&&
                 Bot.HasInGraveyard(CardId.Lemnisgate)&&!lemnisgateGraveUsed&&
@@ -466,7 +473,7 @@ namespace WindBot.Game.AI.Decks
                 var victim=persistent&&ZeroDestroyTarget(active)?active:danger&&ZeroDestroyTarget(attack)?attack:null;
                 bool escape=PendingBoardRemoval(c);
                 bool followup=Game8SplitFollowup();
-                if(victim==null&&followup&&Main&&
+                if(victim==null&&followup&&Game8OpponentMain()&&
                     (Quiet||active!=null&&active.Location==CardLocation.MonsterZone))
                     victim=Enemy.GetMonsters().Where(x=>Game8MaterialThreat(x)&&ZeroDestroyTarget(x)&&
                         PublicLeaveEvents(x)==Departure.None)
@@ -537,7 +544,7 @@ namespace WindBot.Game.AI.Decks
                 var targets=Bot.GetSpells().Where(RescueBackrow).Concat(Enemy.GetMonsters().Concat(Enemy.GetSpells())
                     .Where(x=>CompatibleRemoval(x,RemovalMethod.Bounce,false,false)&&!AlreadyCovered(x)&&
                         (x==active&&persistent||x==attack&&danger||ActiveRuleThreat(x)||
-                         game8&&Main&&Game8MaterialThreat(x)&&PublicLeaveEvents(x)==Departure.None)))
+                         game8&&Game8OpponentMain()&&Game8MaterialThreat(x)&&PublicLeaveEvents(x)==Departure.None)))
                     .Distinct().OrderByDescending(x=>x==attack&&directLethal).ThenByDescending(x=>x==active&&persistent)
                     .ThenByDescending(RescueBackrow).ThenByDescending(ReactionThreat).ToList();
                 for(int pairs=2;pairs<=Math.Min(monsters.Count,spells.Count);pairs++)
@@ -1447,7 +1454,7 @@ namespace WindBot.Game.AI.Decks
             // still are not projected: native offers remain authoritative.
             // ID-keyed state cannot distinguish two same-name bodies with
             // incompatible position/disable/zone flags; decline that snapshot.
-            if ((!Main&&!(allowEndPhase&&Duel.Phase==DuelPhase.End)) || Bot.GetMonsters().Any(c=>!c.IsFaceup()&&!c.IsCode(CardId.Raye,CardId.Roze)) ||
+            if ((!Main&&!Game8OpponentMain()&&!(allowEndPhase&&Duel.Phase==DuelPhase.End)) || Bot.GetMonsters().Any(c=>!c.IsFaceup()&&!c.IsCode(CardId.Raye,CardId.Roze)) ||
                 Bot.GetMonsters().Where(c=>!borrowedMonsters.Contains(c))
                     .GroupBy(c=>c.Id).Any(g=>g.Select(c=>new{ Main=c.Sequence<5,Faceup=c.IsFaceup(),Attack=c.IsAttack(),Disabled=c.IsDisabled() }).Distinct().Count()>1))
                 return null;
@@ -3684,7 +3691,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if(PlannerExpired(deadline))break;
                 if(!RouteCanProjectBattle(a.Success)||ProjectedBattleDamage(a.Success)<start.LP)continue;
-                var plan=MakePlanNode(a.Success,origin,a,strategy,0,false);
+                var plan=MakePlanNode(a.Success,origin,a,strategy,0,true);
                 if(HasObjective(plan.Goal,RouteObjective.Win|RouteObjective.ContestedWin))return plan;
             }
             return null;
@@ -3903,7 +3910,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool? PlanNativeOwnTrigger(int id,int mode)
         {
-            if(!Main||!Quiet)return null; // no projected resolution of an in-flight chain
+            if((!Main&&!(Game8OpponentMain()&&(id==CardId.Raye||id==CardId.Lemnisgate)))||!Quiet)return null; // no projected resolution of an in-flight chain
             bool owner=EnterSearch();
             try
             {
@@ -3929,9 +3936,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     // A trigger on the Amatsu summon is too early: preserve
                     // the GY effect for the Raye revival if there is no emergency.
-                    if(Bot.HasInMonstersZone(CardId.Amatsu,true,false,true)&&
-                        Bot.HasInMonstersZone(CardId.Roze,false,false,true)&&
-                        Bot.HasInGraveyard(CardId.Raye)&&!rayeReviveSpent&&!SurvivalRisk())
+                    if(Game8HoldLemnisgateForRevive())
                         return false;
                     if(Game8Pilots())
                     {
@@ -3943,6 +3948,7 @@ namespace WindBot.Game.AI.Decks
                         {Audit("REASON_LEARN SS-RL-055 legal Lemnisgate Raye+Roze -> Zeke");return true;}
                     }
                 }
+                if(!Own)return null; // do not project our normal Main actions during the opponent turn
                 // Optional hand Roze must not destroy the open-zone invariant
                 // of a validated Game8 line. A live interruption invalidates
                 // the contract and permits ordinary trigger planning.
@@ -7329,7 +7335,7 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
             if (Card.Location == CardLocation.Grave)
             {
-                if(lemnisgateGraveUsed)return false;
+                if(lemnisgateGraveUsed||Game8HoldLemnisgateForRevive())return false;
                 var planned=PlanNativeOwnTrigger(CardId.Lemnisgate,0);
                 if(planned.HasValue)return planned.Value;
                 if (Own || !Ready(CardId.Zeke) || Bot.GetMonsterCount() < 2 ||
