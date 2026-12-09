@@ -12,3 +12,5 @@ Rules: https://www.db.yugioh-card.com/yugiohdb/card_search.action?cid=22089&ope=
 - Regress the actual brick, harmless direct attacks, lethal exception, Albion deck accounting, Ecclesia inventory/recycle/HOPT, native revival and objective-before-score.
 
 Scope: bounded search, conservative enemy/own-field revival and unknown effect coverage; not a guarantee of complete duel-engine legality or all-match optimality. No new numerical card weights for Fallen.
+
+V5 build log 2026-12-09 17:43: Debug and Release compiled; original low-LP survival assertion failed. Gross danger used a minimum 1500 ATK threshold even when LP was below 1500. Actual lethal damage at the current battle must override conservation, including exactly equal LP and damage. Regression checks 1 LP, damage-1, damage, damage+1 and 8000 LP against the same low-ATK attacker; no original assertion removed. Defence-position damage without known piercing is not certified. Remaining tests after the original failure were not executed in that log.
