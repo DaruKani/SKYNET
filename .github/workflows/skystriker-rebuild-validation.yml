@@ -15,3 +15,10 @@ jobs:
       - name: Build WindBot
         shell: cmd
         run: msbuild WindBot\WindBot.csproj /m /p:Configuration=Release /p:Platform=AnyCPU /verbosity:minimal
+      - name: Compile effect regression runner
+        shell: cmd
+        run: |
+          "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /out:WindBot\bin\Release\SkyStrikerRebuildEffects.exe WindBot\Tests\SkyStrikerRebuildEffects.cs
+      - name: Run effect regression assertions
+        shell: cmd
+        run: WindBot\bin\Release\SkyStrikerRebuildEffects.exe WindBot\bin\Release\WindBot.exe
