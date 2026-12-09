@@ -429,7 +429,8 @@ namespace WindBot.Game.AI.Decks
             var attack=Enemy.BattlingMonster;
             bool hostile=active!=null&&WorthHandInterruption(active)&&!PendingNegation(active);
             bool danger=DangerousAttacker(attack);
-            bool directLethal=danger&&Bot.BattlingMonster==null&&attack.GetAttackPower()>=Bot.LifePoints;
+            bool directLethal=danger&&Bot.BattlingMonster==null&&CurrentAttackLethal(attack);
+            bool battleLethal=danger&&CurrentAttackLethal(attack);
             bool futureEngine=Enemy.Hand.Count>0||Enemy.GetMonsters().Any(EngineHub)||Enemy.Graveyard.Any(PublicRecursion);
             double cost=ReactionResource(c);
             if(c.IsCode(CardId.MaxxC))
@@ -466,7 +467,7 @@ namespace WindBot.Game.AI.Decks
                     bool stops=persistent&&victim==active;
                     bool defends=danger&&victim==attack;
                     // Removing a normal monster does not negate its already activated effect.
-                    yield return new ReactionPlan{Offer=offer,Target=victim,Survival=directLethal&&defends?1:0,
+                    yield return new ReactionPlan{Offer=offer,Target=victim,Survival=battleLethal&&defends?1:0,
                         StopEffect=stops?1:0,DenyMaterial=1,Benefit=ReactionThreat(victim)+(defends?140:0),
                         ResourceCost=cost+20,ResponseRisk=ReactionRisk(offer,victim),Reason="remove committed threat"};
                 }
@@ -6856,8 +6857,22 @@ namespace WindBot.Game.AI.Decks
             int pressure = EnemyAttackPressure();
             // Gross visible pressure, not guaranteed damage: bodies, replay,
             // revival and unknown attack restrictions can change the result.
-            return pressure >= Math.Max(1500, Bot.LifePoints - 1500) ||
-                Bot.LifePoints <= 2500 && pressure >= 1500;
+            // The danger margin must never hide actual lethal at low LP.
+            // Gross pressure is still only a warning, not guaranteed damage.
+            return pressure>0&&(pressure>=Bot.LifePoints||
+                pressure>=Math.Max(1500,Bot.LifePoints-1500)||
+                Bot.LifePoints<=2500&&pressure>=1500);
+        }
+        private bool CurrentAttackLethal(ClientCard attacker)
+        {
+            if(Own||!Bot.UnderAttack||attacker==null||attacker!=Enemy.BattlingMonster||
+                !attacker.IsFaceup()||crownProtected.Contains(attacker)||AlreadyCovered(attacker))return false;
+            var defender=Bot.BattlingMonster;
+            int attack=Math.Max(0,attacker.GetAttackPower());
+            // A normal defence-position battle does not deal LP damage.
+            // Unmodelled piercing remains a separate risk, not a lethal proof.
+            int damage=defender==null?attack:defender.IsAttack()?Math.Max(0,attack-Power(defender)):0;
+            return damage>0&&damage>=Bot.LifePoints;
         }
 
         private bool DangerousAttacker(ClientCard c)
@@ -7440,6 +7455,7 @@ namespace WindBot.Game.AI.Decks
         private bool FallenAttackNeedsAnswer(ClientCard attack)
         {
             if(!DangerousAttacker(attack))return false;
+            if(CurrentAttackLethal(attack))return true;
             if(SurvivalRisk())return true;
             var defender=Bot.BattlingMonster;
             if(defender!=null&&IsAce(defender)&&!EffectDestructionProtected(defender)&&
