@@ -113,7 +113,7 @@ public static class SkyStrikerOpeningRegression
         bool owner=(bool)Call(bot,"EnterSearch");
         try
         {
-            var state=Call(bot,"RouteSnapshot",false);
+            var state=Call(bot,"RouteSnapshot",false,false);
             // Reuse the actual modeled native roots; FitGame8Opening calls
             // production transitions for every subsequent step.
             var roots=Activator.CreateInstance(typeof(List<>).MakeGenericType(first.GetType()));
@@ -168,11 +168,12 @@ public static class SkyStrikerOpeningRegression
         Set(offer,"Card",card);Set(offer,"Description",(int)Call(bot,"StringId",card.Id,offset));Set(offer,"Allowed",true);
         return ((IEnumerable)Call(bot,"ReactionCandidates",offer)).Cast<object>().ToList();
     }
-    static void BattleStarter(bool raye)
+    static void BattleStarter(bool raye,bool spareLinkage=false)
     {
-        string name=raye?"SS-RL-056 Raye OTK":"SS-RL-056 Linkage OTK";
+        string name=raye?"SS-RL-056 Raye OTK":spareLinkage?"SS-RL-056 duplicate Linkage fuel OTK":"SS-RL-056 Linkage OTK";
+        int fuel=spareLinkage?C.Linkage:C.Upstart;
         int[] hand=raye?new[]{C.Raye,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird}:
-            new[]{C.Linkage,C.Upstart,C.AshBlossom,C.MaxxC,C.DrollLockBird};
+            new[]{C.Linkage,fuel,C.AshBlossom,C.MaxxC,C.DrollLockBird};
         var bot=Fixture(hand);fixtureDuel.Turn=2;
         var own=fixtureDuel.Fields[0];
         // Use actual native Main1 offers, then independently check the
@@ -180,10 +181,10 @@ public static class SkyStrikerOpeningRegression
         var state=(IList)Call(bot,"MainRoutes");
         Check(state.Count>0,name+": legal starter selected");
         var first=state[0];
-        Check(Get<int>(first,"Id")== (raye?C.Raye:C.Upstart)&&
+        Check(Get<int>(first,"Id")== (raye?C.Raye:fuel)&&
             Get<ExecutorType>(first,"Type")== (raye?ExecutorType.Summon:ExecutorType.SpellSet),
             name+": no premature Main1 link or speculative draw");
-        var card=own.Hand.First(c=>c.Id==(raye?C.Raye:C.Upstart));own.Hand.Remove(card);
+        var card=own.Hand.First(c=>c.Id==(raye?C.Raye:fuel));own.Hand.Remove(card);
         if(raye)
         {
             card.Location=CardLocation.MonsterZone;card.Sequence=0;
@@ -194,6 +195,7 @@ public static class SkyStrikerOpeningRegression
         {
             card.Location=CardLocation.SpellZone;card.Sequence=0;
             card.Position=(int)CardPosition.FaceDownDefence;own.SpellZone[0]=card;
+            Get<HashSet<ClientCard>>(bot,"setThisTurn").Add(card);
         }
         var finish=Call(bot,"FinishSnapshot");
         Check(finish!=null,name+": real prepared board can be modeled");
@@ -202,6 +204,17 @@ public static class SkyStrikerOpeningRegression
         Check(Get<string>(plan,"Action")== (raye?"attack":"linkage"),name+": correct first battle action");
         Check((bool)Call(bot,"EarlyBattleLethal"),name+": enter Battle before unnecessary Main1 development");
         if(!raye)Check(Get<int>(plan,"Id")==C.Kagari,name+": first Linkage summons Kagari");
+        var witness=new List<string>();
+        for(object step=plan;step!=null&&!string.IsNullOrEmpty(Get<string>(step,"Action"));step=Get<object>(step,"Next"))
+            witness.Add(Get<string>(step,"Action")+":"+Get<int>(step,"Id"));
+        string[] required=raye?new[]{"attack:"+C.Raye,"tag:"+C.Zero,"recover:"+C.Zero,"attack:"+C.Zero,
+            "linkage:"+C.Kagari,"recover:"+C.Kagari,"attack:"+C.Kagari,"linkage:"+C.Hayate,"attack:"+C.Hayate}:
+            new[]{"linkage:"+C.Kagari,"recover:"+C.Kagari,"attack:"+C.Kagari,"linkage:"+C.Zero,"attack:"+C.Zero,
+            "split:"+C.Zero,"attack:"+C.Raye,"tag:"+C.Hayate,"attack:"+C.Hayate};
+        int cursor=0;foreach(string step in witness)if(cursor<required.Length&&step==required[cursor])cursor++;
+        Check(cursor==required.Length,name+": ordered Game8 witness, actual actions="+string.Join(" -> ",witness));
+        if(!raye)Check(witness.Contains("attack:"+C.Roze)&&!witness.Contains("recover:"+C.Zero),
+            name+": attack with Roze and retain shared Zero HOPT for split");
     }
     static void OpponentFollowup()
     {
@@ -229,6 +242,7 @@ public static class SkyStrikerOpeningRegression
         own.MonsterZone[5]=null;zero.Location=CardLocation.Grave;own.Graveyard.Add(zero);
         var raye=Faceup(C.Raye,0);var roze=Faceup(C.Roze,1);
         own.MonsterZone[0]=raye;own.MonsterZone[1]=roze;Set(bot,"zeroSpent",true);
+        remaining.Remove(C.Raye);remaining.Remove(C.Roze);own.SetInitialDeck(remaining.Select(id=>NamedCard.Get(id)));
         Check(!(bool)Call(bot,"Game8AmatsuWindow"),"SS-RL-055 do not tag before Lemnisgate recycle");
         Check(!Reactions(bot,lem,0).Any(),"SS-RL-055 hold bounce on empty opponent board");
         // Two publicly known live disruptions, no concealed card identity.
@@ -243,7 +257,13 @@ public static class SkyStrikerOpeningRegression
             .SequenceEqual(new[]{C.Kagari,C.Hayate,C.Zero}.OrderBy(x=>x)),"SS-RL-055 preserve pilots, return all three Links");
         Check(Get<int>(bounce,"StopEffect")==0,"SS-RL-055 bounce is not a fictional negate");
         // Observe the successful recycle, then a quiet legal tag offer.
-        foreach(var c in recycle)own.Graveyard.Remove(c);
+        foreach(var c in recycle)
+        {
+            own.Graveyard.Remove(c);
+            if(c.IsMonster()){c.Location=CardLocation.Extra;own.ExtraDeck.Add(c);}
+            else remaining.Add(c.Id);
+        }
+        own.SetInitialDeck(remaining.Select(id=>NamedCard.Get(id)));
         own.SpellZone[0]=null;lem.Location=CardLocation.Grave;own.Graveyard.Add(lem);
         enemy.MonsterZone[0]=enemy.MonsterZone[1]=null;Set(bot,"lemnisgateUsed",true);
         Check((bool)Call(bot,"Game8AmatsuWindow"),"SS-RL-055 Amatsu window after actual recycle");
@@ -252,6 +272,8 @@ public static class SkyStrikerOpeningRegression
         // Observe tag resolution; do not consume Lemnisgate at this event.
         own.MonsterZone[0]=null;raye.Location=CardLocation.Grave;own.Graveyard.Add(raye);
         var amatsu=Faceup(C.Amatsu,5);own.MonsterZone[5]=amatsu;
+        own.ExtraDeck.Remove(own.ExtraDeck.First(x=>x.Id==C.Amatsu));
+        Get<HashSet<int>>(bot,"summonedLinks").Add(C.Amatsu);
         Set(bot,"rayeTagSpent",true);
         Check((bool)Call(bot,"Game8HoldLemnisgateForRevive"),"SS-RL-055 retain GY effect at Amatsu summon");
         // Observe Amatsu destroyed and a native revival window. Only then
@@ -264,7 +286,7 @@ public static class SkyStrikerOpeningRegression
         bool owner=(bool)Call(bot,"EnterSearch");
         try
         {
-            var n=Call(bot,"RouteSnapshot",false);Check(n!=null,"SS-RL-055 snapshot works on actual opponent Main");
+            var n=Call(bot,"RouteSnapshot",false,true);Check(n!=null,"SS-RL-055 snapshot works on actual opponent Main");
             Set(n,"PendingLemnisgateLink",true);
             var edges=((IEnumerable)Call(bot,"RouteLemnisgateEdges",n)).Cast<object>();
             var zeke=edges.FirstOrDefault(a=>Get<int>(a,"Next")==C.Zeke&&Get<int>(a,"Target")>=0&&
@@ -284,7 +306,7 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.Linkage,C.Raye,C.Roze,C.PotOfDesires},true,"2026-12-09 actual failing hand");
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
-            BattleStarter(true);BattleStarter(false);OpponentFollowup();
+            BattleStarter(true);BattleStarter(false);BattleStarter(false,true);OpponentFollowup();
             Console.WriteLine("SS-RL-054/055/056 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
