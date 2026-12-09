@@ -874,7 +874,7 @@ namespace WindBot.Game.AI.Decks
             public int Temporary, EnemyDraws, RemovalSpent, ZekeBoost, RecycleSpent, HandCountersSpent, HalfAttack, AnchorMuted;
             public bool OpeningAvailable, MaxxActive, PublicMaxxSpent, PublicDrollSpent, PublicFuwalosSpent, EnemyDrawLocked;
             public int SummonEvents, DeckExtraSummonEvents, FuwalosActive, PendingEnemyTrigger;
-            public bool SpentProtectedFuel, KagariRecovered, AlbionSent;
+            public bool SpentProtectedFuel, KagariRecovered, AlbionSent, ShizukuSearchAvailable;
             public HashSet<int> ProtectedSpent=new HashSet<int>();
             public bool TyphonLocked, TyphonActive, TyphonUsed;
             public int TyphonOverlay, TyphonOwnMaterial;
@@ -953,6 +953,7 @@ namespace WindBot.Game.AI.Decks
         private static void RouteForgetBody(RouteState n,int id)
         {
             if(n.Bodies.Contains(id))return;
+            if(id==CardId.Shizuku)n.ShizukuSearchAvailable=false;
             n.BodyBonus.Remove(id);n.DisabledBodies.Remove(id);
             n.DefenseBodies.Remove(id);n.FaceDownBodies.Remove(id);n.MainZoneOverrides.Remove(id);n.ZoneByBody.Remove(id);
         }
@@ -1324,6 +1325,7 @@ namespace WindBot.Game.AI.Decks
                 TyphonLocked=typhonSummonLocked,TyphonUsed=typhonBounceUsed,
                 TyphonActive=typhon!=null&&(typhonXyzSummoned||typhon.HasXyzMaterial()),
                 TyphonOverlay=typhon==null?0:typhon.Overlays.Count,KagariRecovered=kagariRecoveryResolved,AlbionSent=albionSentThisTurn,
+                ShizukuSearchAvailable=summonedLinks.Contains(CardId.Shizuku)&&!shizukuSearchResolved,
                 Fallen = !fallenSpent, Droplet = !routeDropletUsed, Crown = !routeCrownUsed, Lock = linkageLock, Vision = !visionUsed,
                 Desires = !desiresUsed, Spells = Spells, LP = Enemy.LifePoints,
                 CanDraw = DefaultCheckWhetherBotCanDraw(), CanSearch = DefaultCheckWhetherBotCanSearch(),
@@ -1649,6 +1651,7 @@ namespace WindBot.Game.AI.Decks
             Change(n.E,id,-1);
             n.Mask |= 1<<Array.IndexOf(RouteLinks,id);
             n.Bodies.Add(id);
+            if(id==CardId.Shizuku)n.ShizukuSearchAvailable=true;
             if(zone>=0){n.ZoneByBody[id]=zone;RouteRememberZone(n,id,zone<5);}
             RouteRozeSummonWindow(n,id);
             RouteSpecialSummon(n,true);RouteLemnisgateWindow(n);
@@ -2572,7 +2575,7 @@ namespace WindBot.Game.AI.Decks
             // because it exists. Credit concrete follow-up or an actual effect.
             bool usefulEndLink=n.Bodies.Any(id=>!n.DisabledBodies.Contains(id)&&!n.FaceDownBodies.Contains(id)&&
                 (id==CardId.Zero&&RouteZeroReadyNextTurn(n)||
-                 id==CardId.Shizuku&&RouteSearches.Any(x=>RouteSkySpell(x)&&N(n.D,x)>0&&N(n.G,x)==0)||
+                 id==CardId.Shizuku&&RouteShizukuSearches(n).Any()||
                  id==CardId.Kagari&&n.KagariRecovered||
                  id==CardId.Hayate&&Main1&&Duel.Turn>1&&n.D.Keys.Any(RouteSkySpell)));
             bool futureEngine=usableLink&&(usefulEndLink&&recovery||
@@ -2622,6 +2625,13 @@ namespace WindBot.Game.AI.Decks
             public int CurrentPressure, EndPhasePressure, Responses, Recovery, RecoveryWithoutBoard, Interruptions, UnansweredKnown, EndPhaseAccess;
             public bool CanSurviveVisible, CanSurviveNoBackrow;
         }
+        private static IEnumerable<int> RouteShizukuSearches(RouteState n)
+        {
+            if(!n.ShizukuSearchAvailable||!n.CanSearch||!n.Bodies.Contains(CardId.Shizuku)||
+                n.DisabledBodies.Contains(CardId.Shizuku)||n.FaceDownBodies.Contains(CardId.Shizuku))yield break;
+            foreach(int id in RouteSearches.Where(RouteSkySpell))
+                if(N(n.D,id)>0&&N(n.G,id)==0)yield return id;
+        }
         private int CountRecovery(RouteState n,bool intact)
         {
             // Count independent known access families, not copies of the
@@ -2636,11 +2646,10 @@ namespace WindBot.Game.AI.Decks
             if(N(n.H,CardId.HornetDrones)>0)recovery++;
             if(N(n.H,CardId.Linkage)>0 && (intact && n.Bodies.Count>0 ||
                 n.H.Keys.Any(id=>id!=CardId.Linkage && RouteSpell(id))))recovery++;
-            if(intact && n.Bodies.Contains(CardId.Shizuku)&&!n.DisabledBodies.Contains(CardId.Shizuku) &&
-                RouteSearches.Any(id=>RouteSkySpell(id)&&N(n.D,id)>0&&N(n.G,id)==0))recovery++;
+            if(intact&&!DefaultCheckWhetherCardIdIsNegated(CardId.Shizuku)&&RouteShizukuSearches(n).Any())recovery++;
             if(intact && n.Bodies.Any(id=>!RouteMainBody(n,id)) && n.RayeGY)recovery++;
             if(intact && RouteZeroReadyNextTurn(n)&&!RouteRedirect(n,true)&&!RouteGroupSummonBlocked(n)&&!n.RayeGY)recovery++;
-            if(intact && N(n.B,CardId.Lemnisgate)>0&&RouteLemnisgatePairs(n,false)>=2)recovery++;
+            if(intact && !RouteGraveLocked(n)&&N(n.B,CardId.Lemnisgate)>0&&RouteLemnisgatePairs(n,false)>=2)recovery++;
             return recovery;
         }
         private sealed class ControlThreat
@@ -2821,7 +2830,7 @@ namespace WindBot.Game.AI.Decks
         private string RouteKey(RouteState n)
         {
             return RouteMapKey(n.H)+"|"+RouteMapKey(n.D)+"|"+RouteMapKey(n.G)+"|"+RouteMapKey(n.E)+"|"+
-                RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+RouteMapKey(n.R)+"|"+n.AlbionSent+"|"+RouteMapKey(n.BodyBonus)+"|"+RouteMapKey(n.ZoneByBody)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
+                RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+RouteMapKey(n.R)+"|"+n.AlbionSent+":"+n.ShizukuSearchAvailable+"|"+RouteMapKey(n.BodyBonus)+"|"+RouteMapKey(n.ZoneByBody)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
                 n.LemnisgateUsed+":"+n.LemnisgateGraveUsed+":"+n.PendingLemnisgateLink+":"+n.RozeHandUsed+":"+n.RayeReviveUsed+":"+n.RozeGraveUsed+":"+n.PendingRayeRevive+":"+n.PendingRozeHand+":"+n.PendingRozeGrave+":"+n.CamelliaMillUsed+":"+n.TalentUsed+":"+n.EcclesiaUsed+":"+n.DeckRemaining+":"+n.UnknownDeckMoves+":"+n.EnemyHand+":"+n.EnemyRecursion+":"+n.EnemyMainEffect+":"+n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY+
                 ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.PublicFuwalosSpent+":"+n.EnemyDrawLocked+":"+n.FuwalosActive+":"+n.DeckExtraSummonEvents+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.SpentProtectedFuel+":"+string.Join(",",n.ProtectedSpent.OrderBy(x=>x))+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x))+":"+string.Join(",",n.MainZoneOverrides.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value));
@@ -3056,7 +3065,8 @@ namespace WindBot.Game.AI.Decks
         {
             return Main1 && Duel.Turn>1 && n.Bodies.Count>0 &&
                 n.Bodies.All(x=>x<0||RouteLinks.Contains(x)||x==CardId.Raye||x==CardId.Roze||x==CardId.Token) &&
-                !RouteRedirect(n,false) && !RouteRedirect(n,true)&&!RouteSpellActivationBlocked(n);
+                !RouteRedirect(n,false) && !RouteRedirect(n,true)&&!RouteSpellActivationBlocked(n)&&
+                !RouteGraveLocked(n)&&!RouteAntiSpell(n)&&!RouteStandingSpell(n,61740673);
         }
         private int ProjectedBattleDamage(RouteState n)
         {
@@ -3070,7 +3080,7 @@ namespace WindBot.Game.AI.Decks
                 RozeGY=N(n.G,CardId.Roze)>0,ZeroGY=N(n.G,CardId.Zero)>0,
                 RayeAccess=N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0,
                 RozeAccess=N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0,
-                RozeHand=!n.RozeHandUsed&&N(n.H,CardId.Roze)>0};
+                RozeHand=!n.RozeHandUsed&&!n.TyphonLocked&&N(n.H,CardId.Roze)>0};
             foreach(int id in FinishIds)if(RouteReady(n,id))finish.Mask|=FinishBit(id);
             for(int i=0;i<routeEnemies.Count;i++)if(RouteLive(n,i)&&routeEnemies[i].Monster)
             {
@@ -3494,6 +3504,7 @@ namespace WindBot.Game.AI.Decks
                 var roots=RouteTriggerEdges(n).Where(a=>a.Id==id&&(id==CardId.Lemnisgate||a.Mode==mode))
                     .GroupBy(WitnessActionKey).Select(g=>g.First()).ToList();
                 if(roots.Count==0)return false;
+                foreach(var action in roots)AddPublicTimingOutcomes(n,action);
                 var strategy=SelectStrategy(n);
                 var stop=n.Copy();
                 stop.PendingRayeRevive=stop.PendingRozeHand=stop.PendingRozeGrave=stop.PendingLemnisgateLink=false;
@@ -4435,6 +4446,7 @@ namespace WindBot.Game.AI.Decks
         private FinishState BuildFinishSnapshot(bool afterBoardClear)
         {
             if (!Own || GraveRedirect(false) || GraveRedirect(true) || !afterBoardClear && Enemy.GetMonsterCount() != 0 ||
+                Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c=>c.IsFaceup()&&!c.IsDisabled()&&c.IsCode(47355498,58921041,61740673,68462976)) ||
                 Bot.GetMonsters().Any(c => !c.IsFaceup() || !IsAce(c)&&!borrowedMonsters.Contains(c))) return null;
             var n = new FinishState
             {
@@ -4446,16 +4458,16 @@ namespace WindBot.Game.AI.Decks
                 DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>Bot.GetCardCountInDeck(id)),
                 DeckMillRaye=Bot.GetCardCountInDeck(CardId.Raye),DeckMillRoze=Bot.GetCardCountInDeck(CardId.Roze),
                 Fuel = Bot.GetSpells().Count(c => !c.IsCode(CardId.Linkage)),
-                Tag = !rayeTagSpent, Split = !zeroSpent&&!GroupSummonBlocked(),
+                Tag = !rayeTagSpent&&!typhonSummonLocked, Split = !zeroSpent&&!typhonSummonLocked&&!GroupSummonBlocked(),
                 RayeGY = Bot.HasInGraveyard(CardId.Raye), RozeGY = Bot.HasInGraveyard(CardId.Roze),
                 ZeroGY = Bot.HasInGraveyard(CardId.Zero),
                 RayeAccess = Access(CardId.Raye), RozeAccess = Access(CardId.Roze),
-                RozeHand = !rozeHandSpent && Has(CardId.Roze)
+                RozeHand = !rozeHandSpent && !typhonSummonLocked && Has(CardId.Roze)
             };
             foreach (int id in FinishIds)
                 // A Link summoned on a PREVIOUS turn does not consume this turn's
                 // summon allowance. Its next copy becomes legal when the old body leaves.
-                if (Ready(id)) n.Mask |= FinishBit(id);
+                if (!typhonSummonLocked&&Ready(id)) n.Mask |= FinishBit(id);
             foreach (var c in Bot.GetMonsters())
                 n.Bodies.Add(new FinishBody { Id = c.Id, Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack() || crownProtected.Contains(c) || Threatened(c),
                     Disabled = c.IsDisabled() || crownProtected.Contains(c), Kagari = c.IsCode(CardId.Kagari) && !c.IsDisabled() && !crownProtected.Contains(c),
@@ -4594,7 +4606,7 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
                 if (b.Id == CardId.Zero && !b.Disabled && (b.Attacked||n.RemainingBlockers!=0) && n.Split && n.RayeAccess && n.RozeAccess &&
-                    n.Bodies.Count(c => c.Main) <= 3)
+                    n.Bodies.Count(c => c.Main)-(b.Main?1:0) <= 3)
                 {
                     for(int target=-2;target<n.Blockers.Count;target++)
                     {
@@ -4663,7 +4675,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard BattleMillChoiceCore(IList<ClientCard> cards)
         {
             if(!Own||!Battle)return null;
-            var state=FinishSnapshot();if(state==null)return null;
+            var state=CombatFinishSnapshot();if(state==null)return null;
             var baseline=FinishChoose(state,12);FinishPlan best=baseline;
             ClientCard chosen=null;
             foreach(var c in cards.Where(c=>c.Controller==0&&c.Location==CardLocation.Deck))
