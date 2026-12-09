@@ -4032,7 +4032,7 @@ namespace WindBot.Game.AI.Decks
                 if(Duel.LastChainLocation==CardLocation.Hand)observedEnemyHandEffects.Add(card.Id);return;}
             if(card.IsCode(CardId.Talent))talentUsed=true;
             if(card.IsCode(CardId.Typhon))typhonBounceUsed=true;
-            if(card.IsCode(CardId.Azalea)&&Duel.Phase>DuelPhase.Main1&&Duel.Phase<DuelPhase.Main2)azaleaBattleSpent=true;
+            // Azalea battle HOPT is consumed only by its battle effect, not its summon trigger.
             if(card.IsCode(CardId.Lemnisgate))
             {
                 if(Duel.LastChainLocation==CardLocation.Grave)lemnisgateGraveUsed=true;
@@ -4260,7 +4260,7 @@ namespace WindBot.Game.AI.Decks
         private bool AzaleaBattleRemoval(ClientCard attacker,ClientCard target)
         {
             return attacker!=null&&attacker.IsCode(CardId.Azalea)&&!attacker.IsDisabled()&&
-                !azaleaBattleSpent&&Spells>0&&target!=null&&target.Controller==1&&
+                !azaleaBattleSpent&&Spells>0&&!Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c=>c.IsCode(47355498)&&c.IsFaceup()&&!c.IsDisabled())&&target!=null&&target.Controller==1&&
                 CompatibleRemoval(target,RemovalMethod.Destroy,true,false)&&
                 (target.IsFacedown()||Power(target)+KnownBattleBoost(target)>=attacker.Attack||BattleProtected(target));
         }
@@ -5026,7 +5026,7 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (plan != null)
                 {
-                    if (plan.Damage < Enemy.LifePoints || plan.Action != "split") return false;
+                    if (plan.Action != "split" || plan.Damage < Enemy.LifePoints && (plan.BoardGain<=0||FinishUtility(plan)<=0)) return false;
                     plannedClearRoze = plan.ClearRoze;
                     plannedSplitTarget=plan.Target>=0?Enemy.GetMonsters().ElementAtOrDefault(plan.Target):null;
                     plannedSplitDecision=true;plannedSplitSelf=plan.ClearRoze?CardId.Roze:0;
@@ -6898,9 +6898,10 @@ namespace WindBot.Game.AI.Decks
             if(DefaultCheckWhetherCardIsNegated(Card))return false;
             if(Desc(CardId.Azalea,1))
             {
-                if(Own&&battleEffectAttacker==Card&&battleEffectAction=="azalea-attack"&&battleEffectTarget==Enemy.BattlingMonster&&
-                    !azaleaBattleSpent&&Spells>0&&CompatibleRemoval(Enemy.BattlingMonster,RemovalMethod.Destroy,true,false))return true;
-                return AzaleaBattleRemoval(Card,Enemy.BattlingMonster);
+                bool accept=AzaleaBattleRemoval(Card,Enemy.BattlingMonster);
+                if(Own&&battleEffectAttacker==Card&&battleEffectAction=="azalea-attack"&&battleEffectTarget==Enemy.BattlingMonster)
+                    accept=accept||!azaleaBattleSpent&&Spells>0&&CompatibleRemoval(Enemy.BattlingMonster,RemovalMethod.Destroy,true,false);
+                if(accept)azaleaBattleSpent=true;return accept;
             }
             plannedAzaleaTarget=Enemy.GetMonsters().Concat(Enemy.GetSpells())
                 .Where(c=>CompatibleRemoval(c,RemovalMethod.Destroy,true,true))
@@ -7757,46 +7758,76 @@ namespace WindBot.Game.AI.Decks
                 sets == 1 && attacker.IsCode(CardId.Raye) && !rayeTagSpent && Ready(CardId.Hayate));
         }
 
-        public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        // The attackable list comes from the engine. Evaluate only legal root
+        // attackers, then search their continuations in the same battle model.
+        private FinishPlan ChooseNativeAttack(IList<ClientCard> attackers,IList<ClientCard> defenders)
         {
-            var direct = attackers.FirstOrDefault(c => c.IsCode(CardId.Hayate) && c.CanDirectAttack && c.Attack >= Enemy.LifePoints);
-            if (direct != null) return direct;
-            var through = FinishThroughBattle();
-            if (through != null && through.Damage >= Enemy.LifePoints)
+            var state=CombatFinishSnapshot();
+            if(state==null)return null;
+            var own=Bot.GetMonsters();
+            var enemy=Enemy.GetMonsters();
+            if(state.Bodies.Count!=own.Count||state.Blockers.Count!=enemy.Count)return null;
+            bool owner=EnterSearch();
+            try
             {
-                var clear = attackers.FirstOrDefault(c => c.IsCode(through.Id) &&
-                    (through.Action=="attack"&&c.IsCode(CardId.Hayate)&&c.CanDirectAttack||through.Action=="clear-attack"&&
-                    defenders.Any(d=>SafeBattleRemoval(d,c.Attack))));
-                if (clear != null) return clear;
-            }
-            var azalea=attackers.FirstOrDefault(c=>defenders.Any(d=>AzaleaBattleRemoval(c,d)));
-            if(azalea!=null&&defenders.Count>0&&!attackers.Any(c=>defenders.Any(d=>SafeBattleRemoval(d,c.Attack))))
-                return azalea;
-            if (defenders.Any(c => c.IsFacedown() || BattleProtected(c)))
-                return attackers.OrderByDescending(c => c.IsCode(CardId.Hayate) && c.CanDirectAttack)
-                    .ThenByDescending(c => c.Attack).FirstOrDefault();
-            return attackers.OrderBy(c => c.IsCode(CardId.Roze) ? 0 : c.IsCode(CardId.Raye) ? 1 : 2)
-                .ThenByDescending(c => c.Attack).FirstOrDefault();
-        }
-
-        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
-        {
-            if (defenders.Count == 0)
-            {
-                var plan = CurrentFinish();
-                ClientCard a = plan != null && plan.Action == "attack" ?
-                    attackers.FirstOrDefault(c => c.IsCode(plan.Id)) : null;
-                if (a == null) a = OnSelectAttacker(attackers, defenders);
-                if (a != null)
+                var best=new FinishPlan();
+                for(int i=0;i<own.Count;i++)
                 {
-                    if (plan != null) Trace("replan attack " + a.Id + " potential=" + plan.Damage);
-                    Audit("attack direct attacker="+AuditCard(a)+" "+AuditState());
-                    return AI.Attack(a, null);
+                    if(!attackers.Contains(own[i])||!BattleReady(own[i]))continue;
+                    foreach(var candidate in FinishAttackEdges(state,i,13))
+                    {
+                        if(candidate.Target>=0&&!defenders.Contains(enemy[candidate.Target]))continue;
+                        if(candidate.Action=="attack"&&defenders.Count>0&&!own[i].CanDirectAttack)continue;
+                        if(BetterFinish(candidate,best,state.LP))best=candidate;
+                    }
                 }
+                return best.AttackerIndex>=0?best:null;
+            }
+            finally{LeaveSearch(owner);}
+        }
+        private bool BindBattleAttack(FinishPlan plan,IList<ClientCard> attackers,IList<ClientCard> defenders)
+        {
+            battleEffectAttacker=battleEffectTarget=battleEffectSacrifice=null;battleEffectAction=null;
+            if(plan==null)return false;
+            var attacker=Bot.GetMonsters().ElementAtOrDefault(plan.AttackerIndex);
+            var target=plan.Target>=0?Enemy.GetMonsters().ElementAtOrDefault(plan.Target):null;
+            if(attacker==null||!attackers.Contains(attacker)||target!=null&&!defenders.Contains(target))return false;
+            if(plan.Action=="attack"&&target==null&&defenders.Count>0&&!attacker.CanDirectAttack)return false;
+            if(plan.Action=="clear-attack"&&(target==null||!SafeBattleRemoval(target,attacker.Attack)))return false;
+            if(plan.Action=="azalea-attack"&&(target==null||!AzaleaBattleRemoval(attacker,target)))return false;
+            if(plan.Action=="amatsu-attack")
+            {
+                var sacrifice=Bot.GetMonsters().ElementAtOrDefault(plan.SacrificeIndex);
+                if(sacrifice==null||!IsAce(sacrifice)||sacrifice.IsShouldNotBeTarget()||sacrifice.IsShouldNotBeMonsterTarget()||
+                    target==null||!CompatibleRemoval(target,RemovalMethod.Destroy,true,true))return false;
+                battleEffectSacrifice=sacrifice;
+            }
+            battleEffectAttacker=attacker;battleEffectTarget=target;battleEffectAction=plan.Action;
+            return true;
+        }
+        public override ClientCard OnSelectAttacker(IList<ClientCard> attackers,IList<ClientCard> defenders)
+        {
+            // OnBattle is the single owner of ordering and target selection.
+            return null;
+        }
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers,IList<ClientCard> defenders)
+        {
+            var plan=ChooseNativeAttack(attackers,defenders);
+            if(BindBattleAttack(plan,attackers,defenders))
+            {
+                Audit("battle portfolio action="+battleEffectAction+" attacker="+AuditCard(battleEffectAttacker)+
+                    " target="+AuditCard(battleEffectTarget)+" damage="+plan.Damage+" board="+plan.BoardGain+" resource="+plan.ResourceLoss);
+                return AI.Attack(battleEffectAttacker,battleEffectTarget);
+            }
+            // If the reduced projection is unavailable (e.g. a floodgate),
+            // only a verified immediate safe attack is permitted.
+            if(defenders.Count==0)
+            {
+                var a=attackers.Where(BattleReady).OrderByDescending(c=>c.Attack).FirstOrDefault();
+                if(a!=null)return AI.Attack(a,null);
             }
             return null;
         }
-
         private ClientCard SelectSafeBattleTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
             if (attacker == null) return null;
@@ -7810,14 +7841,9 @@ namespace WindBot.Game.AI.Decks
 
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
-            var plan=CurrentFinish();
-            if(plan!=null&&plan.Damage>=Enemy.LifePoints&&attacker.IsCode(plan.Id))
-            {
-                if(plan.Action=="attack"&&attacker.IsCode(CardId.Hayate)&&attacker.CanDirectAttack)return AI.Attack(attacker,null);
-                var chosen=plan.Target>=0?Enemy.GetMonsters().ElementAtOrDefault(plan.Target):null;
-                if(plan.Action=="clear-attack"&&chosen!=null&&defenders.Contains(chosen)&&(SafeBattleRemoval(chosen,attacker.Attack)||AzaleaBattleRemoval(attacker,chosen)))
-                    return AI.Attack(attacker,chosen);
-            }
+            if(!BattleReady(attacker))return null;
+            var plan=ChooseNativeAttack(new[]{attacker},defenders);
+            if(BindBattleAttack(plan,new[]{attacker},defenders))return AI.Attack(attacker,battleEffectTarget);
             ClientCard target = SelectSafeBattleTarget(attacker, defenders);
             if (attacker.IsCode(CardId.Hayate) && attacker.CanDirectAttack &&
                 (attacker.Attack >= Enemy.LifePoints || target == null || defenders.Count > 1 && !ReturningRule(target)))
@@ -7843,6 +7869,20 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker,ClientCard preferred,IList<ClientCard> legalTargets,bool cancelable)
+        {
+            if(preferred!=null&&legalTargets.Contains(preferred))return new List<ClientCard>{preferred};
+            // An attack-target restriction or replay invalidated the projected
+            // target. Re-evaluate the actual offer instead of attacking blindly.
+            battleEffectAttacker=battleEffectTarget=battleEffectSacrifice=null;battleEffectAction=null;
+            var plan=ChooseNativeAttack(new[]{attacker},legalTargets);
+            if(BindBattleAttack(plan,new[]{attacker},legalTargets)&&battleEffectTarget!=null)
+                return new List<ClientCard>{battleEffectTarget};
+            var safe=SelectSafeBattleTarget(attacker,legalTargets);
+            if(safe!=null)return new List<ClientCard>{safe};
+            if(cancelable)return new List<ClientCard>();
+            return legalTargets.OrderBy(Power).Take(1).ToList();
+        }
         public override bool OnSelectBattleDirectAttack(ClientCard attacker, bool preselectedAnswer)
         {
             if (attacker != null && attacker.IsCode(CardId.Hayate) && preselectedAnswer) return true;
