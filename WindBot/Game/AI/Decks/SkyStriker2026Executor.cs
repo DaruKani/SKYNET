@@ -69,11 +69,8 @@ namespace WindBot.Game.AI.Decks
             Register(ExecutorType.Activate, CardId.GhostBelle, BelleStrategic);
             Register(ExecutorType.Activate, CardId.DrollLockBird, Droll);
             Register(ExecutorType.Activate, CardId.Crossout, Crossout);
-            // V13's generic priority passes could bypass the card-specific
-            // handler and assume a trigger was resolved. V14 deliberately
-            // routes every real activation through its verified handler.
-            // Each rank is tried against actual engine offers before the next rank.
-            // No speculative handler invocation and no changes to shared dispatcher.
+            // Native command adapters execute the selected plan step; they
+            // must not speculate about effects that have not resolved.
             // Take an already available lethal before spending Main1 resources.
             AddExecutor(ExecutorType.GoToBattlePhase,()=>EvaluateOffer(ExecutorType.GoToBattlePhase,0,EarlyBattleLethal));
             for(int rank=0;rank<RouteDispatchLimit;rank++)
@@ -141,7 +138,7 @@ namespace WindBot.Game.AI.Decks
         private const int RouteDepth=90, RouteNodeLimit=32000, RouteEdgeLimit=120000, RouteDispatchLimit=128;
         private const int RouteTimeMs=4000, RouteExpandMs=3500, FinishWorkLimit=32000, FinishProjectionLimit=768;
         // One cooperative deadline and work budget for the whole planning operation.
-        // Reserve time for scoring/back-up and dispatch; no thread survives a prompt.
+        // Reserve time for terminal evaluation and dispatch; no thread survives a prompt.
         private sealed class SearchBudget
         {
             public readonly Stopwatch Clock=Stopwatch.StartNew();
@@ -566,6 +563,16 @@ namespace WindBot.Game.AI.Decks
                 pendingSearchRoute=choice;
                 pendingSearchSource=choice.Id==CardId.Engage||choice.Id==CardId.Rota?choice.Id:
                     choice.Next!=0?choice.Next:choice.Id;
+            }
+            if(!accepted&&rank==0&&activePlan!=null)
+            {
+                var rejected=choice;
+                ClearActivePlan();InvalidateRoute();
+                var replacement=MainRoutes();
+                replacement.RemoveAll(a=>WitnessActionKey(a)==WitnessActionKey(rejected));
+                // Rank zero is already being visited by the dispatcher.
+                replacement.Insert(0,rejected);
+                Audit("full-plan first step rejected; fresh alternatives="+(replacement.Count-1));
             }
             Audit("planner ranked result rank="+rank+" card="+id+" accepted="+accepted);
             return accepted;
@@ -2953,6 +2960,7 @@ namespace WindBot.Game.AI.Decks
             public PlanNode Parent;
             public RouteChoice Move;
             public int Depth, Guide;
+            public RouteChoice FirstMove;
             public double Rank, Value;
             public RouteGoal Goal;
         }
@@ -2964,6 +2972,16 @@ namespace WindBot.Game.AI.Decks
             public RouteGoal Goal;
             public double Value, Fallback;
             public string ExpectedRoot;
+            public bool ResilienceChecked;
+            public List<RecoveryBranch> Branches=new List<RecoveryBranch>();
+        }
+        private sealed class RecoveryBranch
+        {
+            public int AtStep;
+            public string StateKey;
+            public RouteGoal Goal;
+            public double Value;
+            public List<string> Steps=new List<string>();
         }
         private TurnPlan activePlan;
         private readonly Dictionary<RouteChoice,TurnPlan> plannedRoots=new Dictionary<RouteChoice,TurnPlan>();
@@ -3044,6 +3062,7 @@ namespace WindBot.Game.AI.Decks
         {
             var g=TerminalGoal(state,project);
             var node=new PlanNode{State=state,Parent=parent,Move=action,Depth=parent==null?0:parent.Depth+1,Guide=guide,Goal=g};
+            node.FirstMove=parent==null?null:parent.FirstMove??action;
             node.Value=TerminalValue(state,g,strategy)-node.Depth*4;
             node.Rank=node.Value+SearchPotential(state,strategy)+guide*35;
             return node;
@@ -3063,8 +3082,8 @@ namespace WindBot.Game.AI.Decks
         }
         private string DiversityKey(PlanNode n)
         {
-            var path=PlanPath(n);
-            return (path.Count==0?"stop":path[0].Move.Type+":"+path[0].Move.Id+":"+path[0].Move.Search)+
+            var first=n.FirstMove;
+            return (first==null?"stop":first.Type+":"+first.Id+":"+first.Search)+
                 "|"+string.Join(",",n.State.Bodies.OrderBy(x=>x))+"|"+n.State.Mask;
         }
         private List<PlanNode> DiverseFrontier(IEnumerable<PlanNode> candidates,int width,bool guided)
@@ -3105,23 +3124,24 @@ namespace WindBot.Game.AI.Decks
             }
             var seen=new Dictionary<string,double>();
             frontier=DiverseFrontier(frontier,width,guided);
-            for(int layer=1;layer<depth&&frontier.Count>0&&!PlannerExpired(deadline);layer++)
+            long expandDeadline=Main1&&Duel.Turn>1?Math.Max(searchBudget.Clock.ElapsedMilliseconds,deadline-180):deadline;
+            for(int layer=1;layer<depth&&frontier.Count>0&&!PlannerExpired(expandDeadline);layer++)
             {
                 SearchProgress(layer);
                 var next=new List<PlanNode>();
                 foreach(var parent in frontier)
                 {
-                    if(PlannerExpired(deadline))break;
+                    if(PlannerExpired(expandDeadline))break;
                     searchBudget.Nodes++;
                     foreach(var a in RouteEdges(parent.State))
                     {
-                        if(PlannerExpired(deadline))break;
+                        if(PlannerExpired(expandDeadline))break;
                         if(a.Success==null)continue;
                         searchBudget.Edges++;
                         string key=RouteKey(a.Success);
                         if(key==RouteKey(parent.State))continue;
                         var n=MakePlanNode(a.Success,parent,a,strategy,GuideAdvance(parent,a),false);
-                        var root=PlanPath(n)[0].Move;
+                        var root=n.FirstMove;
                         // Keep competing initial actions distinct to preserve real alternatives.
                         key=roots.IndexOf(root)+"|"+key;
                         double old;
@@ -3157,24 +3177,49 @@ namespace WindBot.Game.AI.Decks
                 Fallback=fallback,ExpectedRoot=RouteKey(root),Steps=PlanPath(terminal).Select(n=>WitnessActionKey(n.Move)).ToList()};
         }
         // Test the first meaningful adverse branch separately instead of requiring the same goal.
-        private double AssessResilience(PlanNode terminal,Strategy strategy,long deadline)
+        private void AssessResilience(PlanNode terminal,TurnPlan plan,long deadline)
         {
-            foreach(var step in PlanPath(terminal))
+            var path=PlanPath(terminal);
+            plan.Fallback=terminal.Value;
+            for(int index=0;index<path.Count;index++)
             {
-                if(PlannerExpired(deadline))break;
+                if(PlannerExpired(deadline)){plan.ResilienceChecked=false;return;}
+                var step=path[index];
                 var a=step.Move;
                 AddPublicRemovalOutcomes(step.Parent.State,a);
                 var failures=a.Failures().GroupBy(RouteKey).Select(g=>g.First()).ToList();
                 if(failures.Count==0)continue;
-                double worst=double.MaxValue;
                 foreach(var failure in failures)
                 {
-                    var fallback=BestContinuation(failure,strategy,8,16,deadline);
-                    worst=Math.Min(worst,fallback.Value);
+                    var fallback=BestContinuation(failure,plan.Strategy,12,16,deadline);
+                    plan.Branches.Add(new RecoveryBranch{AtStep=index,StateKey=RouteKey(failure),Value=fallback.Value,
+                        Goal=fallback.Goal,Steps=PlanPath(fallback).Select(x=>WitnessActionKey(x.Move)).ToList()});
+                    plan.Fallback=Math.Min(plan.Fallback,fallback.Value);
+                    if(PlannerExpired(deadline)){plan.ResilienceChecked=false;return;}
                 }
-                return worst;
+                // Like RDA, concentrate on the first critical action; later
+                // disruptions are handled by fresh repair on the live state.
+                plan.ResilienceChecked=true;return;
             }
-            return terminal.Value;
+            plan.ResilienceChecked=true;
+        }
+        private TurnPlan ShiftPlan(TurnPlan plan,RouteChoice choice)
+        {
+            return new TurnPlan{Turn=plan.Turn,Phase=plan.Phase,Strategy=plan.Strategy,Goal=plan.Goal,
+                Value=plan.Value,Fallback=plan.Fallback,ResilienceChecked=plan.ResilienceChecked,
+                ExpectedRoot=RouteKey(choice.Success),Steps=plan.Steps.Skip(1).ToList(),
+                Branches=plan.Branches.Where(b=>b.AtStep>=0).Select(b=>new RecoveryBranch{
+                    AtStep=b.AtStep-1,StateKey=b.StateKey,Value=b.Value,Goal=b.Goal,Steps=b.Steps.ToList()}).ToList()};
+        }
+        private TurnPlan SelectRecovery(RouteState root,TurnPlan plan)
+        {
+            string key=RouteKey(root);
+            var branch=plan.Branches.Where(b=>b.AtStep==-1&&b.StateKey==key)
+                .OrderByDescending(b=>b.Value).FirstOrDefault();
+            if(branch==null)return plan;
+            Audit("full-plan matched modeled interruption; saved recovery steps="+branch.Steps.Count);
+            return new TurnPlan{Turn=plan.Turn,Phase=plan.Phase,Strategy=plan.Strategy,Goal=branch.Goal,Value=branch.Value,
+                Fallback=branch.Value,ExpectedRoot=key,Steps=branch.Steps.ToList()};
         }
         private PlanNode ReplaySuffix(RouteState root,List<RouteChoice> roots,TurnPlan plan,Strategy strategy,long deadline)
         {
@@ -3196,9 +3241,7 @@ namespace WindBot.Game.AI.Decks
         {
             TurnPlan p;
             if(!plannedRoots.TryGetValue(choice,out p)){ClearActivePlan();return;}
-            var path=p.Steps;
-            activePlan=new TurnPlan{Turn=p.Turn,Phase=p.Phase,Strategy=p.Strategy,Goal=p.Goal,Value=p.Value,Fallback=p.Fallback,
-                ExpectedRoot=RouteKey(choice.Success),Steps=path.Skip(1).ToList()};
+            activePlan=ShiftPlan(p,choice);
             Audit("full-plan accepted step="+WitnessActionKey(choice)+" remaining="+activePlan.Steps.Count);
         }
         private void SetPlanMetadata(RouteChoice a,PlanNode n,TurnPlan p,RouteGoal baseline)
@@ -3211,7 +3254,7 @@ namespace WindBot.Game.AI.Decks
             a.ResourceCost=EndboardResources(n.State);
             a.AttemptReason="full-plan "+p.Strategy;
             a.BestPath=string.Join(" -> ",PlanPath(n).Select(x=>RouteLabel(x.Move)));
-            a.FailurePath="fallback value="+p.Fallback.ToString("F1");
+            a.FailurePath="fallback value="+p.Fallback.ToString("F1")+" checked="+p.ResilienceChecked+" branches="+p.Branches.Count;
             plannedRoots[a]=p;
         }
         private List<RouteChoice> MainRoutes()
@@ -3232,14 +3275,17 @@ namespace WindBot.Game.AI.Decks
                     .GroupBy(WitnessActionKey).Select(g=>g.First()).ToList();
                 AuditRootCoverage(roots);
                 long end=Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+RouteExpandMs);
-                if(activePlan!=null&&activePlan.Turn==Duel.Turn&&activePlan.Phase==(int)Duel.Phase&&activePlan.Steps.Count>0)
+                if(activePlan!=null&&activePlan.Turn==Duel.Turn&&activePlan.Phase==(int)Duel.Phase)
                 {
+                    activePlan=SelectRecovery(root,activePlan);
                     bool sync=activePlan.ExpectedRoot==RouteKey(root);
-                    var replay=ReplaySuffix(root,roots,activePlan,strategy,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+450));
+                    var replay=activePlan.Steps.Count==0?null:ReplaySuffix(root,roots,activePlan,activePlan.Strategy,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+450));
                     if(replay!=null&&replay.Value>hold&&
                         (!HasObjective(activePlan.Goal,RouteObjective.Win|RouteObjective.ContestedWin)||HasObjective(replay.Goal,RouteObjective.Win|RouteObjective.ContestedWin)))
                     {
-                        var p=BuildTurnPlan(replay,strategy,activePlan.Fallback,root);
+                        var p=BuildTurnPlan(replay,activePlan.Strategy,activePlan.Fallback,root);
+                        p.Branches=activePlan.Branches;
+                        p.ResilienceChecked=activePlan.ResilienceChecked;
                         var action=PlanPath(replay)[0].Move;
                         SetPlanMetadata(action,replay,p,routeHoldOutcome);
                         routeCache.Add(action);
@@ -3262,11 +3308,12 @@ namespace WindBot.Game.AI.Decks
                 {
                     var n=entry.Value;
                     if(n.Value<=hold+1)continue;
-                    double fallback=contender++<3?AssessResilience(n,strategy,end):hold;
-                    var p=BuildTurnPlan(n,strategy,fallback,root);
+                    var p=BuildTurnPlan(n,strategy,hold,root);
+                    if(contender++<3)AssessResilience(n,p,end);
+                    double fallback=p.Fallback;
                     SetPlanMetadata(entry.Key,n,p,routeHoldOutcome);
                     // Preserve OTK potential without pretending it is guaranteed in every response.
-                    double penalty=Math.Min(900,Math.Max(0,hold-fallback)*0.5);
+                    double penalty=Math.Min(900,Math.Max(0,hold-fallback)*0.5)+(p.ResilienceChecked?0:50);
                     ranked.Add(new KeyValuePair<RouteChoice,double>(entry.Key,n.Value-penalty));
                 }
                 routeCache=ranked.OrderByDescending(x=>x.Value).Select(x=>x.Key).Take(RouteDispatchLimit).ToList();
@@ -5057,7 +5104,7 @@ namespace WindBot.Game.AI.Decks
                 Logger.DebugWriteLine("[SkyStriker2026:defend] Anchor steals attacking monster");
                 return true;
             }
-            // Quiet main decisions must carry a BFS witness through ExecutePlanned.
+            // Quiet main decisions belong to the persistent planner.
             return false;
         }
         // Choose removal before paying for temporary suppression when a single
