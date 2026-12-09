@@ -48,10 +48,24 @@ public static class SkyStrikerOpeningRegression
             int id;if(int.TryParse(line,out id))(ex?extra:main).Add(id);
         }
     }
+    static void ApplyCardData(ClientCard c)
+    {
+        if(c.Data==null)throw new Exception("Missing cards.cdb entry "+c.Id);
+        // ClientCard.SetId loads Data; the live engine normally fills these
+        // runtime properties via query packets. Mirror the public base stats.
+        foreach(string key in new[]{"Type","Race","Attribute","Level","Attack","Defense","LinkMarker"})
+        {
+            var src=c.Data.GetType().GetProperty(key,Flags);
+            var dst=typeof(ClientCard).GetProperty(key,Flags);
+            if(src!=null&&dst!=null&&dst.GetSetMethod(true)!=null)
+                dst.GetSetMethod(true).Invoke(c,new[]{src.GetValue(c.Data,null)});
+        }
+        typeof(ClientCard).GetProperty("Owner",Flags).GetSetMethod(true).Invoke(c,new object[]{0});
+    }
     static ClientCard Card(int id,CardLocation loc,int seq)
     {
         var c=new ClientCard(id,loc,seq,loc==CardLocation.Hand?0:(int)CardPosition.FaceDownDefence);
-        c.Controller=0;return c;
+        c.Controller=0;ApplyCardData(c);return c;
     }
     static SkyStriker2026Executor Fixture(int[] hand)
     {
@@ -64,7 +78,7 @@ public static class SkyStrikerOpeningRegression
         own.LifePoints=enemy.LifePoints=8000;
         // Only our deck inventory is known; no opponent card identity is read.
         own.SetInitialDeck(remaining.Select(id=>NamedCard.Get(id)));
-        for(int i=0;i<extra.Count;i++)own.ExtraDeck[i].SetId(extra[i]);
+        for(int i=0;i<extra.Count;i++){own.ExtraDeck[i].SetId(extra[i]);ApplyCardData(own.ExtraDeck[i]);}
         foreach(int id in hand)own.Hand.Add(Card(id,CardLocation.Hand,own.Hand.Count));
         for(int i=0;i<5;i++)enemy.Hand.Add(new ClientCard(0,CardLocation.Hand,i,0){Controller=1});
         duel.MainPhase.CanEndPhase=true;
