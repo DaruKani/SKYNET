@@ -455,6 +455,11 @@ namespace WindBot.Game.AI.Decks
             bool persistent=hostile&&active.Location==CardLocation.SpellZone&&PersistentSpellTrap(active)&&PendingEnemyFieldEffect(active);
             if(c.IsCode(CardId.Fallen))
             {
+                var revive=FallenReviveRecoveryTarget(c);
+                if(revive!=null)
+                    yield return new ReactionPlan{Offer=offer,Target=revive,Next=2,
+                        Benefit=ReactionResource(revive)+100,ResourceCost=cost,
+                        ResponseRisk=ReactionRisk(offer,revive),Reason="Fallen: restore known pilot before next turn"};
                 var victim=FallenReactionTarget(c);
                 if(victim!=null)
                 {
@@ -618,7 +623,16 @@ namespace WindBot.Game.AI.Decks
                 else if(Card.IsCode(CardId.Crown))pendingCrown=plan.Target;
                 else if(Card.IsCode(CardId.WidowAnchor)){pendingAnchor=plan.Target;stealAnchor=plan.Steal;}
                 else if(Card.IsCode(CardId.Droplet)){pendingDropletTarget=plan.Target;plannedDropletCount=plan.Costs.Count;plannedDropletCosts=plan.Costs;plannedDropletTargets=plan.Targets;plannedReactionCost=null;}
-                else if(Card.IsCode(CardId.Fallen)){if(!PlanFallenReaction(plan.Target))return false;}
+                else if(Card.IsCode(CardId.Fallen))
+                {
+                    if(plan.Next==2)
+                    {
+                        if(FallenReviveRecoveryTarget(Card)!=plan.Target)return false;
+                        plannedOption=StringId(CardId.Fallen,2);plannedRevive=plan.Target.Id;
+                        plannedFallenReviveTarget=plan.Target;plannedFallenExtra=0;plannedFallenTarget=null;
+                    }
+                    else if(!PlanFallenReaction(plan.Target))return false;
+                }
                 else if(Card.IsCode(CardId.Zero)){plannedSplitTarget=plan.Target;plannedSplitDecision=true;plannedSplitSelf=0;plannedSplitSources=-1;plannedClearRoze=false;}
                 else if(Card.IsCode(CardId.Raye))tagTarget=plan.Next;
                 else if(Card.IsCode(CardId.Linkage)){linkageFuel=plan.Cost;linkageTarget=plan.Next;}
@@ -2795,7 +2809,7 @@ namespace WindBot.Game.AI.Decks
             if(e.GraveReviveCandidate)return false;
             if(e.Counter||e.MonsterCounter||e.TrapCounter||e.SearchLock||e.GroupSummonLock||
                 e.RedirectAll||e.RedirectMonster||e.ReturningRule||e.QuickRemoval||e.QuickFusion||
-                e.QuickReplacement||e.Recurring||e.UnknownEffect)return true;
+                e.QuickReplacement||e.Recurring||e.UnknownEffect&&!e.Card.HasType(CardType.Normal))return true;
             if(e.Monster)
             {
                 if(e.Card.IsFacedown())return false;
@@ -3637,8 +3651,9 @@ namespace WindBot.Game.AI.Decks
             var lanes=new List<List<PlanNode>>();
             if(Main1&&Duel.Turn>1)
                 lanes.Add(sorted.Where(n=>RouteCanProjectBattle(n.State)).OrderByDescending(n=>HasObjective(n.Goal,RouteObjective.Win|RouteObjective.ContestedWin))
-                    .ThenByDescending(n=>StaticBattleDamage(n.State)).ThenByDescending(n=>n.State.Tag&&n.State.Bodies.Contains(CardId.Raye))
-                    .ThenByDescending(n=>N(n.State.H,CardId.Linkage)+N(n.State.L,CardId.Linkage)).ToList());
+                    .ThenByDescending(n=>n.State.Tag&&n.State.Bodies.Contains(CardId.Raye))
+                    .ThenByDescending(n=>N(n.State.H,CardId.Linkage)+N(n.State.L,CardId.Linkage))
+                    .ThenByDescending(n=>n.State.Bodies.Count).ToList());
             lanes.Add(sorted.OrderByDescending(n=>HasObjective(n.Goal,RouteObjective.ClearBoard|RouteObjective.ClearThreat|RouteObjective.Stabilize))
                 .ThenBy(n=>CounterReserve(n.State)).ThenByDescending(n=>routeEnemies.Where((e,i)=>e.Monster&&!e.GraveReviveCandidate&&RoutePermanentlyGone(n.State,i)).Count()).ToList());
             lanes.Add(sorted.OrderByDescending(n=>CountRecovery(n.State,false)).ThenByDescending(n=>CountRecovery(n.State,true)).ToList());
@@ -7409,6 +7424,19 @@ namespace WindBot.Game.AI.Decks
         // A direct attack is not automatically an urgent resource exchange.
         // Preserve removal against normal bodies unless survival or a real
         // endangered engine requires the current response.
+        // Only certify the quiet EP revival when destruction is not even
+        // a legal alternative: the native offered activation then confirms
+        // the revival window. Do not infer a legal summon through a floodgate.
+        private ClientCard FallenReviveRecoveryTarget(ClientCard spell)
+        {
+            if(spell==null||fallenSpent||Own||Duel.Phase!=DuelPhase.End||!Quiet||
+                typhonSummonLocked||Bot.GetMonsterCount()!=0||StarterInHand()||
+                !Bot.Graveyard.Any(c=>c.IsCode(CardId.Ecclesia))||
+                Bot.GetSpells().Concat(Enemy.GetSpells()).Concat(Enemy.GetMonsters()).Any(c=>c.IsFaceup())||
+                !Ready(CardId.Kagari)&&!Ready(CardId.Zero)&&!Ready(CardId.Shizuku))return null;
+            return Bot.Graveyard.Where(c=>c.IsCode(CardId.Raye,CardId.Roze))
+                .OrderByDescending(c=>c.IsCode(CardId.Raye)).FirstOrDefault();
+        }
         private bool FallenAttackNeedsAnswer(ClientCard attack)
         {
             if(!DangerousAttacker(attack))return false;
