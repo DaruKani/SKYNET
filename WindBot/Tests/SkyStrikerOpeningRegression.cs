@@ -307,6 +307,10 @@ public static class SkyStrikerOpeningRegression
             Check(fit!=null&&Get<int>(Get<object>(fit,"FirstMove"),"Id")==C.Fallen&&
                 Get<object>(Get<object>(fit,"Goal"),"Objectives").ToString().Contains("Win"),
                 "SS-RL-057 clear 3000 ATK blocker before Raye lethal");
+            var hold=Call(bot,"MakePlanNode",n,null,null,strategy,0,false);
+            Set(hold,"Value",1000000.0);
+            Check((bool)Call(bot,"BetterTerminal",fit,hold),
+                "SS-RL-060 proved lethal beats higher heuristic nonlethal score");
         }
         finally{Call(bot,"LeaveSearch",owner);}
     }
@@ -390,6 +394,24 @@ public static class SkyStrikerOpeningRegression
         n=Call(bot,"RouteSnapshot",false,false);
         Check(!((IEnumerable)Call(bot,"RouteEdges",n)).Cast<object>().Any(a=>Get<int>(a,"Id")==C.Ecclesia),
             "SS-RL-060 no invented opposing target on empty board");
+
+        // End Phase recovery: use the real offered Fallen revival rather
+        // than spend the Extra Deck on an irrelevant target.
+        bot=Fixture(new[]{C.Fallen,C.AshBlossom,C.Talent,C.Crown,C.Crossout});
+        own=fixtureDuel.Fields[0];enemy=fixtureDuel.Fields[1];
+        fallen=own.Hand.First(c=>c.Id==C.Fallen);
+        own.Hand.Remove(fallen);fallen.Location=CardLocation.SpellZone;fallen.Sequence=0;
+        fallen.Position=(int)CardPosition.FaceDownDefence;own.SpellZone[0]=fallen;
+        own.ExtraDeck.Remove(own.ExtraDeck.First(c=>c.Id==C.Ecclesia));
+        own.Graveyard.Add(Card(C.Ecclesia,CardLocation.Grave,0));
+        var raye=Card(C.Raye,CardLocation.Grave,1);own.Graveyard.Add(raye);
+        var remaining=new List<int>(main);
+        foreach(int id in own.Hand.Select(c=>c.Id).Concat(new[]{C.Fallen,C.Raye}))remaining.Remove(id);
+        own.SetInitialDeck(remaining.Select(id=>NamedCard.Get(id)));
+        fixtureDuel.Turn=2;fixtureDuel.Player=1;fixtureDuel.Phase=DuelPhase.End;
+        Check(Call(bot,"FallenReviveRecoveryTarget",fallen)==raye,"SS-RL-060 empty board EP revival restores pilot");
+        Check(Reactions(bot,fallen,0).Any(p=>Get<int>(p,"Next")==2&&Get<ClientCard>(p,"Target")==raye),
+            "SS-RL-060 native reaction includes revival mode");
     }
     static void OpponentFollowup()
     {
