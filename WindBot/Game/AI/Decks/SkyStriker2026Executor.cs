@@ -682,6 +682,7 @@ namespace WindBot.Game.AI.Decks
                 if(c.IsCode(CardId.PotOfDesires)&&routeInitialState!=null&&
                     (HasIndependentStarter(routeInitialState)||CountRecovery(routeInitialState,true)>0))return "preserve-deck-with-engine";
                 if(c.IsCode(CardId.Camellia)&&c.Location==CardLocation.MonsterZone&&desc==StringId(c.Id,0)&&Spells>=4)return "mill-condition";
+                if(c.IsCode(CardId.Vision)&&desc==StringId(c.Id,0)&&!Bot.Hand.Any(x=>x!=c&&x.HasType(CardType.QuickPlay)))return "no-other-quickplay-cost";
             }
             return "unsupported";
         }
@@ -3348,7 +3349,7 @@ namespace WindBot.Game.AI.Decks
                 DeckMillRaye=N(n.D,CardId.Raye),DeckMillRoze=N(n.D,CardId.Roze),
                 Fuel=n.B.Where(x=>x.Key!=CardId.Linkage).Sum(x=>x.Value)+
                     Math.Max(0,N(n.B,CardId.Linkage)-N(n.L,CardId.Linkage)),
-                Tag=n.Tag,Split=n.Split&&!RouteGroupSummonBlocked(n),CanSearch=n.CanSearch,RayeGY=N(n.G,CardId.Raye)>0,
+                Tag=n.Tag,Split=n.Split,SplitBlocked=RouteGroupSummonBlocked(n),CanSearch=n.CanSearch,RayeGY=N(n.G,CardId.Raye)>0,
                 RozeGY=N(n.G,CardId.Roze)>0,ZeroGY=N(n.G,CardId.Zero)>0,
                 RayeAccess=N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0,
                 RozeAccess=N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0,
@@ -3370,6 +3371,7 @@ namespace WindBot.Game.AI.Decks
                 finish.Bodies.Add(new FinishBody{Id=id,Atk=atk,SkyAce=RouteSkyBody(id),DirectAllowed=id==CardId.Hayate,
                     DestructionProtected=existing!=null&&EffectDestructionProtected(existing),CanSacrifice=RouteSkyBody(id)&&!n.FaceDownBodies.Contains(id)&&(existing==null||!existing.IsShouldNotBeTarget()&&!existing.IsShouldNotBeMonsterTarget()),
                     Main=RouteMainBody(n,id),Kagari=id==CardId.Kagari&&!n.DisabledBodies.Contains(id),
+                    BattleTradeSafe=(id==CardId.Raye||id==CardId.Roze)&&existing==null,
                     Attacked=n.FaceDownBodies.Contains(id)||n.DefenseBodies.Contains(id)||existing!=null&&(existing.Attacked||crownProtected.Contains(existing)),
                     Disabled=n.FaceDownBodies.Contains(id)||n.DisabledBodies.Contains(id)||existing!=null&&(existing.IsDisabled()||crownProtected.Contains(existing))});
             }
@@ -4980,13 +4982,13 @@ namespace WindBot.Game.AI.Decks
         private sealed class FinishBody
         {
             public int Id, Atk;
-            public bool Main, Attacked, Kagari, Disabled, SkyAce, DirectAllowed, DestructionProtected, CanSacrifice;
+            public bool Main, Attacked, Kagari, Disabled, SkyAce, DirectAllowed, DestructionProtected, CanSacrifice, BattleTradeSafe;
             public FinishBody Copy() { return (FinishBody)MemberwiseClone(); }
         }
         private sealed class FinishBlocker
         {
             public int Strength, BoardValue;
-            public bool Known, AttackPosition, BattleRemovable, Destroyable, TargetDestroyable;
+            public bool Known, AttackPosition, BattleRemovable, Destroyable, TargetDestroyable, TradeSafe;
         }
         private static void AddFinishBlocker(FinishState n,ClientCard c,int power,bool destroyable,bool battleRemovable)
         {
@@ -4995,6 +4997,7 @@ namespace WindBot.Game.AI.Decks
             n.RemainingBlockers|=1<<n.Blockers.Count;
             n.Blockers.Add(new FinishBlocker{Strength=power,Known=c.IsFaceup(),AttackPosition=c.IsAttack(),
                 BattleRemovable=c.IsFaceup()&&battleRemovable,Destroyable=destroyable,
+                TradeSafe=c.IsFaceup()&&battleRemovable&&c.HasType(CardType.Normal),
                 TargetDestroyable=destroyable&&!c.IsShouldNotBeTarget()&&!c.IsShouldNotBeMonsterTarget(),
                 BoardValue=550+Math.Min(500,Math.Max(0,power)/6)});
         }
@@ -5005,7 +5008,7 @@ namespace WindBot.Game.AI.Decks
             public List<FinishBody> Bodies = new List<FinishBody>();
             public int LP, Spells, Links, GraveLinks, DeckLinks, Fuel, Mask;
             public int DeckMillSpells,DeckMillRaye,DeckMillRoze;
-            public bool Tag, Split, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess, RozeHand, CanSearch;
+            public bool Tag, Split, SplitBlocked, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess, RozeHand, CanSearch;
             public bool AzaleaSpent, AmatsuSpent;
             public FinishState Copy()
             {
@@ -5040,7 +5043,7 @@ namespace WindBot.Game.AI.Decks
                 DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>Bot.GetCardCountInDeck(id)),
                 DeckMillRaye=Bot.GetCardCountInDeck(CardId.Raye),DeckMillRoze=Bot.GetCardCountInDeck(CardId.Roze),
                 Fuel = Bot.GetSpells().Count(c => !c.IsCode(CardId.Linkage)||setThisTurn.Contains(c)),
-                Tag = !rayeTagSpent&&!typhonSummonLocked, Split = !zeroSpent&&!typhonSummonLocked&&!GroupSummonBlocked(),
+                Tag = !rayeTagSpent&&!typhonSummonLocked, Split = !zeroSpent, SplitBlocked=typhonSummonLocked||GroupSummonBlocked(),
                 RayeGY = Bot.HasInGraveyard(CardId.Raye), RozeGY = Bot.HasInGraveyard(CardId.Roze),
                 ZeroGY = Bot.HasInGraveyard(CardId.Zero),
                 RayeAccess = Access(CardId.Raye), RozeAccess = Access(CardId.Roze),
@@ -5053,6 +5056,7 @@ namespace WindBot.Game.AI.Decks
             foreach (var c in Bot.GetMonsters())
                 n.Bodies.Add(new FinishBody { Id = c.Id,SkyAce=IsAce(c),DirectAllowed=!Battle||c.CanDirectAttack,
                     DestructionProtected=EffectDestructionProtected(c),CanSacrifice=IsAce(c)&&!c.IsShouldNotBeTarget()&&!c.IsShouldNotBeMonsterTarget(),
+                    BattleTradeSafe=(c.IsCode(CardId.Raye,CardId.Roze)||c.HasType(CardType.Normal))&&!BattleProtected(c),
                     Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack() || crownProtected.Contains(c) || Threatened(c),
                     Disabled = c.IsDisabled() || crownProtected.Contains(c), Kagari = c.IsCode(CardId.Kagari) && !c.IsDisabled() && !crownProtected.Contains(c),
                     Atk = Math.Max(0, c.Attack) - (c.IsCode(CardId.Kagari) && !c.IsDisabled() ? Spells * 100 : 0) });
@@ -5114,12 +5118,12 @@ namespace WindBot.Game.AI.Decks
         {
             return depth + ":" + n.LP + ":" + n.Spells + ":" + n.Links + ":" + n.GraveLinks +
                 ":" + n.DeckLinks + ":" + n.DeckMillSpells + ":" + n.DeckMillRaye + ":" + n.DeckMillRoze + ":" + n.Fuel + ":" + n.Mask + ":" +
-                (n.Tag ? 1 : 0) + (n.Split ? 1 : 0) + (n.RayeGY ? 1 : 0) +
+                (n.Tag ? 1 : 0) + (n.Split ? 1 : 0) + (n.SplitBlocked ? 1 : 0) + (n.RayeGY ? 1 : 0) +
                 (n.RozeGY ? 1 : 0) + (n.ZeroGY ? 1 : 0) + (n.RayeAccess ? 1 : 0) +
                 (n.RozeAccess ? 1 : 0) + (n.RozeHand ? 1 : 0) + (n.CanSearch ? 1 : 0) + ":" +
-                n.AzaleaSpent+":"+n.AmatsuSpent+":"+n.RemainingBlockers+":"+string.Join(";",n.Blockers.Select(b=>b.Strength+","+b.BoardValue+","+b.Known+b.AttackPosition+b.BattleRemovable+b.Destroyable+b.TargetDestroyable))+":"+
+                n.AzaleaSpent+":"+n.AmatsuSpent+":"+n.RemainingBlockers+":"+string.Join(";",n.Blockers.Select(b=>b.Strength+","+b.BoardValue+","+b.Known+b.AttackPosition+b.BattleRemovable+b.Destroyable+b.TargetDestroyable+b.TradeSafe))+":"+
                 string.Join(";", n.Bodies.Select(b => b.Id + "," + b.Atk + "," +
-                    (b.Main ? 1 : 0) + (b.Attacked ? 1 : 0) + (b.Kagari ? 1 : 0) + (b.Disabled ? 1 : 0)+","+b.SkyAce+b.DirectAllowed+b.DestructionProtected+b.CanSacrifice));
+                    (b.Main ? 1 : 0) + (b.Attacked ? 1 : 0) + (b.Kagari ? 1 : 0) + (b.Disabled ? 1 : 0)+","+b.SkyAce+b.DirectAllowed+b.DestructionProtected+b.CanSacrifice+b.BattleTradeSafe));
         }
 
         private FinishPlan FinishChoose(FinishState n, int depth)
@@ -5184,6 +5188,12 @@ namespace WindBot.Game.AI.Decks
                     var tail=b.Id==CardId.Hayate&&!b.Disabled?FinishAfterHayate(q,depth-1):FinishChoose(q,depth-1);
                     yield return FinishWrap(tail,"clear-attack",b.Id,damage,false,target,i,boardGain:blocker.BoardValue);
                 }
+                if(blocker.Known&&blocker.AttackPosition&&blocker.TradeSafe&&b.BattleTradeSafe&&atk==blocker.Strength)
+                {
+                    var q=n.Copy();q.RemainingBlockers&=~(1<<target);FinishSend(q,i);
+                    yield return FinishWrap(FinishChoose(q,depth-1),"trade-attack",b.Id,0,false,target,i,
+                        boardGain:blocker.BoardValue,resourceLoss:900);
+                }
                 if(b.Disabled)continue;
                 if(b.Id==CardId.Azalea&&!n.AzaleaSpent&&n.Spells>0&&blocker.Destroyable)
                 {
@@ -5227,7 +5237,7 @@ namespace WindBot.Game.AI.Decks
                         if (BetterFinish(a, best, n.LP)) best = a;
                     }
                 }
-                if (b.Id == CardId.Zero && !b.Disabled && (b.Attacked||n.RemainingBlockers!=0) && n.Split && n.RayeAccess && n.RozeAccess &&
+                if (b.Id == CardId.Zero && !b.Disabled && (b.Attacked||n.RemainingBlockers!=0) && n.Split && !n.SplitBlocked && n.RayeAccess && n.RozeAccess &&
                     n.Bodies.Count(c => c.Main)-(b.Main?1:0) <= 3)
                 {
                     for(int target=-2;target<n.Blockers.Count;target++)
@@ -5355,13 +5365,13 @@ namespace WindBot.Game.AI.Decks
         }
         private bool PreferFinishRecovery(int id)
         {
-            var n = FinishSnapshot();
+            var n = CombatFinishSnapshot();
             if (n == null) return true;
             return FinishAfterSummon(n, id, 13).Action == "recover";
         }
         private bool RecoveryForLethal(int id)
         {
-            var n = FinishSnapshot();
+            var n = CombatFinishSnapshot();
             if (n == null) return false;
             var p = FinishAfterSummon(n, id, 13);
             return p.Action == "recover" && p.Damage >= n.LP;
@@ -5388,7 +5398,7 @@ namespace WindBot.Game.AI.Decks
         private bool ZeroHasLethalSearch()
         {
             var state=Battle?CombatFinishSnapshot():FinishSnapshot();
-            if(state==null||FinishChoose(state,13).Damage<state.LP)return false;
+            if(state==null)return false;
             // Never invent a search target; only tracked Deck or actual GY.
             foreach(int id in RouteSearches.Where(RouteSkySpell))
                 if(Bot.HasInDeck(id)&&ZeroSearchKeepsLethal(state,id,false)||
@@ -5414,7 +5424,7 @@ namespace WindBot.Game.AI.Decks
             if (search)
             {
                 if(plannedZeroSearch.HasValue){bool use=plannedZeroSearch.Value;plannedZeroSearch=null;Audit("planner Zero search="+use);return use;}
-                if(Battle&&ZeroHasLethalSearch())
+                if((Battle||Main1&&Duel.Turn>1)&&ZeroHasLethalSearch())
                 {Audit("Zero search: legal resource retains projected lethal without split");return true;}
                 if(Battle && CanSplit)
                 {
@@ -7515,9 +7525,9 @@ namespace WindBot.Game.AI.Decks
                 ids.Add(CardId.Engage);
             }
             if (!zero && !kagari && !shizuku && Main1 && Duel.Turn > 1 &&
-                Enemy.GetMonsterCount() == 0 && Open && Ace != null && Bot.HasInDeck(CardId.Linkage))
+                Open && Ace != null && Bot.HasInDeck(CardId.Linkage))
             {
-                var n = FinishSnapshot();
+                var n = CombatFinishSnapshot();
                 if (n != null)
                 {
                     var before = FinishChoose(n, 13);
@@ -7526,8 +7536,7 @@ namespace WindBot.Game.AI.Decks
                         ids.Add(CardId.Linkage);
                 }
             }
-            if (zero && Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0 &&
-                RecoveryForLethal(CardId.Zero)) ids.Add(CardId.Linkage);
+            if (zero && Main1 && Duel.Turn > 1 && RecoveryForLethal(CardId.Zero)) ids.Add(CardId.Linkage);
             if (Enemy.GetMonsters().Any(c => CanAnchor(c) && (LiveDisruptor(c) || SurvivalRisk())) &&
                 !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) &&
                 (Main1 || shizuku && SurvivalRisk()))
@@ -7675,7 +7684,7 @@ namespace WindBot.Game.AI.Decks
                 var order = SearchOrder(id == CardId.Zero, id == CardId.Kagari, id == CardId.Shizuku);
                 var baseline=cards.OrderBy(c=>order.Contains(c.Id)?order.IndexOf(c.Id):int.MaxValue)
                     .ThenBy(c=>id==CardId.Zero && c.Location==CardLocation.Deck?0:1).FirstOrDefault();
-                if(id==CardId.Zero&&Battle&&min==1)
+                if(id==CardId.Zero&&(Battle||Main1&&Duel.Turn>1)&&min==1)
                 {
                     var state=CombatFinishSnapshot();
                     var safe=cards.Where(c=>c.Controller==0&&(c.Location==CardLocation.Deck||c.Location==CardLocation.Grave)&&
@@ -8257,6 +8266,10 @@ namespace WindBot.Game.AI.Decks
             if(attacker==null||!attackers.Contains(attacker)||target!=null&&!defenders.Contains(target))return false;
             if(plan.Action=="attack"&&target==null&&defenders.Count>0&&!attacker.CanDirectAttack)return false;
             if(plan.Action=="clear-attack"&&(target==null||!SafeBattleRemoval(target,attacker.Attack)))return false;
+            if(plan.Action=="trade-attack"&&(target==null||!target.IsFaceup()||!target.IsAttack()||
+                !target.HasType(CardType.Normal)||BattleProtected(target)||BattleProtected(attacker)||
+                !(attacker.IsCode(CardId.Raye,CardId.Roze)||attacker.HasType(CardType.Normal))||
+                attacker.Attack!=Power(target)+KnownBattleBoost(target)))return false;
             if(plan.Action=="azalea-attack"&&(target==null||!AzaleaBattleRemoval(attacker,target)))return false;
             if(plan.Action=="amatsu-attack")
             {
