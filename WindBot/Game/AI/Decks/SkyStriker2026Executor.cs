@@ -414,7 +414,7 @@ namespace WindBot.Game.AI.Decks
             return Game8OpponentMain()&&Quiet&&Game8Pilots()&&!rayeTagSpent&&
                 !rayeReviveSpent&&!typhonSummonLocked&&Ready(CardId.Amatsu)&&
                 Bot.GetMonstersInExtraZone().Count==0&&
-                Bot.HasInGraveyard(CardId.Lemnisgate)&&!lemnisgateGraveUsed&&
+                Bot.HasInGraveyard(CardId.Lemnisgate)&&lemnisgateUsed&&!lemnisgateGraveUsed&&
                 !GraveRedirect(true)&&
                 (Enemy.Hand.Count>0||Enemy.GetMonsters().Any(x=>Threat(x)&&x.Attack>=2000)||
                  Enemy.Graveyard.Any(PublicRecursion));
@@ -3687,9 +3687,9 @@ namespace WindBot.Game.AI.Decks
             var origin=MakePlanNode(start,null,null,strategy,0,false);
             foreach(var a in roots.Where(x=>x.Success!=null&&
                 (x.Type==ExecutorType.Summon&&x.Id==CardId.Raye||
-                 x.Type==ExecutorType.SpellSet&&
-                 CanSpendRouteCard(start,x.Id)&&Game8SetFuelReady(x.Success)))
-                .OrderBy(x=>x.Type==ExecutorType.Summon?0:1))
+                 x.Type==ExecutorType.SpellSet&&Game8SetFuelReady(x.Success)))
+                .OrderBy(x=>x.Type==ExecutorType.Summon?0:1)
+                .ThenByDescending(x=>CanSpendRouteCard(start,x.Id)))
             {
                 if(PlannerExpired(deadline))break;
                 if(!RouteCanProjectBattle(a.Success)||ProjectedBattleDamage(a.Success)<start.LP)continue;
