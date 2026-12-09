@@ -688,9 +688,16 @@ namespace WindBot.Game.AI.Decks
                 pendingSearchSource=choice.Id==CardId.Engage||choice.Id==CardId.Rota?choice.Id:
                     choice.Next!=0?choice.Next:choice.Id;
             }
-            if(!accepted&&rank==0&&activePlan!=null)
+            TurnPlan rejectedPlan;
+            bool rejectedContract=!accepted&&plannedRoots.TryGetValue(choice,out rejectedPlan)&&rejectedPlan.OpeningContract;
+            if(!accepted&&rank==0&&(activePlan!=null||rejectedContract))
             {
                 var rejected=choice;
+                if(rejectedContract)
+                {
+                    rejectedOpeningPrompt=Duel.MainPhase;rejectedOpeningStep=WitnessActionKey(choice);
+                    Audit("REASON_LEARN SS-RL-054 native opening step rejected; repair without repeating it");
+                }
                 ClearActivePlan();InvalidateRoute();
                 var replacement=MainRoutes();
                 replacement.RemoveAll(a=>WitnessActionKey(a)==WitnessActionKey(rejected));
@@ -3329,7 +3336,7 @@ namespace WindBot.Game.AI.Decks
         }
         // Rebuild V1: goal-directed portfolio search with persistent, replayable plans.
         // The simulator remains a projection; native offers and actual selections are authoritative.
-        private enum Strategy { Lethal, BreakBoard, Control, Recovery, Survival }
+        private enum Strategy { Lethal, BreakBoard, Control, Recovery, Survival, Game8Control }
         private sealed class PlanNode
         {
             public RouteState State;
@@ -3360,6 +3367,8 @@ namespace WindBot.Game.AI.Decks
             public List<string> Steps=new List<string>();
         }
         private TurnPlan activePlan;
+        private MainPhase rejectedOpeningPrompt;
+        private string rejectedOpeningStep;
         private readonly Dictionary<RouteChoice,TurnPlan> plannedRoots=new Dictionary<RouteChoice,TurnPlan>();
         private string lastRolloutPath="";
         private bool lastRolloutLethal;
@@ -3513,23 +3522,34 @@ namespace WindBot.Game.AI.Decks
                 !RouteSpellActivationBlocked(n)&&!RouteStandingSpell(n,61740673)&&!RouteGroupSummonBlocked(n)&&
                 !n.TyphonLocked&&!n.LingeringSearchLock;
         }
+        private static int Game8SearchTarget(RouteState n,int step)
+        {
+            if(step==0&&N(n.H,CardId.HornetDrones)+N(n.L,CardId.HornetDrones)==0)
+                return CardId.HornetDrones;
+            if(step==6&&N(n.H,CardId.Lemnisgate)+N(n.B,CardId.Lemnisgate)==0)
+                return CardId.Lemnisgate;
+            foreach(int id in new[]{CardId.Linkage,CardId.WidowAnchor,CardId.Lemnisgate})
+                if(N(n.D,id)>0&&N(n.H,id)+N(n.B,id)==0)return id;
+            // All required pieces already held: take concrete follow-up,
+            // rather than spending another link to make the same board.
+            return new[]{CardId.WidowAnchor,CardId.Linkage,CardId.Lemnisgate,CardId.Raye,CardId.Roze}
+                .FirstOrDefault(id=>N(n.D,id)>0);
+        }
         private static bool Game8OpeningStep(RouteState before,RouteChoice a,int step)
         {
             bool activate=a.Type==ExecutorType.Activate;
             bool summon=a.Type==ExecutorType.SpSummon;
             switch(step)
             {
-                case 0:return activate&&a.Id==CardId.Engage&&a.Search==CardId.HornetDrones;
+                case 0:return activate&&a.Id==CardId.Engage&&a.Search==Game8SearchTarget(before,0);
                 case 1:return activate&&a.Id==CardId.HornetDrones;
                 case 2:return summon&&a.Id==CardId.Kagari&&a.Search==CardId.Engage&&a.FromGrave&&
                     a.Materials!=null&&a.Materials.Length==1&&a.Materials[0]==CardId.Token;
-                case 3:return activate&&a.Id==CardId.Engage&&a.Search==
-                    (RouteHas(before,CardId.Linkage)?(N(before.H,CardId.WidowAnchor)+N(before.B,CardId.WidowAnchor)==0?
-                        CardId.WidowAnchor:CardId.Lemnisgate):CardId.Linkage);
+                case 3:return activate&&a.Id==CardId.Engage&&a.Search==Game8SearchTarget(before,3);
                 case 4:return summon&&a.Id==CardId.Hayate&&a.Materials!=null&&a.Materials.Length==1&&a.Materials[0]==CardId.Kagari;
                 case 5:return activate&&a.Id==CardId.Linkage&&a.Fuel==CardId.Hayate&&a.Next==CardId.Zero&&
                     a.Search==CardId.Engage&&!a.FromGrave;
-                case 6:return activate&&a.Id==CardId.Engage&&a.Search==CardId.Lemnisgate;
+                case 6:return activate&&a.Id==CardId.Engage&&a.Search==Game8SearchTarget(before,6);
                 case 7:return a.Type==ExecutorType.SpellSet&&a.Id==CardId.Lemnisgate;
                 case 8:return a.Type==ExecutorType.SpellSet&&a.Id==CardId.WidowAnchor;
                 default:return false;
@@ -3540,12 +3560,13 @@ namespace WindBot.Game.AI.Decks
             if(n.Bodies.Count==1&&n.Bodies[0]==CardId.Zero&&N(n.G,CardId.Kagari)>0&&N(n.G,CardId.Hayate)>0)
             {
                 if(N(n.B,CardId.Lemnisgate)>0)return 8;
+                if(N(n.H,CardId.Engage)+N(n.L,CardId.Engage)>0&&N(n.G,CardId.Engage)<2)return 6;
                 if(N(n.H,CardId.Lemnisgate)>0&&n.Spells>=3)return 7;
                 return 6;
             }
             if(n.Bodies.Count==1&&n.Bodies[0]==CardId.Hayate&&N(n.G,CardId.Kagari)>0)return 5;
             if(n.Bodies.Count==1&&n.Bodies[0]==CardId.Kagari)
-                return N(n.H,CardId.Engage)>0?3:4;
+                return N(n.H,CardId.Engage)>0&&N(n.G,CardId.Engage)==0?3:4;
             if(n.Bodies.Count==1&&n.Bodies[0]==CardId.Token)return 2;
             if(n.Bodies.Count==0)return RouteHas(n,CardId.HornetDrones)&&N(n.G,CardId.Engage)>0?1:0;
             return -1;
@@ -3572,15 +3593,9 @@ namespace WindBot.Game.AI.Decks
                     var state=parent.State;
                     // Already held Lemnisgate need not be searched a second
                     // time, but do use Engage for a legal additional answer.
-                    if(step==6&&N(state.H,CardId.Lemnisgate)>0)
-                    {
-                        var alternatives=(parent.Depth==0?(IEnumerable<RouteChoice>)roots:RouteEdges(state))
-                            .Where(a=>a.Type==ExecutorType.Activate&&a.Id==CardId.Engage&&a.Search==CardId.WidowAnchor);
-                        foreach(var a in alternatives)
-                            if(a.Success!=null)next.Add(MakePlanNode(a.Success,parent,a,strategy,step+1,false));
-                        if(next.Count==0)next.Add(parent);
-                        continue;
-                    }
+                    if(step==6&&(N(state.H,CardId.Lemnisgate)+N(state.B,CardId.Lemnisgate)>0)&&
+                        Game8SearchTarget(state,6)==0)
+                    {next.Add(parent);continue;}
                     if(step==7&&N(state.B,CardId.Lemnisgate)>0||step==8&&
                         (N(state.H,CardId.WidowAnchor)==0||N(state.B,CardId.WidowAnchor)>0))
                     {next.Add(parent);continue;}
@@ -3905,14 +3920,30 @@ namespace WindBot.Game.AI.Decks
                 double hold=TerminalValue(root,routeHoldOutcome,strategy);
                 var roots=RouteEdges(root).Concat(RootOnlyEdges(root)).Where(RootOffered)
                     .GroupBy(WitnessActionKey).Select(g=>g.First()).ToList();
+                if(ReferenceEquals(rejectedOpeningPrompt,Duel.MainPhase))
+                    roots.RemoveAll(a=>WitnessActionKey(a)==rejectedOpeningStep);
+                else {rejectedOpeningPrompt=null;rejectedOpeningStep=null;}
                 foreach(var action in roots)AddPublicTimingOutcomes(root,action);
                 AuditRootCoverage(roots);
                 long end=Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+RouteExpandMs);
                 // Goal-first opening: evaluate the complete reference line
                 // before any generic score-based search or old-plan repair.
-                if(Game8Policy(root))
+                if(Game8Policy(root)&&!ReferenceEquals(rejectedOpeningPrompt,Duel.MainPhase))
                 {
-                    var reference=FitGame8Opening(root,roots,strategy,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+1000));
+                    PlanNode reference=null;
+                    if(activePlan!=null&&activePlan.OpeningContract&&activePlan.Turn==Duel.Turn&&
+                        activePlan.Phase==(int)Duel.Phase&&activePlan.Steps.Count>0)
+                    {
+                        var replay=ReplaySuffix(root,roots,activePlan,Strategy.Game8Control,
+                            Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+450));
+                        if(replay!=null&&Game8OpeningTier(replay.State)>0&&Game8PreservesOpeningResources(root,replay.State))
+                        {
+                            reference=replay;
+                            Audit("REASON_LEARN SS-RL-054 synchronized Game8 suffix");
+                        }
+                    }
+                    if(reference==null)
+                        reference=FitGame8Opening(root,roots,Strategy.Game8Control,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+1000));
                     if(reference!=null)
                     {
                         if(reference.Depth==0)
@@ -3921,7 +3952,7 @@ namespace WindBot.Game.AI.Decks
                             Audit("REASON_LEARN SS-RL-054 Game8 goal reached; preserve resources; PASS");
                             return routeCache;
                         }
-                        var p=BuildTurnPlan(reference,strategy,hold,root);
+                        var p=BuildTurnPlan(reference,Strategy.Game8Control,hold,root);
                         p.OpeningContract=true;
                         AssessResilience(reference,p,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+400));
                         var action=reference.FirstMove;
