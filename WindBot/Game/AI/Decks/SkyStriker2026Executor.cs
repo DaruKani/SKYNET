@@ -214,6 +214,10 @@ namespace WindBot.Game.AI.Decks
         private void Register(ExecutorType type,int id,Func<bool> handler)
         {
             AddExecutor(type,id,()=>{
+                // A managed chain response is decided by the portfolio, including Pass.
+                // Legacy per-card predicates cannot overrule that decision.
+                if(type==ExecutorType.Activate&&ManagedReaction(Card,ActivateDescription)&&
+                    (IsReactionPrompt||AI.SelectingEffectYn&&(!Own||EnemyChain!=null)))return false;
                 if(IsIdlePrompt && !DirectLethal() && RankedHandler(type,id)!=null)
                 {
                     var routes=MainRoutes();
@@ -305,13 +309,19 @@ namespace WindBot.Game.AI.Decks
             public int Description;
             public bool Allowed;
         }
+        // Reaction search uses the same native legal offers as the main planner.
+        // No handler is invoked to score a candidate: selection state is written
+        // once, after comparing all candidates against Pass.
         private sealed class ReactionPlan
         {
             public OfferedReaction Offer;
             public ClientCard Target,Cost;
             public bool Steal;
-            // Ordered goal predicates, never a weighted sum.
-            public int Survival, StopEffect, DenyMaterial, PreserveEngine;
+            public int Next,Survival,StopEffect,DenyMaterial,PreserveEngine;
+            public double Benefit,ResourceCost,ResponseRisk;
+            public List<ClientCard> Costs,Targets,Recycle;
+            public string Reason;
+            public double Value {get{return Survival*10000+StopEffect*220+Benefit+DenyMaterial*40-ResourceCost-ResponseRisk;}}
         }
         private readonly List<OfferedReaction> reactionOffers=new List<OfferedReaction>();
         private bool reactionPrompt,reactionEvaluated;
@@ -326,122 +336,202 @@ namespace WindBot.Game.AI.Decks
         {
             reactionPrompt=reactionEvaluated=false;reactionOffers.Clear();reactionPlan=null;plannedReactionCost=null;plannedDropletCosts=null;plannedDropletTargets=null;
         }
-        private bool ProvesReaction(ReactionPlan a,ReactionPlan b)
+        private bool ManagedReaction(ClientCard c,int desc)
         {
-            if(a==null||a.Offer==null)return false;
-            if(b==null||b.Offer==null)return a.Survival!=0||a.StopEffect!=0||a.DenyMaterial!=0;
-            if((a.Survival!=0)!=(b.Survival!=0))return a.Survival!=0;
-            if((a.StopEffect!=0)!=(b.StopEffect!=0))return a.StopEffect!=0;
-            if(a.StopEffect!=0&&b.StopEffect!=0&&a.Target==b.Target)
+            if(c==null)return false;
+            if(c.IsCode(CardId.Zero))return desc==StringId(CardId.Zero,1);
+            if(c.IsCode(CardId.Amatsu))return desc==StringId(CardId.Amatsu,0);
+            if(c.IsCode(CardId.Raye))return c.Location==CardLocation.MonsterZone;
+            if(c.IsCode(CardId.Lemnisgate))return c.Location!=CardLocation.Grave;
+            return c.IsCode(CardId.AshBlossom,CardId.GhostBelle,CardId.MaxxC,CardId.DrollLockBird,
+                CardId.Crossout,CardId.Crown,CardId.WidowAnchor,CardId.Droplet,CardId.Fallen);
+        }
+        private static bool BetterReactionValue(double candidate,double current)
+        {return candidate>current+0.001;}
+        private double ReactionResource(ClientCard c)
+        {
+            if(c==null)return 0;
+            if(IsSpentActivation(c))return 0;
+            if(Threatened(c))return 8;
+            if(c.IsCode(CardId.Zero,CardId.Raye,CardId.Roze,CardId.Engage,CardId.Linkage)&&
+                !Bot.Hand.Any(x=>x!=c&&x.Id==c.Id))return 125;
+            if(c.Location==CardLocation.MonsterZone&&IsAceLink(c))return 100;
+            if(c.IsCode(CardId.WidowAnchor,CardId.Fallen,CardId.Droplet,CardId.Crown,CardId.Lemnisgate,CardId.Crossout))return 75;
+            return CanSpendCard(c)?20:50;
+        }
+        private double ReactionThreat(ClientCard c)
+        {
+            if(c==null)return 0;
+            if(ActiveRuleThreat(c))return 160;
+            if(EngineHub(c)||RecurringEngine(c))return 110;
+            if(SpellNegator(c)||SpecialSummonNegator(c))return 95;
+            return c.IsMonster()?40:25;
+        }
+        private double ReactionRisk(OfferedReaction offer,ClientCard target,IEnumerable<ClientCard> costs=null)
+        {
+            if(!offer.Card.IsSpell())return 0;
+            bool blockMonster=offer.Card.IsCode(CardId.Crown)||offer.Card.IsCode(CardId.Droplet)&&costs!=null&&costs.Any(c=>c.IsMonster());
+            return (blockMonster?0:Enemy.GetMonsters().Count(c=>SpellNegator(c)&&!PendingNegation(c))*95)+
+                KnownCounterTraps()*65;
+        }
+        private IEnumerable<ReactionPlan> ReactionCandidates(OfferedReaction offer)
+        {
+            var c=offer.Card;
+            if(!offer.Allowed||!ManagedReaction(c,offer.Description)||c.IsDisabled()||DefaultCheckWhetherCardIdIsNegated(c.Id)||
+                (c.IsSpell()||c.IsTrap())&&c.Location!=CardLocation.Grave&&DefaultCheckWhetherSpellActivateWillBeNegated(c))yield break;
+            if(c.Location==CardLocation.SpellZone&&infiniteImpermanenceNegatedColumns.Contains(c.Sequence))yield break;
+            var active=EnemyChain;
+            var attack=Enemy.BattlingMonster;
+            bool hostile=active!=null&&WorthHandInterruption(active)&&!AlreadyCovered(active);
+            bool danger=DangerousAttacker(attack);
+            bool directLethal=danger&&Bot.BattlingMonster==null&&attack.GetAttackPower()>=Bot.LifePoints;
+            bool futureEngine=Enemy.Hand.Count>0||Enemy.GetMonsters().Any(EngineHub)||Enemy.Graveyard.Any(PublicRecursion);
+            double cost=ReactionResource(c);
+            if(c.IsCode(CardId.MaxxC))
             {
-                bool secondary=Enemy.GetMonsters().Any(m=>m!=a.Target&&SpellNegator(m));
-                if(a.Offer.Card.IsCode(CardId.WidowAnchor)&&b.Offer.Card.IsCode(CardId.Crown))return !secondary;
-                if(a.Offer.Card.IsCode(CardId.Crown)&&b.Offer.Card.IsCode(CardId.WidowAnchor))return secondary;
+                if(!Own&&futureEngine&&!GraveRedirect(true)&&DefaultCheckWhetherBotCanDraw())
+                    yield return new ReactionPlan{Offer=offer,Benefit=100+Math.Min(4,Enemy.Hand.Count)*15,ResourceCost=cost,Reason="draw pressure before further summons"};
+                yield break;
             }
-            if(a.Cost==null&&b.Cost!=null)return true;
-            if(a.Cost!=null&&b.Cost==null)return false;
-            if(a.PreserveEngine!=0&&b.PreserveEngine==0)return true;
-            if(a.PreserveEngine==0&&b.PreserveEngine!=0)return false;
-            return a.DenyMaterial!=0&&b.DenyMaterial==0;
+            if(c.IsCode(CardId.DrollLockBird))
+            {
+                if(!Own&&Duel.Phase!=DuelPhase.Draw&&futureEngine&&!GraveRedirect(true))
+                    yield return new ReactionPlan{Offer=offer,Benefit=130,ResourceCost=cost,Reason="deny later Deck additions"};
+                yield break;
+            }
+            if(c.IsCode(CardId.AshBlossom,CardId.GhostBelle,CardId.Crossout))
+            {
+                if(hostile&&(!c.IsCode(CardId.Crossout)||active.Id!=0&&Bot.HasInDeck(active.Id))&&
+                    (!c.IsCode(CardId.AshBlossom)||!active.IsCode(CardId.Upstart,30241314)))
+                    yield return new ReactionPlan{Offer=offer,Target=active,StopEffect=1,Benefit=ReactionThreat(active),
+                        ResourceCost=cost,ResponseRisk=ReactionRisk(offer,active),Reason="stop offered hostile chain effect"};
+                yield break;
+            }
+            bool persistent=hostile&&active.Location==CardLocation.SpellZone&&PersistentSpellTrap(active)&&PendingEnemyFieldEffect(active);
+            if(c.IsCode(CardId.Fallen))
+            {
+                var victim=FallenReactionTarget(c);
+                if(victim!=null)
+                {
+                    bool stops=persistent&&victim==active;
+                    bool defends=danger&&victim==attack;
+                    // Removing a normal monster does not negate its already activated effect.
+                    yield return new ReactionPlan{Offer=offer,Target=victim,Survival=directLethal&&defends?1:0,
+                        StopEffect=stops?1:0,DenyMaterial=1,Benefit=ReactionThreat(victim)+(defends?140:0),
+                        ResourceCost=cost+20,ResponseRisk=ReactionRisk(offer,victim),Reason="remove committed threat"};
+                }
+                yield break;
+            }
+            if(c.IsCode(CardId.Zero))
+            {
+                if(zeroSpent||!CanSplit||SplitLocksLiveAnchor()||KnownLiveTributeNegate())yield break;
+                var victim=persistent&&ZeroDestroyTarget(active)?active:danger&&ZeroDestroyTarget(attack)?attack:null;
+                bool escape=PendingBoardRemoval(c);
+                if(victim==null&&escape)
+                    victim=Enemy.GetMonsters().Concat(Enemy.GetSpells()).Where(ZeroDestroyTarget)
+                        .Where(MustAddressThreat).OrderByDescending(ReactionThreat).FirstOrDefault();
+                if(victim!=null&&victim.HasType(CardType.Fusion)&&Enemy.Graveyard.Any(PublicDestructionReplacement))victim=null;
+                if(victim!=null||escape)
+                    yield return new ReactionPlan{Offer=offer,Target=victim,Survival=directLethal&&victim==attack?1:0,
+                        StopEffect=persistent&&victim==active?1:0,DenyMaterial=victim!=null?1:0,
+                        Benefit=(escape?180:0)+(victim==attack&&danger?140:0)+ReactionThreat(victim),
+                        ResourceCost=65+(Open&&HasLiveQuick(CardId.WidowAnchor)?80:0),Reason="split for removal or rescue"};
+                yield break;
+            }
+            if(c.IsCode(CardId.Raye))
+            {
+                if(rayeTagSpent||typhonSummonLocked||!Threatened(c)||PendingNonTargetMonsterEffect())yield break;
+                int next=!Own&&Ready(CardId.Amatsu)?CardId.Amatsu:
+                    Ready(CardId.Kagari)&&Bot.Graveyard.Any(SkySpell)?CardId.Kagari:
+                    Ready(CardId.Shizuku)?CardId.Shizuku:BestFinalLink();
+                if(next!=0)yield return new ReactionPlan{Offer=offer,Next=next,Benefit=190,ResourceCost=30,Reason="escape targeted removal"};
+                yield break;
+            }
+            if(c.IsCode(CardId.Amatsu))
+            {
+                if(hostile&&active.Location==CardLocation.MonsterZone&&active.Attack>=2000&&
+                    Bot.GetMonsters().Any(IsAceLink))
+                {
+                    bool preserve=Bot.GetMonsters().Where(IsAceLink).All(EffectDestructionProtected);
+                    bool recovery=Bot.HasInGraveyard(CardId.Raye)&&!rayeReviveSpent;
+                    yield return new ReactionPlan{Offer=offer,Target=active,StopEffect=1,Benefit=ReactionThreat(active),
+                        ResourceCost=preserve?0:recovery?90:170,Reason="replace hostile operation, account for own link loss"};
+                }
+                yield break;
+            }
+            if(c.IsCode(CardId.Lemnisgate))
+            {
+                if(lemnisgateUsed||Bot.GetSpells().Concat(Enemy.GetSpells()).Any(x=>x.IsCode(47355498)&&x.IsFaceup()&&!x.IsDisabled()))yield break;
+                var monsters=Bot.Graveyard.Where(IsAce).OrderByDescending(CanRecycleWithoutLosingAccess).ThenByDescending(IsAceLink).ToList();
+                var spells=Bot.Graveyard.Where(SkySpell).OrderByDescending(CanRecycleWithoutLosingAccess).ToList();
+                var targets=Bot.GetSpells().Where(RescueBackrow).Concat(Enemy.GetMonsters().Concat(Enemy.GetSpells())
+                    .Where(x=>CompatibleRemoval(x,RemovalMethod.Bounce,false,false)&&!AlreadyCovered(x)&&
+                        (x==active&&persistent||x==attack&&danger||ActiveRuleThreat(x))))
+                    .Distinct().OrderByDescending(x=>x==attack&&directLethal).ThenByDescending(x=>x==active&&persistent)
+                    .ThenByDescending(RescueBackrow).ThenByDescending(ReactionThreat).ToList();
+                for(int pairs=2;pairs<=Math.Min(monsters.Count,spells.Count);pairs++)
+                {
+                    var bounce=targets.Take(RouteBounceLimit(pairs*2)).ToList();if(bounce.Count==0)continue;
+                    var recycle=monsters.Take(pairs).Concat(spells.Take(pairs)).ToList();
+                    yield return new ReactionPlan{Offer=offer,Targets=bounce,Recycle=recycle,
+                        Survival=directLethal&&bounce.Contains(attack)?1:0,StopEffect=persistent&&bounce.Contains(active)?1:0,
+                        Benefit=bounce.Sum(x=>RescueBackrow(x)?145:ReactionThreat(x)+(x==attack&&danger?140:0)),
+                        ResourceCost=cost+recycle.Count(x=>!CanRecycleWithoutLosingAccess(x))*65,
+                        ResponseRisk=ReactionRisk(offer,active),Reason="recycle and answer live threats"};
+                }
+                yield break;
+            }
+            var target=hostile&&Threat(active)&&active.Location==CardLocation.MonsterZone?active:danger?attack:null;
+            if(target==null||PendingNegation(target)||!Threat(target))yield break;
+            bool stop=hostile&&target==active,defend=danger&&target==attack;
+            if(c.IsCode(CardId.Crown)&&CompatibleRemoval(target,RemovalMethod.Negate,false,false))
+                yield return new ReactionPlan{Offer=offer,Target=target,Survival=directLethal&&defend?1:0,
+                    StopEffect=stop?1:0,Benefit=ReactionThreat(target)+(defend?130:0),ResourceCost=cost,
+                    ResponseRisk=ReactionRisk(offer,target),Reason="block effects and attack without monster response"};
+            if(c.IsCode(CardId.WidowAnchor)&&Open&&CanAnchor(target))
+            {
+                if(stop)yield return new ReactionPlan{Offer=offer,Target=target,StopEffect=1,Benefit=ReactionThreat(target),
+                    ResourceCost=cost,ResponseRisk=ReactionRisk(offer,target),Reason="negate without blocking own spell zones"};
+                if(ShouldTakeAnchor(target))
+                    yield return new ReactionPlan{Offer=offer,Target=target,Steal=true,Survival=directLethal&&defend?1:0,
+                        StopEffect=stop?1:0,DenyMaterial=1,Benefit=ReactionThreat(target)+(defend?140:0),
+                        ResourceCost=cost+(Bot.GetSpells().Any(x=>x!=c&&x.IsCode(CardId.WidowAnchor))?65:0),
+                        ResponseRisk=ReactionRisk(offer,target),Reason="negate and deny attacker/material"};
+            }
+            if(c.IsCode(CardId.Droplet)&&CompatibleRemoval(target,RemovalMethod.Negate,false,false))
+            {
+                var pool=Bot.Hand.Concat(Bot.GetSpells()).Concat(Bot.GetMonsters())
+                    .Where(k=>k!=null&&k!=c&&!k.IsCode(CardId.Token)&&!CannotReachGrave(k))
+                    .OrderBy(ReactionResource).ToList();
+                var additional=Enemy.GetMonsters().Where(x=>x!=target&&LiveDisruptor(x)&&!AlreadyCovered(x)&&
+                    CompatibleRemoval(x,RemovalMethod.Negate,false,false)).OrderByDescending(ReactionThreat).ToList();
+                foreach(var first in pool)
+                for(int count=1;count<=Math.Min(pool.Count,1+additional.Count);count++)
+                {
+                    var costs=new[]{first}.Concat(pool.Where(x=>x!=first).Take(count-1)).ToList();
+                    var chosen=new[]{target}.Concat(additional.Take(count-1)).ToList();
+                    bool preventsLethal=directLethal&&target.GetAttackPower()/2<Bot.LifePoints;
+                    bool savesBody=defend&&Bot.BattlingMonster!=null&&target.GetAttackPower()/2<Power(Bot.BattlingMonster);
+                    if(!stop&&!preventsLethal&&!savesBody)continue;
+                    yield return new ReactionPlan{Offer=offer,Target=target,Cost=first,Costs=costs,Targets=chosen,
+                        Survival=preventsLethal?1:0,StopEffect=stop?1:0,
+                        Benefit=chosen.Sum(ReactionThreat)+(savesBody?130:0),ResourceCost=cost+costs.Sum(ReactionResource),
+                        ResponseRisk=ReactionRisk(offer,target,costs),Reason="joint suppression with typed response lock"};
+                }
+            }
         }
         private bool TryOpponentResponse()
         {
-            if(!IsReactionPrompt)return false;
-            if(!reactionEvaluated)
+            bool single=AI.SelectingEffectYn&&(!Own||EnemyChain!=null)&&ManagedReaction(Card,ActivateDescription);
+            if(!IsReactionPrompt&&!single)return false;
+            if(single||!reactionEvaluated)
             {
                 reactionEvaluated=true;
-                var active=EnemyChain;
-                var attack=Enemy.BattlingMonster;
-                bool hostile=active!=null&&!AlreadyCovered(active)&&MeaningfulHostileEffect(active);
-                bool danger=DangerousAttacker(attack);
-                // Pass is a real candidate. Only claim a response outcome for
-                // known operations; other legal effects still use their handlers.
-                var best=new ReactionPlan{PreserveEngine=1};
-                foreach(var offer in reactionOffers.Where(o=>o.Allowed))
-                {
-                    var c=offer.Card;
-                    if(c==null||c.IsDisabled()||((c.IsSpell()||c.IsTrap())&&
-                        DefaultCheckWhetherSpellActivateWillBeNegated(c)))continue;
-                    if(hostile&&c.IsCode(CardId.AshBlossom,CardId.GhostBelle)&&WorthHandInterruption(active))
-                    {
-                        // The native offer confirms that this immediate response
-                        // is legal. It does not prove the opponent cannot counter.
-                        var a=new ReactionPlan{Offer=offer,Target=active,StopEffect=1,PreserveEngine=1};
-                        if(ProvesReaction(a,best))best=a;
-                    }
-                    if(hostile&&c.IsCode(CardId.Crossout)&&active.Id!=0&&Bot.HasInDeck(active.Id)&&WorthHandInterruption(active))
-                    {
-                        var a=new ReactionPlan{Offer=offer,Target=active,StopEffect=1,PreserveEngine=1};
-                        if(ProvesReaction(a,best))best=a;
-                    }
-                    if(c.IsCode(CardId.Fallen))
-                    {
-                        var victim=FallenReactionTarget(c);
-                        if(victim!=null)
-                        {
-                            var a=new ReactionPlan{Offer=offer,Target=victim,Survival=danger&&victim==attack?1:0,
-                                StopEffect=victim==active&&PersistentSpellTrap(victim)?1:0,DenyMaterial=1,PreserveEngine=1};
-                            if(ProvesReaction(a,best))best=a;
-                        }
-                        continue;
-                    }
-                    // A persistent effect must remain face-up to resolve. Compare
-                    // removal with negation, without claiming that destruction
-                    // negates an ordinary monster or normal spell.
-                    if(c.IsCode(CardId.Zero)&&offer.Description==StringId(CardId.Zero,1)&&CanSplit&&
-                        !SplitLocksLiveAnchor()&&!KnownLiveTributeNegate())
-                    {
-                        var persistent=active!=null&&hostile&&active.Location==CardLocation.SpellZone&&
-                            PersistentSpellTrap(active)&&PendingEnemyFieldEffect(active)&&ZeroDestroyTarget(active)?active:null;
-                        var victim=persistent??(danger&&attack!=null&&ZeroDestroyTarget(attack)?attack:null);
-                        if(victim!=null&&!(victim.HasType(CardType.Fusion)&&Enemy.Graveyard.Any(PublicDestructionReplacement)))
-                        {
-                            var a=new ReactionPlan{Offer=offer,Target=victim,Survival=danger&&victim==attack?1:0,
-                                StopEffect=persistent!=null?1:0,DenyMaterial=1,PreserveEngine=1};
-                            if(ProvesReaction(a,best))best=a;
-                        }
-                    }
-                    var target=hostile&&Threat(active)&&active.Location==CardLocation.MonsterZone?active:
-                        danger?attack:null;
-                    if(target==null||PendingNegation(target)||!Threat(target))continue;
-                    bool stop=hostile&&target==active;
-                    bool defend=danger&&target==attack;
-                    bool lethal=defend&&Bot.BattlingMonster==null&&target.GetAttackPower()>=Bot.LifePoints;
-                    if(c.IsCode(CardId.Crown)&&CompatibleRemoval(target,RemovalMethod.Negate,false,false))
-                    {
-                        var a=new ReactionPlan{Offer=offer,Target=target,Survival=lethal?1:0,StopEffect=stop?1:0,
-                            DenyMaterial=defend?1:0,PreserveEngine=1};
-                        if(ProvesReaction(a,best))best=a;
-                    }
-                    if(c.IsCode(CardId.WidowAnchor)&&Open&&CanAnchor(target))
-                    {
-                        foreach(bool steal in new[]{false,true})
-                        {
-                            if(steal&&!ShouldTakeAnchor(target)||!steal&&!stop)continue;
-                            var a=new ReactionPlan{Offer=offer,Target=target,Steal=steal,Survival=lethal&&steal?1:0,
-                                StopEffect=stop?1:0,DenyMaterial=steal?1:0,PreserveEngine=1};
-                            if(ProvesReaction(a,best))best=a;
-                        }
-                    }
-                    if(c.IsCode(CardId.Droplet)&&CompatibleRemoval(target,RemovalMethod.Negate,false,false)&&!GraveRedirect(false))
-                    {
-                        foreach(var cost in Bot.Hand.Concat(Bot.GetSpells()).Concat(Bot.GetMonsters()).Where(k=>
-                            k!=null&&k!=c&&!k.IsCode(CardId.Token)&&!CannotReachGrave(k)))
-                        {
-                            bool engine=cost.IsCode(CardId.Engage,CardId.Linkage,CardId.Raye,CardId.Roze,CardId.Zero)||
-                                cost.Location==CardLocation.MonsterZone;
-                            bool preventsLethal=lethal&&target.GetAttackPower()/2<Bot.LifePoints;
-                            if(!stop&&!preventsLethal&&!defend)continue;
-                            var a=new ReactionPlan{Offer=offer,Target=target,Cost=cost,Survival=preventsLethal?1:0,
-                                StopEffect=stop?1:0,DenyMaterial=0,PreserveEngine=engine?0:1};
-                            if(ProvesReaction(a,best))best=a;
-                        }
-                    }
-                }
-                reactionPlan=best.Offer==null?null:best;
-                Audit("opponent-goal immediate legal responses="+reactionOffers.Count+
-                    " selected="+(reactionPlan==null?"pass-to-other-effects":AuditCard(reactionPlan.Offer.Card))+
-                    " horizon=current-prompt; future engine responses not simulated");
+                var offers=single?new[]{new OfferedReaction{Card=Card,Description=ActivateDescription,Allowed=true}}:reactionOffers.ToArray();
+                var candidates=offers.SelectMany(ReactionCandidates).OrderByDescending(x=>x.Value).ToList();
+                reactionPlan=candidates.FirstOrDefault(x=>BetterReactionValue(x.Value,0));
+                Audit("reaction portfolio candidates="+candidates.Count+" selected="+
+                    (reactionPlan==null?"PASS":AuditCard(reactionPlan.Offer.Card)+" value="+reactionPlan.Value.ToString("F1")+" "+reactionPlan.Reason));
             }
             var plan=reactionPlan;
             if(plan==null||Card!=plan.Offer.Card||ActivateDescription!=plan.Offer.Description)return false;
@@ -449,9 +539,11 @@ namespace WindBot.Game.AI.Decks
                 if(Card.IsCode(CardId.Crossout)){pendingCrossoutLink=Duel.CurrentChainInfo.Count;announceId=plan.Target.Id;}
                 else if(Card.IsCode(CardId.Crown))pendingCrown=plan.Target;
                 else if(Card.IsCode(CardId.WidowAnchor)){pendingAnchor=plan.Target;stealAnchor=plan.Steal;}
-                else if(Card.IsCode(CardId.Droplet)){pendingDropletTarget=plan.Target;plannedDropletCount=1;plannedReactionCost=plan.Cost;}
+                else if(Card.IsCode(CardId.Droplet)){pendingDropletTarget=plan.Target;plannedDropletCount=plan.Costs.Count;plannedDropletCosts=plan.Costs;plannedDropletTargets=plan.Targets;plannedReactionCost=null;}
                 else if(Card.IsCode(CardId.Fallen))return PlanFallenReaction(plan.Target);
-                else if(Card.IsCode(CardId.Zero)){plannedSplitTarget=plan.Target;plannedSplitDecision=true;plannedSplitSelf=0;plannedClearRoze=false;}
+                else if(Card.IsCode(CardId.Zero)){plannedSplitTarget=plan.Target;plannedSplitDecision=true;plannedSplitSelf=0;plannedSplitSources=-1;plannedClearRoze=false;}
+                else if(Card.IsCode(CardId.Raye))tagTarget=plan.Next;
+                else if(Card.IsCode(CardId.Lemnisgate)){plannedRecycle=plan.Recycle.Select(x=>x.Id).ToList();plannedBounce=plan.Targets;recyclePairs=plan.Recycle.Count/2;recycleClicks=0;}
                 return true;
             });
         }
@@ -2600,7 +2692,7 @@ namespace WindBot.Game.AI.Decks
         private static bool RoutePermanentlyGone(RouteState n,int i)
         {return !RouteLive(n,i)&&(n.Temporary&(1<<i))==0;}
         private static bool RouteHasUnspentBorrowedBody(RouteState n)
-        {return n.Bodies.Any(id=>id<0);}
+        {return n.Bodies.Any(id=>id<0&&(n.Temporary&(1<<(-id-1)))!=0);}
         private RouteGoal RouteValue(RouteState n)
         {
             var f=Forecast(n);
@@ -3233,7 +3325,7 @@ namespace WindBot.Game.AI.Decks
             {
                 var e=routeEnemies[i];
                 if(RouteActive(n,i)&&(e.Counter||e.MonsterCounter)&&((n.Counters|n.MonsterCounters)&(1<<i))!=0)activeCounters++;
-                if(RoutePermanentlyGone(n,i)&&(e.Monster||e.Counter||e.SearchLock||e.GroupSummonLock))removed++;
+                if(!e.GraveReviveCandidate&&RoutePermanentlyGone(n,i)&&(e.Monster||e.Counter||e.SearchLock||e.GroupSummonLock))removed++;
             }
             // Control is live answers and follow-up, not raw monster count.
             double v=(f.CanSurviveVisible?500:-850)-f.UnansweredKnown*85+
@@ -7509,7 +7601,7 @@ namespace WindBot.Game.AI.Decks
                     Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(ZeroDestroyTarget);
             if (desc == StringId(CardId.Lemnisgate, 2))
             {
-                if(plannedBounce!=null)return plannedBounce.Any(c=>c.Controller==1&&(c.Location==CardLocation.MonsterZone||c.Location==CardLocation.SpellZone));
+                if(plannedBounce!=null)return plannedBounce.Any(c=>(c.Controller==1||RescueBackrow(c))&&(c.Location==CardLocation.MonsterZone||c.Location==CardLocation.SpellZone));
                 bool bounce = RemovalTargets(true).Any(WorthLemnisgateBounce) || Bot.GetSpells().Any(RescueBackrow);
                 if (!bounce) Logger.DebugWriteLine("[SkyStriker2026:hold] decline optional Lemnisgate bounce; preserve own board");
                 return bounce;
