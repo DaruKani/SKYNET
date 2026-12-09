@@ -2751,12 +2751,12 @@ namespace WindBot.Game.AI.Decks
             // Droll is a response AFTER a successful Deck-to-hand addition.
             // It does not undo the search. Maxx C adds opponent draw pressure
             // without manufacturing a negate or identifying an unknown draw.
+            // Maxx C and Droll must reach the GY as cost; Fuwalos only discards.
             bool sendAllowed=!RouteRedirect(before,true);
-            if(!sendAllowed)return;
             var outcomes=new[]{a.Success}.Concat(a.Failures()).ToList();
             foreach(var state in outcomes)
             {
-                if(routePublicMaxx&&!state.PublicMaxxSpent&&!state.MaxxActive&&state.SummonEvents>before.SummonEvents)
+                if(sendAllowed&&routePublicMaxx&&!state.PublicMaxxSpent&&!state.MaxxActive&&state.SummonEvents>before.SummonEvents)
                 {
                     var q=state.Copy();q.PublicMaxxSpent=true;q.MaxxActive=true;
                     int draws=state.EnemyDrawLocked?0:state.SummonEvents-before.SummonEvents;q.EnemyDraws+=draws;
@@ -2776,12 +2776,12 @@ namespace WindBot.Game.AI.Decks
             // Only a known successful addition or draw may trigger Droll.
             bool search=a.Search!=0&&!a.FromGrave&&(a.Id==CardId.Engage||a.Id==CardId.Rota||a.Id==CardId.Zero||
                 a.Next==CardId.Zero||a.Type==ExecutorType.SpSummon&&a.Id==CardId.Zero);
-            if(routePublicDroll&&!a.Success.PublicDrollSpent&&before.CanSearch&&
+            if(sendAllowed&&routePublicDroll&&!a.Success.PublicDrollSpent&&before.CanSearch&&
                 (search||a.Success.DrawCredit>before.DrawCredit))
             {
                 var q=a.Success.Copy();q.PublicDrollSpent=true;q.CanSearch=false;q.CanDraw=false;
                 q.LingeringSearchLock=true;q.EnemyDrawLocked=true;q.EnemyHand=Math.Max(0,q.EnemyHand-1);a.AddFailure(q);
-                foreach(var maxx in a.Failures().Where(f=>f.MaxxActive&&!before.MaxxActive&&f.PublicMaxxSpent&&
+                foreach(var maxx in a.Failures().Where(f=>(f.MaxxActive&&!before.MaxxActive&&f.PublicMaxxSpent||f.FuwalosActive>before.FuwalosActive&&f.PublicFuwalosSpent)&&
                     f.DrawCredit==a.Success.DrawCredit&&RouteMapKey(f.H)==RouteMapKey(a.Success.H)).ToList())
                 {
                     var both=maxx.Copy();both.PublicDrollSpent=true;both.CanSearch=false;both.CanDraw=false;
