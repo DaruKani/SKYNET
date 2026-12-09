@@ -25,7 +25,7 @@ namespace WindBot.Game.AI.Decks
             public const int Engage = 63166095, Linkage = 9726840, Lemnisgate = 34433770;
             public const int HornetDrones = 52340444, WidowAnchor = 98338152;
             public const int AshBlossom = 14558127, MaxxC = 23434538, DrollLockBird = 94145021;
-            public const int GhostBelle = 73642296, Crossout = 65681983, Rota = 32807846;
+            public const int GhostBelle = 73642296, Crossout = 65681983, Rota = 32807846, Fuwalos = 42141493;
             public const int PotOfDesires = 35261759, Upstart = 70368879, Talent = 25311006;
             public const int Vision = 20508881, Fallen = 30271097, Droplet = 24299458, Crown = 98829635;
             public const int Albion = 87746184, Ecclesia = 78397661, Typhon = 93039339;
@@ -869,8 +869,8 @@ namespace WindBot.Game.AI.Decks
             public Dictionary<int,int> ZoneByBody=new Dictionary<int,int>();
             public int Removed, Muted, Protected, Counters, MonsterCounters, Spells, LP, Mask, DrawCredit, Steps;
             public int Temporary, EnemyDraws, RemovalSpent, ZekeBoost, RecycleSpent, HandCountersSpent, HalfAttack, AnchorMuted;
-            public bool OpeningAvailable, MaxxActive, PublicMaxxSpent, PublicDrollSpent;
-            public int SummonEvents, PendingEnemyTrigger;
+            public bool OpeningAvailable, MaxxActive, PublicMaxxSpent, PublicDrollSpent, PublicFuwalosSpent;
+            public int SummonEvents, DeckExtraSummonEvents, FuwalosActive, PendingEnemyTrigger;
             public bool SpentProtectedFuel, KagariRecovered;
             public HashSet<int> ProtectedSpent=new HashSet<int>();
             public bool TyphonLocked, TyphonActive, TyphonUsed;
@@ -1022,8 +1022,7 @@ namespace WindBot.Game.AI.Decks
         private static bool RouteReady(RouteState n, int id)
         {
             int i = Array.IndexOf(RouteLinks,id);
-            return !n.TyphonLocked && i >= 0 && N(n.E,id) > 0 && (n.Mask & (1 << i)) == 0 &&
-                (!n.Lock || id != CardId.Azalea);
+            return !n.TyphonLocked && i >= 0 && N(n.E,id) > 0 && (n.Mask & (1 << i)) == 0;
         }
         private static bool RouteLive(RouteState n, int i) { return (n.Removed & (1 << i)) == 0; }
         private static bool RouteActive(RouteState n, int i) { return RouteLive(n,i) && (n.Muted & (1 << i)) == 0; }
@@ -1290,6 +1289,7 @@ namespace WindBot.Game.AI.Decks
             CaptureControlThreats();
             routePublicDroll=KnownPublicHandIds().Contains(CardId.DrollLockBird)&&!observedEnemyHandEffects.Contains(CardId.DrollLockBird)&&!DefaultCheckWhetherCardIdIsNegated(CardId.DrollLockBird);
             routePublicMaxx=KnownPublicHandIds().Contains(CardId.MaxxC)&&!observedEnemyHandEffects.Contains(CardId.MaxxC)&&!DefaultCheckWhetherCardIdIsNegated(CardId.MaxxC);
+            routePublicFuwalos=Enemy.GetFieldCount()==0&&KnownPublicHandIds().Contains(CardId.Fuwalos)&&!observedEnemyHandEffects.Contains(CardId.Fuwalos)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Fuwalos);
             routeHandCounters=KnownPublicHandIds().Where(id=>id==19096726||id==CardId.AshBlossom||id==CardId.GhostBelle)
                 .Where(id=>!observedEnemyHandEffects.Contains(id)).Distinct().ToList();
             // c30271097: revival requires a face-up 0x1d7 monster in our field/GY.
@@ -1310,7 +1310,7 @@ namespace WindBot.Game.AI.Decks
                 RozeHandUsed=rozeHandSpent,RayeReviveUsed=rayeReviveSpent,RozeGraveUsed=rozeGraveSpent,CamelliaMillUsed=camelliaMillUsed,TalentUsed=talentUsed,EcclesiaUsed=ecclesiaUsed,LemnisgateUsed=lemnisgateUsed,
                 DeckRemaining=Bot.Deck.Count,EnemyHand=Enemy.Hand.Count,EnemyMainEffect=enemyMainEffect,
                 EnemyRecursion=Enemy.Graveyard.Count(c=>PublicRecursion(c)),
-                OpeningAvailable=Enemy.Graveyard.Any(PublicDestructionReplacement),MaxxActive=enemyMaxxActive,EnemyDraws=actualMaxxDraws,
+                OpeningAvailable=Enemy.Graveyard.Any(PublicDestructionReplacement),MaxxActive=enemyMaxxActive,FuwalosActive=enemyFuwalosActive,EnemyDraws=actualMaxxDraws,
                 ZekeBoost=Bot.GetMonsters().Where(c=>c.IsCode(CardId.Zeke)).Select(c=>Math.Max(0,c.Attack-1500)).DefaultIfEmpty(0).Max() };
             n.LingeringSearchLock=DefaultHasLingeringSearchLock()||Bot.GetMonsters().Concat(Bot.GetSpells()).Any(RouteSearchLock)||
                 !n.CanSearch&&!routeEnemies.Any(e=>e.SearchLock);
@@ -1511,7 +1511,7 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
-        private bool routePublicDroll,routePublicMaxx;
+        private bool routePublicDroll,routePublicMaxx,routePublicFuwalos;
         private bool RouteHandCounterLive(RouteState n,int i)
         {
             return (n.HandCountersSpent&(1<<i))==0&&
@@ -1528,10 +1528,12 @@ namespace WindBot.Game.AI.Decks
                 a.AddFailure(fail);
             }
         }
-        private static void RouteSpecialSummon(RouteState n)
+        private static void RouteSpecialSummon(RouteState n,bool fromDeckOrExtra=false)
         {
             n.SummonEvents++;
-            if(n.MaxxActive){n.EnemyDraws++;n.EnemyHand++;}
+            if(fromDeckOrExtra)n.DeckExtraSummonEvents++;
+            int draws=(n.MaxxActive?1:0)+(fromDeckOrExtra?n.FuwalosActive:0);
+            n.EnemyDraws+=draws;n.EnemyHand+=draws;
         }
         private int RouteOwnLinkedMMZ(RouteState n,int id,int zone)
         {
@@ -1609,7 +1611,7 @@ namespace WindBot.Game.AI.Decks
             n.Bodies.Add(id);
             if(zone>=0){n.ZoneByBody[id]=zone;RouteRememberZone(n,id,zone<5);}
             RouteRozeSummonWindow(n,id);
-            RouteSpecialSummon(n);
+            RouteSpecialSummon(n,true);
         }
         // Match the checked-in Lua Link procedures, including attributes and
         // exact two-material requirements. Material groups are choices, not
@@ -1908,7 +1910,7 @@ namespace WindBot.Game.AI.Decks
                     var q=n.Copy();q.Bodies.Remove(c.Id);RouteForgetBody(q,c.Id);
                     Change(q.E,CardId.Typhon,-1);q.Bodies.Add(CardId.Typhon);
                     q.TyphonLocked=q.TyphonActive=true;q.TyphonOverlay=1;q.TyphonOwnMaterial=c.Id;
-                    q.Normal=q.Split=q.Tag=false;q.Steps++;RouteSpecialSummon(q);
+                    q.Normal=q.Split=q.Tag=false;q.Steps++;RouteSpecialSummon(q,true);
                     var a=new RouteChoice{Type=ExecutorType.SpSummon,Id=CardId.Typhon,
                         Materials=new[]{c.Id},Success=q,Label="native offered alternate Typhon"};
                     var paid=n.Copy();paid.Bodies.Remove(c.Id);
@@ -2187,16 +2189,17 @@ namespace WindBot.Game.AI.Decks
             if(open && RouteEffectAvailable(n,CardId.Linkage) && n.Bodies.Count<=1)
             {
                 bool body=n.Bodies.Count==1;
-                var fuels=body?n.Bodies.ToArray():n.B.Keys.Where(x=>x!=CardId.Linkage || N(n.B,x)>(N(n.L,x)>0?1:0)).ToArray();
-                foreach(int fuel in fuels.Where(id=>id!=0 && !RouteRedirect(n,body)))
+                var fuels=(body?n.Bodies:Enumerable.Empty<int>()).Concat(n.B.Keys.Where(x=>x!=CardId.Linkage || N(n.B,x)>(N(n.L,x)>0?1:0))).Distinct().ToArray();
+                foreach(int fuel in fuels.Where(id=>id!=0 && !RouteRedirect(n,n.Bodies.Contains(id))))
                     foreach(int id in RouteLinks.Where(x=>x!=CardId.Azalea && x!=CardId.Zeke && x!=CardId.Camellia && RouteReady(n,x)))
                     {
                         var a=SpellRoute(n,CardId.Linkage); a.Fuel=fuel; a.Next=id;
                         // Linkage sends as effect, not cost: failure keeps fuel.
-                        if(body) {a.Success.Bodies.Clear();RouteForgetBody(a.Success,fuel);}
+                        bool bodyFuel=n.Bodies.Contains(fuel);
+                        if(bodyFuel) {a.Success.Bodies.Remove(fuel);RouteForgetBody(a.Success,fuel);}
                         else {Change(a.Success.B,fuel,-1); if(N(a.Success.L,fuel)>0)Change(a.Success.L,fuel,-1);}
-                        if(!body&&!CanSpendRouteCard(n,fuel)&&(HasIndependentStarter(n)||fuel==CardId.PotOfDesires&&n.H.Keys.Concat(n.B.Keys).Any(x=>x!=fuel&&x!=CardId.Linkage&&RouteSpell(x))))RouteMarkProtected(a.Success,fuel);
-                         RouteToGrave(a.Success,fuel,body); a.Success.Lock=true;
+                        if(!bodyFuel&&!CanSpendRouteCard(n,fuel)&&(HasIndependentStarter(n)||fuel==CardId.PotOfDesires&&n.H.Keys.Concat(n.B.Keys).Any(x=>x!=fuel&&x!=CardId.Linkage&&RouteSpell(x))))RouteMarkProtected(a.Success,fuel);
+                         RouteToGrave(a.Success,fuel,bodyFuel); a.Success.Lock=true;
                         int zone=RouteLinkZones(a.Success,true).DefaultIfEmpty(-1).First();if(zone<0)continue;
                         a.Zone=zone;RouteSummon(a.Success,id,zone);
                         if((N(a.Success.G,CardId.Raye)>0||a.Success.Bodies.Contains(CardId.Raye)) &&
@@ -2238,14 +2241,14 @@ namespace WindBot.Game.AI.Decks
                         if(!fromGrave)q.DeckRemaining=Math.Max(0,q.DeckRemaining-1);
                         RoutePlaceMain(q,id);q.Bodies.Add(id);if(id==CardId.Raye)q.RayeGY=N(q.G,id)>0;
                     }
-                    RouteRozeSummonWindow(q,CardId.Raye);RouteSpecialSummon(q);
+                    RouteRozeSummonWindow(q,CardId.Raye);RouteSpecialSummon(q,sources!=3);
                     var noDestroy=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,Success=q.Copy(),Label="split without destruction"};
-                    AddMonsterFailures(noDestroy,paid);yield return noDestroy;
+                    AddMonsterFailures(noDestroy,paid);AddHandCounterFailures(noDestroy,paid,true,sources!=3,sources!=0);yield return noDestroy;
                     for(int i=0;i<routeEnemies.Count;i++)
                         if(RouteLive(q,i)&&(q.Protected&(1<<i))==0&&routeEnemies[i].DestroyNonTarget)
                         {
                             var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,Target=i,Success=q.Copy(),Label="split"};
-                            RouteDestroy(a,i);AddMonsterFailures(a,paid);yield return a;
+                            RouteDestroy(a,i);AddMonsterFailures(a,paid);AddHandCounterFailures(a,paid,true,sources!=3,sources!=0);yield return a;
                         }
                     foreach(int sacrifice in q.Bodies.Where(id=>id>0).Distinct().Concat(q.B.Keys).Distinct())
                     {
@@ -2253,7 +2256,7 @@ namespace WindBot.Game.AI.Decks
                         if(result.Bodies.Contains(sacrifice)){result.Bodies.Remove(sacrifice);RouteToGrave(result,sacrifice,true);}
                         else{Change(result.B,sacrifice,-1);Change(result.L,sacrifice,-1);RouteToGrave(result,sacrifice,false);}
                         var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,SelfDestroy=sacrifice,Success=result,Label="split destroy own "+sacrifice};
-                        AddMonsterFailures(a,paid);yield return a;
+                        AddMonsterFailures(a,paid);AddHandCounterFailures(a,paid,true,sources!=3,sources!=0);yield return a;
                     }
                 }
             }
@@ -2689,7 +2692,7 @@ namespace WindBot.Game.AI.Decks
                 RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+RouteMapKey(n.BodyBonus)+"|"+RouteMapKey(n.ZoneByBody)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
                 n.LemnisgateUsed+":"+n.RozeHandUsed+":"+n.RayeReviveUsed+":"+n.RozeGraveUsed+":"+n.PendingRayeRevive+":"+n.PendingRozeHand+":"+n.PendingRozeGrave+":"+n.CamelliaMillUsed+":"+n.TalentUsed+":"+n.EcclesiaUsed+":"+n.DeckRemaining+":"+n.EnemyHand+":"+n.EnemyRecursion+":"+n.EnemyMainEffect+":"+n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY+
-                ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.SpentProtectedFuel+":"+string.Join(",",n.ProtectedSpent.OrderBy(x=>x))+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x))+":"+string.Join(",",n.MainZoneOverrides.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value));
+                ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.PublicFuwalosSpent+":"+n.FuwalosActive+":"+n.DeckExtraSummonEvents+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.SpentProtectedFuel+":"+string.Join(",",n.ProtectedSpent.OrderBy(x=>x))+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x))+":"+string.Join(",",n.MainZoneOverrides.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value));
         }
         private void AddPublicTimingOutcomes(RouteState before,RouteChoice a)
         {
@@ -2707,6 +2710,16 @@ namespace WindBot.Game.AI.Decks
                     int draws=state.SummonEvents-before.SummonEvents;q.EnemyDraws+=draws;
                     q.EnemyHand=Math.Max(0,q.EnemyHand-1)+draws;a.AddFailure(q);
                 }
+            }
+            // Fuwalos is a separate draw effect; no draws for pilots revived from GY,
+            // a hand Roze, a token or other non-Deck/Extra summons.
+            foreach(var state in new[]{a.Success}.Concat(a.Failures()).ToList())
+            {
+                if(!routePublicFuwalos||state.PublicFuwalosSpent||state.FuwalosActive>0||
+                    state.DeckExtraSummonEvents<=before.DeckExtraSummonEvents)continue;
+                var q=state.Copy();q.PublicFuwalosSpent=true;q.FuwalosActive++;
+                int draws=state.DeckExtraSummonEvents-before.DeckExtraSummonEvents;
+                q.EnemyDraws+=draws;q.EnemyHand=Math.Max(0,q.EnemyHand-1)+draws;a.AddFailure(q);
             }
             // Only a known successful addition or draw may trigger Droll.
             bool search=a.Search!=0&&!a.FromGrave&&(a.Id==CardId.Engage||a.Id==CardId.Rota||a.Id==CardId.Zero||
@@ -3360,6 +3373,7 @@ namespace WindBot.Game.AI.Decks
         private bool plannedSplitDecision;
         private int plannedSplitSelf,plannedSplitSources=-1,plannedLinkZone=-1;
         private bool enemyMaxxActive;
+        private int enemyFuwalosActive;
         private int actualMaxxDraws;
         private bool zekeSummonTrigger;
 
@@ -3433,7 +3447,7 @@ namespace WindBot.Game.AI.Decks
             rejectedOffers.Clear();chainAudit.Clear();pendingDecision=null;auditedPhase=-1;
             visionUsed=desiresUsed=routeCrownUsed=routeDropletUsed=false;
             observedEnemyHandEffects.Clear();openingReplacementSpent=false;
-            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedAzaleaTrigger=plannedZekeTrigger=false;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;plannedSplitSources=-1;plannedLinkZone=-1;enemyMaxxActive=false;actualMaxxDraws=0;
+            plannedZekeTarget=null;plannedAzaleaTarget=null;plannedAzaleaTrigger=plannedZekeTrigger=false;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;plannedSplitSources=-1;plannedLinkZone=-1;enemyMaxxActive=false;enemyFuwalosActive=0;actualMaxxDraws=0;
             zekeSummonTrigger=false;
             summonedLinks.Clear();
             crownProtected.Clear();
@@ -3597,6 +3611,7 @@ namespace WindBot.Game.AI.Decks
             DecisionAudit audit;
             if(chainAudit.TryGetValue(chainIndex,out audit))AuditChainResult(audit,Duel.IsCurrentSolvingChainNegated());
             if(x!=null && x.ActivatePlayer==1 && x.IsActivateCode(CardId.MaxxC) && !Duel.IsCurrentSolvingChainNegated())enemyMaxxActive=true;
+            if(x!=null && x.ActivatePlayer==1 && x.IsActivateCode(CardId.Fuwalos) && !Duel.IsCurrentSolvingChainNegated())enemyFuwalosActive=Math.Min(2,enemyFuwalosActive+1);
             if(x!=null && x.IsActivateCode(91800273) && !Duel.IsCurrentSolvingChainNegated()) redirectThroughTurn=Duel.Turn+1;
             if (x != null && x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Linkage) && !Duel.IsCurrentSolvingChainNegated())
                 linkageLock = true;
@@ -3673,7 +3688,7 @@ namespace WindBot.Game.AI.Decks
             base.OnPosChange(card,previousPosition,currentPosition); InvalidateRoute();
             if(card != null && !card.IsFaceup()) {crownProtected.Remove(card);resolvedGrants.Remove(card);}
         }
-        public override void OnDraw(int player) { base.OnDraw(player); if(player==1&&Own&&enemyMaxxActive)actualMaxxDraws++; InvalidateRoute(); }
+        public override void OnDraw(int player) { base.OnDraw(player); if(player==1&&Own&&(enemyMaxxActive||enemyFuwalosActive>0))actualMaxxDraws++; InvalidateRoute(); }
 
         private int FirstDamage(int attack)
         {
@@ -4902,7 +4917,7 @@ namespace WindBot.Game.AI.Decks
         private bool CanPrepareRemovalLink()
         {
             return Enemy.GetMonsters().Any(c => c.IsFaceup() && LinkRemovalTarget(c)) &&
-                (Ready(CardId.Zeke) || Ready(CardId.Camellia) || !linkageLock && Ready(CardId.Azalea));
+                (Ready(CardId.Zeke) || Ready(CardId.Camellia) || Ready(CardId.Azalea));
         }
 
         private bool SummonZeke()
@@ -4938,7 +4953,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonAzalea()
         {
-            if (!Main || !Quiet || linkageLock || !Ready(CardId.Azalea) || DirectLethal() ||
+            if (!Main || !Quiet || !Ready(CardId.Azalea) || DirectLethal() ||
                 Bot.GetMonsterCount() < 2 || Bot.HasInMonstersZone(CardId.Zero)) return false;
             if (Bot.HasInMonstersZone(CardId.Typhon)) return true; // restore access to empty-main-zone spells, even on a clear field
             // Azalea destroys itself after successful removal with <=3 spells.
@@ -6354,8 +6369,7 @@ namespace WindBot.Game.AI.Decks
         {
             if(DefaultCheckWhetherCardIsNegated(Card))return false;
             if(Card.Location==CardLocation.Grave)
-                return Enemy.GetMonstersInMainZone().Count<5&&Enemy.GetMonsters().Any(c=>
-                    LinkRemovalTarget(c)&&CompatibleRemoval(c,RemovalMethod.Send,true,true));
+                return false; // explicitly deferred: Camellia opponent-field revival/return
             // Mill is optional; the primary value is the cleared main zone.
             if(!Main||!Quiet||camelliaMillUsed||Spells>=4)return false;
             bool recover=Ready(CardId.Kagari)&&Bot.HasInDeck(CardId.Engage)&&!Bot.HasInGraveyard(CardId.Engage);
@@ -6777,7 +6791,7 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             if (id == CardId.WidowAnchor && pendingAnchor != null && cards.Contains(pendingAnchor) &&
-                (hint == HintMsg.Disable || hint == HintMsg.Faceup))
+                (hint == HintMsg.Target || hint == HintMsg.Disable || hint == HintMsg.Faceup))
                 return Pick(cards, new[] { pendingAnchor }, min, max);
             if (id == CardId.Crossout && hint == HintMsg.Remove) return ById(cards, new[] { announceId }, min, max);
             if (id == CardId.Fallen)
@@ -6856,7 +6870,7 @@ namespace WindBot.Game.AI.Decks
             if (hint == HintMsg.Destroy && cards.All(c => c.Controller == 0) &&
                 (id == CardId.Amatsu || Bot.HasInMonstersZone(CardId.Amatsu) && cards.All(IsAceLink)))
                 return Pick(cards, cards.OrderBy(c => c.IsCode(CardId.Amatsu) ? 0 : c.IsCode(CardId.Zero) ? 2 : 1), min, max);
-            if (id == CardId.Crown && (hint == HintMsg.Faceup || hint == HintMsg.Disable))
+            if (id == CardId.Crown && cards.Count>0 && cards.All(c=>c.Location==CardLocation.MonsterZone))
             {
                 ClientCard target = pendingCrown != null && cards.Contains(pendingCrown) &&
                     CompatibleRemoval(pendingCrown,RemovalMethod.Negate,false,false) ? pendingCrown :
@@ -7120,14 +7134,14 @@ namespace WindBot.Game.AI.Decks
             if (desc == StringId(CardId.Zero, 2))
                 return plannedClearRoze && Bot.HasInMonstersZone(CardId.Roze) ||
                     Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(ZeroDestroyTarget);
-            if (desc == StringId(CardId.Lemnisgate, 1))
+            if (desc == StringId(CardId.Lemnisgate, 2))
             {
                 if(plannedBounce!=null)return plannedBounce.Any(c=>c.Controller==1&&(c.Location==CardLocation.MonsterZone||c.Location==CardLocation.SpellZone));
                 bool bounce = RemovalTargets(true).Any(WorthLemnisgateBounce) || Bot.GetSpells().Any(RescueBackrow);
                 if (!bounce) Logger.DebugWriteLine("[SkyStriker2026:hold] decline optional Lemnisgate bounce; preserve own board");
                 return bounce;
             }
-            if (desc == StringId(CardId.WidowAnchor, 0)) return stealAnchor;
+            if (desc == StringId(CardId.WidowAnchor, 1)) return stealAnchor;
             if (desc == StringId(CardId.Roze, 2)) return plannedRozeDecision?plannedRozeNegate!=null:Enemy.GetMonsters().Any(c => Threat(c) &&
                 CompatibleRemoval(c, RemovalMethod.Negate, true, false));
             if (desc == StringId(CardId.Engage, 0)) return DefaultCheckWhetherBotCanDraw();
