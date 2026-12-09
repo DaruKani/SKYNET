@@ -3334,7 +3334,8 @@ namespace WindBot.Game.AI.Decks
         }
         private bool RouteCanProjectBattle(RouteState n)
         {
-            return Main1 && Duel.Turn>1 && (n.Bodies.Count>0||Game8SetFuelReady(n)) &&
+            return Main1 && Duel.Turn>1 && (!IsIdlePrompt||Duel.MainPhase.CanBattlePhase) &&
+                (n.Bodies.Count>0||Game8SetFuelReady(n)) &&
                 n.Bodies.All(x=>x<0||RouteLinks.Contains(x)||x==CardId.Raye||x==CardId.Roze||x==CardId.Token) &&
                 !RouteRedirect(n,false) && !RouteRedirect(n,true)&&!RouteSpellActivationBlocked(n)&&
                 !RouteGraveLocked(n)&&!RouteAntiSpell(n)&&!RouteStandingSpell(n,61740673);
@@ -3452,7 +3453,8 @@ namespace WindBot.Game.AI.Decks
         private RouteGoal TerminalGoal(RouteState n,bool project)
         {
             var g=RouteValue(n);
-            if(!Main1||Duel.Turn<=1||(n.Bodies.Count==0&&!Game8SetFuelReady(n))||n.PendingEnemyTrigger!=0)return g;
+            if(!Main1||Duel.Turn<=1||IsIdlePrompt&&!Duel.MainPhase.CanBattlePhase||
+                (n.Bodies.Count==0&&!Game8SetFuelReady(n))||n.PendingEnemyTrigger!=0)return g;
             bool leave=routeEnemies.Where((e,i)=>RouteLive(n,i)&&e.Monster&&e.LeaveTrigger).Any();
             int damage=leave?n.Bodies.Count(id=>id==CardId.Hayate&&!n.DisabledBodies.Contains(id)&&!n.DefenseBodies.Contains(id)&&!n.FaceDownBodies.Contains(id))*1500:StaticBattleDamage(n);
             int direct=damage;
