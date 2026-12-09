@@ -1,0 +1,17 @@
+name: Sky Striker Rebuild validation
+on:
+  push:
+    branches: [SkyStriker-Rebuild]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
+      - name: Build WindBot
+        shell: cmd
+        run: msbuild WindBot\WindBot.csproj /m /p:Configuration=Release /p:Platform=AnyCPU /verbosity:minimal
