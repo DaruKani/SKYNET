@@ -1448,13 +1448,13 @@ namespace WindBot.Game.AI.Decks
                 PendingEnemyFieldEffect(c) && c.Location==CardLocation.SpellZone && PersistentSpellTrap(c) ||
                 MeaningfulHostileEffect(c) && (c.Location==CardLocation.MonsterZone && EngineHub(c));
         }
-        private RouteState RouteSnapshot(bool allowEndPhase=false)
+        private RouteState RouteSnapshot(bool allowEndPhase=false,bool allowOpponentMain=false)
         {
             // Current public zone geometry is known. Future linked-zone arrows
             // still are not projected: native offers remain authoritative.
             // ID-keyed state cannot distinguish two same-name bodies with
             // incompatible position/disable/zone flags; decline that snapshot.
-            if ((!Main&&!Game8OpponentMain()&&!(allowEndPhase&&Duel.Phase==DuelPhase.End)) || Bot.GetMonsters().Any(c=>!c.IsFaceup()&&!c.IsCode(CardId.Raye,CardId.Roze)) ||
+            if ((!Main&&!(allowOpponentMain&&Game8OpponentMain())&&!(allowEndPhase&&Duel.Phase==DuelPhase.End)) || Bot.GetMonsters().Any(c=>!c.IsFaceup()&&!c.IsCode(CardId.Raye,CardId.Roze)) ||
                 Bot.GetMonsters().Where(c=>!borrowedMonsters.Contains(c))
                     .GroupBy(c=>c.Id).Any(g=>g.Select(c=>new{ Main=c.Sequence<5,Faceup=c.IsFaceup(),Attack=c.IsAttack(),Disabled=c.IsDisabled() }).Distinct().Count()>1))
                 return null;
@@ -3336,7 +3336,8 @@ namespace WindBot.Game.AI.Decks
         private static bool Game8SetFuelReady(RouteState n)
         {
             return n.Bodies.Count==0&&N(n.H,CardId.Linkage)+N(n.L,CardId.Linkage)>0&&
-                n.B.Any(x=>x.Key!=CardId.Linkage&&x.Value>0);
+                (n.B.Any(x=>x.Key!=CardId.Linkage&&x.Value>0)||
+                 N(n.B,CardId.Linkage)>N(n.L,CardId.Linkage));
         }
         private int ProjectedBattleDamage(RouteState n)
         {
@@ -3345,7 +3346,8 @@ namespace WindBot.Game.AI.Decks
                 GraveLinks=N(n.G,CardId.Linkage),DeckLinks=N(n.D,CardId.Linkage),
                 DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>N(n.D,id)),
                 DeckMillRaye=N(n.D,CardId.Raye),DeckMillRoze=N(n.D,CardId.Roze),
-                Fuel=n.B.Where(x=>x.Key!=CardId.Linkage).Sum(x=>x.Value),
+                Fuel=n.B.Where(x=>x.Key!=CardId.Linkage).Sum(x=>x.Value)+
+                    Math.Max(0,N(n.B,CardId.Linkage)-N(n.L,CardId.Linkage)),
                 Tag=n.Tag,Split=n.Split&&!RouteGroupSummonBlocked(n),CanSearch=n.CanSearch,RayeGY=N(n.G,CardId.Raye)>0,
                 RozeGY=N(n.G,CardId.Roze)>0,ZeroGY=N(n.G,CardId.Zero)>0,
                 RayeAccess=N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0,
@@ -3685,7 +3687,7 @@ namespace WindBot.Game.AI.Decks
             var origin=MakePlanNode(start,null,null,strategy,0,false);
             foreach(var a in roots.Where(x=>x.Success!=null&&
                 (x.Type==ExecutorType.Summon&&x.Id==CardId.Raye||
-                 x.Type==ExecutorType.SpellSet&&x.Id!=CardId.Linkage&&
+                 x.Type==ExecutorType.SpellSet&&
                  CanSpendRouteCard(start,x.Id)&&Game8SetFuelReady(x.Success)))
                 .OrderBy(x=>x.Type==ExecutorType.Summon?0:1))
             {
@@ -3914,7 +3916,7 @@ namespace WindBot.Game.AI.Decks
             bool owner=EnterSearch();
             try
             {
-                var n=RouteSnapshot();if(n==null)return null;
+                var n=RouteSnapshot(false,!Own);if(n==null)return null;
                 if(id==CardId.Lemnisgate)n.PendingLemnisgateLink=true;
                 else if(id==CardId.Raye)n.PendingRayeRevive=true;
                 else if(mode==2)n.PendingRozeHand=true;
@@ -4083,7 +4085,7 @@ namespace WindBot.Game.AI.Decks
                     AssessResilience(battleStarter,p,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+300));
                     var a=battleStarter.FirstMove;
                     SetPlanMetadata(a,battleStarter,p,routeHoldOutcome);routeCache.Add(a);
-                    Audit("REASON_LEARN SS-RL-056 Game8 OTK preparation "+a.Id);
+                    Audit("REASON_LEARN SS-RL-056 Game8 OTK preparation "+a.Id+" -> proven Battle Phase continuation");
                     return routeCache;
                 }
                 if(activePlan!=null&&activePlan.Turn==Duel.Turn&&activePlan.Phase==(int)Duel.Phase)
@@ -4674,7 +4676,7 @@ namespace WindBot.Game.AI.Decks
             if(DirectLethal())return true;
             var finish=Enemy.GetMonsterCount()>0?FinishThroughBattle():CurrentFinish();
             if(finish!=null&&finish.Damage>=Enemy.LifePoints&&(finish.Action=="attack"||finish.Action=="clear-attack"||
-                finish.Action=="linkage"&&Bot.GetMonsterCount()==0&&LiveLinkage&&Bot.GetSpells().Any(c=>!c.IsCode(CardId.Linkage)&&!CannotReachGrave(c))) &&
+                finish.Action=="linkage"&&Bot.GetMonsterCount()==0&&LiveLinkage&&Bot.GetSpells().Any(c=>(!c.IsCode(CardId.Linkage)||setThisTurn.Contains(c))&&!CannotReachGrave(c))) &&
                 !Enemy.GetSpells().Any(c=>c.IsFacedown())&&!KnownPublicHandIds().Any(id=>id==19096726||id==CardId.AshBlossom||id==CardId.GhostBelle||id==CardId.DrollLockBird))
             {Trace("battle root: available lethal before Main1 resource conversion "+finish.Damage);return true;}
             return false;
@@ -4959,6 +4961,7 @@ namespace WindBot.Game.AI.Decks
         {
             public int Damage, Steps, Id, Target=-1, AttackerIndex=-1, SacrificeIndex=-1, BoardGain, ResourceLoss;
             public string Action = "";
+            public FinishPlan Next; // immutable witness tail, same bounded search/cache
             public bool ClearRoze;
         }
         private static readonly int[] FinishIds = { CardId.Zero, CardId.Kagari, CardId.Hayate, CardId.Shizuku };
@@ -4979,7 +4982,7 @@ namespace WindBot.Game.AI.Decks
                 DeckLinks = Bot.GetCardCountInDeck(CardId.Linkage),
                 DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>Bot.GetCardCountInDeck(id)),
                 DeckMillRaye=Bot.GetCardCountInDeck(CardId.Raye),DeckMillRoze=Bot.GetCardCountInDeck(CardId.Roze),
-                Fuel = Bot.GetSpells().Count(c => !c.IsCode(CardId.Linkage)),
+                Fuel = Bot.GetSpells().Count(c => !c.IsCode(CardId.Linkage)||setThisTurn.Contains(c)),
                 Tag = !rayeTagSpent&&!typhonSummonLocked, Split = !zeroSpent&&!typhonSummonLocked&&!GroupSummonBlocked(),
                 RayeGY = Bot.HasInGraveyard(CardId.Raye), RozeGY = Bot.HasInGraveyard(CardId.Roze),
                 ZeroGY = Bot.HasInGraveyard(CardId.Zero),
@@ -5042,7 +5045,7 @@ namespace WindBot.Game.AI.Decks
             int target=-1,int attacker=-1,int sacrifice=-1,int boardGain=0,int resourceLoss=0)
         {
             return new FinishPlan { Damage = damage + next.Damage, Steps = next.Steps + 1,
-                Id = id, Action = action, ClearRoze = clear,Target=target,AttackerIndex=attacker,SacrificeIndex=sacrifice,
+                Id = id, Action = action, Next=next, ClearRoze = clear,Target=target,AttackerIndex=attacker,SacrificeIndex=sacrifice,
                 BoardGain=boardGain+next.BoardGain,ResourceLoss=resourceLoss+next.ResourceLoss };
         }
         // Each root query owns its cache; no predictions survive a real action,
