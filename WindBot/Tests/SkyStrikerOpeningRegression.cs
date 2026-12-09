@@ -327,6 +327,70 @@ public static class SkyStrikerOpeningRegression
         Check(!((IEnumerable)Call(bot,"RouteEdges",n)).Cast<object>().Any(a=>Get<int>(a,"Id")==C.Vision&&Get<ExecutorType>(a,"Type")==ExecutorType.Activate),
             "SS-RL-059 no known eligible discard: do not certify optimistic draw");
     }
+    static void FallenLifecycleRegression()
+    {
+        // Actual brick from the V4 log: both copies drawn. There is no
+        // third Fallen for Albion to search. Do not burn either on 200 ATK.
+        var bot=Fixture(new[]{C.Fallen,C.Fallen,C.AshBlossom,C.Talent,C.Crown});
+        var own=fixtureDuel.Fields[0];var enemy=fixtureDuel.Fields[1];
+        var fallen=own.Hand.First(c=>c.Id==C.Fallen);
+        own.Hand.Remove(fallen);fallen.Location=CardLocation.SpellZone;fallen.Sequence=0;
+        fallen.Position=(int)CardPosition.FaceDownDefence;own.SpellZone[0]=fallen;
+        fixtureDuel.Turn=2;fixtureDuel.Player=1;fixtureDuel.Phase=DuelPhase.BattleStart;
+        own.UnderAttack=true;
+        foreach(int id in new[]{80825553,53776525})
+        {
+            var attack=Faceup(id,2,1);enemy.MonsterZone[2]=attack;enemy.BattlingMonster=attack;
+            Check(!(bool)Call(bot,"FallenAttackNeedsAnswer",attack),"SS-RL-060 hold Fallen against harmless direct attack "+id);
+            Check(Call(bot,"FallenReactionTarget",fallen)==null,"SS-RL-060 no removal target for harmless attack "+id);
+            Check(!Reactions(bot,fallen,0).Any(),"SS-RL-060 reaction portfolio preserves Fallen "+id);
+        }
+        Check((int)Call(bot,"FallenReactionExtra")==C.Albion,"SS-RL-060 default Albion first even with both Fallen drawn");
+        own.LifePoints=100;
+        Check((bool)Call(bot,"FallenAttackNeedsAnswer",enemy.BattlingMonster),"SS-RL-060 survival overrides conservation");
+        Check(Call(bot,"FallenReactionTarget",fallen)==enemy.BattlingMonster,"SS-RL-060 lethal attacker is a legal removal target");
+
+        // One copy remains in the deck: actual destruction transition
+        // followed by Albion's conditional End Phase add/set.
+        bot=Fixture(new[]{C.Fallen,C.Raye,C.AshBlossom,C.Talent,C.Crown});
+        fixtureDuel.Turn=2;fixtureDuel.MainPhase.CanBattlePhase=true;
+        own=fixtureDuel.Fields[0];enemy=fixtureDuel.Fields[1];
+        enemy.MonsterZone[2]=Faceup(89631139,2,1);
+        var n=Call(bot,"RouteSnapshot",false,false);
+        var edges=((IEnumerable)Call(bot,"RouteEdges",n)).Cast<object>().ToList();
+        var send=edges.FirstOrDefault(a=>Get<int>(a,"Id")==C.Fallen&&Get<int>(a,"Cost")==C.Albion&&Get<int>(a,"Target")==0);
+        Check(send!=null,"SS-RL-060 actual Albion removal edge");
+        var q=Get<object>(send,"Success");
+        Check(Get<bool>(q,"AlbionSent")&&N(q,"G",C.Albion)==1&&N(q,"E",C.Albion)==0,"SS-RL-060 send changes actual Extra and grave inventory");
+        var ep=Call(bot,"ApplyEndPhaseEffect",q,C.Albion,C.Fallen,true);
+        Check(ep!=null&&N(ep,"B",C.Fallen)==1&&N(ep,"D",C.Fallen)==0&&!Get<bool>(ep,"AlbionSent"),
+            "SS-RL-060 Albion EP really moves remaining copy from deck to backrow");
+        Check(Call(bot,"ApplyEndPhaseEffect",ep,C.Albion,C.Fallen,false)==null,"SS-RL-060 no invented third copy or repeated Albion effect");
+
+        // Actual observed next-turn inventory: both Extra resources in GY.
+        // Ecclesia returns both plus a legal enemy field card, not a free
+        // unconditional recycling action on an empty field.
+        foreach(int id in new[]{C.Albion,C.Ecclesia})
+        {
+            own.ExtraDeck.Remove(own.ExtraDeck.First(c=>c.Id==id));
+            own.Graveyard.Add(Card(id,CardLocation.Grave,own.Graveyard.Count));
+        }
+        n=Call(bot,"RouteSnapshot",false,false);
+        var recycle=((IEnumerable)Call(bot,"RouteEdges",n)).Cast<object>().FirstOrDefault(a=>
+            Get<int>(a,"Id")==C.Ecclesia&&Get<int>(a,"Target")==0);
+        Check(recycle!=null,"SS-RL-060 Ecclesia grave action with legal enemy target");
+        q=Get<object>(recycle,"Success");
+        Check(N(q,"G",C.Albion)==0&&N(q,"G",C.Ecclesia)==0&&N(q,"E",C.Albion)==1&&N(q,"E",C.Ecclesia)==1&&
+            (Get<int>(q,"Removed")&1)!=0&&Get<bool>(q,"EcclesiaUsed"),
+            "SS-RL-060 recycle both Extra resources and shuffle enemy card");
+        Check(!((IEnumerable)Call(bot,"RouteEdges",q)).Cast<object>().Any(a=>Get<int>(a,"Id")==C.Ecclesia),
+            "SS-RL-060 recycle HOPT");
+
+        enemy.MonsterZone[2]=null;
+        n=Call(bot,"RouteSnapshot",false,false);
+        Check(!((IEnumerable)Call(bot,"RouteEdges",n)).Cast<object>().Any(a=>Get<int>(a,"Id")==C.Ecclesia),
+            "SS-RL-060 no invented opposing target on empty board");
+    }
     static void OpponentFollowup()
     {
         var bot=Fixture(new[]{C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird,C.PotOfDesires});
@@ -434,8 +498,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();VisionResolutionRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
