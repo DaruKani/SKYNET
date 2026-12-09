@@ -445,10 +445,10 @@ namespace WindBot.Game.AI.Decks
                 if(rayeTagSpent||typhonSummonLocked)yield break;
                 bool mirror=Battle&&c.IsAttack()&&!rayeReviveSpent&&active!=null&&active.IsCode(44095762);
                 bool escape=Threatened(c)&&!PendingNonTargetMonsterEffect();
-                bool defend=UnderLosingAttack(c)&&!AlreadyCovered(attack);
+                bool defensiveTag=UnderLosingAttack(c)&&!AlreadyCovered(attack);
                 bool end=!Own&&Quiet&&Duel.Phase==DuelPhase.End;
-                if(!mirror&&!escape&&!defend&&!end)yield break;
-                int next=defend?DefensiveTag():end&&Ready(CardId.Shizuku)?CardId.Shizuku:
+                if(!mirror&&!escape&&!defensiveTag&&!end)yield break;
+                int next=defensiveTag?DefensiveTag():end&&Ready(CardId.Shizuku)?CardId.Shizuku:
                     !Own&&Ready(CardId.Amatsu)?CardId.Amatsu:
                     Ready(CardId.Kagari)&&Bot.Graveyard.Any(SkySpell)?CardId.Kagari:
                     Ready(CardId.Shizuku)?CardId.Shizuku:BestFinalLink();
@@ -463,13 +463,13 @@ namespace WindBot.Game.AI.Decks
                     .OrderBy(ReactionResource).FirstOrDefault();
                 if(fuel==null||CannotReachGrave(fuel))yield break;
                 bool escape=ace!=null&&Threatened(ace)&&!PendingNonTargetMonsterEffect();
-                bool defend=!Own&&danger&&(ace==null||UnderLosingAttack(ace));
-                if(!escape&&!defend)yield break;
+                bool defensiveLinkage=!Own&&danger&&(ace==null||UnderLosingAttack(ace));
+                if(!escape&&!defensiveLinkage)yield break;
                 int next=Ready(CardId.Zero)&&!zeroSpent&&CanSplit?CardId.Zero:
                     Ready(CardId.Kagari)&&Bot.Graveyard.Any(SkySpell)?CardId.Kagari:
                     Ready(CardId.Shizuku)?CardId.Shizuku:BestFinalLink();
                 if(next!=0)yield return new ReactionPlan{Offer=offer,Cost=fuel,Next=next,
-                    Benefit=(escape?200:0)+(defend?180:0),ResourceCost=cost+ReactionResource(fuel),
+                    Benefit=(escape?200:0)+(defensiveLinkage?180:0),ResourceCost=cost+ReactionResource(fuel),
                     ResponseRisk=ReactionRisk(offer,active),Reason="Linkage rescue or defensive replacement"};
                 yield break;
             }
@@ -1389,13 +1389,13 @@ namespace WindBot.Game.AI.Decks
                 PendingEnemyFieldEffect(c) && c.Location==CardLocation.SpellZone && PersistentSpellTrap(c) ||
                 MeaningfulHostileEffect(c) && (c.Location==CardLocation.MonsterZone && EngineHub(c));
         }
-        private RouteState RouteSnapshot()
+        private RouteState RouteSnapshot(bool allowEndPhase=false)
         {
             // Current public zone geometry is known. Future linked-zone arrows
             // still are not projected: native offers remain authoritative.
             // ID-keyed state cannot distinguish two same-name bodies with
             // incompatible position/disable/zone flags; decline that snapshot.
-            if (!Main || Bot.GetMonsters().Any(c=>!c.IsFaceup()&&!c.IsCode(CardId.Raye,CardId.Roze)) ||
+            if ((!Main&&!(allowEndPhase&&Duel.Phase==DuelPhase.End)) || Bot.GetMonsters().Any(c=>!c.IsFaceup()&&!c.IsCode(CardId.Raye,CardId.Roze)) ||
                 Bot.GetMonsters().Where(c=>!borrowedMonsters.Contains(c))
                     .GroupBy(c=>c.Id).Any(g=>g.Select(c=>new{ Main=c.Sequence<5,Faceup=c.IsFaceup(),Attack=c.IsAttack(),Disabled=c.IsDisabled() }).Distinct().Count()>1))
                 return null;
@@ -2791,6 +2791,52 @@ namespace WindBot.Game.AI.Decks
                 n.DisabledBodies.Contains(CardId.Shizuku)||n.FaceDownBodies.Contains(CardId.Shizuku))yield break;
             foreach(int id in RouteSearches.Where(RouteSkySpell))
                 if(N(n.D,id)>0&&N(n.G,id)==0)yield return id;
+        }
+        // End Phase is a real transition, not simply a bonus for having an eligible card.
+        // Re-evaluate when a native trigger or option is offered; no speculative activation.
+        private static RouteState ApplyEndPhaseEffect(RouteState before,int source,int search,bool set)
+        {
+            if(before==null||before.DeckRemaining<=0||N(before.D,search)<=0)return null;
+            if(source==CardId.Shizuku)
+            {
+                if(set||!RouteShizukuSearches(before).Contains(search))return null;
+            }
+            else if(source==CardId.Albion)
+            {
+                if(!before.AlbionSent||N(before.G,CardId.Albion)==0||search!=CardId.Fallen)return null;
+                if(set?before.B.Values.Sum()>=5:!before.CanSearch)return null;
+            }
+            else return null;
+            var next=before.Copy();next.Steps++;
+            if(source==CardId.Shizuku)next.ShizukuSearchAvailable=false;
+            else next.AlbionSent=false;
+            if(set)
+            {
+                Change(next.D,search,-1);next.DeckRemaining--;Change(next.B,search,1);
+                // Newly set Quick-Play is not activatable this turn.
+            }
+            else RouteTake(next,search,false);
+            return next;
+        }
+        private double EndPhaseValue(RouteState n)
+        {
+            var f=Forecast(n);
+            return 150*f.Interruptions+100*f.Recovery+130*f.RecoveryWithoutBoard
+                -100*f.UnansweredKnown+(f.CanSurviveVisible?1000:0)
+                +15*n.H.Values.Sum()+10*n.B.Values.Sum();
+        }
+        private ClientCard EndPhaseSearch(IList<ClientCard> offered,int source)
+        {
+            var n=RouteSnapshot(true);if(n==null)return null;
+            // The selection is made during resolution; activation eligibility
+            // was already established by the engine.
+            if(source==CardId.Shizuku)n.ShizukuSearchAvailable=true;
+            var order=SearchOrder(false,false,source==CardId.Shizuku);
+            return offered.Where(c=>c.Controller==0&&c.Location==CardLocation.Deck)
+                .Select(c=>new{Card=c,State=ApplyEndPhaseEffect(n,source,c.Id,false)})
+                .Where(x=>x.State!=null).OrderByDescending(x=>EndPhaseValue(x.State))
+                .ThenBy(x=>order.Contains(x.Card.Id)?order.IndexOf(x.Card.Id):int.MaxValue)
+                .Select(x=>x.Card).FirstOrDefault();
         }
         private int CountRecovery(RouteState n,bool intact)
         {
@@ -6858,7 +6904,8 @@ namespace WindBot.Game.AI.Decks
             return plannedEcclesiaTarget!=null;
         }
         private bool Albion() { return Card.Location == CardLocation.Grave && Duel.Phase == DuelPhase.End &&
-            !DefaultCheckWhetherCardIsNegated(Card) && Bot.GetCardCountInDeck(CardId.Fallen)>0; }
+            !DefaultCheckWhetherCardIsNegated(Card) && Bot.GetCardCountInDeck(CardId.Fallen)>0 &&
+            (DefaultCheckWhetherBotCanSearch()||Bot.SpellZone.Take(5).Any(c=>c==null)); }
         private bool Amatsu()
         {
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
@@ -7251,6 +7298,11 @@ namespace WindBot.Game.AI.Decks
             }
             if ((id == CardId.Engage || id == CardId.Zero || id == CardId.Kagari || id == CardId.Shizuku) && hint == HintMsg.AddToHand)
             {
+                if(id==CardId.Shizuku&&Duel.Phase==DuelPhase.End&&min==1)
+                {
+                    var endChoice=EndPhaseSearch(cards,id);
+                    if(endChoice!=null)return Pick(cards,new[]{endChoice},min,max);
+                }
                 var order = SearchOrder(id == CardId.Zero, id == CardId.Kagari, id == CardId.Shizuku);
                 var baseline=cards.OrderBy(c=>order.Contains(c.Id)?order.IndexOf(c.Id):int.MaxValue)
                     .ThenBy(c=>id==CardId.Zero && c.Location==CardLocation.Deck?0:1).FirstOrDefault();
@@ -7725,7 +7777,19 @@ namespace WindBot.Game.AI.Decks
             if(albionSet>=0)
             {
                 int add=options.IndexOf(573);
-                return add>=0&&Bot.GetSpells().Any(c=>c.IsCode(CardId.Fallen))?add:albionSet;
+                if(add<0)return albionSet;
+                var n=RouteSnapshot(true);
+                if(n!=null)
+                {
+                    n.AlbionSent=true;
+                    var setState=ApplyEndPhaseEffect(n,CardId.Albion,CardId.Fallen,true);
+                    var handState=ApplyEndPhaseEffect(n,CardId.Albion,CardId.Fallen,false);
+                    if(setState!=null&&handState!=null)
+                        return EndPhaseValue(setState)>=EndPhaseValue(handState)?albionSet:add;
+                    if(setState!=null)return albionSet;
+                    if(handState!=null)return add;
+                }
+                return Bot.GetSpells().Any(c=>c.IsCode(CardId.Fallen))?add:albionSet;
             }
             int steal = options.IndexOf(StringId(CardId.Talent, 2));
             if (steal >= 0 && TalentStealTarget() != null)
