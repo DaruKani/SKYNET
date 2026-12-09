@@ -53,7 +53,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v51-dev (split source, conditional trigger and action model)");
+            Logger.DebugWriteLine("[SkyStriker2026] rebuild v1-dev (persistent goal-directed portfolio)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -138,8 +138,8 @@ namespace WindBot.Game.AI.Decks
 
         // Bounded, executor-local forward search. Its state is a projection of
         // public cards and our own inventory, not a second duel engine.
-        private const int RouteDepth = 10, RouteNodeLimit = 16384, RouteEdgeLimit = 65536, RouteDispatchLimit = 128;
-        private const int RouteTimeMs = 2000, RouteExpandMs = 1500, FinishWorkLimit = 32000, FinishProjectionLimit = 768;
+        private const int RouteDepth=90, RouteNodeLimit=32000, RouteEdgeLimit=120000, RouteDispatchLimit=128;
+        private const int RouteTimeMs=4000, RouteExpandMs=3500, FinishWorkLimit=32000, FinishProjectionLimit=768;
         // One cooperative deadline and work budget for the whole planning operation.
         // Reserve time for scoring/back-up and dispatch; no thread survives a prompt.
         private sealed class SearchBudget
@@ -219,8 +219,7 @@ namespace WindBot.Game.AI.Decks
                 if(IsIdlePrompt && !DirectLethal() && RankedHandler(type,id)!=null)
                 {
                     var routes=MainRoutes();
-                    if(routeHoldOutcome!=null&&(routes.Any(a=>MatchesRoot(a,Card,type,ActivateDescription))||
-                        HasObjective(routeHoldOutcome,RouteObjective.PreparedControl)))return false;
+                    if(routeHoldOutcome!=null)return false;
                 }
                 if(type==ExecutorType.Activate&&HoldQuietMainReaction(id))return false;
                 return EvaluateOffer(type,id,handler);
@@ -232,8 +231,7 @@ namespace WindBot.Game.AI.Decks
                 if(IsIdlePrompt && Card!=null && (type==ExecutorType.SpellSet||type==ExecutorType.Repos||type==ExecutorType.MonsterSet))
                 {
                     var routes=MainRoutes();
-                    if(routeHoldOutcome!=null&&(routes.Any(a=>MatchesRoot(a,Card,type,ActivateDescription))||
-                        HasObjective(routeHoldOutcome,RouteObjective.PreparedControl)&&type!=ExecutorType.SpellSet))return false;
+                    if(routeHoldOutcome!=null)return false;
                 }
                 return EvaluateOffer(type,type==ExecutorType.GoToBattlePhase||Card==null?0:Card.Id,handler);
             });
@@ -560,7 +558,7 @@ namespace WindBot.Game.AI.Decks
                 " objective="+choice.SelectedObjective+" proved="+choice.Outcome.ToString("")+" hold="+routeHoldOutcome.ToString("")+
                 " maxxDraws="+choice.ProofDraws+" attempt="+(choice.AttemptReason??"-")+" guide="+choice.GuideContinuation+" resources="+(choice.ResourceCost==null?"unproved":choice.ResourceCost.ToString())+" path="+choice.BestPath+" response="+choice.FailurePath);
             bool accepted=EvaluateOffer(type,id,()=>ExecutePlanned(choice,handler));
-            if(accepted){RememberWin(choice);pendingSearchRoute=null;plannedZeroSearch=null;plannedKagariSearch=null;
+            if(accepted){RememberPlan(choice);pendingSearchRoute=null;plannedZeroSearch=null;plannedKagariSearch=null;
                 if(choice.Next==CardId.Zero || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Zero)plannedZeroSearch=choice.Search!=0;
                 if(choice.Next==CardId.Kagari || choice.Type==ExecutorType.SpSummon&&choice.Id==CardId.Kagari)plannedKagariSearch=choice.Search!=0;}
             if(accepted && choice.Search!=0)
@@ -780,15 +778,6 @@ namespace WindBot.Game.AI.Decks
             else pendingDecision=a;
             Audit("#"+a.Number+" accept "+a.Action+" card="+id+" handler="+name+
                 " desc="+ActivateDescription+" expectedLink="+a.ExpectedLink+" target="+AuditCard(a.Target)+" "+before);
-            // The expensive, imperfect model is advisory. One snapshot per
-            // own Main Phase; actual card prompts are evaluated separately.
-            // It cannot alter any selection or activation through this path.
-            if(Main && Quiet && (auditedPhaseTurn!=Duel.Turn || auditedPhase!=(int)Duel.Phase))
-            {
-                auditedPhaseTurn=Duel.Turn;auditedPhase=(int)Duel.Phase;
-                try { AuditAdvisory(a.Number); }
-                catch(Exception ex){Audit("advisory unavailable "+ex.GetType().Name);}
-            }
             // Accepted actions invalidate the pre-action projection even if
             // the next engine callback does not contain a movement event.
             InvalidateRoute();
@@ -808,19 +797,6 @@ namespace WindBot.Game.AI.Decks
             if(id==CardId.WidowAnchor && !Open)return "main monster zone occupied";
             if(type==ExecutorType.SpSummon && !Ready(id) && id!=CardId.Typhon)return "extra summon unavailable";
             return handler+" predicate false (see state and specialized hold trace)";
-        }
-        private void AuditAdvisory(int number)
-        {
-            // NormalAce has already reserved the summon in its handler; avoid
-            // comparing that mutated state against a pre-action snapshot.
-            if(pendingDecision!=null && pendingDecision.Action==ExecutorType.Summon.ToString())
-            {Audit("#"+number+" advisory deferred: normal summon reserved");auditedPhase=-1;return;}
-            var routes=MainRoutes();
-            if(routes.Count==0){Audit("#"+number+" advisory none: unsupported state, lethal path or no improvement");return;}
-            foreach(var a in routes)
-                Audit("#"+number+" advisory "+a.Label+" search="+a.Search+" next="+a.Next+
-                    " target="+a.Target+" success="+a.SuccessOutcome.ToString("F1")+" failure="+a.FailureOutcome.ToString("F1")+
-                    " proof="+a.Outcome.ToString("F1")+" path="+a.BestPath+" responsePath="+a.FailurePath);
         }
         private void AuditChainResult(DecisionAudit a,bool negated)
         {
@@ -932,8 +908,7 @@ namespace WindBot.Game.AI.Decks
             public RouteObjective SelectedObjective;
             public int ProofActions, ProofDraws;
             public string AttemptReason;
-            public bool GuideContinuation, RetainedWitness;
-            public List<BfsNode> WitnessOutcomes;
+            public bool GuideContinuation;
             public EndboardCost ResourceCost;
             public string BestPath,FailurePath;
             public RouteState Success, Failure;
@@ -2433,52 +2408,16 @@ namespace WindBot.Game.AI.Decks
         {return GoalProof(a.Objectives&b.Objectives);}
         private static RouteObjective FirstObjective(RouteGoal proof)
         {return ObjectiveOrder.FirstOrDefault(o=>HasObjective(proof,o));}
-        private static RouteObjective NewObjective(RouteGoal candidate,RouteGoal baseline)
+        private static bool ProvesEarlierGoal(RouteGoal candidate,RouteGoal baseline)
         {
-            if(candidate==null||HasObjective(baseline,RouteObjective.Win))return RouteObjective.None;
-            if(HasObjective(candidate,RouteObjective.Win))return RouteObjective.Win;
-            if(HasObjective(baseline,RouteObjective.Survive)&&!HasObjective(candidate,RouteObjective.Survive))return RouteObjective.None;
-            if(HasObjective(baseline,RouteObjective.Recover)&&
-                !HasObjective(candidate,RouteObjective.Recover|RouteObjective.KeepEngine|RouteObjective.PreparedControl|RouteObjective.ContestedWin))
-                return RouteObjective.None;
+            if(candidate==null)return false;
+            if(baseline==null)return true;
             foreach(var objective in ObjectiveOrder)
             {
                 bool have=HasObjective(candidate,objective),held=HasObjective(baseline,objective);
-                if(have&&!held)return objective;
-                if(held&&!have)return RouteObjective.None;
+                if(have!=held)return have;
             }
-            return RouteObjective.None;
-        }
-        private static bool ProvesEarlierGoal(RouteGoal candidate,RouteGoal baseline)
-        {
-            var next=NewObjective(candidate,baseline);
-            if(next==RouteObjective.None)return false;
-            var current=FirstObjective(baseline);
-            return current==RouteObjective.None||Array.IndexOf(ObjectiveOrder,next)<Array.IndexOf(ObjectiveOrder,current)||
-                HasObjective(candidate,current);
-        }
-        // Each backed-up objective is a witness for that objective AND all
-        // already achieved higher-priority objectives, at the SAME terminal.
-        // An OR-union of independent end states is not a joint endboard.
-        private RouteGoal searchHold;
-        private RouteGoal JointTerminalGoals(RouteGoal terminal)
-        {
-            if(searchHold==null)return terminal;
-            var allowed=RouteObjective.None;
-            bool retained=true;
-            foreach(var objective in ObjectiveOrder)
-            {
-                bool completed=HasObjective(searchHold,RouteObjective.PreparedControl);
-                bool secondary=Array.IndexOf(ObjectiveOrder,objective)>Array.IndexOf(ObjectiveOrder,RouteObjective.ExpandControl);
-                bool retainsSafety=!HasObjective(searchHold,RouteObjective.Survive)||HasObjective(terminal,RouteObjective.Survive);
-                bool preservesRecovery=!HasObjective(searchHold,RouteObjective.Recover)||
-                    HasObjective(terminal,RouteObjective.Recover|RouteObjective.KeepEngine|RouteObjective.PreparedControl|RouteObjective.ContestedWin);
-                if(retained&&HasObjective(terminal,objective)&&
-                    (objective==RouteObjective.Win||retainsSafety&&preservesRecovery)&&
-                    (!completed||!secondary||HasObjective(searchHold,objective)))allowed|=objective;
-                if(HasObjective(searchHold,objective)&&!HasObjective(terminal,objective))retained=false;
-            }
-            return GoalProof(allowed);
+            return false;
         }
         private RouteState routeInitialState;
         private static bool RoutePermanentlyGone(RouteState n,int i)
@@ -2524,10 +2463,7 @@ namespace WindBot.Game.AI.Decks
                     // A meaningful additional set is allowed only when it
                     // improves actual control without spending the established
                     // opening, normal summon, or known access.
-                    if(HasObjective(searchHold,RouteObjective.PreparedControl)&&RouteControlSetup(n)>=3&&
-                        n.Normal==initial.Normal&&n.E.Values.Sum()>=initial.E.Values.Sum()&&
-                        n.H.Values.Sum()+n.B.Values.Sum()>=initial.H.Values.Sum()+initial.B.Values.Sum()&&
-                        f.Recovery>=CountRecovery(initial,true)&&f.Interruptions>Forecast(initial).Interruptions)
+                    if(RouteControlSetup(n)>=3&&f.Interruptions>Forecast(initial).Interruptions)
                         goals|=RouteObjective.ExpandControl;
                     bool hasBoard=routeEnemies.Where((e,i)=>e.Monster&&!RoutePermanentlyGone(initial,i)).Any();
                     bool cleared=hasBoard&&!routeEnemies.Where((e,i)=>e.Monster&&!RoutePermanentlyGone(n,i)).Any();
@@ -2833,87 +2769,13 @@ namespace WindBot.Game.AI.Decks
                 }
             }
         }
-        private string lastRolloutPath="";
-        private bool lastRolloutLethal;
-        // FIFO breadth-first graph construction, then backward AND/OR backup.
-        // No beam ranking or per-layer top-K pruning. Each action is an OR
-        // choice; its success and modeled interruption states are AND outcomes.
-        private sealed class BfsNode
-        {
-            public RouteState State;
-            public int Depth;
-            public RouteGoal Goal;
-            public int[] Distance, Draws;
-            public EndboardCost[] Costs;
-            public BfsAction[] Witness;
-            public RouteObjective GuideGoals;
-            public string GuidePath;
-            public string Path;
-            public List<BfsAction> Actions=new List<BfsAction>();
-        }
-        private sealed class BfsAction
-        {
-            public string Label;
-            public RouteChoice Choice;
-            public BfsNode Success;
-            public List<BfsNode> Failures=new List<BfsNode>();
-        }
-        private BfsNode BfsGet(RouteState state,int depth,Dictionary<string,BfsNode> seen,List<BfsNode> nodes)
-        {
-            string key=depth+"|"+RouteKey(state);
-            BfsNode node;
-            if(seen.TryGetValue(key,out node))return node;
-            node=NewProofNode(state,depth);
-            seen.Add(key,node);nodes.Add(node);searchBudget.Nodes++;
-            return node;
-        }
-        private BfsNode NewProofNode(RouteState state,int depth)
-        {
-            var proof=JointTerminalGoals(BfsTerminal(state));
-            return new BfsNode{State=state,Depth=depth,Goal=proof,Path="[stop]",
-                Distance=ObjectiveOrder.Select(o=>HasObjective(proof,o)?0:-1).ToArray(),
-                Draws=ObjectiveOrder.Select(o=>HasObjective(proof,o)?state.EnemyDraws:int.MaxValue).ToArray(),
-                Costs=ObjectiveOrder.Select(o=>HasObjective(proof,o)?EndboardResources(state):null).ToArray(),
-                Witness=new BfsAction[ObjectiveOrder.Length]};
-        }
-        private RouteGoal BfsTerminal(RouteState n)
-        {
-            var value=RouteValue(n);
-            if(!Main1||Duel.Turn<=1||n.Bodies.Count==0||n.PendingEnemyTrigger!=0)return value;
-            int damage=StaticBattleDamage(n);
-            int staticDamage=damage;
-            bool leaveRisk=routeEnemies.Where((e,i)=>RouteLive(n,i)&&e.Monster&&e.LeaveTrigger).Any();
-            if(leaveRisk)
-                damage=n.Bodies.Where(id=>id==CardId.Hayate&&!n.DisabledBodies.Contains(id)&&!n.DefenseBodies.Contains(id)&&!n.FaceDownBodies.Contains(id)).Sum(id=>1500);
-            else if(damage<n.LP&&RouteCanProjectBattle(n)&&!SearchExpired(RouteExpandMs)&&
-                (searchBudget==null||searchBudget.FinishWork<FinishWorkLimit))
-                damage=Math.Max(damage,ProjectedBattleDamage(n));
-            if(damage>=n.LP)
-            {
-                value.Objectives|=RouteObjective.ContestedWin;
-                if(staticDamage>=n.LP&&!leaveRisk&&CounterReserve(n)==0&&!routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect||e.Card.IsFacedown()||e.ReturningRule||e.QuickReplacement||e.QuickRemoval||e.QuickFusion))
-                    value.Objectives|=RouteObjective.Win;
-            }
-            return GoalProof(value.Objectives);
-        }
-        private string ProofPath(BfsNode node,RouteObjective objective)
-        {
-            if(node==null||objective==RouteObjective.None||!HasObjective(node.Goal,objective))return "[unproved]";
-            int slot=Array.IndexOf(ObjectiveOrder,objective);
-            var edge=node.Witness[slot];
-            if(edge==null)return (node.GuideGoals&objective)!=0&&node.Distance[slot]>0?
-                "[Game8 witness] "+node.GuidePath:(objective==RouteObjective.Win||objective==RouteObjective.ContestedWin?"["+objective+" projected; battle not resolved]":"["+objective+" achieved in projection]");
-            string path=edge.Label+" -> "+ProofPath(edge.Success,objective);
-            if(edge.Failures.Count>0)path+=" [alternative outcomes proved: "+edge.Failures.Count+"]";
-            return path.Length>640?path.Substring(0,640)+"...":path;
-        }
         private string RouteLabel(RouteChoice a)
         {
             return a.Label+(a.Materials==null?"":" materials="+string.Join(",",a.Materials))+(a.Search==0?"":" search="+a.Search)+(a.Next==0?"":" next="+a.Next)+
                 (a.Target<0?"":" target="+a.Target)+(a.Cost==0?"":" cost="+a.Cost)+(a.TakeControl?" take-control":"");
         }
         // A reference witness for the documented Engage opening. It is a
-        // candidate continuation through the SAME state transitions as BFS,
+        // candidate continuation through the SAME state transitions as the portfolio,
         // not an unconditional script or a new executor. Each root is still
         // constrained by the live legal offers and every modeled failure.
         // Source: https://game8.jp/yugioh-masterduel/424029
@@ -2932,55 +2794,6 @@ namespace WindBot.Game.AI.Decks
                 case 7:return a.Id==CardId.Lemnisgate&&a.Type==ExecutorType.SpellSet;
                 default:return false;
             }
-        }
-        private KeyValuePair<RouteGoal,string> GuideOpeningSuffix(RouteState state,int stage)
-        {
-            if(SearchExpired(RouteExpandMs))return new KeyValuePair<RouteGoal,string>(null,"");
-            if(stage==GuideOpeningLength)
-                return RouteControlSetup(state)>=3?
-                    new KeyValuePair<RouteGoal,string>(BfsTerminal(state),"[Zero + two-bounce Lemnisgate prepared]"):
-                    new KeyValuePair<RouteGoal,string>(null,"");
-            RouteGoal best=null;string path="";
-            foreach(var edge in RouteEdges(state).Where(a=>GuideOpeningEdge(a,stage)))
-            {
-                var next=GuideOpeningSuffix(edge.Success,stage+1);
-                if(next.Key==null)continue;
-                AddPublicRemovalOutcomes(state,edge);
-                var worst=next.Key;
-                string interruption="";
-                foreach(var failure in edge.Failures())
-                {
-                    // A failure never inherits the success reward. This
-                    // supplemental witness takes the immediate stop value;
-                    // general BFS can independently find better recovery.
-                    var stopped=BfsTerminal(failure);
-                    worst=CommonGoals(worst,stopped);interruption=" [if interrupted: stop]";
-                }
-                if(best==null||ProvesEarlierGoal(worst,best))
-                {best=worst;path=RouteLabel(edge)+" -> "+next.Value+interruption;}
-            }
-            return new KeyValuePair<RouteGoal,string>(best,path);
-        }
-        private KeyValuePair<RouteGoal,string> GuideOpening(RouteState state,int depth)
-        {
-            var best=new KeyValuePair<RouteGoal,string>(null,"");
-            if(!Main1||Duel.Turn!=1||!state.CanSearch||!RouteOpen(state)&&
-                !(state.Bodies.Count==1&&state.Bodies[0]==CardId.Token))return best;
-            // Only start suffixes for which the relevant intermediate board
-            // is present; do not invent materials or cards to finish the guide.
-            for(int stage=Math.Max(0,GuideOpeningLength-depth);stage<GuideOpeningLength;stage++)
-            {
-                bool relevant=stage==0?state.Bodies.Count==0&&RouteHas(state,CardId.Engage):
-                    stage==1?state.Bodies.Count==0&&RouteHas(state,CardId.HornetDrones):
-                    stage==2?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Token):
-                    stage==3||stage==4?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Kagari):
-                    stage==5?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Hayate):
-                    state.Bodies.Count==1&&state.Bodies.Contains(CardId.Zero);
-                if(!relevant)continue;
-                var candidate=GuideOpeningSuffix(state,stage);
-                if(candidate.Key!=null&&ProvesEarlierGoal(candidate.Key,best.Key))best=candidate;
-            }
-            return best;
         }
         // Measured terminal resources, not points or a rating per card.
         // Unknown draws are deliberately not counted as known usable cards.
@@ -3007,244 +2820,6 @@ namespace WindBot.Game.AI.Decks
             return new EndboardCost{Draws=n.EnemyDraws,KnownCards=n.H.Values.Sum()+n.B.Values.Sum(),
                 Extra=n.E.Values.Sum(),Normal=n.Normal?1:0,Summons=n.SummonEvents,KeyReserve=RouteKeyReserve(n),
                 InertSets=n.B.Where(x=>!RouteQuick(x.Key)||x.Key==CardId.Vision||x.Key==CardId.HornetDrones).Sum(x=>x.Value)};
-        }
-        private static EndboardCost WorstResources(IEnumerable<EndboardCost> outcomes)
-        {
-            var a=outcomes.ToList();
-            if(a.Count==0||a.Any(x=>x==null))return null;
-            // Conservative bounds across the modeled opponent outcomes.
-            return new EndboardCost{Draws=a.Max(x=>x.Draws),KnownCards=a.Min(x=>x.KnownCards),
-                Extra=a.Min(x=>x.Extra),Normal=a.Min(x=>x.Normal),Summons=a.Max(x=>x.Summons),InertSets=a.Max(x=>x.InertSets),KeyReserve=a.Min(x=>x.KeyReserve)};
-        }
-        private static bool CheaperEndboard(EndboardCost a,int steps,EndboardCost b,int otherSteps)
-        {
-            if(a==null)return false;
-            if(b==null)return true;
-            // Explicit resource policy for incomparable outcomes: opponent
-            // draws, remaining known hand/set, Extra reserve, normal, summons,
-            // then actions. No weighted sum and no per-card value.
-            if(a.Draws!=b.Draws)return a.Draws<b.Draws;
-            if(a.KeyReserve!=b.KeyReserve)return a.KeyReserve>b.KeyReserve;
-            if(a.KnownCards!=b.KnownCards)return a.KnownCards>b.KnownCards;
-            if(a.Extra!=b.Extra)return a.Extra>b.Extra;
-            if(a.Normal!=b.Normal)return a.Normal>b.Normal;
-            if(a.InertSets!=b.InertSets)return a.InertSets<b.InertSets;
-            if(a.Summons!=b.Summons)return a.Summons<b.Summons;
-            return steps<otherSteps;
-        }
-        private sealed class GuideWitness
-        {
-            public RouteState Terminal;
-            public int Actions;
-            public string Path;
-        }
-        private GuideWitness GuideResourceSuffix(RouteState state,int stage,int depth)
-        {
-            if(SearchExpired(RouteExpandMs)||depth<0)return null;
-            if(stage==GuideOpeningLength)
-                return RouteControlSetup(state)>=3?new GuideWitness{Terminal=state,Actions=0,
-                    Path="[Zero + two-bounce Lemnisgate prepared]"}:null;
-            GuideWitness best=null;
-            foreach(var a in RouteEdges(state).Where(x=>GuideOpeningEdge(x,stage)))
-            {
-                AddPublicRemovalOutcomes(state,a);
-                // The general BFS, not the guide, handles disputed continuations.
-                if(a.Failures().Any())continue;
-                var tail=GuideResourceSuffix(a.Success,stage+1,depth-1);
-                if(tail==null)continue;
-                if(best==null||CheaperEndboard(EndboardResources(tail.Terminal),tail.Actions+1,
-                    EndboardResources(best.Terminal),best.Actions))
-                    best=new GuideWitness{Terminal=tail.Terminal,Actions=tail.Actions+1,Path=RouteLabel(a)+" -> "+tail.Path};
-            }
-            return best;
-        }
-        // An attempt is NOT a proof of survival. It is permitted when stopping
-        // is already unsafe or the engine is undeveloped. Every condition below
-        // uses a concrete transition, not a card score or fabricated draw.
-        private string ProgressAttempt(RouteState before,RouteChoice edge)
-        {
-            var after=edge.Success;
-            if(after==null||after.SpentProtectedFuel||after.PendingEnemyTrigger!=0||
-                RouteHasUnspentBorrowedBody(after))return null;
-            if(edge.Failures().Any(f=>f.SpentProtectedFuel||RouteHasUnspentBorrowedBody(f)))return null;
-            // Speculation cannot trade a completed opening for an uncertain
-            // lower goal. Only actual witnessed higher goals can replace it.
-            if(HasObjective(routeHoldOutcome,RouteObjective.PreparedControl)||
-                HasObjective(routeHoldOutcome,RouteObjective.Stabilize))return null;
-            bool noEngine=!before.Bodies.Any(id=>id>0&&RouteLinks.Contains(id));
-            bool unsafeHold=!HasObjective(routeHoldOutcome,RouteObjective.Survive);
-            if(!unsafeHold&&!noEngine)return null;
-            if(edge.Type==ExecutorType.SpellSet||edge.Type==ExecutorType.Repos)return null;
-            // Only use known legal starters/links; preserve the live engine.
-            if(edge.Type==ExecutorType.Summon&&noEngine&&
-                (edge.Id==CardId.Raye||edge.Id==CardId.Roze)&&
-                RouteLinks.Any(id=>RouteReady(after,id)&&RouteMaterials(after,id).Any()))
-                return "develop legal starter";
-            if(edge.Type==ExecutorType.SpSummon&&RouteLinks.Contains(edge.Id)&&
-                (noEngine&&(edge.Id!=CardId.Kagari||edge.Search!=0)&&
-                 (edge.Id!=CardId.Hayate||Main1&&Duel.Turn>1)||
-                 edge.Id==CardId.Zero&&edge.Search!=0||edge.Id==CardId.Kagari&&edge.Search!=0))
-                return "develop or recover engine";
-            if(edge.Type==ExecutorType.Activate)
-            {
-                if(edge.Search!=0&&(edge.Id==CardId.Engage||edge.Id==CardId.Rota||
-                    edge.Id==CardId.Kagari||edge.Id==CardId.Zero))
-                    return "known engine access";
-                if(noEngine&&edge.Id==CardId.HornetDrones&&after.Bodies.Contains(CardId.Token))
-                    return "develop token";
-                if(noEngine&&edge.Id==CardId.Linkage&&after.Bodies.Any(id=>RouteLinks.Contains(id))&&
-                    (edge.Next!=CardId.Kagari||edge.Search!=0))
-                    return "develop link";
-                if(after.DrawCredit>before.DrawCredit&&
-                    (edge.Id==CardId.Upstart||edge.Id==CardId.Vision&&CanSpendRouteCard(before,edge.Cost)||
-                     edge.Id==CardId.PotOfDesires&&!HasIndependentStarter(before)||edge.Id==CardId.Talent)&&
-                    (noEngine&&!HasIndependentStarter(before)||unsafeHold))
-                    return "draw or consume a public counter; unknown result";
-                if(unsafeHold&&edge.Target>=0&&RouteLive(before,edge.Target)&&
-                    ((RoutePermanentlyGone(after,edge.Target)&&
-                      (routeEnemies[edge.Target].Monster||MustAddressThreat(routeEnemies[edge.Target].Card)))||
-                     ((before.Counters|before.MonsterCounters)&(1<<edge.Target))!=0&&
-                     ((after.Counters|after.MonsterCounters)&(1<<edge.Target))==0)&&
-                    (edge.Id==CardId.Fallen||edge.Id==CardId.Crown||edge.Id==CardId.WidowAnchor||edge.Id==CardId.Droplet))
-                    return "contest public threat; resolution not guaranteed";
-            }
-            // A real set body can absorb an attack when no link is available,
-            // but only as a last resort, never in preference to engine access.
-            if(unsafeHold&&before.Bodies.Count==0&&edge.Type==ExecutorType.MonsterSet)
-                return "last resort defensive body";
-            return null;
-        }
-        private int lastBfsNodes,lastBfsDepth,lastBfsEdges;
-        private bool lastBfsLimited;
-        // All offered roots and all their adverse outcomes enter one depth-layered
-        // graph before expansion. Equivalent states at equal depth share nodes.
-        // The stop value is computed on insertion, so a cutoff leaves a valid
-        // lower-bound continuation for every admitted state, never half an edge.
-        private void BfsSearch(List<BfsNode> nodes,Dictionary<string,BfsNode> seen,int depth,int localNodes,int localMs)
-        {
-            int reached=0;
-            int startNodes=searchBudget.Nodes;
-            long deadline=Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+localMs);
-            bool limited=false;
-            for(int head=0;head<nodes.Count;head++)
-            {
-                var node=nodes[head];reached=Math.Max(reached,node.Depth);
-                SearchProgress(node.Depth);
-                if(node.Depth>=depth)continue;
-                if(searchBudget.Clock.ElapsedMilliseconds>=deadline||searchBudget.Nodes>=RouteNodeLimit||
-                    searchBudget.Edges>=RouteEdgeLimit||searchBudget.Nodes-startNodes>=localNodes)
-                {limited=true;break;}
-                var distinctActions=new HashSet<string>();
-                foreach(var a in RouteEdges(node.State))
-                {
-                    if(searchBudget.Clock.ElapsedMilliseconds>=deadline){limited=true;break;}
-                    AddPublicRemovalOutcomes(node.State,a);
-                    string prefix=(node.Depth+1)+"|";
-                    string successKey=prefix+RouteKey(a.Success);
-                    var uniqueFailures=a.Failures().GroupBy(f=>prefix+RouteKey(f))
-                        .Where(g=>g.Key!=successKey).ToDictionary(g=>g.Key,g=>g.First());
-                    string signature=successKey+"#"+string.Join("#",uniqueFailures.Keys.OrderBy(k=>k,StringComparer.Ordinal));
-                    if(!distinctActions.Add(signature))continue;
-                    int added=(seen.ContainsKey(successKey)?0:1)+uniqueFailures.Keys.Count(k=>!seen.ContainsKey(k));
-                    if(searchBudget.Nodes+added>RouteNodeLimit||searchBudget.Edges+1+uniqueFailures.Count>RouteEdgeLimit||
-                        searchBudget.Nodes-startNodes+added>localNodes)
-                    {limited=true;break;}
-                    var edge=new BfsAction{Label=RouteLabel(a),Choice=a,Success=BfsGet(a.Success,node.Depth+1,seen,nodes)};
-                    foreach(var f in uniqueFailures.Values)edge.Failures.Add(BfsGet(f,node.Depth+1,seen,nodes));
-                    node.Actions.Add(edge);searchBudget.Edges+=1+uniqueFailures.Count;
-                }
-                if(limited)break;
-            }
-            // OR over actions and AND over outcomes, independently for each goal.
-            for(int i=nodes.Count-1;i>=0;i--)
-            {
-                var node=nodes[i];
-                foreach(var edge in node.Actions)
-                {
-                    var common=edge.Success.Goal.Objectives;
-                    foreach(var failure in edge.Failures)common&=failure.Goal.Objectives;
-                    for(int k=0;k<ObjectiveOrder.Length;k++)
-                    {
-                        var objective=ObjectiveOrder[k];
-                        if((common&objective)==0)continue;
-                        int distance=1+edge.Success.Distance[k];
-                        foreach(var failure in edge.Failures)distance=Math.Max(distance,1+failure.Distance[k]);
-                        var resources=WorstResources(new[]{edge.Success.Costs[k]}.Concat(edge.Failures.Select(f=>f.Costs[k])));
-                        int draws=resources==null?int.MaxValue:resources.Draws;
-                        // Maxx C is a real resource cost, not an action veto.
-                        // Minimize the worst draw count only among witnesses
-                        // of the SAME goal. Winning is never postponed for it.
-                        bool winning=objective==RouteObjective.Win||objective==RouteObjective.ContestedWin;
-                        if(node.Distance[k]>=0&&(winning?node.Distance[k]<=distance:
-                            !CheaperEndboard(resources,distance,node.Costs[k],node.Distance[k])))continue;
-                        node.Distance[k]=distance;node.Draws[k]=draws;node.Costs[k]=resources;node.Witness[k]=edge;
-                        node.Goal.Objectives|=objective;
-                    }
-                }
-                node.Goal=GoalProof(node.Goal.Objectives);
-            }
-            searchBudget.Limited|=limited;
-            lastBfsNodes=nodes.Count;lastBfsDepth=reached;lastBfsEdges=searchBudget.Edges;lastBfsLimited=limited;
-        }
-        private void BfsGuide(BfsNode root,int depth)
-        {
-            var state=root.State;
-            if(!Main1||Duel.Turn!=1||state.MaxxActive||routePublicMaxx||routePublicDroll||
-                CounterReserve(state)!=0||routeEnemies.Where((e,i)=>RouteLive(state,i)).Any())return;
-            GuideWitness best=null;
-            for(int stage=Math.Max(0,GuideOpeningLength-depth);stage<GuideOpeningLength;stage++)
-            {
-                bool relevant=stage==0?state.Bodies.Count==0&&RouteHas(state,CardId.Engage):
-                    stage==1?state.Bodies.Count==0&&RouteHas(state,CardId.HornetDrones):
-                    stage==2?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Token):
-                    stage==3||stage==4?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Kagari):
-                    stage==5?state.Bodies.Count==1&&state.Bodies.Contains(CardId.Hayate):
-                    state.Bodies.Count==1&&state.Bodies.Contains(CardId.Zero);
-                if(!relevant)continue;
-                var candidate=GuideResourceSuffix(state,stage,depth);
-                if(candidate!=null&&(best==null||CheaperEndboard(EndboardResources(candidate.Terminal),
-                    candidate.Actions,EndboardResources(best.Terminal),best.Actions)))best=candidate;
-            }
-            if(best==null)return;
-            var proof=JointTerminalGoals(BfsTerminal(best.Terminal));
-            var resources=EndboardResources(best.Terminal);
-            root.GuidePath=best.Path;
-            for(int k=0;k<ObjectiveOrder.Length;k++)
-                if(HasObjective(proof,ObjectiveOrder[k])&&(root.Distance[k]<0||
-                    CheaperEndboard(resources,best.Actions,root.Costs[k],root.Distance[k])))
-                {
-                    root.Distance[k]=best.Actions;
-                    root.Draws[k]=resources.Draws;
-                    root.Costs[k]=resources;
-                    root.GuideGoals|=ObjectiveOrder[k];
-                    root.Goal.Objectives|=ObjectiveOrder[k];
-                }
-            root.Goal=GoalProof(root.Goal.Objectives);
-        }
-        private RouteGoal RouteRollout(RouteState start,int depth)
-        {
-            bool owner=EnterSearch();
-            try
-            {
-                var seen=new Dictionary<string,BfsNode>();
-                var nodes=new List<BfsNode>();
-                // Once the shared budget is spent, return a cheap stop value;
-                // do not start another graph or claim a speculative combo.
-                if(searchBudget.Nodes>=RouteNodeLimit||SearchExpired(RouteExpandMs))
-                {
-                    searchBudget.Limited=true;lastBfsNodes=lastBfsDepth=lastBfsEdges=0;lastBfsLimited=true;
-                    var stopped=BfsTerminal(start);lastRolloutLethal=stopped.Lethal>0;lastRolloutPath="[budget stop]";
-                    return stopped;
-                }
-                var root=BfsGet(start,0,seen,nodes);
-                BfsGuide(root,depth);
-                BfsSearch(nodes,seen,depth,owner?RouteNodeLimit:768,owner?RouteExpandMs:250);
-                lastRolloutLethal=root.Goal.Lethal>0;
-                lastRolloutPath=start.Path+" -> "+ProofPath(root,FirstObjective(root.Goal))+" [BFS nodes="+nodes.Count+
-                    " depth="+lastBfsDepth+"/"+depth+" limited="+lastBfsLimited+"]";
-                return root.Goal;
-            }
-            finally{LeaveSearch(owner);}
         }
         // Search attack ordering and target assignments on public combat state.
         // No speculative battle-trigger resolutions or concealed stats.
@@ -3356,14 +2931,6 @@ namespace WindBot.Game.AI.Decks
         }
         // Retain only compact winning witnesses; replay against fresh state
         // and every newly modeled response before using a previous plan.
-        private sealed class WinWitness
-        {
-            public string Action;
-            public RouteObjective Goal;
-            public List<WinWitness> Children=new List<WinWitness>();
-        }
-        private List<WinWitness> retainedWin=new List<WinWitness>();
-        private int retainedWinTurn;
         private string WitnessActionKey(RouteChoice a)
         {
             Func<int,string> body=id=>id>=0?id.ToString():(-id-1<routeEnemies.Count?
@@ -3377,212 +2944,353 @@ namespace WindBot.Game.AI.Decks
                 ":"+string.Join(",",(a.DropletCosts??new RouteCost[0]).Select(x=>body(x.Id)+"@"+x.Source).OrderBy(x=>x))+
                 ":"+string.Join(",",(a.DropletTargets??new int[0]).Select(target).OrderBy(x=>x));
         }
-        private WinWitness CaptureWinWitness(BfsNode node,RouteObjective goal,ref int remaining)
+        // Rebuild V1: goal-directed portfolio search with persistent, replayable plans.
+        // The simulator remains a projection; native offers and actual selections are authoritative.
+        private enum Strategy { Lethal, BreakBoard, Control, Recovery, Survival }
+        private sealed class PlanNode
         {
-            if(node==null||remaining<=0||!HasObjective(node.Goal,goal))return null;
-            int slot=Array.IndexOf(ObjectiveOrder,goal);
-            if(slot<0||node.Witness[slot]==null||node.Witness[slot].Choice==null)return null;
-            remaining--;
-            var edge=node.Witness[slot];var w=new WinWitness{Action=WitnessActionKey(edge.Choice),Goal=goal};
-            foreach(var state in new[]{edge.Success}.Concat(edge.Failures))
-            {
-                var next=CaptureWinWitness(state,goal,ref remaining);
-                if(next!=null)w.Children.Add(next);
-            }
-            return w;
+            public RouteState State;
+            public PlanNode Parent;
+            public RouteChoice Move;
+            public int Depth, Guide;
+            public double Rank, Value;
+            public RouteGoal Goal;
         }
-        private void RememberWin(RouteChoice chosen)
+        private sealed class TurnPlan
         {
-            if(chosen.RetainedWitness)
-            {
-                var key=WitnessActionKey(chosen);
-                retainedWin=retainedWin.Where(w=>w.Action==key).SelectMany(w=>w.Children).ToList();
-                return;
-            }
-            retainedWin.Clear();
-            if(chosen.SelectedObjective!=RouteObjective.Win&&chosen.SelectedObjective!=RouteObjective.ContestedWin)return;
-            if(chosen.WitnessOutcomes==null)return;
-            int remaining=96;
-            foreach(var node in chosen.WitnessOutcomes)
-            {
-                var w=CaptureWinWitness(node,chosen.SelectedObjective,ref remaining);
-                if(w!=null)retainedWin.Add(w);
-            }
-            retainedWinTurn=Duel.Turn;
-            Audit("goal witness saved goal="+chosen.SelectedObjective+" next="+retainedWin.Count);
+            public Strategy Strategy;
+            public int Turn, Phase;
+            public List<string> Steps=new List<string>();
+            public RouteGoal Goal;
+            public double Value, Fallback;
+            public string ExpectedRoot;
         }
-        private bool ReproveWinState(RouteState state,RouteObjective goal,List<WinWitness> options,ref int work)
+        private TurnPlan activePlan;
+        private readonly Dictionary<RouteChoice,TurnPlan> plannedRoots=new Dictionary<RouteChoice,TurnPlan>();
+        private string lastRolloutPath="";
+        private bool lastRolloutLethal;
+        private Strategy SelectStrategy(RouteState n)
         {
-            if(work--<=0||SearchExpired(RouteExpandMs))return false;
-            if(HasObjective(JointTerminalGoals(BfsTerminal(state)),goal))return true;
-            if(options.Count==0)return false;
-            foreach(var edge in RouteEdges(state))
+            var f=Forecast(n);
+            if(Main1&&Duel.Turn>1&&n.LP>0)return Strategy.Lethal;
+            if(!f.CanSurviveVisible)return Strategy.Survival;
+            if(routeEnemies.Where((e,i)=>RouteActive(n,i)).Any(e=>e.Counter||e.MonsterCounter||e.SearchLock||e.GroupSummonLock||e.RedirectAll||e.RedirectMonster))
+                return Strategy.BreakBoard;
+            if(f.Recovery==0&&!HasIndependentStarter(n)&&!n.Bodies.Any(RouteSkyBody))return Strategy.Recovery;
+            return Strategy.Control;
+        }
+        // Goal flags describe a single terminal state, not an intersection across branches.
+        private RouteGoal TerminalGoal(RouteState n,bool project)
+        {
+            var g=RouteValue(n);
+            if(!Main1||Duel.Turn<=1||n.Bodies.Count==0||n.PendingEnemyTrigger!=0)return g;
+            bool leave=routeEnemies.Where((e,i)=>RouteLive(n,i)&&e.Monster&&e.LeaveTrigger).Any();
+            int damage=leave?n.Bodies.Count(id=>id==CardId.Hayate&&!n.DisabledBodies.Contains(id)&&!n.DefenseBodies.Contains(id)&&!n.FaceDownBodies.Contains(id))*1500:StaticBattleDamage(n);
+            int direct=damage;
+            if(project&&!leave&&damage<n.LP&&RouteCanProjectBattle(n)&&!SearchExpired(RouteExpandMs)&&
+                (searchBudget==null||searchBudget.FinishWork<FinishWorkLimit))
+                damage=Math.Max(damage,ProjectedBattleDamage(n));
+            if(damage>=n.LP)
             {
-                if(work<=0||SearchExpired(RouteExpandMs))return false;
-                foreach(var w in options.Where(x=>x.Goal==goal&&x.Action==WitnessActionKey(edge)))
-                {
-                    AddPublicRemovalOutcomes(state,edge);
-                    if(ReproveWinEdge(edge,w,ref work))return true;
-                    break;
-                }
+                g.Objectives|=RouteObjective.ContestedWin;
+                if(direct>=n.LP&&!leave&&CounterReserve(n)==0&&!routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect||e.Card.IsFacedown()||e.ReturningRule||e.QuickReplacement||e.QuickRemoval||e.QuickFusion))
+                    g.Objectives|=RouteObjective.Win;
             }
+            return GoalProof(g.Objectives);
+        }
+        private double TerminalValue(RouteState n,RouteGoal goal,Strategy strategy)
+        {
+            if(HasObjective(goal,RouteObjective.Win))return 100000;
+            if(HasObjective(goal,RouteObjective.ContestedWin))return 70000;
+            var f=Forecast(n);
+            int ownLinks=n.Bodies.Count(id=>id>0&&RouteLinks.Contains(id)&&!n.DisabledBodies.Contains(id));
+            int activeCounters=0,removed=0;
+            for(int i=0;i<routeEnemies.Count;i++)
+            {
+                var e=routeEnemies[i];
+                if(RouteActive(n,i)&&(e.Counter||e.MonsterCounter)&&((n.Counters|n.MonsterCounters)&(1<<i))!=0)activeCounters++;
+                if(RoutePermanentlyGone(n,i)&&(e.Monster||e.Counter||e.SearchLock||e.GroupSummonLock))removed++;
+            }
+            // Control is live answers and follow-up, not raw monster count.
+            double v=(f.CanSurviveVisible?500:-850)-f.UnansweredKnown*85+
+                f.Interruptions*110+f.Recovery*100+f.RecoveryWithoutBoard*45+
+                RouteControlSetup(n)*95+RouteKeyReserve(n)*13+
+                (n.H.Values.Sum()+n.B.Values.Sum())*12+n.E.Values.Sum()*9+
+                (n.Normal?12:0)+Math.Min(n.DrawCredit,2)*30+
+                Math.Min(n.Spells,3)*12-activeCounters*95+removed*65-
+                f.EndPhasePressure/80.0-n.EnemyDraws*90;
+            if(strategy==Strategy.BreakBoard||strategy==Strategy.Lethal)v+=removed*50-activeCounters*50;
+            if(strategy==Strategy.Survival&&!f.CanSurviveVisible)v-=700;
+            if(strategy==Strategy.Recovery)v+=f.Recovery*60;
+            if(!RouteOpen(n))v-=75;
+            if(n.SpentProtectedFuel)v-=240;
+            if(n.PendingEnemyTrigger!=0)v-=450;
+            if(RouteHasUnspentBorrowedBody(n))v-=220;
+            if(ownLinks>0&&f.Recovery==0&&f.Interruptions==0)v-=100;
+            if(n.PendingRayeRevive||n.PendingRozeHand||n.PendingRozeGrave)v-=25;
+            return v;
+        }
+        private double SearchPotential(RouteState n,Strategy s)
+        {
+            double v=0;
+            if(n.Bodies.Any(id=>id==CardId.Raye||id==CardId.Roze||id==CardId.Token))v+=85;
+            if(RouteOpen(n)&&RouteHas(n,CardId.Engage)&&n.CanSearch)v+=100;
+            if(RouteReady(n,CardId.Zero)&&n.Bodies.Count>0)v+=55;
+            if(RouteReady(n,CardId.Kagari)&&N(n.G,CardId.Engage)>0)v+=70;
+            if(s==Strategy.Lethal&&Main1)v+=Math.Min(n.LP,StaticBattleDamage(n))/20.0;
+            return v;
+        }
+        private PlanNode MakePlanNode(RouteState state,PlanNode parent,RouteChoice action,Strategy strategy,int guide,bool project)
+        {
+            var g=TerminalGoal(state,project);
+            var node=new PlanNode{State=state,Parent=parent,Move=action,Depth=parent==null?0:parent.Depth+1,Guide=guide,Goal=g};
+            node.Value=TerminalValue(state,g,strategy)-node.Depth*4;
+            node.Rank=node.Value+SearchPotential(state,strategy)+guide*35;
+            return node;
+        }
+        private static List<PlanNode> PlanPath(PlanNode n)
+        {
+            var p=new List<PlanNode>();
+            for(;n!=null&&n.Move!=null;n=n.Parent)p.Add(n);
+            p.Reverse();return p;
+        }
+        // Reference routes are preference hints only; every step uses the same action model.
+        private int GuideAdvance(PlanNode node,RouteChoice a)
+        {
+            int stage=node.Guide;
+            if(Duel.Turn==1&&stage<GuideOpeningLength&&GuideOpeningEdge(a,stage))return stage+1;
+            return stage;
+        }
+        private string DiversityKey(PlanNode n)
+        {
+            var path=PlanPath(n);
+            return (path.Count==0?"stop":path[0].Move.Type+":"+path[0].Move.Id+":"+path[0].Move.Search)+
+                "|"+string.Join(",",n.State.Bodies.OrderBy(x=>x))+"|"+n.State.Mask;
+        }
+        private List<PlanNode> DiverseFrontier(IEnumerable<PlanNode> candidates,int width,bool guided)
+        {
+            var sorted=candidates.OrderByDescending(n=>guided?n.Rank:n.Value+SearchPotential(n.State,Strategy.Lethal)*0.5).ToList();
+            var result=new List<PlanNode>();var used=new HashSet<PlanNode>();var counts=new Dictionary<string,int>();
+            foreach(var n in sorted)
+            {
+                string key=DiversityKey(n);int count;counts.TryGetValue(key,out count);
+                if(count>=3)continue;
+                result.Add(n);used.Add(n);counts[key]=count+1;
+                if(result.Count>=Math.Max(1,width/2))break;
+            }
+            foreach(var n in sorted)
+            {
+                if(result.Count>=width)break;
+                if(used.Add(n))result.Add(n);
+            }
+            return result;
+        }
+        private bool PlannerExpired(long deadline)
+        {
+            if(searchBudget.Clock.ElapsedMilliseconds>=deadline||searchBudget.Nodes>=RouteNodeLimit||searchBudget.Edges>=RouteEdgeLimit)
+            {searchBudget.Limited=true;return true;}
             return false;
         }
-        private bool ReproveWinEdge(RouteChoice edge,WinWitness witness,ref int work)
+        private Dictionary<RouteChoice,PlanNode> SearchPortfolio(RouteState start,List<RouteChoice> roots,Strategy strategy,int depth,int width,long deadline,bool guided)
         {
-            foreach(var state in new[]{edge.Success}.Concat(edge.Failures()))
-                if(!ReproveWinState(state,witness.Goal,witness.Children,ref work))return false;
-            return true;
-        }
-        private static int WitnessLength(WinWitness w)
-        {return 1+(w.Children.Count==0?0:w.Children.Max(WitnessLength));}
-        private void RestoreWinWitness(RouteState current,List<RouteChoice> roots)
-        {
-            if(retainedWinTurn!=Duel.Turn||!Main1||retainedWin.Count==0){retainedWin.Clear();return;}
-            int work=192;
-            foreach(var root in roots)
+            var origin=MakePlanNode(start,null,null,strategy,0,false);
+            var best=new Dictionary<RouteChoice,PlanNode>();
+            var frontier=new List<PlanNode>();
+            // Evaluate every native root before expanding any one branch.
+            foreach(var a in roots)
             {
-                if(work<=0||SearchExpired(RouteExpandMs))break;
-                foreach(var w in retainedWin.Where(x=>x.Action==WitnessActionKey(root)).OrderBy(x=>x.Goal==RouteObjective.Win?0:1))
-                {
-                    if(!ReproveWinEdge(root,w,ref work))continue;
-                    root.RetainedWitness=true;
-                    root.SelectedObjective=w.Goal;
-                    root.Outcome=GoalProof(w.Goal);
-                    root.ProofActions=WitnessLength(w);
-                    root.BestPath=RouteLabel(root)+" -> [revalidated previous goal witness]";
-                    Audit("goal witness revalidated "+w.Goal+" "+RouteLabel(root));
-                    break;
-                }
+                if(a.Success==null)continue;
+                var child=MakePlanNode(a.Success,origin,a,strategy,GuideAdvance(origin,a),false);
+                best[a]=child;frontier.Add(child);
             }
+            var seen=new Dictionary<string,double>();
+            frontier=DiverseFrontier(frontier,width,guided);
+            for(int layer=1;layer<depth&&frontier.Count>0&&!PlannerExpired(deadline);layer++)
+            {
+                SearchProgress(layer);
+                var next=new List<PlanNode>();
+                foreach(var parent in frontier)
+                {
+                    if(PlannerExpired(deadline))break;
+                    searchBudget.Nodes++;
+                    foreach(var a in RouteEdges(parent.State))
+                    {
+                        if(PlannerExpired(deadline))break;
+                        if(a.Success==null)continue;
+                        searchBudget.Edges++;
+                        string key=RouteKey(a.Success);
+                        if(key==RouteKey(parent.State))continue;
+                        var n=MakePlanNode(a.Success,parent,a,strategy,GuideAdvance(parent,a),false);
+                        var root=PlanPath(n)[0].Move;
+                        // Keep competing initial actions distinct to preserve real alternatives.
+                        key=roots.IndexOf(root)+"|"+key;
+                        double old;
+                        if(seen.TryGetValue(key,out old)&&old>=n.Rank)continue;
+                        seen[key]=n.Rank;
+                        if(n.Value>best[root].Value)best[root]=n;
+                        next.Add(n);
+                    }
+                }
+                frontier=DiverseFrontier(next,width,guided);
+            }
+            // Expensive battle projection only for a bounded number of promising terminal states.
+            if(Main1&&Duel.Turn>1)
+                foreach(var n in best.Values.OrderByDescending(x=>x.Rank).Take(12))
+                {
+                    if(PlannerExpired(deadline))break;
+                    n.Goal=TerminalGoal(n.State,true);
+                    n.Value=TerminalValue(n.State,n.Goal,strategy)-n.Depth*4;
+                }
+            return best;
+        }
+        private PlanNode BestContinuation(RouteState state,Strategy strategy,int depth,int width,long deadline)
+        {
+            var stop=MakePlanNode(state,null,null,strategy,0,false);
+            if(depth<=0||PlannerExpired(deadline))return stop;
+            var roots=RouteEdges(state).Take(256).ToList();
+            var candidates=SearchPortfolio(state,roots,strategy,depth,width,deadline,true);
+            return candidates.Values.Where(n=>n.Value>stop.Value).OrderByDescending(n=>n.Value).FirstOrDefault()??stop;
+        }
+        private TurnPlan BuildTurnPlan(PlanNode terminal,Strategy strategy,double fallback,RouteState root)
+        {
+            return new TurnPlan{Turn=Duel.Turn,Phase=(int)Duel.Phase,Strategy=strategy,Goal=terminal.Goal,Value=terminal.Value,
+                Fallback=fallback,ExpectedRoot=RouteKey(root),Steps=PlanPath(terminal).Select(n=>WitnessActionKey(n.Move)).ToList()};
+        }
+        // Test the first meaningful adverse branch separately instead of requiring the same goal.
+        private double AssessResilience(PlanNode terminal,Strategy strategy,long deadline)
+        {
+            foreach(var step in PlanPath(terminal))
+            {
+                if(PlannerExpired(deadline))break;
+                var a=step.Move;
+                AddPublicRemovalOutcomes(step.Parent.State,a);
+                var failures=a.Failures().GroupBy(RouteKey).Select(g=>g.First()).ToList();
+                if(failures.Count==0)continue;
+                double worst=double.MaxValue;
+                foreach(var failure in failures)
+                {
+                    var fallback=BestContinuation(failure,strategy,8,16,deadline);
+                    worst=Math.Min(worst,fallback.Value);
+                }
+                return worst;
+            }
+            return terminal.Value;
+        }
+        private PlanNode ReplaySuffix(RouteState root,List<RouteChoice> roots,TurnPlan plan,Strategy strategy,long deadline)
+        {
+            var current=MakePlanNode(root,null,null,strategy,0,false);
+            for(int i=0;i<plan.Steps.Count;i++)
+            {
+                if(PlannerExpired(deadline))return null;
+                var options=i==0?(IEnumerable<RouteChoice>)roots:RouteEdges(current.State);
+                var a=options.FirstOrDefault(x=>WitnessActionKey(x)==plan.Steps[i]);
+                if(a==null||a.Success==null)return null;
+                current=MakePlanNode(a.Success,current,a,strategy,GuideAdvance(current,a),false);
+            }
+            current.Goal=TerminalGoal(current.State,true);
+            current.Value=TerminalValue(current.State,current.Goal,strategy)-current.Depth*4;
+            return current;
+        }
+        private void ClearActivePlan(){activePlan=null;plannedRoots.Clear();}
+        private void RememberPlan(RouteChoice choice)
+        {
+            TurnPlan p;
+            if(!plannedRoots.TryGetValue(choice,out p)){ClearActivePlan();return;}
+            var path=p.Steps;
+            activePlan=new TurnPlan{Turn=p.Turn,Phase=p.Phase,Strategy=p.Strategy,Goal=p.Goal,Value=p.Value,Fallback=p.Fallback,
+                ExpectedRoot=RouteKey(choice.Success),Steps=path.Skip(1).ToList()};
+            Audit("full-plan accepted step="+WitnessActionKey(choice)+" remaining="+activePlan.Steps.Count);
+        }
+        private void SetPlanMetadata(RouteChoice a,PlanNode n,TurnPlan p,RouteGoal baseline)
+        {
+            a.Outcome=a.SuccessOutcome=n.Goal;
+            a.FailureOutcome=GoalProof(RouteObjective.None);
+            a.SelectedObjective=FirstObjective(n.Goal);
+            a.ProofActions=n.Depth;
+            a.ProofDraws=n.State.EnemyDraws;
+            a.ResourceCost=EndboardResources(n.State);
+            a.AttemptReason="full-plan "+p.Strategy;
+            a.BestPath=string.Join(" -> ",PlanPath(n).Select(x=>RouteLabel(x.Move)));
+            a.FailurePath="fallback value="+p.Fallback.ToString("F1");
+            plannedRoots[a]=p;
         }
         private List<RouteChoice> MainRoutes()
         {
             if(!IsIdlePrompt)return new List<RouteChoice>();
-            if(routeCache!=null && ReferenceEquals(routePrompt,Duel.MainPhase))return routeCache;
+            if(routeCache!=null&&ReferenceEquals(routePrompt,Duel.MainPhase))return routeCache;
             bool owner=EnterSearch();
             try
             {
                 routePrompt=Duel.MainPhase;routeCache=new List<RouteChoice>();routeHoldOutcome=null;
-                routeInitialState=null;var n=RouteSnapshot();if(n==null){AuditRootCoverage(routeCache);return routeCache;}
-                // A forecast of a later battle is not an achieved hold state.
-                var baseline=RouteValue(n);
-                routeHoldOutcome=baseline;searchHold=baseline;
-                Audit("advisory hold proof="+baseline.ToString("F1")+" "+ForecastText(n));
-                var roots=RouteEdges(n).Concat(RootOnlyEdges(n)).Where(RootOffered).ToList();AuditRootCoverage(roots);
-                var nodes=new List<BfsNode>();
-                var seen=new Dictionary<string,BfsNode>();
-                var rootNodes=new List<KeyValuePair<RouteChoice,List<BfsNode>>>();
-                foreach(var action in roots)
+                plannedRoots.Clear();routeInitialState=null;
+                var root=RouteSnapshot();
+                if(root==null){ClearActivePlan();AuditRootCoverage(routeCache);return routeCache;}
+                var strategy=SelectStrategy(root);
+                routeHoldOutcome=TerminalGoal(root,false);
+                double hold=TerminalValue(root,routeHoldOutcome,strategy);
+                var roots=RouteEdges(root).Concat(RootOnlyEdges(root)).Where(RootOffered)
+                    .GroupBy(WitnessActionKey).Select(g=>g.First()).ToList();
+                AuditRootCoverage(roots);
+                long end=Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+RouteExpandMs);
+                if(activePlan!=null&&activePlan.Turn==Duel.Turn&&activePlan.Phase==(int)Duel.Phase&&activePlan.Steps.Count>0)
                 {
-                    AddPublicRemovalOutcomes(n,action);
-                    var outcomes=new List<BfsNode>();
-                    // Root offers are small but must always be examined, even
-                    // if expansion has exhausted the time allowance.
-                    foreach(var state in new[]{action.Success}.Concat(action.Failures()))
+                    bool sync=activePlan.ExpectedRoot==RouteKey(root);
+                    var replay=ReplaySuffix(root,roots,activePlan,strategy,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+450));
+                    if(replay!=null&&replay.Value>hold&&
+                        (!HasObjective(activePlan.Goal,RouteObjective.Win|RouteObjective.ContestedWin)||HasObjective(replay.Goal,RouteObjective.Win|RouteObjective.ContestedWin)))
                     {
-                        string key="0|"+RouteKey(state);
-                        BfsNode node;
-                        if(!seen.TryGetValue(key,out node))
-                        {
-                            if(searchBudget.Nodes<RouteNodeLimit)node=BfsGet(state,0,seen,nodes);
-                            else
-                            {
-                                searchBudget.Limited=true;
-                                node=NewProofNode(state,0);
-                            }
-                        }
-                        outcomes.Add(node);
+                        var p=BuildTurnPlan(replay,strategy,activePlan.Fallback,root);
+                        var action=PlanPath(replay)[0].Move;
+                        SetPlanMetadata(action,replay,p,routeHoldOutcome);
+                        routeCache.Add(action);
+                        Audit("full-plan "+(sync?"sync":"repair")+" remaining="+p.Steps.Count+" goal="+p.Goal.ToString(""));
+                        return routeCache;
                     }
-                    rootNodes.Add(new KeyValuePair<RouteChoice,List<BfsNode>>(action,outcomes));
+                    Audit("full-plan repair rejected; fresh search");
                 }
-                RestoreWinWitness(n,roots);
-                Audit("BFS shared roots="+roots.Count+" outcomeStates="+nodes.Count);
-                foreach(var node in nodes)
+                activePlan=null;
+                if(roots.Count==0)return routeCache;
+                var primary=SearchPortfolio(root,roots,strategy,RouteDepth,64,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+1700),true);
+                if(!PlannerExpired(end))
                 {
-                    if(SearchExpired(RouteExpandMs))break;
-                    BfsGuide(node,RouteDepth-1);
+                    var alternative=SearchPortfolio(root,roots,strategy,RouteDepth,40,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+850),false);
+                    foreach(var x in alternative)if(!primary.ContainsKey(x.Key)||x.Value.Value>primary[x.Key].Value)primary[x.Key]=x.Value;
                 }
-                BfsSearch(nodes,seen,RouteDepth-1,RouteNodeLimit,RouteExpandMs);
-                foreach(var entry in rootNodes)
+                var ranked=new List<KeyValuePair<RouteChoice,double>>();
+                int contender=0;
+                foreach(var entry in primary.OrderByDescending(x=>x.Value.Value))
                 {
-                    var action=entry.Key;var outcomes=entry.Value;var success=outcomes[0];
-                    action.SuccessOutcome=success.Goal;
-                    var common=success.Goal;
-                    foreach(var failure in outcomes.Skip(1))common=CommonGoals(common,failure.Goal);
-                    action.FailureOutcome=outcomes.Count==1?success.Goal:
-                        outcomes.Skip(1).Select(x=>x.Goal).Aggregate(CommonGoals);
-                    action.Outcome=common;
-                    var fresh=NewObjective(common,baseline);
-                    if(action.RetainedWitness&&fresh!=RouteObjective.Win)
-                    {
-                        action.Outcome=GoalProof(action.SelectedObjective);
-                        action.SuccessOutcome=action.Outcome;action.FailureOutcome=action.Outcome;
-                        action.FailurePath="revalidated all newly modeled outcomes";
-                        continue;
-                    }
-                    action.RetainedWitness=false;
-                    action.SelectedObjective=fresh;
-                    action.WitnessOutcomes=fresh==RouteObjective.Win||fresh==RouteObjective.ContestedWin?outcomes:null;
-                    var chosen=action.SelectedObjective==RouteObjective.None?FirstObjective(common):action.SelectedObjective;
-                    int slot=Array.IndexOf(ObjectiveOrder,chosen);
-                    action.ProofActions=slot<0?int.MaxValue:1+outcomes.Max(x=>x.Distance[slot]);
-                    action.ProofDraws=slot<0?int.MaxValue:outcomes.Max(x=>x.Draws[slot]);
-                    action.BestPath=RouteLabel(action)+" -> "+ProofPath(success,chosen);
-                    action.FailurePath=outcomes.Count==1?"no modeled interruption (unknown responses possible)":
-                        ProofPath(outcomes.Skip(1).First(),chosen);
-                    action.ResourceCost=slot<0?null:WorstResources(outcomes.Select(x=>x.Costs[slot]));
-                    action.GuideContinuation=slot>=0&&(success.GuideGoals&chosen)!=0&&success.Witness[slot]==null;
-                    if(action.SelectedObjective==RouteObjective.None)action.AttemptReason=ProgressAttempt(n,action);
+                    var n=entry.Value;
+                    if(n.Value<=hold+1)continue;
+                    double fallback=contender++<3?AssessResilience(n,strategy,end):hold;
+                    var p=BuildTurnPlan(n,strategy,fallback,root);
+                    SetPlanMetadata(entry.Key,n,p,routeHoldOutcome);
+                    // Preserve OTK potential without pretending it is guaranteed in every response.
+                    double penalty=Math.Min(900,Math.Max(0,hold-fallback)*0.5);
+                    ranked.Add(new KeyValuePair<RouteChoice,double>(entry.Key,n.Value-penalty));
                 }
-                Audit("BFS depth limit="+RouteDepth+" roots="+roots.Count+" shared graph nodes="+nodes.Count+
-                    " edges="+searchBudget.Edges+" reached="+(lastBfsDepth+1)+" limited="+searchBudget.Limited);
-                routeCache=new List<RouteChoice>();
-                foreach(var objective in ObjectiveOrder.Where(o=>o!=RouteObjective.Survive))
-                {
-                    var candidates=roots.Where(x=>x.SelectedObjective==objective);
-                    if(objective==RouteObjective.Win||objective==RouteObjective.ContestedWin)
-                        routeCache.AddRange(candidates.OrderBy(x=>x.ProofActions));
-                    else
-                        routeCache.AddRange(candidates.OrderBy(x=>x.ResourceCost==null?int.MaxValue:x.ResourceCost.Draws)
-                            .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.KeyReserve)
-                            .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.KnownCards)
-                            .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.Extra)
-                            .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.Normal)
-                            .ThenBy(x=>x.ResourceCost==null?int.MaxValue:x.ResourceCost.InertSets)
-                            .ThenBy(x=>x.ResourceCost==null?int.MaxValue:x.ResourceCost.Summons)
-                            .ThenBy(x=>x.ProofActions).ThenBy(x=>x.Type==ExecutorType.SpellSet?1:0));
-                }
-                // A limited survival scenario must not block trying to build an
-                // engine or contest a lethal board. Defensive body is last.
-                routeCache.AddRange(roots.Where(x=>x.AttemptReason!=null&&x.Type!=ExecutorType.MonsterSet)
-                    .OrderByDescending(x=>x.AttemptReason=="known engine access"||x.AttemptReason.StartsWith("develop"))
-                    .ThenByDescending(x=>x.AttemptReason.StartsWith("draw")&&x.Cost==CardId.Vision));
-                routeCache.AddRange(roots.Where(x=>x.SelectedObjective==RouteObjective.Survive));
-                routeCache.AddRange(roots.Where(x=>x.AttemptReason!=null&&x.Type==ExecutorType.MonsterSet));
-                routeCache.AddRange(roots.Where(x=>x.SelectedObjective==RouteObjective.None&&x.AttemptReason==null));
-                // A search while the normal starter is still in hand can
-                // preserve Engage for its enhanced effect and avoid spending
-                // the normal summon before a legal independent search.
-                // Never override a witnessed lethal, board break or survival goal.
-                if(!routeCache.Any(a=>a.SelectedObjective==RouteObjective.Win||
-                    a.SelectedObjective==RouteObjective.ContestedWin||a.SelectedObjective==RouteObjective.ClearBoard||
-                    a.SelectedObjective==RouteObjective.ClearThreat||a.SelectedObjective==RouteObjective.Stabilize))
-                {
-                    var early=routeCache.FirstOrDefault(a=>UsefulEarlyWarriorSearch(n,a));
-                    if(early!=null&&HasObjective(routeHoldOutcome,RouteObjective.Survive)&&
-                        !HasObjective(routeHoldOutcome,RouteObjective.PreparedControl))
-                    {
-                        if(early.SelectedObjective==RouteObjective.None)early.AttemptReason="prepare known warrior access before normal";
-                        routeCache.Remove(early);routeCache.Insert(0,early);
-                    }
-                }
-                routeCache=routeCache.Take(RouteDispatchLimit).ToList();
+                routeCache=ranked.OrderByDescending(x=>x.Value).Select(x=>x.Key).Take(RouteDispatchLimit).ToList();
+                Audit("full-plan strategy="+strategy+" roots="+roots.Count+" candidates="+routeCache.Count+" hold="+hold.ToString("F1"));
                 return routeCache;
             }
-            finally{searchHold=null;LeaveSearch(owner);}
+            finally{LeaveSearch(owner);}
         }
-        private void InvalidateRoute() { routeCache=null; routePrompt=null;routeHoldOutcome=null; }
+        private RouteGoal RouteRollout(RouteState start,int depth)
+        {
+            bool owner=EnterSearch();
+            try
+            {
+                var strategy=SelectStrategy(start);
+                var n=BestContinuation(start,strategy,Math.Min(depth,18),24,
+                    Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+(owner?1200:220)));
+                lastRolloutLethal=HasObjective(n.Goal,RouteObjective.Win|RouteObjective.ContestedWin);
+                lastRolloutPath=string.Join(" -> ",PlanPath(n).Select(x=>RouteLabel(x.Move)));
+                return n.Goal;
+            }
+            finally{LeaveSearch(owner);}
+        }
+        private void InvalidateRoute(){routeCache=null;routePrompt=null;routeHoldOutcome=null;}
+
         private bool visionUsed, desiresUsed, routeCrownUsed, routeDropletUsed;
         private readonly HashSet<ClientCard> monsterCounterUsed=new HashSet<ClientCard>();
         private bool magiaSpellUsed, magiaMonsterUsed;
@@ -3664,7 +3372,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
-            retainedWin.Clear();retainedWinTurn=0;
+            ClearActivePlan();
             foreach(var c in resolvedGrants.Keys.Where(c=>resolvedGrants[c].ThroughTurn<Duel.Turn||!c.IsFaceup()||c.Location!=CardLocation.MonsterZone).ToList())resolvedGrants.Remove(c);
             ResetReaction();
             zekeBoostUsed=azaleaBattleSpent=kagariRecoveryResolved=typhonSummonLocked=typhonBounceUsed=typhonPendingExtra=false;plannedTyphonTarget=null;plannedZekeFuel=null;enemyMainEffect=talentUsed=camelliaMillUsed=ecclesiaUsed=lemnisgateUsed=false;
@@ -5047,7 +4755,7 @@ namespace WindBot.Game.AI.Decks
                             }
                     if(!ProvesEarlierGoal(best,hold))return false;
                     plannedRozeDecision=grave;plannedRozeNegate=target;
-                    Audit("Roze legal trigger: BFS chooses "+(grave?"revive":"hand summon")+" target="+AuditCard(target));return true;
+                    Audit("Roze legal trigger: portfolio chooses "+(grave?"revive":"hand summon")+" target="+AuditCard(target));return true;
                 }
             }
             if (Card.Location == CardLocation.Grave)
@@ -6681,7 +6389,7 @@ namespace WindBot.Game.AI.Decks
                             if(ProvesEarlierGoal(proof,best)){best=proof;chosen=route.Id;}
                         }
                         if(chosen==0)return false;
-                        lemnisgateGraveLink=chosen;Audit("Lemnisgate GY legal trigger: BFS chooses "+chosen);return true;
+                        lemnisgateGraveLink=chosen;Audit("Lemnisgate GY legal trigger: portfolio chooses "+chosen);return true;
                     }
                 }
                 if (Own || !Ready(CardId.Zeke) || Bot.GetMonsterCount() < 2 ||
@@ -6901,7 +6609,7 @@ namespace WindBot.Game.AI.Decks
             {
                 var target=plannedSplitSelf!=0?cards.FirstOrDefault(c=>c.Controller==0&&c.Id==plannedSplitSelf):plannedSplitTarget;
                 if(target!=null&&cards.Contains(target)&&(target.Controller==0||ZeroDestroyTarget(target)))return Pick(cards,new[]{target},min,max);
-                InvalidateRoute();Audit("PLAN_MISMATCH Zero destruction target no longer compatible; replanning required");
+                InvalidateRoute();ClearActivePlan();Audit("PLAN_MISMATCH Zero destruction target no longer compatible; replanning required");
                 if(cancelable||min==0)return new List<ClientCard>();
             }
             if (id == CardId.Zero && hint == HintMsg.Destroy && plannedClearRoze)
@@ -6929,7 +6637,7 @@ namespace WindBot.Game.AI.Decks
                 ClientCard z = cards.FirstOrDefault(c => c.IsCode(CardId.Roze) && c.Location == zSource);
                 if(plannedSplitSources>=0&&((r==null&&cards.Any(c=>c.IsCode(CardId.Raye)))||
                     (z==null&&cards.Any(c=>c.IsCode(CardId.Roze)))))
-                {Audit("PLAN_MISMATCH Zero split source");InvalidateRoute();retainedWin.Clear();}
+                {Audit("PLAN_MISMATCH Zero split source");InvalidateRoute();ClearActivePlan();}
                 r=r??cards.FirstOrDefault(c=>c.IsCode(CardId.Raye));z=z??cards.FirstOrDefault(c=>c.IsCode(CardId.Roze));
                 if (r != null) pair.Add(r);
                 if (z != null) pair.Add(z);
@@ -6941,7 +6649,7 @@ namespace WindBot.Game.AI.Decks
                 var chosen=cards.FirstOrDefault(c=>c.Id==intent.Search &&
                     (intent.FromGrave?c.Location==CardLocation.Grave:c.Location==CardLocation.Deck));
                 if(chosen!=null){Audit("planner selection applied card="+chosen.Id);return Pick(cards,new[]{chosen},min,max);}
-                Audit("planner selection unavailable; replan after resolution");
+                ClearActivePlan();Audit("planner selection unavailable; replan after resolution");
             }
             if ((id == CardId.Engage || id == CardId.Zero || id == CardId.Kagari || id == CardId.Shizuku) && hint == HintMsg.AddToHand)
             {
@@ -6992,7 +6700,7 @@ namespace WindBot.Game.AI.Decks
                         var costs=plannedDropletCosts;plannedDropletCosts=null;
                         if(costs.Count>=min&&costs.Count<=max&&costs.All(cards.Contains))
                         {dropletCount=costs.Count;return Pick(cards,costs,min,max,costs.Count);}
-                        Audit("PLAN_MISMATCH Droplet costs");InvalidateRoute();retainedWin.Clear();plannedDropletTargets=null;
+                        Audit("PLAN_MISMATCH Droplet costs");InvalidateRoute();ClearActivePlan();plannedDropletTargets=null;
                     }
                     if(plannedReactionCost!=null&&cards.Contains(plannedReactionCost)&&min<=1&&max>=1)
                     {
@@ -7015,7 +6723,7 @@ namespace WindBot.Game.AI.Decks
                         var targets=plannedDropletTargets;plannedDropletTargets=null;
                         if(targets.Count>=min&&targets.Count<=max&&targets.All(cards.Contains))
                             return Pick(cards,targets,min,max,targets.Count);
-                        Audit("PLAN_MISMATCH Droplet targets");InvalidateRoute();retainedWin.Clear();
+                        Audit("PLAN_MISMATCH Droplet targets");InvalidateRoute();ClearActivePlan();
                     }
                     return Pick(cards, cards.OrderByDescending(c=>CompatibleRemoval(c,RemovalMethod.Negate,false,false))
                         .ThenByDescending(c=>c==pendingDropletTarget).ThenByDescending(MustAddressThreat).ThenByDescending(Power), min, max, Math.Max(min, dropletCount));
@@ -7425,7 +7133,7 @@ namespace WindBot.Game.AI.Decks
             {
                 int zone=plannedLinkZone;plannedLinkZone=-1;
                 if((available&(1<<zone))!=0)return 1<<zone;
-                Audit("PLAN_MISMATCH Link zone");InvalidateRoute();retainedWin.Clear();
+                Audit("PLAN_MISMATCH Link zone");InvalidateRoute();ClearActivePlan();
             }
             if (player == 0 && location == CardLocation.MonsterZone && (available & 0x60) != 0 &&
                 new[] { CardId.Zero, CardId.Kagari, CardId.Hayate, CardId.Shizuku, CardId.Amatsu, CardId.Zeke, CardId.Camellia, CardId.Azalea }.Contains(cardId))
