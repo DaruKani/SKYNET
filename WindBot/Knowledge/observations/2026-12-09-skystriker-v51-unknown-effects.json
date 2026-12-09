@@ -41,7 +41,7 @@
     "9": 454,
     "10": 242
   },
-  "notes": "Counts are literal diagnostic lines, not distinct activations or misplays. IDs are from chain, KB profile or selection logs; not a claim of missing card records. Raw description 0 and 1160 are not effect indices. Expansion evidence is kept but revision work skipped; absence of a logged expansion source does not prove a standard runtime script. Executor commit inferred from V51 build context, not independently authenticated by archive.",
+  "notes": "Counts are literal diagnostic lines, not distinct activations or misplays. IDs are from chain, KB profile or selection logs; not a claim of missing card records. Raw description 0 and 1160 are not effect indices. Expansion evidence is kept but revision work skipped; absence of a logged expansion source does not prove a standard runtime script. Executor commit inferred from V51 build context, not independently authenticated by archive. Standard-source annotations do not prove the diagnostic will disappear; ambiguous descriptions still need executor resolution. 17 IDs with observed expansion path excluded from revision work.",
   "cards": [
     {
       "id": 21011044,
@@ -59,7 +59,8 @@
       "descriptions": {
         "0": 55
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c60990740.lua"
     },
     {
       "id": 7733560,
@@ -77,7 +78,8 @@
       "descriptions": {
         "0": 33
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c47222536.lua"
     },
     {
       "id": 35371948,
@@ -87,7 +89,8 @@
         "0": 16,
         "565951169": 17
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c35371948.lua"
     },
     {
       "id": 56506740,
@@ -96,7 +99,8 @@
       "descriptions": {
         "0": 29
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c56506740.lua"
     },
     {
       "id": 8852158,
@@ -124,7 +128,8 @@
         "0": 19,
         "517676290": 3
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c32354768.lua"
     },
     {
       "id": 95072744,
@@ -143,7 +148,8 @@
       "descriptions": {
         "0": 20
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c24749710.lua"
     },
     {
       "id": 74920585,
@@ -152,7 +158,8 @@
       "descriptions": {
         "0": 20
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c74920585.lua"
     },
     {
       "id": 98139712,
@@ -161,7 +168,8 @@
       "descriptions": {
         "0": 19
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c98139712.lua"
     },
     {
       "id": 88552992,
@@ -170,7 +178,8 @@
       "descriptions": {
         "1416847872": 19
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c88552992.lua"
     },
     {
       "id": 37961969,
@@ -198,7 +207,8 @@
       "descriptions": {
         "0": 17
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c25704359.lua"
     },
     {
       "id": 9126351,
@@ -207,7 +217,8 @@
       "descriptions": {
         "0": 17
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c9126351.lua"
     },
     {
       "id": 10443957,
@@ -216,7 +227,8 @@
       "descriptions": {
         "0": 17
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c10443957.lua"
     },
     {
       "id": 65518099,
@@ -225,7 +237,8 @@
       "descriptions": {
         "1160": 16
       },
-      "status": "review_pending"
+      "status": "standard_source_annotation_added_native_pending",
+      "source": "DeckWorkshop/Data/standard/scripts/c65518099.lua"
     },
     {
       "id": 31386180,
@@ -2101,5 +2114,10 @@
       },
       "status": "review_pending"
     }
-  ]
+  ],
+  "standardSourceAnnotatedUnknownCards": 13,
+  "standardSourceAnnotatedUnknownDiagnostics": 317,
+  "overlayCommit": "72752f9df4acb952c0632246a9391525eac70201",
+  "overlayProfilesAdded": 17,
+  "overlayProfilesUpdated": 2
 }
