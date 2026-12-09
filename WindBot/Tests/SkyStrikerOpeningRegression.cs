@@ -19,6 +19,7 @@ public static class SkyStrikerOpeningRegression
     static readonly BindingFlags Flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
     static readonly Type T=typeof(SkyStriker2026Executor);
     static int count;
+    static Duel fixtureDuel;
     static object Call(object bot,string method,params object[] args)
     {
         var m=T.GetMethod(method,Flags);
@@ -73,6 +74,7 @@ public static class SkyStrikerOpeningRegression
         foreach(int id in hand)
             if(!remaining.Remove(id))throw new Exception("Fixture card absent from main deck "+id);
         var duel=new Duel{Turn=1,Player=0,IsFirst=true,IsNewRule=true,IsNewRule2020=true,Phase=DuelPhase.Main1};
+        fixtureDuel=duel;
         var own=duel.Fields[0];var enemy=duel.Fields[1];
         own.Init(remaining.Count,extra.Count,0);enemy.Init(35,15,1);
         own.LifePoints=enemy.LifePoints=8000;
@@ -98,13 +100,13 @@ public static class SkyStrikerOpeningRegression
         var bot=new SkyStriker2026Executor(ai,duel);ai.Executor=bot;
         return bot;
     }
-    static void Opening(int[] hand,bool hasLinkage,string name)
+    static void Opening(int[] hand,bool hasLinkage,string name,int firstSearch=C.HornetDrones)
     {
         var bot=Fixture(hand);
         var ranked=(IList)Call(bot,"MainRoutes");
         Check(ranked.Count==1,name+": complete Game8 contract wins BEFORE beam");
         var first=ranked[0];
-        Check(Get<int>(first,"Id")==C.Engage&&Get<int>(first,"Search")==C.HornetDrones,
+        Check(Get<int>(first,"Id")==C.Engage&&Get<int>(first,"Search")==firstSearch,
             name+": Engage first, never Normal Raye or Pot of Desires");
         var plans=Get<IDictionary>(bot,"plannedRoots");
         Check(plans.Contains(first)&&Get<bool>(plans[first],"OpeningContract"),name+": persistent opening contract selected");
@@ -153,6 +155,126 @@ public static class SkyStrikerOpeningRegression
         }
         finally{Call(bot,"LeaveSearch",owner);}
     }
+    static ClientCard Faceup(int id,int zone,int player=0)
+    {
+        var c=Card(id,CardLocation.MonsterZone,zone);
+        c.Controller=player;c.Position=(int)CardPosition.FaceUpAttack;c.CanDirectAttack=true;
+        typeof(ClientCard).GetProperty("Owner",Flags).GetSetMethod(true).Invoke(c,new object[]{player});
+        return c;
+    }
+    static IEnumerable<object> Reactions(SkyStriker2026Executor bot,ClientCard card,int offset)
+    {
+        var offer=Activator.CreateInstance(T.GetNestedType("OfferedReaction",Flags),true);
+        Set(offer,"Card",card);Set(offer,"Description",(int)Call(bot,"StringId",card.Id,offset));Set(offer,"Allowed",true);
+        return ((IEnumerable)Call(bot,"ReactionCandidates",offer)).Cast<object>().ToList();
+    }
+    static void BattleStarter(bool raye)
+    {
+        string name=raye?"SS-RL-056 Raye OTK":"SS-RL-056 Linkage OTK";
+        int[] hand=raye?new[]{C.Raye,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird}:
+            new[]{C.Linkage,C.Upstart,C.AshBlossom,C.MaxxC,C.DrollLockBird};
+        var bot=Fixture(hand);fixtureDuel.Turn=2;
+        var own=fixtureDuel.Fields[0];
+        // Use actual native Main1 offers, then independently check the
+        // battle projection after the real preparation has occurred.
+        var state=(IList)Call(bot,"MainRoutes");
+        Check(state.Count>0,name+": legal starter selected");
+        var first=state[0];
+        Check(Get<int>(first,"Id")== (raye?C.Raye:C.Upstart)&&
+            Get<ExecutorType>(first,"Type")== (raye?ExecutorType.Summon:ExecutorType.SpellSet),
+            name+": no premature Main1 link or speculative draw");
+        var card=own.Hand.First(c=>c.Id==(raye?C.Raye:C.Upstart));own.Hand.Remove(card);
+        if(raye)
+        {
+            card.Location=CardLocation.MonsterZone;card.Sequence=0;
+            card.Position=(int)CardPosition.FaceUpAttack;card.CanDirectAttack=true;own.MonsterZone[0]=card;
+            Set(bot,"normalUsed",true);
+        }
+        else
+        {
+            card.Location=CardLocation.SpellZone;card.Sequence=0;
+            card.Position=(int)CardPosition.FaceDownDefence;own.SpellZone[0]=card;
+        }
+        var finish=Call(bot,"FinishSnapshot");
+        Check(finish!=null,name+": real prepared board can be modeled");
+        var plan=Call(bot,"FinishChoose",finish,13);
+        Check(Get<int>(plan,"Damage")>=(raye?8500:8000),name+": projected lethal from production battle model");
+        Check(Get<string>(plan,"Action")== (raye?"attack":"linkage"),name+": correct first battle action");
+        Check((bool)Call(bot,"EarlyBattleLethal"),name+": enter Battle before unnecessary Main1 development");
+        if(!raye)Check(Get<int>(plan,"Id")==C.Kagari,name+": first Linkage summons Kagari");
+    }
+    static void OpponentFollowup()
+    {
+        var bot=Fixture(new[]{C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird,C.PotOfDesires});
+        fixtureDuel.Turn=2;fixtureDuel.Player=1;
+        var own=fixtureDuel.Fields[0];var enemy=fixtureDuel.Fields[1];
+        // Start from the actual Game8 terminal inventory. Move all spent
+        // cards out of the corresponding deck/extra counts.
+        var zero=Faceup(C.Zero,5);own.MonsterZone[5]=zero;
+        foreach(int id in new[]{C.Zero,C.Kagari,C.Hayate})
+            own.ExtraDeck.Remove(own.ExtraDeck.First(x=>x.Id==id));
+        var lem=Card(C.Lemnisgate,CardLocation.SpellZone,0);
+        own.SpellZone[0]=lem;
+        int[] spent={C.Engage,C.Engage,C.HornetDrones,C.Linkage};
+        foreach(int id in new[]{C.Kagari,C.Hayate}.Concat(spent))
+            own.Graveyard.Add(Card(id,CardLocation.Grave,own.Graveyard.Count));
+        var remaining=new List<int>(main);
+        foreach(int id in own.Hand.Select(x=>x.Id).Concat(spent).Concat(new[]{C.Lemnisgate}))remaining.Remove(id);
+        own.SetInitialDeck(remaining.Select(id=>NamedCard.Get(id)));
+        Check((bool)Call(bot,"Game8OpponentMain"),"SS-RL-055 actual enemy Main Phase, not our Main predicate");
+        Check((bool)Call(bot,"Game8SplitFollowup"),"SS-RL-055 Zero split has real recycle follow-up");
+        Check(!Reactions(bot,zero,1).Any(),"SS-RL-055 PASS on empty opponent board, no blind split");
+        // Observe split resolution: no optimistic simulated resolution in the
+        // reaction planner. Raye and Roze actually occupy the main zones.
+        own.MonsterZone[5]=null;zero.Location=CardLocation.Grave;own.Graveyard.Add(zero);
+        var raye=Faceup(C.Raye,0);var roze=Faceup(C.Roze,1);
+        own.MonsterZone[0]=raye;own.MonsterZone[1]=roze;Set(bot,"zeroSpent",true);
+        Check(!(bool)Call(bot,"Game8AmatsuWindow"),"SS-RL-055 do not tag before Lemnisgate recycle");
+        Check(!Reactions(bot,lem,0).Any(),"SS-RL-055 hold bounce on empty opponent board");
+        // Two publicly known live disruptions, no concealed card identity.
+        enemy.MonsterZone[0]=Faceup(84815190,0,1);
+        enemy.MonsterZone[1]=Faceup(50954680,1,1);
+        var bounce=Reactions(bot,lem,0).Where(p=>Get<List<ClientCard>>(p,"Targets").Count==2).FirstOrDefault();
+        Check(bounce!=null,"SS-RL-055 two live targets -> two bounces");
+        var recycle=Get<List<ClientCard>>(bounce,"Recycle");
+        Check(recycle.Count==6&&recycle.Count(c=>c.IsMonster())==3&&recycle.Count(c=>c.IsSpell())==3,
+            "SS-RL-055 recycle exactly three monster/spell pairs");
+        Check(recycle.Where(c=>c.IsMonster()).Select(c=>c.Id).OrderBy(x=>x)
+            .SequenceEqual(new[]{C.Kagari,C.Hayate,C.Zero}.OrderBy(x=>x)),"SS-RL-055 preserve pilots, return all three Links");
+        Check(Get<int>(bounce,"StopEffect")==0,"SS-RL-055 bounce is not a fictional negate");
+        // Observe the successful recycle, then a quiet legal tag offer.
+        foreach(var c in recycle)own.Graveyard.Remove(c);
+        own.SpellZone[0]=null;lem.Location=CardLocation.Grave;own.Graveyard.Add(lem);
+        enemy.MonsterZone[0]=enemy.MonsterZone[1]=null;Set(bot,"lemnisgateUsed",true);
+        Check((bool)Call(bot,"Game8AmatsuWindow"),"SS-RL-055 Amatsu window after actual recycle");
+        Check(Reactions(bot,raye,0).Any(p=>Get<int>(p,"Next")==C.Amatsu&&Get<double>(p,"ResourceCost")<150),
+            "SS-RL-055 native Raye tag chooses Amatsu");
+        // Observe tag resolution; do not consume Lemnisgate at this event.
+        own.MonsterZone[0]=null;raye.Location=CardLocation.Grave;own.Graveyard.Add(raye);
+        var amatsu=Faceup(C.Amatsu,5);own.MonsterZone[5]=amatsu;
+        Set(bot,"rayeTagSpent",true);
+        Check((bool)Call(bot,"Game8HoldLemnisgateForRevive"),"SS-RL-055 retain GY effect at Amatsu summon");
+        // Observe Amatsu destroyed and a native revival window. Only then
+        // is a Raye + Roze Zeke link the reference follow-up.
+        own.MonsterZone[5]=null;amatsu.Location=CardLocation.Grave;own.Graveyard.Add(amatsu);
+        Check(!(bool)Call(bot,"Game8HoldLemnisgateForRevive"),"SS-RL-055 release hold after Amatsu leaves");
+        own.Graveyard.Remove(raye);raye.Location=CardLocation.MonsterZone;own.MonsterZone[0]=raye;
+        Set(bot,"rayeReviveSpent",true);
+        enemy.MonsterZone[0]=Faceup(50954680,0,1);
+        bool owner=(bool)Call(bot,"EnterSearch");
+        try
+        {
+            var n=Call(bot,"RouteSnapshot",false);Check(n!=null,"SS-RL-055 snapshot works on actual opponent Main");
+            Set(n,"PendingLemnisgateLink",true);
+            var edges=((IEnumerable)Call(bot,"RouteLemnisgateEdges",n)).Cast<object>();
+            var zeke=edges.FirstOrDefault(a=>Get<int>(a,"Next")==C.Zeke&&Get<int>(a,"Target")>=0&&
+                Get<int[]>(a,"Materials").OrderBy(x=>x).SequenceEqual(new[]{C.Raye,C.Roze}.OrderBy(x=>x)));
+            Check(zeke!=null,"SS-RL-055 production link model proves Raye+Roze -> Zeke with removal");
+            Check((bool)Call(bot,"BindNativeTrigger",zeke),"SS-RL-055 bind legal materials and target to native selection");
+            Check(Get<int>(bot,"lemnisgateGraveLink")==C.Zeke,"SS-RL-055 native target is Zeke");
+        }
+        finally{Call(bot,"LeaveSearch",owner);}
+    }
     public static int Main(string[] args)
     {
         try
@@ -161,7 +283,9 @@ public static class SkyStrikerOpeningRegression
             ReadDeck(args[1]);
             Opening(new[]{C.Engage,C.Linkage,C.Raye,C.Roze,C.PotOfDesires},true,"2026-12-09 actual failing hand");
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
-            Console.WriteLine("SS-RL-054 PASS "+count+" opening assertions");return 0;
+            Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
+            BattleStarter(true);BattleStarter(false);OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
