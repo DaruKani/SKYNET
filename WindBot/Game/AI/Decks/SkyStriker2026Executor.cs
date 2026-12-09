@@ -54,7 +54,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] rebuild v1-dev (persistent goal-directed portfolio)");
+            Logger.DebugWriteLine("[SkyStriker2026] rebuild v2-dev (Game8 goal-first opening contract)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -218,11 +218,13 @@ namespace WindBot.Game.AI.Decks
                 // Legacy per-card predicates cannot overrule that decision.
                 if(type==ExecutorType.Activate&&ManagedReaction(Card,ActivateDescription)&&
                     (IsReactionPrompt||AI.SelectingEffectYn&&(!Own||EnemyChain!=null)))return false;
-                if(IsIdlePrompt && !DirectLethal() && RankedHandler(type,id)!=null)
+                if(IsIdlePrompt && !DirectLethal() && (RankedHandler(type,id)!=null||Main1&&Duel.Turn==1))
                 {
                     var routes=MainRoutes();
                     if(routeHoldOutcome!=null)return false;
                 }
+                if(type==ExecutorType.Activate&&Main1&&Quiet&&activePlan!=null&&activePlan.OpeningContract&&
+                    id==CardId.Raye&&Card.Location==CardLocation.MonsterZone)return false;
                 if(type==ExecutorType.Activate&&HoldQuietMainReaction(id))return false;
                 return EvaluateOffer(type,id,handler);
             });
@@ -296,7 +298,7 @@ namespace WindBot.Game.AI.Decks
         private bool HoldQuietMainReaction(int id)
         {
             return Main && Quiet && !AI.SelectingEffectYn && !IsIdlePrompt &&
-                (id==CardId.Crown||id==CardId.Droplet||id==CardId.WidowAnchor||id==CardId.Vision||id==CardId.Linkage||id==CardId.Fallen);
+                (id==CardId.Crown||id==CardId.Droplet||id==CardId.WidowAnchor||id==CardId.Vision||id==CardId.Linkage||id==CardId.Fallen||id==CardId.HornetDrones);
         }
         private bool IsIdlePrompt
         {
@@ -3346,7 +3348,7 @@ namespace WindBot.Game.AI.Decks
             public RouteGoal Goal;
             public double Value, Fallback;
             public string ExpectedRoot;
-            public bool ResilienceChecked;
+            public bool ResilienceChecked, OpeningContract;
             public List<RecoveryBranch> Branches=new List<RecoveryBranch>();
         }
         private sealed class RecoveryBranch
@@ -3486,6 +3488,121 @@ namespace WindBot.Game.AI.Decks
         }
         // Fit legal opening routes as complete candidate lines before ordinary beam expansion.
         // A missing card, material, zone or effect means that branch of the book simply fails.
+        // REASON LEARN SS-RL-054: on an uninterrupted first turn the Game8
+        // Zero + Lemnisgate line is a GOAP terminal contract, not a beam bonus.
+        // Preserve the normal summon and pilots; spend exactly the necessary
+        // Links. Unknown draw results are conditional and must be resnapshotted.
+        private static int Game8OpeningTier(RouteState n)
+        {
+            if(n.Bodies.Count!=1||!n.Bodies.Contains(CardId.Zero)||!RouteOpen(n)||
+                n.DisabledBodies.Contains(CardId.Zero)||n.FaceDownBodies.Contains(CardId.Zero)||
+                N(n.B,CardId.Lemnisgate)==0||N(n.G,CardId.Kagari)==0||N(n.G,CardId.Hayate)==0||
+                n.G.Where(p=>RouteSkySpell(p.Key)).Sum(p=>p.Value)<3||n.Spells<3)return 0;
+            if(RouteZeroReadyNextTurn(n)&&RouteLemnisgatePairs(n,true)>=3)return 2;
+            // A draw can hide the last copy of a pilot from a lower-bound
+            // inventory. Never report this tier as a guaranteed split.
+            return n.UnknownDeckMoves>0?1:0;
+        }
+        private static bool OpeningDrawPressure(RouteState n)
+        {return !n.EnemyDrawLocked&&(n.MaxxActive||n.FuwalosActive>0);}
+        private bool Game8Policy(RouteState n)
+        {
+            return Main1&&Duel.Turn==1&&!OpeningDrawPressure(n)&&
+                !routeEnemies.Where((e,i)=>RouteLive(n,i)).Any()&&
+                !RouteGraveLocked(n)&&!RouteAntiSpell(n)&&!RouteRedirect(n,true)&&!RouteRedirect(n,false)&&
+                !RouteSpellActivationBlocked(n)&&!RouteStandingSpell(n,61740673)&&!RouteGroupSummonBlocked(n)&&
+                !n.TyphonLocked&&!n.LingeringSearchLock;
+        }
+        private static bool Game8OpeningStep(RouteState before,RouteChoice a,int step)
+        {
+            bool activate=a.Type==ExecutorType.Activate;
+            bool summon=a.Type==ExecutorType.SpSummon;
+            switch(step)
+            {
+                case 0:return activate&&a.Id==CardId.Engage&&a.Search==CardId.HornetDrones;
+                case 1:return activate&&a.Id==CardId.HornetDrones;
+                case 2:return summon&&a.Id==CardId.Kagari&&a.Search==CardId.Engage&&a.FromGrave&&
+                    a.Materials!=null&&a.Materials.Length==1&&a.Materials[0]==CardId.Token;
+                case 3:return activate&&a.Id==CardId.Engage&&a.Search==
+                    (RouteHas(before,CardId.Linkage)?(N(before.H,CardId.WidowAnchor)+N(before.B,CardId.WidowAnchor)==0?
+                        CardId.WidowAnchor:CardId.Lemnisgate):CardId.Linkage);
+                case 4:return summon&&a.Id==CardId.Hayate&&a.Materials!=null&&a.Materials.Length==1&&a.Materials[0]==CardId.Kagari;
+                case 5:return activate&&a.Id==CardId.Linkage&&a.Fuel==CardId.Hayate&&a.Next==CardId.Zero&&
+                    a.Search==CardId.Engage&&!a.FromGrave;
+                case 6:return activate&&a.Id==CardId.Engage&&a.Search==CardId.Lemnisgate;
+                case 7:return a.Type==ExecutorType.SpellSet&&a.Id==CardId.Lemnisgate;
+                case 8:return a.Type==ExecutorType.SpellSet&&a.Id==CardId.WidowAnchor;
+                default:return false;
+            }
+        }
+        private static int Game8OpeningStage(RouteState n)
+        {
+            if(n.Bodies.Count==1&&n.Bodies[0]==CardId.Zero&&N(n.G,CardId.Kagari)>0&&N(n.G,CardId.Hayate)>0)
+            {
+                if(N(n.B,CardId.Lemnisgate)>0)return 8;
+                if(N(n.H,CardId.Lemnisgate)>0&&n.Spells>=3)return 7;
+                return 6;
+            }
+            if(n.Bodies.Count==1&&n.Bodies[0]==CardId.Hayate&&N(n.G,CardId.Kagari)>0)return 5;
+            if(n.Bodies.Count==1&&n.Bodies[0]==CardId.Kagari)
+                return N(n.H,CardId.Engage)>0?3:4;
+            if(n.Bodies.Count==1&&n.Bodies[0]==CardId.Token)return 2;
+            if(n.Bodies.Count==0)return RouteHas(n,CardId.HornetDrones)&&N(n.G,CardId.Engage)>0?1:0;
+            return -1;
+        }
+        private static bool Game8PreservesOpeningResources(RouteState start,RouteState end)
+        {
+            return (!start.Normal||end.Normal)&&(!start.Tag||end.Tag)&&
+                N(end.H,CardId.Raye)>=N(start.H,CardId.Raye)&&N(end.H,CardId.Roze)>=N(start.H,CardId.Roze)&&
+                N(end.E,CardId.Shizuku)>=N(start.E,CardId.Shizuku)&&
+                N(end.E,CardId.Amatsu)>=N(start.E,CardId.Amatsu)&&
+                N(end.E,CardId.Camellia)>=N(start.E,CardId.Camellia)&&
+                N(end.E,CardId.Zeke)>=N(start.E,CardId.Zeke);
+        }
+        private PlanNode FitGame8Opening(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
+        {
+            int stage=Game8OpeningStage(start);
+            if(stage<0||!Game8Policy(start))return null;
+            var frontier=new List<PlanNode>{MakePlanNode(start,null,null,strategy,0,false)};
+            for(int step=stage;step<=8;step++)
+            {
+                var next=new List<PlanNode>();
+                foreach(var parent in frontier)
+                {
+                    var state=parent.State;
+                    // Already held Lemnisgate need not be searched a second
+                    // time, but do use Engage for a legal additional answer.
+                    if(step==6&&N(state.H,CardId.Lemnisgate)>0)
+                    {
+                        var alternatives=(parent.Depth==0?(IEnumerable<RouteChoice>)roots:RouteEdges(state))
+                            .Where(a=>a.Type==ExecutorType.Activate&&a.Id==CardId.Engage&&a.Search==CardId.WidowAnchor);
+                        foreach(var a in alternatives)
+                            if(a.Success!=null)next.Add(MakePlanNode(a.Success,parent,a,strategy,step+1,false));
+                        if(next.Count==0)next.Add(parent);
+                        continue;
+                    }
+                    if(step==7&&N(state.B,CardId.Lemnisgate)>0||step==8&&
+                        (N(state.H,CardId.WidowAnchor)==0||N(state.B,CardId.WidowAnchor)>0))
+                    {next.Add(parent);continue;}
+                    if(PlannerExpired(deadline))return null;
+                    searchBudget.Nodes++;
+                    foreach(var a in parent.Depth==0?(IEnumerable<RouteChoice>)roots:RouteEdges(state))
+                    {
+                        if(PlannerExpired(deadline))return null;
+                        if(a.Success==null||!Game8OpeningStep(state,a,step))continue;
+                        searchBudget.Edges++;
+                        next.Add(MakePlanNode(a.Success,parent,a,strategy,step+1,false));
+                    }
+                }
+                if(next.Count==0)return null; // never promote an incomplete book prefix
+                frontier=next.GroupBy(x=>RouteKey(x.State)).Select(g=>g.OrderBy(x=>x.Depth).First())
+                    .OrderByDescending(x=>Game8OpeningTier(x.State)).ThenByDescending(x=>x.State.E.Values.Sum())
+                    .ThenByDescending(x=>x.Value).Take(8).ToList();
+            }
+            return frontier.Where(n=>Game8OpeningTier(n.State)>0&&Game8PreservesOpeningResources(start,n.State))
+                .OrderByDescending(n=>Game8OpeningTier(n.State)).ThenByDescending(n=>N(n.State.B,CardId.WidowAnchor))
+                .ThenByDescending(n=>n.State.E.Values.Sum()).ThenBy(n=>n.Depth).FirstOrDefault();
+        }
         private Dictionary<RouteChoice,PlanNode> FitOpeningBook(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
         {
             var best=new Dictionary<RouteChoice,PlanNode>();
@@ -3634,7 +3751,7 @@ namespace WindBot.Game.AI.Decks
         private TurnPlan ShiftPlan(TurnPlan plan,RouteChoice choice)
         {
             return new TurnPlan{Turn=plan.Turn,Phase=plan.Phase,Strategy=plan.Strategy,Goal=plan.Goal,
-                Value=plan.Value,Fallback=plan.Fallback,ResilienceChecked=plan.ResilienceChecked,
+                Value=plan.Value,Fallback=plan.Fallback,ResilienceChecked=plan.ResilienceChecked,OpeningContract=plan.OpeningContract,
                 ExpectedRoot=RouteKey(choice.Success),Steps=plan.Steps.Skip(1).ToList(),
                 Branches=plan.Branches.Where(b=>b.AtStep>=0).Select(b=>new RecoveryBranch{
                     AtStep=b.AtStep-1,StateKey=b.StateKey,Value=b.Value,Goal=b.Goal,Steps=b.Steps.ToList()}).ToList()};
@@ -3712,6 +3829,14 @@ namespace WindBot.Game.AI.Decks
                 var roots=RouteTriggerEdges(n).Where(a=>a.Id==id&&(id==CardId.Lemnisgate||a.Mode==mode))
                     .GroupBy(WitnessActionKey).Select(g=>g.First()).ToList();
                 if(roots.Count==0)return false;
+                // Optional hand Roze must not destroy the open-zone invariant
+                // of a validated Game8 line. A live interruption invalidates
+                // the contract and permits ordinary trigger planning.
+                if(id==CardId.Roze&&mode==2&&activePlan!=null&&activePlan.OpeningContract&&Game8Policy(n))
+                {
+                    Audit("REASON_LEARN SS-RL-054 decline Roze; preserve Game8 opening");
+                    return false;
+                }
                 foreach(var action in roots)AddPublicTimingOutcomes(n,action);
                 var strategy=SelectStrategy(n);
                 var stop=n.Copy();
@@ -3783,6 +3908,37 @@ namespace WindBot.Game.AI.Decks
                 foreach(var action in roots)AddPublicTimingOutcomes(root,action);
                 AuditRootCoverage(roots);
                 long end=Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+RouteExpandMs);
+                // Goal-first opening: evaluate the complete reference line
+                // before any generic score-based search or old-plan repair.
+                if(Game8Policy(root))
+                {
+                    var reference=FitGame8Opening(root,roots,strategy,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+1000));
+                    if(reference!=null)
+                    {
+                        if(reference.Depth==0)
+                        {
+                            activePlan=null;
+                            Audit("REASON_LEARN SS-RL-054 Game8 goal reached; preserve resources; PASS");
+                            return routeCache;
+                        }
+                        var p=BuildTurnPlan(reference,strategy,hold,root);
+                        p.OpeningContract=true;
+                        AssessResilience(reference,p,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+400));
+                        var action=reference.FirstMove;
+                        SetPlanMetadata(action,reference,p,routeHoldOutcome);
+                        routeCache.Add(action);
+                        Audit("REASON_LEARN SS-RL-054 Game8 goal selected tier="+Game8OpeningTier(reference.State)+
+                            " remaining="+p.Steps.Count+" normal="+reference.State.Normal+" tag="+reference.State.Tag+
+                            " path="+action.BestPath);
+                        return routeCache;
+                    }
+                    if(activePlan!=null&&activePlan.OpeningContract)
+                    {
+                        Audit("REASON_LEARN SS-RL-054 reference no longer legal; repair from observed state");
+                        activePlan=null;
+                    }
+                }
+                if(activePlan!=null&&activePlan.OpeningContract&&!Game8Policy(root))activePlan=null;
                 if(activePlan!=null&&activePlan.Turn==Duel.Turn&&activePlan.Phase==(int)Duel.Phase)
                 {
                     activePlan=SelectRecovery(root,activePlan);
@@ -5395,6 +5551,9 @@ namespace WindBot.Game.AI.Decks
             }
             // A hand Roze is not needed for the Raye OTK and blocks all Striker spells.
             if (Card.Location != CardLocation.Hand) return false;
+            if(Main1&&Duel.Turn==1&&activePlan!=null&&activePlan.OpeningContract&&
+                !enemyMaxxActive&&enemyFuwalosActive==0&&Enemy.GetFieldCount()==0&&EnemyChain==null)
+                return false;
             if (Battle && Enemy.GetMonsterCount() == 0 &&
                 (Quiet || Duel.CurrentChainInfo.All(x => x.ActivatePlayer == 0)))
             {
