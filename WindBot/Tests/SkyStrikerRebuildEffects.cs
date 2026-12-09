@@ -69,6 +69,14 @@ public static class SkyStrikerRebuildEffects
             Set(h,"PendingRozeHand",false);Set(h,"RozeHandUsed",true);
             Call("RouteRozeSummonWindow",h,token);
             Check("Roze hand HOPT respected",!Get<bool>(h,"PendingRozeHand"));
+            var gy=State();Get<Dictionary<int,int>>(gy,"G")[lemnisgate]=1;
+            Call("RouteLemnisgateWindow",gy);
+            Check("Lemnisgate grave trigger becomes pending after valid summon",Get<bool>(gy,"PendingLemnisgateLink"));
+            var beforeUse=(string)Call("RouteKey",gy);
+            Set(gy,"PendingLemnisgateLink",false);Set(gy,"LemnisgateGraveUsed",true);
+            Call("RouteLemnisgateWindow",gy);
+            Check("Lemnisgate grave HOPT prevents another window",!Get<bool>(gy,"PendingLemnisgateLink"));
+            Check("Lemnisgate grave HOPT changes state identity",beforeUse!=(string)Call("RouteKey",gy));
             var copy=stateType.GetMethod("Copy",Flags).Invoke(h,null);
             Get<Dictionary<int,int>>(copy,"H")[roze]=2;
             Get<Dictionary<int,int>>(copy,"R")[87746184]=1;
