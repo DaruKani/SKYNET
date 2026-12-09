@@ -77,6 +77,42 @@ public static class SkyStrikerRebuildEffects
             Call("RouteLemnisgateWindow",gy);
             Check("Lemnisgate grave HOPT prevents another window",!Get<bool>(gy,"PendingLemnisgateLink"));
             Check("Lemnisgate grave HOPT changes state identity",beforeUse!=(string)Call("RouteKey",gy));
+            // Native spell-zone capacity and Anti-Spell are distinct from MMZ restrictions.
+            const int engage=63166095,raye=26077387,kagari=63288573,linkage=9726840;
+            var field=State();
+            Get<Dictionary<int,int>>(field,"H")[engage]=1;
+            Check("Hand normal spell allowed with open spell slot",(bool)Call("RouteCanActivateSpell",field,engage,false));
+            Check("Anti-Spell blocks spell activation from hand",!(bool)Call("RouteCanActivateSpell",field,engage,true));
+            Get<Dictionary<int,int>>(field,"B")[linkage]=5;
+            Check("Full backrow blocks spell activation from hand",!(bool)Call("RouteCanActivateSpell",field,engage,false));
+            Get<Dictionary<int,int>>(field,"L")[engage]=1;
+            Check("Previously set spell can activate despite full backrow",(bool)Call("RouteCanActivateSpell",field,engage,true));
+            var room=State();var bodies=Get<List<int>>(room,"Bodies");
+            bodies.AddRange(new[]{zero,raye,roze,token,14558127});
+            Check("Zero in EMZ and four MMZ bodies cannot split",!(bool)Call("RouteZeroHasRoom",room));
+            Get<Dictionary<int,bool>>(room,"MainZoneOverrides")[zero]=true;
+            Check("Zero in full MMZ does not free two zones",!(bool)Call("RouteZeroHasRoom",room));
+            bodies.Remove(token);
+            Check("Tributing MMZ Zero with one free slot provides two zones",(bool)Call("RouteZeroHasRoom",room));
+            Get<Dictionary<int,int>>(room,"D")[raye]=1;Get<Dictionary<int,int>>(room,"D")[roze]=1;
+            Check("Next-turn split is available with both pilots and room",(bool)Call("RouteZeroReadyNextTurn",room));
+            Get<HashSet<int>>(room,"FaceDownBodies").Add(zero);
+            Check("Face-down Zero cannot provide next-turn split",!(bool)Call("RouteZeroReadyNextTurn",room));
+            // Lemnisgate selects equal monster/spell counts. Each distinct
+            // multiset is legal; duplicate copies may be selected when present.
+            var groups=(IEnumerable)Call("RouteRecycleGroups",new[]{engage,engage,linkage},0,2);
+            int groupCount=0;bool doubleEngage=false,mixed=false;
+            foreach(int[] group in groups){groupCount++;if(group[0]==engage&&group[1]==engage)doubleEngage=true;if(group[0]==engage&&group[1]==linkage)mixed=true;}
+            Check("Recycle enumerates distinct multisets, including duplicates",groupCount==2&&doubleEngage&&mixed);
+            Check("Two returned cards do not permit bounce",(int)Call("RouteBounceLimit",2)==0);
+            Check("Four returned cards permit one bounce",(int)Call("RouteBounceLimit",4)==1);
+            Check("Six returned cards permit two bounces",(int)Call("RouteBounceLimit",6)==2);
+            var rec=State();var grave=Get<Dictionary<int,int>>(rec,"G");
+            grave[kagari]=1;grave[raye]=1;grave[engage]=1;grave[linkage]=1;
+            Set(rec,"Spells",3);Set(rec,"DeckRemaining",20);Set(rec,"RayeGY",true);
+            Call("RouteRecycleOwn",rec,new[]{kagari,raye,engage,linkage});
+            Check("Recycle moves Extra Deck and Main Deck cards to their correct zones",Get<Dictionary<int,int>>(rec,"E")[kagari]==1&&Get<Dictionary<int,int>>(rec,"D")[raye]==1&&Get<Dictionary<int,int>>(rec,"D")[engage]==1&&Get<Dictionary<int,int>>(rec,"D")[linkage]==1);
+            Check("Recycle removes GY cards and updates remaining deck and spell threshold",grave.Count==0&&Get<int>(rec,"Spells")==1&&Get<int>(rec,"DeckRemaining")==23&&!Get<bool>(rec,"RayeGY"));
             var copy=stateType.GetMethod("Copy",Flags).Invoke(h,null);
             Get<Dictionary<int,int>>(copy,"H")[roze]=2;
             Get<Dictionary<int,int>>(copy,"R")[87746184]=1;
