@@ -674,7 +674,7 @@ namespace WindBot.Game.AI.Decks
             }
             if(a.Id==CardId.Lemnisgate && a.Recycle!=null)
             {
-                if(Card.Location==CardLocation.Grave)return false;
+                if(Card.Location==CardLocation.Grave||a.Recycle.GroupBy(id=>id).Any(g=>Bot.Graveyard.Count(c=>c.Id==g.Key)<g.Count()))return false;
                 plannedRecycle=a.Recycle.ToList();plannedBounce=a.Bounce.Select(i=>routeEnemies[i].Card).ToList();
                 recyclePairs=a.Recycle.Length/2;recycleClicks=0;return true;
             }
@@ -987,7 +987,7 @@ namespace WindBot.Game.AI.Decks
         // The extra zone occupied by Zero does not count toward the two MMZs.
         private static bool RouteZeroReadyNextTurn(RouteState n)
         {
-            return n.Bodies.Contains(CardId.Zero)&&!n.DisabledBodies.Contains(CardId.Zero)&&
+            return n.Bodies.Contains(CardId.Zero)&&!n.DisabledBodies.Contains(CardId.Zero)&&!n.FaceDownBodies.Contains(CardId.Zero)&&
                 RouteZeroHasRoom(n)&&
                 N(n.D,CardId.Raye)+N(n.G,CardId.Raye)>0&&
                 N(n.D,CardId.Roze)+N(n.G,CardId.Roze)>0;
@@ -1014,7 +1014,7 @@ namespace WindBot.Game.AI.Decks
             // allow two bounces after the split. A set card, not a hand card,
             // is required. This is a resource witness, not guaranteed resolution.
             int pairs=Math.Max(RouteLemnisgatePairs(n,false),RouteLemnisgatePairs(n,true));
-            return N(n.B,CardId.Lemnisgate)>0&&pairs>=2?1+Math.Min(2,pairs*2/3):1;
+            return !RouteGraveLocked(n)&&N(n.B,CardId.Lemnisgate)>0&&pairs>=2?1+Math.Min(2,RouteBounceLimit(pairs*2)):1;
         }
         private static bool RouteHas(RouteState n, int id) { return N(n.H,id) + N(n.L,id) > 0; }
         private bool RouteSpellActivationBlocked(RouteState n)
@@ -1337,10 +1337,11 @@ namespace WindBot.Game.AI.Decks
             foreach(var c in Bot.Graveyard) Change(n.G,c.Id,1);
             foreach(var c in Bot.Banished.Where(c=>c.IsFaceup()))Change(n.R,c.Id,1);
             foreach(var c in Bot.ExtraDeck) Change(n.E,c.Id,1);
+            bool antiSpell=RouteAntiSpell(n);
             foreach(var c in Bot.GetSpells())
             {
                 Change(n.B,c.Id,1);
-                if ((!RouteQuick(c.Id)||!setThisTurn.Contains(c)) && !c.IsDisabled() && !infiniteImpermanenceNegatedColumns.Contains(c.Sequence)) Change(n.L,c.Id,1);
+                if ((!setThisTurn.Contains(c)||!RouteQuick(c.Id)&&!antiSpell) && !c.IsDisabled() && !infiniteImpermanenceNegatedColumns.Contains(c.Sequence)) Change(n.L,c.Id,1);
             }
             foreach(var c in Bot.GetMonsters())
             {
@@ -1902,6 +1903,32 @@ namespace WindBot.Game.AI.Decks
             for(int i=0;i<routeHandCounters.Count;i++)if(RouteHandCounterLive(n,i))count++;
             return count;
         }
+        private static IEnumerable<int[]> RouteRecycleGroups(int[] pool,int start,int count)
+        {
+            if(count==0){yield return new int[0];yield break;}
+            var seen=new HashSet<int>();
+            for(int i=start;i<=pool.Length-count;i++)
+            {
+                if(!seen.Add(pool[i]))continue;
+                foreach(var tail in RouteRecycleGroups(pool,i+1,count-1))
+                    yield return new[]{pool[i]}.Concat(tail).ToArray();
+            }
+        }
+        private static int RouteBounceLimit(int returnedToDeckOrExtra)
+        {return Math.Max(0,returnedToDeckOrExtra)/3;}
+        private static void RouteRecycleOwn(RouteState n,int[] recycle)
+        {
+            foreach(int id in recycle)
+            {
+                Change(n.G,id,-1);
+                bool extra=RouteLinks.Contains(id);
+                Change(extra?n.E:n.D,id,1);
+                if(!extra)n.DeckRemaining++;
+                if(RouteSkySpell(id))n.Spells=Math.Max(0,n.Spells-1);
+            }
+            n.RecycleSpent+=recycle.Length;
+            n.RayeGY=N(n.G,CardId.Raye)>0;
+        }
         private static IEnumerable<int[]> RouteSubsets(int[] targets,int start,int remaining)
         {
             yield return new int[0];
@@ -2170,14 +2197,14 @@ namespace WindBot.Game.AI.Decks
                 }
             if(!n.TyphonLocked&&!RouteGraveLocked(n)&&n.Fallen&&RouteEffectAvailable(n,CardId.Fallen)&&RouteMainSlots(n)>0&&routeFallenEnablers!=null&&
                 routeFallenEnablers.Any(id=>N(n.G,id)>0||n.Bodies.Contains(id)&&!n.FaceDownBodies.Contains(id)))
-                foreach(int id in new[]{CardId.Raye,CardId.Roze}.Where(id=>N(n.G,id)>0))
+                foreach(int id in new[]{CardId.Raye,CardId.Roze,CardId.AshBlossom,CardId.GhostBelle,CardId.MaxxC,CardId.DrollLockBird}.Where(id=>N(n.G,id)>0))
                 {
                     var a=SpellRoute(n,CardId.Fallen);a.Mode=2;a.Search=id;
                     AddSpecialSummonEffectFailures(a,a.Success);
                     AddHandCounterFailures(a,a.Success,false,false,true);
                     foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.Fallen=false;
                     Change(a.Success.G,id,-1);RoutePlaceMain(a.Success,id);a.Success.Bodies.Add(id);a.Success.RayeGY=N(a.Success.G,CardId.Raye)>0;
-                    RouteRozeSummonWindow(a.Success,id);RouteSpecialSummon(a.Success);RouteLemnisgateWindow(a.Success);yield return a;
+                    RouteRozeSummonWindow(a.Success,id);RouteSpecialSummon(a.Success);if(RouteSkyBody(id))RouteLemnisgateWindow(a.Success);yield return a;
                 }
             if(!n.LemnisgateUsed && !RouteGraveLocked(n) && RouteEffectAvailable(n,CardId.Lemnisgate))
             {
@@ -2187,16 +2214,17 @@ namespace WindBot.Game.AI.Decks
                     .SelectMany(x=>Enumerable.Repeat(x.Key,x.Value)).ToArray();
                 var targets=Enumerable.Range(0,routeEnemies.Count).Where(i=>RouteLive(n,i)&&routeEnemies[i].BounceSpell).ToArray();
                 for(int pairs=1;pairs<=monsters.Length&&pairs<=spells.Length;pairs++)
+                foreach(var monsterGroup in RouteRecycleGroups(monsters,0,pairs))
+                foreach(var spellGroup in RouteRecycleGroups(spells,0,pairs))
                 {
-                    var recycle=monsters.Take(pairs).Concat(spells.Take(pairs)).ToArray();
-                    foreach(var bounce in RouteSubsets(targets,0,pairs*2/3))
+                    var recycle=monsterGroup.Concat(spellGroup).ToArray();
+                    foreach(var bounce in RouteSubsets(targets,0,RouteBounceLimit(recycle.Length)))
                     {
+                        if(SearchExpired(RouteExpandMs))yield break;
                         var a=SpellRoute(n,CardId.Lemnisgate,bounce.Length==0?-1:bounce[0]);
-                        a.Success.RecycleSpent+=recycle.Length;
                         a.Recycle=recycle;a.Bounce=bounce;
                         foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.LemnisgateUsed=true;
-                        foreach(int id in recycle){Change(a.Success.G,id,-1);Change(RouteLinks.Contains(id)?a.Success.E:a.Success.D,id,1);if(!RouteLinks.Contains(id))a.Success.DeckRemaining++;if(RouteSkySpell(id))a.Success.Spells=Math.Max(0,a.Success.Spells-1);}
-                        a.Success.RayeGY=N(a.Success.G,CardId.Raye)>0;
+                        RouteRecycleOwn(a.Success,recycle);
                         foreach(int t in a.Bounce)RouteRemoveCore(a.Success,t,false,false,Departure.Leave);
                         yield return a;
                     }
@@ -2253,7 +2281,7 @@ namespace WindBot.Game.AI.Decks
             if(!n.TyphonLocked&&open && RouteMainSlots(n)>0 && RouteEffectAvailable(n,CardId.HornetDrones))
             {
                 var a=SpellRoute(n,CardId.HornetDrones); RoutePlaceMain(a.Success,CardId.Token);a.Success.Bodies.Add(CardId.Token);a.Success.DefenseBodies.Add(CardId.Token);
-                if(n.Spells>=3)a.Success.BodyBonus[CardId.Token]=1500;
+                if(n.Spells>=3)a.Success.BodyBonus[CardId.Token]=1500; // count before Drones itself reaches GY
                 RouteRozeSummonWindow(a.Success,CardId.Token);RouteSpecialSummon(a.Success);RouteLemnisgateWindow(a.Success); yield return a;
             }
             if(n.CanDraw && n.DeckRemaining>0 && RouteEffectAvailable(n,CardId.Upstart))
@@ -2677,7 +2705,7 @@ namespace WindBot.Game.AI.Decks
                 bool can=id==CardId.WidowAnchor?open:
                     id==CardId.Fallen?N(n.E,CardId.Albion)+N(n.E,CardId.Ecclesia)>0&&!RouteRedirect(n,true):
                     id==CardId.Droplet?!RouteRedirect(n,false)&&n.H.Keys.Any(c=>c!=id&&CanSpendRouteCard(n,c)):
-                    id==CardId.Lemnisgate?Math.Max(RouteLemnisgatePairs(n,false),
+                    id==CardId.Lemnisgate?!RouteGraveLocked(n)&&Math.Max(RouteLemnisgatePairs(n,false),
                         RouteRedirect(n,true)||RouteGroupSummonBlocked(n)?0:RouteLemnisgatePairs(n,true))>=2:true;
                 if(!can)continue;
                 bool target=routeEnemies.Where((e,i)=>e.Monster&&RouteLive(n,i)).Any(e=>
@@ -7040,16 +7068,19 @@ namespace WindBot.Game.AI.Decks
                     if(plannedRecycle!=null)
                     {
                         var selected=new List<ClientCard>();
-                        foreach(int wanted in plannedRecycle.ToList())
+                        var wantedIds=plannedRecycle.ToList();
+                        if(max<=1)wantedIds=wantedIds.OrderByDescending(wanted=>
+                            cards.Any(candidate=>candidate.Id==wanted&&candidate.IsSpell()==(recycleClicks%2==0))).ToList();
+                        foreach(int wanted in wantedIds)
                         {
                             var c=cards.FirstOrDefault(candidate=>candidate.Id==wanted&&!selected.Contains(candidate));
                             if(c==null)continue;
-                            if(max<=1 && (recycleClicks%2==0)!=c.IsSpell())continue;
                             selected.Add(c);if(selected.Count>=max)break;
                         }
                         if(selected.Count>=min && selected.Count>0)
                         {foreach(var c in selected)plannedRecycle.Remove(c.Id);recycleClicks+=selected.Count;return selected;}
                         if(plannedRecycle.Count==0 && min==0 && cancelable)return new List<ClientCard>();
+                        Audit("PLAN_MISMATCH Lemnisgate recycle targets");ClearActivePlan();InvalidateRoute();plannedRecycle=null;
                     }
                     if (max <= 1)
                     {
