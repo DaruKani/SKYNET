@@ -860,6 +860,8 @@ namespace WindBot.Game.AI.Decks
         }
         private sealed class RouteState
         {
+            // D holds guaranteed copies in the Deck. Unknown draws/banishes reduce
+            // each per-ID lower bound; the actual remaining deck size is separate.
             public Dictionary<int,int> H = new Dictionary<int,int>(), D = new Dictionary<int,int>(),
                 G = new Dictionary<int,int>(), E = new Dictionary<int,int>(),
                 B = new Dictionary<int,int>(), L = new Dictionary<int,int>(), R = new Dictionary<int,int>();
@@ -879,7 +881,7 @@ namespace WindBot.Game.AI.Decks
             public HashSet<int> DisabledBodies=new HashSet<int>(), FaceDownBodies=new HashSet<int>(), DefenseBodies=new HashSet<int>();
             public bool ZekeUsed, RozeHandUsed, CamelliaMillUsed, TalentUsed, EcclesiaUsed, LemnisgateUsed;
             public bool RayeReviveUsed,RozeGraveUsed,PendingRayeRevive,PendingRozeHand,PendingRozeGrave,LemnisgateGraveUsed,PendingLemnisgateLink;
-            public int DeckRemaining, EnemyHand, EnemyRecursion;
+            public int DeckRemaining, UnknownDeckMoves, EnemyHand, EnemyRecursion;
             public bool EnemyMainEffect, LingeringSearchLock;
             public string Path="";
             public bool Normal, Split, Tag, Fallen, Droplet, Crown, Lock, Vision, Desires, CanDraw, CanSearch, RayeGY;
@@ -1398,6 +1400,22 @@ namespace WindBot.Game.AI.Decks
         private static void RouteMarkProtected(RouteState n,int id)
         {
             n.ProtectedSpent.Add(id);n.SpentProtectedFuel=true;
+        }
+        private static void RouteLoseUnknownDeckCards(RouteState n,int count)
+        {
+            // The actual engine will reveal draws to us and provide a fresh
+            // snapshot. Until then no particular identity is guaranteed.
+            count=Math.Min(Math.Max(0,count),n.DeckRemaining);
+            if(count==0)return;
+            n.DeckRemaining-=count;n.UnknownDeckMoves+=count;
+            foreach(int id in n.D.Keys.ToArray())
+                Change(n.D,id,-Math.Min(count,N(n.D,id)));
+        }
+        private static void RouteDrawUnknown(RouteState n,int count)
+        {
+            count=Math.Min(Math.Max(0,count),n.DeckRemaining);
+            RouteLoseUnknownDeckCards(n,count);
+            n.DrawCredit+=count;
         }
         private static void RouteTake(RouteState n,int id,bool grave)
         {
@@ -2155,10 +2173,9 @@ namespace WindBot.Game.AI.Decks
                 !HasIndependentStarter(n)&&CountRecovery(n,true)==0)
             {
                 var a=SpellRoute(n,CardId.PotOfDesires);
-                foreach(var q in new[]{a.Success}.Concat(a.Failures())){q.Desires=false;q.DeckRemaining-=10;}
-                // Unknown banished cards cannot be treated as guaranteed future searches.
-                foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.D.Clear();
-                a.Success.DrawCredit+=2;a.Success.DeckRemaining-=2;yield return a;
+                foreach(var q in new[]{a.Success}.Concat(a.Failures()))
+                {q.Desires=false;RouteLoseUnknownDeckCards(q,10);}
+                RouteDrawUnknown(a.Success,2);yield return a;
             }
             if(n.EnemyMainEffect && !n.TalentUsed && RouteEffectAvailable(n,CardId.Talent))
             {
@@ -2166,7 +2183,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     var a=SpellRoute(n,CardId.Talent);a.Mode=1;
                     AddHandCounterFailures(a,a.Success,false,true,false);
-                    a.Success.DrawCredit+=2;a.Success.DeckRemaining-=2;
+                    RouteDrawUnknown(a.Success,2);
                     foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.TalentUsed=true;yield return a;
                 }
                 for(int i=0;i<routeEnemies.Count;i++)
@@ -2246,7 +2263,7 @@ namespace WindBot.Game.AI.Decks
                 {
                     var a=SpellRoute(n,CardId.Engage); a.Search=id;
                     RouteTake(a.Success,id,false);
-                    if(n.CanDraw && n.Spells>=3 && a.Success.DeckRemaining>0){a.Success.DrawCredit++;a.Success.DeckRemaining--;}
+                    if(n.CanDraw && n.Spells>=3 && a.Success.DeckRemaining>0)RouteDrawUnknown(a.Success,1);
                     yield return a;
                 }
             if(n.CanSearch && RouteEffectAvailable(n,CardId.Rota))
@@ -2262,7 +2279,7 @@ namespace WindBot.Game.AI.Decks
             }
             if(n.CanDraw && n.DeckRemaining>0 && RouteEffectAvailable(n,CardId.Upstart))
             {
-                var a=SpellRoute(n,CardId.Upstart); a.Success.LP+=1000; a.Success.DrawCredit++;a.Success.DeckRemaining--; yield return a;
+                var a=SpellRoute(n,CardId.Upstart); a.Success.LP+=1000; RouteDrawUnknown(a.Success,1); yield return a;
             }
             if(n.CanDraw && n.DeckRemaining>=2 && n.Vision && RouteEffectAvailable(n,CardId.Vision))
             {
@@ -2274,7 +2291,7 @@ namespace WindBot.Game.AI.Decks
                     foreach(var f in a.Failures())f.Vision=false;
                     if(!CanSpendRouteCard(n,cost))RouteMarkProtected(a.Success,cost);
                      Change(a.Success.H,cost,-1); RouteToGrave(a.Success,cost,false);
-                    a.Success.DrawCredit+=2;a.Success.DeckRemaining=Math.Max(0,a.Success.DeckRemaining-2);yield return a;
+                    RouteDrawUnknown(a.Success,2);yield return a;
                 }
             }
             // Unknown draws never create a known starter in the projection.
@@ -2805,7 +2822,7 @@ namespace WindBot.Game.AI.Decks
         {
             return RouteMapKey(n.H)+"|"+RouteMapKey(n.D)+"|"+RouteMapKey(n.G)+"|"+RouteMapKey(n.E)+"|"+
                 RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+RouteMapKey(n.R)+"|"+n.AlbionSent+"|"+RouteMapKey(n.BodyBonus)+"|"+RouteMapKey(n.ZoneByBody)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
-                n.LemnisgateUsed+":"+n.LemnisgateGraveUsed+":"+n.PendingLemnisgateLink+":"+n.RozeHandUsed+":"+n.RayeReviveUsed+":"+n.RozeGraveUsed+":"+n.PendingRayeRevive+":"+n.PendingRozeHand+":"+n.PendingRozeGrave+":"+n.CamelliaMillUsed+":"+n.TalentUsed+":"+n.EcclesiaUsed+":"+n.DeckRemaining+":"+n.EnemyHand+":"+n.EnemyRecursion+":"+n.EnemyMainEffect+":"+n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
+                n.LemnisgateUsed+":"+n.LemnisgateGraveUsed+":"+n.PendingLemnisgateLink+":"+n.RozeHandUsed+":"+n.RayeReviveUsed+":"+n.RozeGraveUsed+":"+n.PendingRayeRevive+":"+n.PendingRozeHand+":"+n.PendingRozeGrave+":"+n.CamelliaMillUsed+":"+n.TalentUsed+":"+n.EcclesiaUsed+":"+n.DeckRemaining+":"+n.UnknownDeckMoves+":"+n.EnemyHand+":"+n.EnemyRecursion+":"+n.EnemyMainEffect+":"+n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY+
                 ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.PublicFuwalosSpent+":"+n.EnemyDrawLocked+":"+n.FuwalosActive+":"+n.DeckExtraSummonEvents+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.SpentProtectedFuel+":"+string.Join(",",n.ProtectedSpent.OrderBy(x=>x))+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x))+":"+string.Join(",",n.MainZoneOverrides.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value));
         }
