@@ -215,6 +215,98 @@ public static class SkyStrikerOpeningRegression
         if(!raye)Check(witness.Contains("attack:"+C.Roze)&&!witness.Contains("recover:"+C.Zero),
             name+": attack with Roze and retain shared Zero HOPT for split");
     }
+    static void MokeyBoardRegression()
+    {
+        // Exact real turn-two hand and public board from
+        // SkyStriker2026-2026-12-09-16-15-23-04-16087.log.
+        var bot=Fixture(new[]{C.Roze,C.Droplet,C.Raye,C.Talent,C.Vision,C.Roze});
+        fixtureDuel.Turn=2;fixtureDuel.MainPhase.CanBattlePhase=true;
+        var own=fixtureDuel.Fields[0];var enemy=fixtureDuel.Fields[1];
+        enemy.Hand.RemoveAt(enemy.Hand.Count-1);
+        var mokey=Faceup(27288416,2,1);enemy.MonsterZone[2]=mokey;
+        Check(mokey.Attack==300,"SS-RL-057 real Mokey ATK");
+        var ranked=(IList)Call(bot,"MainRoutes");
+        Check(ranked.Count>0&&Get<int>(ranked[0],"Id")==C.Raye&&
+            Get<ExecutorType>(ranked[0],"Type")==ExecutorType.Summon,
+            "SS-RL-057 normal Raye instead of control conversion");
+        var plans=Get<IDictionary>(bot,"plannedRoots");
+        Check(plans.Contains(ranked[0])&&Get<object>(plans[ranked[0]],"Goal").ToString().Contains("Win"),
+            "SS-RL-057 actual native starter has a lethal goal before accepting it");
+        var raye=own.Hand.First(c=>c.Id==C.Raye);own.Hand.Remove(raye);
+        raye.Location=CardLocation.MonsterZone;raye.Sequence=0;
+        raye.Position=(int)CardPosition.FaceUpAttack;raye.CanDirectAttack=true;
+        own.MonsterZone[0]=raye;Set(bot,"normalUsed",true);
+        Check((bool?)Call(bot,"PlanNativeOwnTrigger",C.Roze,2)==false,
+            "SS-RL-057 decline optional Roze when existing battle line is lethal");
+        Check((bool)Call(bot,"EarlyBattleLethal"),
+            "SS-RL-057 enter Battle instead of Link Summon Zero in Main1");
+        var finish=Call(bot,"CombatFinishSnapshot");
+        var proof=Call(bot,"FinishChoose",finish,13);
+        Check(Get<int>(proof,"Damage")>=8200&&Get<string>(proof,"Action")=="clear-attack",
+            "SS-RL-057 lethal after paying the real 300 ATK blocker");
+        Check((int)Call(bot,"FinishAttack",finish,((IList)Get<object>(finish,"Bodies"))[0])==1500,
+            "SS-RL-057 actual Raye attack");
+        var path=new List<string>();
+        for(object p=proof;p!=null&&!string.IsNullOrEmpty(Get<string>(p,"Action"));p=Get<object>(p,"Next"))
+            path.Add(Get<string>(p,"Action")+":"+Get<int>(p,"Id"));
+        Check(path.Contains("tag:"+C.Zero)&&path.Contains("recover:"+C.Zero)&&path.Contains("linkage:"+C.Kagari),
+            "SS-RL-057 proof contains Game8 battle continuation "+string.Join(" -> ",path));
+        // The same production attack transition must not bypass any
+        // number of ordinary blockers, or count DEF battles as LP damage.
+        for(int size=1;size<=5;size++)
+        {
+            Array.Clear(enemy.MonsterZone,0,enemy.MonsterZone.Length);
+            for(int i=0;i<size;i++)enemy.MonsterZone[i]=Faceup(27288416,i,1);
+            var n=Call(bot,"CombatFinishSnapshot");
+            var attacks=((IEnumerable)Call(bot,"FinishAttackEdges",n,0,1)).Cast<object>().ToList();
+            Check(attacks.Count==size&&attacks.All(a=>Get<string>(a,"Action")=="clear-attack"&&Get<int>(a,"Damage")==1200),
+                "SS-RL-057 "+size+" normal blockers: legal attack targets, no direct damage");
+        }
+        Array.Clear(enemy.MonsterZone,0,enemy.MonsterZone.Length);
+        var defender=Faceup(27288416,0,1);defender.Position=(int)CardPosition.FaceUpDefence;enemy.MonsterZone[0]=defender;
+        var defState=Call(bot,"CombatFinishSnapshot");
+        var defEdges=((IEnumerable)Call(bot,"FinishAttackEdges",defState,0,1)).Cast<object>().ToList();
+        Check(defEdges.Any(a=>Get<string>(a,"Action")=="clear-attack"&&Get<int>(a,"Damage")==0),
+            "SS-RL-057 face-up DEF clearance deals no LP damage");
+        defender.Position=(int)CardPosition.FaceDownDefence;
+        var hiddenState=Call(bot,"CombatFinishSnapshot");
+        Check(!((IEnumerable)Call(bot,"FinishAttackEdges",hiddenState,0,1)).Cast<object>().Any(a=>Get<string>(a,"Action")=="clear-attack"),
+            "SS-RL-057 unknown DEF is not assumed to be zero");
+        defender.Position=(int)CardPosition.FaceUpAttack;
+        typeof(ClientCard).GetProperty("Attack",Flags).GetSetMethod(true).Invoke(defender,new object[]{1500});
+        var equalState=Call(bot,"CombatFinishSnapshot");
+        var trades=((IEnumerable)Call(bot,"FinishAttackEdges",equalState,0,1)).Cast<object>();
+        Check(trades.Any(a=>Get<string>(a,"Action")=="trade-attack"&&Get<int>(a,"Damage")==0),
+            "SS-RL-058 equal ATK Normal Monster is a mutual trade, not direct damage");
+    }
+    static void SimpleRemovalRegression()
+    {
+        var bot=Fixture(new[]{C.Raye,C.Fallen,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird});
+        fixtureDuel.Turn=2;fixtureDuel.MainPhase.CanBattlePhase=true;
+        var own=fixtureDuel.Fields[0];var enemy=fixtureDuel.Fields[1];
+        var blue=Faceup(89631139,2,1);enemy.MonsterZone[2]=blue;
+        var fallen=own.Hand.First(c=>c.Id==C.Fallen);
+        fixtureDuel.MainPhase.ActivableCards.Add(fallen);
+        fixtureDuel.MainPhase.ActivableDescs.Add(0);
+        bool owner=(bool)Call(bot,"EnterSearch");
+        try
+        {
+            var n=Call(bot,"RouteSnapshot",false,false);
+            var edges=((IEnumerable)Call(bot,"RouteEdges",n)).Cast<object>().ToList();
+            var legal=edges.Where(a=>Get<int>(a,"Id")==C.Fallen&&Get<int>(a,"Target")==0&&
+                (Get<int>(Get<object>(a,"Success"),"Removed")&1)!=0).ToList();
+            Check(legal.Count>0,"SS-RL-057 Blue-Eyes has legal Fallen removal transition");
+            Check(!(bool)Call(bot,"CanAnchor",blue),"SS-RL-057 Widow Anchor cannot target vanilla Blue-Eyes");
+            var strategy=Call(bot,"SelectStrategy",n);
+            var roots=Activator.CreateInstance(typeof(List<>).MakeGenericType(legal[0].GetType()));
+            foreach(var a in edges)if((bool)Call(bot,"RootOffered",a))((IList)roots).Add(a);
+            var fit=Call(bot,"FitGame8BattleStarter",n,roots,strategy,3000L);
+            Check(fit!=null&&Get<int>(Get<object>(fit,"FirstMove"),"Id")==C.Fallen&&
+                Get<object>(fit,"Goal").ToString().Contains("Win"),
+                "SS-RL-057 clear 3000 ATK blocker before Raye lethal");
+        }
+        finally{Call(bot,"LeaveSearch",owner);}
+    }
     static void OpponentFollowup()
     {
         var bot=Fixture(new[]{C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird,C.PotOfDesires});
@@ -321,8 +413,9 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.Linkage,C.Raye,C.Roze,C.PotOfDesires},true,"2026-12-09 actual failing hand");
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
-            BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056 PASS "+count+" Game8 assertions");return 0;
+            BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
+            MokeyBoardRegression();SimpleRemovalRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
