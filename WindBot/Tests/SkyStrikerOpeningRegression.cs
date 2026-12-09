@@ -168,10 +168,9 @@ public static class SkyStrikerOpeningRegression
         Set(offer,"Card",card);Set(offer,"Description",(int)Call(bot,"StringId",card.Id,offset));Set(offer,"Allowed",true);
         return ((IEnumerable)Call(bot,"ReactionCandidates",offer)).Cast<object>().ToList();
     }
-    static void BattleStarter(bool raye,bool spareLinkage=false)
+    static void BattleStarter(bool raye,int fuel=C.Upstart)
     {
-        string name=raye?"SS-RL-056 Raye OTK":spareLinkage?"SS-RL-056 duplicate Linkage fuel OTK":"SS-RL-056 Linkage OTK";
-        int fuel=spareLinkage?C.Linkage:C.Upstart;
+        string name=raye?"SS-RL-056 Raye OTK":"SS-RL-056 Linkage OTK fuel="+fuel;
         int[] hand=raye?new[]{C.Raye,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird}:
             new[]{C.Linkage,fuel,C.AshBlossom,C.MaxxC,C.DrollLockBird};
         var bot=Fixture(hand);fixtureDuel.Turn=2;
@@ -237,6 +236,10 @@ public static class SkyStrikerOpeningRegression
         Check((bool)Call(bot,"Game8OpponentMain"),"SS-RL-055 actual enemy Main Phase, not our Main predicate");
         Check((bool)Call(bot,"Game8SplitFollowup"),"SS-RL-055 Zero split has real recycle follow-up");
         Check(!Reactions(bot,zero,1).Any(),"SS-RL-055 PASS on empty opponent board, no blind split");
+        var committed=Faceup(84815190,0,1);enemy.MonsterZone[0]=committed;
+        var split=Reactions(bot,zero,1).FirstOrDefault(p=>Get<ClientCard>(p,"Target")==committed);
+        Check(split!=null&&Get<int>(split,"StopEffect")==0,"SS-RL-055 split answers a committed threat, not a negate");
+        enemy.MonsterZone[0]=null;
         // Observe split resolution: no optimistic simulated resolution in the
         // reaction planner. Raye and Roze actually occupy the main zones.
         own.MonsterZone[5]=null;zero.Location=CardLocation.Grave;own.Graveyard.Add(zero);
@@ -276,10 +279,20 @@ public static class SkyStrikerOpeningRegression
         Get<HashSet<int>>(bot,"summonedLinks").Add(C.Amatsu);
         Set(bot,"rayeTagSpent",true);
         Check((bool)Call(bot,"Game8HoldLemnisgateForRevive"),"SS-RL-055 retain GY effect at Amatsu summon");
+        // Native Amatsu offer for a meaningful >=2000 ATK monster activation.
+        var hostile=Faceup(84815190,0,1);enemy.MonsterZone[0]=hostile;
+        fixtureDuel.LastChainPlayer=1;fixtureDuel.LastChainLocation=CardLocation.MonsterZone;
+        fixtureDuel.CurrentChain.Add(hostile);
+        var chain=new ChainInfo(hostile,1,(int)Call(bot,"StringId",hostile.Id,0));
+        chain.Targets.Add(roze);fixtureDuel.CurrentChainInfo.Add(chain);fixtureDuel.ChainTargets.Add(roze);
+        Check(Reactions(bot,amatsu,0).Any(p=>Get<int>(p,"StopEffect")==1&&Get<ClientCard>(p,"Target")==hostile),
+            "SS-RL-055 Amatsu offered replacement answers the hostile operation");
+        fixtureDuel.CurrentChain.Clear();fixtureDuel.CurrentChainInfo.Clear();fixtureDuel.ChainTargets.Clear();fixtureDuel.LastChainPlayer=-1;
         // Observe Amatsu destroyed and a native revival window. Only then
         // is a Raye + Roze Zeke link the reference follow-up.
         own.MonsterZone[5]=null;amatsu.Location=CardLocation.Grave;own.Graveyard.Add(amatsu);
         Check(!(bool)Call(bot,"Game8HoldLemnisgateForRevive"),"SS-RL-055 release hold after Amatsu leaves");
+        Check((bool?)Call(bot,"PlanNativeOwnTrigger",C.Raye,1)==true,"SS-RL-055 native offered Raye revival selected");
         own.Graveyard.Remove(raye);raye.Location=CardLocation.MonsterZone;own.MonsterZone[0]=raye;
         Set(bot,"rayeReviveSpent",true);
         enemy.MonsterZone[0]=Faceup(50954680,0,1);
@@ -296,6 +309,8 @@ public static class SkyStrikerOpeningRegression
             Check(Get<int>(bot,"lemnisgateGraveLink")==C.Zeke,"SS-RL-055 native target is Zeke");
         }
         finally{Call(bot,"LeaveSearch",owner);}
+        Check((bool?)Call(bot,"PlanNativeOwnTrigger",C.Lemnisgate,0)==true&&Get<int>(bot,"lemnisgateGraveLink")==C.Zeke,
+            "SS-RL-055 production native grave trigger chooses the Game8 Zeke continuation");
     }
     public static int Main(string[] args)
     {
@@ -306,7 +321,7 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.Linkage,C.Raye,C.Roze,C.PotOfDesires},true,"2026-12-09 actual failing hand");
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
-            BattleStarter(true);BattleStarter(false);BattleStarter(false,true);OpponentFollowup();
+            BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);OpponentFollowup();
             Console.WriteLine("SS-RL-054/055/056 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
