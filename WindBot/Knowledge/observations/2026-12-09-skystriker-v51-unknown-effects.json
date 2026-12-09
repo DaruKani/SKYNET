@@ -1,0 +1,2105 @@
+{
+  "schema": 1,
+  "source": "run-20261209-090241-Challenge-SkyStriker2026-bd15affc988c.zip",
+  "sourceSha256": "dd246e5307ea574acc86a800b0792a0aec505c25b573b6fe39c94d4a8106df90",
+  "executor_commit": "5e56f06e44ba7de9e28d424466d973a5bd3a8707",
+  "duel_logs": 1410,
+  "opponents": 75,
+  "observedCards": 1215,
+  "opponentChainCardIds": 1095,
+  "chainActivations": {
+    "own": 22962,
+    "opponent": 25081
+  },
+  "unknownChainObservations": 1475,
+  "unknownAffectedDuels": 497,
+  "unknownCardIds": 227,
+  "expansionObservedIds": 17,
+  "expansionObservedDiagnostics": 235,
+  "counts": {
+    "unmodeled_root": 29467,
+    "unmodeled_action": 3677,
+    "bfs_searches": 22922,
+    "bfs_limited": 12565,
+    "bfs_limited_duels": 1367,
+    "kb_revision_mismatch": 564,
+    "linkage_key_fuel_candidate": 361,
+    "fallen_backrow_candidate": 208,
+    "plan_mismatch": 10,
+    "ranked_rejected": 3,
+    "own_chain_reported_negated": 1133
+  },
+  "reached_depths": {
+    "1": 1367,
+    "2": 1903,
+    "3": 5629,
+    "4": 6011,
+    "5": 3307,
+    "6": 1911,
+    "7": 1255,
+    "8": 843,
+    "9": 454,
+    "10": 242
+  },
+  "notes": "Counts are literal diagnostic lines, not distinct activations or misplays. IDs are from chain, KB profile or selection logs; not a claim of missing card records. Raw description 0 and 1160 are not effect indices. Expansion evidence is kept but revision work skipped; absence of a logged expansion source does not prove a standard runtime script. Executor commit inferred from V51 build context, not independently authenticated by archive.",
+  "cards": [
+    {
+      "id": 21011044,
+      "unknownChainObservations": 83,
+      "duels": 12,
+      "descriptions": {
+        "0": 83
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 60990740,
+      "unknownChainObservations": 55,
+      "duels": 11,
+      "descriptions": {
+        "0": 55
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 7733560,
+      "unknownChainObservations": 36,
+      "duels": 13,
+      "descriptions": {
+        "0": 36
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 47222536,
+      "unknownChainObservations": 33,
+      "duels": 13,
+      "descriptions": {
+        "0": 33
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 35371948,
+      "unknownChainObservations": 33,
+      "duels": 12,
+      "descriptions": {
+        "0": 16,
+        "565951169": 17
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 56506740,
+      "unknownChainObservations": 29,
+      "duels": 9,
+      "descriptions": {
+        "0": 29
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 8852158,
+      "unknownChainObservations": 24,
+      "duels": 4,
+      "descriptions": {
+        "141634528": 24
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 74063034,
+      "unknownChainObservations": 22,
+      "duels": 9,
+      "descriptions": {
+        "1185008544": 22
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 32354768,
+      "unknownChainObservations": 22,
+      "duels": 13,
+      "descriptions": {
+        "0": 19,
+        "517676290": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 95072744,
+      "unknownChainObservations": 21,
+      "duels": 8,
+      "descriptions": {
+        "1521163904": 16,
+        "1521163905": 5
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 24749710,
+      "unknownChainObservations": 20,
+      "duels": 8,
+      "descriptions": {
+        "0": 20
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 74920585,
+      "unknownChainObservations": 20,
+      "duels": 10,
+      "descriptions": {
+        "0": 20
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 98139712,
+      "unknownChainObservations": 19,
+      "duels": 11,
+      "descriptions": {
+        "0": 19
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 88552992,
+      "unknownChainObservations": 19,
+      "duels": 6,
+      "descriptions": {
+        "1416847872": 19
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 37961969,
+      "unknownChainObservations": 18,
+      "duels": 6,
+      "descriptions": {
+        "607391505": 18
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 74078255,
+      "unknownChainObservations": 18,
+      "duels": 10,
+      "descriptions": {
+        "1185252080": 11,
+        "1185252081": 7
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 25704359,
+      "unknownChainObservations": 17,
+      "duels": 8,
+      "descriptions": {
+        "0": 17
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 9126351,
+      "unknownChainObservations": 17,
+      "duels": 8,
+      "descriptions": {
+        "0": 17
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 10443957,
+      "unknownChainObservations": 17,
+      "duels": 8,
+      "descriptions": {
+        "0": 17
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 65518099,
+      "unknownChainObservations": 16,
+      "duels": 10,
+      "descriptions": {
+        "1160": 16
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 31386180,
+      "unknownChainObservations": 14,
+      "duels": 5,
+      "descriptions": {
+        "393763312": 8,
+        "502178881": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 98173209,
+      "unknownChainObservations": 14,
+      "duels": 5,
+      "descriptions": {
+        "0": 12,
+        "1570771345": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 29432356,
+      "unknownChainObservations": 14,
+      "duels": 8,
+      "descriptions": {
+        "1160": 14
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 43527730,
+      "unknownChainObservations": 13,
+      "duels": 8,
+      "descriptions": {
+        "0": 13
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 11705261,
+      "unknownChainObservations": 13,
+      "duels": 5,
+      "descriptions": {
+        "0": 13
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 53936268,
+      "unknownChainObservations": 12,
+      "duels": 9,
+      "descriptions": {
+        "0": 12
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 35569555,
+      "unknownChainObservations": 12,
+      "duels": 7,
+      "descriptions": {
+        "0": 12
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 18377261,
+      "unknownChainObservations": 12,
+      "duels": 5,
+      "descriptions": {
+        "0": 12
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 11110587,
+      "unknownChainObservations": 11,
+      "duels": 5,
+      "descriptions": {
+        "0": 11
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 80312545,
+      "unknownChainObservations": 11,
+      "duels": 4,
+      "descriptions": {
+        "0": 11
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 11510448,
+      "unknownChainObservations": 11,
+      "duels": 5,
+      "descriptions": {
+        "184167169": 8,
+        "1261963697": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 95515789,
+      "unknownChainObservations": 10,
+      "duels": 6,
+      "descriptions": {
+        "0": 10
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 45467446,
+      "unknownChainObservations": 10,
+      "duels": 4,
+      "descriptions": {
+        "0": 10
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 18252559,
+      "unknownChainObservations": 10,
+      "duels": 9,
+      "descriptions": {
+        "0": 10
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 10266279,
+      "unknownChainObservations": 10,
+      "duels": 4,
+      "descriptions": {
+        "1160": 10
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 2084239,
+      "unknownChainObservations": 10,
+      "duels": 4,
+      "descriptions": {
+        "0": 10
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 11161666,
+      "unknownChainObservations": 10,
+      "duels": 6,
+      "descriptions": {
+        "178586658": 10
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 50907446,
+      "unknownChainObservations": 10,
+      "duels": 6,
+      "descriptions": {
+        "814519136": 10
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 64756282,
+      "unknownChainObservations": 10,
+      "duels": 7,
+      "descriptions": {
+        "1036100513": 10
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 78135071,
+      "unknownChainObservations": 9,
+      "duels": 7,
+      "descriptions": {
+        "1250161136": 9
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 71832012,
+      "unknownChainObservations": 9,
+      "duels": 3,
+      "descriptions": {
+        "0": 9
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 5206415,
+      "unknownChainObservations": 9,
+      "duels": 3,
+      "descriptions": {
+        "83302640": 9
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 31755044,
+      "unknownChainObservations": 9,
+      "duels": 5,
+      "descriptions": {
+        "508080704": 9
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 24068492,
+      "unknownChainObservations": 8,
+      "duels": 7,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 91623717,
+      "unknownChainObservations": 8,
+      "duels": 6,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 70488851,
+      "unknownChainObservations": 8,
+      "duels": 5,
+      "descriptions": {
+        "1160": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 86780027,
+      "unknownChainObservations": 8,
+      "duels": 3,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 58921041,
+      "unknownChainObservations": 8,
+      "duels": 6,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 2511,
+      "unknownChainObservations": 8,
+      "duels": 6,
+      "descriptions": {
+        "40176": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 53174748,
+      "unknownChainObservations": 8,
+      "duels": 8,
+      "descriptions": {
+        "850795968": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 53334471,
+      "unknownChainObservations": 8,
+      "duels": 4,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 13073850,
+      "unknownChainObservations": 8,
+      "duels": 6,
+      "descriptions": {
+        "1160": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 53813120,
+      "unknownChainObservations": 8,
+      "duels": 3,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 1259915,
+      "unknownChainObservations": 8,
+      "duels": 6,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 82112494,
+      "unknownChainObservations": 8,
+      "duels": 4,
+      "descriptions": {
+        "0": 2,
+        "1160": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 20001443,
+      "unknownChainObservations": 8,
+      "duels": 8,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 50056656,
+      "unknownChainObservations": 8,
+      "duels": 7,
+      "descriptions": {
+        "0": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 59208943,
+      "unknownChainObservations": 8,
+      "duels": 3,
+      "descriptions": {
+        "947343089": 8
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 83289866,
+      "unknownChainObservations": 8,
+      "duels": 5,
+      "descriptions": {
+        "0": 3,
+        "1332637856": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 70369116,
+      "unknownChainObservations": 7,
+      "duels": 7,
+      "descriptions": {
+        "1125905857": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 39568067,
+      "unknownChainObservations": 7,
+      "duels": 3,
+      "descriptions": {
+        "0": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 60303245,
+      "unknownChainObservations": 7,
+      "duels": 6,
+      "descriptions": {
+        "964851920": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 62265044,
+      "unknownChainObservations": 7,
+      "duels": 3,
+      "descriptions": {
+        "0": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 29570824,
+      "unknownChainObservations": 7,
+      "duels": 3,
+      "descriptions": {
+        "1160": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 6351147,
+      "unknownChainObservations": 7,
+      "duels": 6,
+      "descriptions": {
+        "0": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 81260679,
+      "unknownChainObservations": 7,
+      "duels": 3,
+      "descriptions": {
+        "1300170865": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 19089195,
+      "unknownChainObservations": 7,
+      "duels": 7,
+      "descriptions": {
+        "0": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 59138498,
+      "unknownChainObservations": 7,
+      "duels": 5,
+      "descriptions": {
+        "946215968": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 23912837,
+      "unknownChainObservations": 7,
+      "duels": 7,
+      "descriptions": {
+        "382605393": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 93490856,
+      "unknownChainObservations": 7,
+      "duels": 6,
+      "descriptions": {
+        "1495853697": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 21044178,
+      "unknownChainObservations": 7,
+      "duels": 7,
+      "descriptions": {
+        "336706848": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 95238394,
+      "unknownChainObservations": 7,
+      "duels": 6,
+      "descriptions": {
+        "0": 7
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 28630501,
+      "unknownChainObservations": 7,
+      "duels": 2,
+      "descriptions": {
+        "458088018": 7
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 92559258,
+      "unknownChainObservations": 7,
+      "duels": 2,
+      "descriptions": {
+        "1160": 5,
+        "1480948129": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 69299029,
+      "unknownChainObservations": 6,
+      "duels": 4,
+      "descriptions": {
+        "0": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 17947697,
+      "unknownChainObservations": 6,
+      "duels": 4,
+      "descriptions": {
+        "287163152": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 72302403,
+      "unknownChainObservations": 6,
+      "duels": 6,
+      "descriptions": {
+        "0": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 33599853,
+      "unknownChainObservations": 6,
+      "duels": 5,
+      "descriptions": {
+        "537597648": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 59305593,
+      "unknownChainObservations": 6,
+      "duels": 6,
+      "descriptions": {
+        "0": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 50913601,
+      "unknownChainObservations": 6,
+      "duels": 3,
+      "descriptions": {
+        "0": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 55623480,
+      "unknownChainObservations": 6,
+      "duels": 2,
+      "descriptions": {
+        "889975680": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 53577438,
+      "unknownChainObservations": 6,
+      "duels": 5,
+      "descriptions": {
+        "0": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 41927278,
+      "unknownChainObservations": 6,
+      "duels": 5,
+      "descriptions": {
+        "0": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 17639150,
+      "unknownChainObservations": 6,
+      "duels": 5,
+      "descriptions": {
+        "0": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 19508728,
+      "unknownChainObservations": 6,
+      "duels": 3,
+      "descriptions": {
+        "0": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 69946549,
+      "unknownChainObservations": 6,
+      "duels": 5,
+      "descriptions": {
+        "1119144784": 6
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 74997493,
+      "unknownChainObservations": 6,
+      "duels": 2,
+      "descriptions": {
+        "1199959888": 4,
+        "1199959889": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 34995106,
+      "unknownChainObservations": 5,
+      "duels": 5,
+      "descriptions": {
+        "559921696": 5
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 2906939,
+      "unknownChainObservations": 5,
+      "duels": 2,
+      "descriptions": {
+        "0": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 38745520,
+      "unknownChainObservations": 5,
+      "duels": 3,
+      "descriptions": {
+        "0": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 22702055,
+      "unknownChainObservations": 5,
+      "duels": 2,
+      "descriptions": {
+        "0": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 66975205,
+      "unknownChainObservations": 5,
+      "duels": 2,
+      "descriptions": {
+        "0": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 49828011,
+      "unknownChainObservations": 5,
+      "duels": 2,
+      "descriptions": {
+        "797248178": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 1295111,
+      "unknownChainObservations": 5,
+      "duels": 2,
+      "descriptions": {
+        "0": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 1498449,
+      "unknownChainObservations": 5,
+      "duels": 3,
+      "descriptions": {
+        "23975184": 5
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 24010609,
+      "unknownChainObservations": 5,
+      "duels": 4,
+      "descriptions": {
+        "0": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 34496660,
+      "unknownChainObservations": 5,
+      "duels": 4,
+      "descriptions": {
+        "551946560": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 56495147,
+      "unknownChainObservations": 5,
+      "duels": 5,
+      "descriptions": {
+        "0": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 83445539,
+      "unknownChainObservations": 5,
+      "duels": 3,
+      "descriptions": {
+        "1335128625": 3,
+        "1335128626": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 51296484,
+      "unknownChainObservations": 5,
+      "duels": 3,
+      "descriptions": {
+        "0": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 60992364,
+      "unknownChainObservations": 5,
+      "duels": 1,
+      "descriptions": {
+        "393763312": 5
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 68468459,
+      "unknownChainObservations": 4,
+      "duels": 3,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 18973184,
+      "unknownChainObservations": 4,
+      "duels": 3,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 61740673,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 40908371,
+      "unknownChainObservations": 4,
+      "duels": 3,
+      "descriptions": {
+        "654533936": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 21915012,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "350640196": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 12607053,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 33015627,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "528250033": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 14087893,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 67775894,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 40771118,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 876330,
+      "unknownChainObservations": 4,
+      "duels": 1,
+      "descriptions": {
+        "14021280": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 4928565,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 78199891,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "1251198256": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 82999629,
+      "unknownChainObservations": 4,
+      "duels": 1,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 35956022,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 23424603,
+      "unknownChainObservations": 4,
+      "duels": 1,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 87430998,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 93360904,
+      "unknownChainObservations": 4,
+      "duels": 3,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 43422537,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 16725505,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "267608080": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 5851097,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 34909328,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "558549248": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 6767771,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 34090915,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 7293697,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 86310763,
+      "unknownChainObservations": 4,
+      "duels": 2,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 46372010,
+      "unknownChainObservations": 4,
+      "duels": 4,
+      "descriptions": {
+        "0": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 41375811,
+      "unknownChainObservations": 4,
+      "duels": 3,
+      "descriptions": {
+        "1261963697": 4
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 87746184,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "1403938944": 3
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 68462976,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 90764871,
+      "unknownChainObservations": 3,
+      "duels": 1,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 71039903,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "1136638449": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 2851070,
+      "unknownChainObservations": 3,
+      "duels": 1,
+      "descriptions": {
+        "45617120": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 79323590,
+      "unknownChainObservations": 3,
+      "duels": 1,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 45986603,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "0": 1,
+        "735785648": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 45819647,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "733114352": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 21249921,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "339998736": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 59581480,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "953303680": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 85976588,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "1375625408": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 56187077,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "1160": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 81237046,
+      "unknownChainObservations": 3,
+      "duels": 1,
+      "descriptions": {
+        "1299792738": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 69540484,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 77558536,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "1240936577": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 52354896,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 98169343,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "1570709488": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 29669359,
+      "unknownChainObservations": 3,
+      "duels": 1,
+      "descriptions": {
+        "393763312": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 45852939,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "733647024": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 19510093,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "1160": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 83334932,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "1333358913": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 77103950,
+      "unknownChainObservations": 3,
+      "duels": 1,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 27572350,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 74578720,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "1193259520": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 29047353,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 19673561,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "314776976": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 40838625,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 21495657,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "0": 1,
+        "1160": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 58990362,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "1160": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 48905153,
+      "unknownChainObservations": 3,
+      "duels": 3,
+      "descriptions": {
+        "508080705": 1,
+        "1261963697": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 46060017,
+      "unknownChainObservations": 3,
+      "duels": 2,
+      "descriptions": {
+        "0": 3
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 32756828,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "524109249": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 62089826,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 46918794,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 36468556,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 43722862,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "699565794": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 8324284,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "133188546": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 28183605,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "450937680": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 60004971,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 19504025,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "312064401": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 92171126,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "1160": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 44716748,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "1160": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 95503687,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "1528058993": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 94661166,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "1514578657": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 79912449,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 86318356,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 67098897,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "1073582352": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 29762407,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 2819435,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 39341885,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "629470162": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 96457619,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 7511613,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "120185808": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 95500396,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 572850,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "9165601": 2
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 45675980,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 52472775,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 98477480,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 13758665,
+      "unknownChainObservations": 2,
+      "duels": 2,
+      "descriptions": {
+        "0": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 65247798,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "1043964770": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 88581108,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "1417297728": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 85115440,
+      "unknownChainObservations": 2,
+      "duels": 1,
+      "descriptions": {
+        "1261963697": 2
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 24382602,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 44789585,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "716633360": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 20264508,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 31036355,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 98684220,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1578947520": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 64491754,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 55965529,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1160": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 54020393,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "864326288": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 41524885,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "664398160": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 91800273,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1468804368": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 40678060,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "650848960": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 56594520,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 96687733,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 26692769,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 90351981,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 42138622,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "674217952": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 70913714,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1134619424": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 14577226,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "233235616": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 63767246,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1020275937": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 92204263,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1475268208": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 50005218,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 97616504,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 61583217,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 56727340,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 92731385,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1483702162": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 99398682,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1590378913": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 81670445,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 18678554,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "298856865": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 39114494,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 94553671,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 40252269,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 70686400,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "1130982401": 1
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 32353566,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 35098357,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "expansion_observed_skip_revision"
+    },
+    {
+      "id": 84013237,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "393763312": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 423585,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "6777360": 1
+      },
+      "status": "review_pending"
+    },
+    {
+      "id": 73881652,
+      "unknownChainObservations": 1,
+      "duels": 1,
+      "descriptions": {
+        "0": 1
+      },
+      "status": "review_pending"
+    }
+  ]
+}
