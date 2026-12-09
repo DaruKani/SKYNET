@@ -353,6 +353,20 @@ public static class SkyStrikerOpeningRegression
         own.LifePoints=100;
         Check((bool)Call(bot,"FallenAttackNeedsAnswer",enemy.BattlingMonster),"SS-RL-060 survival overrides conservation");
         Check(Call(bot,"FallenReactionTarget",fallen)==enemy.BattlingMonster,"SS-RL-060 lethal attacker is a legal removal target");
+        // Test LP relative to the actual attack, not an arbitrary margin.
+        int attackPower=enemy.BattlingMonster.GetAttackPower();
+        Check(attackPower>100&&attackPower<1500,"SS-RL-060 actual low-ATK fixture");
+        foreach(int lp in new[]{1,attackPower-1,attackPower,attackPower+1,8000})
+        {
+            own.LifePoints=lp;
+            bool lethal=attackPower>=lp;
+            Check((bool)Call(bot,"CurrentAttackLethal",enemy.BattlingMonster)==lethal,
+                "SS-RL-060 exact direct lethal at LP="+lp);
+            Check((bool)Call(bot,"FallenAttackNeedsAnswer",enemy.BattlingMonster)==lethal,
+                "SS-RL-060 Fallen direct response at LP="+lp);
+            Check(Reactions(bot,fallen,0).Any(p=>Get<int>(p,"Survival")==1)==lethal,
+                "SS-RL-060 reaction portfolio prioritizes actual lethal at LP="+lp);
+        }
 
         // One copy remains in the deck: actual destruction transition
         // followed by Albion's conditional End Phase add/set.
