@@ -57,6 +57,28 @@ def verify(runtime, expected):
     print("SHA256: " + hashlib.sha256(data).hexdigest(), flush=True)
 
 
+def verify_opening_regression(runtime):
+    """Run the actual executor's opening contract before allowing a duel."""
+    source = ROOT / "Tests/SkyStrikerOpeningRegression.cs"
+    if not source.is_file():
+        raise ValueError("Missing SS-RL-054 opening regression: " + str(source))
+    framework = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Microsoft.NET"
+    candidates = [framework / arch / "v4.0.30319/csc.exe"
+                  for arch in ("Framework64", "Framework")]
+    compiler = next((p for p in candidates if p.is_file()), None)
+    if compiler is None:
+        raise ValueError("C# compiler required to run SS-RL-054 opening regression")
+    runner = runtime / "SkyStrikerOpeningRegression.exe"
+    subprocess.run([str(compiler), "/nologo", "/target:exe",
+                    "/reference:" + str(runtime / "WindBot.exe"),
+                    "/out:" + str(runner), str(source)],
+                   cwd=str(runtime), check=True)
+    print("Running SS-RL-054 opening regression against compiled Release...", flush=True)
+    subprocess.run([str(runner), str(runtime / "cards.cdb"), str(DECK)],
+                   cwd=str(runtime), check=True)
+    print("VERIFIED: SS-RL-054 opening regression passed.", flush=True)
+
+
 def git_info():
     try:
         head = subprocess.check_output(["git", "-C", str(REPO), "rev-parse", "HEAD"],
@@ -153,6 +175,8 @@ def main():
     else:
         for configuration in ("Debug", "Release"):
             verify(ROOT / "bin" / configuration, expected)
+    if "rebuild v" in expected:
+        verify_opening_regression(ROOT / "bin/Release")
     if args.check_arena:
         check_arena(args.arena_url, args.agent)
     else:
