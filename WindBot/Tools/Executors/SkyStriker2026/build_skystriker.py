@@ -23,7 +23,7 @@ from bot_tool import find_msbuild
 
 def marker():
     source = SOURCE.read_text(encoding="utf-8-sig")
-    matches = re.findall(r'Logger\.DebugWriteLine\("(\[SkyStriker2026\] [^"\r\n]+ routes v\d+[^"\r\n]*)"\)', source)
+    matches = re.findall(r'Logger\.DebugWriteLine\("(\[SkyStriker2026\] (?:[^"\r\n]+ routes v|rebuild v)\d+[^"\r\n]*)"\)', source)
     if len(matches) != 1:
         raise ValueError("Cannot identify exactly one executor version marker: " + str(SOURCE))
     return matches[0]
@@ -71,8 +71,8 @@ def git_info():
         raise ValueError("Unexpected git worktree root: " + top)
     print("Worktree: " + top, flush=True)
     print("Branch: " + branch + " / HEAD: " + head, flush=True)
-    if branch != "Fix-Sky-striker":
-        print("NOTE: not Fix-Sky-striker; verify this is the intended branch.", flush=True)
+    if branch not in ("Fix-Sky-striker", "SkyStriker-Rebuild"):
+        print("NOTE: not a recognized Sky Striker branch; verify this is the intended branch.", flush=True)
 
 
 def read_api(url):
