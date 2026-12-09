@@ -1367,7 +1367,8 @@
         "sourceSha256": "dd246e5307ea574acc86a800b0792a0aec505c25b573b6fe39c94d4a8106df90",
         "observedTargetMismatches": 9,
         "interpretation": "Native target lists exclude protected cards. Do not infer protection from target absence alone; consult protecting source Lua and current state."
-      }
+      },
+      "source": "DeckWorkshop/Data/standard/scripts/c30271097.lua"
     },
     {
       "id": 9726840,
@@ -4633,7 +4634,7 @@
     },
     {
       "id": 24749710,
-      "name": "Two Hearts",
+      "name": "Mind Shuffle",
       "sha": "1b6d66fc2df8b464df3f2709f70d444be63ca92c",
       "source": "DeckWorkshop/Data/standard/scripts/c24749710.lua",
       "reviewed": false,
@@ -4765,7 +4766,7 @@
     },
     {
       "id": 98139712,
-      "name": "Coffin Seller",
+      "name": "Skull Invitation",
       "sha": "4bc7b419508ce586e7e9477583fcc3a06ff313c1",
       "source": "DeckWorkshop/Data/standard/scripts/c98139712.lua",
       "reviewed": false,
