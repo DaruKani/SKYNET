@@ -326,6 +326,8 @@ namespace WindBot.Game.AI.Decks
         private readonly List<OfferedReaction> reactionOffers=new List<OfferedReaction>();
         private bool reactionPrompt,reactionEvaluated;
         private ReactionPlan reactionPlan;
+        private int pendingResponseLink;
+        private readonly Dictionary<int,int> reactionStops=new Dictionary<int,int>();
         private ClientCard plannedReactionCost;
         private List<ClientCard> plannedDropletCosts,plannedDropletTargets;
         private bool IsReactionPrompt
@@ -344,7 +346,7 @@ namespace WindBot.Game.AI.Decks
             if(c.IsCode(CardId.Raye))return c.Location==CardLocation.MonsterZone;
             if(c.IsCode(CardId.Lemnisgate))return c.Location!=CardLocation.Grave;
             return c.IsCode(CardId.AshBlossom,CardId.GhostBelle,CardId.MaxxC,CardId.DrollLockBird,
-                CardId.Crossout,CardId.Crown,CardId.WidowAnchor,CardId.Droplet,CardId.Fallen);
+                CardId.Crossout,CardId.Crown,CardId.WidowAnchor,CardId.Droplet,CardId.Fallen,CardId.Linkage);
         }
         private static bool BetterReactionValue(double candidate,double current)
         {return candidate>current+0.001;}
@@ -382,7 +384,7 @@ namespace WindBot.Game.AI.Decks
             if(c.Location==CardLocation.SpellZone&&infiniteImpermanenceNegatedColumns.Contains(c.Sequence))yield break;
             var active=EnemyChain;
             var attack=Enemy.BattlingMonster;
-            bool hostile=active!=null&&WorthHandInterruption(active)&&!AlreadyCovered(active);
+            bool hostile=active!=null&&WorthHandInterruption(active)&&!PendingNegation(active);
             bool danger=DangerousAttacker(attack);
             bool directLethal=danger&&Bot.BattlingMonster==null&&attack.GetAttackPower()>=Bot.LifePoints;
             bool futureEngine=Enemy.Hand.Count>0||Enemy.GetMonsters().Any(EngineHub)||Enemy.Graveyard.Any(PublicRecursion);
@@ -440,11 +442,35 @@ namespace WindBot.Game.AI.Decks
             }
             if(c.IsCode(CardId.Raye))
             {
-                if(rayeTagSpent||typhonSummonLocked||!Threatened(c)||PendingNonTargetMonsterEffect())yield break;
-                int next=!Own&&Ready(CardId.Amatsu)?CardId.Amatsu:
+                if(rayeTagSpent||typhonSummonLocked)yield break;
+                bool mirror=Battle&&c.IsAttack()&&!rayeReviveSpent&&active!=null&&active.IsCode(44095762);
+                bool escape=Threatened(c)&&!PendingNonTargetMonsterEffect();
+                bool defend=UnderLosingAttack(c)&&!AlreadyCovered(attack);
+                bool end=!Own&&Quiet&&Duel.Phase==DuelPhase.End;
+                if(!mirror&&!escape&&!defend&&!end)yield break;
+                int next=defend?DefensiveTag():end&&Ready(CardId.Shizuku)?CardId.Shizuku:
+                    !Own&&Ready(CardId.Amatsu)?CardId.Amatsu:
                     Ready(CardId.Kagari)&&Bot.Graveyard.Any(SkySpell)?CardId.Kagari:
                     Ready(CardId.Shizuku)?CardId.Shizuku:BestFinalLink();
-                if(next!=0)yield return new ReactionPlan{Offer=offer,Next=next,Benefit=190,ResourceCost=30,Reason="escape targeted removal"};
+                if(next!=0)yield return new ReactionPlan{Offer=offer,Next=next,Benefit=end?80:190,ResourceCost=30,Reason=end?"End Phase engine recovery":"defensive tag or escape"};
+                yield break;
+            }
+            if(c.IsCode(CardId.Linkage))
+            {
+                if(!Open||typhonSummonLocked||Duel.CurrentChainInfo.Any(x=>x.ActivatePlayer==0&&x.IsActivateCode(CardId.Linkage)))yield break;
+                var ace=Ace;
+                var fuel=ace!=null&&ace.Sequence>=5?ace:Bot.GetSpells().Where(x=>x!=c&&!CannotReachGrave(x))
+                    .OrderBy(ReactionResource).FirstOrDefault();
+                if(fuel==null||CannotReachGrave(fuel))yield break;
+                bool escape=ace!=null&&Threatened(ace)&&!PendingNonTargetMonsterEffect();
+                bool defend=!Own&&danger&&(ace==null||UnderLosingAttack(ace));
+                if(!escape&&!defend)yield break;
+                int next=Ready(CardId.Zero)&&!zeroSpent&&CanSplit?CardId.Zero:
+                    Ready(CardId.Kagari)&&Bot.Graveyard.Any(SkySpell)?CardId.Kagari:
+                    Ready(CardId.Shizuku)?CardId.Shizuku:BestFinalLink();
+                if(next!=0)yield return new ReactionPlan{Offer=offer,Cost=fuel,Next=next,
+                    Benefit=(escape?200:0)+(defend?180:0),ResourceCost=cost+ReactionResource(fuel),
+                    ResponseRisk=ReactionRisk(offer,active),Reason="Linkage rescue or defensive replacement"};
                 yield break;
             }
             if(c.IsCode(CardId.Amatsu))
@@ -540,10 +566,12 @@ namespace WindBot.Game.AI.Decks
                 else if(Card.IsCode(CardId.Crown))pendingCrown=plan.Target;
                 else if(Card.IsCode(CardId.WidowAnchor)){pendingAnchor=plan.Target;stealAnchor=plan.Steal;}
                 else if(Card.IsCode(CardId.Droplet)){pendingDropletTarget=plan.Target;plannedDropletCount=plan.Costs.Count;plannedDropletCosts=plan.Costs;plannedDropletTargets=plan.Targets;plannedReactionCost=null;}
-                else if(Card.IsCode(CardId.Fallen))return PlanFallenReaction(plan.Target);
+                else if(Card.IsCode(CardId.Fallen)){if(!PlanFallenReaction(plan.Target))return false;}
                 else if(Card.IsCode(CardId.Zero)){plannedSplitTarget=plan.Target;plannedSplitDecision=true;plannedSplitSelf=0;plannedSplitSources=-1;plannedClearRoze=false;}
                 else if(Card.IsCode(CardId.Raye))tagTarget=plan.Next;
+                else if(Card.IsCode(CardId.Linkage)){linkageFuel=plan.Cost;linkageTarget=plan.Next;}
                 else if(Card.IsCode(CardId.Lemnisgate)){plannedRecycle=plan.Recycle.Select(x=>x.Id).ToList();plannedBounce=plan.Targets;recyclePairs=plan.Recycle.Count/2;recycleClicks=0;}
+                if(plan.StopEffect>0&&Duel.CurrentChainInfo.Count>0)pendingResponseLink=Duel.CurrentChainInfo.Count;
                 return true;
             });
         }
@@ -1368,7 +1396,7 @@ namespace WindBot.Game.AI.Decks
             // ID-keyed state cannot distinguish two same-name bodies with
             // incompatible position/disable/zone flags; decline that snapshot.
             if (!Main || Bot.GetMonsters().Any(c=>!c.IsFaceup()&&!c.IsCode(CardId.Raye,CardId.Roze)) ||
-                Bot.GetMonsterCount()>3 || Bot.GetMonsters().Where(c=>!borrowedMonsters.Contains(c))
+                Bot.GetMonsters().Where(c=>!borrowedMonsters.Contains(c))
                     .GroupBy(c=>c.Id).Any(g=>g.Select(c=>new{ Main=c.Sequence<5,Faceup=c.IsFaceup(),Attack=c.IsAttack(),Disabled=c.IsDisabled() }).Distinct().Count()>1))
                 return null;
             routeEnemies = new List<RouteEnemy>();
@@ -2797,7 +2825,7 @@ namespace WindBot.Game.AI.Decks
             foreach(var card in routeEnemies.Select(e=>e.Card).Where(PublicLuaCard)
                 .Concat(Enemy.Graveyard.Where(PublicLuaCard)))
             {
-                int index=routeEnemies.FindIndex(e=>e.Card==card);
+                int index=routeEnemies.FindIndex(e=>e.Card==card&&!e.GraveReviveCandidate);
                 var profile=Profile(card.Id);
                 foreach(var effect in profile.Effects)
                 {
@@ -3874,6 +3902,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            reactionStops.Clear();pendingResponseLink=0;
             ClearActivePlan();
             foreach(var c in resolvedGrants.Keys.Where(c=>resolvedGrants[c].ThroughTurn<Duel.Turn||!c.IsFaceup()||c.Location!=CardLocation.MonsterZone).ToList())resolvedGrants.Remove(c);
             ResetReaction();
@@ -4023,6 +4052,8 @@ namespace WindBot.Game.AI.Decks
             // chain link is not this activation. Use the supplied card and location.
             if (card == null) return;
             int index=Duel.CurrentChainInfo.Count+1;
+            if(player==0&&pendingResponseLink>0)
+            {reactionStops[index]=pendingResponseLink;pendingResponseLink=0;}
             if(player==0 && pendingDecision!=null && pendingDecision.CardId==card.Id)
             {chainAudit[index]=pendingDecision;pendingDecision=null;}
             Audit("chainAdd index="+index+" player="+player+" card="+card.Id+" location="+Duel.LastChainLocation);
@@ -4092,6 +4123,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            reactionStops.Clear();pendingResponseLink=0;
             ResetReaction();
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
             plannedFallenTarget=null;plannedFallenReviveTarget=null;plannedFallenExtra=0;
@@ -4508,14 +4540,9 @@ namespace WindBot.Game.AI.Decks
                 var plan = CurrentFinish();
                 if (plan != null)
                 {
-                    if (plan.Damage < Enemy.LifePoints)
-                    {
-                        if(plan.Action=="tag" && Enemy.GetMonsterCount()==0 && SafeDamageConversion(plan.Id))
-                        {tagTarget=plan.Id;return true;}
-                        if (Bot.GetMonsterCount() != 1) return false;
-                        next = Ready(CardId.Shizuku) ? CardId.Shizuku : Ready(CardId.Kagari) && Bot.Graveyard.Any(SkySpell) ? CardId.Kagari : 0;
-                    }
-                    else { if (plan.Action != "tag") return false; next = plan.Id; }
+                    if(plan.Action!="tag")return false;
+                    if(plan.Damage<Enemy.LifePoints&&(!SafeDamageConversion(plan.Id)||FinishUtility(plan)<=0))return false;
+                    next=plan.Id;
                 }
                 else if (Enemy.GetMonsterCount() == 0 && LiveLinkage && CanSplit && Ready(CardId.Kagari) && Ready(CardId.Zero) &&
                     Enemy.LifePoints <= 6500 + Spells * 100)
@@ -5217,9 +5244,8 @@ namespace WindBot.Game.AI.Decks
                 if (plan != null)
                 {
                     if (plan.Action != "linkage") return false;
-                    if(plan.Damage<Enemy.LifePoints && (Enemy.GetMonsterCount()>0 ||
-                        ace==null || !ace.Attacked || Enemy.GetSpells().Any(c=>c.IsFacedown()) ||
-                        !SafeDamageConversion(plan.Id)))return false;
+                    if(plan.Damage<Enemy.LifePoints && (FinishUtility(plan)<=0||
+                        Enemy.GetSpells().Any(c=>c.IsFacedown())||!SafeDamageConversion(plan.Id)))return false;
                     next = plan.Id;
                 }
                 else if (ace == null && Ready(CardId.Kagari)) next = CardId.Kagari;
@@ -5491,7 +5517,7 @@ namespace WindBot.Game.AI.Decks
         private bool Droll() { return !Own && Duel.Phase != DuelPhase.Draw && !DefaultCheckWhetherCardIsNegated(Card); }
         private bool WorthHandInterruption(ClientCard c)
         {
-            if(c==null||AlreadyCovered(c))return false;
+            if(c==null||PendingNegation(c))return false;
             // Do not spend a scarce response on an optional one-card cantrip
             // while the opponent still has unrevealed resources. Protect our
             // current engine from hand traps, and allow real threats.
@@ -6520,6 +6546,8 @@ namespace WindBot.Game.AI.Decks
             return NegationAbove(c, activation);
         }
 
+        private static bool IsLaterChainResponse(int response,int target,int activation)
+        {return activation>=0&&response>target&&target==activation+1;}
         private bool NegationAbove(ClientCard c, int activation)
         {
             if (c == null) return false;
@@ -6528,6 +6556,8 @@ namespace WindBot.Game.AI.Decks
                 var x = Duel.CurrentChainInfo[i];
                 if (x.ActivatePlayer != 0 || Duel.NegatedChainIndexList.Contains(i + 1) ||
                     Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex) continue;
+                int answered;
+                if(reactionStops.TryGetValue(i+1,out answered)&&IsLaterChainResponse(i+1,answered,activation))return true;
                 if (x.IsActivateCode(CardId.WidowAnchor) &&
                     (c == pendingAnchor || x.Targets != null && x.Targets.Contains(c))) return true;
                 if (x.IsActivateCode(CardId.Droplet) && c == pendingDropletTarget ||
