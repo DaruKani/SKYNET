@@ -3733,6 +3733,25 @@ namespace WindBot.Game.AI.Decks
                 var plan=MakePlanNode(a.Success,origin,a,strategy,0,false);
                 if(ProveBattleNode(plan,strategy,true))return plan;
             }
+            // A simple visible blocker may require one legal Main1 removal
+            // before the starter. Keep the same native root / Action Model;
+            // never invent a removal or use Anchor on a Normal Monster.
+            foreach(var removal in roots.Where(a=>a.Success!=null&&a.Success.Bodies.Count==0&&
+                a.Success.Removed!=start.Removed&&ReferenceBattleSafe(a.Success))
+                .OrderByDescending(a=>routeEnemies.Where((e,i)=>e.Monster&&RouteLive(start,i)&&
+                    !RouteLive(a.Success,i)).Sum(e=>Math.Max(0,e.Attack))).Take(6))
+            {
+                if(PlannerExpired(deadline)||searchBudget.FinishWork>=FinishWorkLimit-8192)break;
+                var middle=MakePlanNode(removal.Success,origin,removal,strategy,0,false);
+                foreach(var a in RouteEdges(removal.Success).Where(x=>x.Success!=null&&
+                    (x.Type==ExecutorType.Summon&&x.Id==CardId.Raye||
+                     x.Type==ExecutorType.SpellSet&&Game8SetFuelReady(x.Success))).Take(8))
+                {
+                    if(PlannerExpired(deadline))break;
+                    var node=MakePlanNode(a.Success,middle,a,strategy,0,false);
+                    if(ProveBattleNode(node,strategy,true))return node;
+                }
+            }
             return null;
         }
         private Dictionary<RouteChoice,PlanNode> FitOpeningBook(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
@@ -3831,7 +3850,8 @@ namespace WindBot.Game.AI.Decks
                 foreach(var parent in frontier)
                 {
                     if(PlannerExpired(expandDeadline))break;
-                    if(HasObjective(parent.Goal,RouteObjective.Win|RouteObjective.ContestedWin))continue;
+                    if(HasObjective(parent.Goal,RouteObjective.Win)||
+                        HasObjective(parent.Goal,RouteObjective.ContestedWin)&&ReferenceBattleSafe(parent.State))continue;
                     searchBudget.Nodes++;
                     foreach(var a in RouteEdges(parent.State))
                     {
@@ -3933,8 +3953,11 @@ namespace WindBot.Game.AI.Decks
                 if(a==null||a.Success==null)return null;
                 current=MakePlanNode(a.Success,current,a,strategy,GuideAdvance(current,a),false);
             }
-            current.Goal=TerminalGoal(current.State,true);
-            current.Value=TerminalValue(current.State,current.Goal,strategy)-current.Depth*4;
+            if(!ProveBattleNode(current,strategy,HasObjective(plan.Goal,RouteObjective.Win|RouteObjective.ContestedWin)))
+            {
+                current.Goal=TerminalGoal(current.State,false);
+                current.Value=TerminalValue(current.State,current.Goal,strategy)-current.Depth*4;
+            }
             return current;
         }
         private void ClearActivePlan(){activePlan=null;plannedRoots.Clear();}
@@ -4154,6 +4177,12 @@ namespace WindBot.Game.AI.Decks
                     Audit("REASON_LEARN SS-RL-056 Game8 OTK preparation "+a.Id+" -> proven Battle Phase continuation");
                     return routeCache;
                 }
+                // Re-evaluate a nonlethal suffix after a real Main1 change.
+                // A new search, stolen body or resolved removal may open an
+                // OTK that the old control plan did not contain.
+                if(Main1&&Duel.Turn>1&&activePlan!=null&&
+                    !HasObjective(activePlan.Goal,RouteObjective.Win|RouteObjective.ContestedWin))
+                    activePlan=null;
                 if(activePlan!=null&&activePlan.Turn==Duel.Turn&&activePlan.Phase==(int)Duel.Phase)
                 {
                     activePlan=SelectRecovery(root,activePlan);
