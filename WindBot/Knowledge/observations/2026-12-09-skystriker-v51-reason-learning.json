@@ -1,0 +1,325 @@
+{
+  "schema": 1,
+  "source": "run-20261209-090241-Challenge-SkyStriker2026-bd15affc988c.zip",
+  "source_sha256": "dd246e5307ea574acc86a800b0792a0aec505c25b573b6fe39c94d4a8106df90",
+  "runtimeVersion": "v51-dev (split source, conditional trigger and action model)",
+  "versionEvidence": "600 own Match.log startup lines",
+  "duel_logs": 1410,
+  "observations": [
+    {
+      "id": "V51-FALLEN-1",
+      "topic": "target eligibility",
+      "opponent": "DarkMagician",
+      "room": "808137771",
+      "duel": 3,
+      "member": "vs-SkyStriker2026-DarkMagician/room-M#808137771/seat-1-SkyStriker2026/Duel-0003.log",
+      "lines": [
+        990,
+        1000
+      ],
+      "dispatcher": "reactive",
+      "plannedTarget": "48680970@SpellZone:2",
+      "nativeLegalTargets": [
+        "41721210@MonsterZone:3",
+        "71384012@MonsterZone:6"
+      ],
+      "actualTarget": "71384012@MonsterZone:6",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 41721210,
+        "sha": "047a4334551f71aaf3875ed7c624a610c8464ada",
+        "condition": "Active Dragon Knight prevents opposing targeting and effect destruction of controller's Spell/Trap."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-FALLEN-2",
+      "topic": "target eligibility",
+      "opponent": "DarkMagician",
+      "room": "808137771",
+      "duel": 3,
+      "member": "vs-SkyStriker2026-DarkMagician/room-M#808137771/seat-1-SkyStriker2026/Duel-0003.log",
+      "lines": [
+        1095,
+        1104
+      ],
+      "dispatcher": "reactive",
+      "plannedTarget": "48680970@SpellZone:2",
+      "nativeLegalTargets": [
+        "46986414@MonsterZone:1",
+        "30603688@MonsterZone:2",
+        "41721210@MonsterZone:3"
+      ],
+      "actualTarget": "30603688@MonsterZone:2",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 41721210,
+        "sha": "047a4334551f71aaf3875ed7c624a610c8464ada",
+        "condition": "Active Dragon Knight prevents opposing targeting and effect destruction of controller's Spell/Trap."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-FALLEN-3",
+      "topic": "target eligibility",
+      "opponent": "DarkMagicianTheDrago",
+      "room": "808137784",
+      "duel": 1,
+      "member": "vs-SkyStriker2026-DarkMagicianTheDrago/room-M#808137784/seat-1-SkyStriker2026/Duel-0001.log",
+      "lines": [
+        790,
+        802
+      ],
+      "dispatcher": "reactive",
+      "plannedTarget": "48680970@SpellZone:1",
+      "nativeLegalTargets": [
+        "41721210@MonsterZone:1",
+        "7084129@MonsterZone:2",
+        "8491308@MonsterZone:5"
+      ],
+      "actualTarget": "7084129@MonsterZone:2",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 41721210,
+        "sha": "047a4334551f71aaf3875ed7c624a610c8464ada",
+        "condition": "Active Dragon Knight prevents opposing targeting and effect destruction of controller's Spell/Trap."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-FALLEN-4",
+      "topic": "target eligibility",
+      "opponent": "DarkMagicianTheDrago",
+      "room": "808137859",
+      "duel": 2,
+      "member": "vs-SkyStriker2026-DarkMagicianTheDrago/room-M#808137859/seat-2-SkyStriker2026/Duel-0002.log",
+      "lines": [
+        904,
+        921
+      ],
+      "dispatcher": "reactive",
+      "plannedTarget": "47222536@SpellZone:4",
+      "nativeLegalTargets": [
+        "41721210@MonsterZone:1",
+        "88570004@MonsterZone:2",
+        "7084129@MonsterZone:2",
+        "90673288@MonsterZone:5"
+      ],
+      "actualTarget": "41721210@MonsterZone:1",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 41721210,
+        "sha": "047a4334551f71aaf3875ed7c624a610c8464ada",
+        "condition": "Active Dragon Knight prevents opposing targeting and effect destruction of controller's Spell/Trap."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-FALLEN-5",
+      "topic": "target eligibility",
+      "opponent": "DarkMagicianTheDrago",
+      "room": "808138159",
+      "duel": 2,
+      "member": "vs-SkyStriker2026-DarkMagicianTheDrago/room-M#808138159/seat-2-SkyStriker2026/Duel-0002.log",
+      "lines": [
+        444,
+        456
+      ],
+      "dispatcher": "reactive",
+      "plannedTarget": "95477924@SpellZone:5",
+      "nativeLegalTargets": [
+        "41721210@MonsterZone:1",
+        "46986414@MonsterZone:2",
+        "38033121@MonsterZone:3",
+        "93039339@MonsterZone:2"
+      ],
+      "actualTarget": "38033121@MonsterZone:3",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 41721210,
+        "sha": "047a4334551f71aaf3875ed7c624a610c8464ada",
+        "condition": "Active Dragon Knight prevents opposing targeting and effect destruction of controller's Spell/Trap."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-FALLEN-6",
+      "topic": "target eligibility",
+      "opponent": "Ryzeal",
+      "room": "808137981",
+      "duel": 2,
+      "member": "vs-SkyStriker2026-Ryzeal/room-M#808137981/seat-2-SkyStriker2026/Duel-0002.log",
+      "lines": [
+        288,
+        303
+      ],
+      "dispatcher": "ranked",
+      "plannedTarget": "16643334@MonsterZone:0",
+      "nativeLegalTargets": [
+        "6798031@SpellZone:5"
+      ],
+      "actualTarget": "6798031@SpellZone:5",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 16643334,
+        "sha": "f27b0562bdd9bbcaaa4ba25b689c3f1925f97108",
+        "condition": "Only if Xyz Summoned; controller's monsters with current ATK >=2000 cannot be targeted/destroyed by opposing effects. Actual source condition and live ATK must be validated; not inferred from absence alone."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-FALLEN-7",
+      "topic": "target eligibility",
+      "opponent": "Witchcraft2026",
+      "room": "808137765",
+      "duel": 2,
+      "member": "vs-SkyStriker2026-Witchcraft2026/room-M#808137765/seat-1-SkyStriker2026/Duel-0002.log",
+      "lines": [
+        332,
+        346
+      ],
+      "dispatcher": "ranked",
+      "plannedTarget": "21522601@MonsterZone:0",
+      "nativeLegalTargets": [
+        "84523092@MonsterZone:3",
+        "83289866@SpellZone:1",
+        "32353566@SpellZone:5"
+      ],
+      "actualTarget": "84523092@MonsterZone:3",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 84523092,
+        "sha": "2e4c9a20ebe6bd53cd1e4d3baa32ef6d17f185e6",
+        "condition": "Active Haine prevents opponent targeting other Spellcasters controlled by Haine's controller."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-FALLEN-8",
+      "topic": "target eligibility",
+      "opponent": "Witchcraft2026",
+      "room": "808137915",
+      "duel": 2,
+      "member": "vs-SkyStriker2026-Witchcraft2026/room-M#808137915/seat-1-SkyStriker2026/Duel-0002.log",
+      "lines": [
+        1557,
+        1569
+      ],
+      "dispatcher": "ranked",
+      "plannedTarget": "21522601@MonsterZone:0",
+      "nativeLegalTargets": [
+        "84523092@MonsterZone:4",
+        "83289866@SpellZone:2",
+        "32353566@SpellZone:5"
+      ],
+      "actualTarget": "84523092@MonsterZone:4",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 84523092,
+        "sha": "2e4c9a20ebe6bd53cd1e4d3baa32ef6d17f185e6",
+        "condition": "Active Haine prevents opponent targeting other Spellcasters controlled by Haine's controller."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-FALLEN-9",
+      "topic": "target eligibility",
+      "opponent": "Witchcraft2026",
+      "room": "808138065",
+      "duel": 2,
+      "member": "vs-SkyStriker2026-Witchcraft2026/room-M#808138065/seat-1-SkyStriker2026/Duel-0002.log",
+      "lines": [
+        313,
+        328
+      ],
+      "dispatcher": "ranked",
+      "plannedTarget": "21522601@MonsterZone:1",
+      "nativeLegalTargets": [
+        "84523092@MonsterZone:3",
+        "32353566@SpellZone:5"
+      ],
+      "actualTarget": "84523092@MonsterZone:3",
+      "observed": "Planned target missing from native target prompt after paying Extra Deck cost; fallback selected different target.",
+      "sourceRule": {
+        "id": 84523092,
+        "sha": "2e4c9a20ebe6bd53cd1e4d3baa32ef6d17f185e6",
+        "condition": "Active Haine prevents opponent targeting other Spellcasters controlled by Haine's controller."
+      },
+      "lesson": "Both ranked and reactive handlers must assess source-granted target restrictions before committing cost; invalidate and re-evaluate on actual legal prompt disagreement. Do not hard-code a specific fallback.",
+      "status": "source_annotation_added_executor_pending"
+    },
+    {
+      "id": "V51-DROPLET-01",
+      "topic": "cost eligibility",
+      "opponent": "Zefra",
+      "room": "808137842",
+      "duel": 2,
+      "member": "vs-SkyStriker2026-Zefra/room-M#808137842/seat-2-SkyStriker2026/Duel-0002.log",
+      "lines": [
+        993,
+        1038
+      ],
+      "observed": "Anchor control selected 69610326 (Supreme King Dragon Darkwurm), movement confirmed at line 1012. Planner selects borrowed cost -5 at 1027. Native Droplet prompt at 1035 omits Darkwurm and instead chooses 20508881 from hand.",
+      "sourceRules": [
+        {
+          "id": 24299458,
+          "sha": "f1598a0d92d0fbcddb556661e971925275a8c92d",
+          "condition": "Card.IsAbleToGraveAsCost excludes any card unable to reach GY as cost; target count equals cost count; original card type sets chain restrictions."
+        },
+        {
+          "id": 69610326,
+          "sha": "003d38386dced230f674f94512d6678872af2e5c",
+          "condition": "Pendulum Monster (script enables Pendulum attribute); field Pendulum that would go to Extra cannot pay send-to-GY cost, regardless of controller."
+        }
+      ],
+      "lesson": "Do not model field Pendulum Monsters as payable Droplet/Linkage send-to-GY costs. Preserve location, owner, original type and destination semantics for borrowed bodies; native fallback changes chain lock type.",
+      "status": "source_annotation_added_executor_pending"
+    }
+  ],
+  "scope": {
+    "expansion_revision": "excluded",
+    "Camellia_GY": "excluded",
+    "extra_link": "excluded",
+    "executor_changes": "none in KB pass"
+  },
+  "baseline_diagnostics": {
+    "bfs_searches": 22922,
+    "bfs_limited": 12565,
+    "bfs_limited_duels": 1367,
+    "unmodeled_root": 29467,
+    "unmodeled_action": 3677,
+    "unknown_chain": 1475,
+    "ranked_rejected": 3,
+    "fallen_backrow_candidate": 208,
+    "linkage_key_fuel_candidate": 361
+  },
+  "lessons": [
+    {
+      "topic": "search budget",
+      "lesson": "Depth histogram reaches depth ten only 242/22922 searches. Distinguish budget exhaustion from disproved plans. Do not add irrelevant branches solely to remove coverage diagnostics.",
+      "status": "executor_pending"
+    },
+    {
+      "topic": "unmodeled action",
+      "lesson": "All 3677 accepted-unmodeled diagnostics correspond to Crossout (2829) or Maxx C (848), not 3677 distinct effects. These are reactive handlers; model at proper reaction window rather than indiscriminate main-phase search.",
+      "status": "executor_pending"
+    },
+    {
+      "topic": "diagnostic interpretation",
+      "lesson": "208 Fallen backrow selections and 361 Linkage key fuel candidates are screening signals only; inspect public state and alternatives before labeling misplays.",
+      "status": "review_pending"
+    }
+  ],
+  "verification": {
+    "source_annotation_commit": "72752f9df4acb952c0632246a9391525eac70201",
+    "native_evidence": "V51 Arena archived logs only; no post-KB duel run."
+  }
+}
