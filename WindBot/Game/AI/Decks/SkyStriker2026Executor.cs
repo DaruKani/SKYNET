@@ -3202,7 +3202,7 @@ namespace WindBot.Game.AI.Decks
         }
         private int ProjectedBattleDamage(RouteState n)
         {
-            var finish=new FinishState {LP=n.LP,Spells=n.Spells,
+            var finish=new FinishState {LP=n.LP,Spells=n.Spells,AzaleaSpent=azaleaBattleSpent,AmatsuSpent=amatsuBattleSpent,
                 Links=N(n.H,CardId.Linkage)+N(n.L,CardId.Linkage),
                 GraveLinks=N(n.G,CardId.Linkage),DeckLinks=N(n.D,CardId.Linkage),
                 DeckMillSpells=RouteSearches.Where(id=>RouteSkySpell(id)&&id!=CardId.Linkage).Sum(id=>N(n.D,id)),
@@ -3227,7 +3227,9 @@ namespace WindBot.Game.AI.Decks
                 int atk=(id<0?RouteBorrowedAttack(n,id):id==CardId.Zeke?1500+n.ZekeBoost:RouteBaseAttack(id))+N(n.BodyBonus,id);
                 var existing=Bot.GetMonsters().FirstOrDefault(c=>id<0?c==routeEnemies[-id-1].Card:c.Id==id);
                 if(existing!=null)atk=Math.Min(atk,Math.Max(0,existing.Attack-(id==CardId.Kagari?Spells*100:0)));
-                finish.Bodies.Add(new FinishBody{Id=id,Atk=atk,Main=RouteMainBody(n,id),Kagari=id==CardId.Kagari&&!n.DisabledBodies.Contains(id),
+                finish.Bodies.Add(new FinishBody{Id=id,Atk=atk,SkyAce=RouteSkyBody(id),DirectAllowed=id==CardId.Hayate,
+                    DestructionProtected=existing!=null&&EffectDestructionProtected(existing),CanSacrifice=RouteSkyBody(id)&&!n.FaceDownBodies.Contains(id)&&(existing==null||!existing.IsShouldNotBeTarget()&&!existing.IsShouldNotBeMonsterTarget()),
+                    Main=RouteMainBody(n,id),Kagari=id==CardId.Kagari&&!n.DisabledBodies.Contains(id),
                     Attacked=n.FaceDownBodies.Contains(id)||n.DefenseBodies.Contains(id)||existing!=null&&(existing.Attacked||crownProtected.Contains(existing)),
                     Disabled=n.FaceDownBodies.Contains(id)||n.DisabledBodies.Contains(id)||existing!=null&&(existing.IsDisabled()||crownProtected.Contains(existing))});
             }
@@ -3789,7 +3791,9 @@ namespace WindBot.Game.AI.Decks
         private bool enemyMainEffect, talentUsed, camelliaMillUsed, ecclesiaUsed, lemnisgateUsed, lemnisgateGraveUsed;
         private ClientCard plannedRozeNegate;
         private bool plannedRozeDecision;
-        private bool zekeBoostUsed, azaleaBattleSpent,kagariRecoveryResolved;
+        private bool zekeBoostUsed, azaleaBattleSpent,amatsuBattleSpent,kagariRecoveryResolved;
+        private ClientCard battleEffectAttacker,battleEffectTarget,battleEffectSacrifice;
+        private string battleEffectAction;
         private bool typhonSummonLocked,typhonXyzSummoned,typhonBounceUsed,typhonPendingExtra;
         private ClientCard plannedTyphonTarget;
         private List<ClientCard> plannedBounce;
@@ -3887,7 +3891,7 @@ namespace WindBot.Game.AI.Decks
             observedEnemyHandEffects.Clear();openingReplacementSpent=false;
             plannedZekeTarget=null;plannedAzaleaTarget=null;plannedAzaleaTrigger=plannedZekeTrigger=false;plannedLinkMaterials.Clear();plannedSplitTarget=null;plannedZeroSearch=plannedKagariSearch=null;plannedSplitDecision=false;plannedSplitSelf=0;plannedSplitSources=-1;plannedLinkZone=-1;enemyMaxxActive=false;enemyFuwalosActive=0;bothDrawLocked=false;actualMaxxDraws=0;
             zekeSummonTrigger=false;
-            summonedLinks.Clear();
+            summonedLinks.Clear();amatsuBattleSpent=false;battleEffectAttacker=battleEffectTarget=battleEffectSacrifice=null;battleEffectAction=null;
             crownProtected.Clear();
             crownSelections.Clear();
             rulkallosUsed = false;
@@ -4227,7 +4231,7 @@ namespace WindBot.Game.AI.Decks
                 var opener = FinishSnapshot();
                 if (opener != null)
                 {
-                    opener.Bodies.Add(new FinishBody { Id = CardId.Raye, Main = true, Atk = 1500 });
+                    opener.Bodies.Add(new FinishBody { Id = CardId.Raye,SkyAce=true,CanSacrifice=true,Main = true, Atk = 1500 });
                     if (FinishAfterRoze(opener, 13).Damage >= opener.LP) return true;
                 }
             }
@@ -4538,13 +4542,13 @@ namespace WindBot.Game.AI.Decks
         private sealed class FinishBody
         {
             public int Id, Atk;
-            public bool Main, Attacked, Kagari, Disabled;
+            public bool Main, Attacked, Kagari, Disabled, SkyAce, DirectAllowed, DestructionProtected, CanSacrifice;
             public FinishBody Copy() { return (FinishBody)MemberwiseClone(); }
         }
         private sealed class FinishBlocker
         {
-            public int Strength;
-            public bool Known, AttackPosition, BattleRemovable, Destroyable;
+            public int Strength, BoardValue;
+            public bool Known, AttackPosition, BattleRemovable, Destroyable, TargetDestroyable;
         }
         private static void AddFinishBlocker(FinishState n,ClientCard c,int power,bool destroyable,bool battleRemovable)
         {
@@ -4552,7 +4556,9 @@ namespace WindBot.Game.AI.Decks
             // possible without knowing a concealed card's identity.
             n.RemainingBlockers|=1<<n.Blockers.Count;
             n.Blockers.Add(new FinishBlocker{Strength=power,Known=c.IsFaceup(),AttackPosition=c.IsAttack(),
-                BattleRemovable=c.IsFaceup()&&battleRemovable,Destroyable=destroyable});
+                BattleRemovable=c.IsFaceup()&&battleRemovable,Destroyable=destroyable,
+                TargetDestroyable=destroyable&&!c.IsShouldNotBeTarget()&&!c.IsShouldNotBeMonsterTarget(),
+                BoardValue=550+Math.Min(500,Math.Max(0,power)/6)});
         }
         private sealed class FinishState
         {
@@ -4562,6 +4568,7 @@ namespace WindBot.Game.AI.Decks
             public int LP, Spells, Links, GraveLinks, DeckLinks, Fuel, Mask;
             public int DeckMillSpells,DeckMillRaye,DeckMillRoze;
             public bool Tag, Split, RayeGY, RozeGY, ZeroGY, RayeAccess, RozeAccess, RozeHand, CanSearch;
+            public bool AzaleaSpent, AmatsuSpent;
             public FinishState Copy()
             {
                 var n = (FinishState)MemberwiseClone();
@@ -4571,7 +4578,7 @@ namespace WindBot.Game.AI.Decks
         }
         private sealed class FinishPlan
         {
-            public int Damage, Steps, Id, Target=-1;
+            public int Damage, Steps, Id, Target=-1, AttackerIndex=-1, SacrificeIndex=-1, BoardGain, ResourceLoss;
             public string Action = "";
             public bool ClearRoze;
         }
@@ -4586,6 +4593,7 @@ namespace WindBot.Game.AI.Decks
             var n = new FinishState
             {
                 LP = Enemy.LifePoints, Spells = Spells, CanSearch=DefaultCheckWhetherBotCanSearch(),
+                AzaleaSpent=azaleaBattleSpent,AmatsuSpent=amatsuBattleSpent,
                 Links = Bot.Hand.Count(c => c.IsCode(CardId.Linkage)) +
                     Bot.GetSpells().Count(c => c.IsCode(CardId.Linkage) && !setThisTurn.Contains(c)),
                 GraveLinks = Bot.Graveyard.Count(c => c.IsCode(CardId.Linkage)),
@@ -4604,7 +4612,9 @@ namespace WindBot.Game.AI.Decks
                 // summon allowance. Its next copy becomes legal when the old body leaves.
                 if (!typhonSummonLocked&&Ready(id)) n.Mask |= FinishBit(id);
             foreach (var c in Bot.GetMonsters())
-                n.Bodies.Add(new FinishBody { Id = c.Id, Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack() || crownProtected.Contains(c) || Threatened(c),
+                n.Bodies.Add(new FinishBody { Id = c.Id,SkyAce=IsAce(c),DirectAllowed=!Battle||c.CanDirectAttack,
+                    DestructionProtected=EffectDestructionProtected(c),CanSacrifice=IsAce(c)&&!c.IsShouldNotBeTarget()&&!c.IsShouldNotBeMonsterTarget(),
+                    Main = c.Sequence < 5, Attacked = c.Attacked || !c.IsAttack() || crownProtected.Contains(c) || Threatened(c),
                     Disabled = c.IsDisabled() || crownProtected.Contains(c), Kagari = c.IsCode(CardId.Kagari) && !c.IsDisabled() && !crownProtected.Contains(c),
                     Atk = Math.Max(0, c.Attack) - (c.IsCode(CardId.Kagari) && !c.IsDisabled() ? Spells * 100 : 0) });
             return n;
@@ -4633,21 +4643,28 @@ namespace WindBot.Game.AI.Decks
             bool dark = n.RayeGY || n.Bodies.Any(b => b.Id == CardId.Raye);
             bool light = n.RozeGY || n.ZeroGY || id == CardId.Zero ||
                 n.Bodies.Any(b => b.Id == CardId.Roze || b.Id == CardId.Zero);
-            n.Bodies.Add(new FinishBody { Id = id, Main = false, Kagari = id == CardId.Kagari,
+            n.Bodies.Add(new FinishBody { Id = id,SkyAce=true,CanSacrifice=true,DirectAllowed=id==CardId.Hayate, Main = false, Kagari = id == CardId.Kagari,
                 Atk = (id == CardId.Zero ? 2000 : 1500) + (linkage && dark && light ? 1000 : 0) });
         }
         private static bool BetterFinish(FinishPlan a, FinishPlan b, int lp)
         {
             bool al = a.Damage >= lp, bl = b.Damage >= lp;
             if (al != bl) return al;
-            if (al && a.Steps != b.Steps) return a.Steps < b.Steps;
-            if (a.Damage != b.Damage) return a.Damage > b.Damage;
-            return a.Steps < b.Steps;
+            if(al){if(a.Steps!=b.Steps)return a.Steps<b.Steps;return a.ResourceLoss<b.ResourceLoss;}
+            int av=FinishUtility(a),bv=FinishUtility(b);
+            if(av!=bv)return av>bv;
+            if(a.ResourceLoss!=b.ResourceLoss)return a.ResourceLoss<b.ResourceLoss;
+            if(a.Damage!=b.Damage)return a.Damage>b.Damage;
+            return a.Steps<b.Steps;
         }
-        private static FinishPlan FinishWrap(FinishPlan next, string action, int id, int damage, bool clear,int target=-1)
+        private static int FinishUtility(FinishPlan plan)
+        {return plan.Damage+plan.BoardGain-plan.ResourceLoss-plan.Steps*8;}
+        private static FinishPlan FinishWrap(FinishPlan next, string action, int id, int damage, bool clear,
+            int target=-1,int attacker=-1,int sacrifice=-1,int boardGain=0,int resourceLoss=0)
         {
             return new FinishPlan { Damage = damage + next.Damage, Steps = next.Steps + 1,
-                Id = id, Action = action, ClearRoze = clear,Target=target };
+                Id = id, Action = action, ClearRoze = clear,Target=target,AttackerIndex=attacker,SacrificeIndex=sacrifice,
+                BoardGain=boardGain+next.BoardGain,ResourceLoss=resourceLoss+next.ResourceLoss };
         }
         // Each root query owns its cache; no predictions survive a real action,
         // interruption, or another duel. Limit retained entries, not legal offers.
@@ -4661,9 +4678,9 @@ namespace WindBot.Game.AI.Decks
                 (n.Tag ? 1 : 0) + (n.Split ? 1 : 0) + (n.RayeGY ? 1 : 0) +
                 (n.RozeGY ? 1 : 0) + (n.ZeroGY ? 1 : 0) + (n.RayeAccess ? 1 : 0) +
                 (n.RozeAccess ? 1 : 0) + (n.RozeHand ? 1 : 0) + (n.CanSearch ? 1 : 0) + ":" +
-                n.RemainingBlockers+":"+string.Join(";",n.Blockers.Select(b=>b.Strength+","+b.Known+b.AttackPosition+b.BattleRemovable+b.Destroyable))+":"+
+                n.AzaleaSpent+":"+n.AmatsuSpent+":"+n.RemainingBlockers+":"+string.Join(";",n.Blockers.Select(b=>b.Strength+","+b.BoardValue+","+b.Known+b.AttackPosition+b.BattleRemovable+b.Destroyable+b.TargetDestroyable))+":"+
                 string.Join(";", n.Bodies.Select(b => b.Id + "," + b.Atk + "," +
-                    (b.Main ? 1 : 0) + (b.Attacked ? 1 : 0) + (b.Kagari ? 1 : 0) + (b.Disabled ? 1 : 0)));
+                    (b.Main ? 1 : 0) + (b.Attacked ? 1 : 0) + (b.Kagari ? 1 : 0) + (b.Disabled ? 1 : 0)+","+b.SkyAce+b.DirectAllowed+b.DestructionProtected+b.CanSacrifice));
         }
 
         private FinishPlan FinishChoose(FinishState n, int depth)
@@ -4703,6 +4720,56 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        // Explicit battle actions, including non-damaging removal, with
+        // conservative outcomes for unknown DEF and attack replay.
+        private IEnumerable<FinishPlan> FinishAttackEdges(FinishState n,int i,int depth)
+        {
+            if(depth<=0)yield break;
+            var b=n.Bodies[i];
+            int atk=FinishAttack(n,b);
+            if(b.Attacked||atk<=0)yield break;
+            if(n.RemainingBlockers==0||b.Id==CardId.Hayate&&!b.Disabled&&b.DirectAllowed)
+            {
+                var q=n.Copy();q.Bodies[i].Attacked=true;q.LP-=atk;
+                var tail=b.Id==CardId.Hayate&&!b.Disabled?FinishAfterHayate(q,depth-1):FinishChoose(q,depth-1);
+                yield return FinishWrap(tail,"attack",b.Id,atk,false,attacker:i);
+            }
+            for(int target=0;target<n.Blockers.Count;target++)
+            {
+                if((n.RemainingBlockers&(1<<target))==0)continue;
+                var blocker=n.Blockers[target];
+                if(blocker.Known&&blocker.BattleRemovable&&atk>blocker.Strength)
+                {
+                    var q=n.Copy();q.Bodies[i].Attacked=true;q.RemainingBlockers&=~(1<<target);
+                    int damage=blocker.AttackPosition?atk-blocker.Strength:0;q.LP-=damage;
+                    var tail=b.Id==CardId.Hayate&&!b.Disabled?FinishAfterHayate(q,depth-1):FinishChoose(q,depth-1);
+                    yield return FinishWrap(tail,"clear-attack",b.Id,damage,false,target,i,boardGain:blocker.BoardValue);
+                }
+                if(b.Disabled)continue;
+                if(b.Id==CardId.Azalea&&!n.AzaleaSpent&&n.Spells>0&&blocker.Destroyable)
+                {
+                    var q=n.Copy();q.AzaleaSpent=true;q.Bodies[i].Attacked=true;q.Spells--;
+                    if(n.Spells<=n.GraveLinks)q.GraveLinks=Math.Max(0,q.GraveLinks-1);
+                    q.RemainingBlockers&=~(1<<target);
+                    yield return FinishWrap(FinishChoose(q,depth-1),"azalea-attack",b.Id,0,false,target,i,
+                        boardGain:blocker.BoardValue,resourceLoss:180);
+                }
+                if(b.Id==CardId.Amatsu&&!n.AmatsuSpent&&blocker.TargetDestroyable)
+                {
+                    for(int own=0;own<n.Bodies.Count;own++)
+                    {
+                        var sacrifice=n.Bodies[own];if(!sacrifice.SkyAce||!sacrifice.CanSacrifice)continue;
+                        var q=n.Copy();q.AmatsuSpent=true;q.Bodies[i].Attacked=true;
+                        q.RemainingBlockers&=~(1<<target);
+                        int loss=sacrifice.DestructionProtected?0:sacrifice.Id==CardId.Zero?1600:
+                            sacrifice.Id==CardId.Raye||sacrifice.Id==CardId.Roze?900:850;
+                        if(!sacrifice.DestructionProtected)FinishSend(q,own);
+                        yield return FinishWrap(FinishChoose(q,depth-1),"amatsu-attack",b.Id,0,false,target,i,own,
+                            boardGain:blocker.BoardValue,resourceLoss:loss);
+                    }
+                }
+            }
+        }
         private FinishPlan FinishChooseCore(FinishState n, int depth)
         {
             var best = new FinishPlan();
@@ -4710,33 +4777,14 @@ namespace WindBot.Game.AI.Decks
             for (int i = 0; i < n.Bodies.Count; i++)
             {
                 var b = n.Bodies[i];
-                if (!b.Attacked && FinishAttack(n,b)>0)
-                {
-                    int atk=FinishAttack(n,b);
-                    if(n.RemainingBlockers==0||b.Id==CardId.Hayate&&!b.Disabled)
-                    {
-                        var q=n.Copy();q.Bodies[i].Attacked=true;q.LP-=atk;
-                        var continuation=b.Id==CardId.Hayate&&!b.Disabled?FinishAfterHayate(q,depth-1):FinishChoose(q,depth-1);
-                        var a=FinishWrap(continuation,"attack",b.Id,atk,false);
-                        if(BetterFinish(a,best,n.LP))best=a;
-                    }
-                    for(int target=0;target<n.Blockers.Count;target++)
-                    {
-                        var blocker=n.Blockers[target];
-                        if((n.RemainingBlockers&(1<<target))==0||!blocker.Known||!blocker.BattleRemovable||atk<=blocker.Strength)continue;
-                        var q=n.Copy();q.Bodies[i].Attacked=true;q.RemainingBlockers&=~(1<<target);
-                        int d=blocker.AttackPosition?atk-blocker.Strength:0;q.LP-=d;
-                        var continuation=b.Id==CardId.Hayate&&!b.Disabled?FinishAfterHayate(q,depth-1):FinishChoose(q,depth-1);
-                        var a=FinishWrap(continuation,"clear-attack",b.Id,d,false,target);
-                        if(BetterFinish(a,best,n.LP))best=a;
-                    }
-                }
+                foreach(var attack in FinishAttackEdges(n,i,depth))
+                    if(BetterFinish(attack,best,n.LP))best=attack;
                 if (b.Id == CardId.Raye && !b.Disabled && n.Tag && (b.Attacked||n.RemainingBlockers!=0) && !n.Bodies.Any(c => !c.Main))
                 {
                     foreach (int id in FinishIds.Where(id => (n.Mask & FinishBit(id)) != 0))
                     {
                         var q = n.Copy(); q.Tag = false; FinishSend(q, i); FinishSummon(q, id, false);
-                        var a = FinishWrap(FinishAfterSummon(q, id, depth - 1), "tag", id, 0, false);
+                        var a = FinishWrap(FinishAfterSummon(q, id, depth - 1), "tag", id, 0, false,resourceLoss:300);
                         if (BetterFinish(a, best, n.LP)) best = a;
                     }
                 }
@@ -4749,10 +4797,11 @@ namespace WindBot.Game.AI.Decks
                         bool clear=target==-2;
                         var q=n.Copy();q.Split=false;FinishSend(q,i);
                         q.RayeGY=false;q.RozeGY=clear;
-                        q.Bodies.Add(new FinishBody{Id=CardId.Raye,Main=true,Atk=1500});
-                        if(!clear)q.Bodies.Add(new FinishBody{Id=CardId.Roze,Main=true,Atk=1500});
+                        q.Bodies.Add(new FinishBody{Id=CardId.Raye,SkyAce=true,CanSacrifice=true,Main=true,Atk=1500});
+                        if(!clear)q.Bodies.Add(new FinishBody{Id=CardId.Roze,SkyAce=true,CanSacrifice=true,Main=true,Atk=1500});
                         if(target>=0)q.RemainingBlockers&=~(1<<target);
-                        var a=FinishWrap(FinishAfterRoze(q,depth-1),"split",CardId.Zero,0,clear,target>=0?target:-1);
+                        var a=FinishWrap(FinishAfterRoze(q,depth-1),"split",CardId.Zero,0,clear,target>=0?target:-1,
+                            boardGain:target>=0?n.Blockers[target].BoardValue:0,resourceLoss:clear?950:550);
                         if(BetterFinish(a,best,n.LP))best=a;
                     }
                 }
@@ -4768,7 +4817,7 @@ namespace WindBot.Game.AI.Decks
                     if (q.Bodies.Count > 0) FinishSend(q, 0);
                     else { q.Fuel--; /* facedown fuel might be a trap; no speculative spell bonus */ }
                     FinishSummon(q, id, true);
-                    var a = FinishWrap(FinishAfterSummon(q, id, depth - 1), "linkage", id, 0, false);
+                    var a = FinishWrap(FinishAfterSummon(q, id, depth - 1), "linkage", id, 0, false,resourceLoss:750);
                     if (BetterFinish(a, best, n.LP)) best = a;
                 }
             }
@@ -4827,8 +4876,8 @@ namespace WindBot.Game.AI.Decks
             var best = FinishChoose(n, depth);
             if (depth <= 0 || !n.RozeHand || n.Bodies.Count(b => b.Main) >= 5) return best;
             var z = n.Copy(); z.RozeHand = false;
-            z.Bodies.Add(new FinishBody { Id = CardId.Roze, Main = true, Atk = 1500 });
-            var extend = FinishWrap(FinishChoose(z, depth - 1), "roze", CardId.Roze, 0, false);
+            z.Bodies.Add(new FinishBody { Id = CardId.Roze,SkyAce=true,CanSacrifice=true,Main = true, Atk = 1500 });
+            var extend = FinishWrap(FinishChoose(z, depth - 1), "roze", CardId.Roze, 0, false,resourceLoss:350);
             return BetterFinish(extend, best, n.LP) ? extend : best;
         }
 
@@ -4848,7 +4897,7 @@ namespace WindBot.Game.AI.Decks
                 else { q.GraveLinks--; q.Spells--; }
             }
             else return best;
-            var a = FinishWrap(FinishAfterRoze(q, depth - 1), "recover", id, 0, false);
+            var a = FinishWrap(FinishAfterRoze(q, depth - 1), "recover", id, 0, false,resourceLoss:-250);
             return BetterFinish(a, best, n.LP) ? a : best;
         }
         // One visible, battle-removable monster: simulate the attack that
@@ -5281,7 +5330,7 @@ namespace WindBot.Game.AI.Decks
                 if (n == null || rozeHandSpent || n.Bodies.Count(b => b.Main) >= 5) return false;
                 var before = FinishChoose(n, 13);
                 n.RozeHand = false;
-                n.Bodies.Add(new FinishBody { Id = CardId.Roze, Main = true, Atk = 1500 });
+                n.Bodies.Add(new FinishBody { Id = CardId.Roze,SkyAce=true,CanSacrifice=true,Main = true, Atk = 1500 });
                 return before.Damage < n.LP && FinishChoose(n, 13).Damage >= n.LP;
             }
             return Main && Duel.Turn == 1 && Ready(CardId.Zero) &&
@@ -6787,7 +6836,10 @@ namespace WindBot.Game.AI.Decks
                 return EnemyChain != null && !AlreadyCovered(EnemyChain) &&
                     (EngineHub(EnemyChain) || SpellNegator(EnemyChain) || Bot.GetMonsters().Any(Threatened) ||
                      Bot.HasInGraveyard(CardId.Raye) && !rayeReviveSpent);
-            if(!Desc(CardId.Amatsu,1)||Bot.BattlingMonster!=Card||Enemy.BattlingMonster==null)return false;
+            if(!Desc(CardId.Amatsu,1)||amatsuBattleSpent||Bot.BattlingMonster!=Card||Enemy.BattlingMonster==null)return false;
+            if(Own&&battleEffectAttacker==Card&&battleEffectAction=="amatsu-attack"&&battleEffectTarget!=null&&battleEffectSacrifice!=null&&
+                Bot.GetMonsters().Contains(battleEffectSacrifice)&&CompatibleRemoval(battleEffectTarget,RemovalMethod.Destroy,true,true))
+            {plannedAmatsuOwn=battleEffectSacrifice;plannedAmatsuEnemy=battleEffectTarget;amatsuOwnChosen=amatsuEnemyChosen=false;amatsuBattleSpent=true;return true;}
             plannedAmatsuOwn=Bot.GetMonsters().Where(c=>c.IsFaceup()&&IsAce(c)&&
                 !c.IsShouldNotBeTarget()&&!c.IsShouldNotBeMonsterTarget())
                 .OrderByDescending(EffectDestructionProtected)
@@ -6801,8 +6853,9 @@ namespace WindBot.Game.AI.Decks
             amatsuOwnChosen=amatsuEnemyChosen=false;
             if(plannedAmatsuOwn==null||plannedAmatsuEnemy==null)return false;
             // Do not trade the attacking body for an unrelated card when combat already wins.
-            return EffectDestructionProtected(plannedAmatsuOwn)||plannedAmatsuOwn!=Card||
+            bool accept=EffectDestructionProtected(plannedAmatsuOwn)||plannedAmatsuOwn!=Card||
                 Power(Enemy.BattlingMonster)>=Power(Card)||!Own&&SurvivalRisk();
+            if(accept)amatsuBattleSpent=true;return accept;
         }
         private bool Zeke()
         {
@@ -6844,7 +6897,11 @@ namespace WindBot.Game.AI.Decks
             }
             if(DefaultCheckWhetherCardIsNegated(Card))return false;
             if(Desc(CardId.Azalea,1))
+            {
+                if(Own&&battleEffectAttacker==Card&&battleEffectAction=="azalea-attack"&&battleEffectTarget==Enemy.BattlingMonster&&
+                    !azaleaBattleSpent&&Spells>0&&CompatibleRemoval(Enemy.BattlingMonster,RemovalMethod.Destroy,true,false))return true;
                 return AzaleaBattleRemoval(Card,Enemy.BattlingMonster);
+            }
             plannedAzaleaTarget=Enemy.GetMonsters().Concat(Enemy.GetSpells())
                 .Where(c=>CompatibleRemoval(c,RemovalMethod.Destroy,true,true))
                 .OrderByDescending(MustAddressThreat).FirstOrDefault();
@@ -7343,7 +7400,7 @@ namespace WindBot.Game.AI.Decks
                 if (target != null) { pendingCrown = target; return Pick(cards, new[] { target }, min, max); }
             }
             if (id == CardId.Azalea && hint == HintMsg.Remove && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
-                return Pick(cards, cards.OrderByDescending(CanSpendCard).ThenByDescending(IsSpentActivation).ThenByDescending(IsDrawResource), min, max);
+                return Pick(cards, cards.OrderBy(c=>c.IsCode(CardId.Linkage)).ThenBy(c=>c.IsCode(CardId.Engage)).ThenByDescending(CanSpendCard).ThenByDescending(IsSpentActivation).ThenByDescending(IsDrawResource), min, max);
             if (id == CardId.Camellia && hint == HintMsg.ToGrave && cards.Any(c => c.Controller == 1))
                 return Pick(cards, cards.Where(c => CompatibleRemoval(c, RemovalMethod.Send, true, true))
                     .OrderByDescending(MustAddressThreat).ThenByDescending(Power), min, max);
