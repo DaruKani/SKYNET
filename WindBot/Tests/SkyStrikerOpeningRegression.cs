@@ -173,7 +173,7 @@ public static class SkyStrikerOpeningRegression
         string name=raye?"SS-RL-056 Raye OTK":"SS-RL-056 Linkage OTK fuel="+fuel;
         int[] hand=raye?new[]{C.Raye,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird}:
             new[]{C.Linkage,fuel,C.AshBlossom,C.MaxxC,C.DrollLockBird};
-        var bot=Fixture(hand);fixtureDuel.Turn=2;
+        var bot=Fixture(hand);fixtureDuel.Turn=2;fixtureDuel.MainPhase.CanBattlePhase=true;
         var own=fixtureDuel.Fields[0];
         // Use actual native Main1 offers, then independently check the
         // battle projection after the real preparation has occurred.
@@ -230,7 +230,7 @@ public static class SkyStrikerOpeningRegression
             Get<ExecutorType>(ranked[0],"Type")==ExecutorType.Summon,
             "SS-RL-057 normal Raye instead of control conversion");
         var plans=Get<IDictionary>(bot,"plannedRoots");
-        Check(plans.Contains(ranked[0])&&Get<object>(plans[ranked[0]],"Goal").ToString().Contains("Win"),
+        Check(plans.Contains(ranked[0])&&Get<object>(Get<object>(plans[ranked[0]],"Goal"),"Objectives").ToString().Contains("Win"),
             "SS-RL-057 actual native starter has a lethal goal before accepting it");
         var raye=own.Hand.First(c=>c.Id==C.Raye);own.Hand.Remove(raye);
         raye.Location=CardLocation.MonsterZone;raye.Sequence=0;
@@ -251,6 +251,9 @@ public static class SkyStrikerOpeningRegression
             path.Add(Get<string>(p,"Action")+":"+Get<int>(p,"Id"));
         Check(path.Contains("tag:"+C.Zero)&&path.Contains("recover:"+C.Zero)&&path.Contains("linkage:"+C.Kagari),
             "SS-RL-057 proof contains Game8 battle continuation "+string.Join(" -> ",path));
+        Set(finish,"SplitBlocked",true);
+        Check(Get<int>(Call(bot,"FinishChoose",finish,13),"Damage")>=8200,
+            "SS-RL-058 group-summon lock does not consume Zero search HOPT");
         // The same production attack transition must not bypass any
         // number of ordinary blockers, or count DEF battles as LP damage.
         for(int size=1;size<=5;size++)
@@ -302,10 +305,27 @@ public static class SkyStrikerOpeningRegression
             foreach(var a in edges)if((bool)Call(bot,"RootOffered",a))((IList)roots).Add(a);
             var fit=Call(bot,"FitGame8BattleStarter",n,roots,strategy,3000L);
             Check(fit!=null&&Get<int>(Get<object>(fit,"FirstMove"),"Id")==C.Fallen&&
-                Get<object>(fit,"Goal").ToString().Contains("Win"),
+                Get<object>(Get<object>(fit,"Goal"),"Objectives").ToString().Contains("Win"),
                 "SS-RL-057 clear 3000 ATK blocker before Raye lethal");
         }
         finally{Call(bot,"LeaveSearch",owner);}
+    }
+    static void VisionResolutionRegression()
+    {
+        var bot=Fixture(new[]{C.Vision,C.Droplet,C.Raye,C.AshBlossom,C.MaxxC});
+        fixtureDuel.Turn=2;fixtureDuel.MainPhase.CanBattlePhase=true;
+        var n=Call(bot,"RouteSnapshot",false,false);
+        var vision=((IEnumerable)Call(bot,"RouteEdges",n)).Cast<object>().FirstOrDefault(a=>
+            Get<int>(a,"Id")==C.Vision&&Get<int>(a,"Cost")==C.Droplet);
+        Check(vision!=null,"SS-RL-059 known eligible discard produces legal draw transition");
+        var q=Get<object>(vision,"Success");
+        Check(Get<int>(q,"DrawCredit")==2&&N(q,"H",C.Droplet)==0&&N(q,"G",C.Droplet)==1&&N(q,"H",C.Raye)==1,
+            "SS-RL-059 draw two then discard known Quick-Play, preserve engine");
+        bot=Fixture(new[]{C.Vision,C.Raye,C.AshBlossom,C.MaxxC,C.GhostBelle});
+        fixtureDuel.Turn=2;fixtureDuel.MainPhase.CanBattlePhase=true;
+        n=Call(bot,"RouteSnapshot",false,false);
+        Check(!((IEnumerable)Call(bot,"RouteEdges",n)).Cast<object>().Any(a=>Get<int>(a,"Id")==C.Vision&&Get<ExecutorType>(a,"Type")==ExecutorType.Activate),
+            "SS-RL-059 no known eligible discard: do not certify optimistic draw");
     }
     static void OpponentFollowup()
     {
@@ -414,7 +434,7 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();OpponentFollowup();
+            MokeyBoardRegression();SimpleRemovalRegression();VisionResolutionRegression();OpponentFollowup();
             Console.WriteLine("SS-RL-054/055/056/057/058/059 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
