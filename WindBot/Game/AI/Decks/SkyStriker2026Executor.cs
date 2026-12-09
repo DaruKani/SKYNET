@@ -54,7 +54,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] rebuild v2-dev (Game8 goal-first opening contract)");
+            Logger.DebugWriteLine("[SkyStriker2026] rebuild v3-dev (Game8 opening, battle and opponent follow-up)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -378,6 +378,40 @@ namespace WindBot.Game.AI.Decks
             return (blockMonster?0:Enemy.GetMonsters().Count(c=>SpellNegator(c)&&!PendingNegation(c))*95)+
                 KnownCounterTraps()*65;
         }
+        // SS-RL-055: Game8's opponent-turn continuation is conditional on
+        // public commitments and actual legal offers, never a blind script.
+        private bool Game8MaterialThreat(ClientCard c)
+        {
+            return c!=null&&c.Controller==1&&c.IsFaceup()&&
+                c.Location==CardLocation.MonsterZone&&!AlreadyCovered(c)&&
+                (ActiveRuleThreat(c)||LiveDisruptor(c)||RecurringEngine(c)||
+                 EngineHub(c)&&(!c.IsDisabled()||MeaningfulHostileEffect(c)));
+        }
+        private bool Game8SplitFollowup()
+        {
+            if(Own||!CanSplit||GraveRedirect(true)||GraveRedirect(false)||
+                !HasLiveQuick(CardId.Lemnisgate)||lemnisgateUsed)return false;
+            int monsters=Bot.Graveyard.Count(IsAce)+1-
+                (Bot.HasInGraveyard(CardId.Raye)?1:0)-(Bot.HasInGraveyard(CardId.Roze)?1:0);
+            return monsters>=2&&Bot.Graveyard.Count(SkySpell)>=2;
+        }
+        private bool Game8Pilots()
+        {
+            return !Own&&Bot.HasInMonstersZone(CardId.Raye,true,false,true)&&
+                Bot.HasInMonstersZone(CardId.Roze,false,false,true);
+        }
+        private bool Game8AmatsuWindow()
+        {
+            // The tag must resolve BEFORE the monster effect to be replaced;
+            // a tag chained to that same effect cannot retroactively answer it.
+            return Main&&!Own&&Quiet&&Game8Pilots()&&!rayeTagSpent&&
+                !rayeReviveSpent&&!typhonSummonLocked&&Ready(CardId.Amatsu)&&
+                Bot.GetMonstersInExtraZone().Count==0&&
+                Bot.HasInGraveyard(CardId.Lemnisgate)&&!lemnisgateGraveUsed&&
+                !GraveRedirect(true)&&
+                (Enemy.Hand.Count>0||Enemy.GetMonsters().Any(x=>Threat(x)&&x.Attack>=2000)||
+                 Enemy.Graveyard.Any(PublicRecursion));
+        }
         private IEnumerable<ReactionPlan> ReactionCandidates(OfferedReaction offer)
         {
             var c=offer.Card;
@@ -431,6 +465,12 @@ namespace WindBot.Game.AI.Decks
                 if(zeroSpent||!CanSplit||SplitLocksLiveAnchor()||KnownLiveTributeNegate())yield break;
                 var victim=persistent&&ZeroDestroyTarget(active)?active:danger&&ZeroDestroyTarget(attack)?attack:null;
                 bool escape=PendingBoardRemoval(c);
+                bool followup=Game8SplitFollowup();
+                if(victim==null&&followup&&Main&&
+                    (Quiet||active!=null&&active.Location==CardLocation.MonsterZone))
+                    victim=Enemy.GetMonsters().Where(x=>Game8MaterialThreat(x)&&ZeroDestroyTarget(x)&&
+                        PublicLeaveEvents(x)==Departure.None)
+                        .OrderByDescending(ReactionThreat).FirstOrDefault();
                 if(victim==null&&escape)
                     victim=Enemy.GetMonsters().Concat(Enemy.GetSpells()).Where(ZeroDestroyTarget)
                         .Where(MustAddressThreat).OrderByDescending(ReactionThreat).FirstOrDefault();
@@ -438,7 +478,7 @@ namespace WindBot.Game.AI.Decks
                 if(victim!=null||escape)
                     yield return new ReactionPlan{Offer=offer,Target=victim,Survival=directLethal&&victim==attack?1:0,
                         StopEffect=persistent&&victim==active?1:0,DenyMaterial=victim!=null?1:0,
-                        Benefit=(escape?180:0)+(victim==attack&&danger?140:0)+ReactionThreat(victim),
+                        Benefit=(escape?180:0)+(victim==attack&&danger?140:0)+ReactionThreat(victim)+(followup&&victim!=null?45:0),
                         ResourceCost=65+(Open&&HasLiveQuick(CardId.WidowAnchor)?80:0),Reason="split for removal or rescue"};
                 yield break;
             }
@@ -449,12 +489,13 @@ namespace WindBot.Game.AI.Decks
                 bool escape=Threatened(c)&&!PendingNonTargetMonsterEffect();
                 bool defensiveTag=UnderLosingAttack(c)&&!AlreadyCovered(attack);
                 bool end=!Own&&Quiet&&Duel.Phase==DuelPhase.End;
-                if(!mirror&&!escape&&!defensiveTag&&!end)yield break;
-                int next=defensiveTag?DefensiveTag():end&&Ready(CardId.Shizuku)?CardId.Shizuku:
+                bool game8=Game8AmatsuWindow();
+                if(!mirror&&!escape&&!defensiveTag&&!end&&!game8)yield break;
+                int next=game8&&!escape&&!defensiveTag?CardId.Amatsu:defensiveTag?DefensiveTag():end&&Ready(CardId.Shizuku)?CardId.Shizuku:
                     !Own&&Ready(CardId.Amatsu)?CardId.Amatsu:
                     Ready(CardId.Kagari)&&Bot.Graveyard.Any(SkySpell)?CardId.Kagari:
                     Ready(CardId.Shizuku)?CardId.Shizuku:BestFinalLink();
-                if(next!=0)yield return new ReactionPlan{Offer=offer,Next=next,Benefit=end?80:190,ResourceCost=30,Reason=end?"End Phase engine recovery":"defensive tag or escape"};
+                if(next!=0)yield return new ReactionPlan{Offer=offer,Next=next,Benefit=game8?150:end?80:190,ResourceCost=30,Reason=game8?"SS-RL-055 Amatsu before next hostile effect":end?"End Phase engine recovery":"defensive tag or escape"};
                 yield break;
             }
             if(c.IsCode(CardId.Linkage))
@@ -492,9 +533,11 @@ namespace WindBot.Game.AI.Decks
                 if(lemnisgateUsed||Bot.GetSpells().Concat(Enemy.GetSpells()).Any(x=>x.IsCode(47355498)&&x.IsFaceup()&&!x.IsDisabled()))yield break;
                 var monsters=Bot.Graveyard.Where(IsAce).OrderByDescending(CanRecycleWithoutLosingAccess).ThenByDescending(IsAceLink).ToList();
                 var spells=Bot.Graveyard.Where(SkySpell).OrderByDescending(CanRecycleWithoutLosingAccess).ToList();
+                bool game8=Game8Pilots()&&!lemnisgateGraveUsed;
                 var targets=Bot.GetSpells().Where(RescueBackrow).Concat(Enemy.GetMonsters().Concat(Enemy.GetSpells())
                     .Where(x=>CompatibleRemoval(x,RemovalMethod.Bounce,false,false)&&!AlreadyCovered(x)&&
-                        (x==active&&persistent||x==attack&&danger||ActiveRuleThreat(x))))
+                        (x==active&&persistent||x==attack&&danger||ActiveRuleThreat(x)||
+                         game8&&Main&&Game8MaterialThreat(x)&&PublicLeaveEvents(x)==Departure.None)))
                     .Distinct().OrderByDescending(x=>x==attack&&directLethal).ThenByDescending(x=>x==active&&persistent)
                     .ThenByDescending(RescueBackrow).ThenByDescending(ReactionThreat).ToList();
                 for(int pairs=2;pairs<=Math.Min(monsters.Count,spells.Count);pairs++)
@@ -504,7 +547,7 @@ namespace WindBot.Game.AI.Decks
                     yield return new ReactionPlan{Offer=offer,Targets=bounce,Recycle=recycle,
                         Survival=directLethal&&bounce.Contains(attack)?1:0,StopEffect=persistent&&bounce.Contains(active)?1:0,
                         Benefit=bounce.Sum(x=>RescueBackrow(x)?145:ReactionThreat(x)+(x==attack&&danger?140:0)),
-                        ResourceCost=cost+recycle.Count(x=>!CanRecycleWithoutLosingAccess(x))*65,
+                        ResourceCost=cost+recycle.Count(x=>!CanRecycleWithoutLosingAccess(x))*65+(pairs-2)*12,
                         ResponseRisk=ReactionRisk(offer,active),Reason="recycle and answer live threats"};
                 }
                 yield break;
@@ -3278,10 +3321,15 @@ namespace WindBot.Game.AI.Decks
         }
         private bool RouteCanProjectBattle(RouteState n)
         {
-            return Main1 && Duel.Turn>1 && n.Bodies.Count>0 &&
+            return Main1 && Duel.Turn>1 && (n.Bodies.Count>0||Game8SetFuelReady(n)) &&
                 n.Bodies.All(x=>x<0||RouteLinks.Contains(x)||x==CardId.Raye||x==CardId.Roze||x==CardId.Token) &&
                 !RouteRedirect(n,false) && !RouteRedirect(n,true)&&!RouteSpellActivationBlocked(n)&&
                 !RouteGraveLocked(n)&&!RouteAntiSpell(n)&&!RouteStandingSpell(n,61740673);
+        }
+        private static bool Game8SetFuelReady(RouteState n)
+        {
+            return n.Bodies.Count==0&&N(n.H,CardId.Linkage)+N(n.L,CardId.Linkage)>0&&
+                n.B.Any(x=>x.Key!=CardId.Linkage&&x.Value>0);
         }
         private int ProjectedBattleDamage(RouteState n)
         {
@@ -3386,7 +3434,7 @@ namespace WindBot.Game.AI.Decks
         private RouteGoal TerminalGoal(RouteState n,bool project)
         {
             var g=RouteValue(n);
-            if(!Main1||Duel.Turn<=1||n.Bodies.Count==0||n.PendingEnemyTrigger!=0)return g;
+            if(!Main1||Duel.Turn<=1||(n.Bodies.Count==0&&!Game8SetFuelReady(n))||n.PendingEnemyTrigger!=0)return g;
             bool leave=routeEnemies.Where((e,i)=>RouteLive(n,i)&&e.Monster&&e.LeaveTrigger).Any();
             int damage=leave?n.Bodies.Count(id=>id==CardId.Hayate&&!n.DisabledBodies.Contains(id)&&!n.DefenseBodies.Contains(id)&&!n.FaceDownBodies.Contains(id))*1500:StaticBattleDamage(n);
             int direct=damage;
@@ -3618,6 +3666,29 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(n=>Game8OpeningTier(n.State)).ThenByDescending(n=>N(n.State.B,CardId.WidowAnchor))
                 .ThenByDescending(n=>n.State.E.Values.Sum()).ThenBy(n=>n.Depth).FirstOrDefault();
         }
+        // SS-RL-056: the two Game8 OTK starters are native Main1
+        // preparations for the existing battle Action Model, not Main1 link
+        // combos. Prove actual damage before selecting either preparation.
+        private PlanNode FitGame8BattleStarter(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
+        {
+            if(!Own||!Main1||Duel.Turn<=1||!Quiet||start.Bodies.Count!=0||
+                routeEnemies.Where((e,i)=>RouteLive(start,i)).Any()||
+                OpeningDrawPressure(start)||BattlePreparationAvailable()||
+                start.PendingEnemyTrigger!=0||Game8SetFuelReady(start))return null;
+            var origin=MakePlanNode(start,null,null,strategy,0,false);
+            foreach(var a in roots.Where(x=>x.Success!=null&&
+                (x.Type==ExecutorType.Summon&&x.Id==CardId.Raye||
+                 x.Type==ExecutorType.SpellSet&&x.Id!=CardId.Linkage&&
+                 CanSpendRouteCard(start,x.Id)&&Game8SetFuelReady(x.Success)))
+                .OrderBy(x=>x.Type==ExecutorType.Summon?0:1))
+            {
+                if(PlannerExpired(deadline))break;
+                if(!RouteCanProjectBattle(a.Success)||ProjectedBattleDamage(a.Success)<start.LP)continue;
+                var plan=MakePlanNode(a.Success,origin,a,strategy,0,false);
+                if(HasObjective(plan.Goal,RouteObjective.Win|RouteObjective.ContestedWin))return plan;
+            }
+            return null;
+        }
         private Dictionary<RouteChoice,PlanNode> FitOpeningBook(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
         {
             var best=new Dictionary<RouteChoice,PlanNode>();
@@ -3844,6 +3915,34 @@ namespace WindBot.Game.AI.Decks
                 var roots=RouteTriggerEdges(n).Where(a=>a.Id==id&&(id==CardId.Lemnisgate||a.Mode==mode))
                     .GroupBy(WitnessActionKey).Select(g=>g.First()).ToList();
                 if(roots.Count==0)return false;
+                // Actual Raye revival after the Amatsu replacement opens the
+                // Lemnisgate trigger. Use the production legal transition.
+                if(!Own&&id==CardId.Raye&&mode==1&&!rayeReviveSpent&&
+                    Bot.HasInMonstersZone(CardId.Roze,false,false,true)&&
+                    Bot.HasInGraveyard(CardId.Amatsu)&&Bot.HasInGraveyard(CardId.Lemnisgate)&&
+                    !lemnisgateGraveUsed&&Ready(CardId.Zeke))
+                {
+                    var revive=roots.FirstOrDefault(a=>BindNativeTrigger(a));
+                    if(revive!=null){Audit("REASON_LEARN SS-RL-055 restore Raye for Lemnisgate link");return true;}
+                }
+                if(!Own&&id==CardId.Lemnisgate&&!lemnisgateGraveUsed)
+                {
+                    // A trigger on the Amatsu summon is too early: preserve
+                    // the GY effect for the Raye revival if there is no emergency.
+                    if(Bot.HasInMonstersZone(CardId.Amatsu,true,false,true)&&
+                        Bot.HasInMonstersZone(CardId.Roze,false,false,true)&&
+                        Bot.HasInGraveyard(CardId.Raye)&&!rayeReviveSpent&&!SurvivalRisk())
+                        return false;
+                    if(Game8Pilots())
+                    {
+                        var zeke=roots.Where(a=>a.Next==CardId.Zeke&&a.Materials!=null&&
+                            a.Materials.Length==2&&a.Materials.Contains(CardId.Raye)&&a.Materials.Contains(CardId.Roze)&&
+                            a.Target>=0&&a.Target<routeEnemies.Count&&Game8MaterialThreat(routeEnemies[a.Target].Card))
+                            .OrderByDescending(a=>ReactionThreat(routeEnemies[a.Target].Card)).FirstOrDefault();
+                        if(zeke!=null&&BindNativeTrigger(zeke))
+                        {Audit("REASON_LEARN SS-RL-055 legal Lemnisgate Raye+Roze -> Zeke");return true;}
+                    }
+                }
                 // Optional hand Roze must not destroy the open-zone invariant
                 // of a validated Game8 line. A live interruption invalidates
                 // the contract and permits ordinary trigger planning.
@@ -3970,6 +4069,17 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
                 if(activePlan!=null&&activePlan.OpeningContract&&!Game8Policy(root))activePlan=null;
+                var battleStarter=FitGame8BattleStarter(root,roots,strategy,
+                    Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+800));
+                if(battleStarter!=null)
+                {
+                    var p=BuildTurnPlan(battleStarter,strategy,hold,root);
+                    AssessResilience(battleStarter,p,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+300));
+                    var a=battleStarter.FirstMove;
+                    SetPlanMetadata(a,battleStarter,p,routeHoldOutcome);routeCache.Add(a);
+                    Audit("REASON_LEARN SS-RL-056 Game8 OTK preparation "+a.Id);
+                    return routeCache;
+                }
                 if(activePlan!=null&&activePlan.Turn==Duel.Turn&&activePlan.Phase==(int)Duel.Phase)
                 {
                     activePlan=SelectRecovery(root,activePlan);
@@ -4557,7 +4667,8 @@ namespace WindBot.Game.AI.Decks
             if(!Main1||Duel.Turn<=1||!Quiet||Enemy.GetMonsters().Any(LiveDisruptor))return false;
             if(DirectLethal())return true;
             var finish=Enemy.GetMonsterCount()>0?FinishThroughBattle():CurrentFinish();
-            if(finish!=null&&finish.Damage>=Enemy.LifePoints&&(finish.Action=="attack"||finish.Action=="clear-attack") &&
+            if(finish!=null&&finish.Damage>=Enemy.LifePoints&&(finish.Action=="attack"||finish.Action=="clear-attack"||
+                finish.Action=="linkage"&&Bot.GetMonsterCount()==0&&LiveLinkage&&Bot.GetSpells().Any(c=>!c.IsCode(CardId.Linkage)&&!CannotReachGrave(c))) &&
                 !Enemy.GetSpells().Any(c=>c.IsFacedown())&&!KnownPublicHandIds().Any(id=>id==19096726||id==CardId.AshBlossom||id==CardId.GhostBelle||id==CardId.DrollLockBird))
             {Trace("battle root: available lethal before Main1 resource conversion "+finish.Damage);return true;}
             return false;
@@ -4789,6 +4900,8 @@ namespace WindBot.Game.AI.Decks
                 if (AlreadyCovered(Enemy.BattlingMonster)) return false;
                 next = DefensiveTag();
             }
+            else if (Game8AmatsuWindow())
+                next = CardId.Amatsu;
             else if (!Own && Quiet && Duel.Phase == DuelPhase.End)
                 next = Ready(CardId.Shizuku) ? CardId.Shizuku : BestFinalLink();
             if (next == 0) return false;
