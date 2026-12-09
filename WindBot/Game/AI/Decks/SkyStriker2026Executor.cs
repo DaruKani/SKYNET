@@ -3159,9 +3159,9 @@ namespace WindBot.Game.AI.Decks
             return (first==null?"stop":first.Type+":"+first.Id+":"+first.Search)+
                 "|"+string.Join(",",n.State.Bodies.OrderBy(x=>x))+"|"+n.State.Mask;
         }
-        private List<PlanNode> DiverseFrontier(IEnumerable<PlanNode> candidates,int width,bool guided)
+        private List<PlanNode> DiverseFrontier(IEnumerable<PlanNode> candidates,int width,bool guided,Strategy strategy)
         {
-            var sorted=candidates.OrderByDescending(n=>guided?n.Rank:n.Value+SearchPotential(n.State,Strategy.Lethal)*0.5).ToList();
+            var sorted=candidates.OrderByDescending(n=>guided?n.Rank:n.Value+SearchPotential(n.State,strategy)*0.5).ToList();
             var result=new List<PlanNode>();var used=new HashSet<PlanNode>();var counts=new Dictionary<string,int>();
             foreach(var n in sorted)
             {
@@ -3183,6 +3183,60 @@ namespace WindBot.Game.AI.Decks
             {searchBudget.Limited=true;return true;}
             return false;
         }
+        // Fit legal opening routes as complete candidate lines before ordinary beam expansion.
+        // A missing card, material, zone or effect means that branch of the book simply fails.
+        private Dictionary<RouteChoice,PlanNode> FitOpeningBook(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
+        {
+            var best=new Dictionary<RouteChoice,PlanNode>();
+            if(Duel.Turn!=1)return best;
+            Func<RouteChoice,bool> normal=a=>a.Type==ExecutorType.Summon&&
+                (a.Id==CardId.Raye||a.Id==CardId.Roze);
+            Func<RouteChoice,bool> link1=a=>a.Type==ExecutorType.SpSummon&&
+                (a.Id==CardId.Kagari||a.Id==CardId.Hayate||a.Id==CardId.Shizuku);
+            Func<RouteChoice,bool> zero=a=>a.Type==ExecutorType.SpSummon&&a.Id==CardId.Zero;
+            Func<RouteChoice,bool> linkage=a=>a.Id==CardId.Linkage&&a.Type==ExecutorType.Activate&&a.Next==CardId.Zero;
+            Func<RouteChoice,bool> set=a=>a.Type==ExecutorType.SpellSet&&a.Id==CardId.Lemnisgate;
+            Func<RouteChoice,bool> engage=a=>a.Id==CardId.Engage&&a.Search==CardId.Lemnisgate;
+            Func<RouteChoice,bool> drones=a=>a.Id==CardId.HornetDrones&&a.Type==ExecutorType.Activate;
+            Func<RouteChoice,bool> roze=a=>a.Id==CardId.Roze&&a.Type==ExecutorType.Activate&&a.Source==CardLocation.Hand;
+            Func<RouteChoice,bool> rota=a=>a.Id==CardId.Rota&&a.Type==ExecutorType.Activate;
+            var standard=Enumerable.Range(0,GuideOpeningLength).Select(i=>(Func<RouteChoice,bool>)(a=>GuideOpeningEdge(a,i))).ToArray();
+            var templates=new[]{standard,new[]{normal,link1,linkage,engage,set},new[]{normal,roze,zero,engage,set},
+                new[]{drones,link1,linkage,engage,set},new[]{rota,normal,link1,linkage,engage,set},
+                new[]{normal,roze,zero,set},new[]{normal,link1},new[]{drones,link1},new[]{linkage,engage,set}};
+            var origin=MakePlanNode(start,null,null,strategy,0,false);
+            foreach(var route in templates)
+            {
+                if(PlannerExpired(deadline))break;
+                // Permit legal suffixes when opening pieces have already resolved.
+                for(int offset=0;offset<route.Length&&!PlannerExpired(deadline);offset++)
+                {
+                    var frontier=new List<PlanNode>{origin};
+                    for(int stage=offset;stage<route.Length&&frontier.Count>0&&!PlannerExpired(deadline);stage++)
+                    {
+                        var next=new List<PlanNode>();
+                        foreach(var parent in frontier)
+                        {
+                            if(PlannerExpired(deadline))break;
+                            searchBudget.Nodes++;
+                            foreach(var a in parent.Depth==0?(IEnumerable<RouteChoice>)roots:RouteEdges(parent.State))
+                            {
+                                if(PlannerExpired(deadline))break;
+                                if(a.Success==null||!route[stage](a))continue;
+                                searchBudget.Edges++;
+                                var node=MakePlanNode(a.Success,parent,a,strategy,stage+1,false);
+                                PlanNode previous;
+                                if(!best.TryGetValue(node.FirstMove,out previous)||node.Value>previous.Value)
+                                    best[node.FirstMove]=node;
+                                next.Add(node);
+                            }
+                        }
+                        frontier=next.OrderByDescending(n=>n.Rank).Take(6).ToList();
+                    }
+                }
+            }
+            return best;
+        }
         private Dictionary<RouteChoice,PlanNode> SearchPortfolio(RouteState start,List<RouteChoice> roots,Strategy strategy,int depth,int width,long deadline,bool guided)
         {
             var origin=MakePlanNode(start,null,null,strategy,0,false);
@@ -3196,7 +3250,7 @@ namespace WindBot.Game.AI.Decks
                 best[a]=child;frontier.Add(child);
             }
             var seen=new Dictionary<string,double>();
-            frontier=DiverseFrontier(frontier,width,guided);
+            frontier=DiverseFrontier(frontier,width,guided,strategy);
             long expandDeadline=Main1&&Duel.Turn>1?Math.Max(searchBudget.Clock.ElapsedMilliseconds,deadline-180):deadline;
             for(int layer=1;layer<depth&&frontier.Count>0&&!PlannerExpired(expandDeadline);layer++)
             {
@@ -3224,7 +3278,7 @@ namespace WindBot.Game.AI.Decks
                         next.Add(n);
                     }
                 }
-                frontier=DiverseFrontier(next,width,guided);
+                frontier=DiverseFrontier(next,width,guided,strategy);
             }
             // Expensive battle projection only for a bounded number of promising terminal states.
             if(Main1&&Duel.Turn>1)
@@ -3447,7 +3501,10 @@ namespace WindBot.Game.AI.Decks
                 }
                 activePlan=null;
                 if(roots.Count==0)return routeCache;
+                var book=FitOpeningBook(root,roots,strategy,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+450));
                 var primary=SearchPortfolio(root,roots,strategy,RouteDepth,64,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+1700),true);
+                foreach(var x in book)if(!primary.ContainsKey(x.Key)||x.Value.Value>primary[x.Key].Value)primary[x.Key]=x.Value;
+                if(book.Count>0)Audit("opening book fitted legal candidates="+book.Count);
                 if(!PlannerExpired(end))
                 {
                     var alternative=SearchPortfolio(root,roots,strategy,RouteDepth,40,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+850),false);
@@ -3497,6 +3554,8 @@ namespace WindBot.Game.AI.Decks
         private List<ClientCard> plannedLinkMaterials=new List<ClientCard>();
         private List<int> plannedRecycle;
         private ClientCard plannedZekeFuel, plannedControlTarget, plannedEcclesiaTarget;
+        private ClientCard plannedAmatsuOwn, plannedAmatsuEnemy;
+        private bool amatsuOwnChosen, amatsuEnemyChosen;
         private ClientCard plannedFallenTarget;
         private int plannedFallenExtra;
         private int plannedOption=-1, plannedMill, plannedRevive, plannedVisionDiscard;
@@ -3579,6 +3638,7 @@ namespace WindBot.Game.AI.Decks
             plannedRozeDecision=false;plannedRozeNegate=null;
             plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;plannedControlTarget=plannedEcclesiaTarget=null;
             plannedFallenTarget=null;plannedFallenExtra=0;
+            plannedAmatsuOwn=plannedAmatsuEnemy=null;amatsuOwnChosen=amatsuEnemyChosen=false;
             plannedRecycle=null;plannedBounce=null;
             pendingSearchRoute=null;
             RefreshScripts();
@@ -3789,6 +3849,7 @@ namespace WindBot.Game.AI.Decks
             ResetReaction();
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
             plannedFallenTarget=null;plannedFallenExtra=0;
+            plannedAmatsuOwn=plannedAmatsuEnemy=null;amatsuOwnChosen=amatsuEnemyChosen=false;
             plannedZekeFuel=plannedControlTarget=plannedEcclesiaTarget=plannedTyphonTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;plannedSplitSources=-1;
             for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
             {
@@ -6483,8 +6544,22 @@ namespace WindBot.Game.AI.Decks
                 return EnemyChain != null && !AlreadyCovered(EnemyChain) &&
                     (EngineHub(EnemyChain) || SpellNegator(EnemyChain) || Bot.GetMonsters().Any(Threatened) ||
                      Bot.HasInGraveyard(CardId.Raye) && !rayeReviveSpent);
-            return Desc(CardId.Amatsu, 1) && Enemy.GetFieldCount() > 0 &&
-                (!Own && DangerousAttacker(Enemy.BattlingMonster) || Own && !ImmediateRoute());
+            if(!Desc(CardId.Amatsu,1)||Bot.BattlingMonster!=Card||Enemy.BattlingMonster==null)return false;
+            plannedAmatsuOwn=Bot.GetMonsters().Where(c=>c.IsFaceup()&&IsAce(c)&&
+                !c.IsShouldNotBeTarget()&&!c.IsShouldNotBeMonsterTarget())
+                .OrderByDescending(EffectDestructionProtected)
+                .ThenBy(c=>c.IsCode(CardId.Zero)?3:c.IsCode(CardId.Raye,CardId.Roze)?2:c==Card?1:0)
+                .ThenBy(Power).FirstOrDefault();
+            plannedAmatsuEnemy=Enemy.GetMonsters().Concat(Enemy.GetSpells())
+                .Where(c=>CompatibleRemoval(c,RemovalMethod.Destroy,true,true)&&!AlreadyCovered(c))
+                .Where(c=>MustAddressThreat(c)||c==Enemy.BattlingMonster&&Power(c)>=Power(Card))
+                .OrderByDescending(c=>c==Enemy.BattlingMonster&&DangerousAttacker(c))
+                .ThenByDescending(MustAddressThreat).ThenByDescending(Power).FirstOrDefault();
+            amatsuOwnChosen=amatsuEnemyChosen=false;
+            if(plannedAmatsuOwn==null||plannedAmatsuEnemy==null)return false;
+            // Do not trade the attacking body for an unrelated card when combat already wins.
+            return EffectDestructionProtected(plannedAmatsuOwn)||plannedAmatsuOwn!=Card||
+                Power(Enemy.BattlingMonster)>=Power(Card)||!Own&&SurvivalRisk();
         }
         private bool Zeke()
         {
@@ -6992,6 +7067,19 @@ namespace WindBot.Game.AI.Decks
                 if(plannedEcclesiaTarget!=null){InvalidateRoute();ClearActivePlan();Audit("PLAN_MISMATCH Ecclesia field target absent");plannedEcclesiaTarget=null;}
                 return Pick(cards,cards.OrderByDescending(c=>CompatibleRemoval(c,RemovalMethod.Bounce,true,true))
                     .ThenByDescending(MustAddressThreat),min,max);
+            }
+            if(id==CardId.Amatsu&&hint==HintMsg.Destroy&&plannedAmatsuOwn!=null&&plannedAmatsuEnemy!=null)
+            {
+                var own=cards.Contains(plannedAmatsuOwn)?plannedAmatsuOwn:cards.Where(c=>c.Controller==0&&IsAce(c)&&c.IsFaceup())
+                    .OrderByDescending(EffectDestructionProtected).ThenBy(c=>c.IsCode(CardId.Zero)?2:0).ThenBy(Power).FirstOrDefault();
+                var enemy=cards.Contains(plannedAmatsuEnemy)?plannedAmatsuEnemy:cards.Where(c=>CompatibleRemoval(c,RemovalMethod.Destroy,true,true))
+                    .OrderByDescending(MustAddressThreat).ThenByDescending(Power).FirstOrDefault();
+                if(max>=2&&own!=null&&enemy!=null)
+                    return Pick(cards,new[]{own,enemy},min,max,2);
+                // SelectUnselect may ask for a single member at a time; retain opposite-controller intent.
+                var next=!amatsuEnemyChosen&&enemy!=null?enemy:!amatsuOwnChosen?own:null;
+                if(next!=null&&min<=1){if(next.Controller==0)amatsuOwnChosen=true;else amatsuEnemyChosen=true;return Pick(cards,new[]{next},min,max);}
+                if(cancelable||min==0)return new List<ClientCard>();
             }
             if (hint == HintMsg.Destroy && cards.All(c => c.Controller == 0) &&
                 (id == CardId.Amatsu || Bot.HasInMonstersZone(CardId.Amatsu) && cards.All(IsAceLink)))
