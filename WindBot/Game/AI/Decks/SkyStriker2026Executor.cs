@@ -485,6 +485,7 @@ namespace WindBot.Game.AI.Decks
             if(a.Id==CardId.Zero)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,1);
             if(a.Id==CardId.Zeke||a.Id==CardId.Ecclesia||a.Id==CardId.Typhon)return description==StringId(a.Id,1);
             if(a.Id==CardId.Camellia)return c.Location==CardLocation.MonsterZone&&description==StringId(a.Id,0);
+            if(a.Id==CardId.Lemnisgate&&a.Source==CardLocation.Grave)return description==StringId(a.Id,1);
             return c.Location==CardLocation.Hand||c.Location==CardLocation.SpellZone;
         }
         private bool RootOffered(RouteChoice a)
@@ -1668,9 +1669,9 @@ namespace WindBot.Game.AI.Decks
                 n.MainZoneOverrides.Any(x=>!initial.MainZoneOverrides.ContainsKey(x.Key)||initial.MainZoneOverrides[x.Key]!=x.Value))return false;
             return !Duel.MainPhase.SpecialSummonableCards.Any(c=>c.Id==id);
         }
-        private IEnumerable<int[]> RouteMaterials(RouteState n,int id)
+        private IEnumerable<int[]> RouteMaterials(RouteState n,int id,bool effectSummon=false)
         {
-            if(!RouteReady(n,id)||RootLinkUnavailable(n,id))yield break;
+            if(!RouteReady(n,id)||!effectSummon&&RootLinkUnavailable(n,id))yield break;
             bool two=id==CardId.Zero||id==CardId.Zeke||id==CardId.Camellia||id==CardId.Azalea;
             var eligible=n.Bodies.Where(x=>x!=CardId.Zero&&!n.FaceDownBodies.Contains(x)).ToArray();
             var seen=new HashSet<string>();
@@ -1773,6 +1774,7 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             if(!lockMonster)AddHandCounterFailures(choice,q,false,id==CardId.Engage||id==CardId.Rota||id==CardId.Upstart||id==CardId.PotOfDesires||id==CardId.Vision,id==CardId.Lemnisgate);
+            // Linkage and Hornet Drones do not include a Main Deck summon, so Ash is not applicable.
             return choice;
         }
         // Summon negation is a different window from negating an activated
@@ -1855,20 +1857,19 @@ namespace WindBot.Game.AI.Decks
                 a.AddFailure(fail);
             }
         }
-        private void AddMonsterFailures(RouteChoice a,RouteState paid)
+        private void AddMonsterFailures(RouteChoice a,RouteState paid,bool deck=false,bool grave=false,bool summons=false)
         {
             for(int i=0;i<routeEnemies.Count;i++)
             {
                 int bit=1<<i;
                 if(routeEnemies[i].Card.IsCode(84330567))continue; // only effects that include Special Summoning
-                if((paid.MonsterCounters&bit)==0||!PublicCounterCondition(paid,i))continue;
+                if((paid.MonsterCounters&bit)==0||!RouteActive(paid,i)||!PublicCounterCondition(paid,i))continue;
                 var f=paid.Copy();f.MonsterCounters&=~bit;
                 if(routeEnemies[i].SharedCounter||routeEnemies[i].BrandedKing)f.Counters&=~bit;
                 a.AddFailure(f);
             }
-            if(a.Type==ExecutorType.Activate&&(a.Id==CardId.Raye||a.Id==CardId.Zero||a.Id==CardId.Roze))
-                AddSpecialSummonEffectFailures(a,paid);
-            AddHandCounterFailures(a,paid,true,a.Id==CardId.Zero||a.Id==CardId.Camellia,a.Id==CardId.Zero||a.Id==CardId.Ecclesia);
+            if(summons)AddSpecialSummonEffectFailures(a,paid);
+            AddHandCounterFailures(a,paid,true,deck,grave);
         }
         private void AddSpecialSummonEffectFailures(RouteChoice a,RouteState paid)
         {
@@ -2005,18 +2006,17 @@ namespace WindBot.Game.AI.Decks
                     var a=new RouteChoice{Type=ExecutorType.Activate,Id=id,Source=grave?CardLocation.Grave:CardLocation.Hand,
                         Target=target,Mode=mode,Success=q.Copy(),Label="conditional pilot trigger "+mode};
                     if(target>=0)RouteRemove(a.Success,target,true,false);
-                    AddMonsterFailures(a,paid);
-                    if(grave)AddHandCounterFailures(a,paid,true,false,true);
+                    AddMonsterFailures(a,paid,grave:grave,summons:true);
                     yield return a;
                 }
             }
         }
         // The native Link command and the Lemnisgate grave effect share the
         // same materials, zone, summon and on-summon transitions.
-        private IEnumerable<RouteChoice> RouteLinkEdges(RouteState n)
+        private IEnumerable<RouteChoice> RouteLinkEdges(RouteState n,bool effectSummon=false)
         {
             foreach(int id in RouteLinks)
-            foreach(var materials in RouteMaterials(n,id))
+            foreach(var materials in RouteMaterials(n,id,effectSummon))
             {
                 var q=n.Copy();
                 foreach(int body in materials){q.Bodies.Remove(body);RouteToGrave(q,body,true);}
@@ -2060,7 +2060,7 @@ namespace WindBot.Game.AI.Decks
             paid.PendingLemnisgateLink=false;paid.LemnisgateGraveUsed=true;
             Change(paid.G,CardId.Lemnisgate,-1);Change(paid.R,CardId.Lemnisgate,1);
             paid.Spells=Math.Max(0,paid.Spells-1);
-            foreach(var link in RouteLinkEdges(paid))
+            foreach(var link in RouteLinkEdges(paid,true))
             {
                 var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Lemnisgate,Source=CardLocation.Grave,
                     Next=link.Id,Materials=link.Materials,Zone=link.Zone,Target=link.Target,
@@ -2071,7 +2071,7 @@ namespace WindBot.Game.AI.Decks
                 for(int i=0;i<routeEnemies.Count;i++)
                 {
                     var e=routeEnemies[i];int bit=1<<i;
-                    if(!e.SharedCounter||!RouteActive(paid,i)||(paid.Counters&bit)==0)continue;
+                    if(!e.SharedCounter||!RouteActive(paid,i)||(paid.Counters&bit)==0||!PublicCounterCondition(paid,i))continue;
                     var stop=paid.Copy();stop.Steps++;stop.Counters&=~bit;stop.MonsterCounters&=~bit;
                     a.AddFailure(stop);
                 }
@@ -2109,7 +2109,7 @@ namespace WindBot.Game.AI.Decks
                     Change(q.E,CardId.Ecclesia,1);Change(q.E,CardId.Albion,1);
                     var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Ecclesia,Source=CardLocation.Grave,
                         Target=i,Success=q,Label="Ecclesia recycle and bounce"};
-                    RouteRemoveCore(q,i,false,false,Departure.Leave);AddMonsterFailures(a,paid);AddHandCounterFailures(a,paid,true,false,true);yield return a;
+                    RouteRemoveCore(q,i,false,false,Departure.Leave);AddMonsterFailures(a,paid,grave:true);yield return a;
                 }
             if(n.Bodies.Contains(CardId.Typhon)&&!n.DisabledBodies.Contains(CardId.Typhon)&&
                 !n.TyphonUsed&&n.TyphonOverlay>0&&!DefaultCheckWhetherCardIdIsNegated(CardId.Typhon))
@@ -2166,7 +2166,7 @@ namespace WindBot.Game.AI.Decks
                     q.DeckRemaining=Math.Max(0,q.DeckRemaining-1);
                     RouteToGrave(q,id,!RouteSpell(id));q.Steps++;
                     var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Camellia,Source=CardLocation.MonsterZone,Search=id,Success=q,Label="Camellia mill "+id};
-                    var paid=n.Copy();paid.CamelliaMillUsed=true;paid.Steps++;AddMonsterFailures(a,paid);AddHandCounterFailures(a,paid,true,true,false);yield return a;
+                    var paid=n.Copy();paid.CamelliaMillUsed=true;paid.Steps++;AddMonsterFailures(a,paid,deck:true);yield return a;
                 }
             if(!n.TyphonLocked&&!RouteGraveLocked(n)&&n.Fallen&&RouteEffectAvailable(n,CardId.Fallen)&&RouteMainSlots(n)>0&&routeFallenEnablers!=null&&
                 routeFallenEnablers.Any(id=>N(n.G,id)>0||n.Bodies.Contains(id)&&!n.FaceDownBodies.Contains(id)))
@@ -2312,7 +2312,7 @@ namespace WindBot.Game.AI.Decks
                     RouteSummon(q,id,zone);q.Steps++;
                     var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Raye,Next=id,Zone=zone,Success=q,Label="tag "+id};
                     var paid=n.Copy();paid.Tag=false;paid.Bodies.Remove(CardId.Raye);RouteToGrave(paid,CardId.Raye,true);paid.Steps++;
-                    AddMonsterFailures(a,paid);
+                    AddMonsterFailures(a,paid,summons:true);
                     foreach(var branch in RouteAfterSummon(a,id))yield return branch;
                 }
             if(n.Split && !RouteGroupSummonBlocked(n) && n.Bodies.Contains(CardId.Zero) && !n.FaceDownBodies.Contains(CardId.Zero)&&!n.DisabledBodies.Contains(CardId.Zero)&&!DefaultCheckWhetherCardIdIsNegated(CardId.Zero) &&
@@ -2337,12 +2337,12 @@ namespace WindBot.Game.AI.Decks
                     }
                     RouteRozeSummonWindow(q,CardId.Raye);RouteSpecialSummon(q,sources!=3);RouteLemnisgateWindow(q);
                     var noDestroy=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,Success=q.Copy(),Label="split without destruction"};
-                    AddMonsterFailures(noDestroy,paid);AddHandCounterFailures(noDestroy,paid,true,true,true);yield return noDestroy;
+                    AddMonsterFailures(noDestroy,paid,deck:true,grave:true,summons:true);yield return noDestroy;
                     for(int i=0;i<routeEnemies.Count;i++)
                         if(RouteLive(q,i)&&(q.Protected&(1<<i))==0&&routeEnemies[i].DestroyNonTarget)
                         {
                             var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,Target=i,Success=q.Copy(),Label="split"};
-                            RouteDestroy(a,i);AddMonsterFailures(a,paid);AddHandCounterFailures(a,paid,true,true,true);yield return a;
+                            RouteDestroy(a,i);AddMonsterFailures(a,paid,deck:true,grave:true,summons:true);yield return a;
                         }
                     foreach(int sacrifice in q.Bodies.Where(id=>id>0).Distinct().Concat(q.B.Keys).Distinct())
                     {
@@ -2350,7 +2350,7 @@ namespace WindBot.Game.AI.Decks
                         if(result.Bodies.Contains(sacrifice)){result.Bodies.Remove(sacrifice);RouteToGrave(result,sacrifice,true);}
                         else{Change(result.B,sacrifice,-1);Change(result.L,sacrifice,-1);RouteToGrave(result,sacrifice,false);}
                         var a=new RouteChoice{Type=ExecutorType.Activate,Id=CardId.Zero,Source=CardLocation.MonsterZone,SplitSources=sources,SelfDestroy=sacrifice,Success=result,Label="split destroy own "+sacrifice};
-                        AddMonsterFailures(a,paid);AddHandCounterFailures(a,paid,true,true,true);yield return a;
+                        AddMonsterFailures(a,paid,deck:true,grave:true,summons:true);yield return a;
                     }
                 }
             }
@@ -2438,17 +2438,10 @@ namespace WindBot.Game.AI.Decks
                 var result=new RouteChoice{Type=a.Type,Id=a.Id,Next=a.Next,Fuel=a.Fuel,Target=a.Target,
                     Cost=a.Cost,Source=a.Source,Search=target,FromGrave=fromGrave,Materials=a.Materials,Zone=a.Zone,Success=q,Label=a.Label};
                 foreach(var f in a.Failures())result.AddFailure(f);
-                for(int i=0;i<routeEnemies.Count;i++)
-                {
-                    int bit=1<<i;if((n.MonsterCounters&bit)==0||routeEnemies[i].Card.IsCode(84330567))continue;
-                    var stopped=n.Copy();
-                    if(id==CardId.Zero)stopped.Split=false;
-                    stopped.MonsterCounters&=~bit;
-                    if(routeEnemies[i].SharedCounter)stopped.Counters&=~bit;
-                    result.AddFailure(stopped);
-                }
+                // The summon succeeded. Only the subsequent search is negated;
+                // no rollback of materials, summon masks or draw events.
                 var handPaid=n.Copy();if(id==CardId.Zero)handPaid.Split=false;
-                AddHandCounterFailures(result,handPaid,true,id==CardId.Zero,fromGrave||id==CardId.Zero);
+                AddMonsterFailures(result,handPaid,deck:id==CardId.Zero,grave:true);
                 yield return result;
                 }
             }
