@@ -172,6 +172,49 @@ public static class SkyStrikerRebuildEffects
                 var options=new List<int>{Desc(talent,3),Desc(talent,1),Desc(talent,2)};
                 Check("Talent mode "+mode+" maps to offered description",options[(int)Call("SelectOptionCore",options)]==Desc(talent,mode));
             }
+            // A pending response is attached to a particular activation, not
+            // the card's name. A higher activation cannot be answered by a lower link.
+            Check("Chain 3 answers activation at Chain 2",(bool)Call("IsLaterChainResponse",3,2,1));
+            Check("Chain 2 cannot answer a later Chain 3 activation",!(bool)Call("IsLaterChainResponse",2,1,2));
+            Check("Response to another effect of the same card is not a response to this activation",!(bool)Call("IsLaterChainResponse",4,1,2));
+            Check("Reaction Pass beats an action with no positive value",!(bool)Call("BetterReactionValue",-1.0,0.0));
+            Check("Positive interruption beats Pass",(bool)Call("BetterReactionValue",1.0,0.0));
+
+            var finishType=botType.GetNestedType("FinishState",Flags);
+            var finishBodyType=botType.GetNestedType("FinishBody",Flags);
+            var blockerType=botType.GetNestedType("FinishBlocker",Flags);
+            var finishPlanType=botType.GetNestedType("FinishPlan",Flags);
+            var stop=New(finishPlanType);
+            var clearPlan=New(finishPlanType);Set(clearPlan,"BoardGain",900);Set(clearPlan,"Steps",1);
+            Check("Battle planner can prefer zero-damage board clearance to Pass",(bool)Call("BetterFinish",clearPlan,stop,8000));
+            var waste=New(finishPlanType);Set(waste,"Damage",500);Set(waste,"ResourceLoss",900);Set(waste,"Steps",1);
+            Check("Battle planner declines resource loss for negligible chip damage",!(bool)Call("BetterFinish",waste,stop,8000));
+            var lethalPlan=New(finishPlanType);Set(lethalPlan,"Damage",8000);Set(lethalPlan,"ResourceLoss",10000);
+            Check("Actual lethal outranks nonlethal board preservation",(bool)Call("BetterFinish",lethalPlan,clearPlan,8000));
+
+            var fight=New(finishType);Set(fight,"LP",8000);Set(fight,"Spells",1);Set(fight,"RemainingBlockers",1);
+            var ownBodies=Get<IList>(fight,"Bodies");
+            var az=New(finishBodyType);Set(az,"Id",azalea);Set(az,"Atk",1500);Set(az,"SkyAce",true);Set(az,"CanSacrifice",true);ownBodies.Add(az);
+            var blocker=New(blockerType);Set(blocker,"Strength",3000);Set(blocker,"Known",true);Set(blocker,"AttackPosition",true);
+            Set(blocker,"Destroyable",true);Set(blocker,"TargetDestroyable",true);Set(blocker,"BattleRemovable",true);Set(blocker,"BoardValue",1000);
+            Get<IList>(fight,"Blockers").Add(blocker);
+            var azEdges=new List<object>();foreach(var edge in (IEnumerable)Call("FinishAttackEdges",fight,0,1))azEdges.Add(edge);
+            Check("Azalea can remove a stronger blocker without fabricating damage",azEdges.Count==1&&Get<string>(azEdges[0],"Action")=="azalea-attack"&&Get<int>(azEdges[0],"Damage")==0&&Get<int>(azEdges[0],"BoardGain")==1000);
+            Check("Azalea evaluation keeps original GY spell inventory",Get<int>(fight,"Spells")==1);
+            Set(fight,"AzaleaSpent",true);
+            Check("Azalea cannot use the battle effect twice",!((IEnumerable)Call("FinishAttackEdges",fight,0,1)).GetEnumerator().MoveNext());
+            Set(fight,"AzaleaSpent",false);Set(fight,"Spells",0);
+            Check("Azalea cannot destroy without a spell to banish",!((IEnumerable)Call("FinishAttackEdges",fight,0,1)).GetEnumerator().MoveNext());
+
+            var am=New(finishBodyType);Set(am,"Id",25072579);Set(am,"Atk",1500);Set(am,"SkyAce",true);Set(am,"CanSacrifice",true);
+            ownBodies.Clear();ownBodies.Add(am);
+            var protectedAce=New(finishBodyType);Set(protectedAce,"Id",roze);Set(protectedAce,"Atk",1500);Set(protectedAce,"SkyAce",true);Set(protectedAce,"CanSacrifice",true);Set(protectedAce,"DestructionProtected",true);ownBodies.Add(protectedAce);
+            object safeTrade=null;foreach(var edge in (IEnumerable)Call("FinishAttackEdges",fight,0,1))if(Get<int>(edge,"SacrificeIndex")==1)safeTrade=edge;
+            Check("Amatsu models a protected own Ace as an explicit sacrifice choice",safeTrade!=null&&Get<int>(safeTrade,"ResourceLoss")==0&&Get<int>(safeTrade,"BoardGain")==1000);
+            Check("Amatsu projection does not mutate original body inventory",ownBodies.Count==2);
+            Set(fight,"AmatsuSpent",true);
+            Check("Amatsu battle effect HOPT is enforced",!((IEnumerable)Call("FinishAttackEdges",fight,0,1)).GetEnumerator().MoveNext());
+
             Console.WriteLine("PASS "+count+" model/dispatch assertions");
             return 0;
         }
