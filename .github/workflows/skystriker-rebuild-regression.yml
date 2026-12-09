@@ -1,0 +1,29 @@
+name: SkyStriker Rebuild Game8 regression
+
+on:
+  push:
+    branches: [SkyStriker-Rebuild]
+    paths:
+      - 'WindBot/Game/AI/Decks/SkyStriker2026Executor.cs'
+      - 'WindBot/Tests/**'
+      - 'WindBot/Tools/Executors/SkyStriker2026/**'
+      - '.github/workflows/skystriker-rebuild-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  game8-regression:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: microsoft/setup-msbuild@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile Debug and Release, run production Game8 regression
+        shell: cmd
+        run: python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py
