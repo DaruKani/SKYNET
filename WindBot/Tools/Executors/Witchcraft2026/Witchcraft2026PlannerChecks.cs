@@ -246,6 +246,19 @@ internal static class Witchcraft2026PlannerChecks
         picked = (IList)executor.GetMethod("OnSelectCard").Invoke(ex, new object[] { candidates, 2, 2, destroyHint, false });
         Check("forced copied Celebration picks expendable friendly and destructible enemy",
             picked.Contains(seed) && picked.Contains(ordinary) && !picked.Contains(vice) && !picked.Contains(winda));
+        IList tied = list();
+        object twin = card(69247929, "MonsterZone"); Property(twin, "Controller", 1);
+        Property(twin, "Attack", 2000); Property(twin, "Type", 17);
+        tied.Add(twin); tied.Add(seed); tied.Add(ordinary);
+        MethodInfo selectPair = executor.GetMethod("SelectDestructionPair", F);
+        IList chosen = (IList)selectPair.Invoke(ex, new object[] { tied, 2, 2, false });
+        Check("Celebration keeps the first equally valued enemy", chosen.Count == 2 &&
+            ReferenceEquals(chosen[0], seed) && ReferenceEquals(chosen[1], twin));
+        chosen = (IList)selectPair.Invoke(ex, new object[] { tied, 1, 1, false });
+        Check("Celebration respects a single selection", chosen.Count == 1 && ReferenceEquals(chosen[0], seed));
+        IList losing = list(); losing.Add(vice); losing.Add(winda);
+        chosen = (IList)selectPair.Invoke(ex, new object[] { losing, 0, 2, true });
+        Check("Celebration declines a losing optional pair", chosen.Count == 0);
         Property(duel, "SolvingChainIndex", 0); links.Clear();
         object scheiren = card(572850, "Hand"); Property(scheiren, "Controller", 1);
         links.Add(link(scheiren, 1, 572850 * 16));

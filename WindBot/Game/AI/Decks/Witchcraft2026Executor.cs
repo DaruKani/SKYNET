@@ -2147,14 +2147,33 @@ namespace WindBot.Game.AI.Decks
         {
             // Lua SelectSubGroup can ask for one card at a time. Respect each actual
             // offered list; never substitute an absent enemy or two friendly cards.
-            var pairs = (from own in cards where own.Controller == 0
-                         from enemy in cards where enemy.Controller == 1
-                         select new { Own = own, Enemy = enemy, Value = DestructionPairValue(own, enemy) })
-                         .OrderByDescending(p => p.Value).ToList();
-            if (pairs.Count > 0)
+            // Keep the first highest-scoring pair in offer order. The nested LINQ
+            // query also triggers AD0001 in Unity's Project Auditor Rules 3.2.
+            ClientCard bestOwn = null;
+            ClientCard bestEnemy = null;
+            double bestValue = 0;
+            for (int i = 0; i < cards.Count; i++)
             {
-                if (cancelable && pairs[0].Value <= 0) return new List<ClientCard>();
-                return new[] { pairs[0].Own, pairs[0].Enemy }.Take(max).ToList();
+                ClientCard own = cards[i];
+                if (own.Controller != 0) continue;
+                for (int j = 0; j < cards.Count; j++)
+                {
+                    ClientCard enemy = cards[j];
+                    if (enemy.Controller != 1) continue;
+                    double value = DestructionPairValue(own, enemy);
+                    if (bestOwn != null && value.CompareTo(bestValue) <= 0) continue;
+                    bestOwn = own;
+                    bestEnemy = enemy;
+                    bestValue = value;
+                }
+            }
+            if (bestOwn != null)
+            {
+                var selected = new List<ClientCard>(2);
+                if (cancelable && bestValue <= 0) return selected;
+                if (max > 0) selected.Add(bestOwn);
+                if (max > 1) selected.Add(bestEnemy);
+                return selected;
             }
             return cards.OrderByDescending(c => c.Controller == 1 ? RemovalValue(c, false) : -FriendlyDestructionLoss(c))
                 .Take(Math.Min(max, Math.Max(1, min))).ToList();
