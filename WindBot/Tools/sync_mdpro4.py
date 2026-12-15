@@ -169,8 +169,8 @@ def apply_changes(changes):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--game-root", type=Path, default=CHECKOUTS / "MDPro_3",
-                        help="MDPro4 Unity checkout (default: sibling MDPro_3)")
+    parser.add_argument("--game-root", type=Path, default=CHECKOUTS / "MDPro4",
+                        help="MDPro4 Unity checkout (default: sibling MDPro4)")
     parser.add_argument("--data-root", type=Path, default=CHECKOUTS / "MDPro4_Data",
                         help="Companion checkout containing Data (default: sibling MDPro4_Data)")
     mode = parser.add_mutually_exclusive_group()
