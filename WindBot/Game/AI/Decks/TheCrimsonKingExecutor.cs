@@ -4969,11 +4969,20 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        private static string ExecutorDirectory()
+        {
+            var assembly = typeof(TheCrimsonKingExecutor).Assembly;
+#if UNITY_6000_7_OR_NEWER
+            string path = UnityEngine.AssemblyExtension.GetLoadedAssemblyPath(assembly);
+#else
+            string path = assembly.Location;
+#endif
+            return string.IsNullOrEmpty(path) ? null : System.IO.Path.GetDirectoryName(path);
+        }
+
         private static string KnowledgePath()
         {
-            string dir = System.IO.Path.Combine(
-                System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location) ?? ".",
-                KnowledgeFolder);
+            string dir = System.IO.Path.Combine(ExecutorDirectory() ?? ".", KnowledgeFolder);
             return System.IO.Path.Combine(dir, KnowledgeName + ".json");
         }
 
@@ -6122,7 +6131,7 @@ namespace WindBot.Game.AI.Decks
                 // WindBot (teste por reflexão, host embutido), o BaseDirectory é o do hospedeiro e a busca partiria do
                 // lugar errado.
                 string dir = null;
-                try { dir = System.IO.Path.GetDirectoryName(typeof(TheCrimsonKingExecutor).Assembly.Location); }
+                try { dir = ExecutorDirectory(); }
                 catch { }
                 if (string.IsNullOrEmpty(dir))
                     dir = AppDomain.CurrentDomain.BaseDirectory;
