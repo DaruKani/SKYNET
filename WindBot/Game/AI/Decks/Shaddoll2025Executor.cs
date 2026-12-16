@@ -112,6 +112,8 @@ namespace WindBot.Game.AI.Decks
         private bool _levTributedMesh;
         private bool _levOpponentTurnBranch;
         private bool _levMeshSearchResolved;
+        private bool _levStarterInterrupted;
+        private bool _levDumpObserved;
         private bool _waitingForLevWendi;
         private ClientCard _preferredSpiritProtectedTrigger;
         private LevRouteStage _levRouteStage;
@@ -681,7 +683,8 @@ namespace WindBot.Game.AI.Decks
                 n.Construct=false; n.Done=true; yield return n;
             }
         }
-        private List<ControlStep> FindControlPlan(bool meshPrompt=false,IList<ClientCard> offered=null)
+        private List<ControlStep> FindControlPlan(bool meshPrompt = false, IList<ClientCard> offered = null,
+            MainPhase menu = null)
         {
             if (!ControlRouteWindow()) return null;
             var root=ReadControlState();
@@ -690,8 +693,12 @@ namespace WindBot.Game.AI.Decks
             bool evilAvailable=Bot.HasInExtra(CardId.InfernoidEvil);
             if(meshPrompt) root.MeshSearch=true; // the current engine prompt proves this action exists
             var offers=offered==null?null:new HashSet<int>(offered.Select(c=>c.Id));
+            var available = menu == null ? null : new HashSet<ControlAction>(
+                new[] { ControlAction.MeshSearch, ControlAction.ActivateLev, ControlAction.VoidSearch,
+                    ControlAction.TributeMesh, ControlAction.FuseWendikuruhu }.Where(a => HasControlOffer(menu, a)));
             string cacheKey=root.Key()+"|"+ReadPublicOpponent().Key()+"|"+constructAvailable+"|"+evilAvailable+"|"+meshPrompt+"|"+
-                (offers==null?"":string.Join(",",offers.OrderBy(x=>x)));
+                (offers==null?"":string.Join(",",offers.OrderBy(x=>x))) + "|" +
+                (available == null ? "*" : string.Join(",", available.OrderBy(a => a)));
             List<ControlStep> cached;
             if(_goapCache.TryGetValue(cacheKey,out cached)) return cached;
             if(_goapCache.Count>=64) _goapCache.Clear();
@@ -718,8 +725,11 @@ namespace WindBot.Game.AI.Decks
                 if (x.Path.Count>=10) continue;
                 foreach(var n in ControlSuccessors(x,constructAvailable,evilAvailable))
                 {
-                    if (meshPrompt && x.Path.Count==0 &&
-                        (n.Path[0].Action!=ControlAction.MeshSearch || (offers!=null && !offers.Contains(n.Path[0].A)))) continue;
+                    if (x.Path.Count == 0 &&
+                        (meshPrompt && (n.Path[0].Action != ControlAction.MeshSearch ||
+                         (offers != null && !offers.Contains(n.Path[0].A))) ||
+                         available != null && !available.Contains(n.Path[0].Action)))
+                        continue;
                     if(seen.Add(n.Key())) q.Enqueue(n);
                 }
             }
@@ -727,9 +737,62 @@ namespace WindBot.Game.AI.Decks
             _goapCache[cacheKey]=result;
             return result;
         }
+
+        private static bool HasActivationOffer(MainPhase menu, int id, CardLocation locations, int effect = -1)
+        {
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                ClientCard source = menu.ActivableCards[i];
+                if (source == null || !source.IsCode(id) || (source.Location & locations) == 0)
+                    continue;
+                int description = menu.ActivableDescs[i];
+                if (effect < 0 || description <= 0 || description == id * 16 + effect)
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool HasControlOffer(MainPhase menu, ControlAction action)
+        {
+            switch (action)
+            {
+                case ControlAction.MeshSearch:
+                    return HasActivationOffer(menu, CardId.ElShaddollMeshachrer, CardLocation.MonsterZone, 1);
+                case ControlAction.ActivateLev:
+                    return HasActivationOffer(menu, CardId.LevShaddollFusion, CardLocation.Hand | CardLocation.SpellZone, 0);
+                case ControlAction.TributeMesh:
+                    return HasActivationOffer(menu, CardId.LevShaddollFusion, CardLocation.SpellZone, 1);
+                case ControlAction.VoidSearch:
+                    return HasActivationOffer(menu, CardId.VoidUnleashing, CardLocation.Hand | CardLocation.SpellZone, 0);
+                case ControlAction.FuseWendikuruhu:
+                    return HasActivationOffer(menu, CardId.ElShaddollFusion, CardLocation.Hand | CardLocation.SpellZone);
+                default:
+                    return false;
+            }
+        }
+
+        private bool PreparePlanningMenu()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (!AI.SelectingEffectYn && Duel.Player == 0 && IsMainPhase() &&
+                Duel.CurrentChain.Count == 0 && menu != null && !ReferenceEquals(menu, _seenPlanningMenu))
+            {
+                _seenPlanningMenu = menu;
+                _planningMenu = menu;
+                ClearOpeningCommit();
+                // A new idle menu proves there is no pending Hedgehog trigger.
+                // If the expected Wendi never arrived, release the reservation.
+                if (_waitingForLevWendi && !Bot.HasInHand(CardId.ReeshaddollWendi))
+                {
+                    _waitingForLevWendi = false;
+                    TraceDecision("REPLAN", "Wendi was not added before the next idle menu");
+                }
+            }
+            return false;
+        }
         private ControlStep NextControlAction(bool meshPrompt=false,IList<ClientCard> offered=null)
         {
-            var p=FindControlPlan(meshPrompt,offered);
+            var p=FindControlPlan(meshPrompt,offered,meshPrompt ? null : _planningMenu);
             if(p==null || p.Count==0) return null;
             TraceDecision("GOAP", string.Join(" -> ",p.Select(x=>x.ToString())));
             return p[0];
@@ -860,6 +923,14 @@ namespace WindBot.Game.AI.Decks
         public Shaddoll2025Executor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            AddExecutor(ExecutorType.GoToEndPhase, PreparePlanningMenu);
+            AddExecutor(ExecutorType.GoToBattlePhase, PreparePlanningMenu);
+            AddExecutor(ExecutorType.Activate, PreparePlanningMenu);
+            AddExecutor(ExecutorType.Summon, PreparePlanningMenu);
+            AddExecutor(ExecutorType.SpSummon, PreparePlanningMenu);
+            AddExecutor(ExecutorType.MonsterSet, PreparePlanningMenu);
+            AddExecutor(ExecutorType.SpellSet, PreparePlanningMenu);
+            AddExecutor(ExecutorType.Repos, PreparePlanningMenu);
             // Opponent-turn cards are evaluated first. Each predicate declines
             // redundant responses when the current chain is already covered.
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
@@ -936,7 +1007,10 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _usedEffects.Clear();
-            _openingCommit=null;_openingCache.Clear();
+            ClearOpeningCommit();
+            _openingCache.Clear();
+            _planningMenu = null;
+            _seenPlanningMenu = null;
             _usedMeshSearches.Clear();
             _specialSummonsThisTurn = 0;
             _opponentSpecialSummonsThisTurn = 0;
@@ -948,6 +1022,8 @@ namespace WindBot.Game.AI.Decks
             _levTributedMesh = false; _levRecycledWendikuruhu = false;
             _levOpponentTurnBranch = false;
             _levMeshSearchResolved = false;
+            _levStarterInterrupted = false;
+            _levDumpObserved = false;
             _waitingForLevWendi = false;
             _preferredSpiritProtectedTrigger = null;
             _levRouteStage = LevRouteStage.None;
@@ -965,7 +1041,14 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewPhase()
         {
+            _planningMenu = null;
             base.OnNewPhase(); CurrentPlan();
+        }
+
+        public override void OnChaining(int player, ClientCard card)
+        {
+            _planningMenu = null;
+            base.OnChaining(player, card);
         }
         public override void OnDraw(int player)
         {
@@ -973,6 +1056,7 @@ namespace WindBot.Game.AI.Decks
         }
         public override void OnSelectChain(IList<ClientCard> cards)
         {
+            _planningMenu = null;
             base.OnSelectChain(cards); CurrentPlan();
             _preferredSpiritProtectedTrigger = null;
             if (cards == null || !Enemy.GetMonsters().Any(c => c.IsFaceup() &&
@@ -1017,8 +1101,12 @@ namespace WindBot.Game.AI.Decks
             if (card != null && currentControler == 0)
             {
                 ChainInfo solving = Duel.GetCurrentSolvingChainInfo();
-                if (solving != null && solving.ActivatePlayer == 0)
+                if (solving != null && solving.ActivatePlayer == 0 && !Duel.IsCurrentSolvingChainNegated())
                 {
+                    ObserveOpeningMove(solving, card, previousLocation, currentLocation);
+                    if (IsLevDump(solving) && previousLocation == (int)CardLocation.Extra &&
+                        currentLocation == (int)CardLocation.Grave)
+                        _levDumpObserved = true;
                     if (CanDevelopArmageddonRoute() && solving.IsActivateCode(CardId.ArmageddonKnight) &&
                         card.IsCode(CardId.ShaddollSquamata) &&
                         currentLocation == (int)CardLocation.Grave)
@@ -1048,8 +1136,10 @@ namespace WindBot.Game.AI.Decks
                         currentLocation == (int)CardLocation.MonsterZone)
                         AdvanceLevRoute(LevRouteStage.MeshachrerSummoned);
                     else if (solving.IsActivateCode(CardId.ElShaddollMeshachrer) &&
+                        solving.ActivateLocation == CardLocation.MonsterZone &&
                         currentLocation == (int)CardLocation.Hand)
                     {
+                        _usedMeshSearches.Add(solving.RelatedCard);
                         _levMeshSearchResolved = true;
                         if (card.IsCode(CardId.VoidUnleashing))
                             AdvanceLevRoute(LevRouteStage.VoidSearched);
@@ -1094,6 +1184,8 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
+            _planningMenu = null;
+            ReconcilePlannedChain();
             base.OnChainEnd();
             _wendikuruhuFlipped.Clear();
             _wendikuruhuFlipDownPrompt = false;
@@ -1101,13 +1193,15 @@ namespace WindBot.Game.AI.Decks
             // If Hedgehog resolved without adding Wendi (negated or no longer
             // available), release the planned wait so legal fallback Fusions
             // can be reconsidered instead of deadlocking the turn.
-            if (_levRouteStage == LevRouteStage.HedgehogSent &&
-                EffectUsed(CardId.ShaddollHedgehog) &&
-                !Bot.HasInHand(CardId.ReeshaddollWendi))
-                _levRouteStage = LevRouteStage.ConstructSummoned;
-            if (_waitingForLevWendi && EffectUsed(CardId.ShaddollHedgehog) &&
-                !Bot.HasInHand(CardId.ReeshaddollWendi))
+            if (_waitingForLevWendi && !Bot.HasInHand(CardId.ReeshaddollWendi) &&
+                (EffectUsed(CardId.ShaddollHedgehog) ||
+                 !Bot.HasInDeck(CardId.ReeshaddollWendi) ||
+                 !Bot.Graveyard.Any(c => c.IsCode(CardId.ShaddollHedgehog))))
+            {
+                if (_levRouteStage == LevRouteStage.HedgehogSent)
+                    _levRouteStage = LevRouteStage.ConstructSummoned;
                 _waitingForLevWendi = false;
+            }
             _coveredOpponentLink = null;
             _pendingFusionTargetId = 0; _pendingFusionOwnerId = 0;
             _voidRevealedType = 0;
@@ -1191,7 +1285,7 @@ namespace WindBot.Game.AI.Decks
                     if(_goapVoidStep!=null)
                     {
                         var planned=cards.Where(c=>(c.IsCode(_goapVoidStep.B) || c.IsCode(_goapVoidStep.C)) &&
-                            (_voidRevealedType & GetBaseType(c))==0).ToList();
+                            (_voidRevealedType & GetBaseType(c))==0).OrderByDescending(VoidSearchScore).ToList();
                         if(planned.Count>=Math.Max(1,min))
                         {
                             var picked=planned.Take(max).ToList();
@@ -1610,6 +1704,11 @@ namespace WindBot.Game.AI.Decks
             if(Duel.CurrentChainInfo.Any(l=>l.ActivatePlayer==1 && l.RelatedCard==card))
                 return false; // the current activation will still resolve
             if(_answeredOpponentBodies.Contains(card)) return false;
+            // Removing a body from the face-up material pool may matter before battle.
+            if (Duel.Player == 1 && IsMainPhase() &&
+                card.IsSpecialSummoned &&
+                (FunctionalWinda() || Bot.GetMonsters().Any(c => c.IsFacedown() && c.IsCode(CardId.ShaddollSquamata))))
+                return true;
             return (GetOpponentCapabilities(card)&(OpponentCapability.Floodgate|OpponentCapability.QuickInteraction))!=0 ||
                 (Duel.Player==1 && IsExtraDeckMonster(card));
         }
@@ -1746,7 +1845,9 @@ namespace WindBot.Game.AI.Decks
             if(c==null || c.Controller!=0 || c.Location!=CardLocation.MonsterZone) return false;
             if(!Bot.GetMonsters().Any(m=>m.IsCode(CardId.ReeshaddollWendikuruhu))) return false;
             return c.IsCode(CardId.ReeshaddollWendikuruhu) ||
-                (IsShaddollMonster(c) && c.HasType(CardType.Flip));
+                (IsShaddollMonster(c) && c.HasType(CardType.Flip) &&
+                 (c.IsFacedown() || c.IsCode(CardId.TohushaddollGrysta) && HasCopyFuel() ||
+                  c.IsCode(CardId.NaelshaddollAriel) && HasArielRecovery()));
         }
         private bool ReservedFlipName(int id)
         {
@@ -1828,7 +1929,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool ReserveArmageddonStarter()
         {
-            return CurrentPlan().Goal == RouteGoal.Knight;
+            return !EffectUsed(CardId.VoidUnleashing) && CurrentPlan().Goal == RouteGoal.Knight &&
+                (_planningMenu == null || _planningMenu.SummonableCards.Any(c => c.IsCode(CardId.ArmageddonKnight)));
         }
 
         private bool CanActivateElShaddollFusionNow()
@@ -1882,7 +1984,7 @@ namespace WindBot.Game.AI.Decks
                     response.Score >= (threatened || rescue ? -100 : 30) && PreserveControlBeforeFusion(CardId.ElShaddollFusion,response);
             }
             if(OpeningWindow() && Duel.CurrentChain.Count==0)
-                return OpeningAllows(CardId.ElShaddollFusion) && OpeningFusion(CardId.ElShaddollFusion,Bot.ExtraDeck.Select(c=>c.Id),AvailableMaterials(CardId.ElShaddollFusion))!=null;
+                return CommitOpeningFusion(CardId.ElShaddollFusion);
             bool plannedExtension = HasLevControlExtension() &&
                 Bot.HasInMonstersZone(CardId.ElShaddollConstruct) &&
                 Bot.HasInExtra(CardId.ReeshaddollWendikuruhu) &&
@@ -1905,7 +2007,7 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer == 0) return false;
             if (Duel.Player==0 && Duel.CurrentChainInfo.Any(link=>link.ActivatePlayer==1 && link.IsActivateCode(CardId.MaxxC,CardId.MulcharmyFuwalos,CardId.MulcharmyPurulia)) && !Bot.GetMonsters().Any(EnemyThreatens)) return false;
             if(Duel.Player==0 && Duel.CurrentChain.Count==0 && OpeningWindow())
-                return OpeningAllows(CardId.DracotailFaimena) && OpeningFusion(CardId.DracotailFaimena,Bot.ExtraDeck.Select(c=>c.Id),AvailableMaterials(CardId.DracotailFaimena))!=null;
+                return CommitOpeningFusion(CardId.DracotailFaimena);
             FusionPlan plan = PlanFusion(CardId.DracotailFaimena);
             if (plan == null) { TraceDecision("HOLD", "Faimena: no acceptable control-preserving group"); return false; }
             if (!PreserveControlBeforeFusion(CardId.DracotailFaimena,plan)) return false;
@@ -1945,7 +2047,7 @@ namespace WindBot.Game.AI.Decks
                 Duel.LastChainPlayer == 0)
                 return false;
             if(OpeningWindow() && Duel.CurrentChain.Count==0)
-                return OpeningAllows(CardId.BlazingCartesia) && OpeningFusion(CardId.BlazingCartesia,Bot.ExtraDeck.Select(c=>c.Id),AvailableMaterials(CardId.BlazingCartesia))!=null;
+                return CommitOpeningFusion(CardId.BlazingCartesia);
             FusionPlan plan = PlanFusion(CardId.BlazingCartesia);
             return plan != null && plan.Score >= 55 && PreserveControlBeforeFusion(CardId.BlazingCartesia,plan) &&
                 (!HasActiveControlShell() || IsImmediateControlNeed(plan));
@@ -1967,13 +2069,17 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if(GraveEngineBlocked()) { TraceDecision("HOLD","Void: preserve discard until grave engine restored"); return false; }
             ControlStep step=NextControlAction();
-            if(step!=null && step.Action!=ControlAction.VoidSearch) return false;
+            if (step != null && step.Action != ControlAction.VoidSearch &&
+                !(step.Action == ControlAction.TributeMesh && _levMeshSearchResolved &&
+                  Bot.HasInHand(CardId.ReeshaddollWendi) && VoidCanSearchNow()))
+                return false;
             _goapVoidStep=null;
             if (MustWaitForLevWendiSearch()) return false;
             if (Duel.Player == 0 && IsLevRouteActive() &&
                 Bot.GetMonsters().Any(c => c.IsCode(CardId.ElShaddollMeshachrer) &&
                     c.IsFaceup() && !c.IsDisabled()) &&
-                !_levMeshSearchResolved)
+                !_levMeshSearchResolved && HasLiveMeshSearch() &&
+                (_planningMenu == null || HasControlOffer(_planningMenu, ControlAction.MeshSearch)))
                 return false;
             if(step!=null && step.Action==ControlAction.VoidSearch)
             {
@@ -2019,8 +2125,10 @@ namespace WindBot.Game.AI.Decks
             }
             if (CurrentPlan().Goal == RouteGoal.Hold && FunctionalBoard() && !HasRecoverableShaddollCard() &&
                 !Bot.HasInExtra(CardId.ElShaddollApkallone) && !Bot.HasInExtra(CardId.InfernoidEvil)) return false;
+            if (!MarkUsed(CardId.LevShaddollFusion)) return false;
             _shaddollExtraDeckLock = true;
-            return MarkUsed(CardId.LevShaddollFusion);
+            _levDumpObserved = false;
+            return true;
         }
 
         private bool LevTributeActivate()
@@ -2112,7 +2220,7 @@ namespace WindBot.Game.AI.Decks
                 (ControlBoardScore() >= 140 && FunctionalBoard() && !deckMaterialWindow))
                 return false;
             if(!deckMaterialWindow && OpeningWindow() && Duel.CurrentChain.Count==0)
-                return OpeningAllows(CardId.ShaddollFusion) && OpeningFusion(CardId.ShaddollFusion,Bot.ExtraDeck.Select(c=>c.Id),AvailableMaterials(CardId.ShaddollFusion))!=null;
+                return CommitOpeningFusion(CardId.ShaddollFusion);
             if (!deckMaterialWindow && !WorthFusion(CardId.ShaddollFusion,25)) return false;
             return true;
         }
@@ -2563,7 +2671,80 @@ namespace WindBot.Game.AI.Decks
             }
         }
         private OpeningState _openingCommit;
+        private ClientCard _openingSource;
+        private bool _openingSummonObserved;
+        private readonly HashSet<ClientCard> _openingTriggerSources = new HashSet<ClientCard>();
+        private MainPhase _planningMenu, _seenPlanningMenu;
         private readonly Dictionary<string,OpeningState> _openingCache=new Dictionary<string,OpeningState>();
+
+        private void ClearOpeningCommit()
+        {
+            _openingCommit = null;
+            _openingSource = null;
+            _openingSummonObserved = false;
+            _openingTriggerSources.Clear();
+        }
+
+        private void ObserveOpeningMove(ChainInfo link, ClientCard card, int from, int to)
+        {
+            if (_openingCommit == null) return;
+            if (ReferenceEquals(link.RelatedCard, _openingSource) &&
+                from == (int)CardLocation.Extra && to == (int)CardLocation.MonsterZone)
+            {
+                _openingSummonObserved = link.IsActivateCode(_openingCommit.FirstOwner) &&
+                    card.IsCode(_openingCommit.FirstTarget);
+                if (!_openingSummonObserved)
+                    ClearOpeningCommit();
+            }
+            if (_openingCommit != null && _openingCommit.Choices.ContainsKey(card.Id) &&
+                (ReferenceEquals(link.RelatedCard, _openingSource) || _openingTriggerSources.Contains(link.RelatedCard)) &&
+                (to == (int)CardLocation.Grave || to == (int)CardLocation.MonsterZone && card.IsCode(CardId.ElShaddollConstruct)))
+                _openingTriggerSources.Add(card);
+        }
+
+        private void ReconcilePlannedChain()
+        {
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 0) continue;
+                bool negated = Duel.NegatedChainIndexList.Contains(i + 1);
+                if (ReferenceEquals(link.RelatedCard, _openingSource))
+                {
+                    if (negated || !_openingSummonObserved)
+                    {
+                        TraceDecision("REPLAN", "Opening Fusion did not produce its planned summon");
+                        ClearOpeningCommit();
+                    }
+                    else
+                        _openingSource = null;
+                }
+                if (_openingTriggerSources.Contains(link.RelatedCard) && negated)
+                {
+                    TraceDecision("REPLAN", "Opening trigger negated: " + link.ActivateId);
+                    ClearOpeningCommit();
+                }
+                if (IsLevDump(link) && (negated || !_levDumpObserved))
+                {
+                    _levStarterInterrupted = true;
+                    TraceDecision("REPLAN", "Lev dump did not resolve as planned; use remaining starters and retain the paid lock");
+                }
+                if (!negated) continue;
+                if (link.IsActivateCode(CardId.ElShaddollMeshachrer) &&
+                    link.ActivateLocation == CardLocation.MonsterZone)
+                {
+                    _usedMeshSearches.Add(link.RelatedCard);
+                    TraceDecision("REPLAN", "Meshachrer search negated; check remaining bridge resources");
+                }
+            }
+        }
+
+        private bool IsLevDump(ChainInfo link)
+        {
+            return link.IsActivateCode(CardId.LevShaddollFusion) &&
+                (link.ActivateDescription == Util.GetStringId(CardId.LevShaddollFusion, 0) ||
+                 link.ActivateDescription <= 0 && !EffectUsed(CardId.LevShaddollFusion + 1));
+        }
         private bool OpeningShaddoll(int id)
         {return ShaddollMainMonsterIds.Contains(id)||ShaddollFusionIds.Contains(id);}
         private bool OpeningMonster(int id)
@@ -2714,16 +2895,20 @@ namespace WindBot.Game.AI.Decks
                 if(c.IsFaceup()&&!x.SimulatedResponses.Contains(c.Id)&&EnemyNegateCanAnswer(c,null,type,owner==CardId.BlazingCartesia))
                     yield return c.Id;
         }
-        private IEnumerable<OpeningState> OpeningMoves(OpeningState x)
+        private IEnumerable<OpeningState> OpeningMoves(OpeningState x, MainPhase menu)
         {
             if(x.Normal&&x.Field.Count+x.Set.Count<5)
-                foreach(int id in x.Hand.Where(i=>ShaddollMainMonsterIds.Contains(i)&&i!=CardId.TohushaddollGrysta&&i!=CardId.ShaddollBeast).Distinct())
+                foreach (int id in x.Hand.Where(i => ShaddollMainMonsterIds.Contains(i) &&
+                    i != CardId.TohushaddollGrysta && i != CardId.ShaddollBeast &&
+                    (menu == null || menu.MonsterSetableCards.Any(c => c.IsCode(i)))).Distinct())
                 {var n=x.Clone();n.Normal=false;n.Hand.Remove(id);n.Set.Add(id);n.Depth++;
                  if(n.Depth==1){n.FirstOwner=-1;n.FirstTarget=id;}yield return n;}
             if(x.Field.Contains(CardId.ElShaddollWinda))yield break;
             foreach(int owner in new[]{CardId.ShaddollFusion,CardId.ElShaddollFusion,CardId.DracotailFaimena,CardId.BlazingCartesia})
             {
                 bool cart=owner==CardId.BlazingCartesia;
+                if (menu != null && !HasActivationOffer(menu, owner,
+                    cart ? CardLocation.MonsterZone : CardLocation.Hand, 0)) continue;
                 if(x.Used.Contains(owner)||(cart?!x.Field.Contains(owner):!x.Hand.Contains(owner)))continue;
                 var b0=x.Clone();b0.Used.Add(owner);
                 if(!cart){b0.Hand.Remove(owner);b0.Grave.Add(owner);}
@@ -2736,6 +2921,7 @@ namespace WindBot.Game.AI.Decks
                     foreach(int target in b0.Extra.Distinct())
                     {
                         if(!FusionAllowedByEffect(owner,target)||!OpeningLegal(target,a,b))continue;
+                        if (owner == CardId.DracotailFaimena && target == CardId.ElShaddollWinda) continue;
                         var n=b0.Clone();n.Extra.Remove(target);
                         foreach(int id in new[]{a,b})
                         {if(!n.Hand.Remove(id))n.Field.Remove(id);n.Grave.Add(id);}
@@ -2760,7 +2946,12 @@ namespace WindBot.Game.AI.Decks
         private OpeningState FindOpeningPlan()
         {
             if(!OpeningWindow())return null;
-            var root=ReadOpeningState();string key=root.Key();
+            var root = ReadOpeningState();
+            MainPhase menu = AI.SelectingEffectYn ? null : _planningMenu;
+            string offers = menu == null ? "*" : string.Join(",", menu.ActivableCards.Select((c, i) =>
+                c.Id + ":" + c.Location + ":" + menu.ActivableDescs[i])) + "/" +
+                string.Join(",", menu.MonsterSetableCards.Select(c => c.Id));
+            string key = root.Key() + "|" + offers;
             OpeningState cached;if(_openingCache.TryGetValue(key,out cached))return cached;
             if(_openingCache.Count>=32)_openingCache.Clear();
             // BFS retains every distinct reachable state until the explicit
@@ -2792,7 +2983,7 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
                 if(x.Depth>=maxDepth)continue;
-                foreach(var n in OpeningMoves(x))
+                foreach (var n in OpeningMoves(x, x.Depth == 0 ? menu : null))
                 {
                     if(watch.ElapsedMilliseconds>=2000||seen.Count>=maxVisited)break;
                     if(seen.Add(n.Key()))queue.Enqueue(n);
@@ -2818,31 +3009,58 @@ namespace WindBot.Game.AI.Decks
                 " revealed hand="+string.Join(",",root.Opponent.KnownHand));
             _openingCache[key]=best;return best;
         }
-        private bool OpeningAllows(int owner)
+        private bool CommitOpeningFusion(int owner)
         {
-            var p=FindOpeningPlan();
-            if(p==null||p.FirstOwner!=owner)return false;
-            _openingCommit=p.Clone();
-            TraceDecision("FORWARD",owner+" -> "+p.FirstTarget+" goal="+OpeningGoal(p)+" depth="+p.Depth);
+            var plan = FindOpeningPlan();
+            if (plan == null || plan.FirstOwner != owner ||
+                MatchOpeningFusion(plan, owner, Bot.ExtraDeck.Select(c => c.Id), AvailableMaterials(owner)) == null)
+                return false;
+            ClearOpeningCommit();
+            _openingCommit = plan.Clone();
+            _openingSource = Card;
+            TraceDecision("FORWARD", owner + " -> " + plan.FirstTarget + " goal=" + OpeningGoal(plan) + " depth=" + plan.Depth);
             return true;
         }
+
         private FusionPlan OpeningFusion(int owner,IEnumerable<int> targets,IList<ClientCard> pool)
         {
-            var p=_openingCommit;
+            if (_openingSource == null || _openingCommit.FirstOwner != owner ||
+                (Duel.SolvingChainIndex > 0 && !ReferenceEquals(Duel.GetCurrentSolvingChainInfo()?.RelatedCard, _openingSource)))
+                return null;
+            var plan = MatchOpeningFusion(_openingCommit, owner, targets, pool);
+            if (plan == null && Duel.SolvingChainIndex > 0)
+            {
+                TraceDecision("REPLAN", "Opening Fusion target or materials changed at resolution");
+                ClearOpeningCommit();
+            }
+            return plan;
+        }
+
+        private FusionPlan MatchOpeningFusion(OpeningState p, int owner, IEnumerable<int> targets, IList<ClientCard> pool)
+        {
             if(p==null||p.FirstOwner!=owner||!targets.Contains(p.FirstTarget))return null;
             var a=pool.FirstOrDefault(c=>c.IsCode(p.FirstA)&&!c.IsFacedown());
             var b=pool.FirstOrDefault(c=>c!=a&&c.IsCode(p.FirstB)&&!c.IsFacedown());
             if(a==null||b==null)return null;
             var group=new List<ClientCard>{a,b};
-            if(!LegalMaterialGroup(p.FirstTarget,group)||!ControlContractAllows(owner,p.FirstTarget,group))return null;
+            if (!FusionAllowedByEffect(owner, p.FirstTarget) || !LegalMaterialGroup(p.FirstTarget, group) ||
+                !ControlContractAllows(owner, p.FirstTarget, group)) return null;
             return new FusionPlan{Target=p.FirstTarget,Materials=group,Score=100};
         }
         private IList<ClientCard> OpeningChoice(int owner,IList<ClientCard> cards,int min,int max)
         {
             int id;
-            if(_openingCommit==null||!_openingCommit.Choices.TryGetValue(owner,out id))return null;
+            if (_openingCommit == null || !_openingSummonObserved ||
+                !_openingTriggerSources.Contains(Duel.GetCurrentSolvingChainInfo()?.RelatedCard) ||
+                !_openingCommit.Choices.TryGetValue(owner, out id)) return null;
             var pick=SelectControlId(cards,min,max,id);
-            if(pick!=null)_openingCommit.Choices.Remove(owner);
+            if (pick == null)
+            {
+                TraceDecision("REPLAN", "Projected trigger choice unavailable: " + owner + " -> " + id);
+                ClearOpeningCommit();
+            }
+            else
+                _openingCommit.Choices.Remove(owner);
             return pick;
         }
         private FusionPlan BestFusionPlan(int owner, IEnumerable<int> targets, IList<ClientCard> pool, bool screen = false)
@@ -4212,8 +4430,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool IsLevRouteActive()
         {
-            return EffectUsed(CardId.LevShaddollFusion) ||
-                Bot.HasInSpellZone(CardId.LevShaddollFusion);
+            return !_levStarterInterrupted && (EffectUsed(CardId.LevShaddollFusion) ||
+                Bot.HasInSpellZone(CardId.LevShaddollFusion));
         }
 
         private bool MustResolveLevMeshFirst()

@@ -112,12 +112,12 @@ internal static class Shaddoll2025Checks
             return card;
         }
 
-        internal void Chain(ClientCard card, bool resolving)
+        internal void Chain(ClientCard card, bool resolving, int effect = 0)
         {
             Duel.CurrentChain.Clear();
             Duel.CurrentChainInfo.Clear();
             Duel.CurrentChain.Add(card);
-            Duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, Desc(card.Id, 0)));
+            Duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, Desc(card.Id, effect)));
             Duel.LastChainPlayer = card.Controller;
             Duel.LastChainLocation = card.Location;
             Duel.SolvingChainIndex = resolving ? 1 : 0;
@@ -372,7 +372,7 @@ internal static class Shaddoll2025Checks
 
         Require(f.AI.OnSelectEffectYn(lev, Desc(Lev, 1)),
             "Lev stopped before the Construct continuation");
-        f.Chain(lev, true);
+        f.Chain(lev, true, 1);
         Is(f.Select(HintMsg.Release, mesh), Mesh, "Lev did not tribute Meshachrer");
         f.Move(mesh, CardLocation.Grave);
         ClientCard construct = f.Extra(Construct);
@@ -783,6 +783,96 @@ internal static class Shaddoll2025Checks
                 "Game-one Extra Deck unexpectedly contained the sided Link continuation");
         });
 
+        Run("A missing Mesh search cannot block a legal Lev tribute in the current menu", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard lev = f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Wendi, CardLocation.Hand);
+            ClientCard fusion = f.Add(ElFusion, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(fusion, 0), Offer(lev, 1)), Lev,
+                "A projected Mesh search vetoed the available Construct continuation");
+        });
+
+        Run("A negated Mesh search continues from the held Wendi and Void instead of projecting a search result", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            ClientCard mesh = f.Add(Mesh, CardLocation.MonsterZone);
+            ClientCard voidCard = f.Add(Void, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            f.Add(Droll, CardLocation.Hand);
+            Require(f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Mesh search was not tried");
+            f.Chain(mesh, true, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.EndChain();
+            Is(f.SelectIdle(Offer(voidCard, 0)), Void, "The resolved negate left an artificial wait for the Mesh search");
+            f.Move(voidCard, CardLocation.SpellZone);
+            f.Chain(voidCard, true);
+            Is(f.Select(HintMsg.Confirm, wendi), Wendi, "Recovery lost the Wendi that was already in hand");
+        });
+
+        Run("A negated Lev dump releases recovery with the real hand and retains its Extra Deck lock", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard lev = f.Add(Lev, CardLocation.Hand);
+            ClientCard fusion = f.Add(Fusion, CardLocation.Hand);
+            f.Add(Wendi, CardLocation.Hand);
+            f.Add(Squamata, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(lev, 0), Offer(fusion, 0)), Lev, "The guided route did not open with Lev");
+            f.Move(lev, CardLocation.SpellZone);
+            f.Chain(lev, true);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Move(lev, CardLocation.Grave);
+            f.EndChain();
+            Is(f.SelectIdle(Offer(fusion, 0)), Fusion, "A spent Lev still blocked the Fusion recovery");
+            Require((bool)typeof(Shaddoll2025Executor).GetField("_shaddollExtraDeckLock", Flags).GetValue(f.Executor),
+                "Recovery incorrectly removed Lev's paid Extra Deck lock");
+            Require(f.Bot.HasInExtra(Apkallone), "Recovery assumed the negated dump put Apkallone in the GY");
+        });
+
+        Run("Opening Fusion replans from the current menu and retires its projected trigger picks on negate", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Fusion, CardLocation.Hand);
+            ClientCard quick = f.Add(ElFusion, CardLocation.Hand);
+            f.Add(Wendi, CardLocation.Hand);
+            f.Add(Squamata, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(quick, 0)), ElFusion, "The planner selected a starter absent from the menu");
+            f.Move(quick, CardLocation.SpellZone);
+            f.Chain(quick, true);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Move(quick, CardLocation.Grave);
+            f.EndChain();
+            Require(typeof(Shaddoll2025Executor).GetField("_openingCommit", Flags).GetValue(f.Executor) == null,
+                "The next chain inherited trigger picks from a Fusion that never summoned");
+            Require(f.Bot.HasInHand(Wendi) && f.Bot.HasInHand(Squamata), "Negated Fusion spent its projected materials");
+        });
+
+        Run("A successful opening Fusion keeps its trigger choice attached to the observed material", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard fusion = f.Add(Fusion, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            ClientCard squamata = f.Add(Squamata, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(fusion, 0)), Fusion, "No opening Fusion was committed");
+            f.Move(fusion, CardLocation.SpellZone);
+            f.Chain(fusion, true);
+            ClientCard wendik = f.Extra(Wendikuruhu);
+            Is(f.Select(HintMsg.SpSummon, wendik, f.Extra(Winda)), Wendikuruhu, "The prepared Fusion target changed");
+            f.Move(wendi, CardLocation.Grave);
+            f.Move(squamata, CardLocation.Grave);
+            f.Move(wendik, CardLocation.MonsterZone);
+            f.EndChain();
+            f.Chain(wendi, true, 1);
+            var sources = (HashSet<ClientCard>)typeof(Shaddoll2025Executor)
+                .GetField("_openingTriggerSources", Flags).GetValue(f.Executor);
+            Require(sources.Contains(wendi), "The confirmed material lost its planned trigger options");
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.EndChain();
+            Require(sources.Count == 0, "A negated material trigger left dependent choices armed");
+        });
+
         Run("Interrupted Lev routes recalculate from the legal offers", () =>
         {
             Fixture f = new Fixture();
@@ -968,11 +1058,12 @@ internal static class Shaddoll2025Checks
             ClientCard discardArmageddon = f.Add(Armageddon, CardLocation.Hand);
             ClientCard mesh = f.Add(Mesh, CardLocation.MonsterZone);
 
-            f.Chain(mesh, true);
+            f.Chain(mesh, true, 1);
             Is(f.Select(HintMsg.AddToHand, Card(Lev, CardLocation.Deck),
                 Card(Schism, CardLocation.Deck), Card(ElFusion, CardLocation.Deck)), Lev,
                 "Meshachrer did not search Lev for the recorded Armageddon route");
             ClientCard lev = f.Add(Lev, CardLocation.Hand);
+            f.Executor.OnMove(lev, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
             f.EndChain();
 
             Require(f.AI.OnSelectEffectYn(lev, Desc(Lev, 0)),
@@ -1118,18 +1209,22 @@ internal static class Shaddoll2025Checks
 
         Run("Prepared Flip shell establishes Winda before the first Special Summon", () =>
         {
-            Fixture f = new Fixture();
+            Fixture f = ExecuteLevOpening();
+            f.Duel.Turn = 2;
             f.Duel.Player = 1;
-            f.Add(Wendikuruhu, CardLocation.MonsterZone);
-            f.Add(Ariel, CardLocation.MonsterZone);
-            f.Add(Squamata, CardLocation.MonsterZone, 0, true);
-            ClientCard schism = f.Add(Schism, CardLocation.SpellZone, 0, true);
+            f.AI.OnNewTurn();
+            ClientCard schism = f.Bot.GetSpells().Single(c => c.IsCode(Schism));
+            ClientCard flipFuel = f.Bot.GetMonsters().Single(c => c.IsCode(Squamata));
+            ClientCard hedgehog = f.Bot.Graveyard.Single(c => c.IsCode(Hedgehog));
+            ClientCard wendi = f.Bot.Graveyard.Single(c => c.IsCode(Wendi));
             Require(f.AI.OnSelectEffectYn(schism, 0),
                 "Protected Schism waited until Winda could no longer count the first summon");
             f.Chain(schism, true);
             Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone),
                 f.Extra(Construct)), Winda,
                 "Protected pre-summon Schism failed to establish the summon limit");
+            IList<ClientCard> materials = f.Select(HintMsg.FusionMaterial, 2, 2, hedgehog, wendi, flipFuel);
+            Require(!materials.Contains(flipFuel), "Schism consumed the only prepared Wendikuruhu Flip fuel");
         });
 
         Run("Interrupted shell still establishes Winda before the first Special Summon", () =>
@@ -1392,11 +1487,13 @@ internal static class Shaddoll2025Checks
         Run("Wendikuruhu turns the opponent's best face-up monster down", () =>
         {
             Fixture f = new Fixture();
+            f.Duel.Player = 1;
             ClientCard wendik = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Squamata, CardLocation.MonsterZone, 0, true);
             ClientCard own = Card(Wendi, CardLocation.MonsterZone);
             own.Controller = 0;
-            ClientCard enemy = Card(BlueEyes, CardLocation.MonsterZone);
-            enemy.Controller = 1;
+            ClientCard enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            enemy.IsSpecialSummoned = true;
             f.Chain(wendik, true);
             Is(f.Select(HintMsg.PosChange, own, enemy), BlueEyes,
                 "Flip-control failed to select the opposing threat");
@@ -1412,7 +1509,7 @@ internal static class Shaddoll2025Checks
                 .First(c => c.IsCode(Wendikuruhu));
             ClientCard squamata = f.Bot.GetMonsters()
                 .First(c => c.IsCode(Squamata));
-            f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1);
+            f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1).IsSpecialSummoned = true;
             Require(squamata.IsFacedown(),
                 "Recorded board exposed the Flip fuel before the opponent's turn");
             Require(f.AI.OnSelectEffectYn(wendik, Desc(Wendikuruhu, 0)),
@@ -1437,7 +1534,7 @@ internal static class Shaddoll2025Checks
             Require(!f.AI.OnSelectEffectYn(wendik, Desc(Wendikuruhu, 0)),
                 "Wendikuruhu exposed its Flip fuel before the opponent committed a monster");
 
-            f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1);
+            f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1).IsSpecialSummoned = true;
             Require(f.AI.OnSelectEffectYn(wendik, Desc(Wendikuruhu, 0)),
                 "Wendikuruhu missed Alternative White Dragon after preserving the Flip fuel");
         });

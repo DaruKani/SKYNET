@@ -542,7 +542,29 @@ The merged binary passed 6 of 11 focused cases. The repaired Debug and Release e
 
 `Deck=Shaddoll2025` selects a 40 Main / 15 Extra / 9 Side list. Its game-one Extra Deck contains El Shaddoll Anoyatyllis. El Shaddoll Grysta and the Link Monster Shaddoll Construct are in the Side Deck. Tohushaddoll Grysta is a different card with a different role in the Lev route. [List](../Decks/AI_Shaddoll2025.ydk) · [Executor](../Game/AI/Decks/Shaddoll2025Executor.cs) · [Focused harness](../Tools/Executors/Shaddoll2025/Shaddoll2025Checks.cs)
 
+The execution layer follows RDA's offer-and-reconcile approach. During the
+bot's Main Phase, the Lev/Meshachrer continuation and the separate Fusion
+opening search restrict their first action to the current engine menu. The
+Fusion planner binds its first action and follows through on trigger choices
+from the observed materials and summons. A changed offer or interrupted
+resolution clears the dependent choices and lets the next search start from
+the actual hand and field. Paid costs, effect usage and Lev's Extra Deck lock
+still apply. These are deck-specific predictions within the existing search
+limits.
+
+The Combo Sheet regression preserves Wendikuruhu, Ariel and face-down
+Squamata, with face-up Lev and set El Fusion and Schism. On the opponent's
+turn, the Schism fixture makes Winda from available GY materials and leaves
+Squamata set for Wendikuruhu. This retains the Construct-to-Schism and
+opponent-turn Winda priorities in the [Game8 guide](https://game8.jp/yugioh-masterduel/425525).
+The guide's example uses an Artemis Link line and a different list. The fixture
+uses the local Shaddoll2025 deck and its recorded Lev route.
+
 ### Run the checks
+
+From the repository root, use Python 3, Visual Studio MSBuild for .NET Framework
+4.8, and the versioned Standard card database. Use a fresh output path for each
+receipt.
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release
