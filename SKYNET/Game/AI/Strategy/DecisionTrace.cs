@@ -55,7 +55,7 @@ namespace Skynet.Game.AI.Strategy
             _duelId = Guid.NewGuid().ToString("N").Substring(0, 8);
         }
 
-        public void Write(IList<DecisionTraceOffer> offers, LegalAction selected, bool sampled, string modelVersion)
+        public void Write(IList<DecisionTraceOffer> offers, LegalAction selected, bool sampled, string modelVersion, bool labOverride = false)
         {
             if (!CanWrite || offers == null)
                 return;
@@ -76,7 +76,7 @@ namespace Skynet.Game.AI.Strategy
             WriteLine(prefix + "turn=" + _duel.Turn.ToString(CultureInfo.InvariantCulture)
                 + " phase=" + _duel.Phase + " policy=" + SkynetLearningSession.PolicyRevision
                 + " model=" + Clean(modelVersion, 64) + " mode="
-                + (sampled ? "training sample" : "highest score")
+                + (labOverride ? "SkyLab override" : sampled ? "training sample" : "highest score")
                 + " offers=" + offers.Count.ToString(CultureInfo.InvariantCulture)
                 + " admitted=" + admitted.ToString(CultureInfo.InvariantCulture)
                 + " excluded=" + (offers.Count - admitted).ToString(CultureInfo.InvariantCulture));

@@ -117,6 +117,10 @@ def run_duel(args, root, number, deck, opponent_deck):
                        "PolicyTraining=" + str(args.train and target),
                        "PolicyData=" + str(bot_dir / "learning"),
                        "PolicyGroup=" + args.policy_group]
+            if target and getattr(args, "sky_lab", None):
+                command.append("SkyLab=" + args.sky_lab)
+            if target and getattr(args, "sky_model", None):
+                command.append("SkyModel=" + str(args.sky_model))
             if target and args.model:
                 command.append("PolicyModel=" + str(args.model))
             agent = args.agent if target else args.opponent_agent

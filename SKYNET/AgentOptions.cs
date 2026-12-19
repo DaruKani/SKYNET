@@ -18,6 +18,8 @@ namespace Skynet
         public bool Debug { get; set; }
         public bool Explain { get; set; }
         public bool Chat { get; set; }
+        public string SkyLab { get; set; }
+        public string SkyModel { get; set; }
         public string PolicyModel { get; set; }
         public bool PolicyTraining { get; set; }
         public string PolicyData { get; set; }

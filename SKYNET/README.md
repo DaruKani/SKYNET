@@ -63,6 +63,79 @@ python Tools/Skynet/sky_striker_checks.py @inputs --pairs 3 --order-seed 2026121
 
 The first command checks 12 fixed turn sequences in detailed Debug logs. Add `--cases zero-wall roze-linkage swords` to focus on removal, recovery and attack locks. The second swaps players across pairs of main deck orders against WindBot's `SkyStriker2026`. A completed loss counts as a completed protocol run. Inspect `report.json` for results, input hashes and failed checks. Both modes use isolated rooms with deck checks and host shuffling off. The order seed controls Python's shuffle only. The native duel RNG is unknown. Neither mode trains a model.
 
+### Train Sky Striker separately
+
+[SkyLab](Tools/Skynet/sky_lab.py) is an opt-in offline experiment for the
+Sky Striker 2026 deck. It can change **one** choice on turn two. See the
+[paired trials and limits](Research/PolicyNotes.md#sky-striker-offline-trials)
+before using a candidate. A standard SKYNET run ignores these files.
+
+Use Windows x64, Python 3.11+ with SQLite, an NTFS output directory and the
+matching native host and data described above. From a Visual Studio Developer
+PowerShell in `SKYNET/`, build the .NET Framework 4.8 clients once.
+
+```powershell
+msbuild Skynet.sln /p:Configuration=Release /p:Platform="Any CPU"
+msbuild ../WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+python Tools/Skynet/test_sky_lab.py
+$env:MDPRO4_ROOT = 'D:\Games\MDPro4'
+.\Tools\Skynet\Run-SkyLab.cmd
+```
+
+The launcher creates a fresh `../Artifacts/sky-lab-*` directory. It runs
+15 rounds against eight training decks and ten rounds against four held-out
+decks, with six isolated pairs at a time. Each pair uses two duels. Allow
+space for local copies of the database and scripts for both stages and each
+worker. The default game folder is `D:\Games\MDPro4`. Set `MDPRO4_ROOT` for
+the launchers or pass `--data` and `--server` to the Python room commands.
+
+To specify the initial order seed and output directory, use this equivalent
+pipeline from `SKYNET/`. Choose new output paths for every invocation.
+
+```powershell
+python Tools/Skynet/sky_lab.py run --output ../Artifacts/sky-trial --rounds 15 --eval-rounds 10 --workers 6 --order-seed 29000490
+```
+
+To keep data collection, offline training and frozen evaluation separate,
+run the following instead. Keep the input files and builds unchanged between
+collection and evaluation. Training reads the saved collection entirely offline.
+
+```powershell
+$lab = 'Tools/Skynet/sky_lab.py'
+python $lab collect --output ../Artifacts/sky-data --rounds 15 --order-seed 29000490
+python $lab train --collection ../Artifacts/sky-data --output ../Artifacts/sky-model.json
+python $lab evaluate --model ../Artifacts/sky-model.json --output ../Artifacts/sky-eval --eval-rounds 10 --order-seed 29000490
+```
+
+Inspect `candidate.decisions.csv` for the two plays, net damage, remaining
+blockers, hand, field and opposing activations. The weights table records
+feature support. In `evaluation/`, `summary.json` compares both policies,
+`games.csv` includes every pair and `decisions.csv` includes only matching
+decisions. Filter on `changed=True` to find overrides. An incomplete run cannot
+train. A rejected duel leaves a diagnostic under `rejected/`. Start a fresh
+collection after correcting its cause. There is no automatic promotion.
+
+To try a **specific** candidate, open a local version 4962 room on port 7911.
+Drag its JSON onto `Tools/Skynet/Play-SkyLab.cmd` or run the command below.
+Choose the second seat to exercise the turn-two decision. Append `--check`
+to check paths without connecting.
+
+```powershell
+.\Tools\Skynet\Play-SkyLab.cmd ..\Artifacts\sky-trial\candidate.json
+```
+
+This passes `SkyModel=<absolute JSON path>` for frozen play. The model cannot
+be combined with general training, a general policy model or expert mode.
+Omit it to return to standard play. Use `SkyLab=reference`, `alternative`
+or `measure` only with the isolated collection and evaluation tools.
+
+For legacy Sky Striker roster reports, compare the same opponent, round and
+order seeds using the diagnostic command. It creates no training examples.
+
+```powershell
+python Tools/Skynet/sky_lab.py audit --old ../Artifacts/sky-levels-861f61f9/report.json --new ../Artifacts/v9-final-base/report.json --output ../Artifacts/sky-audit
+```
+
 ## Can it teach itself?
 
 The learner adjusts **nine weights** that influence the general policy's choices. Card rules, material selection and prompt handling come from reviewed code. A new weight file can change the ranking of supported actions. Adding support for a new effect requires implementing and checking its decisions.

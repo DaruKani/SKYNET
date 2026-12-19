@@ -12,6 +12,7 @@ namespace Skynet.Game.AI.Strategy
         private readonly SwordsoulStrategy _swordsoul;
         private readonly ChimeraStrategy _chimera;
         private readonly SkyStrikerStrategy _sky;
+        internal SkyStrikerLab Lab { get; set; }
         public SkynetLearningSession Learning { get; set; }
         public DecisionTrace Trace { get; set; }
 
@@ -79,12 +80,16 @@ namespace Skynet.Game.AI.Strategy
             }
             if (chosen < 0 || chosen >= admitted.Count)
                 throw new InvalidOperationException("SKYNET returned an index outside its admitted offers.");
+            int original = chosen;
+            if (Lab != null && !hasMandatory && _sky.Active)
+                chosen = Lab.Select(admitted, scores, chosen);
             if (timer != null)
                 Logger.DebugWriteLine("[SkyStriker] rankUs=" +
                     timer.ElapsedTicks * 1000000L / System.Diagnostics.Stopwatch.Frequency + " offers=" + actions.Count);
             if (traceOffers != null)
                 Trace.Write(traceOffers, admitted[chosen], Learning != null && Learning.SamplesDecisions,
-                    Learning == null ? "heuristic-v1" : Learning.ModelVersion);
+                    Lab != null ? Lab.Version : Learning == null ? "heuristic-v1" : Learning.ModelVersion,
+                    chosen != original);
             return admitted[chosen];
         }
 
@@ -98,6 +103,7 @@ namespace Skynet.Game.AI.Strategy
         public void OnDuelStarted()
         {
             _sky.Start();
+            if (Lab != null) Lab.Begin(_sky.Active);
             _swordsoul.ResetTurnState();
             _chimera.ResetTurnState();
             if (Trace != null)
@@ -108,6 +114,7 @@ namespace Skynet.Game.AI.Strategy
 
         public void OnDuelFinished(int result)
         {
+            if (Lab != null) Lab.Finish(result);
             _swordsoul.ResetTurnState();
             _chimera.ResetTurnState();
             if (Learning != null)
@@ -250,8 +257,15 @@ namespace Skynet.Game.AI.Strategy
             base.OnChainSolved(chainIndex);
         }
 
+        public override void OnChaining(int player, ClientCard card)
+        {
+            if (Lab != null && player == 1) Lab.ObserveResponse();
+            base.OnChaining(player, card);
+        }
+
         public override void OnNewTurn()
         {
+            if (Lab != null) Lab.TurnBoundary();
             _sky.NewTurn();
             _swordsoul.ResetTurnState();
             _chimera.ResetTurnState();

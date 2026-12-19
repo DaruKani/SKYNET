@@ -27,6 +27,8 @@ namespace Skynet.Game
         public bool Debug;
         public bool Explain { get; private set; }
         public bool _chat;
+        public string SkyLab { get; private set; }
+        public string SkyModel { get; private set; }
         public string PolicyModel { get; private set; }
         public bool PolicyTraining { get; private set; }
         public string PolicyData { get; private set; }
@@ -53,6 +55,8 @@ namespace Skynet.Game
             Debug = Info.Debug;
             Explain = Info.Explain;
             _chat = Info.Chat;
+            SkyLab = Info.SkyLab;
+            SkyModel = Info.SkyModel;
             PolicyModel = Info.PolicyModel;
             PolicyTraining = Info.PolicyTraining;
             PolicyData = Info.PolicyData;

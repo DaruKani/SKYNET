@@ -19,6 +19,7 @@ namespace Skynet.Game.AI
         public static Executor Create(GameAI ai, Duel duel, GameClient game)
         {
             ValidateOptions(game.Agent, game.PolicyTraining, game.PolicyModel);
+            SkyStrikerLab lab = SkyStrikerLab.Create(game, duel);
             if (string.Equals(game.Agent, "expert-swordsoul", StringComparison.OrdinalIgnoreCase))
             {
                 SwordsoulExecutor expert = new SwordsoulExecutor(ai, duel);
@@ -36,6 +37,7 @@ namespace Skynet.Game.AI
 
             SkynetAgent agent = new SkynetAgent(ai, duel);
             agent.Deck = "AI_Skynet";
+            agent.Lab = lab;
             agent.Learning = new SkynetLearningSession(game.PolicyModel,
                 game.PolicyTraining, game.PolicyData, game.PolicySeed);
             agent.Learning.TrainingGroup = game.PolicyGroup ?? (game.DeckFile ?? agent.Deck);

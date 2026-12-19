@@ -6,7 +6,7 @@ Use this reference to inspect a supported route, reproduce a recorded experiment
 
 | Topic | Read |
 | --- | --- |
-| Decisions that ship today | [Bootstrap staples](#bootstrap-card-coverage) · [Swordsoul](#shared-swordsoul-route-and-decision-explanations) · [Chimera](#chimera-as-the-second-teaching-deck) · [Sky Striker](#sky-striker-battle-routes) |
+| Decisions that ship today | [Bootstrap staples](#bootstrap-card-coverage) · [Swordsoul](#shared-swordsoul-route-and-decision-explanations) · [Chimera](#chimera-as-the-second-teaching-deck) · [Sky Striker](#sky-striker-battle-routes) / [offline trials](#sky-striker-offline-trials) |
 | Expert source and evaluation | [Executor imports](#reuse-existing-executors-without-inheriting-every-bug) · [Recorded checks](#recorded-validation) · [Arena comparisons](#recorded-arena-comparisons) |
 | Research and future work | [Strategy authoring](#friendly-strategy-authoring) · [Neural policy](#path-to-a-neural-player) · [YGO Agent inspection](#ygo-agent-useful-research-explicit-integration-limits) |
 
@@ -466,6 +466,69 @@ Of the 19 original LV1-2 losses, 14 became wins. Four previous wins became
 losses. Additional development games used base 129904000. The original orders
 were used during development. Neither sample meets the 95/95 goal. No weights
 were trained or promoted.
+
+### Sky Striker offline trials
+
+[Run SkyLab](../README.md#train-sky-striker-separately) to collect new paired
+duels. The `sky-pair-v1` format is separate from general episodes. The V9
+heuristic supplies both candidates. At the first eligible unchained Main 1
+decision on our second-seat turn two, the lab compares the highest ranked
+action and the best distinct supported alternative. Both must score at least
+10 and be within 35 points. Keys distinguish our card, action and prompt ID
+or battle entry. Mandatory decisions, target selection, costs, chain replies
+and all later choices stay with the current policy. A changed action can still
+lead to a different board and different follow-up actions.
+
+Each pair has the same input orders and policy seed. Native host shuffling
+and deck checks are off. Core randomness remains unknown. The trainer
+requires a complete collection, unique game and pair IDs, two agreeing
+clients per game and the same decision snapshot, visible board digest, own
+hand digest, context, actions and scores across both arms. Hidden opposing
+identities are excluded. The digest omits some game history such as prior
+effects and graveyard contents. Matching does not guarantee causal attribution.
+
+The fit predicts the utility difference between the two plays with ridge
+regression. Win, draw and loss contribute +1, 0 and -1. A turn-two win at
+zero enemy LP adds 0.65. Changes from the offer through the turn boundary
+or earlier duel end add these terms, each ratio clipped to [-1, 1].
+
+| Measurement | Scale | Weight |
+| --- | --- | --- |
+| Net opponent LP lost | 8000 | 0.45 |
+| Net opponent monster count removed | 3 | 0.18 |
+| Own LP change | 8000 | 0.15 |
+| Change in hand plus field count | 5 | 0.12 |
+
+Opponent activations count as observations. They need not have interrupted
+our play. Each key can have modifiers for the opposing monster strength and
+back row, Raye or Linkage in hand, three spells in grave and prior opposing
+activation this turn. Features need three observations. The trainer needs
+eight matching pairs and stores bounded integer thousandths. Frozen play
+switches only when the predicted gain exceeds 0.060 plus 0.003 times the
+V9 score gap. Weights describe this sample. They do not prove an optimal
+route or teach a new effect, cost payment or target selection.
+
+On 2026-12-19 two independent fits used 15 rounds each against MokeyMokey,
+Burn, OldSchool, Rank V, Level VIII, TimeThief, PureWinds and Monarch506.
+Each frozen comparison used ten rounds against Frog, Horus, Dragunity and
+HeroBeat1103. Each cohort uses a fixed opponent order. For one-based pair
+index i, the two main decks use Python order seeds base + 2i and base + 2i + 1.
+The evaluation base adds 10,000,000. Each test uses 40 games per policy.
+
+| Collection base | Matched training pairs | Matched test decisions | Changed | V9 wins | Model wins | V9 turn-two kills | Model turn-two kills |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 8202026 | 102/120 | 30 | 9 | 38 | 38 | 5 | 4 |
+| 29000490 | 103/120 | 27 | 6 | 37 | 36 | 7 | 6 |
+
+In the first comparison, Frog pair 21 changed Upstart Goblin to Pot of
+Desires. V9 won on turn two. The candidate reduced opposing LP by 600
+and won on turn six. This is one observation with uncontrolled core RNG.
+The second run used the full pipeline after correcting the explanation label
+for a lab override. On Frog pairs 5 and 13 the model summoned Raye ahead
+of Radiant Typhoon Vision with the same coarse context. Pair 5 went from
+a win to a loss. Pair 13 still won and finished two turns earlier. The
+context alone could not distinguish those outcomes. Neither candidate
+was promoted. The prior 340 roster games supply historical comparisons only.
 
 ### Friendly strategy authoring
 
