@@ -64,28 +64,18 @@ Tools\Executors\Toon\Test-ToonFTK.bat "PATH_TO_CARDS.CDB"
 The limited-Table #320 fixture holds the remaining Table and checks the
 Bookmark search. The World reset checks distinguish the limited route
 from the three-Table #43 route, which saves the reset during Magician's
-search. On 2026-12-19 the Debug harness passed 85/85. Two separate
-no-shuffle Rabbit openings against a passive opponent reached eight
-burns on turn one. Those openings used the three-Table list.
-
-These fixtures are not native duel tests. The original experimental branch
-was tested in Arena; the isolated integration into current main requires
-a fresh build and regression/duel validation.
+search. See [Toon routes and validation](Guides/DeckReference.md#toon)
+for the native scenarios, test results and limits.
 
 ### Optional Extra Deck rescue coverage (development branch)
 
-The rescue handlers are appended after the original Toon handlers. They
-only consider an engine-offered summon on a later turn, with no active
-Toon World, no committed burn route, no protected engine monsters or
-starter in hand, and two expendable bodies (or a lone rescue Xyz for Zeus).
-Tornado Dragon, Exciton Knight, S:P Little Knight (temporary banish only)
-and Zeus (field wipe only) have conservative fallback decisions.
-Do not force archetype-locked Xyz summons: Exosister Karmael and Ophion
-require their own archetype materials, though Ophion can be reached via
-Four Heavenly Dragons. Dark Rebellion, Dharc, I:P, and optional effects
-such as Zeus's overlay refill remain unimplemented in this pass.
-The Bifrost cost route and original planner have not been changed.
-These fixtures and native duels must be run before merging this branch.
+The normal burn line takes priority. With battle available the bot projects
+direct damage, including Ultimate and a possible Main Phase 2 Cannon finish.
+Control can turn a spent Rabbit into Ultimate for pressure or recovery while
+retaining an interruption. Spare bodies can make I:P into S:P or Dharc.
+The last-resort Tornado, Exciton, S:P and Zeus lines retain their separate
+resource checks. The bot has no dedicated Karmael, Ophion or Dark Rebellion
+route and does not plan Zeus's optional overlay refill.
 
 ## Duel traces
 

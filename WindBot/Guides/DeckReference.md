@@ -7,6 +7,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | Deck or topic | What you can check |
 | --- | --- |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
+| [Toon](#toon) | FTK priority, Ultimate damage, Mind Scan and Link decisions |
 | [Rush Duel](#rush-duel) | Eight registrations, card effects, prompt allocations and rematch cleanup |
 | [Metalmorph and Odion](#personal-executor-checks) | Effect selection, prompt ownership and the rejected Odion candidate |
 | [Witchcraft 2026](#witchcraft-2026-executor) | Planner, graveyard effects and fixed-opening guide |
@@ -16,6 +17,53 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | [Blue-Eyes 2025](#blue-eyes-2025) | Spirit revival targets, Tyrant Dragon trap selection and callback checks |
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
+
+## Toon
+
+Use the experimental `Toon` registration with the supplied three-Table
+`AI_Toon.ydk`. Build with Visual Studio MSBuild for .NET Framework 4.8.
+The isolated smoke runner needs 64-bit Python 3.11+, a compatible Windows
+x64 MDPro4 server and its matching Data directory, including `script.zip`
+and `locales/en-US/cards.cdb`. From the workspace root, run the following
+commands with a fresh output directory and your installed game paths.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
+WindBot/Tools/Executors/Toon/Test-ToonFTK.bat "D:/YourGame/Data/locales/en-US/cards.cdb"
+python WindBot/Tools/Executors/Toon/toon_native_smoke.py --server "D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --data-root "D:/YourGame/Data" --output-dir Artifacts/toon-validation
+```
+
+The executor keeps the opening burn plan first. On battle turns it checks
+whether Ultimate and the remaining attackers can finish, including an
+available Cannon line. It checks LP and the actual summon offers again in
+Main Phase 2. Control can spend Rabbit while retaining Cat, recover Eyes
+for Mind Scan, or set a drawn Mind Scan. I:P can turn spare monsters into
+S:P on the opposing turn. Dharc requires a visible DARK revival prospect.
+These are local decisions. They cannot predict future responses or guarantee
+the projected damage.
+
+The native runner uses isolated no-shuffle, no-deck-check games, alternating
+the requested seats in each pair. The Rabbit and December 19 replay openings
+face a passive deck of Blue-Eyes White Dragons. The replay case reproduces
+the opening hand only. The pressure and control decks replace Warlock with
+a vanilla monster, and the Link opponent also replaces Box. Those changes
+exist only in generated fixtures. The last pair uses the original deck order
+against the replay opening. Check each `result.json` for completion and
+input hashes, then inspect the client logs for turn order and actual plays.
+The core RNG seed is unknown.
+
+On 2026-12-19 Debug and Release built successfully. The Debug executor
+passed 100/100 observed-state checks. All nine native games completed
+without forced cleanup. Against the passive opponent each of the two
+openings burned 8000 on turn one going first and on turn two going second.
+The pressure case won after converting a spent Rabbit into Ultimate.
+Control split its two games against Link. One showed I:P into S:P removing
+the opposing Rabbit. The other showed Mind Scan naming Rabbit and 7500
+battle damage followed by Cannon for 500. The original order lost twice
+against the replay opening. Dharc and Formation protection were checked
+with observed-state fixtures only. These fixed games do not measure
+competitive strength.
 
 ## Rush Duel
 
