@@ -712,7 +712,7 @@ internal static class ToonFtkChecks
             f.Card(C.World, CardLocation.SpellZone, 5);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Rabbit, CardLocation.Grave);
             f.Card(C.Cat, CardLocation.Grave); f.Card(C.Box, CardLocation.Grave);
-            return f.Call("FindBattleFusion") == null;
+            return f.Call("FindBattleFusion", (object)null) == null;
         });
         Check("Blue-Eyes attacks require 500 LP per copy and cannot pay to zero", () =>
         {
@@ -820,7 +820,11 @@ internal static class ToonFtkChecks
             var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
             f.Duel.Fields[1].LifePoints = 5500;
             f.Card(C.World, CardLocation.SpellZone, 5);
-            f.Card(C.Blue, CardLocation.Grave); f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Blue, CardLocation.Grave);
+            // Isolate the burn boundary. An attacking Rabbit can now stay
+            // behind while Cannon fuses, which supplies 5600 battle damage.
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            rabbit.Position = (int)CardPosition.FaceUpDefence;
             f.Card(C.Cat, CardLocation.MonsterZone, 1);
             var u = f.Card(C.Ultimate, CardLocation.Extra);
             if (f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon)) return false;
@@ -863,8 +867,189 @@ internal static class ToonFtkChecks
         });
     }
 
+    private static Fixture LastWorld(out ClientCard cannon, out ClientCard old)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 5;
+        f.Duel.MainPhase.CanBattlePhase = f.Duel.MainPhase.CanEndPhase = true;
+        f.Duel.Fields[0].LifePoints = 800;
+        f.Duel.Fields[1].LifePoints = 3500;
+        f.Card(C.World, CardLocation.SpellZone, 5);
+        f.Card(C.World, CardLocation.Grave);
+        f.Card(C.World, CardLocation.Grave);
+        f.Set("_worldSearches", 2);
+        f.Card(C.Magician, CardLocation.Removed);
+        f.Card(C.Fuwalos, CardLocation.Hand);
+        f.Card(C.Warlock, CardLocation.Hand);
+        cannon = f.Card(C.Cannon, CardLocation.Hand);
+        old = f.Card(C.Ultimate, CardLocation.Grave);
+        f.Duel.MainPhase.SummonableCards.Add(cannon);
+        OpposingCard(f, C.TriangleEcstasy, CardLocation.MonsterZone);
+        OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone, 2);
+        OpposingCard(f, 50277355, CardLocation.MonsterZone, 6);
+        return f;
+    }
+
+    private static void BattleRecoveryChecks()
+    {
+        Check("140802: World searches Blue before Rabbit and spends Cannon for direct lethal", () =>
+        {
+            ClientCard cannon, old;
+            var f = LastWorld(out cannon, out old);
+            f.Chain(f.Duel.Fields[0].SpellZone[5], C.World * 16 + 1);
+            var offered = new[] { C.Rabbit, C.Cat, C.Bookmark, C.Table, C.Blue }
+                .Select(id => f.Card(id, CardLocation.Deck, 0, false)).ToList();
+            if (f.Bot.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single().Id != C.Blue) return false;
+            f.ClearChain();
+            var blue = f.Card(C.Blue, CardLocation.Hand);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(f.Card(C.Ultimate, CardLocation.Extra));
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SpSummon)
+                return false;
+            var pool = new List<ClientCard> { old, cannon, blue };
+            while (pool.Count > 0)
+            {
+                var pick = f.Bot.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false);
+                if (pick == null || pick.Count != 1 || !pool.Remove(pick[0])) return false;
+            }
+            return true;
+        });
+        Check("World rejects missing material, unavailable battle and double-counted Cannon damage", () =>
+        {
+            ClientCard cannon, old;
+            var f = LastWorld(out cannon, out old);
+            f.Duel.MainPhase.CanBattlePhase = false;
+            if (f.Search(C.World, C.Rabbit, C.Blue) != C.Rabbit) return false;
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 4501;
+            if (f.Search(C.World, C.Rabbit, C.Blue) != C.Rabbit) return false;
+            f.Card(C.Blue, CardLocation.Hand);
+            var ultimate = f.Card(C.Ultimate, CardLocation.Extra);
+            if (f.Handler("BattleUltimate", ultimate, -1, ExecutorType.SpSummon)) return false;
+            f.Duel.Fields[1].LifePoints = 3500;
+            f.Duel.Fields[0].Graveyard.Remove(old);
+            return !f.Handler("BattleUltimate", ultimate, -1, ExecutorType.SpSummon);
+        });
+        Check("An attacking Rabbit can survive the fusion for exactly 5600, with no extra burn", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            var blue = f.Card(C.Blue, CardLocation.Grave);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            var cannon = f.Card(C.Cannon, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(cannon);
+            var u = f.Card(C.Ultimate, CardLocation.Extra);
+            f.Duel.Fields[1].LifePoints = 5601;
+            if (f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon)) return false;
+            f.Duel.Fields[1].LifePoints = 5600;
+            if (!f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon)) return false;
+            var picked = f.Bot.OnSelectFusionMaterial(new[] { rabbit, blue, cat, cannon }, 3, 3);
+            return picked != null && picked.Count == 3 && !picked.Contains(rabbit);
+        });
+        Check("Battle fusion keeps Cannon if a spare material also closes the game", () =>
+        {
+            ClientCard cannon, old;
+            var f = LastWorld(out cannon, out old);
+            var blue = f.Card(C.Blue, CardLocation.Hand);
+            var spare = f.Card(C.Blue, CardLocation.Grave);
+            if (!f.Handler("BattleUltimate", f.Card(C.Ultimate, CardLocation.Extra), -1,
+                ExecutorType.SpSummon)) return false;
+            var pick = f.Bot.OnSelectFusionMaterial(new[] { cannon, blue, old, spare }, 3, 3);
+            return pick != null && pick.Count == 3 && !pick.Contains(cannon);
+        });
+        Check("140802: Ultimate dodges a second attack on a generic yes/no prompt", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1; f.Duel.Turn = 4;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            var u = f.Card(C.Ultimate, CardLocation.MonsterZone);
+            f.Duel.Fields[0].UnderAttack = true;
+            f.Duel.Fields[0].BattlingMonster = u;
+            f.Duel.Fields[1].BattlingMonster = OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone);
+            if (f.AI.OnSelectChain(new[] { u }, new[] { C.Ultimate * 16 + 2 }, new[] { false }) != 0)
+                return false;
+            f.ClearChain();
+            f.Duel.Fields[1].BattlingMonster = OpposingCard(f, C.TriangleEcstasy, CardLocation.MonsterZone, 1);
+            f.Duel.Fields[0].UnderAttack = false;
+            if (!f.AI.OnSelectEffectYn(u, -1)) return false;
+            f.Duel.Fields[0].BattlingMonster = null;
+            if (f.AI.OnSelectEffectYn(u, -1)) return false;
+            f.Duel.Fields[0].BattlingMonster = f.Card(C.Warlock, CardLocation.MonsterZone, 1);
+            if (f.AI.OnSelectEffectYn(u, -1)) return false;
+            f.Duel.Fields[0].BattlingMonster = u;
+            f.Duel.Phase = DuelPhase.Main2;
+            return !f.AI.OnSelectEffectYn(u, -1);
+        });
+        Check("140802: Mind covers Necromancer while Cat can remove Swordmaster before Fighter", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1; f.Duel.Turn = 4;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Ultimate, CardLocation.MonsterZone, 1);
+            OpposingCard(f, C.InstantKillDance, CardLocation.Hand);
+            OpposingCard(f, C.InstantKillDance, CardLocation.MonsterZone);
+            OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone, 2);
+            OpposingCard(f, C.DragonNecromancer, CardLocation.MonsterZone, 5);
+            f.Duel.Fields[1].Graveyard.Add(OpposingCard(f, 70612015, CardLocation.Grave));
+            if (f.AI.OnSelectChain(new[] { cat, mind }, new[] { C.Cat * 16 + 1, C.Mind * 16 + 1 },
+                new[] { false, false }) != 1 ||
+                f.Bot.OnAnnounceCard(new[] { C.InstantKillDance, C.Swordmaster, C.DragonNecromancer }) !=
+                    C.DragonNecromancer) return false;
+            f.Bot.OnChaining(0, mind);
+            f.Chain(mind, C.Mind * 16 + 1);
+            f.Bot.OnChaining(0, cat);
+            f.Duel.CurrentChain.Add(cat);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(cat, 0, C.Cat * 16 + 1));
+            f.Duel.SolvingChainIndex = 2;
+            var necromancer = f.Duel.Fields[1].MonsterZone[5];
+            var sword = f.Duel.Fields[1].MonsterZone[2];
+            var choices = new[] { cat, necromancer, sword };
+            if (f.Bot.OnSelectCard(choices, 1, 1, HintMsg.Release, false).Single() != sword) return false;
+            var sheep = OpposingCard(f, 50277355, CardLocation.MonsterZone, 6);
+            return f.Bot.OnSelectCard(new[] { cat, necromancer, sheep }, 1, 1, HintMsg.Release, false)
+                .Single() == sheep;
+        });
+        Check("Mind prefers a live Swordmaster without Cat and skips a spent Necromancer", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1; f.Duel.Turn = 4;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            f.Card(C.Ultimate, CardLocation.MonsterZone);
+            OpposingCard(f, C.InstantKillDance, CardLocation.Hand);
+            OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone, 2);
+            var necromancer = OpposingCard(f, C.DragonNecromancer, CardLocation.MonsterZone, 5);
+            f.Duel.Fields[1].Graveyard.Add(OpposingCard(f, 70612015, CardLocation.Grave));
+            var names = new[] { C.InstantKillDance, C.DragonNecromancer, C.Swordmaster };
+            if (!f.Handler("MindEffect", mind, C.Mind * 16 + 1) ||
+                f.Bot.OnAnnounceCard(names) != C.Swordmaster) return false;
+            // Re-evaluate from a fresh window after the Fusion effect was used.
+            f.ClearChain();
+            f.Bot.OnChaining(1, necromancer);
+            f.ClearChain();
+            f.Duel.Fields[1].MonsterZone[2] = null;
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(names) == C.InstantKillDance;
+        });
+        Check("Mind distinguishes Swordmaster's summon trigger from its spent quick negate", () =>
+        {
+            foreach (int effect in new[] { 0, 2 })
+            {
+                var f = new Fixture(); f.Duel.Turn = 3;
+                var mind = f.Card(C.Mind, CardLocation.SpellZone);
+                f.Card(C.Ultimate, CardLocation.MonsterZone);
+                var sword = OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone);
+                f.Duel.CurrentChainInfo.Add(new ChainInfo(sword, 1, C.Swordmaster * 16 + effect));
+                f.Duel.SolvingChainIndex = 1;
+                f.Bot.OnChainSolved(1);
+                f.ClearChain();
+                if (f.Handler("MindEffect", mind, C.Mind * 16 + 1) != (effect == 0)) return false;
+            }
+            return true;
+        });
+    }
+
     private static void Run()
     {
+        BattleRecoveryChecks();
         RabbitRecoveryChecks();
         MindChecks();
         MindCoverageChecks();

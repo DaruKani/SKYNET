@@ -108,6 +108,28 @@ def check_fresh_blue(directory):
     print("Verified fresh Blue into Ultimate for 4500 while keeping Cat", flush=True)
 
 
+def check_cannon_fusion(directory):
+    # The first player has one Ultimate and a spent Rabbit on turn three.
+    # The second Blue must come from World before Cannon can join the fusion.
+    turns = []
+    for path in directory.glob("duel-*/client-*.log"):
+        game = path.read_text(encoding="utf-8", errors="replace").split("(Go to Draw)")
+        if len(game) >= 4 and "0 's Blue-Eyes Toon Ultimate Dragon from Extra" in game[1]:
+            turns.append(game[3])
+    if len(turns) != 1:
+        raise RuntimeError("Expected one turn-three Cannon fusion position")
+    require_order(turns[0], ("0 's Perfect Toon World activate effect",
+                             "0 's Blue-Eyes Toon Dragon from Deck move to Hand",
+                             "Toon Ultimate: projected battle lethal",
+                             "0 's Toon Cannon Soldier from Hand move to Deck",
+                             "0 's Blue-Eyes Toon Ultimate Dragon from Extra move to MonsterZone",
+                             "Blue-Eyes Toon Ultimate Dragon direct attack",
+                             "1 got damage , LifePoint left = 3500",
+                             "Blue-Eyes Toon Ultimate Dragon direct attack",
+                             "1 got damage , LifePoint left = 0"), "Cannon fusion turn three")
+    print("Verified World search, Cannon as material and both Ultimate attacks", flush=True)
+
+
 def check_mind_scan(directory):
     # One fixed opening gives the second player Table and Rabbit. Mind
     # preempts the spell in Standby and Cat handles Rabbit in Main.
@@ -174,11 +196,13 @@ def main():
     reduced_deck(out / "fresh-blue.ydk", [45536531, 72921536, 89997728, 42141493, 14558127,
                                           23434538, 7293697, 53094821, 53183600, 53183600])
     reduced_deck(out / "single-rabbit.ydk", [45536531])
+    reduced_deck(out / "cannon.ydk", [79875176, 53183600, 53183600, 21296502, 7293697,
+                                      89631139, 45536531, 45536531])
     for name, opponent, games in [("fresh-blue", "single-rabbit", 1),
                                   ("interrupted", "ash", 2), ("lost-world", "ogre", 2),
                                   ("rabbit", "passive", 2), ("replay", "passive", 2),
                                   ("pressure", "passive", 1), ("control", "link", 2),
-                                  ("original", "replay", 2)]:
+                                  ("cannon", "passive", 2), ("original", "replay", 2)]:
         deck = DECK if name == "original" else out / (name + ".ydk")
         print(name, "vs", opponent, flush=True)
         subprocess.run([sys.executable, str(SMOKE), "--server", str(args.server),
@@ -192,6 +216,8 @@ def main():
             check_ash_recovery(out / name)
         elif name == "lost-world":
             check_lost_world(out / name)
+        elif name == "cannon":
+            check_cannon_fusion(out / name)
         elif name == "control":
             check_mind_scan(out / name)
 

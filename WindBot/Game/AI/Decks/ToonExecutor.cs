@@ -28,6 +28,7 @@ namespace WindBot.Game.AI.Decks
             public const int Georgius = 70522875, Baronne = 84815190;
             public const int Nibiru = 27204311, Veiler = 97268402, Ripper = 27420823;
             public const int TriangleEcstasy = 27533198, AlluringDance = 17101624;
+            public const int Swordmaster = 90139089, DragonNecromancer = 22011594;
             public const int InstantKillDance = 44618916, Reinforcement = 32807846;
             public const int Masquerena = 65741786, LittleKnight = 29301450, Dharc = 8264361;
             public const int Odin = 93483212, ChaosAngel = 22850702;
@@ -328,7 +329,7 @@ namespace WindBot.Game.AI.Decks
                 DirectDamage() >= Enemy.LifePoints || BlueMaterials() == 0) return false;
             BP.Result burn = CurrentBurnPlan();
             if (burn != null && burn.Lethal) return false;
-            var recipe = FindBattleFusion();
+            var recipe = FindBattleFusion(null);
             return recipe != null && AcceptFusion(recipe, "projected battle lethal");
         }
 
@@ -342,37 +343,43 @@ namespace WindBot.Game.AI.Decks
 
         private bool FusionCandidate(ClientCard c)
         {
-            if (c.Controller != 0 || c.IsCode(CardId.Cannon, CardId.Warlock)) return false;
+            if (c.Controller != 0 || c.IsCode(CardId.Warlock)) return false;
             if (c.Location == CardLocation.MonsterZone)
                 return c.IsFaceup() && IsToon(c) &&
                     (!c.IsCode(CardId.Rabbit, CardId.Cat, CardId.Box) || WorldUp() && !c.IsDisabled());
             // Temporary Toon type from World ends when Rabbit, Cat or Box leaves play.
             return !c.IsCode(CardId.Rabbit, CardId.Cat, CardId.Box) &&
-                (c.IsCode(CardId.Blue, CardId.Magician, CardId.Ultimate) || c.HasType(CardType.Toon));
+                (c.IsCode(CardId.Blue, CardId.Magician, CardId.Ultimate, CardId.Cannon) || c.HasType(CardType.Toon));
         }
 
-        private List<ClientCard> FindBattleFusion()
+        // A search can supply one missing material. Never commit that projection
+        // as a recipe. Rebuild it from the next actual summon offer instead.
+        private List<ClientCard> FindBattleFusion(ClientCard search)
         {
             if (!BattleAvailable()) return null;
             var pool = Bot.Hand.Concat(Bot.Graveyard).Concat(Bot.GetMonsters())
                 .Where(FusionCandidate).ToList();
+            if (search != null) pool.Add(search);
             List<ClientCard> best = null; int bestCost = int.MaxValue;
             for (int i = 0; i < pool.Count; i++)
                 for (int j = i + 1; j < pool.Count; j++)
                     for (int k = j + 1; k < pool.Count; k++)
                     {
                         var m = new List<ClientCard> { pool[i], pool[j], pool[k] };
-                        if (!m.Any(c => c.IsCode(CardId.Blue))) continue;
+                        if ((search != null && !m.Contains(search)) || !m.Any(c => c.IsCode(CardId.Blue))) continue;
                         if (Bot.GetMonstersInMainZone().Count >= 5 &&
                             !m.Any(c => c.Location == CardLocation.MonsterZone)) continue;
                         var remaining = Bot.GetMonsters().Where(c => !m.Contains(c)).ToList();
                         int damage = 4500 + AttackTotal(remaining, true);
                         bool cat = remaining.Any(c => c.IsCode(CardId.Cat) && c.IsFaceup() &&
                             !DefaultCheckWhetherCardIsNegated(c));
-                        if (damage < Enemy.LifePoints && damage + CannonReach(remaining.Count + 1, cat) <
-                            Enemy.LifePoints) continue;
-                        int cost = (damage < Enemy.LifePoints ? 100 : 0) + m.Sum(c => c.Location == CardLocation.MonsterZone ?
-                            10 + (c.IsCode(CardId.Cat, CardId.Box) ? 20 : 0) : 1);
+                        // A returned Cannon is no longer a live or summonable finisher.
+                        bool spendCannon = m.Any(c => c.IsCode(CardId.Cannon));
+                        if (damage < Enemy.LifePoints && (spendCannon ||
+                            damage + CannonReach(remaining.Count + 1, cat) < Enemy.LifePoints)) continue;
+                        int cost = (damage < Enemy.LifePoints ? 200 : 0) + (spendCannon ? 100 : 0) +
+                            m.Sum(c => c.Location == CardLocation.MonsterZone ?
+                                10 + (c.IsCode(CardId.Cat, CardId.Box) ? 20 : 0) : 1);
                         if (cost < bestCost) { best = m; bestCost = cost; }
                     }
             return best;
@@ -1728,7 +1735,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool UltimateBattleEffect()
         {
-            return Duel.Player == 1 && DescriptionOf(ActivateDescription, CardId.Ultimate) && Usable();
+            if (Duel.Player != 1 || Card.Location != CardLocation.MonsterZone ||
+                !Card.IsFaceup() || !Usable()) return false;
+            if (DescriptionOf(ActivateDescription, CardId.Ultimate)) return true;
+            // The sole damage-calculation trigger may arrive as a generic
+            // yes/no (221 -> -1), even after Ultimate dodged an earlier attack.
+            // HINT_EVENT can clear UnderAttack before damage calculation.
+            ClientCard defender = Bot.BattlingMonster;
+            return ActivateDescription == -1 && AI.SelectingEffectYn &&
+                Duel.Phase >= DuelPhase.BattleStart && Duel.Phase <= DuelPhase.Battle &&
+                Enemy.BattlingMonster != null && defender != null && defender.Controller == 0 &&
+                defender.Location == CardLocation.MonsterZone && defender.IsFaceup() && IsToon(defender);
         }
 
         private bool SummonUltimate()
@@ -1939,7 +1956,7 @@ namespace WindBot.Game.AI.Decks
         private enum MindPriority
         {
             Hold, Draw, Extender, Search, Starter, Removal, HandNegate, StopSearch,
-            QuickDisruption, MassRemoval, Negate
+            QuickDisruption, Fusion, MassRemoval, Negate
         }
 
         private MindPriority MindHandPriority(ClientCard c)
@@ -1990,6 +2007,11 @@ namespace WindBot.Game.AI.Decks
             if (c.IsCode(CardId.LittleKnight) && Enemy.GetMonsterCount() + Bot.GetMonsterCount() > 1)
                 return MindPriority.QuickDisruption;
             if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return MindPriority.Hold;
+            // A live quick negate matters on either turn. With Cat available
+            // on their turn, cover the Fusion engine and leave removal to Cat.
+            if (c.IsCode(CardId.Swordmaster) && Bot.GetMonsters().Any(m =>
+                m.IsFaceup() && m.HasType(CardType.Effect) && !m.IsDisabled()))
+                return MindPriority.QuickDisruption;
             if (c.IsCode(CardId.Cat) || c.IsCode(CardId.Masquerena) &&
                 Duel.Player == 0 && Enemy.GetMonsterCount() >= 2) return MindPriority.QuickDisruption;
             if (c.IsCode(CardId.Ripper) && c.HasXyzMaterial() &&
@@ -1998,13 +2020,14 @@ namespace WindBot.Game.AI.Decks
             // On our turn, leave ordinary bodies to Cat. On their turn, let
             // an actual Cat offer handle the lone starter before spending Mind.
             if (Duel.Player == 0) return MindPriority.Hold;
-            if (Enemy.GetMonsterCount() == 1 && WorldUp())
-            {
-                bool catReady = _mindCatOffered && !_catUsed &&
-                    (Available(CardId.Box) || Available(CardId.Blue) || Available(CardId.Rabbit));
-                if (catReady || Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Cat)))
-                    return MindPriority.Hold;
-            }
+            bool catReady = WorldUp() && _mindCatOffered && !_catUsed &&
+                (Available(CardId.Box) || Available(CardId.Blue) || Available(CardId.Rabbit));
+            if (Enemy.GetMonsterCount() == 1 && (catReady || WorldUp() &&
+                Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Cat))))
+                return MindPriority.Hold;
+            if (c.IsCode(CardId.DragonNecromancer) && Enemy.Graveyard.Any(m =>
+                m.Id != 0 && m.IsMonster() && !m.HasType(CardType.Fusion)))
+                return catReady ? MindPriority.Fusion : MindPriority.Starter;
             if (c.IsMonsterShouldBeDisabledBeforeItUseEffect() ||
                 c.IsCode(CardId.Rabbit, CardId.Magician, CardId.Ultimate, CardId.Cannon))
                 return MindPriority.Starter;
@@ -2083,7 +2106,7 @@ namespace WindBot.Game.AI.Decks
             // Only track single-effect, once-per-name uses. An activation
             // of a different effect on a multi-effect monster is not enough.
             if (player == 1 && card.IsCode(CardId.Ash, CardId.Ogre, CardId.Nibiru,
-                CardId.Maxx, CardId.Cat, CardId.Masquerena)) _mindSpent.Add(card.Id);
+                CardId.Maxx, CardId.Cat, CardId.Masquerena, CardId.DragonNecromancer)) _mindSpent.Add(card.Id);
             // The current main core calls this before appending ChainInfo.
             _awaitingChain = false;
             _acceptedSource = 0;
@@ -2097,6 +2120,11 @@ namespace WindBot.Game.AI.Decks
             int id = c.Id;
             bool ftk = Ftk(), warlock = Live(CardId.Warlock);
             if (source == CardId.Destruction) return id == CardId.Warlock ? 1000 : 0;
+            if (!ftk && BattleAvailable() && c.Location == CardLocation.Deck &&
+                c.IsCode(CardId.Blue, CardId.Magician, CardId.Cannon) && c.Controller == 0 &&
+                ExtraCopies(CardId.Ultimate, 3) > 0 && DirectDamage() < Enemy.LifePoints &&
+                FindBattleFusion(c) != null)
+                return id == CardId.Cannon ? 110000 : 120000;
             if (_tableForFusion && source == CardId.Table && id == CardId.Blue) return 100000;
             if (source == CardId.Ultimate && !ftk)
             {
@@ -2293,7 +2321,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool ControlFusionMaterial(ClientCard c)
         {
-            if (c.IsCode(CardId.Cat)) return false;
+            if (c.IsCode(CardId.Cat, CardId.Cannon)) return false;
             if (c.Location == CardLocation.MonsterZone &&
                 c.IsCode(CardId.Rabbit, CardId.Box, CardId.Magician, CardId.Ultimate)) return false;
             return FusionCandidate(c);
@@ -2493,6 +2521,12 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Cat && hint == HintMsg.Release && _catLethal)
                 return Pick(cards, min, max, c => c.Controller == 1 ? 30000 + c.Attack :
                     c.IsCode(CardId.Cat) ? 1000 : 2000 - c.Attack);
+            // Cat can resolve above a pending Mind Scan. Prefer the other
+            // disruption while the declaration still has a live source.
+            if (source == CardId.Cat && hint == HintMsg.Release && Duel.Player == 1 &&
+                _mindDeclared != 0 && MindSourceLive() && cards.Any(c => c.Controller == 1))
+                return Pick(cards, min, max, c => c.Controller == 0 ? -1 :
+                    (c.IsOriginalCode(_mindDeclared) ? 0 : 20000) + c.Attack);
             if (source == CardId.Cat && hint == HintMsg.Release)
                 return Pick(cards, min, max, c => _catTarget != 0 &&
                     c.Controller == 1 ? 40000 + c.Attack :
@@ -2730,6 +2764,10 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
+            // Swordmaster's summon and draw triggers do not spend its quick negate.
+            if (info != null && info.ActivatePlayer == 1 && info.IsActivateCode(CardId.Swordmaster) &&
+                info.ActivateDescription == Util.GetStringId(CardId.Swordmaster, 2))
+                _mindSpent.Add(CardId.Swordmaster);
             // The name is announced as part of activation. Higher chain links
             // resolve before it, and may remove or negate this exact copy.
             if (_mindDeclared != 0 && info != null && info.ActivatePlayer == 0 &&

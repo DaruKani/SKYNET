@@ -50,7 +50,12 @@ The bot checks the next offer after each resolution. Opposing effects
 can still interrupt the recovery.
 
 On battle turns the bot checks whether Ultimate and the remaining
-attackers can finish, including an available Cannon line. A newly summoned
+attackers can finish, including an available Cannon line. Outside the burn
+route, Toon checks whether an offered deck search can supply the missing
+material before taking Rabbit. It rebuilds the recipe at the next actual
+summon offer. A recipe that spends Cannon must finish with battle damage
+alone. The bot prefers to retain Cannon when another recipe deals enough
+battle damage. A newly summoned
 Blue-Eyes Toon Dragon contributes no attack damage that turn, even with
 Ultimate on the field. When a fresh Blue, a spent Rabbit and Cat would
 otherwise have to fuse together, Table can search a second Blue to keep
@@ -62,15 +67,22 @@ a nonempty attacker list. It checks LP and the actual summon offers again in
 Main Phase 2. Control can spend Rabbit while retaining Cat, recover Eyes
 for Mind Scan, or set a drawn Mind Scan. I:P can turn spare monsters into
 S:P on the opposing turn. Dharc requires a visible DARK revival prospect.
-These are local decisions. They cannot predict future responses or guarantee
-the projected damage.
+Ultimate can dodge successive attacks even when the server asks a generic
+yes/no question on the second attack. That fallback requires an opposing
+battle phase and a face-up Toon defender. These local decisions cannot
+predict future responses or guarantee the projected damage.
 
 Mind Scan considers revealed hand cards and face-up effect monsters.
 It ranks known disruptions by turn, phase and available resources, and
 can preempt a revealed opening spell during the opponent's Standby Phase.
 It skips names already on the chain and tracks a subset of once-per-turn
 effects. If Cat can tribute the lone opposing starter, Mind can cover
-another name. With no recognized threat the bot holds the declaration.
+another name. Against Swordmaster and Necromancer of Dragon Magic, an
+available Cat lets Mind prioritize the Fusion effect when a non-Fusion
+monster is visible in the opposing graveyard. Cat prefers a different
+tribute. Without Cat, Mind prioritizes Swordmaster's live quick negate.
+Swordmaster's summon and draw effects have separate usage limits.
+With no recognized threat the bot holds the declaration.
 The 13:04 Fighter position is an observed-state check. Fighter's battle
 protection matters when an Amazoness battles a monster. An earlier Main
 Phase appearance alone does not justify naming it. This policy has limited
@@ -119,14 +131,27 @@ a vanilla monster, and the Link opponent also replaces Box. Those changes
 exist only in generated fixtures. The runner checks that Mind Scan names
 Table in Standby in one game and opposing Cat in the other. Our Cat
 removes Rabbit in both. In the second game it verifies the held negates
-and a later Terror response. The last pair uses the original deck order
+and a later Terror response.
+
+The Cannon pair uses a reduced deck against the passive opponent. The
+first player starts with Cannon, two Blues, Toon Dark Magician and World.
+The runner checks that World retrieves a Blue on turn three, Cannon goes
+back to the deck as material, and both Ultimates attack directly for the
+win. The December 19 live position at 14:21 had an Ultimate in the graveyard
+and three opposing monsters. That specific search and fusion, the repeat
+dodge and the Swordmaster decisions are observed-state checks only.
+
+The last pair uses the original deck order
 against the replay opening. Check each `result.json` for completion and
 input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 138/138 observed-state checks. All fourteen native games completed
-without forced cleanup. In the reduced fresh-Blue game the prior bot dealt
+passed 146/146 observed-state checks. All sixteen native games completed
+without forced cleanup, with eleven wins and five losses for the tested
+seat. In the Cannon opening going first, the previous build dealt 5600
+on turn three and won on turn five. The updated bot won on turn three
+with two Ultimate attacks. In the reduced fresh-Blue game the prior bot dealt
 1100 with Rabbit on turn two. The updated bot dealt 4500 with Ultimate
 and kept Cat. Both Ash openings recovered through Bookmark
 and dealt 8000 on turn one. With Table going first against Ogre, the prior
