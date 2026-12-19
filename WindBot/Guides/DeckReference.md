@@ -296,12 +296,33 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V10 uses a **25-second decision budget**. One
+On `SkyStriker-Rebuild`, V11 uses a **25-second decision budget**. One
 Main Phase 1 traversal checks OTK preparations and ranks fallback plans.
 It checks short lines in breadth order through four actions, then expands
 ranked batches of 64, keeping deferred nodes for later. The first witness
 can be longer than another possible line. Battle plans prefer fewer lethal
 steps, then lower resource loss.
+
+V11 uses a shorter 1,500 ms search in Main Phase 1 after turn one when
+the opponent has at least 6,000 LP, four or more monsters and at least
+seven cards on the field, and we have at most one monster. It still tests
+lethal damage while ranking ways to survive and remove threats. This
+heuristic can miss longer wins. The time limit applies to each decision,
+so a turn with multiple prompts can take longer.
+
+The planner schedules defensive sets after development and defers them
+when a profitable attack is available. A set can enable Linkage after
+Amatsu clears itself, or supply an immediate payment. Amatsu accepts
+a missing attack description only for a matching planned attack, defender
+and legal sacrifice in a quiet Battle Phase. Linkage adds to Kagari's
+projected Spell count when all available back-row fuel is known to be Spells.
+
+Zero and Lemnisgate reserve their planned removals while their chain links
+are pending. Zero rechecks the current field after the pilots arrive and
+can switch to another opposing card. An explicit pass or self-destruction
+in an offensive combo can still be intentional. A pending TX wipe threatens
+set Fallen without targeting it. Chaining Fallen to destroy TX removes
+the body but the wipe can still resolve.
 
 Each traversal compares the complete modeled state before scoring and
 expanding it. An exact local ID represents each inventory or group of flags.
@@ -394,8 +415,26 @@ $env:SKYSTRIKER_TEST_DELAY = '1'
 $env:SKYSTRIKER_TEST_DEADLINE = '1'
 python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
 Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v10-recovery -RebuildSearchOnly
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v11-recovery -RebuildSearchOnly
 ```
+
+On 2026-12-19, V10 lost the local duel against Daru at 10:48:40. It
+projected 8,300 damage, declined Amatsu's description -1 and took 300
+damage. On turn three Lemnisgate returned Augusta before Zero resolved.
+Zero declined its optional destruction. Four turn-four decisions each used
+about 24.5 seconds.
+
+SS-RL-066 reconstructs the unknown defender, the two Engage copies after
+Ash, Amatsu's attack and both selection prompts. It checks Linkage fuel,
+Zero searching Linkage, Kagari recovering it and Hayate finishing. With
+the sent Spell included the projection is 3,000 + 2,900 + 2,500. The
+test supplies the resolved board between callbacks. It also checks late
+sets, split recovery, TX and a pressure fixture using substitute monsters.
+Both V11 configurations built. Release passed 254 assertions with both
+timing switches. The pressure fixture returned two candidates in 1,500 ms.
+SS-RL-062 returned in 24,500 ms and SS-RL-065 in 24,501 ms. Both focused
+recovery checks passed. The Branded fixture found a contested line in
+587 ms. These are offline checks. V11 has no live duel result yet.
 
 On 2026-12-19, SS-RL-065 corrected the reconstructed V8 duel. V8 logged
 a public confirmation of 5059914 at 09:40:01 and its activation from slot 3
@@ -409,7 +448,7 @@ The separate stress test returned in 24,502 ms. Both focused recovery
 checks passed, including a contested Branded line in 710 ms. A separate
 short run with the added synthetic shuffle packet passed 225 assertions
 and verified the controller conversion, slot swap and cleared identities.
-No V10 live duel was run.
+The V10 live result is recorded above with SS-RL-066.
 
 On 2026-12-19, the V8 room duel against Daru ended in a loss. V8 set
 Droplet before summoning Roze. Those two decisions took 24,512 and

@@ -486,6 +486,16 @@ public static class SkyStrikerOpeningRegression
         }
     }
 
+    static ClientCard PublicTx()
+    {
+        // Public client query type, independent of the bundled CDB name.
+        var tx = new ClientCard(27533198, CardLocation.MonsterZone, 5, (int)CardPosition.FaceUpAttack);
+        tx.Controller = 1;
+        typeof(ClientCard).GetProperty("Type", Flags).GetSetMethod(true).Invoke(tx,
+            new object[] { (int)(CardType.Monster | CardType.Fusion | CardType.Effect) });
+        return tx;
+    }
+
     static void DropletWindowRegression()
     {
         var bot = Fixture(new[] { C.Vision, C.Fallen, C.Upstart, C.Droplet, C.Roze, C.Lemnisgate });
@@ -504,11 +514,7 @@ public static class SkyStrikerOpeningRegression
         enemy.MonsterZone[0] = Faceup(23965033, 0, 1);
         var ripper = enemy.MonsterZone[2] = Faceup(27420823, 2, 1);
         ripper.Overlays.Add(0);
-        // Public client query type, independent of the bundled CDB name.
-        var tx = new ClientCard(27533198, CardLocation.MonsterZone, 5, (int)CardPosition.FaceUpAttack);
-        tx.Controller = 1;
-        typeof(ClientCard).GetProperty("Type", Flags).GetSetMethod(true).Invoke(tx,
-            new object[] { (int)(CardType.Monster | CardType.Fusion | CardType.Effect) });
+        var tx = PublicTx();
         enemy.MonsterZone[5] = tx;
         foreach (int slot in new[] { 1, 3 })
             enemy.SpellZone[slot] = new ClientCard(0, CardLocation.SpellZone, slot, (int)CardPosition.FaceDownDefence)
@@ -698,6 +704,288 @@ public static class SkyStrikerOpeningRegression
             var clear = normal();
             Check(Get<object>(clear, "Returned") == null && Get<object>(clear, "Interrupted") == null,
                 "SS-RL-065 empty back row does not create an interruption");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+    }
+
+    static void AmatsuRoomRegression()
+    {
+        var bot = Fixture(new[] { C.Upstart, C.Raye, C.Engage, C.Fallen, C.Lemnisgate, C.Engage });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        var own = fixtureDuel.Fields[0];
+        var enemy = fixtureDuel.Fields[1];
+        var hidden = new ClientCard(0, CardLocation.MonsterZone, 2, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        enemy.MonsterZone[2] = hidden;
+        fixtureDuel.MainPhase.ActivableCards.Add(own.Hand.First(c => c.Id == C.Upstart));
+        fixtureDuel.MainPhase.ActivableDescs.Add(0);
+        var ranked = (IList)Call(bot, "MainRoutes");
+        var path = Get<string>(ranked[0], "BestPath");
+        Console.WriteLine("SS-RL-066 initial " + path);
+        Check(Get<ExecutorType>(ranked[0], "Type") != ExecutorType.SpellSet &&
+            path.Contains("search=" + C.Linkage) && path.EndsWith("fuel " + C.Upstart),
+            "SS-RL-066 develop and find Linkage before setting its fuel");
+
+        // First Engage was stopped. The second found Linkage.
+        bot = Fixture(new[] { C.Upstart, C.Fallen, C.Lemnisgate, C.Linkage, C.Raye, C.Engage, C.Engage });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        own = fixtureDuel.Fields[0];
+        enemy = fixtureDuel.Fields[1];
+        enemy.MonsterZone[2] = hidden;
+        foreach (var c in own.Hand.Where(c => c.IsCode(C.Raye, C.Engage)).ToArray())
+        {
+            own.Hand.Remove(c);
+            c.Location = CardLocation.Grave;
+            c.Position = (int)CardPosition.FaceUpAttack;
+            own.Graveyard.Add(c);
+        }
+        var amatsu = Faceup(C.Amatsu, 5);
+        amatsu.CanDirectAttack = false;
+        own.MonsterZone[5] = amatsu;
+        own.ExtraDeck.Remove(own.ExtraDeck.First(c => c.Id == C.Amatsu));
+        Set(bot, "normalUsed", true);
+        Set(bot, "rayeTagSpent", true);
+        Get<HashSet<int>>(bot, "summonedLinks").Add(C.Amatsu);
+        var fuel = own.Hand.First(c => c.Id == C.Upstart);
+        fixtureDuel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        foreach (var c in own.Hand)
+        {
+            fixtureDuel.MainPhase.SpellSetableCards.Add(c);
+            if (!c.IsCode(C.Upstart, C.Linkage)) continue;
+            fixtureDuel.MainPhase.ActivableCards.Add(c);
+            fixtureDuel.MainPhase.ActivableDescs.Add(0);
+        }
+        ranked = (IList)Call(bot, "MainRoutes");
+        Check(Get<ExecutorType>(ranked[0], "Type") == ExecutorType.SpellSet && Get<int>(ranked[0], "Id") == C.Upstart,
+            "SS-RL-066 reserve both interruptions and avoid granting 1000 LP");
+        own.Hand.Remove(fuel);
+        own.SpellZone[0] = fuel;
+        fuel.Location = CardLocation.SpellZone;
+        fuel.Position = (int)CardPosition.FaceDownDefence;
+        fuel.Sequence = 0;
+        Get<HashSet<ClientCard>>(bot, "setThisTurn").Add(fuel);
+        fixtureDuel.Phase = DuelPhase.BattleStart;
+        var plan = Call(bot, "FinishThroughBattle");
+        for (var step = plan; step != null; step = Get<object>(step, "Next"))
+            Console.WriteLine("SS-RL-066 " + Get<string>(step, "Action") + " " + Get<int>(step, "Id") +
+                " remaining=" + Get<int>(step, "Damage"));
+        Check(Get<int>(plan, "Damage") == 8400 && Get<string>(plan, "Action") == "amatsu-attack",
+            "SS-RL-066 lethal over one unidentified defender");
+        own.BattlingMonster = amatsu;
+        enemy.BattlingMonster = hidden;
+        bot.SetCard(ExecutorType.Activate, amatsu, -1);
+        Check(!(bool)Call(bot, "Amatsu"), "SS-RL-066 no unbound generic activation");
+        Check((bool)Call(bot, "BindBattleAttack", plan, new[] { amatsu }, new[] { hidden }),
+            "SS-RL-066 bind native attack");
+        enemy.BattlingMonster = Faceup(89631139, 1, 1);
+        Check(!(bool)Call(bot, "Amatsu"), "SS-RL-066 stale target rejected");
+        enemy.BattlingMonster = hidden;
+        Check((bool)Call(bot, "Amatsu") && !(bool)Call(bot, "Amatsu"),
+            "SS-RL-066 accept the matching description -1 once");
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(amatsu, 0, -1));
+        Check(bot.OnSelectCard(new[] { amatsu }, 1, 1, HintMsg.Destroy, false).Single() == amatsu &&
+            bot.OnSelectCard(new[] { hidden }, 1, 1, HintMsg.Destroy, false).Single() == hidden,
+            "SS-RL-066 bind both destroy prompts");
+
+        fixtureDuel.CurrentChainInfo.Clear();
+        own.BattlingMonster = enemy.BattlingMonster = null;
+        own.MonsterZone[5] = enemy.MonsterZone[2] = null;
+        amatsu.Location = CardLocation.Grave;
+        own.Graveyard.Add(amatsu);
+        var linkage = own.Hand.First(c => c.Id == C.Linkage);
+        bot.SetCard(ExecutorType.Activate, linkage, 0);
+        Check((bool)Call(bot, "Linkage") && Get<ClientCard>(bot, "linkageFuel") == fuel &&
+            Get<int>(bot, "linkageTarget") == C.Zero, "SS-RL-066 after Amatsu send Upstart to summon Zero");
+
+        own.SpellZone[0] = null;
+        own.Hand.Remove(linkage);
+        foreach (var spent in new[] { fuel, linkage })
+        {
+            spent.Location = CardLocation.Grave;
+            spent.Position = (int)CardPosition.FaceUpAttack;
+            own.Graveyard.Add(spent);
+        }
+        var zero = own.MonsterZone[5] = Faceup(C.Zero, 5);
+        own.ExtraDeck.Remove(own.ExtraDeck.First(c => c.Id == C.Zero));
+        Get<HashSet<int>>(bot, "summonedLinks").Add(C.Zero);
+        typeof(ClientCard).GetProperty("Attack", Flags).GetSetMethod(true).Invoke(zero, new object[] { 3000 });
+        Set(bot, "zeroJustSummoned", true);
+        bot.SetCard(ExecutorType.Activate, zero, -1);
+        Check((bool)Call(bot, "Zero"), "SS-RL-066 Zero uses the search effect");
+        var deckLink = Card(C.Linkage, CardLocation.Deck, 0);
+        var engage = own.Graveyard.First(c => c.Id == C.Engage);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(zero, 0, -1));
+        Check(bot.OnSelectCard(new[] { engage, linkage, deckLink }, 1, 1, HintMsg.AddToHand, false).Single() == deckLink,
+            "SS-RL-066 Zero finds deck Linkage before Engage and grave Linkage");
+        fixtureDuel.CurrentChainInfo.Clear();
+        Set(bot, "zeroSpent", true);
+        deckLink.Location = CardLocation.Hand;
+        own.Hand.Add(deckLink);
+        zero.Attacked = true;
+        enemy.LifePoints = 5000;
+        bot.SetCard(ExecutorType.Activate, deckLink, 0);
+        Check((bool)Call(bot, "Linkage") && Get<ClientCard>(bot, "linkageFuel") == zero &&
+            Get<int>(bot, "linkageTarget") == C.Kagari, "SS-RL-066 replace Zero with Kagari after damage");
+        own.Hand.Remove(deckLink);
+        foreach (var spent in new[] { zero, deckLink })
+        {
+            spent.Location = CardLocation.Grave;
+            own.Graveyard.Add(spent);
+        }
+        var kagari = own.MonsterZone[5] = Faceup(C.Kagari, 5);
+        own.ExtraDeck.Remove(own.ExtraDeck.First(c => c.Id == C.Kagari));
+        Get<HashSet<int>>(bot, "summonedLinks").Add(C.Kagari);
+        typeof(ClientCard).GetProperty("Attack", Flags).GetSetMethod(true).Invoke(kagari, new object[] { 3000 });
+        bot.SetCard(ExecutorType.Activate, kagari, -1);
+        Check((bool)Call(bot, "Kagari"), "SS-RL-066 use Kagari recovery");
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(kagari, 0, -1));
+        Check(bot.OnSelectCard(new[] { engage, linkage }, 1, 1, HintMsg.AddToHand, false).Single() == linkage,
+            "SS-RL-066 Kagari recovers Linkage over Engage");
+        fixtureDuel.CurrentChainInfo.Clear();
+        own.Graveyard.Remove(linkage);
+        linkage.Location = CardLocation.Hand;
+        own.Hand.Add(linkage);
+        typeof(ClientCard).GetProperty("Attack", Flags).GetSetMethod(true).Invoke(kagari, new object[] { 2900 });
+        kagari.Attacked = true;
+        enemy.LifePoints = 2100;
+        bot.SetCard(ExecutorType.Activate, linkage, 0);
+        Check((bool)Call(bot, "Linkage") && Get<ClientCard>(bot, "linkageFuel") == kagari &&
+            Get<int>(bot, "linkageTarget") == C.Hayate, "SS-RL-066 Hayate finishes after Kagari");
+
+        bot = Fixture(new[] { C.Engage, C.Upstart, C.Lemnisgate });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.Phase = DuelPhase.Main2;
+        own = fixtureDuel.Fields[0];
+        own.MonsterZone[5] = Faceup(C.Zero, 5);
+        own.ExtraDeck.Remove(own.ExtraDeck.First(c => c.Id == C.Zero));
+        Set(bot, "normalUsed", true);
+        Get<HashSet<int>>(bot, "summonedLinks").Add(C.Zero);
+        ranked = (IList)Call(bot, "MainRoutes");
+        Check(Get<ExecutorType>(ranked[0], "Type") == ExecutorType.Activate && Get<int>(ranked[0], "Id") == C.Engage,
+            "SS-RL-066 Main2 Engage precedes defensive Lemnisgate");
+    }
+
+    static void FallenWipeRegression()
+    {
+        var bot = Fixture(new[] { C.Fallen });
+        fixtureDuel.Player = 1;
+        fixtureDuel.Turn = 3;
+        var own = fixtureDuel.Fields[0];
+        var fallen = own.Hand.Single();
+        own.Hand.Clear();
+        own.SpellZone[0] = fallen;
+        fallen.Location = CardLocation.SpellZone;
+        fallen.Position = (int)CardPosition.FaceDownDefence;
+        var tx = PublicTx();
+        fixtureDuel.Fields[1].MonsterZone[5] = tx;
+        Check(!(bool)Call(bot, "Threatened", fallen), "SS-RL-066 no wipe from presence alone");
+        fixtureDuel.CurrentChain.Add(tx);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(tx, 1, (int)Call(bot, "StringId", tx.Id, 2)));
+        fixtureDuel.LastChainPlayer = 1;
+        fixtureDuel.LastChainLocation = CardLocation.MonsterZone;
+        bot.OnSelectChain(new[] { fallen });
+        bot.SetCard(ExecutorType.Activate, fallen, 0);
+        bot.OnPreActivate(fallen);
+        Check((bool)Call(bot, "TryOpponentResponse") && Get<ClientCard>(bot, "plannedFallenTarget") == tx &&
+            Get<int>(bot, "plannedFallenExtra") == C.Albion,
+            "SS-RL-066 chain Fallen to the untargeted TX wipe and bind Albion");
+        fixtureDuel.NegatedChainIndexList.Add(1);
+        Check(!(bool)Call(bot, "Threatened", fallen), "SS-RL-066 ignore negated wipe");
+    }
+
+    static void SplitChainRegression()
+    {
+        var bot = Fixture(new[] { C.Raye, C.Engage, C.Engage, C.Engage, C.Linkage, C.Lemnisgate });
+        fixtureDuel.Turn = 3;
+        fixtureDuel.Player = 1;
+        var own = fixtureDuel.Fields[0];
+        var enemy = fixtureDuel.Fields[1];
+        var zero = own.MonsterZone[5] = Faceup(C.Zero, 5);
+        own.ExtraDeck.Remove(own.ExtraDeck.First(c => c.Id == C.Zero));
+        own.ExtraDeck.Remove(own.ExtraDeck.First(c => c.Id == C.Amatsu));
+        var lem = own.SpellZone[1] = Card(C.Lemnisgate, CardLocation.SpellZone, 1);
+        own.Hand.Clear();
+        foreach (int id in new[] { C.Raye, C.Engage, C.Engage, C.Amatsu, C.Linkage, C.Engage })
+            own.Graveyard.Add(Card(id, CardLocation.Grave, own.Graveyard.Count));
+        var augusta = enemy.MonsterZone[4] = Faceup(23965033, 4, 1);
+        var other = enemy.MonsterZone[2] = new ClientCard(17101624, CardLocation.MonsterZone, 2,
+            (int)CardPosition.FaceUpAttack) { Controller = 1 };
+        typeof(ClientCard).GetProperty("Type", Flags).GetSetMethod(true).Invoke(other,
+            new object[] { (int)(CardType.Monster | CardType.Effect) });
+        var hidden = enemy.SpellZone[1] = new ClientCard(0, CardLocation.SpellZone, 1,
+            (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        fixtureDuel.CurrentChain.Add(augusta);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(augusta, 1, (int)Call(bot, "StringId", augusta.Id, 0)));
+        fixtureDuel.LastChainPlayer = 1;
+        fixtureDuel.LastChainLocation = CardLocation.MonsterZone;
+        int desc = (int)Call(bot, "StringId", C.Zero, 1);
+        bot.OnSelectChain(new[] { zero, lem });
+        bot.SetCard(ExecutorType.Activate, zero, desc);
+        bot.OnPreActivate(zero);
+        bot.SetCard(ExecutorType.Activate, lem, 0);
+        bot.OnPreActivate(lem);
+        bot.SetCard(ExecutorType.Activate, zero, desc);
+        Check((bool)Call(bot, "TryOpponentResponse") && Get<ClientCard>(bot, "plannedSplitTarget") == augusta,
+            "SS-RL-066 reserve Augusta for Zero");
+        fixtureDuel.CurrentChain.Add(zero);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(zero, 0, desc));
+        fixtureDuel.LastChainPlayer = 0;
+        own.MonsterZone[5] = null;
+        zero.Location = CardLocation.Grave;
+        own.Graveyard.Add(zero);
+        Set(bot, "zeroSpent", true);
+        Check((bool)Call(bot, "AlreadyCovered", augusta) && !Reactions(bot, lem, 0).Any(),
+            "SS-RL-066 hold Lemnisgate while Zero covers Augusta");
+        fixtureDuel.NegatedChainIndexList.Add(2);
+        Check(!(bool)Call(bot, "AlreadyCovered", augusta), "SS-RL-066 negation releases the reservation");
+        fixtureDuel.NegatedChainIndexList.Clear();
+        fixtureDuel.SolvingChainIndex = 2;
+        own.MonsterZone[1] = Faceup(C.Raye, 1);
+        own.MonsterZone[2] = Faceup(C.Roze, 2);
+        int destroy = (int)Call(bot, "StringId", C.Zero, 2);
+        Check(bot.OnSelectYesNo(destroy) && bot.OnSelectCard(new[] { other, augusta, hidden }, 1, 1,
+            HintMsg.Destroy, false).Single() == augusta, "SS-RL-066 remove Augusta on split resolution");
+        enemy.MonsterZone[4] = null;
+        augusta.Location = CardLocation.Extra;
+        Check(bot.OnSelectYesNo(destroy) && bot.OnSelectCard(new[] { hidden, other }, 1, 1,
+            HintMsg.Destroy, false).Single() == other, "SS-RL-066 if Augusta left, destroy the remaining monster");
+        enemy.MonsterZone[2] = null;
+        Check(bot.OnSelectYesNo(destroy) && Get<ClientCard>(bot, "plannedSplitTarget") == hidden,
+            "SS-RL-066 unknown back row still available without reading its identity");
+        enemy.SpellZone[1] = null;
+        Check(!bot.OnSelectYesNo(destroy), "SS-RL-066 keep both pilots on an empty opposing field");
+    }
+
+    static void BoardPressureRegression()
+    {
+        var bot = Fixture(new[] { C.Upstart, C.HornetDrones, C.PotOfDesires, C.Raye });
+        fixtureDuel.Turn = 4;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        var enemy = fixtureDuel.Fields[1];
+        // Stress the room's five bodies and three sets with visible substitutes
+        // for monsters missing from the bundled database.
+        for (int i = 0; i < 4; i++)
+            enemy.MonsterZone[i] = Faceup(i == 0 ? 27420823 : 89631139, i, 1);
+        enemy.MonsterZone[5] = PublicTx();
+        for (int i = 1; i <= 3; i++)
+            enemy.SpellZone[i] = new ClientCard(0, CardLocation.SpellZone, i,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        bool owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var budget = Get<object>(bot, "searchBudget");
+            var ranked = (IList)Call(bot, "MainRoutes");
+            long elapsed = Get<System.Diagnostics.Stopwatch>(budget, "Clock").ElapsedMilliseconds;
+            Console.WriteLine("SS-RL-066 pressure elapsedMs=" + elapsed + " candidates=" + ranked.Count);
+            Check(Get<int>(budget, "SearchUntilMs") == 1500 && elapsed < 3000 && ranked.Count > 0 &&
+                Get<long>(budget, "Preparations") > 0 && Get<ExecutorType>(ranked[0], "Type") != ExecutorType.SpellSet,
+                "SS-RL-066 short battle search and a playable fallback against a crowded board");
+            enemy.LifePoints = 1500;
+            Check(!(bool)Call(bot, "UnderBoardPressure"), "SS-RL-066 preserve low LP finishing search");
         }
         finally
         {
@@ -1074,8 +1362,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();SetKnowledgeRegression();DropletWindowRegression();QuietContinuationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064/065 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();SetKnowledgeRegression();DropletWindowRegression();AmatsuRoomRegression();FallenWipeRegression();SplitChainRegression();BoardPressureRegression();QuietContinuationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064/065/066 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
