@@ -568,7 +568,39 @@ The merged binary passed 6 of 11 focused cases. The repaired Debug and Release e
 
 `Deck=Shaddoll2025` selects a 40 Main / 15 Extra / 9 Side list. Its game-one Extra Deck contains El Shaddoll Anoyatyllis. El Shaddoll Grysta and the Link Monster Shaddoll Construct are in the Side Deck. Tohushaddoll Grysta is a different card with a different role in the Lev route. [List](../Decks/AI_Shaddoll2025.ydk) · [Executor](../Game/AI/Decks/Shaddoll2025Executor.cs) · [Focused harness](../Tools/Executors/Shaddoll2025/Shaddoll2025Checks.cs)
 
+The executor checks each planned action against the current engine menu.
+The main opening search uses a beam of up to 64 states, retaining alternatives
+by starter and possible interruption. The limits are 90 modeled actions,
+12,000 candidates and a 450 ms expansion budget. The smaller Lev/Meshachrer
+planner keeps up to 128 states per step and visits up to 6,000 states.
+Neither search guarantees an optimal line. The opening search reuses a
+matching next step only to break a tie after observing the planned summon.
+Changed offers and negations clear dependent choices. Scheiren stops at the
+unknown mill and the executor evaluates the actual send, draw and graveyard
+before choosing the next action.
+
+Lev can start with Apkallone, then discard Squamata to send Grysta. Armageddon
+Knight sends Squamata directly. Both routes can reach Meshachrer. With Knight,
+Meshachrer can find Lev and Lev can send Infernoid Evil for Void. With Lev
+already active, Meshachrer can find Void directly. Void with a Shaddoll
+monster can find Lev and Schism, leaving Meshachrer to find El Fusion.
+These routes need a discard and the relevant targets still available.
+When Wendi is already in hand, Construct can supply a DARK for Schism.
+Ariel drawn in the opener can be set from hand if the Normal Summon remains.
+
+The Combo Sheet regression preserves Wendikuruhu, Ariel and face-down
+Squamata, with face-up Lev and set El Fusion and Schism. On the opponent's
+turn, the Schism fixture makes Winda from available GY materials and leaves
+Squamata set for Wendikuruhu. This retains the Construct-to-Schism and
+opponent-turn Winda priorities in the [Game8 guide](https://game8.jp/yugioh-masterduel/425525).
+The guide's example uses an Artemis Link line and a different list. The fixture
+uses the local Shaddoll2025 deck and its recorded Lev route.
+
 ### Run the checks
+
+From the repository root, use Python 3, Visual Studio MSBuild for .NET Framework
+4.8, and the versioned Standard card database. Use a fresh output path for each
+receipt.
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release
@@ -577,6 +609,309 @@ python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Rel
 ```
 
 The first check verifies SQLite, the card IDs and the compiled registration. The second exercises the executor through synthetic choices and callbacks. Read its `report.json` for individual decisions, failures and the state reached by the Lev fixture. A shuffled match can end before the bot sees the opening that a fixed-hand fixture tests.
+
+The room regressions reconstruct two opponent Main Phase decisions. Schism
+breaks equal scores in favor of Winda when no active lock or urgent persistent
+Spell/Trap needs a different response. It rechecks the offered targets and
+materials, including an Apkallone fallback when Winda is absent. Faimena can
+commit a legal Fusion for defense at the Main Phase 1 end prompt when our
+monster field is empty and a visible attacker has positive ATK. The test uses
+Cartesia and Shaddoll Dragon for Granguignol. The prompt does not guarantee
+that the opponent will enter battle or that the defender will survive.
+
+The focused checks also cover decisions observed in the LV2 and LV3 Arena logs.
+When Knight leaves before its send resolves, try a hand-only Winda while
+keeping the set Grysta. With Deployment instead, Cartesia can fuse into
+Construct even after Maxx "C" if the only body is an unsupported set.
+Going second, a set back row alone no longer defers the Faimena opener.
+On an empty monster field, the last set decision allows 1600 extra damage
+over the visible ATK total for another attacker. With a larger LP margin,
+only a spare duplicate is considered against 2500 or more visible ATK.
+These are heuristics. Scheiren can use a spare monster under visible lethal.
+
+Compare attack and defence on summon and reposition when the visible text
+indicates reflected damage. For repeat attacks costing one Xyz material,
+count one repeat per remaining material. If a target
+would take lethal reflected damage, a legal quick Fusion into Winda may
+spend a protected Flip engine piece to remove the exposure. The estimate
+compares individual attackers and assumes they can keep attacking. It omits
+unknown responses and combined attacks. Equip protection and burn detection
+depend on English card text. When Apkallone resolves on the opposing turn
+and Faimena lacks materials, Wendi can set a DARK Flip for a later offer.
+
+The native `lev-scheiren` case fixes the Lightsworn game-three opening
+(Scheiren, Lev, Void, Cartesia, Purulia) against the passive test opponent.
+Scheiren must leave Mesh for the Lev tribute. The check requires the reference
+board on turn one and Winda via Schism on turn two. This reproduces the
+opening hand only, without replaying the Arena opponent or its decisions.
+Low-deck guards reserve a draw for selected effects such as Beast and Scheiren.
+They cannot prevent a loss from mandatory draws in a prolonged stalemate.
+These are reconstructed prompts. Use a fresh Arena run to measure match results.
+
+The Lev fixture offers both banished Squamata and Tohushaddoll Grysta
+while Wendi supplies a copyable Flip effect in the Graveyard. It also presents
+Schism first on the set menu and checks that El Shaddoll Fusion is set first,
+then Schism. In two no-shuffle native first-turn checks on 2026-12-19, Lev,
+Ash Blossom, Maxx "C", Droll and Effect Veiler reached the recorded board
+with Squamata face-down. Those runs used a passive synthetic opponent.
+
+### Fixed-hand native checks
+
+From the repository root on Windows, use 64-bit Python 3.11 or later and
+a compatible MDPro4 server DLL, script archive and English database. Change
+the two input paths below for your installation. The test uses the compiled
+Debug executor and a harness-only opponent. It starts isolated loopback
+duels with deck validation and shuffling disabled. Choose fresh outputs.
+
+```powershell
+python WindBot/Tools/bot_tool.py build --configuration Debug
+python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Debug --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --output Artifacts/shaddoll-debug
+$native = @(
+    'WindBot/Tools/Executors/Shaddoll2025/shaddoll_native_checks.py',
+    '--data-root', 'D:/Games/MDPro4/Data',
+    '--server', 'D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll',
+    '--bot-exe', 'WindBot/bin/Debug/WindBot.exe',
+    '--opponent-exe', 'Artifacts/shaddoll-debug/Shaddoll2025Checks.exe'
+)
+python -B @native --output Artifacts/shaddoll-native
+python -B @native --matrix --output Artifacts/shaddoll-matrix
+```
+
+The default checks read actual movements, activations and board snapshots
+from the English Debug log. They check the Lev line through turn two and
+Scheiren with a passive opponent or a scripted Izuna, Lupis and Ripper.
+Purulia changes the draw order. The two Scheiren/K9 cases separately check drawing
+Squamata and milling it after drawing Veiler. In the draw case, the test
+continues through the third turn and checks Dragon returning Ripper to
+the Extra Deck after the fallback Winda. The opponent has only the
+specified K9 effects and vanilla filler. The Georgius/Luin and Baronne
+position is a synthetic offer test in the focused harness.
+
+The `ash-void` case reuses the opening Knight, Faimena, Squamata,
+Fuwalos and Void. The scripted opponent uses Ash Blossom on Void.
+Mesh must search Lev before Faimena uses it for Winda. The check
+requires Squamata, Winda and Lev after the turn. It isolates that
+opening and does not replay the full Arena match.
+
+The `dance` case opens Veiler, Shaddoll Fusion, Wendi, Knight and Cartesia.
+Two copies of Void follow so the first is searched and Beast draws the
+second. The opponent Normal Summons Amazoness Spellcaster and chains
+Alluring Dance from hand to Veiler. Schism's optional Fusion prompt
+confirms the activation already in progress. Make Winda before Alluring
+Dance resolves. The opponent must find Fighter but cannot summon it
+while the lock holds. Both Winda and Wendikuruhu must survive turn two.
+This fixture scripts only those opening interactions.
+
+Shaddoll reads English descriptions from the configured card database.
+It separates field actions from hand and Graveyard clauses, checks visible
+costs and recognizes some once-per-turn slots from public activation
+descriptions. An unresolved lower link takes priority over a speculative
+field activation. Debug logs show face-up choices under `NEGATE-OPTIONS`
+with card ID, zone index, score and a marker for pending links.
+
+Apkallone also tracks public Monster Zone activations per opposing copy
+without a knowledge file or effect text. The trace prints `observed=`
+with the effect descriptions seen this turn, or `unseen`. Even a negated
+activation counts as observed. A hand effect that summons its user does
+not count. The copy history resets on a new turn, a face-down reset,
+a control change or leaving the Monster Zone. Matching once-per-turn
+slots can still be shared across copies when the text specifies that limit.
+
+Observation is a ranking signal. It cannot prove a monster has exhausted
+every effect. A new pending link can still take priority. The focused checks
+swap the activating copy on two identical blank-text monsters and verify
+the selected object, including when the server supplies no effect index.
+
+When choosing a Fusion, Shaddoll now evaluates what Apkallone could
+negate on the next chain. The current chain resolves first. Winda has
+priority against incoming summons when its materials are available.
+A persistent negate, removal effect or floodgate can still justify
+Apkallone. After the Fusion, the actual negate uses the host's legal
+targets. The focused checks include a set Schism absent from the
+current offer and a spare copy of an already set Flip monster.
+
+On the prepared Lev board, Schism can answer a public hand effect that
+Special Summons its user before that effect resolves. This includes Main
+Phase effects without the Quick Effect label. If the first summon has left
+the field, another pending summon can reopen the window, including a
+Spell that summons up to a specified number of Tokens. The focused checks
+exercise the chain offer, confirmation, Fusion and material choices on
+both the two-Squamata board and the Grysta variant. The host still
+determines legal offers and whether the summon resolves.
+
+When Squamata is already set and there is a Flip effect to copy, Ariel
+prefers Grysta to a second Squamata. Wendikuruhu selects one copy per
+main-deck Shaddoll name unless the prompt requires additional cards.
+
+Dragon remembers an opponent's confirmed set Spell/Trap across chains.
+It forgets the reveal when that copy leaves, changes controller or is
+shuffled. Debug `DRAGON-OPTIONS` lines show the zone index, score and
+whether the set was revealed. Unknown sets outrank revealed support
+unless the public text indicates a disruption. This is a priority
+estimate and cannot establish what is in the opponent's hand or Extra Deck.
+
+Schism reevaluates public Link arrows at Fusion selection and again
+before sending a monster. The parser recognizes numeric tiers such as
+`2+:` under the English "number of monsters it points to" wording.
+The focused harness changes the occupied zones during a simulated chain.
+It checks the WATER send with one arrow occupied and Shekhinaga with an
+EARTH send and a Shaddoll card in hand after the board fills. These are
+callback tests and do not replay the opponent's scripts.
+
+To check that text drives the decision, the focused harness swaps the
+descriptions on two otherwise identical offers. It also varies the Xyz
+material count without changing the text. It uses isolated descriptions
+for cards missing from the offline database. The turn-four regression
+retains the real seven-card target menu. A separate check offers two
+simultaneous Graveyard triggers against a visible direct-response negate.
+It expects Construct before Beast so the recovery is the lower link.
+If Winda leaves, Schism rechecks the legal materials for a replacement
+on the next eligible opposing Main Phase prompt that turn.
+
+This is a rule-based reader. It does not train on duel logs. Unfamiliar
+wording, localized databases, ambiguous description indices and effects
+with multiple conditions can yield an incomplete assessment. The server
+still supplies the legal offers. Hidden cards are not used to decide
+whether an opponent has the required materials.
+The tests do not estimate a win rate or cover all card scripts.
+
+The `k9-knight` case opens Armageddon Knight, Dracotail Faimena,
+Mulcharmy Purulia, Shaddoll Dragon and Shaddoll Hedgehog. Ripper answers
+Infernoid Evil. After Mesh revives Hedgehog face-up, Lev tributes
+Apkallone for Wendikuruhu. Search Schism and discard Wendi by effect to
+set Ariel. Flip Ariel, turn Hedgehog face-down and recover Grysta
+face-down. The test reads the end-of-turn positions and requires Schism
+into Winda and Wendikuruhu turning Ripper face-down on the following turn.
+This opponent does not chain Ghost Ogre to Schism. The focused suite
+also checks that Lev prefers Construct when a face-up Hedgehog is the
+only Flip and there is no route to set one.
+
+The `lev-hedgehog` check starts with Lev, Fusion Deployment, Hedgehog,
+Cartesia and Schism. The only Hedgehog is in hand. Resolve Construct's
+send before the next idle action. Send Incarnation, reveal Schism for
+Void, take Wendi and El Fusion, and discard Hedgehog to find Ariel.
+Wendi and Construct make Wendikuruhu. Recover El Fusion and set Ariel
+from hand so it can return the banished Squamata face-down. Set El Fusion
+before Schism. The two related cases start with Wendi or Ariel in hand
+alongside Lev and Hedgehog. Hold the first flip for Ariel when the board
+is quiet and the Normal Set remains available. All three checks allow
+extra bodies and require the six-card board, followed by Schism into
+Winda using two graveyard materials while Squamata stays set. These are
+fixed openings against a passive opponent. They do not measure the rate
+against interaction.
+
+The `schism-lock` case starts with Schism, Scheiren, Resh, Hedgehog and Ash.
+The scripted opponent chains Maxx "C" to Scheiren and uses Reinforcement
+of the Army on the next turn. After Ash, the fixed mill is Droll, Void and
+Purulia. The native check requires Schism to banish the on-field Scheiren
+and graveyard Hedgehog for Winda while leaving Wendi set. This covers the
+opening and lock window only. It does not replay the subsequent opposing
+combo or establish a win. Separate focused checks cover the lower chain
+link's pending graveyard target, forced materials, and Wendi's choice
+between removal under pressure and drawing on a quiet board.
+
+The focused suite also reconstructs the Battle Phase chain of Amazoness
+Dramatic Rescue, our El Shaddoll Fusion and Rakshasa Formation. Chain
+Resh to revive a properly summoned Winda in face-up Defense before the
+two opposing summons resolve. Count separate known summon effects on
+the chain. One effect that summons multiple monsters still counts once.
+Keep Resh in hand while a face-up, enabled Triangle Ecstasy can clear the
+back row. Track the use separately per copy and turn. The offline checks
+supply public IDs and types for opponent cards missing from the standard
+database. These prompt checks cover decisions only. Formation may still
+take control of Winda.
+
+The matrix plays 55 hands against a passive opponent, with up to four
+simultaneous servers. It tests each of 24 distinct Main Deck names with
+four hand traps, each name with Lev and three hand traps, and each of seven
+Shaddoll monsters with Void and three hand traps. Read `coverage.csv` for
+individual hands and `report.json` for card IDs, input hashes and events.
+The reference check allows additional bodies, requires Ariel to flip and
+return Squamata, and checks the El Fusion then Schism set order. The
+follow-up checks Schism into Winda from the graveyard while keeping
+Squamata unflipped. The expected positive cases are Lev and Knight in
+the first group and all hands in the other two groups. A missing positive
+case, wrong opening or failed duel returns a nonzero exit code. A missed
+board in an exploratory hand does not prove that no legal line exists.
+These fixed hands measure specific continuations. They do not estimate
+random-hand consistency or match strength.
+
+### Weighted opening census
+
+Use the same Windows, Python 3.11+, Debug build, English card data and
+MDPro4 server as the fixed-hand checks. Run these commands at the repository
+root with a fresh output folder. Allow several hours and multiple GB of free
+space for 64,510 local two-turn fixtures. Keep the machine awake.
+
+```powershell
+python WindBot/Tools/bot_tool.py build --configuration Debug
+$opening = @(
+    'WindBot/Tools/Executors/Shaddoll2025/shaddoll_opening_rate.py',
+    '--data-root', 'D:/Games/MDPro4/Data',
+    '--server', 'D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll',
+    '--workers', '8', '--output', 'Artifacts/opening-all'
+)
+python -B @opening
+```
+
+The runner groups the 40 physical cards by ID, iterates every legal
+five-card multiset and moves the earliest matching copies to the front
+in YDK order. The remaining 35 retain their relative order. For a hand
+with k copies of a card present n times in the deck, its weight includes
+the factor C(n,k). Multiplying those factors over names and summing over
+all hands gives C(40,5) = 658,008. Each hand is played once against a
+passive opponent with the native host's shuffle disabled. The bot goes
+first. The runner retires only its fixture processes after turn two.
+
+The Debug log records actual moves under `[Shaddoll/RESOLVED]`, milestones
+and two `[Shaddoll/BOARD]` snapshots before the following draw. A board
+entry records card ID, zone, position, disabled flag and Schism origin.
+The runner checks for face-up Wendikuruhu, Ariel and Lev, face-down
+Squamata, and set El Fusion and Schism. Additional cards are allowed.
+The `board` rate counts those positions regardless of starter. The separate
+`inOrder` rate also requires the last El Fusion placement before Schism.
+The `followup` rate requires that first board plus Schism making Winda
+with two graveyard materials and keeping Squamata face-down through turn two.
+All three use the same denominator. This measures the current executor for
+one fixed deck order per hand. It does not average over mill outcomes,
+opposing interruptions, or other possible decisions by a player.
+
+Read `Artifacts/opening-all/progress.json` for progress. Its board counts are
+weighted and the prefix of the enumeration is not representative. The final
+`report.json` and `openings.csv` require all hands and the complete weight.
+Per-hand files in `results/` record the five IDs, positions, activation order,
+resolved moves, missing pieces and relative path to the native log. The
+output also contains a frozen copy of the test executable and host inputs.
+Keep it local.
+
+To pause, create a file named `PAUSE` in the output folder and wait for the
+workers to finish their current cases. After the runner exits, remove the
+marker and run `python -B @opening --resume` from the same PowerShell session.
+For a later session define `$opening` again. Resume checks the input hashes
+and hand IDs, skips completed hands and retries unresolved cases. Keep the
+same runner and deck until the census finishes.
+
+### Compare one interruption on identical hands
+
+From the repository root, reuse the Debug census inputs and the Debug
+focused harness compiled above. This separate run leaves the census and
+the production executor unchanged. It requires the same Python and host
+versions as the census.
+
+```powershell
+python -B WindBot/Tools/Executors/Shaddoll2025/shaddoll_ash_checks.py --census Artifacts/opening-all --bot-exe WindBot/bin/Debug/WindBot.exe --opponent-exe Artifacts/shaddoll-debug/Shaddoll2025Checks.exe --output Artifacts/shaddoll-ash
+```
+
+The 14 cases use four fixed hands. Each control holds Ash. The paired tests
+activate it at one specified public link, then check whether the expected
+search or send actually occurred. Meshachrer can search through Ash. With
+Lev and Knight, lead Knight to keep Lev available if Knight or Squamata
+is stopped. In the latter case Apkallone can search and discard Grysta
+directly. With Ariel in hand, leading Lev preserves the Normal Set instead.
+If Void and Wendi remain after Apkallone is stopped, keep a standalone
+Squamata and use the graveyard for Winda. This fallback does not count
+as the full board. These cases do not estimate the frequency of opposing
+interruptions or the match win rate.
 
 ### Routes covered by the review
 

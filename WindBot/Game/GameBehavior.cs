@@ -576,6 +576,7 @@ namespace WindBot.Game
                 ClientCard card = _duel.GetCard(player, (CardLocation)loc, seq);
                 if (card == null) continue;
                 list[i] = card;
+                _ai.OnShuffleSetCard(card);
                 card.SetId(0);
             }
             for (int i = 0; i < count; ++i)
@@ -2242,7 +2243,12 @@ namespace WindBot.Game
                 int loc = packet.ReadByte();
                 int seq = packet.ReadByte();
                 ClientCard card = _duel.GetCard(player, (CardLocation)loc, seq);
-                if (cardId > 0) card.SetId(cardId);
+                if (card == null) continue;
+                if (cardId > 0)
+                {
+                    card.SetId(cardId);
+                    _ai.OnConfirmCard(card, cardId);
+                }
                 if (_debug)
                     Logger.WriteLine("(Confirm " + player.ToString() + "'s " + (CardLocation)loc + " card: " + (card.Name ?? "UnKnowCard") + ")");
             }

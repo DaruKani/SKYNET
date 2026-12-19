@@ -1,0 +1,105 @@
+{
+  "reference": "Combo Sheet Lev plus four non-engine cards. Recover Squamata, keep Lev and set El Fusion and Schism.",
+  "opening": [
+    34950192,
+    14558127,
+    23434538,
+    94145021,
+    97268402
+  ],
+  "hand": 3,
+  "opponent": "OldSchool",
+  "field": [
+    [
+      97518132,
+      4,
+      4
+    ],
+    [
+      8852158,
+      4,
+      4
+    ],
+    [
+      30328508,
+      4,
+      8
+    ],
+    [
+      6417578,
+      8,
+      10
+    ],
+    [
+      34950192,
+      8,
+      5
+    ],
+    [
+      21011044,
+      8,
+      10
+    ]
+  ],
+  "events": [
+    "Go to Standby",
+    "Go to Main1",
+    "Lev Shaddoll Fusion from Hand move to SpellZone",
+    "Lev Shaddoll Fusion activate effect from SpellZone",
+    "El Shaddoll Apkallone from Extra move to Grave",
+    "El Shaddoll Apkallone activate effect from Grave",
+    "Shaddoll Squamata from Deck move to Hand",
+    "Confirm 0's Hand card: Shaddoll Squamata",
+    "Shaddoll Squamata from Hand move to Grave",
+    "Shaddoll Squamata activate effect from Grave",
+    "Tohushaddoll Grysta from Deck move to Grave",
+    "Tohushaddoll Grysta activate effect from Grave",
+    "Tohushaddoll Grysta from Grave move to Removed",
+    "Shaddoll Squamata from Grave move to Removed",
+    "El Shaddoll Apkallone from Grave move to Removed",
+    "El Shaddoll Meshachrer from Extra move to MonsterZone",
+    "El Shaddoll Meshachrer activate effect from MonsterZone",
+    "0 got damage , LifePoint left = 7200",
+    "Void Unleashing from Deck move to Hand",
+    "Confirm 0's Hand card: Void Unleashing",
+    "Lev Shaddoll Fusion activate effect from SpellZone",
+    "El Shaddoll Meshachrer from MonsterZone move to Grave",
+    "El Shaddoll Construct from Extra move to MonsterZone",
+    "El Shaddoll Construct activate effect from MonsterZone",
+    "Shaddoll Hedgehog from Deck move to Grave",
+    "Shaddoll Hedgehog activate effect from Grave",
+    "Reeshaddoll Wendi from Deck move to Hand",
+    "Confirm 0's Hand card: Reeshaddoll Wendi",
+    "Void Unleashing from Hand move to SpellZone",
+    "Void Unleashing activate effect from SpellZone",
+    "Confirm 0's Hand card: Reeshaddoll Wendi",
+    "Shaddoll Schism from Deck move to Hand",
+    "El Shaddoll Fusion from Deck move to Hand",
+    "Confirm 0's Hand card: Shaddoll Schism",
+    "Confirm 0's Hand card: El Shaddoll Fusion",
+    "Ash Blossom & Joyous Spring from Hand move to Grave",
+    "Void Unleashing from SpellZone move to Grave",
+    "El Shaddoll Fusion from Hand move to SpellZone",
+    "El Shaddoll Fusion activate effect from SpellZone",
+    "Reeshaddoll Wendi from Hand move to Grave",
+    "El Shaddoll Construct from MonsterZone move to Grave",
+    "Reeshaddoll Wendikuruhu from Extra move to MonsterZone",
+    "El Shaddoll Fusion from SpellZone move to Grave",
+    "Reeshaddoll Wendi activate effect from Grave",
+    "El Shaddoll Construct activate effect from Grave",
+    "Grave 's El Shaddoll Fusion become target",
+    "El Shaddoll Fusion from Grave move to Hand",
+    "Naelshaddoll Ariel from Deck move to MonsterZone",
+    "Confirm 0's MonsterZone card: Naelshaddoll Ariel",
+    "Reeshaddoll Wendikuruhu activate effect from MonsterZone",
+    "MonsterZone 's Naelshaddoll Ariel become target",
+    "Naelshaddoll Ariel change position to FaceUpDefence",
+    "Naelshaddoll Ariel activate effect from MonsterZone",
+    "Removed 's Shaddoll Squamata become target",
+    "Shaddoll Squamata from Removed move to MonsterZone",
+    "Confirm 0's MonsterZone card: Shaddoll Squamata",
+    "El Shaddoll Fusion from Hand move to SpellZone",
+    "Shaddoll Schism from Hand move to SpellZone",
+    "Go to End"
+  ]
+}

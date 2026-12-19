@@ -33,6 +33,8 @@ internal static class Shaddoll2025Checks
     private const int BlueEyes = 89631139, BlueEyesAlternative = 38517737;
     private const int BlueEyesSpiritDragon = 59822133;
     private const int CyberDragon = 70095154;
+    private const int DramaticRescue = 5059914, RakshasaFormation = 57283005, TriangleEcstasy = 27533198;
+    private const int AmazonessFighter = 44618916, AmazonessSpellcaster = 70612015;
     private const int TradeIn = 38120068;
     private const int DarkMagician = 46986414;
     private const int HopeHarbinger = 63767246, ReturnDragonLords = 6853254;
@@ -112,12 +114,12 @@ internal static class Shaddoll2025Checks
             return card;
         }
 
-        internal void Chain(ClientCard card, bool resolving)
+        internal void Chain(ClientCard card, bool resolving, int effect = 0)
         {
             Duel.CurrentChain.Clear();
             Duel.CurrentChainInfo.Clear();
             Duel.CurrentChain.Add(card);
-            Duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, Desc(card.Id, 0)));
+            Duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, Desc(card.Id, effect)));
             Duel.LastChainPlayer = card.Controller;
             Duel.LastChainLocation = card.Location;
             Duel.SolvingChainIndex = resolving ? 1 : 0;
@@ -215,11 +217,61 @@ internal static class Shaddoll2025Checks
         }
     }
 
+    // Change only this fixture's public description, never the shared database object.
+    private static void WithText(ClientCard card, string text)
+    {
+        if (card.IsMonster()) Set(card, "Type", (int)CardType.Monster | (int)CardType.Effect);
+        var source = card.Data ?? NamedCard.Get(BlueEyes);
+        var copy = (NamedCard)typeof(object).GetMethod("MemberwiseClone", Flags).Invoke(source, null);
+        typeof(NamedCard).GetProperty("Description", Flags).SetValue(copy, text, null);
+        typeof(ClientCard).GetProperty("Data", Flags).SetValue(card, copy, null);
+    }
+
     private static ClientCard Card(int id, CardLocation location, bool faceDown = false)
     {
         int position = (int)(faceDown ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack);
         ClientCard card = new ClientCard(id, location, 0, position) { Controller = 0 };
-        Require(card.Data != null, "Missing database card " + id);
+        // The offline database predates these cards. Supply only the public
+        // clauses needed for the synthetic prompts when text is absent.
+        if (card.Data == null)
+        {
+            CardType type = CardType.Monster | CardType.Effect;
+            string text;
+            switch (id)
+            {
+                case DramaticRescue:
+                    type = CardType.Trap;
+                    text = "Target 1 monster on the field; Special Summon 1 monster from your Deck.";
+                    break;
+                case RakshasaFormation:
+                    type = CardType.Spell | CardType.QuickPlay;
+                    text = "Target 1 monster in your GY; Special Summon it.";
+                    break;
+                case TriangleEcstasy:
+                    type |= CardType.Fusion;
+                    text = "Once per turn (Quick Effect): You can destroy all Spells/Traps your opponent controls.";
+                    break;
+                case AlluringDance:
+                    text = "If this card is in your hand (Quick Effect): You can Special Summon this card. " +
+                        "If this card is Normal or Special Summoned: You can add 1 Spell/Trap from your Deck.";
+                    break;
+                case AmazonessFighter:
+                    text = "If this card is added to your hand: You can Special Summon it. " +
+                        "If this card is Special Summoned: You can Set 1 Spell/Trap. " +
+                        "During damage calculation: You can prevent battle damage. You can only use each effect once per turn.";
+                    break;
+                case AmazonessSpellcaster:
+                    text = "If this card is Normal or Special Summoned: You can add 1 monster. " +
+                        "During your Main Phase: You can Fusion Summon 1 Fusion Monster. " +
+                        "During damage calculation: You can banish this card from your GY; switch ATK. " +
+                        "You can only use each effect once per turn.";
+                    break;
+                default: throw new InvalidOperationException("Missing database card " + id);
+            }
+            Set(card, "Type", (int)type);
+            WithText(card, text);
+            return card;
+        }
         foreach (string name in new[] { "Type", "Level", "Race", "Attribute", "Attack", "Defense" })
         {
             object value = card.Data.GetType().GetProperty(name, Flags).GetValue(card.Data, null);
@@ -283,6 +335,54 @@ internal static class Shaddoll2025Checks
             { "floodgateCoverage", floodgateCoverage },
             { "limit", limit }
         };
+    }
+
+    private static ClientCard BattleResh(Fixture f, bool properWinda, bool secondSummon)
+    {
+        f.Duel.Player = 1;
+        f.Duel.Turn = 2;
+        f.Duel.Phase = DuelPhase.Battle;
+        f.AI.OnNewTurn();
+        ClientCard resh = f.Add(Resh, CardLocation.SpellZone, 0, true);
+        f.Add(Beast, CardLocation.Grave);
+        ClientCard winda = f.Extra(Winda);
+        if (properWinda)
+            f.Move(winda, CardLocation.MonsterZone);
+        f.Move(winda, CardLocation.Grave);
+        ClientCard grysta = f.Add(Grysta, CardLocation.MonsterZone);
+        f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+        f.Chain(f.Add(DramaticRescue, CardLocation.SpellZone, 1), false);
+        f.Duel.CurrentChainInfo[0].Targets.Add(grysta);
+        if (secondSummon)
+        {
+            ClientCard fusion = f.Add(ElFusion, CardLocation.SpellZone);
+            f.Duel.CurrentChain.Add(fusion);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(fusion, 0, 0));
+            ClientCard formation = f.Add(RakshasaFormation, CardLocation.SpellZone, 1);
+            f.Duel.CurrentChain.Add(formation);
+            ChainInfo revival = new ChainInfo(formation, 1, Desc(RakshasaFormation, 0));
+            revival.Targets.Add(f.Add(AmazonessSpellcaster, CardLocation.Removed, 1));
+            f.Duel.CurrentChainInfo.Add(revival);
+            f.Duel.LastChainPlayer = 1;
+        }
+        return resh;
+    }
+
+    private static bool WouldSetResh(Fixture f)
+    {
+        MainPhase menu = new MainPhase { CanEndPhase = true };
+        ClientCard resh = f.Bot.Hand.FirstOrDefault(c => c.IsCode(Resh)) ?? f.Add(Resh, CardLocation.Hand);
+        menu.SpellSetableCards.Add(resh);
+        resh.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = 0;
+        f.Duel.MainPhase = menu;
+        return f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SetSpell;
+    }
+
+    private static void ResolveTriangle(Fixture f, ClientCard triangle)
+    {
+        f.Chain(triangle, true, 2);
+        f.Executor.OnChainSolved(1);
+        f.EndChain();
     }
 
     private static void Run(string name, Action action)
@@ -372,7 +472,7 @@ internal static class Shaddoll2025Checks
 
         Require(f.AI.OnSelectEffectYn(lev, Desc(Lev, 1)),
             "Lev stopped before the Construct continuation");
-        f.Chain(lev, true);
+        f.Chain(lev, true, 1);
         Is(f.Select(HintMsg.Release, mesh), Mesh, "Lev did not tribute Meshachrer");
         f.Move(mesh, CardLocation.Grave);
         ClientCard construct = f.Extra(Construct);
@@ -462,18 +562,53 @@ internal static class Shaddoll2025Checks
 
         Require(f.AI.OnSelectEffectYn(ariel, Desc(Ariel, 0)), "Ariel revival was rejected");
         f.Chain(ariel, true);
-        Is(f.Select(HintMsg.SpSummon, squamata), Squamata,
+        Is(f.Select(HintMsg.SpSummon, squamata, tohushaddoll), Squamata,
             "Ariel did not recover the banished Squamata");
         f.Move(squamata, CardLocation.MonsterZone);
         squamata.Position = (int)f.Executor.OnSelectPosition(Squamata,
             new[] { CardPosition.FaceUpDefence, CardPosition.FaceDownDefence });
         f.EndChain();
 
+        // Reverse the offer order so the scheduler must choose the recorded set.
+        MainPhase menu = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(schism);
+        menu.SpellSetableCards.Add(elFusion);
+        schism.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = 0;
+        elFusion.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = 1;
+        f.Duel.MainPhase = menu;
+        MainPhaseAction first = f.AI.OnSelectIdleCmd(menu);
+        Require(first.Action == MainPhaseAction.MainAction.SetSpell && first.Index == 1,
+            "Expected El Shaddoll Fusion before Schism");
         f.Move(elFusion, CardLocation.SpellZone, true);
+        menu = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(schism);
+        f.Duel.MainPhase = menu;
+        MainPhaseAction second = f.AI.OnSelectIdleCmd(menu);
+        Require(second.Action == MainPhaseAction.MainAction.SetSpell && second.Index == 0,
+            "Expected Schism when it is the only offered set");
         f.Move(schism, CardLocation.SpellZone, true);
 
         LevComboEvidence["levPlusCost"] = Snapshot(f, 3, 2, 1,
             "Control endboard: Wendikuruhu, Ariel and face-down Squamata; Lev remains face-up, while El Shaddoll Fusion and Schism are set. The face-down Flip body makes Wendikuruhu's position-change interaction legal instead of merely displayed on the board.");
+        return f;
+    }
+
+    private static Fixture RemovedKnightOpening()
+    {
+        var f = new Fixture();
+        var knight = f.Add(Armageddon, CardLocation.Hand);
+        var main = new MainPhase { CanEndPhase = true };
+        main.SummonableCards.Add(knight);
+        f.Duel.MainPhase = main;
+        Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon, "Did not summon Knight");
+        f.Move(knight, CardLocation.MonsterZone);
+        f.Chain(knight, false);
+        f.Move(knight, CardLocation.Grave);
+        f.Duel.SolvingChainIndex = 1;
+        f.Move(Card(Squamata, CardLocation.Deck), CardLocation.Grave);
+        f.EndChain();
+        f.Add(Wendi, CardLocation.Grave);
+        f.Add(Grysta, CardLocation.MonsterZone, 0, true);
         return f;
     }
 
@@ -544,6 +679,65 @@ internal static class Shaddoll2025Checks
             ClientCard faceupLev = f.Add(Lev, CardLocation.SpellZone);
             Require(f.AI.OnSelectEffectYn(faceupLev, Desc(Lev, 1)),
                 "The Shaddoll-only lock incorrectly blocked Lev's own second effect");
+        });
+
+        Run("Lev takes Construct over a stranded Wendikuruhu", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Hedgehog, CardLocation.MonsterZone);
+            f.Add(Dragon, CardLocation.Hand);
+            SetPrivate(f.Executor, "_normalSpent", true);
+            f.Chain(f.Add(Lev, CardLocation.SpellZone), true, 1);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Wendikuruhu), f.Extra(Construct)),
+                Construct, "Face-up Hedgehog was mistaken for a usable Flip");
+        });
+
+        Run("Lev can still use an existing face-down Flip", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Hedgehog, CardLocation.MonsterZone, 0, true);
+            SetPrivate(f.Executor, "_normalSpent", true);
+            f.Chain(f.Add(Lev, CardLocation.SpellZone), true, 1);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Construct), f.Extra(Wendikuruhu)),
+                Wendikuruhu, "Lev missed a live Flip interruption");
+        });
+
+        Run("Apkallone discards Wendi to repair the board after a face-up revival", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Hedgehog, CardLocation.MonsterZone);
+            ClientCard purulia = f.Add(Purulia, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            ClientCard schism = f.Add(Schism, CardLocation.Hand);
+            f.Chain(f.Add(Apkallone, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.Discard, purulia, schism, wendi), Wendi,
+                "Apkallone kept Wendi without a face-down Flip");
+        });
+
+        Run("Apkallone keeps Wendi when the face-down Flip is already in place", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Hedgehog, CardLocation.MonsterZone, 0, true);
+            ClientCard purulia = f.Add(Purulia, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            f.Chain(f.Add(Apkallone, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.Discard, wendi, purulia), Purulia,
+                "Spent Wendi when the flip was already available");
+        });
+
+        Run("Apkallone cannot use Wendi twice to set a Flip", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Grave);
+            Require(f.AI.OnSelectEffectYn(wendi, Desc(Wendi, 1)), "Initial Wendi was unavailable");
+            f.Move(wendi, CardLocation.Hand);
+            ClientCard purulia = f.Add(Purulia, CardLocation.Hand);
+            f.Chain(f.Add(Apkallone, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.Discard, wendi, purulia), Purulia,
+                "Valued an already spent Wendi as a second set");
         });
 
         Run("Idle scheduler starts Lev before an independent Void line", () =>
@@ -783,6 +977,96 @@ internal static class Shaddoll2025Checks
                 "Game-one Extra Deck unexpectedly contained the sided Link continuation");
         });
 
+        Run("A missing Mesh search cannot block a legal Lev tribute in the current menu", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard lev = f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Wendi, CardLocation.Hand);
+            ClientCard fusion = f.Add(ElFusion, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(fusion, 0), Offer(lev, 1)), Lev,
+                "A projected Mesh search vetoed the available Construct continuation");
+        });
+
+        Run("A negated Mesh search continues from the held Wendi and Void instead of projecting a search result", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            ClientCard mesh = f.Add(Mesh, CardLocation.MonsterZone);
+            ClientCard voidCard = f.Add(Void, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            f.Add(Droll, CardLocation.Hand);
+            Require(f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Mesh search was not tried");
+            f.Chain(mesh, true, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.EndChain();
+            Is(f.SelectIdle(Offer(voidCard, 0)), Void, "The resolved negate left an artificial wait for the Mesh search");
+            f.Move(voidCard, CardLocation.SpellZone);
+            f.Chain(voidCard, true);
+            Is(f.Select(HintMsg.Confirm, wendi), Wendi, "Recovery lost the Wendi that was already in hand");
+        });
+
+        Run("A negated Lev dump releases recovery with the real hand and retains its Extra Deck lock", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard lev = f.Add(Lev, CardLocation.Hand);
+            ClientCard fusion = f.Add(Fusion, CardLocation.Hand);
+            f.Add(Wendi, CardLocation.Hand);
+            f.Add(Squamata, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(lev, 0), Offer(fusion, 0)), Lev, "The guided route did not open with Lev");
+            f.Move(lev, CardLocation.SpellZone);
+            f.Chain(lev, true);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Move(lev, CardLocation.Grave);
+            f.EndChain();
+            Is(f.SelectIdle(Offer(fusion, 0)), Fusion, "A spent Lev still blocked the Fusion recovery");
+            Require((bool)typeof(Shaddoll2025Executor).GetField("_shaddollExtraDeckLock", Flags).GetValue(f.Executor),
+                "Recovery incorrectly removed Lev's paid Extra Deck lock");
+            Require(f.Bot.HasInExtra(Apkallone), "Recovery assumed the negated dump put Apkallone in the GY");
+        });
+
+        Run("Opening Fusion replans from the current menu and retires its projected trigger picks on negate", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Fusion, CardLocation.Hand);
+            ClientCard quick = f.Add(ElFusion, CardLocation.Hand);
+            f.Add(Wendi, CardLocation.Hand);
+            f.Add(Squamata, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(quick, 0)), ElFusion, "The planner selected a starter absent from the menu");
+            f.Move(quick, CardLocation.SpellZone);
+            f.Chain(quick, true);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Move(quick, CardLocation.Grave);
+            f.EndChain();
+            Require(typeof(Shaddoll2025Executor).GetField("_openingCommit", Flags).GetValue(f.Executor) == null,
+                "The next chain inherited trigger picks from a Fusion that never summoned");
+            Require(f.Bot.HasInHand(Wendi) && f.Bot.HasInHand(Squamata), "Negated Fusion spent its projected materials");
+        });
+
+        Run("A successful opening Fusion keeps its trigger choice attached to the observed material", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard fusion = f.Add(Fusion, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            ClientCard squamata = f.Add(Squamata, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(fusion, 0)), Fusion, "No opening Fusion was committed");
+            f.Move(fusion, CardLocation.SpellZone);
+            f.Chain(fusion, true);
+            ClientCard wendik = f.Extra(Wendikuruhu);
+            Is(f.Select(HintMsg.SpSummon, wendik, f.Extra(Winda)), Wendikuruhu, "The prepared Fusion target changed");
+            f.Move(wendi, CardLocation.Grave);
+            f.Move(squamata, CardLocation.Grave);
+            f.Move(wendik, CardLocation.MonsterZone);
+            f.EndChain();
+            f.Chain(wendi, true, 1);
+            var sources = (HashSet<ClientCard>)typeof(Shaddoll2025Executor)
+                .GetField("_openingTriggerSources", Flags).GetValue(f.Executor);
+            Require(sources.Contains(wendi), "The confirmed material lost its planned trigger options");
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.EndChain();
+            Require(sources.Count == 0, "A negated material trigger left dependent choices armed");
+        });
+
         Run("Interrupted Lev routes recalculate from the legal offers", () =>
         {
             Fixture f = new Fixture();
@@ -947,6 +1231,141 @@ internal static class Shaddoll2025Checks
             Has(selected, Wendi, "Void failed to choose the WIND material");
         });
 
+        Run("Use an offered Lev before Knight to preserve the Normal Set for Ariel", () =>
+        {
+            Fixture f = new Fixture();
+            var knight = f.Add(Armageddon, CardLocation.Hand);
+            var lev = f.Add(Lev, CardLocation.Hand);
+            f.Add(Ariel, CardLocation.Hand);
+            var main = new MainPhase { CanEndPhase = true };
+            main.SummonableCards.Add(knight);
+            main.ActivableCards.Add(lev);
+            main.ActivableDescs.Add(0);
+            lev.ActionActivateIndex[0] = 0;
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                "Knight unnecessarily consumed the Normal Set");
+        });
+
+        Run("When Knight is offered, keep the guaranteed send before milling", () =>
+        {
+            Fixture f = new Fixture();
+            var knight = f.Add(Armageddon, CardLocation.Hand);
+            var scheiren = f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Beast, CardLocation.Hand);
+            var main = new MainPhase { CanEndPhase = true };
+            main.SummonableCards.Add(knight);
+            main.ActivableCards.Add(scheiren);
+            main.ActivableDescs.Add(Desc(Scheiren, 0));
+            scheiren.ActionActivateIndex[Desc(Scheiren, 0)] = 0;
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon,
+                "Scheiren displaced the offered Knight starter");
+        });
+
+        Run("An interrupted Void route keeps Mesh through the open Quick Effect window", () =>
+        {
+            var f = new Fixture();
+            var used = (HashSet<int>)typeof(Shaddoll2025Executor).GetField("_usedEffects", Flags).GetValue(f.Executor);
+            used.UnionWith(new[] { Void, Squamata, Grysta });
+            f.Add(Void, CardLocation.Grave);
+            f.Add(Armageddon, CardLocation.Removed);
+            f.Add(Squamata, CardLocation.Removed);
+            f.Add(Grysta, CardLocation.Removed);
+            var mesh = f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Squamata, CardLocation.Hand);
+            f.Add(42141493, CardLocation.Hand);
+            var quick = f.Add(Faimena, CardLocation.Hand);
+            int pick = f.AI.OnSelectChain(new[] { quick }, new[] { Desc(Faimena, 0) }, new[] { false });
+            Require(pick == -1, "Consumed Mesh before its ignition window");
+            Is(f.SelectIdle(Offer(quick, 0), Offer(mesh, 1)), Mesh, "Skipped the actual Mesh search");
+        });
+
+        Run("A spare Shaddoll stays in hand when its Flip is already set", () =>
+        {
+            foreach (int id in new[] { Squamata, Dragon, Hedgehog })
+            {
+                var f = new Fixture();
+                f.Add(Wendikuruhu, CardLocation.MonsterZone);
+                f.Add(Ariel, CardLocation.MonsterZone);
+                f.Add(Beast, CardLocation.MonsterZone, 0, true);
+                f.Add(id, CardLocation.MonsterZone, 0, true);
+                var main = new MainPhase { CanEndPhase = true };
+                main.MonsterSetableCards.Add(f.Add(id, CardLocation.Hand));
+                f.Duel.MainPhase = main;
+                Require(f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SetMonster,
+                    "Filled the last main zone with a duplicate " + id);
+            }
+        });
+
+        Run("Faimena has no future Apkallone target on a blank board", () =>
+        {
+            var f = new Fixture();
+            f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Squamata, CardLocation.Hand);
+            f.Chain(f.Add(Faimena, CardLocation.Grave), true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda,
+                "Spent a Fusion on an empty negate");
+        });
+
+        Run("Schism locks an incoming field summon before a delayed negate", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            f.Add(Wendi, CardLocation.Grave);
+            f.Add(Hedgehog, CardLocation.Grave);
+            var trap = f.Add(Schism, CardLocation.SpellZone, 0, true);
+            var engine = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            WithText(engine, "Once per turn: You can Special Summon 1 monster from your Deck.");
+            f.Chain(engine, false);
+            Require(f.AI.OnSelectEffectYn(trap, 0), "No lock before the first field summon");
+            f.Duel.CurrentChain.Add(trap);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(trap, 0, 0));
+            f.Duel.SolvingChainIndex = 2;
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda,
+                "A delayed on-summon trigger cannot negate the lower link");
+        });
+
+        Run("El Fusion locks before extension even when the Flip engine is live", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Ariel, CardLocation.MonsterZone, 0, true);
+            f.Add(Squamata, CardLocation.MonsterZone);
+            f.Add(Beast, CardLocation.MonsterZone);
+            f.Add(Grysta, CardLocation.Hand);
+            f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Schism, CardLocation.SpellZone, 0, true);
+            f.Add(18377261, CardLocation.MonsterZone, 1);
+            f.Add(Hedgehog, CardLocation.Grave);
+            f.Add(Wendi, CardLocation.Grave);
+            f.Duel.LastSummonPlayer = 1;
+            f.Executor.OnSpSummoned();
+            var quick = f.Add(Faimena, CardLocation.Hand);
+            var fusion = f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+            // Schism is set but absent from the legal offer after a trap lock.
+            int pick = f.AI.OnSelectChain(new[] { quick, fusion },
+                new[] { Desc(Faimena, 0), 0 }, new[] { false, false });
+            Require(pick == 1, "Failed to use the offered Quick-Play when Schism was unavailable");
+            fusion.Position = (int)CardPosition.FaceUpAttack;
+            f.Chain(fusion, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Mesh), f.Extra(Shekhinaga),
+                f.Extra(19261966), f.Extra(Apkallone), f.Extra(Winda)), Winda,
+                "Valued conditional protection over the live lock");
+        });
+
+        Run("Keep Mesh for the Lev search before using Faimena", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Ash, CardLocation.Hand);
+            var faimena = f.Add(Faimena, CardLocation.Hand);
+            Require(!f.AI.OnSelectEffectYn(faimena, Desc(Faimena, 0)),
+                "Faimena spent Mesh before it could search Lev");
+        });
+
         Run("Armageddon Knight sends Squamata into the adaptive route", () =>
         {
             Fixture f = new Fixture();
@@ -968,11 +1387,12 @@ internal static class Shaddoll2025Checks
             ClientCard discardArmageddon = f.Add(Armageddon, CardLocation.Hand);
             ClientCard mesh = f.Add(Mesh, CardLocation.MonsterZone);
 
-            f.Chain(mesh, true);
+            f.Chain(mesh, true, 1);
             Is(f.Select(HintMsg.AddToHand, Card(Lev, CardLocation.Deck),
                 Card(Schism, CardLocation.Deck), Card(ElFusion, CardLocation.Deck)), Lev,
                 "Meshachrer did not search Lev for the recorded Armageddon route");
             ClientCard lev = f.Add(Lev, CardLocation.Hand);
+            f.Executor.OnMove(lev, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
             f.EndChain();
 
             Require(f.AI.OnSelectEffectYn(lev, Desc(Lev, 0)),
@@ -1029,6 +1449,101 @@ internal static class Shaddoll2025Checks
             Is(f.Select(HintMsg.ToGrave, Card(Grysta, CardLocation.Deck),
                 Card(Hedgehog, CardLocation.Deck), Card(Beast, CardLocation.Deck)),
                 Grysta, "Squamata missed the adaptive fusion extender");
+        });
+
+        Run("Schism locks before the first summon even when a spare WIND offers a Flip engine", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 2;
+            ClientCard scheiren = f.Add(Scheiren, CardLocation.MonsterZone);
+            ClientCard setWendi = f.Add(Wendi, CardLocation.MonsterZone, 0, true);
+            ClientCard hedge = f.Add(Hedgehog, CardLocation.Grave);
+            f.Add(Droll, CardLocation.Grave);
+            f.Add(Ash, CardLocation.Grave);
+            f.Add(Purulia, CardLocation.Grave);
+            f.Add(Void, CardLocation.Grave);
+            f.Add(Resh, CardLocation.SpellZone, 0, true);
+            ClientCard schism = f.Add(Schism, CardLocation.SpellZone);
+            f.Chain(schism, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Wendikuruhu), f.Extra(Winda)),
+                Winda, "Idle Flip setup displaced the pre-summon lock");
+            ClientCard first = f.Select(HintMsg.FusionMaterial, scheiren, setWendi, hedge);
+            Require(first == scheiren || first == hedge, "Schism spent the set Flip");
+            Is(f.Select(HintMsg.FusionMaterial, first == hedge ? scheiren : hedge, setWendi),
+                first == hedge ? Scheiren : Hedgehog, "Schism lost the planned DARK pair");
+        });
+
+        Run("Scheiren leaves the exact target of a lower Wendikuruhu link in the grave", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard wendi = f.Add(Wendi, CardLocation.Grave);
+            ClientCard fusion = f.Add(Wendikuruhu, CardLocation.Grave);
+            ClientCard scheiren = f.Add(Scheiren, CardLocation.Grave);
+            f.Chain(fusion, false, 1);
+            f.Duel.CurrentChainInfo[0].Targets.Add(wendi);
+            foreach (ClientCard link in new[] { wendi, scheiren })
+            {
+                f.Duel.CurrentChain.Add(link);
+                f.Duel.CurrentChainInfo.Add(new ChainInfo(link, 0, Desc(link.Id, 1)));
+            }
+            f.Duel.SolvingChainIndex = 3;
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda)), Winda, "Expected the offered Winda");
+            Is(f.Select(HintMsg.FusionMaterial, fusion, wendi), Wendikuruhu,
+                "Scheiren shuffled away the pending recovery target");
+        });
+
+        Run("Wendi sets removal under board pressure instead of a delayed draw", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 2;
+            f.Add(Winda, CardLocation.MonsterZone);
+            f.Add(Resh, CardLocation.SpellZone, 0, true);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(CyberDragon, CardLocation.MonsterZone, 1);
+            f.Chain(f.Add(Wendi, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.SpSummon, Card(Beast, CardLocation.Deck), Card(Dragon, CardLocation.Deck),
+                Card(Squamata, CardLocation.Deck)), Squamata, "Wendi ignored the opposing attackers");
+        });
+
+        Run("Scheiren can still use a pending recovery target when the pair is forced", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard wendi = f.Add(Wendi, CardLocation.Grave);
+            ClientCard fusion = f.Add(Wendikuruhu, CardLocation.Grave);
+            ClientCard scheiren = f.Add(Scheiren, CardLocation.Grave);
+            f.Chain(fusion, false, 1);
+            f.Duel.CurrentChainInfo[0].Targets.Add(wendi);
+            f.Duel.CurrentChain.Add(scheiren);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(scheiren, 0, Desc(Scheiren, 1)));
+            f.Duel.SolvingChainIndex = 2;
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda)), Winda, "Expected Winda");
+            Is(f.Select(HintMsg.FusionMaterial, wendi), Wendi, "Rejected the only offered material");
+        });
+
+        Run("Wendi prepares a bounce for a live Extra Deck threat", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 2;
+            f.Add(Winda, CardLocation.MonsterZone);
+            f.Add(HopeHarbinger, CardLocation.MonsterZone, 1).IsSpecialSummoned = true;
+            f.Add(CyberDragon, CardLocation.MonsterZone, 1);
+            f.Chain(f.Add(Wendi, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.SpSummon, Card(Beast, CardLocation.Deck), Card(Dragon, CardLocation.Deck),
+                Card(Squamata, CardLocation.Deck)), Dragon, "Missed the Extra Deck bounce");
+        });
+
+        Run("Wendi still sets Beast when there is no live removal target", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Chain(f.Add(Wendi, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.SpSummon, Card(Beast, CardLocation.Deck), Card(Dragon, CardLocation.Deck),
+                Card(Squamata, CardLocation.Deck)), Beast, "Quiet board lost the draw");
         });
 
         Run("Schism chooses Winda for the opponent-turn floodgate", () =>
@@ -1116,20 +1631,101 @@ internal static class Shaddoll2025Checks
                 "Schism declined its legal DARK send after summoning Winda");
         });
 
+        Run("Prepared Schism chains Winda to a first hand summon or token spell", () =>
+        {
+            foreach (string scenario in new[] { "original", "with Grysta", "token spell" })
+            {
+                bool hand = scenario != "token spell";
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                f.Duel.Turn = 2;
+                f.AI.OnNewTurn();
+                var el = f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+                f.Add(Lev, CardLocation.SpellZone);
+                var trap = f.Add(Schism, CardLocation.SpellZone, 0, true);
+                var flip = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+                f.Add(Ariel, CardLocation.MonsterZone);
+                f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+                f.Add(scenario == "original" ? Squamata : Grysta, CardLocation.MonsterZone, 0, true);
+                f.Add(Dragon, CardLocation.Hand);
+                f.Add(Cartesia, CardLocation.Hand);
+                var dark = f.Add(Hedgehog, CardLocation.Grave);
+                var wind = f.Add(Wendi, CardLocation.Grave);
+                var light = f.Add(Construct, CardLocation.Grave);
+                f.Add(Mesh, CardLocation.Grave);
+                var starter = hand ? f.Add(4881365, CardLocation.Hand, 1) :
+                    f.Add(TradeIn, CardLocation.SpellZone, 1);
+                if (!hand)
+                {
+                    WithText(starter, "Special Summon up to 4 Tokens in Defense Position.");
+                    f.Duel.LastSummonPlayer = 1;
+                    f.Executor.OnSpSummoned();
+                }
+                f.Chain(starter, false);
+                int index = f.AI.OnSelectChain(new[] { el, trap, flip },
+                    new[] { 0, 0, Desc(Wendikuruhu, 0) }, new[] { false, false, false });
+                Require(index == 1, "Passed Schism on " + (hand ? "hand summon" : "token spell"));
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                f.Duel.CurrentChain.Add(trap);
+                f.Duel.CurrentChainInfo.Add(new ChainInfo(trap, 0, 0));
+                f.Duel.LastChainPlayer = 0;
+                Require(f.AI.OnSelectEffectYn(trap, 0), "Declined Fusion on confirmation");
+                f.Duel.SolvingChainIndex = 2;
+                Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda), f.Extra(Construct)),
+                    Winda, "Missed Winda before resolution");
+                var group = f.Select(HintMsg.FusionMaterial, 2, 2, dark, wind, light);
+                Require(group.Contains(dark), "Missing DARK material");
+                Require(scenario == "original" || !group.Contains(wind), "Spent the last Grysta copy effect");
+            }
+        });
+
+        Run("Ariel revives a different Flip when Squamata is already set", () =>
+        {
+            var f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            var wind = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Chain(f.Add(ElFusion, CardLocation.SpellZone), true);
+            f.Executor.OnMove(wind, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            f.Add(Hedgehog, CardLocation.Grave);
+            f.Add(Wendi, CardLocation.Grave);
+            f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+            f.Chain(f.Add(Ariel, CardLocation.MonsterZone), true);
+            Is(f.Select(HintMsg.SpSummon, f.Add(Squamata, CardLocation.Removed),
+                f.Add(Grysta, CardLocation.Removed)), Grysta, "Duplicated a prepared Squamata");
+        });
+
+        Run("Wendikuruhu leaves a duplicate once-per-turn Flip set", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var wind = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            var a = f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+            var b = f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+            f.Add(Ariel, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Chain(wind, true);
+            Require(f.Select(HintMsg.PosChange, 1, 2, a, b).Count == 1, "Exposed two copies for one effect");
+            Require(f.Select(HintMsg.PosChange, 2, 2, a, b).Count == 2, "Ignored mandatory minimum");
+        });
+
         Run("Prepared Flip shell establishes Winda before the first Special Summon", () =>
         {
-            Fixture f = new Fixture();
+            Fixture f = ExecuteLevOpening();
+            f.Duel.Turn = 2;
             f.Duel.Player = 1;
-            f.Add(Wendikuruhu, CardLocation.MonsterZone);
-            f.Add(Ariel, CardLocation.MonsterZone);
-            f.Add(Squamata, CardLocation.MonsterZone, 0, true);
-            ClientCard schism = f.Add(Schism, CardLocation.SpellZone, 0, true);
+            f.AI.OnNewTurn();
+            ClientCard schism = f.Bot.GetSpells().Single(c => c.IsCode(Schism));
+            ClientCard flipFuel = f.Bot.GetMonsters().Single(c => c.IsCode(Squamata));
+            ClientCard hedgehog = f.Bot.Graveyard.Single(c => c.IsCode(Hedgehog));
+            ClientCard wendi = f.Bot.Graveyard.Single(c => c.IsCode(Wendi));
             Require(f.AI.OnSelectEffectYn(schism, 0),
                 "Protected Schism waited until Winda could no longer count the first summon");
             f.Chain(schism, true);
             Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone),
                 f.Extra(Construct)), Winda,
                 "Protected pre-summon Schism failed to establish the summon limit");
+            IList<ClientCard> materials = f.Select(HintMsg.FusionMaterial, 2, 2, hedgehog, wendi, flipFuel);
+            Require(!materials.Contains(flipFuel), "Schism consumed the only prepared Wendikuruhu Flip fuel");
         });
 
         Run("Interrupted shell still establishes Winda before the first Special Summon", () =>
@@ -1145,6 +1741,29 @@ internal static class Shaddoll2025Checks
             Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone),
                 f.Extra(Construct)), Winda,
                 "Interrupted shell did not prioritize the pre-summon Winda lock");
+        });
+
+        Run("A spent Lev does not prevent Dragon from answering Ripper behind Winda", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Winda, CardLocation.MonsterZone);
+            var ripper = f.Add(Ripper, CardLocation.MonsterZone, 1);
+            ripper.IsSpecialSummoned = true;
+            var dragon = f.Add(Dragon, CardLocation.Hand);
+            var main = new MainPhase { CanEndPhase = true };
+            main.MonsterSetableCards.Add(dragon);
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetMonster,
+                "An unavailable Lev effect blocked the removal set");
+            f.Move(dragon, CardLocation.MonsterZone, true);
+            f.Duel.Turn = 3;
+            f.AI.OnNewTurn();
+            main = new MainPhase { CanEndPhase = true };
+            main.ReposableCards.Add(dragon);
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Repos,
+                "Dragon never flipped against the larger monster");
         });
 
         Run("Generic reposition preserves Wendikuruhu's final Flip fuel", () =>
@@ -1392,11 +2011,13 @@ internal static class Shaddoll2025Checks
         Run("Wendikuruhu turns the opponent's best face-up monster down", () =>
         {
             Fixture f = new Fixture();
+            f.Duel.Player = 1;
             ClientCard wendik = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Squamata, CardLocation.MonsterZone, 0, true);
             ClientCard own = Card(Wendi, CardLocation.MonsterZone);
             own.Controller = 0;
-            ClientCard enemy = Card(BlueEyes, CardLocation.MonsterZone);
-            enemy.Controller = 1;
+            ClientCard enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            enemy.IsSpecialSummoned = true;
             f.Chain(wendik, true);
             Is(f.Select(HintMsg.PosChange, own, enemy), BlueEyes,
                 "Flip-control failed to select the opposing threat");
@@ -1412,7 +2033,7 @@ internal static class Shaddoll2025Checks
                 .First(c => c.IsCode(Wendikuruhu));
             ClientCard squamata = f.Bot.GetMonsters()
                 .First(c => c.IsCode(Squamata));
-            f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1);
+            f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1).IsSpecialSummoned = true;
             Require(squamata.IsFacedown(),
                 "Recorded board exposed the Flip fuel before the opponent's turn");
             Require(f.AI.OnSelectEffectYn(wendik, Desc(Wendikuruhu, 0)),
@@ -1437,7 +2058,7 @@ internal static class Shaddoll2025Checks
             Require(!f.AI.OnSelectEffectYn(wendik, Desc(Wendikuruhu, 0)),
                 "Wendikuruhu exposed its Flip fuel before the opponent committed a monster");
 
-            f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1);
+            f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1).IsSpecialSummoned = true;
             Require(f.AI.OnSelectEffectYn(wendik, Desc(Wendikuruhu, 0)),
                 "Wendikuruhu missed Alternative White Dragon after preserving the Flip fuel");
         });
@@ -1643,6 +2264,702 @@ internal static class Shaddoll2025Checks
                 "Apkallone failed to preserve opponent-turn interaction");
         });
 
+        Run("Reserve Mesh when Void sends Scheiren during the Lev route", () =>
+        {
+            var f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Wendi, CardLocation.Hand);
+            f.Add(ElFusion, CardLocation.Hand);
+            f.Add(Schism, CardLocation.Hand);
+            var scheiren = f.Add(Scheiren, CardLocation.Grave);
+            Require(!f.AI.OnSelectEffectYn(scheiren, Desc(Scheiren, 1)), "Scheiren locked out the tribute");
+        });
+        Run("Without a live Lev later on Scheiren can recover into Winda", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Add(Mesh, CardLocation.MonsterZone);
+            var scheiren = f.Add(Scheiren, CardLocation.Grave);
+            Require(f.AI.OnSelectEffectYn(scheiren, Desc(Scheiren, 1)), "Suppressed recovery without a live Lev");
+        });
+        Run("Wendikuruhu enters in attack before Uzuhime can attack three times", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Bot.LifePoints = 7200;
+            var enemy = f.Add(57566760, CardLocation.MonsterZone, 1);
+            enemy.Overlays.Add(0);
+            enemy.Overlays.Add(0);
+            var positions = new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack };
+            Require(f.Executor.OnSelectPosition(Wendikuruhu, positions) == CardPosition.FaceUpAttack,
+                "Exposed 2800 DEF on summon");
+            Require(f.Executor.OnSelectPosition(Wendikuruhu, new[] { CardPosition.FaceUpDefence }) ==
+                CardPosition.FaceUpDefence, "Used an unavailable position");
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            enemy.Overlays.Clear();
+            Require(f.Executor.OnSelectPosition(Wendikuruhu, positions) == CardPosition.FaceUpDefence,
+                "Counted detached materials as extra attacks");
+        });
+        Run("Double-Edged Sword doubles the reflection risk on our own body", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 4;
+            var body = f.Add(Granguignol, CardLocation.MonsterZone);
+            Set(body, "Attack", 4500);
+            f.Add(41927278, CardLocation.SpellZone, 1).SetEquipTarget(body);
+            f.Add(57566760, CardLocation.MonsterZone, 1);
+            var main = new MainPhase { CanEndPhase = true };
+            main.ReposableCards.Add(body);
+            f.Duel.MainPhase = main;
+            f.Bot.LifePoints = 8000;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Repos, "Left 9000 damage exposed");
+        });
+        Run("El Fusion escapes repeat reflection even with a live Flip engine", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 3;
+            f.Bot.LifePoints = 7200;
+            var enemy = f.Add(57566760, CardLocation.MonsterZone, 1);
+            enemy.Overlays.Add(0);
+            enemy.Overlays.Add(0);
+            var body = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceUpDefence;
+            var dark = f.Add(Squamata, CardLocation.MonsterZone);
+            dark.Position = (int)CardPosition.FaceUpDefence;
+            var fuel = f.Add(Grysta, CardLocation.MonsterZone, 0, true);
+            var quick = f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+            Require(f.AI.OnSelectEffectYn(quick, Desc(ElFusion, 0)), "Held El Fusion through 8400 damage");
+            f.Chain(quick, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda, "Missed defensive Winda");
+            var group = f.Select(HintMsg.FusionMaterial, 2, 2, fuel, dark, body);
+            Require(group.Contains(body) && group.Contains(dark), "Left the lethal reflector target");
+            Require(f.Executor.OnSelectPosition(Winda, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }) ==
+                CardPosition.FaceUpDefence, "Exposed the higher Winda stat");
+        });
+        Run("Rank V leaves room for one more attacker and keeps the hand traps", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 23;
+            f.Bot.LifePoints = 3000;
+            var attacker = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Set(attacker, "Attack", 2600);
+            var main = new MainPhase { CanEndPhase = true };
+            foreach (int id in new[] { Ash, Cartesia, Cartesia, Veiler, 42141493 })
+            {
+                var card = f.Add(id, CardLocation.Hand);
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = main.MonsterSetableCards.Count;
+                main.MonsterSetableCards.Add(card);
+            }
+            f.Duel.MainPhase = main;
+            var action = f.AI.OnSelectIdleCmd(main);
+            Require(action.Action == MainPhaseAction.MainAction.SetMonster && (action.Index == 1 || action.Index == 2),
+                "Failed to spend a duplicate Cartesia at 400 LP margin");
+        });
+        Run("A spare Veiler can block a large attacker while keeping one response", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 6;
+            f.Bot.LifePoints = 7200;
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var main = new MainPhase { CanEndPhase = true };
+            main.MonsterSetableCards.Add(f.Add(Veiler, CardLocation.Hand));
+            main.MonsterSetableCards.Add(f.Add(Veiler, CardLocation.Hand));
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetMonster, "Kept both Veilers");
+        });
+        Run("Apkallone prepares Faimena before a second opposing summon", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 2;
+            f.Add(Granguignol, CardLocation.MonsterZone);
+            var diviner = f.Add(92919429, CardLocation.MonsterZone, 1);
+            var faimena = f.Add(Faimena, CardLocation.Hand);
+            var spare = f.Add(42141493, CardLocation.Hand);
+            var apk = f.Add(Apkallone, CardLocation.Grave);
+            f.Chain(apk, true, 1);
+            var wendi = Card(Wendi, CardLocation.Deck);
+            Is(f.Select(HintMsg.AddToHand, Card(Schism, CardLocation.Deck), wendi,
+                Card(Squamata, CardLocation.Deck)), Wendi, "Searched a trap during the opposing Main Phase");
+            f.Move(wendi, CardLocation.Hand);
+            Is(f.Select(HintMsg.Discard, spare, faimena, wendi), Wendi, "Discard did not establish material");
+            f.Move(wendi, CardLocation.Grave);
+            f.EndChain();
+            Require(f.AI.OnSelectEffectYn(wendi, Desc(Wendi, 1)), "Refused the Wendi set");
+            f.Chain(wendi, true, 1);
+            var squamata = Card(Squamata, CardLocation.Deck);
+            Is(f.Select(HintMsg.SpSummon, Card(Grysta, CardLocation.Deck), squamata),
+                Squamata, "Did not set a DARK Flip");
+            f.Move(squamata, CardLocation.MonsterZone, true);
+            f.EndChain();
+            f.Enemy.MonsterZone[diviner.Sequence] = null;
+            var sanaki = f.Add(11161666, CardLocation.MonsterZone, 1);
+            sanaki.IsSpecialSummoned = true;
+            f.Chain(sanaki, false);
+            var knight = f.Add(Armageddon, CardLocation.Hand);
+            Require(f.AI.OnSelectEffectYn(faimena, Desc(Faimena, 0)), "Did not use the newly drawn DARK");
+            f.Move(faimena, CardLocation.Grave);
+            f.Chain(faimena, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda)), Winda, "Missed Winda");
+            var group = f.Select(HintMsg.FusionMaterial, 2, 2, knight, squamata);
+            Require(group.Contains(knight) && group.Contains(squamata), "Lost the two legal materials");
+        });
+        Run("Construct respects destruction protection on an equipped reflector", () =>
+        {
+            var f = new Fixture();
+            f.Bot.LifePoints = 1000;
+            var construct = f.Add(Construct, CardLocation.MonsterZone);
+            var reflector = f.Add(6327734, CardLocation.MonsterZone, 1);
+            reflector.IsSpecialSummoned = true;
+            var equip = f.Add(57736667, CardLocation.SpellZone, 1);
+            equip.SetEquipTarget(reflector);
+            Require(!f.Executor.OnPreBattleBetween(construct, reflector), "Construct attacked through Mayowashidori");
+            equip.SetEquipTarget(null);
+            Require(f.Executor.OnPreBattleBetween(construct, reflector), "Construct lost its unprotected removal");
+        });
+        Run("Wendikuruhu leaves lethal reflection without exposing a worse attack", () =>
+        {
+            var f = new Fixture();
+            f.Bot.LifePoints = 2800;
+            f.Duel.Turn = 4;
+            var body = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceUpDefence;
+            var reflector = f.Add(6327734, CardLocation.MonsterZone, 1);
+            f.Add(57736667, CardLocation.SpellZone, 1).SetEquipTarget(reflector);
+            var main = new MainPhase { CanEndPhase = true };
+            main.ReposableCards.Add(body);
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Repos, "Left 2800 DEF exposed");
+            body.Position = (int)CardPosition.FaceUpAttack;
+            Require(f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.Repos, "Switched back to lethal DEF");
+        });
+        Run("Spend a low ATK blocker against lethal battle burn", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 8;
+            f.Bot.LifePoints = 2000;
+            f.Add(5821478, CardLocation.MonsterZone, 1);
+            var main = new MainPhase { CanEndPhase = true };
+            main.MonsterSetableCards.Add(f.Add(42141493, CardLocation.Hand));
+            var droll = f.Add(Droll, CardLocation.Hand);
+            droll.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = 1;
+            main.MonsterSetableCards.Add(droll);
+            f.Duel.MainPhase = main;
+            var action = f.AI.OnSelectIdleCmd(main);
+            Require(action.Action == MainPhaseAction.MainAction.SetMonster && action.Index == 1, "Passed or exposed burn damage");
+        });
+        Run("A hand trap stays in hand until visible damage threatens lethal", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 11;
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var main = new MainPhase { CanEndPhase = true };
+            main.MonsterSetableCards.Add(f.Add(Veiler, CardLocation.Hand));
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SetMonster, "Wasted Veiler early");
+            f.Bot.LifePoints = 4900;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetMonster, "Passed into 6000 damage");
+        });
+        Run("Scheiren uses a non-Shaddoll spare against lethal", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 8;
+            f.Bot.LifePoints = 4600;
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(CyberDragon, CardLocation.MonsterZone, 1);
+            f.Add(42141493, CardLocation.Hand);
+            var scheiren = f.Add(Scheiren, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(scheiren, 0)), Scheiren, "Refused the only special summon");
+        });
+        Run("A removed Knight leaves hand Winda with the set Grysta intact", () =>
+        {
+            var f = RemovedKnightOpening();
+            var set = f.Bot.GetMonsters().Single();
+            var grysta = f.Add(Grysta, CardLocation.Hand);
+            var knight = f.Add(Armageddon, CardLocation.Hand);
+            f.Add(Veiler, CardLocation.Hand);
+            var spell = f.Add(Fusion, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(spell, 0)), Fusion, "Held Fusion with live Winda");
+            f.Chain(spell, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Construct), f.Extra(Winda)), Winda, "Missed hand Winda");
+            var materials = f.Select(HintMsg.FusionMaterial, 2, 2, set, grysta, knight);
+            Require(materials.Contains(grysta) && materials.Contains(knight), "Spent the set Grysta");
+        });
+        Run("After Knight is removed Maxx C permits Deployment on a lone set", () =>
+        {
+            var f = RemovedKnightOpening();
+            SetPrivate(f.Executor, "_specialSummonsThisTurn", 1);
+            ((IList<int>)typeof(DefaultExecutor).GetField("enemyResolvedEffectIdList", Flags).GetValue(f.Executor)).Add(MaxxC);
+            f.Add(Faimena, CardLocation.Hand);
+            var deployment = f.Add(6498706, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(deployment, 0)), deployment.Id, "Stopped on a lone set");
+            var cartesia = f.Add(Cartesia, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(cartesia, Desc(Cartesia, 0)), "Deployment left Cartesia idle");
+            f.Chain(cartesia, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Granguignol), f.Extra(Construct)), Construct, "Lost Construct after Deployment");
+            var set = f.Bot.GetMonsters().First(c => c.IsFacedown());
+            var materials = f.Select(HintMsg.FusionMaterial, 2, 2, set, cartesia, f.Bot.Hand.First(c => c.Id == Faimena));
+            Require(materials.Contains(set) && materials.Contains(cartesia), "Chose the wrong Construct materials");
+        });
+        Run("Reserve the next draw before milling or drawing with Beast", () =>
+        {
+            var f = new Fixture();
+            var beast = f.Add(Beast, CardLocation.Grave);
+            var scheiren = f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Squamata, CardLocation.Hand);
+            while (f.Bot.Deck.Count > 3) f.Bot.Deck.RemoveAt(0);
+            Require(!f.AI.OnSelectEffectYn(scheiren, Desc(Scheiren, 0)), "Milled the remaining deck");
+            while (f.Bot.Deck.Count > 1) f.Bot.Deck.RemoveAt(0);
+            Require(!f.AI.OnSelectEffectYn(beast, Desc(Beast, 1)), "Drew the last card");
+        });
+        Run("Going second use the offered starter before passing into a set back row", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Add(Schism, CardLocation.SpellZone, 1, true);
+            var scheiren = f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Beast, CardLocation.Hand);
+            f.Add(Squamata, CardLocation.Hand);
+            f.Add(Ariel, CardLocation.Hand);
+            var faimena = f.Add(Faimena, CardLocation.Hand);
+            var starter = f.SelectIdle(Offer(scheiren, 0), Offer(faimena, 0));
+            Require(starter == faimena || starter == scheiren, "Passed despite a live starter");
+        });
+        Run("Dragon remembers a confirmed set across chains and forgets shuffled sets", () =>
+        {
+            foreach (bool shuffle in new[] { false, true })
+            {
+                var f = new Fixture();
+                var known = f.Add(ElFusion, CardLocation.SpellZone, 1, true);
+                var other = f.Add(ElFusion, CardLocation.SpellZone, 1, true);
+                other.SetId(0);
+                f.AI.OnConfirmCard(known, ElFusion);
+                f.EndChain();
+                known.SetId(0);
+                if (shuffle) f.AI.OnShuffleSetCard(known);
+                var dragon = f.Add(Dragon, CardLocation.Grave);
+                Require(f.AI.OnSelectEffectYn(dragon, Desc(Dragon, 1)), "Missed opposing sets");
+                f.Chain(dragon, true, 1);
+                var pick = f.Select(HintMsg.Destroy, known, other, f.Add(Lev, CardLocation.SpellZone),
+                    f.Add(Schism, CardLocation.SpellZone, 0, true));
+                Require(ReferenceEquals(pick, shuffle ? known : other), "Wrong use of a public reveal");
+            }
+        });
+        Run("Schism rechecks occupied arrows before choosing a Fusion and sending", () =>
+        {
+            foreach (bool protectedNow in new[] { true, false })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                f.Duel.Turn = 3;
+                f.Add(Squamata, CardLocation.Hand);
+                f.Add(Fusion, CardLocation.Hand);
+                f.Add(Apkallone, CardLocation.MonsterZone);
+                var used = (HashSet<int>)typeof(Shaddoll2025Executor).GetField("_usedEffects", Flags).GetValue(f.Executor);
+                used.Add(Apkallone + 1);
+                foreach (int id in new[] { Winda, Purulia, Grysta, Squamata, Dragon, Hedgehog, Ariel, Wendi })
+                    f.Add(id, CardLocation.Grave);
+                var panther = f.Add(77482666, CardLocation.MonsterZone, 1);
+                var link = f.Add(4063756, CardLocation.MonsterZone, 1);
+                f.Enemy.MonsterZone[1] = null;
+                f.Enemy.MonsterZone[5] = link;
+                link.Sequence = 5;
+                Set(link, "LinkMarker", 7);
+                var schism = f.Add(Schism, CardLocation.SpellZone, 0, true);
+                f.Duel.LastSummonPlayer = 1;
+                f.Executor.OnSpSummoned();
+                Require(f.AI.OnSelectEffectYn(schism, 0), "Declined Schism before the response");
+                if (protectedNow)
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var token = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                        Set(token, "Type", (int)(CardType.Monster | CardType.Token));
+                        Set(token, "Attribute", (int)CardAttribute.Earth);
+                        Set(token, "Attack", 0);
+                        Set(token, "Defense", 0);
+                    }
+                    f.Add(4881365, CardLocation.MonsterZone, 1);
+                    f.Executor.OnSpSummoned();
+                    f.Executor.OnSpSummoned();
+                }
+                f.Chain(schism, true);
+                var anoy = f.Extra(19261966);
+                var fusion = f.Select(HintMsg.SpSummon, f.Extra(Mesh), f.Extra(Shekhinaga),
+                    anoy, f.Extra(Apkallone), f.Extra(Winda));
+                if (protectedNow)
+                {
+                    Is(fusion, Shekhinaga, "Missed a removal plus a payable negate");
+                    Require(ReferenceEquals(f.Select(HintMsg.ToGrave, f.Enemy.MonsterZone[1], panther), panther),
+                        "Sent a token instead of the live monster");
+                }
+                else
+                {
+                    Is(fusion, anoy.Id, "Skipped a live WATER send before the arrows filled");
+                    Require(f.AI.OnSelectYesNo(Desc(Schism, 0)), "Ignored the unprotected WATER Link");
+                    f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                    Require(!f.AI.OnSelectYesNo(Desc(Schism, 0)), "Counted a send after the second arrow filled");
+                }
+            }
+        });
+
+        Run("Dragon interrupts face-up Destiny Board before unknown back row", () =>
+        {
+            var f = new Fixture();
+            var dragon = f.Add(Dragon, CardLocation.Grave);
+            var board = f.Add(94212438, CardLocation.SpellZone, 1);
+            var other = f.Add(Schism, CardLocation.SpellZone, 1, true);
+            Require(f.AI.OnSelectEffectYn(dragon, Desc(Dragon, 1)), "Declined the live win condition");
+            f.Chain(dragon, true, 1);
+            Is(f.Select(HintMsg.Destroy, other, board), board.Id, "Ignored Destiny Board");
+        });
+        Run("Apkallone follows unseen field use with blank text and identical copies", () =>
+        {
+            foreach (bool swap in new[] { false, true })
+            {
+                var f = new Fixture();
+                var left = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var right = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                WithText(left, string.Empty);
+                WithText(right, string.Empty);
+                var used = swap ? right : left;
+                var unseen = swap ? left : right;
+                f.Chain(used, true);
+                f.Duel.NegatedChainIndexList.Add(1);
+                f.Executor.OnChainSolved(1);
+                f.EndChain();
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No candidate with blank text");
+                Require(ReferenceEquals(f.Select(HintMsg.Disable, left, right), unseen),
+                    "Lost the activation when its resolution was negated");
+            }
+        });
+        Run("An unknown activation is remembered at chain end without a solved callback", () =>
+        {
+            var f = new Fixture();
+            var used = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            WithText(used, string.Empty);
+            WithText(other, string.Empty);
+            f.Duel.CurrentChain.Add(used);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(used));
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.EndChain();
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No blank-text target");
+            Require(ReferenceEquals(f.Select(HintMsg.Disable, used, other), other), "Lost the unknown activation");
+        });
+        Run("Field use expires on turn change, reset or leaving mid-chain", () =>
+        {
+            foreach (string reset in new[] { "turn", "flip", "leave" })
+            {
+                var f = new Fixture();
+                var first = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                WithText(first, string.Empty);
+                WithText(other, string.Empty);
+                f.Chain(first, true);
+                if (reset == "leave")
+                {
+                    first.Location = CardLocation.Grave;
+                    f.Executor.OnMove(first, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+                    first.Location = CardLocation.MonsterZone;
+                    f.Executor.OnMove(first, 1, (int)CardLocation.Grave, 1, (int)CardLocation.MonsterZone);
+                }
+                f.Executor.OnChainSolved(1);
+                if (reset == "flip")
+                {
+                    f.Executor.OnPosChange(first, (int)CardPosition.FaceUpAttack, (int)CardPosition.FaceDownDefence);
+                    f.Executor.OnPosChange(first, (int)CardPosition.FaceDownDefence, (int)CardPosition.FaceUpAttack);
+                }
+                f.EndChain();
+                if (reset == "turn")
+                {
+                    f.Duel.Turn++;
+                    f.AI.OnNewTurn();
+                }
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No target after " + reset);
+                Require(ReferenceEquals(f.Select(HintMsg.Disable, first, other), first), "History survived " + reset);
+            }
+        });
+        Run("A hand effect that summons its user leaves field use unseen", () =>
+        {
+            var f = new Fixture();
+            var arrived = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            WithText(arrived, string.Empty);
+            WithText(other, string.Empty);
+            arrived.Location = CardLocation.Hand;
+            f.Chain(arrived, true);
+            arrived.Location = CardLocation.MonsterZone;
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No target");
+            Require(ReferenceEquals(f.Select(HintMsg.Disable, arrived, other), arrived),
+                "Hand activation penalized a new field body");
+        });
+        Run("Only the activated once-per-turn slot on this copy loses priority", () =>
+        {
+            foreach (int slot in new[] { 0, 1 })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var engine = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var removal = f.Add(DarkMagician, CardLocation.MonsterZone, 1);
+                WithText(engine, "Once per turn: You can Fusion Summon 1 Fusion Monster from your Extra Deck. " +
+                    "Once per turn: You can draw 1 card.");
+                WithText(removal, "Once per turn: You can destroy 1 card on the field.");
+                f.Chain(engine, true, slot);
+                f.Executor.OnChainSolved(1);
+                f.EndChain();
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No remaining threat");
+                Require(ReferenceEquals(f.Select(HintMsg.Disable, engine, removal), slot == 0 ? removal : engine),
+                    "Did not distinguish the two activated slots");
+            }
+        });
+        Run("A fresh pending link still wins after an earlier activation on that copy", () =>
+        {
+            var f = new Fixture();
+            var used = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            WithText(used, string.Empty);
+            WithText(other, string.Empty);
+            f.Chain(used, true);
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            f.Chain(used, false, 1);
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Missed a second effect");
+            Require(ReferenceEquals(f.Select(HintMsg.Disable, other, used), used), "Ignored pending link");
+        });
+
+        Run("Swapping only effect text reverses Apkallone targeting on the same two IDs", () =>
+        {
+            foreach (bool swap in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var left = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var right = f.Add(DarkMagician, CardLocation.MonsterZone, 1);
+                var live = swap ? left : right;
+                var spent = swap ? right : left;
+                WithText(live, "During your Main Phase: You can Fusion Summon 1 Fusion Monster from your Extra Deck.");
+                WithText(spent, "If this card is Special Summoned: You can add 1 monster from your Deck to your hand. " +
+                    "If this card is in your hand (Quick Effect): You can discard this card; negate the activation.");
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No field effect recognized");
+                Is(f.Select(HintMsg.Disable, left, right), live.Id, "Ranked a card ID instead of the live effect");
+            }
+        });
+
+        Run("Protect recovery against an offered grave negate with a payable cost", () =>
+        {
+            foreach (int id in new[] { Ripper, DarkMagician })
+            {
+                var f = new Fixture();
+                var negate = f.Add(id, CardLocation.MonsterZone, 1);
+                if (id != Ripper)
+                    WithText(negate, "When an effect in the GY is activated (Quick Effect): You can detach 1 material; negate that effect.");
+                negate.Overlays.Add(0);
+                f.Add(Schism, CardLocation.Grave);
+                var beast = f.Add(Beast, CardLocation.Grave);
+                var construct = f.Add(Construct, CardLocation.Grave);
+                var offered = new[] { beast, construct };
+                int first = f.AI.OnSelectChain(offered, new[] { Desc(Beast, 1), Desc(Construct, 2) }, new[] { true, true });
+                Require(first == 1, "Exposed recovery to the direct response");
+                f.Chain(construct, false, 2);
+                Require(f.AI.OnSelectChain(new[] { beast }, new[] { Desc(Beast, 1) }, new[] { true }) == 0,
+                    "Refused the second grave trigger");
+            }
+        });
+
+        Run("A visible summon limit is rebuilt after removal on the opposing turn", () =>
+        {
+            var f = ExecuteLevOpening();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 4;
+            f.AI.OnNewTurn();
+            var lockBody = f.Add(Winda, CardLocation.MonsterZone);
+            var enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            enemy.IsSpecialSummoned = true;
+            SetPrivate(f.Executor, "_opponentSpecialSummonsThisTurn", 1);
+            f.Move(lockBody, CardLocation.Extra);
+            var schism = f.Bot.GetSpells().Single(c => c.IsCode(Schism));
+            Require(f.AI.OnSelectEffectYn(schism, 0), "Waited for another summon after the lock left");
+            f.Chain(schism, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda,
+                "Did not restore the lost limit");
+        });
+
+        Run("Apkallone targets the returned Spellcaster after Rakshasa revives Alluring Dance", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 4;
+            f.Duel.Player = 1;
+            var first = Card(AmazonessSpellcaster, CardLocation.MonsterZone);
+            first.Controller = 1;
+            f.Chain(first, true, 0);
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            var chief = f.Add(50486289, CardLocation.MonsterZone, 1);
+            var fighter = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            foreach (var monster in new[] { fighter, chief })
+            {
+                f.Chain(monster, true, 1);
+                f.Executor.OnChainSolved(1);
+                f.EndChain();
+            }
+            var spellcaster = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            var dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            dancer.IsSpecialSummoned = true;
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            foreach (int id in new[] { Wendikuruhu, Squamata, Ariel })
+            {
+                var trigger = f.Add(id, CardLocation.Grave);
+                f.Duel.CurrentChain.Add(trigger);
+                f.Duel.CurrentChainInfo.Add(new ChainInfo(trigger, 0, Desc(id, 1)));
+            }
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Declined the available Fusion engine");
+            f.Duel.CurrentChain.Add(apk);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(apk, 0, Desc(Apkallone, 0)));
+            Is(f.Select(HintMsg.Disable, chief, fighter, spellcaster, dancer, apk,
+                f.Add(Lev, CardLocation.SpellZone), f.Add(Schism, CardLocation.SpellZone)),
+                AmazonessSpellcaster, "Lost the unused Fusion to a hand effect or past search");
+        });
+        Run("Apkallone respects the shared Fusion limit until next turn", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var caster = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            f.Chain(caster, true, 1);
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            var second = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            var dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(!f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Tried to negate effects with no remaining field use");
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Fusion was still marked spent next turn");
+            Is(f.Select(HintMsg.Disable, dancer, second), AmazonessSpellcaster, "Did not refresh the Fusion effect");
+        });
+        Run("A spent Fusion leaves Fighter battle protection as the useful field effect", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var caster = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            var fighter = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            foreach (var monster in new[] { caster, fighter })
+            {
+                f.Chain(monster, true, 1);
+                f.Executor.OnChainSolved(1);
+                f.EndChain();
+            }
+            var dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Missed the remaining battle protection");
+            Is(f.Select(HintMsg.Disable, dancer, caster, fighter), AmazonessFighter, "Fighter only spent the trap set");
+        });
+        Run("Apkallone can still stop a pending Alluring Dance search", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var caster = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            var dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            f.Chain(dancer, false, 2);
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Missed the lower link");
+            Is(f.Select(HintMsg.Disable, caster, dancer), AlluringDance, "Ignored a pending search");
+        });
+        Run("Apkallone stops the live set after the search has resolved", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            f.Chain(dancer, true, 2);
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            ClientCard fighter = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            f.Chain(fighter, false, 1);
+            ClientCard apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Declined the active set");
+            Is(f.Select(HintMsg.Disable, dancer, fighter, apk), AmazonessFighter,
+                "Targeted the completed search instead of the pending set");
+        });
+
+        Run("Apkallone follows the activating copy across a higher link", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard idle = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            ClientCard live = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            f.Chain(live, false, 1);
+            ClientCard higher = f.Add(RakshasaFormation, CardLocation.SpellZone, 1);
+            f.Duel.CurrentChain.Add(higher);
+            ChainInfo revival = new ChainInfo(higher, 1, Desc(RakshasaFormation, 0));
+            revival.Targets.Add(f.Add(AmazonessSpellcaster, CardLocation.Grave, 1));
+            f.Duel.CurrentChainInfo.Add(revival);
+            ClientCard apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Missed a lower monster link");
+            Require(ReferenceEquals(f.Select(HintMsg.Disable, idle, live), live),
+                "Confused two copies of one monster");
+        });
+
+        Run("An already negated link does not outrank an available negate", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard fighter = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            ClientCard infinity = f.Add(CyberDragonInfinity, CardLocation.MonsterZone, 1);
+            f.Chain(fighter, false, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            ClientCard apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Declined Infinity");
+            Is(f.Select(HintMsg.Disable, fighter, infinity), CyberDragonInfinity, "Double negation");
+        });
+
+        Run("Confirming the same Schism applies Fusion, a second activation waits", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Add(Wendi, CardLocation.Grave);
+            f.Add(Beast, CardLocation.Grave);
+            ClientCard schism = f.Add(Schism, CardLocation.SpellZone);
+            f.Chain(schism, false);
+            Require(f.AI.OnSelectChain(new[] { schism }, new[] { 0 }, new[] { false }) == -1,
+                "Attempted to chain a second activation");
+            Require(f.AI.OnSelectEffectYn(schism, 0), "Rejected the same trap's Fusion prompt");
+            Require(!f.AI.OnSelectEffectYn(schism, 0), "Spent the once-per-turn Fusion twice");
+        });
+
+        Run("Spent Schism and flip leave El Fusion to lock a pending revival", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard el = f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+            f.Add(Schism, CardLocation.SpellZone);
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Ariel, CardLocation.MonsterZone, 0, true);
+            f.Add(Squamata, CardLocation.MonsterZone);
+            f.Add(Apkallone, CardLocation.MonsterZone);
+            f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            f.Duel.LastSummonPlayer = 1;
+            f.Executor.OnSpSummoned();
+            f.Executor.OnSpSummoned();
+            var used = (HashSet<int>)typeof(Shaddoll2025Executor).GetField("_usedEffects", Flags).GetValue(f.Executor);
+            used.Add(Schism);
+            used.Add(Wendikuruhu);
+            f.Chain(f.Add(DramaticRescue, CardLocation.SpellZone, 1), false);
+            Require(f.AI.OnSelectEffectYn(el, 0), "Waited for an unavailable Schism");
+            f.Chain(el, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Construct), f.Extra(Winda)),
+                Winda, "Missed the follow-up lock with spent bodies");
+        });
+
         Run("Apkallone declines its optional negate without an enemy target", () =>
         {
             Fixture f = new Fixture();
@@ -1656,12 +2973,37 @@ internal static class Shaddoll2025Checks
         {
             Fixture f = new Fixture();
             ClientCard apkallone = f.Add(Apkallone, CardLocation.MonsterZone);
-            ClientCard enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard enemy = f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1);
             Require(f.AI.OnSelectEffectYn(apkallone, Desc(Apkallone, 0)),
                 "Apkallone declined a useful enemy negate");
             f.Chain(apkallone, true);
-            Is(f.Select(HintMsg.Disable, apkallone, enemy), BlueEyes,
+            Is(f.Select(HintMsg.Disable, apkallone, enemy), BlueEyesAlternative,
                 "Apkallone selected a friendly negate target");
+        });
+
+        Run("Apkallone does not spend a negate on a Normal Monster", () =>
+        {
+            var f = new Fixture();
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(!f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Tried to negate flavor text");
+        });
+
+        Run("A visible detach cost changes which interruption is available", () =>
+        {
+            foreach (bool payable in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var counter = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var other = f.Add(DarkMagician, CardLocation.MonsterZone, 1);
+                WithText(counter, "When a monster effect is activated (Quick Effect): You can detach 1 material; negate the activation.");
+                WithText(other, "During your Main Phase: You can Special Summon 1 monster from your hand.");
+                if (payable) counter.Overlays.Add(0);
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No available effect found");
+                Is(f.Select(HintMsg.Disable, counter, other), payable ? counter.Id : other.Id, "Ignored the public material count");
+            }
         });
 
         Run("Apkallone negates recursive engines before a vanilla attacker", () =>
@@ -1706,6 +3048,75 @@ internal static class Shaddoll2025Checks
                 new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
             Require(selected == CardPosition.FaceUpDefence,
                 "A 100 ATK utility monster was exposed in Attack Position");
+        });
+
+        Run("Resh chains before two opposing summons and revives Winda face-up", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard resh = BattleResh(f, true, true);
+            Require(f.AI.OnSelectChain(new[] { resh }, new[] { Desc(Resh, 0) }, new[] { false }) == 0,
+                "Waited until the attack instead of chaining to Formation");
+            // Target selection precedes the server announcing Resh as a chain link.
+            ClientCard winda = f.Bot.Graveyard.Single(c => c.IsCode(Winda));
+            Is(f.Select(HintMsg.SpSummon, f.Bot.Graveyard.First(c => c.IsCode(Beast)),
+                winda), Winda, "Missed Winda as the revival target");
+            f.Duel.CurrentChain.Add(resh);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(resh, 0, Desc(Resh, 0)));
+            f.Duel.SolvingChainIndex = 4;
+            Require(f.Executor.OnSelectPosition(Winda, new[] { CardPosition.FaceDownDefence,
+                CardPosition.FaceUpDefence }) == CardPosition.FaceUpDefence, "Revived Winda face-down");
+        });
+
+        Run("Resh waits on one summon before the second commitment", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard resh = BattleResh(f, true, false);
+            Require(!f.AI.OnSelectEffectYn(resh, Desc(Resh, 0)), "Spent Resh before El Fusion");
+        });
+
+        Run("Resh cannot rebuild the lock with an unsummoned Winda", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard resh = BattleResh(f, false, true);
+            Require(!f.AI.OnSelectEffectYn(resh, Desc(Resh, 0)), "Treated a dumped Fusion as revivable");
+        });
+
+        Run("A live Winda already covers the opposing chain", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard resh = BattleResh(f, true, true);
+            f.Add(Winda, CardLocation.MonsterZone);
+            Require(!f.AI.OnSelectEffectYn(resh, Desc(Resh, 0)), "Duplicated the Winda lock");
+        });
+
+        Run("Keep Resh in hand against a live Triangle even after last turn's wipe", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard triangle = f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1);
+            ResolveTriangle(f, triangle);
+            f.Duel.Turn = 3;
+            f.AI.OnNewTurn();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Winda, CardLocation.MonsterZone);
+            Require(!WouldSetResh(f), "Set Resh into a refreshed backrow wipe");
+        });
+
+        Run("Set Resh after Triangle resolves but respect another live copy", () =>
+        {
+            Fixture f = new Fixture();
+            ResolveTriangle(f, f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1));
+            Require(WouldSetResh(f), "Held Resh after the only wipe was spent");
+            f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1);
+            Require(!WouldSetResh(f), "Treated a second Triangle as spent");
+        });
+
+        Run("Face-down and disabled Triangle do not block setting Resh", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1, true);
+            ClientCard disabled = f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1);
+            Set(disabled, "Disabled", 1);
+            Require(WouldSetResh(f), "Held Resh without a visible live wipe");
         });
 
         Run("Resh revives Winda to rebuild the control plan", () =>
@@ -1782,6 +3193,193 @@ internal static class Shaddoll2025Checks
                 "The executor treated unknown backrow as guaranteed safe lethal");
         });
 
+        Run("Wendi saves the last Grysta for a pending Squamata send", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Grysta, CardLocation.Hand);
+            var squamata = f.Add(Squamata, CardLocation.Grave);
+            var wendi = f.Add(Wendi, CardLocation.Grave);
+            f.Chain(squamata, false, 1);
+            f.Duel.CurrentChain.Add(wendi);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(wendi, 0, Desc(Wendi, 1)));
+            f.Duel.SolvingChainIndex = 2;
+            Is(f.Select(HintMsg.SpSummon, Card(Grysta, CardLocation.Deck), Card(Squamata, CardLocation.Deck)),
+                Squamata, "Wendi consumed the only remaining Fusion trigger");
+        });
+
+        Run("Faimena and Scheiren leave Construct and Schism materials for the Lev finish", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Construct, CardLocation.MonsterZone);
+            f.Add(Mesh, CardLocation.Grave);
+            f.Add(Hedgehog, CardLocation.Grave);
+            f.Add(Void, CardLocation.Hand);
+            f.Add(Wendi, CardLocation.Hand);
+            var faimena = f.Add(Faimena, CardLocation.Hand);
+            Require(!f.AI.OnSelectEffectYn(faimena, Desc(Faimena, 0)), "Faimena fused before Void");
+            f.Add(Schism, CardLocation.Hand);
+            f.Add(ElFusion, CardLocation.Hand);
+            var scheiren = f.Add(Scheiren, CardLocation.Grave);
+            Require(!f.AI.OnSelectEffectYn(scheiren, Desc(Scheiren, 1)), "Scheiren recycled the only DARK");
+        });
+
+        Run("Construct resolves its send before Void when Hedgehog is already in hand", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Mesh, CardLocation.Grave);
+            f.Add(Squamata, CardLocation.Removed);
+            f.Add(Hedgehog, CardLocation.Hand);
+            f.Add(Schism, CardLocation.Hand);
+            f.Add(Void, CardLocation.Hand);
+            var construct = f.Add(Construct, CardLocation.MonsterZone);
+            f.Chain(construct, true);
+            Is(f.Select(HintMsg.ToGrave, Card(Wendi, CardLocation.Deck), Card(Beast, CardLocation.Deck),
+                Card(Resh, CardLocation.Deck)), Resh, "Construct spent the Wendi needed by Void");
+        });
+
+        Run("Wendikuruhu waits for the available Ariel Set before flipping Grysta", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Squamata, CardLocation.Removed);
+            f.Add(Ariel, CardLocation.Hand);
+            f.Add(Beast, CardLocation.MonsterZone);
+            f.Add(Grysta, CardLocation.MonsterZone, 0, true);
+            var wind = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            Require(!f.AI.OnSelectEffectYn(wind, Desc(Wendikuruhu, 0)),
+                "Spent the flip on Grysta before setting Ariel");
+        });
+
+        Run("Construct supplies a DARK when Wendi was already drawn", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Mesh, CardLocation.Grave);
+            f.Add(Wendi, CardLocation.Hand);
+            f.Add(Schism, CardLocation.Hand);
+            f.Add(ElFusion, CardLocation.Hand);
+            var construct = f.Add(Construct, CardLocation.MonsterZone);
+            f.Chain(construct, true);
+            Is(f.Select(HintMsg.ToGrave, Card(Resh, CardLocation.Deck), Card(Beast, CardLocation.Deck)),
+                Beast, "The board had Schism but no DARK for Winda");
+        });
+
+        Run("Void keeps a unique Squamata, Wendi or Ariel for the searched Lev", () =>
+        {
+            foreach (int id in new[] { Squamata, Wendi, Ariel })
+            {
+                Fixture f = new Fixture();
+                var spell = f.Add(Void, CardLocation.SpellZone);
+                var piece = f.Add(id, CardLocation.Hand);
+                var lev = f.Add(Lev, CardLocation.Hand);
+                var trap = f.Add(Schism, CardLocation.Hand);
+                var ash = f.Add(Ash, CardLocation.Hand);
+                f.Chain(spell, true);
+                Is(f.Select(HintMsg.Discard, piece, lev, trap, ash), Ash, "Discard broke Lev with card " + id);
+            }
+        });
+
+        Run("Scheiren replans when a hand response lets Purulia draw Squamata", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard scheiren = f.Add(Scheiren, CardLocation.Hand);
+            ClientCard purulia = f.Add(Purulia, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            f.Add(Dragon, CardLocation.Hand);
+            f.Add(Hedgehog, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(scheiren, 0)), Scheiren, "Expected the offered mill starter");
+            f.Chain(scheiren, false);
+            Require(!f.AI.OnSelectEffectYn(purulia, 0), "Purulia chained to our starter without a response");
+            var unknown = new ClientCard(0, CardLocation.Hand, 0, 0) { Controller = 1 };
+            f.Duel.CurrentChain.Add(unknown);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(unknown, 1, 0));
+            f.Duel.LastChainPlayer = 1;
+            Require(f.AI.OnSelectEffectYn(purulia, 0), "Purulia missed the empty-field hand response");
+            f.Add(Izuna, CardLocation.MonsterZone, 1).IsSpecialSummoned = true;
+            ClientCard drawn = f.Add(Squamata, CardLocation.Hand);
+            f.Duel.SolvingChainIndex = 1;
+            Is(f.Select(HintMsg.ToGrave, wendi, drawn), Squamata, "Scheiren ignored the new starter");
+        });
+
+        Run("Squamata builds control before chasing Lupis with Ariel", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Wendi, CardLocation.Grave);
+            f.Add(Grysta, CardLocation.MonsterZone, 0, true);
+            f.Add(Scheiren, CardLocation.MonsterZone);
+            f.Add(Lupis, CardLocation.Grave, 1);
+            f.Add(Izuna, CardLocation.MonsterZone, 1).IsSpecialSummoned = true;
+            ClientCard squamata = f.Add(Squamata, CardLocation.Grave);
+            f.Chain(squamata, true, 1);
+            Is(f.Select(HintMsg.ToGrave, Card(Ariel, CardLocation.Deck), Card(Grysta, CardLocation.Deck)),
+                Grysta, "Ariel displaced a live GY Fusion");
+            f.EndChain();
+            ClientCard grysta = f.Add(Grysta, CardLocation.Grave);
+            Require(f.AI.OnSelectEffectYn(grysta, Desc(Grysta, 1)), "Grysta did not start the follow-up Fusion");
+            f.Chain(grysta, true, 1);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda), f.Extra(Wendikuruhu)),
+                Wendikuruhu, "Failed to keep a live flip engine");
+        });
+
+        Run("Wendikuruhu saves the only removal flip in a quiet End Phase", () =>
+        {
+            Fixture f = ExecuteLevOpening();
+            f.Duel.Turn = 2;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            f.Add(Winda, CardLocation.MonsterZone);
+            f.Duel.Phase = DuelPhase.End;
+            f.AI.OnNewPhase();
+            ClientCard wendik = f.Bot.GetMonsters().First(c => c.IsCode(Wendikuruhu));
+            Require(!f.AI.OnSelectEffectYn(wendik, Desc(Wendikuruhu, 0)), "Squamata wasted to reset Ariel");
+        });
+
+        Run("Void breaks an equipped Georgius through a confirmed Extra Deck summon", () =>
+        {
+            Fixture f = new Fixture();
+            var geo = f.Add(Georgius, CardLocation.MonsterZone, 1);
+            var luin = f.Add(Luin, CardLocation.SpellZone, 1);
+            luin.SetEquipTarget(geo);
+            var baronne = f.Add(84815190, CardLocation.MonsterZone, 1);
+            baronne.IsSpecialSummoned = true;
+            var spell = f.Add(Void, CardLocation.Hand);
+            var hedgehog = f.Add(Hedgehog, CardLocation.Hand);
+            var grysta = f.Add(Grysta, CardLocation.Hand);
+            var purulia = f.Add(Purulia, CardLocation.Hand);
+            Require(!f.AI.OnSelectEffectYn(spell, 0), "Assumed deck materials based on type alone");
+            f.Executor.OnMove(baronne, 1, (int)CardLocation.Extra, 1, (int)CardLocation.MonsterZone);
+            Is(f.SelectIdle(Offer(spell, 0)), Void, "Void passed under the grave lock");
+            Is(f.Select(HintMsg.Confirm, hedgehog, grysta), Hedgehog, "Wrong reveal");
+            f.Move(spell, CardLocation.SpellZone);
+            f.Chain(spell, true);
+            var pair = f.Select(HintMsg.AddToHand, 2, 2, Card(Lev, CardLocation.Deck),
+                Card(ElFusion, CardLocation.Deck), Card(Fusion, CardLocation.Deck), Card(Schism, CardLocation.Deck));
+            Has(pair, Fusion, "Missing Shaddoll Fusion");
+            Has(pair, Schism, "Missing follow-up Schism");
+            var fusion = f.Add(Fusion, CardLocation.Hand);
+            var trap = f.Add(Schism, CardLocation.Hand);
+            var discard = f.Select(HintMsg.Discard, hedgehog, purulia, grysta, fusion, trap);
+            Require(discard != fusion && discard != trap, "Discarded the answer or follow-up");
+            f.Move(discard, CardLocation.Grave);
+            f.Move(spell, CardLocation.Grave);
+            f.EndChain();
+            Is(f.SelectIdle(Offer(fusion, 0)), Fusion, "Did not use the deck window");
+            f.Move(fusion, CardLocation.SpellZone);
+            f.Chain(fusion, true);
+            var apk = f.Extra(Apkallone);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Construct), apk), Apkallone,
+                "Failed to choose an on-field answer");
+            var materials = f.Select(HintMsg.FusionMaterial, 2, 2, Card(Wendi, CardLocation.Deck),
+                Card(Squamata, CardLocation.Deck), Card(Dragon, CardLocation.Deck));
+            Has(materials, Wendi, "Apkallone requires different attributes");
+            f.Move(apk, CardLocation.MonsterZone);
+            f.EndChain();
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Negation never activated");
+            Is(f.Select(HintMsg.Target, baronne, geo, luin), Georgius, "Left the GY lock in place");
+        });
+
         Run("Scheiren sends a live Shaddoll from hand before milling", () =>
         {
             Fixture f = new Fixture();
@@ -1822,6 +3420,92 @@ internal static class Shaddoll2025Checks
                 "Cartesia consumed live hand interaction instead of the Shaddoll material");
         });
 
+        Run("Faimena defends an empty board at the last Main Phase 1 window", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 3;
+            var quick = f.Add(Faimena, CardLocation.Hand);
+            var dragon = f.Add(Dragon, CardLocation.Hand);
+            var cartesia = f.Add(Cartesia, CardLocation.Hand);
+            f.Add(Schism, CardLocation.Hand);
+            Func<int, int> choose = timing => f.AI.OnSelectChain(new[] { quick },
+                new[] { Desc(Faimena, 0) }, new[] { false }, timing);
+            Require(choose(4) == -1, "Spent Faimena without an attacker");
+            f.Add(26077387, CardLocation.MonsterZone, 1);
+            Require(choose(64) == -1, "Spent the last Fusion on a routine summon prompt");
+            f.Duel.Phase = DuelPhase.Main2;
+            Require(choose(4) == -1, "Treated Main Phase 2 as a pending battle");
+            f.Duel.Phase = DuelPhase.Main1;
+            Require(choose(4) == 0, "Passed into battle with an empty board and a legal defender");
+            f.Move(quick, CardLocation.Grave);
+            f.Chain(quick, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Granguignol)), Granguignol, "Missing defender");
+            var materials = f.Select(HintMsg.FusionMaterial, 2, 2, cartesia, dragon);
+            Has(materials, Dragon, "Lost the DARK material");
+            Has(materials, Cartesia, "Lost Cartesia");
+        });
+
+        Run("A covered field does not need a last-window Faimena defender", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 3;
+            var quick = f.Add(Faimena, CardLocation.Hand);
+            f.Add(Cartesia, CardLocation.Hand);
+            f.Add(Dragon, CardLocation.Hand);
+            f.Add(BlueEyes, CardLocation.MonsterZone);
+            f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            Require(f.AI.OnSelectChain(new[] { quick }, new[] { Desc(Faimena, 0) }, new[] { false }, 4) == -1,
+                "Spent Faimena on a weaker attacker despite an established body");
+        });
+
+        Run("Schism keeps the DARK send and lock regardless of Extra menu order", () =>
+        {
+            foreach (int order in new[] { 0, 1, 2 })
+            {
+                Fixture f = new Fixture();
+                f.Duel.Player = 1;
+                f.Duel.Turn = 3;
+                f.Add(Grysta, CardLocation.MonsterZone, 0, true);
+                f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+                f.Add(Ariel, CardLocation.MonsterZone);
+                f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+                f.Add(Dragon, CardLocation.Hand);
+                f.Add(Cartesia, CardLocation.Hand);
+                f.Add(Faimena, CardLocation.Hand);
+                foreach (int id in new[] { Droll, Void, Mesh, Lev, Wendi, Hedgehog, Fusion })
+                    f.Add(id, CardLocation.Grave);
+                var link = f.Add(75147529, CardLocation.MonsterZone, 1);
+                var trap = f.Add(Schism, CardLocation.SpellZone, 0, true);
+                f.Duel.LastSummonPlayer = 1;
+                f.Executor.OnSpSummoned();
+                Require(f.AI.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }) == 0,
+                    "Refused Schism against the first DARK summon");
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(trap, false);
+                Require(f.AI.OnSelectEffectYn(trap, 0), "Declined the Schism confirmation");
+                f.Chain(trap, true);
+                var menu = new List<ClientCard> { f.Extra(Mesh), f.Extra(Shekhinaga),
+                    f.Extra(19261966), f.Extra(Apkallone) };
+                if (order != 2) menu.Insert(order == 0 ? menu.Count : 0, f.Extra(Winda));
+                Is(f.Select(HintMsg.SpSummon, menu.ToArray()), order == 2 ? Apkallone : Winda,
+                    "Lost the DARK send or ignored the offered lock, order " + order);
+                if (order != 2)
+                {
+                    var available = f.Bot.GetGraveyardMonsters().Concat(f.Bot.GetMonsters()).ToArray();
+                    var first = f.Select(HintMsg.FusionMaterial, available);
+                    var second = f.Select(HintMsg.FusionMaterial, available.Where(c => c != first &&
+                        (first.HasAttribute(CardAttribute.Dark) || c.HasAttribute(CardAttribute.Dark))).ToArray());
+                    Require(first.Location == CardLocation.Grave && second.Location == CardLocation.Grave,
+                        "Spent a monster on the field despite a legal graveyard pair");
+                    Require(first.IsCode(Hedgehog) || second.IsCode(Hedgehog),
+                        "Missing the DARK material for Winda");
+                }
+                Require(ReferenceEquals(f.Select(HintMsg.ToGrave, link), link), "Lost the DARK removal");
+            }
+        });
+
         Run("Faimena preserves its discard for a real opponent-turn summon lock", () =>
         {
             Fixture f = new Fixture();
@@ -1831,10 +3515,11 @@ internal static class Shaddoll2025Checks
             f.Add(Squamata, CardLocation.Hand);
             Require(!f.AI.OnSelectEffectYn(faimena, Desc(Faimena, 0)),
                 "Faimena duplicated an ordinary Fusion effect on our own turn");
-            // Construct is a Fairy and cannot be offered by Faimena.
+            // If already committed, the only opposing monster is a Normal
+            // Monster. The delayed negate has no effect to stop.
             f.Chain(faimena, true);
-            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone)), Apkallone,
-                "Faimena spent its own-turn board on a Winda lock");
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone)), Winda,
+                "Faimena chose an empty negate over the summon limit");
 
             Fixture turnZero = new Fixture();
             turnZero.Duel.Player = 1;
@@ -1966,8 +3651,134 @@ internal static class Shaddoll2025Checks
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
     }
 
+    // Local scripted opponent for the native regression. This client sees its own
+    // offers only and never installs a new production deck registration.
+    private sealed class AshOpponent : Executor
+    {
+        public AshOpponent(GameAI ai, Duel duel, int target) : base(ai, duel)
+        {
+            // Wait for the requested public chain link. The host decides
+            // whether Ash can actually respond to that effect.
+            AddExecutor(ExecutorType.Activate, Ash, () =>
+            {
+                var link = duel.CurrentChainInfo.LastOrDefault();
+                return duel.Turn == 1 && link != null && link.ActivatePlayer == 1 &&
+                    (link.ActivateLocation == CardLocation.Grave || link.ActivateLocation == CardLocation.MonsterZone ||
+                     link.ActivateLocation == CardLocation.SpellZone) && link.IsActivateCode(target);
+            });
+        }
+    }
+
+    private sealed class SchismOpponent : Executor
+    {
+        public SchismOpponent(GameAI ai, Duel duel) : base(ai, duel)
+        {
+            AddExecutor(ExecutorType.Activate, MaxxC, () =>
+            {
+                ChainInfo link = duel.CurrentChainInfo.LastOrDefault();
+                return duel.Turn == 1 && link != null && link.ActivatePlayer == 1 &&
+                    link.ActivateLocation == CardLocation.Hand && link.IsActivateCode(Scheiren);
+            });
+            AddExecutor(ExecutorType.Activate, 32807846); // Reinforcement of the Army
+        }
+    }
+
+    private const int AlluringDance = 17101624;
+
+    private sealed class DanceOpponent : Executor
+    {
+        public DanceOpponent(GameAI ai, Duel duel) : base(ai, duel)
+        {
+            AddExecutor(ExecutorType.Summon, AmazonessSpellcaster);
+            AddExecutor(ExecutorType.Activate, AmazonessSpellcaster, () =>
+                duel.CurrentChain.Count == 0 && Card.Location == CardLocation.MonsterZone);
+            AddExecutor(ExecutorType.Activate, AlluringDance, () =>
+                Card.Location == CardLocation.MonsterZone ||
+                duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(Veiler)));
+            AddExecutor(ExecutorType.Activate, AmazonessFighter);
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            if (min == 1 && max >= 1)
+            {
+                ClientCard pick = cards.FirstOrDefault(c => c.Controller == 0 &&
+                    (c.Location == CardLocation.MonsterZone && c.IsCode(AmazonessSpellcaster) ||
+                     c.Location == CardLocation.Deck && c.IsCode(AmazonessFighter, DramaticRescue)));
+                if (pick != null) return new List<ClientCard> { pick };
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
+    }
+
+    private sealed class K9Opponent : Executor
+    {
+        public K9Opponent(GameAI ai, Duel duel) : base(ai, duel)
+        {
+            AddExecutor(ExecutorType.Activate, Izuna);
+            AddExecutor(ExecutorType.Activate, Lupis);
+            AddExecutor(ExecutorType.Activate, Ripper);
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            if (min == 1 && max >= 1)
+            {
+                ClientCard target = cards.FirstOrDefault(c => c.Controller == 0 &&
+                    (c.Location == CardLocation.Deck && c.IsCode(Lupis) ||
+                     c.Location == CardLocation.Extra && c.IsCode(Ripper)));
+                if (target != null) return new List<ClientCard> { target };
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
+    }
+
+    private const int Izuna = 92248362, Lupis = 91025875, Ripper = 27420823;
+    private const int Georgius = 70522875, Luin = 12496261;
+
+    private static int RunOpponent(string[] args)
+    {
+        Config.Load(args);
+        NamedCardsManager.Init(Config.GetString("DbPath"));
+        DecksManager.Init();
+        typeof(WindBot.Program).GetField("Rand", Flags).SetValue(null, new Random(1));
+        var client = new GameClient(new WindBotInfo
+        {
+            Name = "OpponentQA", Host = "127.0.0.1", Port = Config.GetInt("Port", 0),
+            Hand = 2, Deck = "OldSchool", DeckFile = Config.GetString("DeckFile"), Debug = true, Chat = false
+        });
+        try
+        {
+            client.Start();
+            var behavior = typeof(GameClient).GetField("_behavior", Flags).GetValue(client);
+            var ai = (GameAI)typeof(GameBehavior).GetField("_ai", Flags).GetValue(behavior);
+            var duel = (Duel)typeof(GameBehavior).GetField("_duel", Flags).GetValue(behavior);
+            if (args.Contains("Deck=DanceFixture"))
+                ai.Executor = new DanceOpponent(ai, duel);
+            else if (args.Contains("Deck=SchismFixture"))
+                ai.Executor = new SchismOpponent(ai, duel);
+            else if (args.Contains("Deck=AshFixture"))
+                ai.Executor = new AshOpponent(ai, duel, Config.GetInt("AshTarget", 0));
+            else
+                ai.Executor = new K9Opponent(ai, duel);
+            while (client.Connection.IsConnected)
+            {
+                client.Tick();
+                System.Threading.Thread.Sleep(1);
+            }
+            return 0;
+        }
+        finally
+        {
+            if (client.Connection != null) client.Connection.Close();
+            client.CloseTrace();
+        }
+    }
+
     private static int Main(string[] args)
     {
+        if (args.Contains("Deck=DanceFixture") || args.Contains("Deck=K9Fixture") || args.Contains("Deck=AshFixture") ||
+            args.Contains("Deck=SchismFixture")) return RunOpponent(args);
         if (args.Length != 3) return 2;
         bool passed = false;
         Dictionary<string, object> report = new Dictionary<string, object>();
