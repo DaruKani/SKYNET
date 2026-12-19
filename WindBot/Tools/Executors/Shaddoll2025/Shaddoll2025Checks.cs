@@ -217,24 +217,59 @@ internal static class Shaddoll2025Checks
         }
     }
 
+    // Change only this fixture's public description, never the shared database object.
+    private static void WithText(ClientCard card, string text)
+    {
+        if (card.IsMonster()) Set(card, "Type", (int)CardType.Monster | (int)CardType.Effect);
+        var source = card.Data ?? NamedCard.Get(BlueEyes);
+        var copy = (NamedCard)typeof(object).GetMethod("MemberwiseClone", Flags).Invoke(source, null);
+        typeof(NamedCard).GetProperty("Description", Flags).SetValue(copy, text, null);
+        typeof(ClientCard).GetProperty("Data", Flags).SetValue(card, copy, null);
+    }
+
     private static ClientCard Card(int id, CardLocation location, bool faceDown = false)
     {
         int position = (int)(faceDown ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack);
         ClientCard card = new ClientCard(id, location, 0, position) { Controller = 0 };
-        // The standard offline database predates these MDPro4 opponents.
-        // For these public prompts only, use the observed IDs and card types.
+        // The offline database predates these cards. Supply only the public
+        // clauses needed for the synthetic prompts when text is absent.
         if (card.Data == null)
         {
+            CardType type = CardType.Monster | CardType.Effect;
+            string text;
             switch (id)
             {
-                case DramaticRescue: Set(card, "Type", (int)CardType.Trap); break;
-                case RakshasaFormation: Set(card, "Type", (int)(CardType.Spell | CardType.QuickPlay)); break;
-                case TriangleEcstasy: Set(card, "Type", (int)(CardType.Monster | CardType.Effect | CardType.Fusion)); break;
+                case DramaticRescue:
+                    type = CardType.Trap;
+                    text = "Target 1 monster on the field; Special Summon 1 monster from your Deck.";
+                    break;
+                case RakshasaFormation:
+                    type = CardType.Spell | CardType.QuickPlay;
+                    text = "Target 1 monster in your GY; Special Summon it.";
+                    break;
+                case TriangleEcstasy:
+                    type |= CardType.Fusion;
+                    text = "Once per turn (Quick Effect): You can destroy all Spells/Traps your opponent controls.";
+                    break;
                 case AlluringDance:
+                    text = "If this card is in your hand (Quick Effect): You can Special Summon this card. " +
+                        "If this card is Normal or Special Summoned: You can add 1 Spell/Trap from your Deck.";
+                    break;
                 case AmazonessFighter:
-                case AmazonessSpellcaster: Set(card, "Type", (int)(CardType.Monster | CardType.Effect)); break;
+                    text = "If this card is added to your hand: You can Special Summon it. " +
+                        "If this card is Special Summoned: You can Set 1 Spell/Trap. " +
+                        "During damage calculation: You can prevent battle damage. You can only use each effect once per turn.";
+                    break;
+                case AmazonessSpellcaster:
+                    text = "If this card is Normal or Special Summoned: You can add 1 monster. " +
+                        "During your Main Phase: You can Fusion Summon 1 Fusion Monster. " +
+                        "During damage calculation: You can banish this card from your GY; switch ATK. " +
+                        "You can only use each effect once per turn.";
+                    break;
                 default: throw new InvalidOperationException("Missing database card " + id);
             }
+            Set(card, "Type", (int)type);
+            WithText(card, text);
             return card;
         }
         foreach (string name in new[] { "Type", "Level", "Race", "Attribute", "Attack", "Defense" })
@@ -2334,6 +2369,64 @@ internal static class Shaddoll2025Checks
             f.Chain(dragon, true, 1);
             Is(f.Select(HintMsg.Destroy, other, board), board.Id, "Ignored Destiny Board");
         });
+        Run("Swapping only effect text reverses Apkallone targeting on the same two IDs", () =>
+        {
+            foreach (bool swap in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var left = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var right = f.Add(DarkMagician, CardLocation.MonsterZone, 1);
+                var live = swap ? left : right;
+                var spent = swap ? right : left;
+                WithText(live, "During your Main Phase: You can Fusion Summon 1 Fusion Monster from your Extra Deck.");
+                WithText(spent, "If this card is Special Summoned: You can add 1 monster from your Deck to your hand. " +
+                    "If this card is in your hand (Quick Effect): You can discard this card; negate the activation.");
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No field effect recognized");
+                Is(f.Select(HintMsg.Disable, left, right), live.Id, "Ranked a card ID instead of the live effect");
+            }
+        });
+
+        Run("Protect recovery against an offered grave negate with a payable cost", () =>
+        {
+            foreach (int id in new[] { Ripper, DarkMagician })
+            {
+                var f = new Fixture();
+                var negate = f.Add(id, CardLocation.MonsterZone, 1);
+                if (id != Ripper)
+                    WithText(negate, "When an effect in the GY is activated (Quick Effect): You can detach 1 material; negate that effect.");
+                negate.Overlays.Add(0);
+                f.Add(Schism, CardLocation.Grave);
+                var beast = f.Add(Beast, CardLocation.Grave);
+                var construct = f.Add(Construct, CardLocation.Grave);
+                var offered = new[] { beast, construct };
+                int first = f.AI.OnSelectChain(offered, new[] { Desc(Beast, 1), Desc(Construct, 2) }, new[] { true, true });
+                Require(first == 1, "Exposed recovery to the direct response");
+                f.Chain(construct, false, 2);
+                Require(f.AI.OnSelectChain(new[] { beast }, new[] { Desc(Beast, 1) }, new[] { true }) == 0,
+                    "Refused the second grave trigger");
+            }
+        });
+
+        Run("A visible summon limit is rebuilt after removal on the opposing turn", () =>
+        {
+            var f = ExecuteLevOpening();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 4;
+            f.AI.OnNewTurn();
+            var lockBody = f.Add(Winda, CardLocation.MonsterZone);
+            var enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            enemy.IsSpecialSummoned = true;
+            SetPrivate(f.Executor, "_opponentSpecialSummonsThisTurn", 1);
+            f.Move(lockBody, CardLocation.Extra);
+            var schism = f.Bot.GetSpells().Single(c => c.IsCode(Schism));
+            Require(f.AI.OnSelectEffectYn(schism, 0), "Waited for another summon after the lock left");
+            f.Chain(schism, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda,
+                "Did not restore the lost limit");
+        });
+
         Run("Apkallone targets the returned Spellcaster after Rakshasa revives Alluring Dance", () =>
         {
             var f = new Fixture();
@@ -2510,12 +2603,37 @@ internal static class Shaddoll2025Checks
         {
             Fixture f = new Fixture();
             ClientCard apkallone = f.Add(Apkallone, CardLocation.MonsterZone);
-            ClientCard enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard enemy = f.Add(BlueEyesAlternative, CardLocation.MonsterZone, 1);
             Require(f.AI.OnSelectEffectYn(apkallone, Desc(Apkallone, 0)),
                 "Apkallone declined a useful enemy negate");
             f.Chain(apkallone, true);
-            Is(f.Select(HintMsg.Disable, apkallone, enemy), BlueEyes,
+            Is(f.Select(HintMsg.Disable, apkallone, enemy), BlueEyesAlternative,
                 "Apkallone selected a friendly negate target");
+        });
+
+        Run("Apkallone does not spend a negate on a Normal Monster", () =>
+        {
+            var f = new Fixture();
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(!f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Tried to negate flavor text");
+        });
+
+        Run("A visible detach cost changes which interruption is available", () =>
+        {
+            foreach (bool payable in new[] { false, true })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var counter = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var other = f.Add(DarkMagician, CardLocation.MonsterZone, 1);
+                WithText(counter, "When a monster effect is activated (Quick Effect): You can detach 1 material; negate the activation.");
+                WithText(other, "During your Main Phase: You can Special Summon 1 monster from your hand.");
+                if (payable) counter.Overlays.Add(0);
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No available effect found");
+                Is(f.Select(HintMsg.Disable, counter, other), payable ? counter.Id : other.Id, "Ignored the public material count");
+            }
         });
 
         Run("Apkallone negates recursive engines before a vanilla attacker", () =>
