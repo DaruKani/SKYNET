@@ -693,6 +693,26 @@ For a later session define `$opening` again. Resume checks the input hashes
 and hand IDs, skips completed hands and retries unresolved cases. Keep the
 same runner and deck until the census finishes.
 
+### Compare one interruption on identical hands
+
+From the repository root, reuse the Debug census inputs and the Debug
+focused harness compiled above. This separate run leaves the census and
+the production executor unchanged. It requires the same Python and host
+versions as the census.
+
+```powershell
+python -B WindBot/Tools/Executors/Shaddoll2025/shaddoll_ash_checks.py --census Artifacts/opening-all --opponent-exe Artifacts/shaddoll-debug/Shaddoll2025Checks.exe --output Artifacts/shaddoll-ash
+```
+
+Each of three fixed hands plays against a test opponent holding one Ash.
+It either holds Ash or responds specifically to Apkallone, Squamata or
+Meshachrer. The report distinguishes a response from an effect actually
+stopped by checking whether the requested card movement occurred.
+Meshachrer can search through Ash. The paired Knight case checks recovery
+when Apkallone is stopped. Inspect the remaining board and follow-up even
+when the full board fails. These targeted cases do not estimate the
+frequency of opposing interruptions or the match win rate.
+
 ### Routes covered by the review
 
 | Decision | What to look for in a replay |

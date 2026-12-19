@@ -2306,6 +2306,22 @@ internal static class Shaddoll2025Checks
 
     // Local scripted opponent for the native regression. This client sees its own
     // offers only and never installs a new production deck registration.
+    private sealed class AshOpponent : Executor
+    {
+        public AshOpponent(GameAI ai, Duel duel, int target) : base(ai, duel)
+        {
+            // Wait for the requested public chain link. The host decides
+            // whether Ash can actually respond to that effect.
+            AddExecutor(ExecutorType.Activate, Ash, () =>
+            {
+                var link = duel.CurrentChainInfo.LastOrDefault();
+                return duel.Turn == 1 && link != null && link.ActivatePlayer == 1 &&
+                    (link.ActivateLocation == CardLocation.Grave || link.ActivateLocation == CardLocation.MonsterZone ||
+                     link.ActivateLocation == CardLocation.SpellZone) && link.IsActivateCode(target);
+            });
+        }
+    }
+
     private sealed class K9Opponent : Executor
     {
         public K9Opponent(GameAI ai, Duel duel) : base(ai, duel)
@@ -2348,7 +2364,10 @@ internal static class Shaddoll2025Checks
             var behavior = typeof(GameClient).GetField("_behavior", Flags).GetValue(client);
             var ai = (GameAI)typeof(GameBehavior).GetField("_ai", Flags).GetValue(behavior);
             var duel = (Duel)typeof(GameBehavior).GetField("_duel", Flags).GetValue(behavior);
-            ai.Executor = new K9Opponent(ai, duel);
+            if (args.Contains("Deck=AshFixture"))
+                ai.Executor = new AshOpponent(ai, duel, Config.GetInt("AshTarget", 0));
+            else
+                ai.Executor = new K9Opponent(ai, duel);
             while (client.Connection.IsConnected)
             {
                 client.Tick();
@@ -2365,7 +2384,7 @@ internal static class Shaddoll2025Checks
 
     private static int Main(string[] args)
     {
-        if (args.Contains("Deck=K9Fixture")) return RunOpponent(args);
+        if (args.Contains("Deck=K9Fixture") || args.Contains("Deck=AshFixture")) return RunOpponent(args);
         if (args.Length != 3) return 2;
         bool passed = false;
         Dictionary<string, object> report = new Dictionary<string, object>();
