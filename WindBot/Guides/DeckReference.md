@@ -668,6 +668,19 @@ descriptions. An unresolved lower link takes priority over a speculative
 field activation. Debug logs show face-up choices under `NEGATE-OPTIONS`
 with card ID, zone index, score and a marker for pending links.
 
+Apkallone also tracks public Monster Zone activations per opposing copy
+without a knowledge file or effect text. The trace prints `observed=`
+with the effect descriptions seen this turn, or `unseen`. Even a negated
+activation counts as observed. A hand effect that summons its user does
+not count. The copy history resets on a new turn, a face-down reset,
+a control change or leaving the Monster Zone. Matching once-per-turn
+slots can still be shared across copies when the text specifies that limit.
+
+Observation is a ranking signal. It cannot prove a monster has exhausted
+every effect. A new pending link can still take priority. The focused checks
+swap the activating copy on two identical blank-text monsters and verify
+the selected object, including when the server supplies no effect index.
+
 To check that text drives the decision, the focused harness swaps the
 descriptions on two otherwise identical offers. It also varies the Xyz
 material count without changing the text. It uses isolated descriptions
