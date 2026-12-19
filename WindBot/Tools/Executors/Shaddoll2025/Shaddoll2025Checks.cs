@@ -558,6 +558,25 @@ internal static class Shaddoll2025Checks
         return f;
     }
 
+    private static Fixture RemovedKnightOpening()
+    {
+        var f = new Fixture();
+        var knight = f.Add(Armageddon, CardLocation.Hand);
+        var main = new MainPhase { CanEndPhase = true };
+        main.SummonableCards.Add(knight);
+        f.Duel.MainPhase = main;
+        Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon, "Did not summon Knight");
+        f.Move(knight, CardLocation.MonsterZone);
+        f.Chain(knight, false);
+        f.Move(knight, CardLocation.Grave);
+        f.Duel.SolvingChainIndex = 1;
+        f.Move(Card(Squamata, CardLocation.Deck), CardLocation.Grave);
+        f.EndChain();
+        f.Add(Wendi, CardLocation.Grave);
+        f.Add(Grysta, CardLocation.MonsterZone, 0, true);
+        return f;
+    }
+
     private static void Decisions()
     {
         Run("Lev defaults to Apkallone instead of a fixed irrelevant dump", () =>
@@ -2041,6 +2060,138 @@ internal static class Shaddoll2025Checks
                 "Apkallone failed to preserve opponent-turn interaction");
         });
 
+        Run("Construct respects destruction protection on an equipped reflector", () =>
+        {
+            var f = new Fixture();
+            f.Bot.LifePoints = 1000;
+            var construct = f.Add(Construct, CardLocation.MonsterZone);
+            var reflector = f.Add(6327734, CardLocation.MonsterZone, 1);
+            reflector.IsSpecialSummoned = true;
+            var equip = f.Add(57736667, CardLocation.SpellZone, 1);
+            equip.SetEquipTarget(reflector);
+            Require(!f.Executor.OnPreBattleBetween(construct, reflector), "Construct attacked through Mayowashidori");
+            equip.SetEquipTarget(null);
+            Require(f.Executor.OnPreBattleBetween(construct, reflector), "Construct lost its unprotected removal");
+        });
+        Run("Wendikuruhu leaves lethal reflection without exposing a worse attack", () =>
+        {
+            var f = new Fixture();
+            f.Bot.LifePoints = 2800;
+            f.Duel.Turn = 4;
+            var body = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceUpDefence;
+            var reflector = f.Add(6327734, CardLocation.MonsterZone, 1);
+            f.Add(57736667, CardLocation.SpellZone, 1).SetEquipTarget(reflector);
+            var main = new MainPhase { CanEndPhase = true };
+            main.ReposableCards.Add(body);
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Repos, "Left 2800 DEF exposed");
+            body.Position = (int)CardPosition.FaceUpAttack;
+            Require(f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.Repos, "Switched back to lethal DEF");
+        });
+        Run("Spend a low ATK blocker against lethal battle burn", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 8;
+            f.Bot.LifePoints = 2000;
+            f.Add(5821478, CardLocation.MonsterZone, 1);
+            var main = new MainPhase { CanEndPhase = true };
+            main.MonsterSetableCards.Add(f.Add(42141493, CardLocation.Hand));
+            var droll = f.Add(Droll, CardLocation.Hand);
+            droll.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = 1;
+            main.MonsterSetableCards.Add(droll);
+            f.Duel.MainPhase = main;
+            var action = f.AI.OnSelectIdleCmd(main);
+            Require(action.Action == MainPhaseAction.MainAction.SetMonster && action.Index == 1, "Passed or exposed burn damage");
+        });
+        Run("A hand trap stays in hand until visible damage threatens lethal", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 11;
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var main = new MainPhase { CanEndPhase = true };
+            main.MonsterSetableCards.Add(f.Add(Veiler, CardLocation.Hand));
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SetMonster, "Wasted Veiler early");
+            f.Bot.LifePoints = 4900;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetMonster, "Passed into 6000 damage");
+        });
+        Run("Scheiren uses a non-Shaddoll spare against lethal", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 8;
+            f.Bot.LifePoints = 4600;
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(CyberDragon, CardLocation.MonsterZone, 1);
+            f.Add(42141493, CardLocation.Hand);
+            var scheiren = f.Add(Scheiren, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(scheiren, 0)), Scheiren, "Refused the only special summon");
+        });
+        Run("A removed Knight leaves hand Winda with the set Grysta intact", () =>
+        {
+            var f = RemovedKnightOpening();
+            var set = f.Bot.GetMonsters().Single();
+            var grysta = f.Add(Grysta, CardLocation.Hand);
+            var knight = f.Add(Armageddon, CardLocation.Hand);
+            f.Add(Veiler, CardLocation.Hand);
+            var spell = f.Add(Fusion, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(spell, 0)), Fusion, "Held Fusion with live Winda");
+            f.Chain(spell, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Construct), f.Extra(Winda)), Winda, "Missed hand Winda");
+            var materials = f.Select(HintMsg.FusionMaterial, 2, 2, set, grysta, knight);
+            Require(materials.Contains(grysta) && materials.Contains(knight), "Spent the set Grysta");
+        });
+        Run("After Knight is removed Maxx C permits Deployment on a lone set", () =>
+        {
+            var f = RemovedKnightOpening();
+            SetPrivate(f.Executor, "_specialSummonsThisTurn", 1);
+            ((IList<int>)typeof(DefaultExecutor).GetField("enemyResolvedEffectIdList", Flags).GetValue(f.Executor)).Add(MaxxC);
+            f.Add(Faimena, CardLocation.Hand);
+            var deployment = f.Add(6498706, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(deployment, 0)), deployment.Id, "Stopped on a lone set");
+            var cartesia = f.Add(Cartesia, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(cartesia, Desc(Cartesia, 0)), "Deployment left Cartesia idle");
+            f.Chain(cartesia, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Granguignol), f.Extra(Construct)), Construct, "Lost Construct after Deployment");
+            var set = f.Bot.GetMonsters().First(c => c.IsFacedown());
+            var materials = f.Select(HintMsg.FusionMaterial, 2, 2, set, cartesia, f.Bot.Hand.First(c => c.Id == Faimena));
+            Require(materials.Contains(set) && materials.Contains(cartesia), "Chose the wrong Construct materials");
+        });
+        Run("Reserve the next draw before milling or drawing with Beast", () =>
+        {
+            var f = new Fixture();
+            var beast = f.Add(Beast, CardLocation.Grave);
+            var scheiren = f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Squamata, CardLocation.Hand);
+            while (f.Bot.Deck.Count > 3) f.Bot.Deck.RemoveAt(0);
+            Require(!f.AI.OnSelectEffectYn(scheiren, Desc(Scheiren, 0)), "Milled the remaining deck");
+            while (f.Bot.Deck.Count > 1) f.Bot.Deck.RemoveAt(0);
+            Require(!f.AI.OnSelectEffectYn(beast, Desc(Beast, 1)), "Drew the last card");
+        });
+        Run("Going second use the offered starter before passing into a set back row", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Add(Schism, CardLocation.SpellZone, 1, true);
+            var scheiren = f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Beast, CardLocation.Hand);
+            f.Add(Squamata, CardLocation.Hand);
+            f.Add(Ariel, CardLocation.Hand);
+            var faimena = f.Add(Faimena, CardLocation.Hand);
+            var starter = f.SelectIdle(Offer(scheiren, 0), Offer(faimena, 0));
+            Require(starter == faimena || starter == scheiren, "Passed despite a live starter");
+        });
+        Run("Dragon interrupts face-up Destiny Board before unknown back row", () =>
+        {
+            var f = new Fixture();
+            var dragon = f.Add(Dragon, CardLocation.Grave);
+            var board = f.Add(94212438, CardLocation.SpellZone, 1);
+            var other = f.Add(Schism, CardLocation.SpellZone, 1, true);
+            Require(f.AI.OnSelectEffectYn(dragon, Desc(Dragon, 1)), "Declined the live win condition");
+            f.Chain(dragon, true, 1);
+            Is(f.Select(HintMsg.Destroy, other, board), board.Id, "Ignored Destiny Board");
+        });
         Run("Apkallone stops the live set after the search has resolved", () =>
         {
             Fixture f = new Fixture();
