@@ -64,8 +64,20 @@ route, Toon checks whether an offered deck search can supply the missing
 material before taking Rabbit. It rebuilds the recipe at the next actual
 summon offer. A recipe that spends Cannon must finish with battle damage
 alone. The bot prefers to retain Cannon when another recipe deals enough
-battle damage. A newly summoned
-Blue-Eyes Toon Dragon contributes no attack damage that turn, even with
+battle damage. The battle estimate also pairs non-direct attackers with
+weaker face-up attack-position monsters, using each target once and
+applying the usual battle safety checks. This greedy estimate excludes
+Blue from attacks over blockers, ignores piercing and does not anticipate
+responses. Battle selection checks the board again before targeting.
+
+The 16:04 observed-state fixture checks a second Blue from World, keeping
+Cannon through the fusion, Ultimate attacking directly for 4500 and Dark
+Magician of Destruction attacking Cross-Sheep for 2100. Cannon needs an
+actual Main Phase 2 summon offer and three bodies including itself to
+cover the remaining 1400 LP. The fixture checks that decision. The native
+suite does not reproduce this particular board.
+
+A newly summoned Blue-Eyes Toon Dragon contributes no attack damage that turn, even with
 Ultimate on the field. When a fresh Blue, a spent Rabbit and Cat would
 otherwise have to fuse together, Table can search a second Blue to keep
 Cat. The next idle menu must still offer Ultimate. When a direct attack
@@ -164,7 +176,7 @@ input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 149/149 observed-state checks. All seventeen native games completed
+passed 151/151 observed-state checks. All seventeen native games completed
 without forced cleanup, with twelve wins and five losses for the tested
 seat. In the last-World game, build 378bd8da searched Rabbit, traded it
 in battle and lost. The new build searched Cat and won on turn four.

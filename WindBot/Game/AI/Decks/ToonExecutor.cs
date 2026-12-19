@@ -299,10 +299,49 @@ namespace WindBot.Game.AI.Decks
                     .Take(Math.Max(0, (Bot.LifePoints - 1) / 500)).Sum(c => c.Attack);
         }
 
+        // Only count battle damage through visible attack-position monsters.
+        // Reuse the normal battle safety rules without changing later comparisons.
+        private ClientCard DamageTarget(ClientCard attacker, IEnumerable<ClientCard> defenders)
+        {
+            foreach (ClientCard target in defenders.Where(c => c.IsFaceup() && c.IsAttack() &&
+                c.Attack >= 0 && c.Attack < attacker.Attack).OrderBy(c => c.Attack))
+            {
+                int a = attacker.RealPower, d = target.RealPower;
+                try
+                {
+                    attacker.RealPower = attacker.Attack;
+                    target.RealPower = target.Attack;
+                    if (OnPreBattleBetween(attacker, target) && attacker.RealPower >= attacker.Attack &&
+                        target.RealPower <= target.Attack) return target;
+                }
+                finally
+                {
+                    attacker.RealPower = a;
+                    target.RealPower = d;
+                }
+            }
+            return null;
+        }
+
+        private int BattleDamage(IList<ClientCard> monsters, bool ultimate)
+        {
+            int damage = AttackTotal(monsters, ultimate);
+            var targets = Enemy.GetMonsters().ToList();
+            foreach (ClientCard attacker in monsters.Where(c => ReadyAttack(c) &&
+                !DirectAttackKnown(c, ultimate) && !c.IsCode(CardId.Blue)).OrderByDescending(c => c.Attack))
+            {
+                ClientCard target = DamageTarget(attacker, targets);
+                if (target == null) continue;
+                damage += attacker.Attack - target.Attack;
+                targets.Remove(target);
+            }
+            return damage;
+        }
+
         private bool BattleLethal()
         {
             if (!BattleAvailable()) return false;
-            int damage = DirectDamage();
+            int damage = BattleDamage(Bot.GetMonsters(), Live(CardId.Ultimate));
             if (damage == 0) return false;
             BP.Result plan = CurrentBurnPlan();
             if (plan != null && plan.Lethal) return false;
@@ -370,7 +409,7 @@ namespace WindBot.Game.AI.Decks
                         if (Bot.GetMonstersInMainZone().Count >= 5 &&
                             !m.Any(c => c.Location == CardLocation.MonsterZone)) continue;
                         var remaining = Bot.GetMonsters().Where(c => !m.Contains(c)).ToList();
-                        int damage = 4500 + AttackTotal(remaining, true);
+                        int damage = 4500 + BattleDamage(remaining, true);
                         bool cat = remaining.Any(c => c.IsCode(CardId.Cat) && c.IsFaceup() &&
                             !DefaultCheckWhetherCardIsNegated(c));
                         // A returned Cannon is no longer a live or summonable finisher.
@@ -2730,6 +2769,15 @@ namespace WindBot.Game.AI.Decks
         {
             if (attacker.CanDirectAttack && IsToon(attacker) && attacker.Attack > 0)
                 return AI.Attack(attacker, null);
+            // Re-evaluate after every attack or replay. Avoid spending the
+            // finishing attack on a defense-position monster for zero damage.
+            if (!attacker.CanDirectAttack && defenders.Count > 0 &&
+                BattleDamage(Bot.GetMonsters(), Live(CardId.Ultimate)) +
+                    CannonReach(Bot.GetMonsterCount(), Live(CardId.Cat)) >= Enemy.LifePoints)
+            {
+                ClientCard target = DamageTarget(attacker, defenders);
+                if (target != null) return AI.Attack(attacker, target);
+            }
             return base.OnSelectAttackTarget(attacker, defenders);
         }
 

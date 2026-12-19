@@ -979,6 +979,67 @@ internal static class ToonFtkChecks
 
     private static void BattleRecoveryChecks()
     {
+        Check("160432: World gets Blue, keeps Cannon and lines up 4500 + 2100 + 1500", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Set("_destructionSearchNegated", true);
+            f.Card(C.Magician, CardLocation.Removed);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.World, CardLocation.Grave); f.Card(C.World, CardLocation.Grave);
+            f.Card(C.Box, CardLocation.Hand); f.Card(C.Bifrost, CardLocation.Hand);
+            f.Card(C.Fuwalos, CardLocation.Hand);
+            var cannon = f.Card(C.Cannon, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(cannon);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var mage = f.Card(C.Destruction, CardLocation.MonsterZone, 1);
+            var old = f.Card(C.Blue, CardLocation.Grave);
+            var wall = OpposingCard(f, C.InstantKillDance, CardLocation.MonsterZone);
+            wall.Position = (int)CardPosition.FaceUpDefence;
+            var sheep = OpposingCard(f, 50277355, CardLocation.MonsterZone, 5);
+            if (f.Search(C.World, C.Eyes, C.Cat, C.Blue, C.Table) != C.Blue) return false;
+            var blue = f.Card(C.Blue, CardLocation.Hand);
+            var u = f.Card(C.Ultimate, CardLocation.Extra);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(u);
+            f.Duel.Fields[1].LifePoints = 8101;
+            if (f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon)) return false;
+            f.Duel.Fields[1].LifePoints = 8000;
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SpSummon)
+                return false;
+            var picked = f.Bot.OnSelectFusionMaterial(new[] { cannon, rabbit, blue, old }, 3, 3);
+            if (picked == null || picked.Count != 3 || picked.Contains(cannon)) return false;
+            f.Bot.OnSpSummoned();
+            f.Duel.Fields[0].Hand.Remove(blue);
+            f.Duel.Fields[0].Graveyard.Remove(old);
+            var ultimate = f.Card(C.Ultimate, CardLocation.MonsterZone);
+            if (!(bool)f.Call("BattleLethal")) return false;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            ultimate.Attacked = true;
+            f.Duel.Fields[1].LifePoints = 3500;
+            var defenders = new[] { wall, sheep };
+            if (f.Bot.OnSelectAttackTarget(mage, defenders) == null ||
+                f.AI.OnSelectCard(defenders, 1, 1, HintMsg.AttackTarget, false).Single() != sheep) return false;
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Duel.Fields[1].LifePoints = 1501;
+            if (f.Handler("SummonCannonLethal", cannon, -1, ExecutorType.Summon)) return false;
+            f.Duel.Fields[1].LifePoints = 1400;
+            return f.Handler("SummonCannonLethal", cannon, -1, ExecutorType.Summon);
+        });
+        Check("Battle damage excludes defense, hidden cards and a second hit on one target", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            var mage = f.Card(C.Destruction, CardLocation.MonsterZone);
+            f.Card(C.Destruction, CardLocation.MonsterZone, 1);
+            var sheep = OpposingCard(f, 50277355, CardLocation.MonsterZone, 5);
+            var wall = OpposingCard(f, C.InstantKillDance, CardLocation.MonsterZone);
+            wall.Position = (int)CardPosition.FaceUpDefence;
+            var attackers = f.Duel.Fields[0].GetMonsters();
+            mage.RealPower = 123; sheep.RealPower = 456;
+            if ((int)f.Call("BattleDamage", attackers, true) != 2100 ||
+                mage.RealPower != 123 || sheep.RealPower != 456) return false;
+            sheep.Position = (int)CardPosition.FaceDownDefence;
+            return (int)f.Call("BattleDamage", attackers, true) == 0;
+        });
         Check("140802: World searches Blue before Rabbit and spends Cannon for direct lethal", () =>
         {
             ClientCard cannon, old;
