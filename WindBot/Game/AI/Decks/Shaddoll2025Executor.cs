@@ -444,7 +444,7 @@ namespace WindBot.Game.AI.Decks
         private readonly Dictionary<string,List<ControlStep>> _goapCache = new Dictionary<string,List<ControlStep>>();
         private bool _goapConstructCommitted;
         private bool _goapWendikuruhuCommitted;
-        private readonly Dictionary<ClientCard,int> _goapTurnedEnemy = new Dictionary<ClientCard,int>();
+        private readonly Dictionary<ClientCard,int> _knownOpponentSets = new Dictionary<ClientCard,int>();
 
         private static readonly int[] ControlSearchIds = {
             CardId.ReeshaddollWendi, CardId.ElShaddollFusion, CardId.ShaddollSchism,
@@ -1148,6 +1148,20 @@ namespace WindBot.Game.AI.Decks
                     .First();
         }
 
+        public override void OnConfirmCard(ClientCard card, int id)
+        {
+            base.OnConfirmCard(card, id);
+            if (card != null && card.Controller == 1 && card.Location == CardLocation.SpellZone &&
+                card.IsFacedown() && id > 0)
+                _knownOpponentSets[card] = id;
+        }
+
+        public override void OnShuffleSetCard(ClientCard card)
+        {
+            base.OnShuffleSetCard(card);
+            if (card != null) _knownOpponentSets.Remove(card);
+        }
+
         public override void OnMove(
             ClientCard card,
             int previousControler,
@@ -1155,6 +1169,9 @@ namespace WindBot.Game.AI.Decks
             int currentControler,
             int currentLocation)
         {
+            if (card != null && previousLocation == (int)CardLocation.SpellZone &&
+                (currentLocation != previousLocation || previousControler != currentControler))
+                _knownOpponentSets.Remove(card);
             if (card != null && previousLocation == (int)CardLocation.MonsterZone &&
                 (currentLocation != (int)CardLocation.MonsterZone || previousControler != currentControler))
             {
@@ -1162,7 +1179,7 @@ namespace WindBot.Game.AI.Decks
                     _lostWinda = true;
                 ForgetFieldCopy(card);
                 _enemyExtraOrigin.Remove(card);
-                _goapTurnedEnemy.Remove(card);
+                _knownOpponentSets.Remove(card);
             }
             if (card != null && currentControler == 1 && currentLocation == (int)CardLocation.MonsterZone && previousLocation == (int)CardLocation.Extra)
                 _enemyExtraOrigin.Add(card);
@@ -1314,9 +1331,9 @@ namespace WindBot.Game.AI.Decks
             {
                 ForgetFieldCopy(card);
                 if(card.Controller==1 && card.Id!=0 && (previousPosition & (int)CardPosition.FaceUp)!=0)
-                    _goapTurnedEnemy[card]=card.Id;
+                    _knownOpponentSets[card]=card.Id;
             }
-            else if(card!=null) _goapTurnedEnemy.Remove(card);
+            else if(card!=null) _knownOpponentSets.Remove(card);
         }
 
         private void ForgetFieldCopy(ClientCard card)
@@ -2028,8 +2045,15 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.ElShaddollWinda && liveWinda && Bot.GetMonsters().Any(c=>c.IsCode(id) && EnemyThreatens(c))) return 4500 + Math.Min(1000,removal);
             if (removal > 0 && Duel.Player == 1 && _opponentSpecialSummonsThisTurn == 1)
                 return 6500 + Math.Min(1500, removal);
+            // On a developed board, removing an effect monster and keeping
+            // a payable negate can stop more than a late summon limit.
+            if (id == CardId.ElShaddollShekhinaga && Duel.Player == 1 && _opponentSpecialSummonsThisTurn > 1 &&
+                !EffectUsed(id) && Bot.Hand.Any(IsShaddollCard) && Enemy.GetMonsters().Any(e =>
+                    e.HasType(CardType.Effect) && (e.Attribute & fusion.Attribute) != 0 && SchismRemovalScore(e) > 0))
+                return 5500 + Math.Min(1500, removal);
             if (removal >= 750) return 5500 + Math.Min(1500, removal);
-            if (id == CardId.ElShaddollApkallone && BestPersistentOpponentThreatScore() >= 750 &&
+            if (id == CardId.ElShaddollApkallone && Enemy.GetMonsters().Concat(Enemy.GetSpells())
+                .Any(c => IsPersistentOpponentThreat(c) && ApkalloneNegateScore(c) >= 750) &&
                 !EffectUsed(CardId.ElShaddollApkallone + 1)) return 4800;
             if (id == CardId.ElShaddollWinda && !liveWinda && Duel.Player == 1 && !HasUrgentPersistentSpellTrapEngine())
             {
@@ -3174,7 +3198,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if(c==null)continue;
                 if(c.IsFacedown())
-                {int known;if(_goapTurnedEnemy.TryGetValue(c,out known))x.KnownSet.Add(known);else x.KnownSet.Add(0);continue;}
+                {int known;if(_knownOpponentSets.TryGetValue(c,out known))x.KnownSet.Add(known);else x.KnownSet.Add(0);continue;}
                 x.Field.Add(c.Id);
                 if(c.IsDisabled()) {x.Spent.Add(c.Id);continue;}
                 var cap=GetOpponentCapabilities(c);
@@ -3980,6 +4004,10 @@ namespace WindBot.Game.AI.Decks
             if (negate && owner == CardId.ElShaddollApkallone)
                 TraceDecision("NEGATE-OPTIONS", string.Join(", ", ranked.Where(c => c.Controller == 1 && c.IsFaceup())
                     .Select(c => c.Id + "@" + c.Sequence + "=" + score(c) + FieldUseTrace(c) + (CanNegatePendingMonster(c) ? " pending" : ""))));
+            if (dragonDestroy)
+                TraceDecision("DRAGON-OPTIONS", string.Join(", ", ranked.Where(c => c.Controller == 1)
+                    .Select(c => "@" + c.Sequence + "=" + score(c) + (c.IsFaceup() ? " face-up" :
+                        _knownOpponentSets.ContainsKey(c) ? " revealed" : " unknown"))));
             if (cancelable && ranked.All(c=>score(c)<0)) return new List<ClientCard>();
             IList<ClientCard> chosen=FillSelection(ranked,cards,min,max);
             foreach(ClientCard c in chosen) { if (score(c)<0) continue; if(negate) _pendingNegation.Add(c); else _pendingRemoval.Add(c); }
@@ -4711,6 +4739,20 @@ namespace WindBot.Game.AI.Decks
         {
             return c == null || c.Data == null ? string.Empty : (c.Data.Description ?? string.Empty).ToLowerInvariant();
         }
+        private int PointedMonsterCount(ClientCard link)
+        {
+            int zones = link.GetLinkedZones();
+            int count = 0;
+            for (int side = 0; side < 2; side++)
+            {
+                ClientCard[] monsters = Duel.Fields[link.Controller ^ side].MonsterZone;
+                for (int slot = 0; slot < monsters.Length; slot++)
+                    if (monsters[slot] != null && (zones & (1 << (16 * side + slot))) != 0)
+                        count++;
+            }
+            return count;
+        }
+
         private bool LikelyUnaffectedByActivatedEffect(ClientCard target, CardType sourceType, int originalLevel)
         {
             if (target == null || !target.IsFaceup() || target.IsDisabled()) return false;
@@ -4725,6 +4767,17 @@ namespace WindBot.Game.AI.Decks
                 if (scope.StartsWith("your own ") || scope.StartsWith("your card effects")) continue;
                 // Protection clauses that grant an effect to another target are not self-immunity.
                 string before = sentence.Substring(0, start).Trim();
+                // A higher chain link may have filled or emptied the arrows since activation.
+                if (target.HasType(CardType.Link) && text.Contains("number of monsters it points to"))
+                {
+                    string threshold = before.Trim(' ', '●', ':', '\t');
+                    int required;
+                    if (int.TryParse(threshold.TrimEnd('+'), out required))
+                    {
+                        int pointed = PointedMonsterCount(target);
+                        if (threshold.EndsWith("+") ? pointed < required : pointed != required) continue;
+                    }
+                }
                 if (before.Contains("target 1") || before.Contains("that target") || before.Contains("that face-up monster") || before.Contains("monsters you control") || before.Contains("in your monster zone")) continue;
                 if (scope.StartsWith("other cards' effects") || scope.StartsWith("other card effects") ||
                     scope.StartsWith("card effects") || scope.StartsWith("your opponent's card effects") ||
@@ -4733,6 +4786,7 @@ namespace WindBot.Game.AI.Decks
                 bool trap = (sourceType & CardType.Trap) != 0;
                 bool monster = (sourceType & CardType.Monster) != 0;
                 string prefix = scope.StartsWith("your opponent's ") ? scope.Substring("your opponent's ".Length) : scope;
+                if (prefix == "activated effects") return true;
                 if ((spell || trap) && (prefix.StartsWith("activated spell/trap effects") ||
                     prefix.StartsWith("spell/trap effects") || prefix.StartsWith("spell and trap effects") ||
                     prefix.StartsWith("activated spell and trap effects"))) return true;
@@ -4800,6 +4854,19 @@ namespace WindBot.Game.AI.Decks
         private int RemovalScore(ClientCard c)
         {
             if (c == null || c.Controller != 1 || PendingRemoval(c)) return -10000;
+            if (c.Location == CardLocation.SpellZone && c.IsFacedown())
+            {
+                // Only public reveals establish a set card's identity. Prefer an
+                // unknown set over situational support, but keep known disruption.
+                int id;
+                if (!_knownOpponentSets.TryGetValue(c, out id)) return 180;
+                string text = PublicText(id);
+                if (text.Length == 0) return 180;
+                if (Clauses(text).Any(t => !GraveCost(t) && (t.Contains("negate") ||
+                    t.Contains("destroy") || t.Contains("banish") || t.Contains("your opponent cannot"))))
+                    return 400;
+                return 80;
+            }
             int score = Math.Max(0, OpponentThreatScore(c));
             if (c.IsMonster() && c.IsFaceup())
             {
@@ -4823,7 +4890,7 @@ namespace WindBot.Game.AI.Decks
             if (attacker == null || defender == null) return false;
             int knownId;
             if(defender.IsFacedown() && FlipEngineLive() &&
-                (_goapTurnedEnemy.TryGetValue(defender,out knownId) || (knownId=defender.Id)!=0))
+                (_knownOpponentSets.TryGetValue(defender,out knownId) || (knownId=defender.Id)!=0))
             {
                 NamedCard known=NamedCard.Get(knownId);
                 string t=known==null?"":(known.Description??"").ToLowerInvariant();

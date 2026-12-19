@@ -2359,6 +2359,84 @@ internal static class Shaddoll2025Checks
             var starter = f.SelectIdle(Offer(scheiren, 0), Offer(faimena, 0));
             Require(starter == faimena || starter == scheiren, "Passed despite a live starter");
         });
+        Run("Dragon remembers a confirmed set across chains and forgets shuffled sets", () =>
+        {
+            foreach (bool shuffle in new[] { false, true })
+            {
+                var f = new Fixture();
+                var known = f.Add(ElFusion, CardLocation.SpellZone, 1, true);
+                var other = f.Add(ElFusion, CardLocation.SpellZone, 1, true);
+                other.SetId(0);
+                f.AI.OnConfirmCard(known, ElFusion);
+                f.EndChain();
+                known.SetId(0);
+                if (shuffle) f.AI.OnShuffleSetCard(known);
+                var dragon = f.Add(Dragon, CardLocation.Grave);
+                Require(f.AI.OnSelectEffectYn(dragon, Desc(Dragon, 1)), "Missed opposing sets");
+                f.Chain(dragon, true, 1);
+                var pick = f.Select(HintMsg.Destroy, known, other, f.Add(Lev, CardLocation.SpellZone),
+                    f.Add(Schism, CardLocation.SpellZone, 0, true));
+                Require(ReferenceEquals(pick, shuffle ? known : other), "Wrong use of a public reveal");
+            }
+        });
+        Run("Schism rechecks occupied arrows before choosing a Fusion and sending", () =>
+        {
+            foreach (bool protectedNow in new[] { true, false })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                f.Duel.Turn = 3;
+                f.Add(Squamata, CardLocation.Hand);
+                f.Add(Fusion, CardLocation.Hand);
+                f.Add(Apkallone, CardLocation.MonsterZone);
+                var used = (HashSet<int>)typeof(Shaddoll2025Executor).GetField("_usedEffects", Flags).GetValue(f.Executor);
+                used.Add(Apkallone + 1);
+                foreach (int id in new[] { Winda, Purulia, Grysta, Squamata, Dragon, Hedgehog, Ariel, Wendi })
+                    f.Add(id, CardLocation.Grave);
+                var panther = f.Add(77482666, CardLocation.MonsterZone, 1);
+                var link = f.Add(4063756, CardLocation.MonsterZone, 1);
+                f.Enemy.MonsterZone[1] = null;
+                f.Enemy.MonsterZone[5] = link;
+                link.Sequence = 5;
+                Set(link, "LinkMarker", 7);
+                var schism = f.Add(Schism, CardLocation.SpellZone, 0, true);
+                f.Duel.LastSummonPlayer = 1;
+                f.Executor.OnSpSummoned();
+                Require(f.AI.OnSelectEffectYn(schism, 0), "Declined Schism before the response");
+                if (protectedNow)
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var token = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                        Set(token, "Type", (int)(CardType.Monster | CardType.Token));
+                        Set(token, "Attribute", (int)CardAttribute.Earth);
+                        Set(token, "Attack", 0);
+                        Set(token, "Defense", 0);
+                    }
+                    f.Add(4881365, CardLocation.MonsterZone, 1);
+                    f.Executor.OnSpSummoned();
+                    f.Executor.OnSpSummoned();
+                }
+                f.Chain(schism, true);
+                var anoy = f.Extra(19261966);
+                var fusion = f.Select(HintMsg.SpSummon, f.Extra(Mesh), f.Extra(Shekhinaga),
+                    anoy, f.Extra(Apkallone), f.Extra(Winda));
+                if (protectedNow)
+                {
+                    Is(fusion, Shekhinaga, "Missed a removal plus a payable negate");
+                    Require(ReferenceEquals(f.Select(HintMsg.ToGrave, f.Enemy.MonsterZone[1], panther), panther),
+                        "Sent a token instead of the live monster");
+                }
+                else
+                {
+                    Is(fusion, anoy.Id, "Skipped a live WATER send before the arrows filled");
+                    Require(f.AI.OnSelectYesNo(Desc(Schism, 0)), "Ignored the unprotected WATER Link");
+                    f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                    Require(!f.AI.OnSelectYesNo(Desc(Schism, 0)), "Counted a send after the second arrow filled");
+                }
+            }
+        });
+
         Run("Dragon interrupts face-up Destiny Board before unknown back row", () =>
         {
             var f = new Fixture();
