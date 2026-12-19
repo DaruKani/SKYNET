@@ -352,7 +352,17 @@ namespace WindBot.Game.AI.Decks
         {
             if (c == null || !c.IsFaceup() || c.HasType(CardType.Link) || c.HasType(CardType.Token)) return -10000;
             if (c.Controller == 0 && c.IsCode(CardId.ReeshaddollWendikuruhu, CardId.ElShaddollWinda)) return -10000;
-            if (c.Controller == 1) return CanFlipEnemy(c) && IsWorthWendikuruhuInterruption(c) ? 200 + OpponentThreatScore(c) / 4 : -10000;
+            if (c.Controller == 1)
+            {
+                if (!CanFlipEnemy(c)) return -10000;
+                if (IsWorthWendikuruhuInterruption(c)) return 200 + OpponentThreatScore(c) / 4;
+                // On our turn a large attacker can be easier to clear in defense.
+                if (Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && c.IsAttack() &&
+                    c.Attack > c.Defense && !CanClearByOrdinaryBattle(c) && !c.HasType(CardType.Flip) &&
+                    !_fieldActivations.ContainsKey(c) && !c.IsDisabled())
+                    return 200;
+                return -10000;
+            }
             if (!IsShaddollMonster(c) || !c.HasType(CardType.Flip) || c.HasType(CardType.Fusion)) return -10000;
             if (c.IsCode(CardId.TohushaddollGrysta) && HasCopyFuel()) return 360;
             if (c.IsCode(CardId.NaelshaddollAriel) && HasArielRecovery()) return 240;
@@ -450,7 +460,6 @@ namespace WindBot.Game.AI.Decks
         private readonly Dictionary<string,List<ControlStep>> _goapCache = new Dictionary<string,List<ControlStep>>();
         private bool _goapConstructCommitted;
         private bool _goapWendikuruhuCommitted;
-        private readonly Dictionary<ClientCard,int> _knownOpponentSets = new Dictionary<ClientCard,int>();
 
         private static readonly int[] ControlSearchIds = {
             CardId.ReeshaddollWendi, CardId.ElShaddollFusion, CardId.ShaddollSchism,
@@ -1161,18 +1170,17 @@ namespace WindBot.Game.AI.Decks
                     .First();
         }
 
-        public override void OnConfirmCard(ClientCard card, int id)
+        // Core applies public confirmations to the field object and clears its ID
+        // on a set shuffle. Never retain a second identity after that reset.
+        private int KnownOpponentSetId(ClientCard card)
         {
-            base.OnConfirmCard(card, id);
-            if (card != null && card.Controller == 1 && card.Location == CardLocation.SpellZone &&
-                card.IsFacedown() && id > 0)
-                _knownOpponentSets[card] = id;
-        }
-
-        public override void OnShuffleSetCard(ClientCard card)
-        {
-            base.OnShuffleSetCard(card);
-            if (card != null) _knownOpponentSets.Remove(card);
+            if (card == null || card.Controller != 1 || !card.IsFacedown() || card.Id <= 0)
+                return 0;
+            if (card.Location == CardLocation.SpellZone && Enemy.SpellZone.Contains(card))
+                return card.Id;
+            if (card.Location == CardLocation.MonsterZone && Enemy.MonsterZone.Contains(card))
+                return card.Id;
+            return 0;
         }
 
         public override void OnMove(
@@ -1182,9 +1190,6 @@ namespace WindBot.Game.AI.Decks
             int currentControler,
             int currentLocation)
         {
-            if (card != null && previousLocation == (int)CardLocation.SpellZone &&
-                (currentLocation != previousLocation || previousControler != currentControler))
-                _knownOpponentSets.Remove(card);
             if (card != null && previousLocation == (int)CardLocation.MonsterZone &&
                 (currentLocation != (int)CardLocation.MonsterZone || previousControler != currentControler))
             {
@@ -1192,7 +1197,6 @@ namespace WindBot.Game.AI.Decks
                     _lostWinda = true;
                 ForgetFieldCopy(card);
                 _enemyExtraOrigin.Remove(card);
-                _knownOpponentSets.Remove(card);
             }
             if (card != null && currentControler == 1 && currentLocation == (int)CardLocation.MonsterZone && previousLocation == (int)CardLocation.Extra)
                 _enemyExtraOrigin.Add(card);
@@ -1344,10 +1348,7 @@ namespace WindBot.Game.AI.Decks
             if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0)
             {
                 ForgetFieldCopy(card);
-                if(card.Controller==1 && card.Id!=0 && (previousPosition & (int)CardPosition.FaceUp)!=0)
-                    _knownOpponentSets[card]=card.Id;
             }
-            else if(card!=null) _knownOpponentSets.Remove(card);
         }
 
         private void ForgetFieldCopy(ClientCard card)
@@ -1513,6 +1514,12 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.AddToHand)
                 {
+                    // A search prompt belongs to the resolving Mesh, even if the
+                    // host has not sent the resulting move to hand yet.
+                    var search = Duel.GetCurrentSolvingChainInfo();
+                    if (search != null && search.ActivateLocation == CardLocation.MonsterZone &&
+                        search.RelatedCard != null && search.RelatedCard.Controller == 0)
+                        _usedMeshSearches.Add(search.RelatedCard);
                     ControlStep step=NextControlAction(true,cards);
                     if(step!=null && step.Action==ControlAction.MeshSearch)
                     {
@@ -1949,6 +1956,14 @@ namespace WindBot.Game.AI.Decks
             if(Duel.CurrentChainInfo.Any(l=>l.ActivatePlayer==1 && l.RelatedCard==card))
                 return false; // the current activation will still resolve
             if(_answeredOpponentBodies.Contains(card)) return false;
+            // An unused on-field removal can break the lock before battle,
+            // even when the summon type was not observed.
+            if (Duel.Player == 1 && IsMainPhase() && !_fieldActivations.ContainsKey(card) &&
+                (FunctionalWinda() || LiveMonster(CardId.ReeshaddollWendikuruhu)) &&
+                (GetOpponentCapabilities(card) & OpponentCapability.Removal) != 0 &&
+                Clauses(EffectText(card)).Any(c => c.Contains("target 1 monster your opponent controls") &&
+                    !HandCost(c) && !GraveCost(c) && !c.Contains("summoned") && CanPayVisibleCost(card, c)))
+                return true;
             // Removing a body from the face-up material pool may matter before battle.
             if (Duel.Player == 1 && IsMainPhase() &&
                 card.IsSpecialSummoned &&
@@ -3244,7 +3259,10 @@ namespace WindBot.Game.AI.Decks
             {
                 if(c==null)continue;
                 if(c.IsFacedown())
-                {int known;if(_knownOpponentSets.TryGetValue(c,out known))x.KnownSet.Add(known);else x.KnownSet.Add(0);continue;}
+                {
+                    x.KnownSet.Add(KnownOpponentSetId(c));
+                    continue;
+                }
                 x.Field.Add(c.Id);
                 if(c.IsDisabled()) {x.Spent.Add(c.Id);continue;}
                 var cap=GetOpponentCapabilities(c);
@@ -4059,7 +4077,7 @@ namespace WindBot.Game.AI.Decks
             if (dragonDestroy)
                 TraceDecision("DRAGON-OPTIONS", string.Join(", ", ranked.Where(c => c.Controller == 1)
                     .Select(c => "@" + c.Sequence + "=" + score(c) + (c.IsFaceup() ? " face-up" :
-                        _knownOpponentSets.ContainsKey(c) ? " revealed" : " unknown"))));
+                        KnownOpponentSetId(c) != 0 ? " revealed" : " unknown"))));
             if (cancelable && ranked.All(c=>score(c)<0)) return new List<ClientCard>();
             IList<ClientCard> chosen=FillSelection(ranked,cards,min,max);
             foreach(ClientCard c in chosen) { if (score(c)<0) continue; if(negate) _pendingNegation.Add(c); else _pendingRemoval.Add(c); }
@@ -4913,8 +4931,8 @@ namespace WindBot.Game.AI.Decks
             {
                 // Only public reveals establish a set card's identity. Prefer an
                 // unknown set over situational support, but keep known disruption.
-                int id;
-                if (!_knownOpponentSets.TryGetValue(c, out id)) return 180;
+                int id = KnownOpponentSetId(c);
+                if (id == 0) return 180;
                 string text = PublicText(id);
                 if (text.Length == 0) return 180;
                 if (Clauses(text).Any(t => !GraveCost(t) && (t.Contains("negate") ||
@@ -4943,9 +4961,8 @@ namespace WindBot.Game.AI.Decks
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
         {
             if (attacker == null || defender == null) return false;
-            int knownId;
-            if(defender.IsFacedown() && FlipEngineLive() &&
-                (_knownOpponentSets.TryGetValue(defender,out knownId) || (knownId=defender.Id)!=0))
+            int knownId = KnownOpponentSetId(defender);
+            if (knownId != 0 && FlipEngineLive())
             {
                 NamedCard known=NamedCard.Get(knownId);
                 string t=known==null?"":(known.Description??"").ToLowerInvariant();
