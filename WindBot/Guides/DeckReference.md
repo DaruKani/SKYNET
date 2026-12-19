@@ -296,29 +296,57 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-The bounded RDA-style route planner compares executable continuations and retained
-resources. Each actual offer, chain outcome and interruption can invalidate the
-forecast. Raye/Roze access, Zero setup, Engage/Kagari recovery, Linkage battle
-extension, Lemnisgate field/GY conversion, modern Ace links and the
-Fallen/Dogma/Ecclesia package have explicit decisions and offered-card callbacks.
-Draw/search restrictions and the Main Monster Zone condition constrain planning;
-a plan cannot reserve an unavailable search and suppress a real setup action.
+On `SkyStriker-Rebuild`, V6 checks immediate lethal before spending Main Phase 1
+resources. A fresh search starts from offered commands and explores success
+transitions in increasing preparation depth. After three steps a guided pass
+looks for longer finishes using projected damage and different combinations of
+attackers and blockers. If it misses, iterative deepening resumes until a witness
+or exhaustion of the modeled states. The guided pass can return a longer route
+before a shorter one. The battle solver prefers fewer steps among lethal lines,
+then lower resource loss. Its horizon covers the initial attackers, remaining
+Link names, pilot summons, attacks, mills and recoveries.
 
-Battle planning uses observed attackable targets, spent attackers and current
-damage modifiers, with bounded search and replanning after each event. It does
-not assume unknown backrow or hand responses are absent. Removal is not treated
-as negation; known GY follow-ups and paid costs are accounted for. Lemnisgate
-compares conversion/timing value against a free normal Link or immediate battle.
-This remains a partial heuristic model, not universal effect coverage or an
-optimal-play guarantee. Side-card handlers do not imply automatic side decking.
+Raye/Roze access, Zero setup, Engage/Kagari recovery, Linkage battle extension,
+Lemnisgate field/GY conversion and the Fallen/Dogma/Ecclesia package have
+offered-card callbacks. Side-card handlers do not imply automatic side decking.
 
-Run these commands from the workspace root. Only the first needs an open room.
+Elapsed time only drives diagnostics. The RDA-style control and fallback
+portfolio retains node and edge limits. Filling a lethal-search cache can
+increase work without terminating the search. Wide boards with no modeled win
+can take a long time and the duel server may still time out. The executor
+rechecks offers and chain outcomes. A rejected initial step is excluded for
+that prompt. A `ContestedWin` represents enough projected damage on a success
+branch. Hidden cards, interruptions, unsupported effects, unknown draws and
+future native offers can change the result. A search miss applies only to
+the executor's action and battle models.
+
+For the offline Rebuild checks, run from the repository root in PowerShell with
+Python 3.11+, Git, Visual Studio MSBuild and .NET Framework 4.8. The build helper
+uses the versioned standard database for a missing runtime database. Set
+`SKYSTRIKER_TEST_DELAY` for the regression that deliberately waits 4.1 seconds
+inside a prompt. Use a fresh output directory for each recovery run.
 
 ```powershell
-WindBot\Tools\Executors\SkyStriker2026\Run-SkyStriker2026.bat 127.0.0.1 7911 "DeckWorkshop\Data\standard\cards.cdb"
-WindBot\Tools\Executors\SkyStriker2026\Run-SkyStriker2026.bat --build-only
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerPlannerChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-planner
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-recovery
+$env:SKYSTRIKER_TEST_DELAY = '1'
+python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
+Remove-Item Env:SKYSTRIKER_TEST_DELAY
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v6-recovery -RebuildSearchOnly
+```
+
+On 2026-12-19, Debug and Release built and the delayed Release regression
+passed 181 assertions. SS-RL-061 covers Engage into Raye after the old limits,
+Fallen clearing Blue-Eyes, a rejected summon with Linkage backup, blocked
+battle entry and a nonlethal hand. Both focused recovery checks passed in
+Debug and Release. In the reconstructed Branded position, Springans Kitt
+searches on summon and Mirrorjade's destruction resolves in the End Phase.
+The route through Engage, Lemnisgate as fuel, Linkage into Zero and Widow
+Anchor was contested. The Release fixture took 1,226 ms in one run. These are offline model and dispatch checks.
+
+For a live room use the logging launcher. The full native wrapper requires a
+compatible external installation and includes historical recovery fixtures.
+
+```powershell
+WindBot\Tools\Executors\SkyStriker2026\Run-SkyStriker2026-logging-fixed.bat 127.0.0.1 7911 "DeckWorkshop\Data\standard\cards.cdb"
 ./WindBot/Tools/Executors/SkyStriker2026/Test-SkyStriker2026.ps1 -Python python -DataRoot D:/YourGame/Data -Server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -OutputDirectory Artifacts/sky-native -MirrorGames 2
 ```
 
@@ -329,7 +357,8 @@ number of mirror games. Its seed controls fixture deck permutations, **not** the
 unknown core RNG. Runtime inputs, logs and result receipts stay under ignored
 `Artifacts/`; no external scripts or game settings are edited.
 
-The Windows launcher writes its Debug decision log under `Artifacts/executor-logs/`.
+The logging launcher writes its Debug decision log under
+`WindBot/Tools/Executors/SkyStriker2026/logs/`.
 
 Upstream-based branch validation (2026-11-15): Debug/Release builds and focused
 92/92 planner/policy plus 18/18 recovery assertions. Native scripted recovery

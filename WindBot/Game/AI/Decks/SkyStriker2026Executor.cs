@@ -54,7 +54,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] rebuild v5-dev (goal-separated beam and Fallen resource lifecycle)");
+            Logger.DebugWriteLine("[SkyStriker2026] rebuild v6-dev (clock-independent lethal search)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -134,17 +134,18 @@ namespace WindBot.Game.AI.Decks
             Register(ExecutorType.Repos, DefaultMonsterRepos);
         }
 
-        // Bounded, executor-local forward search. Its state is a projection of
+        // Executor-local forward search. Its state is a projection of
         // public cards and our own inventory, not a second duel engine.
         private const int RouteDepth=90, RouteNodeLimit=32000, RouteEdgeLimit=120000, RouteDispatchLimit=128;
-        private const int RouteTimeMs=4000, RouteExpandMs=3500, FinishWorkLimit=32000, FinishProjectionLimit=768;
-        // One cooperative deadline and work budget for the whole planning operation.
-        // Reserve time for terminal evaluation and dispatch; no thread survives a prompt.
+        // The clock only reports progress. Counters bound the heuristic portfolio,
+        // never a lethal proof. Full caches cost recomputation, not lost branches.
+        private const int CombatCacheCapacity = 32000, PreparationCacheCapacity = 32000;
         private sealed class SearchBudget
         {
             public readonly Stopwatch Clock=Stopwatch.StartNew();
             public readonly Dictionary<string,FinishPlan> Combat=new Dictionary<string,FinishPlan>();
-            public int Nodes, Edges, FinishWork, Cuts, NextProgress=500;
+            public int Nodes, Edges;
+            public long FinishWork, Preparations, NextProgress=500;
             public bool Limited;
         }
         private SearchBudget searchBudget;
@@ -159,20 +160,15 @@ namespace WindBot.Game.AI.Decks
             var b=searchBudget;
             searchBudget=null;
             Audit("search budget elapsedMs="+b.Clock.ElapsedMilliseconds+" nodes="+b.Nodes+
-                " edges="+b.Edges+" combatWork="+b.FinishWork+" combatCache="+b.Combat.Count+" cuts="+b.Cuts+" limited="+b.Limited);
-        }
-        private bool SearchExpired(int milliseconds)
-        {
-            if(searchBudget==null||searchBudget.Clock.ElapsedMilliseconds<milliseconds)return false;
-            searchBudget.Limited=true;return true;
+                " edges="+b.Edges+" combatWork="+b.FinishWork+" combatCache="+b.Combat.Count+" preparations="+b.Preparations+" limited="+b.Limited);
         }
         private void SearchProgress(int depth)
         {
             var b=searchBudget;
             if(b==null||b.Clock.ElapsedMilliseconds<b.NextProgress)return;
-            b.NextProgress=(int)b.Clock.ElapsedMilliseconds+500;
+            b.NextProgress=b.Clock.ElapsedMilliseconds+500;
             Audit("search progress elapsedMs="+b.Clock.ElapsedMilliseconds+" depth="+depth+
-                " nodes="+b.Nodes+" edges="+b.Edges+" combatWork="+b.FinishWork+" cuts="+b.Cuts);
+                " nodes="+b.Nodes+" edges="+b.Edges+" combatWork="+b.FinishWork+" preparations="+b.Preparations);
         }
         private int decisionNumber, auditedPhaseTurn=-1, auditedPhase=-1;
         private readonly HashSet<string> rejectedOffers=new HashSet<string>();
@@ -736,9 +732,10 @@ namespace WindBot.Game.AI.Decks
             // A real summon trigger and emergency defensive chain retain the
             // baseline path; this dispatcher handles quiet development only.
             RouteChoice choice;
+            List<RouteChoice> routes;
             try
             {
-                var routes=MainRoutes();
+                routes=MainRoutes();
                 if(rank>=routes.Count)return false;
                 choice=routes[rank];
                 if(!MatchesRoot(choice,Card,type,ActivateDescription))return false;
@@ -759,21 +756,20 @@ namespace WindBot.Game.AI.Decks
                     choice.Next!=0?choice.Next:choice.Id;
             }
             TurnPlan rejectedPlan;
-            bool rejectedContract=!accepted&&plannedRoots.TryGetValue(choice,out rejectedPlan)&&rejectedPlan.OpeningContract;
-            if(!accepted&&rank==0&&(activePlan!=null||rejectedContract))
+            if (!accepted && plannedRoots.TryGetValue(choice, out rejectedPlan) &&
+                (rejectedPlan.OpeningContract || HasObjective(rejectedPlan.Goal, RouteObjective.Win | RouteObjective.ContestedWin)
+                    || (rank == 0 && activePlan != null)))
             {
-                var rejected=choice;
-                if(rejectedContract)
-                {
-                    rejectedOpeningPrompt=Duel.MainPhase;rejectedOpeningStep=WitnessActionKey(choice);
-                    Audit("REASON_LEARN SS-RL-054 native opening step rejected; repair without repeating it");
-                }
-                ClearActivePlan();InvalidateRoute();
-                var replacement=MainRoutes();
-                replacement.RemoveAll(a=>WitnessActionKey(a)==WitnessActionKey(rejected));
-                // Rank zero is already being visited by the dispatcher.
-                replacement.Insert(0,rejected);
-                Audit("full-plan first step rejected; fresh alternatives="+(replacement.Count-1));
+                // The next rank must search without the rejected first step.
+                // Otherwise the same shortest witness can suppress every alternative.
+                rejectedPlanPrompt = Duel.MainPhase;
+                rejectedPlanSteps.Add(WitnessActionKey(choice));
+                ClearActivePlan();
+                InvalidateRoute();
+                var replacement = MainRoutes();
+                int alternatives = replacement.Count;
+                replacement.InsertRange(0, routes.Take(rank + 1));
+                Audit("full-plan first step rejected; fresh alternatives=" + alternatives);
             }
             Audit("planner ranked result rank="+rank+" card="+id+" accepted="+accepted);
             return accepted;
@@ -1077,7 +1073,7 @@ namespace WindBot.Game.AI.Decks
             public int Removed, Muted, Protected, Counters, MonsterCounters, Spells, LP, Mask, DrawCredit, Steps;
             public int Temporary, EnemyDraws, RemovalSpent, ZekeBoost, RecycleSpent, HandCountersSpent, HalfAttack, AnchorMuted, EnemyGraveTaken;
             public bool OpeningAvailable, MaxxActive, PublicMaxxSpent, PublicDrollSpent, PublicFuwalosSpent, EnemyDrawLocked;
-            public int SummonEvents, DeckExtraSummonEvents, FuwalosActive, PendingEnemyTrigger;
+            public int SummonEvents, DeckExtraSummonEvents, FuwalosActive, PendingEnemyTrigger, EndPhaseTriggers;
             public bool SpentProtectedFuel, KagariRecovered, AlbionSent, ShizukuSearchAvailable;
             public HashSet<int> ProtectedSpent=new HashSet<int>();
             public bool TyphonLocked, TyphonActive, TyphonUsed;
@@ -1686,6 +1682,10 @@ namespace WindBot.Game.AI.Decks
                 if(e.Code.Contains("EVENT_REMOVE"))result|=Departure.Banish;
                 if(e.Code.Contains("EVENT_DESTROYED"))result|=Departure.Destroy;
             }
+            // c45484331.lua searches on summon. "Is banished" describes the
+            // Branded Spell/Trap Kitt can retrieve, not a departure of Kitt.
+            if (c.IsCode(45484331) && Profile(c.Id).ScriptMatched)
+                return result;
             // Public card text is a conservative fallback for helper calls
             // that static Lua extraction could not resolve.
             string t=PublicEffectText(c);
@@ -1743,6 +1743,16 @@ namespace WindBot.Game.AI.Decks
             int bit=1<<i;
             if((n.PendingEnemyTrigger&bit)==0)n.EnemyRecursion++;
             n.PendingEnemyTrigger|=bit;
+            // c44146295.lua desop registers desop2 at EVENT_PHASE + PHASE_END.
+            // Keep that risk for control plans. It cannot remove an attacker
+            // during this Battle Phase. The live Quick Effect remains a threat.
+            if (routeEnemies[i].Card.IsCode(44146295))
+                n.EndPhaseTriggers |= bit;
+        }
+
+        private static bool BeforeBattleTrigger(RouteState n)
+        {
+            return (n.PendingEnemyTrigger & ~n.EndPhaseTriggers) != 0;
         }
         private bool PublicDestructionReplacement(ClientCard c)
         {
@@ -2064,7 +2074,6 @@ namespace WindBot.Game.AI.Decks
                 foreach(var costs in DropletCostGroups(legal,0,count))
                     foreach(var set in RouteSubsets(targets,0,count).Where(x=>x.Length==count))
                     {
-                        if(SearchExpired(RouteExpandMs)&&count>1)yield break;
                         var a=SpellRoute(n,CardId.Droplet,set[0],costs[0].Id,false,costs);
                         a.DropletTargets=set;a.Success.Droplet=false;
                         foreach(var f in a.Failures())f.Droplet=false;
@@ -2675,7 +2684,6 @@ namespace WindBot.Game.AI.Decks
                     var recycle=monsterGroup.Concat(spellGroup).ToArray();
                     foreach(var bounce in RouteSubsets(targets,0,RouteBounceLimit(recycle.Length)))
                     {
-                        if(SearchExpired(RouteExpandMs))yield break;
                         var a=SpellRoute(n,CardId.Lemnisgate,bounce.Length==0?-1:bounce[0]);
                         a.Recycle=recycle;a.Bounce=bounce;
                         foreach(var q in new[]{a.Success}.Concat(a.Failures()))q.LemnisgateUsed=true;
@@ -3148,7 +3156,7 @@ namespace WindBot.Game.AI.Decks
                 RouteMapKey(n.B)+"|"+RouteMapKey(n.L)+"|"+RouteMapKey(n.R)+"|"+n.AlbionSent+":"+n.ShizukuSearchAvailable+"|"+RouteMapKey(n.BodyBonus)+"|"+RouteMapKey(n.ZoneByBody)+"|"+string.Join(",",n.Bodies.OrderBy(x=>x))+"|"+
                 n.LemnisgateUsed+":"+n.LemnisgateGraveUsed+":"+n.PendingLemnisgateLink+":"+n.RozeHandUsed+":"+n.RayeReviveUsed+":"+n.RozeGraveUsed+":"+n.PendingRayeRevive+":"+n.PendingRozeHand+":"+n.PendingRozeGrave+":"+n.CamelliaMillUsed+":"+n.TalentUsed+":"+n.EcclesiaUsed+":"+n.DeckRemaining+":"+n.UnknownDeckMoves+":"+n.EnemyHand+":"+n.EnemyRecursion+":"+n.EnemyMainEffect+":"+n.ZekeUsed+":"+n.ZekeBoost+":"+n.EnemyDraws+":"+n.RemovalSpent+":"+n.Mask+":"+n.Removed+":"+n.Muted+":"+n.Protected+":"+n.Temporary+":"+n.EnemyGraveTaken+":"+n.Counters+":"+n.MonsterCounters+":"+n.Spells+":"+n.LP+":"+n.DrawCredit+
                 ":"+n.Normal+n.Split+n.Tag+n.Fallen+n.Droplet+n.Crown+n.Lock+n.Vision+n.Desires+n.RayeGY+
-                ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.PublicFuwalosSpent+":"+n.EnemyDrawLocked+":"+n.FuwalosActive+":"+n.DeckExtraSummonEvents+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.SpentProtectedFuel+":"+string.Join(",",n.ProtectedSpent.OrderBy(x=>x))+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x))+":"+string.Join(",",n.MainZoneOverrides.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value));
+                ":"+n.CanDraw+n.CanSearch+n.LingeringSearchLock+":"+n.HandCountersSpent+":"+n.OpeningAvailable+":"+n.MaxxActive+":"+n.PublicMaxxSpent+":"+n.PublicDrollSpent+":"+n.PublicFuwalosSpent+":"+n.EnemyDrawLocked+":"+n.FuwalosActive+":"+n.DeckExtraSummonEvents+":"+n.SummonEvents+":"+n.PendingEnemyTrigger+":"+n.EndPhaseTriggers+":"+n.SpentProtectedFuel+":"+string.Join(",",n.ProtectedSpent.OrderBy(x=>x))+":"+n.HalfAttack+":"+n.AnchorMuted+":"+n.KagariRecovered+":"+n.TyphonLocked+":"+n.TyphonActive+":"+n.TyphonUsed+":"+n.TyphonOverlay+":"+n.TyphonOwnMaterial+":"+string.Join(",",n.DisabledBodies.OrderBy(x=>x))+":"+string.Join(",",n.FaceDownBodies.OrderBy(x=>x))+":"+string.Join(",",n.DefenseBodies.OrderBy(x=>x))+":"+string.Join(",",n.MainZoneOverrides.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value));
         }
         private void AddPublicTimingOutcomes(RouteState before,RouteChoice a)
         {
@@ -3427,11 +3435,16 @@ namespace WindBot.Game.AI.Decks
                     Attacked=n.FaceDownBodies.Contains(id)||n.DefenseBodies.Contains(id)||existing!=null&&(existing.Attacked||crownProtected.Contains(existing)),
                     Disabled=n.FaceDownBodies.Contains(id)||n.DisabledBodies.Contains(id)||existing!=null&&(existing.IsDisabled()||crownProtected.Contains(existing))});
             }
-            var plan=FinishChoose(finish,13);
+            var plan=FinishChoose(finish,FullBattleDepth);
             return plan.Damage;
         }
         // Retain only compact winning witnesses; replay against fresh state
         // and every newly modeled response before using a previous plan.
+        private string PreparationKey(RouteChoice action)
+        {
+            return WitnessActionKey(action) + "|" + (action.Success == null ? "" : RouteKey(action.Success));
+        }
+
         private string WitnessActionKey(RouteChoice a)
         {
             Func<int,string> body=id=>id>=0?id.ToString():(-id-1<routeEnemies.Count?
@@ -3478,8 +3491,8 @@ namespace WindBot.Game.AI.Decks
             public List<string> Steps=new List<string>();
         }
         private TurnPlan activePlan;
-        private MainPhase rejectedOpeningPrompt;
-        private string rejectedOpeningStep;
+        private MainPhase rejectedPlanPrompt;
+        private readonly HashSet<string> rejectedPlanSteps = new HashSet<string>();
         private readonly Dictionary<RouteChoice,TurnPlan> plannedRoots=new Dictionary<RouteChoice,TurnPlan>();
         private string lastRolloutPath="";
         private bool lastRolloutLethal;
@@ -3496,40 +3509,40 @@ namespace WindBot.Game.AI.Decks
         // Goal flags describe a single terminal state, not an intersection across branches.
         private RouteGoal TerminalGoal(RouteState n,bool project)
         {
-            var g=RouteValue(n);
+            return GoalProof(RouteValue(n).Objectives | BattleObjectives(n, project));
+        }
+
+        private RouteObjective BattleObjectives(RouteState n, bool project)
+        {
+            var goals = RouteObjective.None;
             if(!Main1||Duel.Turn<=1||IsIdlePrompt&&!Duel.MainPhase.CanBattlePhase||
-                (n.Bodies.Count==0&&!Game8SetFuelReady(n))||n.PendingEnemyTrigger!=0)return g;
-            bool leave=routeEnemies.Where((e,i)=>RouteLive(n,i)&&e.Monster&&e.LeaveTrigger).Any();
+                (n.Bodies.Count==0&&!Game8SetFuelReady(n))||BeforeBattleTrigger(n))return goals;
+            bool leave=routeEnemies.Where((e,i)=>RouteLive(n,i)&&e.Monster&&e.LeaveTrigger&&!e.Card.IsCode(44146295)).Any();
             int damage=leave?n.Bodies.Count(id=>id==CardId.Hayate&&!n.DisabledBodies.Contains(id)&&!n.DefenseBodies.Contains(id)&&!n.FaceDownBodies.Contains(id))*1500:StaticBattleDamage(n);
             int direct=damage;
-            if(project&&!leave&&damage<n.LP&&RouteCanProjectBattle(n)&&!SearchExpired(RouteExpandMs)&&
-                (searchBudget==null||searchBudget.FinishWork<FinishWorkLimit))
+            if(project&&!leave&&damage<n.LP&&RouteCanProjectBattle(n))
                 damage=Math.Max(damage,ProjectedBattleDamage(n));
             if(damage>=n.LP)
             {
-                g.Objectives|=RouteObjective.ContestedWin;
-                if(direct>=n.LP&&!leave&&CounterReserve(n)==0&&!routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect||e.Card.IsFacedown()||e.ReturningRule||e.QuickReplacement||e.QuickRemoval||e.QuickFusion))
-                    g.Objectives|=RouteObjective.Win;
+                goals|=RouteObjective.ContestedWin;
+                if(direct>=n.LP&&!leave&&n.PendingEnemyTrigger==0&&CounterReserve(n)==0&&!routeEnemies.Where((e,i)=>RouteLive(n,i)).Any(e=>e.UnknownEffect||e.Card.IsFacedown()||e.ReturningRule||e.QuickReplacement||e.QuickRemoval||e.QuickFusion))
+                    goals|=RouteObjective.Win;
             }
-            return GoalProof(g.Objectives);
+            return goals;
         }
         // Preserve verified battle witnesses independently of control rank.
-        private bool ProveBattleNode(PlanNode node,Strategy strategy,bool priority=false)
+        private bool ProveBattleNode(PlanNode node, Strategy strategy)
         {
-            if(node==null||!RouteCanProjectBattle(node.State)||node.State.PendingEnemyTrigger!=0||
-                searchBudget.FinishWork>=FinishWorkLimit||SearchExpired(RouteExpandMs))return false;
-            int previous=finishProjectionOverride;
-            try
-            {
-                if(priority)finishProjectionOverride=8192;
-                var goal=TerminalGoal(node.State,true);
-                if(!HasObjective(goal,RouteObjective.Win|RouteObjective.ContestedWin))return false;
-                node.Goal=goal;
-                node.Value=TerminalValue(node.State,goal,strategy)-node.Depth*4;
-                node.Rank=node.Value+SearchPotential(node.State,strategy)+node.Guide*35;
-                return true;
-            }
-            finally{finishProjectionOverride=previous;}
+            if (node == null || BeforeBattleTrigger(node.State))
+                return false;
+            var battle = BattleObjectives(node.State, true);
+            if (battle == RouteObjective.None)
+                return false;
+            var goal = GoalProof(RouteValue(node.State).Objectives | battle);
+            node.Goal = goal;
+            node.Value = TerminalValue(node.State, goal, strategy) - node.Depth * 4;
+            node.Rank = node.Value + SearchPotential(node.State, strategy) + node.Guide * 35;
+            return true;
         }
         private double TerminalValue(RouteState n,RouteGoal goal,Strategy strategy)
         {
@@ -3648,7 +3661,7 @@ namespace WindBot.Game.AI.Decks
             // Independent frontiers within the same bounded beam. Allocate
             // by round robin, not by adding new weights to a shared score.
             // The remaining beam slots still use the established RDA-style
-            // guided order; no unbounded secondary search.
+            // guided order for the heuristic portfolio.
             var lanes=new List<List<PlanNode>>();
             if(Main1&&Duel.Turn>1)
                 lanes.Add(sorted.Where(n=>RouteCanProjectBattle(n.State)).OrderByDescending(n=>HasObjective(n.Goal,RouteObjective.Win|RouteObjective.ContestedWin))
@@ -3696,9 +3709,9 @@ namespace WindBot.Game.AI.Decks
             }
             return result;
         }
-        private bool PlannerExpired(long deadline)
+        private bool PortfolioFull()
         {
-            if(searchBudget.Clock.ElapsedMilliseconds>=deadline||searchBudget.Nodes>=RouteNodeLimit||searchBudget.Edges>=RouteEdgeLimit)
+            if(searchBudget.Nodes>=RouteNodeLimit||searchBudget.Edges>=RouteEdgeLimit)
             {searchBudget.Limited=true;return true;}
             return false;
         }
@@ -3787,7 +3800,7 @@ namespace WindBot.Game.AI.Decks
                 N(end.E,CardId.Camellia)>=N(start.E,CardId.Camellia)&&
                 N(end.E,CardId.Zeke)>=N(start.E,CardId.Zeke);
         }
-        private PlanNode FitGame8Opening(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
+        private PlanNode FitGame8Opening(RouteState start,List<RouteChoice> roots,Strategy strategy)
         {
             int stage=Game8OpeningStage(start);
             if(stage<0||!Game8Policy(start))return null;
@@ -3806,11 +3819,11 @@ namespace WindBot.Game.AI.Decks
                     if(step==7&&N(state.B,CardId.Lemnisgate)>0||step==8&&
                         (N(state.H,CardId.WidowAnchor)==0||N(state.B,CardId.WidowAnchor)>0))
                     {next.Add(parent);continue;}
-                    if(PlannerExpired(deadline))return null;
+                    if(PortfolioFull())return null;
                     searchBudget.Nodes++;
                     foreach(var a in parent.Depth==0?(IEnumerable<RouteChoice>)roots:RouteEdges(state))
                     {
-                        if(PlannerExpired(deadline))return null;
+                        if(PortfolioFull())return null;
                         if(a.Success==null||!Game8OpeningStep(state,a,step))continue;
                         searchBudget.Edges++;
                         next.Add(MakePlanNode(a.Success,parent,a,strategy,step+1,false));
@@ -3825,11 +3838,8 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(n=>Game8OpeningTier(n.State)).ThenByDescending(n=>N(n.State.B,CardId.WidowAnchor))
                 .ThenByDescending(n=>n.State.E.Values.Sum()).ThenBy(n=>n.Depth).FirstOrDefault();
         }
-        // SS-RL-056: the two Game8 OTK starters are native Main1
-        // preparations for the existing battle Action Model, not Main1 link
-        // combos. Prove actual damage before selecting either preparation.
-        // SS-RL-057: visible blockers are battle inputs, not a reason
-        // to discard the OTK goal. Public interactions use the main beam.
+        // Public interactions can require comparing a contested battle line
+        // with the portfolio even after the damage simulation succeeds.
         private bool ReferenceBattleSafe(RouteState n)
         {
             return !OpeningDrawPressure(n)&&!n.TyphonLocked&&n.PendingEnemyTrigger==0&&
@@ -3840,44 +3850,145 @@ namespace WindBot.Game.AI.Decks
                 !routePublicDroll&&!routePublicMaxx&&!routePublicFuwalos&&
                 (routeHandCounters==null||routeHandCounters.Count==0);
         }
-        private PlanNode FitGame8BattleStarter(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
+        // A guided pass can supply a positive witness on crowded boards.
+        // A miss resumes iterative deepening with its own untouched frontier.
+        private PlanNode GuidedBattlePreparation(PlanNode origin, List<RouteChoice> roots, Strategy strategy)
         {
-            if(!Own||!Main1||Duel.Turn<=1||!Quiet||start.Bodies.Count!=0||
-                !ReferenceBattleSafe(start)||Game8SetFuelReady(start))return null;
-            var origin=MakePlanNode(start,null,null,strategy,0,false);
-            foreach(var a in roots.Where(x=>x.Success!=null&&
-                (x.Type==ExecutorType.Summon&&x.Id==CardId.Raye||
-                 x.Type==ExecutorType.SpellSet&&Game8SetFuelReady(x.Success)))
-                .OrderBy(x=>x.Type==ExecutorType.Summon?0:1)
-                .ThenByDescending(x=>CanSpendRouteCard(start,x.Id)))
+            var frontier = new List<PlanNode> { origin };
+            var seen = new HashSet<string>();
+            for (int layer = 1; layer <= 12 && frontier.Count > 0; layer++)
             {
-                if(PlannerExpired(deadline))break;
-                if(!RouteCanProjectBattle(a.Success))continue;
-                var plan=MakePlanNode(a.Success,origin,a,strategy,0,false);
-                if(ProveBattleNode(plan,strategy,true))return plan;
-            }
-            // A simple visible blocker may require one legal Main1 removal
-            // before the starter. Keep the same native root / Action Model;
-            // never invent a removal or use Anchor on a Normal Monster.
-            foreach(var removal in roots.Where(a=>a.Success!=null&&a.Success.Bodies.Count==0&&
-                a.Success.Removed!=start.Removed&&ReferenceBattleSafe(a.Success))
-                .OrderByDescending(a=>routeEnemies.Where((e,i)=>e.Monster&&RouteLive(start,i)&&
-                    !RouteLive(a.Success,i)).Sum(e=>Math.Max(0,e.Attack))).Take(6))
-            {
-                if(PlannerExpired(deadline)||searchBudget.FinishWork>=FinishWorkLimit-8192)break;
-                var middle=MakePlanNode(removal.Success,origin,removal,strategy,0,false);
-                foreach(var a in RouteEdges(removal.Success).Where(x=>x.Success!=null&&
-                    (x.Type==ExecutorType.Summon&&x.Id==CardId.Raye||
-                     x.Type==ExecutorType.SpellSet&&Game8SetFuelReady(x.Success))).Take(8))
+                var next = new List<PlanNode>();
+                foreach (var parent in frontier)
                 {
-                    if(PlannerExpired(deadline))break;
-                    var node=MakePlanNode(a.Success,middle,a,strategy,0,false);
-                    if(ProveBattleNode(node,strategy,true))return node;
+                    var edges = parent == origin ? (IEnumerable<RouteChoice>)roots : RouteEdges(parent.State);
+                    foreach (var edge in edges)
+                    {
+                        var state = edge.Success;
+                        if (state == null || BeforeBattleTrigger(state) || !seen.Add(RouteKey(state)))
+                            continue;
+                        searchBudget.Preparations++;
+                        SearchProgress(layer);
+                        var node = new PlanNode
+                        {
+                            Parent = parent,
+                            Move = edge,
+                            State = state,
+                            Depth = layer,
+                            FirstMove = parent.FirstMove ?? edge
+                        };
+                        node.Rank = Math.Max(StaticBattleDamage(state), RouteCanProjectBattle(state) ?
+                            ProjectedBattleDamage(state) : 0);
+                        if (layer > 3 && node.Rank >= state.LP && ProveBattleNode(node, strategy))
+                            return node;
+                        next.Add(node);
+                    }
                 }
+                // Keep distinct attacker sets and blocker configurations even
+                // when they currently deal less damage than the leading line.
+                var diverse = next.OrderByDescending(n => n.Rank)
+                    .ThenByDescending(n => n.State.Normal)
+                    .ThenByDescending(n => n.State.Spells)
+                    .GroupBy(n => n.State.Removed + ":" + string.Join(",", n.State.Bodies) + ":" +
+                        n.State.Normal + ":" + N(n.State.H, CardId.Linkage) + ":" + N(n.State.H, CardId.Engage))
+                    .Select(group => group.First()).ToList();
+                var clear = diverse.OrderBy(n => routeEnemies.Where((e, i) =>
+                    e.Monster && RouteLive(n.State, i)).Count());
+                frontier = clear.Take(80).Union(diverse.Take(80)).ToList();
+                Audit("OTK guided layer=" + layer + " best projected damage=" + diverse.Select(n => n.Rank).FirstOrDefault());
             }
             return null;
         }
-        private Dictionary<RouteChoice,PlanNode> FitOpeningBook(RouteState start,List<RouteChoice> roots,Strategy strategy,long deadline)
+
+        // Only the first edge comes from the native prompt. Later steps must
+        // be rebound on resolution. Deepen until a witness or graph exhaustion.
+        private PlanNode FindLethalPreparation(RouteState start, List<RouteChoice> roots, Strategy strategy)
+        {
+            if (!Main1 || Duel.Turn <= 1 || (IsIdlePrompt && !Duel.MainPhase.CanBattlePhase) ||
+                roots.Count == 0)
+                return null;
+
+            var origin = MakePlanNode(start, null, null, strategy, 0, false);
+            var ordered = roots.Where(a => a.Success != null)
+                .OrderByDescending(a => a.Success.Removed != start.Removed)
+                .ThenByDescending(a => a.Type == ExecutorType.Summon && a.Id == CardId.Raye)
+                .ThenByDescending(a => a.Type == ExecutorType.SpellSet && Game8SetFuelReady(a.Success))
+                .ThenByDescending(a => CanSpendRouteCard(start, a.Id)).ToList();
+            var path = new HashSet<string> { RouteKey(start) };
+            var seen = new Dictionary<string, int>();
+            for (int depth = 1; ; depth++)
+            {
+                // A state previously explored with at least this much remaining
+                // depth cannot add a shorter witness in a later iteration.
+                if (depth == 4)
+                {
+                    var guided = GuidedBattlePreparation(origin, ordered, strategy);
+                    if (guided != null)
+                    {
+                        Audit("OTK search guided witness depth=" + guided.Depth);
+                        return guided;
+                    }
+                }
+                bool deeper = false;
+                var win = SearchPreparations(origin, ordered, strategy, depth, path, seen, ref deeper);
+                if (win != null || !deeper)
+                {
+                    Audit("OTK search " + (win == null ? "model exhausted" : "witness") +
+                        " depth=" + depth + " preparations=" + searchBudget.Preparations);
+                    return win;
+                }
+            }
+        }
+
+        private PlanNode SearchPreparations(PlanNode parent, IEnumerable<RouteChoice> edges, Strategy strategy,
+            int remaining, HashSet<string> path, Dictionary<string, int> seen, ref bool deeper)
+        {
+            foreach (var edge in edges)
+            {
+                // An immediate pending trigger disqualifies battle and is never
+                // cleared by a projected success. Only a native update can repair it.
+                if (edge.Success == null || BeforeBattleTrigger(edge.Success))
+                    continue;
+                string key = RouteKey(edge.Success);
+                int previous;
+                if (path.Contains(key))
+                    continue;
+                if (seen.TryGetValue(key, out previous) && previous >= remaining)
+                    continue;
+                if (seen.Count < PreparationCacheCapacity || previous > 0)
+                    seen[key] = remaining;
+
+                searchBudget.Preparations++;
+                SearchProgress(parent.Depth + 1);
+                var node = new PlanNode
+                {
+                    Parent = parent,
+                    Move = edge,
+                    State = edge.Success,
+                    Depth = parent.Depth + 1,
+                    FirstMove = parent.FirstMove ?? edge
+                };
+                PlanNode win;
+                if (remaining == 1)
+                {
+                    // An extra pass proves exhaustion when all leaves are dead ends.
+                    deeper = true;
+                    win = ProveBattleNode(node, strategy) ? node : null;
+                }
+                else
+                {
+                    path.Add(key);
+                    win = SearchPreparations(node, RouteEdges(node.State), strategy, remaining - 1,
+                        path, seen, ref deeper);
+                    path.Remove(key);
+                }
+                // MainRoutes compares contested witnesses with safer portfolio lines.
+                if (win != null)
+                    return win;
+            }
+            return null;
+        }
+        private Dictionary<RouteChoice,PlanNode> FitOpeningBook(RouteState start,List<RouteChoice> roots,Strategy strategy)
         {
             var best=new Dictionary<RouteChoice,PlanNode>();
             if(Duel.Turn!=1)return best;
@@ -3899,21 +4010,21 @@ namespace WindBot.Game.AI.Decks
             var origin=MakePlanNode(start,null,null,strategy,0,false);
             foreach(var route in templates)
             {
-                if(PlannerExpired(deadline))break;
+                if(PortfolioFull())break;
                 // Permit legal suffixes when opening pieces have already resolved.
-                for(int offset=0;offset<route.Length&&!PlannerExpired(deadline);offset++)
+                for(int offset=0;offset<route.Length&&!PortfolioFull();offset++)
                 {
                     var frontier=new List<PlanNode>{origin};
-                    for(int stage=offset;stage<route.Length&&frontier.Count>0&&!PlannerExpired(deadline);stage++)
+                    for(int stage=offset;stage<route.Length&&frontier.Count>0&&!PortfolioFull();stage++)
                     {
                         var next=new List<PlanNode>();
                         foreach(var parent in frontier)
                         {
-                            if(PlannerExpired(deadline))break;
+                            if(PortfolioFull())break;
                             searchBudget.Nodes++;
                             foreach(var a in parent.Depth==0?(IEnumerable<RouteChoice>)roots:RouteEdges(parent.State))
                             {
-                                if(PlannerExpired(deadline))break;
+                                if(PortfolioFull())break;
                                 if(a.Success==null||!route[stage](a))continue;
                                 searchBudget.Edges++;
                                 var node=MakePlanNode(a.Success,parent,a,strategy,stage+1,false);
@@ -3929,7 +4040,7 @@ namespace WindBot.Game.AI.Decks
             }
             return best;
         }
-        private Dictionary<RouteChoice,PlanNode> SearchPortfolio(RouteState start,List<RouteChoice> roots,Strategy strategy,int depth,int width,long deadline,bool guided)
+        private Dictionary<RouteChoice,PlanNode> SearchPortfolio(RouteState start,List<RouteChoice> roots,Strategy strategy,int depth,int width,bool guided)
         {
             var origin=MakePlanNode(start,null,null,strategy,0,false);
             var best=new Dictionary<RouteChoice,PlanNode>();
@@ -3954,8 +4065,7 @@ namespace WindBot.Game.AI.Decks
                         (N(x.State.H,CardId.Linkage)+N(x.State.L,CardId.Linkage))*80)
                     .GroupBy(x=>DiversityKey(x)).Select(g=>g.First()))
                 {
-                    if(limit<=0||battleProbes>=32||PlannerExpired(deadline)||
-                        searchBudget.FinishWork>=FinishWorkLimit-2048)break;
+                    if(limit<=0||battleProbes>=32||PortfolioFull())break;
                     if(!battleSeen.Add(WitnessActionKey(node.FirstMove)+"|"+RouteKey(node.State)))continue;
                     limit--;battleProbes++;
                     if(ProveBattleNode(node,strategy)&&BetterTerminal(node,best[node.FirstMove]))
@@ -3965,20 +4075,19 @@ namespace WindBot.Game.AI.Decks
             probe(frontier,6);
             var seen=new Dictionary<string,double>();
             frontier=DiverseFrontier(frontier,width,guided,strategy);
-            long expandDeadline=Main1&&Duel.Turn>1?Math.Max(searchBudget.Clock.ElapsedMilliseconds,deadline-180):deadline;
-            for(int layer=1;layer<depth&&frontier.Count>0&&!PlannerExpired(expandDeadline);layer++)
+            for(int layer=1;layer<depth&&frontier.Count>0&&!PortfolioFull();layer++)
             {
                 SearchProgress(layer);
                 var next=new List<PlanNode>();
                 foreach(var parent in frontier)
                 {
-                    if(PlannerExpired(expandDeadline))break;
+                    if(PortfolioFull())break;
                     if(HasObjective(parent.Goal,RouteObjective.Win)||
                         HasObjective(parent.Goal,RouteObjective.ContestedWin)&&ReferenceBattleSafe(parent.State))continue;
                     searchBudget.Nodes++;
                     foreach(var a in RouteEdges(parent.State))
                     {
-                        if(PlannerExpired(expandDeadline))break;
+                        if(PortfolioFull())break;
                         if(a.Success==null)continue;
                         searchBudget.Edges++;
                         string key=RouteKey(a.Success);
@@ -4001,18 +4110,18 @@ namespace WindBot.Game.AI.Decks
             if(Main1&&Duel.Turn>1)
                 foreach(var n in best.Values.OrderByDescending(x=>x.Rank).Take(12))
                 {
-                    if(PlannerExpired(deadline))break;
+                    if(PortfolioFull())break;
                     ProveBattleNode(n,strategy);
                 }
             return best;
         }
-        private PlanNode BestContinuation(RouteState state,Strategy strategy,int depth,int width,long deadline)
+        private PlanNode BestContinuation(RouteState state,Strategy strategy,int depth,int width)
         {
             var stop=MakePlanNode(state,null,null,strategy,0,false);
-            if(depth<=0||PlannerExpired(deadline))return stop;
+            if(depth<=0||PortfolioFull())return stop;
             if(Main1&&Duel.Turn>1&&ReferenceBattleSafe(state)&&ProveBattleNode(stop,strategy))return stop;
             var roots=RouteEdges(state).Take(256).ToList();
-            var candidates=SearchPortfolio(state,roots,strategy,depth,width,deadline,true);
+            var candidates=SearchPortfolio(state,roots,strategy,depth,width,true);
             foreach(var n in candidates.Values)if(BetterTerminal(n,stop))stop=n;
             return stop;
         }
@@ -4022,13 +4131,13 @@ namespace WindBot.Game.AI.Decks
                 Fallback=fallback,ExpectedRoot=RouteKey(root),Steps=PlanPath(terminal).Select(n=>WitnessActionKey(n.Move)).ToList()};
         }
         // Test the first meaningful adverse branch separately instead of requiring the same goal.
-        private void AssessResilience(PlanNode terminal,TurnPlan plan,long deadline)
+        private void AssessResilience(PlanNode terminal,TurnPlan plan)
         {
             var path=PlanPath(terminal);
             plan.Fallback=terminal.Value;
             for(int index=0;index<path.Count;index++)
             {
-                if(PlannerExpired(deadline)){plan.ResilienceChecked=false;return;}
+                if(PortfolioFull()){plan.ResilienceChecked=false;return;}
                 var step=path[index];
                 var a=step.Move;
                 AddPublicRemovalOutcomes(step.Parent.State,a);
@@ -4036,11 +4145,11 @@ namespace WindBot.Game.AI.Decks
                 if(failures.Count==0)continue;
                 foreach(var failure in failures)
                 {
-                    var fallback=BestContinuation(failure,plan.Strategy,12,16,deadline);
+                    var fallback=BestContinuation(failure,plan.Strategy,12,16);
                     plan.Branches.Add(new RecoveryBranch{AtStep=index,StateKey=RouteKey(failure),Value=fallback.Value,
                         Goal=fallback.Goal,Steps=PlanPath(fallback).Select(x=>WitnessActionKey(x.Move)).ToList()});
                     plan.Fallback=Math.Min(plan.Fallback,fallback.Value);
-                    if(PlannerExpired(deadline)){plan.ResilienceChecked=false;return;}
+                    if(PortfolioFull()){plan.ResilienceChecked=false;return;}
                 }
                 // Like RDA, concentrate on the first critical action; later
                 // disruptions are handled by fresh repair on the live state.
@@ -4066,18 +4175,17 @@ namespace WindBot.Game.AI.Decks
             return new TurnPlan{Turn=plan.Turn,Phase=plan.Phase,Strategy=plan.Strategy,Goal=branch.Goal,Value=branch.Value,
                 Fallback=branch.Value,ExpectedRoot=key,Steps=branch.Steps.ToList()};
         }
-        private PlanNode ReplaySuffix(RouteState root,List<RouteChoice> roots,TurnPlan plan,Strategy strategy,long deadline)
+        private PlanNode ReplaySuffix(RouteState root,List<RouteChoice> roots,TurnPlan plan,Strategy strategy)
         {
             var current=MakePlanNode(root,null,null,strategy,0,false);
             for(int i=0;i<plan.Steps.Count;i++)
             {
-                if(PlannerExpired(deadline))return null;
                 var options=i==0?(IEnumerable<RouteChoice>)roots:RouteEdges(current.State);
                 var a=options.FirstOrDefault(x=>WitnessActionKey(x)==plan.Steps[i]);
                 if(a==null||a.Success==null)return null;
                 current=MakePlanNode(a.Success,current,a,strategy,GuideAdvance(current,a),false);
             }
-            if(!ProveBattleNode(current,strategy,HasObjective(plan.Goal,RouteObjective.Win|RouteObjective.ContestedWin)))
+            if(!ProveBattleNode(current,strategy))
             {
                 current.Goal=TerminalGoal(current.State,false);
                 current.Value=TerminalValue(current.State,current.Goal,strategy)-current.Depth*4;
@@ -4130,7 +4238,7 @@ namespace WindBot.Game.AI.Decks
                 else if(mode==2)n.PendingRozeHand=true;
                 else n.PendingRozeGrave=true;
                 var roots=RouteTriggerEdges(n).Where(a=>a.Id==id&&(id==CardId.Lemnisgate||a.Mode==mode))
-                    .GroupBy(WitnessActionKey).Select(g=>g.First()).ToList();
+                    .GroupBy(PreparationKey).Select(g=>g.First()).ToList();
                 if(roots.Count==0)return false;
                 // Actual Raye revival after the Amatsu replacement opens the
                 // Lemnisgate trigger. Use the production legal transition.
@@ -4174,7 +4282,7 @@ namespace WindBot.Game.AI.Decks
                 var hold=MakePlanNode(stop,null,null,strategy,0,false);
                 if(Main1&&Duel.Turn>1&&id==CardId.Roze&&mode==2&&ReferenceBattleSafe(stop))
                 {
-                    if(ProveBattleNode(hold,strategy,true))
+                    if(ProveBattleNode(hold,strategy))
                     {Audit("REASON_LEARN SS-RL-057 decline Roze; existing battle lethal");return false;}
                 }
                 if(activePlan!=null&&activePlan.Turn==Duel.Turn&&activePlan.Phase==(int)Duel.Phase&&activePlan.Steps.Count>0)
@@ -4182,8 +4290,7 @@ namespace WindBot.Game.AI.Decks
                     var exact=roots.FirstOrDefault(a=>WitnessActionKey(a)==activePlan.Steps[0]);
                     if(exact!=null)
                     {
-                        var replay=ReplaySuffix(n,roots,activePlan,activePlan.Strategy,
-                            Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+500));
+                        var replay=ReplaySuffix(n,roots,activePlan,activePlan.Strategy);
                         if(replay!=null&&replay.Value>hold.Value&&BindNativeTrigger(exact))
                         {
                             activePlan=ShiftPlan(activePlan,exact);
@@ -4194,14 +4301,29 @@ namespace WindBot.Game.AI.Decks
                     {
                         // A planned decline is retained if the existing suffix is
                         // still a legal and worthwhile continuation without this trigger.
-                        var skip=ReplaySuffix(stop,RouteEdges(stop).Take(256).ToList(),activePlan,activePlan.Strategy,
-                            Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+500));
+                        var skip=ReplaySuffix(stop,RouteEdges(stop).ToList(),activePlan,activePlan.Strategy);
                         if(skip!=null&&skip.Value>hold.Value){Audit("full-plan decline optional trigger "+id);return false;}
                     }
                     ClearActivePlan();
                 }
-                var baseline=BestContinuation(stop,strategy,12,24,Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+650));
-                var choices=SearchPortfolio(n,roots,strategy,18,24,Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+1250),true);
+                if (Main1 && Duel.Turn > 1)
+                {
+                    bool ready = ProveBattleNode(hold, strategy);
+                    if (ready && ReferenceBattleSafe(stop))
+                        return false;
+                    var take = FindLethalPreparation(n, roots, strategy);
+                    var pass = ready ? hold : FindLethalPreparation(stop, RouteEdges(stop).ToList(), strategy);
+                    if (take != null || pass != null)
+                    {
+                        if (take == null || (pass != null && !BetterTerminal(take, pass)) ||
+                            !BindNativeTrigger(take.FirstMove))
+                            return false;
+                        activePlan = ShiftPlan(BuildTurnPlan(take, strategy, hold.Value, n), take.FirstMove);
+                        return true;
+                    }
+                }
+                var baseline=BestContinuation(stop,strategy,12,24);
+                var choices=SearchPortfolio(n,roots,strategy,18,24,true);
                 var best=choices.Values.OrderByDescending(x=>x.Value).FirstOrDefault();
                 if(best==null||best.Value<=baseline.Value+1||!BindNativeTrigger(best.FirstMove))return false;
                 var plan=BuildTurnPlan(best,strategy,baseline.Value,n);
@@ -4238,24 +4360,26 @@ namespace WindBot.Game.AI.Decks
                 var strategy=SelectStrategy(root);
                 routeHoldOutcome=TerminalGoal(root,false);
                 double hold=TerminalValue(root,routeHoldOutcome,strategy);
-                var roots=RouteEdges(root).Concat(RootOnlyEdges(root)).Where(RootOffered)
-                    .GroupBy(WitnessActionKey).Select(g=>g.First()).ToList();
-                if(ReferenceEquals(rejectedOpeningPrompt,Duel.MainPhase))
-                    roots.RemoveAll(a=>WitnessActionKey(a)==rejectedOpeningStep);
-                else {rejectedOpeningPrompt=null;rejectedOpeningStep=null;}
+                var offered = RouteEdges(root).Concat(RootOnlyEdges(root)).Where(RootOffered);
+                var roots = offered.GroupBy(PreparationKey).Select(g => g.First()).ToList();
+                if (ReferenceEquals(rejectedPlanPrompt, Duel.MainPhase))
+                    roots.RemoveAll(a => rejectedPlanSteps.Contains(WitnessActionKey(a)));
+                else
+                {
+                    rejectedPlanPrompt = null;
+                    rejectedPlanSteps.Clear();
+                }
                 foreach(var action in roots)AddPublicTimingOutcomes(root,action);
                 AuditRootCoverage(roots);
-                long end=Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+RouteExpandMs);
                 // Goal-first opening: evaluate the complete reference line
                 // before any generic score-based search or old-plan repair.
-                if(Game8Policy(root)&&!ReferenceEquals(rejectedOpeningPrompt,Duel.MainPhase))
+                if(Game8Policy(root)&&!ReferenceEquals(rejectedPlanPrompt,Duel.MainPhase))
                 {
                     PlanNode reference=null;
                     if(activePlan!=null&&activePlan.OpeningContract&&activePlan.Turn==Duel.Turn&&
                         activePlan.Phase==(int)Duel.Phase&&activePlan.Steps.Count>0)
                     {
-                        var replay=ReplaySuffix(root,roots,activePlan,Strategy.Game8Control,
-                            Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+450));
+                        var replay=ReplaySuffix(root,roots,activePlan,Strategy.Game8Control);
                         if(replay!=null&&Game8OpeningTier(replay.State)>0&&Game8PreservesOpeningResources(root,replay.State))
                         {
                             reference=replay;
@@ -4263,7 +4387,7 @@ namespace WindBot.Game.AI.Decks
                         }
                     }
                     if(reference==null)
-                        reference=FitGame8Opening(root,roots,Strategy.Game8Control,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+1000));
+                        reference=FitGame8Opening(root,roots,Strategy.Game8Control);
                     if(reference!=null)
                     {
                         if(reference.Depth==0)
@@ -4274,7 +4398,7 @@ namespace WindBot.Game.AI.Decks
                         }
                         var p=BuildTurnPlan(reference,Strategy.Game8Control,hold,root);
                         p.OpeningContract=true;
-                        AssessResilience(reference,p,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+400));
+                        AssessResilience(reference,p);
                         var action=reference.FirstMove;
                         SetPlanMetadata(action,reference,p,routeHoldOutcome);
                         routeCache.Add(action);
@@ -4290,17 +4414,6 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
                 if(activePlan!=null&&activePlan.OpeningContract&&!Game8Policy(root))activePlan=null;
-                var battleStarter=FitGame8BattleStarter(root,roots,strategy,
-                    Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+800));
-                if(battleStarter!=null)
-                {
-                    var p=BuildTurnPlan(battleStarter,strategy,hold,root);
-                    AssessResilience(battleStarter,p,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+300));
-                    var a=battleStarter.FirstMove;
-                    SetPlanMetadata(a,battleStarter,p,routeHoldOutcome);routeCache.Add(a);
-                    Audit("REASON_LEARN SS-RL-056 Game8 OTK preparation "+a.Id+" -> proven Battle Phase continuation");
-                    return routeCache;
-                }
                 // Re-evaluate a nonlethal suffix after a real Main1 change.
                 // A new search, stolen body or resolved removal may open an
                 // OTK that the old control plan did not contain.
@@ -4311,9 +4424,9 @@ namespace WindBot.Game.AI.Decks
                 {
                     activePlan=SelectRecovery(root,activePlan);
                     bool sync=activePlan.ExpectedRoot==RouteKey(root);
-                    var replay=activePlan.Steps.Count==0?null:ReplaySuffix(root,roots,activePlan,activePlan.Strategy,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+450));
+                    var replay=activePlan.Steps.Count==0?null:ReplaySuffix(root,roots,activePlan,activePlan.Strategy);
                     if(replay!=null&&replay.Value>hold&&
-                        (!HasObjective(activePlan.Goal,RouteObjective.Win|RouteObjective.ContestedWin)||HasObjective(replay.Goal,RouteObjective.Win|RouteObjective.ContestedWin)))
+                        (!(Main1 && Duel.Turn > 1) || HasObjective(replay.Goal, RouteObjective.Win | RouteObjective.ContestedWin)))
                     {
                         var p=BuildTurnPlan(replay,activePlan.Strategy,activePlan.Fallback,root);
                         p.Branches=activePlan.Branches;
@@ -4328,13 +4441,25 @@ namespace WindBot.Game.AI.Decks
                 }
                 activePlan=null;
                 if(roots.Count==0)return routeCache;
-                var book=FitOpeningBook(root,roots,strategy,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+450));
-                var primary=SearchPortfolio(root,roots,strategy,RouteDepth,64,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+1700),true);
+                var lethal = FindLethalPreparation(root, roots, strategy);
+                if (lethal != null && (HasObjective(lethal.Goal, RouteObjective.Win) || ReferenceBattleSafe(lethal.State)))
+                {
+                    var plan = BuildTurnPlan(lethal, strategy, hold, root);
+                    AssessResilience(lethal, plan);
+                    SetPlanMetadata(lethal.FirstMove, lethal, plan, routeHoldOutcome);
+                    routeCache.Add(lethal.FirstMove);
+                    return routeCache;
+                }
+                var book=FitOpeningBook(root,roots,strategy);
+                var primary=SearchPortfolio(root,roots,strategy,RouteDepth,64,true);
+                // Preserve a contested witness without overriding a safer win.
+                if (lethal != null && (!primary.ContainsKey(lethal.FirstMove) || BetterTerminal(lethal, primary[lethal.FirstMove])))
+                    primary[lethal.FirstMove] = lethal;
                 foreach(var x in book)if(!primary.ContainsKey(x.Key)||BetterTerminal(x.Value,primary[x.Key]))primary[x.Key]=x.Value;
                 if(book.Count>0)Audit("opening book fitted legal candidates="+book.Count);
-                if(!PlannerExpired(end))
+                if(!PortfolioFull())
                 {
-                    var alternative=SearchPortfolio(root,roots,strategy,RouteDepth,40,Math.Min(end,searchBudget.Clock.ElapsedMilliseconds+850),false);
+                    var alternative=SearchPortfolio(root,roots,strategy,RouteDepth,40,false);
                     foreach(var x in alternative)if(!primary.ContainsKey(x.Key)||BetterTerminal(x.Value,primary[x.Key]))primary[x.Key]=x.Value;
                 }
                 var ranked=new List<KeyValuePair<RouteChoice,double>>();
@@ -4345,7 +4470,7 @@ namespace WindBot.Game.AI.Decks
                     var n=entry.Value;
                     if(!BetterTerminal(n,stopNode))continue;
                     var p=BuildTurnPlan(n,strategy,hold,root);
-                    if(contender++<3)AssessResilience(n,p,end);
+                    if(contender++<3)AssessResilience(n,p);
                     double fallback=p.Fallback;
                     SetPlanMetadata(entry.Key,n,p,routeHoldOutcome);
                     // Preserve OTK potential without pretending it is guaranteed in every response.
@@ -4370,8 +4495,7 @@ namespace WindBot.Game.AI.Decks
             try
             {
                 var strategy=SelectStrategy(start);
-                var n=BestContinuation(start,strategy,Math.Min(depth,18),24,
-                    Math.Min(RouteExpandMs,searchBudget.Clock.ElapsedMilliseconds+(owner?1200:220)));
+                var n=BestContinuation(start,strategy,Math.Min(depth,18),24);
                 lastRolloutLethal=HasObjective(n.Goal,RouteObjective.Win|RouteObjective.ContestedWin);
                 lastRolloutPath=string.Join(" -> ",PlanPath(n).Select(x=>RouteLabel(x.Move)));
                 return n.Goal;
@@ -4843,7 +4967,7 @@ namespace WindBot.Game.AI.Decks
                 if (opener != null)
                 {
                     opener.Bodies.Add(new FinishBody { Id = CardId.Raye,SkyAce=true,CanSacrifice=true,Main = true, Atk = 1500 });
-                    if (FinishAfterRoze(opener, 13).Damage >= opener.LP) return true;
+                    if (FinishAfterRoze(opener, FullBattleDepth).Damage >= opener.LP) return true;
                 }
             }
             if (Open && !GraveRedirect(false) && !GraveRedirect(true) && LinkageDamage() >= Enemy.LifePoints &&
@@ -4988,13 +5112,13 @@ namespace WindBot.Game.AI.Decks
                 var n = FinishSnapshot();
                 if (n != null && n.Bodies.Count > 0)
                 {
-                    var before = FinishChoose(n, 13);
+                    var before = FinishChoose(n, FullBattleDepth);
                     if (before.Damage >= n.LP && !BattlePreparationAvailable()) return false;
                     // Known search + the resolving Engage entering GY; no invented draw.
                     if (n.DeckLinks > 0)
                     {
                         var after = n.Copy(); after.DeckLinks--; after.Links++; after.Spells++;
-                        var improved = FinishChoose(after, 13);
+                        var improved = FinishChoose(after, FullBattleDepth);
                         if (improved.Damage > before.Damage)
                         {
                             Trace("Engage before battle: " + before.Damage + " -> " + improved.Damage);
@@ -5288,7 +5412,12 @@ namespace WindBot.Game.AI.Decks
         // Each root query owns its cache; no predictions survive a real action,
         // interruption, or another duel. Limit retained entries, not legal offers.
         private Dictionary<string, FinishPlan> finishCache;
-        private int finishQueryWork, finishQueryLimit, finishProjectionOverride;
+        // A battle starts with at most seven bodies. Each remaining Link name
+        // can be summoned once. Split adds two pilots and hand Roze adds one.
+        // Allow an attack and a mill per body, a summon and a recovery per
+        // Link, plus split and Roze. No modeled action restores those uses.
+        private static readonly int FullBattleDepth = 2 * (7 + FinishIds.Length + 3)
+            + 2 * FinishIds.Length + 2;
 
         private string FinishKey(FinishState n, int depth)
         {
@@ -5310,27 +5439,20 @@ namespace WindBot.Game.AI.Decks
             {
                 owner=EnterSearch();
                 finishCache=searchBudget.Combat;
-                finishQueryWork=0;
-                finishQueryLimit=owner?FinishWorkLimit:Math.Max(FinishProjectionLimit,finishProjectionOverride);
             }
             try
             {
-                if(depth<=0||n.LP<=0)return new FinishPlan();
-                // Bound actual recursive work, including cache misses after the
-                // cache fills. Partial results are legal lower bounds but are
-                // never stored as exact results for other queries.
-                if(finishQueryWork>=finishQueryLimit||searchBudget.FinishWork>=FinishWorkLimit||
-                    SearchExpired(owner?RouteTimeMs:RouteExpandMs))
-                {
-                    searchBudget.Cuts++;searchBudget.Limited=true;return new FinishPlan();
-                }
-                finishQueryWork++;searchBudget.FinishWork++;
-                string key=FinishKey(n,depth);
+                if (depth <= 0 || n.LP <= 0)
+                    return new FinishPlan();
+                searchBudget.FinishWork++;
+                string key = FinishKey(n, depth);
                 FinishPlan result;
-                if(finishCache.TryGetValue(key,out result))return result;
-                int cuts=searchBudget.Cuts;
-                result=FinishChooseCore(n,depth);
-                if(cuts==searchBudget.Cuts&&finishCache.Count<FinishWorkLimit)finishCache[key]=result;
+                if (finishCache.TryGetValue(key, out result))
+                    return result;
+                result = FinishChooseCore(n, depth);
+                if (finishCache.Count >= CombatCacheCapacity)
+                    finishCache.Clear();
+                finishCache[key] = result;
                 return result;
             }
             finally
@@ -5485,12 +5607,12 @@ namespace WindBot.Game.AI.Decks
         {
             if(!Own||!Battle)return null;
             var state=CombatFinishSnapshot();if(state==null)return null;
-            var baseline=FinishChoose(state,12);FinishPlan best=baseline;
+            var baseline=FinishChoose(state,FullBattleDepth);FinishPlan best=baseline;
             ClientCard chosen=null;
             foreach(var c in cards.Where(c=>c.Controller==0&&c.Location==CardLocation.Deck))
             {
                 var q=state.Copy();if(!FinishMill(q,c.Id))continue;
-                var plan=FinishChoose(q,12);
+                var plan=FinishChoose(q,FullBattleDepth);
                 if(BetterFinish(plan,best,state.LP)){best=plan;chosen=c;}
             }
             if(chosen!=null)Audit("Hayate battle mill="+chosen.Id+" projected remaining damage="+best.Damage+" LP="+state.LP);
@@ -5531,25 +5653,25 @@ namespace WindBot.Game.AI.Decks
         {
             if(!Own||Enemy.GetMonsterCount()==0)return null;
             var n=CombatFinishSnapshot();
-            return n==null?null:FinishChoose(n,13);
+            return n==null?null:FinishChoose(n,FullBattleDepth);
         }
 
         private FinishPlan CurrentFinish()
         {
             var n=Battle?CombatFinishSnapshot():FinishSnapshot();
-            return n==null?null:FinishChoose(n,13);
+            return n==null?null:FinishChoose(n,FullBattleDepth);
         }
         private bool PreferFinishRecovery(int id)
         {
             var n = CombatFinishSnapshot();
             if (n == null) return true;
-            return FinishAfterSummon(n, id, 13).Action == "recover";
+            return FinishAfterSummon(n, id, FullBattleDepth).Action == "recover";
         }
         private bool RecoveryForLethal(int id)
         {
             var n = CombatFinishSnapshot();
             if (n == null) return false;
-            var p = FinishAfterSummon(n, id, 13);
+            var p = FinishAfterSummon(n, id, FullBattleDepth);
             return p.Action == "recover" && p.Damage >= n.LP;
         }
         private bool plannedClearRoze, lemnisgateLethalClear;
@@ -5569,7 +5691,7 @@ namespace WindBot.Game.AI.Decks
                 else{if(q.DeckLinks<=0)return false;q.DeckLinks--;}
                 q.Links++;
             }
-            return FinishChoose(q,13).Damage>=q.LP;
+            return FinishChoose(q,FullBattleDepth).Damage>=q.LP;
         }
         private bool ZeroHasLethalSearch()
         {
@@ -5607,9 +5729,9 @@ namespace WindBot.Game.AI.Decks
                     var live=CombatFinishSnapshot();
                     if(live!=null)
                     {
-                        var keep=FinishChoose(live,13);
+                        var keep=FinishChoose(live,FullBattleDepth);
                         var spend=live.Copy();spend.Split=false;
-                        if(keep.Damage>=live.LP && FinishChoose(spend,13).Damage<live.LP &&
+                        if(keep.Damage>=live.LP && FinishChoose(spend,FullBattleDepth).Damage<live.LP &&
                             !RecoveryForLethal(CardId.Zero))
                         {Audit("Zero hold search: split is required for lethal");return false;}
                     }
@@ -5618,7 +5740,7 @@ namespace WindBot.Game.AI.Decks
                     (Access(CardId.Linkage) || CanSplit))
                 {
                     var n = FinishSnapshot();
-                    if (n != null && FinishAfterSummon(n, CardId.Zero, 13).Damage < n.LP)
+                    if (n != null && FinishAfterSummon(n, CardId.Zero, FullBattleDepth).Damage < n.LP)
                         return true; // nonlethal: preserve follow-up instead of forcing split
                     return PreferFinishRecovery(CardId.Zero);
                 }
@@ -5775,7 +5897,7 @@ namespace WindBot.Game.AI.Decks
                 if(finish!=null)
                 {
                     finish.Fuel=1;finish.Spells++;
-                    var plan=FinishChoose(finish,13);
+                    var plan=FinishChoose(finish,FullBattleDepth);
                     if(plan.Action=="linkage"&&plan.Damage>=Enemy.LifePoints&&Ready(plan.Id))
                     {fuel=chain.RelatedCard;return plan.Id;}
                 }
@@ -5955,10 +6077,10 @@ namespace WindBot.Game.AI.Decks
             {
                 var n = FinishSnapshot();
                 if (n == null || rozeHandSpent || n.Bodies.Count(b => b.Main) >= 5) return false;
-                var before = FinishChoose(n, 13);
+                var before = FinishChoose(n, FullBattleDepth);
                 n.RozeHand = false;
                 n.Bodies.Add(new FinishBody { Id = CardId.Roze,SkyAce=true,CanSacrifice=true,Main = true, Atk = 1500 });
-                return before.Damage < n.LP && FinishChoose(n, 13).Damage >= n.LP;
+                return before.Damage < n.LP && FinishChoose(n, FullBattleDepth).Damage >= n.LP;
             }
             return Main && Duel.Turn == 1 && Ready(CardId.Zero) &&
                 Bot.GetMonsters().Count == 1 && IsAce(Bot.GetMonsters()[0]) && !Bot.HasInMonstersZone(CardId.Zero) &&
@@ -7763,9 +7885,9 @@ namespace WindBot.Game.AI.Decks
                 var n = CombatFinishSnapshot();
                 if (n != null)
                 {
-                    var before = FinishChoose(n, 13);
+                    var before = FinishChoose(n, FullBattleDepth);
                     var after = n.Copy(); after.DeckLinks--; after.Links++; after.Spells++;
-                    if (before.Damage < n.LP && FinishChoose(after, 13).Damage > before.Damage)
+                    if (before.Damage < n.LP && FinishChoose(after, FullBattleDepth).Damage > before.Damage)
                         ids.Add(CardId.Linkage);
                 }
             }
@@ -8174,11 +8296,11 @@ namespace WindBot.Game.AI.Decks
             n.RayeGY = Bot.Graveyard.Any(c => c.IsCode(CardId.Raye) && !monsters.Contains(c));
             n.RozeGY = Bot.Graveyard.Any(c => c.IsCode(CardId.Roze) && !monsters.Contains(c));
             n.ZeroGY = Bot.Graveyard.Any(c => c.IsCode(CardId.Zero) && !monsters.Contains(c));
-            var best = FinishChoose(n, 13);
+            var best = FinishChoose(n, FullBattleDepth);
             if (Has(CardId.Engage) && n.DeckLinks > 0 && !n.Bodies.Any(b => b.Main))
             {
                 var q = n.Copy(); q.DeckLinks--; q.Links++; q.Spells++;
-                var search = FinishWrap(FinishChoose(q, 12), "engage", CardId.Linkage, 0, false);
+                var search = FinishWrap(FinishChoose(q, FullBattleDepth), "engage", CardId.Linkage, 0, false);
                 if (BetterFinish(search, best, n.LP)) best = search;
             }
             return best;
@@ -8479,7 +8601,7 @@ namespace WindBot.Game.AI.Decks
                 for(int i=0;i<own.Count;i++)
                 {
                     if(!attackers.Contains(own[i])||!BattleReady(own[i]))continue;
-                    foreach(var candidate in FinishAttackEdges(state,i,13))
+                    foreach(var candidate in FinishAttackEdges(state,i,FullBattleDepth))
                     {
                         if(candidate.Target>=0&&!defenders.Contains(enemy[candidate.Target]))continue;
                         if(candidate.Action=="attack"&&defenders.Count>0&&!own[i].CanDirectAttack)continue;

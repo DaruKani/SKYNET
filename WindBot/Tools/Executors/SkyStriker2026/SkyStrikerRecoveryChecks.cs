@@ -1341,40 +1341,7 @@ internal static class SkyStrikerRecoveryChecks
             var f=new Fixture(2,0);f.Bot.OnSelectChain(new List<ClientCard>());
             return (bool)Call(f.Bot,"HoldQuietMainReaction",98829635)&&(bool)Call(f.Bot,"HoldQuietMainReaction",24299458);
         });
-        Check("V43 global BFS and battle budgets are installed","Depth 10; bounded total graph and combat work","True",()=>{
-            var type=typeof(SkyStriker2026Executor);
-            return (int)type.GetField("RouteDepth",Flags).GetRawConstantValue()==10&&
-                (int)type.GetField("RouteNodeLimit",Flags).GetRawConstantValue()==16384&&
-                (int)type.GetField("RouteEdgeLimit",Flags).GetRawConstantValue()==65536&&
-                (int)type.GetField("RouteTimeMs",Flags).GetRawConstantValue()==2000&&
-                (int)type.GetField("FinishWorkLimit",Flags).GetRawConstantValue()==32000;
-        });
-        Check("V43 observed Branded board returns a ranked decision under bounded work",
-            "Reconstructed Turn 2 from 23:06:55 log; revealed information only","True",()=>{
-            var f=new Fixture(2,0);
-            f.Duel.Fields[0].SetInitialDeck(new[]{26077387,37351133,63166095,63166095,52340444,9726840,9726840,34433770,98338152,98829635,30271097,24299458,35261759,20508881}.Select(NamedCard.Get).ToList());
-            foreach(int id in new[]{25072579,8491308,63288573,63288573,63288573,90673288,63013339,75147529,98462037,76072561,76072561,76072561})
-                f.Add(id,0,CardLocation.Extra);
-            f.Add(32731036,1,CardLocation.MonsterZone,0);
-            f.Add(44146295,1,CardLocation.MonsterZone,2);
-            f.Add(45484331,1,CardLocation.MonsterZone,4);
-            f.Add(32756828,1,CardLocation.SpellZone,4);
-            f.Add(23434538,1,CardLocation.Grave);
-            Put(f.Bot,"enemyMaxxActive",true);
-            var main=new MainPhase();f.Duel.MainPhase=main;main.CanBattlePhase=true;main.CanEndPhase=true;
-            foreach(int id in new[]{34433770,35261759,63166095,26077387,35261759,98338152})
-            {
-                var c=f.Add(id,0,CardLocation.Hand);
-                if(id==26077387)main.SummonableCards.Add(c);
-                else{main.ActivableCards.Add(c);main.ActivableDescs.Add(0);main.SpellSetableCards.Add(c);}
-            }
-            var watch=System.Diagnostics.Stopwatch.StartNew();
-            var routes=((System.Collections.IEnumerable)Call(f.Bot,"MainRoutes")).Cast<object>().ToList();
-            watch.Stop();
-            Console.WriteLine("V43 Branded planning elapsedMs="+watch.ElapsedMilliseconds+" routes="+routes.Count+" nodes="+Field(f.Bot,"lastBfsNodes")+" edges="+Field(f.Bot,"lastBfsEdges"));
-            return routes.Count>0&&routes.All(a=>Field(a,"Outcome")!=null)&&watch.ElapsedMilliseconds<8000&&
-                (int)Field(f.Bot,"lastBfsNodes")<=16384&&(int)Field(f.Bot,"lastBfsEdges")<=65536&&Field(f.Bot,"searchBudget")==null;
-        });
+        RunRebuildSearchChecks();
         Check("Chain Linkage to Fallen and preserve Widow Anchor",
             "V39 21:48:59 log; Fallen CL1 destroys final blocker, Linkage CL2 sends Fallen","True",()=>{
             ClientCard fallen,link,blocker;var f=FallenOpening(out fallen,out link,out blocker);
@@ -2668,10 +2635,75 @@ internal static class SkyStrikerRecoveryChecks
             return Call(f.Bot, "StartBattle");
         });
     }
+    private static void RunRebuildSearchChecks()
+    {
+        Check("Rebuild OTK search runs independently of portfolio limits",
+            "Use bounded caches and keep the clock diagnostic", "True", () =>
+        {
+            var type = typeof(SkyStriker2026Executor);
+            return type.GetField("RouteTimeMs", Flags) == null &&
+                type.GetField("RouteExpandMs", Flags) == null &&
+                type.GetField("FinishWorkLimit", Flags) == null &&
+                (int)type.GetField("CombatCacheCapacity", Flags).GetRawConstantValue() > 0 &&
+                (int)type.GetField("PreparationCacheCapacity", Flags).GetRawConstantValue() > 0;
+        });
+        Check("Observed Branded board returns a ranked decision and releases search state",
+            "Reconstructed Turn 2 from 23:06:55 log; revealed information only","True",()=>{
+            var f=new Fixture(2,0);
+            f.Duel.Fields[0].SetInitialDeck(new[]{26077387,37351133,63166095,63166095,52340444,9726840,9726840,34433770,98338152,98829635,30271097,24299458,35261759,20508881}.Select(NamedCard.Get).ToList());
+            foreach(int id in new[]{25072579,8491308,63288573,63288573,63288573,90673288,63013339,75147529,98462037,76072561,76072561,76072561})
+                f.Add(id,0,CardLocation.Extra);
+            f.Add(32731036,1,CardLocation.MonsterZone,0);
+            f.Add(44146295,1,CardLocation.MonsterZone,2);
+            f.Add(45484331,1,CardLocation.MonsterZone,4);
+            f.Add(32756828,1,CardLocation.SpellZone,4);
+            f.Add(23434538,1,CardLocation.Grave);
+            Put(f.Bot,"enemyMaxxActive",true);
+            var main=new MainPhase();f.Duel.MainPhase=main;main.CanBattlePhase=true;main.CanEndPhase=true;
+            foreach(int id in new[]{34433770,35261759,63166095,26077387,35261759,98338152})
+            {
+                var c=f.Add(id,0,CardLocation.Hand);
+                if(id==26077387)main.SummonableCards.Add(c);
+                else{main.ActivableCards.Add(c);main.ActivableDescs.Add(0);main.SpellSetableCards.Add(c);}
+            }
+            f.BindBundledScript(45484331);
+            f.BindBundledScript(44146295);
+            var state = Call(f.Bot, "RouteSnapshot", false, false);
+            var enemies = ((System.Collections.IEnumerable)Field(f.Bot, "routeEnemies")).Cast<object>().ToList();
+            int mirror = enemies.FindIndex(e => ((ClientCard)Field(e, "Card")).Id == 44146295);
+            var kitt = enemies.First(e => ((ClientCard)Field(e, "Card")).Id == 45484331);
+            if ((bool)Field(kitt, "LeaveTrigger") || mirror < 0)
+                return false;
+            Call(f.Bot, "RouteRemove", state, mirror, false, false);
+            if ((int)Field(state, "PendingEnemyTrigger") == 0 || (bool)Call(f.Bot, "BeforeBattleTrigger", state))
+                return false;
+            Put(state, "PendingEnemyTrigger", (int)Field(state, "PendingEnemyTrigger") | (1 << 0) | (1 << 2));
+            if (!(bool)Call(f.Bot, "BeforeBattleTrigger", state))
+                return false;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var routes = ((System.Collections.IEnumerable)Call(f.Bot, "MainRoutes")).Cast<object>().ToList();
+            watch.Stop();
+            if (routes.Count == 0)
+                return false;
+            Console.WriteLine("Branded planning elapsedMs=" + watch.ElapsedMilliseconds + " routes=" + routes.Count +
+                " objective=" + Field(routes[0], "SelectedObjective") + " path=" + Field(routes[0], "BestPath"));
+            return Field(routes[0], "SelectedObjective").ToString().Contains("Win") &&
+                routes.All(a => Field(a, "Outcome") != null) && Field(f.Bot, "searchBudget") == null;
+        });
+    }
+
     public static int Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
-        if(args.Length>2&&args[2]=="--v39-only")RunV39();else {RunV39();Run();}
+        if (args.Length > 2 && args[2] == "--rebuild-search")
+            RunRebuildSearchChecks();
+        else if (args.Length > 2 && args[2] == "--v39-only")
+            RunV39();
+        else
+        {
+            RunV39();
+            Run();
+        }
         File.WriteAllText(args[1], new JavaScriptSerializer().Serialize(new {
             kind = "observed-state-dispatcher; not engine legality", checks = Results,
             passed = Failures == 0, failures = Failures }));

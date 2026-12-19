@@ -120,7 +120,7 @@ public static class SkyStrikerOpeningRegression
             foreach(var a in (IEnumerable)Call(bot,"RouteEdges",state))
                 if((bool)Call(bot,"RootOffered",a))((IList)roots).Add(a);
             var strategy=Call(bot,"SelectStrategy",state);
-            var plan=Call(bot,"FitGame8Opening",state,roots,strategy,3000L);
+            var plan=Call(bot,"FitGame8Opening",state,roots,strategy);
             Check(plan!=null,name+": all reference steps fit the Action Model");
             var terminal=Get<object>(plan,"State");
             var path=((IEnumerable)Call(bot,"PlanPath",plan)).Cast<object>().Select(p=>Get<object>(p,"Move")).ToList();
@@ -144,7 +144,7 @@ public static class SkyStrikerOpeningRegression
             // Verify that completed board returns a zero-step plan, not
             // an invitation to spend extra links or another normal summon.
             var empty=Activator.CreateInstance(roots.GetType());
-            var stop=Call(bot,"FitGame8Opening",terminal,empty,strategy,3000L);
+            var stop=Call(bot,"FitGame8Opening",terminal,empty,strategy);
             Check(stop!=null&&Get<int>(stop,"Depth")==0,name+": PASS once goal reached");
             Set(state,"MaxxActive",true);
             Check(!(bool)Call(bot,"Game8Policy",state),name+": resolved Maxx C disables unconditional reference route");
@@ -198,7 +198,7 @@ public static class SkyStrikerOpeningRegression
         }
         var finish=Call(bot,"FinishSnapshot");
         Check(finish!=null,name+": real prepared board can be modeled");
-        var plan=Call(bot,"FinishChoose",finish,13);
+        var plan=Call(bot,"FinishChoose",finish,(int)T.GetField("FullBattleDepth",Flags).GetValue(null));
         Check(Get<int>(plan,"Damage")>=(raye?8500:8000),name+": projected lethal from production battle model");
         Check(Get<string>(plan,"Action")== (raye?"attack":"linkage"),name+": correct first battle action");
         Check((bool)Call(bot,"EarlyBattleLethal"),name+": enter Battle before unnecessary Main1 development");
@@ -303,7 +303,7 @@ public static class SkyStrikerOpeningRegression
             var strategy=Call(bot,"SelectStrategy",n);
             var roots=Activator.CreateInstance(typeof(List<>).MakeGenericType(legal[0].GetType()));
             foreach(var a in edges)if((bool)Call(bot,"RootOffered",a))((IList)roots).Add(a);
-            var fit=Call(bot,"FitGame8BattleStarter",n,roots,strategy,3000L);
+            var fit=Call(bot,"FindLethalPreparation",n,roots,strategy);
             Check(fit!=null&&Get<int>(Get<object>(fit,"FirstMove"),"Id")==C.Fallen&&
                 Get<object>(Get<object>(fit,"Goal"),"Objectives").ToString().Contains("Win"),
                 "SS-RL-057 clear 3000 ATK blocker before Raye lethal");
@@ -313,6 +313,110 @@ public static class SkyStrikerOpeningRegression
                 "SS-RL-060 proved lethal beats higher heuristic nonlethal score");
         }
         finally{Call(bot,"LeaveSearch",owner);}
+    }
+    static void LethalSearchRegression()
+    {
+        var bot = Fixture(new[] { C.Engage, C.AshBlossom, C.MaxxC, C.GhostBelle, C.DrollLockBird });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        bool owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var budget = Get<object>(bot, "searchBudget");
+            if (Environment.GetEnvironmentVariable("SKYSTRIKER_TEST_DELAY") == "1")
+            {
+                System.Threading.Thread.Sleep(4100);
+                Check(Get<System.Diagnostics.Stopwatch>(budget, "Clock").ElapsedMilliseconds > 4000,
+                    "SS-RL-061 search still active past the former wall-clock deadline");
+            }
+            Set(budget, "Nodes", 32000);
+            Set(budget, "Edges", 120000);
+            Set(budget, "FinishWork", 32000L);
+            Check((bool)Call(bot, "PortfolioFull"), "SS-RL-061 heuristic portfolio exhausted");
+            var routes = (IList)Call(bot, "MainRoutes");
+            Check(routes.Count > 0 && Get<int>(routes[0], "Id") == C.Engage &&
+                Get<int>(routes[0], "Search") == C.Raye && Get<int>(routes[0], "ProofActions") == 2,
+                "SS-RL-061 find Engage -> Raye through native roots after portfolio exhaustion");
+            Check(Get<object>(routes[0], "SelectedObjective").ToString().Contains("Win") &&
+                Get<long>(budget, "FinishWork") > 32000 && Get<long>(budget, "Preparations") > 0,
+                "SS-RL-061 full battle continuation survives former combat work cap");
+            bot.SetCard(ExecutorType.Activate, fixtureDuel.MainPhase.ActivableCards.First(c => c.Id == C.Engage), 0);
+            Check((bool)Call(bot, "TryRankedOffer", 0, ExecutorType.Activate) &&
+                Get<int>(Get<object>(bot, "pendingSearchRoute"), "Search") == C.Raye,
+                "SS-RL-061 dispatch offered Engage with Raye bound to the search prompt");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+        Check(Get<object>(bot, "searchBudget") == null, "SS-RL-061 release prompt-local caches");
+
+        bot = Fixture(new[] { C.Engage, C.Fallen, C.AshBlossom, C.MaxxC, C.GhostBelle, C.DrollLockBird });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        fixtureDuel.Fields[1].MonsterZone[2] = Faceup(89631139, 2, 1);
+        fixtureDuel.MainPhase.ActivableCards.Add(fixtureDuel.Fields[0].Hand.First(c => c.Id == C.Fallen));
+        fixtureDuel.MainPhase.ActivableDescs.Add(0);
+        var prepared = (IList)Call(bot, "MainRoutes");
+        Check(prepared.Count > 0 && Get<int>(prepared[0], "Id") == C.Fallen &&
+            Get<int>(prepared[0], "ProofActions") == 3 &&
+            Get<object>(prepared[0], "SelectedObjective").ToString().Contains("Win"),
+            "SS-RL-061 clear Blue-Eyes, search Raye with Engage, then summon for lethal");
+
+        bot = Fixture(new[] { C.Raye, C.AshBlossom, C.MaxxC, C.GhostBelle, C.DrollLockBird });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = false;
+        owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var n = Call(bot, "RouteSnapshot", false, false);
+            var edges = ((IEnumerable)Call(bot, "RouteEdges", n)).Cast<object>().ToList();
+            var roots = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(edges[0].GetType()));
+            foreach (var edge in edges)
+                if ((bool)Call(bot, "RootOffered", edge)) roots.Add(edge);
+            var strategy = Call(bot, "SelectStrategy", n);
+            Check(roots.Count > 0 && Call(bot, "FindLethalPreparation", n, roots, strategy) == null,
+                "SS-RL-061 blocked Battle Phase cannot certify Raye lethal");
+            fixtureDuel.MainPhase.CanBattlePhase = true;
+            roots.Clear();
+            Check(Call(bot, "FindLethalPreparation", n, roots, strategy) == null,
+                "SS-RL-061 no invented first move without an offer");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+
+        bot = Fixture(new[] { C.Raye, C.Linkage, C.Upstart, C.AshBlossom, C.MaxxC });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        var original = (IList)Call(bot, "MainRoutes");
+        Check(original.Count > 0 && Get<int>(original[0], "Id") == C.Raye,
+            "SS-RL-061 prefer the available Raye starter");
+        bot.SetCard(ExecutorType.Summon, fixtureDuel.MainPhase.SummonableCards.First(c => c.Id == C.Raye), -1);
+        Set(bot, "normalUsed", true);
+        Check(!(bool)Call(bot, "TryRankedOffer", 0, ExecutorType.Summon),
+            "SS-RL-061 reject stale normal summon at dispatch");
+        var repaired = (IList)Call(bot, "MainRoutes");
+        Check(repaired.Count > 1 && Get<ExecutorType>(repaired[1], "Type") == ExecutorType.SpellSet &&
+            Get<object>(repaired[1], "SelectedObjective").ToString().Contains("Win"),
+            "SS-RL-061 retain the next offered Linkage setup after a rejected summon");
+
+        bot = Fixture(new[] { C.WidowAnchor, C.AshBlossom, C.MaxxC, C.GhostBelle, C.DrollLockBird });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var routes = (IList)Call(bot, "MainRoutes");
+            Check(Get<long>(Get<object>(bot, "searchBudget"), "Preparations") > 0 &&
+                !routes.Cast<object>().Any(a => Get<object>(a, "SelectedObjective").ToString().Contains("Win")),
+                "SS-RL-061 exhaust a nonlethal set without inventing damage");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
     }
     static void VisionResolutionRegression()
     {
@@ -534,8 +638,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059/060 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
