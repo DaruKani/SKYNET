@@ -1467,6 +1467,122 @@ public static class SkyStrikerOpeningRegression
             "SS-RL-062 expired battle query does not cache an incomplete result");
         Call(bot, "LeaveSearch", owner);
     }
+    static SkyStriker2026Executor NoStarterFixture(int[] hand)
+    {
+        var bot = Fixture(hand);
+        fixtureDuel.Turn = 2;
+        var phase = fixtureDuel.MainPhase;
+        phase.CanBattlePhase = true;
+        foreach (var card in fixtureDuel.Fields[0].Hand)
+        {
+            if (!card.IsCode(C.Vision, C.Upstart, C.WidowAnchor))
+                continue;
+            phase.ActivableCards.Add(card);
+            phase.ActivableDescs.Add(card.Id == C.Vision ? card.Id * 16 : 0);
+        }
+        // Supply the public query data missing from the bundled database.
+        var harpie = new ClientCard(17101624, CardLocation.MonsterZone, 2, (int)CardPosition.FaceUpAttack);
+        harpie.Controller = 1;
+        typeof(ClientCard).GetProperty("Type", Flags).GetSetMethod(true).Invoke(harpie,
+            new object[] { (int)(CardType.Monster | CardType.Effect) });
+        typeof(ClientCard).GetProperty("Attack", Flags).GetSetMethod(true).Invoke(harpie, new object[] { 1300 });
+        fixtureDuel.Fields[1].MonsterZone[2] = harpie;
+        return bot;
+    }
+
+    static void MaxxWindowRegression()
+    {
+        var bot = Fixture(new[] { C.MaxxC, C.AshBlossom, C.Vision, C.Raye, C.Crown });
+        var maxx = fixtureDuel.Fields[0].Hand.First(c => c.Id == C.MaxxC);
+        var enemy = fixtureDuel.Fields[1];
+        fixtureDuel.Player = 1;
+        bot.SetCard(ExecutorType.Activate, maxx, 0);
+        foreach (var phase in new[] { DuelPhase.Draw, DuelPhase.Standby, DuelPhase.Main1 })
+        {
+            fixtureDuel.Phase = phase;
+            Check(!Reactions(bot, maxx, 0).Any() && !(bool)Call(bot, "MaxxStrategic"),
+                "SS-RL-069 wait with Maxx C on an empty opposing " + phase);
+        }
+        var upstart = Card(C.Upstart, CardLocation.SpellZone, 0);
+        upstart.Controller = 1;
+        fixtureDuel.LastChainPlayer = 1;
+        fixtureDuel.CurrentChain.Add(upstart);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(upstart, 1, 0));
+        Check(!Reactions(bot, maxx, 0).Any(), "SS-RL-069 do not chain Maxx C to Upstart");
+        var drones = Card(C.HornetDrones, CardLocation.SpellZone, 1);
+        drones.Controller = 1;
+        fixtureDuel.CurrentChain[0] = drones;
+        fixtureDuel.CurrentChainInfo[0] = new ChainInfo(drones, 1, 0);
+        Check(Reactions(bot, maxx, 0).Any() && (bool)Call(bot, "MaxxStrategic"),
+            "SS-RL-069 chain Maxx C to a public token summon");
+        fixtureDuel.NegatedChainIndexList.Add(1);
+        Check(!Reactions(bot, maxx, 0).Any(), "SS-RL-069 ignore a negated summon effect");
+        fixtureDuel.CurrentChain.Clear();
+        fixtureDuel.CurrentChainInfo.Clear();
+        enemy.MonsterZone[0] = Faceup(C.Raye, 0, 1);
+        Check(!Reactions(bot, maxx, 0).Any(), "SS-RL-069 a lone normal summon is insufficient");
+        enemy.MonsterZone[1] = Faceup(C.Roze, 1, 1);
+        Check(Reactions(bot, maxx, 0).Any(), "SS-RL-069 anticipate a link with two public bodies");
+    }
+
+    static void DrawBeforeSetRegression()
+    {
+        foreach (bool alreadySet in new[] { false, true })
+        {
+            var bot = NoStarterFixture(new[] { C.Lemnisgate, C.WidowAnchor, C.DrollLockBird,
+                C.PotOfDesires, C.Talent, C.Vision });
+            var own = fixtureDuel.Fields[0];
+            var phase = fixtureDuel.MainPhase;
+            if (alreadySet)
+            {
+                var anchor = own.Hand.Single(c => c.Id == C.WidowAnchor);
+                own.Hand.Remove(anchor);
+                phase.ActivableDescs.RemoveAt(phase.ActivableCards.IndexOf(anchor));
+                phase.ActivableCards.Remove(anchor);
+                phase.SpellSetableCards.Remove(anchor);
+                own.SpellZone[0] = anchor;
+                anchor.Location = CardLocation.SpellZone;
+                anchor.Sequence = 0;
+                anchor.Position = (int)CardPosition.FaceDownDefence;
+                Get<HashSet<ClientCard>>(bot, "setThisTurn").Add(anchor);
+            }
+            var plans = (IList)Call(bot, "MainRoutes");
+            Check(plans.Count > 0 && Get<int>(plans[0], "Id") == C.Vision &&
+                Get<int>(plans[0], "Cost") == C.Lemnisgate && Get<int>(plans[0], "ProofActions") == 1 &&
+                Get<object>(plans[0], "SelectedObjective").ToString() == "DigForStarter",
+                "SS-RL-069 draw before holding or setting, Anchor already set=" + alreadySet);
+            var vision = own.Hand.Single(c => c.Id == C.Vision);
+            bot.SetCard(ExecutorType.Activate, vision, C.Vision * 16);
+            Check((bool)Call(bot, "TryRankedOffer", 0, ExecutorType.Activate),
+                "SS-RL-069 dispatch the Vision draw offer");
+            bot.OnChaining(0, vision);
+            fixtureDuel.CurrentChain.Add(vision);
+            fixtureDuel.CurrentChainInfo.Add(new ChainInfo(vision, 0, C.Vision * 16));
+            var options = own.Hand.Where(c => c != vision && c.HasType(CardType.QuickPlay)).ToList();
+            Check(bot.OnSelectCard(options, 1, 1, HintMsg.Discard, false).Single().Id == C.Lemnisgate,
+                "SS-RL-069 keep the live Anchor and discard Lemnisgate with no recycle pair");
+        }
+        var noDiscard = NoStarterFixture(new[] { C.Vision, C.Talent, C.DrollLockBird, C.PotOfDesires });
+        var actions = (IList)Call(noDiscard, "MainRoutes");
+        Check(actions.Count > 0 && Get<int>(actions[0], "Id") == C.PotOfDesires &&
+            !actions.Cast<object>().Any(a => Get<int>(a, "Id") == C.Vision && Get<ExecutorType>(a, "Type") == ExecutorType.Activate),
+            "SS-RL-069 avoid Vision without a known discard and draw with Desires");
+        var oneAnswer = NoStarterFixture(new[] { C.Vision, C.WidowAnchor, C.DrollLockBird, C.PotOfDesires });
+        actions = (IList)Call(oneAnswer, "MainRoutes");
+        Check(actions.Count > 0 && Get<int>(actions[0], "Id") == C.PotOfDesires,
+            "SS-RL-069 keep the only live answer when Desires is offered");
+        var upstart = NoStarterFixture(new[] { C.Upstart, C.DrollLockBird, C.PotOfDesires, C.WidowAnchor });
+        actions = (IList)Call(upstart, "MainRoutes");
+        Check(actions.Count > 0 && Get<int>(actions[0], "Id") == C.Upstart,
+            "SS-RL-069 cycle Upstart before banishing ten cards with no starter");
+        var blocked = NoStarterFixture(new[] { C.Vision, C.Lemnisgate, C.PotOfDesires, C.Upstart });
+        var state = Call(blocked, "RouteSnapshot", false, false);
+        Set(state, "CanDraw", false);
+        Check(!((IEnumerable)Call(blocked, "RouteEdges", state)).Cast<object>().Any(a =>
+            Get<int>(Get<object>(a, "Success"), "DrawCredit") > 0),
+            "SS-RL-069 a draw lock supplies no speculative draw");
+    }
+
     static void VisionResolutionRegression()
     {
         var bot=Fixture(new[]{C.Vision,C.Droplet,C.Raye,C.AshBlossom,C.MaxxC});
@@ -1687,8 +1803,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();SetKnowledgeRegression();DropletWindowRegression();AmatsuRoomRegression();FallenWipeRegression();SplitChainRegression();TriggerPromptRegression();BackrowChainRegression();LargeHandRegression();BoardPressureRegression();QuietContinuationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064/065/066/067/068 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();SetKnowledgeRegression();DropletWindowRegression();AmatsuRoomRegression();FallenWipeRegression();SplitChainRegression();TriggerPromptRegression();BackrowChainRegression();LargeHandRegression();BoardPressureRegression();QuietContinuationRegression();TimedDecisionRegression();DrawBeforeSetRegression();MaxxWindowRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064/065/066/067/068/069 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }

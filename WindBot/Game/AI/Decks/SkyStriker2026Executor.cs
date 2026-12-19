@@ -59,7 +59,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] rebuild v13-dev (large hand planning and Droplet dispatch)");
+            Logger.DebugWriteLine("[SkyStriker2026] rebuild v14-dev (find a starter before setting)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -498,8 +498,9 @@ namespace WindBot.Game.AI.Decks
             double cost=ReactionResource(c);
             if(c.IsCode(CardId.MaxxC))
             {
-                if(!Own&&futureEngine&&!GraveRedirect(true)&&DefaultCheckWhetherBotCanDraw())
-                    yield return new ReactionPlan{Offer=offer,Benefit=100+Math.Min(4,Enemy.Hand.Count)*15,ResourceCost=cost,Reason="draw pressure before further summons"};
+                if (MaxxWindow())
+                    yield return new ReactionPlan { Offer = offer, Benefit = 150, ResourceCost = cost,
+                        Reason = "pending special summon or visible materials" };
                 yield break;
             }
             if(c.IsCode(CardId.DrollLockBird))
@@ -3086,12 +3087,13 @@ namespace WindBot.Game.AI.Decks
         private enum RouteObjective
         {
             None=0, Win=1, ContestedWin=2, ClearBoard=4, ClearThreat=8, PreparedControl=16, Stabilize=4096,
-            CoverKnown=32, BattleMill=64, KeepEngine=128, Replenish=256, Control=512, Recover=1024, Survive=2048, ExpandControl=8192, OpenWindow=16384
+            CoverKnown=32, BattleMill=64, KeepEngine=128, Replenish=256, Control=512, Recover=1024, Survive=2048, ExpandControl=8192, OpenWindow=16384,
+            DigForStarter=32768
         }
         // Explicit goal policy; each predicate has an independent path witness.
         private static readonly RouteObjective[] ObjectiveOrder={
             RouteObjective.Win,RouteObjective.ContestedWin,RouteObjective.ClearBoard,RouteObjective.Stabilize,RouteObjective.ClearThreat,
-            RouteObjective.OpenWindow,RouteObjective.PreparedControl,RouteObjective.CoverKnown,RouteObjective.ExpandControl,RouteObjective.BattleMill,RouteObjective.KeepEngine,
+            RouteObjective.OpenWindow,RouteObjective.DigForStarter,RouteObjective.PreparedControl,RouteObjective.CoverKnown,RouteObjective.ExpandControl,RouteObjective.BattleMill,RouteObjective.KeepEngine,
             RouteObjective.Replenish,RouteObjective.Control,RouteObjective.Recover,RouteObjective.Survive};
         private sealed class RouteGoal
         {
@@ -4120,9 +4122,37 @@ namespace WindBot.Game.AI.Decks
             if(s==Strategy.Lethal&&Main1)v+=Math.Min(n.LP,StaticBattleDamage(n))/20.0;
             return v;
         }
+        // Resolve a draw before evaluating the next hand. Unknown draws are
+        // neither search targets nor evidence of lethal. An otherwise dead
+        // hand should not dominate the draw just because it retains more IDs.
+        private int StarterDrawPriority(RouteState before, RouteChoice move)
+        {
+            if (move == null || move.Type != ExecutorType.Activate || move.Success == null ||
+                move.Success.DrawCredit <= before.DrawCredit || !before.CanDraw || !Main1 ||
+                before.Bodies.Count != 0 || HasIndependentStarter(before) || CountRecovery(before, true) != 0 ||
+                RouteEffectAvailable(before, CardId.Linkage) && before.B.Count > 0)
+                return 0;
+            if (move.Id == CardId.Talent && move.Mode == 1)
+                return 5;
+            if (move.Id == CardId.Vision && move.Cost != 0)
+            {
+                // Keep a live response. Lemnisgate without a recycle pair is
+                // useful in the grave and cannot currently answer a threat.
+                if (CanSpendRouteCard(before, move.Cost) ||
+                    move.Cost == CardId.Lemnisgate && RouteLemnisgatePairs(before, false) == 0)
+                    return 4;
+                return 1;
+            }
+            if (move.Id == CardId.Upstart)
+                return 3;
+            return move.Id == CardId.PotOfDesires ? 2 : 0;
+        }
+
         private PlanNode MakePlanNode(RouteState state,PlanNode parent,RouteChoice action,Strategy strategy,int guide,bool project)
         {
             var g=TerminalGoal(state,project);
+            if (parent != null && parent.Depth == 0 && StarterDrawPriority(parent.State, action) > 0)
+                g.Objectives |= RouteObjective.DigForStarter;
             var node=new PlanNode{State=state,Parent=parent,Move=action,Depth=parent==null?0:parent.Depth+1,Guide=guide,Goal=g};
             node.FirstMove=parent==null?null:parent.FirstMove??action;
             node.Value=TerminalValue(state,g,strategy)-node.Depth*4;
@@ -5164,6 +5194,12 @@ namespace WindBot.Game.AI.Decks
                         return uncheckedA ? 1 : -1;
                     if(ProvesEarlierGoal(ag,bg))return -1;
                     if(ProvesEarlierGoal(bg,ag))return 1;
+                    if (!aWin && HasObjective(ag, RouteObjective.DigForStarter))
+                    {
+                        int draw = StarterDrawPriority(root, b.Key).CompareTo(StarterDrawPriority(root, a.Key));
+                        if (draw != 0)
+                            return draw;
+                    }
                     if (!aWin && HasObjective(ag, RouteObjective.OpenWindow))
                     {
                         int coverage = SuppressedDisruptions(b.Key.Success).CompareTo(SuppressedDisruptions(a.Key.Success));
@@ -7059,11 +7095,32 @@ namespace WindBot.Game.AI.Decks
         {return WorthHandInterruption(EnemyChain)&&DefaultAshBlossomAndJoyousSpring();}
         private bool BelleStrategic()
         {return WorthHandInterruption(EnemyChain)&&DefaultGhostBelleAndHauntedMansion();}
+        private bool MaxxWindow()
+        {
+            if (Own || GraveRedirect(true) || !DefaultCheckWhetherBotCanDraw())
+                return false;
+            // A full opposing hand alone says nothing about a summon.
+            // Allow pressure before a non-chain Extra Deck summon only
+            // after two face-up bodies have actually reached the field.
+            if (Quiet)
+                return (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
+                    Enemy.GetMonsters().Count(c => c.IsFaceup()) >= 2;
+
+            int last = Duel.CurrentChainInfo.Count - 1;
+            if (last < 0 || !PendingLink(last))
+                return false;
+            var link = Duel.CurrentChainInfo[last];
+            if (link.ActivatePlayer != 1 || link.ActivateId <= 0)
+                return false;
+            var effects = ChainKnowledge(link);
+            return effects.Count > 0 && effects.All(e =>
+                Regex.IsMatch(e.Operation, @"Duel\.(?:SpecialSummon(?:Step)?|LinkSummon|SynchroSummon|XyzSummon)\s*\(") ||
+                e.Target.Contains("CATEGORY_SPECIAL_SUMMON"));
+        }
+
         private bool MaxxStrategic()
         {
-            if(!Own&&Quiet&&Enemy.Hand.Count==0&&!Enemy.GetMonsters().Any(EngineHub)&&
-                !Enemy.Graveyard.Any(PublicRecursion))return false;
-            return DefaultMaxxC();
+            return MaxxWindow() && DefaultMaxxC();
         }
         private bool Crossout()
         {

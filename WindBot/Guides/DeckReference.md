@@ -296,14 +296,27 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V13 uses a **25-second decision budget**. One
+On `SkyStriker-Rebuild`, V14 uses a **25-second decision budget**. One
 Main Phase 1 traversal checks OTK preparations and ranks fallback plans.
 It checks short lines in breadth order through four actions, then expands
 ranked batches of 64, keeping deferred nodes for later. The first witness
 can be longer than another possible line. Battle plans prefer fewer lethal
 steps, then lower resource loss.
 
-V13 retains the shorter 1,500 ms search in Main Phase 1 after turn one when
+In Main Phase 1, V14 gives an immediate draw its own objective when
+there is no monster, starter, modeled recovery or usable Linkage payment.
+It evaluates the hand again after resolution. With a known spare
+Quick-Play or a Lemnisgate lacking a recycle pair, Vision can precede
+Desires. If Vision would risk the entire hand it has no projected draw
+line. The planner keeps a live response when Desires can draw instead.
+The objective does not predict any card identity or certify damage.
+
+Maxx C waits for an opposing effect whose matching profiles indicate a
+Special Summon, or a quiet opposing Main Phase with two face-up monsters.
+The latter is a prediction and can fail. Unrecognized summon effects or
+summons that do not start a chain can pass without a response.
+
+V14 retains the shorter 1,500 ms search in Main Phase 1 after turn one when
 the opponent has at least 6,000 LP, four or more monsters and at least
 seven cards on the field, and we have at most one monster. It still tests
 lethal damage while ranking ways to survive and remove threats. This
@@ -454,8 +467,43 @@ $env:SKYSTRIKER_TEST_DELAY = '1'
 $env:SKYSTRIKER_TEST_DEADLINE = '1'
 python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
 Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v13-confirmed -RebuildSearchOnly
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v14-final -RebuildSearchOnly
 ```
+
+On 2026-12-19, V13 set Widow Anchor and passed against Harpie Lady -
+Alluring Dance at 16:43:17. The client recorded a win with both players
+still at 8,000 LP. The frozen V13 binary repeated the pass in the
+controlled second-player fixture and exceeded the 90-second duel timeout.
+SS-RL-069 covers the original prompt, the prompt after setting Anchor,
+Vision discard safety, draw alternatives, draw locks and Maxx C timing.
+
+For the native checks, use 64-bit Python 3.11 or later on Windows with
+the Debug build above. Run from the repository root with a matching
+MDPro4 server DLL, script archive and English database. Choose a fresh
+output directory for each run. The runner stages copies in that directory.
+
+```powershell
+$env:MDPRO4_ROOT = 'D:\Games\MDPro4'
+python WindBot/Tools/Executors/SkyStriker2026/skystriker_native_checks.py --bot-exe WindBot/bin/Debug/WindBot.exe --data-root D:/Games/MDPro4/Data --server D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll --deck WindBot/Decks/AI_SkyStriker2026.ydk --output-dir Artifacts/sky-v14-final-native --scenarios raye-only-otk,raye-linkage-otk,linkage-fuel-otk,vision-starter,vision-desires-starter,vision-both-miss
+```
+
+These isolated fixtures disable shuffling and deck validation. The
+target deck keeps its card counts. A dummy opponent summons a single
+Harpie in the three Vision cases. The next draws are controlled inputs,
+not evidence of what the player would have drawn in the original duel.
+The runner verifies the real turn order from the draw messages.
+
+V14 built in Debug and Release on 2026-12-19. The Release run passed
+338 assertions, with SS-RL-062 at 24,501 ms and SS-RL-065 at 24,500 ms.
+Both focused recovery checks passed. The Branded check took 644 ms.
+
+All six final Debug fixtures completed on the native host. The three
+open-board cases and both cases drawing Raye and Fallen ended in lethal
+damage on turn two. Vision discarded Lemnisgate. Desires followed only
+after Vision missed. When both draws missed a starter, Fallen cleared
+Harpie, Anchor was set and the bot finished on turn four. These results
+apply to fixed scenarios with no subsequent disruption. V14 has no live
+room result here.
 
 On 2026-12-19, V12 lost the local duel against Daru at 11:26:24.
 With 22 cards on turn two, it collected 12,795 starting choices and
