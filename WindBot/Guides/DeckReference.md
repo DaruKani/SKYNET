@@ -638,6 +638,61 @@ board in an exploratory hand does not prove that no legal line exists.
 These fixed hands measure specific continuations. They do not estimate
 random-hand consistency or match strength.
 
+### Weighted opening census
+
+Use the same Windows, Python 3.11+, Debug build, English card data and
+MDPro4 server as the fixed-hand checks. Run these commands at the repository
+root with a fresh output folder. Allow several hours and multiple GB of free
+space for 64,510 local two-turn fixtures. Keep the machine awake.
+
+```powershell
+python WindBot/Tools/bot_tool.py build --configuration Debug
+$opening = @(
+    'WindBot/Tools/Executors/Shaddoll2025/shaddoll_opening_rate.py',
+    '--data-root', 'D:/Games/MDPro4/Data',
+    '--server', 'D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll',
+    '--workers', '8', '--output', 'Artifacts/opening-all'
+)
+python -B @opening
+```
+
+The runner groups the 40 physical cards by ID, iterates every legal
+five-card multiset and moves the earliest matching copies to the front
+in YDK order. The remaining 35 retain their relative order. For a hand
+with k copies of a card present n times in the deck, its weight includes
+the factor C(n,k). Multiplying those factors over names and summing over
+all hands gives C(40,5) = 658,008. Each hand is played once against a
+passive opponent with the native host's shuffle disabled. The bot goes
+first. The runner retires only its fixture processes after turn two.
+
+The Debug log records actual moves under `[Shaddoll/RESOLVED]`, milestones
+and two `[Shaddoll/BOARD]` snapshots before the following draw. A board
+entry records card ID, zone, position, disabled flag and Schism origin.
+The runner checks for face-up Wendikuruhu, Ariel and Lev, face-down
+Squamata, and set El Fusion and Schism. Additional cards are allowed.
+The `board` rate counts those positions regardless of starter. The separate
+`inOrder` rate also requires the last El Fusion placement before Schism.
+The `followup` rate requires that first board plus Schism making Winda
+with two graveyard materials and keeping Squamata face-down through turn two.
+All three use the same denominator. This measures the current executor for
+one fixed deck order per hand. It does not average over mill outcomes,
+opposing interruptions, or other possible decisions by a player.
+
+Read `Artifacts/opening-all/progress.json` for progress. Its board counts are
+weighted and the prefix of the enumeration is not representative. The final
+`report.json` and `openings.csv` require all hands and the complete weight.
+Per-hand files in `results/` record the five IDs, positions, activation order,
+resolved moves, missing pieces and relative path to the native log. The
+output also contains a frozen copy of the test executable and host inputs.
+Keep it local.
+
+To pause, create a file named `PAUSE` in the output folder and wait for the
+workers to finish their current cases. After the runner exits, remove the
+marker and run `python -B @opening --resume` from the same PowerShell session.
+For a later session define `$opening` again. Resume checks the input hashes
+and hand IDs, skips completed hands and retries unresolved cases. Keep the
+same runner and deck until the census finishes.
+
 ### Routes covered by the review
 
 | Decision | What to look for in a replay |

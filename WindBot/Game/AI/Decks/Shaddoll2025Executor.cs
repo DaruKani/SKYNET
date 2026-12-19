@@ -69,6 +69,20 @@ namespace WindBot.Game.AI.Decks
 
         private const int ShaddollSetcode = 0x9d;
 
+        // Going first, converge on the same board from whichever links resolve.
+        // Lev -> Apkallone -> discard Squamata -> send Grysta -> Meshachrer -> Void.
+        // Knight -> Squamata -> Grysta -> Meshachrer -> Lev -> Infernoid Evil -> Void.
+        // Void revealing a Shaddoll monster -> Lev + Schism. Mesh can now fetch El Fusion.
+        // Void revealing Schism -> Lev + monster. Keep Schism, then Mesh finds El Fusion.
+        // Scheiren -> observe the hand send and mill, then replan from the actual GY.
+        //
+        // Lev tributes Mesh for Construct. Hedgehog finds Wendi, or Construct
+        // supplies a DARK for Schism if Wendi is held. Void can resolve before
+        // the tribute when a safe reveal is available. Keep Wendi + Construct
+        // for El Fusion -> Wendikuruhu. Recover El Fusion, flip Ariel, return
+        // Squamata face-down, then set El Fusion and Schism. On their turn
+        // Schism can make Winda from the GY without spending the set removal.
+        // These milestones describe progress, never proof of the final board.
         private enum LevRouteStage
         {
             None,
@@ -856,6 +870,13 @@ namespace WindBot.Game.AI.Decks
                 return MakeRoute(RouteGoal.Hold,"maintain existing flip engine");
             if (!FunctionalWinda())
             {
+                // An offered Lev leaves our Normal Set available for a drawn
+                // Ariel. Do not assume the activation exists from hand alone.
+                if (Duel.Turn == 1 && _planningMenu != null && !LiveLev() &&
+                    !LiveMonster(CardId.ElShaddollMeshachrer) && !LiveMonster(CardId.ElShaddollConstruct) &&
+                    !EffectUsed(CardId.LevShaddollFusion) && CanStartLevPrimaryRoute() &&
+                    HasActivationOffer(_planningMenu, CardId.LevShaddollFusion, CardLocation.Hand, 0))
+                    return MakeRoute(RouteGoal.LevStart, "Lev before Knight keeps the Normal Set", CardId.LevShaddollFusion);
                 if (!_normalSpent && Bot.HasInHand(CardId.ArmageddonKnight) && CanStartArmageddonRoute() &&
                     Bot.HasInDeck(CardId.ShaddollSquamata) && !LiveMonster(CardId.ElShaddollMeshachrer) && !LiveMonster(CardId.ElShaddollConstruct))
                     return MakeRoute(RouteGoal.Knight,"Knight into Mesh",CardId.ArmageddonKnight);
@@ -1032,9 +1053,23 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Snapshot before resetting turn-local state. This records the actual
+        // controller, positions and Schism summons independently of the opener.
+        [System.Diagnostics.Conditional("DEBUG")]
+        private void TraceOpeningBoard()
+        {
+            if (!((Duel.Turn == 2 && Duel.Player == 1) || (Duel.Turn == 3 && Duel.Player == 0))) return;
+            var field = Bot.GetMonsters().Concat(Bot.GetSpells()).Select(c =>
+                c.Id + ":" + (int)c.Location + ":" + c.Position + ":" + (c.IsDisabled() ? 1 : 0) +
+                ":" + (_schismBodies.Contains(c) ? 1 : 0));
+            WindBot.Logger.DebugWriteLine("[Shaddoll/BOARD] turn=" + (Duel.Turn - 1) +
+                " field=" + string.Join(",", field) + " end");
+        }
+
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            TraceOpeningBoard();
             _usedEffects.Clear();
             ClearOpeningCommit();
             _openingCache.Clear();
@@ -1138,6 +1173,11 @@ namespace WindBot.Game.AI.Decks
                 if (solving != null && solving.ActivatePlayer == 0 && !Duel.IsCurrentSolvingChainNegated())
                 {
                     ObserveOpeningMove(solving, card, previousLocation, currentLocation);
+#if DEBUG
+                    if (Duel.Turn <= 2 && previousLocation != currentLocation && card.Id != 0)
+                        WindBot.Logger.DebugWriteLine("[Shaddoll/RESOLVED] " + solving.ActivateId +
+                            " -> " + card.Id + " " + (CardLocation)previousLocation + ">" + (CardLocation)currentLocation);
+#endif
                     if (IsLevDump(solving) && previousLocation == (int)CardLocation.Extra &&
                         currentLocation == (int)CardLocation.Grave)
                         _levDumpObserved = true;
@@ -2018,6 +2058,13 @@ namespace WindBot.Game.AI.Decks
                 (_planningMenu == null || _planningMenu.SummonableCards.Any(c => c.IsCode(CardId.ArmageddonKnight)));
         }
 
+        private bool KeepKnightOpening()
+        {
+            return _planningMenu != null && Duel.Turn == 1 && Duel.Player == 0 && IsMainPhase() && !GraveEngineBlocked() &&
+                !ShouldStopSpecialSummoning(CardLocation.Extra) && !Bot.GetMonsters().Any(EnemyThreatens) &&
+                ReserveArmageddonStarter();
+        }
+
         private bool CanActivateElShaddollFusionNow()
         {
             // A pending draw-tax effect is not a threat to an existing card.
@@ -2089,7 +2136,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location != CardLocation.Hand || !IsMainPhase() || HasSafeLethalOnBoard() ||
                 (FunctionalWinda() && _specialSummonsThisTurn >= 1) || MustResolveLevMeshFirst() ||
-                PreserveConstructExtension()) return false;
+                PreserveConstructExtension() || KeepKnightOpening()) return false;
             if (Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer == 0) return false;
             if (Duel.Player==0 && Duel.CurrentChainInfo.Any(link=>link.ActivatePlayer==1 && link.IsActivateCode(CardId.MaxxC,CardId.MulcharmyFuwalos,CardId.MulcharmyPurulia)) && !Bot.GetMonsters().Any(EnemyThreatens)) return false;
             if(Duel.Player==0 && Duel.CurrentChain.Count==0 && OpeningWindow())
@@ -2127,7 +2174,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.MonsterZone || !IsMainPhase() ||
                 ShouldStopSpecialSummoning(CardLocation.Extra) || (FunctionalWinda() && _specialSummonsThisTurn >= 1) || HasSafeLethalOnBoard())
                 return false;
-            if (MustResolveLevMeshFirst() || PreserveConstructExtension())
+            if (MustResolveLevMeshFirst() || PreserveConstructExtension() || KeepKnightOpening())
                 return false;
             if (Duel.SolvingChainIndex == 0 && Duel.CurrentChain.Count > 0 &&
                 Duel.LastChainPlayer == 0)
@@ -2191,6 +2238,10 @@ namespace WindBot.Game.AI.Decks
                 TraceDecision("HOLD", "Void: no verified deck Fusion answer under grave lock");
                 return false;
             }
+            // Revealing a Spell cannot fetch Lev. With Knight available
+            // save Void for the Wendi reveal after the Mesh search.
+            if (KeepKnightOpening() && !Bot.Hand.Any(c => c != Card && IsShaddollCard(c) &&
+                (c.IsMonster() || c.IsTrap()) && HasVoidPair(GetBaseType(c)))) return false;
             ControlStep step=NextControlAction();
             if (step != null && step.Action != ControlAction.VoidSearch &&
                 !(step.Action == ControlAction.TributeMesh && _levMeshSearchResolved &&
@@ -2314,7 +2365,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool FusionDeploymentActivate()
         {
-            if (DefaultCheckWhetherCardIsNegated(Card) ||
+            if (DefaultCheckWhetherCardIsNegated(Card) || KeepKnightOpening() ||
                 ShouldStopSpecialSummoning(CardLocation.Deck) || HasSafeLethalOnBoard())
                 return false;
             return Bot.HasInDeck(CardId.BlazingCartesia) && Bot.HasInExtra(CardId.GranguignolDuskDragon);
@@ -2354,7 +2405,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location == CardLocation.Hand)
             {
-                if (GraveEngineBlocked() || FunctionalWinda() || ShouldStopSpecialSummoning(CardLocation.Hand) ||
+                if (KeepKnightOpening() || GraveEngineBlocked() || FunctionalWinda() || ShouldStopSpecialSummoning(CardLocation.Hand) ||
                     HasSafeLethalOnBoard() || Bot.GetMonsterCount() >= 5 ||
                     Bot.Deck.Count < 3 ||
                     !Bot.Hand.Any(c => c != Card && IsShaddollMonster(c)))
@@ -3943,8 +3994,10 @@ namespace WindBot.Game.AI.Decks
             // before the Lev we just searched can actually start.
             if (Duel.Player == 0 && Bot.HasInHand(CardId.LevShaddollFusion) &&
                 !EffectUsed(CardId.LevShaddollFusion) && !GraveEngineBlocked() &&
-                card.IsCode(CardId.ShaddollSquamata, CardId.ReeshaddollWendi, CardId.NaelshaddollAriel) &&
-                Bot.Hand.Count(c => c.IsCode(card.Id)) == 1) return -400;
+                card.IsCode(CardId.ShaddollSquamata, CardId.ReeshaddollWendi, CardId.NaelshaddollAriel))
+                return -400; // Two Squamata still share the same trigger limit.
+            if (card.IsCode(CardId.NaelshaddollAriel) && IsLevRouteActive() && !_normalSpent &&
+                Bot.Banished.Any(c => c.IsCode(CardId.ShaddollSquamata))) return -400;
             // Void may discard any card, not only the revealed Shaddoll. Preserve
             // unique continuation pieces, then compare live GY value with the
             // opportunity cost of spending a non-engine card.
@@ -4743,7 +4796,11 @@ namespace WindBot.Game.AI.Decks
 
         private bool MustResolveLevMeshFirst()
         {
-            return Duel.Player == 0 && LiveLev() && LiveMonster(CardId.ElShaddollMeshachrer) &&
+            // The Knight route has a quick-effect window before Mesh can
+            // find Lev. Keep Mesh through that window unless threatened.
+            return Duel.Player == 0 && LiveMonster(CardId.ElShaddollMeshachrer) &&
+                (LiveLev() || (Duel.Turn == 1 && !Bot.GetMonsters().Any(EnemyThreatens) &&
+                 (HasLiveMeshSearch() || Bot.HasInHand(CardId.LevShaddollFusion)))) &&
                 !EffectUsed(CardId.LevShaddollFusion + 1) && CurrentPlan().Goal == RouteGoal.MeshRecovery;
         }
 
@@ -4757,7 +4814,10 @@ namespace WindBot.Game.AI.Decks
         private void AdvanceLevRoute(LevRouteStage stage)
         {
             if (stage > _levRouteStage)
+            {
                 _levRouteStage = stage;
+                WindBot.Logger.DebugWriteLine("[Shaddoll/MILESTONE] " + stage);
+            }
         }
 
         private bool CanStartLevPrimaryRoute()

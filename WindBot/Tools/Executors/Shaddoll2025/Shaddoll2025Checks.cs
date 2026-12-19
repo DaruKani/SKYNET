@@ -1053,6 +1053,49 @@ internal static class Shaddoll2025Checks
             Has(selected, Wendi, "Void failed to choose the WIND material");
         });
 
+        Run("Use an offered Lev before Knight to preserve the Normal Set for Ariel", () =>
+        {
+            Fixture f = new Fixture();
+            var knight = f.Add(Armageddon, CardLocation.Hand);
+            var lev = f.Add(Lev, CardLocation.Hand);
+            f.Add(Ariel, CardLocation.Hand);
+            var main = new MainPhase { CanEndPhase = true };
+            main.SummonableCards.Add(knight);
+            main.ActivableCards.Add(lev);
+            main.ActivableDescs.Add(0);
+            lev.ActionActivateIndex[0] = 0;
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                "Knight unnecessarily consumed the Normal Set");
+        });
+
+        Run("When Knight is offered, keep the guaranteed send before milling", () =>
+        {
+            Fixture f = new Fixture();
+            var knight = f.Add(Armageddon, CardLocation.Hand);
+            var scheiren = f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Beast, CardLocation.Hand);
+            var main = new MainPhase { CanEndPhase = true };
+            main.SummonableCards.Add(knight);
+            main.ActivableCards.Add(scheiren);
+            main.ActivableDescs.Add(Desc(Scheiren, 0));
+            scheiren.ActionActivateIndex[Desc(Scheiren, 0)] = 0;
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon,
+                "Scheiren displaced the offered Knight starter");
+        });
+
+        Run("Keep Mesh for the Lev search before using Faimena", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Ash, CardLocation.Hand);
+            var faimena = f.Add(Faimena, CardLocation.Hand);
+            Require(!f.AI.OnSelectEffectYn(faimena, Desc(Faimena, 0)),
+                "Faimena spent Mesh before it could search Lev");
+        });
+
         Run("Armageddon Knight sends Squamata into the adaptive route", () =>
         {
             Fixture f = new Fixture();
