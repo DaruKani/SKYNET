@@ -56,6 +56,10 @@ namespace WindBot.Game.AI.Decks
 
             public const int WhiteStoneOfAncients = 71039903;
             public const int BlueEyesSpiritDragon = 59822133;
+            public const int AmazonessFighter = 44618916;
+            public const int AmazonessSpellcaster = 70612015;
+            public const int AmazonessWarChief = 50486289;
+            public const int AlluringDance = 17101624;
             public const int AmazonessDramaticRescue = 5059914;
             public const int RakshasaFormation = 57283005;
             public const int HarpieLadySistersTriangleEcstasy = 27533198;
@@ -164,6 +168,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _schismBodies = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _pendingRemoval = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _pendingNegation = new HashSet<ClientCard>();
+        private readonly HashSet<int> _usedEnemyDanceEffects = new HashSet<int>();
         private readonly HashSet<ClientCard> _resolvedFieldEffects = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _chosenFusionMaterials = new HashSet<ClientCard>();
         private List<ClientCard> _selectedFusionGroup;
@@ -1130,6 +1135,7 @@ namespace WindBot.Game.AI.Decks
             _normalSpent = false;
             _lastPlanLogged = false;
             _decisionMessages.Clear();
+            _usedEnemyDanceEffects.Clear();
             _resolvedFieldEffects.Clear();
             _enemySpentNegateBodies.Clear(); _enemySpentNegateNames.Clear();
             _pendingRemoval.Clear(); _pendingNegation.Clear(); _chosenFusionMaterials.Clear(); _selectedFusionGroup = null; _queuedTargetOwner = 0; _grystaCopyId = 0;
@@ -1337,6 +1343,11 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone && link.RelatedCard != null)
             {
+                // Forbidden Spell Dance uses separate name-wide limits for
+                // search (0), Fusion (1) and the GY battle effect (2).
+                // Returning a copy to hand must not reset a used Fusion.
+                if (link.IsActivateCode(CardId.AmazonessSpellcaster, CardId.AmazonessFighter))
+                    _usedEnemyDanceEffects.Add(link.ActivateDescription);
                 // A narrow inference: a field quick negate responding directly to our qualifying effect.
                 // Never mark a multifunction card's search/recovery as a spent negate merely because it activated.
                 var links = Duel.CurrentChainInfo.ToList();
@@ -3941,6 +3952,9 @@ namespace WindBot.Game.AI.Decks
             List<ClientCard> ranked = cards.OrderByDescending(c=>CriticalBlocker(c) && score(c)>=0)
                 .ThenByDescending(c => negate && CanNegatePendingMonster(c) && score(c) >= 0)
                 .ThenByDescending(score).ToList();
+            if (negate && owner == CardId.ElShaddollApkallone)
+                TraceDecision("NEGATE-OPTIONS", string.Join(", ", ranked.Where(c => c.Controller == 1 && c.IsFaceup())
+                    .Select(c => c.Id + "@" + c.Sequence + "=" + score(c) + (CanNegatePendingMonster(c) ? " pending" : ""))));
             if (cancelable && ranked.All(c=>score(c)<0)) return new List<ClientCard>();
             IList<ClientCard> chosen=FillSelection(ranked,cards,min,max);
             foreach(ClientCard c in chosen) { if (score(c)<0) continue; if(negate) _pendingNegation.Add(c); else _pendingRemoval.Add(c); }
@@ -4823,6 +4837,23 @@ namespace WindBot.Game.AI.Decks
             // Its on-summon trigger cannot join that chain. Only an offered
             // target on the current activation can still stop its lower link.
             if (CanNegatePendingMonster(card)) return score;
+            // Once the summon window closes, negating the field copy cannot
+            // stop a hand Quick Effect, a completed search or a GY effect.
+            // A revived copy may never have activated on this field at all.
+            if (card.IsCode(CardId.AlluringDance, CardId.AmazonessWarChief)) return -1;
+            if (card.IsCode(CardId.AmazonessSpellcaster))
+            {
+                if (_usedEnemyDanceEffects.Contains(Util.GetStringId(CardId.AmazonessSpellcaster, 1))) return -1;
+                // The field ignition remains live even after the search.
+                // The unrelated GY battle clause must not discount it.
+                return Duel.Player == 1 && IsMainPhase() ? 950 : 100;
+            }
+            if (card.IsCode(CardId.AmazonessFighter))
+            {
+                // Setting a trap did not use the separate battle protection.
+                return !_usedEnemyDanceEffects.Contains(Util.GetStringId(CardId.AmazonessFighter, 2)) &&
+                    Duel.Phase < DuelPhase.Main2 && Bot.GetMonsterCount() > 0 ? 250 : -1;
+            }
             if (card.IsMonster() && _resolvedFieldEffects.Contains(card))
             {
                 OpponentCapability relevant = OpponentCapability.Floodgate | OpponentCapability.Protection;

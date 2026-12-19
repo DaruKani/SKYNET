@@ -662,7 +662,16 @@ This fixture scripts only those opening interactions.
 
 For a later chain the focused checks verify Apkallone targets the
 unresolved monster effect, including an offer containing both players'
-cards or two copies of one monster. They also exercise El Fusion as a
+cards or two copies of one monster. The turn-four room fixture offers
+War Chief, Fighter, Forbidden Spell Dance, a revived Alluring Dance and
+three friendly cards. Once no opposing monster link is pending, prefer
+Spellcaster's unused Fusion over Fighter's battle protection. Track their
+separate effects by activation description across copies until the next
+turn. This estimates available effects without inspecting the opposing
+Extra Deck. Debug logs list face-up choices under `NEGATE-OPTIONS` with
+card ID, zone index, score and a marker for pending links.
+
+The checks also exercise El Fusion as a
 fallback after Schism and the Flip have been spent. Summon prediction
 covers recognized Spell/Trap activations and a single hand Quick Effect
 clause that explicitly summons the card itself in the English database.
