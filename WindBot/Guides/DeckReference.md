@@ -951,6 +951,20 @@ python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Rel
 
 The first check verifies SQLite, the card IDs and the compiled registration. The second exercises the executor through synthetic choices and callbacks. Read its `report.json` for individual decisions, failures and the state reached by the Lev fixture. A shuffled match can end before the bot sees the opening that a fixed-hand fixture tests.
 
+The focused checks also cover decisions observed in the LV2 and LV3 Arena logs.
+When Knight leaves before its send resolves, try a hand-only Winda while
+keeping the set Grysta. With Deployment instead, Cartesia can fuse into
+Construct even after Maxx "C" if the only body is an unsupported set.
+Going second, a set back row alone no longer defers the Faimena opener.
+The emergency set uses the current legal menu when visible attack power
+threatens lethal on an empty field. A spare monster can also pay for Scheiren.
+Check active Equip protection before attacking a reflector with Construct.
+The position check compares single hits and the burn check uses English card
+text. Neither predicts hidden responses or every possible attack sequence.
+Low-deck guards reserve a draw for selected effects such as Beast and Scheiren.
+They cannot prevent a loss from mandatory draws in a prolonged stalemate.
+These are reconstructed prompts. Use a fresh Arena run to measure match results.
+
 The Lev fixture offers both banished Squamata and Tohushaddoll Grysta
 while Wendi supplies a copyable Flip effect in the Graveyard. It also presents
 Schism first on the set menu and checks that El Shaddoll Fusion is set first,
