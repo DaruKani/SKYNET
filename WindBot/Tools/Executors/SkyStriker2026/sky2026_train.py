@@ -137,7 +137,22 @@ def parse(log, receipt, mode, version):
     check(re.findall(r"SKY26_BEGIN ([^\r\n]+)", log) == [version + " " + mode], "Wrong executor or rules")
     check(not re.search(r"MSG_RETRY|Invalid card selection|Fail to select|Tick Error|Run Error", log, re.I),
           "Invalid duel response")
-    turns = log.split("(Go to Draw)")[1:]
+    # The executor emits SKY26_END on NEW_TURN 3, even if its Draw Phase is skipped.
+    opening_log, boundary, later = log.partition("SKY26_END ")
+    turns = opening_log.split("(Go to Draw)")[1:]
+    check(len(turns) <= 2 and not re.search(r"\[SkyStriker2026:[^\r\n]*? turn=(?:[3-9]|\d{2,})\b", opening_log),
+          "Missing turn boundary")
+    turn = len(turns)
+    state = None
+    if boundary:
+        check(turn == 2 and "SKY26_END " not in later and "SKY26_STEP " not in later,
+              "Invalid turn boundary")
+        state = snapshot(later.partition("\n")[0].strip())
+        phases = re.findall(r"\(Go to (\w+)\)", later)
+        # Only the first Draw Phase after the snapshot can belong to turn three.
+        turn = 3 + phases[1:].count("Draw")
+        for n in re.findall(r"\[SkyStriker2026:[^\r\n]*? turn=(\d+)\b", later):
+            turn = max(turn, int(n))
     # A genuine first-turn defeat (e.g. Toon) has no turn-two draw.
     # Verify the public opening deal and the authoritative terminal result.
     if len(turns) == 1:
@@ -157,12 +172,9 @@ def parse(log, receipt, mode, version):
               and int(ctx.split(".")[-1]) == choices[0] and len(steps) < 64, "Bad branch")
         steps.append(dict(node=node, ctx=ctx, pick=int(pick), offers=choices, state=snapshot(start)))
     result = receipt["result"]
-    end = re.findall(r"SKY26_END ([0-9,]+)", log)
-    check(len(end) == int(len(turns) > 2), "Missing turn boundary")
-    otk = len(turns) == 2 and result == "win" and "(1 got damage , LifePoint left = 0)" in turns[1]
-    state = snapshot(end[0]) if end else None
+    otk = turn == 2 and result == "win" and "(1 got damage , LifePoint left = 0)" in turns[1]
     return dict(mode=mode, version=version, match=receipt["matchId"], steps=steps, result=result,
-                turn=len(turns), otk=otk, end=state)
+                turn=turn, otk=otk, end=state)
 
 
 def score(row):
@@ -612,6 +624,8 @@ def train(args):
                         failures.pop(seed, None)
                         with db:
                             put_game(db, seed, len(games(db, seed)), row)
+                            if state.get("diagnostic", "").startswith(f"seed {seed}:"):
+                                state.pop("diagnostic")
                             state["total"] += 1
                             save(db, state)
                     persist("running")

@@ -419,7 +419,12 @@ Pause or Ctrl+C stops scheduling and lets active duels finish. Run resumes
 the saved plan and remaining budget. SQLite commits completed duels with
 unique match IDs and round state. An interrupted, uncommitted duel may be
 retried. The trainer stops below 3 GiB free space or after three consecutive
-failures for one order. Failed games supply no reward. Keep builds, decks,
+failures for one order. Failed games supply no reward. If an older run stopped
+with "Missing turn boundary" when turn three skipped its Draw Phase, use the
+same session launcher to retry the uncommitted order. The parser uses the
+executor's turn-three snapshot to separate later wins from turn-two OTKs.
+Later turn counts are estimates when phases and action traces are absent.
+Keep the entire session including history.db and rounds/. Keep builds, decks,
 host and data unchanged for the session. A separate folder starts a new
 experiment. For a short check use the following command.
 

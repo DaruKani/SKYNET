@@ -91,6 +91,35 @@ class TrainingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.parse(log.replace("left = 0", "left = 1"), receipt, "wind26", m.EMPTY)
 
+    def parse_duel(self, tail, result="win"):
+        receipt = dict(status="passed", exitCodes=[0, 0], serverExitCode=0, forcedCleanup=False,
+                       result=result, matchId="fixture")
+        log = (f"SKY26_BEGIN {m.EMPTY} wind26\n(Go to Draw)\n(Go to Draw)\n(0 draw 1 card)\n" + tail)
+        return m.parse(log, receipt, "wind26", m.EMPTY)
+
+    def test_ryzeal_turn_three_skips_draw(self):
+        tail = ("(Go to End)\nSKY26_END 8000,5700,2,1,0,1,1,5,1\r\n(Go to Standby)\n"
+                "[SkyStriker2026:offers] turn=3 phase=Standby chain=0\n(0 got damage , LifePoint left = 0)")
+        row = self.parse_duel(tail, "loss")
+        self.assertEqual((row["turn"], row["result"], row["otk"]), (3, "loss", False))
+        self.assertEqual(row["end"], [8000, 5700, 2, 1, 0, 1, 1, 5, 1])
+
+    def test_turn_three_win_is_never_turn_two_otk(self):
+        lethal = "(1 got damage , LifePoint left = 0)"
+        self.assertTrue(self.parse_duel(lethal)["otk"])
+        for phases, turn in [("", 3), ("(Go to Draw)", 3), ("(Go to Standby)", 3),
+                             ("(Go to Standby)\n(Go to Draw)", 4), ("(Go to Draw)\n(Go to Draw)", 4),
+                             ("[SkyStriker2026:offers] turn=4 phase=Main1", 4)]:
+            row = self.parse_duel(f"SKY26_END 8000,5700,2,1,0,1,1,5,1\n{phases}\n{lethal}")
+            self.assertEqual((row["turn"], row["otk"]), (turn, False))
+
+    def test_invalid_turn_boundaries_rejected(self):
+        marker = "SKY26_END 8000,5700,2,1,0,1,1,5,1\n"
+        for tail in ["(Go to Draw)", "[SkyStriker2026:offers] turn=3 phase=Standby",
+                     marker * 2, "SKY26_END 0,1\n", "(Go to Draw)\n" + marker]:
+            with self.assertRaises(ValueError):
+                self.parse_duel(tail)
+
     def test_two_hour_pause_respects_existing_history_and_total(self):
         budget = 7 * 86400
         self.assertEqual(m.session_limit("run-2h", 0, budget), 7200)
