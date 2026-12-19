@@ -296,332 +296,40 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V14 uses a **25-second decision budget**. One
-Main Phase 1 traversal checks OTK preparations and ranks fallback plans.
-It checks short lines in breadth order through four actions, then expands
-ranked batches of 64, keeping deferred nodes for later. The first witness
-can be longer than another possible line. Battle plans prefer fewer lethal
-steps, then lower resource loss.
+The bounded RDA-style route planner compares executable continuations and retained
+resources. Each actual offer, chain outcome and interruption can invalidate the
+forecast. Raye/Roze access, Zero setup, Engage/Kagari recovery, Linkage battle
+extension, Lemnisgate field/GY conversion, modern Ace links and the
+Fallen/Dogma/Ecclesia package have explicit decisions and offered-card callbacks.
+Draw/search restrictions and the Main Monster Zone condition constrain planning;
+a plan cannot reserve an unavailable search and suppress a real setup action.
 
-In Main Phase 1, V14 gives an immediate draw its own objective when
-there is no monster, starter, modeled recovery or usable Linkage payment.
-It evaluates the hand again after resolution. With a known spare
-Quick-Play or a Lemnisgate lacking a recycle pair, Vision can precede
-Desires. If Vision would risk the entire hand it has no projected draw
-line. The planner keeps a live response when Desires can draw instead.
-The objective does not predict any card identity or certify damage.
+Battle planning uses observed attackable targets, spent attackers and current
+damage modifiers, with bounded search and replanning after each event. It does
+not assume unknown backrow or hand responses are absent. Removal is not treated
+as negation; known GY follow-ups and paid costs are accounted for. Lemnisgate
+compares conversion/timing value against a free normal Link or immediate battle.
+This remains a partial heuristic model, not universal effect coverage or an
+optimal-play guarantee. Side-card handlers do not imply automatic side decking.
 
-Maxx C waits for an opposing effect whose matching profiles indicate a
-Special Summon, or a quiet opposing Main Phase with two face-up monsters.
-The latter is a prediction and can fail. Unrecognized summon effects or
-summons that do not start a chain can pass without a response.
+The original [upstream PR #2](https://github.com/ElderLich/SKYNET/pull/2)
+merged at `65649783`. The 2026-12-19 rollback restores that deck and the
+single-file implementation from `94887088`. The six original class bodies
+match the consolidated source after whitespace normalization. The strategic
+planner checks a 35 ms budget per call, with depth 8, beam width 72 and at
+most 2,500 expansions. This budget excludes other callbacks and network time.
 
-V14 retains the shorter 1,500 ms search in Main Phase 1 after turn one when
-the opponent has at least 6,000 LP, four or more monsters and at least
-seven cards on the field, and we have at most one monster. It still tests
-lethal damage while ranking ways to survive and remove threats. This
-heuristic can miss longer wins. The time limit applies to each decision,
-so a turn with multiple prompts can take longer.
-
-V13 scores legal first moves as they arrive, before projecting combat.
-With more than eight cards in hand it interleaves Droplet with other
-plays. For more than eight eligible payments it keeps all single costs
-and samples one multi-card payment per size and combination of original
-card types. Each distinct set of eligible monsters is still considered
-while time remains. Sampling can miss a better use of the hand or an OTK.
-The log marks a sampled traversal incomplete even if it finishes early.
-
-Against a crowded board, temporary suppression of live disruption can
-open a window for a remaining starter. It earns no permanent removal
-credit. Georgius needs a face-up equipped card available for its cost.
-Droplet accepts the payment prompt before MSG_CHAINING and keeps its
-monster choices across further chain prompts until resolution. Both
-selections use cards offered by the host.
-
-The planner schedules defensive sets after development and defers them
-when a profitable attack is available. A set can enable Linkage after
-Amatsu clears itself, or supply an immediate payment. Linkage adds to
-Kagari's projected Spell count when all available back-row fuel is known
-to be Spells.
-
-V13 handles generic trigger descriptions (-1 in SelectEffectYn and 0 in
-SelectChain) according to the card and the event. Amatsu checks the
-actual battle pair and a quiet chain. Our attack must match its planned
-sacrifice. On defense it evaluates an incoming attack. Azalea separates
-the targeted summon effect from non-targeting battle destruction. Zero
-and Zeke check their summon windows. Vision can reset after MST destroys
-it, including during our Main Phase. These handlers require a host offer.
-
-Camellia can activate from the graveyard to send a targetable opposing
-monster to the graveyard. The executor checks for space on the opposing
-field and prefers a face-up threat or a body stronger than Camellia.
-It avoids known leave-field and graveyard triggers. The opponent may use
-the 1,500 ATK Link before its scheduled return. This decision is made at
-the trigger window and does not simulate all future uses of the Link.
-
-Zero and Lemnisgate reserve their planned removals while their chain links
-are pending. Zero rechecks the current field after the pilots arrive and
-can switch to another opposing card. An explicit pass or self-destruction
-in an offensive combo can still be intentional. A pending TX wipe threatens
-set Fallen without targeting it. Chaining Fallen to destroy TX removes
-the body but the wipe can still resolve.
-
-The reaction planner waits for a pending removal before spending another
-optional answer, with exceptions for danger, threatened cards and new
-opposing links. It checks the affected slots for MST, Twin Twisters and
-Cosmic Cyclone, and recognizes TX, Feather Duster and Heavy Storm without
-individual targets. A threatened Fallen can trade for a compatible face-up
-card even if the card is a low-priority threat. The handler still checks
-for a payable Extra Deck cost, opposing protection and adverse triggers.
-
-The battle traversal compares the complete modeled state before
-expanding it. An exact local ID represents each inventory or group of flags.
-Different orders that converge share one continuation. The first path keeps
-its offered action, costs and targets. New observations, changed legal
-offers and separate recovery scenarios can require a new search. The battle
-cache reuses only completed results with equivalent search horizons. Both
-tables grow with distinct states until the search ends. The audit tracks
-`preparations`, `expanded`, `duplicates` and `combatHits`.
-
-For battle-eligible idle commands the planner scores immediate moves and checks
-modeled adverse outcomes before expanding deeper OTK preparations. It
-shares identical failure states within the decision and looks ahead up to
-three actions with a guided width of six per failure. After sampling
-Droplet payments it checks up to three prioritized first moves with one
-follow-up per failure before continuing the OTK search. An immediate lethal
-can stop the comparison early. The log records whether the selected first
-action received a recovery check. A completed check with zero branches
-means no modeled interruption of that action. Later steps can still fail. Each saved response
-must fit the current public state and the next native offer.
-
-After a quiet spell set or normal summon, the planner can replay a nonlethal suffix
-when the predicted state and public board match. It rechecks the steps,
-the objective and the improvement over stopping. A chain invalidates this
-shortcut. A matching adverse outcome can supply a separate recovery line.
-Other changes require fresh planning. A long new decision can still use
-the full budget.
-
-Harpie Lady Sisters TX (27533198) can destroy opposing spells and traps.
-While this effect is available the planner keeps Forbidden Droplet off
-the exposed back row. It can also retain Droplet against K9-17 Ripper
-(27420823) with material while developing Roze or a graveyard response.
-Both decisions use public information. The chain handler requires a real
-activation offer and binds costs and monsters to current choices.
-
-V10 uses public confirmations to distinguish a known set from an
-unidentified spell/trap. A card moving away or being shuffled among sets
-invalidates the slot association. A hand shuffle keeps confirmed counts
-without retaining positions. The planner checks these public resources
-again before following a saved action.
-
-- A confirmed 5059914 can summon before returning a newly committed
-  monster. The model charges the normal summon, returns the pilot to hand
-  and waits for observation of the new opposing body. It does not assume
-  the opposing deck contains an eligible summon.
-- Dominus Purge (97045738) can interrupt a draw or search. The model
-  accounts for the negate, not all subsequent destruction or restrictions.
-  K9-17 Izuna (92248362) can extend after a hand or graveyard pilot effect.
-  The new board needs a fresh observation.
-- When a set spell/trap is unknown or its effect is unsupported, the
-  immediate-action check also evaluates losing the committed resources
-  without the payoff. One such scenario per move covers the uncertainty
-  even with multiple sets. It affects ranking but cannot consume an enemy
-  card or supply a replayable response. It does not enumerate simultaneous
-  interruptions, predict the identity of a set or prove a win through it.
-
-The audit records confirmed set IDs with their slots, public hand IDs,
-the number of uncertain sets and the interruption checks on the selected
-move. Unknown sets remain anonymous.
-
-Main and battle command handlers share one monotonic clock per prompt,
-including retries. Search stops cooperatively at 24.5 seconds, leaving 0.5
-seconds to rank completed lines and bind the selected offer. This leaves
-another 5 seconds in a 30-second window for client and network overhead.
-The budget cannot bound operating system pauses, network latency or server
-timers. No search worker continues after a response.
-
-Raye/Roze access, Zero setup, Engage/Kagari recovery, Linkage battle extension,
-Lemnisgate field/GY conversion and the Fallen/Dogma/Ecclesia package have
-offered-card callbacks. Side-card handlers do not imply automatic side decking.
-
-A log entry with `timeout=True` means the search was incomplete. The executor
-uses the best completed route or holds when no route improves on stopping.
-Only `OTK search model exhausted` reports exhaustion of the projected graph.
-The RDA-style portfolio retains node and edge limits. The executor
-rechecks offers and chain outcomes. A rejected initial step is excluded for
-that prompt. A `ContestedWin` represents enough projected damage on a success
-branch. Hidden cards, interruptions, unsupported effects, unknown draws and
-future native offers can change the result. A search miss applies only to
-the executor's action and battle models.
-
-For the offline Rebuild checks, run from the repository root in PowerShell with
-Python 3.11+, Git, Visual Studio MSBuild and .NET Framework 4.8. The build helper
-uses the versioned standard database for a missing runtime database. Set
-`SKYSTRIKER_TEST_DELAY` for the regression that deliberately waits 4.1 seconds
-inside a prompt. Set `SKYSTRIKER_TEST_DEADLINE` to test the production clock.
-Without that switch the room and stress fixtures use 1.2 and 1.5 seconds respectively. Use a fresh
-output directory for each recovery run.
+Use Windows PowerShell from the repository root with Visual Studio MSBuild,
+.NET Framework 4.8 and 64-bit Python 3.11 or newer. Only the first command
+needs an open room. Set the game paths to a matching local installation.
 
 ```powershell
-$env:SKYSTRIKER_TEST_DELAY = '1'
-$env:SKYSTRIKER_TEST_DEADLINE = '1'
-python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
-Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v14-final -RebuildSearchOnly
-```
-
-On 2026-12-19, V13 set Widow Anchor and passed against Harpie Lady -
-Alluring Dance at 16:43:17. The client recorded a win with both players
-still at 8,000 LP. The frozen V13 binary repeated the pass in the
-controlled second-player fixture and exceeded the 90-second duel timeout.
-SS-RL-069 covers the original prompt, the prompt after setting Anchor,
-Vision discard safety, draw alternatives, draw locks and Maxx C timing.
-
-For the native checks, use 64-bit Python 3.11 or later on Windows with
-the Debug build above. Run from the repository root with a matching
-MDPro4 server DLL, script archive and English database. Choose a fresh
-output directory for each run. The runner stages copies in that directory.
-
-```powershell
+WindBot\Tools\Executors\SkyStriker2026\Run-SkyStriker2026.bat 127.0.0.1 7911 "DeckWorkshop\Data\standard\cards.cdb"
+WindBot\Tools\Executors\SkyStriker2026\Run-SkyStriker2026.bat --build-only
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerPlannerChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-planner
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-recovery
 $env:MDPRO4_ROOT = 'D:\Games\MDPro4'
-python WindBot/Tools/Executors/SkyStriker2026/skystriker_native_checks.py --bot-exe WindBot/bin/Debug/WindBot.exe --data-root D:/Games/MDPro4/Data --server D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll --deck WindBot/Decks/AI_SkyStriker2026.ydk --output-dir Artifacts/sky-v14-final-native --scenarios raye-only-otk,raye-linkage-otk,linkage-fuel-otk,vision-starter,vision-desires-starter,vision-both-miss
-```
-
-These isolated fixtures disable shuffling and deck validation. The
-target deck keeps its card counts. A dummy opponent summons a single
-Harpie in the three Vision cases. The next draws are controlled inputs,
-not evidence of what the player would have drawn in the original duel.
-The runner verifies the real turn order from the draw messages.
-
-V14 built in Debug and Release on 2026-12-19. The Release run passed
-338 assertions, with SS-RL-062 at 24,501 ms and SS-RL-065 at 24,500 ms.
-Both focused recovery checks passed. The Branded check took 644 ms.
-
-All six final Debug fixtures completed on the native host. The three
-open-board cases and both cases drawing Raye and Fallen ended in lethal
-damage on turn two. Vision discarded Lemnisgate. Desires followed only
-after Vision missed. When both draws missed a starter, Fallen cleared
-Harpie, Anchor was set and the bot finished on turn four. These results
-apply to fixed scenarios with no subsequent disruption. V14 has no live
-room result here.
-
-On 2026-12-19, V12 lost the local duel against Daru at 11:26:24.
-With 22 cards on turn two, it collected 12,795 starting choices and
-evaluated zero preparations before passing. SS-RL-068 reconstructs that
-hand and public board offline. It supplies a face-up defense monster's
-type because the bundled database lacks 64972181, one material on Ripper,
-Luin equipped to Georgius, the confirmed Rescue and Purge, and an unknown
-set. The fixture supplies legal offers and simulates a successful Droplet
-resolution. It also exercises payment in response to TX.
-
-V13 built in Debug and Release. SS-RL-068 returned Droplet in 1,503 ms
-in the focused Debug run and 1,502 ms in the Release suite. Both paid
-Droll and two Upstarts, selected Ripper, Baronne and Georgius, then
-accepted normal Raye on the next prompt. Release passed 320 assertions
-with both timing switches enabled. SS-RL-062 returned in 24,500 ms and
-SS-RL-065 in 24,501 ms. Both focused recovery checks passed, including
-the Branded case in 692 ms. No live V13 duel or lethal line was verified
-for the 22-card hand.
-
-On 2026-12-19, SS-RL-067 exercised the GameAI yes/no and chain
-dispatchers with explicit and generic descriptions. It also checked
-selection of Fallen's cost and target, passing over a pending Zero split,
-and responding when an opponent added TX above Zero. With Ripper and a
-set card present, the simulated TX response selected Albion and TX.
-Debug and Release builds passed. With both timing switches enabled,
-Release passed 308 assertions. SS-RL-062 and SS-RL-065 each returned
-in 24,501 ms. The pressure case used 1,500 ms. Both focused recovery
-checks passed, including a contested Branded line in 661 ms.
-These checks supply prompt data offline.
-
-On 2026-12-19, V10 lost the local duel against Daru at 10:48:40. It
-projected 8,300 damage, declined Amatsu's description -1 and took 300
-damage. On turn three Lemnisgate returned Augusta before Zero resolved.
-Zero declined its optional destruction. Four turn-four decisions each used
-about 24.5 seconds.
-
-SS-RL-066 reconstructs the unknown defender, the two Engage copies after
-Ash, Amatsu's attack and both selection prompts. It checks Linkage fuel,
-Zero searching Linkage, Kagari recovering it and Hayate finishing. With
-the sent Spell included the projection is 3,000 + 2,900 + 2,500. The
-test supplies the resolved board between callbacks. It also checks late
-sets, split recovery, TX and a pressure fixture using substitute monsters.
-Both V11 configurations built. Release passed 254 assertions with both
-timing switches. The pressure fixture returned two candidates in 1,500 ms.
-SS-RL-062 returned in 24,500 ms and SS-RL-065 in 24,501 ms. Both focused
-recovery checks passed. The Branded fixture found a contested line in
-587 ms. These are offline checks. V11 has no live duel result yet.
-
-On 2026-12-19, SS-RL-065 corrected the reconstructed V8 duel. V8 logged
-a public confirmation of 5059914 at 09:40:01 and its activation from slot 3
-at 09:42:52. Slot 1 stayed unknown. Izuna and Purge were confirmed in hand
-at 09:40:44 and 09:41:34. The corrected offline fixture keeps those facts
-and assumes one Ripper material. Both V10 configurations built. With both
-test switches enabled, Release passed 225 assertions. The room decision
-used 24,501 ms and selected The Fallen & The Virtuous against TX, retaining
-Droplet. The search timed out without proving the absence of an OTK.
-The separate stress test returned in 24,502 ms. Both focused recovery
-checks passed, including a contested Branded line in 710 ms. A separate
-short run with the added synthetic shuffle packet passed 225 assertions
-and verified the controller conversion, slot swap and cleared identities.
-The V10 live result is recorded above with SS-RL-066.
-
-On 2026-12-19, the V8 room duel against Daru ended in a loss. V8 set
-Droplet before summoning Roze. Those two decisions took 24,512 and
-24,501 ms. TX destroyed the set card. The original V9 fixture used
-the recorded six-card hand and three public monsters but incorrectly
-treated both sets as unknown.
-It supplies the public monster type for TX, absent from the bundled
-database, and assumes Ripper has one material for the live negate test.
-It exercises a hypothetical live Droplet chain with
-The Fallen & The Virtuous as cost, a short recovery after a back-row
-wipe, and a separate quiet continuation with a changed-board control.
-Both V9 configurations built and Release passed 211 assertions with both
-switches enabled. The production SS-RL-062 deadline test returned in
-24,501 ms. Both focused checks passed, including a contested Branded line
-in 707 ms. SS-RL-064 uses 1.2 seconds for the reconstructed room opening.
-A separate offline run of that fixture with the full search window and
-installed MDPro4 scripts returned at 24,514 ms. It selected Normal Roze
-with Droplet still in hand. No modeled response covered the actual bounce
-from the previously confirmed set card. The separate simulated chain checks response
-binding, not the opponent's decision to activate TX. No V9 live duel was run.
-
-On 2026-12-19, V8 built in Debug and Release. SS-RL-063 checked two
-quick-play sets in either order and all five-set permutations. The latter
-expanded 31 distinct nonempty subsets once each and skipped 49 duplicate
-transitions. The tests also check a spent normal summon, cache retention
-past 32,000 entries and reuse of solved battle continuations.
-With both switches enabled, Release passed 198 assertions. The reconstructed
-SS-RL-062 position skipped 320,306 duplicate preparations and reused 341,167
-battle results. Search timed out and the dispatcher accepted the fallback
-at 24,501 ms. Peak working set for the test process was 365 MiB. Both focused
-recovery checks passed, including a contested Branded win in 804 ms. These
-measurements are from offline fixtures before the V8 room duel above.
-
-On 2026-12-19, SS-RL-062 exercised the V7 timeout in Release. The V6 room log
-ended after 186.502 seconds on one decision. The offline stress fixture uses
-the recorded bot hand, field, graveyard and spent actions, with two visible
-Blue-Eyes blockers in place of the two public monsters missing from the
-versioned database. V7 returned an accepted fallback in 24,504 ms and passed
-190 assertions with both test switches enabled. The focused recovery checks
-also passed in Release. This timing is from a reconstructed position.
-No V7 live duel was run.
-
-Earlier V6 Debug and Release builds succeeded and the delayed Release regression
-passed 181 assertions. SS-RL-061 covers Engage into Raye after the old limits,
-Fallen clearing Blue-Eyes, a rejected summon with Linkage backup, blocked
-battle entry and a nonlethal hand. Both focused recovery checks passed in
-Debug and Release. In the reconstructed Branded position, Springans Kitt
-searches on summon and Mirrorjade's destruction resolves in the End Phase.
-The route through Engage, Lemnisgate as fuel, Linkage into Zero and Widow
-Anchor was contested. The Release fixture took 1,226 ms in one run. These are offline model and dispatch checks.
-
-For a live room use the logging launcher. The full native wrapper requires a
-compatible external installation and includes historical recovery fixtures.
-
-```powershell
-WindBot\Tools\Executors\SkyStriker2026\Run-SkyStriker2026-logging-fixed.bat 127.0.0.1 7911 "DeckWorkshop\Data\standard\cards.cdb"
-./WindBot/Tools/Executors/SkyStriker2026/Test-SkyStriker2026.ps1 -Python python -DataRoot D:/YourGame/Data -Server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -OutputDirectory Artifacts/sky-native -MirrorGames 2
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File WindBot/Tools/Executors/SkyStriker2026/Test-SkyStriker2026.ps1 -Python python -MSBuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe" -DataRoot D:/Games/MDPro4/Data -Server D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll -OutputDirectory Artifacts/sky-john-pr2-1219 -MirrorGames 2
 ```
 
 Use fresh receipt paths, Python 3.11+ and explicitly selected compatible CDB,
@@ -631,15 +339,15 @@ number of mirror games. Its seed controls fixture deck permutations, **not** the
 unknown core RNG. Runtime inputs, logs and result receipts stay under ignored
 `Artifacts/`; no external scripts or game settings are edited.
 
-The logging launcher writes its Debug decision log under
-`WindBot/Tools/Executors/SkyStriker2026/logs/`.
+The Windows launcher writes its Debug decision log under `Artifacts/executor-logs/`.
 
-Upstream-based branch validation (2026-11-15): Debug/Release builds and focused
-92/92 planner/policy plus 18/18 recovery assertions. Native scripted recovery
-passes 6/6 cases; five fixed-opening scenarios and two paired mirror games pass
-their behavior/completion audits (designated client: one win, one loss).
-These checks are not a frozen Arena comparison or a competitive-strength claim.
-Normal registration is a selection category, not a certification of playing skill.
+On 2026-12-19 the restored version built in Debug and Release. The Debug
+offline checks passed all 92 planner and 18 recovery assertions. On the
+local MDPro4 server, all six scripted recovery fixtures and five fixed
+openings passed. Both mirror duels completed and passed their behavior
+checks. The designated client lost the first and won the second. The
+fixtures disable shuffling and deck checks. These results do not measure
+competitive strength or reproduce a live player match.
 
 ## Mikanko executor
 
@@ -1096,51 +804,3 @@ face-down Flip body for Wendikuruhu. This correction has focused compiled
 coverage but has not yet been rerun in Arena.
 
 </details>
-
-
-### SkyStriker2026 battle-first rewrite (2026-11-29)
-
-The existing registration now uses the supplied 40/15/0 list, with MDPro4 cosmetic metadata omitted. The new executor replaces the previous deck-specific planner rather than layering new rules on it. It prioritizes Raye → Zero search → Linkage/Kagari → Linkage/last Ace and Linkage + set fuel → Kagari → Zero (hold shared HOPT) → Raye/Roze → Raye tag. It also attempts the Engage/Kagari/Shizuku end-phase Linkage control route. Sources: [Game8](https://game8.jp/yugioh-masterduel/424029), [YgoCombo 46](https://www.ygocombo.com/combo/46/), [YgoCombo 38](https://www.ygocombo.com/combo/38/). Combo 49 and 50 could not be retrieved; Roze conversion is a derived route, not a verified replay. Damage estimates are bounded to an empty board or one visible beatable monster, not a complete simulator. The legacy planner/recovery checks under `Tools/Executors/SkyStriker2026` target the replaced implementation; their previous results do not validate this rewrite. Debug/Release builds and fixed-opening native fixtures (empty board Raye, one weak monster Raye, Linkage plus fuel, Roze plus Linkage, and first-turn Engage) must be run before claiming the rewrite works. No Arena or shared engine changes.
-
-
-### SkyStriker2026 v2 — Dragunity replay (2026-11-29)
-
-Observed Debug log: `SkyStriker2026-2026-11-29-23-16-16-95-29604.log`. V1 built and won on turn four (six attacks; opponent LP 8000 → 0), but lost its first OTK attempt to Dimensional Prison, converted Shizuku before its search, tributed Zero into Stardust Dragon/Assault Mode on unrelated Dragon Ravine activation, and spent four grave resources bouncing a replayable field spell. V2 preserves the successful battle conversion and corrects targeted Raye evasion, activation accounting at the pre-append `OnChaining` hook, Zero defensive timing, Shizuku search preservation, and Lemnisgate bounce value. Crown proactively addresses the verified self-tribute omni-negate (61257789) on the opponent's turn only; Crown prevents monster responses and grants its target protection, so do not treat it as a general OTK board breaker. Ten observed-state cases were added to the existing recovery harness. V2 is committed but not built or replay-tested here. Use the existing configured test launcher; verify the original replay opening/order and the successful turn-four extension separately. No deck, Arena, or shared engine changes in this replay fix.
-
-
-### SkyStriker2026 v3 — V2 Dragunity replay (2026-11-29)
-
-Observed `SkyStriker2026-2026-11-29-23-27-12-60-31747.log`: V2 Debug build succeeded, escaped two Dimensional Prison activations and searched with Shizuku at End Phase. Turn 3 CL1 Assault Teleport, CL2 Fallen, CL3 Lemnisgate wasted two disruptions and bounced own Shizuku; opponent still drew two. V3 filters transient Spell/Trap removal, excludes targets covered by pending own removal, rechecks optional Lemnisgate bounce at resolution, prefers Kagari on interrupted Battle Phase conversion, defers Upstart when Kagari recovery is available, and accepts engine-legal Droll offers after opponent effect draws. Eight observed-state regression fixtures added. V2 won turn four, but opening hand differs from V1; no controlled performance comparison. V3 fixtures and build not executed in this environment. No deck or shared engine/Arena changes.
-
-
-### SkyStriker2026 v4 — V3 engine preservation (2026-11-29)
-
-V3 Debug built and won turn 12 in `SkyStriker2026-2026-11-29-23-52-22-86-3910.log`. End Phase Shizuku -> Linkage -> Zero search and Zero response to Scrap Dragon worked. Turn 4 converted live Zero into TY-PHON to bounce one unknown set monster despite Raye/Linkage in hand, blocking the Main Monster Zone. V4 limits TY-PHON to bounce lethal or last-resort visible threats without live recovery; offers Azalea recovery with Raye/Roze if legal, measured attack into unknown set defense using public ATK/LP, expansion from old Shizuku, Mirror Force Raye revival setup, and avoids unnecessary Desires. It also prevents blind own-chain stacking, reserves already-covered opposing targets, prioritizes cost-free Anchor when legal, and limits duplicate HOPT sets. Fourteen additional decision fixtures are committed; no V4 build or native replay executed here. No shared core, deck, or Arena changes. Verify with actual replay and identical seeds before asserting improvement.
-
-
-### SkyStriker2026 v7 — direct-damage planner polish (2026-11-30)
-
-V6 Debug build succeeded and won turn 3 in `SkyStriker2026-2026-11-30-00-24-54-31-10284.log`. Actual direct damage was boosted Zero 3000, Raye 1500, Roze 1500, fresh Zero 2000. Before split the model reported 7700 rather than 8000; its snapshot incorrectly removed the previous-turn Zero name from available Extra Deck summons. V7 separates name availability from currently occupied bodies while retaining the per-turn summon mask; also tracks the actual remaining Linkage count and excludes disabled Raye/Zero effects from projections. Engage search can prioritize a known Linkage extension before battle; Lemnisgate compares four-card and six-card recycling outcomes when at most one enemy monster would be removed, keeping the smaller set if lethal is already available. Five observed-state regression fixtures added. Predictions assume successful legal actions and do not inspect unknown opponent cards or assume a draw. The model is still an open-board finishing search, not full opponent-board/Main Phase planning. V7 Debug/Release, regression harness and native duel replay have not run in this environment; use the existing SkyStriker2026 check runner with configured DB/host and identical opening states. No deck or shared runtime/Arena changes.
-
-
-V7.1: The V6 log `SkyStriker2026-2026-11-30-00-43-41-63-13964.log` showed proactive Droplet discarding Vision before Fallen removed the same Crystal Wing. Prefer available single-card Fallen removal against one face-up blocker, retaining Droplet as a fallback or reactive negate. Known live tribute omni-negate with a spare monster cost is an exception. This is a strategic preference, not a universal destructibility/negate model. Two decision fixtures added; V7.1 build and runtime validation not run here.
-
-
-### SkyStriker2026 v8 — threat and resource timing (2026-11-30)
-
-Three V7 logs (00:46:33, 00:47:38, 00:48:44) built and won, but showed a destruction-negate bait on Stardust, premature removal of idle Dragon Ravine, Droplet on ordinary Assault Beast, and Main2 Lemnisgate recycling four cards to return a replayable set backrow. V8 builds on V7.1: uses existing WindBot public-card battle immunity/danger/floodgate classifiers plus selected verified disruptor IDs, estimates accessible battle power before proactive removal, and prioritizes committed opposing effects. Own-turn Lemnisgate is reserved for Main1 meaningful removal or a modeled lethal opening; otherwise set it for opponent commitment. Bounce targets are rechecked during resolution, and last GY attribute/recovery cards get higher preservation value. Six new observed-state tests and one revised idle-field expectation. Threat classifications and attainable power are conservative heuristics, not a complete card-effect simulator. V8 build, decision harness and native duels remain unverified here. No deck, shared core, or Arena changes.
-
-
-### SkyStriker2026 v9 — situational links and rescue (2026-11-30)
-
-The V8 ordinary Blue-Eyes log (00:59:57) built and won turn 5 but lost four set spells to Feather Duster, spent Lemnisgate GY on a targetless Zeke, and consumed Zero while Alternative blocked battle. V9 recognizes pending Duster and targeted MST/Twin Twisters/Cosmic Cyclone to rescue threatened set cards with Lemnisgate when two or three recycle pairs exist. GY activation now requires a meaningful opponent-turn Zeke removal opportunity; empty opposing boards preserve the GY resource. Situational Azalea/Camellia/Zeke handlers precede Zero and Link-1 material conversion; Camellia requires a follow-up Link-1 and relevant enemy, Azalea prefers four or more GY spells, Zeke can convert a borrowed Anchor monster. Seven observed-state checks added; no V9 build, fixtures or engine duel execution in this environment. Link choices remain heuristic and actual offered legal summons/materials govern the response. No deck, shared core or Arena changes.
-
-
-### SkyStriker2026 v10 — interruption and control planning (2026-12-01)
-
-V9 Arena challenge archive `run-20261130-213410-Challenge-SkyStriker2026-4f753d6f344a.zip` contains 809 non-mirror client duel results (424 wins, 385 losses); 46 losses contain at least one logged attack/split projection below remaining enemy LP. This is correlation, not proof that each conversion caused the loss. BE2025 room M#498985862 duel 1 spends Vision and Drones on two spell-only Droplets into separate monster negates before losing Engage; ordinary Blue-Eyes room M#498986087 duel 2 spends split and Linkage despite projected 7700 versus 8000 LP and ultimately loses. V10 protects independent starters and at least one duplicate starter, uses affordable monster costs to block monster responses, estimates selected script-verified spell-negate availability from public chain observations, and uses lower-value spell bait before high-value breakers when possible. Known open-board nonlethal routes preserve Zero split and Linkage; Raye can convert for recovery instead of damage. The bounded finish search models hand Roze after an Ace summon, a single visible safely battle-removable blocker, and caches equivalent search states per root query. Talent can select non-targeted control for immediate lethal or a Zeke material route. ROTA avoids redundant search after normal summon, defensive Raye tag considers survival, and Roze GY activation avoids some self-blocking cases. Ten additional observed-state fixtures are included. V10 compilation, fixtures and live duels have not been executed in this environment; the model does not simulate arbitrary card effects, unknown cards, all monster-response categories, or complete multi-monster endboards. No deck, Arena, or shared engine changes in this update. Compare frozen V9 and V10 on the same opponents and matched seeds where supported before promoting.
-
-
-### SkyStriker2026 v11 — battle safety and proactive control (2026-12-01)
-
-Reviewed the LV3–4 V10 Arena archive `run-20261201-104600-Challenge-SkyStriker2026-82174a276abe.zip`, specifically Enneacraft M#456779314 duel 1 (three attacks into unknown 2500 DEF, 2500 self-inflicted damage, then held Crown/Anchor during enemy battle), Yubel M#456779068 duel 2 (Kagari attack into Yubel under Nightmare Pain), Witchcraft2026 M#456779067 duels 1–2, Kashtira M#456779052 duel 1 and Ryzeal M#456779059 duels 1–2. V11 limits unknown-defense probes per turn, checks script-verified battle protection, favors Hayate when direct attacks are available, and no longer treats static hand routes as lethal through an occupied board. Visible attack pressure enables Crown attack prevention, Anchor control, Droplet reduction, and defensive Linkage/Zero decisions; public card effect classifications distinguish engine hubs from ordinary attackers. Prefer Amatsu only for appropriate field-monster interaction and Raye recovery; allow emergency TY-PHON when a stalled engine and visible pressure justify it. Retain existing Arena logging and open-board planner. Added 11 observed-state checks and updated two probe fixtures to include actual unknown set defenders. This is a bounded heuristic policy, not an arbitrary Lua effect simulator; the pressure estimate is not a guaranteed next-turn lethal prediction. Compilation, fixture execution and V11 Arena runs have not been performed in this environment. Compare against frozen V10 on the same LV3–4 opponents with identical seeds where available.

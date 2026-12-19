@@ -19,28 +19,13 @@ RAYE, ROZE, ENGAGE, LINKAGE = 26077387, 37351133, 63166095, 9726840
 LEMN, HORNET, ASH, DROLL, CROWN = 34433770, 52340444, 14558127, 94145021, 98829635
 ZERO, KAGARI, HAYATE, UPSTART = 76072561, 63288573, 8491308, 70368879
 BLUE_EYES = 89631139
-VISION, DESIRES, ANCHOR, TALENT, FALLEN = 20508881, 35261759, 98338152, 25311006, 30271097
-HARPIE = 17101624
-# Fixed draws are test inputs only. Keep the full Sky Striker card multiset.
-BRICK = [LEMN, ANCHOR, DROLL, DESIRES, TALENT]
-# The ten cards following the Vision miss pay Desires in the host.
-MISS = [VISION, ASH, 73642296]
-BANISH = [CROWN, CROWN, 24299458, 24299458, 24299458, ASH, UPSTART, UPSTART, 23434538, 65681983]
-DRAWS = {
-    "vision-starter": [VISION, RAYE, FALLEN],
-    "vision-desires-starter": MISS + BANISH + [RAYE, FALLEN],
-    "vision-both-miss": MISS + BANISH + [ANCHOR, FALLEN, RAYE],
-}
 SCENARIOS = {
-    "raye-only-otk": ([RAYE, ASH, DROLL, CROWN, 23434538], [BLUE_EYES] * 40, False),
-    "raye-linkage-otk": ([RAYE, LINKAGE, ASH, DROLL, CROWN], [BLUE_EYES] * 40, False),
-    "linkage-fuel-otk": ([LINKAGE, LEMN, ASH, DROLL, CROWN], [BLUE_EYES] * 40, False),
+    "linkage-otk": ([RAYE, LINKAGE, ASH, DROLL, CROWN], [BLUE_EYES] * 40, False),
+    "double-linkage": ([UPSTART, LINKAGE, LINKAGE, ASH, DROLL], [BLUE_EYES] * 40, True),
+    "droll-replan": ([ENGAGE, RAYE, ROZE, LEMN, LINKAGE], [DROLL] + [BLUE_EYES] * 39, True),
+    "hornet-setup": ([HORNET, LEMN, CROWN, ASH, DROLL], [BLUE_EYES] * 40, True),
+    "lemn-grave": ([LINKAGE, LEMN, ASH, DROLL, CROWN], [12580477] + [BLUE_EYES] * 39, True),
 }
-
-
-DEFAULT_SCENARIOS = ",".join(SCENARIOS)
-for draw_case in DRAWS:
-    SCENARIOS[draw_case] = (BRICK, [HARPIE] + [BLUE_EYES] * 39, False)
 
 
 def load_module(name, path):
@@ -62,11 +47,8 @@ def inspect(path, names, name, opening):
     observed = Counter(lines[begin + 1:end]) if begin >= 0 else Counter()
     check("configured opening observed", observed == Counter(names[c] for c in opening))
     turn, moves, acts, attacks = 0, [], [], []
-    turn_two_draws = []
     for index, line in enumerate(lines):
         if line == "(Go to Draw)": turn += 1
-        if turn == 2 and re.fullmatch(r"\([01] draw \d+ card\)", line):
-            turn_two_draws.append(line)
         m = re.fullmatch(r"\(([01]) 's (.+) from (\w+) move to (\w+)\)", line)
         if m: moves.append((index, turn, *m.groups()))
         a = re.fullmatch(r"\(([01]) 's (.+) activate effect from (\w+)\)", line)
@@ -77,50 +59,60 @@ def inspect(path, names, name, opening):
                    (at is None or t == at) for _, t, p, n, b, a in moves)
     check("no engine retry or runtime error", not any(re.search(
         r"MSG_RETRY|Duel retry|Invalid card selection|Fail to select|Tick Error|Run Error|Unhandled Exception", s, re.I) for s in lines))
-    check("bot plays second", turn_two_draws[:1] == ["(0 draw 1 card)"])
-    attack_names = [s for _, t, s in attacks if t == 2]
-    if name in DRAWS:
-        check("one public Harpie", any("phase turn=2 phase=Main1" in line and
-              re.search(rf"enemy={HARPIE}@MonsterZone:\d+ enemyHandCount=", line) for line in lines))
-        spells = [n for _, t, p, n, _ in acts if p == "0" and t == 2]
-        plays = [n for _, t, p, n, b, a in moves if t == 2 and p == "0" and b == "Hand" and
-                 a in ("SpellZone", "MonsterZone")]
-        check("Vision before any set", plays[:1] == [names[VISION]] and spells[:1] == [names[VISION]])
-        check("discard Lemnisgate", moved(LEMN, "Hand", "Grave", at=2))
-        check("keep Anchor available", not moved(ANCHOR, "Hand", "Grave", at=2))
-        check("Desires only after missing", spells.count(names[DESIRES]) == int(name != "vision-starter"))
-        check("draws resolved", turn_two_draws.count("(0 draw 2 card)") ==
-            (1 if name == "vision-starter" else 2))
-        expected = [VISION] + ([] if name == "vision-starter" else [DESIRES]) + [FALLEN]
-        check("draw then clear", spells[:len(expected)] == [names[c] for c in expected])
-        cleared = next((i for i, t, p, n, b, a in moves if t == 2 and p == "1" and n == names[HARPIE]
-                        and b == "MonsterZone" and a == "Grave"), None)
-        if name == "vision-both-miss":
-            check("no invented pilot", not moved(RAYE, "Hand", "MonsterZone", at=2))
-            check("defense follows both draws and removal",
-                  plays == [names[c] for c in expected + [ANCHOR]] and cleared is not None and
-                  any("phase turn=2 phase=End" in s and f"backrow={ANCHOR}@" in s for s in lines))
-            return {"passed": all(c["passed"] for c in checks), "checks": checks, "turns": turn}
-        first_attack = next((i for i, t, _ in attacks if t == 2), None)
-        check("Harpie cleared before first attack",
-              cleared is not None and first_attack is not None and cleared < first_attack)
-        check("summon the drawn pilot", moved(RAYE, "Hand", "MonsterZone", at=2))
-    check("Zero summoned during lethal turn", moved(ZERO, "Extra", "MonsterZone", at=2))
-    check("Kagari summoned during lethal turn", moved(KAGARI, "Extra", "MonsterZone", at=2))
-    check("at least four attacks on turn two", len(attack_names) >= 4)
-    check("opponent defeated on turn two", any(
-        "(1 got damage , LifePoint left = 0)" in s for s in lines) and turn == 2)
-    if name == "raye-only-otk":
-        check("hold Maxx C on an empty opposing turn", not any(
-            t == 1 and p == "0" and n == names[23434538] for _, t, p, n, _ in acts))
-        check("Raye attacks before Zero", attack_names[:2] == [
-            '(' + names[c] + ' direct attack!!)' for c in (RAYE, ZERO)])
-    if name == "linkage-fuel-otk":
-        check("Kagari attacks before Zero", attack_names[:2] == [
-            '(' + names[c] + ' direct attack!!)' for c in (KAGARI, ZERO)])
-        check("Raye and Roze attack after Zero", all(
-            '(' + names[c] + ' direct attack!!)' in attack_names[2:]
-            for c in (RAYE, ROZE)))
+    if name == "linkage-otk":
+        historical_route = {"Hayate starts route": moved(HAYATE, "Extra", "MonsterZone", at=2),
+                            "Kagari recovers Linkage": moved(LINKAGE, "Grave", "Hand", at=2)}
+        # Preserve the old route observations, but do not require spending an
+        # additional Extra Deck body when Raye itself can supply the first hit.
+        # The alternative must prove the exact lower-resource sequence AND the
+        # same turn-two lethal, not merely a later duel win.
+        attack_names = [s for _, t, s in attacks if t == 2]
+        compact = attack_names == ['(' + names[c] + ' direct attack!!)' for c in
+                                   (RAYE, KAGARI, ZERO, RAYE, ROZE)]
+        compact = compact and sum(t == 2 and p == '0' and n == names[LINKAGE]
+                                  for _, t, p, n, _ in acts) == 1
+        compact = compact and moved(KAGARI, 'Extra', 'MonsterZone', at=2)
+        check("Hayate/recovery route OR verified one-Linkage five-attack route",
+              all(historical_route.values()) or compact)
+        check("Zero summoned in turn two", moved(ZERO, "Extra", "MonsterZone", at=2))
+        check("Raye and Roze released for final attacks", all(
+              moved(code, "Grave", "MonsterZone", at=2) or moved(code, "Deck", "MonsterZone", at=2)
+              for code in (RAYE, ROZE)))
+        check("five attacks in the same turn", sum(t == 2 for _, t, _ in attacks) >= 5)
+        check("opponent defeated on turn two", any("(1 got damage , LifePoint left = 0)" in s for s in lines) and turn == 2)
+    elif name == "double-linkage":
+        first = [a for a in acts if a[1] == 1 and a[2] == "0" and a[3] == names[LINKAGE]]
+        check("one setup Linkage, not two unresolved copies", len(first) == 1)
+        check("setup Zero survives the first turn", moved(ZERO, "Extra", "MonsterZone", at=1) and
+              not moved(ZERO, "MonsterZone", "Grave", at=1))
+        check("Zero summon search accepted", any("Zero summon search" in s and "activate=True" in s for s in lines))
+    elif name == "droll-replan":
+        droll = next((i for i, t, p, n, _ in acts if t == 1 and p == "1" and n == names[DROLL]), None)
+        check("opponent Droll exercised", droll is not None)
+        check("setup continues after Droll", droll is not None and any(i > droll and t == 1 and
+              p == "0" and a == "MonsterZone" for i, t, p, n, b, a in moves))
+        check("no deck-to-hand attempt predicted after Droll", droll is not None and not any(
+              "route=" in s and ("Engage ->" in s or "ROTA ->" in s or "Pot of Desires recovery" in s)
+              for s in lines[droll + 1:next((i for i in range(droll + 1, len(lines)) if lines[i] == "(Go to Draw)"), len(lines))]))
+    elif name == "hornet-setup":
+        check("Kaina bridge summoned", moved(12421694, "Extra", "MonsterZone", at=1))
+        check("Hornet route reaches Zero", moved(ZERO, "Extra", "MonsterZone", at=1))
+        check("no targetless Lemnisgate activation", not any(p == "0" and n == names[LEMN]
+              and loc != "Grave" for _, _, p, n, loc in acts))
+    elif name == "lemn-grave":
+        check("Lemnisgate sent as real setup fuel", moved(LEMN, "SpellZone", "Grave", at=1))
+        check("opponent board wipe exercised", any(t == 2 and p == "1" and n == names[12580477]
+              for _, t, p, n, _ in acts))
+        check("grave resource retained when the same normal Link is free", not any(t == 3 and p == "0" and
+              n == names[LEMN] and loc == "Grave" for _, t, p, n, loc in acts))
+        original = moved(KAGARI, "Extra", "MonsterZone", at=3) and moved(HORNET, "Grave", "Hand", at=3) and moved(ZERO, "Extra", "MonsterZone", at=3)
+        historical_route = {"Hornet recovery into setup Zero": original}
+        immediate = moved(KAGARI, "Extra", "MonsterZone", at=3) and moved(LINKAGE, "Grave", "Hand", at=3)
+        immediate = immediate and moved(ZERO, "Extra", "MonsterZone", at=3) and all(
+            moved(c, "Grave", "MonsterZone", at=3) or moved(c, "Deck", "MonsterZone", at=3) for c in (RAYE, ROZE))
+        immediate = immediate and sum(t == 3 for _, t, _ in attacks) >= 5 and turn == 3 and any(
+            '(1 got damage , LifePoint left = 0)' in s for s in lines)
+        check("free normal recovery OR immediate Linkage lethal while preserving Lemnisgate", original or immediate)
     return {"passed": all(c["passed"] for c in checks), "checks": checks, "turns": turn,
             "historical_route_observations": historical_route}
 
@@ -173,7 +165,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("bot-exe", "data-root", "server", "deck", "output-dir"):
         parser.add_argument("--" + arg, type=Path, required=True)
-    parser.add_argument("--scenarios", default=DEFAULT_SCENARIOS)
+    parser.add_argument("--scenarios", default=",".join(SCENARIOS))
     parser.add_argument("--mirror-games", type=int, default=0, help="Even count; paired, fixed deck permutations")
     parser.add_argument("--seed", type=int, default=20261107)
     args = parser.parse_args()
@@ -211,25 +203,21 @@ def main():
         shutil.copytree(inputs, case / "inputs")
         remaining = list(deck["main"])
         for code in opening: remaining.remove(code)
-        # Fix the top of the remaining deck without revealing it to the bot.
-        fixed = DRAWS.get(name, [73642296])
-        for code in fixed:
-            remaining.remove(code)
-        remaining = fixed + remaining
+        if name == "lemn-grave":
+            remaining.remove(HORNET)
+            remaining.insert(0, HORNET)
         target = case / "inputs/target.ydk"
         other = case / "inputs/opponent.ydk"
         deck_tools.write_deck(target, opening + remaining, deck["extra"])
         deck_tools.write_deck(other, opponent, [])
         def launch(command, cwd, log):
-            # Win RPS so Sky Striker chooses second against the dummy.
-            if not first and "Name=SkynetQA" in command:
+            if first and "Name=SkynetQA" in command:
                 command = ["Hand=3" if arg == "Hand=1" else arg for arg in command]
             return original_launch(command, cwd, log)
         smoke.launch = launch
         settings = SimpleNamespace(server=inputs / "ygoserver.dll", timeout=90,
             bot_exe=root / "runtime" / args.bot_exe.name, opponent_exe=root / "runtime" / args.bot_exe.name,
-            policy="SkyStriker2026", opponent_policy="MokeyMokey" if name in DRAWS else "SkyStriker2026",
-            policy_seed=20261107,
+            policy="SkyStriker2026", opponent_policy="OldSchool" if name == "lemn-grave" else "SkyStriker2026", policy_seed=20261107,
             train=False, policy_group="skystriker-fixture:" + name, model=None,
             agent=None, opponent_agent=None, shadow=False, explain=False)
         duel = smoke.run_duel(settings, case, 1, target, other)
