@@ -230,6 +230,7 @@ internal static class Shaddoll2025Checks
                 case DramaticRescue: Set(card, "Type", (int)CardType.Trap); break;
                 case RakshasaFormation: Set(card, "Type", (int)(CardType.Spell | CardType.QuickPlay)); break;
                 case TriangleEcstasy: Set(card, "Type", (int)(CardType.Monster | CardType.Effect | CardType.Fusion)); break;
+                case AlluringDance:
                 case AmazonessFighter:
                 case AmazonessSpellcaster: Set(card, "Type", (int)(CardType.Monster | CardType.Effect)); break;
                 default: throw new InvalidOperationException("Missing database card " + id);
@@ -2040,6 +2041,89 @@ internal static class Shaddoll2025Checks
                 "Apkallone failed to preserve opponent-turn interaction");
         });
 
+        Run("Apkallone stops the live set after the search has resolved", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            f.Chain(dancer, true, 2);
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            ClientCard fighter = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            f.Chain(fighter, false, 1);
+            ClientCard apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Declined the active set");
+            Is(f.Select(HintMsg.Disable, dancer, fighter, apk), AmazonessFighter,
+                "Targeted the completed search instead of the pending set");
+        });
+
+        Run("Apkallone follows the activating copy across a higher link", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard idle = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            ClientCard live = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            f.Chain(live, false, 1);
+            ClientCard higher = f.Add(RakshasaFormation, CardLocation.SpellZone, 1);
+            f.Duel.CurrentChain.Add(higher);
+            ChainInfo revival = new ChainInfo(higher, 1, Desc(RakshasaFormation, 0));
+            revival.Targets.Add(f.Add(AmazonessSpellcaster, CardLocation.Grave, 1));
+            f.Duel.CurrentChainInfo.Add(revival);
+            ClientCard apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Missed a lower monster link");
+            Require(ReferenceEquals(f.Select(HintMsg.Disable, idle, live), live),
+                "Confused two copies of one monster");
+        });
+
+        Run("An already negated link does not outrank an available negate", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard fighter = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            ClientCard infinity = f.Add(CyberDragonInfinity, CardLocation.MonsterZone, 1);
+            f.Chain(fighter, false, 1);
+            f.Duel.NegatedChainIndexList.Add(1);
+            ClientCard apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Declined Infinity");
+            Is(f.Select(HintMsg.Disable, fighter, infinity), CyberDragonInfinity, "Double negation");
+        });
+
+        Run("Confirming the same Schism applies Fusion, a second activation waits", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Add(Wendi, CardLocation.Grave);
+            f.Add(Beast, CardLocation.Grave);
+            ClientCard schism = f.Add(Schism, CardLocation.SpellZone);
+            f.Chain(schism, false);
+            Require(f.AI.OnSelectChain(new[] { schism }, new[] { 0 }, new[] { false }) == -1,
+                "Attempted to chain a second activation");
+            Require(f.AI.OnSelectEffectYn(schism, 0), "Rejected the same trap's Fusion prompt");
+            Require(!f.AI.OnSelectEffectYn(schism, 0), "Spent the once-per-turn Fusion twice");
+        });
+
+        Run("Spent Schism and flip leave El Fusion to lock a pending revival", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard el = f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+            f.Add(Schism, CardLocation.SpellZone);
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Ariel, CardLocation.MonsterZone, 0, true);
+            f.Add(Squamata, CardLocation.MonsterZone);
+            f.Add(Apkallone, CardLocation.MonsterZone);
+            f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            f.Duel.LastSummonPlayer = 1;
+            f.Executor.OnSpSummoned();
+            f.Executor.OnSpSummoned();
+            var used = (HashSet<int>)typeof(Shaddoll2025Executor).GetField("_usedEffects", Flags).GetValue(f.Executor);
+            used.Add(Schism);
+            used.Add(Wendikuruhu);
+            f.Chain(f.Add(DramaticRescue, CardLocation.SpellZone, 1), false);
+            Require(f.AI.OnSelectEffectYn(el, 0), "Waited for an unavailable Schism");
+            f.Chain(el, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Construct), f.Extra(Winda)),
+                Winda, "Missed the follow-up lock with spent bodies");
+        });
+
         Run("Apkallone declines its optional negate without an enemy target", () =>
         {
             Fixture f = new Fixture();
@@ -2651,6 +2735,34 @@ internal static class Shaddoll2025Checks
         }
     }
 
+    private const int AlluringDance = 17101624;
+
+    private sealed class DanceOpponent : Executor
+    {
+        public DanceOpponent(GameAI ai, Duel duel) : base(ai, duel)
+        {
+            AddExecutor(ExecutorType.Summon, AmazonessSpellcaster);
+            AddExecutor(ExecutorType.Activate, AmazonessSpellcaster, () =>
+                duel.CurrentChain.Count == 0 && Card.Location == CardLocation.MonsterZone);
+            AddExecutor(ExecutorType.Activate, AlluringDance, () =>
+                Card.Location == CardLocation.MonsterZone ||
+                duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(Veiler)));
+            AddExecutor(ExecutorType.Activate, AmazonessFighter);
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            if (min == 1 && max >= 1)
+            {
+                ClientCard pick = cards.FirstOrDefault(c => c.Controller == 0 &&
+                    (c.Location == CardLocation.MonsterZone && c.IsCode(AmazonessSpellcaster) ||
+                     c.Location == CardLocation.Deck && c.IsCode(AmazonessFighter, DramaticRescue)));
+                if (pick != null) return new List<ClientCard> { pick };
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
+    }
+
     private sealed class K9Opponent : Executor
     {
         public K9Opponent(GameAI ai, Duel duel) : base(ai, duel)
@@ -2693,7 +2805,9 @@ internal static class Shaddoll2025Checks
             var behavior = typeof(GameClient).GetField("_behavior", Flags).GetValue(client);
             var ai = (GameAI)typeof(GameBehavior).GetField("_ai", Flags).GetValue(behavior);
             var duel = (Duel)typeof(GameBehavior).GetField("_duel", Flags).GetValue(behavior);
-            if (args.Contains("Deck=SchismFixture"))
+            if (args.Contains("Deck=DanceFixture"))
+                ai.Executor = new DanceOpponent(ai, duel);
+            else if (args.Contains("Deck=SchismFixture"))
                 ai.Executor = new SchismOpponent(ai, duel);
             else if (args.Contains("Deck=AshFixture"))
                 ai.Executor = new AshOpponent(ai, duel, Config.GetInt("AshTarget", 0));
@@ -2715,7 +2829,7 @@ internal static class Shaddoll2025Checks
 
     private static int Main(string[] args)
     {
-        if (args.Contains("Deck=K9Fixture") || args.Contains("Deck=AshFixture") ||
+        if (args.Contains("Deck=DanceFixture") || args.Contains("Deck=K9Fixture") || args.Contains("Deck=AshFixture") ||
             args.Contains("Deck=SchismFixture")) return RunOpponent(args);
         if (args.Length != 3) return 2;
         bool passed = false;

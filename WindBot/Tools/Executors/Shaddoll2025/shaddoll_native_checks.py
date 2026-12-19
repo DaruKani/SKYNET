@@ -24,6 +24,7 @@ CASES = {
     "lev-hedgehog-ariel": [34950192, 4939890, 97518132, 94145021, 97268402],
     "passive": SCHEIREN + MILL,
     "schism-lock": [21011044, 572850, 23912837, 4939890, 14558127, 94145021, 61345801, 84192580],
+    "dance": [97268402, 44394295, 51023024, 28985331, 95515789, 61345801, 61345801],
     "k9-knight": [28985331, 1498449, 84192580, 77723643, 4939890],
     "k9-draw": SCHEIREN + MILL,
     "k9-mill": SCHEIREN + [97268402] + MILL,
@@ -95,6 +96,16 @@ def verify(case, path, row):
     row["events"] = [s for s in (first + second).splitlines() if s.startswith("(")]
     if case not in CASES:
         check_matrix_board(first, second, row)
+        return
+    if case == "dance":
+        ordered(second, "Forbidden Spell Dance activate effect", "Effect Veiler activate effect",
+                "Alluring Dance activate effect from Hand", SCHISM + " activate effect",
+                WINDA + " from Extra move to MonsterZone", "Alluring Dance from Hand move to MonsterZone",
+                "Confirm 1's Hand card: Amazoness Fighter - Instant Kill Dance")
+        if WINDA not in row["monstersAfterTurnTwo"] or WENDIK not in row["monstersAfterTurnTwo"]:
+            raise ValueError("Lost the lock or the Flip engine")
+        if "Instant Kill Dance from Hand move to MonsterZone" in second:
+            raise ValueError("Fighter still extended through Winda")
         return
     if case == "k9-knight":
         ordered(first, "Infernoid Evil activate effect from Grave", '"Ripper" activate effect from MonsterZone',
@@ -218,7 +229,11 @@ def run_case(args, case, opening):
     fixture_deck.write_deck(target, opening + deck["main"], deck["extra"])
     k9 = case.startswith("k9")
     lock = case == "schism-lock"
-    if lock:
+    dance = case == "dance"
+    if dance:
+        fixture_deck.write_deck(other, [70612015, 17101624] + [89631139] * 35 +
+                                [44618916, 5059914, 5059914], [])
+    elif lock:
         fixture_deck.write_deck(other, [23434538, 32807846] + [89631139] * 37 + [28985331], [])
     elif k9:
         fixture_deck.write_deck(other, [92248362] + [89631139] * 38 + [91025875], [27420823])
@@ -226,8 +241,8 @@ def run_case(args, case, opening):
         fixture_deck.write_deck(other, [89631139] * 40, [])
     settings = SimpleNamespace(
         server=inputs / args.server.name, timeout=70, bot_exe=args.bot_exe,
-        opponent_exe=args.opponent_exe if k9 or lock else args.bot_exe, policy="Shaddoll2025",
-        opponent_policy="SchismFixture" if lock else "K9Fixture" if k9 else "OldSchool", policy_seed=1, train=False,
+        opponent_exe=args.opponent_exe if k9 or lock or dance else args.bot_exe, policy="Shaddoll2025",
+        opponent_policy="DanceFixture" if dance else "SchismFixture" if lock else "K9Fixture" if k9 else "OldSchool", policy_seed=1, train=False,
         policy_group=case, model=None, agent=None, opponent_agent=None, shadow=False, explain=False)
     launch = native_smoke.launch
 
