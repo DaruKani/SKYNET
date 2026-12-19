@@ -983,12 +983,23 @@ python -B @native --matrix --output Artifacts/shaddoll-matrix
 The default checks read actual movements, activations and board snapshots
 from the English Debug log. They check the Lev line through turn two and
 Scheiren with a passive opponent or a scripted Izuna, Lupis and Ripper.
-Purulia changes the draw order. The two K9 cases separately check drawing
+Purulia changes the draw order. The two Scheiren/K9 cases separately check drawing
 Squamata and milling it after drawing Veiler. In the draw case, the test
 continues through the third turn and checks Dragon returning Ripper to
 the Extra Deck after the fallback Winda. The opponent has only the
 specified K9 effects and vanilla filler. The Georgius/Luin and Baronne
 position is a synthetic offer test in the focused harness.
+
+The `k9-knight` case opens Armageddon Knight, Dracotail Faimena,
+Mulcharmy Purulia, Shaddoll Dragon and Shaddoll Hedgehog. Ripper answers
+Infernoid Evil. After Mesh revives Hedgehog face-up, Lev tributes
+Apkallone for Wendikuruhu. Search Schism and discard Wendi by effect to
+set Ariel. Flip Ariel, turn Hedgehog face-down and recover Grysta
+face-down. The test reads the end-of-turn positions and requires Schism
+into Winda and Wendikuruhu turning Ripper face-down on the following turn.
+This opponent does not chain Ghost Ogre to Schism. The focused suite
+also checks that Lev prefers Construct when a face-up Hedgehog is the
+only Flip and there is no route to set one.
 
 The `lev-hedgehog` check starts with Lev, Fusion Deployment, Hedgehog,
 Cartesia and Schism. The only Hedgehog is in hand. Resolve Construct's
