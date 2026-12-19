@@ -30,10 +30,38 @@ Each process joins one room. `HostInfo` carries the password, `Version` override
 | Player | Deck to try | What to expect |
 | --- | --- | --- |
 | `Agent=skynet` | [Vanguard](Decks/AI_Skynet.ydk), [Swordsoul](Decks/AI_SkynetSwordsoul.ydk), [Chimera](Decks/AI_SkynetChimera.ydk) | One shared policy with reviewed staples, selected Swordsoul Synchro routes and Chimera Fusion routes. It reassesses available resources after interruptions. |
+| `Agent=skynet` | [Sky Striker 2026](../WindBot/Decks/AI_SkyStriker2026.ydk) | [Sky Striker battle routes](Research/PolicyNotes.md#sky-striker-battle-routes) activate when the tracked starting deck contains Raye and Linkage. |
 | `Agent=expert-oldschool` | [OldSchool](Decks/AI_ExpertOldSchool.ydk) | A small, frozen deck executor for integration comparisons. |
 | `Agent=expert-swordsoul` | [Swordsoul–Tenyi](Decks/AI_ExpertSwordsoul.ydk) | A reviewed full-deck executor with its own action, selection and lifecycle logic. |
 
 Set `DeckFile` to the matching list when switching players. Each expert owns the entire duel and rejects training and model overrides. To write a normal deck-specific executor, use WindBot. [Effect coverage and known gaps](Research/PolicyNotes.md#bootstrap-card-coverage) · [Expert review receipts](Catalog/expert-baselines.json) · [WindBot authoring](../WindBot/Guides/ExecutorAuthoring.md)
+
+### Run Sky Striker
+
+From `SKYNET/`, use the Release build above with an open local room and a matching English MDPro4 database. Adjust the installation path, version and port for your host. Only the deck list comes from WindBot.
+
+```powershell
+$game = 'D:/Games/MDPro4'
+$deck = (Resolve-Path ../WindBot/Decks/AI_SkyStriker2026.ydk).Path
+.\bin\Release\SKYNET.exe Agent=skynet Name=SkyStrikerAI "DeckFile=$deck" `
+  "DbPath=$game/Data/locales/en-US/cards.cdb" Host=127.0.0.1 Port=7911 `
+  Version=4962 PolicyTraining=false Explain=true
+```
+
+For offline checks, use 64-bit Windows Python 3.11+, a compatible native server, `Data/script.zip` and `Data/locales/en-US/cards.cdb` from the same installation. Build both Debug clients from `SKYNET/` and choose fresh output directories on each run.
+
+```powershell
+msbuild Skynet.sln /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild ../WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+$game = 'D:/Games/MDPro4'
+$inputs = @('--skynet','bin/Debug/SKYNET.exe','--windbot','../WindBot/bin/Debug/WindBot.exe',
+  '--deck','../WindBot/Decks/AI_SkyStriker2026.ydk','--data-root',"$game/Data",
+  '--server',"$game/MDPro4_Data/Plugins/x86_64/ygoserver.dll")
+python Tools/Skynet/sky_striker_checks.py @inputs --output ../Artifacts/sky-cases
+python Tools/Skynet/sky_striker_checks.py @inputs --pairs 3 --order-seed 20261219 --output ../Artifacts/sky-pairs
+```
+
+The first command checks fixed turn sequences in detailed Debug logs. The second swaps players across pairs of main deck orders against WindBot's `SkyStriker2026`. A completed loss counts as a completed protocol run. Inspect `report.json` for results, input hashes and failed checks. Both modes use isolated rooms with deck checks and host shuffling off. The order seed controls Python's shuffle only. The native duel RNG is unknown. Neither mode trains a model.
 
 ## Can it teach itself?
 

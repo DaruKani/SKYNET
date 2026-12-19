@@ -11,6 +11,7 @@ namespace Skynet.Game.AI.Strategy
         private readonly SkynetPolicy _policy;
         private readonly SwordsoulStrategy _swordsoul;
         private readonly ChimeraStrategy _chimera;
+        private readonly SkyStrikerStrategy _sky;
         public SkynetLearningSession Learning { get; set; }
         public DecisionTrace Trace { get; set; }
 
@@ -22,13 +23,16 @@ namespace Skynet.Game.AI.Strategy
             Executors.Clear();
             _swordsoul = new SwordsoulStrategy(duel);
             _chimera = new ChimeraStrategy(duel);
-            _policy = new SkynetPolicy(duel, _swordsoul, _chimera);
+            _sky = new SkyStrikerStrategy(duel);
+            _policy = new SkynetPolicy(duel, _swordsoul, _chimera, _sky);
         }
 
         public LegalAction ChooseAction(IList<LegalAction> actions)
         {
             if (actions == null)
                 throw new ArgumentNullException("actions");
+            var timer = _sky.Active && Trace != null && Trace.CanWrite
+                ? System.Diagnostics.Stopwatch.StartNew() : null;
             var admitted = new List<LegalAction>();
             var features = new List<IDictionary<string, double>>();
             var scores = new List<double>();
@@ -75,6 +79,9 @@ namespace Skynet.Game.AI.Strategy
             }
             if (chosen < 0 || chosen >= admitted.Count)
                 throw new InvalidOperationException("SKYNET returned an index outside its admitted offers.");
+            if (timer != null)
+                Logger.DebugWriteLine("[SkyStriker] rankUs=" +
+                    timer.ElapsedTicks * 1000000L / System.Diagnostics.Stopwatch.Frequency + " offers=" + actions.Count);
             if (traceOffers != null)
                 Trace.Write(traceOffers, admitted[chosen], Learning != null && Learning.SamplesDecisions,
                     Learning == null ? "heuristic-v1" : Learning.ModelVersion);
@@ -85,10 +92,12 @@ namespace Skynet.Game.AI.Strategy
         {
             _swordsoul.OnActionCommitted(action);
             _chimera.OnActionCommitted(action);
+            _sky.OnActionCommitted(action);
         }
 
         public void OnDuelStarted()
         {
+            _sky.Start();
             _swordsoul.ResetTurnState();
             _chimera.ResetTurnState();
             if (Trace != null)
@@ -115,7 +124,10 @@ namespace Skynet.Game.AI.Strategy
             if (cards == null || max < min || min < 0 || cards.Count < min)
                 return null;
 
-            IList<ClientCard> strategySelection = _swordsoul.SelectCard(cards, min, max, hint, cancelable);
+            IList<ClientCard> strategySelection = _sky.SelectCard(cards, min, max, hint, cancelable);
+            if (strategySelection != null)
+                return strategySelection;
+            strategySelection = _swordsoul.SelectCard(cards, min, max, hint, cancelable);
             if (strategySelection != null)
                 return strategySelection;
             strategySelection = _chimera.SelectCard(cards, min, max, hint, cancelable);
@@ -200,16 +212,47 @@ namespace Skynet.Game.AI.Strategy
                 ?? base.OnSelectSynchroMaterial(cards, mandatoryCards, sum, min, max);
         }
 
+        public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
+        {
+            if (_sky.PreferDirect(attacker, defenders))
+                return AI.Attack(attacker, null);
+            return base.OnSelectAttackTarget(attacker, defenders);
+        }
+
         public override int OnSelectOption(IList<int> options)
         {
-            int selected = _swordsoul.SelectOption(options);
+            int selected = _sky.SelectOption(options);
+            if (selected < 0)
+                selected = _swordsoul.SelectOption(options);
             if (selected < 0)
                 selected = _chimera.SelectOption(options);
             return selected >= 0 ? selected : base.OnSelectOption(options);
         }
 
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation,
+            int currentControler, int currentLocation)
+        {
+            if (_sky.Active && previousLocation == (int)CardLocation.MonsterZone &&
+                currentLocation != (int)CardLocation.MonsterZone)
+                _sky.OnLeaveMonsterZone(card);
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+        }
+
+        public override void OnSpSummoned()
+        {
+            _sky.ObserveSummons();
+            base.OnSpSummoned();
+        }
+
+        public override void OnChainSolved(int chainIndex)
+        {
+            _sky.ObserveResolution(chainIndex);
+            base.OnChainSolved(chainIndex);
+        }
+
         public override void OnNewTurn()
         {
+            _sky.NewTurn();
             _swordsoul.ResetTurnState();
             _chimera.ResetTurnState();
             base.OnNewTurn();
@@ -219,6 +262,7 @@ namespace Skynet.Game.AI.Strategy
         {
             _swordsoul.ResetPendingProcedure();
             _chimera.ResetPendingProcedure();
+            _sky.ClearProcedure();
             base.OnNewPhase();
         }
 
@@ -226,6 +270,7 @@ namespace Skynet.Game.AI.Strategy
         {
             _swordsoul.ResetPendingProcedure();
             _chimera.ResetPendingProcedure();
+            _sky.ClearProcedure();
             base.OnChainEnd();
         }
 
@@ -234,6 +279,7 @@ namespace Skynet.Game.AI.Strategy
             // The core emits summon start after the material-selection procedure.
             _swordsoul.ResetPendingProcedure();
             _chimera.ResetPendingProcedure();
+            _sky.ClearProcedure();
             base.OnSpSummoning();
         }
 
@@ -258,7 +304,7 @@ namespace Skynet.Game.AI.Strategy
 
         public override bool OnSelectYesNo(int desc)
         {
-            bool? selected = _swordsoul.SelectYesNo(desc);
+            bool? selected = _sky.SelectYesNo(desc) ?? _swordsoul.SelectYesNo(desc);
             if (selected.HasValue)
                 return selected.Value;
             // Unknown optional sub-effects are not safe exploration candidates.

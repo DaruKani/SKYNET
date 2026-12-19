@@ -6,7 +6,7 @@ Use this reference to inspect a supported route, reproduce a recorded experiment
 
 | Topic | Read |
 | --- | --- |
-| Decisions that ship today | [Bootstrap staples](#bootstrap-card-coverage) · [Swordsoul](#shared-swordsoul-route-and-decision-explanations) · [Chimera](#chimera-as-the-second-teaching-deck) |
+| Decisions that ship today | [Bootstrap staples](#bootstrap-card-coverage) · [Swordsoul](#shared-swordsoul-route-and-decision-explanations) · [Chimera](#chimera-as-the-second-teaching-deck) · [Sky Striker](#sky-striker-battle-routes) |
 | Expert source and evaluation | [Executor imports](#reuse-existing-executors-without-inheriting-every-bug) · [Recorded checks](#recorded-validation) · [Arena comparisons](#recorded-arena-comparisons) |
 | Research and future work | [Strategy authoring](#friendly-strategy-authoring) · [Neural policy](#path-to-a-neural-player) · [YGO Agent inspection](#ygo-agent-useful-research-explicit-integration-limits) |
 
@@ -168,8 +168,8 @@ identities are redacted. Explanation reads do not sample RNG or queue selections
 
 These are explanations of the implemented scoring rules, not generated thoughts
 or complete traces of every battle/selection callback. Default is off; expert
-mode has no ranked-policy explanation. Fresh episodes now use `skynet-policy-v7`;
-older episodes must be recollected, not relabeled. Learning is still optional
+mode has no ranked-policy explanation. Fresh episodes now use `skynet-policy-v8`. Collect
+new episodes for training and preserve the original revision of older records. Learning is still optional
 and offline, and this strategy update uses frozen built-in weights.
 
 Validation for this expansion: Debug/Release Any CPU builds, 226 shared-route
@@ -292,7 +292,7 @@ matches do not establish a precise win rate. Arena shows the Swordsoul expert as
 Windows, Mono and Arena CI passed for implementation commit `ae913a5`. Results,
 participant/deck hashes and native receipts are in the validation catalog.
 No learned model was trained or promoted. The Guardian expansion uses policy v6.
-Future learning cohorts must use fresh v7 episodes, followed by separate frozen
+Future learning cohorts must use fresh episodes from the current policy revision, followed by separate frozen
 evaluation of any candidate weights.
 
 The v6 expansion passed Debug/Release builds, 404 focused C# 6 assertions and
@@ -365,6 +365,61 @@ No policy was changed during either run and no model was trained or promoted.
 Windows, Mono and Arena CI passed for `47d9bae`. Both experiments retired their
 duel processes and left no active runs or rooms. Exact receipts are in the
 validation catalog.
+
+### Sky Striker battle routes
+
+The [v8 strategy](../Game/AI/Strategy/SkyStrikerStrategy.cs) uses the shared
+ranker and prompt callbacks. It activates only with tracked Raye and Linkage
+in the starting list. It chooses from the current offers after each change in
+state. There is no recursive search, learned checkpoint or WindBot executor in
+this decision path. Use the [run and test commands](../README.md#run-sky-striker).
+
+The [Game8 guide](https://game8.jp/yugioh-masterduel/424029) supplied the
+openers. The local English database and Lua archive supplied the effect and
+prompt checks. WindBot v14 (`d4df7b9c`) was a gameplay reference. The tests
+use the [John list](../../WindBot/Decks/AI_SkyStriker2026.ydk) at `af05bf32`
+and the [WindBot opponent](../../WindBot/Game/AI/Decks/SkyStriker2026Executor.cs)
+last changed at `94887088`. The list has Fallen and Crown, with no Droplet.
+
+| Opening | Behavior under test |
+| --- | --- |
+| Raye | Attack before tagging. Zero searches Linkage. Attack with Zero, then Kagari, recover Linkage and finish with Hayate. |
+| Linkage plus a spell | Set one payment and enter battle. Kagari returns Linkage. Zero skips the search, attacks and releases for both pilots. Destroy an opposing card when offered. Reserve Raye's tag for another attack. |
+| Engage first | Hornet Drones enables Kagari to recover Engage. Find Linkage, convert Hayate to Zero, search Engage and set Lemnisgate. Split on the next turn and bounce a lone set at End Phase. |
+| Interruption | After Ash on Reinforcement of the Army, use available Linkage fuel. After Droll resolves, suppress further deck searches and draws. Vision can draw into Fallen to remove a visible blocker before the pilot commits. |
+
+Other conditional responses include Widow Anchor, Ultimate Sky, Crown,
+Shark Cannon and Zeke. Kaina targets inform the next turn's attack estimate.
+Direct attacks require the host's permission. These rules cover selected
+effects and materials. They cannot certify that lethal is impossible or
+predict every chain. The setup fixture covers a single return. The full
+Amatsu and Zeke follow-up from the guide remains unverified.
+
+**December 19, 2026 frozen checks.** [The runner](../Tools/Skynet/sky_striker_checks.py)
+uses 8000 LP, five opening cards, one draw, no host shuffle and no deck check.
+Each report includes SHA-256 inputs. The script archive started with
+`f854ff916d63`, the database `7aaff9e9bcd7` and the server `7606cc334d03`.
+
+- Eight scripted second-player fixtures finished on turn two. The first-player
+  fixture passed its setup, removal and End Phase checks. These are synthetic
+  opponents. The War Chief case has a real set trigger and no valid revival
+  target. The previous SKYNET v7 build dealt no damage on turn two with
+  identical decks, seats and inputs for the original four cases. Those duels
+  ended on turns 8, 8, 10 and 10 respectively for `raye-alone`, `raye-linkage`,
+  `linkage-fuel` and `harpie-draw`. WindBot v14 already reached turn-two
+  lethal on those four hands.
+- Debug Explain recorded 364 ranking samples across the nine fixtures.
+  Median 0.046 ms, maximum 15.698 ms. This excludes subsequent selections,
+  logging the explanation, network and host latency.
+- With the same main and extra lists on each side, SKYNET played second
+  against WindBot in every game. Three development pairs (`--pairs 3
+  --order-seed 20261219`) finished 4 wins and 2 losses. Four separate pairs
+  (`--pairs 4 --order-seed 71243`) finished 2 wins and 6 losses. No disconnects.
+  The second sample exposes continuing problems against active interference.
+  The orders are paired, the native RNG is unknown, and the samples are small.
+- Both Any CPU builds passed. The four Python suites passed 40 tests and the
+  Arena process helper passed six. Two separate Release Swordsoul versus
+  Chimera protocol checks completed. No model was trained or promoted.
 
 ### Friendly strategy authoring
 

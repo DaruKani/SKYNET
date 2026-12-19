@@ -16,14 +16,17 @@ namespace Skynet.Game.AI.Strategy
         private readonly Duel _duel;
         private readonly SwordsoulStrategy _swordsoul;
         private readonly ChimeraStrategy _chimera;
+        private readonly SkyStrikerStrategy _sky;
 
-        public SkynetPolicy(Duel duel, SwordsoulStrategy swordsoul = null, ChimeraStrategy chimera = null)
+        public SkynetPolicy(Duel duel, SwordsoulStrategy swordsoul = null, ChimeraStrategy chimera = null,
+            SkyStrikerStrategy sky = null)
         {
             if (duel == null)
                 throw new ArgumentNullException("duel");
             _duel = duel;
             _swordsoul = swordsoul ?? new SwordsoulStrategy(duel);
             _chimera = chimera ?? new ChimeraStrategy(duel);
+            _sky = sky ?? new SkyStrikerStrategy(duel);
         }
 
         public ActionEvaluation Evaluate(LegalAction action)
@@ -49,6 +52,9 @@ namespace Skynet.Game.AI.Strategy
             var features = new Dictionary<string, double>();
             if (action.Card == null)
             {
+                ActionEvaluation phase;
+                if (_sky.TryEvaluate(action, out phase, out reason))
+                    return phase;
                 if (action.Type == ExecutorType.GoToBattlePhase)
                 {
                     double pressure = allies.Where(c => c.IsAttack()).Sum(c => Math.Max(0, CardSemantics.Attack(c))) / 8000.0;
@@ -68,6 +74,8 @@ namespace Skynet.Game.AI.Strategy
                 return EvaluateEffect(action, allies, opponents, out reason);
 
             ActionEvaluation strategyEvaluation;
+            if (_sky.TryEvaluate(action, out strategyEvaluation, out reason))
+                return strategyEvaluation;
             if (_swordsoul.TryEvaluate(action, out strategyEvaluation, out reason))
                 return strategyEvaluation;
             if (_chimera.TryEvaluate(action, out strategyEvaluation, out reason))
@@ -178,6 +186,8 @@ namespace Skynet.Game.AI.Strategy
                     return null;
             }
             ActionEvaluation strategyEvaluation;
+            if (_sky.TryEvaluate(action, out strategyEvaluation, out reason))
+                return strategyEvaluation;
             if (_swordsoul.TryEvaluate(action, out strategyEvaluation, out reason))
                 return strategyEvaluation;
             if (_chimera.TryEvaluate(action, out strategyEvaluation, out reason))
