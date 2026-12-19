@@ -990,6 +990,16 @@ the Extra Deck after the fallback Winda. The opponent has only the
 specified K9 effects and vanilla filler. The Georgius/Luin and Baronne
 position is a synthetic offer test in the focused harness.
 
+The `schism-lock` case starts with Schism, Scheiren, Resh, Hedgehog and Ash.
+The scripted opponent chains Maxx "C" to Scheiren and uses Reinforcement
+of the Army on the next turn. After Ash, the fixed mill is Droll, Void and
+Purulia. The native check requires Schism to banish the on-field Scheiren
+and graveyard Hedgehog for Winda while leaving Wendi set. This covers the
+opening and lock window only. It does not replay the subsequent opposing
+combo or establish a win. Separate focused checks cover the lower chain
+link's pending graveyard target, forced materials, and Wendi's choice
+between removal under pressure and drawing on a quiet board.
+
 The matrix plays 55 hands against a passive opponent, with up to four
 simultaneous servers. It tests each of 24 distinct Main Deck names with
 four hand traps, each name with Lev and three hand traps, and each of seven
