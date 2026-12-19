@@ -162,6 +162,21 @@ and 256 candidates per expansion. The guide uses Walpurgis, the low-Witch ladder
 Marka/Dragoon, Terracottan/Pupils/Rilliona, Vice and Edel revival. Fieldless
 Lacrima/Maid access and interrupted-route recovery are modeled separately.
 
+The 2026-12-19 integration brings the Witchcraft changes from `2bd701ab`,
+`3f864d92`, `9d501955` and `8882f526` into the single-file executor on
+`af05bf32`. It retains the upstream Celebration pair scan and its tie,
+single-choice and cancellation behavior. Maid Genni can move the exact
+threatened Spellcaster out of the way of an offered targeted interruption,
+including Veiler or Imperm on Terracottan during the bot's Main Phase.
+The planner accounts for selected face-up summon and activation restrictions
+and checks resources before crediting a usable negate under draw pressure.
+
+After Maxx "C" or Fuwalos resolves, the planner tracks successful summon
+groups across replans. Fuwalos counts groups involving Deck or Extra Deck
+summons. Rilliona can choose a hand-only group. Visible lethal pressure can
+justify one base draw penalty for a defensive upgrade. Further draws remain
+increasingly expensive. This estimate uses visible ATK and cannot guarantee survival.
+
 The executor's `OpponentAwareness` helper records reviewed public effects and observed usage;
 unknown identities, costs and outcomes remain uncertain. Chain forecasts separate
 removal from negation, preserve paid costs and reselect actual resolution targets.
@@ -202,6 +217,13 @@ for the native host. Both 2026 Windows launchers build Debug, accept a CDB as
 their third argument and a room password as their fourth. With the CDB omitted
 they use the bundled `DeckWorkshop/Data/standard/cards.cdb`. Each launch writes a
 timestamped decision log under `Artifacts/executor-logs/`.
+
+On 2026-12-19, the commands above passed 106/106 planner and 119/119
+opponent/GY checks for both Debug and Release (replace `Debug` with `Release`
+and use a fresh output directory). Debug also passed both suites with the
+installed MDPro4 English CDB and 14/14 RDA checks. Two fixed-opening Debug
+duels against passive Default using the installed host passed 44/44 strict
+guide milestones. These runs did not measure Arena strength.
 
 Upstream-based branch validation (2026-11-15): Debug/Release builds; 90/90 planner,
 119/119 opponent/GY and 14/14 RDA regression assertions. Full-bot guide: two
