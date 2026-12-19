@@ -617,6 +617,27 @@ namespace WindBot.Game.AI.Decks
         private IEnumerable<ControlState> ControlSuccessors(ControlState x, bool constructAvailable, bool evilAvailable)
         {
             if (x.Done) yield break;
+            // Construct resolves before the next idle action. Never plan a
+            // Void search or El Fusion between its summon and its send.
+            if (x.Construct && x.ConstructSend)
+            {
+                bool hasSend = false;
+                if (x.Hedgehog && !x.Has(CardId.ReeshaddollWendi) &&
+                    x.HasDeck(CardId.ShaddollHedgehog) && x.HasDeck(CardId.ReeshaddollWendi))
+                {
+                    hasSend = true;
+                    var n=x.Next(ControlAction.ConstructHedgehog);
+                    n.ConstructSend=false; n.Hedgehog=false; n.TakeDeck(CardId.ShaddollHedgehog);
+                    n.TakeDeck(CardId.ReeshaddollWendi); n.Add(CardId.ReeshaddollWendi); yield return n;
+                }
+                if (!x.HasResh && x.HasDeck(CardId.ReshShaddollIncarnation))
+                {
+                    hasSend = true;
+                    var n=x.Next(ControlAction.ConstructResh);
+                    n.ConstructSend=false; n.TakeDeck(CardId.ReshShaddollIncarnation); n.ReshInGrave=true; yield return n;
+                }
+                if (hasSend) yield break;
+            }
             if (x.Mesh && x.MeshSearch)
             {
                 foreach (int id in ControlSearchIds.Where(x.HasDeck))
@@ -692,20 +713,6 @@ namespace WindBot.Game.AI.Decks
             {
                 var n=x.Next(ControlAction.TributeMesh);
                 n.Mesh=false; n.MeshSearch=false; n.Construct=true; n.ConstructSend=true; n.Tribute=false; yield return n;
-            }
-            // Construct's actual trigger is offered by the engine. Its
-            // projected send is represented explicitly when it completes a goal.
-            if (x.Construct && x.ConstructSend && x.Hedgehog && !x.Has(CardId.ReeshaddollWendi) &&
-                x.HasDeck(CardId.ShaddollHedgehog) && x.HasDeck(CardId.ReeshaddollWendi))
-            {
-                var n=x.Next(ControlAction.ConstructHedgehog);
-                n.ConstructSend=false; n.Hedgehog=false; n.TakeDeck(CardId.ShaddollHedgehog);
-                n.TakeDeck(CardId.ReeshaddollWendi); n.Add(CardId.ReeshaddollWendi); yield return n;
-            }
-            if (x.Construct && x.ConstructSend && !x.HasResh && x.HasDeck(CardId.ReshShaddollIncarnation))
-            {
-                var n=x.Next(ControlAction.ConstructResh);
-                n.ConstructSend=false; n.TakeDeck(CardId.ReshShaddollIncarnation); n.ReshInGrave=true; yield return n;
             }
             if (x.Construct && x.Has(CardId.ReeshaddollWendi) && x.Has(CardId.ElShaddollFusion))
             {
@@ -1487,6 +1494,20 @@ namespace WindBot.Game.AI.Decks
                             cards.FirstOrDefault(c => c.IsCode(CardId.ShaddollHedgehog, CardId.ShaddollDragon));
                         if (dark != null) return SelectControlId(cards, min, max, dark.Id);
                     }
+                    // A drawn Hedgehog cannot be sent from Deck. Resolve the
+                    // current prompt using the live plan, without the idle menu.
+                    var path = FindControlPlan();
+                    if (path != null && path.Count > 0)
+                    {
+                        int send = path[0].Action == ControlAction.ConstructHedgehog ? CardId.ShaddollHedgehog :
+                            path[0].Action == ControlAction.ConstructResh ? CardId.ReshShaddollIncarnation : 0;
+                        var selected = send == 0 ? null : SelectControlId(cards, min, max, send);
+                        if (selected != null)
+                        {
+                            TraceDecision("GOAP", string.Join(" -> ", path.Select(x => x.ToString())));
+                            return selected;
+                        }
+                    }
                     int id=!Bot.HasInHand(CardId.ReeshaddollWendi) && !EffectUsed(CardId.ShaddollHedgehog) &&
                         Bot.HasInDeck(CardId.ReeshaddollWendi) ? CardId.ShaddollHedgehog :
                         !Bot.HasInHandOrInSpellZone(CardId.ReshShaddollIncarnation) &&
@@ -1797,6 +1818,13 @@ namespace WindBot.Game.AI.Decks
                 TraceDecision("CONTROL","Wendikuruhu: resolve useful flip before targeted interruption");
                 return true;
             }
+            // A newly set Grysta can offer a flip before the next idle
+            // menu. Save the once-per-turn flip for Ariel's Squamata return.
+            if (!threatened && Duel.Player == 0 && IsMainPhase() && IsLevRouteActive() &&
+                !_normalSpent && Enemy.GetFieldCount() == 0 && Bot.GetMonsterCount() < 5 &&
+                Bot.HasInHand(CardId.NaelshaddollAriel) && !EffectUsed(CardId.NaelshaddollAriel) &&
+                Bot.Banished.Any(c => c.IsCode(CardId.ShaddollSquamata)) && HasArielRecovery())
+                return false;
             if (!threatened && !enemyWindow && Duel.Player == 1 && !develop &&
                 Bot.GetMonsters().Where(c => c.IsFacedown() && c.HasType(CardType.Flip))
                     .All(c => c.IsCode(CardId.ShaddollSquamata, CardId.ShaddollDragon, CardId.TohushaddollGrysta)))
