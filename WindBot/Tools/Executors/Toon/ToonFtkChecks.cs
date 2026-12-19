@@ -309,6 +309,126 @@ internal static class ToonFtkChecks
         return f;
     }
 
+    private static ClientCard OpposingCard(Fixture f, int code, CardLocation location, int zone = 0)
+    {
+        var card = f.Card(code, location, zone, false);
+        card.Controller = 1;
+        if (location == CardLocation.MonsterZone) f.Duel.Fields[1].MonsterZone[zone] = card;
+        if (location == CardLocation.Hand) f.Duel.Fields[1].Hand.Add(card);
+        return card;
+    }
+
+    private static void MindChecks()
+    {
+        Check("Mind Scan 130444: hold on Fighter while Rabbit and World develop, before Cat is found", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Box, CardLocation.MonsterZone, 1);
+            OpposingCard(f, 44618916, CardLocation.MonsterZone);
+            if (f.Handler("MindEffect", mind, C.Mind * 16 + 1)) return false;
+            f.Card(C.Cat, CardLocation.MonsterZone, 2);
+            if (f.Handler("MindEffect", mind, C.Mind * 16 + 1)) return false;
+            OpposingCard(f, C.Ash, CardLocation.Hand);
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new List<int> { 44618916, C.Ash }) == C.Ash;
+        });
+        Check("Mind Scan saves Fighter for a real Amazoness battle, never a direct attack", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.Phase = DuelPhase.BattleStep;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            var fighter = OpposingCard(f, 44618916, CardLocation.MonsterZone);
+            f.Duel.Fields[0].BattlingMonster = f.Card(C.Box, CardLocation.MonsterZone);
+            if (f.Handler("MindEffect", mind, C.Mind * 16 + 1)) return false;
+            f.Duel.Fields[1].BattlingMonster = fighter;
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new[] { C.Blue, 44618916 }) == 44618916;
+        });
+        Check("Mind Scan preempts a revealed search, excluding names already on the chain", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            var table = OpposingCard(f, C.Table, CardLocation.Hand);
+            OpposingCard(f, C.Cat, CardLocation.Hand);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(table, 1, 0));
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new[] { C.Table, C.Cat }) == C.Cat;
+        });
+        Check("Mind Scan can stop a revealed opening spell in Standby before it enters the chain", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1; f.Duel.Phase = DuelPhase.Standby;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            f.Card(C.Ultimate, CardLocation.MonsterZone);
+            OpposingCard(f, C.Table, CardLocation.Hand);
+            OpposingCard(f, C.Raigeki, CardLocation.Hand);
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new[] { C.Table, C.Raigeki }) == C.Raigeki;
+        });
+        Check("Mind Scan lets an offered Cat remove the only starter, but uses Mind without Cat", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            OpposingCard(f, C.Rabbit, CardLocation.MonsterZone);
+            if (f.AI.OnSelectChain(new[] { mind, cat }, new[] { C.Mind * 16 + 1, C.Cat * 16 + 1 },
+                new[] { false, false }) != 1) return false;
+            f.ClearChain();
+            return f.AI.OnSelectChain(new[] { mind }, new[] { C.Mind * 16 + 1 }, new[] { false }) == 0 &&
+                f.Bot.OnAnnounceCard(new[] { C.Rabbit, C.Blue }) == C.Rabbit;
+        });
+        Check("Mind Scan protects the back row from a live sweep before a routine search", () =>
+        {
+            var f = new Fixture();
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            OpposingCard(f, C.Ash, CardLocation.Hand);
+            OpposingCard(f, 27533198, CardLocation.MonsterZone);
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new[] { C.Ash, 27533198 }) == 27533198;
+        });
+        Check("Mind Scan ignores attack alone, unknown hands and unplayable Imperm", () =>
+        {
+            var f = new Fixture();
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            OpposingCard(f, 10000000, CardLocation.MonsterZone);
+            f.Duel.Fields[1].Hand.Add(new ClientCard(0, CardLocation.Hand, 0, 0));
+            OpposingCard(f, C.Imperm, CardLocation.Hand);
+            return !f.Handler("MindEffect", mind, C.Mind * 16 + 1);
+        });
+        Check("Mind Scan chooses a starter on the opposing turn over Veiler or a large body", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            OpposingCard(f, 97268402, CardLocation.Hand);
+            OpposingCard(f, 10000000, CardLocation.MonsterZone);
+            OpposingCard(f, C.Rabbit, CardLocation.MonsterZone, 1);
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new[] { 97268402, 10000000, C.Rabbit }) == C.Rabbit;
+        });
+        Check("Mind Scan skips a spent hard once per turn and reconsiders next turn", () =>
+        {
+            var f = new Fixture();
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            var ash = OpposingCard(f, C.Ash, CardLocation.Hand);
+            f.Bot.OnChaining(1, ash); f.ClearChain();
+            if (f.Handler("MindEffect", mind, C.Mind * 16 + 1)) return false;
+            f.Bot.OnNewTurn();
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1);
+        });
+        Check("Mind Scan reselects among legal names when the preferred one is excluded", () =>
+        {
+            var f = new Fixture();
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            OpposingCard(f, C.Baronne, CardLocation.MonsterZone);
+            OpposingCard(f, C.Ash, CardLocation.Hand);
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new[] { C.Blue, C.Ash }) == C.Ash;
+        });
+    }
+
     private static void ControlChecks()
     {
         Check("123127: before battle use Table for the missing Blue and keep Cat through Ultimate", () =>
@@ -619,6 +739,7 @@ internal static class ToonFtkChecks
     private static void Run()
     {
         RabbitRecoveryChecks();
+        MindChecks();
         ControlChecks();
         Check("20261206 231329: negated Destruction search exits impossible burn route and restores Cat", () =>
         {

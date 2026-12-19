@@ -108,6 +108,36 @@ def check_fresh_blue(directory):
     print("Verified fresh Blue into Ultimate for 4500 while keeping Cat", flush=True)
 
 
+def check_mind_scan(directory):
+    # One fixed opening gives the second player Table and Rabbit. Mind
+    # preempts the spell and Cat handles Rabbit in the same Main Phase.
+    matched = []
+    for path in directory.glob("duel-*/client-*.log"):
+        turns = path.read_text(encoding="utf-8", errors="replace").split("(Go to Draw)")
+        if len(turns) < 3 or "0 's Animimicat activate effect" not in turns[2]:
+            continue
+        turn = turns[2]
+        if "1 's Funny Dark Rabbit from Hand move to MonsterZone" not in turn:
+            continue
+        if "Toon Mind Scan declares 45536531" in turn:
+            raise RuntimeError("Mind Scan named the same Rabbit that Cat removed")
+        if "1 's Toon Table of Contents activate effect" in turn:
+            require_order(turn, ("(Go to Standby)", "Toon Mind Scan declares 89997728",
+                                 "(Go to Main1)", "0 's Animimicat activate effect",
+                                 "1 's Funny Dark Rabbit from MonsterZone move to Grave",
+                                 "1 's Toon Table of Contents activate effect",
+                                 "1 's Toon Table of Contents from SpellZone move to Grave"), "Mind Scan turn two")
+            matched.append("Table")
+        else:
+            require_order(turn, ("Toon Mind Scan declares 72921536", "0 's Animimicat activate effect",
+                                 "1 's Funny Dark Rabbit from MonsterZone move to Grave",
+                                 "1 's Animimicat from Hand move to MonsterZone"), "Mind Scan reverse opening")
+            matched.append("Cat")
+    if sorted(matched) != ["Cat", "Table"]:
+        raise RuntimeError("Expected different turn-two declarations across both seats")
+    print("Verified Mind Scan naming Table and opposing Cat while our Cat removes Rabbit", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, required=True)
@@ -147,6 +177,8 @@ def main():
             check_ash_recovery(out / name)
         elif name == "lost-world":
             check_lost_world(out / name)
+        elif name == "control":
+            check_mind_scan(out / name)
 
 
 if __name__ == "__main__":

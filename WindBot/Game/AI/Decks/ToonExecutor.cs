@@ -26,6 +26,9 @@ namespace WindBot.Game.AI.Decks
             public const int OneForOne = 2295440, Ultimate = 71808988, Destruction = 59400890;
             public const int Rakshasa = 57283005, Raigeki = 12580477, DarkHole = 53129443;
             public const int Georgius = 70522875, Baronne = 84815190;
+            public const int Nibiru = 27204311, Veiler = 97268402, Ripper = 27420823;
+            public const int TriangleEcstasy = 27533198, AlluringDance = 17101624;
+            public const int InstantKillDance = 44618916, Reinforcement = 32807846;
             public const int Masquerena = 65741786, LittleKnight = 29301450, Dharc = 8264361;
             public const int Odin = 93483212, ChaosAngel = 22850702;
             public const int Fuwalos = 42141493, Ash = 14558127, Ogre = 59438930;
@@ -41,7 +44,9 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _resetNames = new HashSet<int>();
         private readonly HashSet<ClientCard> _materialPicks = new HashSet<ClientCard>();
         private int _rabbitPlacements, _worldSearches, _magicianUses, _ultimateRecoveries;
-        private int _mindName;
+        private int[] _mindNames;
+        private bool _mindCatOffered;
+        private readonly HashSet<int> _mindSpent = new HashSet<int>();
         private int _ultimateSummons;
         private bool _ftkReported;
         private int _burnStartLp;
@@ -1876,26 +1881,89 @@ namespace WindBot.Game.AI.Decks
                 Usable() && !DefaultTrapWillBeNegated(Card) && Accept(CardId.Mind);
         }
 
-        private int RevealedThreat()
+        public override void OnSelectChain(IList<ClientCard> cards)
         {
-            // Only actual revealed IDs in the protocol observation, never hidden slots.
-            int[] priorities = { CardId.Droll, 27204311, CardId.Imperm, 97268402,
-                CardId.Ash, CardId.Ogre, 10000000, CardId.Maxx, CardId.Fuwalos };
-            var field = Enemy.GetMonsters().Where(c => c.IsFaceup() && c.Id != 0 &&
-                !c.IsDisabled() && c.HasType(CardType.Effect) && !c.IsCode(CardId.Blue) &&
-                !Duel.CurrentChainInfo.Any(x => x.IsActivateCode(c.Id)) &&
-                !Duel.CurrentChain.Any(x => x.IsCode(c.Id))).ToList();
-            var negate = field.FirstOrDefault(c => c.IsCode(CardId.Baronne) ||
-                c.IsCode(CardId.Georgius) && c.EquipCards.Count > 0);
-            if (negate != null) return negate.Id;
-            foreach (int id in priorities)
-                if (Enemy.Hand.Any(c => c.Id != 0 && c.IsCode(id)) &&
-                    !Duel.CurrentChainInfo.Any(x => x.IsActivateCode(id)) &&
-                    !Duel.CurrentChain.Any(c => c.IsCode(id))) return id;
-            ClientCard known = field.OrderByDescending(c => c.IsMonsterShouldBeDisabledBeforeItUseEffect())
-                .ThenByDescending(c => c.IsCode(CardId.Cat, CardId.Masquerena, CardId.LittleKnight))
-                .ThenByDescending(c => c.Attack).FirstOrDefault();
-            return known == null ? 0 : known.Id;
+            base.OnSelectChain(cards);
+            _mindCatOffered = Duel.Player == 1 && cards.Any(c => c.Controller == 0 &&
+                c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Cat) &&
+                !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        // Higher ranks protect the current play first. A large attacker alone
+        // is not a reason to spend this turn's declaration.
+        private enum MindPriority
+        {
+            Hold, Draw, Extender, Search, Starter, Removal, HandNegate, StopSearch,
+            QuickDisruption, MassRemoval, Negate
+        }
+
+        private MindPriority MindHandPriority(ClientCard c)
+        {
+            bool main = Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2;
+            if (c.IsCode(CardId.AlluringDance) && main && Enemy.GetMonsters().Any(m =>
+                m.IsFaceup() && (m.HasAttribute(CardAttribute.Wind) || m.HasAttribute(CardAttribute.Earth))))
+                return MindPriority.QuickDisruption;
+            if (Duel.Player == 1)
+            {
+                // The opponent can open Main with a spell. By then its
+                // name is already excluded from this chain's declaration.
+                bool beforeMain = Duel.Phase == DuelPhase.Standby;
+                if ((main || beforeMain) && Bot.GetMonsterCount() > 0 &&
+                    c.IsCode(CardId.Raigeki, CardId.DarkHole)) return MindPriority.MassRemoval;
+                if ((main || beforeMain) && c.IsCode(CardId.Table, CardId.Bookmark,
+                    CardId.Terraforming, CardId.Reinforcement)) return MindPriority.Search;
+                if (main && c.IsCode(CardId.Cat, CardId.InstantKillDance))
+                    return MindPriority.Extender;
+                if ((main || beforeMain) && c.IsCode(CardId.Rakshasa) &&
+                    Enemy.Graveyard.Concat(Enemy.Banished.Where(m => m.IsFaceup())).Any(m =>
+                        m.Id != 0 && m.IsMonster() && (m.HasSetcode(0x4) || m.HasSetcode(0x64))))
+                    return MindPriority.Removal;
+                return MindPriority.Hold;
+            }
+            if (!main) return MindPriority.Hold;
+            if (c.IsCode(CardId.Droll, CardId.Ash) && DefaultCheckWhetherBotCanSearch())
+                return MindPriority.StopSearch;
+            if (c.IsCode(CardId.Nibiru) && _summonedThisTurn.Count >= 3) return MindPriority.MassRemoval;
+            if (c.IsCode(CardId.Veiler) || c.IsCode(CardId.Imperm) && EnemyFieldCount() == 0)
+                return MindPriority.HandNegate;
+            if (c.IsCode(CardId.Ogre)) return MindPriority.Removal;
+            if (c.IsCode(CardId.Maxx) || c.IsCode(CardId.Fuwalos) && EnemyFieldCount() == 0)
+                return MindPriority.Draw;
+            return MindPriority.Hold;
+        }
+
+        private MindPriority MindFieldPriority(ClientCard c)
+        {
+            if (!c.IsFaceup() || c.IsDisabled() || !c.HasType(CardType.Effect)) return MindPriority.Hold;
+            if (c.IsCode(CardId.Baronne) || c.IsCode(CardId.Georgius) && c.EquipCards.Count > 0)
+                return MindPriority.Negate;
+            if (c.IsCode(CardId.TriangleEcstasy)) return MindPriority.MassRemoval;
+            // Fighter protects a battling Amazoness, never a direct attack.
+            if (c.IsCode(CardId.InstantKillDance) && Bot.BattlingMonster != null &&
+                Enemy.BattlingMonster != null && Enemy.BattlingMonster.IsFaceup() &&
+                Enemy.BattlingMonster.HasSetcode(0x4)) return MindPriority.QuickDisruption;
+            if (c.IsCode(CardId.LittleKnight) && Enemy.GetMonsterCount() + Bot.GetMonsterCount() > 1)
+                return MindPriority.QuickDisruption;
+            if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return MindPriority.Hold;
+            if (c.IsCode(CardId.Cat) || c.IsCode(CardId.Masquerena) &&
+                Duel.Player == 0 && Enemy.GetMonsterCount() >= 2) return MindPriority.QuickDisruption;
+            if (c.IsCode(CardId.Ripper) && c.HasXyzMaterial() &&
+                (Duel.Player == 1 || HasHand(CardId.Eyes))) return MindPriority.QuickDisruption;
+
+            // On our turn, leave ordinary bodies to Cat. On their turn, let
+            // an actual Cat offer handle the lone starter before spending Mind.
+            if (Duel.Player == 0) return MindPriority.Hold;
+            if (Enemy.GetMonsterCount() == 1 && WorldUp())
+            {
+                bool catReady = _mindCatOffered && !_catUsed &&
+                    (Available(CardId.Box) || Available(CardId.Blue) || Available(CardId.Rabbit));
+                if (catReady || Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Cat)))
+                    return MindPriority.Hold;
+            }
+            if (c.IsMonsterShouldBeDisabledBeforeItUseEffect() ||
+                c.IsCode(CardId.Rabbit, CardId.Magician, CardId.Ultimate, CardId.Cannon))
+                return MindPriority.Starter;
+            return MindPriority.Hold;
         }
 
         private bool MindEffect()
@@ -1904,20 +1972,39 @@ namespace WindBot.Game.AI.Decks
                 DefaultTrapWillBeNegated(Card) ||
                 ActivateDescription != Util.GetStringId(CardId.Mind, 1) &&
                 (_myCardScripts || ActivateDescription != Util.GetStringId(CardId.Mind, 0))) return false;
-            int id = RevealedThreat();
-            if (id == 0) return false;
-            _mindName = id;
+
+            // Keep only names revealed to this client. Save the ranked choices
+            // until the server supplies the legal announcement list.
+            var choices = Enemy.GetMonsters().Concat(Enemy.Hand)
+                .Where(c => c.Id != 0 && !_mindSpent.Contains(c.Id) &&
+                    !Duel.CurrentChainInfo.Any(x => x.IsActivateCode(c.Id)) &&
+                    !Duel.CurrentChain.Any(x => x.IsCode(c.Id)))
+                .Select(c => new { c.Id, Priority = c.Location == CardLocation.Hand ?
+                    MindHandPriority(c) : MindFieldPriority(c) })
+                .Where(x => x.Priority != MindPriority.Hold)
+                .OrderByDescending(x => x.Priority).ToList();
+            if (choices.Count == 0)
+            {
+                if (Enemy.GetMonsterCount() != 0 && _loggedOffers.Add("mind-hold"))
+                    Logger.DebugWriteLine("Toon Mind Scan holds: no uncovered threat");
+                return false;
+            }
+            _mindNames = choices.Select(x => x.Id).Distinct().ToArray();
+            Logger.DebugWriteLine("Toon Mind Scan priority: " + choices[0].Priority + " id=" + _mindNames[0]);
             return Accept(CardId.Mind);
         }
 
         public override int OnAnnounceCard(IList<int> avail)
         {
-            if (_mindName != 0 && avail.Contains(_mindName))
+            if (_mindNames != null)
             {
-                int name = _mindName;
-                _mindName = 0;
-                Logger.DebugWriteLine("Toon Mind Scan declares " + name);
-                return name;
+                int name = _mindNames.FirstOrDefault(avail.Contains);
+                _mindNames = null;
+                if (name != 0)
+                {
+                    Logger.DebugWriteLine("Toon Mind Scan declares " + name);
+                    return name;
+                }
             }
             return base.OnAnnounceCard(avail);
         }
@@ -1945,6 +2032,10 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             if (player == 0 && card.IsCode(CardId.Cat)) _catUsed = true;
+            // Only track single-effect, once-per-name uses. An activation
+            // of a different effect on a multi-effect monster is not enough.
+            if (player == 1 && card.IsCode(CardId.Ash, CardId.Ogre, CardId.Nibiru,
+                CardId.Maxx, CardId.Cat, CardId.Masquerena)) _mindSpent.Add(card.Id);
             // The current main core calls this before appending ChainInfo.
             _awaitingChain = false;
             _acceptedSource = 0;
@@ -2613,7 +2704,9 @@ namespace WindBot.Game.AI.Decks
             _catTarget = 0;
             _boxInterruptTarget = null;
             ClearBurnPlan();
-            _acceptedSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
+            _mindNames = null;
+            _mindCatOffered = false;
+            _acceptedSource = _resetTarget = _magicianMode = _eyesMode = 0;
             base.OnChainEnd();
         }
 
@@ -2641,7 +2734,10 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             _routeChosen = _ftk = _interrupted = _bookmarkUsed = _normalUsed = _awaitingChain = false;
-            _acceptedSource = _summonSource = _resetTarget = _magicianMode = _eyesMode = _mindName = 0;
+            _mindNames = null;
+            _mindCatOffered = false;
+            _mindSpent.Clear();
+            _acceptedSource = _summonSource = _resetTarget = _magicianMode = _eyesMode = 0;
             _rabbitPlacements = _worldSearches = _magicianUses = _ultimateRecoveries = _ultimateSummons = 0;
             _ftkReported = _boxSummoned = _magicianSearched = _magicianPending = _catLethal = false;
             _magicianFuelBefore = 0;

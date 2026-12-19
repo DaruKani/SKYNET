@@ -65,6 +65,18 @@ S:P on the opposing turn. Dharc requires a visible DARK revival prospect.
 These are local decisions. They cannot predict future responses or guarantee
 the projected damage.
 
+Mind Scan considers revealed hand cards and face-up effect monsters.
+It ranks known disruptions by turn, phase and available resources, and
+can preempt a revealed opening spell during the opponent's Standby Phase.
+It skips names already on the chain and tracks a subset of once-per-turn
+effects. If Cat can tribute the lone opposing starter, Mind can cover
+another name. With no recognized threat the bot holds the declaration.
+The 13:04 Fighter position is an observed-state check. Fighter's battle
+protection matters when an Amazoness battles a monster. An earlier Main
+Phase appearance alone does not justify naming it. This policy has limited
+card coverage and cannot predict every combo. Debug logs include
+`Toon Mind Scan priority` and the subsequent legal declaration.
+
 The native runner uses isolated no-shuffle, no-deck-check games, alternating
 the requested seats in each pair. The single fresh-Blue game uses reduced
 decks padded to 40 cards with Blue-Eyes White Dragons. The opponent
@@ -94,13 +106,15 @@ The Rabbit and December 19 replay openings
 face a passive deck of Blue-Eyes White Dragons. The replay case reproduces
 the opening hand only. The pressure and control decks replace Warlock with
 a vanilla monster, and the Link opponent also replaces Box. Those changes
-exist only in generated fixtures. The last pair uses the original deck order
+exist only in generated fixtures. The runner checks that Mind Scan names
+Table in Standby in one game and opposing Cat in the other. Our Cat
+removes Rabbit in both. The last pair uses the original deck order
 against the replay opening. Check each `result.json` for completion and
 input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 120/120 observed-state checks. All fourteen native games completed
+passed 130/130 observed-state checks. All fourteen native games completed
 without forced cleanup. In the reduced fresh-Blue game the prior bot dealt
 1100 with Rabbit on turn two. The updated bot dealt 4500 with Ultimate
 and kept Cat. Both Ash openings recovered through Bookmark
@@ -111,10 +125,10 @@ Ultimate. With seats reversed the Ogre hand won by turn-one burn.
 Against the passive opponent each of the two
 openings burned 8000 on turn one going first and on turn two going second.
 The pressure case won after converting a spent Rabbit into Ultimate.
-Control split its two games against Link. In the first, the Link deck
-traded a spent Rabbit, kept Cat and used Dark-Eyes for Mind Scan. This
-left one fewer body for I:P. In the second, Control named Rabbit with
-Mind Scan and dealt 7500 battle damage followed by Cannon for 500.
+Control split its two games against Link. In the first game, Link used
+Mind Scan for Table and Cat for Rabbit. In the reverse opening Control
+named opposing Cat and tributed Rabbit. Terror also negated and destroyed
+the opposing Cat. The previous build spent Mind Scan and Cat on Rabbit.
 The original order lost twice against the replay opening. I:P into S:P,
 Dharc and Formation protection were checked with observed-state fixtures
 only in this run. These fixed games do not measure
