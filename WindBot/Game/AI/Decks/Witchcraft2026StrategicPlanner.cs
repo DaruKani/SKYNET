@@ -956,16 +956,22 @@ namespace WindBot.Game.AI.Decks
                 // Public damage pressure makes a durable stop materially different from
                 // another combo body. Reward a defense upgrade once, never per summon.
                 // This is a survival heuristic, not a simulated enemy battle sequence.
+                const int drawPenalty = 24;
                 if (s.IncomingAttack >= s.LifePoints && s.LifePoints > 0 &&
                     (s.Active(CardId.MadameVerre) || s.Active(CardId.RedEyesDarkDragoon) ||
-                    (s.Active(CardId.Haine) && cost))) score += 18;
+                    (s.Active(CardId.Haine) && cost)))
+                {
+                    // A defensive upgrade can justify one base draw under lethal
+                    // pressure. Further draws and prior donations still cost extra.
+                    score += s.DrawTax ? drawPenalty : 18;
+                }
                 // Do not confuse a body with a usable interruption. A tax is not a
                 // command to pass an undefended board. Reward the first funded negate,
                 // then make each additional donated card increasingly expensive.
                 if (s.DrawTax)
                 {
                     if (!s.OpponentTurn && HasFundedNegate(s, cost)) score += 42;
-                    score -= 24 * s.EnemyDraws + 4 * s.PriorEnemyDraws * s.EnemyDraws +
+                    score -= drawPenalty * s.EnemyDraws + 4 * s.PriorEnemyDraws * s.EnemyDraws +
                         2 * s.EnemyDraws * Math.Max(0, s.EnemyDraws - 1);
                 }
                 score -= s.FutureSummons * .15;

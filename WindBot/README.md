@@ -255,6 +255,13 @@ card name; two effects from the same Vice in one chain cannot overwrite each
 other's resolution context. Haine and Seed use callback-owned selections instead
 of leaving a target queue behind a generic selection override.
 
+Under visible lethal pressure, the planner values a defensive upgrade
+enough to offset one base draw penalty. Additional draws still count.
+This heuristic uses observed attack totals and cannot prove survival.
+On 2026-12-19, Debug and Release each passed 103 planner assertions.
+Two separate no-shuffle native guide openings against a passive opponent
+reached the Dragoon revival and Distortion set in the first Main Phase.
+
 Run focused model/callback fixtures after a Debug build:
 
 ```powershell
