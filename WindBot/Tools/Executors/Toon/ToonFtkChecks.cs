@@ -318,6 +318,7 @@ internal static class ToonFtkChecks
         var card = f.Card(code, location, zone, false);
         card.Controller = 1;
         if (location == CardLocation.MonsterZone) f.Duel.Fields[1].MonsterZone[zone] = card;
+        if (location == CardLocation.SpellZone) f.Duel.Fields[1].SpellZone[zone] = card;
         if (location == CardLocation.Hand) f.Duel.Fields[1].Hand.Add(card);
         return card;
     }
@@ -1383,8 +1384,162 @@ internal static class ToonFtkChecks
         });
     }
 
+    private static void ReviewChecks()
+    {
+        Check("Review: stopped first World search releases Eyes for Mind and Box for control", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_interrupted", true); f.Set("_worldSearches", 1);
+            var world = f.Card(C.World, CardLocation.SpellZone, 5);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            var box = f.Card(C.Box, CardLocation.Hand);
+            f.Card(C.Blue, CardLocation.Hand);
+            f.Offer(eyes, C.Eyes * 16); f.Offer(box, C.Box * 16);
+            if ((bool)f.Call("Ftk") || !f.Handler("EyesEffect", eyes, C.Eyes * 16)) return false;
+            f.ClearChain();
+            if (!f.Handler("BoxSummon", box, C.Box * 16)) return false;
+            f.ClearChain();
+            f.Offer(world, C.World * 16 + 1);
+            return (bool)f.Call("Ftk");
+        });
+        Check("Review: exhausted searches cannot fund Warlock just from deck or grave", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Set("_worldSearches", 3);
+            f.Card(C.Warlock, CardLocation.Hand);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Table, CardLocation.Grave);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            f.Offer(cat, C.Cat * 16 + 1);
+            if ((bool)f.Call("Ftk") || f.Handler("CatEffect", cat, C.Cat * 16 + 1)) return false;
+            var table = f.Card(C.Table, CardLocation.Hand);
+            f.Offer(table, 0);
+            return (bool)f.Call("Ftk") && f.Handler("CatEffect", cat, C.Cat * 16 + 1);
+        });
+        Check("Review: reachable Magician search still preserves burn after third World", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Set("_worldSearches", 3);
+            f.Card(C.Warlock, CardLocation.Hand);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            f.Card(C.Terror, CardLocation.Hand);
+            return (bool)f.Call("Ftk");
+        });
+        Check("Review: last Table finds live Terror only on partial burn without a Blue pair", () =>
+        {
+            for (int mode = 0; mode < 4; mode++)
+            {
+                var f = new Fixture();
+                f.Set("_bookmarkUsed", true);
+                f.Set("_worldSearches", 3);
+                f.Duel.Fields[1].LifePoints = mode == 1 ? 1000 : 5000;
+                f.Card(C.World, CardLocation.SpellZone, 5);
+                f.Card(C.Warlock, CardLocation.MonsterZone);
+                f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+                if (mode == 2) f.Card(C.Blue, CardLocation.Grave);
+                f.Card(C.Table, CardLocation.Grave);
+                f.Card(C.Table, CardLocation.Grave);
+                var table = f.Card(C.Table, CardLocation.Hand);
+                f.Offer(table, 0);
+                if (!f.Handler("TryBurnPlan", table, 0)) return false;
+                f.Bot.OnChaining(0, table);
+                f.Chain(table, 0);
+                var cards = new List<ClientCard> { f.Card(C.Blue, CardLocation.Deck, 0, false) };
+                if (mode != 3) cards.Add(f.Card(C.Terror, CardLocation.Deck, 0, false));
+                var pick = f.Bot.OnSelectCard(cards, 1, 1, HintMsg.AddToHand, false);
+                if (pick == null || pick.Single().Id != (mode == 0 ? C.Terror : C.Blue)) return false;
+            }
+            return true;
+        });
+        Check("Review: replace negated World but keep a functioning field", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 6;
+            var field = f.Card(C.World, CardLocation.SpellZone, 5);
+            var hand = f.Card(C.World, CardLocation.Hand);
+            f.Offer(field, C.World * 16 + 1); f.Offer(hand, 0);
+            if (!(bool)f.Call("WorldUp") || f.Handler("WorldEffect", hand, 0)) return false;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(field, 1, null);
+            if ((bool)f.Call("WorldUp")) return false;
+            var action = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1;
+        });
+        Check("Review: Mind preempts live equip removal before a continuous search", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1; f.Duel.Phase = DuelPhase.Draw;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            var search = OpposingCard(f, 39568067, CardLocation.SpellZone, 0);
+            var equip = OpposingCard(f, 38745520, CardLocation.SpellZone, 1);
+            equip.SetEquipTarget(OpposingCard(f, 89631139, CardLocation.MonsterZone));
+            if (!f.Handler("MindEffect", mind, C.Mind * 16 + 1) ||
+                f.Bot.OnAnnounceCard(new[] { search.Id, equip.Id }) != equip.Id) return false;
+            f.ClearChain();
+            TargetOurMonster(f, equip, mind);
+            f.Bot.OnChainSolved(1);
+            f.ClearChain();
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new[] { search.Id, equip.Id }) == search.Id;
+        });
+        Check("Review: ignore set, disabled, activation-only and unmet equip effects", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            var search = OpposingCard(f, 39568067, CardLocation.SpellZone);
+            search.Position = (int)CardPosition.FaceDownDefence;
+            OpposingCard(f, 57103969, CardLocation.SpellZone, 1);
+            var equip = OpposingCard(f, 38745520, CardLocation.SpellZone, 2);
+            equip.SetEquipTarget(OpposingCard(f, C.Ash, CardLocation.MonsterZone));
+            var field = OpposingCard(f, 72283691, CardLocation.SpellZone, 5);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(field, 1, null);
+            return !f.Handler("MindEffect", mind, C.Mind * 16 + 1);
+        });
+        Check("Review: continuous trap requires its visible monster before Mind names it", () =>
+        {
+            var f = new Fixture();
+            var mind = f.Card(C.Mind, CardLocation.SpellZone);
+            var trap = OpposingCard(f, 14393464, CardLocation.SpellZone);
+            if (f.Handler("MindEffect", mind, C.Mind * 16 + 1)) return false;
+            OpposingCard(f, 16360142, CardLocation.MonsterZone);
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new[] { C.Ash, trap.Id }) == trap.Id;
+        });
+        Check("Review: without World I:P uses idle Cat for S:P, preserving Cat when World works", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.Player = 1;
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            var ip = f.Card(C.Masquerena, CardLocation.MonsterZone, 5);
+            var enemy = OpposingCard(f, C.Box, CardLocation.MonsterZone);
+            if (RespondTo(f, enemy, cat, ip) != 1) return false;
+            f.Chain(ip, C.Masquerena * 16);
+            var sp = f.Card(C.LittleKnight, CardLocation.Extra, 0, false);
+            if (f.Bot.OnSelectCard(new[] { f.Card(C.Dharc, CardLocation.Extra, 0, false), sp },
+                1, 1, HintMsg.SpSummon, false).Single() != sp) return false;
+            f.ClearChain();
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            return RespondTo(f, enemy, cat, ip) == 0;
+        });
+        Check("Review: Cat escapes targeting without World by tributing itself only when needed", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            var removal = OpposingCard(f, 4178474, CardLocation.SpellZone);
+            if (RespondTo(f, removal, cat) != -1) return false;
+            f.ClearChain();
+            f.Duel.ChainTargets.Add(cat);
+            if (RespondTo(f, removal, cat) != 0) return false;
+            f.Chain(cat, C.Cat * 16 + 1);
+            var blue = f.Card(C.Blue, CardLocation.Deck, 0, false);
+            return f.Bot.OnSelectCard(new[] { f.Card(C.Rabbit, CardLocation.MonsterZone, 1), cat },
+                1, 1, HintMsg.Release, false).Single() == cat &&
+                f.Bot.OnSelectCard(new[] { f.Card(C.Box, CardLocation.Deck, 0, false), blue },
+                1, 1, HintMsg.SpSummon, false).Single() == blue;
+        });
+    }
+
     private static void Run()
     {
+        ReviewChecks();
         ResponseChecks();
         BattleRecoveryChecks();
         RabbitRecoveryChecks();

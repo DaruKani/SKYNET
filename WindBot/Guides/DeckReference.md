@@ -46,6 +46,18 @@ search actions before spending Cat to bring out a fresh Rabbit. That
 fallback needs a Rabbit in hand or deck and a World still in the deck.
 It can replace a spent Rabbit to keep Cat for the opponent's turn.
 Restoring World enables Box and Terror even after the last World search.
+A disabled Perfect Toon World no longer counts as a working field. If
+the first search was stopped, the next menu determines whether the field
+can still find a starter. When it cannot, Eyes and Box can switch to
+control. Before committing Cat or Magician to the burn route, the bot
+checks for remaining access to spells after exhausting the World searches.
+It preserves pending searches and possible recoveries. This check is
+conservative and does not prove that the remaining line can win.
+
+If the burn planner predicts only partial damage and its final step is
+Table for the first Blue, Toon can take an offered Terror instead when it
+can set and support it and battle is unavailable. The rule leaves lethal
+lines and the second Blue for fusion intact.
 The bot checks the next offer after each resolution. Opposing effects
 can still interrupt the recovery.
 
@@ -87,15 +99,22 @@ Debug logs list the attackers passed to Toon when the battle AI receives
 a nonempty attacker list. It checks LP and the actual summon offers again in
 Main Phase 2. Control can spend Rabbit while retaining Cat, recover Eyes
 for Mind Scan, or set a drawn Mind Scan. I:P can turn spare monsters into
-S:P on the opposing turn. Dharc requires a visible DARK revival prospect.
+S:P on the opposing turn. If World is lost, I:P can use an unused Cat
+as material for S:P.
+Without that play, Cat can escape targeting by tributing itself for Blue
+when offered. Dharc requires a visible DARK revival prospect.
 Ultimate can dodge successive attacks even when the server asks a generic
 yes/no question on the second attack. That fallback requires an opposing
 battle phase and a face-up Toon defender. These local decisions cannot
 predict future responses or guarantee the projected damage.
 
-Mind Scan ranks revealed hand cards and face-up effect monsters by turn,
-phase and available resources. It can preempt an opening spell during the
-opponent's Standby Phase. It skips names already on the chain and tracks
+Mind Scan ranks revealed hand cards, face-up effect monsters and
+face-up continuous, field and equip cards by turn, phase and resources.
+It can preempt repeatable removal or a search before the opponent's Main
+Phase. The checks distinguish activation-only searches, some equip and
+monster requirements, and hand-only discard effects. Mind Scan can cover
+an opening spell during the opponent's Standby Phase. It skips names
+already on the chain and tracks
 some once-per-turn uses separately from other effects on the same card.
 If Cat can tribute the lone opposing starter, Mind can cover another name.
 Debug logs show the priority and the subsequent legal declaration.
@@ -189,7 +208,7 @@ input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. Both builds
-passed 159/159 observed-state checks. All seventeen Debug games completed
+passed 169/169 observed-state checks. All seventeen Debug games completed
 without forced cleanup, with twelve wins and five losses for the tested
 seat. In the last-World game, build 378bd8da searched Rabbit, traded it
 in battle and lost. The new build searched Cat and won on turn four.
@@ -214,6 +233,25 @@ The original order lost twice against the replay opening. I:P into S:P,
 Dharc and Formation protection were checked with observed-state fixtures
 only in this run. These fixed games do not measure
 competitive strength.
+
+A separate shuffled run on December 19 used the same server and English
+database, with deck checks off and normal rock-paper-scissors decisions.
+It used one game per LV3, LV4 and LV5 entry in `BotWrapper/bot.conf`,
+including the Toon mirror. The runner was a local copy of
+`SKYNET/Tools/Skynet/native_smoke.py` with the server arguments
+`0 0 0 0 5 T F 8000 5 1 0 0`, `noShuffle` set to false and `Hand=0`.
+The fixed runner above still uses its original no-shuffle settings.
+The final Debug build won 14/14, 25/31 and 4/4 respectively. It won
+34/35 going first with 25 turn-one wins, and 9/14 going second.
+Opening hands and turn order differed across builds. A single game
+per matchup cannot establish an improvement in win rate.
+
+In the Archfiend game, Toon switched to control after Ash stopped World.
+Against Rank 8 it abandoned burn and used Mind Scan on a face-up field
+spell. It lost both games. The precise last-Table choice, replacement of
+a disabled World, equip removal and I:P with an unused Cat after losing
+World were checked with executor fixtures. These checks verify choices
+on supplied menus and do not predict the rest of a duel.
 
 ## Rush Duel
 

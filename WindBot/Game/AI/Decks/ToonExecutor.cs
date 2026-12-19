@@ -594,12 +594,20 @@ namespace WindBot.Game.AI.Decks
                 main.ActivableDescs[i] == Util.GetStringId(CardId.Magician, 1));
         }
 
+        // A face-up field whose search was stopped does not provide a
+        // starter. Wait for resolution, then use the new idle menu.
+        private bool WorldCanFindStarter()
+        {
+            return WorldUp() && (!_interrupted || _awaitingChain || Duel.CurrentChain.Count != 0 ||
+                _worldSearches < 3 && MainOffer(CardId.World, CardLocation.SpellZone));
+        }
+
         private bool StarterReachable()
         {
             return HasHand(CardId.Rabbit) || HasMonster(CardId.Rabbit) ||
                 !_normalUsed && DeckCount(CardId.Rabbit) > 0 && DefaultCheckWhetherBotCanSearch() &&
                 (HasHand(CardId.Bookmark) && !_bookmarkUsed || HasHand(CardId.Table) ||
-                 HasHand(CardId.World) || WorldUp() || HasHand(CardId.Terraforming) || HasHand(CardId.Bifrost));
+                 HasHand(CardId.World) || WorldCanFindStarter() || HasHand(CardId.Terraforming) || HasHand(CardId.Bifrost));
         }
 
         private bool PreserveOpening()
@@ -686,6 +694,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Ultimate, UltimateBattleEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cat, OpponentCat);
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Cat, SaveThreatenedCat);
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
             AddExecutor(ExecutorType.Activate, CardId.Dharc, DharcEffect);
             AddExecutor(ExecutorType.Activate, CardId.Destruction, () => Usable() && WantWarlock() &&
@@ -936,7 +945,8 @@ namespace WindBot.Game.AI.Decks
                 ThreatensMonsters(c));
             // Let Cat tribute first. A newly summoned body may be cheaper.
             var partner = Bot.GetMonsters().Where(c => c != Card && c.IsFaceup() &&
-                c.HasType(CardType.Effect) && (danger || SpareLinkBody(c) || _catUsed && c.IsCode(CardId.Cat)))
+                c.HasType(CardType.Effect) && (danger || SpareLinkBody(c) ||
+                    c.IsCode(CardId.Cat) && (_catUsed || !WorldUp())))
                 .OrderBy(c => c.IsCode(CardId.Cat, CardId.Box, CardId.Ultimate))
                 .ThenBy(c => c.Attack).FirstOrDefault();
             if (partner == null) return false;
@@ -993,7 +1003,14 @@ namespace WindBot.Game.AI.Decks
         private bool HasMonster(int id) { return Bot.GetMonsters().Any(c => c.IsCode(id) && c.IsFaceup()); }
         private bool Live(int id) { return Bot.GetMonsters().Any(c => c.IsCode(id) && c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c)); }
         private bool HasSpell(int id) { return Bot.GetSpells().Any(c => c.IsCode(id) && c.IsFaceup()); }
-        private bool WorldUp() { return HasSpell(CardId.World) || HasSpell(OriginalWorld); }
+        // A negated Perfect World no longer supplies its field effects.
+        // The original spell retains its printed name even when negated.
+        private bool WorldUp()
+        {
+            return Bot.GetSpells().Any(c => c.IsFaceup() &&
+                (c.IsOriginalCode(OriginalWorld) ||
+                 c.IsCode(CardId.World) && !DefaultCheckWhetherCardIsNegated(c)));
+        }
         private bool Available(int id) { return HasHand(id) || DeckCount(id) > 0; }
         private bool IsToon(ClientCard c)
         {
@@ -1048,6 +1065,25 @@ namespace WindBot.Game.AI.Decks
                 !HasHand(CardId.Warlock) && !HasMonster(CardId.Warlock);
         }
 
+        // A spell in the deck only contributes damage if we can reach it.
+        // Recheck before committing Cat or trading Magician for Warlock.
+        private bool BurnAccessExhausted()
+        {
+            if (Duel.CurrentChain.Count != 0 || _awaitingChain || _magicianPending ||
+                _worldSearches < 3 && (!_interrupted || FreeWorldSearchPending() ||
+                    HasHand(CardId.World) || DeckCount(CardId.World) > 0)) return false;
+            if (HasHand(CardId.Table) || !_bookmarkUsed && HasHand(CardId.Bookmark) ||
+                DeckCount(CardId.World) > 0 && (HasHand(CardId.Terraforming) ||
+                    !_bifrostUsed && HasHand(CardId.Bifrost) && BifrostCostAvailable()) ||
+                HasHand(CardId.OneForOne) && Available(CardId.Cat) &&
+                    Bot.Hand.Any(c => c.IsMonster() && !c.IsCode(CardId.Warlock))) return false;
+            if (_magicianUses < 2 && HasSpareToonCost() && DefaultCheckWhetherBotCanSearch() &&
+                (Live(CardId.Magician) || !_catUsed && Available(CardId.Magician))) return false;
+            // Keep routes that can recover a spell or finish without searching.
+            return BlueMaterials() == 0 && !Live(CardId.Ultimate) && !HasHand(CardId.Eyes) &&
+                !HasHand(CardId.Cannon) && !HasMonster(CardId.Cannon);
+        }
+
         private bool Ftk()
         {
             if (!OwnMain()) return false;
@@ -1077,7 +1113,7 @@ namespace WindBot.Game.AI.Decks
             bool worldAccess = WorldUp() || Available(CardId.World);
             bool magicianRecovery = !_eyesRevived && GraveCount(CardId.Magician) > 0 &&
                 (HasHand(CardId.Eyes) || WorldUp() && _worldSearches < 3 && DeckCount(CardId.Eyes) > 0);
-            bool reachableRabbit = rabbit || !_normalUsed && (WorldUp() || WorldStarterInHand()) &&
+            bool reachableRabbit = rabbit || !_normalUsed && (WorldCanFindStarter() || WorldStarterInHand()) &&
                 DeckCount(CardId.Rabbit) > 0;
             bool pure = PureResources() && (reachableRabbit || magician || destruction || magicianRecovery) &&
                 (magician || destruction || magicianRecovery || !_catUsed && Available(CardId.Magician) &&
@@ -1112,7 +1148,16 @@ namespace WindBot.Game.AI.Decks
                     HasHand(CardId.Table) || !_bookmarkUsed && HasHand(CardId.Bookmark);
                 // Cat is a hard OPT; a negated Cat cannot be reset into
                 // another tribute that turn. Do not lock into a dead route.
-                if (!reachableWorld || _catUsed) next = false;
+                if (!reachableWorld || _catUsed || !_awaitingChain && !reachableRabbit && !cat &&
+                    !MainOffer(CardId.OneForOne, CardLocation.Hand) &&
+                    !(HasHand(CardId.Eyes) && CanRecoverRabbit())) next = false;
+            }
+            if (next && BurnAccessExhausted())
+            {
+                next = false;
+                _pureLine = false;
+                if (_loggedOffers.Add("no-burn-access"))
+                    Logger.DebugWriteLine("Toon switches to control: no reachable burn spell");
             }
             if (next != _ftk || !_routeChosen && (rabbit || magician || destruction))
             {
@@ -1254,6 +1299,7 @@ namespace WindBot.Game.AI.Decks
         {
             return line.Contains("(quick effect)") && !line.Contains("this card is in your hand") &&
                 !line.Contains("this card is in your gy") && !line.Contains("this card from your hand") &&
+                !line.Contains("discard this card") &&
                 (!line.Contains("detach ") || source.HasXyzMaterial(line.Contains("detach 2 ") ? 2 : 1)) &&
                 (!line.Contains("send 1 equip") || source.EquipCards.Count > 0);
         }
@@ -1396,7 +1442,7 @@ namespace WindBot.Game.AI.Decks
             // Perfect World's only optional effect-confirmation prompt is
             // its temporary banish. Live replay: 116699155 (index 3);
             // reference Lua: index 1. Do not confuse these with idle search.
-            if (!AI.SelectingEffectYn || !Card.IsFaceup() ||
+            if (!AI.SelectingEffectYn || !Card.IsFaceup() || DefaultCheckWhetherCardIsNegated(Card) ||
                 !DescriptionOf(ActivateDescription, CardId.World)) return false;
             int target = ResetForCurrentChain();
             Logger.DebugWriteLine("Toon World reset offer: desc=" + ActivateDescription + " target=" + target);
@@ -1470,6 +1516,17 @@ namespace WindBot.Game.AI.Decks
                 !HasMonster(CardId.Box) && !HasHand(CardId.Box))
                 return Accept(CardId.Cat);
             return false;
+        }
+
+        // Give I:P first use of the spare body. Without World, Cat can
+        // still tribute itself to escape removal, never an opposing monster.
+        private bool SaveThreatenedCat()
+        {
+            if (Duel.Player != 1 || WorldUp() || _catUsed || !Usable() ||
+                Card.Location != CardLocation.MonsterZone || Duel.LastChainPlayer != 1 ||
+                !Util.IsChainTarget(Card) || !Available(CardId.Blue)) return false;
+            _catTarget = CardId.Blue;
+            return Accept(CardId.Cat);
         }
 
         private bool OpponentCat()
@@ -2212,6 +2269,46 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        // Only evaluate visible, reusable effects. An activation-only search
+        // has already resolved by the time its continuous spell stays face up.
+        private MindPriority MindBackRowPriority(ClientCard c)
+        {
+            if (!c.IsFaceup() || DefaultCheckWhetherCardIsNegated(c) ||
+                !(c.HasType(CardType.Continuous) || c.HasType(CardType.Equip) ||
+                  c.HasType(CardType.Field))) return MindPriority.Hold;
+            bool theirMain = Duel.Player == 1 && (Duel.Phase == DuelPhase.Draw ||
+                Duel.Phase == DuelPhase.Standby || Duel.Phase == DuelPhase.Main1 ||
+                Duel.Phase == DuelPhase.Main2);
+            MindPriority rank = MindPriority.Hold;
+            foreach (string line in EffectLines(c))
+            {
+                if (!line.Contains("you can ") || line.Contains("when this card is activated") ||
+                    line.Contains("if this card is activated") || line.Contains("this card is sent") ||
+                    line.Contains("this card from your gy") || line.Contains("this card is in your gy"))
+                    continue;
+                if (line.Contains("if you control a \"") && line.Contains("\" monster:") &&
+                    !Enemy.GetMonsters().Any(m => m.IsFaceup() && MentionsMonster(line, m))) continue;
+                if (line.Contains("equipped to a non-effect monster") &&
+                    (c.EquipTarget == null || !c.EquipTarget.IsFaceup() ||
+                     c.EquipTarget.HasType(CardType.Effect))) continue;
+                if (line.Contains("during your main phase") && !theirMain) continue;
+                if (!theirMain && !c.IsTrap() && !line.Contains("(quick effect)")) continue;
+                if (line.Contains("target 1 card your opponent controls") &&
+                    Bot.GetSpellCount() + Bot.GetMonsterCount() > 0 &&
+                    (line.Contains("return it to the hand") || line.Contains("destroy it") ||
+                     line.Contains("banish it") || line.Contains("negate its effects")))
+                    return MindPriority.QuickDisruption;
+                if (line.Contains("target 1 face-up monster your opponent controls") &&
+                    Bot.GetMonsters().Any(m => m.IsFaceup()) &&
+                    (line.Contains("negate its effects") || line.Contains("destroy it") ||
+                     line.Contains("banish it"))) return MindPriority.QuickDisruption;
+                if ((line.Contains("during your main phase") || line.StartsWith("once per turn:")) &&
+                    (SearchesDeck(line) || line.Contains("special summon") && line.Contains("from your deck")))
+                    rank = MindPriority.Search;
+            }
+            return rank;
+        }
+
         private MindPriority MindFieldPriority(ClientCard c)
         {
             if (!c.IsFaceup() || c.IsDisabled() || !c.HasType(CardType.Effect)) return MindPriority.Hold;
@@ -2268,12 +2365,14 @@ namespace WindBot.Game.AI.Decks
 
             // Keep only names revealed to this client. Save the ranked choices
             // until the server supplies the legal announcement list.
-            var choices = Enemy.GetMonsters().Concat(Enemy.Hand)
+            var choices = Enemy.GetMonsters().Concat(Enemy.GetSpells().Where(c => c.IsFaceup()))
+                .Concat(Enemy.Hand)
                 .Where(c => c.Id != 0 && !_mindSpent.Contains(c.Id) &&
                     !Duel.CurrentChainInfo.Any(x => x.IsActivateCode(c.Id)) &&
                     !Duel.CurrentChain.Any(x => x.IsCode(c.Id)))
                 .Select(c => new { c.Id, Priority = c.Location == CardLocation.Hand ?
-                    MindHandPriority(c) : MindFieldPriority(c) })
+                    MindHandPriority(c) : c.Location == CardLocation.SpellZone ?
+                    MindBackRowPriority(c) : MindFieldPriority(c) })
                 .Where(x => x.Priority != MindPriority.Hold)
                 .OrderByDescending(x => x.Priority).ToList();
             if (choices.Count == 0)
@@ -2731,6 +2830,19 @@ namespace WindBot.Game.AI.Decks
                     hint == HintMsg.SpSummon && (source == CardId.Cat || source == CardId.OneForOne);
                 if (plannedTarget && target != 0)
                 {
+                    // Break a partial damage tie in favor of a live interruption.
+                    // Preserve lethal lines and the second Blue for fusion.
+                    if (source == CardId.Table && hint == HintMsg.AddToHand &&
+                        _burnPlan != null && !_burnPlan.Lethal && _burnPlan.Steps == 1 &&
+                        _burnStep.Action == BP.Kind.Table && target == CardId.Blue && BlueMaterials() == 0 &&
+                        !BattleAvailable() && WorldUp() && Bot.GetMonsters().Any(c => c.IsFaceup() && IsToon(c)) &&
+                        !HasHand(CardId.Terror) && !Bot.GetSpells().Any(c => c.IsCode(CardId.Terror)) &&
+                        Bot.SpellZone.Take(5).Any(c => c == null) &&
+                        cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Terror)))
+                    {
+                        target = CardId.Terror;
+                        Logger.DebugWriteLine("Toon last Table: take Terror after partial burn");
+                    }
                     ClientCard selected = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(target));
                     if (selected != null) return new List<ClientCard> { selected };
                     Logger.DebugWriteLine("Toon prediction diverged: target " + target +
@@ -2768,8 +2880,9 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, min, max, c => c.Controller == 0 ? -1 :
                     (c.IsOriginalCode(_mindDeclared) ? 0 : 20000) + c.Attack);
             if (source == CardId.Cat && hint == HintMsg.Release)
-                return Pick(cards, min, max, c => _catTarget != 0 &&
-                    c.Controller == 1 ? 40000 + c.Attack :
+                return Pick(cards, min, max, c => _catTarget == CardId.Blue && !WorldUp() &&
+                    c.Controller == 0 && c.IsCode(CardId.Cat) ? 50000 :
+                    _catTarget != 0 && c.Controller == 1 ? 40000 + c.Attack :
                     _catTarget == CardId.Rabbit && !WorldUp() && c.IsCode(CardId.Rabbit) ? 31000 :
                     _catTarget == CardId.Magician && c.Controller == 0 && c.IsCode(CardId.Cat) ? 30000 :
                     Ftk() && c.Controller == 0 && c.IsCode(CardId.Cat) ? 30000 :
@@ -3031,6 +3144,16 @@ namespace WindBot.Game.AI.Decks
                 if (lines.Any(s => s.Contains("you can only use") && s.Contains("once per turn")) &&
                     lines.Count(s => s.Contains("target ")) == 1 &&
                     lines.Any(s => QuickDisable(info.RelatedCard, s))) _mindSpent.Add(info.ActivateId);
+            }
+            // An equip activation targets the opponent's own monster.
+            // Mark its once-per-name removal only when our card was targeted.
+            if (info != null && info.ActivatePlayer == 1 && info.ActivateLocation == CardLocation.SpellZone &&
+                info.RelatedCard != null && info.Targets.Any(c => c.Controller == 0))
+            {
+                var lines = EffectLines(info.RelatedCard);
+                if (lines.Any(s => s.Contains("you can only use") && s.Contains("once per turn")) &&
+                    lines.Count(s => s.Contains("target 1 card your opponent controls")) == 1)
+                    _mindSpent.Add(info.ActivateId);
             }
             // The name is announced as part of activation. Higher chain links
             // resolve before it, and may remove or negate this exact copy.
