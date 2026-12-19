@@ -462,14 +462,30 @@ internal static class Shaddoll2025Checks
 
         Require(f.AI.OnSelectEffectYn(ariel, Desc(Ariel, 0)), "Ariel revival was rejected");
         f.Chain(ariel, true);
-        Is(f.Select(HintMsg.SpSummon, squamata), Squamata,
+        Is(f.Select(HintMsg.SpSummon, squamata, tohushaddoll), Squamata,
             "Ariel did not recover the banished Squamata");
         f.Move(squamata, CardLocation.MonsterZone);
         squamata.Position = (int)f.Executor.OnSelectPosition(Squamata,
             new[] { CardPosition.FaceUpDefence, CardPosition.FaceDownDefence });
         f.EndChain();
 
+        // Reverse the offer order so the scheduler must choose the recorded set.
+        MainPhase menu = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(schism);
+        menu.SpellSetableCards.Add(elFusion);
+        schism.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = 0;
+        elFusion.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = 1;
+        f.Duel.MainPhase = menu;
+        MainPhaseAction first = f.AI.OnSelectIdleCmd(menu);
+        Require(first.Action == MainPhaseAction.MainAction.SetSpell && first.Index == 1,
+            "Expected El Shaddoll Fusion before Schism");
         f.Move(elFusion, CardLocation.SpellZone, true);
+        menu = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(schism);
+        f.Duel.MainPhase = menu;
+        MainPhaseAction second = f.AI.OnSelectIdleCmd(menu);
+        Require(second.Action == MainPhaseAction.MainAction.SetSpell && second.Index == 0,
+            "Expected Schism when it is the only offered set");
         f.Move(schism, CardLocation.SpellZone, true);
 
         LevComboEvidence["levPlusCost"] = Snapshot(f, 3, 2, 1,

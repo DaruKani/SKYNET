@@ -2447,6 +2447,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetSpellTrap()
         {
+            // Finish the Lev line in the recorded order even when Schism
+            // appears first in the menu. Never wait for an unavailable set.
+            if (Card.IsCode(CardId.ShaddollSchism) && _levRouteStage == LevRouteStage.ControlShellPrepared &&
+                Bot.GetSpellCountWithoutField() < 3 && Duel.MainPhase != null &&
+                Duel.MainPhase.SpellSetableCards.Any(c => c.IsCode(CardId.ElShaddollFusion)))
+                return false;
             if (Card.IsCode(CardId.ShaddollSchism, CardId.ElShaddollFusion))
                 return Bot.GetSpellCountWithoutField() < 4;
             return DefaultSpellSet();
@@ -4307,6 +4313,11 @@ namespace WindBot.Game.AI.Decks
 
         private int ArielRevivalScore(ClientCard card)
         {
+            // On the Lev line, Wendi in the GY also enables Grysta. Keep
+            // Squamata for Wendikuruhu's interruption when both are offered.
+            if (card.IsCode(CardId.ShaddollSquamata) && Duel.Player == 0 &&
+                _levRouteStage == LevRouteStage.WendikuruhuSummoned &&
+                LiveLev() && LiveMonster(CardId.ReeshaddollWendikuruhu)) return 460;
             if (card.IsCode(CardId.TohushaddollGrysta) && !HasGrystaBody() && HasCopyFuel()) return 450;
             if (card.IsCode(CardId.ShaddollSquamata) && LiveMonster(CardId.ReeshaddollWendikuruhu)) return 380;
             if (card.IsCode(CardId.ShaddollSquamata) && Enemy.GetMonsterCount()>0) return 310;

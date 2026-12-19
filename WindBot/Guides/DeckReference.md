@@ -574,6 +574,13 @@ python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Rel
 
 The first check verifies SQLite, the card IDs and the compiled registration. The second exercises the executor through synthetic choices and callbacks. Read its `report.json` for individual decisions, failures and the state reached by the Lev fixture. A shuffled match can end before the bot sees the opening that a fixed-hand fixture tests.
 
+The Lev fixture offers both banished Squamata and Tohushaddoll Grysta
+while Wendi supplies a copyable Flip effect in the Graveyard. It also presents
+Schism first on the set menu and checks that El Shaddoll Fusion is set first,
+then Schism. In two no-shuffle native first-turn checks on 2026-12-19, Lev,
+Ash Blossom, Maxx "C", Droll and Effect Veiler reached the recorded board
+with Squamata face-down. Those runs used a passive synthetic opponent.
+
 ### Routes covered by the review
 
 | Decision | What to look for in a replay |
