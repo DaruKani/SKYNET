@@ -23,11 +23,13 @@ internal static class MikankoChecks
     private const int DoubleEdgedSword = 41927278, FireDance = 80044027;
     private const int Rivalry = 78199891, Uzuhime = 57566760;
     private const int BlueEyes = 89631139, Baronne = 84815190;
+    private const int PhoenixEnforcer = 60461804, HiddenArmory = 52105192, Rondo = 79912449;
     private const int Diviner = 92919429, ArcLight = 79606837, Ntss = 80532587;
     private const int Nadir = 1984618, Maximus = 95679145, Garura = 11765832;
     private const int Spiritwalk = 53174748, Promise = 42705243, Ring = 40678060, Nini = 54862960;
     private static readonly Type ExecutorClass = typeof(Executor).Assembly.GetType("WindBot.Game.AI.Decks.MikankoExecutor");
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+    private static readonly AIUtil Util = new AIUtil(new Duel());
     private static readonly List<Dictionary<string, object>> Results = new List<Dictionary<string, object>>();
     private static readonly List<int> MainDeck = new List<int>();
     private static readonly List<int> ExtraDeck = new List<int>();
@@ -72,6 +74,8 @@ internal static class MikankoChecks
                 field.Hand.Add(card);
             else if (location == CardLocation.Grave)
                 field.Graveyard.Add(card);
+            else if (location == CardLocation.Removed)
+                field.Banished.Add(card);
             else if (location == CardLocation.MonsterZone)
             {
                 int slot = Array.FindIndex(field.MonsterZone, value => value == null);
@@ -93,12 +97,12 @@ internal static class MikankoChecks
             return card;
         }
 
-        internal void Resolve(ClientCard source)
+        internal void Resolve(ClientCard source, int description = 0)
         {
             Duel.CurrentChain.Clear();
             Duel.CurrentChainInfo.Clear();
             Duel.CurrentChain.Add(source);
-            Duel.CurrentChainInfo.Add(new ChainInfo(source, source.Controller, 0));
+            Duel.CurrentChainInfo.Add(new ChainInfo(source, source.Controller, description));
             Duel.LastChainPlayer = source.Controller;
             Duel.SolvingChainIndex = 1;
         }
@@ -150,6 +154,27 @@ internal static class MikankoChecks
             main.SpecialSummonableCards.Add(card);
             Duel.MainPhase = main;
             return AI.OnSelectIdleCmd(main);
+        }
+
+        internal ClientCard ChooseActivation(params ClientCard[] offered)
+        {
+            var main = new MainPhase { CanEndPhase = true };
+            for (int i = 0; i < offered.Length; i++)
+            {
+                ClientCard card = offered[i];
+                int desc = card.Id == Ohime || card.Id == NobleTwins || card.Id == GreatCeremony ?
+                    Util.GetStringId(card.Id, 0) : 0;
+                card.ActionActivateIndex[desc] = i;
+                main.ActivableCards.Add(card);
+                main.ActivableDescs.Add(desc);
+            }
+            Duel.MainPhase = main;
+            MainPhaseAction result = AI.OnSelectIdleCmd(main);
+            Require(result.Action == MainPhaseAction.MainAction.Activate ||
+                result.Action == MainPhaseAction.MainAction.ToEndPhase, "Unexpected action " + result.Action);
+            ClientCard chosen = result.Action == MainPhaseAction.MainAction.Activate ? offered[result.Index] : null;
+            Console.WriteLine("TRACE Main1 " + (chosen == null ? "pass" : chosen.Name));
+            return chosen;
         }
     }
 
@@ -1368,6 +1393,119 @@ internal static class MikankoChecks
         });
     }
 
+    private static Fixture PostStorm()
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Duel.Fields[1].LifePoints = 4000;
+        f.Add(Ohime, CardLocation.Hand);
+        f.Add(NobleTwins, CardLocation.Hand);
+        f.Add(HiddenArmory, CardLocation.Hand);
+        f.Add(Rondo, CardLocation.Hand);
+        f.Add(14532163, CardLocation.Grave);
+        f.Add(PhoenixEnforcer, CardLocation.MonsterZone, 1);
+        return f;
+    }
+
+    private static void Continuations()
+    {
+        Run("A post-Storm offers select a development engine", () =>
+        {
+            Fixture f = PostStorm();
+            ClientCard chosen = f.ChooseActivation(f.Bot.Hand.ToArray());
+            Require(chosen != null && (chosen.Id == Ohime || chosen.Id == NobleTwins), "No engine chosen");
+        });
+        Run("B Ohime searches a continuation and preserves the only unused Noble", () =>
+        {
+            Fixture f = PostStorm();
+            f.Resolve(f.Bot.Hand.Single(c => c.Id == Ohime));
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1,
+                Card(WaterArabesque, CardLocation.Deck), Card(GreatCeremony, CardLocation.Deck)), GreatCeremony);
+            f.Add(GreatCeremony, CardLocation.Hand);
+            IList<ClientCard> discard = f.Select(HintMsg.Discard, 1, 1, f.Bot.Hand.ToArray());
+            Require(discard[0].Id != NobleTwins && discard[0].Id != Ohime, "Discard destroyed a viable route");
+            Console.WriteLine("TRACE discard " + discard[0].Name);
+        });
+        Run("C Noble Sets an independently usable Fire Dance when Ceremony is unavailable", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard noble = f.Add(NobleTwins, CardLocation.SpellZone);
+            f.Resolve(noble, Util.GetStringId(NobleTwins, 0));
+            IsCard(f.Select(HintMsg.ToGrave, 1, 1, Card(HuLi, CardLocation.Deck), Card(HaRe, CardLocation.Deck)), HaRe);
+            f.Add(HaRe, CardLocation.Grave);
+            IsCard(f.Select(HintMsg.Set, 1, 1, Card(GreatCeremony, CardLocation.Deck), Card(FireDance, CardLocation.Deck)), FireDance);
+        });
+        Run("D live DPE deters Water with no fallback, spent DPE permits the same offer", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard dpe = f.Add(PhoenixEnforcer, CardLocation.MonsterZone, 1);
+            ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
+            Require(f.ChooseActivation(water) == null, "Exposed sole Water to DPE");
+            f.Resolve(dpe, Util.GetStringId(PhoenixEnforcer, 0));
+            f.Executor.OnChaining(1, dpe);
+            f.Executor.OnChainEnd();
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Duel.SolvingChainIndex = 0;
+            Require(f.ChooseActivation(water) == water, "Did not replan after observed DPE use");
+        });
+        Run("E no Armory without equip continuation or when it costs the only Normal Summon", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard armory = f.Add(HiddenArmory, CardLocation.Hand);
+            Require(f.ChooseActivation(armory) == null, "Armory searched with no host");
+            while (f.Bot.HasInDeck(FireDance))
+                f.Add(FireDance, CardLocation.Removed);
+            f.Add(HuLi, CardLocation.Hand);
+            Require(f.ChooseActivation(armory) == null, "Armory counted the Normal Summon it prevents");
+            f.Add(HuLi, CardLocation.MonsterZone);
+            Require(f.ChooseActivation(armory) == armory, "Armory missed the existing host");
+        });
+        Run("F with Water spent, Ceremony establishes Ohime before ending", () =>
+        {
+            Fixture f = PostStorm();
+            f.Add(WaterArabesque, CardLocation.Grave);
+            ClientCard ceremony = f.Add(GreatCeremony, CardLocation.Hand);
+            ClientCard chosen = f.ChooseActivation(ceremony);
+            Require(chosen == ceremony, "Passed with a legal reflector continuation");
+            f.Resolve(ceremony);
+            IsCard(f.Select(HintMsg.SpSummon, 1, 1, f.Bot.Hand.Single(c => c.Id == Ohime)), Ohime);
+        });
+        Run("G discard Noble when its overlay branch delivers an otherwise missing reflector", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard ohime = f.Add(Ohime, CardLocation.Hand);
+            ClientCard noble = f.Add(NobleTwins, CardLocation.Hand);
+            ClientCard xyz = f.Add(62709239, CardLocation.MonsterZone);
+            xyz.Overlays.Add(Sanaki);
+            while (f.Bot.HasInDeck(FireDance))
+                f.Add(FireDance, CardLocation.Removed);
+            while (f.Bot.HasInDeck(WaterArabesque))
+                f.Add(WaterArabesque, CardLocation.Removed);
+            while (f.Bot.HasInDeck(57736667))
+                f.Add(57736667, CardLocation.Removed);
+            f.Resolve(ohime);
+            IsCard(f.Select(HintMsg.Discard, 1, 1, ohime, noble), NobleTwins);
+        });
+        Run("G Water remains a valid Ohime search against an ordinary face-up body", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard ohime = f.Add(Ohime, CardLocation.Hand);
+            f.Add(Rondo, CardLocation.Hand);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Resolve(ohime);
+            IsCard(f.Select(HintMsg.AddToHand, 1, 1, Card(FireDance, CardLocation.Deck),
+                Card(WaterArabesque, CardLocation.Deck)), WaterArabesque);
+        });
+        Run("G pass when the only legal search burns resources without developing", () =>
+        {
+            Fixture f = PostStorm();
+            foreach (ClientCard card in f.Bot.Hand.ToArray())
+                if (card.Id != HiddenArmory) f.Move(card, CardLocation.Grave);
+            Require(f.ChooseActivation(f.Bot.Hand.Single()) == null, "Forced a dead Armory activation");
+        });
+    }
+
     private static string Hash(string path)
     {
         using (SHA256 sha = SHA256.Create())
@@ -1403,6 +1541,7 @@ internal static class MikankoChecks
                 "Observed " + MainDeck.Count + " Main and " + ExtraDeck.Count + " Extra cards");
         });
         Effects();
+        Continuations();
         Dictionary<string, object> report = new Dictionary<string, object>
         {
             { "format", "mikanko-focused-checks-v16" },

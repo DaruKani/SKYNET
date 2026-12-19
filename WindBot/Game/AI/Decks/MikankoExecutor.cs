@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
 using WindBot.Game.AI.Decks.MikankoSupport;
+using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 
 namespace WindBot.Game.AI.Decks
@@ -23,6 +25,7 @@ namespace WindBot.Game.AI.Decks
         public static class CardId
         {
             public const int Nibiru = 27204311;
+            public const int PhoenixEnforcer = 60461804;
             public const int Jizukiru = 63941210;
             public const int ThunderKing = 48770333;
             public const int LavaGolem = 102380;
@@ -158,6 +161,7 @@ namespace WindBot.Game.AI.Decks
         private bool _nobleStarter;
         private int _nobleMillId;
         private bool _normalCommitted;
+        private bool _armoryNormalLock;
         private bool _extraDeckLocked;
         private bool _mikankoExtraOnly;
         private bool _waterIgnitionAttempted;
@@ -166,6 +170,117 @@ namespace WindBot.Game.AI.Decks
         private bool _attacksBlocked;
         private ClientCard _repeatAttacker;
         private string _routeLog;
+        private MainPhase _evaluatedMain;
+        private ContinuationResult _mainOhime;
+        private ContinuationResult _mainNoble;
+        private bool _mainNobleEvaluated;
+        private Decision _mainArmory;
+
+        private static readonly int[] StarterBodies =
+            { CardId.HaRe, CardId.HuLi, CardId.Nini, CardId.Sanaki };
+        private static readonly int[] ContinuationCards =
+        {
+            CardId.Ohime, CardId.NobleTwins, CardId.GreatCeremony, CardId.WaterArabesque,
+            CardId.FireDance, CardId.Mayowashidori, CardId.DoubleEdgedSword, CardId.ReflectionRondo,
+            CardId.Rivalry, CardId.Spiritwalk, CardId.Ring, CardId.Promise, CardId.Kagura,
+            CardId.Sanaki, CardId.HaRe, CardId.HuLi, CardId.Nini
+        };
+
+        // Small script-derived model for choosing which engine to keep and commit.
+        // Only the first action/prompt answer is sent to the engine.
+        private sealed class Continuation
+        {
+            public List<int> Hand, Deck, Grave, Ready, Bodies, Equipped;
+            public Dictionary<int, int> MaterialHosts;
+            public List<ClientCard> Enemies;
+            public int FreeMonster, FreeSpell, Materials, Removed, Damage;
+            public int NobleMill, NobleSet;
+            public bool Normal, Summons, Xyz, Ohime, Noble, Ceremony, Mill, Fire, Water, Mayowashidori;
+            public bool RedirectsToBanished, RemovalSpent, Interaction, Battle, ExtraOnly, HandSpells;
+            public bool DpeCanLeaveField;
+            public string Steps = "";
+
+            public Continuation Copy(string step)
+            {
+                Continuation copy = (Continuation)MemberwiseClone();
+                copy.Hand = new List<int>(Hand);
+                copy.Deck = new List<int>(Deck);
+                copy.Grave = new List<int>(Grave);
+                copy.Ready = new List<int>(Ready);
+                copy.Bodies = new List<int>(Bodies);
+                copy.Equipped = new List<int>(Equipped);
+                copy.Enemies = new List<ClientCard>(Enemies);
+                copy.MaterialHosts = new Dictionary<int, int>(MaterialHosts);
+                copy.Steps = Steps.Length == 0 ? step : Steps + " -> " + step;
+                return copy;
+            }
+
+            public bool Has(int id)
+            {
+                return Hand.Contains(id) || Ready.Contains(id);
+            }
+
+            public bool CanUse(int id)
+            {
+                return Ready.Contains(id) || HandSpells && FreeSpell > 0 && Hand.Contains(id);
+            }
+
+            public void Send(int id)
+            {
+                if (!RedirectsToBanished)
+                    Grave.Add(id);
+            }
+
+            public void UseSpell(int id, bool stays)
+            {
+                if (Ready.Remove(id))
+                {
+                    if (!stays) FreeSpell++;
+                }
+                else
+                {
+                    Hand.Remove(id);
+                    if (stays) FreeSpell--;
+                }
+                if (!stays) Send(id);
+            }
+
+            public void Summon(int id, List<int> origin, bool equipped)
+            {
+                origin.Remove(id);
+                Bodies.Add(id);
+                FreeMonster--;
+                if (equipped) Equipped.Add(id);
+            }
+
+            public bool Reflector
+            {
+                get { return Bodies.Contains(CardId.Ohime) || Bodies.Contains(CardId.Uzuhime) ||
+                    Equipped.Any(IsReflectorId); }
+            }
+        }
+
+        private sealed class ContinuationResult
+        {
+            public Continuation End;
+            public int Value;
+
+            public override string ToString()
+            {
+                return (End.Steps.Length == 0 ? "hold" : End.Steps) +
+                    " [bodies=" + string.Join(",", End.Bodies) + " equipped=" + string.Join(",", End.Equipped) +
+                    " overlay=" + End.Materials + " damage=" + End.Damage + " interaction=" + End.Interaction +
+                    " hand=" + End.Hand.Count + " normal=" + End.Normal + " MikankoExtraOnly=" + End.ExtraOnly + "]";
+            }
+        }
+
+        private sealed class SearchChoice
+        {
+            public int Add, Discard;
+            public ContinuationResult Line;
+        }
+
+        private int _plannedNobleSet;
 
         public MikankoExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
@@ -218,6 +333,478 @@ namespace WindBot.Game.AI.Decks
         private bool NobleOpening()
         {
             return !_allSummonsLocked && !_extraDeckLocked && _nobleStarter && !Bot.HasInMonstersZone(CardId.Uzuhime);
+        }
+
+        private Continuation ObserveContinuation()
+        {
+            List<ClientCard> monsters = Bot.GetFaceupMonsters().Where(c => !c.IsDisabled()).ToList();
+            return new Continuation
+            {
+                Hand = Bot.Hand.Select(c => c.Id).ToList(),
+                Deck = ContinuationCards.SelectMany(id => Enumerable.Repeat(id, Bot.GetCardCountInDeck(id))).ToList(),
+                Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
+                Ready = Bot.GetSpells().Where(c => c.IsFacedown())
+                    .Where(c => c.Id != CardId.GreatCeremony || Duel.MainPhase.ActivableCards.Contains(c))
+                    .Select(c => c.Id).ToList(),
+                Bodies = monsters.Select(c => c.Id).ToList(),
+                Equipped = monsters.Where(c => c.EquipCards.Count > 0).Select(c => c.Id).ToList(),
+                Enemies = Enemy.GetFaceupMonsters(),
+                FreeMonster = Bot.MonsterZone.Take(5).Count(c => c == null),
+                FreeSpell = FreeSpellSlots(),
+                Materials = Bot.GetMonsters().Sum(c => c.Overlays.Count),
+                MaterialHosts = Bot.GetMonsters().Where(c => c.Overlays.Count > 0)
+                    .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Sum(c => c.Overlays.Count)),
+                Normal = !_normalCommitted && !_armoryNormalLock,
+                Summons = !_allSummonsLocked,
+                Xyz = !_extraDeckLocked && Bot.ExtraDeck.Any(c => c.Id == CardId.Uzuhime),
+                Ohime = !Used(CardId.Ohime, 1),
+                Noble = !Used(CardId.NobleTwins, 0) && !Used(CardId.NobleTwins, 1),
+                Ceremony = !Used(CardId.GreatCeremony, 0),
+                Mill = !Used(CardId.GreatCeremony, 1),
+                Fire = !Used(CardId.FireDance, 0),
+                Water = !_waterIgnitionAttempted,
+                Mayowashidori = !Used(CardId.Mayowashidori, 1),
+                RedirectsToBanished = DefaultCheckWhetherBotWillBeBanished(),
+                RemovalSpent = !HasLiveEquipRemoval(),
+                DpeCanLeaveField = Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.PhoenixEnforcer && !c.IsDisabled()),
+                Interaction = HasBankedInteraction(),
+                Battle = OwnBattleWindow(),
+                ExtraOnly = _mikankoExtraOnly,
+                HandSpells = !Bot.HasInSpellZone(_CardId.AntiSpellFragrance, true, true) &&
+                    !Enemy.HasInSpellZone(_CardId.AntiSpellFragrance, true, true)
+            };
+        }
+
+        private bool HasLiveEquipRemoval()
+        {
+            // The public DPE effect can destroy an Equip before it resolves.
+            // A named HOPT may already be spent even if DPE changed zones.
+            return !_enemyFieldEffectsThisTurn.Contains(CardId.PhoenixEnforcer) &&
+                Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.PhoenixEnforcer && !c.IsDisabled());
+        }
+
+        private bool IsMikankoSearchCard(int id, CardType type = 0)
+        {
+            NamedCard card = NamedCard.Get(id);
+            return card != null && card.HasSetcode(MikankoSetcode) &&
+                (type == 0 || (card.Type & (int)type) != 0);
+        }
+
+        private IEnumerable<Continuation> ProjectNoble(Continuation state)
+        {
+            if (!state.Noble || !state.CanUse(CardId.NobleTwins) || state.RedirectsToBanished ||
+                state.FreeSpell < (state.Ready.Contains(CardId.NobleTwins) ? 1 : 2)) yield break;
+            int[] mills = { CardId.HaRe, CardId.HuLi, CardId.Sanaki, CardId.GreatCeremony, CardId.Mayowashidori };
+            int[] sets = { CardId.FireDance, CardId.GreatCeremony, CardId.WaterArabesque, CardId.Rivalry };
+            foreach (int mill in mills.Where(state.Deck.Contains))
+                foreach (int set in sets.Where(id => state.Deck.Count(c => c == id) > (id == mill ? 1 : 0)))
+                {
+                    if (state.Has(set)) continue;
+                    Continuation next = state.Copy("Noble Twins sends " + CardName(mill) + ", Sets " + CardName(set));
+                    next.UseSpell(CardId.NobleTwins, false);
+                    next.Noble = false;
+                    next.NobleMill = mill;
+                    next.NobleSet = set;
+                    next.ExtraOnly = true;
+                    next.Deck.Remove(mill);
+                    next.Send(mill);
+                    next.Deck.Remove(set);
+                    // A Quick-Play Spell or Trap just Set by Noble cannot activate this turn.
+                    if (set == CardId.GreatCeremony || set == CardId.Rivalry)
+                        next.Interaction |= set == CardId.GreatCeremony && next.Hand.Contains(CardId.Ohime);
+                    else
+                        next.Ready.Add(set);
+                    next.FreeSpell--;
+                    yield return next;
+                }
+        }
+
+        private static string CardName(int id)
+        {
+            NamedCard card = NamedCard.Get(id);
+            return card == null ? id.ToString() : card.Name;
+        }
+
+        private IEnumerable<Continuation> ProjectWater(Continuation state, bool fromGrave)
+        {
+            if (!state.Water || !state.Summons || state.FreeMonster == 0) yield break;
+            IEnumerable<int> reachable = StarterBodies.Where(id => state.Hand.Contains(id) || state.Deck.Contains(id));
+            if (!reachable.Any()) yield break;
+            var targets = state.Enemies.Where(c => !c.IsShouldNotBeSpellTrapTarget()).Select(c => new
+            {
+                Enemy = c, Id = c.Id
+            }).Concat(state.Bodies.Distinct().Select(id => new { Enemy = (ClientCard)null, Id = id }));
+            foreach (var target in targets)
+                foreach (int recruit in reachable.Where(id => id != target.Id))
+                {
+                    bool interrupted = !state.RemovalSpent;
+                    string equip = (fromGrave ? "Ohime equips Water from GY to " : "Water targets ") + CardName(target.Id);
+                    Continuation next = state.Copy(equip + (interrupted ?
+                        " -> live DPE can destroy Water before ignition" : " -> recruit " + CardName(recruit)));
+                    if (fromGrave)
+                    {
+                        next.Ohime = false;
+                        next.Grave.Remove(CardId.WaterArabesque);
+                        if (!interrupted) next.FreeSpell--;
+                    }
+                    else
+                        next.UseSpell(CardId.WaterArabesque, !interrupted);
+                    if (interrupted)
+                    {
+                        if (fromGrave) next.Send(CardId.WaterArabesque);
+                        next.RemovalSpent = true;
+                        // DPE can always choose itself. Never reserve it as a
+                        // damage target in the branch where it spends removal.
+                        next.Enemies.RemoveAll(c => c.Id == CardId.PhoenixEnforcer);
+                        next.DpeCanLeaveField = false;
+                        yield return next;
+                        break;
+                    }
+                    next.Water = false;
+                    next.Summon(recruit, next.Deck.Contains(recruit) ? next.Deck : next.Hand, true);
+                    if (target.Enemy != null)
+                    {
+                        next.Enemies.Remove(target.Enemy);
+                        next.Removed++;
+                    }
+                    else
+                    {
+                        next.Bodies.Remove(target.Id);
+                        next.FreeMonster++;
+                        next.Equipped.Remove(target.Id); // No credit for an untracked Equip leaving.
+                        NamedCard original = NamedCard.Get(target.Id);
+                        if (original != null && (original.Type &
+                            (int)(CardType.Fusion | CardType.Synchro | CardType.Xyz | CardType.Link | CardType.Token)) == 0)
+                            next.Hand.Add(target.Id);
+                        int materialCount;
+                        if (next.MaterialHosts.TryGetValue(target.Id, out materialCount))
+                        {
+                            next.Materials -= materialCount;
+                            next.MaterialHosts.Remove(target.Id);
+                        }
+                    }
+                    yield return next;
+                }
+        }
+
+        private IEnumerable<Continuation> ProjectEngine(Continuation state)
+        {
+            foreach (Continuation noble in ProjectNoble(state)) yield return noble;
+            if (state.Summons && state.FreeMonster > 0)
+            {
+                if (state.Normal)
+                    foreach (int id in StarterBodies.Where(state.Hand.Contains))
+                    {
+                        Continuation next = state.Copy("Normal Summon " + CardName(id));
+                        next.Normal = false;
+                        next.Summon(id, next.Hand, false);
+                        yield return next;
+                    }
+                if (state.Ceremony && state.CanUse(CardId.GreatCeremony))
+                    foreach (int id in StarterBodies.Concat(new[] { CardId.Ohime }).Where(state.Hand.Contains))
+                    {
+                        Continuation next = state.Copy("Ceremony summons " + CardName(id));
+                        next.Ceremony = false;
+                        next.UseSpell(CardId.GreatCeremony, false);
+                        next.Summon(id, next.Hand, false);
+                        yield return next;
+                    }
+                if (state.Fire && state.CanUse(CardId.FireDance))
+                    foreach (int id in StarterBodies.Where(id => state.Hand.Contains(id) || state.Grave.Contains(id)))
+                    {
+                        Continuation next = state.Copy("Fire Dance summons and equips " + CardName(id));
+                        next.Fire = false;
+                        next.UseSpell(CardId.FireDance, true);
+                        next.Summon(id, next.Grave.Contains(id) ? next.Grave : next.Hand, true);
+                        // Fire Dance's summon still resolves if DPE destroys
+                        // the spell in the chain. Its Equip step then fails.
+                        if (!state.RemovalSpent)
+                        {
+                            next.Steps += " (DPE can leave the recruit unequipped)";
+                            next.Equipped.Remove(id);
+                            next.Send(CardId.FireDance);
+                            next.FreeSpell++;
+                            next.Enemies.RemoveAll(c => c.Id == CardId.PhoenixEnforcer);
+                            next.DpeCanLeaveField = false;
+                            next.RemovalSpent = true;
+                        }
+                        yield return next;
+                    }
+                if (state.Noble && state.Materials > 0 && state.Grave.Contains(CardId.NobleTwins) &&
+                    !state.Bodies.Contains(CardId.Ohime) && (state.Hand.Contains(CardId.Ohime) || state.Deck.Contains(CardId.Ohime)))
+                {
+                    Continuation next = state.Copy("banish Noble Twins + detach 1 -> summon Ohime");
+                    next.Noble = false;
+                    next.Grave.Remove(CardId.NobleTwins);
+                    next.Materials--;
+                    int host = next.MaterialHosts.First(p => p.Value > 0).Key;
+                    next.MaterialHosts[host]--;
+                    next.Summon(CardId.Ohime, next.Deck.Contains(CardId.Ohime) ? next.Deck : next.Hand, false);
+                    yield return next;
+                }
+                if (state.Mayowashidori && state.FreeSpell > 0 && state.Grave.Contains(CardId.Mayowashidori))
+                    foreach (int id in StarterBodies.Where(state.Grave.Contains))
+                    {
+                        Continuation next = state.Copy("Mayowashidori revives and equips " + CardName(id));
+                        next.Mayowashidori = false;
+                        next.Grave.Remove(CardId.Mayowashidori);
+                        next.FreeSpell--;
+                        next.Summon(id, next.Grave, true);
+                        yield return next;
+                    }
+            }
+            int[] materials = state.Bodies.Where(id => StarterBodies.Contains(id) && !state.Equipped.Contains(id))
+                .Take(2).ToArray();
+            if (state.Summons && state.Xyz && materials.Length == 2 && !state.Bodies.Contains(CardId.Uzuhime))
+            {
+                Continuation next = state.Copy("Xyz Summon Uzuhime using two unequipped Level 3 Mikanko");
+                next.Xyz = false;
+                foreach (int id in materials) next.Bodies.Remove(id);
+                next.FreeMonster++;
+                next.Bodies.Add(CardId.Uzuhime);
+                next.Materials += 2;
+                next.MaterialHosts[CardId.Uzuhime] = 2;
+                yield return next;
+            }
+            if (state.CanUse(CardId.WaterArabesque))
+                foreach (Continuation next in ProjectWater(state, false)) yield return next;
+
+            if (state.Mill && !state.RedirectsToBanished && state.Grave.Contains(CardId.GreatCeremony))
+                foreach (int id in new[] { CardId.Mayowashidori, CardId.WaterArabesque }
+                    .Where(state.Deck.Contains))
+                {
+                    Continuation next = state.Copy("banish Ceremony -> send " + CardName(id));
+                    next.Mill = false;
+                    next.Grave.Remove(CardId.GreatCeremony);
+                    next.Deck.Remove(id);
+                    next.Send(id);
+                    yield return next;
+                }
+
+            if (state.Ohime && state.FreeSpell > 0 && state.Bodies.Contains(CardId.Ohime) &&
+                state.Grave.Contains(CardId.WaterArabesque))
+                foreach (Continuation next in ProjectWater(state, true)) yield return next;
+
+            foreach (Continuation next in ProjectEquipment(state)) yield return next;
+        }
+
+        private IEnumerable<Continuation> ProjectEquipment(Continuation state)
+        {
+            bool ohime = state.Ohime && state.Bodies.Contains(CardId.Ohime) && state.FreeSpell > 0;
+            foreach (int equip in new[] { CardId.Mayowashidori, CardId.DoubleEdgedSword, CardId.Ring })
+            {
+                bool fromGrave = !state.CanUse(equip) && ohime && state.Grave.Contains(equip);
+                if (!fromGrave && !state.CanUse(equip)) continue;
+                foreach (int body in state.Bodies.Distinct().Where(id => StarterBodies.Contains(id) &&
+                    IsReflectorId(id) && !state.Equipped.Contains(id)))
+                {
+                    Continuation next = state.Copy((fromGrave ? "Ohime equips " : "equip ") + CardName(equip) +
+                        " to " + CardName(body));
+                    if (fromGrave)
+                    {
+                        next.Ohime = false;
+                        next.Grave.Remove(equip);
+                        next.FreeSpell--;
+                    }
+                    else next.UseSpell(equip, true);
+                    if (!state.RemovalSpent)
+                    {
+                        next.RemovalSpent = true;
+                        next.Send(equip);
+                        next.FreeSpell++;
+                        next.Enemies.RemoveAll(c => c.Id == CardId.PhoenixEnforcer);
+                        next.DpeCanLeaveField = false;
+                    }
+                    else
+                        next.Equipped.Add(body);
+                    yield return next;
+                }
+                if (equip != CardId.DoubleEdgedSword || !state.Reflector || !state.Battle ||
+                    !state.RemovalSpent || HasLiveBattleStopper() || NightmarePainActive()) continue;
+                int damage = state.Enemies.Where(c => c.IsAttack() && !c.IsShouldNotBeSpellTrapTarget() &&
+                    (!state.DpeCanLeaveField || c.Id != CardId.PhoenixEnforcer) &&
+                    SwordEscapeRisk(c, state.RemovalSpent) == 0)
+                    .Select(c => 2 * (Math.Max(0, c.Attack) + 2000))
+                    .DefaultIfEmpty(0).Max();
+                if (damage <= state.Damage) continue;
+                Continuation attack = state.Copy("Sword on stable opposing target -> " + damage + " reflected damage");
+                if (fromGrave)
+                {
+                    attack.Ohime = false;
+                    attack.Grave.Remove(equip);
+                    attack.FreeSpell--;
+                }
+                else attack.UseSpell(equip, true);
+                attack.Damage = damage;
+                yield return attack;
+            }
+        }
+
+        private int EndPositionValue(Continuation state)
+        {
+            if (state.Damage >= Enemy.LifePoints && Enemy.LifePoints > 0) return 10000;
+            // Compare outcomes. Access and held resources break ties between comparable boards.
+            int bodies = state.Reflector ? 110 : state.Bodies.Count > 0 ? 18 : 0;
+            int protection = state.Equipped.Contains(CardId.HuLi) ? 24 : 0;
+            return bodies + protection + Math.Min(state.Bodies.Count, 3) * 7 +
+                Math.Min(state.Materials, 2) * 9 + Math.Min(state.Removed, 2) * 22 +
+                (state.Interaction ? 12 : 0) + Math.Min(state.Damage / 200, 35) +
+                Math.Min(state.Hand.Count, 7) * 2 + (state.Normal ? 2 : 0);
+        }
+
+        private ContinuationResult FindContinuation(Continuation start, Stopwatch clock)
+        {
+            const int depth = 5;
+            const int width = 6;
+            const int maxNodes = 72;
+            int nodes = 0;
+            var best = new ContinuationResult { End = start, Value = EndPositionValue(start) };
+            var frontier = new List<Continuation> { start };
+            for (int layer = 0; layer < depth && frontier.Count > 0 && clock.ElapsedMilliseconds < 32; layer++)
+            {
+                var candidates = new List<ContinuationResult>();
+                foreach (Continuation parent in frontier)
+                    foreach (Continuation next in ProjectEngine(parent))
+                    {
+                        if (++nodes > maxNodes || clock.ElapsedMilliseconds >= 32) return best;
+                        var result = new ContinuationResult { End = next, Value = EndPositionValue(next) };
+                        if (result.Value > best.Value) best = result;
+                        candidates.Add(result);
+                    }
+                frontier = candidates.OrderByDescending(c => c.Value).Take(width).Select(c => c.End).ToList();
+            }
+            return best;
+        }
+
+        private List<SearchChoice> EvaluateOhime(IEnumerable<int> searches, IEnumerable<int> discards, bool alreadyAdded)
+        {
+            var clock = Stopwatch.StartNew();
+            Continuation start = ObserveContinuation();
+            var choices = new List<SearchChoice>();
+            int[] availableDiscards = discards.Distinct().ToArray();
+            // Give each search target one pass before testing additional discards.
+            // A deadline cannot silently reserve all work for the first search.
+            int[] adds = searches.Distinct().ToArray();
+            for (int pass = 0; pass <= availableDiscards.Length; pass++)
+                foreach (int add in adds)
+                {
+                    int[] options = alreadyAdded ? availableDiscards : availableDiscards.Concat(new[] { add }).Distinct().ToArray();
+                    if (pass >= options.Length) continue;
+                    int discard = options[pass];
+                    if (clock.ElapsedMilliseconds >= 32) return choices;
+                    Continuation state = start.Copy(alreadyAdded ? "discard " + CardName(discard) :
+                        "Ohime adds " + CardName(add) + ", discards " + CardName(discard));
+                    if (!alreadyAdded)
+                    {
+                        state.Deck.Remove(add);
+                        state.Hand.Add(add);
+                    }
+                    if (!state.Hand.Remove(discard)) continue;
+                    state.Send(discard);
+                    choices.Add(new SearchChoice { Add = add, Discard = discard, Line = FindContinuation(state, clock) });
+                }
+            return choices;
+        }
+
+        private ContinuationResult ArmoryContinuation(Continuation start, int id, bool grave, Stopwatch clock)
+        {
+            Continuation next = start.Copy("Hidden Armory adds " + CardName(id) + " (Normal Summon/Set barred)");
+            next.UseSpell(CardId.HiddenArmory, false);
+            next.Normal = false;
+            (grave ? next.Grave : next.Deck).Remove(id);
+            next.Hand.Add(id);
+            // The unknown top card can change this line. The search callback
+            // evaluates the actual post-cost offer again.
+            return FindContinuation(next, clock);
+        }
+
+        private SearchChoice SelectOhimePair(IEnumerable<int> searches, IEnumerable<int> discards, bool alreadyAdded)
+        {
+            List<SearchChoice> choices = EvaluateOhime(searches, discards, alreadyAdded);
+            SearchChoice best = choices.OrderByDescending(c => c.Line.Value).FirstOrDefault();
+            if (best != null)
+            {
+                SearchChoice lostNoble = choices.Where(c => c.Discard == CardId.NobleTwins)
+                    .OrderByDescending(c => c.Line.Value).FirstOrDefault();
+                Logger.DebugWriteLine("[Mikanko] Ohime continuation: " + best.Line +
+                    (lostNoble == null ? "" : " | best discard-Noble branch (" + lostNoble.Line.Value +
+                        " vs " + best.Line.Value + "): " + lostNoble.Line) +
+                    " | compared " + choices.Count + " search/discard pairs");
+            }
+            return best;
+        }
+
+        private int ScoreArmory(out string reason)
+        {
+            RefreshContinuationOffers();
+            if (_mainArmory == null)
+            {
+                string explanation;
+                int score = EvaluateArmory(out explanation);
+                _mainArmory = new Decision { Score = score, Reason = explanation };
+            }
+            reason = _mainArmory.Reason;
+            return _mainArmory.Score;
+        }
+
+        private int EvaluateArmory(out string reason)
+        {
+            if (_normalCommitted || _armoryNormalLock)
+            {
+                reason = "Armory conflicts with an already committed Normal Summon or Set";
+                return 0;
+            }
+            Continuation start = ObserveContinuation();
+            var clock = Stopwatch.StartNew();
+            ContinuationResult hold = FindContinuation(start, clock);
+            ContinuationResult best = start.Grave.Concat(start.Deck).Distinct()
+                .Where(id => { NamedCard c = NamedCard.Get(id); return c != null && (c.Type & (int)CardType.Equip) != 0; })
+                .Select(id => ArmoryContinuation(start, id, start.Grave.Contains(id), clock))
+                .OrderByDescending(c => c.Value).FirstOrDefault();
+            if (best == null || best.Value <= hold.Value)
+            {
+                reason = "hold Armory: equip search with Normal Summon/Set barred lacks an improved continuation";
+                return 0;
+            }
+            reason = best.ToString();
+            return best.End.Damage >= Enemy.LifePoints ? 12800 : 9000;
+        }
+
+        private ContinuationResult ProjectOhimeOffer()
+        {
+            RefreshContinuationOffers();
+            if (_mainOhime == null)
+            {
+                Continuation state = ObserveContinuation();
+                int[] adds = state.Deck.Distinct().Where(id => id != CardId.Ohime && IsMikankoSearchCard(id)).ToArray();
+                SearchChoice best = SelectOhimePair(adds, Bot.Hand.OrderBy(DiscardCost).Select(c => c.Id), false);
+                _mainOhime = best == null ? null : best.Line;
+            }
+            return _mainOhime;
+        }
+
+        private ContinuationResult ProjectNobleOffer()
+        {
+            RefreshContinuationOffers();
+            if (!_mainNobleEvaluated)
+            {
+                _mainNobleEvaluated = true;
+                Continuation state = ObserveContinuation();
+                var clock = Stopwatch.StartNew();
+                _mainNoble = ProjectNoble(state).Select(next => FindContinuation(next, clock))
+                    .OrderByDescending(c => c.Value).FirstOrDefault();
+            }
+            return _mainNoble;
+        }
+
+        private void RefreshContinuationOffers()
+        {
+            if (ReferenceEquals(_evaluatedMain, Duel.MainPhase)) return;
+            _evaluatedMain = Duel.MainPhase;
+            _mainOhime = null;
+            _mainNoble = null;
+            _mainNobleEvaluated = false;
+            _mainArmory = null;
         }
 
         private bool DivinerMillPayoff()
@@ -360,8 +947,14 @@ namespace WindBot.Game.AI.Decks
         // Unknown hands and set cards are not assumed to contain an answer.
         private int SwordEscapeRisk(ClientCard target)
         {
+            return SwordEscapeRisk(target, false);
+        }
+
+        private int SwordEscapeRisk(ClientCard target, bool dpeSpent)
+        {
             if (target == null || target.Controller != 1 || !target.IsFaceup()) return 0;
             if (HasLiveBattleStopper() || NightmarePainActive()) return 4;
+            if (!dpeSpent && HasLiveEquipRemoval()) return 3;
             if (target.Id == 59822133 && !target.IsDisabled()) return 3; // Blue-Eyes Spirit Dragon
             if (Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
                 (c.Id == 95515789 && !_enemyFieldEffectsThisTurn.Contains(95515789) ||
@@ -776,9 +1369,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool EndWithoutPointlessBattle()
         {
-            return IsOwnMainPhase() && Duel.Phase == DuelPhase.Main1 &&
-                (_attacksBlocked || NightmarePainActive() || Enemy.GetMonsterCount() == 0 && DirectDamage() == 0) &&
-                BestMainDecision(false) == null;
+            if (!IsOwnMainPhase() || BestMainDecision(true) != null) return false;
+            bool end = !Duel.MainPhase.CanBattlePhase || Duel.Phase == DuelPhase.Main2 ||
+                _attacksBlocked || NightmarePainActive() ||
+                Enemy.GetMonsterCount() == 0 && DirectDamage() == 0;
+            if (end)
+                Logger.DebugWriteLine("[Mikanko] end audit: no improving offered action; reflector=" + HasReflector() +
+                    " normal=" + (!_normalCommitted && !_armoryNormalLock) +
+                    " overlay=" + Bot.GetMonsters().Sum(c => c.Overlays.Count) +
+                    " live equip removal=" + HasLiveEquipRemoval() +
+                    " hand=" + string.Join(",", Bot.Hand.Select(c => c.Name)));
+            return end;
         }
 
         // Bounded pre-battle bridge: Diviner -> Arc Light -> Ohime ->
@@ -1047,14 +1648,11 @@ namespace WindBot.Game.AI.Decks
                     reason = "search Ohime without consuming the Normal Summon";
                     return Bot.HasInHand(CardId.Ohime) ? 5200 : 9800;
                 case CardId.HiddenArmory:
-                    reason = reflector && enemyMonsters > 0 ?
-                        "search Double-Edged Sword for reflected lethal" :
-                        "search Water Arabesque before any Normal Summon";
-                    return reflector && enemyMonsters > 0 ? 10300 : 9000;
+                    return ScoreArmory(out reason);
                 case CardId.Ohime:
                     if (card.Location == CardLocation.Hand && (effect == 0 || effect < 0))
                     {
-                        reason = "search the missing Mikanko route, then discard a GY-value card";
+                        reason = "hold Ohime: the search/discard pair does not improve development";
                         if (HoldEstablishedBoard() &&
                             (Bot.HasInHand(CardId.DoubleEdgedSword) ||
                              Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) ||
@@ -1064,7 +1662,20 @@ namespace WindBot.Game.AI.Decks
                             reason = "hold Ohime search: established board and banked follow-up";
                             return 0;
                         }
-                        return Bot.Hand.Count == 1 && ProtectedControl() ? 0 : 10100;
+                        if (Used(CardId.Ohime, 0) || Bot.Hand.Count == 1 && ProtectedControl()) return 0;
+                        ContinuationResult ohimeLine = ProjectOhimeOffer();
+                        if (ohimeLine != null && ohimeLine.End.Steps.Contains(" -> "))
+                        {
+                            reason = ohimeLine.ToString();
+                            return 10100;
+                        }
+                        // Preserve the reviewed Diviner and ritual routes outside the small model.
+                        if (Bot.HasInMonstersZone(CardId.Diviner) || Bot.HasInHand(CardId.Kagura))
+                        {
+                            reason = "search for the Diviner or Kagura ritual bridge";
+                            return 10100;
+                        }
+                        return 0;
                     }
                     if (card.Location == CardLocation.MonsterZone && effect == 1)
                     {
@@ -1088,6 +1699,23 @@ namespace WindBot.Game.AI.Decks
                     if (card.Location == CardLocation.Grave) return 0;
                     reason = "send a Mikanko card and set follow-up; accept the verified Extra Deck lock";
                     if (HoldEstablishedBoard()) return 0;
+                    if (DefaultCheckWhetherBotWillBeBanished())
+                    {
+                        reason = "hold Noble: the mill would be banished and the Set would fail";
+                        return 0;
+                    }
+                    if (HasLiveEquipRemoval() && !HasReflector())
+                    {
+                        ContinuationResult nobleLine = ProjectNobleOffer();
+                        if (nobleLine != null)
+                        {
+                            reason = nobleLine.ToString();
+                            // A line that needs a search first should compare as a whole.
+                            ContinuationResult searchLine = Bot.HasInHand(CardId.Ohime) && !Used(CardId.Ohime, 0)
+                                ? ProjectOhimeOffer() : null;
+                            return searchLine != null && searchLine.Value > nobleLine.Value ? 9900 : 11900;
+                        }
+                    }
                     if (ProtectedControl() && Bot.HasInMonstersZone(CardId.Uzuhime) &&
                         Bot.HasInHandOrInSpellZone(CardId.Spiritwalk) &&
                         Bot.HasInHandOrInSpellZone(CardId.DoubleEdgedSword) &&
@@ -1179,6 +1807,13 @@ namespace WindBot.Game.AI.Decks
                     reason = enemyMonsters > 0 ?
                         "equip a strategic target before Arabesque summons and bounces it" :
                         "equip an own body to start the Mikanko route";
+                    if (HasLiveEquipRemoval() && !HasReflector() && !HasBankedInteraction() &&
+                        !Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) &&
+                        !Bot.GetMonsters().Any(c => c.IsFaceup() && c.Id == CardId.Sanaki && c.EquipCards.Count > 0))
+                    {
+                        reason = "hold Water: live DPE can destroy it on activation and leave no fallback board";
+                        return 0;
+                    }
                     if (HasLiveBattleStopper() && !_waterIgnitionAttempted &&
                         Bot.MonsterZone.Take(5).Any(c => c == null) &&
                         (Bot.HasInDeck(CardId.Sanaki) || Bot.HasInDeck(CardId.HaRe) ||
@@ -1265,6 +1900,11 @@ namespace WindBot.Game.AI.Decks
                     }
                     return HasFaceUpMikanko() ? (reflector ? 8400 : 10600) : 0;
                 case CardId.DoubleEdgedSword:
+                    if (HasLiveEquipRemoval() && HasReflector())
+                    {
+                        reason = "hold Sword: live DPE can destroy it or remove the attack target";
+                        return 0;
+                    }
                     if (NightmarePainActive() && HasReflector())
                     {
                         reason = "hold Sword: Nightmare Pain forces Yubel targets and reflects battle damage";
@@ -1833,6 +2473,16 @@ namespace WindBot.Game.AI.Decks
 
         private void PreparePromptIntent(Decision decision)
         {
+            if (decision.Card.Id == CardId.NobleTwins && decision.Card.Location != CardLocation.Grave &&
+                HasLiveEquipRemoval() && !HasReflector())
+            {
+                ContinuationResult line = ProjectNobleOffer();
+                if (line != null)
+                {
+                    _plannedNobleSet = line.End.NobleSet;
+                    _nobleMillId = line.End.NobleMill;
+                }
+            }
             _selectedEquipId = 0;
             if (decision.Card.Id == CardId.DoubleEdgedSword || decision.Card.Id == CardId.ReflectionRondo ||
                 decision.Card.Id == CardId.WaterArabesque || decision.Card.Id == CardId.Mayowashidori)
@@ -1849,6 +2499,7 @@ namespace WindBot.Game.AI.Decks
             _acceptedDescription = description;
             if (Type == ExecutorType.Activate)
             {
+                if (id == CardId.HiddenArmory) _armoryNormalLock = true;
                 int effect = EffectIndex(id, description);
                 // Water's activation and ignition have the same description on
                 // this host. Only its already-equipped ignition spends the HOPT.
@@ -1946,7 +2597,17 @@ namespace WindBot.Game.AI.Decks
             }
 
             if (hint == HintMsg.Discard)
+            {
+                if (source == CardId.Ohime)
+                {
+                    SearchChoice pair = SelectOhimePair(new[] { 0 },
+                        cards.OrderBy(DiscardCost).Select(c => c.Id), true);
+                    if (pair != null)
+                        return Pick(cards, cards.OrderByDescending(c => c.Id == pair.Discard),
+                            min, max, cancelable, false);
+                }
                 return Pick(cards, cards.OrderBy(DiscardCost), min, max, cancelable, false);
+            }
 
             if (source == CardId.Diviner && hint == HintMsg.ToGrave)
                 return Pick(cards, cards.OrderByDescending(c =>
@@ -2021,7 +2682,18 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Ohime)
             {
                 if (hint == HintMsg.AddToHand)
-                    return Pick(cards, OhimeSearchOrder(cards), min, max, cancelable, false);
+                {
+                    IEnumerable<ClientCard> order = OhimeSearchOrder(cards);
+                    // The maintained Diviner -> Water -> Sanaki route includes
+                    // equip triggers that this smaller continuation model omits.
+                    if (DivinerOhimeBridge())
+                        return Pick(cards, order, min, max, cancelable, false);
+                    SearchChoice pair = SelectOhimePair(order.Select(c => c.Id),
+                        Bot.Hand.OrderBy(DiscardCost).Select(c => c.Id), false);
+                    if (pair != null && pair.Line.End.Steps.Contains(" -> "))
+                        order = order.OrderByDescending(c => c.Id == pair.Add);
+                    return Pick(cards, order, min, max, cancelable, false);
+                }
                 if (cards.All(c => c.Location == CardLocation.Grave && c.HasType(CardType.Equip)))
                 {
                     IList<ClientCard> selected = Pick(cards, EquipSearchOrder(cards)
@@ -2049,7 +2721,23 @@ namespace WindBot.Game.AI.Decks
                     ordered = ordered.OrderByDescending(c => c.Id == CardId.FireDance);
                 return Pick(cards, ordered, min, max, cancelable, false);
             }
-            if (source == CardId.HiddenArmory || source == CardId.Uzuhime)
+            if (source == CardId.HiddenArmory)
+            {
+                var clock = Stopwatch.StartNew();
+                Continuation start = ObserveContinuation();
+                // The cost has already resolved and these copies are still offered.
+                return Pick(cards, EquipSearchOrder(cards)
+                    .OrderByDescending(c =>
+                    {
+                        Continuation next = start.Copy("Armory adds " + CardName(c.Id));
+                        (c.Location == CardLocation.Grave ? next.Grave : next.Deck).Remove(c.Id);
+                        next.Hand.Add(c.Id);
+                        next.Normal = false;
+                        return FindContinuation(next, clock).Value;
+                    }),
+                    min, max, cancelable, false);
+            }
+            if (source == CardId.Uzuhime)
                 return Pick(cards, EquipSearchOrder(cards), min, max, cancelable, false);
 
             if (source == CardId.HuLi)
@@ -2066,7 +2754,9 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.ToGrave)
                 {
                     bool solo = CanStartNobleAlone();
-                    IList<ClientCard> picked = Pick(cards, NobleTwinsMillOrder(cards), min, max, cancelable, false);
+                    IList<ClientCard> picked = Pick(cards, NobleTwinsMillOrder(cards)
+                        .OrderByDescending(c => _plannedNobleSet != 0 && c.Id == _nobleMillId),
+                        min, max, cancelable, false);
                     if (picked.Count > 0)
                     {
                         _nobleMillId = picked[0].Id;
@@ -2077,7 +2767,8 @@ namespace WindBot.Game.AI.Decks
                     return picked;
                 }
                 if (hint == HintMsg.Set)
-                    return Pick(cards, MikankoSetOrder(cards), min, max, cancelable, false);
+                    return Pick(cards, MikankoSetOrder(cards).OrderByDescending(c => c.Id == _plannedNobleSet),
+                        min, max, cancelable, false);
                 if (hint == HintMsg.SpSummon)
                     return Pick(cards, cards.OrderByDescending(c => c.Id == CardId.Ohime), min, max, cancelable, false);
             }
@@ -2513,17 +3204,22 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectAttackTarget(attacker, safe);
         }
 
+        private bool DivinerOhimeBridge()
+        {
+            return !_allSummonsLocked && !_extraDeckLocked && !_waterIgnitionAttempted &&
+                !HasReflector() && Bot.GetMonsters().Any(x => x.Id == CardId.Diviner && x.IsFaceup()) &&
+                SanakiRecruitAvailable() && Bot.HasInDeck(CardId.Sanaki) &&
+                (Bot.HasInDeck(CardId.WaterArabesque) || Bot.HasInHandOrInSpellZone(CardId.WaterArabesque)) &&
+                (Bot.HasInDeck(CardId.FireDance) || Bot.HasInHandOrInSpellZone(CardId.FireDance)) &&
+                FreeSpellSlots() >= 2;
+        }
+
         private IEnumerable<ClientCard> OhimeSearchOrder(IEnumerable<ClientCard> cards)
         {
             bool hasArabesque = Bot.HasInHandOrInSpellZone(CardId.WaterArabesque);
             bool hasCeremony = Bot.HasInHandOrInSpellZone(CardId.GreatCeremony);
             bool hasNoble = Bot.HasInHandOrInSpellZone(CardId.NobleTwins);
-            bool divinerBridge = !_allSummonsLocked && !_extraDeckLocked && !_waterIgnitionAttempted &&
-                !HasReflector() && Bot.GetMonsters().Any(x => x.Id == CardId.Diviner && x.IsFaceup()) &&
-                SanakiRecruitAvailable() && Bot.HasInDeck(CardId.Sanaki) &&
-                (Bot.HasInDeck(CardId.WaterArabesque) || hasArabesque) &&
-                (Bot.HasInDeck(CardId.FireDance) || Bot.HasInHandOrInSpellZone(CardId.FireDance)) &&
-                FreeSpellSlots() >= 2;
+            bool divinerBridge = DivinerOhimeBridge();
             return cards.OrderByDescending(c =>
                 c.Id == CardId.NobleTwins && divinerBridge && !hasNoble &&
                     !Used(CardId.NobleTwins, 0) && !Used(CardId.NobleTwins, 1) ? 2800 :
@@ -2589,8 +3285,11 @@ namespace WindBot.Game.AI.Decks
 
         private IEnumerable<ClientCard> NobleTwinsMillOrder(IEnumerable<ClientCard> cards)
         {
-            bool solo = CanStartNobleAlone();
+            bool solo = CanStartNobleAlone() && (!HasLiveEquipRemoval() || !Bot.HasInHand(CardId.Ohime));
             return cards.OrderByDescending(c =>
+                HasLiveEquipRemoval() && Bot.HasInHand(CardId.Ohime) &&
+                    Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) && c.Id == CardId.WaterArabesque &&
+                    !Bot.Graveyard.Any(x => x.Id == CardId.WaterArabesque) ? 3100 :
                 solo && c.Id == CardId.HaRe && !Bot.Graveyard.Any(x => x.Id == CardId.HaRe) ? 3000 :
                 solo && c.Id == CardId.Sanaki && (Bot.Graveyard.Any(x => x.Id == CardId.HaRe) ||
                     Bot.HasInHand(CardId.HaRe)) ? 2700 :
@@ -2619,6 +3318,8 @@ namespace WindBot.Game.AI.Decks
         {
             bool summonOhime = Bot.HasInHand(CardId.Ohime) && !Bot.HasInMonstersZone(CardId.Ohime);
             return cards.OrderByDescending(c =>
+                HasLiveEquipRemoval() && summonOhime && !Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) &&
+                    c.Id == CardId.GreatCeremony ? 3100 :
                 NobleOpening() && Bot.GetMonsterCount() == 0 && c.Id == CardId.FireDance &&
                     !Bot.HasInHandOrInSpellZone(CardId.FireDance) ? 3000 :
                 NobleOpening() && Bot.GetMonsterCount() == 0 && c.Id == CardId.WaterArabesque &&
@@ -3046,6 +3747,8 @@ namespace WindBot.Game.AI.Decks
             {
                 ChainInfo chain = Duel.CurrentChainInfo.LastOrDefault();
                 if (card.Id == CardId.Nibiru ||
+                    card.Id == CardId.PhoenixEnforcer && card.Location == CardLocation.MonsterZone &&
+                        chain != null && EffectIndex(card.Id, chain.ActivateDescription) != 1 ||
                     card.Location == CardLocation.MonsterZone && card.Id == 95515789 ||
                     card.Id == CardId.LittleKnight && chain != null &&
                         EffectIndex(card.Id, chain.ActivateDescription) == 1)
@@ -3109,6 +3812,7 @@ namespace WindBot.Game.AI.Decks
             _acceptedId = 0;
             _acceptedDescription = -1;
             _selectedEquipId = 0;
+            _plannedNobleSet = 0;
             _lastCoverageKey = null;
             base.OnChainEnd();
         }
@@ -3120,6 +3824,7 @@ namespace WindBot.Game.AI.Decks
             if (previousLocation != currentLocation)
                 _opponent.ResetInstance(card);
             _lastCoverageKey = null;
+            _evaluatedMain = null;
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
         }
 
@@ -3166,7 +3871,13 @@ namespace WindBot.Game.AI.Decks
             _opponentMaxxCResolved = false;
             _nobleStarter = false;
             _nobleMillId = 0;
+            _plannedNobleSet = 0;
             _normalCommitted = false;
+            _armoryNormalLock = false;
+            _evaluatedMain = null;
+            _mainOhime = null;
+            _mainNoble = null;
+            _mainNobleEvaluated = false;
             _extraDeckLocked = false;
             _mikankoExtraOnly = false;
             _waterIgnitionAttempted = false;
