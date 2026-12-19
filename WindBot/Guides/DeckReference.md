@@ -452,9 +452,51 @@ alternatives per hand.
 Matched prefix
 comparisons reward a real turn-two kill first, then terminal result, net
 pressure, board and resources. A changed parent can earn credit for a
-better child. Updating a hand replaces its votes. Exact choices and at
-most 512 shared choices occupy a bounded table of 4096 entries. Shared
-choices require three distinct hands and exclude observed negative cases.
+better child. Updating a hand replaces its votes. The table holds 4096
+entries including at most 1024 shared choices. Up to 512 shared choices
+match an entire context and require three orders with no observed negative
+cases. The additional choices below use the remaining shared capacity.
+
+After each training round, including the first round completed on resume,
+the trainer refits from all completed training orders in this session.
+It compares each alternate choice with its immediate parent on a verified
+common prefix, averages repeated choices per order and groups by decision,
+phase, default card, monster presence and Linkage/Raye availability.
+Groups need six orders, two opponents and two orders with an improved win
+or turn-two kill. Removing any one training opponent must still leave a
+mean score gain of 0.15 or more, no net decline in wins or kills and a
+positive net change in at least one. A new context can differ from a
+successful example in at most one of monster strength, back row, spell
+threshold or interaction. Skip contexts with a known default kill or
+a loss of a win or kill for that choice. Existing specific rules take
+priority. The executor uses the normal choice if the card is unavailable.
+See each round's `transfer.json` for the supported patterns and contexts.
+The dashboard distinguishes total overrides from matched decisions and
+shows the matched win and OTK differences. Only new rounds use this fit.
+
+To refit offline, pause first and wait until active rooms close. From
+the same worktree root with the original build, deck and game inputs, run
+one of the following commands with a fresh review folder on the same drive.
+
+```powershell
+$tools = 'WindBot/Tools/Executors/SkyStriker2026'
+python "$tools/sky2026_offline.py" --out Artifacts/sky-refit
+python "$tools/sky2026_offline.py" --out Artifacts/sky-review --pairs 50 --workers 6
+```
+
+The first command plays no duels. Both read the session database in
+read-only mode. Use `--session` for a non-default session. The separate
+output contains a frozen `plan.json`, a copy of the reference rules under
+`rounds/00000/` and the experimental rules and C# under `rounds/00001/`.
+No session leader, live build or installed bot changes. The second command
+runs 100 duels against the nine reserved opponents. Pair counts must be
+multiples of ten up to 500. Both arms receive the same orders. Opening five
+and nominal six card multisets exclude the session's orders and duplicates
+within the panel. Use a different `--seed` and repeat `--exclude-plan path/to/plan.json`
+for each earlier panel when running another assessment. Real draws may
+change during play. Retry an interrupted comparison with the identical
+command and unchanged session to reuse complete receipts. See `Review.html`,
+`result.json` and `pairs/`. Evaluation outcomes never supply training votes.
 
 Search is limited to supported turn-two choices around Engage, Zero, Raye,
 Linkage, Vision discards and Fallen removal. The battle planner retains its

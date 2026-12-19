@@ -19,6 +19,8 @@ from types import SimpleNamespace
 import uuid
 import zlib
 
+import sky2026_transfer as transfer
+
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "SKYNET/Tools/Skynet"))
 import native_smoke as host  # Only the isolated process and room harness.
@@ -309,7 +311,7 @@ def update_hand(db, seed, opponent, rows, cycle):
                (seed, opponent, cycle, len(rows), int(solved), int(base["otk"]), priority))
 
 
-def fit(db):
+def fit(db, limit=4096):
     # Aggregate all rounds, with one vote per encounter per possible continuation.
     rules = {}
     shared = db.execute("""
@@ -325,10 +327,48 @@ def fit(db):
     for node, choice, _ in db.execute("""
             SELECT exact,choice,avg(gain) AS benefit FROM evidence GROUP BY exact,choice
             HAVING benefit>0.075 ORDER BY max(kill) DESC, benefit DESC, max(cycle) DESC, exact, choice LIMIT 4096"""):
-        if len(rules) == 4096:
+        if len(rules) == limit:
             break
         rules.setdefault("x" + node, choice)
     return [f"{k}:{v}" for k, v in sorted(rules.items())]
+
+
+def fit_with_transfer(db, cache=None):
+    # Use only completed training arms. Trial pairs never appear in hands.
+    if cache is None:
+        cache = {}
+
+    def samples():
+        for seed, opponent, depth in db.execute("SELECT seed,deck,depth FROM hands ORDER BY seed"):
+            check(opponent in TRAIN and 1 <= depth <= 13, "Invalid training hand")
+            if seed not in cache or cache[seed][0] != depth:
+                rows = games(db, seed)[:depth]
+                check(len(rows) == depth and all(row["version"] == EMPTY for row in rows),
+                      "Incomplete or foreign training data")
+                cache[seed] = depth, transfer.observations(forks(rows), command, score)
+            yield seed, opponent, cache[seed][1]
+
+    choices, report = transfer.learn(samples())
+    original = fit(db)
+    # Preserve existing exact and more specific shared rules. The existing
+    # executor checks availability before applying any of the expanded keys.
+    shared = {line.split(":")[0] for line in original if line.startswith("g")}
+    added = []
+    accepted = []
+    for group in report:
+        active = []
+        for ctx in group["contexts"]:
+            key = "g" + sha(ctx)
+            if key not in shared and len(added) + len(shared) < 1024:
+                added.append(f"{key}:{choices[ctx]}")
+                active.append(ctx)
+        if active:
+            accepted.append(dict(group, contexts=active))
+    # Keep the highest-benefit exact choices when the table fills up.
+    retained = fit(db, 4096 - len(added)) if len(original) + len(added) > 4096 else original
+    rules = sorted(retained + added)
+    return rules, dict(method="paired-v2", orders=len(cache), expanded=len(added),
+                       original=len(original), groups=accepted)
 
 
 def folder(root, cycle):
@@ -430,7 +470,7 @@ def summarize(db, state):
                 training=state["training"], promoted=False)
 
 
-def fit_round(root, db, state):
+def fit_round(root, db, state, cache=None):
     wins = kills = branches = recovered = 0
     for job in state["jobs"]:
         rows = games(db, job["seed"])
@@ -443,9 +483,11 @@ def fit_round(root, db, state):
         if not job["replay"]:
             wins += any(g["result"] == "win" for g, _ in valid.values())
             kills += int(solved)
-    rules = fit(db)
+    rules, transfer_stats = fit_with_transfer(db, cache)
+    publish(folder(root, state["round"]) / "transfer.json", json.dumps(transfer_stats, indent=2).encode())
     state["candidate"] = export(root, state["round"], rules)
     state["training"] = dict(wins=wins, otk=kills, branches=branches, recovered=recovered, rules=len(rules),
+                             patterns=len(transfer_stats["groups"]), expanded=transfer_stats["expanded"],
                              replay=sum(j["replay"] for j in state["jobs"]), level=state["level"])
     state["phase"] = "test"
     state["jobs"] = plan(db, state, True)
@@ -556,6 +598,7 @@ def train(args):
         pending = {}
         last = 0
         failures = {}
+        training_cache = {}
         print(f"WindBot {NAME} | {root} | starting round {state['round']}", flush=True)
 
         def persist(status):
@@ -604,7 +647,7 @@ def train(args):
                             check(host.digest(root / "cache" / name) == manifest["hashes"][k], "Cache changed during a round")
                         with db:
                             if state["phase"] == "train":
-                                fit_round(root, db, state)
+                                fit_round(root, db, state, training_cache)
                             else:
                                 end_round(root, db, state)
                             save(db, state)
@@ -710,15 +753,22 @@ def dashboard(root, db, state):
         levels.append(f'<tr><th>LV{level}</th><td>{names(TRAIN)}</td><td>{names(TEST)}</td>'
                       f'<td>{scoreline}</td><td>{TARGETS[level]}% · {mark}</td></tr>')
     queue = html.escape(", ".join(dict.fromkeys(job["deck"] for job in state["jobs"])))
+
+    def stat_delta(entry):
+        return f'{entry["matchedWinDelta"]:+d} / {entry["matchedOtkDelta"]:+d}'
+
     rows = []
     for entry in history:
         t = entry["training"]
         def stat(key):
             return str(entry["prior"][key]) + " → " + str(entry["trial"][key])
         stage = "LV" + str(t["level"])
-        cells = [source_link(entry["cycle"]), stage, str(t["branches"]), str(t["replay"]),
+        patterns = (f'<a href="rounds/{entry["cycle"]:05d}/transfer.json">{t["patterns"]} / {t["expanded"]}</a>'
+                    if "patterns" in t else "—")
+        cells = [source_link(entry["cycle"]), stage, patterns, str(t["branches"]), str(t["replay"]),
                  str(t["recovered"]), str(entry["hands"]), stat("wins"), stat("otk"),
-                 str(entry["overrides"]), "ขึ้นนำ" if entry["ahead"] else "คงรุ่นเดิม"]
+                 str(entry["overrides"]), str(entry["matchedChanges"]), stat_delta(entry),
+                 "ขึ้นนำ" if entry["ahead"] else "คงรุ่นเดิม"]
         rows.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
     report = f"""<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="12"><title>WindBot · Sky Striker 2026</title>
@@ -738,8 +788,8 @@ th{{background:#e6eff6}}tr:hover{{background:#edfdf6}}</style>
 <th>ผลสอบรอบล่าสุด · ชนะเดิม → ใหม่ / มือ</th><th>เป้าหมาย</th></tr>{''.join(levels)}</table></div>
 <p>ฝึกทีละระดับ หมุนคู่ฝึกต่อจากครั้งก่อน สอบข้ามระดับด้วยมือใหม่ ผลสอบไม่ใช้ฝึก</p></aside>
 <aside><h2>40 รอบล่าสุด · รุ่นนำเดิม → รุ่นทดลอง</h2>
-<div><table><tr><th>ไฟล์</th><th>ระดับ</th><th>ทางที่เทียบได้</th><th>ฝึกซ้ำ</th><th>OTK เพิ่ม</th><th>มือทดสอบ</th>
-<th>ชนะ</th><th>OTK</th><th>มือที่ใช้กฎ</th><th>ผล</th></tr>{''.join(rows)}</table></div>
+<div><table><tr><th>ไฟล์</th><th>ระดับ</th><th>รูปแบบ / เงื่อนไขใหม่</th><th>ทางที่เทียบได้</th><th>ฝึกซ้ำ</th><th>OTK เพิ่ม</th><th>มือทดสอบ</th>
+<th>ชนะ</th><th>OTK</th><th>มือที่ใช้กฎ</th><th>เปลี่ยนที่จุดเดียวกัน</th><th>ชนะ / OTK ที่เปลี่ยนในคู่นี้</th><th>ผล</th></tr>{''.join(rows)}</table></div>
 <p>รุ่น 0 คือโค้ดเริ่มต้นของการฝึก รุ่นนำใช้สำหรับเปรียบเทียบเท่านั้น ไม่มีการติดตั้งหรือเผยแพร่อัตโนมัติ</p>
 <small>ข้อมูลมือฝึกนับครั้งเดียวต่อมือ ผลค้นพบยังไม่ยืนยันว่าจะทำซ้ำได้ในมือใหม่ ความสุ่มของเกมยังมีผล
 · เกมที่ปฏิเสธ {state['errors']} · {html.escape(state.get("diagnostic", ""))}</small></aside></html>"""
