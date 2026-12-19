@@ -21,6 +21,28 @@ def opening(path, hand, remove=()):
                     extra + "!side\n", encoding="ascii")
 
 
+def check_ash_recovery(directory):
+    # The two Toon clients have the same five opening cards in different orders.
+    # Inspect the actual first player in each game, independent of lobby seat.
+    events = ("0 's Funny Dark Rabbit activate effect", "1 's Ash Blossom & Joyous Spring activate effect",
+              "Toon burn interrupted: 45536531", "0 's Toon Bookmark activate effect",
+              "0 's Perfect Toon World from Deck move to Hand", "0 's Perfect Toon World from Hand move to SpellZone",
+              "0 's Animimicat from Hand move to MonsterZone", "0 's Funny Dark Rabbit from Removed move to MonsterZone",
+              "0 's Funny Dark Rabbit activate effect", "1 got damage , LifePoint left = 0")
+    for game in ("duel-01", "duel-02"):
+        logs = [p.read_text(encoding="utf-8", errors="replace") for p in (directory / game).glob("client-*.log")]
+        opening = [log.split("(Go to Draw)", 2)[1] for log in logs if "(Go to Draw)" in log]
+        first = [turn for turn in opening if events[0] in turn]
+        if len(first) != 1:
+            raise RuntimeError(f"{game}: expected one turn-one Rabbit activation")
+        remaining = first[0]
+        for event in events:
+            _, found, remaining = remaining.partition(event)
+            if not found:
+                raise RuntimeError(f"{game}: missing turn-one event {event}")
+        print(f"{game}: verified Bookmark recovery and turn-one lethal through Ash", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, required=True)
@@ -35,7 +57,10 @@ def main():
     opening(out / "pressure.ydk", [45536531, 53183600, 53183600, 72921536, 59438930, 14558127], [29436665])
     opening(out / "control.ydk", [45536531, 72921536, 34298391, 89997728, 14558127, 59438930], [29436665])
     opening(out / "link.ydk", [45536531, 72921536, 21296502, 53094821, 59438930, 34298391], [29436665, 8915275])
-    for name, opponent, games in [("rabbit", "passive", 2), ("replay", "passive", 2),
+    opening(out / "interrupted.ydk", [45536531, 91500017, 72921536, 14558127, 53094821])
+    opening(out / "ash.ydk", [14558127, 45536531, 72921536, 53094821, 91500017])
+    for name, opponent, games in [("interrupted", "ash", 2),
+                                  ("rabbit", "passive", 2), ("replay", "passive", 2),
                                   ("pressure", "passive", 1), ("control", "link", 2),
                                   ("original", "replay", 2)]:
         deck = DECK if name == "original" else out / (name + ".ydk")
@@ -45,6 +70,8 @@ def main():
                         "--policy", "Toon", "--opponent-policy", "Toon", "--games", str(games),
                         "--deck", str(deck), "--opponent-deck", str(out / (opponent + ".ydk")),
                         "--timeout", "35", "--output-dir", str(out / name)], check=True)
+        if name == "interrupted":
+            check_ash_recovery(out / name)
 
 
 if __name__ == "__main__":

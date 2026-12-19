@@ -34,7 +34,13 @@ WindBot/Tools/Executors/Toon/Test-ToonFTK.bat "D:/YourGame/Data/locales/en-US/ca
 python WindBot/Tools/Executors/Toon/toon_native_smoke.py --server "D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --data-root "D:/YourGame/Data" --output-dir Artifacts/toon-validation
 ```
 
-The executor keeps the opening burn plan first. On battle turns it checks
+The executor keeps the opening burn plan first. If Ash stops Funny Dark
+Rabbit, the next idle menu determines whether Rabbit can still place
+Perfect Toon World. With no placement available, the bot can spend a
+search spell such as Toon Bookmark to get World and use the extra Normal
+Summon on Animimicat. Only a confirmed placement counts toward the loop.
+
+On battle turns the bot checks
 whether Ultimate and the remaining attackers can finish, including an
 available Cannon line. It checks LP and the actual summon offers again in
 Main Phase 2. Control can spend Rabbit while retaining Cat, recover Eyes
@@ -44,7 +50,14 @@ These are local decisions. They cannot predict future responses or guarantee
 the projected damage.
 
 The native runner uses isolated no-shuffle, no-deck-check games, alternating
-the requested seats in each pair. The Rabbit and December 19 replay openings
+the requested seats in each pair. The first pair recreates the 09:53
+opening of December 19. Both Toon clients start with Rabbit, Bookmark,
+Animimicat, Ash and Terror in different orders. The runner checks the first
+player's log for Ash stopping Rabbit, Bookmark finding World, Cat entering
+play, Rabbit returning and activating again, and lethal damage before the
+next Draw Phase. The opponent is another Toon client with the same build.
+
+The Rabbit and December 19 replay openings
 face a passive deck of Blue-Eyes White Dragons. The replay case reproduces
 the opening hand only. The pressure and control decks replace Warlock with
 a vanilla monster, and the Link opponent also replaces Box. Those changes
@@ -54,8 +67,9 @@ input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 100/100 observed-state checks. All nine native games completed
-without forced cleanup. Against the passive opponent each of the two
+passed 105/105 observed-state checks. All eleven native games completed
+without forced cleanup. Both interrupted openings recovered through Ash
+and dealt 8000 on turn one. Against the passive opponent each of the two
 openings burned 8000 on turn one going first and on turn two going second.
 The pressure case won after converting a spent Rabbit into Ultimate.
 Control split its two games against Link. One showed I:P into S:P removing

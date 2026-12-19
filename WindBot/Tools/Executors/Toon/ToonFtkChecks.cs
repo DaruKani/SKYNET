@@ -114,6 +114,86 @@ internal static class ToonFtkChecks
             GraveAllowed = true, WorldUp = true, WorldSearches = 2 };
     }
 
+    private static void RabbitRecoveryChecks()
+    {
+        Check("095300: Ash on Rabbit leaves Bookmark activation and extra Cat summon", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_normalUsed", true);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone, 2);
+            var book = f.Card(C.Bookmark, CardLocation.Hand);
+            var cat = f.Card(C.Cat, CardLocation.Hand);
+            f.Card(C.Ash, CardLocation.Hand);
+            var terror = f.Card(C.Terror, CardLocation.Hand);
+            if (!f.Handler("RabbitEffect", rabbit, C.Rabbit * 16 + 2)) return false;
+            f.Chain(rabbit, C.Rabbit * 16 + 2);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Bot.OnChainSolved(1); f.ClearChain(); f.Duel.NegatedChainIndexList.Clear();
+
+            var main = f.Duel.MainPhase;
+            main.CanEndPhase = true;
+            main.SummonableCards.Add(cat);
+            main.SpellSetableCards.Add(book); main.SpellSetableCards.Add(terror);
+            main.ActivableCards.Add(book); main.ActivableDescs.Add(0);
+            book.ActionActivateIndex[0] = 0;
+            if (f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.Activate) return false;
+            f.Chain(book, 0);
+            var world = f.Card(C.World, CardLocation.Deck, 0, false);
+            var offered = new List<ClientCard> { f.Card(C.Eyes, CardLocation.Deck, 0, false), world,
+                f.Card(C.Blue, CardLocation.Deck, 0, false), f.Card(C.Box, CardLocation.Deck, 0, false) };
+            var choice = f.Bot.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false);
+            if (choice == null || choice.Single() != world) return false;
+            f.ClearChain();
+            f.Duel.Fields[0].Hand.Remove(book); f.Duel.Fields[0].Graveyard.Add(book);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            return f.Handler("SummonCat", cat, -1, ExecutorType.Summon) && (bool)f.Call("Ftk");
+        });
+        Check("Free Rabbit placement wins over spending Bookmark, including after a reset", () =>
+        {
+            var f = new Fixture(); f.Set("_interrupted", true);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var book = f.Card(C.Bookmark, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(rabbit);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
+            return !f.Handler("OpeningWorldTutor", book, 0) &&
+                f.Handler("RabbitEffect", rabbit, C.Rabbit * 16 + 2);
+        });
+        Check("Rabbit counts only a confirmed placement, then resets on the next turn", () =>
+        {
+            var f = new Fixture(); f.Route();
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var world = f.Card(C.World, CardLocation.Deck, 0, false);
+            var count = typeof(ToonExecutor).GetField("_rabbitPlacements", Flags);
+            if (!f.Handler("RabbitEffect", rabbit, C.Rabbit * 16 + 2) ||
+                (int)count.GetValue(f.Bot) != 0) return false;
+            f.Chain(rabbit, C.Rabbit * 16 + 2);
+            f.Bot.OnMove(world, 0, (int)CardLocation.Deck, 0, (int)CardLocation.SpellZone);
+            f.ClearChain();
+            if ((int)count.GetValue(f.Bot) != 1) return false;
+            f.Bot.OnNewTurn();
+            return (int)count.GetValue(f.Bot) == 0;
+        });
+        Check("Spent Rabbit cannot strand Cat behind an unoffered tutor", () =>
+        {
+            var f = new Fixture(); f.Set("_normalUsed", true);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Bookmark, CardLocation.Hand);
+            var cat = f.Card(C.Cat, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(cat);
+            f.Duel.MainPhase.CanEndPhase = true;
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Summon;
+        });
+        Check("Spent Rabbit uses Table for World even with another Rabbit in hand", () =>
+        {
+            var f = new Fixture(); f.Set("_normalUsed", true);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Rabbit, CardLocation.Hand);
+            var table = f.Card(C.Table, CardLocation.Hand);
+            return f.Handler("OpeningWorldTutor", table, 0) &&
+                f.Search(C.Table, C.Table, C.Blue, C.Bookmark, C.World) == C.World &&
+                f.Handler("WorldEffect", f.Card(C.World, CardLocation.Hand), 0);
+        });
+    }
+
     private static void ControlChecks()
     {
         Check("20261219 turn 3: recycle both Blues and spent Rabbit, keep live Cat", () =>
@@ -339,6 +419,7 @@ internal static class ToonFtkChecks
 
     private static void Run()
     {
+        RabbitRecoveryChecks();
         ControlChecks();
         Check("20261206 231329: negated Destruction search exits impossible burn route and restores Cat", () =>
         {

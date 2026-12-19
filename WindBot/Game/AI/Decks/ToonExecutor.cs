@@ -113,25 +113,39 @@ namespace WindBot.Game.AI.Decks
                 !_bifrostUsed && HasHand(CardId.Bifrost) && BifrostCostAvailable();
         }
 
+        // Ash can stop the placement without disabling Rabbit or taking away
+        // its extra Normal Summon. Only a fresh idle offer can place World again.
+        private bool RabbitCanOpenWorld()
+        {
+            if (HasMonster(CardId.Rabbit))
+                return MainOffer(CardId.Rabbit, CardLocation.MonsterZone) &&
+                    RabbitPlacementUseful() && (!_ftk || _rabbitPlacements < 2 || Live(CardId.Warlock));
+            return !_normalUsed && HasHand(CardId.Rabbit);
+        }
+
         private bool OpeningWorldTutor()
         {
             if (!OwnMain() || Duel.CurrentChain.Count != 0 || !Usable() ||
-                WorldUp() || HasHand(CardId.World) || HasHand(CardId.Rabbit) ||
-                Live(CardId.Rabbit) || DeckCount(CardId.World) == 0 ||
+                WorldUp() || HasHand(CardId.World) || RabbitCanOpenWorld() ||
+                DeckCount(CardId.World) == 0 ||
                 !DefaultCheckWhetherBotCanSearch() || Card.Location != CardLocation.Hand) return false;
             if (Card.IsCode(CardId.Bookmark))
             {
-                if (_bookmarkUsed || HasHand(CardId.Table) || HasHand(CardId.Terraforming)) return false;
+                if (_bookmarkUsed || MainOffer(CardId.Table, CardLocation.Hand) ||
+                    MainOffer(CardId.Terraforming, CardLocation.Hand)) return false;
                 _bookmarkUsed = true;
             }
-            if (Card.IsCode(CardId.Table) && HasHand(CardId.Terraforming)) return false;
+            if (Card.IsCode(CardId.Table) && MainOffer(CardId.Terraforming, CardLocation.Hand)) return false;
             return Accept(Card.Id);
         }
 
         private bool SummonCat()
         {
             if (!OwnMain() || Duel.CurrentChain.Count != 0 || HasMonster(CardId.Cat) || _catUsed) return false;
-            if (!WorldUp() && WorldStarterInHand() && !HasHand(CardId.Rabbit)) return false;
+            // World tutors and Rabbit have already had priority over this offer.
+            // Do not pass on the extra summon just because a stranded tutor is in hand.
+            if (!WorldUp() && !HasHand(CardId.Rabbit) && !HasMonster(CardId.Rabbit) &&
+                WorldStarterInHand()) return false;
             if (!HasMonster(CardId.Rabbit) && !HasHand(CardId.Rabbit) && !_normalUsed &&
                 WorldUp() && DeckCount(CardId.Rabbit) > 0 &&
                 MainOffer(CardId.World, CardLocation.SpellZone)) return false;
@@ -480,7 +494,6 @@ namespace WindBot.Game.AI.Decks
                 case BP.Kind.Bookmark: _bookmarkUsed = true; break;
                 case BP.Kind.Bifrost: _bifrostUsed = true; _materialPicks.Clear(); break;
                 case BP.Kind.WorldSearch: _worldSearches++; break;
-                case BP.Kind.RabbitPlace: _rabbitPlacements++; break;
                 case BP.Kind.BoxSummon: _boxSummoned = true; break;
                 case BP.Kind.Recover: _ultimateRecoveries++; break;
                 case BP.Kind.Fusion: _ultimateSummons++; break;
@@ -1100,7 +1113,6 @@ namespace WindBot.Game.AI.Decks
             Ftk();
             if (!RabbitPlacementUseful()) return false;
             if (Ftk() && _rabbitPlacements >= 2 && !Live(CardId.Warlock)) return false;
-            _rabbitPlacements++;
             return Accept(CardId.Rabbit);
         }
 
@@ -1113,7 +1125,7 @@ namespace WindBot.Game.AI.Decks
                 bool finish = Live(CardId.Warlock) && !HasHand(CardId.Eyes) &&
                     GraveCount(CardId.Cat) > 0 && !HasMonster(CardId.Cat) && _worldSearches < 3 &&
                     Enemy.LifePoints <= 3500;
-                return (!WorldUp() && !HasHand(CardId.Rabbit) || finish || RecoveryWorldInHand()) ?
+                return (!WorldUp() && !RabbitCanOpenWorld() || finish || RecoveryWorldInHand()) ?
                     Accept(CardId.World) : false;
             }
             // The original field spell has only one idle ignition effect.
@@ -1542,8 +1554,7 @@ namespace WindBot.Game.AI.Decks
         private bool FieldSearch()
         {
             if (!OwnMain() || !Usable() || !DefaultCheckWhetherBotCanSearch() || WorldUp() || HasHand(CardId.World) ||
-                DeckCount(CardId.World) == 0 || HasHand(CardId.Rabbit) || HasMonster(CardId.Rabbit) &&
-                MainOffer(CardId.Rabbit, CardLocation.MonsterZone)) return false;
+                DeckCount(CardId.World) == 0 || RabbitCanOpenWorld()) return false;
             if (Card.IsCode(CardId.Bifrost))
             {
                 if (_bifrostUsed || !BifrostCostAvailable()) return false;
@@ -1916,8 +1927,8 @@ namespace WindBot.Game.AI.Decks
                     !Bot.GetSpells().Any(x => x.IsCode(id)))
                     return 90000;
             }
-            if (!warlock && source == CardId.Table && !WorldUp() && !HasHand(CardId.World) &&
-                !HasHand(CardId.Rabbit) && !HasMonster(CardId.Rabbit) && id == CardId.World)
+            if (!warlock && !WorldUp() && !HasHand(CardId.World) && id == CardId.World &&
+                (source == CardId.Table || source == CardId.Bookmark && HasMonster(CardId.Rabbit)))
                 return 50000;
             if (!warlock && source == CardId.World && !HasHand(CardId.Rabbit) &&
                 !HasMonster(CardId.Rabbit) && !_normalUsed && id == CardId.Rabbit) return 50000;
@@ -2477,6 +2488,12 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
+            // Count completed placements, not attempted activations. A negated
+            // Rabbit must not consume the post-reset placement in the burn line.
+            if (previousControler == 0 && currentControler == 0 &&
+                previousLocation == (int)CardLocation.Deck && currentLocation == (int)CardLocation.SpellZone &&
+                card.IsCode(CardId.World, OriginalWorld) && PromptSource() == CardId.Rabbit)
+                _rabbitPlacements++;
             // A genuinely new Destruction summon from Extra can search again
             // if the engine offers it; a temporary return from banishment cannot.
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone &&
