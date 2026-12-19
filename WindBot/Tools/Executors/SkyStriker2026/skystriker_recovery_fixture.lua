@@ -19,7 +19,9 @@ function s.initial_effect(c)
             local tc=g:GetFirst()
             if not tc then tc=Duel.CreateToken(p,code) end
             if loc==LOCATION_MZONE or loc==LOCATION_SZONE then
-                Duel.MoveToField(tc,p,p,loc,loc==LOCATION_MZONE and POS_FACEUP_ATTACK or POS_FACEDOWN,true,1<<seq)
+                local pos=(loc==LOCATION_MZONE or code==21011044) and POS_FACEUP_ATTACK or POS_FACEDOWN
+                if code==97518132 then pos=POS_FACEUP_DEFENSE end
+                Duel.MoveToField(tc,p,p,loc,pos,true,1<<seq)
                 if loc==LOCATION_MZONE then tc:CompleteProcedure() end
             elseif loc==LOCATION_GRAVE then Duel.SendtoGrave(tc,REASON_RULE)
             else Duel.SendtoHand(tc,p,REASON_RULE) end
@@ -53,6 +55,24 @@ function s.initial_effect(c)
                 card(code,tp,LOCATION_GRAVE,0)
             end
             Duel.SetLP(1-tp,600)
+        elseif case_id==13 then
+            card(94977269,1-tp,LOCATION_MZONE,2)
+            card(30271097,tp,LOCATION_HAND,0)
+        elseif case_id==11 or case_id==12 then
+            -- Public turn-three board inspired by Daru vs Shaddoll-v14.
+            -- Substitute Fallen for Enemy Controller and retain the real Lua.
+            card(94977269,1-tp,LOCATION_MZONE,2)
+            card(97518132,1-tp,LOCATION_MZONE,3)
+            card(21011044,1-tp,LOCATION_SZONE,2)
+            for _,code in ipairs({26077389,9726841,34433770,30271097}) do
+                card(code,tp,LOCATION_HAND,0)
+            end
+            if case_id==11 then card(63166095,tp,LOCATION_GRAVE,0) end
+            for _,code in ipairs({63166095,9726841,75147529,90673289,76072561,
+                37351134,70368879,70368879,71599346,20508881,20508881,32807848}) do
+                card(code,tp,LOCATION_GRAVE,0)
+            end
+            Duel.SetLP(1-tp,9200)
         elseif case_id==7 or case_id==9 then
             card(89631139,tp,LOCATION_MZONE,0)
             card(89631139,1-tp,LOCATION_MZONE,0)

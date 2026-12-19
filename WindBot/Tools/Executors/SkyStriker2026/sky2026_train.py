@@ -27,13 +27,13 @@ BOT = ROOT / "WindBot/bin/Debug/WindBot.exe"
 SOURCE = ROOT / "WindBot/Game/AI/Decks/SkyStriker2026Executor.cs"
 NAME = "SkyStriker2026"
 TRAINING_DECK = ROOT / "WindBot/Decks/AI_SkyStriker2026.ydk"
-DEFAULT_OUTPUT = ROOT / "Artifacts/Sky2026-AltArt"
+DEFAULT_OUTPUT = ROOT / "Artifacts/Sky2026-Fallen"
 TARGETS = {1: 100, 2: 100, 3: 75, 4: 50, 5: 50}
 LEVELS = tuple(TARGETS)
 # These opponents never supply training votes, including in pre-ladder sessions.
 HOLDOUT = {"Frog", "Horus", "Dragunity", "HeroBeat1103", "Orcust", "Odion",
            "Swordsoul", "Labrynth", "ChaosRitual"}
-VERSION = "wind26-lv1-5-v2"
+VERSION = "wind26-lv1-5-fallen-v3"
 EMPTY = hashlib.sha256(b"").hexdigest()
 
 
@@ -714,7 +714,7 @@ margin:30px auto;max-width:1160px;padding:0 16px}}header{{background:#112b43;col
 section,aside{{background:#fff;border-radius:12px;padding:15px}}b{{display:block;color:#006958;font-size:26px}}a{{color:#006858}}small{{color:#547087}}
 div{{overflow:auto}}table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #dbe4ed;white-space:nowrap}}
 th{{background:#e6eff6}}tr:hover{{background:#edfdf6}}</style>
-<header>WindBot · SkyStriker2026 · Alt Art 40/15<h1>{label} · รอบ {state['round']} · ฝึก LV{state['level']} · {phase}</h1>เวลาฝึกที่เหลือ {duration}　|　อัปเดต {time.strftime('%Y-%m-%d %H:%M:%S')}</header>
+<header>WindBot · SkyStriker2026 · Fallen 40/15<h1>{label} · รอบ {state['round']} · ฝึก LV{state['level']} · {phase}</h1>เวลาฝึกที่เหลือ {duration}　|　อัปเดต {time.strftime('%Y-%m-%d %H:%M:%S')}</header>
 <article><section>ดูเอลจบแล้ว รวมทดสอบ<b>{state['total']:,}</b></section>
 <section>มือฝึกที่สรุปแล้ว<b>{totals[0]:,}</b></section><section>ปิดเทิร์น 2 ได้<b>{totals[1]:,} / {totals[0]:,}</b></section>
 <section>มือที่พบ OTK เพิ่ม<b>+{totals[1]-totals[2]:,}</b></section><section>รุ่นนำสำหรับตรวจ<b>{source_link(state['leader'])}</b></section></article>

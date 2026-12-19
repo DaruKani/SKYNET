@@ -17,7 +17,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for key in ('bot-exe', 'data-root', 'server', 'output-dir'):
         p.add_argument('--' + key, type=Path, required=True)
-    p.add_argument('--power-only', action='store_true')
+    subset = p.add_mutually_exclusive_group()
+    subset.add_argument('--power-only', action='store_true')
+    subset.add_argument('--fallen-only', action='store_true')
     a = p.parse_args()
     root = a.output_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -32,8 +34,9 @@ def main():
                'sourceScriptSha256': smoke.digest(a.data_root / 'script.zip'), 'cases': []}
     for number, name in enumerate(('duster-snow', 'ultimate-lumina', 'ultimate-michael',
                                  'multi-attacker-lethal', 'lemn-free-battle', 'ultimate-mill-hold',
-                                 'power-lethal', 'power-draw', 'power-hold', 'power-disable'), 1):
-        if a.power_only and number < 7:
+                                 'power-lethal', 'power-draw', 'power-hold', 'power-disable',
+                                 'fallen-winda', 'fallen-short', 'fallen-protected'), 1):
+        if (a.power_only and not 7 <= number <= 10) or (a.fallen_only and number < 11):
             continue
         case = root / name
         inputs = case / 'inputs'
@@ -62,7 +65,7 @@ def main():
         if number == 5:
             decks.write_deck(target, [fixture_id] + [89631139] * 39, [63288573])
             decks.write_deck(other, [89631139] * 40, [41462083])
-        if number >= 7:
+        if 7 <= number <= 9:
             decks.write_deck(target, [fixture_id] + [89631139] * 30 +
                              [26077389, 37351134, 9726841, 98338153, 71599346, 63166095, 34433770, 26077389, 37351134],
                              [63288574, 76072561] if number == 8 else [])
@@ -72,6 +75,14 @@ def main():
                              [26077389, 37351134, 9726841, 98338153, 71599346, 63166095, 34433770, 26077389, 37351134, 9726841],
                              [63288574, 76072561, 8491309])
             decks.write_deck(other, [89631139] * 38 + [95503687, 77558536], [])
+        if number >= 11:
+            # The setup takes cards from deck after the two opening draws.
+            main = [fixture_id] + [89631139] * 20 + [26077389, 9726841, 34433770, 30271097,
+                63166095, 63166095, 9726841, 37351134, 70368879, 70368879, 71599346, 20508881,
+                20508881, 32807848, 30271097, 26077389, 37351134, 26077389, 98338153]
+            decks.write_deck(target, main, [75147529, 90673289, 76072561, 76072561,
+                63288574, 8491309, 87746184, 78397661])
+            decks.write_deck(other, [89631139] * 38 + [97518132, 21011044], [94977269])
         original = smoke.launch
         def launch(command, cwd, log):
             if 'Name=SkynetQA' in command:
@@ -109,6 +120,29 @@ def main():
                 checks.update({'Lemnisgate retained': "(0 's Sky Striker Special Maneuver - Lemnisgate! activate effect" not in log,
                                'known 3000 attacker battles blocker': "(0 's Blue-Eyes White Dragon attack  1 's Thousand Dragon)" in log,
                                'actual damage reduces LP to zero': '(1 got damage , LifePoint left = 0)' in log})
+            elif number in (12, 13):
+                checks.update({'public Winda present': "El Shaddoll Winda from Extra move to MonsterZone" in log,
+                               'Fallen offered': "30271097@Hand" in log,
+                               'no invented lethal opening': "Fallen opening target=" not in log})
+                if number == 13:
+                    checks['held destruction against protected Winda'] = "The Fallen & The Virtuous activate effect" not in log
+                else:
+                    checks['two pairs cannot return two cards'] = 'Lemnisgate: recycle pairs=3' not in log
+            elif number == 11:
+                ariel = "(1 's Naelshaddoll Ariel from MonsterZone move to Grave)"
+                bounce = "(0 's Sky Striker Special Maneuver - Lemnisgate! activate effect"
+                attacks = [line.split("] ")[-1] for line in log.splitlines() if "direct attack!!" in line]
+                sequence = ["Sky Striker Ace - Raye", "Sky Striker Ace - Hayate",
+                            "Sky Striker Ace - Kagari", "Sky Striker Ace = Zero"]
+                checks.update({'four direct attacks': attacks == [f"({c} direct attack!!)" for c in sequence],
+                               'Fallen destroyed Ariel before Lemnisgate': ariel in log and bounce in log
+                               and log.index(ariel) < log.index(bounce) and "The Fallen & The Virtuous activate effect" in log,
+                               'target predicted': 'Fallen opening target=Naelshaddoll Ariel pairs=3' in log,
+                               'Winda selected for return': "(MonsterZone 's El Shaddoll Winda become target)" in log.split(bounce)[-1],
+                               'Schism selected for return': "(SpellZone 's Shaddoll Schism become target)" in log.split(bounce)[-1],
+                               'monster and trap returned': "from MonsterZone move to Extra" in log.split(bounce)[-1]
+                               and "from SpellZone move to Hand" in log.split(bounce)[-1],
+                               'battle lethal': '(1 got damage , LifePoint left = 0)' in log and log.count('(Go to Draw)') == 3})
             elif number >= 7:
                 effect = "(0 's Power of the Duelist activate effect"
                 if number == 7:

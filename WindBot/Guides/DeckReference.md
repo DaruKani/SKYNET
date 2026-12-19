@@ -392,11 +392,12 @@ time between exits and resumes. The process must be running for duels to
 advance. Windows sleep, a native timeout or draining active rooms can affect
 effective play time. There is no background service or automatic restart.
 The `prepare` action creates a paused session and local shortcuts under
-`Artifacts/Sky2026-AltArt/` without starting a duel. Open `Dashboard.html`
+`Artifacts/Sky2026-Fallen/` without starting a duel. Open `Dashboard.html`
 in that directory for the queue and results. Session fingerprints include
 the deck file, engine, data, build, roster levels and reserved opponents.
-Editing the registered list requires a new output folder. The prior
-`Artifacts/Sky2026/` history remains separate. Run `Start-or-Resume-7-Days.cmd`
+Editing the registered list requires a new output folder. The earlier
+`Artifacts/Sky2026/` and `Artifacts/Sky2026-AltArt/` histories stay separate.
+The Fallen trainer starts at round zero with no imported votes or decisions. Run `Start-or-Resume-7-Days.cmd`
 in the new folder to resume, or use the commands above.
 
 For a shorter session double-click `Run-2-Hours.cmd` in the same folder or
@@ -472,7 +473,7 @@ Round zero is the starting WindBot build. No checkpoint is automatically
 installed, copied into source control or published.
 
 `export` copies the leader source and corresponding `AI_SkyStriker2026.ydk`
-to `Artifacts/Sky2026-AltArt/review/` for manual review. Each round also keeps its own source under `rounds/`.
+to `Artifacts/Sky2026-Fallen/review/` for manual review. Each round also keeps its own source under `rounds/`.
 With a local 4962 room on port 7911, `Train-SkyStriker2026.cmd play`
 explicitly tests the leader using WindBot and the local rule table. The
 test client elects to play second. Normal Solo keeps the existing turn
@@ -513,6 +514,37 @@ opening deal and a confirmed first-turn LP loss without requiring a second
 draw phase. That encounter supplies no turn-two decisions. A separate
 four-hand training run with 20 paired evaluation orders finished 50 duels
 and credited no new rules. Those results do not establish a learned gain.
+
+#### Fallen and Lemnisgate checks
+
+The WindBot executor evaluates removal into battle during its own Main
+Phase 1, including turn three. It skips an active El Shaddoll Winda as
+a destruction target. An offered Fallen can remove a low-scoring blocker
+when that leads to sufficient projected damage. The projection checks a
+face-up field of up to three opposing cards, an available attacker or
+offered Raye summon, payable Lemnisgate pairs for the remaining targets,
+and the resulting spell count and Attributes. The actual battle plan is
+recomputed after effects resolve. Grave triggers, protection not covered
+by the model and new responses may still change the outcome. The offline
+trainer continues to sample its supported turn-two choices only.
+
+After a Debug build, run just the three Fallen cases from the workspace
+root using Python 3.11+ and a fresh result directory.
+
+```powershell
+python WindBot/Tools/Executors/SkyStriker2026/skystriker_recovery_native.py --fallen-only --bot-exe WindBot/bin/Debug/WindBot.exe --data-root D:/Games/MDPro4/Data --server D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll --output-dir Artifacts/sky-fallen-check
+```
+
+On 2026-12-19 a controlled turn-three setup based on Daru vs Shaddoll-v14
+used Fallen in the Enemy Controller slot. The setup supplies the visible
+board and resources, with real card scripts handling offers and resolution.
+The earlier bot targeted protected Winda and needed Zero's split to win.
+The revised one destroyed Ariel, returned Winda and Schism using three
+pairs, then dealt lethal against 9,200 LP with Raye, Hayate, Kagari and
+Zero. Hayate sent a Spell in this fixture, so Kagari reached 3,400 instead
+of the replay's 3,300. Additional checks covered only two payable pairs
+and a lone protected Winda. These fixtures use synthetic decks and do
+not count as training, win-rate estimates or a full replay reproduction.
 
 ## Mikanko executor
 
