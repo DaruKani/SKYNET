@@ -1365,7 +1365,11 @@ namespace WindBot.Game.AI.Decks
                 return base.OnSelectCard(cards, min, max, hint, cancelable);
             CurrentPlan();
 
-            if (_queuedTargetOwner != 0 && Duel.SolvingChainIndex == 0 && cards.All(c=>c.Controller==1) &&
+            // Apkallone can legally target either field. Route a mixed
+            // offer through the same pending-link ranking as an enemy-only one.
+            if (_queuedTargetOwner != 0 && Duel.SolvingChainIndex == 0 &&
+                (cards.All(c => c.Controller == 1) ||
+                 (_queuedTargetOwner == CardId.ElShaddollApkallone && hint == HintMsg.Disable)) &&
                 (hint == HintMsg.Target || hint == HintMsg.Disable || hint == HintMsg.Destroy || hint == HintMsg.ReturnToHand))
             {
                 int queued = _queuedTargetOwner;
@@ -1892,12 +1896,88 @@ namespace WindBot.Game.AI.Decks
                   (ControlEngineValue(c)<140 || EnemyThreatens(c))));
         }
 
+        // Only public, unresolved links can still be interrupted. A target
+        // is the activating object, never another copy with the same ID.
+        private bool PendingEnemyLink(int index)
+        {
+            ChainInfo link = Duel.CurrentChainInfo[index];
+            return link.ActivatePlayer == 1 && link.RelatedCard != null &&
+                (Duel.SolvingChainIndex == 0 || index + 1 < Duel.SolvingChainIndex) &&
+                !Duel.NegatedChainIndexList.Contains(index + 1) &&
+                !object.ReferenceEquals(link, _coveredOpponentLink);
+        }
+
+        private bool CanNegatePendingMonster(ClientCard card)
+        {
+            if (card.Location != CardLocation.MonsterZone) return false;
+            for (int i = Duel.CurrentChainInfo.Count - 1; i >= 0; --i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivateLocation == CardLocation.MonsterZone &&
+                    object.ReferenceEquals(link.RelatedCard, card) && PendingEnemyLink(i))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool PendingSummon(ChainInfo link)
+        {
+            if (link.ActivateLocation == CardLocation.SpellZone)
+                return link.IsActivateCode(CardId.AmazonessDramaticRescue, CardId.RakshasaFormation,
+                    CardId.ReturnOfTheDragonLords, CardId.MagicianNavigation, CardId.ShaddollFusion,
+                    CardId.ElShaddollFusion, CardId.ReshShaddollIncarnation);
+            if (link.ActivateLocation != CardLocation.Hand) return false;
+            // Restrict the prediction to a single hand Quick Effect clause.
+            // A separate on-summon search or a mention of summoning is insufficient.
+            string text = EffectText(link.RelatedCard);
+            const string quick = "(quick effect)";
+            int pos = text.IndexOf(quick, StringComparison.Ordinal);
+            if (pos < 0 || pos != text.LastIndexOf(quick, StringComparison.Ordinal)) return false;
+            int start = text.LastIndexOf('.', pos) + 1;
+            int end = text.IndexOf('.', pos);
+            return text.Substring(start, pos - start).Contains("this card is in your hand") &&
+                text.Substring(pos, (end < 0 ? text.Length : end) - pos).Contains("special summon this card");
+        }
+
+        private bool HasPendingEnemySummon()
+        {
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
+                if (PendingEnemyLink(i) && PendingSummon(Duel.CurrentChainInfo[i]))
+                    return true;
+            return false;
+        }
+
+        private bool LockBeforePendingSummon()
+        {
+            return Duel.Player == 1 && _opponentSpecialSummonsThisTurn == 0 &&
+                HasPendingEnemySummon() && ShouldEstablishWindaBeforeFirstSummon();
+        }
+
+        private bool SchismReady()
+        {
+            return IsLiveSchism() && !EffectUsed(CardId.ShaddollSchism) &&
+                !Duel.CurrentChainInfo.Any(l => l.ActivatePlayer == 0 && l.IsActivateCode(CardId.ShaddollSchism));
+        }
+
+        private bool NeedElFusionLock()
+        {
+            // A face-up Schism can be spent. Do not keep waiting for it
+            // after the Flip interruption has also been used. The candidate
+            // still has to preserve protected bodies and be legal.
+            return Duel.Player == 1 && !FunctionalWinda() && !SchismReady() &&
+                EffectUsed(CardId.ReeshaddollWendikuruhu) && HasPendingEnemySummon() &&
+                !HasCriticalBlocker() && !WindaBlocksFurtherSummon();
+        }
+
         private int SchismPlanScore(int id)
         {
             if (!Bot.HasInExtra(id)) return -10000;
             NamedCard fusion = NamedCard.Get(id);
             if (fusion == null) return -10000;
             bool liveWinda = FunctionalWinda();
+            // Establish the limit before the pending summon, even with a
+            // Normal Summoned body already present. Preserve the Flip pair.
+            if (id == CardId.ElShaddollWinda && LockBeforePendingSummon()) return 9600;
             int removal = Enemy.GetMonsters().Where(e => CanCreditSchismRemoval(e) && (e.Attribute & fusion.Attribute) != 0)
                 .Select(e => Math.Max(0, SchismRemovalScore(e))).DefaultIfEmpty(0).Max();
             if (id == CardId.ReeshaddollWendikuruhu && !LiveMonster(id) && Bot.GetMonsters().Any(IsUsefulFacedownFlip)) return 2800 + Math.Min(1000,removal);
@@ -1931,7 +2011,12 @@ namespace WindBot.Game.AI.Decks
             if(Duel.Player==1 && ShouldStopSpecialSummoning(CardLocation.Extra) &&
                 !DefaultOnBecomeTarget() && !HasCriticalBlocker() && Enemy.GetMonsterCount()==0)
             { TraceDecision("HOLD","Schism: no immediate threat under draw tax"); return false; }
-            if (Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer == 0 && !DefaultOnBecomeTarget())
+            // The server has already put the flipped Trap on our chain
+            // when it asks whether to apply its Fusion effect. This is the
+            // same link, not a second activation in response to ourselves.
+            bool confirming = AI.SelectingEffectYn && Card.IsFaceup() &&
+                object.ReferenceEquals(Duel.GetCurrentChainCard(), Card);
+            if (Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer == 0 && !confirming && !DefaultOnBecomeTarget())
                 return false;
             if (Card.IsFacedown() && Duel.Player != 1) return false;
             bool threatened = DefaultOnBecomeTarget();
@@ -1943,7 +2028,9 @@ namespace WindBot.Game.AI.Decks
             if (EffectUsed(CardId.ShaddollSchism)) return false;
             FusionPlan plan = PlanFusion(CardId.ShaddollSchism);
             if (plan == null || plan.Score < 25) return false;
-            TraceDecision("SCHISM", "planned " + plan.Target + " value=" + plan.Score);
+            TraceDecision("SCHISM", "planned " + plan.Target + " value=" + plan.Score +
+                " prompt=" + (AI.SelectingEffectYn ? "effect" : "chain") +
+                " pendingSummon=" + LockBeforePendingSummon());
             // Flip activation alone need not consume the once-per-turn Fusion effect.
             return Card.IsFacedown() || MarkUsed(CardId.ShaddollSchism);
         }
@@ -1951,18 +2038,12 @@ namespace WindBot.Game.AI.Decks
         private bool HasStackedEnemySummons()
         {
             // Count separate summon events, never the number of bodies in one
-            // effect. Only count known field activations, excluding GY effects
+            // effect. Count known summon clauses, excluding GY effects
             // such as Dramatic Rescue's recovery and our own El Fusion link.
             int summons = 0;
             for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
             {
-                ChainInfo link = Duel.CurrentChainInfo[i];
-                if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.SpellZone ||
-                    Duel.NegatedChainIndexList.Contains(i + 1))
-                    continue;
-                if (link.IsActivateCode(CardId.AmazonessDramaticRescue, CardId.RakshasaFormation,
-                    CardId.ReturnOfTheDragonLords, CardId.MagicianNavigation, CardId.ShaddollFusion,
-                    CardId.ElShaddollFusion, CardId.ReshShaddollIncarnation) && ++summons == 2)
+                if (PendingEnemyLink(i) && PendingSummon(Duel.CurrentChainInfo[i]) && ++summons == 2)
                     return true;
             }
             return false;
@@ -2045,6 +2126,7 @@ namespace WindBot.Game.AI.Decks
             if (plan.Target == CardId.ElShaddollApkallone && Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c=>ApkalloneNegateScore(c)>=900)) return true;
             if (plan.Target == CardId.ElShaddollWinda)
             {
+                if (NeedElFusionLock()) return true;
                 if (plan.Materials.Any(c=>c.IsCode(CardId.ElShaddollWinda) && (c.IsDisabled() || EnemyThreatens(c)))) return true;
                 if (Duel.Player == 1 && !FunctionalWinda() && !HasControlPiecesToPreserve() &&
                     (_opponentSpecialSummonsThisTurn <= 1 || (!FunctionalBoard() && Enemy.GetMonsters().Any(c=>c.IsFaceup() && !c.IsDisabled() && EffectText(c).Contains("special summon"))))) return true;
@@ -2189,7 +2271,7 @@ namespace WindBot.Game.AI.Decks
                 bool answerPersistentThreat = Bot.HasInExtra(CardId.ElShaddollApkallone) &&
                     BestPersistentOpponentThreatScore() >= 750 &&
                     (!schismPriority || HasUrgentPersistentSpellTrapEngine());
-                bool schismAvailable = Bot.HasInSpellZone(CardId.ShaddollSchism);
+                bool schismAvailable = SchismReady();
                 bool mainEnd = CurrentTiming != -1 && (CurrentTiming & 0x200) != 0;
                 bool fallbackWindaWindow = !schismAvailable && Enemy.GetMonsterCount() > 0 &&
                     (_opponentSpecialSummonsThisTurn > 0 || mainEnd);
@@ -3729,7 +3811,11 @@ namespace WindBot.Game.AI.Decks
             if (negate) score = ApkalloneNegateScore;
             else if (schism) score = SchismRemovalScore;
             else score = c => CanApplyEffect(c, CardType.Monster, owner, use, true) ? RemovalScore(c) : -10000;
+            // A successful negate here stops a pending field link. An
+            // already resolved search has no such payoff, even if the card
+            // also has a Quick Effect it used in hand.
             List<ClientCard> ranked = cards.OrderByDescending(c=>CriticalBlocker(c) && score(c)>=0)
+                .ThenByDescending(c => negate && CanNegatePendingMonster(c) && score(c) >= 0)
                 .ThenByDescending(score).ToList();
             if (cancelable && ranked.All(c=>score(c)<0)) return new List<ClientCard>();
             IList<ClientCard> chosen=FillSelection(ranked,cards,min,max);
@@ -3848,6 +3934,8 @@ namespace WindBot.Game.AI.Decks
                 if (card.IsCode(CardId.ElShaddollWinda) && !CanReachLevControlExtension())
                     return Duel.Player == 0 && Bot.HasInHandOrInSpellZone(CardId.ElShaddollFusion) ? 20 : 235;
             }
+            if (ownerId == CardId.ElShaddollFusion && card.IsCode(CardId.ElShaddollWinda) &&
+                NeedElFusionLock()) return 400;
             if (ownerId == CardId.ElShaddollFusion && HasLevControlExtension() &&
                 Bot.HasInMonstersZone(CardId.ElShaddollConstruct) &&
                 card.IsCode(CardId.ReeshaddollWendikuruhu) && !LiveMonster(CardId.ReeshaddollWendikuruhu))
@@ -4581,8 +4669,17 @@ namespace WindBot.Game.AI.Decks
             if (EnemyNegateCanAnswer(card,null,CardType.Monster,true) && FlipEngineLive()) score += 1050;
             if (HasDamageReflection(card)) score += 1600;
             if (HasBattleImmunity(card)) score += 450;
-            if (card.IsMonster() && _resolvedFieldEffects.Contains(card) &&
-                (GetOpponentCapabilities(card) & (OpponentCapability.QuickInteraction | OpponentCapability.Floodgate | OpponentCapability.Protection)) == 0) score -= 500;
+            // Do not inflate the value of summoning Apkallone mid-chain.
+            // Its on-summon trigger cannot join that chain. Only an offered
+            // target on the current activation can still stop its lower link.
+            if (CanNegatePendingMonster(card)) return score;
+            if (card.IsMonster() && _resolvedFieldEffects.Contains(card))
+            {
+                OpponentCapability relevant = OpponentCapability.Floodgate | OpponentCapability.Protection;
+                if (!EffectText(card).Contains("this card is in your hand (quick effect)"))
+                    relevant |= OpponentCapability.QuickInteraction;
+                if ((GetOpponentCapabilities(card) & relevant) == 0) score -= 500;
+            }
             if (card.IsMonster() && EffectText(card).Contains("banish this card from your gy") &&
                 !EffectText(card).Contains("(quick effect)")) score -= 350;
             // Continuous effects and battle triggers remain relevant even after an ignition search.
@@ -4886,14 +4983,14 @@ namespace WindBot.Game.AI.Decks
         {
             return FunctionalWinda() || (LiveMonster(CardId.ElShaddollShekhinaga) && Bot.Hand.Any(IsShaddollCard)) ||
                 (LiveMonster(CardId.ReeshaddollWendikuruhu) && Bot.GetMonsters().Any(c=>c.IsFacedown() && c.HasType(CardType.Flip))) ||
-                (IsLiveSchism() && HasSchismFusionResources());
+                (SchismReady() && HasSchismFusionResources());
         }
 
         private int ControlBoardScore()
         {
             int score = 0;
             if (FunctionalWinda()) score += 110;
-            if (IsLiveSchism() && HasSchismFusionResources()) score += 65;
+            if (SchismReady() && HasSchismFusionResources()) score += 65;
             if (Bot.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
                 c.IsCode(CardId.ElShaddollShekhinaga)) && Bot.Hand.Any(IsShaddollCard)) score += 55;
             if (Bot.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&

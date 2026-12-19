@@ -623,6 +623,23 @@ the Extra Deck after the fallback Winda. The opponent has only the
 specified K9 effects and vanilla filler. The Georgius/Luin and Baronne
 position is a synthetic offer test in the focused harness.
 
+The `dance` case opens Veiler, Shaddoll Fusion, Wendi, Knight and Cartesia.
+Two copies of Void follow so the first is searched and Beast draws the
+second. The opponent Normal Summons Amazoness Spellcaster and chains
+Alluring Dance from hand to Veiler. Schism's optional Fusion prompt
+confirms the activation already in progress. Make Winda before Alluring
+Dance resolves. The opponent must find Fighter but cannot summon it
+while the lock holds. Both Winda and Wendikuruhu must survive turn two.
+This fixture scripts only those opening interactions.
+
+For a later chain the focused checks verify Apkallone targets the
+unresolved monster effect, including an offer containing both players'
+cards or two copies of one monster. They also exercise El Fusion as a
+fallback after Schism and the Flip have been spent. Summon prediction
+covers recognized Spell/Trap activations and a single hand Quick Effect
+clause that explicitly summons the card itself in the English database.
+The tests do not estimate a win rate or cover all card scripts.
+
 The `k9-knight` case opens Armageddon Knight, Dracotail Faimena,
 Mulcharmy Purulia, Shaddoll Dragon and Shaddoll Hedgehog. Ripper answers
 Infernoid Evil. After Mesh revives Hedgehog face-up, Lev tributes
