@@ -2334,6 +2334,86 @@ internal static class Shaddoll2025Checks
             f.Chain(dragon, true, 1);
             Is(f.Select(HintMsg.Destroy, other, board), board.Id, "Ignored Destiny Board");
         });
+        Run("Apkallone targets the returned Spellcaster after Rakshasa revives Alluring Dance", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 4;
+            f.Duel.Player = 1;
+            var first = Card(AmazonessSpellcaster, CardLocation.MonsterZone);
+            first.Controller = 1;
+            f.Chain(first, true, 0);
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            var chief = f.Add(50486289, CardLocation.MonsterZone, 1);
+            var fighter = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            foreach (var monster in new[] { fighter, chief })
+            {
+                f.Chain(monster, true, 1);
+                f.Executor.OnChainSolved(1);
+                f.EndChain();
+            }
+            var spellcaster = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            var dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            dancer.IsSpecialSummoned = true;
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            foreach (int id in new[] { Wendikuruhu, Squamata, Ariel })
+            {
+                var trigger = f.Add(id, CardLocation.Grave);
+                f.Duel.CurrentChain.Add(trigger);
+                f.Duel.CurrentChainInfo.Add(new ChainInfo(trigger, 0, Desc(id, 1)));
+            }
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Declined the available Fusion engine");
+            f.Duel.CurrentChain.Add(apk);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(apk, 0, Desc(Apkallone, 0)));
+            Is(f.Select(HintMsg.Disable, chief, fighter, spellcaster, dancer, apk,
+                f.Add(Lev, CardLocation.SpellZone), f.Add(Schism, CardLocation.SpellZone)),
+                AmazonessSpellcaster, "Lost the unused Fusion to a hand effect or past search");
+        });
+        Run("Apkallone respects the shared Fusion limit until next turn", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var caster = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            f.Chain(caster, true, 1);
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            var second = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            var dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(!f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Tried to negate effects with no remaining field use");
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Fusion was still marked spent next turn");
+            Is(f.Select(HintMsg.Disable, dancer, second), AmazonessSpellcaster, "Did not refresh the Fusion effect");
+        });
+        Run("A spent Fusion leaves Fighter battle protection as the useful field effect", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var caster = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            var fighter = f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            foreach (var monster in new[] { caster, fighter })
+            {
+                f.Chain(monster, true, 1);
+                f.Executor.OnChainSolved(1);
+                f.EndChain();
+            }
+            var dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Missed the remaining battle protection");
+            Is(f.Select(HintMsg.Disable, dancer, caster, fighter), AmazonessFighter, "Fighter only spent the trap set");
+        });
+        Run("Apkallone can still stop a pending Alluring Dance search", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var caster = f.Add(AmazonessSpellcaster, CardLocation.MonsterZone, 1);
+            var dancer = f.Add(AlluringDance, CardLocation.MonsterZone, 1);
+            f.Chain(dancer, false, 2);
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Missed the lower link");
+            Is(f.Select(HintMsg.Disable, caster, dancer), AlluringDance, "Ignored a pending search");
+        });
         Run("Apkallone stops the live set after the search has resolved", () =>
         {
             Fixture f = new Fixture();
