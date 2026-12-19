@@ -194,6 +194,125 @@ class TrainingTests(unittest.TestCase):
             state = dict(level=level, hands=24, seed=1200, round=level)
             self.assertEqual([j["deck"] for j in m.plan(self.db, state) if j["replay"]], [name])
 
+    def paired_hands(self, n=6):
+        for seed in range(n):
+            a = game(seed)
+            a["steps"][0]["ctx"] = "engage.main.wall.bare.none.other.low.quiet.1"
+            b = fork(a)
+            for i, row in enumerate((a, b)):
+                m.put_game(self.db, seed, i, row)
+            m.update_hand(self.db, seed, ["Burn", "Rank V"][seed % 2], [a, b], 1)
+
+    def test_shared_choice_reaches_unseen_context_and_respects_hand(self):
+        self.paired_hands()
+        rules, report = m.fit_with_transfer(self.db)
+        self.assertEqual((report["orders"], report["expanded"]), (6, 4))
+        self.assertEqual(len(report["groups"]), 1)
+        ctx = "engage.main.body.bare.none.other.low.quiet.1"
+        self.assertIn("g" + m.sha(ctx) + ":2", rules)
+        for wrong in [ctx.replace("other", "raye"), ctx.replace("none", "link"),
+                      ctx.replace("body", "clear"), ctx.replace("main", "battle"),
+                      ctx.replace("bare", "back"),
+                      ctx.replace("engage", "zero"), ctx[:-1] + "3"]:
+            self.assertNotIn("g" + m.sha(wrong) + ":2", rules)
+
+    def test_training_only_and_no_partial_replays(self):
+        self.paired_hands(5)
+        cache = {}
+        expected = m.fit_with_transfer(self.db, cache)
+        self.assertEqual(expected[1]["expanded"], 0)
+        m.put_game(self.db, 1, 2, game(111))
+        m.put_game(self.db, 900, 0, game(900))
+        self.assertEqual(m.fit_with_transfer(self.db), expected)
+        self.db.execute("UPDATE hands SET deck='Frog' WHERE seed=1")
+        with self.assertRaises(ValueError):
+            m.fit_with_transfer(self.db, cache)
+
+    def test_generalization_vetoes_and_support(self):
+        key = "engage.main.body.back.none.other.low.quiet.1"
+        positive = (key, 2, 1, 0, 2)
+        votes = [(i, "Burn", (set(), [positive])) for i in range(6)]
+        self.assertFalse(m.transfer.learn(votes)[0])
+        votes[-1] = (5, "Rank V", ({key}, [positive]))
+        adverse = key.replace("low", "three")
+        votes.append((6, "Burn", (set(), [(adverse, 2, -1, 0, -2)])))
+        picks, report = m.transfer.learn(votes)
+        self.assertNotIn(key, picks)
+        self.assertNotIn(adverse, picks)
+        self.assertEqual(report[0]["orders"], 7)
+        repeated = [(i, str(i), (set(), [positive] * 20)) for i in range(2)]
+        self.assertFalse(m.transfer.learn(repeated)[0])
+
+    def test_gains_cannot_depend_on_one_opponent(self):
+        hands = {i: ("Burn", 1, 0, 2.0) for i in range(5)}
+        hands[5] = ("Rank V", 0, 0, 0.0)
+        self.assertFalse(m.transfer.stable_across_decks(hands))
+        hands[5] = ("Rank V", 0, 1, 3.0)
+        self.assertTrue(m.transfer.stable_across_decks(hands))
+
+    def test_automatic_round_refit_and_frozen_comparison(self):
+        self.paired_hands()
+        with tempfile.TemporaryDirectory() as temp:
+            state = dict(round=1, seed=1000, hands=6, tests=20, level=1,
+                         jobs=[dict(seed=i, deck=["Burn", "Rank V"][i % 2], replay=False)
+                               for i in range(6)])
+            m.fit_round(Path(temp), self.db, state)
+            p = m.folder(Path(temp), 1)
+            self.assertEqual(state["phase"], "test")
+            self.assertEqual(state["training"]["patterns"], 1)
+            self.assertEqual(state["candidate"], m.host.digest(p / "rules.txt"))
+            self.assertTrue((p / "transfer.json").exists())
+            self.assertEqual({j["deck"] for j in state["jobs"]}, set(m.TEST))
+
+    def test_transfer_refresh_after_resume(self):
+        self.paired_hands()
+        cache = {}
+        m.fit_with_transfer(self.db, cache)
+        a = m.games(self.db, 0)[0]
+        c = fork(a)
+        c["steps"][0]["pick"] = 3
+        c["mode"] = m.command(c["steps"])
+        m.put_game(self.db, 0, 2, c)
+        m.update_hand(self.db, 0, "Burn", m.games(self.db, 0), 2)
+        self.assertEqual(m.fit_with_transfer(self.db, cache), m.fit_with_transfer(self.db))
+        self.assertEqual(cache[0][0], 3)
+
+    def test_offline_freeze_preserves_history_and_uses_only_committed_hands(self):
+        import sky2026_offline as offline
+        self.paired_hands()
+        with tempfile.TemporaryDirectory() as temp:
+            session = Path(temp) / "session"
+            out = Path(temp) / "review"
+            m.export(session, 0, [])
+            m.save(self.db, dict(manifest={}, leader=0, leaderHash=m.EMPTY, jobs=[], round=2,
+                                 total=12, status="paused"))
+            self.db.commit()
+            path = session / "history.db"
+            saved = sqlite3.connect(path)
+            self.db.backup(saved)
+            saved.close()
+            digest = m.host.digest(path)
+            main = m.deck(m.NAME)[0]
+            with self.assertRaises(ValueError):
+                offline.freeze(session, out, {"other": 1}, main, 10, 700, [])
+            plan = offline.freeze(session, out, {}, main, 10, 700, [])
+            self.assertEqual(plan["training"]["orders"], 6)
+            self.assertEqual(m.host.digest(path), digest)
+            self.assertEqual(plan["candidate"], m.host.digest(m.folder(out, 1) / "rules.txt"))
+            self.assertFalse((out / "history.db").exists())
+
+    def test_offline_split_is_fresh_balanced_and_reserved(self):
+        import sky2026_offline as offline
+        main = m.deck(m.NAME)[0]
+        jobs = offline.fresh_orders(main, [100, 102], 20, 100)
+        self.assertEqual({j["deck"] for j in jobs}, set(m.TEST))
+        self.assertEqual([sum(m.LEVEL[j["deck"]] == level for j in jobs) for level in m.LEVELS], [4] * 5)
+        seen = {h for n in (100, 102) for h in offline.opening(main, n)}
+        for job in jobs:
+            hand = offline.opening(main, job["seed"])
+            self.assertTrue(seen.isdisjoint(hand))
+            seen.update(hand)
+
     def test_targets_are_per_level_and_round_up(self):
         for level, required in enumerate((4, 4, 3, 2, 2), 1):
             self.assertTrue(m.grade(level, required, 4)["passed"])
