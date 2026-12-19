@@ -140,6 +140,7 @@ namespace WindBot.Game.AI
 		
         public virtual void OnConfirmCard(ClientCard card,int id) { }
         public virtual void OnShuffleHand(int player) { }
+        public virtual void OnShuffleSetCard(ClientCard card) { }
         public virtual void OnDraw(int player)
         {
             // Some AI need do something on draw

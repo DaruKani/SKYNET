@@ -159,6 +159,7 @@ namespace WindBot.Game
 
         public void OnConfirmCard(ClientCard card,int id) { Executor.OnConfirmCard(card,id); }
         public void OnShuffleHand(int player) { Executor.OnShuffleHand(player); }
+        public void OnShuffleSetCard(ClientCard card) { Executor.OnShuffleSetCard(card); }
         public void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
             Executor.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);

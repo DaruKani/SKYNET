@@ -580,6 +580,7 @@ namespace WindBot.Game
                 if (card == null) continue;
                 list[i] = card;
                 card.SetId(0);
+                _ai.OnShuffleSetCard(card);
             }
             for (int i = 0; i < count; ++i)
             {

@@ -296,7 +296,7 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V9 uses a **25-second decision budget**. One
+On `SkyStriker-Rebuild`, V10 uses a **25-second decision budget**. One
 Main Phase 1 traversal checks OTK preparations and ranks fallback plans.
 It checks short lines in breadth order through four actions, then expands
 ranked batches of 64, keeping deferred nodes for later. The first witness
@@ -312,7 +312,7 @@ cache reuses only completed results with equivalent search horizons. Both
 tables grow with distinct states until the search ends. The audit tracks
 `preparations`, `expanded`, `duplicates` and `combatHits`.
 
-For battle-eligible idle commands V9 scores immediate moves and checks
+For battle-eligible idle commands the planner scores immediate moves and checks
 modeled adverse outcomes before expanding deeper OTK preparations. It
 shares identical failure states within the decision and looks ahead up to
 three actions with a guided width of six per failure. An immediate lethal
@@ -321,7 +321,7 @@ first action. Zero branches means no modeled interruption of that action.
 It does not establish that the rest of a line is safe. Each saved response
 must fit the current public state and the next native offer.
 
-After a quiet spell set or normal summon, V9 can replay a nonlethal suffix
+After a quiet spell set or normal summon, the planner can replay a nonlethal suffix
 when the predicted state and public board match. It rechecks the steps,
 the objective and the improvement over stopping. A chain invalidates this
 shortcut. A matching adverse outcome can supply a separate recovery line.
@@ -334,6 +334,31 @@ the exposed back row. It can also retain Droplet against K9-17 Ripper
 (27420823) with material while developing Roze or a graveyard response.
 Both decisions use public information. The chain handler requires a real
 activation offer and binds costs and monsters to current choices.
+
+V10 uses public confirmations to distinguish a known set from an
+unidentified spell/trap. A card moving away or being shuffled among sets
+invalidates the slot association. A hand shuffle keeps confirmed counts
+without retaining positions. The planner checks these public resources
+again before following a saved action.
+
+- A confirmed 5059914 can summon before returning a newly committed
+  monster. The model charges the normal summon, returns the pilot to hand
+  and waits for observation of the new opposing body. It does not assume
+  the opposing deck contains an eligible summon.
+- Dominus Purge (97045738) can interrupt a draw or search. The model
+  accounts for the negate, not all subsequent destruction or restrictions.
+  K9-17 Izuna (92248362) can extend after a hand or graveyard pilot effect.
+  The new board needs a fresh observation.
+- When a set spell/trap is unknown or its effect is unsupported, the
+  immediate-action check also evaluates losing the committed resources
+  without the payoff. One such scenario per move covers the uncertainty
+  even with multiple sets. It affects ranking but cannot consume an enemy
+  card or supply a replayable response. It does not enumerate simultaneous
+  interruptions, predict the identity of a set or prove a win through it.
+
+The audit records confirmed set IDs with their slots, public hand IDs,
+the number of uncertain sets and the interruption checks on the selected
+move. Unknown sets remain anonymous.
 
 Main and battle command handlers share one monotonic clock per prompt,
 including retries. Search stops cooperatively at 24.5 seconds, leaving 0.5
@@ -361,7 +386,7 @@ Python 3.11+, Git, Visual Studio MSBuild and .NET Framework 4.8. The build helpe
 uses the versioned standard database for a missing runtime database. Set
 `SKYSTRIKER_TEST_DELAY` for the regression that deliberately waits 4.1 seconds
 inside a prompt. Set `SKYSTRIKER_TEST_DEADLINE` to test the production clock.
-The default fixture shortens the search window to 1.5 seconds. Use a fresh
+Without that switch the room and stress fixtures use 1.2 and 1.5 seconds respectively. Use a fresh
 output directory for each recovery run.
 
 ```powershell
@@ -369,15 +394,31 @@ $env:SKYSTRIKER_TEST_DELAY = '1'
 $env:SKYSTRIKER_TEST_DEADLINE = '1'
 python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
 Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v9-recovery -RebuildSearchOnly
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v10-recovery -RebuildSearchOnly
 ```
+
+On 2026-12-19, SS-RL-065 corrected the reconstructed V8 duel. V8 logged
+a public confirmation of 5059914 at 09:40:01 and its activation from slot 3
+at 09:42:52. Slot 1 stayed unknown. Izuna and Purge were confirmed in hand
+at 09:40:44 and 09:41:34. The corrected offline fixture keeps those facts
+and assumes one Ripper material. Both V10 configurations built. With both
+test switches enabled, Release passed 225 assertions. The room decision
+used 24,501 ms and selected The Fallen & The Virtuous against TX, retaining
+Droplet. The search timed out without proving the absence of an OTK.
+The separate stress test returned in 24,502 ms. Both focused recovery
+checks passed, including a contested Branded line in 710 ms. A separate
+short run with the added synthetic shuffle packet passed 225 assertions
+and verified the controller conversion, slot swap and cleared identities.
+No V10 live duel was run.
 
 On 2026-12-19, the V8 room duel against Daru ended in a loss. V8 set
 Droplet before summoning Roze. Those two decisions took 24,512 and
-24,501 ms. TX destroyed the set card. The SS-RL-064 offline fixture uses
-the recorded six-card hand, three public monsters and two unknown sets.
+24,501 ms. TX destroyed the set card. The original V9 fixture used
+the recorded six-card hand and three public monsters but incorrectly
+treated both sets as unknown.
 It supplies the public monster type for TX, absent from the bundled
-database, and assumes Ripper has one material for the live negate test. It exercises a hypothetical live Droplet chain with
+database, and assumes Ripper has one material for the live negate test.
+It exercises a hypothetical live Droplet chain with
 The Fallen & The Virtuous as cost, a short recovery after a back-row
 wipe, and a separate quiet continuation with a changed-board control.
 Both V9 configurations built and Release passed 211 assertions with both
@@ -387,7 +428,7 @@ in 707 ms. SS-RL-064 uses 1.2 seconds for the reconstructed room opening.
 A separate offline run of that fixture with the full search window and
 installed MDPro4 scripts returned at 24,514 ms. It selected Normal Roze
 with Droplet still in hand. No modeled response covered the actual bounce
-from an unknown set card. The separate simulated chain checks response
+from the previously confirmed set card. The separate simulated chain checks response
 binding, not the opponent's decision to activate TX. No V9 live duel was run.
 
 On 2026-12-19, V8 built in Debug and Release. SS-RL-063 checked two
