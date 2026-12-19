@@ -1,0 +1,630 @@
+"""Train the registered WindBot SkyStriker2026 executor in isolated native rooms."""
+import argparse
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from contextlib import closing, contextmanager
+import hashlib
+import html
+import json
+import os
+from pathlib import Path
+import random
+import re
+import shutil
+import signal
+import sqlite3
+import sys
+import tempfile
+import time
+from types import SimpleNamespace
+import uuid
+import zlib
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "SKYNET/Tools/Skynet"))
+import native_smoke as host  # Only the isolated process and room harness.
+
+BOT = ROOT / "WindBot/bin/Debug/WindBot.exe"
+SOURCE = ROOT / "WindBot/Game/AI/Decks/SkyStriker2026Executor.cs"
+NAME = "SkyStriker2026"
+EASY = {"MokeyMokey": "MokeyMokey", "OldSchool": "OldSchool", "Burn": "Burn"}
+TRAIN = {**EASY, "Rank V": "Rank5", "Level VIII": "Level8", "TimeThief": "Timethief",
+         "PureWinds": "PureWinds", "Monarch506": "Monarch506"}
+TEST = {"Frog": "Frog", "Horus": "Horus", "Dragunity": "Dragunity", "HeroBeat1103": "HeroBeat1103"}
+VERSION = "wind26-v1"
+EMPTY = hashlib.sha256(b"").hexdigest()
+
+
+def check(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def publish(path, data, mutable=False):
+    """Only publish fully written bytes. Checkpoints are immutable on resume."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not mutable and path.exists():
+        check(path.read_bytes() == data, f"Conflicting checkpoint {path}")
+        return
+    temp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
+    try:
+        with temp.open("xb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if mutable:
+            os.replace(temp, path)
+        else:
+            path.hardlink_to(temp)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def deck(name):
+    path = ROOT / f"WindBot/Decks/AI_{name}.ydk"
+    text = path.read_text(encoding="utf-8-sig").split("#main")[1].split("!side")[0]
+    main, extra = [p.split() for p in text.split("#extra")]
+    check(40 <= len(main) <= 60 and len(extra) <= 15 and
+          all(re.fullmatch(r"[1-9]\d{0,8}", k) for k in main + extra), f"Bad deck {path}")
+    return main, extra
+
+
+def inputs(game):
+    files = dict(bot=BOT, source=SOURCE, server=game / "MDPro4_Data/Plugins/x86_64/ygoserver.dll",
+                 script=game / "Data/script.zip", db=game / "Data/locales/en-US/cards.cdb")
+    decks = {k: deck(v) for k, v in {NAME: NAME, **TRAIN, **TEST}.items()}
+    ids = {k: sha(",".join(sorted(m)) + "|" + ",".join(sorted(e))) for k, (m, e) in decks.items()}
+    check(len(set(ids.values())) == len(ids), "Training and evaluation decks overlap")
+    return files, decks, dict(format=VERSION, hashes={k: host.digest(p) for k, p in files.items()},
+                              decks=ids, orders={k: sha(str(d)) for k, d in decks.items()}, coreSeed=None)
+
+
+def snapshot(raw):
+    values = [int(v) for v in raw.split(",")]
+    check(len(values) == 9 and all(0 <= v <= (10000000 if i < 2 else 4096)
+                                   for i, v in enumerate(values)), "Invalid public state")
+    return values
+
+
+def parse(log, receipt, mode, version):
+    check(receipt["status"] == "passed" and receipt["exitCodes"] == [0, 0] and
+          receipt["serverExitCode"] == 0 and not receipt["forcedCleanup"] and
+          receipt["result"] in ("win", "loss", "draw"), receipt.get("error", "No authoritative outcome"))
+    check(re.findall(r"SKY26_BEGIN ([^\r\n]+)", log) == [version + " " + mode], "Wrong executor or rules")
+    check(not re.search(r"MSG_RETRY|Invalid card selection|Fail to select|Tick Error|Run Error", log, re.I),
+          "Invalid duel response")
+    turns = log.split("(Go to Draw)")[1:]
+    check(len(turns) >= 2 and "(0 draw 1 card)" in turns[1], "Expected WindBot to play second")
+    steps = []
+    for raw in re.findall(r"SKY26_STEP ([^\r\n]+)", log):
+        node, ctx, pick, choices, start = raw.split()
+        choices = list(map(int, choices.split(",")))
+        check(re.fullmatch("[0-9a-f]{64}", node) and re.fullmatch(r"[a-zA-Z0-9.]{1,140}", ctx)
+              and 2 <= len(choices) <= 12 and len(set(choices)) == len(choices)
+              and all(0 < c < 1000000000 for c in choices) and int(pick) in choices
+              and int(ctx.split(".")[-1]) == choices[0] and len(steps) < 64, "Bad branch")
+        steps.append(dict(node=node, ctx=ctx, pick=int(pick), offers=choices, state=snapshot(start)))
+    result = receipt["result"]
+    end = re.findall(r"SKY26_END ([0-9,]+)", log)
+    check(len(end) == int(len(turns) > 2), "Missing turn boundary")
+    otk = len(turns) == 2 and result == "win" and "(1 got damage , LifePoint left = 0)" in turns[1]
+    state = snapshot(end[0]) if end else None
+    return dict(mode=mode, version=version, match=receipt["matchId"], steps=steps, result=result,
+                turn=len(turns), otk=otk, end=state)
+
+
+def score(row):
+    if row["otk"]:
+        return 5.0 - .002 * len(row["steps"])
+    result = {"win": 1, "loss": -1, "draw": 0}[row["result"]]
+    if not row["end"]:
+        return result
+    own, enemy, hand, mons, back, blockers, traps, _, _ = row["end"]
+    return (result + .6 * max(-1, (8000 - enemy) / 8000) + .1 * min(own / 8000, 1)
+            + .018 * min(10, hand + mons + back) - .045 * blockers - .015 * traps)
+
+
+def command(steps):
+    return "wind26" + "".join(f"-{s['node'][:24]}.{s['pick']}" for s in steps if s["pick"] != s["offers"][0])
+
+
+def forks(games):
+    """Only compare a child that replayed its entire parent's prefix."""
+    valid = {}
+    for g in games:
+        steps = g["steps"]
+        if command(steps) != g["mode"]:
+            continue
+        index = max((i for i, s in enumerate(steps) if s["pick"] != s["offers"][0]), default=-1)
+        if index >= 0:
+            parent = valid.get(command(steps[:index]))
+            if not parent:
+                continue
+            ref = parent[0]["steps"]
+            if (len(ref) <= index or ref[:index] != steps[:index] or
+                    ref[index] != dict(steps[index], pick=steps[index]["offers"][0])):
+                continue
+        valid[g["mode"]] = (g, index)
+    return valid
+
+
+def next_mode(games):
+    if not games:
+        return "wind26"
+    options = []
+    seen = {g["mode"] for g in games}
+    for row, last in forks(games).values():
+        if row["otk"]:
+            return None
+        for i, s in enumerate(row["steps"]):
+            if i <= last:
+                continue
+            for j, pick in enumerate(s["offers"][1:]):
+                mode = command(row["steps"][:i] + [dict(s, pick=pick)])
+                if mode not in seen:
+                    # Alternate building deeper continuations and trying sibling routes.
+                    rank = (bool(last >= 0) == (len(games) % 2 == 0), s["state"][-1] > 0,
+                            pick in (9726840, 26077387, 8491308, 76072561), score(row), -i, -j)
+                    options.append((rank, mode))
+    return max(options)[1] if options else None
+
+
+def play(files, decks, root, seed, opponent, mode, model, version):
+    with tempfile.TemporaryDirectory(dir=root, prefix="room-") as room:
+        room = Path(room)
+        source = room / "inputs"
+        source.mkdir()
+        for k, name in (("db", "cards.cdb"), ("script", "script.zip")):
+            os.link(root / "cache" / name, source / name)
+        paths = []
+        for n, key in enumerate((NAME, opponent)):
+            cards, extra = decks[key]
+            order = cards.copy()
+            random.Random(seed + n).shuffle(order)
+            path = source / f"{n}.ydk"
+            path.write_text("\n".join(["#main", *order, "#extra", *extra, "!side", ""]), encoding="ascii")
+            paths.append(path)
+        cfg = SimpleNamespace(server=files["server"], timeout=105, bot_exe=BOT, opponent_exe=BOT,
+                              private_cached_inputs=True, policy=NAME, opponent_policy=opponent, policy_seed=seed - 2,
+                              policy_group=VERSION, agent=None, opponent_agent=None, train=False,
+                              model=None, shadow=False, explain=False, sky_lab=mode, sky_model=model)
+        receipt = host.run_duel(cfg, room, 2, *paths)
+        log = room / "duel-02/client-1.log"
+        return parse(log.read_text(encoding="utf8", errors="replace") if log.exists() else "",
+                     receipt, mode, version)
+
+
+def database(db):
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS games(seed INTEGER, arm INTEGER, match TEXT UNIQUE, data BLOB NOT NULL,
+            PRIMARY KEY(seed, arm));
+        CREATE TABLE IF NOT EXISTS hands(seed INTEGER PRIMARY KEY, deck TEXT, last INTEGER, depth INTEGER,
+            solved INTEGER, firstkill INTEGER, priority REAL);
+        CREATE INDEX IF NOT EXISTS review ON hands(priority DESC,last,seed);
+        CREATE TABLE IF NOT EXISTS evidence(seed INTEGER, exact TEXT, broad TEXT, choice INTEGER, gain REAL,
+            kill INTEGER, cycle INTEGER, PRIMARY KEY(seed,exact,choice));
+        CREATE INDEX IF NOT EXISTS broad_votes ON evidence(broad,choice);
+        CREATE TABLE IF NOT EXISTS history(cycle INTEGER PRIMARY KEY, result TEXT NOT NULL);
+    """)
+
+
+def games(db, seed):
+    return [json.loads(zlib.decompress(b)) for b, in db.execute(
+        "SELECT data FROM games WHERE seed=? ORDER BY arm", (seed,))]
+
+
+def put_game(db, seed, arm, row):
+    db.execute("INSERT INTO games VALUES(?,?,?,?)", (seed, arm, row["match"],
+               zlib.compress(json.dumps(row, separators=(",", ":")).encode())))
+
+
+def update_hand(db, seed, opponent, rows, cycle):
+    # Revisits extend this hand. Replace its votes instead of counting it twice.
+    check(opponent in TRAIN and rows and all(g["version"] == EMPTY for g in rows), "Invalid training episode")
+    valid = forks(rows)
+    db.execute("DELETE FROM evidence WHERE seed=?", (seed,))
+    solved = any(g["otk"] for g, _ in valid.values())
+    base = rows[0]
+    if base["otk"]:
+        for s in base["steps"]:
+            db.execute("INSERT OR IGNORE INTO evidence VALUES(?,?,?,?,?,?,?)",
+                       (seed, s["node"], sha(s["ctx"]), s["pick"], 0., 1, cycle))
+    for mode, (row, i) in valid.items():
+        if i < 0:
+            continue
+        parent = valid[command(row["steps"][:i])][0]
+        best = max((g for k, (g, _) in valid.items() if k == mode or k.startswith(mode + "-")), key=score)
+        s = row["steps"][i]
+        db.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?,?)", (seed, s["node"], sha(s["ctx"]),
+                   s["pick"], score(best) - score(parent), int(best["otk"]), cycle))
+    priority = 0
+    if not solved and len(rows) < 13 and next_mode(rows):
+        priority = 1 + 3 * (base["result"] == "loss") + int(bool(base["end"] and base["end"][-1])) - len(rows) / 16
+    db.execute("INSERT OR REPLACE INTO hands VALUES(?,?,?,?,?,?,?)",
+               (seed, opponent, cycle, len(rows), int(solved), int(base["otk"]), priority))
+
+
+def fit(db):
+    # Aggregate all rounds, with one vote per encounter per possible continuation.
+    rules = {}
+    shared = db.execute("""
+        WITH per_hand AS (
+            SELECT seed,broad,choice,avg(gain) AS reward FROM evidence GROUP BY seed,broad,choice
+        )
+        SELECT broad,choice,avg(reward) AS avg_gain FROM per_hand
+        WHERE broad NOT IN (SELECT broad FROM evidence WHERE kill=1 AND gain=0)
+        GROUP BY broad,choice HAVING count(*)>=3 AND min(reward)>=0 AND avg_gain>=0.15
+            AND sum(reward>0.075)>=2 ORDER BY avg_gain DESC,broad,choice LIMIT 512""")
+    for key, choice, _ in shared:
+        rules.setdefault("g" + key, choice)
+    for node, choice, _ in db.execute("""
+            SELECT exact,choice,avg(gain) AS benefit FROM evidence GROUP BY exact,choice
+            HAVING benefit>0.075 ORDER BY max(kill) DESC, benefit DESC, max(cycle) DESC, exact, choice LIMIT 4096"""):
+        if len(rules) == 4096:
+            break
+        rules.setdefault("x" + node, choice)
+    return [f"{k}:{v}" for k, v in sorted(rules.items())]
+
+
+def folder(root, cycle):
+    return root / "rounds" / f"{cycle:05d}"
+
+
+def export(root, cycle, rules):
+    check(len(rules) <= 4096 and all(re.fullmatch(r"[xg][0-9a-f]{64}:[1-9]\d{0,8}", r) for r in rules),
+          "Invalid training output")
+    text = SOURCE.read_text(encoding="utf8")
+    start, end = "            // SKY2026_RULES_BEGIN\n", "            // SKY2026_RULES_END"
+    check(text.count(start) == text.count(end) == 1, "Missing source anchors")
+    body = "".join('            "' + rule + '",\n' for rule in rules)
+    code = text.split(start)[0] + start + body + end + text.split(end)[1]
+    path = folder(root, cycle)
+    publish(path / SOURCE.name, code.replace("\n", "\r\n").encode())
+    publish(path / "rules.txt", "\n".join(rules).encode("ascii"))
+    return sha("\n".join(rules))
+
+
+def plan(db, state, evaluate=False):
+    n = state["round"]
+    level = state["level"]
+    count = state["tests"] if evaluate else state["hands"]
+    pool = list(TEST if evaluate else TRAIN)
+    if not evaluate and level == 1:
+        pool = list(EASY) * 2 + pool[len(EASY):]
+    if not evaluate and level == 3:
+        pool += pool[len(EASY):]
+    start = state["seed"] + n * 1000 + (1000000000 if evaluate else 0)
+    jobs = [dict(seed=start + 2 * i, deck=pool[((n - 1) * count + i) % len(pool)],
+                 limit=2 if evaluate else 2 + level, replay=False) for i in range(count)]
+    if not evaluate:
+        for seed, key, depth in db.execute("""SELECT seed,deck,depth FROM hands WHERE priority>0
+                ORDER BY priority DESC,last,seed LIMIT ?""", (max(1, count // 4),)):
+            jobs.append(dict(seed=seed, deck=key, limit=min(13, depth + 2), replay=True))
+    return jobs
+
+
+def opponent_level(current, rate):
+    if rate >= .55:
+        return min(3, current + 1)
+    if rate < .30:
+        return max(1, current - 1)
+    return current
+
+
+def matched_change(pair):
+    # Count a decision only when the same public history reached the same offer.
+    for left, right in zip(pair[0]["steps"], pair[1]["steps"]):
+        if left != right:
+            return left["pick"] != right["pick"] and left == dict(right, pick=left["pick"])
+    return False
+
+
+def summarize(db, state):
+    choices = [dict(wins=0, otk=0, draws=0) for _ in range(2)]
+    changed = overrides = wins_delta = kills_delta = 0
+    for job in state["jobs"]:
+        pair = games(db, job["seed"])
+        check(job["deck"] in TEST and len(pair) == 2 and
+              [g["version"] for g in pair] == [state["leaderHash"], state["candidate"]], "Invalid comparison")
+        for stats, row in zip(choices, pair):
+            stats["wins"] += int(row["result"] == "win")
+            stats["draws"] += int(row["result"] == "draw")
+            stats["otk"] += int(row["otk"])
+        overrides += any(s["pick"] != s["offers"][0] for s in pair[1]["steps"])
+        if matched_change(pair):
+            changed += 1
+            wins_delta += int(pair[1]["result"] == "win") - int(pair[0]["result"] == "win")
+            kills_delta += int(pair[1]["otk"]) - int(pair[0]["otk"])
+    prior, new = choices
+    improves = (new["wins"] >= prior["wins"] and new["otk"] >= prior["otk"] and
+                (new["wins"] > prior["wins"] or new["otk"] > prior["otk"]) and
+                wins_delta >= 0 and kills_delta >= 0 and wins_delta + kills_delta > 0 and
+                state["candidate"] != state["leaderHash"])
+    return dict(cycle=state["round"], candidate=state["candidate"], previous=state["leader"],
+                prior=prior, trial=new, hands=state["tests"], overrides=overrides, ahead=improves,
+                matchedChanges=changed, matchedWinDelta=wins_delta, matchedOtkDelta=kills_delta,
+                training=state["training"], promoted=False)
+
+
+def fit_round(root, db, state):
+    wins = kills = branches = recovered = 0
+    for job in state["jobs"]:
+        rows = games(db, job["seed"])
+        valid = forks(rows)
+        check(rows and rows[0]["mode"] == "wind26", "No valid reference")
+        update_hand(db, job["seed"], job["deck"], rows, state["round"])
+        solved = any(g["otk"] for g, _ in valid.values())
+        recovered += int(solved and not rows[0]["otk"])
+        branches += len(valid) - 1
+        if not job["replay"]:
+            wins += any(g["result"] == "win" for g, _ in valid.values())
+            kills += int(solved)
+    rules = fit(db)
+    state["candidate"] = export(root, state["round"], rules)
+    state["training"] = dict(wins=wins, otk=kills, branches=branches, recovered=recovered, rules=len(rules),
+                             replay=sum(j["replay"] for j in state["jobs"]), level=state["level"])
+    state["phase"] = "test"
+    state["jobs"] = plan(db, state, True)
+
+
+def end_round(root, db, state):
+    row = summarize(db, state)
+    publish(folder(root, state["round"]) / "result.json", json.dumps(row, indent=2).encode())
+    db.execute("INSERT INTO history VALUES(?,?)", (state["round"], json.dumps(row)))
+    if row["ahead"]:
+        state["leader"] = state["round"]
+        state["leaderHash"] = state["candidate"]
+    train = state["training"]
+    state["level"] = opponent_level(state["level"], (train["wins"] + train["otk"]) / (2 * state["hands"]))
+    state["round"] += 1
+    state["phase"] = "train"
+    state["jobs"] = plan(db, state)
+
+
+def read_state(db):
+    row = db.execute("SELECT body FROM state WHERE id=1").fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def save(db, state):
+    db.execute("INSERT OR REPLACE INTO state VALUES(1,?)", (json.dumps(state, allow_nan=False),))
+
+
+@contextmanager
+def exclusive(root):
+    import msvcrt
+    with (root / "lock").open("a+b") as f:
+        f.seek(0)
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise SystemExit("Another SkyStriker2026 trainer owns this session.")
+        try:
+            yield
+        finally:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def task(root, state, job, rows):
+    if len(rows) >= job["limit"]:
+        return None
+    if state["phase"] == "train":
+        check(job["deck"] in TRAIN, "Holdout leaked into training")
+        mode = next_mode(rows)
+        return (mode, None, EMPTY) if mode else None
+    check(job["deck"] in TEST, "Bad evaluation group")
+    cycle = state["round"] if rows else state["leader"]
+    version = state["candidate"] if rows else state["leaderHash"]
+    path = folder(root, cycle) / "rules.txt" if cycle else None
+    if path:
+        check(host.digest(path) == version, "Modified checkpoint")
+    return "wind26", path, version
+
+
+def train(args):
+    files, decks, manifest = inputs(args.game)
+    root = args.output
+    root.mkdir(parents=True, exist_ok=True)
+    with exclusive(root), closing(sqlite3.connect(root / "history.db")) as db:
+        database(db)
+        state = read_state(db)
+        if state is None:
+            check(not (root / "rounds").exists(), "Missing training history")
+            state = dict(manifest=manifest, seed=args.seed, hands=args.hands, tests=args.tests,
+                         duration=args.days * 86400, elapsed=0, phase="train", level=1, round=1, total=0,
+                         leader=0, leaderHash=EMPTY, retries=0, errors=0, status="ready")
+            state["jobs"] = plan(db, state)
+            with db:
+                save(db, state)
+        check(state["manifest"] == manifest, "Build or inputs changed. Start a new output folder.")
+        for k, name in (("db", "cards.cdb"), ("script", "script.zip")):
+            path = root / "cache" / name
+            if not path.exists():
+                publish(path, files[k].read_bytes())
+            check(host.digest(path) == manifest["hashes"][k], "Training cache changed")
+        export(root, 0, [])
+        stop = root / "pause.request"
+        stop.unlink(missing_ok=True)
+        signal.signal(signal.SIGINT, lambda *_: stop.touch())
+        start = time.monotonic()
+        initial = state["elapsed"]
+        end_cycle = state["round"] + args.cycles if args.cycles else None
+        pending = {}
+        last = 0
+        failures = {}
+        print(f"WindBot {NAME} | {root} | starting round {state['round']}", flush=True)
+
+        def persist(status):
+            nonlocal last
+            state["elapsed"] = initial + time.monotonic() - start
+            state["status"] = status
+            with db:
+                save(db, state)
+            if time.monotonic() - last >= 5 or status != "running":
+                dashboard(root, db, state)
+                last = time.monotonic()
+                print(status, state["round"], state["phase"], state["total"], "duels", flush=True)
+
+        try:
+            with ThreadPoolExecutor(max_workers=args.workers) as pool:
+                while True:
+                    expired = initial + time.monotonic() - start >= state["duration"]
+                    paused = stop.exists() or (end_cycle and state["round"] >= end_cycle)
+                    low_disk = shutil.disk_usage(root).free < 3 * 1024**3
+                    failed = any(n >= 3 for n in failures.values())
+                    if not (expired or paused or low_disk or failed):
+                        for job in state["jobs"]:
+                            if len(pending) >= args.workers:
+                                break
+                            seed = job["seed"]
+                            if seed in pending.values():
+                                continue
+                            rows = games(db, seed)
+                            action = task(root, state, job, rows)
+                            if action:
+                                future = pool.submit(play, files, decks, root, seed, job["deck"], *action)
+                                pending[future] = seed
+                    if not pending:
+                        if expired or paused or low_disk or failed:
+                            status = "error" if failed else "disk-low" if low_disk else "finished" if expired else "paused"
+                            persist(status)
+                            return int(failed or low_disk)
+                        for k, v in files.items():
+                            check(host.digest(v) == manifest["hashes"][k], "Runtime changed during a round")
+                        for k, name in (("db", "cards.cdb"), ("script", "script.zip")):
+                            check(host.digest(root / "cache" / name) == manifest["hashes"][k], "Cache changed during a round")
+                        with db:
+                            if state["phase"] == "train":
+                                fit_round(root, db, state)
+                            else:
+                                end_round(root, db, state)
+                            save(db, state)
+                        last = 0
+                        continue
+                    done, _ = wait(pending, timeout=2, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        seed = pending.pop(future)
+                        try:
+                            row = future.result()
+                        except Exception as exc:
+                            failures[seed] = failures.get(seed, 0) + 1
+                            state["errors"] += 1
+                            state["diagnostic"] = f"seed {seed}: {exc}"[:320]
+                            print(state["diagnostic"], flush=True)
+                            continue
+                        failures.pop(seed, None)
+                        with db:
+                            put_game(db, seed, len(games(db, seed)), row)
+                            state["total"] += 1
+                            save(db, state)
+                    persist("running")
+        except Exception as exc:
+            state = read_state(db)
+            state["diagnostic"] = str(exc)[:320]
+            persist("error")
+            raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["run", "pause", "status", "check", "play", "export"])
+    parser.add_argument("--output", type=Path, default=ROOT / "Artifacts/Sky2026")
+    parser.add_argument("--game", type=Path, default=Path(os.environ.get("MDPRO4_ROOT", "D:/Games/MDPro4")))
+    parser.add_argument("--days", type=float, default=7)
+    parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--hands", type=int, default=24)
+    parser.add_argument("--tests", type=int, default=16)
+    parser.add_argument("--cycles", type=int, default=0, help="Pause after this many rounds (0 for duration)")
+    parser.add_argument("--seed", type=int, default=19260211)
+    args = parser.parse_args()
+    args.output = args.output.resolve()
+    args.game = args.game.resolve()
+    check(1 <= args.workers <= 10 and 0 < args.days <= 30 and 4 <= args.hands <= 96 and
+          4 <= args.tests <= 96 and args.tests % 4 == 0 and 0 <= args.cycles and
+          10 <= args.seed < 500000000, "Invalid worker, duration, seed or sample bounds")
+    if args.action == "check":
+        print(json.dumps(inputs(args.game)[2], indent=2))
+    elif args.action == "pause":
+        check((args.output / "history.db").is_file(), "No session")
+        (args.output / "pause.request").touch()
+        print("Pause requested. Active rooms will finish first.")
+    elif args.action in ("play", "export"):
+        state, path = selected(args.output)
+        check(inputs(args.game)[2] == state["manifest"], "Build or inputs changed")
+        if args.action == "export":
+            export(args.output, state["leader"], (path / "rules.txt").read_text(encoding="ascii").splitlines())
+            target = args.output / "review" / SOURCE.name
+            publish(target, (path / SOURCE.name).read_bytes(), True)
+            print("For manual review:", target)
+        else:
+            import subprocess
+            print("Explicit frozen trial of", path)
+            return subprocess.run([str(BOT), "Deck=" + NAME, "Name=SkyStriker2026",
+                                   "DeckFile=" + str(ROOT / "WindBot/Decks/AI_SkyStriker2026.ydk"),
+                                   "DbPath=" + str(args.game / "Data/locales/en-US/cards.cdb"),
+                                   "Host=127.0.0.1", "Port=7911", "Version=4962", "Chat=false",
+                                   "SkyLab=wind26", "SkyModel=" + str(path / "rules.txt")], cwd=BOT.parent).returncode
+    elif args.action == "status":
+        with closing(sqlite3.connect((args.output / "history.db").as_uri() + "?mode=ro", uri=True)) as db:
+            print(json.dumps(read_state(db), indent=2))
+    else:
+        return train(args)
+    return 0
+
+def dashboard(root, db, state):
+    totals = db.execute("SELECT count(*),coalesce(sum(solved),0),coalesce(sum(firstkill),0) FROM hands").fetchone()
+    history = [json.loads(s) for s, in db.execute("SELECT result FROM history ORDER BY cycle DESC LIMIT 40")]
+    left = max(0, int(state["duration"] - state["elapsed"]))
+    duration = f"{left // 3600} ชม. {left // 60 % 60} นาที"
+    label = {"running": "กำลังฝึก", "paused": "พักแล้ว", "disk-low": "พื้นที่ต่ำกว่า 3 GiB",
+             "error": "หยุดเพราะพบข้อผิดพลาด", "finished": "ครบเวลา"}[state["status"]]
+    phase = "ค้นทางเล่น" if state["phase"] == "train" else "เทียบกับรุ่นนำ"
+    def source_link(n):
+        return f'<a href="rounds/{n:05d}/SkyStriker2026Executor.cs">รุ่น {n} · C#</a>'
+    rows = []
+    for entry in history:
+        t = entry["training"]
+        def stat(key):
+            return str(entry["prior"][key]) + " → " + str(entry["trial"][key])
+        cells = [source_link(entry["cycle"]), str(t["level"]), str(t["branches"]), str(t["replay"]),
+                 str(t["recovered"]), str(entry["hands"]), stat("wins"), stat("otk"),
+                 str(entry["overrides"]), "ขึ้นนำ" if entry["ahead"] else "คงรุ่นเดิม"]
+        rows.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    report = f"""<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="12"><title>WindBot · Sky Striker 2026</title>
+<style>body{{font:16px/1.6 'Leelawadee UI',sans-serif;background:#eef3f8;color:#173046;
+margin:30px auto;max-width:1160px;padding:0 16px}}header{{background:#112b43;color:white;padding:16px 26px;border-radius:15px}}
+h1{{font-size:28px;margin:6px 0}}h2{{font-size:19px}}article{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}}
+section,aside{{background:#fff;border-radius:12px;padding:15px}}b{{display:block;color:#006958;font-size:26px}}a{{color:#006858}}small{{color:#547087}}
+div{{overflow:auto}}table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #dbe4ed;white-space:nowrap}}
+th{{background:#e6eff6}}tr:hover{{background:#edfdf6}}</style>
+<header>WindBot · SkyStriker2026<h1>{label} · รอบ {state['round']} · {phase}</h1>เวลาฝึกที่เหลือ {duration}　|　อัปเดต {time.strftime('%Y-%m-%d %H:%M:%S')}</header>
+<article><section>ดูเอลจบแล้ว รวมทดสอบ<b>{state['total']:,}</b></section>
+<section>มือฝึกที่สรุปแล้ว<b>{totals[0]:,}</b></section><section>ปิดเทิร์น 2 ได้<b>{totals[1]:,} / {totals[0]:,}</b></section>
+<section>มือที่พบ OTK เพิ่ม<b>+{totals[1]-totals[2]:,}</b></section><section>รุ่นนำสำหรับตรวจ<b>{source_link(state['leader'])}</b></section></article>
+<aside><h2>40 รอบล่าสุด · รุ่นนำเดิม → รุ่นทดลอง</h2>
+<div><table><tr><th>ไฟล์</th><th>ระดับ</th><th>ทางที่เทียบได้</th><th>ฝึกซ้ำ</th><th>OTK เพิ่ม</th><th>มือทดสอบ</th>
+<th>ชนะ</th><th>OTK</th><th>มือที่ใช้กฎ</th><th>ผล</th></tr>{''.join(rows)}</table></div>
+<p>รุ่น 0 คือโค้ดเริ่มต้นของการฝึก รุ่นนำใช้สำหรับเปรียบเทียบเท่านั้น ไม่มีการติดตั้งหรือเผยแพร่อัตโนมัติ</p>
+<small>ข้อมูลมือฝึกนับครั้งเดียวต่อมือ ผลค้นพบยังไม่ยืนยันว่าจะทำซ้ำได้ในมือใหม่ ความสุ่มของเกมยังมีผล
+· เกมที่ปฏิเสธ {state['errors']} · {html.escape(state.get("diagnostic", ""))}</small></aside></html>"""
+    publish(root / "status.json", json.dumps(state, indent=2).encode(), True)
+    publish(root / "Dashboard.html", report.encode("utf8"), True)
+
+
+def selected(root):
+    with closing(sqlite3.connect((root / "history.db").as_uri() + "?mode=ro", uri=True)) as db:
+        state = read_state(db)
+    path = folder(root, state["leader"])
+    check(host.digest(path / "rules.txt") == state["leaderHash"], "Damaged comparison file")
+    return state, path
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

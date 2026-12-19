@@ -338,6 +338,113 @@ their behavior/completion audits (designated client: one win, one loss).
 These checks are not a frozen Arena comparison or a competitive-strength claim.
 Normal registration is a selection category, not a certification of playing skill.
 
+### Continuous SkyStriker2026 training
+
+The registered `SkyStriker2026` executor now has an opt-in offline trainer.
+Both seats use WindBot. The tool reuses the private native room launcher in
+`SKYNET/Tools/Skynet/native_smoke.py`. The SKYNET agent and its learning files
+are outside this training loop. A normal Solo deployment uses the original
+registration, deck, wrapper and dialogs. Each checkpoint includes a complete
+`SkyStriker2026Executor.cs` with embedded preferences. It requires no JSON,
+model file or Python installation to play after the normal WindBot build.
+
+Use Windows x64, Python 3.11+ with SQLite, .NET Framework 4.8 and Visual
+Studio MSBuild. Set the installation path to a matching MDPro4 host,
+scripts and English database. Use a local NTFS output volume with ample
+space for history, per-round source snapshots and isolated rooms. From
+the workspace root in Developer PowerShell run these commands.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
+$env:MDPRO4_ROOT = 'D:\Games\MDPro4'
+$tools = 'WindBot/Tools/Executors/SkyStriker2026'
+python "$tools/test_sky2026_train.py"
+& "$tools/Train-SkyStriker2026.cmd" check
+& "$tools/Train-SkyStriker2026.cmd" run
+```
+
+The default is seven days of elapsed running time across sessions, excluding
+time between exits and resumes. The process must be running for duels to
+advance. Windows sleep, a native timeout or draining active rooms can affect
+effective play time. There is no background service or automatic restart.
+Open `Artifacts/Sky2026/Dashboard.html` for the latest status and round links.
+Use the following commands in a second shell with the same environment.
+
+```powershell
+& "$tools/Train-SkyStriker2026.cmd" pause
+& "$tools/Train-SkyStriker2026.cmd" status
+& "$tools/Train-SkyStriker2026.cmd" run
+& "$tools/Train-SkyStriker2026.cmd" export
+```
+
+Pause or Ctrl+C stops scheduling and lets active duels finish. Run resumes
+the saved plan and remaining budget. SQLite commits completed duels with
+unique match IDs and round state. An interrupted, uncommitted duel may be
+retried. The trainer stops below 3 GiB free space or after three consecutive
+failures for one order. Failed games supply no reward. Keep builds, decks,
+host and data unchanged for the session. A separate folder starts a new
+experiment. For a short check use the following command.
+
+```powershell
+python "$tools/sky2026_train.py" run --output Artifacts/sky-short --cycles 1 --hands 8 --tests 4 --workers 4
+```
+
+By default each round explores 24 new second-player orders and up to six
+previously unsolved hands. The easiest stage favors Mokey Mokey, OldSchool
+and Burn. Higher stages increase Rank V, Level VIII, TimeThief, PureWinds
+and Monarch506 exposure. The level rises at a combined win and kill rate
+of 55% and falls below 30%, using training results only. The three levels
+allow two, three or four new forks per fresh hand. Replays try two further
+branches with a lifetime maximum of twelve per hand. Matched prefix
+comparisons reward a real turn-two kill first, then terminal result, net
+pressure, board and resources. A changed parent can earn credit for a
+better child. Updating a hand replaces its votes. Exact choices and at
+most 512 shared choices occupy a bounded table of 4096 entries. Shared
+choices require three distinct hands and exclude observed negative cases.
+
+Search is limited to supported turn-two choices around Engage, Zero, Raye,
+Linkage, Vision discards and Fallen removal. The battle planner retains its
+existing lethal-line priority. The trainer only explores available
+continuations. Real duel RNG remains unknown. The two shared Game8-inspired
+changes preserve Raye's attack before tagging through set back row and
+keep Linkage available for the Kagari and Zero follow-up. They are
+conditional WindBot decisions, independent of the experimental SKYNET model.
+
+Each round plays the candidate and current comparison leader on the same
+16 fresh orders against Frog, Horus, Dragunity and HeroBeat1103. These decks
+supply no training examples. The leader changes only if wins and turn-two
+kills both hold or improve and at least one improves, both overall and on pairs that reached an
+identical decision with a different choice. The leaderboard
+reuses validation decks and cannot establish competitive strength.
+Round zero is the starting WindBot build. No checkpoint is automatically
+installed, copied into source control or published.
+
+`export` copies the leader to `Artifacts/Sky2026/review/SkyStriker2026Executor.cs`
+for manual review. Each round also keeps its own source under `rounds/`.
+With a local 4962 room on port 7911, `Train-SkyStriker2026.cmd play`
+explicitly tests the leader using WindBot and the local rule table. The
+test client elects to play second. Normal Solo keeps the existing turn
+preference. Use the existing build, regression and Solo sync procedures for
+a reviewed source change.
+
+Local validation on 2026-12-19 covered Debug and Release builds, 92 planner
+and 18 recovery checks, six native recovery cases, five fixed openings,
+two mirror completions and eleven offline trainer tests. A separate short run
+paused after eleven duels and resumed to 48 unique match IDs. Its second
+round exported six choices. That source built in both configurations and
+passed the five native opening checks. In one training order against Mokey
+Mokey, two Engage selections cut the winning turn from six to two. With
+the exported build, three second-player repeats of that order won on turn
+two and one first-player repeat won on turn five.
+
+The default session completed one round of 80 duels. On sixteen validation
+orders the starting code won fourteen and the candidate won thirteen.
+Both recorded one turn-two kill. No candidate override fired on those
+orders. The starting code stayed in front. The comparison now additionally
+requires an improvement on changed choices, even when the total improves.
+Neither repeated orders nor this small comparison establish a general gain.
+
 ## Mikanko executor
 
 `Deck=Mikanko` loads `WindBot/Decks/AI_Mikanko.ydk` (40 Main / 15 Extra).

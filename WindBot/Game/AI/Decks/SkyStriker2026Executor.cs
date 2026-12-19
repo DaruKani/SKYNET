@@ -15,6 +15,149 @@ namespace WindBot.Game.AI.Decks
     {
         private const int UltimateSkyChainNegateThreshold = 3600;
 
+        // The deployable model lives here. Only explicitly launched development
+        // clients load trial overrides. Ordinary Solo play needs no model file.
+        private static readonly string[] Sky2026Rules = new string[]
+        {
+            // SKY2026_RULES_BEGIN
+            // SKY2026_RULES_END
+        };
+
+        private readonly Dictionary<string, int> SkyChoices = new Dictionary<string, int>();
+        private readonly Dictionary<string, int> SkyTrials = new Dictionary<string, int>();
+        private bool SkyTraining;
+        private string SkyHistory = "wind26-v1";
+        private int SkyResponses;
+        private int SkyDecisions;
+
+        private static string SkyDigest(string text)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(text)))
+                    .Replace("-", "").ToLowerInvariant();
+        }
+
+        private void LoadSkyChoices()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            string mode = args.FirstOrDefault(s => s.StartsWith("SkyLab=wind26", StringComparison.Ordinal));
+            SkyTraining = mode != null;
+            string[] rules = Sky2026Rules;
+            if (SkyTraining)
+            {
+                foreach (string fork in mode.Split('-').Skip(1))
+                {
+                    string[] pair = fork.Split('.');
+                    SkyTrials.Add(pair[0], int.Parse(pair[1]));
+                }
+                var path = args.FirstOrDefault(s => s.StartsWith("SkyModel=", StringComparison.Ordinal));
+                if (path != null)
+                {
+                    string file = path.Substring("SkyModel=".Length);
+                    if (new System.IO.FileInfo(file).Length > 512000 || SkyTrials.Count > 0)
+                        throw new InvalidOperationException("Invalid SkyStriker2026 candidate.");
+                    rules = System.IO.File.ReadAllLines(file);
+                }
+            }
+            if (rules.Length > 4096) throw new InvalidOperationException("Too many SkyStriker2026 choices.");
+            foreach (string rule in rules)
+            {
+                if (!System.Text.RegularExpressions.Regex.IsMatch(rule, @"\A[xg][0-9a-f]{64}:[0-9]{1,9}\z"))
+                    throw new InvalidOperationException("Bad SkyStriker2026 choice.");
+                string[] pair = rule.Split(':');
+                SkyChoices.Add(pair[0], int.Parse(pair[1]));
+            }
+            if (SkyTraining)
+                Logger.WriteLine("SKY26_BEGIN " + SkyDigest(string.Join("\n", rules)) + " " + mode.Substring(7));
+        }
+
+        private bool SkyWindow
+        {
+            get
+            {
+                return Duel.Player == 0 && Duel.Turn == 2 && Duel.Phase >= DuelPhase.Main1 &&
+                    Duel.Phase < DuelPhase.Main2 && SkyDecisions < 64;
+            }
+        }
+
+        private string SkySnapshot()
+        {
+            return string.Join(",", new[] { Bot.LifePoints, Enemy.LifePoints, Bot.Hand.Count,
+                Bot.GetMonsterCount(), Bot.GetSpellCount(), Enemy.GetMonsterCount(), Enemy.GetSpellCount(),
+                GetSpellCountInGrave(), SkyResponses });
+        }
+
+        private int SkyPick(string site, int normal, IEnumerable<int> alternatives)
+        {
+            if (!SkyWindow || (!SkyTraining && SkyChoices.Count == 0)) return normal;
+            int[] offered = new[] { normal }.Concat(alternatives).Distinct().Take(12).ToArray();
+            if (offered.Length < 2) return normal;
+            string wall = Enemy.GetMonsters().Any(c => c.IsFaceup() && c.GetDefensePower() >= 1500)
+                ? "wall" : Enemy.GetMonsterCount() > 0 ? "body" : "clear";
+            string context = string.Join(".", new[] { site, Duel.Phase == DuelPhase.Main1 ? "main" : "battle",
+                wall, Enemy.GetSpellCount() > 0 ? "back" : "bare", Bot.HasInHand(CardId.Linkage) ? "link" : "none",
+                Bot.HasInHand(CardId.Raye) ? "raye" : "other", GetSpellCountInGrave() >= 3 ? "three" : "low",
+                SkyResponses > 0 ? "reply" : "quiet", normal.ToString() });
+            var board = Bot.GetMonsters().Concat(Bot.GetSpells()).Concat(Enemy.GetMonsters()).Concat(Enemy.GetSpells());
+            string node = SkyDigest(SkyHistory + "|" + context + "|" + SkySnapshot() + "|" +
+                string.Join(",", Bot.Hand.Select(c => c.Id).OrderBy(i => i)) + "|" +
+                string.Join(",", Bot.Graveyard.Select(c => c.Id).OrderBy(i => i)) + "|" +
+                string.Join(",", Bot.ExtraDeck.Select(c => c.Id).OrderBy(i => i)) + "|" +
+                string.Join(",", board.Select(c => c.Controller + ":" + c.Location + ":" + c.Sequence +
+                    ":" + c.Position + ":" + (c.Controller == 1 && !c.IsFaceup() ? "?" :
+                    c.Id + ":" + c.Attack + ":" + c.Defense + ":" + c.Attacked + ":" + c.IsDisabled()))) +
+                "|" + string.Join(",", offered));
+            int value;
+            bool known = SkyTrials.TryGetValue(node.Substring(0, 24), out value) ||
+                SkyChoices.TryGetValue("x" + node, out value) || SkyChoices.TryGetValue("g" + SkyDigest(context), out value);
+            int chosen = known && offered.Contains(value) ? value : normal;
+            if (SkyTraining)
+                Logger.WriteLine("SKY26_STEP " + node + " " + context + " " + chosen + " " +
+                    string.Join(",", offered) + " " + SkySnapshot());
+            SkyHistory = SkyDigest(node + "|" + chosen);
+            SkyDecisions++;
+            return chosen;
+        }
+
+        private List<ClientCard> SkyOrder(string site, List<ClientCard> ordered, int min, int max,
+            Func<ClientCard, bool> allowed)
+        {
+            if (!SkyWindow || min > 1 || max < 1 || ordered.Count < 2 || !allowed(ordered[0])) return ordered;
+            int id = SkyPick(site, ordered[0].Id, ordered.Where(allowed).Select(c => c.Id));
+            return ordered.OrderByDescending(c => allowed(c) && c.IsCode(id)).ToList();
+        }
+
+        private bool RayeAttackWindow()
+        {
+            if (!SkyWindow || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase ||
+                Duel.CurrentChain.Count > 0 || !Bot.HasInHand(CardId.Linkage) || RayeTagSpent ||
+                Enemy.GetSpellCount() == 0 || Enemy.GetSpells().Any(c => c.IsFaceup()) ||
+                !Bot.HasInExtra(CardId.Zero) || !Bot.HasInExtra(CardId.Kagari) || !Bot.HasInExtra(CardId.Hayate) ||
+                ZeroSummoned || KagariSummoned || HayateSummoned || Enemy.GetMonsterCount() > 1)
+                return false;
+            return Enemy.GetMonsters().All(c => c.IsFaceup() && c.IsAttack() && c.Attack < 1500 &&
+                !c.IsMonsterDangerous() && !c.IsMonsterInvincible());
+        }
+
+        private bool OpenRayeAttack()
+        {
+            return Bot.GetMonsterCount() == 0 && RayeAttackWindow() && !GetBattleRoute().Lethal;
+        }
+
+        private bool TryVisionBeforeRemoval()
+        {
+            if (!SkyWindow || Duel.Phase != DuelPhase.Main1 || Duel.CurrentChain.Count > 0 ||
+                Card.Location != CardLocation.Hand || !Bot.HasInHand(CardId.Linkage) ||
+                !Bot.HasInHand(CardId.TheFallenAndTheVirtuous) || !DefaultCheckWhetherBotCanSearch() ||
+                !Enemy.GetMonsters().Any(c => c.IsFaceup() && c.GetDefensePower() >= 1500) ||
+                !Bot.Hand.Any(c => c != Card && c.HasType(CardType.QuickPlay) &&
+                    !c.IsCode(CardId.Linkage, CardId.TheFallenAndTheVirtuous)) ||
+                DefaultCheckWhetherCardIsNegated(Card)) return false;
+            return true;
+        }
+
+
+
         private enum HornetZeroSetupStage
         {
             None,
@@ -165,6 +308,7 @@ namespace WindBot.Game.AI.Decks
         public SkyStriker2026Executor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            LoadSkyChoices();
             AddExecutor(ExecutorType.GoToBattlePhase, EvenlyMatchedToBattle);
             AddExecutor(ExecutorType.GoToBattlePhase, BattleLethalToBattle);
 
@@ -191,6 +335,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.UltimateSky, UltimateSkyEffect);
             AddExecutor(ExecutorType.Activate, CardId.ForbiddenCrown, ForbiddenCrownEffect);
 
+            AddExecutor(ExecutorType.Summon, CardId.Raye, OpenRayeAttack);
+            AddExecutor(ExecutorType.Activate, CardId.RadiantTyphoonVision, TryVisionBeforeRemoval);
             AddExecutor(ExecutorType.Activate, CardId.ReinforcementOfTheArmy, ReinforcementOfTheArmyEffect);
             AddExecutor(ExecutorType.Activate, CardId.FoolishBurialGoods, FoolishBurialGoodsEffect);
             AddExecutor(ExecutorType.Activate, CardId.PotOfDesires, PotOfDesiresEffect);
@@ -297,11 +443,14 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectHand()
         {
-            return true;
+            return !SkyTraining;
         }
 
         public override void OnNewTurn()
         {
+            if (SkyTraining && Duel.Turn == 3) Logger.WriteLine("SKY26_END " + SkySnapshot());
+            SkyHistory = "wind26-v1";
+            SkyResponses = SkyDecisions = 0;
             RetireSkyStrategicPlan();
             StrategicSearchTargetPending = 0;
             KagariSummoned = false;
@@ -379,6 +528,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChaining(int player, ClientCard card)
         {
+            if (SkyWindow && player == 1) SkyResponses++;
             RecordAcceptedOutcome(player, card);
             if (player == 0 && card.IsCode(CardId.Zero)) ZeroEffectSpent = true;
             ChainInfo activated = Duel.CurrentChainInfo.LastOrDefault();
@@ -737,8 +887,12 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.SpSummon)
                 {
                     SelectSkyStrikerLinkPlace();
-                    return Util.CheckSelectCount(OrderCardsById(cards, GetLinkageExtraDeckPriority(), false),
-                        cards, min, max);
+                    var links = OrderCardsById(cards, GetLinkageExtraDeckPriority(), false);
+                    if (BattleSummonTarget == 0 && LinkageOtk == LinkageOtkStage.None &&
+                        !LinkageSetupToZeroPending && Duel.Phase > DuelPhase.Main1)
+                        links = SkyOrder("link", links, min, max, c => c.Controller == 0 &&
+                            c.IsCode(CardId.Kagari, CardId.Zero, CardId.Hayate, CardId.Shizuku));
+                    return Util.CheckSelectCount(links, cards, min, max);
                 }
             }
 
@@ -779,7 +933,10 @@ namespace WindBot.Game.AI.Decks
                     return Util.CheckSelectCount(OrderCardsById(cards,
                         new[] { CardId.MysticalSpaceTyphoon }, false), cards, min, max);
                 if (hint == HintMsg.Discard || hint == HintMsg.ToGrave)
-                    return Util.CheckSelectCount(cards.OrderBy(GetHandResourceValue).ToList(), cards, min, max);
+                    return Util.CheckSelectCount(SkyOrder("discard", cards.OrderBy(GetHandResourceValue).ToList(),
+                        min, max, c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                        c.IsCode(CardId.Lemnisgate, CardId.SharkCannon, CardId.RadiantTyphoonVision,
+                            CardId.ForbiddenCrown, CardId.UltimateSky, CardId.WidowAnchor)), cards, min, max);
             }
 
             if (solving != null && solving.ActivatePlayer == 0 &&
@@ -1684,6 +1841,13 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Hand)
             {
+                if (SkyWindow && Duel.Phase > DuelPhase.Main1 && KagariSummoned &&
+                    Bot.HasInMonstersZone(CardId.Zero) && !ZeroEffectSpent && CanResolveZeroQuickEffect())
+                    return false;
+                if (SkyWindow && (Bot.HasInHand(CardId.Linkage) ||
+                    Bot.HasInMonstersZone(CardId.Kagari) && Bot.HasInGraveyard(CardId.Linkage)) &&
+                    (RayeAttackWindow() || Duel.Phase > DuelPhase.Main1 && LinkageOtk != LinkageOtkStage.RayeRozeReady))
+                    return false;
                 if (PreserveEmptyMainZoneForZero && Bot.HasInMonstersZone(CardId.Zero))
                     return false;
                 return Bot.MonsterZone.Any(card => card != null && IsSkyStrikerAce(card));
@@ -1715,6 +1879,12 @@ namespace WindBot.Game.AI.Decks
                 ActivateDescription == -1 && ZeroSearchPending;
             if (searchEffect)
             {
+                if (SkyWindow && Duel.Phase > DuelPhase.Main1 && KagariSummoned && CanResolveZeroQuickEffect())
+                {
+                    ZeroSearchPending = false;
+                    StrategicSearchTargetPending = 0;
+                    return false;
+                }
                 StrategicSearchTargetPending = GetStrategicSearchTarget(
                     SkyStrategicActionKind.ResolveZeroSearch);
                 ZeroSearchPending = false;
@@ -2798,11 +2968,27 @@ namespace WindBot.Game.AI.Decks
             {
                 List<int> planned = new List<int> { plannedTarget };
                 planned.AddRange(GetSkyStrikerSearchPriority(false));
-                AI.SelectCard(planned.Distinct().ToArray());
+                SelectTrainingSearch(planned.Distinct().ToArray());
             }
             else
-                AI.SelectCard(GetSkyStrikerSearchPriority(false));
+                SelectTrainingSearch(GetSkyStrikerSearchPriority(false));
             return true;
+        }
+
+        private void SelectTrainingSearch(int[] priority)
+        {
+            if (SkyWindow && Duel.Phase == DuelPhase.Main1)
+            {
+                var available = priority.Where(Bot.HasInDeck).ToList();
+                if (available.Count > 1)
+                {
+                    int search = SkyPick("engage", available[0], available.Where(id =>
+                        id == CardId.Raye || id == CardId.HornetDrones || id == CardId.Linkage ||
+                        id == CardId.WidowAnchor || id == CardId.Lemnisgate));
+                    priority = priority.OrderByDescending(id => id == search).ToArray();
+                }
+            }
+            AI.SelectCard(priority);
         }
 
         private bool HornetDronesEffect()
@@ -3267,6 +3453,7 @@ namespace WindBot.Game.AI.Decks
             if (HasPlannedSkyStrikerSpell() && Bot.GetMonstersExtraZoneCount() > 0)
                 return false;
 
+            if (RayeAttackWindow() && !Util.IsChainTarget(Card)) return false;
             if (ShouldUseRayeForZeroSetup())
             {
                 RayeToZeroSetupPending = true;
@@ -3300,6 +3487,16 @@ namespace WindBot.Game.AI.Decks
             if (step != null && step.Kind == "raye-tag")
             {
                 AI.SelectCard(step.Summon);
+                return;
+            }
+            if (SkyWindow && Duel.Phase > DuelPhase.Main1 && Card.Attacked &&
+                Duel.CurrentChain.Count == 0 && !HayateSummoned && !ZeroSummoned &&
+                Bot.HasInHand(CardId.Linkage) && Bot.HasInExtra(CardId.Zero) && Bot.HasInExtra(CardId.Hayate))
+            {
+                // A tested continuation when back row prevents a lethal certificate.
+                // Keep Zero available for the split after Kagari recovers Linkage.
+                int first = Enemy.GetSpellCount() > 0 ? CardId.Hayate : CardId.Zero;
+                AI.SelectCard(SkyPick("tag", first, new[] { CardId.Hayate, CardId.Zero }));
                 return;
             }
             if (RayeToZeroSetupPending && !ZeroSummoned && Bot.HasInExtra(CardId.Zero))
@@ -3394,7 +3591,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
-            if (Bot.HasInGraveyard(CardId.Linkage) && GetBattleRoute(true).Lethal)
+            if (Bot.HasInGraveyard(CardId.Linkage) && (GetBattleRoute(true).Lethal ||
+                SkyWindow && Duel.Phase > DuelPhase.Main1 && EmptyMainMonsterZone() &&
+                !Bot.HasInHand(CardId.Linkage) && !Bot.GetMonsters().Any(c => c.IsCode(CardId.Kagari) && c.Attacked) &&
+                ((!ZeroSummoned && Bot.HasInExtra(CardId.Zero)) || (!HayateSummoned && Bot.HasInExtra(CardId.Hayate)))))
             {
                 AI.SelectCard(CardId.Linkage);
                 return true;
@@ -4536,6 +4736,9 @@ namespace WindBot.Game.AI.Decks
                 !ordered.Contains(card)));
             ordered.AddRange(OrderCardsById(cards, GetSkyStrikerSearchPriority(true), false)
                 .Where(card => !ordered.Contains(card)));
+            if (LinkageOtk == LinkageOtkStage.None && Duel.Phase == DuelPhase.Main1)
+                ordered = SkyOrder("zero", ordered, min, max, c => c.Controller == 0 &&
+                    c.IsCode(CardId.Engage, CardId.Linkage, CardId.WidowAnchor, CardId.HornetDrones));
             return Util.CheckSelectCount(ordered, cards, min, max);
         }
 
@@ -4617,7 +4820,10 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard GetLinkageOtkStarter()
         {
-            if (Enemy.GetFieldCount() > 0 || KagariSummoned || ZeroSummoned ||
+            bool afterTag = SkyWindow && RayeTagSpent && Enemy.GetMonsterCount() == 0 &&
+                Enemy.GetSpells().All(c => c.IsFacedown()) && Bot.GetMonsters().Any(c =>
+                    c.IsCode(CardId.Hayate) && c.Attacked && c.IsFaceup());
+            if (Enemy.GetFieldCount() > 0 && !afterTag || KagariSummoned || ZeroSummoned ||
                 !Bot.HasInExtra(CardId.Kagari) || !Bot.HasInExtra(CardId.Zero) ||
                 !(Bot.HasInDeck(CardId.Raye) || Bot.HasInGraveyard(CardId.Raye)) ||
                 !(Bot.HasInDeck(CardId.Roze) || Bot.HasInGraveyard(CardId.Roze)))
@@ -4804,7 +5010,8 @@ namespace WindBot.Game.AI.Decks
                 ordered.Add(intended);
             ordered.AddRange(OrderEnemyTargets(cards).Where(card => !ordered.Contains(card)));
             FallenAndVirtuousDestroyTarget = null;
-            return Util.CheckSelectCount(ordered, cards, min, max);
+            return Util.CheckSelectCount(SkyOrder("fallen", ordered, min, max,
+                c => IsLiveFallenAndVirtuousDestroyTarget(c) && !IsCurrentChainHandled(c)), cards, min, max);
         }
 
         private int[] GetFallenAndVirtuousExtraDeckPriority()
@@ -7380,7 +7587,10 @@ namespace WindBot.Game.AI.Decks
         private bool BattleLethalToBattle()
         {
             BattleRoute route = GetBattleRoute();
-            return route.Lethal && route.Steps.Count > 0 && route.Steps[0].Kind == "attack";
+            if (route.Lethal)
+                return route.Steps.Count > 0 && route.Steps[0].Kind == "attack";
+            return RayeAttackWindow() && Bot.GetMonsterCount() == 1 && Bot.GetMonsters().Any(c =>
+                c.IsCode(CardId.Raye) && c.IsFaceup() && c.IsAttack() && !c.IsDisabled() && c.Attack >= 1500);
         }
 
         public override bool OnPreActivate(ClientCard card)

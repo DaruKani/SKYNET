@@ -70,8 +70,11 @@ def run_duel(args, root, number, deck, opponent_deck):
     directory.mkdir()
     server_dir = directory / "server"
     (server_dir / "Data" / "locales" / "zh-CN").mkdir(parents=True)
-    shutil.copy2(root / "inputs" / "script.zip", server_dir / "Data" / "script.zip")
-    shutil.copy2(root / "inputs" / "cards.cdb", server_dir / "cards.cdb")
+    # Long-running tools may provide read-only private copies on the same
+    # volume. Never link directly to the installed game files.
+    stage = os.link if getattr(args, "private_cached_inputs", False) else shutil.copy2
+    stage(root / "inputs" / "script.zip", server_dir / "Data" / "script.zip")
+    stage(root / "inputs" / "cards.cdb", server_dir / "cards.cdb")
     target_seat = (number - 1) % 2
     row = {"duel": number, "matchId": str(uuid.uuid4()), "targetSeat": target_seat, "policySeed": args.policy_seed + number,
            "agent": args.agent, "opponentAgent": args.opponent_agent,
