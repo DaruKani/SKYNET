@@ -134,6 +134,14 @@ namespace WindBot.Game.AI
             // Some AI need do something on draw
         }
 
+        public virtual void OnConfirmCard(ClientCard card, int id)
+        {
+        }
+
+        public virtual void OnShuffleSetCard(ClientCard card)
+        {
+        }
+
         /// <summary>
         /// Called when a PlayerHint is received (e.g. effect description add/remove; can be used to track "once per turn" usage).
         /// </summary>
