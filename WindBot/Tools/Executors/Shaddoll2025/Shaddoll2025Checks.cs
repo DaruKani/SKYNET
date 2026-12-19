@@ -2060,6 +2060,148 @@ internal static class Shaddoll2025Checks
                 "Apkallone failed to preserve opponent-turn interaction");
         });
 
+        Run("Reserve Mesh when Void sends Scheiren during the Lev route", () =>
+        {
+            var f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Wendi, CardLocation.Hand);
+            f.Add(ElFusion, CardLocation.Hand);
+            f.Add(Schism, CardLocation.Hand);
+            var scheiren = f.Add(Scheiren, CardLocation.Grave);
+            Require(!f.AI.OnSelectEffectYn(scheiren, Desc(Scheiren, 1)), "Scheiren locked out the tribute");
+        });
+        Run("Without a live Lev later on Scheiren can recover into Winda", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Add(Mesh, CardLocation.MonsterZone);
+            var scheiren = f.Add(Scheiren, CardLocation.Grave);
+            Require(f.AI.OnSelectEffectYn(scheiren, Desc(Scheiren, 1)), "Suppressed recovery without a live Lev");
+        });
+        Run("Wendikuruhu enters in attack before Uzuhime can attack three times", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Bot.LifePoints = 7200;
+            var enemy = f.Add(57566760, CardLocation.MonsterZone, 1);
+            enemy.Overlays.Add(0);
+            enemy.Overlays.Add(0);
+            var positions = new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack };
+            Require(f.Executor.OnSelectPosition(Wendikuruhu, positions) == CardPosition.FaceUpAttack,
+                "Exposed 2800 DEF on summon");
+            Require(f.Executor.OnSelectPosition(Wendikuruhu, new[] { CardPosition.FaceUpDefence }) ==
+                CardPosition.FaceUpDefence, "Used an unavailable position");
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            enemy.Overlays.Clear();
+            Require(f.Executor.OnSelectPosition(Wendikuruhu, positions) == CardPosition.FaceUpDefence,
+                "Counted detached materials as extra attacks");
+        });
+        Run("Double-Edged Sword doubles the reflection risk on our own body", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 4;
+            var body = f.Add(Granguignol, CardLocation.MonsterZone);
+            Set(body, "Attack", 4500);
+            f.Add(41927278, CardLocation.SpellZone, 1).SetEquipTarget(body);
+            f.Add(57566760, CardLocation.MonsterZone, 1);
+            var main = new MainPhase { CanEndPhase = true };
+            main.ReposableCards.Add(body);
+            f.Duel.MainPhase = main;
+            f.Bot.LifePoints = 8000;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Repos, "Left 9000 damage exposed");
+        });
+        Run("El Fusion escapes repeat reflection even with a live Flip engine", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 3;
+            f.Bot.LifePoints = 7200;
+            var enemy = f.Add(57566760, CardLocation.MonsterZone, 1);
+            enemy.Overlays.Add(0);
+            enemy.Overlays.Add(0);
+            var body = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            body.Position = (int)CardPosition.FaceUpDefence;
+            var dark = f.Add(Squamata, CardLocation.MonsterZone);
+            dark.Position = (int)CardPosition.FaceUpDefence;
+            var fuel = f.Add(Grysta, CardLocation.MonsterZone, 0, true);
+            var quick = f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+            Require(f.AI.OnSelectEffectYn(quick, Desc(ElFusion, 0)), "Held El Fusion through 8400 damage");
+            f.Chain(quick, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda, "Missed defensive Winda");
+            var group = f.Select(HintMsg.FusionMaterial, 2, 2, fuel, dark, body);
+            Require(group.Contains(body) && group.Contains(dark), "Left the lethal reflector target");
+            Require(f.Executor.OnSelectPosition(Winda, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence }) ==
+                CardPosition.FaceUpDefence, "Exposed the higher Winda stat");
+        });
+        Run("Rank V leaves room for one more attacker and keeps the hand traps", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 23;
+            f.Bot.LifePoints = 3000;
+            var attacker = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Set(attacker, "Attack", 2600);
+            var main = new MainPhase { CanEndPhase = true };
+            foreach (int id in new[] { Ash, Cartesia, Cartesia, Veiler, 42141493 })
+            {
+                var card = f.Add(id, CardLocation.Hand);
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = main.MonsterSetableCards.Count;
+                main.MonsterSetableCards.Add(card);
+            }
+            f.Duel.MainPhase = main;
+            var action = f.AI.OnSelectIdleCmd(main);
+            Require(action.Action == MainPhaseAction.MainAction.SetMonster && (action.Index == 1 || action.Index == 2),
+                "Failed to spend a duplicate Cartesia at 400 LP margin");
+        });
+        Run("A spare Veiler can block a large attacker while keeping one response", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 6;
+            f.Bot.LifePoints = 7200;
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var main = new MainPhase { CanEndPhase = true };
+            main.MonsterSetableCards.Add(f.Add(Veiler, CardLocation.Hand));
+            main.MonsterSetableCards.Add(f.Add(Veiler, CardLocation.Hand));
+            f.Duel.MainPhase = main;
+            Require(f.AI.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetMonster, "Kept both Veilers");
+        });
+        Run("Apkallone prepares Faimena before a second opposing summon", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 2;
+            f.Add(Granguignol, CardLocation.MonsterZone);
+            var diviner = f.Add(92919429, CardLocation.MonsterZone, 1);
+            var faimena = f.Add(Faimena, CardLocation.Hand);
+            var spare = f.Add(42141493, CardLocation.Hand);
+            var apk = f.Add(Apkallone, CardLocation.Grave);
+            f.Chain(apk, true, 1);
+            var wendi = Card(Wendi, CardLocation.Deck);
+            Is(f.Select(HintMsg.AddToHand, Card(Schism, CardLocation.Deck), wendi,
+                Card(Squamata, CardLocation.Deck)), Wendi, "Searched a trap during the opposing Main Phase");
+            f.Move(wendi, CardLocation.Hand);
+            Is(f.Select(HintMsg.Discard, spare, faimena, wendi), Wendi, "Discard did not establish material");
+            f.Move(wendi, CardLocation.Grave);
+            f.EndChain();
+            Require(f.AI.OnSelectEffectYn(wendi, Desc(Wendi, 1)), "Refused the Wendi set");
+            f.Chain(wendi, true, 1);
+            var squamata = Card(Squamata, CardLocation.Deck);
+            Is(f.Select(HintMsg.SpSummon, Card(Grysta, CardLocation.Deck), squamata),
+                Squamata, "Did not set a DARK Flip");
+            f.Move(squamata, CardLocation.MonsterZone, true);
+            f.EndChain();
+            f.Enemy.MonsterZone[diviner.Sequence] = null;
+            var sanaki = f.Add(11161666, CardLocation.MonsterZone, 1);
+            sanaki.IsSpecialSummoned = true;
+            f.Chain(sanaki, false);
+            var knight = f.Add(Armageddon, CardLocation.Hand);
+            Require(f.AI.OnSelectEffectYn(faimena, Desc(Faimena, 0)), "Did not use the newly drawn DARK");
+            f.Move(faimena, CardLocation.Grave);
+            f.Chain(faimena, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda)), Winda, "Missed Winda");
+            var group = f.Select(HintMsg.FusionMaterial, 2, 2, knight, squamata);
+            Require(group.Contains(knight) && group.Contains(squamata), "Lost the two legal materials");
+        });
         Run("Construct respects destruction protection on an equipped reflector", () =>
         {
             var f = new Fixture();

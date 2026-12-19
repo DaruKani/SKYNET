@@ -19,6 +19,7 @@ SCHEIREN = [77723643, 84192580, 572850, 51023024, 4939890]
 MILL = [30328508, 34950192, 61345801]
 CASES = {
     "lev": [34950192, 14558127, 23434538, 94145021, 97268402],
+    "lev-scheiren": [572850, 34950192, 61345801, 95515789, 84192580],
     "lev-hedgehog": [34950192, 6498706, 4939890, 95515789, 21011044],
     "lev-hedgehog-wendi": [34950192, 4939890, 51023024, 94145021, 97268402],
     "lev-hedgehog-ariel": [34950192, 4939890, 97518132, 94145021, 97268402],
@@ -141,6 +142,14 @@ def verify(case, path, row):
         if (row["monstersAfterTurnTwo"] != sorted(["Reeshaddoll Wendi", WINDA]) or
                 "Wendi change position" in second or "51023024:4:8:0:0" not in second.partition("[Shaddoll/BOARD] turn=2")[2]):
             raise ValueError("Expected Winda with Wendi still set")
+    elif case == "lev-scheiren":
+        check_matrix_board(first, second, row)
+        ordered(first, MESH + " from Extra move to MonsterZone", "Void Unleashing activate effect",
+                MESH + " from MonsterZone move to Grave", "Construct from Extra move to MonsterZone",
+                WENDIK + " from Extra move to MonsterZone")
+        if not row["referenceBoard"] or not row["windaFollowup"]:
+            raise ValueError("Expected Lev control board followed by Schism Winda")
+        return
     elif case.startswith("lev-hedgehog"):
         check_matrix_board(first, second, row)
         if case == "lev-hedgehog":
