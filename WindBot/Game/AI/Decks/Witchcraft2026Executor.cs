@@ -60,6 +60,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         private const int WitchcrafterSetcode = 0x128;
+        private const string BystreetUse = "83289866:cost-or-recovery";
         private bool _spellActivity, _normalUsed, _extraLock, _maxx;
         private int _fuwalos, _givenDraws;
         private bool _awaitingChain;
@@ -246,6 +247,12 @@ namespace WindBot.Game.AI.Decks
             int currentController, int currentLocation)
         {
             ObserveGraveMove(card, previousLocation, currentController, currentLocation);
+            // A single legal cost can move before MSG_CHAINING without a choice
+            // prompt. Only a field payment consumes Bystreet's shared use.
+            if (previousController == 0 && card.Id == CardId.Bystreet &&
+                previousLocation == (int)CardLocation.SpellZone && currentLocation == (int)CardLocation.Grave &&
+                _awaitingChain && _accepted != null && IsWitchPayment(_accepted))
+                _used.Add(BystreetUse);
             if (card.Controller == 0 && card.Id == CardId.Celebration &&
                 currentLocation == (int)CardLocation.SpellZone && card.IsFacedown())
                 _used.Add(CardId.Celebration + ":" + WKind.SetTrap);
@@ -306,6 +313,8 @@ namespace WindBot.Game.AI.Decks
                 s.Add(card.Id, Zone(card.Location));
                 if ((card.Location == CardLocation.MonsterZone || card.Location == CardLocation.SpellZone)
                     && card.IsDisabled()) s.Disabled.Add(card.Id);
+                if (card.Location == CardLocation.SpellZone && card.IsFacedown() &&
+                    card.IsCode(CardId.Bystreet, CardId.Walpurgis)) s.Disabled.Add(card.Id);
             }
             s.UnknownHand = Bot.Hand.Count - s.Size(WZone.Hand);
             s.OtherMonsters = Bot.GetMonsters().Count - s.Size(WZone.Board);
@@ -425,7 +434,9 @@ namespace WindBot.Game.AI.Decks
             _accepted = action;
             _awaitingChain = Type == ExecutorType.Activate;
             _used.Add(action.Usage);
-            MarkSharedUsage(_used, action);
+            // The actual payment may differ from this forecast. Reserve the
+            // shared field use only at selection or the forced cost move.
+            if (!IsWitchPayment(action)) MarkSharedUsage(_used, action);
             if (action.Source == CardId.Pupils && (action.Kind == WKind.Fusion || action.Kind == WKind.PupilsSearch))
             {
                 _used.Add(CardId.Pupils + ":" + WKind.Fusion);
@@ -458,12 +469,14 @@ namespace WindBot.Game.AI.Decks
         private bool HaineEffect()
         {
             ClientCard target = RemovalTarget(true);
-            if (target == null || !Bot.Hand.Any(c => c.IsSpell())) return false;
+            if (target == null) return false;
+            var cost = PreferredBossCost();
+            if (cost == null) return false;
             if (!TacticalDecision("Haine", RemovalValue(target, true), InterruptionCost(6),
                 "discard plus once-per-turn; destruction is not negation", target)) return false;
             AcceptAction(new WAction { Kind = WKind.Tactical, Source = CardId.Haine,
                 Location = WZone.Board, Description = 0, Target = target.Id,
-                Cost = DiscardOrder(Bot.Hand.Where(c => c.IsSpell()))[0].Id, CostZone = WZone.Hand });
+                Cost = cost.Item1, CostZone = cost.Item2 });
             return true;
         }
 
@@ -471,13 +484,38 @@ namespace WindBot.Game.AI.Decks
         {
             if (ActivateDescription == Util.GetStringId(CardId.MadameVerre, 1) &&
                 Duel.LastChainPlayer == 1 && Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled()) &&
-                Bot.Hand.Any(c => c.IsSpell()) && WorthVerre())
+                !_used.Contains(CardId.MadameVerre + ":" + WKind.NegateBoard))
             {
-                AI.SelectCard(DiscardOrder(Bot.Hand.Where(c => c.IsSpell())));
-                _used.Add(CardId.MadameVerre + ":" + WKind.NegateBoard);
+                var cost = PreferredBossCost();
+                if (cost == null || !WorthVerre()) return false;
+                AcceptAction(new WAction { Kind = WKind.NegateBoard, Source = CardId.MadameVerre,
+                    Location = WZone.Board, Description = 1, Cost = cost.Item1, CostZone = cost.Item2 });
                 return true;
             }
             return false;
+        }
+
+        private static bool IsWitchPayment(WAction action)
+        {
+            return action.Kind == WKind.Recruit || action.Kind == WKind.NegateBoard ||
+                (action.Source == CardId.Haine && action.Kind == WKind.Tactical);
+        }
+
+        private bool BystreetThreatened()
+        {
+            return Duel.CurrentChainInfo.Any(l => l.ActivatePlayer == 1 && l.Targets.Any(c =>
+                c.Controller == 0 && c.Id == CardId.Bystreet && c.Location == CardLocation.SpellZone));
+        }
+
+        private Tuple<int, WZone> PreferredBossCost()
+        {
+            // Only our Walpurgis turn permits Deck payment. Otherwise preserve
+            // destruction protection unless the opponent is already targeting it.
+            bool threatened = BystreetThreatened();
+            return WPlanner.Costs(Observe(), Card.Id)
+                .OrderBy(c => c.Item2 == WZone.Deck ? 0 : c.Item2 == WZone.Hand ? 2 : threatened ? 1 : 3)
+                .ThenBy(c => c.Item2 == WZone.Hand ? GetWalpurgisDiscardRank(c.Item1, true) : 0)
+                .FirstOrDefault();
         }
 
         private bool ViceResponse()
@@ -649,8 +687,10 @@ namespace WindBot.Game.AI.Decks
                 AI.SelectCard(CardId.Creation, CardId.Genni, CardId.Marka);
                 return true;
             }
-            return Card.Location == CardLocation.Grave && Card.HasSetcode(WitchcrafterSetcode) &&
-                Card.IsSpell() && Bot.GetMonsters().Any(c => c.IsFaceup() && c.HasSetcode(WitchcrafterSetcode));
+            if (Card.Location != CardLocation.Grave || !Card.HasSetcode(WitchcrafterSetcode) ||
+                !Card.IsSpell() || !Bot.GetMonsters().Any(c => c.IsFaceup() && c.HasSetcode(WitchcrafterSetcode)))
+                return false;
+            return Card.Id != CardId.Bystreet || _used.Add(BystreetUse);
         }
 
         private WAction PromptAction()
@@ -715,6 +755,22 @@ namespace WindBot.Game.AI.Decks
                 if ((hint == HintMsg.Discard || hint == HintMsg.ToGrave) && action.Cost != 0)
                 {
                     ClientCard cost = cards.FirstOrDefault(c => c.Id == action.Cost && Zone(c.Location) == action.CostZone);
+                    if (IsWitchPayment(action) && hint == HintMsg.Discard && min == 1 && max == 1)
+                    {
+                        // The engine may exclude a predicted cost. Keep Haine's
+                        // separate destruction prompt intact and honor the actual zone.
+                        if (cost == null)
+                            cost = cards.Where(c => c.Controller == 0).OrderBy(c =>
+                                c.Location == CardLocation.Deck ? 0 : c.Location == CardLocation.Hand ? 1 : 2)
+                                .ThenBy(c => GetWalpurgisDiscardRank(c.Id, true)).FirstOrDefault();
+                        if (cost == null) return null;
+                        action.Cost = cost.Id;
+                        action.CostZone = Zone(cost.Location);
+                        MarkSharedUsage(_used, action);
+                        Logger.DebugWriteLine("Witchcraft2026 payment: source=" + action.Source +
+                            " card=" + cost.Id + " zone=" + action.CostZone);
+                        return new[] { cost };
+                    }
                     if (cost != null && min <= 1) return new[] { cost };
                 }
                 if (hint == HintMsg.SpSummon && (action.Kind == WKind.LacrimaRecruit || action.Kind == WKind.GenniLacrima ||
@@ -1458,10 +1514,10 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
                 if (s.Active(CardId.MadameVerre) && s.Restrictions.Any(r => r.Player == 1 && r.Active && r.MonsterSource))
-                    foreach (int cost in s.In(WZone.Hand).Where(IsModelSpell))
+                    foreach (var cost in Costs(s, CardId.MadameVerre))
                     {
                         WAction a = A(WKind.NegateBoard, CardId.MadameVerre, WZone.Board, 0, 1);
-                        a.Cost = cost; a.CostZone = WZone.Hand;
+                        a.Cost = cost.Item1; a.CostZone = cost.Item2;
                         a.Route = "disable observed summon restrictions before extending";
                         yield return a;
                     }
@@ -1634,18 +1690,18 @@ namespace WindBot.Game.AI.Decks
                 return s.Size(WZone.Board) + s.OtherMonsters - (s.ExtraOccupant != 0 ? 1 : 0);
             }
 
-            private static IEnumerable<Tuple<int, WZone>> Costs(WState s, int low)
+            internal static IEnumerable<Tuple<int, WZone>> Costs(WState s, int low)
             {
                 int preferred = low == CardId.Genni ? CardId.Creation :
                     low == CardId.Schmietta ? CardId.Celebration :
                     low == CardId.Pittore ? CardId.Distortion : CardId.ConfusionConfession;
                 int[] order = new[] { preferred, CardId.Bystreet, CardId.Creation,
                     CardId.Unveiling, CardId.Celebration, CardId.ConfusionConfession };
-                if (!s.OpponentTurn && s.Has(CardId.Walpurgis, WZone.Backrow) && !s.Disabled.Contains(CardId.Walpurgis))
-                    foreach (int id in order.Distinct())
+                bool suppressed = s.Restrictions.Any(r => r.Active && r.SpellNegation);
+                if (!suppressed && !s.OpponentTurn && s.Has(CardId.Walpurgis, WZone.Backrow) && !s.Disabled.Contains(CardId.Walpurgis))
+                    foreach (int id in order.Concat(new[] { CardId.Draping, CardId.Lacrima, CardId.Distortion }).Distinct())
                         if (s.Has(id, WZone.Deck)) yield return Tuple.Create(id, WZone.Deck);
-                if (s.Has(CardId.Bystreet, WZone.Backrow) && !s.Disabled.Contains(CardId.Bystreet) &&
-                    !s.Used.Contains(CardId.Bystreet + ":cost-or-recovery"))
+                if (CanPayBystreet(s))
                     yield return Tuple.Create(CardId.Bystreet, WZone.Backrow);
                 foreach (int id in s.In(WZone.Hand).Where(IsModelSpell)
                     .OrderBy(id => Array.IndexOf(order, id) < 0 ? 100 : Array.IndexOf(order, id)))
@@ -1750,7 +1806,7 @@ namespace WindBot.Game.AI.Decks
                     case WKind.PupilsSearch:
                         s.Move(a.Target, WZone.Deck, WZone.Hand); break;
                     case WKind.NegateBoard:
-                        s.Move(a.Cost, WZone.Hand, WZone.Grave);
+                        PayWitchCost(s, a);
                         s.OpposingResponses &= OpponentResponse.ConditionalFieldMonster;
                         foreach (WRestriction restriction in s.Restrictions.Where(r => r.Player == 1 && r.MonsterSource))
                             restriction.Active = false;
@@ -1777,7 +1833,7 @@ namespace WindBot.Game.AI.Decks
                         s.Move(a.Source, WZone.Hand, WZone.Board); s.Normal = false; break;
                     case WKind.Recruit:
                         s.Move(a.Source, WZone.Board, WZone.Grave);
-                        s.Move(a.Cost, a.CostZone, WZone.Grave);
+                        PayWitchCost(s, a);
                         s.Move(a.Target, WZone.Deck, WZone.Board); s.FutureSummons++; break;
                     case WKind.DarkSummon:
                         s.Move(a.Materials[0], WZone.Board, WZone.Banished);
@@ -1930,8 +1986,7 @@ namespace WindBot.Game.AI.Decks
                     !s.Used.Contains(id + ":" + (id == CardId.Creation ? WKind.Creation :
                     id == CardId.Unveiling ? WKind.Unveiling : WKind.Fusion))) : 0;
                 int funded = spells + recoverable;
-                if (s.Has(CardId.Bystreet, WZone.Backrow) && !s.Disabled.Contains(CardId.Bystreet) &&
-                    !s.Used.Contains(CardId.Bystreet + ":cost-or-recovery")) funded++;
+                if (CanPayBystreet(s)) funded++;
                 bool cost = funded > 0;
                 double score = s.Size(WZone.Hand) * 2 + s.UnknownHand * 2 + recoverable * 2 + s.RemovedThreat + s.DrawUtility;
                 // Recovery is an interruptible End Phase trigger. A recovered Quick-Play
@@ -2195,10 +2250,18 @@ namespace WindBot.Game.AI.Decks
 
         private double InterruptionCost(double baseCost)
         {
-            int spells = Bot.Hand.Count(c => c.IsSpell());
-            // Last Spell also funds the remaining Verre/Haine defense. This is an
-            // opportunity cost, not knowledge of an unseen future activation.
-            return baseCost + (spells <= 1 ? 4 : 0);
+            var costs = WPlanner.Costs(Observe(), Card.Id).ToList();
+            if (costs.Any(c => c.Item2 == WZone.Deck) ||
+                (BystreetThreatened() && costs.Any(c => c.Item2 == WZone.Backrow))) return baseCost;
+            bool fieldPayment = costs.Any(c => c.Item2 == WZone.Backrow);
+            int spells = Bot.Hand.Count(c => c.IsSpell()) + (fieldPayment ? 1 : 0);
+            if (spells > 1) return baseCost;
+            // When no second boss needs the last payment, losing Bystreet's
+            // shield still costs something, but does not strand another response.
+            int other = Card.Id == CardId.MadameVerre ? CardId.Haine : CardId.MadameVerre;
+            bool shared = Bot.GetMonsters().Any(c => c.Id == other && c.IsFaceup() && !c.IsDisabled()) &&
+                !_used.Contains(other + ":" + (other == CardId.Haine ? WKind.Tactical : WKind.NegateBoard));
+            return baseCost + (fieldPayment && !shared ? 2 : 4);
         }
 
         private bool WorthVerre()
@@ -2842,7 +2905,7 @@ namespace WindBot.Game.AI.Decks
             if (action.Kind == WKind.Recruit)
             {
                 failed.Move(action.Source, WZone.Board, WZone.Grave);
-                failed.Move(action.Cost, action.CostZone, WZone.Grave);
+                PayWitchCost(failed, action);
             }
             else if (action.Kind == WKind.EdelRevive)
                 failed.Move(action.Source, WZone.Board, WZone.Grave);
@@ -2856,7 +2919,7 @@ namespace WindBot.Game.AI.Decks
             else if (action.Kind == WKind.Marka)
                 failed.Move(action.Source, WZone.Hand, WZone.Grave);
             else if (action.Kind == WKind.NegateBoard)
-                failed.Move(action.Cost, WZone.Hand, WZone.Grave);
+                PayWitchCost(failed, action);
             return failed;
         }
 
@@ -2975,6 +3038,20 @@ namespace WindBot.Game.AI.Decks
                 !s.Used.Contains(CardId.Celebration + ":" + WKind.SetTrap);
         }
 
+        private static bool CanPayBystreet(WState s)
+        {
+            return s.Has(CardId.Bystreet, WZone.Backrow) && !s.Disabled.Contains(CardId.Bystreet) &&
+                !s.Used.Contains(BystreetUse) && !s.Restrictions.Any(r => r.Active && r.SpellNegation);
+        }
+
+        private static void PayWitchCost(WState s, WAction action)
+        {
+            s.Move(action.Cost, action.CostZone, WZone.Grave);
+            if (action.CostZone != WZone.Backrow) return;
+            s.OccupiedBackrow = Math.Max(0, s.OccupiedBackrow - 1);
+            s.FreshShields.Clear();
+        }
+
         private static void MarkSharedUsage(HashSet<string> used, WAction a)
         {
             if (a.Source == CardId.Genni && a.Location == WZone.Grave)
@@ -2985,7 +3062,7 @@ namespace WindBot.Game.AI.Decks
                 used.Add(CardId.Celebration + ":" + WKind.CelebrationDestroy);
             }
             if (a.Cost == CardId.Bystreet && a.CostZone == WZone.Backrow)
-                used.Add(CardId.Bystreet + ":cost-or-recovery");
+                used.Add(BystreetUse);
         }
 
         private static void ApplyDestructionPair(WState s, WAction action)

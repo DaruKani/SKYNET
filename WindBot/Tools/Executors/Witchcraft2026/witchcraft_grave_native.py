@@ -142,6 +142,30 @@ for base, assertion in (
     SCENARIOS[base + '-negated'] = (source, setup + '\nadd(14558127,1,LOCATION_HAND)\n',
         "check('negated GY effect still pays banish cost',source:IsLocation(LOCATION_REMOVED))\n" + assertion, prefs)
 
+for boss, code in (('verre', 21522601), ('haine', 84523092)):
+    for mode, payment in (('bystreet', 83289866), ('hand', 57916305), ('walpurgis', 69748261)):
+        # A single legal cost, a mixed hand/field choice, and an own-turn Deck cost.
+        setup = f'''
+local source=add({code},0,LOCATION_MZONE)
+local target=add(21744288,1,LOCATION_MZONE)
+'''
+        if mode == 'walpurgis':
+            setup += '''
+local field=Debug.AddCard(32353566,0,0,LOCATION_SZONE,5,POS_FACEUP)
+local paid=add(69748261,0,LOCATION_DECK)
+'''
+            cost = 'field:IsLocation(LOCATION_SZONE) and paid:IsLocation(LOCATION_GRAVE)'
+        else:
+            setup += 'local street=add(83289866,0,LOCATION_SZONE)\n'
+            cost = 'street:IsLocation(LOCATION_GRAVE) and Duel.GetFlagEffect(0,83289866)>0'
+            if mode == 'hand':
+                setup += 'local paid=add(57916305,0,LOCATION_HAND)\n'
+                cost = 'paid:IsLocation(LOCATION_GRAVE) and street:IsLocation(LOCATION_SZONE) and Duel.GetFlagEffect(0,83289866)==0'
+        outcome = 'target:IsDisabled()' if boss == 'verre' else 'target:IsLocation(LOCATION_GRAVE)'
+        SCENARIOS[boss + '-' + mode] = (code, setup,
+            f"check('{boss} pays from {mode}',{cost})\ncheck('{boss} resolves',{outcome})\n",
+            [payment, 21744288])
+
 for case in ('georgius-equipped', 'georgius-bare'):
     SCENARIOS[case] = (57916305, '''
 local lord=add(70522875,1,LOCATION_MZONE,true)

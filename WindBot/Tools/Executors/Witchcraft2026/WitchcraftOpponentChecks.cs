@@ -209,10 +209,90 @@ internal static partial class WitchcraftOpponentChecks
             PositionChecks(69964858, "Pupils", 1800);
             FinishPositionChecks();
             LinkCompletionCheck();
+            BossPaymentChecks();
         }
         catch (Exception e) { Check("harness exception", false, e.ToString()); }
         File.WriteAllText(args[1], new JavaScriptSerializer().Serialize(Results));
         return Failures == 0 ? 0 : 1;
+    }
+
+    private static void BossPaymentChecks()
+    {
+        const int streetId = 83289866;
+        const string shared = "83289866:cost-or-recovery";
+        foreach (int id in new[] { 21522601, 84523092 })
+        foreach (string mode in new[] { "only", "mixed", "targeted", "deck", "opponent", "spent", "set", "disabled", "fallback", "missing", "fusion" })
+        {
+            if (mode == "fusion" && id != 21522601) continue;
+            var duel = new Duel { Player = mode == "deck" ? 0 : 1, Phase = DuelPhase.Main1, Turn = 2 };
+            var bot = duel.Fields[0];
+            bot.Init(0, 0, 0);
+            duel.Fields[1].Init(0, 0, 1);
+            bot.SetInitialDeck(new[] { NamedCard.Get(69748261) });
+            var ai = new GameAI(new GameClient(new WindBotInfo { Chat = false }), duel);
+            var policy = new Witchcraft2026Executor(ai, duel);
+            ai.Executor = policy;
+            var boss = Card(id, CardLocation.MonsterZone, 0);
+            var street = Card(streetId, CardLocation.SpellZone, 0);
+            var hand = Card(57916305, CardLocation.Hand, 0);
+            var trap = Card(69748261, CardLocation.Deck, 0);
+            var enemy = Card(42009836);
+            var live = Card(mode == "fusion" ? 70612015 : 93156774);
+            bot.MonsterZone[0] = boss;
+            if (mode != "fusion") duel.Fields[1].MonsterZone[0] = enemy;
+            else bot.Hand.Add(Card(84523092, CardLocation.Hand, 0));
+            duel.Fields[1].MonsterZone[1] = live;
+            live.Sequence = 1;
+            if (mode == "deck" || mode == "opponent")
+                bot.SpellZone[5] = Card(32353566, CardLocation.SpellZone, 0);
+            else bot.SpellZone[0] = street;
+            if (mode == "mixed" || mode == "targeted" || mode == "fallback" || mode == "missing") bot.Hand.Add(hand);
+            if (mode == "set") street.Position = (int)CardPosition.FaceDownDefence;
+            if (mode == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(street, 1, null);
+            var used = (HashSet<string>)Get(policy, "_used");
+            if (mode == "spent") used.Add(shared);
+            var link = Link(live, 1);
+            if (mode == "targeted" || mode == "missing") link.Targets.Add(street);
+            duel.CurrentChainInfo.Add(link);
+            duel.CurrentChain.Add(live);
+            duel.LastChainPlayer = 1;
+            bool verre = id == 21522601;
+            string label = mode == "fusion" ? "133758 Amazoness Fusion vs Verre with only Bystreet" :
+                (verre ? "Verre " : "Haine ") + mode;
+            int desc = id * 16 + (verre ? 1 : 0);
+            int choice = ai.OnSelectChain(new[] { boss }, new[] { desc }, new[] { false });
+            if (mode == "set" || mode == "disabled" || mode == "spent" || mode == "opponent")
+            {
+                Check(label + " cannot fund the response", choice == -1);
+                continue;
+            }
+            Check(label + " accepts the actual chain offer", choice == 0);
+            if (choice != 0) continue;
+            var expected = mode == "deck" ? trap : mode == "mixed" || mode == "missing" ? hand : street;
+            var offered = mode == "mixed" ? new[] { street, hand } : mode == "targeted" ?
+                new[] { hand, street } : new[] { expected };
+            var paid = ai.OnSelectCard(offered, 1, 1, HintMsg.Discard, false);
+            Check(label + " selects by location and shares only field payment",
+                paid.Single() == expected && used.Contains(shared) == (expected == street));
+            if (!verre)
+                Check(label + " keeps destruction separate from payment",
+                    ai.OnSelectCard(new[] { live, enemy }, 1, 1, HintMsg.Destroy, false).Single() == enemy);
+            if (mode != "only") continue;
+            bot.SpellZone[0] = null;
+            street.Location = CardLocation.Grave;
+            bot.Graveyard.Add(street);
+            policy.OnMove(street, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+            policy.OnChainEnd();
+            duel.CurrentChainInfo.Clear();
+            duel.CurrentChain.Clear();
+            duel.Player = 0;
+            duel.Phase = DuelPhase.End;
+            policy.SetCard(ExecutorType.Activate, street, streetId * 16);
+            Check(label + " cannot recover after field payment", !(bool)Call(policy, "EndPhaseRecovery"));
+            policy.OnNewTurn();
+            Check(label + " shared use resets and recovery spends it",
+                (bool)Call(policy, "EndPhaseRecovery") && used.Contains(shared));
+        }
     }
 
     private static void PositionChecks(int id, string name, int attack)

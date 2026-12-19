@@ -401,6 +401,37 @@ internal static class Witchcraft2026PlannerChecks
         after = Apply(s, negate);
         Check("Verre branch spends a real spell then unlocks Fusion", Count(after, 6958567, "Hand") == 0 &&
             ((IList)Get(after, "Restrictions")).Cast<object>().All(r => !(bool)Get(r, "Active")));
+        s = Empty();
+        Add(s, 21522601, "Board");
+        Add(s, 83289866, "Backrow");
+        Set(s, "OccupiedBackrow", 1);
+        ((HashSet<int>)Get(s, "FreshShields")).Add(21522601);
+        Restrict(s, 94977269, 1);
+        negate = Actions(s).Cast<object>().FirstOrDefault(a => Kind(a) == "NegateBoard");
+        Check("Verre can break a monster lock with only Bystreet", negate != null &&
+            Get(negate, "CostZone").ToString() == "Backrow");
+        if (negate != null)
+        {
+            after = Apply(s, negate);
+            var denied = S.DeclaringType.GetMethod("DeniedAction", F).Invoke(null, new[] { s, negate });
+            Check("paid Bystreet removes protection and frees backrow even if Verre is negated",
+                new[] { after, denied }.All(state => Count(state, 83289866, "Grave") == 1 &&
+                    Count(state, 83289866, "Backrow") == 0 && (int)Get(state, "OccupiedBackrow") == 0 &&
+                    ((HashSet<int>)Get(state, "FreshShields")).Count == 0 &&
+                    ((HashSet<string>)Get(state, "Used")).Contains("83289866:cost-or-recovery")));
+            Check("only resolved Verre lifts the lock, original board untouched",
+                !(bool)Get(((IList)Get(after, "Restrictions"))[0], "Active") &&
+                (bool)Get(((IList)Get(denied, "Restrictions"))[0], "Active") && Count(s, 83289866, "Backrow") == 1);
+        }
+        Set(Restrict(s, 61740673, 0), "SpellNegation", true);
+        Check("suppressed Bystreet cannot pay a modeled board negate",
+            !Actions(s).Cast<object>().Any(a => Kind(a) == "NegateBoard"));
+        Add(s, 83289866, "Hand");
+        var handCost = Actions(s).Cast<object>().Single(a => Kind(a) == "NegateBoard");
+        after = Apply(s, handCost);
+        Check("hand copy of Bystreet does not consume the field or its shared use",
+            Count(after, 83289866, "Backrow") == 1 && Count(after, 83289866, "Hand") == 0 &&
+            !((HashSet<string>)Get(after, "Used")).Contains("83289866:cost-or-recovery"));
         s = Empty(); Add(s, 73664385, "Hand"); Add(s, 84523092, "Hand"); Add(s, 70226289, "Hand");
         Add(s, 64756282, "Grave"); Add(s, 73664385, "Grave"); Add(s, 58139997, "Board");
         Add(s, 21522601, "Grave"); Set(s, "EnemyChain", true); Restrict(s, 19261966, 0);

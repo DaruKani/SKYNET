@@ -236,7 +236,7 @@ WindBot\Tools\Executors\Witchcraft2026\Run-Witchcraft2026.bat --build-only
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-guide -AllowVerifiedLethal
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-pittore -Scenario Pittore
 python WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario seed --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output Artifacts/witch-seed.json
-foreach ($case in 'georgius-equipped','georgius-bare','genni-celebration-short','genni-celebration') {
+foreach ($case in 'georgius-equipped','georgius-bare','genni-celebration-short','genni-celebration','verre-bystreet','verre-hand','verre-walpurgis','haine-bystreet','haine-hand','haine-walpurgis') {
     python -B WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario $case --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output "Artifacts/witch-$case.json"
 }
 ```
@@ -246,6 +246,39 @@ for the native host. Both 2026 Windows launchers build Debug, accept a CDB as
 their third argument and a room password as their fourth. With the CDB omitted
 they use the bundled `DeckWorkshop/Data/standard/cards.cdb`. Each launch writes a
 timestamped decision log under `Artifacts/executor-logs/`.
+
+The 13:37:58 review on 2026-12-19 covers Verre and Haine costs. On our turn,
+active Walpurgis enables a Witchcrafter Spell or Trap from the Deck other
+than Walpurgis. Otherwise the bot prefers a Spell in hand to preserve
+Bystreet's protection, unless the opponent targets Bystreet. A face-up
+Bystreet can pay even with no Spell in hand. Field payment and End Phase
+recovery share a turn limit. The engine's cost list controls the final choice.
+The opponent suite reconstructs the Amazoness Fusion decision separately
+from the complete duel.
+
+Debug and Release each passed 239/239 opponent and 111/111 planner checks.
+The previous build missed nine opponent checks and one planner check.
+Debug passed 14/14 RDA checks. Six installed-core cost scenarios passed
+12 assertions. Against passive Default, four fixed hands won with 14/14
+Pittore and 39/44 strict guide assertions. Duel 1 of Guide finished by
+verified lethal before the last five steps. Two fixed openings with the
+registered deck's multiset also won against TheCrimsonKing.
+
+To isolate field payments in a full client, run the following from the
+workspace root with the same installed host, Python and Debug build.
+These synthetic decks use the host's no-deck-check mode. Each contains
+Maid Genni, Bystreet, 37 inert Battle Ox copies and one boss. Both probes
+lost to TheCrimsonKing but recorded the expected backrow payment. They
+test callbacks and do not estimate win rates. Opponent actions may vary.
+
+```powershell
+foreach ($boss in '21522601','84523092') {
+    $fixture = "Artifacts/witch-$boss.ydk"
+    [IO.File]::WriteAllLines([IO.Path]::GetFullPath($fixture), (@('#main','7656689','83289866') + @('5053103') * 37 + @($boss,'#extra','!side')), [Text.UTF8Encoding]::new($false))
+    python -B SKYNET/Tools/Skynet/native_smoke.py --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll --data-root D:/YourGame/Data --bot-exe WindBot/bin/Debug/WindBot.exe --policy Witchcraft2026 --opponent-policy TheCrimsonKing --deck $fixture --opponent-deck WindBot/Decks/AI_TheCrimsonKing.ydk --games 1 --timeout 65 --output-dir "Artifacts/witch-boss-$boss"
+    Select-String -Path "Artifacts/witch-boss-$boss/duel-01/client-0.log" -Pattern "payment: source=$boss card=83289866 zone=Backrow","Bystreet from SpellZone move to Grave"
+}
+```
 
 The 13:25:03 review on 2026-12-19 protects Madame Verre and Pupils in face-up
 defence unless their damage is needed for an open-field finish in Main Phase 1.
