@@ -156,6 +156,8 @@ namespace Skynet.Game
         /// </summary>
         public void OnAttack()
         {
+            var agent = Executor as AI.Strategy.SkynetAgent;
+            if (agent != null && agent.Lab != null) agent.Lab.ObserveAttack();
             _pendingAttacker = null;
             _pendingAttackTarget = null;
             _attackersWithInvalidPreselectedTarget.Clear();

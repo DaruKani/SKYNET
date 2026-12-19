@@ -65,69 +65,72 @@ The first command checks 12 fixed turn sequences in detailed Debug logs. Add `--
 
 ### Train Sky Striker separately
 
-[SkyLab](Tools/Skynet/sky_lab.py) is an opt-in offline experiment for the
-Sky Striker 2026 deck. It can change **one** choice on turn two. See the
-[paired trials and limits](Research/PolicyNotes.md#sky-striker-offline-trials)
-before using a candidate. A standard SKYNET run ignores these files.
-
-Use Windows x64, Python 3.11+ with SQLite, an NTFS output directory and the
-matching native host and data described above. From a Visual Studio Developer
-PowerShell in `SKYNET/`, build the .NET Framework 4.8 clients once.
+[SkyLab route training](Tools/Skynet/sky_routes.py) follows the V9 Game8
+openings and explores alternate continuations from real server offers.
+[Read the trial results and limitations](Research/PolicyNotes.md#sky-striker-route-search).
+Use Windows x64, Python 3.11+ with SQLite, NTFS, .NET Framework 4.8 and the
+matching native game files listed above. From Developer PowerShell in
+`SKYNET/`, run the following commands.
 
 ```powershell
+msbuild Skynet.sln /p:Configuration=Debug /p:Platform="Any CPU"
 msbuild Skynet.sln /p:Configuration=Release /p:Platform="Any CPU"
 msbuild ../WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
 python Tools/Skynet/test_sky_lab.py
+python Tools/Skynet/test_sky_routes.py
 $env:MDPRO4_ROOT = 'D:\Games\MDPro4'
 .\Tools\Skynet\Run-SkyLab.cmd
 ```
 
-The launcher creates a fresh `../Artifacts/sky-lab-*` directory. It runs
-15 rounds against eight training decks and ten rounds against four held-out
-decks, with six isolated pairs at a time. Each pair uses two duels. Allow
-space for local copies of the database and scripts for both stages and each
-worker. The default game folder is `D:\Games\MDPro4`. Set `MDPRO4_ROOT` for
-the launchers or pass `--data` and `--server` to the Python room commands.
+The launcher checks 12 reference scenarios. The 11 second-seat examples
+supply the turn-two demonstrations. Six rounds against eight training decks
+use up to five additional duels per hand. A verified turn-two kill stops
+expansion. A separate comparison uses 40 new hands against four other
+decks. Each run creates a new `../Artifacts/sky-routes-*` folder. The
+launcher defaults to `D:\Games\MDPro4` and runs up to six rooms at once.
+Pass `--include <earlier collection directory>` once per additional collection
+to refit with past hands. The launcher never installs a checkpoint.
 
-To specify the initial order seed and output directory, use this equivalent
-pipeline from `SKYNET/`. Choose new output paths for every invocation.
-
-```powershell
-python Tools/Skynet/sky_lab.py run --output ../Artifacts/sky-trial --rounds 15 --eval-rounds 10 --workers 6 --order-seed 29000490
-```
-
-To keep data collection, offline training and frozen evaluation separate,
-run the following instead. Keep the input files and builds unchanged between
-collection and evaluation. Training reads the saved collection entirely offline.
+For individual stages from `SKYNET/`, use the `$inputs` array in
+[Run Sky Striker](#run-sky-striker). Choose fresh output paths. Python room
+commands default to the same installation. Pass `--data` and `--server` for
+another location. Preserve the builds, scripts, opponent lists and English
+database between stages.
 
 ```powershell
-$lab = 'Tools/Skynet/sky_lab.py'
-python $lab collect --output ../Artifacts/sky-data --rounds 15 --order-seed 29000490
-python $lab train --collection ../Artifacts/sky-data --output ../Artifacts/sky-model.json
-python $lab evaluate --model ../Artifacts/sky-model.json --output ../Artifacts/sky-eval --eval-rounds 10 --order-seed 29000490
+$lab = 'Tools/Skynet/sky_routes.py'
+python Tools/Skynet/sky_striker_checks.py @inputs --routes --output ../Artifacts/route-ref
+python $lab collect --output ../Artifacts/routes-a --rounds 6 --budget 4 --order-seed 6230816
+python $lab collect --output ../Artifacts/routes-b --rounds 5 --budget 5 --order-seed 16329060
+$history = @('--collection','../Artifacts/routes-b','--include','../Artifacts/routes-a')
+python $lab train @history --teacher ../Artifacts/route-ref --output ../Artifacts/candidate.json
+python $lab replay @history --model ../Artifacts/candidate.json --output ../Artifacts/route-replay
+python $lab evaluate --model ../Artifacts/candidate.json --output ../Artifacts/route-eval --eval-rounds 20 --order-seed 38457420
+python Tools/Skynet/sky_striker_checks.py @inputs --sky-model ../Artifacts/candidate.json --output ../Artifacts/route-check
 ```
 
-Inspect `candidate.decisions.csv` for the two plays, net damage, remaining
-blockers, hand, field and opposing activations. The weights table records
-feature support. In `evaluation/`, `summary.json` compares both policies,
-`games.csv` includes every pair and `decisions.csv` includes only matching
-decisions. Filter on `changed=True` to find overrides. An incomplete run cannot
-train. A rejected duel leaves a diagnostic under `rejected/`. Start a fresh
-collection after correcting its cause. There is no automatic promotion.
+The offline fit reads the completed files without contacting the duel host. Omitting `--teacher` skips demonstration
+protection. The `replay` command repeats newly discovered training kills with
+the model frozen. Keep these results separate from the held-out evaluation.
+Inspect `candidate.routes.csv` for each sequence. A star marks a changed
+decision, and `aligned=False` marks a divergent training prefix excluded
+from the fit. The optional `candidate.rules.csv` contains supported shared
+rules. Check `evaluation/summary.json` and `evaluation/routes.csv` for frozen
+results. Partial runs cannot train. Check `rejected/` for any failed duel.
 
-To try a **specific** candidate, open a local version 4962 room on port 7911.
-Drag its JSON onto `Tools/Skynet/Play-SkyLab.cmd` or run the command below.
-Choose the second seat to exercise the turn-two decision. Append `--check`
-to check paths without connecting.
+To try a specific model, open a local version 4962 room on port 7911. Drag
+its JSON onto `Tools/Skynet/Play-SkyLab.cmd` or run the following command.
+Have SKYNET play second. Append `--check` to check paths without connecting.
 
 ```powershell
-.\Tools\Skynet\Play-SkyLab.cmd ..\Artifacts\sky-trial\candidate.json
+.\Tools\Skynet\Play-SkyLab.cmd ..\Artifacts\candidate.json
 ```
 
-This passes `SkyModel=<absolute JSON path>` for frozen play. The model cannot
-be combined with general training, a general policy model or expert mode.
-Omit it to return to standard play. Use `SkyLab=reference`, `alternative`
-or `measure` only with the isolated collection and evaluation tools.
+The launcher explicitly passes `SkyModel` for frozen play. Ordinary SKYNET
+ignores the candidate. General training, general policy models and expert
+mode cannot be combined with SkyLab. The original single-decision tool
+`sky_lab.py` and its models remain available. Their episodes are incompatible
+with route training.
 
 For legacy Sky Striker roster reports, compare the same opponent, round and
 order seeds using the diagnostic command. It creates no training examples.

@@ -22,7 +22,7 @@ namespace Skynet
                 Console.WriteLine("Optional: Name, HostInfo, Version, Hand, Debug, Chat, Dialog.");
                 Console.WriteLine("Explain=true prints bounded action explanations for the general policy; default off.");
                 Console.WriteLine("Agent=skynet (default), expert-oldschool or expert-swordsoul (frozen expert comparison).");
-                Console.WriteLine("Sky Striker only: SkyLab=reference|alternative|measure for isolated runs, SkyModel=path for frozen play.");
+                Console.WriteLine("Sky Striker only: SkyLab=route|reference|alternative|measure for isolated runs, SkyModel=path for frozen play.");
                 Console.WriteLine("Learning: PolicyModel, PolicyTraining, PolicyData, PolicySeed, PolicyGroup.");
                 Console.WriteLine("ShadowData=absolute-directory opts into bounded public observation captures; default off.");
                 Console.WriteLine("Each process joins one duel room. Chat and training are disabled by default.");

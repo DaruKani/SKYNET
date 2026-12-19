@@ -6,7 +6,7 @@ Use this reference to inspect a supported route, reproduce a recorded experiment
 
 | Topic | Read |
 | --- | --- |
-| Decisions that ship today | [Bootstrap staples](#bootstrap-card-coverage) · [Swordsoul](#shared-swordsoul-route-and-decision-explanations) · [Chimera](#chimera-as-the-second-teaching-deck) · [Sky Striker](#sky-striker-battle-routes) / [offline trials](#sky-striker-offline-trials) |
+| Decisions that ship today | [Bootstrap staples](#bootstrap-card-coverage) · [Swordsoul](#shared-swordsoul-route-and-decision-explanations) · [Chimera](#chimera-as-the-second-teaching-deck) · [Sky Striker](#sky-striker-battle-routes) / [route search](#sky-striker-route-search) / [offline trials](#sky-striker-offline-trials) |
 | Expert source and evaluation | [Executor imports](#reuse-existing-executors-without-inheriting-every-bug) · [Recorded checks](#recorded-validation) · [Arena comparisons](#recorded-arena-comparisons) |
 | Research and future work | [Strategy authoring](#friendly-strategy-authoring) · [Neural policy](#path-to-a-neural-player) · [YGO Agent inspection](#ygo-agent-useful-research-explicit-integration-limits) |
 
@@ -467,9 +467,83 @@ losses. Additional development games used base 129904000. The original orders
 were used during development. Neither sample meets the 95/95 goal. No weights
 were trained or promoted.
 
+### Sky Striker route search
+
+[SkyLab route commands](../README.md#train-sky-striker-separately) use
+`sky-route-v1` on the frozen V9 policy. The earlier `sky-pair-v1` trainer
+remains separate. Turn two is the target. The starting line uses the
+Game8-derived Raye, Linkage, and Engage rules above. The search prioritizes
+these continuations and actual blockers or responses. It alternates expanding
+a previously changed line with trying another branch of the baseline. Each
+attempt plays a new isolated duel from the same input orders. A verified
+turn-two kill ends expansion. An exhausted budget says nothing about whether
+another route exists.
+
+Each fork points to the current public position, own known resources, prior
+offers, selections, observed opponent activations and attack declarations.
+The client accepts only offers from this prompt. The trainer rejects credit
+if the native game diverged before the fork. The next step uses newly observed
+state. There is no simulated success for an unresolved card. Search can change
+ranked activations, summons, sets, battle entry, selected searches and
+recoveries, Raye and Linkage summons, eligible Vision discards, Linkage
+payments and face-up removal choices. It records actual attacks and keeps
+V9 attack targeting, mandatory prompts, chain handling and unsupported
+selections. A response marker records an activation, without assuming a negate.
+
+The search covers Main 1 through battle with up to 96 recorded decisions,
+16 options per step and 1 to 12 extra native trials per opening. It compares
+each fork with its parent, backing up the best verified continuation to
+earlier decisions. A turn-two win with zero opposing LP scores 5 less 0.002
+per step. Other outcomes use the utility below. A gain over 0.075 earns an
+exact preference. A zero weight vetoes a shared rule on that exact prefix.
+Live inference only compares the offered keys with a frozen table. There
+are no live rollouts or writes to a checkpoint.
+
+Shared rules need two distinct hands with positive gains over 0.075, no
+observed negative mean per hand and at least 0.15 average gain. Link deployment
+can share evidence across opening starters. Empty-field battle branches
+with Linkage can also share across blockers and response history. Starting
+choices with Linkage can pool Raye availability, back row and responses.
+These approximations can miss meaningful differences. The verified
+second-seat demonstrations protect their choices across corresponding
+contexts. Confirmed kills from the reference also block general overrides.
+An exact trained preference can still take precedence.
+
+**2026-12-19.** Two collection runs used the eight training decks below.
+Base 6230816 used six rounds with four extra trials per hand and base
+16329060 used five rounds with five extra trials. Of 353 completed games,
+330 matched their intended path including the 88 references. There were
+87 trials with multiple changes, 51 with a change in battle and 96 with a
+change after an opponent activation. These counts overlap. The first
+combined model kept the same result as V9 on 40 fresh hands with zero
+overrides. It departed from the expected Zero split in the wall fixture.
+The revised fit incorporated 11 verified second-seat demonstrations and
+shared evidence across the contexts described above. The 12 fixture checks
+passed with the revised model and with the lab disabled. These examples
+are development checks.
+
+The revised candidate `d1a7303e8eee` learned 44 exact preferences and two
+shared rules. Search found kills on 26 of 88 hands compared with the original
+18. An independent frozen replay of just the eight newly discovered kills
+recovered all eight. Two needed two changes. Rank V order seed 6230872
+changed the opening to Vision and the Fallen target to Wind-Up Soldier,
+leaving Tiras for Zero. V9 left 5300 LP and the replay reached zero.
+
+| Frozen comparison, base 38457420 | Wins | Losses | Turn-two kills |
+| --- | --- | --- | --- |
+| V9 | 78 | 2 | 14 |
+| Route candidate | 78 | 2 | 16 |
+
+These were 20 fresh orders per held-out deck from the split below.
+The candidate changed three of 80 plays, all choosing Hayate through Raye.
+HeroBeat1103 order 48457460 and Frog order 48457470 reached zero from
+1000 and 2000 remaining LP respectively. The third, Frog order 48457542,
+still finished on turn eight. Core randomness is uncontrolled. The small
+number of changed plays limits conclusions. The candidate remains opt-in.
+
 ### Sky Striker offline trials
 
-[Run SkyLab](../README.md#train-sky-striker-separately) to collect new paired
+The [original one-choice experiment](../Tools/Skynet/sky_lab.py) collects paired
 duels. The `sky-pair-v1` format is separate from general episodes. The V9
 heuristic supplies both candidates. At the first eligible unchained Main 1
 decision on our second-seat turn two, the lab compares the highest ranked

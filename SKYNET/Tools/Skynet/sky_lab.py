@@ -70,7 +70,7 @@ def snapshot(text):
     return dict(zip(FIELDS, parts))
 
 
-def parse(log, receipt, mode, version):
+def parse(log, receipt, mode, version, schema=FORMAT):
     require(receipt["status"] == "passed" and receipt["targetSeat"] == 1 and not receipt["forcedCleanup"]
             and receipt["exitCodes"] == [0, 0] and receipt["serverExitCode"] == 0, "Incomplete duel")
     require(log.count("SKYNET_END") == 1 and log.count("SKYNET_RESULT") == 1, "Missing terminal outcome")
@@ -78,7 +78,7 @@ def parse(log, receipt, mode, version):
     for label, rest in re.findall(r"SKYLAB_(BEGIN|CHOICE|END) ([^\r\n]+)", log):
         require(label not in tags, "Duplicate lab marker")
         tags[label] = rest.split()
-    require(tags.get("BEGIN") == [FORMAT, POLICY, version, mode] and "END" in tags, "Check SKYNET build or model")
+    require(tags.get("BEGIN") == [schema, POLICY, version, mode] and "END" in tags, "Check SKYNET build or model")
     result, turn, end = tags["END"]
     require({"0": "win", "1": "loss", "2": "draw"}[result] == receipt["result"], "Result disagreement")
     row = dict(match=receipt["matchId"], result=receipt["result"], turn=int(turn), end=snapshot(end),
@@ -90,11 +90,11 @@ def parse(log, receipt, mode, version):
     return row
 
 
-def one_pair(args, out, meta, index, key, hero, opponent, model):
+def one_pair(args, out, meta, index, key, hero, opponent, model, routes=None):
     evaluating = model is not None
     seed = meta['orderSeed'] + index * 2
     group = meta["groups"][key]
-    pair = dict(format=FORMAT, policy=POLICY, source=SOURCE, deck=hero[2], group=group,
+    pair = dict(format=meta["format"], policy=POLICY, source=SOURCE, deck=hero[2], group=group,
                 opponent=key, index=index, seed=seed, run=meta["run"], stage=meta["stage"], games=[])
     with tempfile.TemporaryDirectory(prefix="room-", dir=out) as private:
         room = Path(private)
@@ -110,8 +110,14 @@ def one_pair(args, out, meta, index, key, hero, opponent, model):
             path.write_text("\n".join(["#main", *order, "#extra", *extra, "!side", ""]), encoding="utf8")
             paths.append(path)
         pair["orders"] = [host.digest(path) for path in paths]
-        for arm in range(2):
-            mode = "measure" if evaluating else ("reference", "alternative")[arm]
+        limit = 2 if evaluating or not routes else args.budget + 1
+        for arm in range(limit):
+            if not routes:
+                mode = "measure" if evaluating else ("reference", "alternative")[arm]
+            else:
+                mode = "route" if evaluating or not arm else routes.next_trial(pair["games"])
+                if mode is None:
+                    break
             version = model["version"] if evaluating and arm else SOURCE
             cfg = SimpleNamespace(server=args.server, timeout=120, bot_exe=args.skynet, opponent_exe=args.windbot,
                                   policy="SKYNET", opponent_policy=key, policy_seed=seed - 2 * arm,
@@ -123,7 +129,10 @@ def one_pair(args, out, meta, index, key, hero, opponent, model):
             path = room / f"duel-{number:02d}" / "client-1.log"
             log = path.read_text(encoding="utf8", errors="replace") if path.exists() else ""
             try:
-                pair["games"].append(parse(log, receipt, mode, version))
+                if routes:
+                    pair["games"].append(routes.parse(log, receipt, mode, version))
+                else:
+                    pair["games"].append(parse(log, receipt, mode, version))
             except (ValueError, KeyError) as error:
                 write_new(out / "rejected" / f"{index}-{arm}.json",
                           {"error": str(error), "receipt": receipt, "last": log[-1500:]})
@@ -133,7 +142,7 @@ def one_pair(args, out, meta, index, key, hero, opponent, model):
     return pair
 
 
-def run_rooms(args, out, model=None):
+def run_rooms(args, out, model=None, routes=None):
     evaluating = model is not None
     pool = HOLDOUT if evaluating else TRAIN
     count = args.eval_rounds if evaluating else args.rounds
@@ -148,9 +157,11 @@ def run_rooms(args, out, model=None):
     opponents = {k: deck(args.opponents / f"AI_{v}.ydk") for k, v in {**TRAIN, **HOLDOUT}.items()}
     groups = {k: digest(hero[2] + ":" + d[2]) for k, d in opponents.items()}
     require(len(set(groups.values())) == len(groups), "Encounter overlap between cohorts")
-    meta = dict(format=FORMAT, policy=POLICY, source=SOURCE, stage=stage, run=uuid.uuid4().hex,
+    meta = dict(format=routes.FORMAT if routes else FORMAT, policy=POLICY, source=SOURCE, stage=stage, run=uuid.uuid4().hex,
                 deck=hero[2], groups=groups, rounds=count, orderSeed=args.order_seed + (10000000 if evaluating else 0), coreSeed=None,
                 hashes={k: host.digest(v) for k, v in sources.items()})
+    if routes:
+        meta["budget"] = 0 if evaluating else args.budget
     if evaluating:
         require(model["deck"] == hero[2] and set(model["trainedGroups"]).isdisjoint(groups[k] for k in pool),
                 "Training and evaluation cohort overlap or deck mismatch")
@@ -164,7 +175,7 @@ def run_rooms(args, out, model=None):
 
     def worker(task):
         i, k = task
-        return one_pair(args, out, meta, i, k, hero, opponents[k], model)
+        return one_pair(args, out, meta, i, k, hero, opponents[k], model, routes)
 
     results = []
     with ThreadPoolExecutor(max_workers=args.workers) as threads:
@@ -209,9 +220,9 @@ def validate_game(row, mode, version):
             10 <= c["alt"] <= c["top"] <= 1000 and c["top"] - c["alt"] <= 35, "Invalid rank data")
 
 
-def checked_pairs(folder):
+def checked_pairs(folder, routes=None):
     m = load(folder / "manifest.json")
-    require((m["format"], m["policy"], m["source"], m["stage"]) == (FORMAT, POLICY, SOURCE, "collection"),
+    require((m["format"], m["policy"], m["source"], m["stage"]) == (routes.FORMAT if routes else FORMAT, POLICY, SOURCE, "collection"),
             "Only fresh SkyLab collection runs can train")
     validate_fingerprint(m["deck"])
     require(set(m["groups"]) == set(TRAIN) | set(HOLDOUT) and
@@ -238,9 +249,13 @@ def checked_pairs(folder):
                 "Bad pair identity")
         seen.add(idx)
         orders.add(tuple(p["orders"]))
-        require(len(p["games"]) == 2, "Unpaired game")
-        for row, mode in zip(p["games"], ("reference", "alternative")):
-            validate_game(row, mode, SOURCE)
+        if routes:
+            routes.validate_trials(p["games"], m["budget"])
+        else:
+            require(len(p["games"]) == 2, "Unpaired game")
+            for row, mode in zip(p["games"], ("reference", "alternative")):
+                validate_game(row, mode, SOURCE)
+        for row in p["games"]:
             require(row["match"] not in matches, "Repeated match")
             matches.add(row["match"])
         pairs.append(p)
@@ -437,9 +452,13 @@ def audit(old_path, new_path, out):
     table(out / "historical.csv", rows)
     print(json.dumps(summary, indent=2))
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["collect", "train", "evaluate", "run", "audit"])
+def main(routes=None):
+    parser = argparse.ArgumentParser(description=routes.__doc__ if routes else __doc__)
+    if routes:
+        parser.add_argument("--budget", type=int, choices=range(1, 13), default=4)
+        parser.add_argument("--teacher", type=Path)
+        parser.add_argument("--include", type=Path, action="append", default=[])
+    parser.add_argument("command", choices=["collect", "train", "evaluate", "run", "audit"] + (["replay"] if routes else []))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--collection", type=Path)
     parser.add_argument("--model", type=Path)
@@ -462,23 +481,33 @@ def main():
         if isinstance(value, Path):
             setattr(args, name, value.resolve())
     out = args.output
-    if args.command == "audit":
+    if args.command == "replay":
+        require(args.model and args.collection, "Pass --model and --collection")
+        routes.replay(args, out)
+    elif args.command == "audit":
         require(args.old and args.new, "Pass --old and --new report.json files")
         audit(args.old, args.new, out)
     elif args.command == "collect":
-        run_rooms(args, out)
+        run_rooms(args, out, routes=routes)
     elif args.command == "train":
         require(args.collection, "Pass --collection directory")
-        train(args.collection, out)
+        if routes:
+            routes.train(args.collection, out, args.include, args.teacher)
+        else:
+            train(args.collection, out)
     elif args.command == "evaluate":
         require(args.model, "Pass --model candidate.json")
-        evaluate(args, out)
+        (routes.evaluate if routes else evaluate)(args, out)
     else:
         out.mkdir(parents=True, exist_ok=False)
-        run_rooms(args, out / "collection")
+        run_rooms(args, out / "collection", routes=routes)
         args.model = out / "candidate.json"
-        train(out / "collection", args.model)
-        evaluate(args, out / "evaluation")
+        if routes:
+            routes.train(out / "collection", args.model, args.include, args.teacher)
+            routes.evaluate(args, out / "evaluation")
+        else:
+            train(out / "collection", args.model)
+            evaluate(args, out / "evaluation")
 
 
 if __name__ == "__main__":

@@ -65,7 +65,9 @@ def config(args, policy, group, seed):
                            opponent_exe=(args.skynet if mirror else args.windbot).resolve(),
                            policy="SKYNET", opponent_policy=policy, policy_seed=seed,
                            policy_group=group, agent="skynet", opponent_agent="skynet" if mirror else None,
-                           train=False, model=None, shadow=False, explain=True)
+                           train=False, model=None, shadow=False, explain=True,
+                           sky_lab="route" if args.routes or args.sky_model else None,
+                           sky_model=args.sky_model.resolve() if args.sky_model else None)
 
 
 def paired_games(args, root, hashes):
@@ -181,6 +183,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("skynet", "windbot", "deck", "data-root", "server", "output"):
         parser.add_argument("--" + key, required=True, type=Path)
+    parser.add_argument("--routes", action="store_true")
+    parser.add_argument("--sky-model", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--cases", nargs="+", choices=CASES, default=list(CASES))
     mode.add_argument("--pairs", type=int, help="run swapped full-deck pairs instead of fixed behavior checks")

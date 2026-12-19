@@ -133,7 +133,7 @@ namespace Skynet.Game.AI.Strategy
 
             IList<ClientCard> strategySelection = _sky.SelectCard(cards, min, max, hint, cancelable);
             if (strategySelection != null)
-                return strategySelection;
+                return Lab == null ? strategySelection : Lab.RouteTarget(cards, strategySelection, hint);
             strategySelection = _swordsoul.SelectCard(cards, min, max, hint, cancelable);
             if (strategySelection != null)
                 return strategySelection;

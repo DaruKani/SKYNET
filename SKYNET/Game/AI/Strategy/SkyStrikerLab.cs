@@ -12,9 +12,8 @@ using YGOSharp.OCGWrapper.Enums;
 
 namespace Skynet.Game.AI.Strategy
 {
-    // A separate opt-in experiment. Only the first eligible decision can differ
-    // between two runs. The original ranker owns every later decision.
-    internal sealed class SkyStrikerLab
+    // The original one-decision experiment and the separate route format are opt-in.
+    internal sealed partial class SkyStrikerLab
     {
         private const string Format = "sky-pair-v1";
         private const string Source = "heuristic-v1";
@@ -54,10 +53,14 @@ namespace Skynet.Game.AI.Strategy
             if (mode == "" && !frozen) return null;
             if (!string.Equals(game.Agent, "skynet", StringComparison.OrdinalIgnoreCase) ||
                 game.PolicyTraining || !string.IsNullOrWhiteSpace(game.PolicyModel) ||
-                (mode != "" && mode != "reference" && mode != "alternative" && mode != "measure") ||
-                (frozen && mode != "" && mode != "measure"))
+                (mode != "" && mode != "reference" && mode != "alternative" && mode != "measure" &&
+                    !Regex.IsMatch(mode, @"\Aroute(-[0-9a-f]{24}\.(?:[1-9]|1[0-5])){0,12}\z")) ||
+                (frozen && mode != "" && mode != "measure" && mode != "route"))
                 throw new ArgumentException("Use SkyLab separately from expert, general training and general model options.");
-            return new SkyStrikerLab(duel, mode, frozen ? ReadModel(game.SkyModel, game.DeckFile) : null);
+            Model model = frozen ? ReadModel(game.SkyModel, game.DeckFile) : null;
+            if (model != null && mode != "" && (mode == "route") != (model.Format == RouteFormat))
+                throw new ArgumentException("SkyLab mode and model disagree.");
+            return new SkyStrikerLab(duel, mode, model);
         }
 
         private static string Digest(string value)
@@ -75,7 +78,7 @@ namespace Skynet.Game.AI.Strategy
                 var settings = new DataContractJsonSerializerSettings { UseSimpleDictionaryFormat = true };
                 model = (Model)new DataContractJsonSerializer(typeof(Model), settings).ReadObject(stream);
             }
-            if (model == null || model.Format != Format || model.Source != Source ||
+            if (model == null || (model.Format != Format && model.Format != RouteFormat) || model.Source != Source ||
                 model.Policy != SkynetLearningSession.PolicyRevision || model.Weights == null ||
                 model.Weights.Count == 0 || model.Weights.Count > 4096)
                 throw new InvalidDataException("Incompatible SkyModel.");
@@ -84,7 +87,7 @@ namespace Skynet.Game.AI.Strategy
                 .OrderBy(line => line, StringComparer.Ordinal);
             if (model.Deck != Digest(string.Join(",", cards)))
                 throw new InvalidDataException("SkyModel requires the same main and extra deck contents.");
-            var canonical = new StringBuilder(Format + "|" + model.Policy + "|" + Source + "|" + model.Deck);
+            var canonical = new StringBuilder(model.Format + "|" + model.Policy + "|" + Source + "|" + model.Deck);
             foreach (var entry in model.Weights.OrderBy(p => p.Key, StringComparer.Ordinal))
             {
                 if (!Regex.IsMatch(entry.Key, @"\A[A-Za-z0-9._:-]{1,96}\z") || entry.Value < -2000 || entry.Value > 2000)
@@ -98,11 +101,12 @@ namespace Skynet.Game.AI.Strategy
         internal void Begin(bool active)
         {
             if (!active) throw new InvalidDataException("SkyLab requires a tracked Sky Striker deck with Raye and Linkage.");
+            if (Routes) StartRoute();
             _used = false;
             _end = null;
             _responses = 0;
             if (_mode != "")
-                Logger.WriteLine("SKYLAB_BEGIN " + Format + " " + SkynetLearningSession.PolicyRevision + " " +
+                Logger.WriteLine("SKYLAB_BEGIN " + (Routes ? RouteFormat : Format) + " " + SkynetLearningSession.PolicyRevision + " " +
                     Version + " " + _mode);
         }
 
@@ -158,6 +162,7 @@ namespace Skynet.Game.AI.Strategy
 
         internal int Select(IList<LegalAction> actions, IList<double> scores, int chosen)
         {
+            if (Routes) return RouteAction(actions, scores, chosen);
             if (_used || _duel.Turn != 2 || _duel.Player != 0 || _duel.Phase != DuelPhase.Main1 ||
                 _duel.CurrentChain.Count != 0 || actions.Count < 2 || scores[chosen] < 10) return chosen;
             string first = ActionKey(actions[chosen]);
@@ -184,7 +189,11 @@ namespace Skynet.Game.AI.Strategy
 
         internal void ObserveResponse()
         {
-            if (_duel.Turn == 2 && _duel.Player == 0) _responses++;
+            if (_duel.Turn == 2 && _duel.Player == 0)
+            {
+                _responses++;
+                Event("Response");
+            }
         }
 
         internal void TurnBoundary()
