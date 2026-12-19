@@ -1,0 +1,72 @@
+{
+  "reference": "SS-RL-054 Engage with Linkage in hand. Preserve pilots, search Anchor, summon Zero and set Lemnisgate and Anchor.",
+  "opening": [
+    63166095,
+    9726840,
+    26077387,
+    37351133,
+    35261759
+  ],
+  "hand": 1,
+  "opponent": "MathMech",
+  "field": [
+    [
+      76072561,
+      4,
+      1
+    ],
+    [
+      34433770,
+      8,
+      10
+    ],
+    [
+      98338152,
+      8,
+      10
+    ]
+  ],
+  "extraMonsterZone": 76072561,
+  "events": [
+    "Go to Standby",
+    "Go to Main1",
+    "Sky Striker Mobilize - Engage! from Hand move to SpellZone",
+    "Sky Striker Mobilize - Engage! activate effect from SpellZone",
+    "Sky Striker Mecha - Hornet Drones from Deck move to Hand",
+    "Confirm 0's Hand card: Sky Striker Mecha - Hornet Drones",
+    "Sky Striker Mobilize - Engage! from SpellZone move to Grave",
+    "Sky Striker Mecha - Hornet Drones from Hand move to SpellZone",
+    "Sky Striker Mecha - Hornet Drones activate effect from SpellZone",
+    "Sky Striker Ace Token appear in MonsterZone",
+    "Sky Striker Mecha - Hornet Drones from SpellZone move to Grave",
+    "Sky Striker Ace Token from MonsterZone move to 0",
+    "Sky Striker Ace - Kagari from Extra move to MonsterZone",
+    "Sky Striker Ace - Kagari activate effect from MonsterZone",
+    "Grave 's Sky Striker Mobilize - Engage! become target",
+    "Sky Striker Mobilize - Engage! from Grave move to Hand",
+    "Sky Striker Mobilize - Engage! from Hand move to SpellZone",
+    "Sky Striker Mobilize - Engage! activate effect from SpellZone",
+    "Sky Striker Mecha - Widow Anchor from Deck move to Hand",
+    "Confirm 0's Hand card: Sky Striker Mecha - Widow Anchor",
+    "Sky Striker Mobilize - Engage! from SpellZone move to Grave",
+    "Sky Striker Ace - Kagari from MonsterZone move to Grave",
+    "Sky Striker Ace - Hayate from Extra move to MonsterZone",
+    "Sky Striker Mobilize - Linkage! from Hand move to SpellZone",
+    "Sky Striker Mobilize - Linkage! activate effect from SpellZone",
+    "Sky Striker Ace - Hayate from MonsterZone move to Grave",
+    "Sky Striker Ace = Zero from Extra move to MonsterZone",
+    "Sky Striker Mobilize - Linkage! from SpellZone move to Grave",
+    "Sky Striker Ace = Zero activate effect from MonsterZone",
+    "Sky Striker Mobilize - Engage! from Deck move to Hand",
+    "Confirm 0's Hand card: Sky Striker Mobilize - Engage!",
+    "Sky Striker Mobilize - Engage! from Hand move to SpellZone",
+    "Sky Striker Mobilize - Engage! activate effect from SpellZone",
+    "Sky Striker Special Maneuver - Lemnisgate! from Deck move to Hand",
+    "Confirm 0's Hand card: Sky Striker Special Maneuver - Lemnisgate!",
+    "0 draw 1 card",
+    "Sky Striker Mobilize - Engage! from SpellZone move to Grave",
+    "Sky Striker Special Maneuver - Lemnisgate! from Hand move to SpellZone",
+    "Sky Striker Mecha - Widow Anchor from Hand move to SpellZone",
+    "Go to End"
+  ]
+}
