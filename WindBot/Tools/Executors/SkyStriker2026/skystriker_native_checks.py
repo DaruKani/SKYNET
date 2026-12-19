@@ -166,6 +166,7 @@ def main():
     for arg in ("bot-exe", "data-root", "server", "deck", "output-dir"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--scenarios", default=",".join(SCENARIOS))
+    parser.add_argument("--alt-art", action="store_true", help="Use the supplied 2026 alternate printings")
     parser.add_argument("--mirror-games", type=int, default=0, help="Even count; paired, fixed deck permutations")
     parser.add_argument("--seed", type=int, default=20261107)
     args = parser.parse_args()
@@ -199,6 +200,11 @@ def main():
     original_launch = smoke.launch
     for name in chosen:
         opening, opponent, first = SCENARIOS[name]
+        if args.alt_art:
+            prints = {RAYE: 26077389, ROZE: 37351134, LINKAGE: 9726841, CROWN: 10045474}
+            opening = [prints.get(code, code) for code in opening]
+            if any(c not in deck["extra"] for c in (63288574, 8491309, 90673289)):
+                parser.error("Missing expected alternate-art Link monsters")
         case = root / name
         shutil.copytree(inputs, case / "inputs")
         remaining = list(deck["main"])

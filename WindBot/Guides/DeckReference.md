@@ -291,10 +291,32 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 ## Sky Striker 2026 executor
 
 `Deck=SkyStriker2026` is a separate normal registration using
-`Decks/AI_SkyStriker2026.ydk` (40 Main / 15 Extra / 15 Side). The original
+`Decks/AI_SkyStriker2026.ydk` (40 Main / 15 Extra / 13 Side). The original
 `SkyStriker` executor/deck remain unchanged. Imported from the tested
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
+
+The 2026-12-19 list comes from the owner's
+`D:/Games/MDPro4/Deck/AI_SkyStriker2026.ydk`. Main, Extra and Side retain
+their printed IDs and order. Cosmetic client metadata is omitted. The two
+Forbidden Crowns and all three Forbidden Droplets are in the Side. Fixed
+opening checks keep the previous 40/15/15 list in the developer tools as
+`SkyStriker2026-LegacyFixture.ydk`. The native test wrapper runs that suite
+and three openings with the new artwork plus any requested mirror games.
+
+The executor uses the database artwork alias for decisions, effect option
+indices, material uniqueness, battle search and learned choices. The physical
+cards and server offers keep their original identities. Power of the Duelist
+tracks distinct monster Attributes activated on the field or in the GY
+during the current turn. The bot conservatively excludes chains marked
+negated or disabled and never counts a hand activation or a summon alone.
+With enough confirmed Attributes it can banish one monster, draw two and
+discard one, or disable two face-up cards. With insufficient Attributes
+it only risks a Main Phase 1 banish for a supported lethal after removing
+that specific face-up blocker. This conditional line can still be stopped.
+An uncovered declaration risks losing the board at the End Phase.
+The handler currently acts on an open chain during the bot's turn.
+Shizuku's End Phase search is never credited ahead of time.
 
 The bounded RDA-style route planner compares executable continuations and retained
 resources. Each actual offer, chain outcome and interruption can invalidate the
@@ -361,6 +383,7 @@ $env:MDPRO4_ROOT = 'D:\Games\MDPro4'
 $tools = 'WindBot/Tools/Executors/SkyStriker2026'
 python "$tools/test_sky2026_train.py"
 & "$tools/Train-SkyStriker2026.cmd" check
+& "$tools/Train-SkyStriker2026.cmd" prepare
 & "$tools/Train-SkyStriker2026.cmd" run
 ```
 
@@ -368,7 +391,13 @@ The default is seven days of elapsed running time across sessions, excluding
 time between exits and resumes. The process must be running for duels to
 advance. Windows sleep, a native timeout or draining active rooms can affect
 effective play time. There is no background service or automatic restart.
-Open `Artifacts/Sky2026/Dashboard.html` for the latest status and round links.
+The `prepare` action creates a paused session and local shortcuts under
+`Artifacts/Sky2026-AltArt/` without starting a duel. Open `Dashboard.html`
+in that directory for the queue and results. Session fingerprints include
+the deck file, engine, data, build, roster levels and reserved opponents.
+Editing the registered list requires a new output folder. The prior
+`Artifacts/Sky2026/` history remains separate. Run `Start-or-Resume-7-Days.cmd`
+in the new folder to resume, or use the commands above.
 Use the following commands in a second shell with the same environment.
 
 ```powershell
@@ -390,13 +419,25 @@ experiment. For a short check use the following command.
 python "$tools/sky2026_train.py" run --output Artifacts/sky-short --cycles 1 --hands 8 --tests 4 --workers 4
 ```
 
-By default each round explores 24 new second-player orders and up to six
-previously unsolved hands. The easiest stage favors Mokey Mokey, OldSchool
-and Burn. Higher stages increase Rank V, Level VIII, TimeThief, PureWinds
-and Monarch506 exposure. The level rises at a combined win and kill rate
-of 55% and falls below 30%, using training results only. The three levels
-allow two, three or four new forks per fresh hand. Replays try two further
-branches with a lifetime maximum of twelve per hand. Matched prefix
+The trainer reads `AI_LV1` through `AI_LV5` in `WindBot/BotWrapper/bot.conf`
+and resolves each registration to its YDK. It excludes Rush, unnumbered
+groups and the target itself. The schedule cycles through levels 1 to 5,
+one level per round regardless of score. Each visit resumes the rotation
+within that level. A default round tries 24 new second-player orders
+and up to six unsolved hands from that level. It tries at most two new
+branches on LV1, three on LV2 and four on LV3 to LV5 per fresh order.
+Replays try two further branches with a lifetime maximum of twelve
+alternatives per hand.
+
+| Solo level | Training opponents | Reserved evaluation opponents | Win target |
+| --- | ---: | --- | ---: |
+| 1 | 5 | Frog, Horus | 100% |
+| 2 | 10 | Dragunity, HeroBeat1103 | 100% |
+| 3 | 12 | Orcust, Odion | 75% |
+| 4 | 29 | Swordsoul, Labrynth | 50% |
+| 5 | 3 | ChaosRitual | 50% |
+
+Matched prefix
 comparisons reward a real turn-two kill first, then terminal result, net
 pressure, board and resources. A changed parent can earn credit for a
 better child. Updating a hand replaces its votes. Exact choices and at
@@ -412,16 +453,19 @@ keep Linkage available for the Kagari and Zero follow-up. They are
 conditional WindBot decisions, independent of the experimental SKYNET model.
 
 Each round plays the candidate and current comparison leader on the same
-16 fresh orders against Frog, Horus, Dragunity and HeroBeat1103. These decks
-supply no training examples. The leader changes only if wins and turn-two
-kills both hold or improve and at least one improves, both overall and on pairs that reached an
-identical decision with a different choice. The leaderboard
-reuses validation decks and cannot establish competitive strength.
+20 fresh orders by default, four per level. Those nine opponents supply
+no training examples. A draw contributes zero wins. Required wins round up.
+The default thresholds are 4, 4, 3, 2 and 2. A missing level prevents a
+pass. The dashboard grades the current trial separately from leader selection.
+A leader change needs an improvement in wins or turn-two kills without
+regressing either, both overall and on matched pairs with changed choices.
+No level may fall below the lesser of its prior wins and its required wins.
+The small samples and repeated opponents cannot establish competitive strength.
 Round zero is the starting WindBot build. No checkpoint is automatically
 installed, copied into source control or published.
 
-`export` copies the leader to `Artifacts/Sky2026/review/SkyStriker2026Executor.cs`
-for manual review. Each round also keeps its own source under `rounds/`.
+`export` copies the leader source and corresponding `AI_SkyStriker2026.ydk`
+to `Artifacts/Sky2026-AltArt/review/` for manual review. Each round also keeps its own source under `rounds/`.
 With a local 4962 room on port 7911, `Train-SkyStriker2026.cmd play`
 explicitly tests the leader using WindBot and the local rule table. The
 test client elects to play second. Normal Solo keeps the existing turn
@@ -438,12 +482,30 @@ Mokey, two Engage selections cut the winning turn from six to two. With
 the exported build, three second-player repeats of that order won on turn
 two and one first-player repeat won on turn five.
 
-The default session completed one round of 80 duels. On sixteen validation
+The earlier 40/15/15 session completed one round of 80 duels. On sixteen validation
 orders the starting code won fourteen and the candidate won thirteen.
 Both recorded one turn-two kill. No candidate override fired on those
 orders. The starting code stayed in front. The comparison now additionally
 requires an improvement on changed choices, even when the total improves.
 Neither repeated orders nor this small comparison establish a general gain.
+
+On 2026-12-19 the alternate-art build passed Debug and Release compilation,
+103 planner and artwork checks, 18 recovery checks and 16 trainer tests.
+The native suites passed ten controlled recovery cases including four Power
+scenarios, five previous openings, three alternate-art openings and two
+mirror completion audits. These use an explicit 4962 host and English CDB.
+The draw fixture observed Raye, Zero and Kagari effects, a draw of two,
+one discard and a surviving board. The fourth Attribute came from Hayate in
+a separate fixture where the host checked both negated monsters and board
+survival. The other two fixtures exercise the conditional lethal and hold.
+
+One independent baseline order per opponent yielded 5/7, 10/12, 10/14,
+12/31 and 0/4 wins from LV1 through LV5. This sample missed every target.
+Toon won on its first turn. The runner now accepts an opponent-first
+opening deal and a confirmed first-turn LP loss without requiring a second
+draw phase. That encounter supplies no turn-two decisions. A separate
+four-hand training run with 20 paired evaluation orders finished 50 duels
+and credited no new rules. Those results do not establish a learned gain.
 
 ## Mikanko executor
 

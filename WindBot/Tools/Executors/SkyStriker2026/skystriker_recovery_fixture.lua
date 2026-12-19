@@ -11,7 +11,7 @@ function s.initial_effect(c)
     e:SetCode(EVENT_PHASE+PHASE_STANDBY)
     e:SetCountLimit(1)
     e:SetOperation(function(e)
-        if Duel.GetTurnCount()~=(case_id==5 and 3 or 1) then return end
+        if Duel.GetTurnCount()~=((case_id==5 or case_id>=7) and 3 or 1) then return end
         e:Reset()
         Duel.Remove(Duel.GetFieldGroup(tp,LOCATION_HAND,LOCATION_HAND),POS_FACEDOWN,REASON_RULE)
         local function card(code,p,loc,seq)
@@ -53,10 +53,37 @@ function s.initial_effect(c)
                 card(code,tp,LOCATION_GRAVE,0)
             end
             Duel.SetLP(1-tp,600)
+        elseif case_id==7 or case_id==9 then
+            card(89631139,tp,LOCATION_MZONE,0)
+            card(89631139,1-tp,LOCATION_MZONE,0)
+            card(71599346,tp,LOCATION_HAND,0)
+            Duel.SetLP(1-tp,case_id==7 and 3000 or 8000)
+        elseif case_id==8 or case_id==10 then
+            card(26077389,tp,LOCATION_MZONE,0)
+            card(98338153,tp,LOCATION_GRAVE,0)
+            card(9726841,tp,LOCATION_HAND,0)
+            if case_id==8 then
+                card(71599346,tp,LOCATION_HAND,0)
+            else
+                -- Force the late decision window only. The four Attributes
+                -- must still be earned through actual card activations.
+                card(9726841,tp,LOCATION_HAND,0)
+                local late=Effect.CreateEffect(c)
+                late:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS)
+                late:SetCode(EVENT_PHASE_START+PHASE_MAIN2)
+                late:SetOperation(function(le)
+                    le:Reset()
+                    card(71599346,tp,LOCATION_HAND,0)
+                    card(95503687,1-tp,LOCATION_MZONE,0)
+                    card(77558536,1-tp,LOCATION_MZONE,1)
+                end)
+                Duel.RegisterEffect(late,tp)
+            end
+            Duel.SetLP(1-tp,20000)
         end
         -- Let the set Quick-Play cards age for a turn. No strategic decision by
         -- the tested bot is simulated; it receives actual turn-two chain offers.
-        local skips=case_id==5 and {} or {EFFECT_SKIP_M1,EFFECT_SKIP_BP,EFFECT_SKIP_M2}
+        local skips=(case_id==5 or case_id>=7) and {} or {EFFECT_SKIP_M1,EFFECT_SKIP_BP,EFFECT_SKIP_M2}
         for _,code in ipairs(skips) do
             local skip=Effect.CreateEffect(c)
             skip:SetType(EFFECT_TYPE_FIELD)
@@ -73,8 +100,18 @@ function s.initial_effect(c)
     finish:SetCode(EVENT_PHASE+PHASE_END)
     finish:SetCountLimit(1)
     finish:SetOperation(function()
-        local final_turn=(case_id==4 or case_id==5) and 3 or 2
-        if Duel.GetTurnCount()>=final_turn then Duel.Win(tp,0x55) end
+        local final_turn=case_id>=7 and 4 or ((case_id==4 or case_id==5) and 3 or 2)
+        if Duel.GetTurnCount()<final_turn then return end
+        if case_id==10 then
+            local a=Duel.GetFieldCard(1-tp,LOCATION_MZONE,0)
+            local b=Duel.GetFieldCard(1-tp,LOCATION_MZONE,1)
+            if not (a and b and a:IsDisabled() and b:IsDisabled()
+                and Duel.GetFieldGroupCount(tp,LOCATION_MZONE,0)>0) then
+                Duel.Win(1-tp,0x55)
+                return
+            end
+        end
+        Duel.Win(tp,0x55)
     end)
     Duel.RegisterEffect(finish,tp)
 end

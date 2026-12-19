@@ -17,6 +17,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for key in ('bot-exe', 'data-root', 'server', 'output-dir'):
         p.add_argument('--' + key, type=Path, required=True)
+    p.add_argument('--power-only', action='store_true')
     a = p.parse_args()
     root = a.output_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -30,7 +31,10 @@ def main():
                'binarySha256': smoke.digest(binary), 'fixtureSha256': smoke.digest(Path(__file__).with_name('skystriker_recovery_fixture.lua')),
                'sourceScriptSha256': smoke.digest(a.data_root / 'script.zip'), 'cases': []}
     for number, name in enumerate(('duster-snow', 'ultimate-lumina', 'ultimate-michael',
-                                 'multi-attacker-lethal', 'lemn-free-battle', 'ultimate-mill-hold'), 1):
+                                 'multi-attacker-lethal', 'lemn-free-battle', 'ultimate-mill-hold',
+                                 'power-lethal', 'power-draw', 'power-hold', 'power-disable'), 1):
+        if a.power_only and number < 7:
+            continue
         case = root / name
         inputs = case / 'inputs'
         inputs.mkdir(parents=True)
@@ -58,6 +62,16 @@ def main():
         if number == 5:
             decks.write_deck(target, [fixture_id] + [89631139] * 39, [63288573])
             decks.write_deck(other, [89631139] * 40, [41462083])
+        if number >= 7:
+            decks.write_deck(target, [fixture_id] + [89631139] * 30 +
+                             [26077389, 37351134, 9726841, 98338153, 71599346, 63166095, 34433770, 26077389, 37351134],
+                             [63288574, 76072561] if number == 8 else [])
+            decks.write_deck(other, [89631139] * 40, [])
+        if number == 10:
+            decks.write_deck(target, [fixture_id] + [89631139] * 29 +
+                             [26077389, 37351134, 9726841, 98338153, 71599346, 63166095, 34433770, 26077389, 37351134, 9726841],
+                             [63288574, 76072561, 8491309])
+            decks.write_deck(other, [89631139] * 38 + [95503687, 77558536], [])
         original = smoke.launch
         def launch(command, cwd, log):
             if 'Name=SkynetQA' in command:
@@ -95,6 +109,29 @@ def main():
                 checks.update({'Lemnisgate retained': "(0 's Sky Striker Special Maneuver - Lemnisgate! activate effect" not in log,
                                'known 3000 attacker battles blocker': "(0 's Blue-Eyes White Dragon attack  1 's Thousand Dragon)" in log,
                                'actual damage reduces LP to zero': '(1 got damage , LifePoint left = 0)' in log})
+            elif number >= 7:
+                effect = "(0 's Power of the Duelist activate effect"
+                if number == 7:
+                    checks.update({'banish to lethal': effect in log and '[SkyStriker2026:Power] mode=2' in log,
+                                   'enemy removed': "(1 's Blue-Eyes White Dragon from MonsterZone move to Removed)" in log,
+                                   'won in battle': '(1 got damage , LifePoint left = 0)' in log})
+                elif number == 8:
+                    checks.update({'used draw mode': effect in log and '[SkyStriker2026:Power] mode=3' in log,
+                                   'three attributes': 'confirmed=Dark,Light,Fire' in log,
+                                   'drew two': '(0 draw 2 card)' in log,
+                                   'discarded one': "(0 's Blue-Eyes White Dragon from Hand move to Grave)" in log,
+                                   'board survived': 'Sky Striker Ace - Kagari' in log.split('(Go to Draw)')[-1]
+                                   and 'Sky Striker Mecha - Widow Anchor' in log.split('(Go to Draw)')[-1],
+                                   'end phase reached': log.count('(Go to Draw)') >= 4})
+                elif number == 10:
+                    checks.update({'used disable mode': effect in log and '[SkyStriker2026:Power] mode=4' in log,
+                                   'four confirmed': 'confirmed=Dark,Light,Fire,Wind' in log,
+                                   'both disabled and own board survived': duel.get('result') == 'win',
+                                   'end phase reached': log.count('(Go to Draw)') >= 4})
+                else:
+                    checks.update({'declined unsafe activation': effect not in log,
+                                   'power in hand': 'Power of the Duelist' in log,
+                                   'end phase reached': log.count('(Go to Draw)') >= 4})
             else:
                 checks.update({'Lumina effect exercised': "(1 's Lumina, Lightsworn Summoner activate effect" in log,
                                'Ultimate preserved on insignificant mill': "(0 's Ultimate Sky activate effect" not in log})

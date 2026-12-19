@@ -38,6 +38,12 @@ if ($LASTEXITCODE -ne 0) { throw 'WindBot build failed.' }
 if ($LASTEXITCODE -ne 0) { throw "Recovery native checks failed. Inspect $outputPath" }
 & $Python (Join-Path $PSScriptRoot 'skystriker_native_checks.py') `
     --bot-exe $bot --data-root $DataRoot --server $serverPath `
+    --deck (Join-Path $PSScriptRoot 'SkyStriker2026-LegacyFixture.ydk') --output-dir (Join-Path $outputPath 'legacy') `
+    --mirror-games 0
+if ($LASTEXITCODE -ne 0) { throw "Legacy behavior checks failed. Inspect $outputPath" }
+& $Python (Join-Path $PSScriptRoot 'skystriker_native_checks.py') `
+    --bot-exe $bot --data-root $DataRoot --server $serverPath `
+    --alt-art --scenarios 'linkage-otk,double-linkage,droll-replan' `
     --deck (Join-Path $windBotRoot 'Decks/AI_SkyStriker2026.ydk') --output-dir (Join-Path $outputPath 'native') `
     --mirror-games $MirrorGames
 if ($LASTEXITCODE -ne 0) { throw "Native behavior checks failed. Inspect $outputPath" }

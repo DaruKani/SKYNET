@@ -248,6 +248,24 @@ internal static class SkyStrikerPlannerChecks
         return card;
     }
 
+    private static void CheckAlternatePrints(Assembly assembly)
+    {
+        int[] prints = { 32807848, 37351134, 26077389, 9726841, 38817296, 71599346, 98338153,
+            8491309, 63288574, 90673289 };
+        int[] originals = { 32807846, 37351133, 26077387, 9726840, 38817295, 71599345, 98338152,
+            8491308, 63288573, 90673288 };
+        MethodInfo normalize = ExecutorType.GetMethod("ArtworkDescription", Flags);
+        for (int i = 0; i < prints.Length; i++)
+        {
+            object card = DatabaseFixtureCard(assembly, prints[i], i < 7 ? "Hand" : "Extra");
+            int id = (int)card.GetType().GetMethod("GetNonAltartCode").Invoke(card, null);
+            int desc = (int)normalize.Invoke(null, new object[] { prints[i] * 16 + 2 });
+            Record("Artwork selection and effect index " + prints[i], id == originals[i] &&
+                desc == originals[i] * 16 + 2 && (int)Get(card, "Id") == prints[i]);
+        }
+        Record("Unknown effect description remains unknown", (int)normalize.Invoke(null, new object[] { -1 }) == -1);
+    }
+
     private static void CheckZeroSearchCallback(Assembly assembly)
     {
         object duel = Activator.CreateInstance(assembly.GetType("WindBot.Game.Duel", true));
@@ -915,6 +933,7 @@ internal static class SkyStrikerPlannerChecks
                     Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
                 assembly.GetType("YGOSharp.OCGWrapper.NamedCardsManager", true)
                     .GetMethod("Init").Invoke(null, new object[] { Path.GetFullPath(args[2]) });
+                CheckAlternatePrints(assembly);
                 CheckZeroSearchCallback(assembly);
             }
 

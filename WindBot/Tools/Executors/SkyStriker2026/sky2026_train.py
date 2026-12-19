@@ -1,6 +1,5 @@
 """Train the registered WindBot SkyStriker2026 executor in isolated native rooms."""
 import argparse
-from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from contextlib import closing, contextmanager
 import hashlib
@@ -27,17 +26,55 @@ import native_smoke as host  # Only the isolated process and room harness.
 BOT = ROOT / "WindBot/bin/Debug/WindBot.exe"
 SOURCE = ROOT / "WindBot/Game/AI/Decks/SkyStriker2026Executor.cs"
 NAME = "SkyStriker2026"
-EASY = {"MokeyMokey": "MokeyMokey", "OldSchool": "OldSchool", "Burn": "Burn"}
-TRAIN = {**EASY, "Rank V": "Rank5", "Level VIII": "Level8", "TimeThief": "Timethief",
-         "PureWinds": "PureWinds", "Monarch506": "Monarch506"}
-TEST = {"Frog": "Frog", "Horus": "Horus", "Dragunity": "Dragunity", "HeroBeat1103": "HeroBeat1103"}
-VERSION = "wind26-v1"
+TRAINING_DECK = ROOT / "WindBot/Decks/AI_SkyStriker2026.ydk"
+DEFAULT_OUTPUT = ROOT / "Artifacts/Sky2026-AltArt"
+TARGETS = {1: 100, 2: 100, 3: 75, 4: 50, 5: 50}
+LEVELS = tuple(TARGETS)
+# These opponents never supply training votes, including in pre-ladder sessions.
+HOLDOUT = {"Frog", "Horus", "Dragunity", "HeroBeat1103", "Orcust", "Odion",
+           "Swordsoul", "Labrynth", "ChaosRitual"}
+VERSION = "wind26-lv1-5-v2"
 EMPTY = hashlib.sha256(b"").hexdigest()
 
 
 def check(ok, why):
     if not ok:
         raise ValueError(why)
+
+
+def roster():
+    # Resolve the Solo Deck= argument to the executor's actual YDK basename.
+    registry = {}
+    for path in SOURCE.parent.glob("*.cs"):
+        for name, file in re.findall(r'^\s*\[Deck\(\s*"([^"]+)"\s*,\s*"AI_([^"]+)"',
+                                     path.read_text(encoding="utf-8-sig"), re.M):
+            check(name not in registry, f"Duplicate deck registration {name}")
+            registry[name] = file
+    conf = (ROOT / "WindBot/BotWrapper/bot.conf").read_text(encoding="utf-8-sig")
+    standard, marker, _ = conf.partition("# Rush Support Start")
+    check(marker, "Missing Rush boundary")
+    levels = {}
+    for block in re.split(r"^!", standard, flags=re.M)[1:]:
+        _, command, _, flags = block.splitlines()[:4]
+        matches = re.findall(r"\bAI_LV([1-5])\b", flags)
+        if not matches:
+            continue
+        deck_arg = re.search(r"\bDeck='([^']+)'", command)
+        check(len(matches) == 1 and deck_arg, f"Ambiguous level or deck: {command}")
+        name = deck_arg.group(1)
+        if name == NAME:
+            continue
+        check(name in registry and name not in levels, f"Missing or duplicate Solo registration: {name}")
+        levels[name] = int(matches[0])
+    train = {k: registry[k] for k in levels if k not in HOLDOUT}
+    test = {k: registry[k] for k in levels if k in HOLDOUT}
+    check(test.keys() == HOLDOUT, "Missing evaluation deck")
+    for group in train, test:
+        check(set(levels[k] for k in group) == set(LEVELS), "Every level needs training and evaluation")
+    return levels, train, test
+
+
+LEVEL, TRAIN, TEST = roster()
 
 
 def sha(text):
@@ -65,7 +102,7 @@ def publish(path, data, mutable=False):
 
 
 def deck(name):
-    path = ROOT / f"WindBot/Decks/AI_{name}.ydk"
+    path = TRAINING_DECK if name == NAME else ROOT / f"WindBot/Decks/AI_{name}.ydk"
     text = path.read_text(encoding="utf-8-sig").split("#main")[1].split("!side")[0]
     main, extra = [p.split() for p in text.split("#extra")]
     check(40 <= len(main) <= 60 and len(extra) <= 15 and
@@ -74,12 +111,15 @@ def deck(name):
 
 
 def inputs(game):
-    files = dict(bot=BOT, source=SOURCE, server=game / "MDPro4_Data/Plugins/x86_64/ygoserver.dll",
+    files = dict(bot=BOT, source=SOURCE, trainingDeck=TRAINING_DECK,
+                 server=game / "MDPro4_Data/Plugins/x86_64/ygoserver.dll",
                  script=game / "Data/script.zip", db=game / "Data/locales/en-US/cards.cdb")
     decks = {k: deck(v) for k, v in {NAME: NAME, **TRAIN, **TEST}.items()}
     ids = {k: sha(",".join(sorted(m)) + "|" + ",".join(sorted(e))) for k, (m, e) in decks.items()}
     check(len(set(ids.values())) == len(ids), "Training and evaluation decks overlap")
-    return files, decks, dict(format=VERSION, hashes={k: host.digest(p) for k, p in files.items()},
+    return files, decks, dict(format=VERSION, targets=[TARGETS[v] for v in LEVELS],
+                              levels=[[k, v] for k, v in LEVEL.items()], holdout=sorted(TEST),
+                              hashes={k: host.digest(p) for k, p in files.items()},
                               decks=ids, orders={k: sha(str(d)) for k, d in decks.items()}, coreSeed=None)
 
 
@@ -98,7 +138,15 @@ def parse(log, receipt, mode, version):
     check(not re.search(r"MSG_RETRY|Invalid card selection|Fail to select|Tick Error|Run Error", log, re.I),
           "Invalid duel response")
     turns = log.split("(Go to Draw)")[1:]
-    check(len(turns) >= 2 and "(0 draw 1 card)" in turns[1], "Expected WindBot to play second")
+    # A genuine first-turn defeat (e.g. Toon) has no turn-two draw.
+    # Verify the public opening deal and the authoritative terminal result.
+    if len(turns) == 1:
+        opening = re.findall(r"\(([01]) draw 5 card\)", log.split("(Go to Draw)", 1)[0])
+        check(opening == ["1", "0"] and receipt["result"] == "loss" and
+              "(0 got damage , LifePoint left = 0)" in turns[0] and "SKY26_STEP " not in log,
+              "Unverified first-turn loss")
+    else:
+        check(len(turns) >= 2 and "(0 draw 1 card)" in turns[1], "Expected WindBot to play second")
     steps = []
     for raw in re.findall(r"SKY26_STEP ([^\r\n]+)", log):
         node, ctx, pick, choices, start = raw.split()
@@ -293,27 +341,35 @@ def plan(db, state, evaluate=False):
     n = state["round"]
     level = state["level"]
     count = state["tests"] if evaluate else state["hands"]
-    pool = list(TEST if evaluate else TRAIN)
-    if not evaluate and level == 1:
-        pool = list(EASY) * 2 + pool[len(EASY):]
-    if not evaluate and level == 3:
-        pool += pool[len(EASY):]
+    visit = (n - 1) // len(LEVELS)
+    pool = [k for k in TRAIN if LEVEL[k] == level]
+    # Rotate each level separately. A long LV4 roster continues on the next visit.
+    if evaluate:
+        groups = {v: [k for k in TEST if LEVEL[k] == v] for v in LEVELS}
+        def opponent(i):
+            index = (n - 1) * count + i
+            group = groups[LEVELS[index % len(LEVELS)]]
+            return group[(index // len(LEVELS)) % len(group)]
+    else:
+        def opponent(i):
+            return pool[(visit * count + i) % len(pool)]
     start = state["seed"] + n * 1000 + (1000000000 if evaluate else 0)
-    jobs = [dict(seed=start + 2 * i, deck=pool[((n - 1) * count + i) % len(pool)],
-                 limit=2 if evaluate else 2 + level, replay=False) for i in range(count)]
+    jobs = [dict(seed=start + 2 * i, deck=opponent(i),
+                 limit=2 if evaluate else 2 + min(level, 3), replay=False) for i in range(count)]
     if not evaluate:
-        for seed, key, depth in db.execute("""SELECT seed,deck,depth FROM hands WHERE priority>0
-                ORDER BY priority DESC,last,seed LIMIT ?""", (max(1, count // 4),)):
+        slots = ",".join("?" for _ in pool)
+        for seed, key, depth in db.execute(f"""SELECT seed,deck,depth FROM hands
+                WHERE priority>0 AND deck IN ({slots})
+                ORDER BY priority DESC,last,seed LIMIT ?""", (*pool, max(1, count // 4))):
             jobs.append(dict(seed=seed, deck=key, limit=min(13, depth + 2), replay=True))
     return jobs
 
 
-def opponent_level(current, rate):
-    if rate >= .55:
-        return min(3, current + 1)
-    if rate < .30:
-        return max(1, current - 1)
-    return current
+def grade(level, wins, total):
+    pct = TARGETS[level]
+    required = (total * pct + 99) // 100
+    return dict(target=pct, required=required, short=max(0, required - wins),
+                passed=total > 0 and wins >= required)
 
 
 def matched_change(pair):
@@ -327,10 +383,16 @@ def matched_change(pair):
 def summarize(db, state):
     choices = [dict(wins=0, otk=0, draws=0) for _ in range(2)]
     changed = overrides = wins_delta = kills_delta = 0
+    by_level = {}
     for job in state["jobs"]:
         pair = games(db, job["seed"])
         check(job["deck"] in TEST and len(pair) == 2 and
               [g["version"] for g in pair] == [state["leaderHash"], state["candidate"]], "Invalid comparison")
+        bucket = by_level.setdefault(str(LEVEL[job["deck"]]), dict(hands=0, prior=0, trial=0, otk=0))
+        bucket["hands"] += 1
+        bucket["prior"] += int(pair[0]["result"] == "win")
+        bucket["trial"] += int(pair[1]["result"] == "win")
+        bucket["otk"] += int(pair[1]["otk"])
         for stats, row in zip(choices, pair):
             stats["wins"] += int(row["result"] == "win")
             stats["draws"] += int(row["result"] == "draw")
@@ -340,13 +402,18 @@ def summarize(db, state):
             changed += 1
             wins_delta += int(pair[1]["result"] == "win") - int(pair[0]["result"] == "win")
             kills_delta += int(pair[1]["otk"]) - int(pair[0]["otk"])
+    for label, bucket in by_level.items():
+        bucket.update(grade(int(label), bucket["trial"], bucket["hands"]))
+    meets_targets = all(by_level.get(str(v), {}).get("passed", False) for v in LEVELS)
     prior, new = choices
     improves = (new["wins"] >= prior["wins"] and new["otk"] >= prior["otk"] and
                 (new["wins"] > prior["wins"] or new["otk"] > prior["otk"]) and
                 wins_delta >= 0 and kills_delta >= 0 and wins_delta + kills_delta > 0 and
+                all(b["trial"] >= min(b["prior"], b["required"]) for b in by_level.values()) and
                 state["candidate"] != state["leaderHash"])
     return dict(cycle=state["round"], candidate=state["candidate"], previous=state["leader"],
-                prior=prior, trial=new, hands=state["tests"], overrides=overrides, ahead=improves,
+                prior=prior, trial=new, byLevel=by_level, meetsTargets=meets_targets,
+                hands=state["tests"], overrides=overrides, ahead=improves,
                 matchedChanges=changed, matchedWinDelta=wins_delta, matchedOtkDelta=kills_delta,
                 training=state["training"], promoted=False)
 
@@ -379,9 +446,8 @@ def end_round(root, db, state):
     if row["ahead"]:
         state["leader"] = state["round"]
         state["leaderHash"] = state["candidate"]
-    train = state["training"]
-    state["level"] = opponent_level(state["level"], (train["wins"] + train["otk"]) / (2 * state["hands"]))
     state["round"] += 1
+    state["level"] = LEVELS[(state["round"] - 1) % len(LEVELS)]
     state["phase"] = "train"
     state["jobs"] = plan(db, state)
 
@@ -442,13 +508,28 @@ def train(args):
             state["jobs"] = plan(db, state)
             with db:
                 save(db, state)
-        check(state["manifest"] == manifest, "Build or inputs changed. Start a new output folder.")
+        check(state["manifest"] == manifest, "Build, deck or inputs changed. Start a new output folder.")
         for k, name in (("db", "cards.cdb"), ("script", "script.zip")):
             path = root / "cache" / name
             if not path.exists():
                 publish(path, files[k].read_bytes())
             check(host.digest(path) == manifest["hashes"][k], "Training cache changed")
         export(root, 0, [])
+        if root == DEFAULT_OUTPUT:
+            shortcuts = {"Start-or-Resume-7-Days": "run", "Pause": "pause",
+                         "Play-Leader": "play", "Export-Leader-CS": "export"}
+            for name, action in shortcuts.items():
+                tool = os.path.relpath(Path(__file__).with_name("Train-SkyStriker2026.cmd"), root)
+                data = f'@echo off\r\n"%~dp0{tool}" {action}\r\n'
+                publish(root / (name + ".cmd"), data.encode("ascii"))
+        if args.action == "prepare":
+            if state["status"] == "ready":
+                state["status"] = "paused"
+            with db:
+                save(db, state)
+            dashboard(root, db, state)
+            print("Prepared", root, "round", state["round"], "level", state["level"], "duels", state["total"])
+            return 0
         stop = root / "pause.request"
         stop.unlink(missing_ok=True)
         signal.signal(signal.SIGINT, lambda *_: stop.touch())
@@ -469,7 +550,7 @@ def train(args):
             if time.monotonic() - last >= 5 or status != "running":
                 dashboard(root, db, state)
                 last = time.monotonic()
-                print(status, state["round"], state["phase"], state["total"], "duels", flush=True)
+                print(status, state["round"], "LV", state["level"], state["phase"], state["total"], "duels", flush=True)
 
         try:
             with ThreadPoolExecutor(max_workers=args.workers) as pool:
@@ -533,13 +614,13 @@ def train(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["run", "pause", "status", "check", "play", "export"])
-    parser.add_argument("--output", type=Path, default=ROOT / "Artifacts/Sky2026")
+    parser.add_argument("action", choices=["prepare", "run", "pause", "status", "check", "play", "export"])
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--game", type=Path, default=Path(os.environ.get("MDPRO4_ROOT", "D:/Games/MDPro4")))
     parser.add_argument("--days", type=float, default=7)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--hands", type=int, default=24)
-    parser.add_argument("--tests", type=int, default=16)
+    parser.add_argument("--tests", type=int, default=20)
     parser.add_argument("--cycles", type=int, default=0, help="Pause after this many rounds (0 for duration)")
     parser.add_argument("--seed", type=int, default=19260211)
     args = parser.parse_args()
@@ -560,13 +641,14 @@ def main():
         if args.action == "export":
             export(args.output, state["leader"], (path / "rules.txt").read_text(encoding="ascii").splitlines())
             target = args.output / "review" / SOURCE.name
+            publish(target.with_name("AI_SkyStriker2026.ydk"), TRAINING_DECK.read_bytes(), True)
             publish(target, (path / SOURCE.name).read_bytes(), True)
             print("For manual review:", target)
         else:
             import subprocess
             print("Explicit frozen trial of", path)
             return subprocess.run([str(BOT), "Deck=" + NAME, "Name=SkyStriker2026",
-                                   "DeckFile=" + str(ROOT / "WindBot/Decks/AI_SkyStriker2026.ydk"),
+                                   "DeckFile=" + str(TRAINING_DECK),
                                    "DbPath=" + str(args.game / "Data/locales/en-US/cards.cdb"),
                                    "Host=127.0.0.1", "Port=7911", "Version=4962", "Chat=false",
                                    "SkyLab=wind26", "SkyModel=" + str(path / "rules.txt")], cwd=BOT.parent).returncode
@@ -587,12 +669,27 @@ def dashboard(root, db, state):
     phase = "ค้นทางเล่น" if state["phase"] == "train" else "เทียบกับรุ่นนำ"
     def source_link(n):
         return f'<a href="rounds/{n:05d}/SkyStriker2026Executor.cs">รุ่น {n} · C#</a>'
+    latest = history[0].get("byLevel", {}) if history else {}
+    verdict = ("ผ่านครบ 5 ระดับ" if history[0]["meetsTargets"] else "ยังไม่ผ่านครบ 5 ระดับ") if history else "รอผลสอบ"
+
+    levels = []
+    for level in LEVELS:
+        def names(group):
+            return html.escape(", ".join(k for k in group if LEVEL[k] == level))
+        recent = latest.get(str(level))
+        scoreline = (f'{recent["prior"]} → {recent["trial"]} / {recent["hands"]} · OTK {recent["otk"]}'
+                     if recent else "—")
+        mark = ("ผ่าน" if recent["passed"] else f'ขาด {recent["short"]} ชัยชนะ') if recent else "—"
+        levels.append(f'<tr><th>LV{level}</th><td>{names(TRAIN)}</td><td>{names(TEST)}</td>'
+                      f'<td>{scoreline}</td><td>{TARGETS[level]}% · {mark}</td></tr>')
+    queue = html.escape(", ".join(dict.fromkeys(job["deck"] for job in state["jobs"])))
     rows = []
     for entry in history:
         t = entry["training"]
         def stat(key):
             return str(entry["prior"][key]) + " → " + str(entry["trial"][key])
-        cells = [source_link(entry["cycle"]), str(t["level"]), str(t["branches"]), str(t["replay"]),
+        stage = "LV" + str(t["level"])
+        cells = [source_link(entry["cycle"]), stage, str(t["branches"]), str(t["replay"]),
                  str(t["recovered"]), str(entry["hands"]), stat("wins"), stat("otk"),
                  str(entry["overrides"]), "ขึ้นนำ" if entry["ahead"] else "คงรุ่นเดิม"]
         rows.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
@@ -600,14 +697,19 @@ def dashboard(root, db, state):
 <meta http-equiv="refresh" content="12"><title>WindBot · Sky Striker 2026</title>
 <style>body{{font:16px/1.6 'Leelawadee UI',sans-serif;background:#eef3f8;color:#173046;
 margin:30px auto;max-width:1160px;padding:0 16px}}header{{background:#112b43;color:white;padding:16px 26px;border-radius:15px}}
-h1{{font-size:28px;margin:6px 0}}h2{{font-size:19px}}article{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}}
+.levels td:nth-child(2){{white-space:normal;min-width:240px}}h1{{font-size:28px;margin:6px 0}}h2{{font-size:19px}}article{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}}
 section,aside{{background:#fff;border-radius:12px;padding:15px}}b{{display:block;color:#006958;font-size:26px}}a{{color:#006858}}small{{color:#547087}}
 div{{overflow:auto}}table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #dbe4ed;white-space:nowrap}}
 th{{background:#e6eff6}}tr:hover{{background:#edfdf6}}</style>
-<header>WindBot · SkyStriker2026<h1>{label} · รอบ {state['round']} · {phase}</h1>เวลาฝึกที่เหลือ {duration}　|　อัปเดต {time.strftime('%Y-%m-%d %H:%M:%S')}</header>
+<header>WindBot · SkyStriker2026 · Alt Art 40/15<h1>{label} · รอบ {state['round']} · ฝึก LV{state['level']} · {phase}</h1>เวลาฝึกที่เหลือ {duration}　|　อัปเดต {time.strftime('%Y-%m-%d %H:%M:%S')}</header>
 <article><section>ดูเอลจบแล้ว รวมทดสอบ<b>{state['total']:,}</b></section>
 <section>มือฝึกที่สรุปแล้ว<b>{totals[0]:,}</b></section><section>ปิดเทิร์น 2 ได้<b>{totals[1]:,} / {totals[0]:,}</b></section>
 <section>มือที่พบ OTK เพิ่ม<b>+{totals[1]-totals[2]:,}</b></section><section>รุ่นนำสำหรับตรวจ<b>{source_link(state['leader'])}</b></section></article>
+<aside><h2>Solo LV1 → LV2 → LV3 → LV4 → LV5 → LV1 · {verdict}</h2>
+<p>คู่ดวลในขั้นตอนนี้ · {queue}</p>
+<div><table class="levels"><tr><th>ระดับ</th><th>คู่ฝึก ({len(TRAIN)})</th><th>คู่สอบ ({len(TEST)})</th>
+<th>ผลสอบรอบล่าสุด · ชนะเดิม → ใหม่ / มือ</th><th>เป้าหมาย</th></tr>{''.join(levels)}</table></div>
+<p>ฝึกทีละระดับ หมุนคู่ฝึกต่อจากครั้งก่อน สอบข้ามระดับด้วยมือใหม่ ผลสอบไม่ใช้ฝึก</p></aside>
 <aside><h2>40 รอบล่าสุด · รุ่นนำเดิม → รุ่นทดลอง</h2>
 <div><table><tr><th>ไฟล์</th><th>ระดับ</th><th>ทางที่เทียบได้</th><th>ฝึกซ้ำ</th><th>OTK เพิ่ม</th><th>มือทดสอบ</th>
 <th>ชนะ</th><th>OTK</th><th>มือที่ใช้กฎ</th><th>ผล</th></tr>{''.join(rows)}</table></div>
