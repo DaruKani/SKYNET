@@ -20,6 +20,8 @@ namespace WindBot.Game.AI.Decks
             public const int ShaddollSquamata = 30328508;
             public const int BlazingCartesia = 95515789;
             public const int MulcharmyPurulia = 84192580;
+            public const int Uzuhime = 57566760;
+            public const int DoubleEdgedSword = 41927278;
             public const int DestinyBoard = 94212438;
             public const int MulcharmyFuwalos = 42141493;
             public const int ShaddollHedgehog = 4939890;
@@ -1728,6 +1730,14 @@ namespace WindBot.Game.AI.Decks
             NamedCard data = NamedCard.Get(cardId);
             if (data != null && positions.Contains(CardPosition.FaceUpDefence))
             {
+                if (positions.Contains(CardPosition.FaceUpAttack) &&
+                    Enemy.GetMonsters().Any(c => c.IsAttack() && ReflectedBattle(c)))
+                {
+                    int attackHit = ProjectedBattleDamage(data.Attack, true);
+                    int defenceHit = ProjectedBattleDamage(data.Defense, false);
+                    if (attackHit != defenceHit)
+                        return attackHit < defenceHit ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence;
+                }
                 int strongestEnemy = Enemy.GetMonsters()
                     .Where(c => c.IsFaceup())
                     .Select(c => c.GetDefensePower())
@@ -2162,6 +2172,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool ControlContractAllows(int owner,int id,IList<ClientCard> group)
         {
+            if (StopsReflectedLethal(owner, id, group)) return true;
             // The standing objective survives changes of phase, OPT and
             // current targets. An idle flip body is still future interaction.
             if(!Bot.GetMonsters().Any(c=>c.IsCode(CardId.ReeshaddollWendikuruhu))) return true;
@@ -2183,6 +2194,7 @@ namespace WindBot.Game.AI.Decks
         private bool PreserveControlBeforeFusion(int owner, FusionPlan plan, bool trace = true)
         {
             if (plan == null) return false;
+            if (StopsReflectedLethal(owner, plan.Target, plan.Materials)) return true;
             if(!ControlContractAllows(owner,plan.Target,plan.Materials))
             {
                 if(trace) TraceDecision("HOLD","control contract: preserve reserved Flip bodies and copy fuel");
@@ -2284,7 +2296,8 @@ namespace WindBot.Game.AI.Decks
                     (_opponentSpecialSummonsThisTurn > 0 || mainEnd);
                 FusionPlan response = PlanFusion(CardId.ElShaddollFusion);
                 bool rescue = ThreatenedMaterial(response);
-                bool extension = IsImmediateControlNeed(response);
+                bool extension = IsImmediateControlNeed(response) || (response != null &&
+                    StopsReflectedLethal(CardId.ElShaddollFusion, response.Target, response.Materials));
                 answerPersistentThreat = answerPersistentThreat && response!=null && response.Target==CardId.ElShaddollApkallone;
                 fallbackWindaWindow = fallbackWindaWindow && response!=null && response.Target==CardId.ElShaddollWinda;
                 return (threatened || rescue || answerPersistentThreat || fallbackWindaWindow || extension) && response != null &&
@@ -2319,7 +2332,8 @@ namespace WindBot.Game.AI.Decks
             FusionPlan plan = PlanFusion(CardId.DracotailFaimena);
             if (plan == null) { TraceDecision("HOLD", "Faimena: no acceptable control-preserving group"); return false; }
             if (!PreserveControlBeforeFusion(CardId.DracotailFaimena,plan)) return false;
-            bool response = IsImmediateControlNeed(plan);
+            bool response = IsImmediateControlNeed(plan) ||
+                StopsReflectedLethal(CardId.DracotailFaimena, plan.Target, plan.Materials);
             bool rescue = ThreatenedMaterial(plan);
             bool refreshWinda = plan.Target==CardId.ElShaddollWinda && plan.Materials.Any(c=>c.IsCode(CardId.ElShaddollWinda) && (c.IsDisabled() || EnemyThreatens(c)));
             // Faimena is legal during either Main Phase. When we have no
@@ -2607,12 +2621,17 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             if (Card.Location == CardLocation.Grave)
-                return !PreserveConstructExtension() && CanUseSpiritOrderedTrigger(Card) &&
+            {
+                // Void can send Scheiren while Mesh is waiting to be tributed.
+                // Winda would lock out the rest of the Lev line, even if the
+                // material chooser could spare Mesh itself.
+                return !MustResolveLevMeshFirst() && !PreserveConstructExtension() && CanUseSpiritOrderedTrigger(Card) &&
                     !FunctionalWinda() && !ShouldStopSpecialSummoning(CardLocation.Extra) &&
                     Bot.HasInExtra(CardId.ElShaddollWinda) && Card.HasAttribute(CardAttribute.Dark) &&
                     Bot.Hand.Concat(Bot.GetMonsters()).Concat(Bot.Graveyard)
                         .Any(c => c != Card && IsShaddollMonster(c)) &&
                     MarkUsed(CardId.TearlamentsScheiren + 1);
+            }
             return false;
         }
 
@@ -2880,33 +2899,77 @@ namespace WindBot.Game.AI.Decks
 
         private bool EmergencySet()
         {
-            if (_normalSpent || !ExposedToLethal() || Duel.MainPhase == null) return false;
+            if (_normalSpent || Duel.Player != 0 || !IsMainPhase() || Duel.MainPhase == null ||
+                Bot.GetMonsterCount() != 0) return false;
+            int damage = Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack()).Sum(c => Math.Max(0, c.Attack));
+            if (damage <= 0) return false;
+            // Leave room for one additional small attacker. With a wider
+            // margin, only spend a duplicate blocker against a large attacker.
+            bool close = Bot.LifePoints - damage <= 1600;
+            if (!close && damage < 2500) return false;
             // The last idle action may spend a hand trap to absorb an attack.
             // Against original-ATK burn, minimize the damage even in defence.
             bool burn = Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && !c.IsDisabled() &&
                 EffectText(c).Contains("inflict damage to your opponent equal to that opponent's monster's original atk"));
             var best = Duel.MainPhase.MonsterSetableCards.Where(c => c.Level > 0 && c.Level <= 4)
+                .Where(c => close || Bot.Hand.Any(h => h != c && h.IsCode(c.Id)))
                 .OrderBy(c => burn ? c.Attack : 0)
                 .ThenByDescending(c => c.HasType(CardType.Flip))
+                .ThenByDescending(c => Bot.Hand.Any(h => h != c && h.IsCode(c.Id)))
+                .ThenByDescending(IsMulcharmy)
                 .ThenByDescending(c => c.Defense).FirstOrDefault();
             if (best == null || best != Card) return false;
             _normalSpent = true;
             return true;
         }
 
-        private int WorstBattleHit(int power, bool attackPosition)
+        private int ProjectedBattleDamage(int power, bool attackPosition, bool sharedDamage = false, bool reflectionOnly = false)
         {
-            return Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack())
-                .Select(c => ReflectedBattle(c) ? Math.Max(0, power - c.Attack) :
-                    attackPosition ? Math.Max(0, c.Attack - power) : 0).DefaultIfEmpty(0).Max();
+            int worst = 0;
+            foreach (ClientCard enemy in Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack()))
+            {
+                int damage = attackPosition && !reflectionOnly ? Math.Max(0, enemy.Attack - power) : 0;
+                if (ReflectedBattle(enemy))
+                {
+                    // Uzuhime detaches one material for each extra attack.
+                    int attacks = enemy.IsCode(CardId.Uzuhime) && !enemy.IsDisabled() ? 1 + enemy.Overlays.Count : 1;
+                    damage = Math.Max(damage, Math.Max(0, power - enemy.Attack) * attacks * (sharedDamage ? 2 : 1));
+                }
+                worst = Math.Max(worst, damage);
+            }
+            return worst;
+        }
+
+        private bool SharesBattleDamage(ClientCard body)
+        {
+            return body.EquipCards.Any(c => c.IsCode(CardId.DoubleEdgedSword) && c.IsFaceup() && !c.IsDisabled());
+        }
+
+        private bool ReflectedLethal(ClientCard body)
+        {
+            if (body.Location != CardLocation.MonsterZone || !body.IsFaceup()) return false;
+            bool shared = SharesBattleDamage(body);
+            int power = body.IsAttack() ? body.Attack : body.Defense;
+            return ProjectedBattleDamage(power, body.IsAttack(), shared, true) >= Bot.LifePoints;
+        }
+
+        private bool StopsReflectedLethal(int owner, int id, IList<ClientCard> group)
+        {
+            if (Duel.Player != 1 || Duel.Phase >= DuelPhase.Main2 || id != CardId.ElShaddollWinda ||
+                (owner != CardId.ElShaddollFusion && owner != CardId.DracotailFaimena) ||
+                !group.Any(ReflectedLethal)) return false;
+            var fusion = NamedCard.Get(id);
+            return fusion != null && ProjectedBattleDamage(fusion.Defense, false) < Bot.LifePoints &&
+                !Bot.GetMonsters().Any(c => !group.Contains(c) && ReflectedLethal(c));
         }
 
         private bool ShaddollMonsterRepos()
         {
             if (Card != null && Card.IsFaceup() && Enemy.GetMonsters().Any(c => c.IsAttack() && ReflectedBattle(c)))
             {
-                int attackHit = WorstBattleHit(Card.Attack, true);
-                int defenceHit = WorstBattleHit(Card.Defense, false);
+                bool shared = SharesBattleDamage(Card);
+                int attackHit = ProjectedBattleDamage(Card.Attack, true, shared);
+                int defenceHit = ProjectedBattleDamage(Card.Defense, false, shared);
                 if ((attackHit >= Bot.LifePoints) != (defenceHit >= Bot.LifePoints))
                     return Card.IsAttack() ? attackHit >= Bot.LifePoints : defenceHit >= Bot.LifePoints;
             }
@@ -3707,6 +3770,7 @@ namespace WindBot.Game.AI.Decks
                 (CurrentEngineBlocks()&(EngineBlock.GraveDestination|EngineBlock.GraveEffects|EngineBlock.MonsterEffects))!=0)
                 return;
             int score = targetValue + group.Sum(c => MaterialValue(c, owner, id, route));
+            if (StopsReflectedLethal(owner, id, group)) score += 3000;
             if (owner == CardId.BlazingCartesia && id == CardId.ElShaddollConstruct && InterruptedKnight() &&
                 group.Any(c => c.IsCode(CardId.BlazingCartesia) && c.Location == CardLocation.MonsterZone)) score += 500;
             if (owner == CardId.ShaddollFusion && id == CardId.ElShaddollWinda &&
@@ -4214,8 +4278,21 @@ namespace WindBot.Game.AI.Decks
             return score;
         }
 
+        private bool NeedWendiForQuickFusion()
+        {
+            // A newly searched trap cannot interrupt this Main Phase. Turn
+            // Wendi into a DARK Flip and recheck Faimena after each draw.
+            return Duel.Player == 1 && IsMainPhase() && !FunctionalBoard() && !GraveEngineBlocked() &&
+                Bot.HasInHand(CardId.DracotailFaimena) && !ShouldStopSpecialSummoning(CardLocation.Deck) &&
+                !Bot.Hand.Concat(Bot.GetMonsters()).Any(c => c.IsMonster() &&
+                    (c.HasAttribute(CardAttribute.Dark) || (IsShaddollMonster(c) && !c.IsCode(CardId.ReeshaddollWendi)))) &&
+                Bot.HasInExtra(CardId.ElShaddollWinda) && CanSetFromWendi() &&
+                (Bot.HasInDeck(CardId.ShaddollSquamata) || Bot.HasInDeck(CardId.ShaddollDragon));
+        }
+
         private int ApkalloneSearchScore(ClientCard card)
         {
+            if (card.IsCode(CardId.ReeshaddollWendi) && NeedWendiForQuickFusion()) return 600;
             if (IsLevRouteActive() && CanContinueLevThroughSquamata() &&
                 card.IsCode(CardId.ShaddollSquamata)) return 240;
             if (IsLevRouteActive() && !CanContinueLevThroughSquamata() &&
@@ -4226,6 +4303,7 @@ namespace WindBot.Game.AI.Decks
 
         private int ApkalloneDiscardScore(ClientCard card)
         {
+            if (card.IsCode(CardId.ReeshaddollWendi) && NeedWendiForQuickFusion()) return 600;
             // A disrupted Lev line can leave only a face-up Hedgehog.
             // Apkallone discards by effect, so Wendi can still set a Flip
             // from Deck even when the Normal Summon was already spent.
@@ -4450,6 +4528,13 @@ namespace WindBot.Game.AI.Decks
 
         private int WendiSummonScore(ClientCard card)
         {
+            if (Duel.Player == 1 && IsMainPhase() && Bot.HasInHand(CardId.DracotailFaimena) &&
+                Bot.HasInExtra(CardId.ElShaddollWinda) && !FunctionalBoard() &&
+                !Bot.Hand.Concat(Bot.GetMonsters()).Any(IsShaddollMonster))
+            {
+                if (card.IsCode(CardId.ShaddollSquamata) && !EffectUsed(card.Id)) return 520;
+                if (card.IsCode(CardId.ShaddollDragon) && !EffectUsed(card.Id)) return 510;
+            }
             bool engine = LiveMonster(CardId.ReeshaddollWendikuruhu);
             // If Schism needs the only copyable Flip in the GY, setting
             // Grysta would tie up its own fuel. Keep a standalone removal

@@ -956,11 +956,25 @@ When Knight leaves before its send resolves, try a hand-only Winda while
 keeping the set Grysta. With Deployment instead, Cartesia can fuse into
 Construct even after Maxx "C" if the only body is an unsupported set.
 Going second, a set back row alone no longer defers the Faimena opener.
-The emergency set uses the current legal menu when visible attack power
-threatens lethal on an empty field. A spare monster can also pay for Scheiren.
-Check active Equip protection before attacking a reflector with Construct.
-The position check compares single hits and the burn check uses English card
-text. Neither predicts hidden responses or every possible attack sequence.
+On an empty monster field, the last set decision allows 1600 extra damage
+over the visible ATK total for another attacker. With a larger LP margin,
+only a spare duplicate is considered against 2500 or more visible ATK.
+These are heuristics. Scheiren can use a spare monster under visible lethal.
+
+When Uzuhime is visible, compare attack and defence on summon as well as
+on reposition. Count one repeat per remaining Xyz material. If a target
+would take lethal reflected damage, a legal quick Fusion into Winda may
+spend a protected Flip engine piece to remove the exposure. The estimate
+compares individual attackers and assumes they can keep attacking. It omits
+unknown responses and combined attacks. Equip protection and burn detection
+depend on English card text. When Apkallone resolves on the opposing turn
+and Faimena lacks materials, Wendi can set a DARK Flip for a later offer.
+
+The native `lev-scheiren` case fixes the Lightsworn game-three opening
+(Scheiren, Lev, Void, Cartesia, Purulia) against the passive test opponent.
+Scheiren must leave Mesh for the Lev tribute. The check requires the reference
+board on turn one and Winda via Schism on turn two. This reproduces the
+opening hand only, without replaying the Arena opponent or its decisions.
 Low-deck guards reserve a draw for selected effects such as Beast and Scheiren.
 They cannot prevent a loss from mandatory draws in a prolonged stalemate.
 These are reconstructed prompts. Use a fresh Arena run to measure match results.
