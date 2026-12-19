@@ -115,6 +115,7 @@ namespace WindBot.Game.AI.Decks
         private bool _levStarterInterrupted;
         private bool _levDumpObserved;
         private bool _waitingForLevWendi;
+        private bool _elFusionWithoutSchism;
         private ClientCard _preferredGraveTrigger;
         private LevRouteStage _levRouteStage;
         // Track a resolved starter, not merely an attempted activation.
@@ -1078,6 +1079,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            _elFusionWithoutSchism = false;
             base.OnNewTurn();
             TraceOpeningBoard();
             _usedEffects.Clear();
@@ -1131,6 +1133,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             _planningMenu = null;
+            _elFusionWithoutSchism = false;
             base.OnChaining(player, card);
         }
         public override void OnDraw(int player)
@@ -1139,6 +1142,11 @@ namespace WindBot.Game.AI.Decks
         }
         public override void OnSelectChain(IList<ClientCard> cards)
         {
+            // A chain prompt can still expose the previous idle menu on Duel.
+            // A set trap may be unavailable even though it is still face-down.
+            _elFusionWithoutSchism = cards != null && cards.Any(c => c.IsCode(CardId.ElShaddollFusion)) &&
+                !cards.Any(c => c.IsCode(CardId.ShaddollSchism));
+            _seenPlanningMenu = Duel.MainPhase;
             _planningMenu = null;
             base.OnSelectChain(cards); CurrentPlan();
             _preferredGraveTrigger = null;
@@ -1305,6 +1313,7 @@ namespace WindBot.Game.AI.Decks
             foreach (ChainInfo link in Duel.CurrentChainInfo)
                 RecordEnemyFieldUse(link);
             _formerFieldLinks.Clear();
+            _elFusionWithoutSchism = false;
             base.OnChainEnd();
             _wendikuruhuFlipped.Clear();
             _wendikuruhuFlipDownPrompt = false;
@@ -1993,6 +2002,21 @@ namespace WindBot.Game.AI.Decks
                      c.Contains("special summon up to") || c.Contains("special summon it") ||
                      c.Contains("special summon that")));
             }
+            if (link.ActivateLocation == CardLocation.MonsterZone)
+            {
+                // Read the activating slot, not an unrelated summon clause.
+                int slot = 0;
+                foreach (string clause in Clauses(EffectText(link.RelatedCard)))
+                {
+                    if (!clause.Contains(":") && !clause.Contains(";")) continue;
+                    if (link.ActivateDescription != Util.GetStringId(link.ActivateId, slot++)) continue;
+                    if (HandCost(clause) || GraveCost(clause)) return false;
+                    string action = clause.Substring(Math.Max(clause.IndexOf(':'), clause.IndexOf(';')) + 1);
+                    return action.Contains("special summon 1") || action.Contains("special summon up to") ||
+                        action.Contains("fusion summon 1") || action.Contains("special summon it");
+                }
+                return false;
+            }
             if (link.ActivateLocation != CardLocation.Hand) return false;
             // A Main Phase hand starter need not be a Quick Effect. Keep the
             // hand condition and the self-summon in the same public clause.
@@ -2058,16 +2082,11 @@ namespace WindBot.Game.AI.Decks
                     e.HasType(CardType.Effect) && (e.Attribute & fusion.Attribute) != 0 && SchismRemovalScore(e) > 0))
                 return 5500 + Math.Min(1500, removal);
             if (removal >= 750) return 5500 + Math.Min(1500, removal);
-            if (id == CardId.ElShaddollApkallone && Enemy.GetMonsters().Concat(Enemy.GetSpells())
-                .Any(c => IsPersistentOpponentThreat(c) && ApkalloneNegateScore(c) >= 750) &&
-                !EffectUsed(CardId.ElShaddollApkallone + 1)) return 4800;
+            if (id == CardId.ElShaddollWinda && PreferEarlyWinda())
+                return Enemy.GetMonsterCount() == 0 ? 6400 : 5200 + Math.Min(900, removal);
+            if (id == CardId.ElShaddollApkallone && BestFutureApkalloneScore() >= 750) return 4800;
             if (id == CardId.ElShaddollWinda && !liveWinda && Duel.Player == 1 && !HasUrgentPersistentSpellTrapEngine())
             {
-                // Before their first body, a spare WIND plus a set Flip can
-                // outscore Winda just because the DARK is on our field.
-                // Prefer the lock only if the pair preserves our live engine.
-                if (Enemy.GetMonsterCount() == 0 && ShouldEstablishWindaBeforeFirstSummon())
-                    return 6400;
                 return 4000 + Math.Min(900, removal);
             }
             if (removal >= 350) return 2000 + Math.Min(1500, removal);
@@ -2099,7 +2118,7 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChain.Count > 0 && !HasUrgentPersistentSpellTrapEngine()) return false;
             if (!pendingLock && !threatened && Duel.Player == 1 && !RebuildLostLock() && (ShouldLeadWithElFusion() ||
                 (HasPreparedLevControlBoard() && !ShouldEstablishWindaBeforeFirstSummon() &&
-                 !ShouldUseSchismMaterialRemovalWindow() && BestPersistentOpponentThreatScore() < 750))) return false;
+                 !ShouldUseSchismMaterialRemovalWindow() && BestFutureApkalloneScore() < 750))) return false;
             if (EffectUsed(CardId.ShaddollSchism)) return false;
             FusionPlan plan = PlanFusion(CardId.ShaddollSchism);
             if (plan == null || plan.Score < 25) return false;
@@ -2198,9 +2217,11 @@ namespace WindBot.Game.AI.Decks
             if (ThreatenedMaterial(plan)) return true;
             bool missingFlipEngine = !LiveMonster(CardId.ReeshaddollWendikuruhu) && plan.Target == CardId.ReeshaddollWendikuruhu;
             if (missingFlipEngine && (HasGrystaBody() || plan.Materials.Any(c=>c.IsCode(CardId.ReeshaddollWendi) && !EffectUsed(c.Id)))) return true;
-            if (plan.Target == CardId.ElShaddollApkallone && Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c=>ApkalloneNegateScore(c)>=900)) return true;
+            if (plan.Target == CardId.ElShaddollApkallone && BestFutureApkalloneScore() >= 900) return true;
             if (plan.Target == CardId.ElShaddollWinda)
             {
+                if (PreferEarlyWinda() && (HasPendingEnemySummon() ||
+                    (_elFusionWithoutSchism && _opponentSpecialSummonsThisTurn == 1))) return true;
                 if (NeedElFusionLock()) return true;
                 if (plan.Materials.Any(c=>c.IsCode(CardId.ElShaddollWinda) && (c.IsDisabled() || EnemyThreatens(c)))) return true;
                 if (Duel.Player == 1 && !FunctionalWinda() && !HasControlPiecesToPreserve() &&
@@ -2346,9 +2367,9 @@ namespace WindBot.Game.AI.Decks
                 bool threatened = Card != null &&
                     Card.IsCode(CardId.ElShaddollFusion) && DefaultOnBecomeTarget();
                 bool answerPersistentThreat = Bot.HasInExtra(CardId.ElShaddollApkallone) &&
-                    BestPersistentOpponentThreatScore() >= 750 &&
+                    BestFutureApkalloneScore() >= 750 &&
                     (!schismPriority || HasUrgentPersistentSpellTrapEngine());
-                bool schismAvailable = SchismReady();
+                bool schismAvailable = SchismReady() && !_elFusionWithoutSchism;
                 bool mainEnd = CurrentTiming != -1 && (CurrentTiming & 0x200) != 0;
                 bool fallbackWindaWindow = !schismAvailable && Enemy.GetMonsterCount() > 0 &&
                     (_opponentSpecialSummonsThisTurn > 0 || mainEnd);
@@ -2883,9 +2904,15 @@ namespace WindBot.Game.AI.Decks
             TraceDecision("SUMMON", "Cartesia for available extension or safe pressure");
             return true;
         }
+        private bool AlreadySetFlip()
+        {
+            return Card != null && Card.HasType(CardType.Flip) &&
+                Bot.GetMonsters().Any(c => c.IsFacedown() && c.IsCode(Card.Id) && !EnemyThreatens(c));
+        }
+
         private bool SetArielForLev()
         {
-            if (_normalSpent || !IsLevRouteActive() || !LiveMonster(CardId.ElShaddollConstruct) ||
+            if (_normalSpent || AlreadySetFlip() || !IsLevRouteActive() || !LiveMonster(CardId.ElShaddollConstruct) ||
                 !HasLevControlExtension() || !Bot.HasInHand(CardId.ReeshaddollWendi) ||
                 !Bot.Banished.Any(c => c.IsCode(CardId.ShaddollSquamata)) ||
                 Bot.GetMonsterCount() > 2 || !ControlRouteWindow()) return false;
@@ -2896,6 +2923,7 @@ namespace WindBot.Game.AI.Decks
         private bool SetShaddollMonster()
         {
             if (Bot.GetMonsterCount() >= 5 || _normalSpent || Card == null || Card.Level > 4 || Card.IsCode(CardId.ShaddollBeast, CardId.TohushaddollGrysta) || HasSafeLethalOnBoard()) return false;
+            if (AlreadySetFlip()) return false;
             if (ReserveArmageddonStarter() || ReservedForRoute(Card)) return false;
             if(OpeningWindow() && Duel.CurrentChain.Count==0)
             {
@@ -4093,6 +4121,10 @@ namespace WindBot.Game.AI.Decks
             if (ownerId == CardId.ShaddollSchism) return SchismPlanScore(card.Id);
             if (_shaddollExtraDeckLock && !card.HasSetcode(ShaddollSetcode))
                 return -1000;
+            if (card.IsCode(CardId.ElShaddollWinda) && PreferEarlyWinda() &&
+                (ownerId == CardId.ElShaddollFusion || ownerId == CardId.DracotailFaimena ||
+                 ownerId == CardId.BlazingCartesia || ownerId == CardId.TohushaddollGrysta))
+                return 420;
             if (ownerId == CardId.DracotailFaimena && Duel.Player == 1 &&
                 card.IsCode(CardId.ElShaddollWinda))
                 return FlipEngineLive() && _opponentSpecialSummonsThisTurn>1 ? 45 : 245;
@@ -4140,7 +4172,7 @@ namespace WindBot.Game.AI.Decks
                 return 270;
             if (ownerId == CardId.ElShaddollFusion && Duel.Player == 1 &&
                 card.IsCode(CardId.ElShaddollApkallone) &&
-                BestPersistentOpponentThreatScore() >= 750)
+                BestFutureApkalloneScore() >= 750)
                 return 280;
             if (ownerId == CardId.TohushaddollGrysta && card.IsCode(CardId.ElShaddollWinda) &&
                 CanLockIncomingSummons() && !Bot.GetMonsters().Any(c => c.IsFacedown() && c.HasType(CardType.Flip)) &&
@@ -4171,9 +4203,8 @@ namespace WindBot.Game.AI.Decks
             }
             else if (card.IsCode(CardId.ElShaddollApkallone))
             {
-                bool liveFaceup = Enemy.GetMonsters().Concat(Enemy.GetSpells())
-                    .Any(c => c.IsFaceup() && !c.IsDisabled());
-                score = liveFaceup ? (Duel.Player == 1 ? 125 : 104) : 72;
+                bool liveFaceup = BestFutureApkalloneScore() > 0;
+                score = liveFaceup ? (Duel.Player == 1 ? 125 : 104) : 10;
                 if (FunctionalWinda() && liveFaceup) score += 15;
             }
             else if (card.IsCode(CardId.ElShaddollMeshachrer))
@@ -5207,11 +5238,31 @@ namespace WindBot.Game.AI.Decks
             return capability;
         }
 
-        private int BestPersistentOpponentThreatScore()
+        // A Fusion chosen now will trigger on the next chain. A lower
+        // link, even a very dangerous one, resolves before that trigger.
+        private int FutureApkalloneScore(ClientCard card)
+        {
+            if (EffectUsed(CardId.ElShaddollApkallone + 1) || !IsPersistentOpponentThreat(card))
+                return -10000;
+            if (CanNegatePendingMonster(card) && !CriticalBlocker(card) && !ReflectedBattle(card))
+                return -1;
+            return ApkalloneNegateScore(card);
+        }
+
+        private bool PreferEarlyWinda()
+        {
+            return Duel.Player == 1 && IsMainPhase() && !FunctionalWinda() && !HasCriticalBlocker() &&
+                !HasUrgentPersistentSpellTrapEngine() &&
+                (HasPendingEnemySummon() || (_opponentSpecialSummonsThisTurn <= 1 &&
+                 !Enemy.GetMonsters().Any(c => FutureApkalloneScore(c) >= 750 &&
+                    (ReflectedBattle(c) || (GetOpponentCapabilities(c) &
+                     (OpponentCapability.Negate | OpponentCapability.Removal | OpponentCapability.Floodgate)) != 0))));
+        }
+
+        private int BestFutureApkalloneScore()
         {
             return Enemy.GetMonsters().Concat(Enemy.GetSpells())
-                .Where(IsPersistentOpponentThreat)
-                .Select(OpponentThreatScore)
+                .Select(FutureApkalloneScore)
                 .DefaultIfEmpty(-1000)
                 .Max();
         }
@@ -5324,7 +5375,7 @@ namespace WindBot.Game.AI.Decks
                 c.IsCode(CardId.ElShaddollFusion) && c.IsFacedown());
             return readyElFusion && CanActivateElShaddollFusionNow() &&
                 Bot.HasInExtra(CardId.ElShaddollApkallone) &&
-                BestPersistentOpponentThreatScore() >= 750;
+                BestFutureApkalloneScore() >= 750;
         }
 
         private int RevivalScore(ClientCard card)
@@ -5483,6 +5534,16 @@ namespace WindBot.Game.AI.Decks
 
         private bool MustResolveLevMeshFirst()
         {
+            // A negated starter can leave the route at Hold. In the open
+            // Quick Effect window Mesh has not had its ignition menu yet.
+            // At idle, never wait for a search omitted by the host.
+            if (Card != null && Card.Location != CardLocation.Grave &&
+                Duel.Player == 0 && IsMainPhase() && Duel.CurrentChain.Count == 0 &&
+                Bot.Deck.Count > 1 && HasLiveMeshSearch() && HasUsefulMeshSearch() &&
+                !Bot.GetMonsters().Any(EnemyThreatens) && !HasCriticalBlocker() &&
+                (_planningMenu == null || _planningMenu.ActivableCards.Any(c =>
+                    c.IsCode(CardId.ElShaddollMeshachrer) && c.Location == CardLocation.MonsterZone)))
+                return true;
             // The Knight route has a quick-effect window before Mesh can
             // find Lev. Keep Mesh through that window unless threatened.
             return Duel.Player == 0 && LiveMonster(CardId.ElShaddollMeshachrer) &&

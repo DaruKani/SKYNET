@@ -1019,6 +1019,12 @@ the Extra Deck after the fallback Winda. The opponent has only the
 specified K9 effects and vanilla filler. The Georgius/Luin and Baronne
 position is a synthetic offer test in the focused harness.
 
+The `ash-void` case reuses the opening Knight, Faimena, Squamata,
+Fuwalos and Void. The scripted opponent uses Ash Blossom on Void.
+Mesh must search Lev before Faimena uses it for Winda. The check
+requires Squamata, Winda and Lev after the turn. It isolates that
+opening and does not replay the full Arena match.
+
 The `dance` case opens Veiler, Shaddoll Fusion, Wendi, Knight and Cartesia.
 Two copies of Void follow so the first is searched and Beast draws the
 second. The opponent Normal Summons Amazoness Spellcaster and chains
@@ -1047,6 +1053,14 @@ Observation is a ranking signal. It cannot prove a monster has exhausted
 every effect. A new pending link can still take priority. The focused checks
 swap the activating copy on two identical blank-text monsters and verify
 the selected object, including when the server supplies no effect index.
+
+When choosing a Fusion, Shaddoll now evaluates what Apkallone could
+negate on the next chain. The current chain resolves first. Winda has
+priority against incoming summons when its materials are available.
+A persistent negate, removal effect or floodgate can still justify
+Apkallone. After the Fusion, the actual negate uses the host's legal
+targets. The focused checks include a set Schism absent from the
+current offer and a spare copy of an already set Flip monster.
 
 On the prepared Lev board, Schism can answer a public hand effect that
 Special Summons its user before that effect resolves. This includes Main

@@ -23,6 +23,7 @@ CASES = {
     "lev-hedgehog": [34950192, 6498706, 4939890, 95515789, 21011044],
     "lev-hedgehog-wendi": [34950192, 4939890, 51023024, 94145021, 97268402],
     "lev-hedgehog-ariel": [34950192, 4939890, 97518132, 94145021, 97268402],
+    "ash-void": [28985331, 1498449, 30328508, 42141493, 61345801],
     "passive": SCHEIREN + MILL,
     "schism-lock": [21011044, 572850, 23912837, 4939890, 14558127, 94145021, 61345801, 84192580],
     "dance": [97268402, 44394295, 51023024, 28985331, 95515789, 61345801, 61345801],
@@ -97,6 +98,17 @@ def verify(case, path, row):
     row["events"] = [s for s in (first + second).splitlines() if s.startswith("(")]
     if case not in CASES:
         check_matrix_board(first, second, row)
+        return
+    if case == "ash-void":
+        ordered(first, "Void Unleashing activate effect from SpellZone",
+                "Ash Blossom & Joyous Spring activate effect from Hand",
+                MESH + " from Extra move to MonsterZone", MESH + " activate effect from MonsterZone",
+                "Lev Shaddoll Fusion from Deck move to Hand", "Dracotail Faimena activate effect from Hand",
+                WINDA + " from Extra move to MonsterZone")
+        if WINDA not in row["monstersAfterTurnOne"] or SQUAMATA not in row["monstersAfterTurnOne"]:
+            raise ValueError("Lost Winda or the revived Squamata after Ash stopped Void")
+        if "Lev Shaddoll Fusion" not in row["spellsAfterTurnOne"]:
+            raise ValueError("Mesh search did not lead to a live Lev")
         return
     if case == "dance":
         ordered(second, "Forbidden Spell Dance activate effect", "Effect Veiler activate effect",
@@ -239,7 +251,10 @@ def run_case(args, case, opening):
     k9 = case.startswith("k9")
     lock = case == "schism-lock"
     dance = case == "dance"
-    if dance:
+    ash = case == "ash-void"
+    if ash:
+        fixture_deck.write_deck(other, [14558127] + [89631139] * 39, [])
+    elif dance:
         fixture_deck.write_deck(other, [70612015, 17101624] + [89631139] * 35 +
                                 [44618916, 5059914, 5059914], [])
     elif lock:
@@ -250,8 +265,9 @@ def run_case(args, case, opening):
         fixture_deck.write_deck(other, [89631139] * 40, [])
     settings = SimpleNamespace(
         server=inputs / args.server.name, timeout=70, bot_exe=args.bot_exe,
-        opponent_exe=args.opponent_exe if k9 or lock or dance else args.bot_exe, policy="Shaddoll2025",
-        opponent_policy="DanceFixture" if dance else "SchismFixture" if lock else "K9Fixture" if k9 else "OldSchool", policy_seed=1, train=False,
+        opponent_exe=args.opponent_exe if k9 or lock or dance or ash else args.bot_exe, policy="Shaddoll2025",
+        opponent_policy=("AshFixture" if ash else "DanceFixture" if dance else "SchismFixture" if lock
+                         else "K9Fixture" if k9 else "OldSchool"), policy_seed=1, train=False,
         policy_group=case, model=None, agent=None, opponent_agent=None, shadow=False, explain=False)
     launch = native_smoke.launch
 
@@ -260,6 +276,8 @@ def run_case(args, case, opening):
         if "Name=SkynetQA" in command:
             command = ["Hand=3" if item == "Hand=1" else item for item in command]
             command.append("TraceData=" + str(root / "trace"))
+        if ash and "Name=OpponentQA" in command:
+            command.append("AshTarget=61345801")
         return launch(command, cwd, log)
 
     with patch.object(native_smoke, "launch", go_first):
