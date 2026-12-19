@@ -486,6 +486,157 @@ public static class SkyStrikerOpeningRegression
         }
     }
 
+    static void DropletWindowRegression()
+    {
+        var bot = Fixture(new[] { C.Vision, C.Fallen, C.Upstart, C.Droplet, C.Roze, C.Lemnisgate });
+        fixtureDuel.Turn = 2;
+        var main = fixtureDuel.MainPhase;
+        main.CanBattlePhase = true;
+        var own = fixtureDuel.Fields[0];
+        var enemy = fixtureDuel.Fields[1];
+        var droplet = own.Hand.First(c => c.Id == C.Droplet);
+        var fallen = own.Hand.First(c => c.Id == C.Fallen);
+        foreach (var c in new[] { droplet, fallen, own.Hand.First(x => x.Id == C.Vision), own.Hand.First(x => x.Id == C.Upstart) })
+        {
+            main.ActivableCards.Add(c);
+            main.ActivableDescs.Add(c.Id == C.Vision ? c.Id * 16 : 0);
+        }
+        enemy.MonsterZone[0] = Faceup(23965033, 0, 1);
+        var ripper = enemy.MonsterZone[2] = Faceup(27420823, 2, 1);
+        ripper.Overlays.Add(0);
+        // Public client query type, independent of the bundled CDB name.
+        var tx = new ClientCard(27533198, CardLocation.MonsterZone, 5, (int)CardPosition.FaceUpAttack);
+        tx.Controller = 1;
+        typeof(ClientCard).GetProperty("Type", Flags).GetSetMethod(true).Invoke(tx,
+            new object[] { (int)(CardType.Monster | CardType.Fusion | CardType.Effect) });
+        enemy.MonsterZone[5] = tx;
+        foreach (int slot in new[] { 1, 3 })
+            enemy.SpellZone[slot] = new ClientCard(0, CardLocation.SpellZone, slot, (int)CardPosition.FaceDownDefence)
+                { Controller = 1 };
+        bool owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var budget = Get<object>(bot, "searchBudget");
+            Set(budget, "SearchUntilMs", 1200);
+            var state = Call(bot, "RouteSnapshot", false, false);
+            var edges = ((IEnumerable)Call(bot, "RouteEdges", state)).Cast<object>().ToList();
+            Check(edges.Any(a => Get<int>(a, "Id") == C.Droplet && Get<ExecutorType>(a, "Type") == ExecutorType.Activate &&
+                (bool)Call(bot, "RootOffered", a)) && !edges.Any(a => Get<int>(a, "Id") == C.Droplet &&
+                Get<ExecutorType>(a, "Type") == ExecutorType.SpellSet), "SS-RL-064 Droplet stays live against TX");
+            var set = edges.First(a => Get<int>(a, "Id") == C.Fallen && Get<ExecutorType>(a, "Type") == ExecutorType.SpellSet);
+            Call(bot, "AddPublicRemovalOutcomes", state, set);
+            var wipe = Get<object>(set, "Failure");
+            Check(wipe != null && N(wipe, "B", C.Fallen) == 0 && N(wipe, "G", C.Fallen) == 1,
+                "SS-RL-064 TX destroys the exposed spell");
+            var testRoots = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(set.GetType()));
+            testRoots.Add(set);
+            Call(bot, "PrepareImmediateRecovery", state, testRoots, Call(bot, "SelectStrategy", state));
+            var backup = Get<IList>(set, "ImmediateRecovery");
+            Console.WriteLine("SS-RL-064 branches=" + backup.Count + " steps=" +
+                (backup.Count == 0 ? 0 : Get<IList>(backup[0], "Steps").Count));
+            Check(backup.Count > 0 && Get<IList>(backup[0], "Steps").Count > 0,
+                "SS-RL-064 compute an actual follow-up after losing the set card");
+            var routes = (IList)Call(bot, "MainRoutes");
+            Check(routes.Count > 0 && !routes.Cast<object>().Any(a => Get<int>(a, "Id") == C.Droplet &&
+                Get<ExecutorType>(a, "Type") == ExecutorType.SpellSet), "SS-RL-064 no exposed Droplet dispatch on timeout");
+            Check(Get<string>(routes[0], "FailurePath").Contains("checked=True"),
+                "SS-RL-064 check immediate interruptions before deep search");
+            Console.WriteLine("SS-RL-064 ranked " + Get<string>(routes[0], "BestPath") + " " + Get<string>(routes[0], "FailurePath"));
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+
+        var exampleSet = Activator.CreateInstance(T.GetNestedType("RouteChoice", Flags), true);
+        Set(exampleSet, "Type", ExecutorType.SpellSet);
+        Set(exampleSet, "Id", C.Droplet);
+        Get<HashSet<ClientCard>>(bot, "backrowWipeUsed").Add(tx);
+        var guardState = Call(bot, "RouteSnapshot", false, false);
+        Check((bool)Call(bot, "ExposesDroplet", guardState, exampleSet), "SS-RL-064 hold answer for live Ripper after TX");
+        var summon = ((IEnumerable)Call(bot, "RouteEdges", guardState)).Cast<object>()
+            .First(a => Get<ExecutorType>(a, "Type") == ExecutorType.Summon && Get<int>(a, "Id") == C.Roze);
+        Check((bool)Call(bot, "ExposesDroplet", Get<object>(summon, "Success"), exampleSet),
+            "SS-RL-064 normal Roze still needs her grave response protected");
+        ripper.Overlays.Clear();
+        Check(!(bool)Call(bot, "ExposesDroplet", guardState, exampleSet), "SS-RL-064 spent TX and empty Ripper allow a set");
+        Get<HashSet<ClientCard>>(bot, "backrowWipeUsed").Clear();
+        // A spell already committed to the chain can pay for Droplet.
+        own.Hand.Remove(fallen);
+        own.SpellZone[0] = fallen;
+        fallen.Location = CardLocation.SpellZone;
+        fallen.Sequence = 0;
+        fallen.Position = (int)CardPosition.FaceUpAttack;
+        fixtureDuel.CurrentChain.Add(fallen);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(fallen, 0, 0));
+        fixtureDuel.LastChainPlayer = 1;
+        fixtureDuel.LastChainLocation = CardLocation.MonsterZone;
+        fixtureDuel.CurrentChain.Add(tx);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(tx, 1, (int)Call(bot, "StringId", tx.Id, 2)));
+        var response = Reactions(bot, droplet, 0).Where(p => Get<ClientCard>(p, "Target") == tx &&
+            Get<int>(p, "StopEffect") == 1).OrderByDescending(p =>
+                (double)p.GetType().GetProperty("Value", Flags).GetValue(p, null)).FirstOrDefault();
+        Check(response != null && Get<List<ClientCard>>(response, "Costs").Contains(fallen),
+            "SS-RL-064 chain Droplet using the committed spell before spending fresh cards");
+        bot.OnSelectChain(new[] { droplet });
+        bot.SetCard(ExecutorType.Activate, droplet, 0);
+        bot.OnPreActivate(droplet);
+        Check((bool)Call(bot, "TryOpponentResponse") &&
+            Get<List<ClientCard>>(bot, "plannedDropletCosts").Contains(fallen) &&
+            Get<List<ClientCard>>(bot, "plannedDropletTargets").Contains(tx),
+            "SS-RL-064 dispatcher accepts live Droplet and binds the committed cost and TX");
+        var counter = new ChainInfo(ripper, 1, (int)Call(bot, "StringId", ripper.Id, 1));
+        Check(Call(bot, "ReadOpponentEffect", counter).ToString() == "Counter",
+            "SS-RL-064 Ripper hand or grave negate is a counter");
+    }
+
+    static void QuietContinuationRegression()
+    {
+        var bot = Fixture(new[] { C.WidowAnchor, C.Fallen, C.AshBlossom, C.MaxxC, C.GhostBelle });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        var own = fixtureDuel.Fields[0];
+        var ranked = (IList)Call(bot, "MainRoutes");
+        var first = ranked.Cast<object>().First(a => Get<int>(a, "ProofActions") == 2);
+        Call(bot, "RememberPlan", first);
+        var card = own.Hand.First(c => c.Id == Get<int>(first, "Id"));
+        own.Hand.Remove(card);
+        own.SpellZone[0] = card;
+        card.Location = CardLocation.SpellZone;
+        card.Position = (int)CardPosition.FaceDownDefence;
+        card.Sequence = 0;
+        Get<HashSet<ClientCard>>(bot, "setThisTurn").Add(card);
+        fixtureDuel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        var next = own.Hand.First(c => c.Id == C.Fallen || c.Id == C.WidowAnchor);
+        fixtureDuel.MainPhase.SpellSetableCards.Add(next);
+        bool owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var continuation = (IList)Call(bot, "MainRoutes");
+            Check(continuation.Count > 0 && Get<int>(continuation[0], "Id") == next.Id &&
+                Get<long>(Get<object>(bot, "searchBudget"), "Preparations") == 0,
+                "SS-RL-064 validate quiet suffix without a second OTK traversal");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+        fixtureDuel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        fixtureDuel.MainPhase.SpellSetableCards.Add(next);
+        fixtureDuel.Fields[1].MonsterZone[0] = Faceup(89631139, 0, 1);
+        owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            Call(bot, "MainRoutes");
+            Check(Get<long>(Get<object>(bot, "searchBudget"), "Preparations") > 0,
+                "SS-RL-064 replan when the public board changes");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+    }
+
     static void TimedDecisionRegression()
     {
         // Reconstruct our known resources at 09:00:20 in the 2026-12-19 room.
@@ -808,8 +959,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();DropletWindowRegression();QuietContinuationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }

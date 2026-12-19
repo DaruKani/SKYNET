@@ -296,7 +296,7 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V8 uses a **25-second decision budget**. One
+On `SkyStriker-Rebuild`, V9 uses a **25-second decision budget**. One
 Main Phase 1 traversal checks OTK preparations and ranks fallback plans.
 It checks short lines in breadth order through four actions, then expands
 ranked batches of 64, keeping deferred nodes for later. The first witness
@@ -311,6 +311,29 @@ offers and separate recovery scenarios can require a new search. The battle
 cache reuses only completed results with equivalent search horizons. Both
 tables grow with distinct states until the search ends. The audit tracks
 `preparations`, `expanded`, `duplicates` and `combatHits`.
+
+For battle-eligible idle commands V9 scores immediate moves and checks
+modeled adverse outcomes before expanding deeper OTK preparations. It
+shares identical failure states within the decision and looks ahead up to
+three actions with a guided width of six per failure. An immediate lethal
+can stop the comparison early. The recovery check covers the selected
+first action. Zero branches means no modeled interruption of that action.
+It does not establish that the rest of a line is safe. Each saved response
+must fit the current public state and the next native offer.
+
+After a quiet spell set or normal summon, V9 can replay a nonlethal suffix
+when the predicted state and public board match. It rechecks the steps,
+the objective and the improvement over stopping. A chain invalidates this
+shortcut. A matching adverse outcome can supply a separate recovery line.
+Other changes require fresh planning. A long new decision can still use
+the full budget.
+
+Harpie Lady Sisters TX (27533198) can destroy opposing spells and traps.
+While this effect is available the planner keeps Forbidden Droplet off
+the exposed back row. It can also retain Droplet against K9-17 Ripper
+(27420823) with material while developing Roze or a graveyard response.
+Both decisions use public information. The chain handler requires a real
+activation offer and binds costs and monsters to current choices.
 
 Main and battle command handlers share one monotonic clock per prompt,
 including retries. Search stops cooperatively at 24.5 seconds, leaving 0.5
@@ -346,8 +369,26 @@ $env:SKYSTRIKER_TEST_DELAY = '1'
 $env:SKYSTRIKER_TEST_DEADLINE = '1'
 python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
 Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v8-recovery -RebuildSearchOnly
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v9-recovery -RebuildSearchOnly
 ```
+
+On 2026-12-19, the V8 room duel against Daru ended in a loss. V8 set
+Droplet before summoning Roze. Those two decisions took 24,512 and
+24,501 ms. TX destroyed the set card. The SS-RL-064 offline fixture uses
+the recorded six-card hand, three public monsters and two unknown sets.
+It supplies the public monster type for TX, absent from the bundled
+database, and assumes Ripper has one material for the live negate test. It exercises a hypothetical live Droplet chain with
+The Fallen & The Virtuous as cost, a short recovery after a back-row
+wipe, and a separate quiet continuation with a changed-board control.
+Both V9 configurations built and Release passed 211 assertions with both
+switches enabled. The production SS-RL-062 deadline test returned in
+24,501 ms. Both focused checks passed, including a contested Branded line
+in 707 ms. SS-RL-064 uses 1.2 seconds for the reconstructed room opening.
+A separate offline run of that fixture with the full search window and
+installed MDPro4 scripts returned at 24,514 ms. It selected Normal Roze
+with Droplet still in hand. No modeled response covered the actual bounce
+from an unknown set card. The separate simulated chain checks response
+binding, not the opponent's decision to activate TX. No V9 live duel was run.
 
 On 2026-12-19, V8 built in Debug and Release. SS-RL-063 checked two
 quick-play sets in either order and all five-set permutations. The latter
@@ -359,7 +400,7 @@ SS-RL-062 position skipped 320,306 duplicate preparations and reused 341,167
 battle results. Search timed out and the dispatcher accepted the fallback
 at 24,501 ms. Peak working set for the test process was 365 MiB. Both focused
 recovery checks passed, including a contested Branded win in 804 ms. These
-measurements are from offline fixtures. No V8 live duel was run.
+measurements are from offline fixtures before the V8 room duel above.
 
 On 2026-12-19, SS-RL-062 exercised the V7 timeout in Release. The V6 room log
 ended after 186.502 seconds on one decision. The offline stress fixture uses
