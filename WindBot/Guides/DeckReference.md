@@ -40,6 +40,15 @@ Perfect Toon World. With no placement available, the bot can spend a
 search spell such as Toon Bookmark to get World and use the extra Normal
 Summon on Animimicat. Only a confirmed placement counts toward the loop.
 
+When World is missing, the current summon and activation menu determines
+whether Rabbit can place it. The bot tries available burn, revival and
+search actions before spending Cat to bring out a fresh Rabbit. That
+fallback needs a Rabbit in hand or deck and a World still in the deck.
+It can replace a spent Rabbit to keep Cat for the opponent's turn.
+Restoring World enables Box and Terror even after the last World search.
+The bot checks the next offer after each resolution. Opposing effects
+can still interrupt the recovery.
+
 On battle turns the bot checks
 whether Ultimate and the remaining attackers can finish, including an
 available Cannon line. It checks LP and the actual summon offers again in
@@ -57,6 +66,16 @@ player's log for Ash stopping Rabbit, Bookmark finding World, Cat entering
 play, Rabbit returning and activating again, and lethal damage before the
 next Draw Phase. The opponent is another Toon client with the same build.
 
+The second pair uses the 10:05 opening of Table, Animimicat, Ash,
+Blue-Eyes Toon Dragon and Evil Box against a fixed Toon opponent holding
+Ghost Ogre, Rabbit, Animimicat, Terror and Bookmark. Only the game where
+Table goes first reproduces the interruption. The runner checks that
+Ogre removes World, Cat brings out Rabbit, World returns and Dark-Eyes
+restores Cat. It then checks Box and Terror, the three responses on turn
+two and Ultimate's finishing attack on turn three. The opposing hand and
+subsequent draws are fixture choices. This recreates the decision point
+without replaying the entire live duel.
+
 The Rabbit and December 19 replay openings
 face a passive deck of Blue-Eyes White Dragons. The replay case reproduces
 the opening hand only. The pressure and control decks replace Warlock with
@@ -67,16 +86,22 @@ input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 105/105 observed-state checks. All eleven native games completed
-without forced cleanup. Both interrupted openings recovered through Ash
-and dealt 8000 on turn one. Against the passive opponent each of the two
+passed 114/114 observed-state checks. All thirteen native games completed
+without forced cleanup. Both Ash openings recovered through Bookmark
+and dealt 8000 on turn one. With Table going first against Ogre, the prior
+build passed with Cat alone and lost. The updated bot ended with World,
+Rabbit, Cat, Box and set Terror, held Ash, then won on turn three with
+Ultimate. With seats reversed the Ogre hand won by turn-one burn.
+Against the passive opponent each of the two
 openings burned 8000 on turn one going first and on turn two going second.
 The pressure case won after converting a spent Rabbit into Ultimate.
-Control split its two games against Link. One showed I:P into S:P removing
-the opposing Rabbit. The other showed Mind Scan naming Rabbit and 7500
-battle damage followed by Cannon for 500. The original order lost twice
-against the replay opening. Dharc and Formation protection were checked
-with observed-state fixtures only. These fixed games do not measure
+Control split its two games against Link. In the first, the Link deck
+traded a spent Rabbit, kept Cat and used Dark-Eyes for Mind Scan. This
+left one fewer body for I:P. In the second, Control named Rabbit with
+Mind Scan and dealt 7500 battle damage followed by Cannon for 500.
+The original order lost twice against the replay opening. I:P into S:P,
+Dharc and Formation protection were checked with observed-state fixtures
+only in this run. These fixed games do not measure
 competitive strength.
 
 ## Rush Duel

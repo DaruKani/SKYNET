@@ -21,6 +21,13 @@ def opening(path, hand, remove=()):
                     extra + "!side\n", encoding="ascii")
 
 
+def require_order(log, events, context):
+    for event in events:
+        _, found, log = log.partition(event)
+        if not found:
+            raise RuntimeError(f"{context}: missing event {event}")
+
+
 def check_ash_recovery(directory):
     # The two Toon clients have the same five opening cards in different orders.
     # Inspect the actual first player in each game, independent of lobby seat.
@@ -35,12 +42,42 @@ def check_ash_recovery(directory):
         first = [turn for turn in opening if events[0] in turn]
         if len(first) != 1:
             raise RuntimeError(f"{game}: expected one turn-one Rabbit activation")
-        remaining = first[0]
-        for event in events:
-            _, found, remaining = remaining.partition(event)
-            if not found:
-                raise RuntimeError(f"{game}: missing turn-one event {event}")
+        require_order(first[0], events, f"{game} turn one")
         print(f"{game}: verified Bookmark recovery and turn-one lethal through Ash", flush=True)
+
+
+def check_lost_world(directory):
+    # Only one seat has the Table opening. Locate its own turn-one log by
+    # observed actions so the assertion does not depend on client numbering.
+    turns = []
+    for path in directory.glob("duel-*/client-*.log"):
+        game = path.read_text(encoding="utf-8", errors="replace").split("(Go to Draw)")
+        if len(game) < 2:
+            continue
+        first_effect = next((line for line in game[1].splitlines() if " activate effect" in line), "")
+        if "0 's Toon Table of Contents activate effect" in first_effect:
+            turns.append(game[1:])
+    if len(turns) != 1 or len(turns[0]) < 3:
+        raise RuntimeError("Expected one Table opening that reaches turn three")
+    first, second, third = turns[0][:3]
+    require_order(first, ("0 's Perfect Toon World activate effect",
+                          "1 's Ghost Ogre & Snow Rabbit activate effect",
+                          "0 's Perfect Toon World from SpellZone move to Grave",
+                          "0 's Animimicat activate effect",
+                          "0 's Animimicat from MonsterZone move to Grave",
+                          "0 's Funny Dark Rabbit from Deck move to MonsterZone",
+                          "0 's Perfect Toon World from Deck move to SpellZone",
+                          "0 's Dark-Eyes Illusionist Faceless Mage activate effect",
+                          "0 's Animimicat from Hand move to MonsterZone",
+                          "0 's Funny Dark Rabbit from Removed move to MonsterZone",
+                          "0 's Evil Box from Hand move to MonsterZone",
+                          "0 's Toon Terror from Hand move to SpellZone", "(Go to End)"), "recovery turn one")
+    require_order(second, ("0 's Animimicat activate effect", "0 's Toon Terror activate effect",
+                           "0 's Ash Blossom & Joyous Spring activate effect"), "control turn two")
+    require_order(third, ("0 's Blue-Eyes Toon Ultimate Dragon from Extra move to MonsterZone",
+                          "Blue-Eyes Toon Ultimate Dragon direct attack",
+                          "1 got damage , LifePoint left = 0"), "battle turn three")
+    print("Verified World recovery, Cat/Terror/Ash interaction and Ultimate lethal", flush=True)
 
 
 def main():
@@ -59,7 +96,9 @@ def main():
     opening(out / "link.ydk", [45536531, 72921536, 21296502, 53094821, 59438930, 34298391], [29436665, 8915275])
     opening(out / "interrupted.ydk", [45536531, 91500017, 72921536, 14558127, 53094821])
     opening(out / "ash.ydk", [14558127, 45536531, 72921536, 53094821, 91500017])
-    for name, opponent, games in [("interrupted", "ash", 2),
+    opening(out / "lost-world.ydk", [89997728, 72921536, 14558127, 53183600, 8915275])
+    opening(out / "ogre.ydk", [59438930, 45536531, 72921536, 53094821, 91500017])
+    for name, opponent, games in [("interrupted", "ash", 2), ("lost-world", "ogre", 2),
                                   ("rabbit", "passive", 2), ("replay", "passive", 2),
                                   ("pressure", "passive", 1), ("control", "link", 2),
                                   ("original", "replay", 2)]:
@@ -72,6 +111,8 @@ def main():
                         "--timeout", "35", "--output-dir", str(out / name)], check=True)
         if name == "interrupted":
             check_ash_recovery(out / name)
+        elif name == "lost-world":
+            check_lost_world(out / name)
 
 
 if __name__ == "__main__":

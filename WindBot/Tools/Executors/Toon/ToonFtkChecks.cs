@@ -61,6 +61,15 @@ internal static class ToonFtkChecks
             return c;
         }
 
+        public void Offer(ClientCard card, int desc)
+        {
+            var main = Duel.MainPhase;
+            main.CanEndPhase = true;
+            card.ActionActivateIndex[desc] = main.ActivableCards.Count;
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(desc);
+        }
+
         public void Route()
         {
             Set("_routeChosen", true);
@@ -114,8 +123,97 @@ internal static class ToonFtkChecks
             GraveAllowed = true, WorldUp = true, WorldSearches = 2 };
     }
 
+    private static Fixture LostWorld()
+    {
+        var f = new Fixture(); f.Route(); f.Set("_pureLine", true);
+        f.Set("_normalUsed", true); f.Set("_worldSearches", 1);
+        f.Card(C.Table, CardLocation.Grave); f.Card(C.World, CardLocation.Grave);
+        f.Card(C.Box, CardLocation.Hand); f.Card(C.Blue, CardLocation.Hand);
+        f.Card(C.Ash, CardLocation.Hand);
+        f.Offer(f.Card(C.Cat, CardLocation.MonsterZone), C.Cat * 16 + 1);
+        return f;
+    }
+
     private static void RabbitRecoveryChecks()
     {
+        Check("100548: lost World leaves a Cat tribute into Rabbit instead of End", () =>
+        {
+            var f = LostWorld();
+            var cat = f.Duel.MainPhase.ActivableCards.Single();
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.Activate) return false;
+            f.Chain(cat, C.Cat * 16 + 1);
+            var cost = new List<ClientCard> { cat };
+            var rabbit = f.Card(C.Rabbit, CardLocation.Deck, 0, false);
+            var targets = new List<ClientCard> { f.Card(C.Magician, CardLocation.Deck, 0, false), rabbit };
+            return f.Bot.OnSelectCard(cost, 1, 1, HintMsg.Release, false).Single() == cat &&
+                f.Bot.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == rabbit &&
+                !(bool)f.Call("Ftk");
+        });
+        Check("World recovery preserves Cat when an offered tutor can restart burn", () =>
+        {
+            var f = LostWorld();
+            f.Offer(f.Card(C.Bookmark, CardLocation.Hand), 0);
+            var action = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1 &&
+                f.Search(C.Bookmark, C.Blue, C.Rabbit, C.World, C.Box) == C.World;
+        });
+        Check("Spent Rabbit can be replaced while retaining Cat for the next turn", () =>
+        {
+            var f = LostWorld();
+            var cat = f.Duel.MainPhase.ActivableCards.Single();
+            var spent = f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.Activate) return false;
+            f.Chain(cat, C.Cat * 16 + 1);
+            return f.Bot.OnSelectCard(new List<ClientCard> { cat, spent }, 1, 1, HintMsg.Release, false)
+                .Single() == spent;
+        });
+        Check("Rabbit restores a missing field for Box even after the last search", () =>
+        {
+            var f = LostWorld(); f.Set("_worldSearches", 3); f.Set("_rabbitPlacements", 2);
+            f.Offer(f.Card(C.Rabbit, CardLocation.MonsterZone, 1), C.Rabbit * 16 + 2);
+            var action = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1;
+        });
+        Check("Use the held World when Rabbit is in hand without a summon offer", () =>
+        {
+            var f = LostWorld();
+            f.Card(C.Rabbit, CardLocation.Hand);
+            f.Offer(f.Card(C.World, CardLocation.Hand), 0);
+            var action = f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            return action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1;
+        });
+        Check("Extra Rabbit summon takes priority over spending Cat and Bookmark", () =>
+        {
+            var f = LostWorld();
+            f.Offer(f.Card(C.Bookmark, CardLocation.Hand), 0);
+            f.Duel.MainPhase.SummonableCards.Add(f.Card(C.Rabbit, CardLocation.Hand));
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Summon;
+        });
+        Check("A stranded tutor cannot block a legal Cat summon with no Rabbit", () =>
+        {
+            var f = new Fixture(); f.Card(C.Table, CardLocation.Hand);
+            f.Duel.MainPhase.CanEndPhase = true;
+            f.Duel.MainPhase.SummonableCards.Add(f.Card(C.Cat, CardLocation.Hand));
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Summon;
+        });
+        Check("A stranded tutor and unplayable Rabbit do not block Cat recovery", () =>
+        {
+            var f = LostWorld();
+            f.Card(C.Bookmark, CardLocation.Hand); f.Card(C.Rabbit, CardLocation.Hand);
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Activate;
+        });
+        Check("Cat recovery requires a fresh Cat, a summon target and World in deck", () =>
+        {
+            foreach (int missing in new[] { C.Cat, C.World, C.Rabbit })
+            {
+                var f = LostWorld(); f.Set("_ftk", false);
+                if (missing == C.Cat) f.Set("_catUsed", true);
+                else for (int i = 0; i < (missing == C.World ? 2 : 3); i++)
+                    f.Card(missing, CardLocation.Removed);
+                if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Activate) return false;
+            }
+            return true;
+        });
         Check("095300: Ash on Rabbit leaves Bookmark activation and extra Cat summon", () =>
         {
             var f = new Fixture(); f.Route(); f.Set("_normalUsed", true);
@@ -791,8 +889,9 @@ internal static class ToonFtkChecks
             var cat = f.Card(C.Cat, CardLocation.Hand);
             f.Card(C.Cat, CardLocation.Hand);
             f.Card(C.Ash, CardLocation.Hand); f.Card(C.Magician, CardLocation.Hand);
-            return !f.Handler("SummonCat", cat, -1, ExecutorType.Summon) &&
-                f.Handler("OpeningWorldTutor", table, -1) &&
+            f.Offer(table, 0);
+            f.Duel.MainPhase.SummonableCards.Add(cat);
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Activate &&
                 f.Search(C.Table, C.World, C.Bookmark, C.Table) == C.World;
         });
         Check("192522: first World searches Rabbit instead of another Cat or Blue", () =>

@@ -117,10 +117,10 @@ namespace WindBot.Game.AI.Decks
         // its extra Normal Summon. Only a fresh idle offer can place World again.
         private bool RabbitCanOpenWorld()
         {
+            if (DeckCount(CardId.World) == 0) return false;
             if (HasMonster(CardId.Rabbit))
-                return MainOffer(CardId.Rabbit, CardLocation.MonsterZone) &&
-                    RabbitPlacementUseful() && (!_ftk || _rabbitPlacements < 2 || Live(CardId.Warlock));
-            return !_normalUsed && HasHand(CardId.Rabbit);
+                return MainOffer(CardId.Rabbit, CardLocation.MonsterZone);
+            return Duel.MainPhase != null && Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Rabbit));
         }
 
         private bool OpeningWorldTutor()
@@ -144,8 +144,6 @@ namespace WindBot.Game.AI.Decks
             if (!OwnMain() || Duel.CurrentChain.Count != 0 || HasMonster(CardId.Cat) || _catUsed) return false;
             // World tutors and Rabbit have already had priority over this offer.
             // Do not pass on the extra summon just because a stranded tutor is in hand.
-            if (!WorldUp() && !HasHand(CardId.Rabbit) && !HasMonster(CardId.Rabbit) &&
-                WorldStarterInHand()) return false;
             if (!HasMonster(CardId.Rabbit) && !HasHand(CardId.Rabbit) && !_normalUsed &&
                 WorldUp() && DeckCount(CardId.Rabbit) > 0 &&
                 MainOffer(CardId.World, CardLocation.SpellZone)) return false;
@@ -662,6 +660,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Bookmark, StarterSearch);
             AddExecutor(ExecutorType.Activate, CardId.Terraforming, FieldSearch);
             AddExecutor(ExecutorType.Activate, CardId.Bifrost, FieldSearch);
+            // Give every offered burn line, tutor, revival and Normal Summon
+            // first refusal before committing Cat's once-per-turn effect.
+            AddExecutor(ExecutorType.Activate, CardId.Cat, CatRestoreWorld);
             AddExecutor(ExecutorType.SpSummon, CardId.Blue, BlueFallback);
             AddExecutor(ExecutorType.Summon, CardId.Box, () => OwnMain() && !HasMonster(CardId.Box) && Bot.GetMonsterCount() == 0);
             AddExecutor(ExecutorType.SpellSet, CardId.Terror, DefaultSpellSet);
@@ -1101,8 +1102,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool RabbitPlacementUseful()
         {
-            if (DeckCount(CardId.World) == 0 || _worldSearches >= 3) return false;
-            return _ftk || Live(CardId.Warlock) || _rabbitPlacements < 2 ||
+            if (DeckCount(CardId.World) == 0) return false;
+            // Restoring the field also enables Box, Cat and Terror after
+            // all three searches have been used.
+            if (!WorldUp()) return true;
+            if (_worldSearches >= 3) return false;
+            if (_ftk && !Live(CardId.Warlock)) return _rabbitPlacements < 2;
+            return Live(CardId.Warlock) || _rabbitPlacements < 2 ||
                 !HasSpell(CardId.Mind) || !(HasMonster(CardId.Box) || HasHand(CardId.Box));
         }
 
@@ -1111,9 +1117,7 @@ namespace WindBot.Game.AI.Decks
             if (!OwnMain() || !Usable() || AI.SelectingEffectYn || Card.Location != CardLocation.MonsterZone)
                 return false;
             Ftk();
-            if (!RabbitPlacementUseful()) return false;
-            if (Ftk() && _rabbitPlacements >= 2 && !Live(CardId.Warlock)) return false;
-            return Accept(CardId.Rabbit);
+            return RabbitPlacementUseful() && Accept(CardId.Rabbit);
         }
 
         private bool WorldEffect()
@@ -1219,16 +1223,31 @@ namespace WindBot.Game.AI.Decks
                 (ActivateDescription == 96 || ActivateDescription == Util.GetStringId(CardId.Bookmark, 1));
         }
 
+        private bool CatReady()
+        {
+            return OwnMain() && Duel.CurrentChain.Count == 0 && !_catUsed &&
+                Card.Location == CardLocation.MonsterZone && Usable();
+        }
+
+        private bool CatRestoreWorld()
+        {
+            // A World left in the deck is only potential fuel. If no earlier
+            // action can reach it, spend Cat for a fresh Rabbit and replan
+            // from the actual summon and placement offers after resolution.
+            if (WorldUp() || !CatReady() || !Available(CardId.Rabbit) ||
+                DeckCount(CardId.World) == 0) return false;
+            _catTarget = CardId.Rabbit;
+            _catUsed = true;
+            Logger.DebugWriteLine("Toon recovery: Cat into Rabbit for missing World");
+            return Accept(CardId.Cat);
+        }
+
         private bool CatEffect()
         {
-            if (!OwnMain() || !Usable() || Card.Location != CardLocation.MonsterZone ||
-                _catUsed || Duel.CurrentChain.Count != 0) return false;
+            if (!WorldUp() || !CatReady()) return false;
             if (Ftk() && !Live(CardId.Warlock))
             {
-                // #324 can put Cat on the board before Rabbit. Wait until
-                // Rabbit and the first World are in place before tributing.
-                if (!WorldUp() || Live(CardId.Warlock) || HasMonster(CardId.Destruction) ||
-                    HasMonster(CardId.Magician)) return false;
+                if (HasMonster(CardId.Destruction) || HasMonster(CardId.Magician)) return false;
                 if (!Live(CardId.Rabbit))
                 {
                     // Recover a Rabbit first when possible; its successful
@@ -1250,14 +1269,7 @@ namespace WindBot.Game.AI.Decks
                 _catUsed = true;
                 return Accept(CardId.Cat);
             }
-            if (!WorldUp() && Available(CardId.Rabbit))
-            {
-                if (WorldStarterInHand() || HasHand(CardId.Rabbit)) return false;
-                _catTarget = CardId.Rabbit;
-                _catUsed = true;
-                return Accept(CardId.Cat);
-            }
-            if (WorldUp() && Enemy.GetMonsterCount() > 0 &&
+            if (Enemy.GetMonsterCount() > 0 &&
                 (Available(CardId.Box) || Available(CardId.Blue) || Available(CardId.Rabbit)))
             {
                 _catUsed = true;
@@ -1265,7 +1277,7 @@ namespace WindBot.Game.AI.Decks
             }
             // #256: trade a spent Rabbit for a fresh copy, keeping Cat as an
             // interruption. Do not sacrifice Cat to build a worse control board.
-            if (WorldUp() && HasMonster(CardId.Rabbit) && _rabbitPlacements >= 2 &&
+            if (HasMonster(CardId.Rabbit) && _rabbitPlacements >= 2 &&
                 DeckCount(CardId.World) > 0 && DeckCount(CardId.Rabbit) > 0 &&
                 !HasMonster(CardId.Box) && !HasHand(CardId.Box))
                 return Accept(CardId.Cat);
@@ -1928,7 +1940,7 @@ namespace WindBot.Game.AI.Decks
                     return 90000;
             }
             if (!warlock && !WorldUp() && !HasHand(CardId.World) && id == CardId.World &&
-                (source == CardId.Table || source == CardId.Bookmark && HasMonster(CardId.Rabbit)))
+                (source == CardId.Table || source == CardId.Bookmark && (HasMonster(CardId.Rabbit) || _normalUsed)))
                 return 50000;
             if (!warlock && source == CardId.World && !HasHand(CardId.Rabbit) &&
                 !HasMonster(CardId.Rabbit) && !_normalUsed && id == CardId.Rabbit) return 50000;
@@ -2300,6 +2312,7 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Cat && hint == HintMsg.Release)
                 return Pick(cards, min, max, c => _catTarget != 0 &&
                     c.Controller == 1 ? 40000 + c.Attack :
+                    _catTarget == CardId.Rabbit && !WorldUp() && c.IsCode(CardId.Rabbit) ? 31000 :
                     _catTarget == CardId.Magician && c.Controller == 0 && c.IsCode(CardId.Cat) ? 30000 :
                     Ftk() && c.Controller == 0 && c.IsCode(CardId.Cat) ? 30000 :
                     c.Controller == 1 ? 20000 + c.Attack :
