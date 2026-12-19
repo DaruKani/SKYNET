@@ -1263,6 +1263,98 @@ internal static class Shaddoll2025Checks
                 "Scheiren displaced the offered Knight starter");
         });
 
+        Run("An interrupted Void route keeps Mesh through the open Quick Effect window", () =>
+        {
+            var f = new Fixture();
+            var used = (HashSet<int>)typeof(Shaddoll2025Executor).GetField("_usedEffects", Flags).GetValue(f.Executor);
+            used.UnionWith(new[] { Void, Squamata, Grysta });
+            f.Add(Void, CardLocation.Grave);
+            f.Add(Armageddon, CardLocation.Removed);
+            f.Add(Squamata, CardLocation.Removed);
+            f.Add(Grysta, CardLocation.Removed);
+            var mesh = f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Squamata, CardLocation.Hand);
+            f.Add(42141493, CardLocation.Hand);
+            var quick = f.Add(Faimena, CardLocation.Hand);
+            int pick = f.AI.OnSelectChain(new[] { quick }, new[] { Desc(Faimena, 0) }, new[] { false });
+            Require(pick == -1, "Consumed Mesh before its ignition window");
+            Is(f.SelectIdle(Offer(quick, 0), Offer(mesh, 1)), Mesh, "Skipped the actual Mesh search");
+        });
+
+        Run("A spare Shaddoll stays in hand when its Flip is already set", () =>
+        {
+            foreach (int id in new[] { Squamata, Dragon, Hedgehog })
+            {
+                var f = new Fixture();
+                f.Add(Wendikuruhu, CardLocation.MonsterZone);
+                f.Add(Ariel, CardLocation.MonsterZone);
+                f.Add(Beast, CardLocation.MonsterZone, 0, true);
+                f.Add(id, CardLocation.MonsterZone, 0, true);
+                var main = new MainPhase { CanEndPhase = true };
+                main.MonsterSetableCards.Add(f.Add(id, CardLocation.Hand));
+                f.Duel.MainPhase = main;
+                Require(f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SetMonster,
+                    "Filled the last main zone with a duplicate " + id);
+            }
+        });
+
+        Run("Faimena has no future Apkallone target on a blank board", () =>
+        {
+            var f = new Fixture();
+            f.Add(Mesh, CardLocation.MonsterZone);
+            f.Add(Squamata, CardLocation.Hand);
+            f.Chain(f.Add(Faimena, CardLocation.Grave), true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda,
+                "Spent a Fusion on an empty negate");
+        });
+
+        Run("Schism locks an incoming field summon before a delayed negate", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            f.Add(Wendi, CardLocation.Grave);
+            f.Add(Hedgehog, CardLocation.Grave);
+            var trap = f.Add(Schism, CardLocation.SpellZone, 0, true);
+            var engine = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            WithText(engine, "Once per turn: You can Special Summon 1 monster from your Deck.");
+            f.Chain(engine, false);
+            Require(f.AI.OnSelectEffectYn(trap, 0), "No lock before the first field summon");
+            f.Duel.CurrentChain.Add(trap);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(trap, 0, 0));
+            f.Duel.SolvingChainIndex = 2;
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda,
+                "A delayed on-summon trigger cannot negate the lower link");
+        });
+
+        Run("El Fusion locks before extension even when the Flip engine is live", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Ariel, CardLocation.MonsterZone, 0, true);
+            f.Add(Squamata, CardLocation.MonsterZone);
+            f.Add(Beast, CardLocation.MonsterZone);
+            f.Add(Grysta, CardLocation.Hand);
+            f.Add(Scheiren, CardLocation.Hand);
+            f.Add(Schism, CardLocation.SpellZone, 0, true);
+            f.Add(18377261, CardLocation.MonsterZone, 1);
+            f.Add(Hedgehog, CardLocation.Grave);
+            f.Add(Wendi, CardLocation.Grave);
+            f.Duel.LastSummonPlayer = 1;
+            f.Executor.OnSpSummoned();
+            var quick = f.Add(Faimena, CardLocation.Hand);
+            var fusion = f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+            // Schism is set but absent from the legal offer after a trap lock.
+            int pick = f.AI.OnSelectChain(new[] { quick, fusion },
+                new[] { Desc(Faimena, 0), 0 }, new[] { false, false });
+            Require(pick == 1, "Failed to use the offered Quick-Play when Schism was unavailable");
+            fusion.Position = (int)CardPosition.FaceUpAttack;
+            f.Chain(fusion, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Mesh), f.Extra(Shekhinaga),
+                f.Extra(19261966), f.Extra(Apkallone), f.Extra(Winda)), Winda,
+                "Valued conditional protection over the live lock");
+        });
+
         Run("Keep Mesh for the Lev search before using Faimena", () =>
         {
             Fixture f = new Fixture();
@@ -3337,10 +3429,11 @@ internal static class Shaddoll2025Checks
             f.Add(Squamata, CardLocation.Hand);
             Require(!f.AI.OnSelectEffectYn(faimena, Desc(Faimena, 0)),
                 "Faimena duplicated an ordinary Fusion effect on our own turn");
-            // Construct is a Fairy and cannot be offered by Faimena.
+            // If already committed, the only opposing monster is a Normal
+            // Monster. The delayed negate has no effect to stop.
             f.Chain(faimena, true);
-            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone)), Apkallone,
-                "Faimena spent its own-turn board on a Winda lock");
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone)), Winda,
+                "Faimena chose an empty negate over the summon limit");
 
             Fixture turnZero = new Fixture();
             turnZero.Duel.Player = 1;
