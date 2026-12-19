@@ -128,6 +128,7 @@ namespace WindBot.Game.AI.Decks
         private int _voidDiscardedMonsterId;
         private bool _shaddollExtraDeckLock;
         private bool _levTributedMesh;
+        private ClientCard _levTributedApkallone;
         private bool _levOpponentTurnBranch;
         private bool _levMeshSearchResolved;
         private bool _levStarterInterrupted;
@@ -242,10 +243,12 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
-        private bool HasActiveControlShell()
+        private bool HasControlPiecesToPreserve()
         {
-            return LiveMonster(CardId.ReeshaddollWendikuruhu) && (HasGrystaBody() ||
-                Bot.GetMonsters().Any(c=>c.HasType(CardType.Flip) && IsShaddollMonster(c)));
+            // Even after the Flip resolves, avoid spending both pieces on
+            // a low-value Fusion while Schism can still answer the threat.
+            return LiveMonster(CardId.ReeshaddollWendikuruhu) && Bot.GetMonsters().Any(c =>
+                c.HasType(CardType.Flip) && IsShaddollMonster(c));
         }
         private bool ThreatenedMaterial(FusionPlan plan)
         {
@@ -282,7 +285,10 @@ namespace WindBot.Game.AI.Decks
         // A control engine is a repeatable interaction, not simply a large monster.
         private bool FlipEngineLive()
         {
-            return LiveMonster(CardId.ReeshaddollWendikuruhu) && Bot.GetMonsters().Any(c => c.HasType(CardType.Flip) && IsShaddollMonster(c));
+            // Mesh revives face-up. A Flip monster in that position cannot
+            // start Wendikuruhu's effect or pay for turning an enemy face-down.
+            return LiveMonster(CardId.ReeshaddollWendikuruhu) && Bot.GetMonsters().Any(c =>
+                c.IsFacedown() && c.HasType(CardType.Flip) && IsShaddollMonster(c));
         }
         private bool HasCopyFuel()
         {
@@ -332,7 +338,7 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.NaelshaddollAriel)
                 return HasArielRecovery() ? (Bot.Banished.Any(c => c.IsCode(CardId.TohushaddollGrysta)) && !HasGrystaBody() ? 260 : 170) : -100;
             if (id == CardId.ReeshaddollWendi)
-                return Bot.GetMonsterCount() < (HasActiveControlShell() && Bot.HasInSpellZone(CardId.ShaddollSchism)?4:5) && (!FunctionalWinda() || _specialSummonsThisTurn == 0) &&
+                return Bot.GetMonsterCount() < (FlipEngineLive() && Bot.HasInSpellZone(CardId.ShaddollSchism)?4:5) && (!FunctionalWinda() || _specialSummonsThisTurn == 0) &&
                     ShaddollMainMonsterIds.Any(x => x != CardId.ReeshaddollWendi && Bot.HasInDeck(x)) ?
                     (LiveMonster(CardId.ReeshaddollWendikuruhu) && Bot.GetMonsters().Count(c=>c.HasType(CardType.Flip)) <= 1 ? 270 :
                      !HasGrystaBody() && Bot.HasInDeck(CardId.TohushaddollGrysta) ? 250 : 155) : -100;
@@ -876,7 +882,7 @@ namespace WindBot.Game.AI.Decks
                 return MakeRoute(RouteGoal.RemoveBlocker,"remove active engine blocker before development");
             if (Duel.Player!=0 || !IsMainPhase() || HasSafeLethalOnBoard())
                 return MakeRoute(RouteGoal.Hold,"preserve resources");
-            if (HasActiveControlShell())
+            if (FlipEngineLive())
                 return MakeRoute(RouteGoal.Hold,"maintain existing flip engine");
             if (!FunctionalWinda())
             {
@@ -1101,7 +1107,7 @@ namespace WindBot.Game.AI.Decks
             _voidRevealedType = 0;
             _voidDiscardedMonsterId = 0;
             _shaddollExtraDeckLock = false;
-            _levTributedMesh = false; _levRecycledWendikuruhu = false;
+            _levTributedMesh = false; _levRecycledWendikuruhu = false; _levTributedApkallone = null;
             _levOpponentTurnBranch = false;
             _levMeshSearchResolved = false;
             _levStarterInterrupted = false;
@@ -1300,7 +1306,7 @@ namespace WindBot.Game.AI.Decks
             _coveredOpponentLink = null;
             _pendingFusionTargetId = 0; _pendingFusionOwnerId = 0;
             _voidRevealedType = 0;
-            _levTributedMesh = false; _levRecycledWendikuruhu = false;
+            _levTributedMesh = false; _levRecycledWendikuruhu = false; _levTributedApkallone = null;
             _pendingRemoval.Clear(); _pendingNegation.Clear(); _chosenFusionMaterials.Clear(); _selectedFusionGroup = null; _grystaCopyId = 0; _queuedTargetOwner = 0;
             CurrentPlan();
         }
@@ -2040,7 +2046,7 @@ namespace WindBot.Game.AI.Decks
             if (plan.Target == CardId.ElShaddollWinda)
             {
                 if (plan.Materials.Any(c=>c.IsCode(CardId.ElShaddollWinda) && (c.IsDisabled() || EnemyThreatens(c)))) return true;
-                if (Duel.Player == 1 && !FunctionalWinda() && !HasActiveControlShell() &&
+                if (Duel.Player == 1 && !FunctionalWinda() && !HasControlPiecesToPreserve() &&
                     (_opponentSpecialSummonsThisTurn <= 1 || (!FunctionalBoard() && Enemy.GetMonsters().Any(c=>c.IsFaceup() && !c.IsDisabled() && EffectText(c).Contains("special summon"))))) return true;
             }
             return false;
@@ -2103,7 +2109,7 @@ namespace WindBot.Game.AI.Decks
                 if(trace) TraceDecision("HOLD","fusion: temporary negate is not removal of recurring engine");
                 return false;
             }
-            if (!HasActiveControlShell()) return true;
+            if (!HasControlPiecesToPreserve()) return true;
             bool losesFuel = plan.Materials.Any(c=>c.Location==CardLocation.MonsterZone && !EnemyThreatens(c) &&
                 (ControlEngineValue(c)>=140 || IsUsefulFacedownFlip(c)));
             bool urgent = IsImmediateControlNeed(plan);
@@ -2205,7 +2211,7 @@ namespace WindBot.Game.AI.Decks
             if (next == null || !PreserveControlBeforeFusion(CardId.ElShaddollFusion,next)) return false;
             bool improve = next.Target == CardId.ReeshaddollWendikuruhu && !LiveMonster(next.Target) ||
                 next.Target == CardId.ElShaddollApkallone && Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c=>ApkalloneNegateScore(c)>=750);
-            if (HasActiveControlShell() && !IsImmediateControlNeed(next) && !DefaultOnBecomeTarget()) return false;
+            if (FlipEngineLive() && !IsImmediateControlNeed(next) && !DefaultOnBecomeTarget()) return false;
             if (!plannedExtension && !improve && !ThreatenedMaterial(next) && (HasPreparedLevControlBoard() || ControlBoardScore() >= 100)) return false;
             if (next.Score < (plannedExtension ? -100 : 35)) return false;
             return Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2 ||
@@ -2263,7 +2269,7 @@ namespace WindBot.Game.AI.Decks
                 return CommitOpeningFusion(CardId.BlazingCartesia);
             FusionPlan plan = PlanFusion(CardId.BlazingCartesia);
             return plan != null && plan.Score >= 55 && PreserveControlBeforeFusion(CardId.BlazingCartesia,plan) &&
-                (!HasActiveControlShell() || IsImmediateControlNeed(plan));
+                (!FlipEngineLive() || IsImmediateControlNeed(plan));
         }
 
         // A grave activation lock does not prevent searching or fusing from
@@ -2439,6 +2445,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             AI.SelectCard(tribute);
             _levTributedMesh = tribute.IsCode(CardId.ElShaddollMeshachrer);
+            _levTributedApkallone = tribute.IsCode(CardId.ElShaddollApkallone) ? tribute : null;
             _shaddollExtraDeckLock = true;
             return MarkUsed(CardId.LevShaddollFusion + 1);
         }
@@ -2490,7 +2497,7 @@ namespace WindBot.Game.AI.Decks
                     Bot.Deck.Count < 3 ||
                     !Bot.Hand.Any(c => c != Card && IsShaddollMonster(c)))
                     return false;
-                if (HasActiveControlShell() && !HasCriticalBlocker()) return false;
+                if (FlipEngineLive() && !HasCriticalBlocker()) return false;
                 var plan = _planningMenu == null ? null : FindOpeningPlan();
                 if (plan != null && plan.FirstOwner != CardId.TearlamentsScheiren &&
                     plan.FirstOwner != -1 && !plan.AwaitMill) return false;
@@ -2513,7 +2520,7 @@ namespace WindBot.Game.AI.Decks
         private bool ArmageddonKnightSummon()
         {
             if (!IsMainPhase() || Bot.GetMonsterCount() >= 5 || _normalSpent || HasSafeLethalOnBoard()) return false;
-            if(HasActiveControlShell() && Bot.GetMonsterCount()>=4 && Bot.HasInHandOrInSpellZone(CardId.ShaddollSchism) &&
+            if(FlipEngineLive() && Bot.GetMonsterCount()>=4 && Bot.HasInHandOrInSpellZone(CardId.ShaddollSchism) &&
                 !(Bot.HasInDeck(CardId.ShaddollDragon) && !EffectUsed(CardId.ShaddollDragon) && HasUrgentPersistentSpellTrapEngine()))
             { TraceDecision("HOLD","Knight: reserve space for Schism"); return false; }
             if(GraveEngineBlocked()) return false;
@@ -2546,6 +2553,13 @@ namespace WindBot.Game.AI.Decks
                 return ShaddollSpellTrapIds.Any(Bot.HasInDeck) && MarkUsed(CardId.ShaddollHedgehog);
             return CanUseSpiritOrderedTrigger(Card) &&
                 ShaddollMainMonsterIds.Any(Bot.HasInDeck) && MarkUsed(CardId.ShaddollHedgehog);
+        }
+
+        private bool CanSetFromWendi()
+        {
+            return !EffectUsed(CardId.ReeshaddollWendi) && !WindaBlocksFurtherSummon() &&
+                Bot.GetMonsterCount() < 5 && ShaddollMainMonsterIds.Any(id =>
+                    id != CardId.ReeshaddollWendi && Bot.HasInDeck(id));
         }
 
         private bool WendiActivate()
@@ -3092,7 +3106,7 @@ namespace WindBot.Game.AI.Decks
                 !GraveEngineBlocked() && !HasCriticalBlocker() && !FunctionalWinda() &&
                 !WindaBlocksFurtherSummon() && !ShouldStopSpecialSummoning(CardLocation.Extra) &&
                 !LiveMonster(CardId.ElShaddollMeshachrer) && !IsLevRouteActive() &&
-                !ReserveArmageddonStarter() && !HasActiveControlShell();
+                !ReserveArmageddonStarter() && !FlipEngineLive();
         }
         private OpeningState ReadOpeningState()
         {
@@ -3797,18 +3811,29 @@ namespace WindBot.Game.AI.Decks
                 return -1000;
             if (ownerId == CardId.DracotailFaimena && Duel.Player == 1 &&
                 card.IsCode(CardId.ElShaddollWinda))
-                return HasActiveControlShell() && _opponentSpecialSummonsThisTurn>1 ? 45 : 245;
+                return FlipEngineLive() && _opponentSpecialSummonsThisTurn>1 ? 45 : 245;
             if (ownerId == CardId.TohushaddollGrysta &&
                 (IsLevRouteActive() || CanCommitArmageddonMesh()) &&
                 card.IsCode(CardId.ElShaddollMeshachrer))
                 return 240;
             if (ownerId == CardId.LevShaddollFusion && _levRecycledWendikuruhu && card.IsCode(CardId.ElShaddollConstruct)) return 2400;
             if (ownerId == CardId.LevShaddollFusion && card.IsCode(CardId.ElShaddollWinda) && FunctionalWinda()) return -500;
-            if (ownerId == CardId.LevShaddollFusion && card.IsCode(CardId.ReeshaddollWendikuruhu) && !LiveMonster(card.Id) &&
-                (Bot.GetMonsters().Any(c => IsShaddollMonster(c) && c.HasType(CardType.Flip) && c.IsFacedown()) ||
-                 (HasGrystaBody() && HasCopyFuel()) ||
-                 (_levTributedMesh && Bot.GetMonsterCount() < 4 && Bot.Graveyard.Any(c => IsShaddollMonster(c) && c.HasType(CardType.Flip)))))
-                return 275;
+            if (ownerId == CardId.LevShaddollFusion && card.IsCode(CardId.ReeshaddollWendikuruhu) &&
+                !LiveMonster(card.Id))
+            {
+                if (Bot.GetMonsters().Any(c => c.IsFacedown() && c.HasType(CardType.Flip)))
+                    return 275;
+                // After paying Lev's cost, Apkallone can discard Wendi on
+                // the next chain. Leave space for both Fusion and Flip.
+                if (_levTributedApkallone != null && Bot.Graveyard.Contains(_levTributedApkallone) &&
+                    !EffectUsed(CardId.ElShaddollApkallone) && Bot.HasInHand(CardId.ReeshaddollWendi) &&
+                    Bot.GetMonsterCount() < 4 && CanSetFromWendi())
+                    return 275;
+                bool canSet = Duel.Player == 0 && !_normalSpent && Bot.GetMonsterCount() < 4 &&
+                    Bot.Hand.Any(c => c.HasType(CardType.Flip) && c.Level <= 4);
+                if (!canSet && !Enemy.GetMonsters().Any(c => c.IsFacedown()))
+                    return 10;
+            }
             if (ownerId == CardId.LevShaddollFusion &&
                 (_levTributedMesh || Bot.HasInMonstersZone(CardId.ElShaddollMeshachrer)))
             {
@@ -3850,7 +3875,7 @@ namespace WindBot.Game.AI.Decks
             {
                 score = Duel.Player == 1 ? 130 : Duel.Phase == DuelPhase.Main2 ? 82 : 35;
                 if (FunctionalWinda()) score -= 100;
-                if (HasActiveControlShell() && (Duel.Player==0 || _opponentSpecialSummonsThisTurn>1)) score -= 180;
+                if (FlipEngineLive() && (Duel.Player==0 || _opponentSpecialSummonsThisTurn>1)) score -= 180;
             }
             else if (card.IsCode(CardId.ElShaddollConstruct))
             {
@@ -3997,8 +4022,8 @@ namespace WindBot.Game.AI.Decks
                 HasFusionResources(true)) return 106;
             if (card.IsCode(CardId.ShaddollSquamata) && !EffectUsed(CardId.ShaddollSquamata)) return 102;
             if (card.IsCode(CardId.ShaddollHedgehog) && !EffectUsed(CardId.ShaddollHedgehog)) return 96;
-            if (card.IsCode(CardId.ReeshaddollWendi) && !EffectUsed(CardId.ReeshaddollWendi) &&
-                Bot.GetMonsterCount() < 5) return LiveMonster(CardId.ReeshaddollWendikuruhu) ? 175 : 112;
+            if (card.IsCode(CardId.ReeshaddollWendi) && CanSetFromWendi())
+                return LiveMonster(CardId.ReeshaddollWendikuruhu) ? 175 : 112;
             if (card.IsCode(CardId.ShaddollBeast) && !EffectUsed(CardId.ShaddollBeast)) return 80;
             return IsShaddollCard(card) ? 25 : 5;
         }
@@ -4015,7 +4040,7 @@ namespace WindBot.Game.AI.Decks
             if (card.IsCode(CardId.ArmageddonKnight) && copies <= 1 && !_normalSpent &&
                 CanStartArmageddonRoute() && Bot.HasInDeck(CardId.ShaddollSquamata)) return -700;
             int score = copies > 1 ? 35 : 0;
-            if (IsMulcharmy(card) && Bot.GetFieldCount()>0) return 105 + (FunctionalBoard() || HasActiveControlShell() ? 70 : 0) + score;
+            if (IsMulcharmy(card) && Bot.GetFieldCount()>0) return 105 + (FunctionalBoard() || FlipEngineLive() ? 70 : 0) + score;
             if (card.IsCode(CardId.VoidUnleashing) && !VoidHasPotentialPair()) return 200 + score;
             if (card.IsCode(CardId.LevShaddollFusion) && LiveLev()) return 115 + score;
             if (card.IsCode(CardId.AshBlossomJoyousSpring, CardId.MaxxC,
@@ -4052,6 +4077,11 @@ namespace WindBot.Game.AI.Decks
 
         private int ApkalloneDiscardScore(ClientCard card)
         {
+            // A disrupted Lev line can leave only a face-up Hedgehog.
+            // Apkallone discards by effect, so Wendi can still set a Flip
+            // from Deck even when the Normal Summon was already spent.
+            if (card.IsCode(CardId.ReeshaddollWendi) && LiveMonster(CardId.ReeshaddollWendikuruhu) &&
+                !FlipEngineLive() && CanSetFromWendi()) return 300;
             if (IsLevRouteActive() && CanContinueLevThroughSquamata() &&
                 card.IsCode(CardId.ShaddollSquamata)) return 240;
             if (IsLevRouteActive() && !CanContinueLevThroughSquamata() &&
@@ -4464,7 +4494,7 @@ namespace WindBot.Game.AI.Decks
                 if (t.Contains("banish this card from your gy") || t.Contains("if this card is sent to the gy")) score -= 180;
                 if (Duel.Player==0 && CanClearByOrdinaryBattle(c)) score -= 450;
             }
-            if (EnemyNegateCanAnswer(c,null,CardType.Monster,true) && HasActiveControlShell()) score += 900;
+            if (EnemyNegateCanAnswer(c,null,CardType.Monster,true) && FlipEngineLive()) score += 900;
             if (HasDamageReflection(c)) score += 900;
             if (c.IsCode(CardId.ShaddollSchism,CardId.ReeshaddollWendikuruhu)) score += 650;
             if (c.IsCode(CardId.TohushaddollGrysta) && Enemy.Graveyard.Any(x=>IsShaddollMonster(x) && x.HasType(CardType.Flip))) score += 420;
@@ -4475,7 +4505,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (attacker == null || defender == null) return false;
             int knownId;
-            if(defender.IsFacedown() && HasActiveControlShell() &&
+            if(defender.IsFacedown() && FlipEngineLive() &&
                 (_goapTurnedEnemy.TryGetValue(defender,out knownId) || (knownId=defender.Id)!=0))
             {
                 NamedCard known=NamedCard.Get(knownId);
@@ -4548,7 +4578,7 @@ namespace WindBot.Game.AI.Decks
             int score = OpponentThreatScore(card);
             if (card == null || card.Controller != 1 || !card.IsFaceup() || card.IsDisabled() || PendingRemoval(card) || PendingNegation(card)) return -10000;
             if (!CanApplyEffect(card, CardType.Monster, CardId.ElShaddollApkallone, EffectUse.Negate, true)) return -10000;
-            if (EnemyNegateCanAnswer(card,null,CardType.Monster,true) && HasActiveControlShell()) score += 1050;
+            if (EnemyNegateCanAnswer(card,null,CardType.Monster,true) && FlipEngineLive()) score += 1050;
             if (HasDamageReflection(card)) score += 1600;
             if (HasBattleImmunity(card)) score += 450;
             if (card.IsMonster() && _resolvedFieldEffects.Contains(card) &&

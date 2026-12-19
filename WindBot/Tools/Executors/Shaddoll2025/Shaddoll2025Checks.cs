@@ -626,6 +626,65 @@ internal static class Shaddoll2025Checks
                 "The Shaddoll-only lock incorrectly blocked Lev's own second effect");
         });
 
+        Run("Lev takes Construct over a stranded Wendikuruhu", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Hedgehog, CardLocation.MonsterZone);
+            f.Add(Dragon, CardLocation.Hand);
+            SetPrivate(f.Executor, "_normalSpent", true);
+            f.Chain(f.Add(Lev, CardLocation.SpellZone), true, 1);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Wendikuruhu), f.Extra(Construct)),
+                Construct, "Face-up Hedgehog was mistaken for a usable Flip");
+        });
+
+        Run("Lev can still use an existing face-down Flip", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Hedgehog, CardLocation.MonsterZone, 0, true);
+            SetPrivate(f.Executor, "_normalSpent", true);
+            f.Chain(f.Add(Lev, CardLocation.SpellZone), true, 1);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Construct), f.Extra(Wendikuruhu)),
+                Wendikuruhu, "Lev missed a live Flip interruption");
+        });
+
+        Run("Apkallone discards Wendi to repair the board after a face-up revival", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Hedgehog, CardLocation.MonsterZone);
+            ClientCard purulia = f.Add(Purulia, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            ClientCard schism = f.Add(Schism, CardLocation.Hand);
+            f.Chain(f.Add(Apkallone, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.Discard, purulia, schism, wendi), Wendi,
+                "Apkallone kept Wendi without a face-down Flip");
+        });
+
+        Run("Apkallone keeps Wendi when the face-down Flip is already in place", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Hedgehog, CardLocation.MonsterZone, 0, true);
+            ClientCard purulia = f.Add(Purulia, CardLocation.Hand);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Hand);
+            f.Chain(f.Add(Apkallone, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.Discard, wendi, purulia), Purulia,
+                "Spent Wendi when the flip was already available");
+        });
+
+        Run("Apkallone cannot use Wendi twice to set a Flip", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Grave);
+            Require(f.AI.OnSelectEffectYn(wendi, Desc(Wendi, 1)), "Initial Wendi was unavailable");
+            f.Move(wendi, CardLocation.Hand);
+            ClientCard purulia = f.Add(Purulia, CardLocation.Hand);
+            f.Chain(f.Add(Apkallone, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.Discard, wendi, purulia), Purulia,
+                "Valued an already spent Wendi as a second set");
+        });
+
         Run("Idle scheduler starts Lev before an independent Void line", () =>
         {
             Fixture f = new Fixture();
