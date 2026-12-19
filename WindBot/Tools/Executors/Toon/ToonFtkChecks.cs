@@ -114,8 +114,412 @@ internal static class ToonFtkChecks
             GraveAllowed = true, WorldUp = true, WorldSearches = 2 };
     }
 
+    private static void RabbitRecoveryChecks()
+    {
+        Check("095300: Ash on Rabbit leaves Bookmark activation and extra Cat summon", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_normalUsed", true);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone, 2);
+            var book = f.Card(C.Bookmark, CardLocation.Hand);
+            var cat = f.Card(C.Cat, CardLocation.Hand);
+            f.Card(C.Ash, CardLocation.Hand);
+            var terror = f.Card(C.Terror, CardLocation.Hand);
+            if (!f.Handler("RabbitEffect", rabbit, C.Rabbit * 16 + 2)) return false;
+            f.Chain(rabbit, C.Rabbit * 16 + 2);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Bot.OnChainSolved(1); f.ClearChain(); f.Duel.NegatedChainIndexList.Clear();
+
+            var main = f.Duel.MainPhase;
+            main.CanEndPhase = true;
+            main.SummonableCards.Add(cat);
+            main.SpellSetableCards.Add(book); main.SpellSetableCards.Add(terror);
+            main.ActivableCards.Add(book); main.ActivableDescs.Add(0);
+            book.ActionActivateIndex[0] = 0;
+            if (f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.Activate) return false;
+            f.Chain(book, 0);
+            var world = f.Card(C.World, CardLocation.Deck, 0, false);
+            var offered = new List<ClientCard> { f.Card(C.Eyes, CardLocation.Deck, 0, false), world,
+                f.Card(C.Blue, CardLocation.Deck, 0, false), f.Card(C.Box, CardLocation.Deck, 0, false) };
+            var choice = f.Bot.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false);
+            if (choice == null || choice.Single() != world) return false;
+            f.ClearChain();
+            f.Duel.Fields[0].Hand.Remove(book); f.Duel.Fields[0].Graveyard.Add(book);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            return f.Handler("SummonCat", cat, -1, ExecutorType.Summon) && (bool)f.Call("Ftk");
+        });
+        Check("Free Rabbit placement wins over spending Bookmark, including after a reset", () =>
+        {
+            var f = new Fixture(); f.Set("_interrupted", true);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var book = f.Card(C.Bookmark, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(rabbit);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
+            return !f.Handler("OpeningWorldTutor", book, 0) &&
+                f.Handler("RabbitEffect", rabbit, C.Rabbit * 16 + 2);
+        });
+        Check("Rabbit counts only a confirmed placement, then resets on the next turn", () =>
+        {
+            var f = new Fixture(); f.Route();
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var world = f.Card(C.World, CardLocation.Deck, 0, false);
+            var count = typeof(ToonExecutor).GetField("_rabbitPlacements", Flags);
+            if (!f.Handler("RabbitEffect", rabbit, C.Rabbit * 16 + 2) ||
+                (int)count.GetValue(f.Bot) != 0) return false;
+            f.Chain(rabbit, C.Rabbit * 16 + 2);
+            f.Bot.OnMove(world, 0, (int)CardLocation.Deck, 0, (int)CardLocation.SpellZone);
+            f.ClearChain();
+            if ((int)count.GetValue(f.Bot) != 1) return false;
+            f.Bot.OnNewTurn();
+            return (int)count.GetValue(f.Bot) == 0;
+        });
+        Check("Spent Rabbit cannot strand Cat behind an unoffered tutor", () =>
+        {
+            var f = new Fixture(); f.Set("_normalUsed", true);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Bookmark, CardLocation.Hand);
+            var cat = f.Card(C.Cat, CardLocation.Hand);
+            f.Duel.MainPhase.SummonableCards.Add(cat);
+            f.Duel.MainPhase.CanEndPhase = true;
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.Summon;
+        });
+        Check("Spent Rabbit uses Table for World even with another Rabbit in hand", () =>
+        {
+            var f = new Fixture(); f.Set("_normalUsed", true);
+            f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Rabbit, CardLocation.Hand);
+            var table = f.Card(C.Table, CardLocation.Hand);
+            return f.Handler("OpeningWorldTutor", table, 0) &&
+                f.Search(C.Table, C.Table, C.Blue, C.Bookmark, C.World) == C.World &&
+                f.Handler("WorldEffect", f.Card(C.World, CardLocation.Hand), 0);
+        });
+    }
+
+    private static void ControlChecks()
+    {
+        Check("20261219 turn 3: recycle both Blues and spent Rabbit, keep live Cat", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
+            f.Card(C.Magician, CardLocation.Removed); f.Card(C.Warlock, CardLocation.Hand);
+            f.Card(C.World, CardLocation.SpellZone, 5); f.Card(C.Table, CardLocation.Grave);
+            f.Card(C.Eyes, CardLocation.Grave); f.Set("_catUsed", true);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            var blue = f.Card(C.Blue, CardLocation.MonsterZone, 2);
+            var grave = f.Card(C.Blue, CardLocation.Grave);
+            f.Bot.OnMove(blue, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            var ultimate = f.Card(C.Ultimate, CardLocation.Extra, 0, false);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(ultimate);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SpSummon)
+                return false;
+            var choices = new List<ClientCard> { cat, grave, rabbit, blue };
+            for (int i = 0; i < 3; i++)
+            {
+                var pick = f.Bot.OnSelectCard(choices, 1, 1, HintMsg.FusionMaterial, false);
+                if (pick == null || pick.Count != 1 || pick[0] == cat || !choices.Remove(pick[0])) return false;
+            }
+            return choices.Single() == cat && f.Search(C.Ultimate, C.Table, C.Eyes, C.World) == C.Eyes;
+        });
+        Check("Control does not consume Rabbit with a useful placement remaining", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
+            f.Card(C.Warlock, CardLocation.Grave);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            f.Card(C.Blue, CardLocation.Hand); f.Card(C.Blue, CardLocation.Grave);
+            f.Duel.MainPhase.ActivableCards.Add(rabbit);
+            f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
+            return !f.Handler("SummonUltimate", f.Card(C.Ultimate, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
+        Check("Live FTK takes priority over control Fusion and Link", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.World, CardLocation.SpellZone, 5); f.Card(C.Table, CardLocation.Grave);
+            f.Card(C.Rabbit, CardLocation.MonsterZone); f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            f.Card(C.Blue, CardLocation.Hand); f.Card(C.Blue, CardLocation.MonsterZone, 2);
+            var u = f.Card(C.Ultimate, CardLocation.Extra);
+            return (bool)f.Call("Ftk") && !f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon) &&
+                !f.Handler("SummonUltimate", u, -1, ExecutorType.SpSummon) &&
+                !f.Handler("ControlLink", f.Card(C.Masquerena, CardLocation.Extra), -1, ExecutorType.SpSummon);
+        });
+        Check("Second Ultimate closes 8000 through a blocker only with battle available", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            var old = f.Card(C.Ultimate, CardLocation.MonsterZone);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            var box = f.Card(C.Box, CardLocation.MonsterZone, 2);
+            var blue = f.Card(C.Blue, CardLocation.Hand);
+            var enemy = f.Card(C.Blue, CardLocation.MonsterZone, 0, false);
+            enemy.Controller = 1; f.Duel.Fields[1].MonsterZone[0] = enemy;
+            var u = f.Card(C.Ultimate, CardLocation.Extra);
+            if (f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon)) return false;
+            f.Duel.MainPhase.CanBattlePhase = true;
+            if (!f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon)) return false;
+            var pick = f.Bot.OnSelectFusionMaterial(new List<ClientCard> { old, cat, box, blue }, 3, 3);
+            return pick != null && pick.Count == 3 && !pick.Contains(old);
+        });
+        Check("Control Fusion rejects temporary Toons in the graveyard", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 4500;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Blue, CardLocation.Hand); f.Card(C.Rabbit, CardLocation.Grave);
+            f.Card(C.Cat, CardLocation.Grave); f.Card(C.Box, CardLocation.Grave);
+            return f.Call("FindBattleFusion") == null;
+        });
+        Check("Blue-Eyes attacks require 500 LP per copy and cannot pay to zero", () =>
+        {
+            var f = new Fixture();
+            f.Card(C.Blue, CardLocation.MonsterZone); f.Card(C.Blue, CardLocation.MonsterZone, 1);
+            f.Duel.Fields[0].LifePoints = 500;
+            if ((int)f.Call("DirectDamage") != 0) return false;
+            f.Duel.Fields[0].LifePoints = 1000;
+            return (int)f.Call("DirectDamage") == 3000;
+        });
+        Check("Recovered Eyes places Mind with Cat established even after revival", () =>
+        {
+            var f = new Fixture();
+            f.Card(C.Magician, CardLocation.Removed); f.Set("_eyesRevived", true);
+            f.Card(C.Cat, CardLocation.MonsterZone); f.Card(C.World, CardLocation.SpellZone, 5);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            if (!f.Handler("EyesEffect", eyes, C.Eyes * 16)) return false;
+            return f.Bot.OnSelectOption(new List<int> { C.Eyes * 16 + 2, C.Eyes * 16 + 1 }) == 1;
+        });
+        Check("Mind Scan sets from hand, flips when offered and declares a revealed threat", () =>
+        {
+            var f = new Fixture();
+            var mind = f.Card(C.Mind, CardLocation.Hand);
+            f.Duel.MainPhase.SpellSetableCards.Add(mind);
+            if (f.Handler("MindActivation", mind, 0) ||
+                f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell) return false;
+            f.Duel.Fields[0].Hand.Remove(mind); f.Duel.Fields[0].SpellZone[0] = mind;
+            f.Duel.Player = 1; mind.Location = CardLocation.SpellZone;
+            mind.Position = (int)CardPosition.FaceDownDefence;
+            if (!f.Handler("MindActivation", mind, 0)) return false;
+            f.ClearChain(); mind.Position = (int)CardPosition.FaceUpAttack;
+            var enemy = f.Card(C.Rabbit, CardLocation.MonsterZone, 0, false);
+            enemy.Controller = 1; f.Duel.Fields[1].MonsterZone[0] = enemy;
+            f.Duel.CurrentChain.Add(enemy);
+            if (f.Handler("MindEffect", mind, C.Mind * 16 + 1)) return false;
+            f.ClearChain();
+            return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
+                f.Bot.OnAnnounceCard(new List<int> { C.Blue, C.Rabbit }) == C.Rabbit;
+        });
+        Check("I:P keeps Cat, then makes S:P after Cat trades", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.Phase = DuelPhase.Main2;
+            f.Card(C.Magician, CardLocation.Removed); f.Card(C.World, CardLocation.SpellZone, 5);
+            var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var blue = f.Card(C.Blue, CardLocation.MonsterZone, 1);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone, 2);
+            var ip = f.Card(C.Masquerena, CardLocation.Extra);
+            if (!f.Handler("ControlLink", ip, -1, ExecutorType.SpSummon)) return false;
+            var pair = f.Bot.OnSelectCard(new List<ClientCard> { cat, blue, rabbit }, 2, 2, HintMsg.LinkMaterial, false);
+            if (pair == null || pair.Count != 2 || pair.Contains(cat)) return false;
+            f.Duel.Fields[0].MonsterZone[0] = f.Duel.Fields[0].MonsterZone[1] = null;
+            f.Bot.OnSpSummoned(); f.Duel.Player = 1; f.Bot.OnNewTurn();
+            ip.Location = CardLocation.MonsterZone; f.Duel.Fields[0].MonsterZone[5] = ip;
+            var enemy = f.Card(C.Box, CardLocation.MonsterZone, 0, false);
+            enemy.Controller = 1; f.Duel.Fields[1].MonsterZone[0] = enemy;
+            if (f.Handler("MasquerenaEffect", ip, C.Masquerena * 16)) return false;
+            f.Set("_catUsed", true);
+            if (!f.Handler("MasquerenaEffect", ip, C.Masquerena * 16)) return false;
+            f.Chain(ip, C.Masquerena * 16);
+            var sp = f.Card(C.LittleKnight, CardLocation.Extra);
+            var other = f.Card(C.Dharc, CardLocation.Extra);
+            var pick = f.Bot.OnSelectCard(new List<ClientCard> { other, sp }, 1, 1, HintMsg.SpSummon, false);
+            return pick != null && pick.Single() == sp;
+        });
+        Check("S:P distinguishes unknown summon trigger from two temporary targets", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var sp = f.Card(C.LittleKnight, CardLocation.MonsterZone, 5);
+            var enemy = f.Card(C.Blue, CardLocation.MonsterZone, 0, false);
+            enemy.Controller = 1; f.Duel.Fields[1].MonsterZone[0] = enemy;
+            if (f.AI.OnSelectEffectYn(sp, -1)) return false;
+            // A later summon on the same chain displaced S:P from LastSummonedCards.
+            f.Duel.LastSummonedCards.Add(enemy);
+            sp.LastLocation = CardLocation.Extra;
+            if (!f.AI.OnSelectEffectYn(sp, -1)) return false;
+            var cards = new List<ClientCard> { sp, enemy };
+            if (f.Bot.OnSelectCard(cards, 1, 1, HintMsg.Remove, false).Single() != enemy) return false;
+            f.ClearChain(); f.Duel.LastChainPlayer = 1;
+            if (!f.Handler("LittleKnightEffect", sp, C.LittleKnight * 16 + 1)) return false;
+            return f.Bot.OnSelectCard(cards, 1, 1, HintMsg.Remove, false).Single() == sp &&
+                f.Bot.OnSelectCard(cards, 1, 1, HintMsg.Remove, false).Single() == enemy;
+        });
+        Check("Warlock with no burn continuation can use Eyes for Mind Scan", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(eyes); f.Duel.MainPhase.ActivableDescs.Add(C.Eyes * 16);
+            if (!f.Handler("SpentBurnEyes", eyes, C.Eyes * 16)) return false;
+            return f.Bot.OnSelectOption(new List<int> { C.Eyes * 16 + 1, C.Eyes * 16 + 2 }) == 0;
+        });
+        Check("Available Warlock burn wins before control fallback", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Duel.Fields[1].LifePoints = 1000;
+            f.Card(C.Warlock, CardLocation.MonsterZone);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            var table = f.Card(C.Table, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableCards.Add(table); f.Duel.MainPhase.ActivableDescs.Add(-1);
+            f.Duel.MainPhase.ActivableCards.Add(eyes); f.Duel.MainPhase.ActivableDescs.Add(C.Eyes * 16);
+            return !f.Handler("SpentBurnEyes", eyes, C.Eyes * 16);
+        });
+        Check("Projected 4500 plus Cannon requires a surviving tribute and summon offer", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[1].LifePoints = 5500;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Blue, CardLocation.Grave); f.Card(C.Rabbit, CardLocation.MonsterZone);
+            f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            var u = f.Card(C.Ultimate, CardLocation.Extra);
+            if (f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon)) return false;
+            f.Duel.MainPhase.SummonableCards.Add(f.Card(C.Cannon, CardLocation.Hand));
+            f.Duel.Fields[1].LifePoints++;
+            if (f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon)) return false;
+            f.Duel.Fields[1].LifePoints--;
+            return f.Handler("BattleUltimate", u, -1, ExecutorType.SpSummon);
+        });
+        Check("Dharc needs a useful revealed DARK in the opposing graveyard", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.Phase = DuelPhase.Main2;
+            f.Card(C.Warlock, CardLocation.Grave);
+            f.Card(C.Rabbit, CardLocation.MonsterZone); f.Card(C.Blue, CardLocation.MonsterZone, 1);
+            var dharc = f.Card(C.Dharc, CardLocation.Extra);
+            if (f.Handler("ControlLink", dharc, -1, ExecutorType.SpSummon)) return false;
+            var dark = f.Card(46986414, CardLocation.Grave, 0, false);
+            dark.Controller = 1; f.Duel.Fields[1].Graveyard.Add(dark);
+            if (!f.Handler("ControlLink", dharc, -1, ExecutorType.SpSummon)) return false;
+            f.Bot.OnSpSummoned(); dharc.Location = CardLocation.MonsterZone;
+            if (!f.Handler("DharcEffect", dharc, C.Dharc * 16)) return false;
+            var pick = f.Bot.OnSelectCard(new List<ClientCard> { dark }, 1, 1, HintMsg.SpSummon, false);
+            return pick != null && pick.Single() == dark;
+        });
+        Check("Formation threatens the whole Toon board even without a monster target", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Cat, CardLocation.MonsterZone); f.Card(C.Ultimate, CardLocation.MonsterZone, 1);
+            var spell = f.Card(C.Rakshasa, CardLocation.SpellZone, 0, false); spell.Controller = 1;
+            f.Duel.CurrentChain.Add(spell); f.Duel.CurrentChainInfo.Add(new ChainInfo(spell, 1, 0));
+            f.Duel.SolvingChainIndex = 1;
+            if ((int)f.Call("ResetForCurrentChain") != 0) return false;
+            for (int i = 0; i < 2; i++)
+            {
+                var harpie = f.Card(76812113, CardLocation.MonsterZone, i, false);
+                harpie.Controller = 1; f.Duel.Fields[1].MonsterZone[i] = harpie;
+            }
+            return (int)f.Call("ResetForCurrentChain") == C.Ultimate;
+        });
+    }
+
     private static void Run()
     {
+        RabbitRecoveryChecks();
+        ControlChecks();
+        Check("20261206 231329: negated Destruction search exits impossible burn route and restores Cat", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Set("_pureLine", true); f.Set("_catUsed", true);
+            f.Set("_normalUsed", true); f.Set("_worldSearches", 3);
+            f.Set("_rabbitPlacements", 2);
+            f.Card(C.World, CardLocation.Grave);
+            f.Card(C.World, CardLocation.Grave);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            var destruction = f.Card(C.Destruction, CardLocation.MonsterZone, 2);
+            f.Card(C.Magician, CardLocation.Removed);
+            var cat = f.Card(C.Cat, CardLocation.Grave);
+            f.Card(C.Blue, CardLocation.Grave);
+            f.Card(C.Blue, CardLocation.Hand);
+            f.Card(C.Ogre, CardLocation.Hand);
+            var table = f.Card(C.Table, CardLocation.Hand);
+            var book = f.Card(C.Bookmark, CardLocation.Hand);
+            var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            f.Chain(destruction, -1); f.Duel.NegatedChainIndexList.Add(1);
+            f.Bot.OnChainSolved(1); f.ClearChain();
+            if ((bool)f.Call("Ftk")) return false;
+            if (!f.Handler("EyesEffect", eyes, C.Eyes * 16)) return false;
+            var selected = f.Bot.OnSelectCard(new List<ClientCard> { cat }, 1, 1, HintMsg.AddToHand, false);
+            if (selected == null || selected.Count != 1 || selected[0] != cat) return false;
+            f.Duel.Fields[0].Hand.Remove(eyes);
+            f.Duel.Fields[0].Graveyard.Add(eyes);
+            f.Duel.Fields[0].Graveyard.Remove(cat);
+            f.Duel.Fields[0].MonsterZone[3] = cat;
+            if (f.Handler("StarterSearch", table, -1)) return false;
+            if (!f.Handler("StarterSearch", book, -1)) return false;
+            if (f.Search(C.Bookmark, C.Box, C.Mind, C.Terror, C.Cat) != C.Box) return false;
+            var box = f.Card(C.Box, CardLocation.Hand);
+            return f.Handler("BoxSummon", box, C.Box * 16);
+        });
+        Check("20261206: drawn Warlock is still accessible after negated search", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Destruction, CardLocation.MonsterZone);
+            f.Card(C.Warlock, CardLocation.Hand);
+            f.Set("_destructionSearchNegated", true);
+            return !(bool)f.Call("DestructionSearchBlocked") &&
+                f.Handler("SummonWarlock", f.Card(C.Warlock, CardLocation.Hand, 0, false),
+                    -1, ExecutorType.SpSummon);
+        });
+        Check("20261206: intact Destruction route is not classified as blocked", () =>
+        {
+            var f = new Fixture(); f.Route();
+            f.Card(C.Destruction, CardLocation.MonsterZone);
+            return !(bool)f.Call("DestructionSearchBlocked");
+        });
+        Check("Coverage rescue: first turn remains untouched", () =>
+        {
+            var f = new Fixture();
+            return !(bool)f.Call("RescueWindow");
+        });
+        Check("Coverage rescue: World and hand starters protect existing engine", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            if ((bool)f.Call("RescueWindow")) return false;
+            var g = new Fixture(); g.Duel.Turn = 3;
+            g.Card(C.Table, CardLocation.Hand);
+            return !(bool)g.Call("RescueWindow");
+        });
+        Check("Coverage rescue: live Cat and Warlock are never sacrificed", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Card(C.Cat, CardLocation.MonsterZone);
+            if ((bool)f.Call("RescueResourcesExhausted")) return false;
+            var g = new Fixture(); g.Duel.Turn = 3;
+            g.Card(C.Warlock, CardLocation.MonsterZone);
+            return !(bool)g.Call("RescueResourcesExhausted");
+        });
+        Check("Coverage rescue: Rabbit is not material while World remains in Deck", () =>
+        {
+            var f = new Fixture();
+            return !(bool)f.Call("RescueMaterial", f.Card(C.Rabbit, CardLocation.MonsterZone));
+        });
+        Check("Coverage rescue: two stranded Rabbits can make Tornado against backrow", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            for (int i = 0; i < 3; i++) f.Card(C.World, CardLocation.Removed);
+            var a = f.Card(C.Rabbit, CardLocation.MonsterZone);
+            var b = f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            var backrow = f.Card(C.Imperm, CardLocation.SpellZone, 0, false);
+            backrow.Controller = 1; f.Duel.Fields[1].SpellZone[0] = backrow;
+            var xyz = f.Card(6983839, CardLocation.Extra, 0, false);
+            if (!f.Handler("RescueTornadoSummon", xyz, -1, ExecutorType.SpSummon)) return false;
+            var materials = f.Bot.OnSelectCard(new List<ClientCard> { a, b }, 2, 2, HintMsg.XyzMaterial, false);
+            return materials != null && materials.Count == 2 && materials.Contains(a) && materials.Contains(b);
+        });
+        Check("Coverage rescue: avoid Exciton when our backrow would be lost", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Card(C.Imperm, CardLocation.SpellZone);
+            var xyz = f.Card(46772449, CardLocation.Extra, 0, false);
+            return !f.Handler("RescueExcitonSummon", xyz, -1, ExecutorType.SpSummon);
+        });
         // Toon-20261129-194048.log, lines 119-140: Warlock and Bifrost
         // are already held, but Rabbit has just returned and the third
         // World is still in Deck. Test the actual competing summon offer.
@@ -595,9 +999,10 @@ internal static class ToonFtkChecks
         Check("320 first Magician search takes Bookmark when Table is held", () =>
         {
             var f = new Fixture(); f.Route();
-            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture f.Card(C.Table, CardLocation.Hand);
+            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture
+            f.Card(C.Table, CardLocation.Hand);
             f.Card(C.Magician, CardLocation.MonsterZone);
-            return f.Search(C.Magician, C.Table, C.Bookmark, C.Terror) == C.Bookmark;
+            return f.Search(C.Magician, C.Terror, C.Bookmark) == C.Bookmark;
         });
         Check("320/321 first Table finds missing Blue if Bookmark held", () =>
         {
@@ -712,9 +1117,19 @@ internal static class ToonFtkChecks
             f.Bot.OnMove(table, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
             return (bool)typeof(ToonExecutor).GetField("_magicianSearched", Flags).GetValue(f.Bot);
         });
-        Check("Magician reset accepts before first search resolves", () =>
+        Check("Three-Table route saves the World reset during Magician search", () =>
         {
             var f = new Fixture(); f.Route(); f.Set("_magicianUses", 1);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            var world = f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Chain(magician, C.Magician * 16 + 1);
+            return !f.AI.OnSelectEffectYn(world, 116699155);
+        });
+        Check("Limited Table route accepts Magician reset before first search resolves", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_magicianUses", 1);
+            f.Card(C.Table, CardLocation.Removed);
+            f.Card(C.Table, CardLocation.Removed);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
             var world = f.Card(C.World, CardLocation.SpellZone, 5);
             f.Chain(magician, C.Magician * 16 + 1);
@@ -731,7 +1146,8 @@ internal static class ToonFtkChecks
         Check("second Magician selects Cannon mode, not another search", () =>
         {
             var f = new Fixture(); f.Route();
-            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
+            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture
+            f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
             f.Set("_magicianUses", 1); f.Set("_magicianSearched", true);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);

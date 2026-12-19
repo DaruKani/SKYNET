@@ -95,7 +95,23 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static object Call(object o, string method, params object[] args)
     {
-        return o.GetType().GetMethod(method, Flags).Invoke(o, args);
+        var target = o.GetType().GetMethod(method, Flags);
+        if (target == null)
+            throw new MissingMethodException(o.GetType().FullName, method);
+        var parameters = target.GetParameters();
+        // Reflection requires explicit values even for omitted optional parameters.
+        if (args.Length < parameters.Length)
+        {
+            int supplied = args.Length;
+            Array.Resize(ref args, parameters.Length);
+            for (int i = supplied; i < parameters.Length; ++i)
+            {
+                if (!parameters[i].IsOptional)
+                    throw new TargetParameterCountException(method + " requires " + parameters[i].Name);
+                args[i] = parameters[i].DefaultValue;
+            }
+        }
+        return target.Invoke(o, args);
     }
     private static void Set(object o, string name, object value)
     {

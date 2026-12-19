@@ -61,9 +61,47 @@ regression harness with the matching database:
 Tools\Executors\Toon\Test-ToonFTK.bat "PATH_TO_CARDS.CDB"
 ```
 
-These fixtures are not native duel tests. The original experimental branch
-was tested in Arena; the isolated integration into current main requires
-a fresh build and regression/duel validation.
+See [Toon routes and validation](Guides/DeckReference.md#toon) for the native checks.
+
+## Check a fixed opening
+
+Run these commands from the **repository root** on Windows with Python 3.11+.
+Build the **Debug** WindBot solution in this checkout with Visual
+Studio MSBuild for .NET Framework 4.8. The checker needs Debug event logs,
+an English card database, matching scripts and a compatible local MDPro4 host.
+Use a fresh output directory and the matching executable and decks from this build.
+
+```powershell
+python WindBot/Tools/test_check_combo_line.py
+$game = "D:/Games/MDPro4"
+$bot = "WindBot"
+foreach ($name in 'Shaddoll2025','Witchcraft2026','Toon','SkyStriker2026') {
+    python WindBot/Tools/check_combo_line.py --registration $name --bot-exe "$bot/bin/Debug/WindBot.exe" --deck "$bot/Decks/AI_$name.ydk" --data-root "$game/Data" --server "$game/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --output "Artifacts/line-run-01/$name"
+    if ($LASTEXITCODE) { throw "Check the $name receipt" }
+}
+```
+
+Use fresh output paths. Inspect `report.json` for the actual opening,
+`firstDifference`, every expected and observed event, and the corresponding
+line number in `duel-01/client-0.log`. A missing or extra event fails the check.
+The server result is separate. The client traces for Shaddoll and Sky Striker
+also verify field positions at the end command. Each field entry gives the
+card ID, location and position bit mask. Witchcraft uses logged events through
+the end command. Toon requires turn-one lethal and a completed win.
+
+The four `Tools/Executors/<deck>/opening.json` files pin one reviewed example
+each. The detailed event order comes from native pilot logs checked against
+the Lev Combo Sheet fixture, Witchcraft guide fixture, Toon #43 and Sky Striker
+SS-RL-054. This includes incidental choices such as discard identity, simultaneous
+movement order and set order. Inspect any difference before deciding whether
+a legal alternative fits the intended line. The checker does not learn its
+expectations from the run under test.
+
+The tool runs a local no-shuffle, no-deck-check duel against a synthetic deck
+of 40 Blue-Eyes White Dragons. It checks the first player's opening through
+the start of the End Phase or lethal. The core seed is unknown. A pass covers
+the listed hand and visible events only. Declined prompts, other hands,
+interruption recovery and competitive strength need separate evidence.
 
 ## Duel traces
 

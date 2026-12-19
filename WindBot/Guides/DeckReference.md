@@ -7,6 +7,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | Deck or topic | What you can check |
 | --- | --- |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
+| [Toon](#toon) | FTK priority, burn damage and interruption recovery |
 | [Rush Duel](#rush-duel) | Eight registrations, card effects, prompt allocations and rematch cleanup |
 | [Metalmorph and Odion](#personal-executor-checks) | Effect selection, prompt ownership and the rejected Odion candidate |
 | [Witchcraft 2026](#witchcraft-2026-executor) | Planner, graveyard effects and fixed-opening guide |
@@ -16,6 +17,67 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | [Blue-Eyes 2025](#blue-eyes-2025) | Spirit revival targets, Tyrant Dragon trap selection and callback checks |
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
+
+## Toon
+
+Use the experimental `Toon` registration with the supplied three-Table
+`AI_Toon.ydk`. Build with Visual Studio MSBuild for .NET Framework 4.8.
+The isolated smoke runner needs 64-bit Python 3.11+, a compatible Windows
+x64 MDPro4 server and its matching Data directory, including `script.zip`
+and `locales/en-US/cards.cdb`. From the workspace root, run the following
+commands with a fresh output directory and your installed game paths.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
+WindBot/Tools/Executors/Toon/Test-ToonFTK.bat "D:/YourGame/Data/locales/en-US/cards.cdb"
+python WindBot/Tools/Executors/Toon/toon_native_smoke.py --server "D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --data-root "D:/YourGame/Data" --output-dir Artifacts/toon-validation
+```
+
+The executor keeps the opening burn plan first. If Ash stops Funny Dark
+Rabbit, the next idle menu determines whether Rabbit can still place
+Perfect Toon World. With no placement available, the bot can spend a
+search spell such as Toon Bookmark to get World and use the extra Normal
+Summon on Animimicat. Only a confirmed placement counts toward the loop.
+
+On battle turns the bot checks
+whether Ultimate and the remaining attackers can finish, including an
+available Cannon line. It checks LP and the actual summon offers again in
+Main Phase 2. Control can spend Rabbit while retaining Cat, recover Eyes
+for Mind Scan, or set a drawn Mind Scan. I:P can turn spare monsters into
+S:P on the opposing turn. Dharc requires a visible DARK revival prospect.
+These are local decisions. They cannot predict future responses or guarantee
+the projected damage.
+
+The native runner uses isolated no-shuffle, no-deck-check games, alternating
+the requested seats in each pair. The first pair recreates the 09:53
+opening of December 19. Both Toon clients start with Rabbit, Bookmark,
+Animimicat, Ash and Terror in different orders. The runner checks the first
+player's log for Ash stopping Rabbit, Bookmark finding World, Cat entering
+play, Rabbit returning and activating again, and lethal damage before the
+next Draw Phase. The opponent is another Toon client with the same build.
+
+The Rabbit and December 19 replay openings
+face a passive deck of Blue-Eyes White Dragons. The replay case reproduces
+the opening hand only. The pressure and control decks replace Warlock with
+a vanilla monster, and the Link opponent also replaces Box. Those changes
+exist only in generated fixtures. The last pair uses the original deck order
+against the replay opening. Check each `result.json` for completion and
+input hashes, then inspect the client logs for turn order and actual plays.
+The core RNG seed is unknown.
+
+On 2026-12-19 Debug and Release built successfully. The Debug executor
+passed 105/105 observed-state checks. All eleven native games completed
+without forced cleanup. Both interrupted openings recovered through Ash
+and dealt 8000 on turn one. Against the passive opponent each of the two
+openings burned 8000 on turn one going first and on turn two going second.
+The pressure case won after converting a spent Rabbit into Ultimate.
+Control split its two games against Link. One showed I:P into S:P removing
+the opposing Rabbit. The other showed Mind Scan naming Rabbit and 7500
+battle damage followed by Cannon for 500. The original order lost twice
+against the replay opening. Dharc and Formation protection were checked
+with observed-state fixtures only. These fixed games do not measure
+competitive strength.
 
 ## Rush Duel
 
@@ -162,6 +224,21 @@ and 256 candidates per expansion. The guide uses Walpurgis, the low-Witch ladder
 Marka/Dragoon, Terracottan/Pupils/Rilliona, Vice and Edel revival. Fieldless
 Lacrima/Maid access and interrupted-route recovery are modeled separately.
 
+The 2026-12-19 integration brings the Witchcraft changes from `2bd701ab`,
+`3f864d92`, `9d501955` and `8882f526` into the single-file executor on
+`af05bf32`. It retains the upstream Celebration pair scan and its tie,
+single-choice and cancellation behavior. Maid Genni can move the exact
+threatened Spellcaster out of the way of an offered targeted interruption,
+including Veiler or Imperm on Terracottan during the bot's Main Phase.
+The planner accounts for selected face-up summon and activation restrictions
+and checks resources before crediting a usable negate under draw pressure.
+
+After Maxx "C" or Fuwalos resolves, the planner tracks successful summon
+groups across replans. Fuwalos counts groups involving Deck or Extra Deck
+summons. Rilliona can choose a hand-only group. Visible lethal pressure can
+justify one base draw penalty for a defensive upgrade. Further draws remain
+increasingly expensive. This estimate uses visible ATK and cannot guarantee survival.
+
 The executor's `OpponentAwareness` helper records reviewed public effects and observed usage;
 unknown identities, costs and outcomes remain uncertain. Chain forecasts separate
 removal from negation, preserve paid costs and reselect actual resolution targets.
@@ -179,6 +256,15 @@ Marka/Rilliona/Luluwalilith use real engine-offered triggers. Luluwalilith has
 **no qualifying recruit in the current Main Deck**; its native fixture uses
 Effect Veiler only as a test input. Lacrima has no own GY activation.
 
+The planner checks the opponent's face-up Dragunity Lord - Georgius and its
+actual face-up Dragunity Equip cards on each observation. While the lock is
+active, it excludes monster activations in the GY from every projected step.
+GY Spells, Traps and material use remain available. Debug logs show
+`gy-monster-lock` with the source and Equip slots. A later Luin re-equip
+is handled when observed. The planner does not predict that optional chain.
+For Genni copying Celebration, a mode must be available without Genni at
+activation. Genni can then be selected as banished material after paying cost.
+
 Known limits: heuristic draw valuation, finite action coverage, partial public
 effect profiles, aggregated same-name model resources, no automatic side decking,
 and no guarantee of a globally optimal line. Pittore deliberately passes with a
@@ -195,6 +281,9 @@ WindBot\Tools\Executors\Witchcraft2026\Run-Witchcraft2026.bat --build-only
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-WitchcraftOpponentChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/witch-opponent
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-guide -AllowVerifiedLethal
 python WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario seed --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output Artifacts/witch-seed.json
+foreach ($case in 'georgius-equipped','georgius-bare','genni-celebration-short','genni-celebration') {
+    python -B WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario $case --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output "Artifacts/witch-$case.json"
+}
 ```
 
 Use fresh receipt paths, Python 3.11+ and the installed scripts and CDB selected
@@ -202,6 +291,16 @@ for the native host. Both 2026 Windows launchers build Debug, accept a CDB as
 their third argument and a room password as their fourth. With the CDB omitted
 they use the bundled `DeckWorkshop/Data/standard/cards.cdb`. Each launch writes a
 timestamped decision log under `Artifacts/executor-logs/`.
+
+On 2026-12-19, the Georgius update passed 106/106 planner and 134/134
+opponent/GY checks for both Debug and Release with the installed MDPro4 English
+CDB (use `D:/YourGame/Data/locales/en-US/cards.cdb` for `-Database`). The
+same opponent/GY suite failed 11 checks on `52f811e4`. The turn-three
+fixture reconstructs the relevant public Equip and Witchcrafter resources
+from session 101256. It does not replay the whole duel. The installed core
+passed 50 assertions in 24 grave scenarios. Debug passed 14/14 RDA checks.
+Two fixed-opening Debug duels against passive Default using the installed
+host passed 44/44 strict guide milestones. These runs did not measure Arena strength.
 
 Upstream-based branch validation (2026-11-15): Debug/Release builds; 90/90 planner,
 119/119 opponent/GY and 14/14 RDA regression assertions. Full-bot guide: two
@@ -788,7 +887,39 @@ The merged binary passed 6 of 11 focused cases. The repaired Debug and Release e
 
 `Deck=Shaddoll2025` selects a 40 Main / 15 Extra / 9 Side list. Its game-one Extra Deck contains El Shaddoll Anoyatyllis. El Shaddoll Grysta and the Link Monster Shaddoll Construct are in the Side Deck. Tohushaddoll Grysta is a different card with a different role in the Lev route. [List](../Decks/AI_Shaddoll2025.ydk) · [Executor](../Game/AI/Decks/Shaddoll2025Executor.cs) · [Focused harness](../Tools/Executors/Shaddoll2025/Shaddoll2025Checks.cs)
 
+The executor checks each planned action against the current engine menu.
+The main opening search uses a beam of up to 64 states, retaining alternatives
+by starter and possible interruption. The limits are 90 modeled actions,
+12,000 candidates and a 450 ms expansion budget. The smaller Lev/Meshachrer
+planner keeps up to 128 states per step and visits up to 6,000 states.
+Neither search guarantees an optimal line. The opening search reuses a
+matching next step only to break a tie after observing the planned summon.
+Changed offers and negations clear dependent choices. Scheiren stops at the
+unknown mill and the executor evaluates the actual send, draw and graveyard
+before choosing the next action.
+
+Lev can start with Apkallone, then discard Squamata to send Grysta. Armageddon
+Knight sends Squamata directly. Both routes can reach Meshachrer. With Knight,
+Meshachrer can find Lev and Lev can send Infernoid Evil for Void. With Lev
+already active, Meshachrer can find Void directly. Void with a Shaddoll
+monster can find Lev and Schism, leaving Meshachrer to find El Fusion.
+These routes need a discard and the relevant targets still available.
+When Wendi is already in hand, Construct can supply a DARK for Schism.
+Ariel drawn in the opener can be set from hand if the Normal Summon remains.
+
+The Combo Sheet regression preserves Wendikuruhu, Ariel and face-down
+Squamata, with face-up Lev and set El Fusion and Schism. On the opponent's
+turn, the Schism fixture makes Winda from available GY materials and leaves
+Squamata set for Wendikuruhu. This retains the Construct-to-Schism and
+opponent-turn Winda priorities in the [Game8 guide](https://game8.jp/yugioh-masterduel/425525).
+The guide's example uses an Artemis Link line and a different list. The fixture
+uses the local Shaddoll2025 deck and its recorded Lev route.
+
 ### Run the checks
+
+From the repository root, use Python 3, Visual Studio MSBuild for .NET Framework
+4.8, and the versioned Standard card database. Use a fresh output path for each
+receipt.
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release
@@ -797,6 +928,137 @@ python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Rel
 ```
 
 The first check verifies SQLite, the card IDs and the compiled registration. The second exercises the executor through synthetic choices and callbacks. Read its `report.json` for individual decisions, failures and the state reached by the Lev fixture. A shuffled match can end before the bot sees the opening that a fixed-hand fixture tests.
+
+The Lev fixture offers both banished Squamata and Tohushaddoll Grysta
+while Wendi supplies a copyable Flip effect in the Graveyard. It also presents
+Schism first on the set menu and checks that El Shaddoll Fusion is set first,
+then Schism. In two no-shuffle native first-turn checks on 2026-12-19, Lev,
+Ash Blossom, Maxx "C", Droll and Effect Veiler reached the recorded board
+with Squamata face-down. Those runs used a passive synthetic opponent.
+
+### Fixed-hand native checks
+
+From the repository root on Windows, use 64-bit Python 3.11 or later and
+a compatible MDPro4 server DLL, script archive and English database. Change
+the two input paths below for your installation. The test uses the compiled
+Debug executor and a harness-only opponent. It starts isolated loopback
+duels with deck validation and shuffling disabled. Choose fresh outputs.
+
+```powershell
+python WindBot/Tools/bot_tool.py build --configuration Debug
+python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Debug --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --output Artifacts/shaddoll-debug
+$native = @(
+    'WindBot/Tools/Executors/Shaddoll2025/shaddoll_native_checks.py',
+    '--data-root', 'D:/Games/MDPro4/Data',
+    '--server', 'D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll',
+    '--bot-exe', 'WindBot/bin/Debug/WindBot.exe',
+    '--opponent-exe', 'Artifacts/shaddoll-debug/Shaddoll2025Checks.exe'
+)
+python -B @native --output Artifacts/shaddoll-native
+python -B @native --matrix --output Artifacts/shaddoll-matrix
+```
+
+The default checks read actual movements, activations and board snapshots
+from the English Debug log. They check the Lev line through turn two and
+Scheiren with a passive opponent or a scripted Izuna, Lupis and Ripper.
+Purulia changes the draw order. The two K9 cases separately check drawing
+Squamata and milling it after drawing Veiler. In the draw case, the test
+continues through the third turn and checks Dragon returning Ripper to
+the Extra Deck after the fallback Winda. The opponent has only the
+specified K9 effects and vanilla filler. The Georgius/Luin and Baronne
+position is a synthetic offer test in the focused harness.
+
+The matrix plays 55 hands against a passive opponent, with up to four
+simultaneous servers. It tests each of 24 distinct Main Deck names with
+four hand traps, each name with Lev and three hand traps, and each of seven
+Shaddoll monsters with Void and three hand traps. Read `coverage.csv` for
+individual hands and `report.json` for card IDs, input hashes and events.
+The reference check allows additional bodies, requires Ariel to flip and
+return Squamata, and checks the El Fusion then Schism set order. The
+follow-up checks Schism into Winda from the graveyard while keeping
+Squamata unflipped. The expected positive cases are Lev and Knight in
+the first group and all hands in the other two groups. A missing positive
+case, wrong opening or failed duel returns a nonzero exit code. A missed
+board in an exploratory hand does not prove that no legal line exists.
+These fixed hands measure specific continuations. They do not estimate
+random-hand consistency or match strength.
+
+### Weighted opening census
+
+Use the same Windows, Python 3.11+, Debug build, English card data and
+MDPro4 server as the fixed-hand checks. Run these commands at the repository
+root with a fresh output folder. Allow several hours and multiple GB of free
+space for 64,510 local two-turn fixtures. Keep the machine awake.
+
+```powershell
+python WindBot/Tools/bot_tool.py build --configuration Debug
+$opening = @(
+    'WindBot/Tools/Executors/Shaddoll2025/shaddoll_opening_rate.py',
+    '--data-root', 'D:/Games/MDPro4/Data',
+    '--server', 'D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll',
+    '--workers', '8', '--output', 'Artifacts/opening-all'
+)
+python -B @opening
+```
+
+The runner groups the 40 physical cards by ID, iterates every legal
+five-card multiset and moves the earliest matching copies to the front
+in YDK order. The remaining 35 retain their relative order. For a hand
+with k copies of a card present n times in the deck, its weight includes
+the factor C(n,k). Multiplying those factors over names and summing over
+all hands gives C(40,5) = 658,008. Each hand is played once against a
+passive opponent with the native host's shuffle disabled. The bot goes
+first. The runner retires only its fixture processes after turn two.
+
+The Debug log records actual moves under `[Shaddoll/RESOLVED]`, milestones
+and two `[Shaddoll/BOARD]` snapshots before the following draw. A board
+entry records card ID, zone, position, disabled flag and Schism origin.
+The runner checks for face-up Wendikuruhu, Ariel and Lev, face-down
+Squamata, and set El Fusion and Schism. Additional cards are allowed.
+The `board` rate counts those positions regardless of starter. The separate
+`inOrder` rate also requires the last El Fusion placement before Schism.
+The `followup` rate requires that first board plus Schism making Winda
+with two graveyard materials and keeping Squamata face-down through turn two.
+All three use the same denominator. This measures the current executor for
+one fixed deck order per hand. It does not average over mill outcomes,
+opposing interruptions, or other possible decisions by a player.
+
+Read `Artifacts/opening-all/progress.json` for progress. Its board counts are
+weighted and the prefix of the enumeration is not representative. The final
+`report.json` and `openings.csv` require all hands and the complete weight.
+Per-hand files in `results/` record the five IDs, positions, activation order,
+resolved moves, missing pieces and relative path to the native log. The
+output also contains a frozen copy of the test executable and host inputs.
+Keep it local.
+
+To pause, create a file named `PAUSE` in the output folder and wait for the
+workers to finish their current cases. After the runner exits, remove the
+marker and run `python -B @opening --resume` from the same PowerShell session.
+For a later session define `$opening` again. Resume checks the input hashes
+and hand IDs, skips completed hands and retries unresolved cases. Keep the
+same runner and deck until the census finishes.
+
+### Compare one interruption on identical hands
+
+From the repository root, reuse the Debug census inputs and the Debug
+focused harness compiled above. This separate run leaves the census and
+the production executor unchanged. It requires the same Python and host
+versions as the census.
+
+```powershell
+python -B WindBot/Tools/Executors/Shaddoll2025/shaddoll_ash_checks.py --census Artifacts/opening-all --bot-exe WindBot/bin/Debug/WindBot.exe --opponent-exe Artifacts/shaddoll-debug/Shaddoll2025Checks.exe --output Artifacts/shaddoll-ash
+```
+
+The 14 cases use four fixed hands. Each control holds Ash. The paired tests
+activate it at one specified public link, then check whether the expected
+search or send actually occurred. Meshachrer can search through Ash. With
+Lev and Knight, lead Knight to keep Lev available if Knight or Squamata
+is stopped. In the latter case Apkallone can search and discard Grysta
+directly. With Ariel in hand, leading Lev preserves the Normal Set instead.
+If Void and Wendi remain after Apkallone is stopped, keep a standalone
+Squamata and use the graveyard for Winda. This fallback does not count
+as the full board. These cases do not estimate the frequency of opposing
+interruptions or the match win rate.
 
 ### Routes covered by the review
 
