@@ -17,6 +17,10 @@ using BP = WindBot.Game.AI.Decks.ToonBurnPlanner;
 internal static class ToonFtkChecks
 {
     private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    // Opposing examples are fixture data only.
+    private const int Rakshasa = 57283005, Georgius = 70522875, Baronne = 84815190;
+    private const int TriangleEcstasy = 27533198, InstantKillDance = 44618916;
+    private const int Swordmaster = 90139089, DragonNecromancer = 22011594;
     private static List<NamedCard> Initial;
     private static int Failures;
     private static int Checks;
@@ -549,7 +553,7 @@ internal static class ToonFtkChecks
         {
             var f = new Fixture();
             var mind = f.Card(C.Mind, CardLocation.SpellZone);
-            OpposingCard(f, C.Baronne, CardLocation.MonsterZone);
+            OpposingCard(f, Baronne, CardLocation.MonsterZone);
             OpposingCard(f, C.Ash, CardLocation.Hand);
             return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
                 f.Bot.OnAnnounceCard(new[] { C.Blue, C.Ash }) == C.Ash;
@@ -573,10 +577,10 @@ internal static class ToonFtkChecks
             f.Card(C.Bifrost, CardLocation.Hand);
             var old = f.Card(C.Blue, CardLocation.Grave);
             var terror = f.Card(C.Terror, CardLocation.Grave);
-            var boss = OpposingCard(f, C.Georgius, CardLocation.MonsterZone, 5);
+            var boss = OpposingCard(f, Georgius, CardLocation.MonsterZone, 5);
             typeof(ClientCard).GetProperty("Attack").SetValue(boss, 3400, null);
-            OpposingCard(f, C.InstantKillDance, CardLocation.MonsterZone);
-            OpposingCard(f, C.DragonNecromancer, CardLocation.MonsterZone, 1);
+            OpposingCard(f, InstantKillDance, CardLocation.MonsterZone);
+            OpposingCard(f, DragonNecromancer, CardLocation.MonsterZone, 1);
             OpposingCard(f, 23965033, CardLocation.MonsterZone, 2);
             if (f.Search(C.Table, C.Cannon, C.Blue, C.Bookmark, C.Table) != C.Bookmark) return false;
             var book = f.Card(C.Bookmark, CardLocation.SpellZone);
@@ -622,7 +626,7 @@ internal static class ToonFtkChecks
             f.Card(C.Magician, CardLocation.Removed);
             f.Card(C.World, CardLocation.SpellZone, 5);
             f.Card(C.World, CardLocation.Grave);
-            OpposingCard(f, C.Georgius, CardLocation.MonsterZone);
+            OpposingCard(f, Georgius, CardLocation.MonsterZone);
             if (f.Search(C.Bookmark, C.Cat, C.Rabbit) != C.Rabbit) return false;
             f.Card(C.World, CardLocation.Grave);
             if (f.Search(C.Bookmark, C.Cat, C.Rabbit) != C.Cat) return false;
@@ -941,7 +945,7 @@ internal static class ToonFtkChecks
             var f = new Fixture(); f.Duel.Player = 1;
             f.Card(C.World, CardLocation.SpellZone, 5);
             f.Card(C.Cat, CardLocation.MonsterZone); f.Card(C.Ultimate, CardLocation.MonsterZone, 1);
-            var spell = f.Card(C.Rakshasa, CardLocation.SpellZone, 0, false); spell.Controller = 1;
+            var spell = f.Card(Rakshasa, CardLocation.SpellZone, 0, false); spell.Controller = 1;
             f.Duel.CurrentChain.Add(spell); f.Duel.CurrentChainInfo.Add(new ChainInfo(spell, 1, 0));
             f.Duel.SolvingChainIndex = 1;
             if ((int)f.Call("ResetForCurrentChain") != 0) return false;
@@ -971,8 +975,8 @@ internal static class ToonFtkChecks
         cannon = f.Card(C.Cannon, CardLocation.Hand);
         old = f.Card(C.Ultimate, CardLocation.Grave);
         f.Duel.MainPhase.SummonableCards.Add(cannon);
-        OpposingCard(f, C.TriangleEcstasy, CardLocation.MonsterZone);
-        OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone, 2);
+        OpposingCard(f, TriangleEcstasy, CardLocation.MonsterZone);
+        OpposingCard(f, Swordmaster, CardLocation.MonsterZone, 2);
         OpposingCard(f, 50277355, CardLocation.MonsterZone, 6);
         return f;
     }
@@ -994,7 +998,7 @@ internal static class ToonFtkChecks
             var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
             var mage = f.Card(C.Destruction, CardLocation.MonsterZone, 1);
             var old = f.Card(C.Blue, CardLocation.Grave);
-            var wall = OpposingCard(f, C.InstantKillDance, CardLocation.MonsterZone);
+            var wall = OpposingCard(f, InstantKillDance, CardLocation.MonsterZone);
             wall.Position = (int)CardPosition.FaceUpDefence;
             var sheep = OpposingCard(f, 50277355, CardLocation.MonsterZone, 5);
             if (f.Search(C.World, C.Eyes, C.Cat, C.Blue, C.Table) != C.Blue) return false;
@@ -1031,7 +1035,7 @@ internal static class ToonFtkChecks
             var mage = f.Card(C.Destruction, CardLocation.MonsterZone);
             f.Card(C.Destruction, CardLocation.MonsterZone, 1);
             var sheep = OpposingCard(f, 50277355, CardLocation.MonsterZone, 5);
-            var wall = OpposingCard(f, C.InstantKillDance, CardLocation.MonsterZone);
+            var wall = OpposingCard(f, InstantKillDance, CardLocation.MonsterZone);
             wall.Position = (int)CardPosition.FaceUpDefence;
             var attackers = f.Duel.Fields[0].GetMonsters();
             mage.RealPower = 123; sheep.RealPower = 456;
@@ -1112,11 +1116,11 @@ internal static class ToonFtkChecks
             var u = f.Card(C.Ultimate, CardLocation.MonsterZone);
             f.Duel.Fields[0].UnderAttack = true;
             f.Duel.Fields[0].BattlingMonster = u;
-            f.Duel.Fields[1].BattlingMonster = OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone);
+            f.Duel.Fields[1].BattlingMonster = OpposingCard(f, Swordmaster, CardLocation.MonsterZone);
             if (f.AI.OnSelectChain(new[] { u }, new[] { C.Ultimate * 16 + 2 }, new[] { false }) != 0)
                 return false;
             f.ClearChain();
-            f.Duel.Fields[1].BattlingMonster = OpposingCard(f, C.TriangleEcstasy, CardLocation.MonsterZone, 1);
+            f.Duel.Fields[1].BattlingMonster = OpposingCard(f, TriangleEcstasy, CardLocation.MonsterZone, 1);
             f.Duel.Fields[0].UnderAttack = false;
             if (!f.AI.OnSelectEffectYn(u, -1)) return false;
             f.Duel.Fields[0].BattlingMonster = null;
@@ -1134,15 +1138,15 @@ internal static class ToonFtkChecks
             var cat = f.Card(C.Cat, CardLocation.MonsterZone);
             f.Card(C.World, CardLocation.SpellZone, 5);
             f.Card(C.Ultimate, CardLocation.MonsterZone, 1);
-            OpposingCard(f, C.InstantKillDance, CardLocation.Hand);
-            OpposingCard(f, C.InstantKillDance, CardLocation.MonsterZone);
-            OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone, 2);
-            OpposingCard(f, C.DragonNecromancer, CardLocation.MonsterZone, 5);
+            OpposingCard(f, InstantKillDance, CardLocation.Hand);
+            OpposingCard(f, InstantKillDance, CardLocation.MonsterZone);
+            OpposingCard(f, Swordmaster, CardLocation.MonsterZone, 2);
+            OpposingCard(f, DragonNecromancer, CardLocation.MonsterZone, 5);
             f.Duel.Fields[1].Graveyard.Add(OpposingCard(f, 70612015, CardLocation.Grave));
             if (f.AI.OnSelectChain(new[] { cat, mind }, new[] { C.Cat * 16 + 1, C.Mind * 16 + 1 },
                 new[] { false, false }) != 1 ||
-                f.Bot.OnAnnounceCard(new[] { C.InstantKillDance, C.Swordmaster, C.DragonNecromancer }) !=
-                    C.DragonNecromancer) return false;
+                f.Bot.OnAnnounceCard(new[] { InstantKillDance, Swordmaster, DragonNecromancer }) !=
+                    DragonNecromancer) return false;
             f.Bot.OnChaining(0, mind);
             f.Chain(mind, C.Mind * 16 + 1);
             f.Bot.OnChaining(0, cat);
@@ -1162,20 +1166,20 @@ internal static class ToonFtkChecks
             var f = new Fixture(); f.Duel.Player = 1; f.Duel.Turn = 4;
             var mind = f.Card(C.Mind, CardLocation.SpellZone);
             f.Card(C.Ultimate, CardLocation.MonsterZone);
-            OpposingCard(f, C.InstantKillDance, CardLocation.Hand);
-            OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone, 2);
-            var necromancer = OpposingCard(f, C.DragonNecromancer, CardLocation.MonsterZone, 5);
+            OpposingCard(f, InstantKillDance, CardLocation.Hand);
+            OpposingCard(f, Swordmaster, CardLocation.MonsterZone, 2);
+            var necromancer = OpposingCard(f, DragonNecromancer, CardLocation.MonsterZone, 5);
             f.Duel.Fields[1].Graveyard.Add(OpposingCard(f, 70612015, CardLocation.Grave));
-            var names = new[] { C.InstantKillDance, C.DragonNecromancer, C.Swordmaster };
+            var names = new[] { InstantKillDance, DragonNecromancer, Swordmaster };
             if (!f.Handler("MindEffect", mind, C.Mind * 16 + 1) ||
-                f.Bot.OnAnnounceCard(names) != C.Swordmaster) return false;
+                f.Bot.OnAnnounceCard(names) != Swordmaster) return false;
             // Re-evaluate from a fresh window after the Fusion effect was used.
             f.ClearChain();
             f.Bot.OnChaining(1, necromancer);
             f.ClearChain();
             f.Duel.Fields[1].MonsterZone[2] = null;
             return f.Handler("MindEffect", mind, C.Mind * 16 + 1) &&
-                f.Bot.OnAnnounceCard(names) == C.InstantKillDance;
+                f.Bot.OnAnnounceCard(names) == InstantKillDance;
         });
         Check("Mind distinguishes Swordmaster's summon trigger from its spent quick negate", () =>
         {
@@ -1184,8 +1188,10 @@ internal static class ToonFtkChecks
                 var f = new Fixture(); f.Duel.Turn = 3;
                 var mind = f.Card(C.Mind, CardLocation.SpellZone);
                 f.Card(C.Ultimate, CardLocation.MonsterZone);
-                var sword = OpposingCard(f, C.Swordmaster, CardLocation.MonsterZone);
-                f.Duel.CurrentChainInfo.Add(new ChainInfo(sword, 1, C.Swordmaster * 16 + effect));
+                var sword = OpposingCard(f, Swordmaster, CardLocation.MonsterZone);
+                var link = new ChainInfo(sword, 1, Swordmaster * 16 + effect);
+                if (effect == 2) link.Targets.Add(f.Duel.Fields[0].MonsterZone[0]);
+                f.Duel.CurrentChainInfo.Add(link);
                 f.Duel.SolvingChainIndex = 1;
                 f.Bot.OnChainSolved(1);
                 f.ClearChain();
@@ -1195,8 +1201,191 @@ internal static class ToonFtkChecks
         });
     }
 
+    private static void TargetOurMonster(Fixture f, ClientCard source, ClientCard target)
+    {
+        f.Bot.OnChaining(1, source);
+        f.Duel.LastChainPlayer = 1;
+        f.Duel.CurrentChain.Add(source);
+        var link = new ChainInfo(source, 1, 0);
+        link.Targets.Add(target);
+        f.Duel.CurrentChainInfo.Add(link);
+        f.Duel.SolvingChainIndex = 1;
+    }
+
+    private static Fixture RabbitBoard(out ClientCard rabbit, out ClientCard world)
+    {
+        var f = new Fixture(); f.Duel.Turn = 2;
+        world = f.Card(C.World, CardLocation.SpellZone, 5);
+        rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
+        f.Duel.LastSummonPlayer = 0;
+        f.Bot.OnSummoning();
+        f.Duel.LastSummonedCards.Add(rabbit);
+        f.Bot.OnSelectChain(new List<ClientCard>());
+        f.Duel.LastSummonedCards.Clear();
+        return f;
+    }
+
+    private static void ResponseChecks()
+    {
+        Check("165241: save World on a bounce, replay Rabbit, dodge the later targeted negate", () =>
+        {
+            foreach (int bounce in new[] { 5059914, 94192409 })
+            {
+                ClientCard rabbit, world;
+                var f = RabbitBoard(out rabbit, out world);
+                var negate = OpposingCard(f, bounce == 5059914 ? Swordmaster : 69248256, CardLocation.MonsterZone);
+                var spell = OpposingCard(f, bounce, CardLocation.SpellZone);
+                TargetOurMonster(f, spell, rabbit);
+                if (f.AI.OnSelectEffectYn(world, C.World * 16 + 3)) return false;
+                f.ClearChain();
+                f.Duel.Fields[0].MonsterZone[0] = null;
+                rabbit.Location = CardLocation.Hand;
+                f.Duel.Fields[0].Hand.Add(rabbit);
+                var one = f.Card(C.OneForOne, CardLocation.Hand);
+                f.Offer(one, 0);
+                f.Duel.MainPhase.SummonableCards.Add(rabbit);
+                if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.Summon)
+                    return false;
+                f.Duel.Fields[0].Hand.Remove(rabbit);
+                rabbit.Location = CardLocation.MonsterZone;
+                f.Duel.Fields[0].MonsterZone[0] = rabbit;
+                f.Duel.LastSummonPlayer = 0;
+                f.Bot.OnSummoning();
+                TargetOurMonster(f, negate, rabbit);
+                if (!f.AI.OnSelectEffectYn(world, C.World * 16 + 3) ||
+                    f.Bot.OnSelectCard(new[] { rabbit }, 1, 1, HintMsg.Remove, false).Single() != rabbit)
+                    return false;
+                f.ClearChain();
+                TargetOurMonster(f, negate, rabbit);
+                if (f.AI.OnSelectEffectYn(world, C.World * 16 + 3)) return false;
+            }
+            return true;
+        });
+        Check("World replay requires a real extra summon and a useful reason to hold protection", () =>
+        {
+            ClientCard rabbit, world;
+            var f = RabbitBoard(out rabbit, out world);
+            var bounce = OpposingCard(f, 94192409, CardLocation.SpellZone);
+            TargetOurMonster(f, bounce, rabbit);
+            if (!f.AI.OnSelectEffectYn(world, C.World * 16 + 3)) return false;
+            f.ClearChain();
+            var one = f.Card(C.OneForOne, CardLocation.Hand);
+            TargetOurMonster(f, bounce, rabbit);
+            if (f.AI.OnSelectEffectYn(world, C.World * 16 + 3)) return false;
+            f.ClearChain();
+            f.Duel.LastSummonPlayer = 0;
+            f.Bot.OnSummoning();
+            TargetOurMonster(f, bounce, rabbit);
+            if (!f.AI.OnSelectEffectYn(world, C.World * 16 + 3)) return false;
+            f.ClearChain();
+            f.Duel.Fields[0].MonsterZone[0] = null;
+            rabbit.Location = CardLocation.Hand;
+            f.Duel.Fields[0].Hand.Add(rabbit);
+            f.Offer(one, 0);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.Activate)
+                return false;
+            return f.Bot.OnSelectCard(new[] { rabbit }, 1, 1, HintMsg.ToGrave, false).Single() == rabbit &&
+                f.Bot.OnSelectCard(new[] { f.Card(C.Cat, CardLocation.Deck, 0, false) },
+                    1, 1, HintMsg.SpSummon, false).Single().Id == C.Cat;
+        });
+        Check("Cross-deck: World still protects against Book of Moon, removal and opposing-turn returns", () =>
+        {
+            foreach (int id in new[] { 14087893, 4178474, 94192409 })
+            {
+                ClientCard rabbit, world;
+                var f = RabbitBoard(out rabbit, out world);
+                f.Card(C.OneForOne, CardLocation.Hand);
+                if (id == 94192409) f.Duel.Player = 1;
+                TargetOurMonster(f, OpposingCard(f, id, CardLocation.SpellZone), rabbit);
+                if (!f.AI.OnSelectEffectYn(world, C.World * 16 + 3)) return false;
+            }
+            return true;
+        });
+        Check("Cross-deck: save Ash on a stocked opening search, answer Branded Fusion", () =>
+        {
+            foreach (int search in new[] { 32807846, 213326 })
+            {
+                var f = new Fixture(); f.Duel.Player = 1;
+                var ash = f.Card(C.Ash, CardLocation.Hand);
+                f.Card(C.Imperm, CardLocation.Hand);
+                for (int i = 0; i < 3; i++)
+                    f.Duel.Fields[1].Hand.Add(new ClientCard(0, CardLocation.Hand, i, 0));
+                var spell = OpposingCard(f, search, CardLocation.SpellZone);
+                if (RespondTo(f, spell, ash) != -1) return false;
+                f.ClearChain();
+                if (RespondTo(f, OpposingCard(f, 44362883, CardLocation.SpellZone), ash) != 0)
+                    return false;
+                f.ClearChain();
+                f.Duel.Fields[1].Hand.Clear();
+                if (RespondTo(f, spell, ash) != 0) return false;
+            }
+            return true;
+        });
+        Check("Cross-deck: keep the only monster cost for One for One against routine searches", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            var ash = f.Card(C.Ash, CardLocation.Hand);
+            f.Card(C.OneForOne, CardLocation.Hand);
+            for (int i = 0; i < 3; i++)
+                f.Duel.Fields[1].Hand.Add(new ClientCard(0, CardLocation.Hand, i, 0));
+            var search = OpposingCard(f, 213326, CardLocation.SpellZone);
+            if (RespondTo(f, search, ash) != -1) return false;
+            f.ClearChain();
+            f.Card(C.Blue, CardLocation.Hand);
+            return RespondTo(f, search, ash) == 0;
+        });
+        Check("Cross-deck: negate an on-summon search instead of spending Ogre to destroy its source", () =>
+        {
+            foreach (int id in new[] { 70612015, 42940404, 91812341 })
+            {
+                var f = new Fixture(); f.Duel.Player = 1;
+                var monster = OpposingCard(f, id, CardLocation.MonsterZone);
+                f.Duel.LastSummonedCards.Add(monster);
+                var ogre = f.Card(C.Ogre, CardLocation.Hand);
+                var imperm = f.Card(C.Imperm, CardLocation.Hand);
+                if (RespondTo(f, monster, ogre, imperm) != 1) return false;
+            }
+            return true;
+        });
+        Check("Cross-deck: keep Imperm after an earlier negate, then answer an Extra Deck effect", () =>
+        {
+            var f = new Fixture(); f.Duel.Player = 1;
+            f.Bot.OnChaining(0, f.Card(C.Ash, CardLocation.Grave));
+            var imperm = f.Card(C.Imperm, CardLocation.Hand);
+            var search = OpposingCard(f, 50720316, CardLocation.MonsterZone);
+            f.Duel.LastSummonedCards.Add(search);
+            for (int i = 0; i < 3; i++)
+                f.Duel.Fields[1].Hand.Add(new ClientCard(0, CardLocation.Hand, i, 0));
+            if (RespondTo(f, search, imperm) != -1) return false;
+            f.ClearChain();
+            return RespondTo(f, OpposingCard(f, 69248256, CardLocation.MonsterZone, 1), imperm) == 0;
+        });
+        Check("Cross-deck: Mind recognizes Crystal Wing, Shi En and a live two-material Zeus", () =>
+        {
+            foreach (int id in new[] { 50954680, 29981921, 90448279 })
+            {
+                var f = new Fixture(); f.Duel.Turn = 3;
+                var mind = f.Card(C.Mind, CardLocation.SpellZone);
+                f.Card(C.World, CardLocation.SpellZone, 5);
+                f.Card(C.Rabbit, CardLocation.MonsterZone);
+                var boss = OpposingCard(f, id, CardLocation.MonsterZone);
+                if (id == 90448279)
+                {
+                    boss.Overlays.Add(0);
+                    if (f.Handler("MindEffect", mind, C.Mind * 16 + 1)) return false;
+                    boss.Overlays.Add(0);
+                }
+                OpposingCard(f, C.Ash, CardLocation.Hand);
+                if (!f.Handler("MindEffect", mind, C.Mind * 16 + 1) ||
+                    f.Bot.OnAnnounceCard(new[] { C.Ash, id }) != id) return false;
+            }
+            return true;
+        });
+    }
+
     private static void Run()
     {
+        ResponseChecks();
         BattleRecoveryChecks();
         RabbitRecoveryChecks();
         MindChecks();

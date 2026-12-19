@@ -24,12 +24,8 @@ namespace WindBot.Game.AI.Decks
             public const int Table = 89997728, Bookmark = 91500017, Terror = 53094821;
             public const int Mind = 34298391, Bifrost = 32236916, Terraforming = 73628505;
             public const int OneForOne = 2295440, Ultimate = 71808988, Destruction = 59400890;
-            public const int Rakshasa = 57283005, Raigeki = 12580477, DarkHole = 53129443;
-            public const int Georgius = 70522875, Baronne = 84815190;
-            public const int Nibiru = 27204311, Veiler = 97268402, Ripper = 27420823;
-            public const int TriangleEcstasy = 27533198, AlluringDance = 17101624;
-            public const int Swordmaster = 90139089, DragonNecromancer = 22011594;
-            public const int InstantKillDance = 44618916, Reinforcement = 32807846;
+            public const int Raigeki = 12580477, DarkHole = 53129443;
+            public const int Nibiru = 27204311, Veiler = 97268402;
             public const int Masquerena = 65741786, LittleKnight = 29301450, Dharc = 8264361;
             public const int Odin = 93483212, ChaosAngel = 22850702;
             public const int Fuwalos = 42141493, Ash = 14558127, Ogre = 59438930;
@@ -50,6 +46,8 @@ namespace WindBot.Game.AI.Decks
         private int _mindDeclared;
         private bool _mindResolved;
         private bool _mindCatOffered;
+        private bool _rabbitExtra, _rabbitGrantSeen, _usedInterruption;
+        private bool _negateOffered;
         private readonly HashSet<int> _mindSpent = new HashSet<int>();
         private int _ultimateSummons;
         private bool _ftkReported;
@@ -670,10 +668,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Terror, () =>
                 Duel.LastChainPlayer == 1 && !MindCoversLastEffect() && DefaultTrap());
             AddExecutor(ExecutorType.Activate, CardId.Ash, () =>
-                !MindCoversLastEffect() && DefaultAshBlossomAndJoyousSpring());
-            AddExecutor(ExecutorType.Activate, CardId.Ogre, DefaultGhostOgreAndSnowRabbit);
+                !MindCoversLastEffect() && !HoldInterruption() && DefaultAshBlossomAndJoyousSpring());
+            AddExecutor(ExecutorType.Activate, CardId.Ogre, () =>
+                !MindCoversLastEffect() && !HoldInterruption() && DefaultGhostOgreAndSnowRabbit());
             AddExecutor(ExecutorType.Activate, CardId.Imperm, () =>
-                !MindCoversLastEffect(true) && DefaultInfiniteImpermanence());
+                !MindCoversLastEffect(true) && !HoldInterruption() && DefaultInfiniteImpermanence());
             AddExecutor(ExecutorType.Activate, CardId.Maxx, () => Duel.Player == 1 && DefaultMaxxC());
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, () => Duel.Player == 1 && Bot.GetMonsterCount() == 0 && Usable());
             AddExecutor(ExecutorType.Activate, CardId.Droll, DrollOpponent);
@@ -934,7 +933,7 @@ namespace WindBot.Game.AI.Decks
                 !Enemy.GetMonsters().Any(BanishThreat))
                 return false;
             bool danger = Util.IsChainTarget(Card) || Duel.CurrentChain.Any(c => c.Controller == 1 &&
-                c.IsCode(CardId.Rakshasa, CardId.Raigeki, CardId.DarkHole));
+                ThreatensMonsters(c));
             // Let Cat tribute first. A newly summoned body may be cheaper.
             var partner = Bot.GetMonsters().Where(c => c != Card && c.IsFaceup() &&
                 c.HasType(CardType.Effect) && (danger || SpareLinkBody(c) || _catUsed && c.IsCode(CardId.Cat)))
@@ -1236,6 +1235,104 @@ namespace WindBot.Game.AI.Decks
             return Accept(CardId.World);
         }
 
+        // Only use the configured card text of a known card. Description
+        // offsets in the protocol are string indices, not effect numbers.
+        private static string[] EffectLines(ClientCard card)
+        {
+            if (card == null || card.Id == 0 || card.Data == null) return new string[0];
+            return card.Data.Description.ToLowerInvariant().Split(new[] { '\r', '\n' },
+                StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        private static bool SearchesDeck(string line)
+        {
+            return line.Contains("from your deck") && line.Contains("to your hand") &&
+                (line.Contains("add 1 ") || line.Contains("add a "));
+        }
+
+        private static bool QuickOnField(ClientCard source, string line)
+        {
+            return line.Contains("(quick effect)") && !line.Contains("this card is in your hand") &&
+                !line.Contains("this card is in your gy") && !line.Contains("this card from your hand") &&
+                (!line.Contains("detach ") || source.HasXyzMaterial(line.Contains("detach 2 ") ? 2 : 1)) &&
+                (!line.Contains("send 1 equip") || source.EquipCards.Count > 0);
+        }
+
+        private static bool QuickDisable(ClientCard source, string line)
+        {
+            return QuickOnField(source, line) && line.Contains("target ") &&
+                (line.Contains("negate its effects") || line.Contains("negate their effects") ||
+                 line.Contains("negate the effects of that"));
+        }
+
+        private static bool MonsterSweep(string line)
+        {
+            return line.Contains("destroy all monsters") || line.Contains("destroy all cards your opponent controls") ||
+                line.Contains("send all other cards from the field to the gy") ||
+                line.Contains("banish all monsters") || line.Contains("destroy all other monsters");
+        }
+
+        private static bool BackRowSweep(string line)
+        {
+            return line.Contains("destroy all spells/traps") || line.Contains("destroy all spell and trap");
+        }
+
+        private bool ThreatensMonsters(ClientCard source)
+        {
+            if (source == null) return false;
+            if (source.IsCode(CardId.Raigeki, CardId.DarkHole)) return true;
+            string[] lines = EffectLines(source);
+            foreach (string line in lines.Where(MonsterSweep))
+            {
+                // Numbered modes can include a monster revived before the choice.
+                int threshold = line.IndexOf("+:");
+                if (threshold > 0 && char.IsDigit(line[threshold - 1]))
+                {
+                    string condition = lines.FirstOrDefault(s => s.Contains("based on the number of"));
+                    int bodies = Enemy.GetMonsters().Count(m => m.IsFaceup() &&
+                        (condition == null || !condition.Contains("\"") || MentionsMonster(condition, m)));
+                    if (lines.Any(s => s.Contains("special summon") && s.Contains("then"))) bodies++;
+                    if (bodies < line[threshold - 1] - '0') continue;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        private void ObserveRabbitGrant()
+        {
+            if (_rabbitGrantSeen || Duel.Player != 0 || !Duel.LastSummonedCards.Any(c =>
+                c != null && c.Controller == 0 && c.IsCode(CardId.Rabbit) && !c.IsDisabled())) return;
+            _rabbitGrantSeen = _rabbitExtra = true;
+        }
+
+        private bool RabbitCanReturn(ChainInfo link, ClientCard target)
+        {
+            if (!OwnMain() || !target.IsCode(CardId.Rabbit) || !WorldUp() || Live(CardId.Warlock) ||
+                link.Targets.Count != 1 || link.ActivateLocation == CardLocation.Grave ||
+                Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.RelatedCard == target))
+                return false;
+            // Restrict the inference to an unambiguous, targeted return.
+            // Keep protecting against destruction, banish and mixed removal.
+            var effects = EffectLines(link.RelatedCard).Where(s => s.Contains("target ") &&
+                !s.Contains("this card from your gy")).ToList();
+            if (effects.Count != 1) return false;
+            string effect = effects[0];
+            if (!effect.Contains("return ") || !effect.Contains("to the hand") ||
+                effect.Contains("destroy") || effect.Contains("banish") || effect.Contains("negate")) return false;
+            bool replay = (!_normalUsed || _rabbitExtra) && !MindBlocksActivation(CardId.Rabbit);
+            bool convert = HasHand(CardId.OneForOne) && !_catUsed && !HasMonster(CardId.Cat) &&
+                DeckCount(CardId.Cat) > 0 && !MindBlocksActivation(CardId.Cat) &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand);
+            bool exposed = Enemy.GetMonsters().Any(m => m.IsFaceup() && !m.IsDisabled() &&
+                !_mindSpent.Contains(m.Id) && !MindBlocksActivation(m.Id) &&
+                EffectLines(m).Any(s => QuickDisable(m, s)));
+            if (!(replay && (exposed || convert) || !replay && convert && target.IsDisabled())) return false;
+            Logger.DebugWriteLine("Toon saves World on return: replay=" + replay +
+                " targeted negate=" + exposed + " One for One=" + convert);
+            return true;
+        }
+
         private int ResetForCurrentChain()
         {
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
@@ -1284,13 +1381,10 @@ namespace WindBot.Game.AI.Decks
             }
             if (info.ActivatePlayer == 1)
             {
-                // Formation targets a revival in the opponent's GY, then can
-                // clear our whole board without targeting any of our monsters.
-                bool sweep = info.IsActivateCode(CardId.Raigeki, CardId.DarkHole) ||
-                    info.IsActivateCode(CardId.Rakshasa) && Enemy.GetMonsters().Count(c =>
-                        c.IsFaceup() && (c.HasSetcode(0x4) || c.IsCode(76812113))) >= 2;
+                bool sweep = ThreatensMonsters(info.RelatedCard);
                 ClientCard target = Bot.GetMonsters().Where(c => IsToon(c) && c.IsFaceup() &&
-                    !_resetNames.Contains(c.Id) && (sweep || info.Targets.Contains(c)))
+                    !_resetNames.Contains(c.Id) && (sweep || info.Targets.Contains(c) &&
+                        !RabbitCanReturn(info, c)))
                     .OrderByDescending(c => c.Attack).FirstOrDefault();
                 return target == null ? 0 : target.Id;
             }
@@ -1695,6 +1789,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (!OwnMain() || !Usable() || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand) ||
                 HasMonster(CardId.Cat) || !Available(CardId.Cat)) return false;
+            // A returned Rabbit gets first refusal on the next real menu.
+            // Convert a stranded copy only with an offered One for One.
+            if (_normalUsed && WorldUp() && !_catUsed && !Live(CardId.Warlock) &&
+                HasHand(CardId.Rabbit) && !HasMonster(CardId.Rabbit) && !MindBlocksActivation(CardId.Cat) &&
+                !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Rabbit)))
+                return Accept(CardId.OneForOne);
             // When the normal summon was stopped, One for One can summon
             // Cat directly from hand as well as Deck. Blue is a useful GY
             // material, not a prohibited cost. Prefer a free World/Eyes
@@ -2009,9 +2109,46 @@ namespace WindBot.Game.AI.Decks
                 Usable() && !DefaultTrapWillBeNegated(Card) && Accept(CardId.Mind);
         }
 
+        // Reserve responses only for a recognizable low-impact search.
+        // Unknown effects, removal and committed plays retain the normal rules.
+        private bool HoldInterruption()
+        {
+            if (Duel.Player != 1 || Duel.Phase != DuelPhase.Main1 || Duel.LastChainPlayer != 1 ||
+                Duel.CurrentChainInfo.Count != 1) return false;
+            ChainInfo link = Duel.CurrentChainInfo[0];
+            ClientCard source = link.RelatedCard;
+            if (source == null || link.ActivatePlayer != 1 || source.IsExtraCard() ||
+                source.IsMonsterShouldBeDisabledBeforeItUseEffect() || link.Targets.Any(c => c.Controller == 0))
+                return false;
+            string[] lines = EffectLines(source);
+            bool field = link.ActivateLocation == CardLocation.MonsterZone;
+            bool opening = source.IsSpell() && link.ActivateLocation == CardLocation.SpellZone &&
+                !source.HasType(CardType.Field) && !source.HasType(CardType.Continuous) &&
+                lines.Length == 1 && SearchesDeck(lines[0]) && !lines[0].Contains("then");
+            if (!opening && !(field && Duel.LastSummonedCards.Contains(source) &&
+                lines.Any(s => s.Contains("this card is") && s.Contains("summoned:") &&
+                    SearchesDeck(s) && !s.Contains("special summon ") && !s.Contains("then")))) return false;
+
+            bool lastCost = Card.Location == CardLocation.Hand && Card.IsMonster() &&
+                HasHand(CardId.OneForOne) && Bot.Hand.Count(c => c.IsMonster()) == 1 &&
+                DeckCount(CardId.Cat) > 0 && !StarterReachable();
+            // Destruction alone will not stop an independent on-summon search.
+            bool saveOgre = field && Card.IsCode(CardId.Ogre) && (_negateOffered || lastCost);
+            bool early = Duel.Turn == 1 && Enemy.Hand.Count >= 2 && Enemy.GetMonsterCount() <= 2;
+            bool hold = saveOgre || early && (lastCost || opening && Enemy.GetMonsterCount() == 0 &&
+                Enemy.Hand.Count >= 3 && HasHand(CardId.Imperm) ||
+                field && _usedInterruption && Card.IsCode(CardId.Imperm) &&
+                DefaultGetDisableMonsterTarget() == source && !lines.Any(s => s.Contains("fusion summon ")));
+            if (hold) Logger.DebugWriteLine("Toon holds " + Card.Name + " on search by " + source.Name);
+            return hold;
+        }
+
         public override void OnSelectChain(IList<ClientCard> cards)
         {
             base.OnSelectChain(cards);
+            ObserveRabbitGrant();
+            _negateOffered = cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Ash, CardId.Imperm) &&
+                !MindBlocksActivation(c.Id) && !DefaultCheckWhetherCardIsNegated(c));
             _mindCatOffered = Duel.Player == 1 && cards.Any(c => c.Controller == 0 &&
                 c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Cat) &&
                 !DefaultCheckWhetherCardIsNegated(c));
@@ -2028,24 +2165,30 @@ namespace WindBot.Game.AI.Decks
         private MindPriority MindHandPriority(ClientCard c)
         {
             bool main = Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2;
-            if (c.IsCode(CardId.AlluringDance) && main && Enemy.GetMonsters().Any(m =>
-                m.IsFaceup() && (m.HasAttribute(CardAttribute.Wind) || m.HasAttribute(CardAttribute.Earth))))
+            var lines = EffectLines(c);
+            if (main && lines.Any(s => s.Contains("in your hand (quick effect)") &&
+                s.Contains("monster you control") && s.Contains("return ") &&
+                Enemy.GetMonsters().Any(m => m.IsFaceup() && m.Data != null &&
+                    s.Contains(((CardAttribute)m.Attribute).ToString().ToLowerInvariant() + " "))))
                 return MindPriority.QuickDisruption;
             if (Duel.Player == 1)
             {
-                // The opponent can open Main with a spell. By then its
-                // name is already excluded from this chain's declaration.
-                bool beforeMain = Duel.Phase == DuelPhase.Standby;
-                if ((main || beforeMain) && Bot.GetMonsterCount() > 0 &&
-                    c.IsCode(CardId.Raigeki, CardId.DarkHole)) return MindPriority.MassRemoval;
-                if ((main || beforeMain) && c.IsCode(CardId.Table, CardId.Bookmark,
-                    CardId.Terraforming, CardId.Reinforcement)) return MindPriority.Search;
-                if (main && c.IsCode(CardId.Cat, CardId.InstantKillDance))
+                bool preempt = main || Duel.Phase == DuelPhase.Standby;
+                if (preempt && c.IsSpell())
+                {
+                    if (Bot.GetMonsterCount() > 0 && ThreatensMonsters(c) ||
+                        Bot.GetSpellCount() > 0 && lines.Any(BackRowSweep))
+                        return MindPriority.MassRemoval;
+                    if (main && lines.Any(s => s.StartsWith("fusion summon "))) return MindPriority.Starter;
+                    if (lines.Any(s => s.Contains("special summon") && s.Contains("your gy")) &&
+                        Enemy.Graveyard.Any(m => m.Id != 0 && m.IsMonster())) return MindPriority.Starter;
+                    if (lines.Any(SearchesDeck) || c.IsCode(CardId.Table, CardId.Bookmark, CardId.Terraforming))
+                        return MindPriority.Search;
+                }
+                if (main && c.IsMonster() && (c.IsCode(CardId.Cat) || lines.Any(s =>
+                    s.Contains("this card is normal or special summoned:") &&
+                    (SearchesDeck(s) || s.Contains("set 1") && s.Contains("from your deck")))))
                     return MindPriority.Extender;
-                if ((main || beforeMain) && c.IsCode(CardId.Rakshasa) &&
-                    Enemy.Graveyard.Concat(Enemy.Banished.Where(m => m.IsFaceup())).Any(m =>
-                        m.Id != 0 && m.IsMonster() && (m.HasSetcode(0x4) || m.HasSetcode(0x64))))
-                    return MindPriority.Removal;
                 return MindPriority.Hold;
             }
             if (!main) return MindPriority.Hold;
@@ -2060,29 +2203,43 @@ namespace WindBot.Game.AI.Decks
             return MindPriority.Hold;
         }
 
+        private static bool MentionsMonster(string line, ClientCard monster)
+        {
+            if (monster.Name == null) return false;
+            string[] terms = line.Split('"');
+            for (int i = 1; i < terms.Length; i += 2)
+                if (monster.Name.IndexOf(terms[i], StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
         private MindPriority MindFieldPriority(ClientCard c)
         {
             if (!c.IsFaceup() || c.IsDisabled() || !c.HasType(CardType.Effect)) return MindPriority.Hold;
-            if (c.IsCode(CardId.Baronne) || c.IsCode(CardId.Georgius) && c.EquipCards.Count > 0)
-                return MindPriority.Negate;
-            if (c.IsCode(CardId.TriangleEcstasy)) return MindPriority.MassRemoval;
-            // Fighter protects a battling Amazoness, never a direct attack.
-            if (c.IsCode(CardId.InstantKillDance) && Bot.BattlingMonster != null &&
-                Enemy.BattlingMonster != null && Enemy.BattlingMonster.IsFaceup() &&
-                Enemy.BattlingMonster.HasSetcode(0x4)) return MindPriority.QuickDisruption;
+            var lines = EffectLines(c);
+            foreach (string line in lines.Where(s => QuickOnField(c, s)))
+            {
+                if (Duel.Player == 0 && line.Contains("per your turn")) continue;
+                if (line.Contains("monster effect in the hand or gy") && Duel.Player == 0 &&
+                    !HasHand(CardId.Eyes)) continue;
+                if (line.Contains("negate the activation") || line.Contains("negate that effect") ||
+                    line.Contains("negate that monster's effect")) return MindPriority.Negate;
+                if (BackRowSweep(line) || MonsterSweep(line)) return MindPriority.MassRemoval;
+            }
+            ClientCard fighter = Enemy.BattlingMonster;
+            if (Bot.BattlingMonster != null && fighter != null && fighter.IsFaceup() &&
+                lines.Any(s => s.Contains("damage calculation") && s.Contains("no battle damage") &&
+                    (fighter == c || MentionsMonster(s, fighter)))) return MindPriority.QuickDisruption;
             if (c.IsCode(CardId.LittleKnight) && Enemy.GetMonsterCount() + Bot.GetMonsterCount() > 1)
                 return MindPriority.QuickDisruption;
             if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return MindPriority.Hold;
-            // A live quick negate matters on either turn. With Cat available
-            // on their turn, cover the Fusion engine and leave removal to Cat.
-            if (c.IsCode(CardId.Swordmaster) && Bot.GetMonsters().Any(m =>
+            if (lines.Any(s => QuickDisable(c, s)) && Bot.GetMonsters().Any(m =>
                 m.IsFaceup() && m.HasType(CardType.Effect) && !m.IsDisabled()))
                 return MindPriority.QuickDisruption;
+            if (lines.Any(s => QuickOnField(c, s) && s.Contains("target ") &&
+                (s.Contains("banish it") || s.Contains("return it to the hand") || s.Contains("destroy it"))) &&
+                Bot.GetMonsterCount() > 0) return MindPriority.QuickDisruption;
             if (c.IsCode(CardId.Cat) || c.IsCode(CardId.Masquerena) &&
                 Duel.Player == 0 && Enemy.GetMonsterCount() >= 2) return MindPriority.QuickDisruption;
-            if (c.IsCode(CardId.Ripper) && c.HasXyzMaterial() &&
-                (Duel.Player == 1 || HasHand(CardId.Eyes))) return MindPriority.QuickDisruption;
-
             // On our turn, leave ordinary bodies to Cat. On their turn, let
             // an actual Cat offer handle the lone starter before spending Mind.
             if (Duel.Player == 0) return MindPriority.Hold;
@@ -2091,8 +2248,10 @@ namespace WindBot.Game.AI.Decks
             if (Enemy.GetMonsterCount() == 1 && (catReady || WorldUp() &&
                 Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Cat))))
                 return MindPriority.Hold;
-            if (c.IsCode(CardId.DragonNecromancer) && Enemy.Graveyard.Any(m =>
-                m.Id != 0 && m.IsMonster() && !m.HasType(CardType.Fusion)))
+            if (lines.Any(s => s.Contains("fusion summon ") && !s.Contains("fusion summoned") &&
+                !s.Contains("this card is in your gy") &&
+                (!s.Contains("non-fusion monster in your gy") || Enemy.Graveyard.Any(m =>
+                    m.Id != 0 && m.IsMonster() && !m.HasType(CardType.Fusion)))))
                 return catReady ? MindPriority.Fusion : MindPriority.Starter;
             if (c.IsMonsterShouldBeDisabledBeforeItUseEffect() ||
                 c.IsCode(CardId.Rabbit, CardId.Magician, CardId.Ultimate, CardId.Cannon))
@@ -2168,11 +2327,20 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChaining(int player, ClientCard card)
         {
+            ObserveRabbitGrant();
             if (player == 0 && card.IsCode(CardId.Cat)) _catUsed = true;
+            if (player == 0 && card.IsCode(CardId.Ash, CardId.Imperm, CardId.Ogre))
+                _usedInterruption = true;
             // Only track single-effect, once-per-name uses. An activation
             // of a different effect on a multi-effect monster is not enough.
-            if (player == 1 && card.IsCode(CardId.Ash, CardId.Ogre, CardId.Nibiru,
-                CardId.Maxx, CardId.Cat, CardId.Masquerena, CardId.DragonNecromancer)) _mindSpent.Add(card.Id);
+            if (player == 1)
+            {
+                var lines = EffectLines(card);
+                if (card.IsCode(CardId.Ash, CardId.Ogre, CardId.Nibiru, CardId.Maxx, CardId.Cat,
+                    CardId.Masquerena) || lines.Any(s => s.Contains("you can only use this effect of") &&
+                    s.Contains("once per turn")) && lines.Count(s => s.Contains(":") || s.Contains(";")) == 1)
+                    _mindSpent.Add(card.Id);
+            }
             // The current main core calls this before appending ChainInfo.
             _awaitingChain = false;
             _acceptedSource = 0;
@@ -2794,12 +2962,17 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnSummoning()
         {
-            if (Duel.LastSummonPlayer == 0) _normalUsed = true;
+            if (Duel.LastSummonPlayer == 0)
+            {
+                if (_normalUsed) _rabbitExtra = false;
+                _normalUsed = true;
+            }
             base.OnSummoning();
         }
 
         public override void OnSpSummoned()
         {
+            ObserveRabbitGrant();
             _summonSource = 0;
             _materialPicks.Clear();
             _fusionRecipe = null;
@@ -2849,10 +3022,16 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
-            // Swordmaster's summon and draw triggers do not spend its quick negate.
-            if (info != null && info.ActivatePlayer == 1 && info.IsActivateCode(CardId.Swordmaster) &&
-                info.ActivateDescription == Util.GetStringId(CardId.Swordmaster, 2))
-                _mindSpent.Add(CardId.Swordmaster);
+            // For multi-effect monsters require a matching public target.
+            // A draw or summon trigger cannot consume the targeted negate.
+            if (info != null && info.ActivatePlayer == 1 && info.Targets.Count != 0 &&
+                info.ActivateLocation == CardLocation.MonsterZone && info.RelatedCard != null)
+            {
+                var lines = EffectLines(info.RelatedCard);
+                if (lines.Any(s => s.Contains("you can only use") && s.Contains("once per turn")) &&
+                    lines.Count(s => s.Contains("target ")) == 1 &&
+                    lines.Any(s => QuickDisable(info.RelatedCard, s))) _mindSpent.Add(info.ActivateId);
+            }
             // The name is announced as part of activation. Higher chain links
             // resolve before it, and may remove or negate this exact copy.
             if (_mindDeclared != 0 && info != null && info.ActivatePlayer == 0 &&
@@ -2892,7 +3071,7 @@ namespace WindBot.Game.AI.Decks
             _boxInterruptTarget = null;
             ClearBurnPlan();
             if (!_mindResolved) ClearMindDeclaration();
-            _mindCatOffered = false;
+            _negateOffered = _mindCatOffered = false;
             _acceptedSource = _resetTarget = _magicianMode = _eyesMode = 0;
             base.OnChainEnd();
         }
@@ -2924,6 +3103,7 @@ namespace WindBot.Game.AI.Decks
             ClearMindDeclaration();
             _mindCatOffered = false;
             _mindSpent.Clear();
+            _rabbitExtra = _rabbitGrantSeen = _usedInterruption = _negateOffered = false;
             _acceptedSource = _summonSource = _resetTarget = _magicianMode = _eyesMode = 0;
             _rabbitPlacements = _worldSearches = _magicianUses = _ultimateRecoveries = _ultimateSummons = 0;
             _ftkReported = _boxSummoned = _magicianSearched = _magicianPending = _catLethal = false;

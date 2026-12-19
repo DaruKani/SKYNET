@@ -93,22 +93,35 @@ yes/no question on the second attack. That fallback requires an opposing
 battle phase and a face-up Toon defender. These local decisions cannot
 predict future responses or guarantee the projected damage.
 
-Mind Scan considers revealed hand cards and face-up effect monsters.
-It ranks known disruptions by turn, phase and available resources, and
-can preempt a revealed opening spell during the opponent's Standby Phase.
-It skips names already on the chain and tracks a subset of once-per-turn
-effects. If Cat can tribute the lone opposing starter, Mind can cover
-another name. Against Swordmaster and Necromancer of Dragon Magic, an
-available Cat lets Mind prioritize the Fusion effect when a non-Fusion
-monster is visible in the opposing graveyard. Cat prefers a different
-tribute. Without Cat, Mind prioritizes Swordmaster's live quick negate.
-Swordmaster's summon and draw effects have separate usage limits.
-With no recognized threat the bot holds the declaration.
-The 13:04 Fighter position is an observed-state check. Fighter's battle
-protection matters when an Amazoness battles a monster. An earlier Main
-Phase appearance alone does not justify naming it. This policy has limited
-card coverage and cannot predict every combo. Debug logs include
-`Toon Mind Scan priority` and the subsequent legal declaration.
+Mind Scan ranks revealed hand cards and face-up effect monsters by turn,
+phase and available resources. It can preempt an opening spell during the
+opponent's Standby Phase. It skips names already on the chain and tracks
+some once-per-turn uses separately from other effects on the same card.
+If Cat can tribute the lone opposing starter, Mind can cover another name.
+Debug logs show the priority and the subsequent legal declaration.
+
+Use the English card database for effect recognition. Toon looks for
+wording that indicates searches, removal, Fusion Summons and quick
+negates. It checks some costs such as Xyz materials. It also keeps
+explicit rules for familiar hand traps and the bot's own cards. These
+estimates can miss alternate wording, conditions or modes. Unrecognized
+text alone does not trigger a Mind Scan declaration. The opposing deck
+name and unknown hand identities play no part in these choices.
+
+On the first turn, Toon can hold Ash against an opening search when the
+opponent has several cards left and Toon has Impermanence. It considers
+whether spending a monster would strand One for One. Against a search
+on summon it can prefer an offered negate over Ghost Ogre because
+destroying the source may still let the opponent search.
+
+On its own turn Toon can save World's dodge against a targeted return
+of Rabbit. It tracks Rabbit's extra Normal Summon and looks for a visible
+targeted negate or a way to summon Cat with One for One. The next legal
+menu determines whether it can replay Rabbit or use the backup. The
+16:52 position with Dramatic Rescue and Swordmaster and a second version
+with Compulsory Evacuation Device and Chixiao are executor fixtures.
+These checks cover the decisions before and after the return. The native
+games below do not recreate either chain.
 
 The declaration takes effect only after that copy resolves successfully.
 A higher chain link can still require a response. While the same Mind
@@ -175,8 +188,8 @@ against the replay opening. Check each `result.json` for completion and
 input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
-On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 151/151 observed-state checks. All seventeen native games completed
+On 2026-12-19 Debug and Release built successfully. Both builds
+passed 159/159 observed-state checks. All seventeen Debug games completed
 without forced cleanup, with twelve wins and five losses for the tested
 seat. In the last-World game, build 378bd8da searched Rabbit, traded it
 in battle and lost. The new build searched Cat and won on turn four.
