@@ -19,6 +19,7 @@ SQUAMATA = 30328508
 HANDS = {
     "lev": [LEV, ASH, 23434538, 94145021, 97268402],
     "lev-knight": [LEV, KNIGHT, 23434538, 94145021, 97268402],
+    "lev-ariel": [LEV, KNIGHT, 97518132, 94145021, 97268402],
     "lev-void": [LEV, 61345801, 51023024, 23434538, 97268402],
 }
 
@@ -29,6 +30,8 @@ def compare(args, inputs, room, names, hand, target):
     original = native_smoke.launch
 
     def launch(command, cwd, log):
+        if "Name=SkynetQA" in command:
+            command = [str(args.bot_exe)] + command[1:]
         if "Name=OpponentQA" in command:
             command = [str(args.opponent_exe)] + [
                 "Deck=AshFixture" if arg == "Deck=OldSchool" else
@@ -48,9 +51,12 @@ def compare(args, inputs, room, names, hand, target):
     # A chain response alone does not prove disruption. Mesh is unaffected
     # by lower-level opposing monster effects and can still search through Ash.
     opening = log.partition("[Shaddoll/BOARD] turn=1")[0]
-    movement = "Deck>Grave" if target == SQUAMATA else "Deck>Hand"
+    movement = "Deck>Grave" if target in (KNIGHT, SQUAMATA) else "Deck>Hand"
     resolved = re.search(rf"\[Shaddoll/RESOLVED\] {target} -> \d+ {movement}", opening)
     row["effectStopped"] = not bool(resolved) if hits else None
+    row["windaFallback"] = (not row["board"] and any(
+        c == 94977269 and loc == 4 and pos & 5 and not disabled and origin
+        for c, loc, pos, disabled, origin in row["turnTwo"]))
     row["endBoard"] = [names.get(body[0], str(body[0])) for body in row["turnOne"]]
     print(hand, row["ash"], row["board"], row["followup"], row["endBoard"], flush=True)
     return row
@@ -58,7 +64,7 @@ def compare(args, inputs, room, names, hand, target):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("census", "opponent-exe", "output"):
+    for name in ("census", "bot-exe", "opponent-exe", "output"):
         parser.add_argument("--" + name, type=lambda s: Path(s).resolve(), required=True)
     args = parser.parse_args()
     inputs = args.census / "inputs"
@@ -75,21 +81,29 @@ def main():
         names = dict(db.execute("select id,name from texts"))
     finally:
         db.close()
-    report = {"bot": native_smoke.digest(inputs / "bot/WindBot.exe"),
+    report = {"bot": native_smoke.digest(args.bot_exe),
               "fixture": native_smoke.digest(args.opponent_exe), "cases": {}}
+    # The unopposed Knight route sends Infernoid Evil with Lev and never
+    # offers Apkallone. Use the actual points of interaction for each hand.
+    targets = {hand: (0, APK, SQUAMATA, MESH) for hand in HANDS}
+    targets["lev-knight"] = (0, KNIGHT, SQUAMATA, MESH)
+    targets["lev-ariel"] = (0, APK)
     for hand in HANDS:
-        for target in (0, APK, SQUAMATA, MESH):
+        for target in targets[hand]:
             row = compare(args, inputs, room, names, hand, target)
             report["cases"][f"{hand}-{target}"] = row
             (room / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     for hand in HANDS:
         if not report["cases"][f"{hand}-0"]["followup"]:
             raise RuntimeError(f"Control failed for {hand}")
-        for target in (APK, SQUAMATA, MESH):
+        for target in targets[hand][1:]:
             if report["cases"][f"{hand}-{target}"]["effectStopped"] != (target != MESH):
                 raise RuntimeError(f"Unexpected interruption outcome for {hand} at {target}")
-    if not report["cases"][f"lev-knight-{APK}"]["followup"]:
-        raise RuntimeError("Knight failed to recover after Ash stopped Apkallone")
+    for target in (KNIGHT, SQUAMATA):
+        if not report["cases"][f"lev-knight-{target}"]["followup"]:
+            raise RuntimeError(f"Lev failed to recover after Ash stopped {target}")
+    if not report["cases"][f"lev-void-{APK}"]["windaFallback"]:
+        raise RuntimeError("Void lost the standalone Winda fallback")
 
 
 if __name__ == "__main__":

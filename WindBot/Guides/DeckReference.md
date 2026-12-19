@@ -701,17 +701,19 @@ the production executor unchanged. It requires the same Python and host
 versions as the census.
 
 ```powershell
-python -B WindBot/Tools/Executors/Shaddoll2025/shaddoll_ash_checks.py --census Artifacts/opening-all --opponent-exe Artifacts/shaddoll-debug/Shaddoll2025Checks.exe --output Artifacts/shaddoll-ash
+python -B WindBot/Tools/Executors/Shaddoll2025/shaddoll_ash_checks.py --census Artifacts/opening-all --bot-exe WindBot/bin/Debug/WindBot.exe --opponent-exe Artifacts/shaddoll-debug/Shaddoll2025Checks.exe --output Artifacts/shaddoll-ash
 ```
 
-Each of three fixed hands plays against a test opponent holding one Ash.
-It either holds Ash or responds specifically to Apkallone, Squamata or
-Meshachrer. The report distinguishes a response from an effect actually
-stopped by checking whether the requested card movement occurred.
-Meshachrer can search through Ash. The paired Knight case checks recovery
-when Apkallone is stopped. Inspect the remaining board and follow-up even
-when the full board fails. These targeted cases do not estimate the
-frequency of opposing interruptions or the match win rate.
+The 14 cases use four fixed hands. Each control holds Ash. The paired tests
+activate it at one specified public link, then check whether the expected
+search or send actually occurred. Meshachrer can search through Ash. With
+Lev and Knight, lead Knight to keep Lev available if Knight or Squamata
+is stopped. In the latter case Apkallone can search and discard Grysta
+directly. With Ariel in hand, leading Lev preserves the Normal Set instead.
+If Void and Wendi remain after Apkallone is stopped, keep a standalone
+Squamata and use the graveyard for Winda. This fallback does not count
+as the full board. These cases do not estimate the frequency of opposing
+interruptions or the match win rate.
 
 ### Routes covered by the review
 

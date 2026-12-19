@@ -872,7 +872,12 @@ namespace WindBot.Game.AI.Decks
             {
                 // An offered Lev leaves our Normal Set available for a drawn
                 // Ariel. Do not assume the activation exists from hand alone.
+                // With both starters, lead Knight when the Normal Set is
+                // expendable. If Squamata is stopped in the GY, the unused
+                // Lev can still send Apkallone to find and discard Grysta.
                 if (Duel.Turn == 1 && _planningMenu != null && !LiveLev() &&
+                    (Bot.HasInHand(CardId.NaelshaddollAriel) || _normalSpent ||
+                     !_planningMenu.SummonableCards.Any(c => c.IsCode(CardId.ArmageddonKnight))) &&
                     !LiveMonster(CardId.ElShaddollMeshachrer) && !LiveMonster(CardId.ElShaddollConstruct) &&
                     !EffectUsed(CardId.LevShaddollFusion) && CanStartLevPrimaryRoute() &&
                     HasActivationOffer(_planningMenu, CardId.LevShaddollFusion, CardLocation.Hand, 0))
@@ -3945,6 +3950,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (IsLevRouteActive() && CanContinueLevThroughSquamata() &&
                 card.IsCode(CardId.ShaddollSquamata)) return 240;
+            if (IsLevRouteActive() && !CanContinueLevThroughSquamata() &&
+                CanContinueLevThroughGrysta() && !Bot.HasInHand(CardId.TohushaddollGrysta) &&
+                card.IsCode(CardId.TohushaddollGrysta)) return 240;
             return ShaddollSearchScore(card);
         }
 
@@ -4170,6 +4178,16 @@ namespace WindBot.Game.AI.Decks
         private int WendiSummonScore(ClientCard card)
         {
             bool engine = LiveMonster(CardId.ReeshaddollWendikuruhu);
+            // If Schism needs the only copyable Flip in the GY, setting
+            // Grysta would tie up its own fuel. Keep a standalone removal
+            // instead and let Schism use Wendi + a DARK for Winda.
+            if (!engine && Duel.Player == 0 && IsLevRouteActive() &&
+                card.IsCode(CardId.ShaddollSquamata) && Bot.HasInHandOrInSpellZone(CardId.ShaddollSchism) &&
+                Bot.HasInExtra(CardId.ElShaddollWinda) && Bot.Graveyard.Any(c => c.IsCode(CardId.ReeshaddollWendi)) &&
+                Bot.Graveyard.Any(c => c.IsMonster() && c.HasAttribute(CardAttribute.Dark)) &&
+                !Bot.Graveyard.Any(c => c.HasType(CardType.Flip) && IsShaddollMonster(c) &&
+                    !c.IsCode(CardId.ReeshaddollWendi, CardId.TohushaddollGrysta)))
+                return 380;
             // Wendi resolves before the earlier Squamata link. Reserve the
             // last Grysta in Deck for the send, with Squamata as flip fuel.
             if (!engine && Duel.Player == 0 && card.IsCode(CardId.ShaddollSquamata) &&
