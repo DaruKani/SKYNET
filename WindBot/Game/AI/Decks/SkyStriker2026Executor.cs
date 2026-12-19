@@ -59,7 +59,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] rebuild v11-dev (late sets, battle binding and chain recovery)");
+            Logger.DebugWriteLine("[SkyStriker2026] rebuild v12-dev (contextual triggers and Camellia removal)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -356,6 +356,8 @@ namespace WindBot.Game.AI.Decks
         // Real hostile chains and mandatory/optional summon triggers remain.
         private bool HoldQuietMainReaction(int id)
         {
+            if (id == CardId.Vision && VisionResetOffer())
+                return false;
             return Main && Quiet && !AI.SelectingEffectYn && !IsIdlePrompt &&
                 (id==CardId.Crown||id==CardId.Droplet||id==CardId.WidowAnchor||id==CardId.Vision||id==CardId.Linkage||id==CardId.Fallen||id==CardId.HornetDrones);
         }
@@ -513,6 +515,12 @@ namespace WindBot.Game.AI.Decks
                 yield break;
             }
             bool persistent=hostile&&active.Location==CardLocation.SpellZone&&PersistentSpellTrap(active)&&PendingEnemyFieldEffect(active);
+            // Do not layer a discretionary bounce or destruction over our
+            // own removal. A new opposing link or a threatened card can
+            // still require a separate response.
+            if (c.IsCode(CardId.Fallen, CardId.Lemnisgate, CardId.Zero) && AwaitingOwnRemoval() &&
+                !Threatened(c) && !danger && !(c.IsCode(CardId.Lemnisgate) && Bot.GetSpells().Any(RescueBackrow)))
+                yield break;
             if(c.IsCode(CardId.Fallen))
             {
                 var revive=FallenReviveRecoveryTarget(c);
@@ -525,10 +533,15 @@ namespace WindBot.Game.AI.Decks
                 {
                     bool stops=persistent&&victim==active;
                     bool defends=danger&&victim==attack;
+                    bool losingFallen = PendingBackrowLoss(c);
+                    // A possible counter is less costly than losing this set
+                    // for free. Keep the Extra Deck payment in the score.
+                    double risk = ReactionRisk(offer, victim);
                     // Removing a normal monster does not negate its already activated effect.
                     yield return new ReactionPlan{Offer=offer,Target=victim,Survival=battleLethal&&defends?1:0,
                         StopEffect=stops?1:0,DenyMaterial=1,Benefit=ReactionThreat(victim)+(defends?140:0),
-                        ResourceCost=cost+20,ResponseRisk=ReactionRisk(offer,victim),Reason="remove committed threat"};
+                        ResourceCost=cost+20,ResponseRisk=losingFallen ? Math.Min(25, risk) : risk,
+                        Reason=losingFallen ? "use threatened Fallen before removal" : "remove committed threat"};
                 }
                 yield break;
             }
@@ -5094,6 +5107,7 @@ namespace WindBot.Game.AI.Decks
         private bool bothDrawLocked;
         private int actualMaxxDraws;
         private bool zekeSummonTrigger;
+        private ClientCard plannedCamelliaTarget;
 
         private bool Own { get { return Duel.Player == 0; } }
         private bool Main1 { get { return Own && Duel.Phase == DuelPhase.Main1; } }
@@ -5128,10 +5142,55 @@ namespace WindBot.Game.AI.Decks
         private int Power(ClientCard c) { return c.IsAttack() ? Math.Max(0, c.Attack) : Math.Max(0, c.Defense); }
         private int StringId(int id, int offset) { return Util.GetStringId(id, offset); }
         private bool Desc(int id, int offset) { return ActivateDescription == StringId(id, offset); }
+
+        // GameBehavior maps generic trigger 221 to -1 in SelectEffectYn and
+        // to 0 in SelectChain. Neither value identifies an effect on its own.
+        private bool GenericTrigger
+        {
+            get { return (ActivateDescription == -1 || ActivateDescription == 0) && !IsIdlePrompt; }
+        }
+
+        private bool LiveBattlePair()
+        {
+            return Duel.Phase > DuelPhase.Main1 && Duel.Phase < DuelPhase.Main2 &&
+                Card == Bot.BattlingMonster && Card.IsFaceup() && Bot.GetMonsters().Contains(Card) &&
+                Enemy.BattlingMonster != null && Enemy.BattlingMonster.Controller == 1 &&
+                Enemy.GetMonsters().Contains(Enemy.BattlingMonster);
+        }
         private bool PendingLink(int index)
         {
             return !Duel.NegatedChainIndexList.Contains(index + 1) &&
                 (Duel.SolvingChainIndex == 0 || index + 1 < Duel.SolvingChainIndex);
+        }
+
+        private static bool BackrowRemoval(ChainInfo link, ClientCard card)
+        {
+            if (card.Controller != 0 || card.Location != CardLocation.SpellZone)
+                return false;
+            if (link.ActivateLocation == CardLocation.MonsterZone)
+                return link.IsActivateCode(HarpieSistersTx);
+            if (link.ActivateLocation != CardLocation.SpellZone && link.ActivateLocation != CardLocation.Hand)
+                return false;
+            // Feather Duster and Heavy Storm wipe without targeting. MST,
+            // Twin Twisters and Cosmic Cyclone affect only the chosen cards.
+            return link.IsActivateCode(18144506, 19613556) ||
+                link.IsActivateCode(5318639, 43898403, 8267140) && link.Targets.Contains(card);
+        }
+
+        private bool PendingBackrowLoss(ClientCard card)
+        {
+            if (card.Location != CardLocation.SpellZone || card.Controller != 0)
+                return false;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                var link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 1 || !PendingLink(i) || NegationAbove(link.RelatedCard, i))
+                    continue;
+                if (BackrowRemoval(link, card) || link.Targets.Contains(card) &&
+                    ReadOpponentEffect(link) == OpponentEffect.Removal)
+                    return true;
+            }
+            return false;
         }
 
         private bool Threatened(ClientCard c)
@@ -5142,11 +5201,7 @@ namespace WindBot.Game.AI.Decks
                 var x = Duel.CurrentChainInfo[i];
                 if (!PendingLink(i) || x.ActivatePlayer != 1)
                     continue;
-                // TX's only field activation destroys the opposing back row
-                // on resolution. It never lists the individual cards as targets.
-                bool wipe = c.Controller == 0 && c.Location == CardLocation.SpellZone &&
-                    x.ActivateLocation == CardLocation.MonsterZone && x.IsActivateCode(HarpieSistersTx);
-                if ((wipe || x.Targets != null && x.Targets.Contains(c)) && !NegationAbove(x.RelatedCard, i))
+                if ((BackrowRemoval(x, c) || x.Targets != null && x.Targets.Contains(c)) && !NegationAbove(x.RelatedCard, i))
                     return true;
             }
             return false;
@@ -5180,6 +5235,7 @@ namespace WindBot.Game.AI.Decks
             plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;plannedControlTarget=plannedEcclesiaTarget=null;
             plannedFallenTarget=null;plannedFallenReviveTarget=null;plannedFallenExtra=0;
             plannedAmatsuOwn=plannedAmatsuEnemy=null;amatsuOwnChosen=amatsuEnemyChosen=false;
+            plannedCamelliaTarget = null;
             plannedRecycle=null;plannedBounce=null;
             pendingSearchRoute=null;
             RefreshScripts();
@@ -5219,7 +5275,10 @@ namespace WindBot.Game.AI.Decks
             foreach(var ace in Duel.SummoningCards.Where(c=>c!=null&&c.Controller==0&&IsAceLink(c)))
             {
                 summonedLinks.Add(ace.Id);
-                if(ace.IsCode(CardId.Zero))zeroJustSummoned=true;
+                if (ace.IsCode(CardId.Zero))
+                    zeroJustSummoned = true;
+                if (ace.IsCode(CardId.Zeke))
+                    zekeSummonTrigger = true;
             }
             if(typhonPendingExtra&&Duel.SummoningCards.Any(c=>c!=null&&c.Controller==0&&c.IsCode(CardId.Typhon)))
             {
@@ -5248,8 +5307,14 @@ namespace WindBot.Game.AI.Decks
                 {typhonXyzSummoned=false;typhonPendingExtra=false;}
             }
             if(previousLocation==(int)CardLocation.MonsterZone&&(currentLocation!=(int)CardLocation.MonsterZone||previousControler!=currentControler||!card.IsFaceup()))resolvedGrants.Remove(card);
-            if(card.IsCode(CardId.Zeke) && currentControler==0 && currentLocation==(int)CardLocation.MonsterZone && previousLocation==(int)CardLocation.Extra)zekeSummonTrigger=true;
-            if(card.IsCode(CardId.Zeke) && previousControler==0 && previousLocation==(int)CardLocation.MonsterZone && (currentControler!=0 || currentLocation!=(int)CardLocation.MonsterZone))zekeSummonTrigger=false;
+            if (previousControler == 0 && previousLocation == (int)CardLocation.MonsterZone &&
+                (currentControler != 0 || currentLocation != (int)CardLocation.MonsterZone))
+            {
+                if (card.IsCode(CardId.Zero))
+                    zeroJustSummoned = false;
+                if (card.IsCode(CardId.Zeke))
+                    zekeSummonTrigger = false;
+            }
             int previouslyRevealed;publicHand.TryGetValue(card,out previouslyRevealed);
             knownEnemySets.Remove(card);
             publicHand.Remove(card);
@@ -5416,6 +5481,7 @@ namespace WindBot.Game.AI.Decks
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
             plannedFallenTarget=null;plannedFallenReviveTarget=null;plannedFallenExtra=0;
             plannedAmatsuOwn=plannedAmatsuEnemy=null;amatsuOwnChosen=amatsuEnemyChosen=false;
+            plannedCamelliaTarget = null;
             plannedZekeFuel=plannedControlTarget=plannedEcclesiaTarget=plannedTyphonTarget=null;plannedRozeNegate=null;plannedRozeDecision=false;plannedSplitDecision=false;plannedSplitSelf=0;plannedSplitSources=-1;
             for(int i=1;i<Duel.CurrentChainInfo.Count;i++)
             {
@@ -5456,6 +5522,7 @@ namespace WindBot.Game.AI.Decks
         // beatable monster board. It never invents a draw or unknown opponent identity.
         // Actual legal offers and LP after each attack decide subsequent actions.
         public override void OnNewPhase() { base.OnNewPhase(); InvalidateRoute();rejectedOffers.Clear();
+            zeroJustSummoned = zekeSummonTrigger = false;
             if(pendingDecision!=null){Audit("#"+pendingDecision.Number+" phaseChanged "+AuditState());pendingDecision=null;}
             Audit("phase "+AuditState()); }
         public override void OnPosChange(ClientCard card,int previousPosition,int currentPosition)
@@ -5579,12 +5646,17 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsters().Where(BattleReady).Sum(c => Math.Max(0, c.Attack)) >= Enemy.LifePoints;
         }
 
-        private bool AzaleaBattleRemoval(ClientCard attacker,ClientCard target)
+        private bool AzaleaBattleRemoval(ClientCard attacker, ClientCard target)
+        {
+            return CanUseAzaleaBattle(attacker, target, false);
+        }
+
+        private bool CanUseAzaleaBattle(ClientCard attacker, ClientCard target, bool planned)
         {
             return attacker!=null&&attacker.IsCode(CardId.Azalea)&&!attacker.IsDisabled()&&
                 !azaleaBattleSpent&&Spells>0&&!Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c=>c.IsCode(47355498)&&c.IsFaceup()&&!c.IsDisabled())&&target!=null&&target.Controller==1&&
                 CompatibleRemoval(target,RemovalMethod.Destroy,true,false)&&
-                (target.IsFacedown()||Power(target)+KnownBattleBoost(target)>=attacker.Attack||BattleProtected(target));
+                (planned || target.IsFacedown()||Power(target)+KnownBattleBoost(target)>=attacker.Attack||BattleProtected(target));
         }
         private bool ProfitableAttack(ClientCard c)
         {
@@ -5746,10 +5818,20 @@ namespace WindBot.Game.AI.Decks
                  Bot.GetMonsterCount() == 0 && !normalUsed && (Has(CardId.Raye) || Has(CardId.Roze)));
             return lethal || material && MustAddressThreat(target) ? target : null;
         }
+        private bool VisionResetOffer()
+        {
+            // Only the destroyed-card effect can be offered off the field.
+            // The host checks the MST destruction condition and set legality.
+            return (Card.Location == CardLocation.Grave || Card.Location == CardLocation.Removed) &&
+                (Desc(CardId.Vision, 1) || GenericTrigger);
+        }
+
         private bool DrawVision()
         {
-            if (Desc(CardId.Vision,1)) return !DefaultCheckWhetherCardIsNegated(Card); // native MST-destruction trigger
-            if (Card.Location == CardLocation.Grave || Card.Location==CardLocation.Removed) return false;
+            if (VisionResetOffer())
+                return !DefaultCheckWhetherCardIsNegated(Card);
+            if (Card.Location == CardLocation.Grave || Card.Location == CardLocation.Removed ||
+                Desc(CardId.Vision, 1)) return false;
             return Main && Quiet && !ImmediateRoute() && DefaultCheckWhetherBotCanDraw() &&
                 Bot.Hand.Any(c => c != Card && c.HasType(CardType.QuickPlay) && CanSpendForDraw(c));
         }
@@ -6323,9 +6405,11 @@ namespace WindBot.Game.AI.Decks
         private bool Zero()
         {
             if (zeroSpent || DefaultCheckWhetherCardIsNegated(Card)) return false;
-            bool search = Desc(CardId.Zero, 0) || ActivateDescription == -1 && zeroJustSummoned;
+            bool search = Desc(CardId.Zero, 0) || GenericTrigger && zeroJustSummoned &&
+                Card.Location == CardLocation.MonsterZone && Bot.GetMonsters().Contains(Card);
             if (search)
             {
+                zeroJustSummoned = false;
                 if(plannedZeroSearch.HasValue){bool use=plannedZeroSearch.Value;plannedZeroSearch=null;Audit("planner Zero search="+use);return use;}
                 if((Battle||Main1&&Duel.Turn>1)&&ZeroHasLethalSearch())
                 {Audit("Zero search: legal resource retains projected lethal without split");return true;}
@@ -7926,6 +8010,23 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool AwaitingOwnRemoval()
+        {
+            int index = Duel.CurrentChainInfo.Count - 1;
+            if (index < 0 || !PendingLink(index))
+                return false;
+            var link = Duel.CurrentChainInfo[index];
+            if (link.ActivatePlayer != 0)
+                return false;
+            if (link.IsActivateCode(CardId.Zero))
+                return plannedSplitDecision && plannedSplitTarget != null &&
+                    Enemy.GetMonsters().Concat(Enemy.GetSpells()).Contains(plannedSplitTarget);
+            if (link.IsActivateCode(CardId.Lemnisgate))
+                return plannedBounce != null && plannedBounce.Any(c => c.Controller == 1);
+            return link.IsActivateCode(CardId.Fallen, CardId.Amatsu, CardId.Azalea, CardId.Camellia, CardId.Zeke) &&
+                link.Targets.Any(c => c.Controller == 1);
+        }
+
         private bool AlreadyCovered(ClientCard c)
         {
             if (c == null) return false;
@@ -7941,7 +8042,7 @@ namespace WindBot.Game.AI.Decks
                 if (x.IsActivateCode(CardId.Zero) && plannedSplitDecision && c == plannedSplitTarget ||
                     x.IsActivateCode(CardId.Lemnisgate) && plannedBounce != null && plannedBounce.Contains(c))
                     return true;
-                if (x.IsActivateCode(CardId.Fallen, CardId.Ecclesia, CardId.Zero, CardId.Amatsu, CardId.Azalea, CardId.Zeke, CardId.WidowAnchor) &&
+                if (x.IsActivateCode(CardId.Fallen, CardId.Ecclesia, CardId.Zero, CardId.Amatsu, CardId.Azalea, CardId.Camellia, CardId.Zeke, CardId.WidowAnchor) &&
                     x.Targets != null && x.Targets.Contains(c)) return true;
                 if (x.IsActivateCode(CardId.Droplet) && c == pendingDropletTarget ||
                     x.IsActivateCode(CardId.Crown) && c == pendingCrown ||
@@ -8191,9 +8292,15 @@ namespace WindBot.Game.AI.Decks
                 return active;
             // When the set interaction is actually about to be lost, use
             // a compatible live threat rather than allow it to disappear.
-            if(threatened)
-                return targets.Where(c => (MustAddressThreat(c) || c.IsCode(HarpieSistersTx)) &&
-                    PublicLeaveEvents(c) == Departure.None).OrderByDescending(ReactionThreat).FirstOrDefault();
+            if (threatened)
+            {
+                bool losingFallen = PendingBackrowLoss(spell);
+                return targets.Where(c => (losingFallen || MustAddressThreat(c)) && (PublicLeaveEvents(c) &
+                        (Departure.Leave | Departure.Grave | Departure.Destroy)) == Departure.None &&
+                        !(c.HasType(CardType.Fusion) && Enemy.Graveyard.Any(PublicDestructionReplacement)))
+                    .OrderByDescending(MustAddressThreat).ThenByDescending(ReactionThreat)
+                    .ThenByDescending(Power).FirstOrDefault();
+            }
             return null;
         }
         // A direct attack is not automatically an urgent resource exchange.
@@ -8285,17 +8392,18 @@ namespace WindBot.Game.AI.Decks
                 return EnemyChain != null && !AlreadyCovered(EnemyChain) &&
                     (EngineHub(EnemyChain) || SpellNegator(EnemyChain) || Bot.GetMonsters().Any(Threatened) ||
                      Bot.HasInGraveyard(CardId.Raye) && !rayeReviveSpent);
-            if (amatsuBattleSpent || Bot.BattlingMonster != Card || Enemy.BattlingMonster == null)
+            if (amatsuBattleSpent || !LiveBattlePair())
                 return false;
-            // MDPro4 can omit the description at attack declaration. Only
-            // accept that offer for the exact attack and live target pair.
+            // On defense there is no preselected attack. Require the actual
+            // incoming attack before considering the existing trade policy.
             bool bound = Battle && battleEffectAttacker == Card && battleEffectAction == "amatsu-attack" &&
                 battleEffectTarget == Enemy.BattlingMonster && Enemy.GetMonsters().Contains(battleEffectTarget) &&
                 battleEffectSacrifice != null && Bot.GetMonsters().Contains(battleEffectSacrifice) &&
                 battleEffectSacrifice.IsFaceup() && IsAce(battleEffectSacrifice) &&
                 !battleEffectSacrifice.IsShouldNotBeTarget() && !battleEffectSacrifice.IsShouldNotBeMonsterTarget() &&
                 CompatibleRemoval(battleEffectTarget, RemovalMethod.Destroy, true, true);
-            if (!Desc(CardId.Amatsu, 1) && !(ActivateDescription == -1 && Quiet && bound))
+            bool defending = !Own && Bot.UnderAttack;
+            if (!Desc(CardId.Amatsu, 1) && !(GenericTrigger && Quiet && (bound || defending)))
                 return false;
             if (bound)
             {
@@ -8325,7 +8433,10 @@ namespace WindBot.Game.AI.Decks
         private bool Zeke()
         {
             if(Desc(CardId.Zeke,1))return false; // ignition is selected by planner, not summon-trigger handler
-            if(DefaultCheckWhetherCardIsNegated(Card) || !(Desc(CardId.Zeke,0) || ActivateDescription==-1 && zekeSummonTrigger))return false;
+            if (DefaultCheckWhetherCardIsNegated(Card) || !(Desc(CardId.Zeke, 0) ||
+                GenericTrigger && zekeSummonTrigger && Card.Location == CardLocation.MonsterZone &&
+                Bot.GetMonsters().Contains(Card)))
+                return false;
             zekeSummonTrigger=false;
             if(plannedZekeTrigger)
             {
@@ -8340,11 +8451,35 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(MustAddressThreat).ThenByDescending(Power).FirstOrDefault();
             return plannedZekeTarget!=null;
         }
+        private IEnumerable<ClientCard> CamelliaVictims(IEnumerable<ClientCard> cards)
+        {
+            // Sending bypasses destruction protection. The opponent receives
+            // a 1500 ATK Link until the End Phase and may spend it before then.
+            return cards.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone &&
+                    CompatibleRemoval(c, RemovalMethod.Send, true, true) && !AlreadyCovered(c))
+                .OrderByDescending(c => c == plannedCamelliaTarget)
+                .ThenByDescending(c => c.IsFaceup() && MustAddressThreat(c))
+                .ThenByDescending(c => c.IsFaceup() ? Power(c) : 0);
+        }
+
         private bool Camellia()
         {
             if(DefaultCheckWhetherCardIsNegated(Card))return false;
-            if(Desc(CardId.Camellia,1)||Card.Location==CardLocation.Grave)
-                return false; // explicitly deferred: Camellia opponent-field revival/return
+            if (Card.Location == CardLocation.Grave)
+            {
+                plannedCamelliaTarget = null;
+                if (!(Desc(CardId.Camellia, 1) || GenericTrigger) || !Bot.Graveyard.Contains(Card) ||
+                    Enemy.GetMonstersInMainZone().Count >= 5 || typhonSummonLocked ||
+                    Own && Main1 && Duel.Turn > 1 && EarlyBattleLethal())
+                    return false;
+                plannedCamelliaTarget = CamelliaVictims(Enemy.GetMonsters()).FirstOrDefault(c =>
+                    c.IsFaceup() && (MustAddressThreat(c) || Power(c) > 1500) &&
+                    (PublicLeaveEvents(c) & (Departure.Leave | Departure.Grave)) == Departure.None);
+                Audit("Camellia grave send=" + AuditCard(plannedCamelliaTarget));
+                return plannedCamelliaTarget != null;
+            }
+            if (Card.Location != CardLocation.MonsterZone || Desc(CardId.Camellia, 1))
+                return false;
             // Mill is optional; the primary value is the cleared main zone.
             if(!Main||!Quiet||camelliaMillUsed||Spells>=4)return false;
             bool recover=Ready(CardId.Kagari)&&Bot.HasInDeck(CardId.Engage)&&!Bot.HasInGraveyard(CardId.Engage);
@@ -8354,22 +8489,33 @@ namespace WindBot.Game.AI.Decks
         }
         private bool Azalea()
         {
-            if(plannedAzaleaTrigger&&!Desc(CardId.Azalea,1))
+            if (DefaultCheckWhetherCardIsNegated(Card))
+                return false;
+            // At battle start the opposing monster is not targeted. Never
+            // fall through to the on-summon targeting effect on a declined trade.
+            if (Desc(CardId.Azalea, 1) || GenericTrigger && Bot.BattlingMonster == Card)
             {
-                plannedAzaleaTrigger=false;
-                return !DefaultCheckWhetherCardIsNegated(Card)&&plannedAzaleaTarget!=null&&
-                    CompatibleRemoval(plannedAzaleaTarget,RemovalMethod.Destroy,true,true);
+                if (!LiveBattlePair())
+                    return false;
+                bool bound = Battle && battleEffectAttacker == Card && battleEffectAction == "azalea-attack";
+                if (bound && battleEffectTarget != Enemy.BattlingMonster)
+                    return false;
+                if (!CanUseAzaleaBattle(Card, Enemy.BattlingMonster, bound))
+                    return false;
+                azaleaBattleSpent = true;
+                return true;
             }
-            if(DefaultCheckWhetherCardIsNegated(Card))return false;
-            if(Desc(CardId.Azalea,1))
+            if (!Desc(CardId.Azalea, 0) && !(GenericTrigger && Card.Location == CardLocation.MonsterZone &&
+                (plannedAzaleaTrigger || Duel.LastSummonedCards.Contains(Card))))
+                return false;
+            if (plannedAzaleaTrigger)
             {
-                bool accept=AzaleaBattleRemoval(Card,Enemy.BattlingMonster);
-                if(Own&&battleEffectAttacker==Card&&battleEffectAction=="azalea-attack"&&battleEffectTarget==Enemy.BattlingMonster)
-                    accept=accept||!azaleaBattleSpent&&Spells>0&&CompatibleRemoval(Enemy.BattlingMonster,RemovalMethod.Destroy,true,false);
-                if(accept)azaleaBattleSpent=true;return accept;
+                plannedAzaleaTrigger = false;
+                return plannedAzaleaTarget != null && !AlreadyCovered(plannedAzaleaTarget) &&
+                    CompatibleRemoval(plannedAzaleaTarget, RemovalMethod.Destroy, true, true);
             }
             plannedAzaleaTarget=Enemy.GetMonsters().Concat(Enemy.GetSpells())
-                .Where(c=>CompatibleRemoval(c,RemovalMethod.Destroy,true,true))
+                .Where(c=>!AlreadyCovered(c) && CompatibleRemoval(c,RemovalMethod.Destroy,true,true))
                 .OrderByDescending(MustAddressThreat).FirstOrDefault();
             return plannedAzaleaTarget!=null;
         }
@@ -8383,16 +8529,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (c == null || c.Controller != 0 || c.Location != CardLocation.SpellZone ||
                 !c.IsFacedown() || c.IsCode(CardId.Lemnisgate)) return false;
-            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
-            {
-                var x = Duel.CurrentChainInfo[i];
-                if (x.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(i + 1) ||
-                    Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex) continue;
-                if (x.IsActivateCode(18144506) || // Harpie's Feather Duster
-                    x.IsActivateCode(5318639, 43898403, 8267140) && x.Targets != null && x.Targets.Contains(c))
-                    return true; // MST, Twin Twisters, Cosmic Cyclone
-            }
-            return false;
+            return PendingBackrowLoss(c);
         }
 
 
@@ -8612,6 +8749,18 @@ namespace WindBot.Game.AI.Decks
                 (hint==HintMsg.ToGrave || hint==HintMsg.Remove || hint==HintMsg.Discard) &&
                 cards.Any(c=>c.Location==CardLocation.Extra))
                 return SelectForcedLoss(cards,min,max,hint);
+            // Hosts can ask for activation targets before sending MSG_CHAINING.
+            if (plannedCamelliaTarget != null && hint == HintMsg.ToGrave && cards.Count > 0 &&
+                cards.All(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone))
+            {
+                var selected = Pick(cards, CamelliaVictims(cards), min, max);
+                plannedCamelliaTarget = null;
+                if (selected != null)
+                    return selected;
+                if (cancelable || min == 0)
+                    return new List<ClientCard>();
+                return Pick(cards, cards, min, max);
+            }
             if (x == null || x.ActivatePlayer != 0) return base.OnSelectCard(cards, min, max, hint, cancelable);
             int id = x.ActivateId;
             if(id==CardId.Roze && plannedRozeNegate!=null&&cards.Contains(plannedRozeNegate))return Pick(cards,new[]{plannedRozeNegate},min,max);
@@ -8876,8 +9025,7 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Azalea && hint == HintMsg.Remove && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
                 return Pick(cards, cards.OrderBy(c=>c.IsCode(CardId.Linkage)).ThenBy(c=>c.IsCode(CardId.Engage)).ThenByDescending(CanSpendCard).ThenByDescending(IsSpentActivation).ThenByDescending(IsDrawResource), min, max);
             if (id == CardId.Camellia && hint == HintMsg.ToGrave && cards.Any(c => c.Controller == 1))
-                return Pick(cards, cards.Where(c => CompatibleRemoval(c, RemovalMethod.Send, true, true))
-                    .OrderByDescending(MustAddressThreat).ThenByDescending(Power), min, max);
+                return Pick(cards, CamelliaVictims(cards), min, max);
             if (id == CardId.Lemnisgate && hint == HintMsg.ReturnToHand)
             {
                 if(plannedBounce!=null){var selected=plannedBounce.Where(cards.Contains).Take(max).ToList();if(selected.Count>=min&&selected.Count>0)return selected;}

@@ -296,14 +296,14 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V11 uses a **25-second decision budget**. One
+On `SkyStriker-Rebuild`, V12 uses a **25-second decision budget**. One
 Main Phase 1 traversal checks OTK preparations and ranks fallback plans.
 It checks short lines in breadth order through four actions, then expands
 ranked batches of 64, keeping deferred nodes for later. The first witness
 can be longer than another possible line. Battle plans prefer fewer lethal
 steps, then lower resource loss.
 
-V11 uses a shorter 1,500 ms search in Main Phase 1 after turn one when
+V12 retains the shorter 1,500 ms search in Main Phase 1 after turn one when
 the opponent has at least 6,000 LP, four or more monsters and at least
 seven cards on the field, and we have at most one monster. It still tests
 lethal damage while ranking ways to survive and remove threats. This
@@ -312,10 +312,24 @@ so a turn with multiple prompts can take longer.
 
 The planner schedules defensive sets after development and defers them
 when a profitable attack is available. A set can enable Linkage after
-Amatsu clears itself, or supply an immediate payment. Amatsu accepts
-a missing attack description only for a matching planned attack, defender
-and legal sacrifice in a quiet Battle Phase. Linkage adds to Kagari's
-projected Spell count when all available back-row fuel is known to be Spells.
+Amatsu clears itself, or supply an immediate payment. Linkage adds to
+Kagari's projected Spell count when all available back-row fuel is known
+to be Spells.
+
+V12 handles generic trigger descriptions (-1 in SelectEffectYn and 0 in
+SelectChain) according to the card and the event. Amatsu checks the
+actual battle pair and a quiet chain. Our attack must match its planned
+sacrifice. On defense it evaluates an incoming attack. Azalea separates
+the targeted summon effect from non-targeting battle destruction. Zero
+and Zeke check their summon windows. Vision can reset after MST destroys
+it, including during our Main Phase. These handlers require a host offer.
+
+Camellia can activate from the graveyard to send a targetable opposing
+monster to the graveyard. The executor checks for space on the opposing
+field and prefers a face-up threat or a body stronger than Camellia.
+It avoids known leave-field and graveyard triggers. The opponent may use
+the 1,500 ATK Link before its scheduled return. This decision is made at
+the trigger window and does not simulate all future uses of the Link.
 
 Zero and Lemnisgate reserve their planned removals while their chain links
 are pending. Zero rechecks the current field after the pilots arrive and
@@ -323,6 +337,14 @@ can switch to another opposing card. An explicit pass or self-destruction
 in an offensive combo can still be intentional. A pending TX wipe threatens
 set Fallen without targeting it. Chaining Fallen to destroy TX removes
 the body but the wipe can still resolve.
+
+The reaction planner waits for a pending removal before spending another
+optional answer, with exceptions for danger, threatened cards and new
+opposing links. It checks the affected slots for MST, Twin Twisters and
+Cosmic Cyclone, and recognizes TX, Feather Duster and Heavy Storm without
+individual targets. A threatened Fallen can trade for a compatible face-up
+card even if the card is a low-priority threat. The handler still checks
+for a payable Extra Deck cost, opposing protection and adverse triggers.
 
 Each traversal compares the complete modeled state before scoring and
 expanding it. An exact local ID represents each inventory or group of flags.
@@ -415,8 +437,19 @@ $env:SKYSTRIKER_TEST_DELAY = '1'
 $env:SKYSTRIKER_TEST_DEADLINE = '1'
 python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
 Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v11-recovery -RebuildSearchOnly
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v12-recovery -RebuildSearchOnly
 ```
+
+On 2026-12-19, SS-RL-067 exercised the GameAI yes/no and chain
+dispatchers with explicit and generic descriptions. It also checked
+selection of Fallen's cost and target, passing over a pending Zero split,
+and responding when an opponent added TX above Zero. With Ripper and a
+set card present, the simulated TX response selected Albion and TX.
+Debug and Release builds passed. With both timing switches enabled,
+Release passed 308 assertions. SS-RL-062 and SS-RL-065 each returned
+in 24,501 ms. The pressure case used 1,500 ms. Both focused recovery
+checks passed, including a contested Branded line in 661 ms.
+These checks supply prompt data offline. V12 has no live duel result yet.
 
 On 2026-12-19, V10 lost the local duel against Daru at 10:48:40. It
 projected 8,300 damage, declined Amatsu's description -1 and took 300

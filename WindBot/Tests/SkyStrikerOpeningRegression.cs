@@ -895,6 +895,23 @@ public static class SkyStrikerOpeningRegression
             "SS-RL-066 chain Fallen to the untargeted TX wipe and bind Albion");
         fixtureDuel.NegatedChainIndexList.Add(1);
         Check(!(bool)Call(bot, "Threatened", fallen), "SS-RL-066 ignore negated wipe");
+        fixtureDuel.NegatedChainIndexList.Clear();
+        var enemy = fixtureDuel.Fields[1];
+        var ripper = enemy.MonsterZone[0] = Faceup(27420823, 0, 1);
+        ripper.Overlays.Add(0);
+        enemy.SpellZone[2] = new ClientCard(0, CardLocation.SpellZone, 2,
+            (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        own.MonsterZone[5] = Faceup(C.Zeke, 5);
+        Check(OfferTrigger(bot, fallen, 0, 1), "SS-RL-067 answer TX with Ripper and a hidden back row present");
+        var target = Get<ClientCard>(bot, "plannedFallenTarget");
+        Console.WriteLine("SS-RL-067 TX room target=" + target.Id);
+        fixtureDuel.CurrentChain.Add(fallen);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(fallen, 0, 0));
+        var cost = own.ExtraDeck.Where(c => c.IsCode(C.Albion, C.Ecclesia)).ToList();
+        Check(bot.OnSelectCard(cost, 1, 1, HintMsg.ToGrave, false).Single().Id == C.Albion &&
+            bot.OnSelectCard(new[] { ripper, tx, own.MonsterZone[5] }, 1, 1, HintMsg.Destroy, false).Single() == target &&
+            target.Controller == 1 && Get<int>(bot, "pendingResponseLink") == 0,
+            "SS-RL-067 TX room selects the cost and one opposing body without claiming a negate");
     }
 
     static void SplitChainRegression()
@@ -940,6 +957,23 @@ public static class SkyStrikerOpeningRegression
         Set(bot, "zeroSpent", true);
         Check((bool)Call(bot, "AlreadyCovered", augusta) && !Reactions(bot, lem, 0).Any(),
             "SS-RL-066 hold Lemnisgate while Zero covers Augusta");
+        PrepareDispatcher(bot);
+        Check(bot.AI.OnSelectChain(new[] { lem }, new[] { 0 }, new[] { false }) == -1,
+            "SS-RL-067 dispatcher passes Lemnisgate over pending Zero");
+        // A fresh opposing link must still be answered. Keep Augusta
+        // reserved for CL2 and spend the threatened Fallen on TX instead.
+        var tx = enemy.MonsterZone[5] = PublicTx();
+        var fallen = own.SpellZone[0] = Card(C.Fallen, CardLocation.SpellZone, 0);
+        fixtureDuel.CurrentChain.Add(tx);
+        fixtureDuel.CurrentChainInfo.Add(new ChainInfo(tx, 1, (int)Call(bot, "StringId", tx.Id, 2)));
+        fixtureDuel.LastChainPlayer = 1;
+        Check(OfferTrigger(bot, fallen, 0, 1) && Get<ClientCard>(bot, "plannedFallenTarget") != augusta,
+            "SS-RL-067 answer new opponent CL3 separately from our pending Zero");
+        fixtureDuel.CurrentChainInfo.RemoveAt(2);
+        fixtureDuel.CurrentChain.RemoveAt(2);
+        fixtureDuel.LastChainPlayer = 0;
+        enemy.MonsterZone[5] = null;
+        own.SpellZone[0] = null;
         fixtureDuel.NegatedChainIndexList.Add(2);
         Check(!(bool)Call(bot, "AlreadyCovered", augusta), "SS-RL-066 negation releases the reservation");
         fixtureDuel.NegatedChainIndexList.Clear();
@@ -958,6 +992,166 @@ public static class SkyStrikerOpeningRegression
             "SS-RL-066 unknown back row still available without reading its identity");
         enemy.SpellZone[1] = null;
         Check(!bot.OnSelectYesNo(destroy), "SS-RL-066 keep both pilots on an empty opposing field");
+    }
+
+    static void PrepareDispatcher(SkyStriker2026Executor bot)
+    {
+        // Exercise GameAI's actual executor ordering with chat off and no socket.
+        Set(bot.AI, "_activatedCards", new Dictionary<int, int>());
+        var dialogs = FormatterServices.GetUninitializedObject(typeof(Dialogs));
+        Set(dialogs, "_game", FormatterServices.GetUninitializedObject(typeof(GameClient)));
+        Set(bot.AI, "_dialogs", dialogs);
+    }
+
+    static bool OfferTrigger(SkyStriker2026Executor bot, ClientCard card, int offset, int mode)
+    {
+        PrepareDispatcher(bot);
+        int desc = mode < 2 ? (mode == 0 ? -1 : 0) : (int)Call(bot, "StringId", card.Id, offset);
+        if (mode == 0 || mode == 2)
+            return bot.AI.OnSelectEffectYn(card, desc);
+        return bot.AI.OnSelectChain(new[] { card }, new[] { desc }, new[] { false }) == 0;
+    }
+
+    static ClientCard SummonForTrigger(SkyStriker2026Executor bot, int id)
+    {
+        var own = fixtureDuel.Fields[0];
+        own.ExtraDeck.Remove(own.ExtraDeck.First(c => c.Id == id));
+        var card = own.MonsterZone[5] = Faceup(id, 5);
+        fixtureDuel.SummoningCards.Add(card);
+        fixtureDuel.LastSummonedCards.Add(card);
+        bot.AI.OnSpSummoned();
+        fixtureDuel.SummoningCards.Clear();
+        return card;
+    }
+
+    static void TriggerPromptRegression()
+    {
+        for (int mode = 0; mode < 4; mode++)
+        {
+            string label = "SS-RL-067 prompt " + mode + " ";
+            var bot = Fixture(new int[0]);
+            var zero = SummonForTrigger(bot, C.Zero);
+            Set(bot, "plannedZeroSearch", (bool?)true);
+            Check(OfferTrigger(bot, zero, 0, mode) && !Get<bool>(bot, "zeroJustSummoned"),
+                label + "Zero consumes the summon search");
+            bot = Fixture(new int[0]);
+            var target = fixtureDuel.Fields[1].MonsterZone[2] = Faceup(89631139, 2, 1);
+            var zeke = SummonForTrigger(bot, C.Zeke);
+            Check(OfferTrigger(bot, zeke, 0, mode) && Get<ClientCard>(bot, "plannedZekeTarget") == target,
+                label + "Zeke banishes the opposing monster");
+
+            bot = Fixture(new int[0]);
+            var own = fixtureDuel.Fields[0];
+            var enemy = fixtureDuel.Fields[1];
+            var amatsu = SummonForTrigger(bot, C.Amatsu);
+            fixtureDuel.Turn = 3;
+            fixtureDuel.Player = 1;
+            fixtureDuel.Phase = DuelPhase.BattleStep;
+            own.UnderAttack = true;
+            own.BattlingMonster = amatsu;
+            enemy.BattlingMonster = enemy.MonsterZone[2] = Faceup(89631139, 2, 1);
+            Check(OfferTrigger(bot, amatsu, 1, mode) && Get<ClientCard>(bot, "plannedAmatsuOwn") == amatsu &&
+                Get<ClientCard>(bot, "plannedAmatsuEnemy") == enemy.BattlingMonster,
+                label + "defending Amatsu binds both cards");
+
+            bot = Fixture(new int[0]);
+            var azalea = SummonForTrigger(bot, C.Azalea);
+            fixtureDuel.Turn = 2;
+            fixtureDuel.Phase = DuelPhase.Damage;
+            own = fixtureDuel.Fields[0];
+            enemy = fixtureDuel.Fields[1];
+            own.Graveyard.Add(Card(C.Engage, CardLocation.Grave, 0));
+            own.BattlingMonster = azalea;
+            enemy.BattlingMonster = enemy.MonsterZone[1] = Faceup(10000000, 1, 1);
+            Check(OfferTrigger(bot, azalea, 1, mode) && Get<bool>(bot, "azaleaBattleSpent") &&
+                Get<ClientCard>(bot, "plannedAzaleaTarget") == null, label + "Azalea battle bypasses targeting protection");
+            bot = Fixture(new int[0]);
+            azalea = SummonForTrigger(bot, C.Azalea);
+            target = fixtureDuel.Fields[1].MonsterZone[1] = Faceup(89631139, 1, 1);
+            Check(OfferTrigger(bot, azalea, 0, mode) && !Get<bool>(bot, "azaleaBattleSpent") &&
+                Get<ClientCard>(bot, "plannedAzaleaTarget") == target, label + "Azalea summon still targets");
+
+            bot = Fixture(new int[0]);
+            var vision = Card(C.Vision, CardLocation.Grave, 0);
+            fixtureDuel.Fields[0].Graveyard.Add(vision);
+            Check(OfferTrigger(bot, vision, 1, mode), label + "MST-destroyed Vision sets from grave in own Main");
+            bot = Fixture(new int[0]);
+            var camellia = Card(C.Camellia, CardLocation.Grave, 0);
+            own = fixtureDuel.Fields[0];
+            own.ExtraDeck.Remove(own.ExtraDeck.First(c => c.Id == C.Camellia));
+            own.Graveyard.Add(camellia);
+            target = fixtureDuel.Fields[1].MonsterZone[1] = Faceup(89631139, 1, 1);
+            var weak = fixtureDuel.Fields[1].MonsterZone[2] = Faceup(80825553, 2, 1);
+            Check(OfferTrigger(bot, camellia, 1, mode) &&
+                bot.OnSelectCard(new[] { weak, target }, 1, 1, HintMsg.ToGrave, false).Single() == target,
+                label + "Camellia handles the actual send offer before chaining");
+        }
+        var attackBot = Fixture(new int[0]);
+        var attacker = SummonForTrigger(attackBot, C.Amatsu);
+        fixtureDuel.Turn = 2;
+        fixtureDuel.Phase = DuelPhase.BattleStep;
+        var defender = new ClientCard(0, CardLocation.MonsterZone, 2, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        fixtureDuel.Fields[0].BattlingMonster = attacker;
+        fixtureDuel.Fields[1].BattlingMonster = fixtureDuel.Fields[1].MonsterZone[2] = defender;
+        Set(attackBot, "battleEffectAttacker", attacker);
+        Set(attackBot, "battleEffectTarget", defender);
+        Set(attackBot, "battleEffectSacrifice", attacker);
+        Set(attackBot, "battleEffectAction", "amatsu-attack");
+        Check(OfferTrigger(attackBot, attacker, 1, 1), "SS-RL-067 attacking Amatsu accepts generic chain 0");
+        var stale = Fixture(new int[0]);
+        var oldZero = SummonForTrigger(stale, C.Zero);
+        fixtureDuel.Phase = DuelPhase.BattleStart;
+        stale.OnNewPhase();
+        Check(!OfferTrigger(stale, oldZero, 0, 1), "SS-RL-067 stale Zero summon cannot claim a later trigger");
+        var blocked = Fixture(new int[0]);
+        var cam = Card(C.Camellia, CardLocation.Grave, 0);
+        fixtureDuel.Fields[0].Graveyard.Add(cam);
+        fixtureDuel.Fields[1].MonsterZone[0] = Faceup(10000000, 0, 1);
+        Check(!OfferTrigger(blocked, cam, 1, 0), "SS-RL-067 Camellia cannot target Obelisk");
+        for (int i = 0; i < 5; i++)
+            fixtureDuel.Fields[1].MonsterZone[i] = Faceup(89631139, i, 1);
+        Check(!OfferTrigger(blocked, cam, 1, 0), "SS-RL-067 no room for opposing Camellia");
+    }
+
+    static void BackrowChainRegression()
+    {
+        foreach (int id in new[] { 5318639, 43898403, 8267140, 18144506, 19613556 })
+        {
+            var bot = Fixture(new int[0]);
+            fixtureDuel.Player = 1;
+            fixtureDuel.Turn = 3;
+            var own = fixtureDuel.Fields[0];
+            var enemy = fixtureDuel.Fields[1];
+            var fallen = own.SpellZone[0] = Card(C.Fallen, CardLocation.SpellZone, 0);
+            var other = own.SpellZone[1] = Card(C.WidowAnchor, CardLocation.SpellZone, 1);
+            var spell = enemy.SpellZone[0] = Card(id, CardLocation.SpellZone, 0);
+            spell.Controller = 1;
+            spell.Position = (int)CardPosition.FaceUpAttack;
+            var victim = enemy.MonsterZone[2] = Faceup(89631139, 2, 1);
+            var link = new ChainInfo(spell, 1, 0);
+            fixtureDuel.CurrentChain.Add(spell);
+            fixtureDuel.CurrentChainInfo.Add(link);
+            fixtureDuel.LastChainPlayer = 1;
+            fixtureDuel.LastChainLocation = CardLocation.SpellZone;
+            if (id != 18144506 && id != 19613556)
+            {
+                link.Targets.Add(other);
+                Check(!OfferTrigger(bot, fallen, 0, 1), "SS-RL-067 do not waste Fallen on another slot " + id);
+                link.Targets.Clear();
+                link.Targets.Add(fallen);
+            }
+            Check(OfferTrigger(bot, fallen, 0, 1) && Get<ClientCard>(bot, "plannedFallenTarget") == victim &&
+                Get<int>(bot, "plannedFallenExtra") == C.Albion && Get<int>(bot, "pendingResponseLink") == 0,
+                "SS-RL-067 use threatened Fallen without claiming a negate " + id);
+            fixtureDuel.CurrentChainInfo.Add(new ChainInfo(fallen, 0, 0));
+            var extra = own.ExtraDeck.Where(c => c.IsCode(C.Albion, C.Ecclesia)).ToList();
+            Check(bot.OnSelectCard(extra, 1, 1, HintMsg.ToGrave, false).Single().Id == C.Albion &&
+                bot.OnSelectCard(new[] { spell, victim }, 1, 1, HintMsg.Destroy, false).Single() == victim,
+                "SS-RL-067 dispatch actual cost and target " + id);
+            fixtureDuel.CurrentChainInfo.RemoveAt(1);
+            fixtureDuel.NegatedChainIndexList.Add(1);
+            Check(!OfferTrigger(bot, fallen, 0, 1), "SS-RL-067 ignore negated removal " + id);
+        }
     }
 
     static void BoardPressureRegression()
@@ -1362,8 +1556,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();SetKnowledgeRegression();DropletWindowRegression();AmatsuRoomRegression();FallenWipeRegression();SplitChainRegression();BoardPressureRegression();QuietContinuationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064/065/066 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();SetKnowledgeRegression();DropletWindowRegression();AmatsuRoomRegression();FallenWipeRegression();SplitChainRegression();TriggerPromptRegression();BackrowChainRegression();BoardPressureRegression();QuietContinuationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064/065/066/067 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
