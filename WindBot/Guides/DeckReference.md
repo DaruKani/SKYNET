@@ -49,6 +49,15 @@ Restoring World enables Box and Terror even after the last World search.
 The bot checks the next offer after each resolution. Opposing effects
 can still interrupt the recovery.
 
+When the last World is already face up, control checks what Rabbit could
+do next before World or Bookmark spends a search. If there is a monster
+to tribute, Toon can take Cat first. Rabbit still has value if Box can
+recycle World, the extra summon enables Cat or Cannon can finish. Cat
+can bring out Blue when Rabbit has no follow-up and Box is unavailable.
+With two other materials including Blue, an already used Cat can become
+Ultimate before battle if Terror is in hand or recoverable from the
+graveyard. The script must still offer the summon and recovery.
+
 On battle turns the bot checks whether Ultimate and the remaining
 attackers can finish, including an available Cannon line. Outside the burn
 route, Toon checks whether an offered deck search can supply the missing
@@ -133,6 +142,14 @@ Table in Standby in one game and opposing Cat in the other. Our Cat
 removes Rabbit in both. In the second game it verifies the held negates
 and a later Terror response.
 
+The last-World game uses a single World, a Blue and Terror in hand
+against one opposing Rabbit. The runner checks that World searches Cat,
+Cat tributes Rabbit and summons a second Blue, Ultimate attacks directly
+for 4500 and Terror is set. In the observed 14:46 Bookmark position,
+the first Blue and Terror were in the graveyard. The executor checks
+cover the choice of Cat, the tribute of Georgius, the three materials
+and the recovery of Terror. They assume no further interruption.
+
 The Cannon pair uses a reduced deck against the passive opponent. The
 first player starts with Cannon, two Blues, Toon Dark Magician and World.
 The runner checks that World retrieves a Blue on turn three, Cannon goes
@@ -147,9 +164,11 @@ input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 146/146 observed-state checks. All sixteen native games completed
-without forced cleanup, with eleven wins and five losses for the tested
-seat. In the Cannon opening going first, the previous build dealt 5600
+passed 149/149 observed-state checks. All seventeen native games completed
+without forced cleanup, with twelve wins and five losses for the tested
+seat. In the last-World game, build 378bd8da searched Rabbit, traded it
+in battle and lost. The new build searched Cat and won on turn four.
+In the Cannon opening going first, the pre-Cannon build dealt 5600
 on turn three and won on turn five. The updated bot won on turn three
 with two Ultimate attacks. In the reduced fresh-Blue game the prior bot dealt
 1100 with Rabbit on turn two. The updated bot dealt 4500 with Ultimate

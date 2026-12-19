@@ -108,6 +108,26 @@ def check_fresh_blue(directory):
     print("Verified fresh Blue into Ultimate for 4500 while keeping Cat", flush=True)
 
 
+def check_last_world(directory):
+    plays = []
+    for path in (directory / "duel-01").glob("client-*.log"):
+        turns = path.read_text(encoding="utf-8", errors="replace").split("(Go to Draw)")
+        if len(turns) >= 3 and "0 's Perfect Toon World activate effect" in turns[2]:
+            plays.append(turns[2])
+    if len(plays) != 1:
+        raise RuntimeError("Expected a turn-two World search against Rabbit")
+    require_order(plays[0], ("0 's Animimicat from Deck move to Hand",
+                             "0 's Animimicat from Hand move to MonsterZone",
+                             "1 's Funny Dark Rabbit from MonsterZone move to Grave",
+                             "0 's Blue-Eyes Toon Dragon from Deck move to MonsterZone",
+                             "0 's Animimicat from MonsterZone move to Deck",
+                             "0 's Blue-Eyes Toon Ultimate Dragon from Extra move to MonsterZone",
+                             "0 's Toon Terror from Hand move to SpellZone",
+                             "Blue-Eyes Toon Ultimate Dragon direct attack",
+                             "1 got damage , LifePoint left = 3500"), "last World turn two")
+    print("Verified Cat removal, Blue into Ultimate and set Terror with no World left in deck", flush=True)
+
+
 def check_cannon_fusion(directory):
     # The first player has one Ultimate and a spent Rabbit on turn three.
     # The second Blue must come from World before Cannon can join the fusion.
@@ -196,12 +216,15 @@ def main():
     reduced_deck(out / "fresh-blue.ydk", [45536531, 72921536, 89997728, 42141493, 14558127,
                                           23434538, 7293697, 53094821, 53183600, 53183600])
     reduced_deck(out / "single-rabbit.ydk", [45536531])
+    reduced_deck(out / "last-world.ydk", [7293697, 53183600, 53094821, 89631139, 89631139,
+                                         89631139, 72921536, 45536531, 53183600])
     reduced_deck(out / "cannon.ydk", [79875176, 53183600, 53183600, 21296502, 7293697,
                                       89631139, 45536531, 45536531])
     for name, opponent, games in [("fresh-blue", "single-rabbit", 1),
                                   ("interrupted", "ash", 2), ("lost-world", "ogre", 2),
                                   ("rabbit", "passive", 2), ("replay", "passive", 2),
                                   ("pressure", "passive", 1), ("control", "link", 2),
+                                  ("last-world", "single-rabbit", 1),
                                   ("cannon", "passive", 2), ("original", "replay", 2)]:
         deck = DECK if name == "original" else out / (name + ".ydk")
         print(name, "vs", opponent, flush=True)
@@ -216,6 +239,8 @@ def main():
             check_ash_recovery(out / name)
         elif name == "lost-world":
             check_lost_world(out / name)
+        elif name == "last-world":
+            check_last_world(out / name)
         elif name == "cannon":
             check_cannon_fusion(out / name)
         elif name == "control":

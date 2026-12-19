@@ -1153,6 +1153,20 @@ namespace WindBot.Game.AI.Decks
                 !HasSpell(CardId.Mind) || !(HasMonster(CardId.Box) || HasHand(CardId.Box));
         }
 
+        // A spent field can support Cat even when Rabbit has no World
+        // left to place. Keep Rabbit for a real follow-up or a Box recycle.
+        private bool RabbitExtendsControl()
+        {
+            if (RabbitPlacementUseful()) return true;
+            if (_worldSearches < 3 && GraveCount(CardId.World) > 0 &&
+                (Live(CardId.Box) || HasHand(CardId.Box))) return true;
+            if (_normalUsed) return false;
+            if (HasHand(CardId.Cannon) && Enemy.LifePoints <= 500 * (Bot.GetMonsterCount() + 2))
+                return true;
+            return !_catUsed && (HasHand(CardId.Cat) || !_bookmarkUsed && HasHand(CardId.Bookmark) &&
+                DeckCount(CardId.Cat) > 0 && DefaultCheckWhetherBotCanSearch());
+        }
+
         private bool RabbitEffect()
         {
             if (!OwnMain() || !Usable() || AI.SelectingEffectYn || Card.Location != CardLocation.MonsterZone)
@@ -1821,7 +1835,20 @@ namespace WindBot.Game.AI.Decks
 
             // A spent Rabbit is worth converting if we keep our interruption
             // and either recover a card or gain damage this turn.
-            if (safe.Count != 2 || !safe[0].IsCode(CardId.Blue) || !CanSpendRabbit()) return false;
+            if (safe.Count != 2 || !safe[0].IsCode(CardId.Blue)) return false;
+            if (!CanSpendRabbit())
+            {
+                // After Cat has traded, Ultimate can replace next turn's
+                // interruption with Terror while threatening 4500 now.
+                if (!_catUsed || !WorldUp() || !BattleAvailable() || Live(CardId.Warlock)) return false;
+                bool recoverTerror = GraveCount(CardId.Terror) > 0 && !MindBlocksActivation(CardId.Ultimate);
+                if (!HasHand(CardId.Terror) && !recoverTerror) return false;
+                ClientCard cat = Bot.GetMonsters().FirstOrDefault(c => c.IsCode(CardId.Cat) && FusionCandidate(c));
+                if (cat == null || AttackTotal(safe.Where(c => c.Location == CardLocation.MonsterZone),
+                    false) >= 4500) return false;
+                safe.Add(cat);
+                return AcceptFusion(safe, "spent Cat with Terror backup");
+            }
             var rabbit = Bot.GetMonsters().First(c => c.IsCode(CardId.Rabbit) && c.IsFaceup());
             safe.Add(rabbit);
             bool recover = Bot.Graveyard.Any(c => !safe.Contains(c) && CanRecoverToon(c));
@@ -2154,6 +2181,12 @@ namespace WindBot.Game.AI.Decks
             if (!warlock && !WorldUp() && !HasHand(CardId.World) && id == CardId.World &&
                 (source == CardId.Table || source == CardId.Bookmark && (HasMonster(CardId.Rabbit) || _normalUsed)))
                 return 50000;
+            if (!ftk && (source == CardId.World || source == CardId.Bookmark) &&
+                id == CardId.Cat && WorldUp() && Enemy.GetMonsterCount() > 0 &&
+                !_normalUsed && !_catUsed && !HasHand(id) && !HasMonster(id) &&
+                !MindBlocksActivation(id) && !RabbitExtendsControl() &&
+                (Available(CardId.Blue) || Available(CardId.Box) || Available(CardId.Rabbit)))
+                return 60000;
             if (!warlock && source == CardId.World && !HasHand(CardId.Rabbit) &&
                 !HasMonster(CardId.Rabbit) && !_normalUsed && id == CardId.Rabbit) return 50000;
             if (!warlock && (source == CardId.World || source == CardId.Bookmark) &&
@@ -2539,11 +2572,15 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Cat && hint == HintMsg.SpSummon && _catLethal)
                 return Pick(cards, min, max, c => c.IsCode(CardId.Cannon) ? 10000 : 0);
             if (source == CardId.Cat && hint == HintMsg.SpSummon)
+            {
+                bool burn = Ftk();
+                bool extend = !OwnMain() || burn || RabbitExtendsControl();
                 return Pick(cards, min, max, c => _catTarget != 0 && c.IsCode(_catTarget) ? 30000 :
-                    Ftk() && !HasMonster(CardId.Magician) && c.IsCode(CardId.Magician) ? 1000 :
-                    !HasMonster(CardId.Rabbit) && c.IsCode(CardId.Rabbit) ? 900 :
+                    burn && !HasMonster(CardId.Magician) && c.IsCode(CardId.Magician) ? 1000 :
+                    extend && !HasMonster(CardId.Rabbit) && c.IsCode(CardId.Rabbit) ? 900 :
                     c.IsCode(CardId.Box) && !HasMonster(CardId.Box) ? 800 :
-                    c.IsCode(CardId.Blue) ? 700 : 0);
+                    c.IsCode(CardId.Blue) ? 700 : c.IsCode(CardId.Rabbit) ? 600 : 0);
+            }
             if (source == CardId.Magician && hint == HintMsg.SpSummon)
                 return Pick(cards, min, max, c => Ftk() && !HasMonster(CardId.Cannon) &&
                     c.IsCode(CardId.Cannon) ? 1000 : c.IsCode(CardId.Blue) ? 800 : 0);

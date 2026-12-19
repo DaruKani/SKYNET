@@ -558,6 +558,93 @@ internal static class ToonFtkChecks
 
     private static void ControlChecks()
     {
+        Check("143718: Bookmark into Cat, tribute Georgius, make Ultimate and recover Terror", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].LifePoints = 5900;
+            f.Set("_destructionSearchNegated", true);
+            f.Set("_worldSearches", 1);
+            f.Card(C.Destruction, CardLocation.MonsterZone, 1);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            foreach (int id in new[] { C.World, C.World, C.Box, C.Cat, C.Rabbit, C.Table, C.Table })
+                f.Card(id, CardLocation.Grave);
+            f.Card(C.Magician, CardLocation.Removed);
+            f.Card(C.Fuwalos, CardLocation.Hand);
+            f.Card(C.Bifrost, CardLocation.Hand);
+            var old = f.Card(C.Blue, CardLocation.Grave);
+            var terror = f.Card(C.Terror, CardLocation.Grave);
+            var boss = OpposingCard(f, C.Georgius, CardLocation.MonsterZone, 5);
+            typeof(ClientCard).GetProperty("Attack").SetValue(boss, 3400, null);
+            OpposingCard(f, C.InstantKillDance, CardLocation.MonsterZone);
+            OpposingCard(f, C.DragonNecromancer, CardLocation.MonsterZone, 1);
+            OpposingCard(f, 23965033, CardLocation.MonsterZone, 2);
+            if (f.Search(C.Table, C.Cannon, C.Blue, C.Bookmark, C.Table) != C.Bookmark) return false;
+            var book = f.Card(C.Bookmark, CardLocation.SpellZone);
+            if (!f.Handler("StarterSearch", book, 0)) return false;
+            f.Chain(book, 0);
+            var offers = new[] { C.Rabbit, C.Eyes, C.Blue, C.Cannon, C.Cat }
+                .Select(id => f.Card(id, CardLocation.Deck, 0, false)).ToList();
+            if (f.Bot.OnSelectCard(offers, 1, 1, HintMsg.AddToHand, false).Single().Id != C.Cat) return false;
+            f.ClearChain();
+            f.Duel.Fields[0].SpellZone[0] = null;
+            if (!f.Handler("SummonCat", f.Card(C.Cat, CardLocation.Hand, 0, false), -1,
+                ExecutorType.Summon)) return false;
+            f.Set("_normalUsed", true);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone);
+            if (!f.Handler("CatEffect", cat, C.Cat * 16 + 1)) return false;
+            f.Chain(cat, C.Cat * 16 + 1);
+            var targets = f.Duel.Fields[1].GetMonsters().Concat(new[] { cat }).ToList();
+            if (f.Bot.OnSelectCard(targets, 1, 1, HintMsg.Release, false).Single() != boss) return false;
+            f.Duel.Fields[1].MonsterZone[5] = null;
+            offers.RemoveAll(c => c.IsCode(C.Eyes));
+            if (f.Bot.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single().Id != C.Blue) return false;
+            f.ClearChain();
+            var blue = f.Card(C.Blue, CardLocation.MonsterZone, 2);
+            f.Bot.OnMove(blue, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+            var u = f.Card(C.Ultimate, CardLocation.Extra);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(u);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SpSummon)
+                return false;
+            var picks = f.Bot.OnSelectFusionMaterial(new[] { cat, old, blue }, 3, 3);
+            if (picks == null || picks.Count != 3) return false;
+            f.Duel.Fields[0].MonsterZone[0] = f.Duel.Fields[0].MonsterZone[2] = null;
+            f.Duel.Fields[0].Graveyard.Remove(old);
+            f.Bot.OnSpSummoned();
+            var ultimate = f.Card(C.Ultimate, CardLocation.MonsterZone);
+            if (!f.Handler("RecoverUltimate", ultimate, C.Ultimate * 16 + 1)) return false;
+            f.Chain(ultimate, C.Ultimate * 16 + 1);
+            return f.Bot.OnSelectCard(f.Duel.Fields[0].Graveyard, 1, 1, HintMsg.AddToHand, false)
+                .Single() == terror;
+        });
+        Check("A spent field still favors Rabbit with a Cat follow-up or Box recycle", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3;
+            f.Card(C.Magician, CardLocation.Removed);
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.World, CardLocation.Grave);
+            OpposingCard(f, C.Georgius, CardLocation.MonsterZone);
+            if (f.Search(C.Bookmark, C.Cat, C.Rabbit) != C.Rabbit) return false;
+            f.Card(C.World, CardLocation.Grave);
+            if (f.Search(C.Bookmark, C.Cat, C.Rabbit) != C.Cat) return false;
+            f.Card(C.Box, CardLocation.MonsterZone);
+            if (f.Search(C.Bookmark, C.Cat, C.Rabbit) != C.Rabbit) return false;
+            f.Set("_worldSearches", 3);
+            f.Card(C.Cat, CardLocation.Hand);
+            return f.Search(C.World, C.Cat, C.Rabbit) == C.Rabbit;
+        });
+        Check("Control keeps an unused Cat or a spent Cat without Terror backup", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Cat, CardLocation.MonsterZone);
+            f.Card(C.Blue, CardLocation.Grave);
+            f.Card(C.Blue, CardLocation.Hand);
+            f.Set("_catUsed", true);
+            if ((bool)f.Call("ControlFusion")) return false;
+            f.Card(C.Terror, CardLocation.Grave);
+            f.Set("_catUsed", false);
+            return !(bool)f.Call("ControlFusion");
+        });
         Check("123127: before battle use Table for the missing Blue and keep Cat through Ultimate", () =>
         {
             ClientCard blue;
