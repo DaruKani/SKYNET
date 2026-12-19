@@ -2370,7 +2370,7 @@ namespace WindBot.Game.AI.Decks
                     BestFutureApkalloneScore() >= 750 &&
                     (!schismPriority || HasUrgentPersistentSpellTrapEngine());
                 bool schismAvailable = SchismReady() && !_elFusionWithoutSchism;
-                bool mainEnd = CurrentTiming != -1 && (CurrentTiming & 0x200) != 0;
+                bool mainEnd = AtMainPhaseEnd();
                 bool fallbackWindaWindow = !schismAvailable && Enemy.GetMonsterCount() > 0 &&
                     (_opponentSpecialSummonsThisTurn > 0 || mainEnd);
                 FusionPlan response = PlanFusion(CardId.ElShaddollFusion);
@@ -2397,6 +2397,12 @@ namespace WindBot.Game.AI.Decks
             if (next.Score < (plannedExtension ? -100 : 35)) return false;
             return Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2 ||
                 Duel.Phase == DuelPhase.BattleStart;
+        }
+
+        private bool AtMainPhaseEnd()
+        {
+            const int timingMainEnd = 0x4;
+            return CurrentTiming != -1 && (CurrentTiming & timingMainEnd) != 0;
         }
 
         private bool FaimenaActivate()
@@ -2426,7 +2432,12 @@ namespace WindBot.Game.AI.Decks
                 TraceDecision("PLAN","Faimena starter: "+plan.Target);
                 return true;
             }
-            if (Duel.Player == 1 && !response && !refreshWinda)
+            // A Main Phase Quick Effect cannot wait for an attack declaration.
+            // Only commit the screened Fusion after the opponent requests battle.
+            bool needDefender = Duel.Player == 1 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                AtMainPhaseEnd() && Duel.CurrentChain.Count == 0 && Bot.GetMonsterCount() == 0 &&
+                Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && c.Attack > 0);
+            if (Duel.Player == 1 && !response && !refreshWinda && !needDefender)
             {
                 TraceDecision("HOLD", "Faimena: no urgent response; keep flexible Fusion for later");
                 return false;
@@ -3802,6 +3813,12 @@ namespace WindBot.Game.AI.Decks
             if(projected!=null)return projected;
             RoutePlan route = CurrentPlan();
             FusionPlan best = null;
+            // Equal scores keep the first legal group. Schism's Extra Deck menu
+            // can reverse the activation order. Prefer the lock on a tie, while
+            // still rescoring all offered targets and materials at resolution.
+            if (owner == CardId.ShaddollSchism && Duel.Player == 1 && !FunctionalWinda() &&
+                !HasUrgentPersistentSpellTrapEngine())
+                targets = targets.OrderByDescending(id => id == CardId.ElShaddollWinda);
             foreach (int id in targets.Distinct())
             {
                 if (!FusionAllowedByEffect(owner,id) || !Bot.HasInExtra(id)) continue;

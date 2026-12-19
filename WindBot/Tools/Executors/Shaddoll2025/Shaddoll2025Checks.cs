@@ -3420,6 +3420,92 @@ internal static class Shaddoll2025Checks
                 "Cartesia consumed live hand interaction instead of the Shaddoll material");
         });
 
+        Run("Faimena defends an empty board at the last Main Phase 1 window", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 3;
+            var quick = f.Add(Faimena, CardLocation.Hand);
+            var dragon = f.Add(Dragon, CardLocation.Hand);
+            var cartesia = f.Add(Cartesia, CardLocation.Hand);
+            f.Add(Schism, CardLocation.Hand);
+            Func<int, int> choose = timing => f.AI.OnSelectChain(new[] { quick },
+                new[] { Desc(Faimena, 0) }, new[] { false }, timing);
+            Require(choose(4) == -1, "Spent Faimena without an attacker");
+            f.Add(26077387, CardLocation.MonsterZone, 1);
+            Require(choose(64) == -1, "Spent the last Fusion on a routine summon prompt");
+            f.Duel.Phase = DuelPhase.Main2;
+            Require(choose(4) == -1, "Treated Main Phase 2 as a pending battle");
+            f.Duel.Phase = DuelPhase.Main1;
+            Require(choose(4) == 0, "Passed into battle with an empty board and a legal defender");
+            f.Move(quick, CardLocation.Grave);
+            f.Chain(quick, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Granguignol)), Granguignol, "Missing defender");
+            var materials = f.Select(HintMsg.FusionMaterial, 2, 2, cartesia, dragon);
+            Has(materials, Dragon, "Lost the DARK material");
+            Has(materials, Cartesia, "Lost Cartesia");
+        });
+
+        Run("A covered field does not need a last-window Faimena defender", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 3;
+            var quick = f.Add(Faimena, CardLocation.Hand);
+            f.Add(Cartesia, CardLocation.Hand);
+            f.Add(Dragon, CardLocation.Hand);
+            f.Add(BlueEyes, CardLocation.MonsterZone);
+            f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+            Require(f.AI.OnSelectChain(new[] { quick }, new[] { Desc(Faimena, 0) }, new[] { false }, 4) == -1,
+                "Spent Faimena on a weaker attacker despite an established body");
+        });
+
+        Run("Schism keeps the DARK send and lock regardless of Extra menu order", () =>
+        {
+            foreach (int order in new[] { 0, 1, 2 })
+            {
+                Fixture f = new Fixture();
+                f.Duel.Player = 1;
+                f.Duel.Turn = 3;
+                f.Add(Grysta, CardLocation.MonsterZone, 0, true);
+                f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+                f.Add(Ariel, CardLocation.MonsterZone);
+                f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+                f.Add(Dragon, CardLocation.Hand);
+                f.Add(Cartesia, CardLocation.Hand);
+                f.Add(Faimena, CardLocation.Hand);
+                foreach (int id in new[] { Droll, Void, Mesh, Lev, Wendi, Hedgehog, Fusion })
+                    f.Add(id, CardLocation.Grave);
+                var link = f.Add(75147529, CardLocation.MonsterZone, 1);
+                var trap = f.Add(Schism, CardLocation.SpellZone, 0, true);
+                f.Duel.LastSummonPlayer = 1;
+                f.Executor.OnSpSummoned();
+                Require(f.AI.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }) == 0,
+                    "Refused Schism against the first DARK summon");
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                f.Chain(trap, false);
+                Require(f.AI.OnSelectEffectYn(trap, 0), "Declined the Schism confirmation");
+                f.Chain(trap, true);
+                var menu = new List<ClientCard> { f.Extra(Mesh), f.Extra(Shekhinaga),
+                    f.Extra(19261966), f.Extra(Apkallone) };
+                if (order != 2) menu.Insert(order == 0 ? menu.Count : 0, f.Extra(Winda));
+                Is(f.Select(HintMsg.SpSummon, menu.ToArray()), order == 2 ? Apkallone : Winda,
+                    "Lost the DARK send or ignored the offered lock, order " + order);
+                if (order != 2)
+                {
+                    var available = f.Bot.GetGraveyardMonsters().Concat(f.Bot.GetMonsters()).ToArray();
+                    var first = f.Select(HintMsg.FusionMaterial, available);
+                    var second = f.Select(HintMsg.FusionMaterial, available.Where(c => c != first &&
+                        (first.HasAttribute(CardAttribute.Dark) || c.HasAttribute(CardAttribute.Dark))).ToArray());
+                    Require(first.Location == CardLocation.Grave && second.Location == CardLocation.Grave,
+                        "Spent a monster on the field despite a legal graveyard pair");
+                    Require(first.IsCode(Hedgehog) || second.IsCode(Hedgehog),
+                        "Missing the DARK material for Winda");
+                }
+                Require(ReferenceEquals(f.Select(HintMsg.ToGrave, link), link), "Lost the DARK removal");
+            }
+        });
+
         Run("Faimena preserves its discard for a real opponent-turn summon lock", () =>
         {
             Fixture f = new Fixture();

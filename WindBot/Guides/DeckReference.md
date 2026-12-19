@@ -951,6 +951,15 @@ python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Rel
 
 The first check verifies SQLite, the card IDs and the compiled registration. The second exercises the executor through synthetic choices and callbacks. Read its `report.json` for individual decisions, failures and the state reached by the Lev fixture. A shuffled match can end before the bot sees the opening that a fixed-hand fixture tests.
 
+The room regressions reconstruct two opponent Main Phase decisions. Schism
+breaks equal scores in favor of Winda when no active lock or urgent persistent
+Spell/Trap needs a different response. It rechecks the offered targets and
+materials, including an Apkallone fallback when Winda is absent. Faimena can
+commit a legal Fusion for defense at the Main Phase 1 end prompt when our
+monster field is empty and a visible attacker has positive ATK. The test uses
+Cartesia and Shaddoll Dragon for Granguignol. The prompt does not guarantee
+that the opponent will enter battle or that the defender will survive.
+
 The focused checks also cover decisions observed in the LV2 and LV3 Arena logs.
 When Knight leaves before its send resolves, try a hand-only Winda while
 keeping the set Grysta. With Deployment instead, Cartesia can fuse into
