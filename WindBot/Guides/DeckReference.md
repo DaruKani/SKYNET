@@ -389,12 +389,20 @@ hold-response branch it equipped Hu-Li and took DPE with Reflection Rondo.
 These are fixed-position results. The original HERO opening and its choices
 remain outside the fixture.
 
+The Harpie replay uses the maintained Diviner list. To reproduce it, use
+`--harpie --deck WindBot/Decks/AI_Mikanko.ydk` with the same runner and a fresh
+output directory. Cyber Slash can bounce an unprotected Water host in response
+to a Spell/Trap effect. The revised executor checks that risk in its route and
+target decisions, and can send N'tss with Nadir before committing the Equip
+engine. The native fixture verifies Nadir before Water, removal of Cyber Slash
+and the legal Ceremony summon of Ohime from the reconstructed position.
+
 Development Arena evidence (2026-11-30): six randomized runs, 780 matches across
 revisions. The final run recorded 110/150 match wins and 245/370 duel wins
 against 30 decks, with no invalid attack-target, invalid card-selection, tick,
 run, or Battle Phase loop warnings in the Mikanko logs. Sixteen target replans
 and two intentional attack cancellations were logged. The current continuation
-revision passed 99 focused checks and the registration/database check. The
+revision passed 102 focused checks. The
 historical Arena runs predate this change.
 
 ## Recorded validation and Arena results

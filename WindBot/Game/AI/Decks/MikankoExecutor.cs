@@ -26,6 +26,7 @@ namespace WindBot.Game.AI.Decks
         {
             public const int Nibiru = 27204311;
             public const int PhoenixEnforcer = 60461804;
+            public const int CyberSlash = 63261835;
             public const int Jizukiru = 63941210;
             public const int ThunderKing = 48770333;
             public const int LavaGolem = 102380;
@@ -197,7 +198,7 @@ namespace WindBot.Game.AI.Decks
             public int NobleMill, NobleSet;
             public bool Normal, Summons, Xyz, Ohime, Noble, Ceremony, Mill, Fire, Water, Mayowashidori;
             public bool RedirectsToBanished, RemovalSpent, Interaction, Battle, ExtraOnly, HandSpells;
-            public bool DpeCanLeaveField;
+            public bool DpeCanLeaveField, CyberSlashReady;
             public string Steps = "";
 
             public Continuation Copy(string step)
@@ -367,6 +368,7 @@ namespace WindBot.Game.AI.Decks
                 RedirectsToBanished = DefaultCheckWhetherBotWillBeBanished(),
                 RemovalSpent = !HasLiveEquipRemoval(),
                 DpeCanLeaveField = Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.PhoenixEnforcer && !c.IsDisabled()),
+                CyberSlashReady = HasLiveCyberSlash(),
                 Interaction = HasBankedInteraction(),
                 Battle = OwnBattleWindow(),
                 ExtraOnly = _mikankoExtraOnly,
@@ -381,6 +383,31 @@ namespace WindBot.Game.AI.Decks
             // A named HOPT may already be spent even if DPE changed zones.
             return !_enemyFieldEffectsThisTurn.Contains(CardId.PhoenixEnforcer) &&
                 Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.PhoenixEnforcer && !c.IsDisabled());
+        }
+
+        private bool IsLiveCyberSlash(ClientCard card)
+        {
+            return card != null && card.Controller == 1 && card.IsCode(CardId.CyberSlash) &&
+                card.IsFaceup() && !card.IsDisabled() && !_enemyFieldEffectsThisTurn.Contains(CardId.CyberSlash);
+        }
+
+        private bool HasLiveCyberSlash()
+        {
+            return Enemy.GetFaceupMonsters().Any(IsLiveCyberSlash);
+        }
+
+        private bool NadirCanClearCyberSlash()
+        {
+            return HasLiveCyberSlash() && Bot.ExtraDeck.Any(c => c.Id == CardId.Ntss) &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Extra);
+        }
+
+        private bool CyberSlashCanBounceWaterHost(ClientCard card)
+        {
+            if (card == null) return true;
+            if (card.Controller == 1) return card.HasSetcode(0x64) || IsLiveCyberSlash(card);
+            return !card.HasSetcode(MikankoSetcode) || !Bot.GetMonsters().Any(c =>
+                c.Id == CardId.HuLi && IsLiveReflector(c));
         }
 
         private bool IsMikankoSearchCard(int id, CardType type = 0)
@@ -437,6 +464,12 @@ namespace WindBot.Game.AI.Decks
             foreach (var target in targets)
                 foreach (int recruit in reachable.Where(id => id != target.Id))
                 {
+                    // Water's ignition is a Spell effect even when Ohime
+                    // equipped it from GY. Do not count a lost host as extension.
+                    if (state.CyberSlashReady && (target.Enemy == null
+                        ? !state.Equipped.Contains(CardId.HuLi) || !IsMikankoSearchCard(target.Id)
+                        : target.Enemy.HasSetcode(0x64) || IsLiveCyberSlash(target.Enemy)))
+                        continue;
                     bool interrupted = !state.RemovalSpent;
                     string equip = (fromGrave ? "Ohime equips Water from GY to " : "Water targets ") + CardName(target.Id);
                     Continuation next = state.Copy(equip + (interrupted ?
@@ -1522,6 +1555,14 @@ namespace WindBot.Game.AI.Decks
             switch (card.Id)
             {
                 case CardId.Nadir:
+                    if (NadirCanClearCyberSlash() && !Used(CardId.Nadir, 0) && !HasSwordSingleHitOffer() &&
+                        (Bot.GetMonsters().Any(c => !c.HasSetcode(MikankoSetcode)) ||
+                         Bot.HasInHandOrInSpellZone(CardId.WaterArabesque) ||
+                         Bot.HasInHand(CardId.Ohime) && Bot.HasInHandOrInSpellZone(CardId.GreatCeremony)))
+                    {
+                        reason = "Nadir sends N'tss to clear Cyber Slash before exposing the Equip route";
+                        return 12500;
+                    }
                     if (CanNadirRemoveNightmarePain())
                     {
                         reason = "Nadir sends Ntss to clear mandatory attack restriction before committing Battle";
@@ -1767,6 +1808,17 @@ namespace WindBot.Game.AI.Decks
                     {
                         reason = "retain Water: control board already established";
                         return 0;
+                    }
+                    if (HasLiveCyberSlash())
+                    {
+                        bool equippedWater = card.Location == CardLocation.SpellZone && card.IsFaceup();
+                        if (equippedWater ? CyberSlashCanBounceWaterHost(card.EquipTarget) :
+                            !Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters()).Any(c =>
+                                !c.IsShouldNotBeSpellTrapTarget() && !CyberSlashCanBounceWaterHost(c)))
+                        {
+                            reason = "hold Water: Cyber Slash can bounce every usable Equip host";
+                            return 0;
+                        }
                     }
                     if (card.Location == CardLocation.SpellZone && card.IsFaceup())
                     {
@@ -2634,8 +2686,9 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards, cards.OrderBy(DiscardCost), min, max, cancelable, false);
             if (source == CardId.Ntss || source == CardId.Nini ||
                 (source == CardId.LocustKing && cards.Any(c => c.Controller == 1)))
-                return Pick(cards, cards.Where(c => c.Controller == 1).OrderByDescending(ThreatScore),
-                    min, max, cancelable, false);
+                return Pick(cards, cards.Where(c => c.Controller == 1)
+                    .OrderByDescending(c => source == CardId.Ntss && c.IsCode(CardId.CyberSlash) && !c.IsDisabled())
+                    .ThenByDescending(ThreatScore), min, max, cancelable, false);
             if (source == CardId.BreakSword)
                 return Pick(cards, cards.Any(c => c.Controller == 1) ?
                     cards.Where(c => c.Controller == 1).OrderByDescending(ThreatScore) :
@@ -3207,6 +3260,7 @@ namespace WindBot.Game.AI.Decks
         private bool DivinerOhimeBridge()
         {
             return !_allSummonsLocked && !_extraDeckLocked && !_waterIgnitionAttempted &&
+                !HasLiveCyberSlash() &&
                 !HasReflector() && Bot.GetMonsters().Any(x => x.Id == CardId.Diviner && x.IsFaceup()) &&
                 SanakiRecruitAvailable() && Bot.HasInDeck(CardId.Sanaki) &&
                 (Bot.HasInDeck(CardId.WaterArabesque) || Bot.HasInHandOrInSpellZone(CardId.WaterArabesque)) &&
@@ -3365,6 +3419,13 @@ namespace WindBot.Game.AI.Decks
         {
             IEnumerable<ClientCard> enemies = cards.Where(c => c.Controller == 1 && c.IsFaceup());
             IEnumerable<ClientCard> own = cards.Where(c => c.Controller == 0 && c.IsFaceup());
+            if (equipId == CardId.WaterArabesque && HasLiveCyberSlash())
+            {
+                List<ClientCard> safe = own.Concat(enemies).Where(c => !CyberSlashCanBounceWaterHost(c)).ToList();
+                if (safe.Count > 0)
+                    return safe.OrderByDescending(c => c.Controller == 1).ThenByDescending(ThreatScore)
+                        .Concat(own).Concat(enemies).Distinct();
+            }
             if (equipId == CardId.DoubleEdgedSword)
             {
                 if (Enemy.GetMonsterCount() == 0 && OwnBattleWindow() &&
@@ -3753,6 +3814,8 @@ namespace WindBot.Game.AI.Decks
                     card.Id == CardId.LittleKnight && chain != null &&
                         EffectIndex(card.Id, chain.ActivateDescription) == 1)
                     _enemyFieldEffectsThisTurn.Add(card.Id);
+                if (card.Location == CardLocation.MonsterZone && card.IsCode(CardId.CyberSlash))
+                    _enemyFieldEffectsThisTurn.Add(CardId.CyberSlash);
             }
             _acceptedId = 0;
             _acceptedDescription = -1;

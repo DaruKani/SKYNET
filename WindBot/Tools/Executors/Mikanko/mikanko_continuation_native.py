@@ -29,6 +29,8 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--respond", action="store_true")
+    parser.add_argument("--harpie", action="store_true",
+                        help="Replay the Diviner/Nadir hand into Cyber Slash and Amazoness Augusta")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[4]
     smoke = load_module("mikanko_smoke", repo / "SKYNET/Tools/Skynet/native_smoke.py")
@@ -53,23 +55,27 @@ def main():
         db.execute("insert into texts values (" + ",".join("?" for _ in columns) + ")", values)
     with zipfile.ZipFile(inputs / "script.zip", "a") as archive:
         example = next(name for name in archive.namelist() if name.endswith("c60461804.lua"))
-        archive.write(fixture, example[:-len("c60461804.lua")] + "c%d.lua" % fixture_id)
+        setup = "local HARPIE_SCENARIO = %s\n" % str(args.harpie).lower()
+        archive.writestr(example[:-len("c60461804.lua")] + "c%d.lua" % fixture_id,
+                         setup + fixture.read_text(encoding="utf-8"))
     with zipfile.ZipFile(source_scripts) as original, zipfile.ZipFile(inputs / "script.zip") as staged:
         if any(original.read(name) != staged.read(name) for name in original.namelist()):
             raise RuntimeError("Existing card scripts differ from the selected host")
 
     deck = decks.read_deck(args.deck)
-    opening = [81260679, 84550369, 52105192, 79912449]
+    opening = ([1984618, 44649322, 92919429, 92919429, 80044027, 1984618] if args.harpie
+               else [81260679, 84550369, 52105192, 79912449, 14532163, 27204311])
     remaining = list(deck["main"])
-    for card in opening + [14532163, 27204311]:
+    for card in opening:
         remaining.remove(card)
     target = inputs / "target.ydk"
     other = inputs / "opponent.ydk"
-    decks.write_deck(target, opening + [14532163, 27204311] + remaining, deck["extra"])
-    decks.write_deck(other, [fixture_id] + [89631139] * 4 + [24094653] + [89631139] * 34, [60461804])
+    decks.write_deck(target, opening + remaining, deck["extra"])
+    enemy_extra = [63261835, 23965033] if args.harpie else [60461804]
+    decks.write_deck(other, [fixture_id] + [89631139] * 4 + [24094653] + [89631139] * 34, enemy_extra)
 
     report = {
-        "fixtureSha256": smoke.digest(fixture), "deckSha256": smoke.digest(args.deck),
+        "fixtureSha256": smoke.digest(fixture), "deckSha256": smoke.digest(args.deck), "harpie": args.harpie,
         "scriptsSha256": smoke.digest(source_scripts), "databaseSha256": smoke.digest(source_db),
         "serverSha256": smoke.digest(args.server), "runs": {},
     }
@@ -112,7 +118,18 @@ def main():
             "no invalid response": not bool(re.search(
                 r"Invalid card selection|Duel retry|Tick Error|Run Error|Unhandled Exception", log)),
         }
-        if args.respond:
+        if args.harpie:
+            nadir = main_log.find("Nadir Servant activate effect")
+            water = main_log.find("Mikanko Water Arabesque activate effect")
+            checks = {
+                "reconstructed live board": len(main) == 2 and "Cyber Slash Harpie Lady from Extra move to MonsterZone" in activated[0],
+                "Nadir precedes Water": nadir >= 0 and (water < 0 or nadir < water),
+                "N'tss removes Cyber Slash": "Elder Entity N'tss activate effect" in main_log and
+                    "Cyber Slash Harpie Lady from MonsterZone move to Grave" in main_log,
+                "Ceremony's Ohime established": bool(re.search(r"0 's .*Ohime .*from Hand move to MonsterZone", main_log)),
+                "no invalid response": checks["no invalid response"],
+            }
+        elif args.respond:
             checks["DPE actually responded in Main1"] = bool(re.search(
                 r"1 's .*Destroyer Phoenix Enforcer activate effect from MonsterZone", main_log))
         report["runs"][label] = {

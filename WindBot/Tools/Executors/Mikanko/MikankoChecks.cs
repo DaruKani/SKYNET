@@ -1409,6 +1409,64 @@ internal static class MikankoChecks
 
     private static void Continuations()
     {
+        Run("Live Harpie replay uses Nadir before exposing Diviner or Water", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Add(Diviner, CardLocation.MonsterZone);
+            f.Add(Diviner, CardLocation.Hand);
+            ClientCard ohime = f.Add(Ohime, CardLocation.Hand);
+            f.Add(GreatCeremony, CardLocation.Hand);
+            f.Add(FireDance, CardLocation.Hand);
+            ClientCard nadir = f.Add(Nadir, CardLocation.Hand);
+            ClientCard slash = f.Add(63261835, CardLocation.MonsterZone, 1);
+            ClientCard other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(f.ChooseActivation(ohime, nadir) == nadir, "Did not clear a live response before the engine");
+            f.Resolve(nadir);
+            ClientCard ntss = Card(Ntss, CardLocation.Extra);
+            Require(f.Select(HintMsg.ToGrave, 1, 1, Card(Garura, CardLocation.Extra), ntss)[0] == ntss,
+                "Nadir failed to send N'tss");
+            f.Resolve(f.Add(Ntss, CardLocation.Grave));
+            Require(f.Select(HintMsg.Destroy, 1, 1, other, slash)[0] == slash,
+                "N'tss missed the reply that breaks our line");
+        });
+        Run("Live Harpie replay preserves Ceremony's Ohime and picks a safe Water host", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 2;
+            ClientCard diviner = f.Add(Diviner, CardLocation.MonsterZone);
+            ClientCard spare = f.Add(Diviner, CardLocation.Hand);
+            ClientCard ohime = f.Add(Ohime, CardLocation.Hand);
+            f.Add(GreatCeremony, CardLocation.Hand);
+            f.Add(FireDance, CardLocation.Hand);
+            ClientCard slash = f.Add(63261835, CardLocation.MonsterZone, 1);
+            f.Resolve(ohime);
+            IsCard(f.Select(HintMsg.Discard, 1, 1, spare, ohime), Diviner);
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Duel.SolvingChainIndex = 0;
+            ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
+            Require(f.ChooseActivation(water) == null, "Water offered up its only vulnerable host");
+            ClientCard safe = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(f.ChooseActivation(water) == water, "Water refused a safe enemy host");
+            f.Resolve(water);
+            Require(f.Select(HintMsg.Equip, 1, 1, diviner, slash, safe)[0] == safe, "Water exposed Diviner");
+        });
+        Run("Observed Cyber Slash use releases the Water hold", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 2;
+            ClientCard slash = f.Add(63261835, CardLocation.MonsterZone, 1);
+            ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
+            Require(f.ChooseActivation(water) == null, "Treated live Slash as a safe target");
+            f.Resolve(slash, -1);
+            f.Executor.OnChaining(1, slash);
+            f.Executor.OnChainEnd();
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Duel.SolvingChainIndex = 0;
+            Require(f.ChooseActivation(water) == water, "Failed to replan after Cyber Slash spent its effect");
+        });
         Run("A post-Storm offers select a development engine", () =>
         {
             Fixture f = PostStorm();
