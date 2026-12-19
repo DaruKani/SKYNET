@@ -681,6 +681,19 @@ every effect. A new pending link can still take priority. The focused checks
 swap the activating copy on two identical blank-text monsters and verify
 the selected object, including when the server supplies no effect index.
 
+On the prepared Lev board, Schism can answer a public hand effect that
+Special Summons its user before that effect resolves. This includes Main
+Phase effects without the Quick Effect label. If the first summon has left
+the field, another pending summon can reopen the window, including a
+Spell that summons up to a specified number of Tokens. The focused checks
+exercise the chain offer, confirmation, Fusion and material choices on
+both the two-Squamata board and the Grysta variant. The host still
+determines legal offers and whether the summon resolves.
+
+When Squamata is already set and there is a Flip effect to copy, Ariel
+prefers Grysta to a second Squamata. Wendikuruhu selects one copy per
+main-deck Shaddoll name unless the prompt requires additional cards.
+
 Dragon remembers an opponent's confirmed set Spell/Trap across chains.
 It forgets the reveal when that copy leaves, changes controller or is
 shuffled. Debug `DRAGON-OPTIONS` lines show the zone index, score and

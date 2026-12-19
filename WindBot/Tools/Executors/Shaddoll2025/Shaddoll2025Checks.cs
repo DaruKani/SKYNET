@@ -1539,6 +1539,83 @@ internal static class Shaddoll2025Checks
                 "Schism declined its legal DARK send after summoning Winda");
         });
 
+        Run("Prepared Schism chains Winda to a first hand summon or token spell", () =>
+        {
+            foreach (string scenario in new[] { "original", "with Grysta", "token spell" })
+            {
+                bool hand = scenario != "token spell";
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                f.Duel.Turn = 2;
+                f.AI.OnNewTurn();
+                var el = f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+                f.Add(Lev, CardLocation.SpellZone);
+                var trap = f.Add(Schism, CardLocation.SpellZone, 0, true);
+                var flip = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+                f.Add(Ariel, CardLocation.MonsterZone);
+                f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+                f.Add(scenario == "original" ? Squamata : Grysta, CardLocation.MonsterZone, 0, true);
+                f.Add(Dragon, CardLocation.Hand);
+                f.Add(Cartesia, CardLocation.Hand);
+                var dark = f.Add(Hedgehog, CardLocation.Grave);
+                var wind = f.Add(Wendi, CardLocation.Grave);
+                var light = f.Add(Construct, CardLocation.Grave);
+                f.Add(Mesh, CardLocation.Grave);
+                var starter = hand ? f.Add(4881365, CardLocation.Hand, 1) :
+                    f.Add(TradeIn, CardLocation.SpellZone, 1);
+                if (!hand)
+                {
+                    WithText(starter, "Special Summon up to 4 Tokens in Defense Position.");
+                    f.Duel.LastSummonPlayer = 1;
+                    f.Executor.OnSpSummoned();
+                }
+                f.Chain(starter, false);
+                int index = f.AI.OnSelectChain(new[] { el, trap, flip },
+                    new[] { 0, 0, Desc(Wendikuruhu, 0) }, new[] { false, false, false });
+                Require(index == 1, "Passed Schism on " + (hand ? "hand summon" : "token spell"));
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                f.Duel.CurrentChain.Add(trap);
+                f.Duel.CurrentChainInfo.Add(new ChainInfo(trap, 0, 0));
+                f.Duel.LastChainPlayer = 0;
+                Require(f.AI.OnSelectEffectYn(trap, 0), "Declined Fusion on confirmation");
+                f.Duel.SolvingChainIndex = 2;
+                Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda), f.Extra(Construct)),
+                    Winda, "Missed Winda before resolution");
+                var group = f.Select(HintMsg.FusionMaterial, 2, 2, dark, wind, light);
+                Require(group.Contains(dark), "Missing DARK material");
+                Require(scenario == "original" || !group.Contains(wind), "Spent the last Grysta copy effect");
+            }
+        });
+
+        Run("Ariel revives a different Flip when Squamata is already set", () =>
+        {
+            var f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            var wind = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Chain(f.Add(ElFusion, CardLocation.SpellZone), true);
+            f.Executor.OnMove(wind, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            f.Add(Hedgehog, CardLocation.Grave);
+            f.Add(Wendi, CardLocation.Grave);
+            f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+            f.Chain(f.Add(Ariel, CardLocation.MonsterZone), true);
+            Is(f.Select(HintMsg.SpSummon, f.Add(Squamata, CardLocation.Removed),
+                f.Add(Grysta, CardLocation.Removed)), Grysta, "Duplicated a prepared Squamata");
+        });
+
+        Run("Wendikuruhu leaves a duplicate once-per-turn Flip set", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var wind = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            var a = f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+            var b = f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+            f.Add(Ariel, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Chain(wind, true);
+            Require(f.Select(HintMsg.PosChange, 1, 2, a, b).Count == 1, "Exposed two copies for one effect");
+            Require(f.Select(HintMsg.PosChange, 2, 2, a, b).Count == 2, "Ignored mandatory minimum");
+        });
+
         Run("Prepared Flip shell establishes Winda before the first Special Summon", () =>
         {
             Fixture f = ExecuteLevOpening();
