@@ -5,13 +5,18 @@
 local s,id=GetID()
 local case_id=CASE_ID
 function s.initial_effect(c)
-    local tp=0 -- runner fixes the tested bot as first player
+    -- Sky Striker chooses second. Assign the board to the fixture owner
+    -- and wait for that player's Standby Phase in either seat.
+    local start_turn=nil
     local e=Effect.CreateEffect(c)
     e:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS)
     e:SetCode(EVENT_PHASE+PHASE_STANDBY)
     e:SetCountLimit(1)
     e:SetOperation(function(e)
-        if Duel.GetTurnCount()~=(case_id==5 and 3 or 1) then return end
+        -- The owner is assigned after initial_effect during deck loading.
+        local tp=c:GetOwner()
+        if Duel.GetTurnPlayer()~=tp or (case_id==5 and Duel.GetTurnCount()<3) then return end
+        start_turn=Duel.GetTurnCount()
         e:Reset()
         Duel.Remove(Duel.GetFieldGroup(tp,LOCATION_HAND,LOCATION_HAND),POS_FACEDOWN,REASON_RULE)
         local function card(code,p,loc,seq)
@@ -40,6 +45,10 @@ function s.initial_effect(c)
                 card(77558536,1-tp,LOCATION_GRAVE,0)
                 card(89631139,1-tp,LOCATION_HAND,0)
             end
+        elseif case_id==7 then
+            card(30271097,tp,LOCATION_SZONE,0)
+            card(89631139,1-tp,LOCATION_MZONE,0)
+            card(18144506,1-tp,LOCATION_HAND,0)
         elseif case_id==4 then
             card(26077387,tp,LOCATION_MZONE,0)
             card(37351133,tp,LOCATION_MZONE,1)
@@ -55,7 +64,7 @@ function s.initial_effect(c)
             Duel.SetLP(1-tp,600)
         end
         -- Let the set Quick-Play cards age for a turn. No strategic decision by
-        -- the tested bot is simulated; it receives actual turn-two chain offers.
+        -- the tested bot is simulated; it receives actual chain offers on the following turn.
         local skips=case_id==5 and {} or {EFFECT_SKIP_M1,EFFECT_SKIP_BP,EFFECT_SKIP_M2}
         for _,code in ipairs(skips) do
             local skip=Effect.CreateEffect(c)
@@ -67,14 +76,16 @@ function s.initial_effect(c)
             Duel.RegisterEffect(skip,tp)
         end
     end)
-    Duel.RegisterEffect(e,tp)
+    Duel.RegisterEffect(e,0)
     local finish=Effect.CreateEffect(c)
     finish:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS)
     finish:SetCode(EVENT_PHASE+PHASE_END)
     finish:SetCountLimit(1)
     finish:SetOperation(function()
-        local final_turn=(case_id==4 or case_id==5) and 3 or 2
+        if not start_turn then return end
+        local tp=c:GetOwner()
+        local final_turn=start_turn+(case_id==4 and 2 or (case_id==5 and 0 or 1))
         if Duel.GetTurnCount()>=final_turn then Duel.Win(tp,0x55) end
     end)
-    Duel.RegisterEffect(finish,tp)
+    Duel.RegisterEffect(finish,0)
 end

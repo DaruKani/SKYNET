@@ -9290,7 +9290,8 @@ namespace WindBot.Game.AI.Decks
                 Audit("Zero split resolution destroy=" + AuditCard(plannedSplitTarget));
                 return plannedSplitTarget != null;
             }
-            if (desc == StringId(CardId.Lemnisgate, 2))
+            // c34433770.lua offers the optional return after recycling at index 1.
+            if (desc == StringId(CardId.Lemnisgate, 1) || desc == StringId(CardId.Lemnisgate, 2))
             {
                 if(plannedBounce!=null)return plannedBounce.Any(c=>(c.Controller==1||RescueBackrow(c))&&(c.Location==CardLocation.MonsterZone||c.Location==CardLocation.SpellZone));
                 bool bounce = RemovalTargets(true).Any(WorthLemnisgateBounce) || Bot.GetSpells().Any(RescueBackrow);

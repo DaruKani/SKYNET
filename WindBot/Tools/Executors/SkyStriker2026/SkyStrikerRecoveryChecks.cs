@@ -1808,31 +1808,6 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(62265044, 1, CardLocation.SpellZone, 5);
             return f.Handler("Fallen", f.Add(30271097, 0, CardLocation.Hand));
         });
-        Check("Lemnisgate declines optional bounce of resolving draw spell", "V2 Shizuku self-bounce", "False", () =>
-        {
-            var f = new Fixture(3, 1);
-            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
-            f.Chain(f.Add(70368879, 1, CardLocation.SpellZone), 0);
-            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone), 0);
-            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
-        });
-        Check("Lemnisgate declines target already covered by Fallen", "No redundant removal", "False", () =>
-        {
-            var f = new Fixture(3, 1);
-            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
-            var enemy = f.Add(61257789, 1, CardLocation.MonsterZone);
-            f.Chain(f.Add(30271097, 0, CardLocation.SpellZone), 0, enemy);
-            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone, 1), 0);
-            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
-        });
-        Check("Lemnisgate still accepts useful opposing monster bounce", "Positive control", "True", () =>
-        {
-            var f = new Fixture(3, 1);
-            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
-            f.Add(61257789, 1, CardLocation.MonsterZone);
-            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone), 0);
-            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
-        });
         Check("Legal Droll offer after opponent effect draw", "V2 Assault Teleport draw two", "True", () =>
         {
             var f = new Fixture(3, 1);
@@ -2651,8 +2626,38 @@ internal static class SkyStrikerRecoveryChecks
             return Call(f.Bot, "StartBattle");
         });
     }
+    private static void RunLemnisgateChecks()
+    {
+        Check("Lemnisgate declines optional bounce of resolving draw spell", "V2 Shizuku self-bounce", "False", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            f.Chain(f.Add(70368879, 1, CardLocation.SpellZone), 0);
+            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone), 0);
+            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
+        });
+        Check("Lemnisgate declines target already covered by Fallen", "No redundant removal", "False", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            var enemy = f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Chain(f.Add(30271097, 0, CardLocation.SpellZone), 0, enemy);
+            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone, 1), 0);
+            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
+        });
+        Check("Lemnisgate still accepts useful opposing monster bounce", "Positive control", "True", () =>
+        {
+            var f = new Fixture(3, 1);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            f.Add(61257789, 1, CardLocation.MonsterZone);
+            f.Chain(f.Add(34433770, 0, CardLocation.SpellZone), 0);
+            return f.Bot.OnSelectYesNo(34433770 * 16 + 1);
+        });
+    }
+
     private static void RunRebuildSearchChecks()
     {
+        RunLemnisgateChecks();
         Check("Rebuild OTK search runs independently of portfolio limits",
             "Use one traversal and one 25-second decision clock", "True", () =>
         {

@@ -17,6 +17,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for key in ('bot-exe', 'data-root', 'server', 'output-dir'):
         p.add_argument('--' + key, type=Path, required=True)
+    p.add_argument('--rebuild', action='store_true',
+                   help='Use the current Sky Striker build instead of legacy Shark Cannon and Ultimate Sky cases')
     a = p.parse_args()
     root = a.output_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -29,8 +31,10 @@ def main():
     results = {'kind': 'native offers/resolution; artificial initial state and termination; not strength',
                'binarySha256': smoke.digest(binary), 'fixtureSha256': smoke.digest(Path(__file__).with_name('skystriker_recovery_fixture.lua')),
                'sourceScriptSha256': smoke.digest(a.data_root / 'script.zip'), 'cases': []}
-    for number, name in enumerate(('duster-snow', 'ultimate-lumina', 'ultimate-michael',
-                                 'multi-attacker-lethal', 'lemn-free-battle', 'ultimate-mill-hold'), 1):
+    names = ('duster-snow', 'ultimate-lumina', 'ultimate-michael', 'multi-attacker-lethal',
+             'lemn-free-battle', 'ultimate-mill-hold', 'fallen-duster')
+    for number in ((4, 5, 7) if a.rebuild else range(1, 7)):
+        name = names[number - 1]
         case = root / name
         inputs = case / 'inputs'
         inputs.mkdir(parents=True)
@@ -54,7 +58,10 @@ def main():
         target = inputs / 'target.ydk'
         other = inputs / 'opponent.ydk'
         decks.write_deck(target, [fixture_id, 51227866, 98338152, 98829635, 38817295, 26077387] + [89631139] * 34, [])
-        decks.write_deck(other, [18144506, 55623480, 80280944, 95503687, 77558536] + [89631139] * 35, [4779823])
+        # Keep the opposing opening inert until the fixture owner's turn.
+        decks.write_deck(other, [89631139] * 35 + [18144506, 55623480, 80280944, 95503687, 77558536], [4779823])
+        if number == 7:
+            decks.write_deck(target, [fixture_id] + [89631139] * 38 + [30271097], [87746184])
         if number == 5:
             decks.write_deck(target, [fixture_id] + [89631139] * 39, [63288573])
             decks.write_deck(other, [89631139] * 40, [41462083])
@@ -86,7 +93,17 @@ def main():
                   'no protocol/runtime error': not any(x in log for x in ('Tick Error', 'MSG_RETRY', 'Invalid card selection'))}
         else:
             checks = {'no protocol/runtime error': not any(x in log for x in ('Tick Error', 'MSG_RETRY', 'Invalid card selection'))}
-            if number == 4:
+            if number == 7:
+                trigger = "(1 's Harpie's Feather Duster activate effect"
+                response = "(0 's The Fallen & The Virtuous activate effect"
+                payment = "(0 's Albion the Branded Dragon from Extra move to Grave)"
+                removal = "(1 's Blue-Eyes White Dragon from MonsterZone move to Grave)"
+                checks.update({'Fallen chained to Duster': trigger in log and response in log and
+                               log.index(trigger) < log.index(response),
+                               'Albion paid': payment in log,
+                               'opposing body removed': response in log and removal in log and
+                               log.index(response) < log.index(removal)})
+            elif number == 4:
                 checks.update({'Raye attacks': '(Sky Striker Ace - Raye direct attack!!)' in log,
                                'Roze attacks': '(Sky Striker Ace - Roze direct attack!!)' in log,
                                'Upstart not activated': "(0 's Upstart Goblin activate effect" not in log,

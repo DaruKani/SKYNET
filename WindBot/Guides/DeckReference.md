@@ -539,6 +539,28 @@ Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
 ./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v12-recovery -RebuildSearchOnly
 ```
 
+The integrated four-deck branch also checks the optional Lemnisgate
+return prompt at index 1 from `c34433770.lua` and retains index 2 for
+compatibility. The Rebuild checks include two declines and a useful return.
+
+For a native Rebuild check, run this command at the repository root after
+the Debug build with Python 3.11+, a compatible 64-bit MDPro4 server,
+English card database and `Data/script.zip`. Use a fresh output directory.
+
+```powershell
+python -B WindBot/Tools/Executors/SkyStriker2026/skystriker_recovery_native.py --rebuild --bot-exe WindBot/bin/Debug/WindBot.exe --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll --data-root D:/YourGame/Data --output-dir Artifacts/sky-rebuild-native
+```
+
+These three fixtures test direct attacks by both pilots, retaining Lemnisgate
+when battle already wins, and chaining a threatened Fallen to Feather Duster
+by paying Albion and removing a monster. The isolated setup card assigns
+the board to its owner at Standby and ends the fixture after its observation
+window. Read `result.json` for the actual checks. The resulting win count
+has no competitive meaning. Without `--rebuild` the tool retains its older
+six cases including Shark Cannon and Ultimate Sky, both outside this list.
+The unfiltered reflection suite also references removed planner methods.
+Report those results separately from the current Rebuild checks.
+
 On 2026-12-19, SS-RL-067 exercised the GameAI yes/no and chain
 dispatchers with explicit and generic descriptions. It also checked
 selection of Fallen's cost and target, passing over a pending Zero split,
