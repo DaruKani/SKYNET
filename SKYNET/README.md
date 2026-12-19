@@ -61,7 +61,7 @@ python Tools/Skynet/sky_striker_checks.py @inputs --output ../Artifacts/sky-case
 python Tools/Skynet/sky_striker_checks.py @inputs --pairs 3 --order-seed 20261219 --output ../Artifacts/sky-pairs
 ```
 
-The first command checks fixed turn sequences in detailed Debug logs. The second swaps players across pairs of main deck orders against WindBot's `SkyStriker2026`. A completed loss counts as a completed protocol run. Inspect `report.json` for results, input hashes and failed checks. Both modes use isolated rooms with deck checks and host shuffling off. The order seed controls Python's shuffle only. The native duel RNG is unknown. Neither mode trains a model.
+The first command checks 12 fixed turn sequences in detailed Debug logs. Add `--cases zero-wall roze-linkage swords` to focus on removal, recovery and attack locks. The second swaps players across pairs of main deck orders against WindBot's `SkyStriker2026`. A completed loss counts as a completed protocol run. Inspect `report.json` for results, input hashes and failed checks. Both modes use isolated rooms with deck checks and host shuffling off. The order seed controls Python's shuffle only. The native duel RNG is unknown. Neither mode trains a model.
 
 ## Can it teach itself?
 

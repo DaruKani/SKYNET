@@ -168,7 +168,7 @@ identities are redacted. Explanation reads do not sample RNG or queue selections
 
 These are explanations of the implemented scoring rules, not generated thoughts
 or complete traces of every battle/selection callback. Default is off; expert
-mode has no ranked-policy explanation. Fresh episodes now use `skynet-policy-v8`. Collect
+mode has no ranked-policy explanation. Fresh episodes now use `skynet-policy-v9`. Collect
 new episodes for training and preserve the original revision of older records. Learning is still optional
 and offline, and this strategy update uses frozen built-in weights.
 
@@ -368,7 +368,7 @@ validation catalog.
 
 ### Sky Striker battle routes
 
-The [v8 strategy](../Game/AI/Strategy/SkyStrikerStrategy.cs) uses the shared
+The [Sky Striker strategy](../Game/AI/Strategy/SkyStrikerStrategy.cs) uses the shared
 ranker and prompt callbacks. It activates only with tracked Raye and Linkage
 in the starting list. It chooses from the current offers after each change in
 state. There is no recursive search, learned checkpoint or WindBot executor in
@@ -420,6 +420,52 @@ Each report includes SHA-256 inputs. The script archive started with
 - Both Any CPU builds passed. The four Python suites passed 40 tests and the
   Arena process helper passed six. Two separate Release Swordsoul versus
   Chimera protocol checks completed. No model was trained or promoted.
+
+**December 19, 2026 v9 review.** The original v8 sweep used frozen weights
+and no episode collection. Its 170 games produced 107 wins, 21 turn-two kills
+and 45 second turns without a declared attack. In 19 of those 45 games Zero
+entered before or during combat. These observations can suggest a change to
+test. They cannot attribute a loss to one action.
+
+The v9 changes are hand-authored. Zero can reserve its shared effect to remove
+a blocker. Widow Anchor considers whether taking control would lock out Linkage.
+Kagari can recover Linkage before Roze occupies a main zone. Vision can find
+Mystical Space Typhoon to clear an attack lock. Additional conditional responses
+cover Zeke's boost, Camellia, Azalea and TY-PHON. The general trainer can adjust
+scores on admitted offers. It cannot add excluded actions, change prompt
+selection or invent a route. The console logs are diagnostics, not episodes.
+
+The [offline runner](../README.md#run-sky-striker) passed all 12 fixed cases,
+including `roze-linkage`, `zero-wall` and `swords`. The wall case checks
+removal and a subsequent attack. The first-player case checks setup. The other
+ten check turn-two lethal. Both builds, 40 SKYNET Python checks, six Arena
+process checks and two separate Release protocol duels passed.
+
+For the Solo comparison, each non-Rush LV1 through LV3 registration from
+`WindBot/BotWrapper/bot.conf` played five games against second-seat SKYNET.
+Both sides used their registered main and extra deck contents with no side
+changes. The isolated host used no deck check and no shuffle. For each one-based
+bot index `i` in roster order and zero-based round `r`, Python shuffled the
+two main decks separately with `random.Random(base + 2 * (34*r + i) + side)`,
+where side 0 was SKYNET and side 1 was the opponent. Both builds used the
+same opening orders for base 861610000. Only Destiny Board used the
+[Bakura overlay](../../DeckWorkshop/README.md#optional-bakura-prerelease-overlay).
+The host RNG remains unknown. Each result required agreement from both clients.
+
+| Frozen run | LV1 wins | LV2 wins | LV1-2 turn-two kills | LV1-2 no attack on turn two |
+| --- | --- | --- | --- | --- |
+| v8 original | 30/35 | 46/60 | 18/95 | 23/95 |
+| v9 same orders | 34/35 | 52/60 | 25/95 | 11/95 |
+| v9 fresh orders, base 271221000 | 34/35 | 51/60 | 26/95 | 8/95 |
+
+On the same 75 LV3 orders v9 won 40 games, compared with 31 for v8.
+Across all 170 games, wins increased from 107 to 126, turn-two kills from
+21 to 29 and second turns with no attack fell from 45 to 26.
+
+Of the 19 original LV1-2 losses, 14 became wins. Four previous wins became
+losses. Additional development games used base 129904000. The original orders
+were used during development. Neither sample meets the 95/95 goal. No weights
+were trained or promoted.
 
 ### Friendly strategy authoring
 

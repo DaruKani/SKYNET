@@ -14,6 +14,8 @@ from types import SimpleNamespace
 import native_smoke as host
 
 RAYE, LINKAGE, ENGAGE, LEMN = 26077387, 9726840, 63166095, 34433770
+SWORDS, OGRE = 72302403, 59438930
+ROZE, ALEXANDRITE = 37351133, 43096270
 ASH, BELLE, DROLL, MAXX, CROWN = 14558127, 73642296, 94145021, 23434538, 98829635
 VISION, ANCHOR, DESIRES, FALLEN = 20508881, 98338152, 35261759, 30271097
 ROTA, BLUE, HARPIE, CHIEF, RESCUE = 32807846, 89631139, 17101624, 50486289, 5059914
@@ -23,6 +25,9 @@ CASES = {
     "raye-alone": ([RAYE, ASH, DROLL, CROWN, MAXX, BELLE], "SkyStriker2026", [], []),
     "raye-linkage": ([RAYE, LINKAGE, ASH, DROLL, CROWN, BELLE], "SkyStriker2026", [], []),
     "linkage-fuel": ([LINKAGE, LEMN, ASH, DROLL, CROWN, BELLE], "SkyStriker2026", [], []),
+    "roze-linkage": ([LINKAGE, LEMN, ROZE, ASH, DROLL, BELLE], "SkyStriker2026", [], []),
+    "swords": ([RAYE, VISION, ASH, OGRE, DROLL, BELLE], "Burn", [SWORDS], []),
+    "zero-wall": ([RAYE, LINKAGE, ASH, DROLL, CROWN, BELLE], "MokeyMokey", [ALEXANDRITE], []),
     "harpie-draw": ([LEMN, ANCHOR, DROLL, DESIRES, ASH, VISION, RAYE, FALLEN], "MokeyMokey", [HARPIE], []),
     "ash-rota": ([ROTA, LINKAGE, LEMN, CROWN, DROLL, BELLE], "SkyStriker2026", [ASH], []),
     "droll": ([ENGAGE, LINKAGE, LEMN, ASH, CROWN, BELLE], "SkyStriker2026", [DROLL], []),
@@ -123,9 +128,19 @@ def verify(name, log):
         return failures
 
     check("play second", "(0 draw 1 card)" in second)
+    if name == "zero-wall":
+        sequence(first, "Alexandrite Dragon from Hand move to MonsterZone")
+        sequence(second, "Raye activate effect", "Zero from Extra move to MonsterZone",
+                 "Zero from MonsterZone move to Grave", "Roze from Deck move to MonsterZone",
+                 "Alexandrite Dragon from MonsterZone move to Grave", "(Go to BattleStart)",
+                 "direct attack!!")
+        check("reserve Zero for removal", "Linkage! from Deck move to Hand" not in second)
+        return failures
     check("turn-two lethal", len(turns) == 2 and "(1 got damage , LifePoint left = 0)" in second)
     check("keep Ash in hand", "0 's Ash Blossom & Joyous Spring from Hand move to MonsterZone" not in second)
-    if name in ("linkage-fuel", "ash-rota", "split-pop"):
+    if name == "roze-linkage":
+        check("keep the main zones free during Kagari recovery", "Roze activate effect from Hand" not in second)
+    if name in ("linkage-fuel", "roze-linkage", "ash-rota", "split-pop"):
         sequence(second, "Lemnisgate! from Hand move to SpellZone", "(Go to BattleStart)",
                  "Lemnisgate! from SpellZone move to Grave", "Linkage! from Grave move to Hand",
                  "Kagari direct attack!!", "Zero direct attack!!", "Zero activate effect",
@@ -135,7 +150,12 @@ def verify(name, log):
         sequence(second, "Raye direct attack!!", "Raye activate effect", "Zero direct attack!!",
                  "Linkage! activate effect", "Linkage! from Grave move to Hand", "Kagari direct attack!!",
                  "Linkage! activate effect", "Hayate direct attack!!")
-    if name == "raye-alone":
+    if name == "swords":
+        sequence(first, "Swords of Revealing Light activate effect")
+        sequence(second, "Vision activate effect", "Mystical Space Typhoon from Deck move to Hand",
+                 "Mystical Space Typhoon activate effect", "Swords of Revealing Light from SpellZone move to Grave",
+                 "Raye direct attack!!")
+    elif name == "raye-alone":
         sequence(second, "Raye direct attack!!", "Linkage! from Deck move to Hand", "Zero direct attack!!")
     elif name == "ash-rota":
         sequence(second, "Reinforcement of the Army activate effect",
