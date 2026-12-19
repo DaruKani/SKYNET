@@ -203,6 +203,22 @@ is handled when observed. The planner does not predict that optional chain.
 For Genni copying Celebration, a mode must be available without Genni at
 activation. Genni can then be selected as banished material after paying cost.
 
+The review of the 11:08:02 duel on 2026-12-19 added four decision checks.
+
+- Vice-Madame considers destruction and recruitment on either turn, with a
+  reservation for unresolved summons such as Edel reviving Dragoon.
+- Celebration can be Set for the opposing turn. The planner discounts its
+  interruptible End Phase return, shares discard resources between Verre and
+  Haine and compares the Set with drawing, fusing and stopping. Once Set,
+  it compares paired destruction, Fusion and passing on an actual offer.
+- Marka ranks the offered tribute choices again at resolution. Public usage
+  of the Amazoness Spellcaster search and Fusion are tracked separately, along
+  with Fighter and Harpie Lady triggers. The tribute scores appear in the log.
+- The Main Phase compares I:P, S:P, Cross-Sheep, Selene and additional DARK
+  materials for Dark Magician of Destruction. Link routes start at the current
+  offer and replan after summoning. The audit lists `modeled-special` IDs.
+  Material and arrow predictions are bounded and the engine controls selection.
+
 Known limits: heuristic draw valuation, finite action coverage, partial public
 effect profiles, aggregated same-name model resources, no automatic side decking,
 and no guarantee of a globally optimal line. Pittore deliberately passes with a
@@ -218,6 +234,7 @@ WindBot\Tools\Executors\Witchcraft2026\Run-Witchcraft2026.bat --build-only
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026PlannerChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/witch-planner
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-WitchcraftOpponentChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/witch-opponent
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-guide -AllowVerifiedLethal
+./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-pittore -Scenario Pittore
 python WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario seed --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output Artifacts/witch-seed.json
 foreach ($case in 'georgius-equipped','georgius-bare','genni-celebration-short','genni-celebration') {
     python -B WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario $case --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output "Artifacts/witch-$case.json"
@@ -229,6 +246,17 @@ for the native host. Both 2026 Windows launchers build Debug, accept a CDB as
 their third argument and a room password as their fourth. With the CDB omitted
 they use the bundled `DeckWorkshop/Data/standard/cards.cdb`. Each launch writes a
 timestamped decision log under `Artifacts/executor-logs/`.
+
+For the 11:08:02 update on 2026-12-19, Debug and Release each passed 106/106
+planner and 160/160 opponent/GY checks against the installed MDPro4 English CDB.
+The reconstructed post-Purge idle prompt selected Set Celebration in GameAI.
+The Marka test separately reconstructed the public chain and release choices.
+Debug passed 14/14 RDA checks. Against passive Default the two Pittore duels
+passed 14/14 checks, including the five-card start and the sixth-card Creation
+route. The two guide duels passed 42/44 strict checks. Duel 1 finished by
+verified lethal before recovering and setting Distortion. All four games ended
+in wins. These fixed hands do not replay the Amazoness opponent or establish
+competitive results. Planner search timing can vary the route.
 
 On 2026-12-19, the Georgius update passed 106/106 planner and 134/134
 opponent/GY checks for both Debug and Release with the installed MDPro4 English

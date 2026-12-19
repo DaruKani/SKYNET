@@ -202,10 +202,243 @@ internal static partial class WitchcraftOpponentChecks
             CoverageComparison(args[1]);
             return 0; // observation receipt, not a PASS/FAIL regression suite
         }
-        try { UsageChecks(); IntegrationChecks(); PlannerChecks(); CoverageChecks(); GraveChecks(); }
+        try { UsageChecks(); IntegrationChecks(); PlannerChecks(); CoverageChecks(); GraveChecks(); InteractionChecks(); }
         catch (Exception e) { Check("harness exception", false, e.ToString()); }
         File.WriteAllText(args[1], new JavaScriptSerializer().Serialize(Results));
         return Failures == 0 ? 0 : 1;
+    }
+
+    private static void InteractionChecks()
+    {
+        var duel = new Duel { Player = 1, Phase = DuelPhase.Main1, Turn = 2 };
+        duel.Fields[0].Init(0, 0, 0);
+        duel.Fields[1].Init(0, 0, 1);
+        var bot = duel.Fields[0];
+        bot.SetInitialDeck(new[] { NamedCard.Get(59106048), NamedCard.Get(7656689), NamedCard.Get(22623509) });
+        var ai = new GameAI(new GameClient(new WindBotInfo { Chat = false }), duel);
+        var ex = new Witchcraft2026Executor(ai, duel);
+        ai.Executor = ex;
+        var model = (OpponentAwareness)Get(ex, "_opponent");
+        var fighter = Card(44618916);
+        var harpie = Card(17101624);
+        var caster = Card(70612015);
+        harpie.Sequence = 1;
+        caster.Sequence = 2;
+        duel.Fields[1].MonsterZone[0] = fighter;
+        duel.Fields[1].MonsterZone[1] = harpie;
+        duel.Fields[1].MonsterZone[2] = caster;
+        foreach (var trigger in new[] { Link(caster, 0), Link(fighter, 1) })
+        {
+            model.Solved(new[] { trigger }, 1, false);
+            model.EndChain();
+        }
+        var marka = Card(6071005, CardLocation.Grave, 0);
+        duel.CurrentChainInfo.Add(Link(harpie, 2));
+        duel.CurrentChainInfo.Add(Link(marka, 1));
+        duel.SolvingChainIndex = 2;
+        var tribute = ex.OnSelectCard(new[] { fighter, harpie, caster }, 1, 1, HintMsg.Release, false);
+        Check("110802 Marka removes the unused Fusion enabler over spent Fighter and committed Harpie",
+            tribute.Single() == caster && Assess(model, caster).Future > 0 && Assess(model, fighter).Future == 0);
+        Check("Marka only tributes from the remaining legal offer",
+            ex.OnSelectCard(new[] { fighter }, 1, 1, HintMsg.Release, false).Single() == fighter);
+        duel.CurrentChainInfo.Clear();
+        duel.SolvingChainIndex = 0;
+        model.EndChain();
+        model.Solved(new[] { Link(caster, 1) }, 1, true);
+        model.EndChain();
+        Check("negated Amazoness Fusion still spends the separate use", Assess(model, caster).Future == 0);
+        model.NewTurn();
+        Check("Amazoness Fusion returns on the next turn", Assess(model, caster).Future > 0);
+
+        var vice = Card(9603252, CardLocation.MonsterZone, 0);
+        var terra = Card(70686400, CardLocation.MonsterZone, 0);
+        var maid = Card(22623509, CardLocation.MonsterZone, 0);
+        bot.MonsterZone[0] = vice;
+        bot.MonsterZone[1] = terra;
+        bot.MonsterZone[2] = maid;
+        terra.Sequence = 1;
+        maid.Sequence = 2;
+        Call(bot, "TrackRemoveFromDeck", maid.Id);
+        duel.Player = 0;
+        ex.SetCard(ExecutorType.Activate, vice, 9603252 * 16 + 1);
+        Set(ex, "_maxx", true);
+        Set(ex, "_givenDraws", 3);
+        Check("Vice can decline another donated draw when the proposed recruit is too weak", !(bool)Call(ex, "ViceResponse"));
+        Set(ex, "_maxx", false);
+        ex.SetCard(ExecutorType.Activate, vice, 9603252 * 16);
+        Check("Vice can use its destruction mode on our own turn", (bool)Call(ex, "ViceResponse"));
+        ex.OnChainEnd();
+        ex.SetCard(ExecutorType.Activate, vice, 9603252 * 16 + 1);
+        Check("Vice can recruit on our turn after its independent destroy mode", (bool)Call(ex, "ViceResponse"));
+        var target = (int)Get(Get(ex, "_accepted"), "Target");
+        var pick = ex.OnSelectCard(new[] { Card(7656689, CardLocation.Deck, 0), Card(59106048, CardLocation.Deck, 0) },
+            1, 1, HintMsg.SpSummon, false);
+        Check("Vice recruitment follows its offered target", pick.Single().Id == target);
+        ex.OnChainEnd();
+        ex.OnNewTurn();
+        Type executor = typeof(Witchcraft2026Executor), planner = executor.GetNestedType("WPlanner", F);
+        Type zone = executor.GetNestedType("WZone", F);
+        Func<object, List<object>> actions = s => ((IEnumerable)planner.GetMethod("Actions", F)
+            .Invoke(null, new[] { s })).Cast<object>().ToList();
+        Func<object, object, object> apply = (s, a) => planner.GetMethod("Apply", F).Invoke(null, new[] { s, a });
+        Func<object, double> score = s => (double)planner.GetMethod("Evaluate", F).Invoke(null, new[] { s });
+        Func<object, string> kind = a => Get(a, "Kind").ToString();
+        Func<object, int> source = a => (int)Get(a, "Source");
+        Action<object, int, string> add = (s, id, z) => Call(s, "Add", id, Enum.Parse(zone, z), 1);
+        var edel = Card(58139997, CardLocation.MonsterZone, 0);
+        bot.MonsterZone[3] = edel;
+        bot.Graveyard.Add(Card(37818794, CardLocation.Grave, 0));
+        object edelAction = actions(Call(ex, "Observe")).First(a => kind(a) == "EdelRevive");
+        ((IDictionary)Get(ex, "_prompts")).Add(1, edelAction);
+        bot.MonsterZone[3] = Card(84523092, CardLocation.MonsterZone, 0);
+        ex.SetCard(ExecutorType.Activate, vice, 9603252 * 16 + 1);
+        Check("Vice leaves the last zone for pending Edel revival", !(bool)Call(ex, "ViceResponse"));
+        bot.MonsterZone[3] = null;
+        bot.Graveyard.Clear();
+        ex.OnChainEnd();
+        int[] extras = { 65741789, 29301451, 50277355, 45819647, 59400890 };
+        foreach (int id in extras) bot.ExtraDeck.Add(Card(id, CardLocation.Extra, 0));
+        Set(ex, "_spellActivity", true);
+        object board = Call(ex, "Observe");
+        var offers = actions(board);
+        Check("110802 planner represents all five observed Extra Deck offers",
+            extras.All(id => offers.Any(a => source(a) == id && (kind(a) == "DarkSummon" || kind(a) == "LinkSummon"))));
+        object sp = offers.First(a => source(a) == 29301451 && !((int[])Get(a, "Materials")).Contains(vice.Id));
+        Check("S:P upgrades two spent bodies while retaining Vice", score(apply(board, sp)) > score(board));
+        Set(board, "Maxx", true);
+        Set(board, "PriorEnemyDraws", 3);
+        Check("S:P pays one draw and can lose to hold under Maxx C", score(apply(board, sp)) < score(board));
+        Set(board, "ExtraLock", true);
+        Check("Terracottan lock removes every generic Extra Deck bridge",
+            !actions(board).Any(a => kind(a) == "LinkSummon" || kind(a) == "DarkSummon"));
+        Set(ex, "_accepted", sp);
+        Check("Link selection honors serial offers and preserves Vice",
+            ex.OnSelectLinkMaterial(new[] { vice, terra, maid }, 1, 1).Single() == terra &&
+            ex.OnSelectLinkMaterial(new[] { vice, maid }, 1, 1).Single() == maid);
+        ex.OnChainEnd();
+
+        var celebration = Card(6958567, CardLocation.Hand, 0);
+        bot.Hand.Add(celebration);
+        object hand = Call(ex, "Observe");
+        object set = actions(hand).Single(a => kind(a) == "SetTrap" && source(a) == 6958567);
+        object placed = apply(hand, set);
+        Check("set Celebration gives future interaction without same-turn activation",
+            score(placed) > score(hand) && !actions(placed).Any(a => source(a) == 6958567));
+        Set(hand, "OccupiedBackrow", 5);
+        Check("no Celebration set in a full back row", !actions(hand).Any(a => kind(a) == "SetTrap"));
+        object grave = Call(board, "Copy");
+        add(grave, 6958567, "Grave");
+        double recovery = score(grave);
+        ((HashSet<string>)Get(grave, "Used")).Add("6958567:Fusion");
+        Check("unused Celebration recovery earns a discounted hand credit", recovery > score(grave) && recovery < score(grave) + 2);
+        bot.Hand.Clear();
+        celebration.Location = CardLocation.SpellZone;
+        celebration.Position = (int)CardPosition.FaceDownDefence;
+        bot.SpellZone[0] = celebration;
+        duel.Player = 1;
+        ex.OnNewTurn();
+        ex.SetCard(ExecutorType.Activate, celebration, 6958567 * 16);
+        Check("opponent turn set Celebration chooses a profitable destruction pair",
+            (bool)Call(ex, "CelebrationResponse") && kind(Get(ex, "_accepted")) == "CelebrationDestroy");
+        Check("Celebration prompt selects destruction even if Fusion is offered first",
+            ex.OnSelectOption(new[] { 6958567 * 16 + 3, 6958567 * 16 + 2 }) == 1);
+        ex.OnChainEnd();
+        var ip = Card(65741789, CardLocation.MonsterZone, 0);
+        bot.MonsterZone[1] = ip;
+        ip.Sequence = 1;
+        ex.SetCard(ExecutorType.Activate, ip, 65741786 * 16);
+        Check("I:P converts into the actual alternate-print S:P and keeps Vice",
+            (bool)Call(ex, "LinkResponse") &&
+            ex.OnSelectCard(bot.ExtraDeck, 1, 1, HintMsg.SpSummon, false).Single().Id == 29301451 &&
+            ex.OnSelectLinkMaterial(new[] { vice, maid }, 1, 1).Single() == maid);
+        ex.OnChainEnd();
+        var knight = Card(29301451, CardLocation.MonsterZone, 0);
+        bot.MonsterZone[1] = knight;
+        knight.Sequence = 1;
+        duel.LastChainPlayer = 1;
+        ex.SetCard(ExecutorType.Activate, knight, 29301450 * 16 + 1);
+        Check("S:P original script ID handles the separate friendly and enemy banish prompts",
+            (bool)Call(ex, "LinkResponse") &&
+            ai.OnSelectCard(new[] { vice, knight, maid }, 1, 1, HintMsg.Remove, false).Single() == knight &&
+            ai.OnSelectCard(new[] { vice, fighter, caster }, 1, 1, HintMsg.Remove, false).Single() == caster);
+        ex.OnChainEnd();
+        ex.SetCard(ExecutorType.Activate, knight, 29301450 * 16);
+        Check("S:P summon banish chooses the live Fusion enabler", (bool)Call(ex, "LinkResponse") &&
+            ai.OnSelectCard(new[] { fighter, caster, harpie }, 1, 1, HintMsg.Remove, false).Single() == caster);
+        ex.OnNewTurn();
+        bot.ExtraDeck.Add(Card(9603252, CardLocation.Extra, 0));
+        bot.Graveyard.Add(Card(21744288, CardLocation.Grave, 0));
+        bot.Graveyard.Add(Card(95245544, CardLocation.Grave, 0));
+        bot.MonsterZone[0] = null;
+        ex.SetCard(ExecutorType.Activate, celebration, 6958567 * 16);
+        Check("set Celebration can choose Fusion and select its actual option index",
+            (bool)Call(ex, "CelebrationResponse") && kind(Get(ex, "_accepted")) == "Fusion" &&
+            ex.OnSelectOption(new[] { 6958567 * 16 + 2, 6958567 * 16 + 3 }) == 1);
+        object oneSpell = Activator.CreateInstance(executor.GetNestedType("WState", F), true);
+        add(oneSpell, 84523092, "Board");
+        add(oneSpell, 21522601, "Board");
+        add(oneSpell, 57916305, "Hand");
+        object twoSpells = Call(oneSpell, "Copy");
+        add(twoSpells, 57916305, "Hand");
+        Check("a second discard actually funds the second Verre/Haine interaction",
+            score(twoSpells) > score(oneSpell) + 2);
+
+        // After Purge stopped Distortion, the room offered a Set, Pittore draw,
+        // grave Fusion and Extra Deck summons. Compare them under the real tax.
+        var room = new Duel { Player = 0, Phase = DuelPhase.Main1, Turn = 1, MainPhase = new MainPhase() };
+        var ours = room.Fields[0];
+        ours.Init(0, 0, 0);
+        room.Fields[1].Init(0, 0, 1);
+        var list = File.ReadAllLines("Decks/AI_Witchcraft2026.ydk");
+        ours.SetInitialDeck(list.TakeWhile(l => l != "#extra").Where(l => l.Length > 0 && char.IsDigit(l[0]))
+            .Select(l => NamedCard.Get(int.Parse(l))).ToArray());
+        foreach (int id in list.SkipWhile(l => l != "#extra").Skip(1).TakeWhile(l => l != "!side").Select(int.Parse))
+            ours.ExtraDeck.Add(Card(id, CardLocation.Extra, 0));
+        var onBoard = new[] { 9603252, 70686400, 22623509 };
+        for (int n = 0; n < onBoard.Length; n++)
+        {
+            ours.MonsterZone[n] = Card(onBoard[n], CardLocation.MonsterZone, 0);
+            ours.MonsterZone[n].Sequence = n;
+        }
+        ours.ExtraDeck.Remove(ours.ExtraDeck.First(c => c.Id == 9603252));
+        foreach (int id in new[] { 95245544, 84523092, 58139997 }) ours.Graveyard.Add(Card(id, CardLocation.Grave, 0));
+        foreach (int id in new[] { 64756282, 73664385 }) ours.Banished.Add(Card(id, CardLocation.Removed, 0));
+        var quickPlay = Card(6958567, CardLocation.Hand, 0);
+        ours.Hand.Add(quickPlay);
+        foreach (int id in new[] { 70686400, 22623509, 95245544, 84523092, 58139997, 64756282, 73664385, 6958567 })
+            Call(ours, "TrackRemoveFromDeck", id);
+        var main = room.MainPhase;
+        foreach (int id in extras) main.SpecialSummonableCards.Add(ours.ExtraDeck.First(c => c.Id == id));
+        main.SpellSetableCards.Add(quickPlay);
+        foreach (var c in new[] { ours.Graveyard.First(), quickPlay })
+        {
+            int desc = c == quickPlay ? c.Id * 16 : 0;
+            c.ActionActivateIndex[desc] = main.ActivableCards.Count;
+            main.ActivableCards.Add(c);
+            main.ActivableDescs.Add(desc);
+        }
+        var dispatch = new GameAI(new GameClient(new WindBotInfo { Chat = false }), room);
+        var policy = new Witchcraft2026Executor(dispatch, room);
+        dispatch.Executor = policy;
+        Set(policy, "_maxx", true);
+        Set(policy, "_givenDraws", 3);
+        Set(policy, "_spellActivity", true);
+        Set(policy, "_normalUsed", true);
+        ((HashSet<string>)Get(policy, "_used")).UnionWith(new[] { "70686400:Fusion", "22623509:MaidSearch",
+            "9603252:ViceRecover", "95245544:Recruit" });
+        object postPurge = Call(policy, "Observe");
+        var options = actions(postPurge);
+        var result = planner.GetMethod("Plan", F).Invoke(null, new object[] { postPurge, null, System.Threading.CancellationToken.None });
+        var steps = (IList)Get(result, "Steps");
+        Check("110802 set Celebration competes with Pittore, Fusion and Links under Maxx C",
+            options.Any(a => kind(a) == "PittoreDraw") && options.Any(a => kind(a) == "Fusion") &&
+            options.Any(a => kind(a) == "LinkSummon") && steps.Count > 0 &&
+            kind(Get(steps[0], "Action")) == "SetTrap" && source(Get(steps[0], "Action")) == 6958567,
+            Get(result, "Alternatives"));
+        var command = dispatch.OnSelectIdleCmd(main);
+        Check("110802 GameAI dispatches the offered Celebration Set before the Pittore draw",
+            command.Action == MainPhaseAction.MainAction.SetSpell && command.Index == 0 &&
+            source(Get(policy, "_accepted")) == 6958567);
     }
 
     private static void CoverageChecks()

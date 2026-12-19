@@ -70,6 +70,8 @@ namespace WindBot.Game.AI.Decks
         private MainPhase _main;
         private WPlan _plan;
         private WAction _accepted;
+        private static readonly int[] LinkIds = { CardId.SpLittleKnight, CardId.IpMasquerena, CardId.CrossSheep, CardId.Selene };
+        private static bool IsLink(int id) { return LinkIds.Contains(id); }
         private string _planKey;
         private readonly System.Threading.CancellationTokenSource _shutdown =
             new System.Threading.CancellationTokenSource();
@@ -90,6 +92,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Haine, HaineEffect);
             AddExecutor(ExecutorType.Activate, CardId.MadameVerre, VerreEffect);
             AddExecutor(ExecutorType.Activate, CardId.ViceMadame, ViceResponse);
+            AddExecutor(ExecutorType.Activate, CardId.Celebration, CelebrationResponse);
+            foreach (int id in LinkIds)
+                AddExecutor(ExecutorType.Activate, id, LinkResponse);
             AddExecutor(ExecutorType.Activate, CardId.Lacrima, QuickResourceAction);
             AddExecutor(ExecutorType.Activate, CardId.MaidGenni, QuickResourceAction);
             foreach (int id in LowIds)
@@ -102,7 +107,10 @@ namespace WindBot.Game.AI.Decks
             foreach (int id in NormalIds)
                 AddExecutor(ExecutorType.Summon, id, PlannedAction);
             AddExecutor(ExecutorType.SpSummon, CardId.DarkMagicianOfDestruction, PlannedAction);
+            foreach (int id in LinkIds)
+                AddExecutor(ExecutorType.SpSummon, id, PlannedAction);
             AddExecutor(ExecutorType.SpellSet, CardId.Distortion, PlannedAction);
+            AddExecutor(ExecutorType.SpellSet, CardId.Celebration, PlannedAction);
             AddExecutor(ExecutorType.Activate, EndPhaseRecovery);
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
         }
@@ -232,6 +240,9 @@ namespace WindBot.Game.AI.Decks
             int currentController, int currentLocation)
         {
             ObserveGraveMove(card, previousLocation, currentController, currentLocation);
+            if (card.Controller == 0 && card.Id == CardId.Celebration &&
+                currentLocation == (int)CardLocation.SpellZone && card.IsFacedown())
+                _used.Add(CardId.Celebration + ":" + WKind.SetTrap);
             _opponent.Observe(Duel.CurrentChainInfo);
             if (previousLocation != currentLocation)
             {
@@ -294,6 +305,10 @@ namespace WindBot.Game.AI.Decks
             s.OtherMonsters = Bot.GetMonsters().Count - s.Size(WZone.Board);
             ClientCard extraZoneCard = Bot.GetMonsters().FirstOrDefault(c => c.Sequence >= 5);
             s.ExtraOccupant = extraZoneCard == null ? 0 : extraZoneCard.Id;
+            s.PublicSpellCount = Bot.Graveyard.Concat(Enemy.Graveyard).Count(c => c.IsSpell()) +
+                Bot.GetSpells().Concat(Enemy.GetSpells()).Count(c => c.IsFaceup() && c.IsSpell());
+            s.LinkedZones = (Bot.GetMonsters().Where(c => c.IsFaceup()).Aggregate(0, (mask, c) => mask | c.GetLinkedZones()) |
+                Enemy.GetMonsters().Where(c => c.IsFaceup()).Aggregate(0, (mask, c) => mask | (c.GetLinkedZones() >> 16))) & 31;
             ObserveOutcomes(s);
             ObserveCoverage(s);
             ObserveGraveState(s);
@@ -314,7 +329,7 @@ namespace WindBot.Game.AI.Decks
         private static ExecutorType ActionType(WAction action)
         {
             if (action.Kind == WKind.Normal) return ExecutorType.Summon;
-            if (action.Kind == WKind.DarkSummon) return ExecutorType.SpSummon;
+            if (action.Kind == WKind.DarkSummon || action.Kind == WKind.LinkSummon) return ExecutorType.SpSummon;
             if (action.Kind == WKind.SetTrap) return ExecutorType.SpellSet;
             return ExecutorType.Activate;
         }
@@ -461,7 +476,6 @@ namespace WindBot.Game.AI.Decks
 
         private bool ViceResponse()
         {
-            if (Duel.Player == 0) return false; // Own-turn choices belong to the planner.
             if (ActivateDescription == Util.GetStringId(CardId.ViceMadame, 0))
             {
                 ClientCard target = RemovalTarget(false);
@@ -472,15 +486,142 @@ namespace WindBot.Game.AI.Decks
             }
             if (ActivateDescription == Util.GetStringId(CardId.ViceMadame, 1))
             {
-                AI.SelectCard(CardId.Seed, CardId.Schmietta);
+                WState state = Observe();
+                // Vice resolves first. Leave room for earlier unresolved summons,
+                // especially the Dragoon that Edel has already tributed for.
+                int reserved = _prompts.Where(p => !Duel.NegatedChainIndexList.Contains(p.Key) && IsSummon(p.Value))
+                    .Sum(p => p.Value.Kind == WKind.RillieRecruit ? p.Value.Recruits.Length : 1);
+                if (WPlanner.MainMonsters(state) + reserved >= 5)
+                    return TacticalDecision("Vice-recruit", 0, 1, "reserve main zones for pending summons=" + reserved);
+                if (!state.OpponentTurn && state.Has(CardId.Distortion, WZone.Grave) && state.OccupiedBackrow < 5 &&
+                    !state.Used.Contains(CardId.ViceMadame + ":" + WKind.ViceRecover) &&
+                    !state.Has(CardId.Distortion, WZone.Hand) && !state.Has(CardId.Distortion, WZone.Backrow))
+                    return TacticalDecision("Vice-recruit", 0, 1, "keep the recovery window for Distortion");
+                state.ViceWindow = true;
+                var options = WPlanner.Actions(state).Where(a => a.Kind == WKind.ViceRecruit)
+                    .Select(a => new { Action = a, Gain = ViceRecruitValue(state, a) })
+                    .OrderByDescending(x => x.Gain).ToList();
+                if (options.Count == 0) return false;
+                var best = options[0];
+                if (!TacticalDecision("Vice-recruit", best.Gain, 1,
+                    "offered hand/deck summon, including draw pressure: " + best.Action)) return false;
+                AcceptAction(best.Action);
                 return true;
             }
             if (ActivateDescription == Util.GetStringId(CardId.ViceMadame, 2))
             {
-                AI.SelectCard(CardId.Celebration, CardId.ConfusionConfession, CardId.Creation);
+                if (Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2))
+                    return false; // The main-phase planner compares the recovery with continuing.
+                var target = Bot.Graveyard.Where(c => c.HasSetcode(WitchcrafterSetcode) && (c.IsSpell() || c.IsTrap()))
+                    .OrderByDescending(c => c.Id == CardId.Creation || c.Id == CardId.Celebration)
+                    .FirstOrDefault();
+                if (target == null) return false;
+                AI.SelectCard(target);
                 return true;
             }
             return false;
+        }
+
+        private double ViceRecruitValue(WState state, WAction action)
+        {
+            WState after = WPlanner.Apply(state, action);
+            double gain = WPlanner.Evaluate(after) - WPlanner.Evaluate(state);
+            if (action.Target == CardId.Seed && !after.Used.Contains(CardId.Seed + ":" + WKind.Tactical))
+            {
+                WChainForecast forecast = ChainForecast();
+                double bounce = Enemy.GetMonsters().Concat(Enemy.GetSpells()).Where(c => c.IsFaceup() &&
+                    !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget() && !forecast.Removed.Contains(c))
+                    .Select(c => OpponentAssessment(c, forecast).Removal).DefaultIfEmpty(0).Max();
+                gain += bounce * 1.5;
+            }
+            if (action.Target == CardId.MaidVerre && !state.Used.Contains(CardId.MaidVerre + ":" + WKind.MaidSearch))
+                gain += 19; // Pending search still has to resolve, including the pending-trigger discount.
+            if (action.Target == CardId.MaidGenni && !state.Used.Contains(CardId.MaidGenni + ":" + WKind.MaidExchange))
+                gain += 3;
+            return gain;
+        }
+
+        private bool CelebrationResponse()
+        {
+            if (Card.Location != CardLocation.SpellZone || Card.IsFaceup() || Duel.Player != 1) return false;
+            WState state = Observe();
+            double hold = WPlanner.Evaluate(state);
+            bool threatened = Duel.CurrentChainInfo.Any(l => l.ActivatePlayer == 1 && l.Targets.Contains(Card));
+            var choices = WPlanner.Actions(state).Where(a => a.Source == CardId.Celebration &&
+                a.Location == WZone.Backrow).Select(a => new
+                {
+                    Action = a,
+                    Gain = WPlanner.Evaluate(WPlanner.Apply(state, a)) - hold +
+                        (a.Kind == WKind.CelebrationDestroy ? 7 : 0)
+                }).OrderByDescending(x => x.Gain).ToList();
+            if (choices.Count == 0) return false;
+            var best = choices[0];
+            if (best.Action.Kind == WKind.Fusion && !threatened && Duel.Phase != DuelPhase.End &&
+                state.Active(CardId.ViceMadame) && state.EnemyTargets.Count == 0) return false;
+            if (!TacticalDecision("set Celebration", best.Gain, threatened ? -7 : 0,
+                "pair vs fusion vs hold: " + best.Action)) return false;
+            AcceptAction(best.Action);
+            return true;
+        }
+
+        private static bool IsSpareLinkBody(ClientCard c)
+        {
+            return c.IsFaceup() && c.Controller == 0 && c.IsMonster() && c.HasType(CardType.Effect) &&
+                !c.IsCode(CardId.ViceMadame, CardId.MadameVerre, CardId.RedEyesDarkDragoon, CardId.Haine);
+        }
+
+        private bool LinkResponse()
+        {
+            if (Card.Location != CardLocation.MonsterZone || Card.IsDisabled()) return false;
+            if (Card.Id == CardId.CrossSheep || Card.Id == CardId.Selene)
+            {
+                if (Card.Id == CardId.Selene && ActivateDescription == UtilString(Card.Id, 0)) return true;
+                if (_maxx && Duel.Player == 0 && Bot.GetMonsters().Any(c => c.IsFaceup() &&
+                    c.IsCode(CardId.MadameVerre, CardId.ViceMadame, CardId.RedEyesDarkDragoon))) return false;
+                AcceptAction(new WAction { Kind = WKind.Tactical, Source = Card.Id, Location = WZone.Board,
+                    Route = "offered linked-zone revival" });
+                return true;
+            }
+            WChainForecast forecast = ChainForecast();
+            var enemies = Enemy.GetMonsters().Where(c => c.IsFaceup() && !c.IsShouldNotBeTarget() &&
+                !c.IsShouldNotBeMonsterTarget() && !forecast.Removed.Contains(c))
+                .OrderByDescending(c => OpponentAssessment(c, forecast).Removal).ToList();
+            if (Card.Id == CardId.IpMasquerena)
+            {
+                if (Duel.Player != 1 || !Bot.ExtraDeck.Any(c => c.Id == CardId.SpLittleKnight)) return false;
+                ClientCard spare = Bot.GetMonsters().Where(c => c != Card && IsSpareLinkBody(c))
+                    .OrderBy(c => c.Attack).FirstOrDefault();
+                if (spare == null || (enemies.Count == 0 && !Enemy.GetSpells().Any(c => c.IsFaceup()))) return false;
+                AcceptAction(new WAction { Kind = WKind.Tactical, Source = Card.Id, Location = WZone.Board,
+                    Target = CardId.SpLittleKnight, Materials = new[] { Card.Id, spare.Id }, Route = "I:P into S:P" });
+                return true;
+            }
+            // Alternate art uses the original script's Stringid. Quick banish
+            // has two separate target prompts, starting with our own monster.
+            bool quick = ActivateDescription == UtilString(29301450, 1) ||
+                ActivateDescription == UtilString(CardId.SpLittleKnight, 1);
+            if (quick)
+            {
+                if (enemies.Count == 0 || Duel.LastChainPlayer != 1) return false;
+                ClientCard save = Duel.CurrentChainInfo.Where(l => l.ActivatePlayer == 1).SelectMany(l => l.Targets)
+                    .FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsFaceup());
+                ClientCard enemy = enemies[0];
+                if (save == null && OpponentAssessment(enemy, forecast).Removal < 4 &&
+                    !enemy.HasType(CardType.Fusion) && !enemy.HasType(CardType.Link)) return false;
+                AI.SelectCard(save ?? Card);
+                AI.SelectNextCard(enemy);
+                return true;
+            }
+            if (ActivateDescription > 0 && ActivateDescription != UtilString(29301450, 0) &&
+                ActivateDescription != UtilString(CardId.SpLittleKnight, 0)) return false;
+            ClientCard target = enemies.Concat(Enemy.GetSpells().Where(c => !forecast.Removed.Contains(c) &&
+                (c.IsFacedown() || (!c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()))))
+                .OrderByDescending(c => OpponentAssessment(c, forecast).Removal + (c.IsFaceup() && HasFloodgateEffect(c) ? 20 : 0))
+                .FirstOrDefault();
+            if (target == null || (Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && enemies.Count == 0 &&
+                Bot.GetMonsters().Where(c => c.IsAttack()).Sum(c => c.Attack) >= Enemy.LifePoints)) return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         private bool SeedResponse()
@@ -557,6 +698,10 @@ namespace WindBot.Game.AI.Decks
             WAction action = PromptAction();
             if (action != null)
             {
+                if (hint == HintMsg.SpSummon && (action.Source == CardId.CrossSheep || action.Source == CardId.Selene) &&
+                    action.Kind == WKind.Tactical)
+                    return Pick(cards, new[] { CardId.MaidVerre, CardId.MaidGenni, CardId.MadameVerre,
+                        CardId.Haine, CardId.Seed, CardId.Schmietta, CardId.Genni }, min, max);
                 if (hint == HintMsg.Remove && action.CopiedSpell != 0)
                     return Pick(cards, new[] { action.CopiedSpell }, min, max);
                 if (action.Kind == WKind.Tactical && (hint == HintMsg.Destroy || hint == HintMsg.ReturnToHand))
@@ -566,7 +711,8 @@ namespace WindBot.Game.AI.Decks
                     ClientCard cost = cards.FirstOrDefault(c => c.Id == action.Cost && Zone(c.Location) == action.CostZone);
                     if (cost != null && min <= 1) return new[] { cost };
                 }
-                if (hint == HintMsg.SpSummon && (action.Kind == WKind.LacrimaRecruit || action.Kind == WKind.GenniLacrima))
+                if (hint == HintMsg.SpSummon && (action.Kind == WKind.LacrimaRecruit || action.Kind == WKind.GenniLacrima ||
+                    action.Kind == WKind.ViceRecruit))
                 {
                     WState state = Observe();
                     WZone origin = RecruitOrigin(state, action);
@@ -630,6 +776,21 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectFusionMaterial(cards, min, max);
         }
 
+        public override IList<ClientCard> OnSelectLinkMaterial(IList<ClientCard> cards, int min, int max)
+        {
+            WAction action = PromptAction();
+            if (action == null || (action.Kind != WKind.LinkSummon && action.Source != CardId.IpMasquerena))
+                return base.OnSelectLinkMaterial(cards, min, max);
+            var selected = new List<ClientCard>();
+            foreach (int id in action.Materials)
+            {
+                var pick = cards.FirstOrDefault(c => c.Controller == 0 && c.Id == id && !selected.Contains(c));
+                if (pick != null && selected.Count < max) selected.Add(pick);
+            }
+            if (selected.Count >= min) return selected;
+            return cards.OrderByDescending(IsSpareLinkBody).ThenBy(c => c.Attack).Take(min).ToList();
+        }
+
         public override int OnSelectOption(IList<int> options)
         {
             WAction action = PromptAction();
@@ -670,6 +831,12 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
+            if (player == 0 && location == CardLocation.MonsterZone && !IsLink(cardId))
+            {
+                var sheep = Bot.GetMonsters().FirstOrDefault(c => c.Id == CardId.CrossSheep && c.IsFaceup());
+                int linked = sheep == null ? 0 : sheep.GetLinkedZones() & available & 31;
+                if (linked != 0) return linked & -linked;
+            }
             if (player == 0 && location == CardLocation.MonsterZone &&
                 cardId == CardId.Pupils)
             {
@@ -722,7 +889,7 @@ namespace WindBot.Game.AI.Decks
             Normal, Recruit, DarkSummon, GazeSearch, Gaze, GenniCopy, Recover,
             Fusion, Send, RillieRecruit, EdelRevive, ViceRecover, MaidSummon,
             MaidSearch, SetTrap, Unveiling, LacrimaSend, LacrimaRecruit,
-            GenniLacrima, MaidExchange, NegateBoard, PupilsSearch, Tactical,
+            GenniLacrima, MaidExchange, NegateBoard, PupilsSearch, Tactical, ViceRecruit, LinkSummon,
             ActivateBystreet, CelebrationDestroy, SeedRedraw, PittoreDraw, PotterieRecover,
             DistortionSearch, CopiedDraping
         }
@@ -781,6 +948,7 @@ namespace WindBot.Game.AI.Decks
             public int UnknownHand;
             public int OtherMonsters;
             public int ExtraOccupant;
+            public int PublicSpellCount, LinkedZones;
             public int FutureSummons;
             public int Steps;
             public OpponentResponse OpposingResponses;
@@ -849,7 +1017,7 @@ namespace WindBot.Game.AI.Decks
                     string.Join(",", Disabled.OrderBy(k => k)) + "|" +
                     Normal + "|" + SpellActivity + "|" + ExtraLock + "|" + Maxx + "|" + Fuwalos + "|" + FutureDeckExtraSummons + "|" + PriorEnemyDraws +
                     "|" + Pending + "|" + ViceWindow + "|" + FutureSummons + "|" +
-                    ExtraOccupant + "|" + UnknownHand + "|" + OtherMonsters + "|" +
+                    ExtraOccupant + "|" + PublicSpellCount + "|" + LinkedZones + "|" + UnknownHand + "|" + OtherMonsters + "|" +
                     OpponentTurn + "|" + EnemyChain + "|" + IncomingAttack + "|" + LifePoints +
                     "|" + RestrictionSummary(this) + "|" + Turn + "|" +
                     string.Join(",", Temporary.OrderBy(p => p.Key).Select(p => p.Key + "@" + p.Value)) +
@@ -1066,7 +1234,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (s.Pending != 0) return 1000;
                 if (a.Kind == WKind.ViceRecover && a.Target == CardId.Distortion) return 980;
-                if (a.Kind == WKind.SetTrap && s.Active(CardId.ViceMadame)) return 970;
+                if (a.Kind == WKind.SetTrap && a.Source == CardId.Distortion && s.Active(CardId.ViceMadame)) return 970;
                 if (a.Kind == WKind.EdelRevive && a.Target == CardId.RedEyesDarkDragoon &&
                     s.Active(CardId.ViceMadame)) return 960;
                 if (a.Kind == WKind.Fusion && a.Source == CardId.Celebration &&
@@ -1118,7 +1286,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (s.OpponentTurn && a.Kind != WKind.Recruit && a.Kind != WKind.MaidExchange &&
                         a.Kind != WKind.LacrimaRecruit && a.Kind != WKind.ViceRecover &&
-                        a.Kind != WKind.RillieRecruit && a.Kind != WKind.MaidSearch && a.Kind != WKind.DistortionSearch) continue;
+                        a.Kind != WKind.RillieRecruit && a.Kind != WKind.MaidSearch && a.Kind != WKind.DistortionSearch &&
+                        a.Kind != WKind.ViceRecruit && !(a.Source == CardId.Celebration && a.Location == WZone.Backrow)) continue;
                     if (a.Source == CardId.Genni && a.Location == WZone.Grave && s.Used.Contains("64756282:grave-copy")) continue;
                     if (s.Used.Contains(a.Usage)) continue;
                     if (a.Location == WZone.Board && s.Disabled.Contains(a.Source)) continue;
@@ -1253,13 +1422,17 @@ namespace WindBot.Game.AI.Decks
                         }
                     }
                 }
-                if (s.SpellActivity && !s.ExtraLock && s.Active(CardId.Marka) &&
+                if (s.SpellActivity && !s.ExtraLock &&
                     s.Has(CardId.DarkMagicianOfDestruction, WZone.Extra))
                 {
-                    WAction a = A(WKind.DarkSummon, CardId.DarkMagicianOfDestruction, WZone.Extra);
-                    a.Materials = new[] { CardId.Marka }; a.MaterialZones = new[] { WZone.Board };
-                    a.Route = "guide:Dragoon bridge";
-                    yield return a;
+                    foreach (int material in new[] { CardId.Marka, CardId.Haine, CardId.ViceMadame, CardId.RedEyesDarkDragoon })
+                    {
+                        if (!s.Has(material, WZone.Board)) continue;
+                        WAction a = A(WKind.DarkSummon, CardId.DarkMagicianOfDestruction, WZone.Extra);
+                        a.Materials = new[] { material }; a.MaterialZones = new[] { WZone.Board };
+                        a.Route = "guide:Dragoon bridge";
+                        yield return a;
+                    }
                 }
                 if (!s.ExtraLock && s.Has(CardId.GazeOfTimaeus, WZone.Hand) &&
                     s.Has(CardId.RedEyesDarkDragoon, WZone.Extra))
@@ -1312,9 +1485,15 @@ namespace WindBot.Game.AI.Decks
                 if (s.Active(CardId.Edel) && s.Has(CardId.RedEyesDarkDragoon, WZone.Grave))
                     yield return A(WKind.EdelRevive, CardId.Edel, WZone.Board, CardId.RedEyesDarkDragoon, 1);
                 if (s.Active(CardId.ViceMadame) && s.ViceWindow)
-                    foreach (int target in new[] { CardId.Distortion, CardId.Celebration, CardId.Creation })
+                {
+                    if (s.Steps == 0 && MainMonsters(s) < 5)
+                        foreach (int target in WitchMonsters.Where(id => id != CardId.MadameVerre && id != CardId.Haine))
+                            if (s.Has(target, WZone.Hand) || s.Has(target, WZone.Deck))
+                                yield return A(WKind.ViceRecruit, CardId.ViceMadame, WZone.Board, target, 1);
+                    foreach (int target in new[] { CardId.Distortion, CardId.Lacrima }.Concat(WitchSpells))
                         if (s.Has(target, WZone.Grave))
                             yield return A(WKind.ViceRecover, CardId.ViceMadame, WZone.Board, target, 2);
+                }
                 if (s.Has(CardId.MaidVerre, WZone.Hand) && s.SpellActivity && MainMonsters(s) < 5)
                     yield return A(WKind.MaidSummon, CardId.MaidVerre, WZone.Hand, 0, 0);
                 if (s.Has(CardId.MaidGenni, WZone.Hand) && s.In(WZone.Board).Any(IsSpellcasterMaterial) &&
@@ -1335,8 +1514,40 @@ namespace WindBot.Game.AI.Decks
                     foreach (int target in WitchMonsters)
                         if (s.Has(target, WZone.Hand))
                             yield return A(WKind.Unveiling, CardId.Unveiling, WZone.Hand, target);
-                if (s.Has(CardId.Distortion, WZone.Hand) && !s.Has(CardId.Distortion, WZone.Backrow))
+                if (s.OccupiedBackrow < 5 && s.Has(CardId.Distortion, WZone.Hand) && !s.Has(CardId.Distortion, WZone.Backrow))
                     yield return A(WKind.SetTrap, CardId.Distortion, WZone.Hand);
+                if (s.OccupiedBackrow < 5 && s.Has(CardId.Celebration, WZone.Hand) && !s.Has(CardId.Celebration, WZone.Backrow))
+                    yield return A(WKind.SetTrap, CardId.Celebration, WZone.Hand);
+                // Compare Links against the observed Main Phase, then re-evaluate after
+                // each summon. Do not forecast chains of Links through imaginary arrows.
+                if (s.Steps == 0 && !s.OpponentTurn && !s.ExtraLock && s.Size(WZone.Board) >= 2)
+                    foreach (WAction link in LinkOptions(s)) yield return link;
+            }
+
+            private static IEnumerable<WAction> LinkOptions(WState s)
+            {
+                var bodies = s.In(WZone.Board).Where(id => IsSpellcasterMaterial(id) || IsLink(id) ||
+                    id == CardId.AshBlossom || id == CardId.MaxxC)
+                    .SelectMany(id => Enumerable.Repeat(Tuple.Create(id, WZone.Board), s.Count(id, WZone.Board))).ToList();
+                foreach (int id in LinkIds.Where(i => s.Has(i, WZone.Extra)))
+                {
+                    var sets = MaterialSets(bodies, 2);
+                    if (id == CardId.Selene) sets = sets.Concat(MaterialSets(bodies, 3));
+                    foreach (var set in sets)
+                    {
+                        int[] ids = set.Select(t => t.Item1).ToArray();
+                        if (id == CardId.IpMasquerena && ids.Any(IsLink)) continue;
+                        if (id == CardId.CrossSheep && ids[0] == ids[1]) continue;
+                        if (id == CardId.Selene && (!ids.Any(IsSpellcasterMaterial) ||
+                            (ids.Length == 2 && !ids.Any(i => IsLink(i) && i != CardId.Selene)))) continue;
+                        if (s.ExtraOccupant != 0 && !ids.Contains(s.ExtraOccupant) && s.LinkedZones == 0) continue;
+                        WAction a = A(WKind.LinkSummon, id, WZone.Extra);
+                        a.Materials = ids;
+                        a.MaterialZones = set.Select(t => t.Item2).ToArray();
+                        a.Route = "Extra Deck: convert available bodies";
+                        yield return a;
+                    }
+                }
             }
 
             internal static int MainMonsters(WState s)
@@ -1368,7 +1579,9 @@ namespace WindBot.Game.AI.Decks
                     CardId.Celebration, CardId.ConfusionConfession })
                 {
                     bool boardSource = source == CardId.Terracottan || source == CardId.Pupils;
-                    if (boardSource ? !s.Active(source) : !s.Has(source, WZone.Hand)) continue;
+                    bool fromSet = source == CardId.Celebration && CelebrationReady(s);
+                    if (boardSource ? !s.Active(source) : !fromSet && !s.Has(source, WZone.Hand)) continue;
+                    if (!boardSource && !fromSet && s.OccupiedBackrow >= 5) continue;
                     bool recycle = source == CardId.Celebration || source == CardId.Pupils;
                     if (source == CardId.Pupils && !s.Has(CardId.Celebration, WZone.Hand)) continue;
                     WZone[] zones = recycle ? new[] { WZone.Grave, WZone.Banished } :
@@ -1391,7 +1604,7 @@ namespace WindBot.Game.AI.Decks
                             int fieldConsumed = set.Count(m => m.Item2 == WZone.Board);
                             if (s.Size(WZone.Board) + s.OtherMonsters - fieldConsumed >= 6) continue;
                             WAction a = A(WKind.Fusion, source,
-                                boardSource ? WZone.Board : WZone.Hand, target,
+                                boardSource ? WZone.Board : fromSet ? WZone.Backrow : WZone.Hand, target,
                                 source == CardId.Terracottan ? 1 : source == CardId.Pupils ? 0 : -1);
                             a.Materials = set.Select(m => m.Item1).ToArray();
                             a.MaterialZones = set.Select(m => m.Item2).ToArray();
@@ -1427,7 +1640,8 @@ namespace WindBot.Game.AI.Decks
                     s.Move(CardId.Genni, WZone.Grave, WZone.Banished);
                     s.Move(a.CopiedSpell, WZone.Grave, WZone.Banished);
                 }
-                s.ViceWindow = a.Kind != WKind.Normal && a.Kind != WKind.SetTrap &&
+                SpendSetCelebration(s, a);
+                s.ViceWindow = a.Kind != WKind.Normal && a.Kind != WKind.SetTrap && a.Kind != WKind.DarkSummon &&
                     a.Kind != WKind.Fusion && a.Source != CardId.ViceMadame &&
                     (IsModelSpell(a.Source) || IsSpellcasterMaterial(a.Source));
                 if (a.Location == WZone.Hand && IsModelSpell(a.Source) &&
@@ -1487,10 +1701,16 @@ namespace WindBot.Game.AI.Decks
                         s.Move(a.Cost, a.CostZone, WZone.Grave);
                         s.Move(a.Target, WZone.Deck, WZone.Board); s.FutureSummons++; break;
                     case WKind.DarkSummon:
-                        s.Move(CardId.Marka, WZone.Board, WZone.Banished);
+                        s.Move(a.Materials[0], WZone.Board, WZone.Banished);
                         s.Move(a.Source, WZone.Extra, WZone.Board);
                         if (s.ExtraOccupant == 0) s.ExtraOccupant = a.Source;
                         s.Pending = a.Source; s.FutureSummons++; break;
+                    case WKind.LinkSummon:
+                        foreach (int material in a.Materials) s.Move(material, WZone.Board, WZone.Grave);
+                        s.Move(a.Source, WZone.Extra, WZone.Board);
+                        if (s.ExtraOccupant == 0) s.ExtraOccupant = a.Source;
+                        s.FutureSummons++;
+                        break;
                     case WKind.Gaze:
                         s.Move(a.Materials[0], a.MaterialZones[0], WZone.Extra);
                         s.Move(a.Target, WZone.Extra, WZone.Board);
@@ -1505,6 +1725,7 @@ namespace WindBot.Game.AI.Decks
                         s.Move(CardId.Lacrima, WZone.Grave, WZone.Banished);
                         goto case WKind.LacrimaRecruit;
                     case WKind.LacrimaRecruit:
+                    case WKind.ViceRecruit:
                         s.Move(a.Target, RecruitOrigin(s, a), WZone.Board);
                         if (a.Target == CardId.MaidVerre) s.Pending = a.Target;
                         s.FutureSummons++; break;
@@ -1548,6 +1769,7 @@ namespace WindBot.Game.AI.Decks
                         s.Move(a.Target, WZone.Hand, WZone.Board); s.FutureSummons++;
                         s.SpellcasterProtected = true; break;
                     case WKind.SetTrap:
+                        s.OccupiedBackrow++;
                         s.Move(a.Source, WZone.Hand, WZone.Backrow); break;
                 }
                 if (IsSummon(a) && SummonsFromDeckOrExtra(state, a)) s.FutureDeckExtraSummons++;
@@ -1575,7 +1797,7 @@ namespace WindBot.Game.AI.Decks
 
             private static bool IsExtra(int id)
             {
-                return id == CardId.Pupils || id == CardId.ViceMadame ||
+                return IsLink(id) || id == CardId.Pupils || id == CardId.ViceMadame ||
                     id == CardId.MadameRillie || id == CardId.RedEyesDarkDragoon ||
                     id == CardId.DarkMagicianOfDestruction;
             }
@@ -1618,26 +1840,60 @@ namespace WindBot.Game.AI.Decks
                 }
                 int spells = s.In(WZone.Hand).Where(IsModelSpell).Sum(id => s.Count(id, WZone.Hand));
                 bool witchBoard = s.In(WZone.Board).Any(IsWitchMaterial);
+                bool celebrationLive = !s.Used.Contains(CardId.Celebration + ":" + WKind.Fusion) &&
+                    !s.Used.Contains(CardId.Celebration + ":" + WKind.CelebrationDestroy);
+                bool recoverCelebration = witchBoard && !s.OpponentTurn && celebrationLive &&
+                    s.Has(CardId.Celebration, WZone.Grave);
                 // Evaluate usable interaction after the upcoming End Phase, including
                 // the named recovery restrictions. Genni's copy does not spend Creation.
                 int recoverable = witchBoard && !s.OpponentTurn ? new[] { CardId.Creation, CardId.ConfusionConfession,
                     CardId.Unveiling }.Count(id => s.Has(id, WZone.Grave) &&
                     !s.Used.Contains(id + ":" + (id == CardId.Creation ? WKind.Creation :
                     id == CardId.Unveiling ? WKind.Unveiling : WKind.Fusion))) : 0;
-                bool cost = spells + recoverable > 0 || (s.Has(CardId.Bystreet, WZone.Backrow) &&
-                    !s.Disabled.Contains(CardId.Bystreet) && !s.Used.Contains(CardId.Bystreet + ":cost-or-recovery"));
+                int funded = spells + recoverable;
+                if (s.Has(CardId.Bystreet, WZone.Backrow) && !s.Disabled.Contains(CardId.Bystreet) &&
+                    !s.Used.Contains(CardId.Bystreet + ":cost-or-recovery")) funded++;
+                bool cost = funded > 0;
                 double score = s.Size(WZone.Hand) * 2 + s.UnknownHand * 2 + recoverable * 2 + s.RemovedThreat + s.DrawUtility;
+                // Recovery is an interruptible End Phase trigger. A recovered Quick-Play
+                // is a possible discard, never an opponent-turn activation from hand.
+                if (recoverCelebration)
+                {
+                    score += 1.5;
+                    if (funded < (s.Active(CardId.Haine) ? 1 : 0) + (s.Active(CardId.MadameVerre) ? 1 : 0)) score += 7;
+                }
+                if (s.Has(CardId.Celebration, WZone.Backrow) && !s.Disabled.Contains(CardId.Celebration) &&
+                    !s.Restrictions.Any(r => r.Active && (r.NoSpellActivation || r.SpellNegation)))
+                {
+                    bool spare = s.In(WZone.Board).Any(id => IsWitchMaterial(id) &&
+                        id != CardId.ViceMadame && id != CardId.MadameVerre && id != CardId.Haine);
+                    bool fusion = s.In(WZone.Grave).Concat(s.In(WZone.Banished)).Where(IsSpellcasterMaterial)
+                        .Distinct().Sum(i => s.Count(i, WZone.Grave) + s.Count(i, WZone.Banished)) >= 2 &&
+                        (s.Has(CardId.ViceMadame, WZone.Extra) || s.Has(CardId.Pupils, WZone.Extra));
+                    score += spare && s.Size(WZone.Board) > 1 ? 10 : fusion ? 6 : 1;
+                }
                 foreach (int id in s.In(WZone.Board))
                 {
                     double value = 3;
                     if (id == CardId.RedEyesDarkDragoon)
                         value = s.Size(WZone.Hand) + s.UnknownHand > 0 ? 40 : 18;
-                    if (id == CardId.Haine) value = cost ? 23 : 9;
+                    // One Spell can pay for either interaction, not both.
+                    if (id == CardId.Haine) value = funded > (s.Active(CardId.MadameVerre) ? 1 : 0) ? 23 : 9;
                     if (id == CardId.MadameVerre) value = cost ? 24 : 10;
                     if (id == CardId.ViceMadame) value = 32;
                     if (id == CardId.Pupils) value = 16;
                     if (id == CardId.MadameRillie) value = 8;
                     if (id == CardId.MaidGenni) value = 14;
+                    if (id == CardId.SpLittleKnight) value = 20;
+                    if (id == CardId.IpMasquerena && s.Has(CardId.SpLittleKnight, WZone.Extra) &&
+                        s.In(WZone.Board).Any(i => i != id && i != CardId.ViceMadame && i != CardId.RedEyesDarkDragoon &&
+                            i != CardId.Haine && i != CardId.MadameVerre))
+                        value = 25;
+                    if (id == CardId.Selene && s.PublicSpellCount >= 3 &&
+                        s.In(WZone.Grave).Any(i => WitchMonsters.Contains(i))) value = 14;
+                    if (id == CardId.CrossSheep && s.Has(CardId.Celebration, WZone.Hand) &&
+                        !s.Used.Contains(CardId.Celebration + ":" + WKind.Fusion) &&
+                        s.In(WZone.Grave).Any(i => NormalIds.Contains(i))) value = 9;
                     if (id == CardId.Edel && s.Has(CardId.RedEyesDarkDragoon, WZone.Grave)) value = 8;
                     if (s.Disabled.Contains(id) || s.Restrictions.Any(r => r.Active && r.FieldMonsterNegation)) value = 2;
                     // Multiple copies share hard once-per-name interaction limits.
@@ -2066,7 +2322,7 @@ namespace WindBot.Game.AI.Decks
             // Conservative empty-field case only. No assumed removal of blockers,
             // no attacks from defense position, no extra attacks, no unknown backrow.
             int damage = Bot.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack() && !c.Attacked &&
-                IsSpellcasterMaterial(c.Id)).Sum(c => Math.Max(0, c.Attack));
+                (IsSpellcasterMaterial(c.Id) || IsLink(c.Id))).Sum(c => Math.Max(0, c.Attack));
             bool clear = Enemy.GetMonsters().Count == 0 && Enemy.GetSpells().Count == 0;
             bool lethal = clear && damage >= Enemy.LifePoints && Enemy.LifePoints > 0;
             if (lethal) Logger.DebugWriteLine("Witchcraft2026 lethal: potential=" + damage +
@@ -2165,7 +2421,8 @@ namespace WindBot.Game.AI.Decks
 
         internal static bool IsSummon(WAction a)
         {
-            return a.Kind == WKind.Recruit || a.Kind == WKind.DarkSummon || a.Kind == WKind.Gaze ||
+            return a.Kind == WKind.ViceRecruit || a.Kind == WKind.LinkSummon ||
+                a.Kind == WKind.Recruit || a.Kind == WKind.DarkSummon || a.Kind == WKind.Gaze ||
                 a.Kind == WKind.GenniLacrima || a.Kind == WKind.LacrimaRecruit || a.Kind == WKind.MaidExchange ||
                 a.Kind == WKind.Recover || a.Kind == WKind.Fusion || a.Kind == WKind.RillieRecruit ||
                 a.Kind == WKind.EdelRevive || a.Kind == WKind.MaidSummon || a.Kind == WKind.Unveiling;
@@ -2177,12 +2434,14 @@ namespace WindBot.Game.AI.Decks
             {
                 case WKind.Recruit:
                 case WKind.DarkSummon:
+                case WKind.LinkSummon:
                 case WKind.Gaze:
                 case WKind.Fusion:
                 case WKind.MaidExchange:
                     return true;
                 case WKind.LacrimaRecruit:
                 case WKind.GenniLacrima:
+                case WKind.ViceRecruit:
                     return RecruitOrigin(s, a) == WZone.Deck;
                 case WKind.RillieRecruit:
                     // The entire simultaneous group generates at most one draw per tax.
@@ -2261,7 +2520,7 @@ namespace WindBot.Game.AI.Decks
 
         internal static bool RestrictionAllowsEffect(WState s, WAction a)
         {
-            if (a.Kind == WKind.Normal || a.Kind == WKind.SetTrap || a.Kind == WKind.DarkSummon) return true;
+            if (a.Kind == WKind.Normal || a.Kind == WKind.SetTrap || a.Kind == WKind.DarkSummon || a.Kind == WKind.LinkSummon) return true;
             bool monster = IsSpellcasterMaterial(a.Source) || a.Source == CardId.AshBlossom || a.Source == CardId.MaxxC;
             bool spell = IsModelSpell(a.Source);
             // Genni still activates a monster effect in the GY when copying a Spell.
@@ -2484,6 +2743,7 @@ namespace WindBot.Game.AI.Decks
             WState failed = before.Copy();
             failed.DenialFloor = null; failed.CommitmentCost = 0;
             failed.Pending = 0; failed.ViceWindow = false;
+            SpendSetCelebration(failed, action);
             failed.Used.Add(action.Usage);
             MarkSharedUsage(failed.Used, action);
             if (action.CopiedSpell != 0)
@@ -2536,7 +2796,8 @@ namespace WindBot.Game.AI.Decks
 
         private static void AssessRouteExposure(WState before, WAction action, WState after)
         {
-            if (action.Kind == WKind.Normal || action.Kind == WKind.DarkSummon || action.Kind == WKind.SetTrap) return;
+            if (action.Kind == WKind.Normal || action.Kind == WKind.DarkSummon || action.Kind == WKind.SetTrap ||
+                action.Kind == WKind.LinkSummon) return;
             bool monster = !IsModelSpell(action.Source);
             if (monster && IsSpellcasterMaterial(action.Source) && before.SpellcasterProtected) return;
             OpponentResponse kind = monster ? (action.Location == WZone.Board ? OpponentResponse.FieldMonster :
@@ -2612,13 +2873,28 @@ namespace WindBot.Game.AI.Decks
             if (s.Has(CardId.Bystreet, WZone.Hand) && !s.Has(CardId.Bystreet, WZone.Backrow) && s.OccupiedBackrow < 5)
                 yield return new WAction { Kind = WKind.ActivateBystreet, Source = CardId.Bystreet,
                     Location = WZone.Hand, Description = -1, Route = "continuous protection / preserve hand alternative" };
-            if (!s.Has(CardId.Celebration, WZone.Hand) || s.OccupiedBackrow >= 5) yield break;
+            bool fromSet = CelebrationReady(s);
+            if (!fromSet && (!s.Has(CardId.Celebration, WZone.Hand) || s.OccupiedBackrow >= 5)) yield break;
             foreach (int own in s.In(WZone.Board).Where(IsWitchMaterial))
                 foreach (WRemovalTarget enemy in s.EnemyTargets.Where(t => t.Value > 0).Take(12))
                     yield return new WAction { Kind = WKind.CelebrationDestroy, Source = CardId.Celebration,
-                        Location = WZone.Hand, Description = 0, Target = enemy.Id, EnemyKey = enemy.Key,
+                        Location = fromSet ? WZone.Backrow : WZone.Hand, Description = 0, Target = enemy.Id, EnemyKey = enemy.Key,
                         Materials = new[] { own }, MaterialZones = new[] { WZone.Board },
                         Route = "non-targeting paired destruction; friendly loss and enemy consequence" };
+        }
+
+        private static void SpendSetCelebration(WState s, WAction a)
+        {
+            if (a.Source != CardId.Celebration || a.Location != WZone.Backrow) return;
+            s.Move(CardId.Celebration, WZone.Backrow, WZone.Grave);
+            s.OccupiedBackrow = Math.Max(0, s.OccupiedBackrow - 1);
+            s.SpellActivity = true;
+        }
+
+        private static bool CelebrationReady(WState s)
+        {
+            return s.Has(CardId.Celebration, WZone.Backrow) && !s.Disabled.Contains(CardId.Celebration) &&
+                !s.Used.Contains(CardId.Celebration + ":" + WKind.SetTrap);
         }
 
         private static void MarkSharedUsage(HashSet<string> used, WAction a)
@@ -2718,6 +2994,8 @@ namespace WindBot.Game.AI.Decks
                 " unavailable-examples=[" + string.Join(" | ", generated.Where(a => !IsOffered(a)).Take(4)) + "]" +
                 " other-offers=[normal:" + string.Join(",", main.SummonableCards.Take(8).Select(c => c.Id)) +
                 ";special:" + string.Join(",", main.SpecialSummonableCards.Take(8).Select(c => c.Id)) +
+                ";modeled-special:" + string.Join(",", generated.Where(a => ActionType(a) == ExecutorType.SpSummon &&
+                    IsOffered(a)).Select(a => a.Source).Distinct()) +
                 ";set:" + string.Join(",", main.SpellSetableCards.Take(8).Select(c => c.Id)) + "]" +
                 " hold=" + WPlanner.Evaluate(state).ToString("0.0") + " best=" + plan.Score.ToString("0.0") +
                 " decision=" + (plan.Steps.Count == 0 ? "HOLD" : "PLAY " + plan.Steps[0].Action.Kind) +
@@ -2993,7 +3271,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (Card.Id == CardId.Marka && (ActivateDescription <= 0 || ActivateDescription == UtilString(Card.Id, 1)))
             {
-                ClientCard target = Enemy.GetMonsters().OrderByDescending(c => OpponentAssessment(c, ChainForecast()).Removal).FirstOrDefault();
+                ClientCard target = RankTributes(Enemy.GetMonsters()).FirstOrDefault();
                 if (target == null || Bot.GetMonsters().Count(c => c.Sequence < 5) >= 5) return false;
                 AcceptAction(new WAction { Kind = WKind.Tactical, Source = Card.Id, Location = WZone.Grave,
                     Description = 1, Target = target.Id, Route = "offered Marka trigger: revive then non-targeting tribute" });
@@ -3015,6 +3293,18 @@ namespace WindBot.Game.AI.Decks
                 return true;
             }
             return false;
+        }
+
+        private List<ClientCard> RankTributes(IEnumerable<ClientCard> candidates)
+        {
+            WChainForecast forecast = ChainForecast();
+            var choices = candidates.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone)
+                .Select(c => new { Card = c, Threat = OpponentAssessment(c, forecast) })
+                .OrderByDescending(x => x.Threat.Removal).ToList();
+            Logger.DebugWriteLine("Witchcraft2026 Marka tribute: " + string.Join(" | ", choices.Select(x =>
+                (x.Card.IsFaceup() ? x.Card.Id : 0) + " score=" + x.Threat.Removal.ToString("0.0") +
+                " " + x.Threat.Explain())));
+            return choices.Select(x => x.Card).ToList();
         }
 
         private IList<ClientCard> SelectGraveCards(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
@@ -3048,7 +3338,7 @@ namespace WindBot.Game.AI.Decks
                     .Take(Math.Min(max, Math.Max(1, min))).ToList();
             }
             if (id == CardId.Marka && hint == HintMsg.Release)
-                return cards.OrderByDescending(c => OpponentAssessment(c, ChainForecast()).Removal)
+                return RankTributes(cards)
                     .Take(Math.Min(max, Math.Max(1, min))).ToList();
             if (id == CardId.MadameRillie && hint == HintMsg.Confirm)
                 return cards.OrderBy(c => CycleValue(Observe(), c.Id)).Take(Math.Min(max, Math.Max(1, min))).ToList();
@@ -3078,7 +3368,7 @@ namespace WindBot.Game.AI
 
     [Flags]
     public enum OpponentResponse { None = 0, FieldMonster = 1, HandGraveMonster = 2, Spell = 4, ConditionalFieldMonster = 8 }
-    public enum OpponentWindow { Activation, Ignition, Quick, Summoned, Destroyed }
+    public enum OpponentWindow { Activation, Ignition, Quick, Summoned, Destroyed, Battle }
     public enum OpponentLimit { NameTurn, InstanceTurn, UnknownActivation, None }
 
     // Reviewed semantics, not card-name priorities. Weights below are shared outcome
@@ -3316,6 +3606,23 @@ namespace WindBot.Game.AI
 
         public static IEnumerable<OpponentEffect> VerifiedEffects()
         {
+            // MDPro4 c70612015, c44618916 and c17101624. A resolved summon trigger
+            // does not consume the separate ignition Fusion. A committed search
+            // still resolves if the monster is tributed.
+            yield return E(70612015, 0, 0, "Amazoness on-summon search", CardLocation.MonsterZone,
+                OpponentWindow.Summoned, OpponentOutcome.Search);
+            yield return E(70612015, 1, 1, "EARTH/WIND Fusion", CardLocation.MonsterZone,
+                OpponentWindow.Ignition, OpponentOutcome.Summon);
+            yield return E(44618916, 0, 0, "Fighter hand summon", CardLocation.Hand,
+                OpponentWindow.Summoned, OpponentOutcome.Summon);
+            yield return E(44618916, 1, 1, "Fighter on-summon set", CardLocation.MonsterZone,
+                OpponentWindow.Summoned, OpponentOutcome.Set);
+            yield return E(44618916, 2, 2, "Fighter battle protection", CardLocation.MonsterZone,
+                OpponentWindow.Battle, OpponentOutcome.None);
+            yield return E(17101624, 1, 0, "Alluring Dance hand summon", CardLocation.Hand,
+                OpponentWindow.Quick, OpponentOutcome.Summon);
+            yield return E(17101624, 2, 1, "Alluring Dance on-summon search", CardLocation.MonsterZone,
+                OpponentWindow.Summoned, OpponentOutcome.Search);
             // Provenance: configured MDPro4 script.zip, reviewed 2026-11-08; hashes
             // and native receipts in README. No downloaded text is executed here.
             OpponentEffect box = E(2606417, 1, 1, "counter + coin + hidden Deck summon -> disable surviving target / ATK0", CardLocation.SpellZone,
