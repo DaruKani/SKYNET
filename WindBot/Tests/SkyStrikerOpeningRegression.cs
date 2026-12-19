@@ -418,6 +418,102 @@ public static class SkyStrikerOpeningRegression
             Call(bot, "LeaveSearch", owner);
         }
     }
+    static void TimedDecisionRegression()
+    {
+        // Reconstruct our known resources at 09:00:20 in the 2026-12-19 room.
+        // The local CDB lacks both public opposing monsters. Use two visible
+        // high-ATK blockers as stress inputs, not a claim about the real duel.
+        var bot = Fixture(new[] { C.Engage, C.Engage, C.PotOfDesires, C.PotOfDesires, C.Vision,
+            C.MaxxC, C.Roze, C.Fallen, C.Linkage, C.Droplet });
+        var own = fixtureDuel.Fields[0];
+        var enemy = fixtureDuel.Fields[1];
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        foreach (var id in new[] { C.MaxxC, C.Roze, C.Fallen, C.Linkage, C.Droplet, C.Albion, C.Hayate, C.Zero })
+        {
+            var zone = own.Hand.Any(c => c.Id == id) ? own.Hand : own.ExtraDeck;
+            var card = zone.First(c => c.Id == id);
+            zone.Remove(card);
+            if (id == C.Zero)
+                own.MonsterZone[5] = Faceup(id, 5);
+            else if (id == C.Droplet)
+            {
+                card.Location = CardLocation.SpellZone;
+                card.Sequence = 0;
+                card.Position = (int)CardPosition.FaceDownDefence;
+                own.SpellZone[0] = card;
+                Get<HashSet<ClientCard>>(bot, "setThisTurn").Add(card);
+            }
+            else
+            {
+                card.Location = CardLocation.Grave;
+                card.Position = (int)CardPosition.FaceUpAttack;
+                own.Graveyard.Add(card);
+            }
+        }
+        foreach (string flag in new[] { "zeroSpent", "normalUsed", "fallenSpent", "linkageLock", "albionSentThisTurn" })
+            Set(bot, flag, true);
+        Get<HashSet<int>>(bot, "summonedLinks").UnionWith(new[] { C.Zero, C.Hayate });
+        enemy.MonsterZone[0] = Faceup(89631139, 0, 1);
+        enemy.MonsterZone[4] = Faceup(89631139, 4, 1);
+        enemy.Hand.Add(new ClientCard(0, CardLocation.Hand, 5, 0) { Controller = 1 });
+        foreach (var card in own.Hand)
+        {
+            fixtureDuel.MainPhase.ActivableCards.Add(card);
+            fixtureDuel.MainPhase.ActivableDescs.Add(card.Id == C.Vision ? card.Id * 16 : 0);
+            fixtureDuel.MainPhase.SpellSetableCards.Add(card);
+        }
+        bool owner = (bool)Call(bot, "EnterSearch");
+        var budget = Get<object>(bot, "searchBudget");
+        var watch = Get<System.Diagnostics.Stopwatch>(budget, "Clock");
+        int until = Get<int>(budget, "SearchUntilMs");
+        Check(until == 24500, "SS-RL-062 reserve 500 ms of the 25 s decision for dispatch");
+        if (Environment.GetEnvironmentVariable("SKYSTRIKER_TEST_DEADLINE") != "1")
+        {
+            until = 1500;
+            Set(budget, "SearchUntilMs", until);
+        }
+        try
+        {
+            var routes = (IList)Call(bot, "MainRoutes");
+            Console.WriteLine("SS-RL-062 elapsedMs=" + watch.ElapsedMilliseconds + " preparations=" +
+                Get<long>(budget, "Preparations") + " routes=" + routes.Count + " timeout=" +
+                Get<bool>(budget, "TimedOut") + " chosen=" + (routes.Count == 0 ? "hold" : Get<string>(routes[0], "BestPath")));
+            Check(Get<bool>(budget, "TimedOut") && watch.ElapsedMilliseconds >= until,
+                "SS-RL-062 incomplete search reported separately from model exhaustion");
+            Check(routes.Count > 0 && (bool)Call(bot, "RootOffered", routes[0]) &&
+                !Get<object>(routes[0], "SelectedObjective").ToString().Contains("Win"),
+                "SS-RL-062 timeout retains an offered nonlethal plan");
+            Check(ReferenceEquals(routes, Call(bot, "MainRoutes")), "SS-RL-062 repeated rank uses cached decision");
+            var type = Get<ExecutorType>(routes[0], "Type");
+            var id = Get<int>(routes[0], "Id");
+            bot.SetCard(type, own.Hand.First(c => c.Id == id), 0);
+            Check((bool)Call(bot, "TryRankedOffer", 0, type),
+                "SS-RL-062 selected fallback is accepted by the native dispatcher");
+            Console.WriteLine("SS-RL-062 returned at " + watch.ElapsedMilliseconds + " ms");
+            Check(watch.ElapsedMilliseconds < until + 500, "SS-RL-062 returned before the dispatch reserve ran out");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+        owner = (bool)Call(bot, "EnterSearch");
+        Check(ReferenceEquals(watch, Get<object>(Get<object>(bot, "searchBudget"), "Clock")),
+            "SS-RL-062 a second handler for this command cannot restart its clock");
+        Call(bot, "LeaveSearch", owner);
+        fixtureDuel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        owner = (bool)Call(bot, "EnterSearch");
+        var fresh = Get<object>(bot, "searchBudget");
+        Check(!ReferenceEquals(watch, Get<object>(fresh, "Clock")) && !(bool)Call(bot, "SearchExpired"),
+            "SS-RL-062 a new command starts a fresh clock");
+        Set(fresh, "SearchUntilMs", 0);
+        var finish = Activator.CreateInstance(T.GetNestedType("FinishState", Flags), true);
+        Set(finish, "LP", 8000);
+        Call(bot, "FinishChoose", finish, 13);
+        Check(Get<bool>(fresh, "TimedOut") && Get<IDictionary>(fresh, "Combat").Count == 0,
+            "SS-RL-062 expired battle query does not cache an incomplete result");
+        Call(bot, "LeaveSearch", owner);
+    }
     static void VisionResolutionRegression()
     {
         var bot=Fixture(new[]{C.Vision,C.Droplet,C.Raye,C.AshBlossom,C.MaxxC});
@@ -638,8 +734,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }

@@ -296,24 +296,29 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V6 checks immediate lethal before spending Main Phase 1
-resources. A fresh search starts from offered commands and explores success
-transitions in increasing preparation depth. After three steps a guided pass
-looks for longer finishes using projected damage and different combinations of
-attackers and blockers. If it misses, iterative deepening resumes until a witness
-or exhaustion of the modeled states. The guided pass can return a longer route
-before a shorter one. The battle solver prefers fewer steps among lethal lines,
-then lower resource loss. Its horizon covers the initial attackers, remaining
-Link names, pilot summons, attacks, mills and recoveries.
+On `SkyStriker-Rebuild`, V7 uses a **25-second decision budget**. The executor
+checks immediate lethal, scores offered moves and tries short Main Phase 1
+preparations. Before deeper OTK search it ranks control and recovery plans.
+A guided pass uses projected damage and different attackers and blockers.
+Iterative deepening can continue until a witness, model exhaustion or the
+deadline. Battle plans prefer fewer lethal steps, then lower resource loss.
+The first verified preparation can be longer than another possible line.
+
+Main and battle command handlers share one monotonic clock per prompt,
+including retries. Search stops cooperatively at 24.5 seconds, leaving 0.5
+seconds to rank completed lines and bind the selected offer. This leaves
+another 5 seconds in a 30-second window for client and network overhead.
+The budget cannot bound operating system pauses, network latency or server
+timers. No search worker continues after a response.
 
 Raye/Roze access, Zero setup, Engage/Kagari recovery, Linkage battle extension,
 Lemnisgate field/GY conversion and the Fallen/Dogma/Ecclesia package have
 offered-card callbacks. Side-card handlers do not imply automatic side decking.
 
-Elapsed time only drives diagnostics. The RDA-style control and fallback
-portfolio retains node and edge limits. Filling a lethal-search cache can
-increase work without terminating the search. Wide boards with no modeled win
-can take a long time and the duel server may still time out. The executor
+A log entry with `timeout=True` means the search was incomplete. The executor
+uses the best completed route or holds when no route improves on stopping.
+Only `OTK search model exhausted` reports exhaustion of the projected graph.
+The RDA-style portfolio retains node and edge limits. The executor
 rechecks offers and chain outcomes. A rejected initial step is excluded for
 that prompt. A `ContestedWin` represents enough projected damage on a success
 branch. Hidden cards, interruptions, unsupported effects, unknown draws and
@@ -324,16 +329,28 @@ For the offline Rebuild checks, run from the repository root in PowerShell with
 Python 3.11+, Git, Visual Studio MSBuild and .NET Framework 4.8. The build helper
 uses the versioned standard database for a missing runtime database. Set
 `SKYSTRIKER_TEST_DELAY` for the regression that deliberately waits 4.1 seconds
-inside a prompt. Use a fresh output directory for each recovery run.
+inside a prompt. Set `SKYSTRIKER_TEST_DEADLINE` to test the production clock.
+The default fixture shortens the search window to 1.5 seconds. Use a fresh
+output directory for each recovery run.
 
 ```powershell
 $env:SKYSTRIKER_TEST_DELAY = '1'
+$env:SKYSTRIKER_TEST_DEADLINE = '1'
 python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
-Remove-Item Env:SKYSTRIKER_TEST_DELAY
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v6-recovery -RebuildSearchOnly
+Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v7-recovery -RebuildSearchOnly
 ```
 
-On 2026-12-19, Debug and Release built and the delayed Release regression
+On 2026-12-19, SS-RL-062 exercised the V7 timeout in Release. The V6 room log
+ended after 186.502 seconds on one decision. The offline stress fixture uses
+the recorded bot hand, field, graveyard and spent actions, with two visible
+Blue-Eyes blockers in place of the two public monsters missing from the
+versioned database. V7 returned an accepted fallback in 24,504 ms and passed
+190 assertions with both test switches enabled. The focused recovery checks
+also passed in Release. This timing is from a reconstructed position.
+No V7 live duel was run.
+
+Earlier V6 Debug and Release builds succeeded and the delayed Release regression
 passed 181 assertions. SS-RL-061 covers Engage into Raye after the old limits,
 Fallen clearing Blue-Eyes, a rejected summon with Linkage backup, blocked
 battle entry and a nonlethal hand. Both focused recovery checks passed in
