@@ -33,6 +33,8 @@ internal static class Shaddoll2025Checks
     private const int BlueEyes = 89631139, BlueEyesAlternative = 38517737;
     private const int BlueEyesSpiritDragon = 59822133;
     private const int CyberDragon = 70095154;
+    private const int DramaticRescue = 5059914, RakshasaFormation = 57283005, TriangleEcstasy = 27533198;
+    private const int AmazonessFighter = 44618916, AmazonessSpellcaster = 70612015;
     private const int TradeIn = 38120068;
     private const int DarkMagician = 46986414;
     private const int HopeHarbinger = 63767246, ReturnDragonLords = 6853254;
@@ -219,7 +221,21 @@ internal static class Shaddoll2025Checks
     {
         int position = (int)(faceDown ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack);
         ClientCard card = new ClientCard(id, location, 0, position) { Controller = 0 };
-        Require(card.Data != null, "Missing database card " + id);
+        // The standard offline database predates these MDPro4 opponents.
+        // For these public prompts only, use the observed IDs and card types.
+        if (card.Data == null)
+        {
+            switch (id)
+            {
+                case DramaticRescue: Set(card, "Type", (int)CardType.Trap); break;
+                case RakshasaFormation: Set(card, "Type", (int)(CardType.Spell | CardType.QuickPlay)); break;
+                case TriangleEcstasy: Set(card, "Type", (int)(CardType.Monster | CardType.Effect | CardType.Fusion)); break;
+                case AmazonessFighter:
+                case AmazonessSpellcaster: Set(card, "Type", (int)(CardType.Monster | CardType.Effect)); break;
+                default: throw new InvalidOperationException("Missing database card " + id);
+            }
+            return card;
+        }
         foreach (string name in new[] { "Type", "Level", "Race", "Attribute", "Attack", "Defense" })
         {
             object value = card.Data.GetType().GetProperty(name, Flags).GetValue(card.Data, null);
@@ -283,6 +299,54 @@ internal static class Shaddoll2025Checks
             { "floodgateCoverage", floodgateCoverage },
             { "limit", limit }
         };
+    }
+
+    private static ClientCard BattleResh(Fixture f, bool properWinda, bool secondSummon)
+    {
+        f.Duel.Player = 1;
+        f.Duel.Turn = 2;
+        f.Duel.Phase = DuelPhase.Battle;
+        f.AI.OnNewTurn();
+        ClientCard resh = f.Add(Resh, CardLocation.SpellZone, 0, true);
+        f.Add(Beast, CardLocation.Grave);
+        ClientCard winda = f.Extra(Winda);
+        if (properWinda)
+            f.Move(winda, CardLocation.MonsterZone);
+        f.Move(winda, CardLocation.Grave);
+        ClientCard grysta = f.Add(Grysta, CardLocation.MonsterZone);
+        f.Add(AmazonessFighter, CardLocation.MonsterZone, 1);
+        f.Chain(f.Add(DramaticRescue, CardLocation.SpellZone, 1), false);
+        f.Duel.CurrentChainInfo[0].Targets.Add(grysta);
+        if (secondSummon)
+        {
+            ClientCard fusion = f.Add(ElFusion, CardLocation.SpellZone);
+            f.Duel.CurrentChain.Add(fusion);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(fusion, 0, 0));
+            ClientCard formation = f.Add(RakshasaFormation, CardLocation.SpellZone, 1);
+            f.Duel.CurrentChain.Add(formation);
+            ChainInfo revival = new ChainInfo(formation, 1, Desc(RakshasaFormation, 0));
+            revival.Targets.Add(f.Add(AmazonessSpellcaster, CardLocation.Removed, 1));
+            f.Duel.CurrentChainInfo.Add(revival);
+            f.Duel.LastChainPlayer = 1;
+        }
+        return resh;
+    }
+
+    private static bool WouldSetResh(Fixture f)
+    {
+        MainPhase menu = new MainPhase { CanEndPhase = true };
+        ClientCard resh = f.Bot.Hand.FirstOrDefault(c => c.IsCode(Resh)) ?? f.Add(Resh, CardLocation.Hand);
+        menu.SpellSetableCards.Add(resh);
+        resh.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = 0;
+        f.Duel.MainPhase = menu;
+        return f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SetSpell;
+    }
+
+    private static void ResolveTriangle(Fixture f, ClientCard triangle)
+    {
+        f.Chain(triangle, true, 2);
+        f.Executor.OnChainSolved(1);
+        f.EndChain();
     }
 
     private static void Run(string name, Action action)
@@ -1980,6 +2044,75 @@ internal static class Shaddoll2025Checks
                 new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
             Require(selected == CardPosition.FaceUpDefence,
                 "A 100 ATK utility monster was exposed in Attack Position");
+        });
+
+        Run("Resh chains before two opposing summons and revives Winda face-up", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard resh = BattleResh(f, true, true);
+            Require(f.AI.OnSelectChain(new[] { resh }, new[] { Desc(Resh, 0) }, new[] { false }) == 0,
+                "Waited until the attack instead of chaining to Formation");
+            // Target selection precedes the server announcing Resh as a chain link.
+            ClientCard winda = f.Bot.Graveyard.Single(c => c.IsCode(Winda));
+            Is(f.Select(HintMsg.SpSummon, f.Bot.Graveyard.First(c => c.IsCode(Beast)),
+                winda), Winda, "Missed Winda as the revival target");
+            f.Duel.CurrentChain.Add(resh);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(resh, 0, Desc(Resh, 0)));
+            f.Duel.SolvingChainIndex = 4;
+            Require(f.Executor.OnSelectPosition(Winda, new[] { CardPosition.FaceDownDefence,
+                CardPosition.FaceUpDefence }) == CardPosition.FaceUpDefence, "Revived Winda face-down");
+        });
+
+        Run("Resh waits on one summon before the second commitment", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard resh = BattleResh(f, true, false);
+            Require(!f.AI.OnSelectEffectYn(resh, Desc(Resh, 0)), "Spent Resh before El Fusion");
+        });
+
+        Run("Resh cannot rebuild the lock with an unsummoned Winda", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard resh = BattleResh(f, false, true);
+            Require(!f.AI.OnSelectEffectYn(resh, Desc(Resh, 0)), "Treated a dumped Fusion as revivable");
+        });
+
+        Run("A live Winda already covers the opposing chain", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard resh = BattleResh(f, true, true);
+            f.Add(Winda, CardLocation.MonsterZone);
+            Require(!f.AI.OnSelectEffectYn(resh, Desc(Resh, 0)), "Duplicated the Winda lock");
+        });
+
+        Run("Keep Resh in hand against a live Triangle even after last turn's wipe", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard triangle = f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1);
+            ResolveTriangle(f, triangle);
+            f.Duel.Turn = 3;
+            f.AI.OnNewTurn();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Winda, CardLocation.MonsterZone);
+            Require(!WouldSetResh(f), "Set Resh into a refreshed backrow wipe");
+        });
+
+        Run("Set Resh after Triangle resolves but respect another live copy", () =>
+        {
+            Fixture f = new Fixture();
+            ResolveTriangle(f, f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1));
+            Require(WouldSetResh(f), "Held Resh after the only wipe was spent");
+            f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1);
+            Require(!WouldSetResh(f), "Treated a second Triangle as spent");
+        });
+
+        Run("Face-down and disabled Triangle do not block setting Resh", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1, true);
+            ClientCard disabled = f.Add(TriangleEcstasy, CardLocation.MonsterZone, 1);
+            Set(disabled, "Disabled", 1);
+            Require(WouldSetResh(f), "Held Resh without a visible live wipe");
         });
 
         Run("Resh revives Winda to rebuild the control plan", () =>

@@ -647,6 +647,17 @@ combo or establish a win. Separate focused checks cover the lower chain
 link's pending graveyard target, forced materials, and Wendi's choice
 between removal under pressure and drawing on a quiet board.
 
+The focused suite also reconstructs the Battle Phase chain of Amazoness
+Dramatic Rescue, our El Shaddoll Fusion and Rakshasa Formation. Chain
+Resh to revive a properly summoned Winda in face-up Defense before the
+two opposing summons resolve. Count separate known summon effects on
+the chain. One effect that summons multiple monsters still counts once.
+Keep Resh in hand while a face-up, enabled Triangle Ecstasy can clear the
+back row. Track the use separately per copy and turn. The offline checks
+supply public IDs and types for opponent cards missing from the standard
+database. These prompt checks cover decisions only. Formation may still
+take control of Winda.
+
 The matrix plays 55 hands against a passive opponent, with up to four
 simultaneous servers. It tests each of 24 distinct Main Deck names with
 four hand traps, each name with Lev and three hand traps, and each of seven
