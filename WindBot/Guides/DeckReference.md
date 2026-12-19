@@ -247,6 +247,23 @@ their third argument and a room password as their fourth. With the CDB omitted
 they use the bundled `DeckWorkshop/Data/standard/cards.cdb`. Each launch writes a
 timestamped decision log under `Artifacts/executor-logs/`.
 
+The 13:25:03 review on 2026-12-19 protects Madame Verre and Pupils in face-up
+defence unless their damage is needed for an open-field finish in Main Phase 1.
+Before entering Battle, the executor considers face-up monsters the engine
+offers for repositioning, including Vice-Madame. It changes one position
+and recalculates. The estimate excludes optional boosts and assumes the
+current attackers can attack. Battle prompts determine actual attacks.
+The old log lacks the complete reposition offer, so the opponent checks
+exercise the finish both with and without Vice available. An idle Link summon
+is checked at completion before a subsequent trigger can add further monsters.
+
+Debug and Release passed 195/195 opponent and 106/106 planner checks with
+the installed English CDB. The previous build at `e9e74995` missed 23 of
+the 195 opponent checks. Debug passed 14/14 RDA checks. Four fixed-hand games
+against passive Default ended in wins. Pittore passed 14/14 assertions and
+recorded Vice changing to attack and attacking directly. Guide passed 39/44
+strict assertions with a separately verified early lethal in duel 1.
+
 For the 11:08:02 update on 2026-12-19, Debug and Release each passed 106/106
 planner and 160/160 opponent/GY checks against the installed MDPro4 English CDB.
 The reconstructed post-Purge idle prompt selected Set Celebration in GameAI.

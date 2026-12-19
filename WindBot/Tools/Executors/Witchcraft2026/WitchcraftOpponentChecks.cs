@@ -202,10 +202,162 @@ internal static partial class WitchcraftOpponentChecks
             CoverageComparison(args[1]);
             return 0; // observation receipt, not a PASS/FAIL regression suite
         }
-        try { UsageChecks(); IntegrationChecks(); PlannerChecks(); CoverageChecks(); GraveChecks(); InteractionChecks(); }
+        try
+        {
+            UsageChecks(); IntegrationChecks(); PlannerChecks(); CoverageChecks(); GraveChecks(); InteractionChecks();
+            PositionChecks(21522601, "Madame Verre", 1000);
+            PositionChecks(69964858, "Pupils", 1800);
+            FinishPositionChecks();
+            LinkCompletionCheck();
+        }
         catch (Exception e) { Check("harness exception", false, e.ToString()); }
         File.WriteAllText(args[1], new JavaScriptSerializer().Serialize(Results));
         return Failures == 0 ? 0 : 1;
+    }
+
+    private static void PositionChecks(int id, string name, int attack)
+    {
+        var room = new Duel { Player = 1, Turn = 2, Phase = DuelPhase.Main1, MainPhase = new MainPhase() };
+        room.Fields[0].Init(0, 0, 0);
+        room.Fields[1].Init(0, 0, 1);
+        var ai = new GameAI(new GameClient(new WindBotInfo { Chat = false }), room);
+        var policy = new Witchcraft2026Executor(ai, room);
+        ai.Executor = policy;
+        var both = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        var enemy = room.Fields[1];
+        enemy.LifePoints = 8000;
+        room.Fields[0].Hand.Add(Card(57916305, CardLocation.Hand, 0));
+        room.Fields[0].Hand.Add(Card(6958567, CardLocation.Hand, 0));
+        Check("132503 " + name + " summoned on enemy turn prefers defence even with Spells",
+            ai.OnSelectPosition(id, both) == CardPosition.FaceUpDefence);
+        Check(name + " respects a forced attack-only prompt",
+            ai.OnSelectPosition(id, new[] { CardPosition.FaceUpAttack }) == CardPosition.FaceUpAttack);
+        if (id == 21522601)
+            Check("Madame Verre stance does not change Vice-Madame",
+                ai.OnSelectPosition(9603252, both) == CardPosition.FaceUpAttack);
+        room.Player = 0;
+        room.Turn = 3;
+        room.MainPhase.CanBattlePhase = true;
+        Check(name + " stays in defence on a later turn without lethal",
+            ai.OnSelectPosition(id, both) == CardPosition.FaceUpDefence);
+        enemy.LifePoints = attack;
+        Check(name + " can summon in attack with exact lethal",
+            ai.OnSelectPosition(id, both) == CardPosition.FaceUpAttack);
+        room.Player = 1;
+        Check(name + " never treats the opposing turn as our lethal window",
+            ai.OnSelectPosition(id, both) == CardPosition.FaceUpDefence);
+        room.Player = 0;
+        enemy.LifePoints = attack + 1;
+        var body = Card(id, CardLocation.MonsterZone, 0);
+        room.Fields[0].MonsterZone[0] = body;
+        policy.SetCard(ExecutorType.Repos, body, -1);
+        room.MainPhase.ReposableCards.Add(body);
+        Func<bool> reposition = () => policy.Executors.Where(e => e.Type == ExecutorType.Repos).Any(e => e.Func());
+        Check(name + " returns to defence without assuming a boost", reposition());
+        body.Position = (int)CardPosition.FaceUpDefence;
+        Check("empty field alone does not flip " + name + " into attack", !reposition());
+        enemy.LifePoints = attack;
+        Check(name + " can finish on an empty board with actual ATK", reposition());
+        enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        Check(name + " respects unknown backrow", !reposition());
+        enemy.SpellZone[0] = null;
+        enemy.MonsterZone[0] = Card(70612015);
+        Check(name + " respects a blocker even with lower ATK", !reposition());
+        enemy.MonsterZone[0] = null;
+        room.Fields[0].MonsterZone[1] = Card(84523092, CardLocation.MonsterZone, 0);
+        Check(name + " avoids exposure if Haine already covers lethal", !reposition());
+        enemy.LifePoints = 2400 + attack;
+        Check(name + " adds the missing damage alongside Haine", reposition());
+        room.Phase = DuelPhase.Main2;
+        Check(name + " stays in defence after Battle Phase", !reposition() &&
+            ai.OnSelectPosition(id, both) == CardPosition.FaceUpDefence);
+    }
+
+    private static void FinishPositionChecks()
+    {
+        var room = new Duel { Player = 0, Turn = 3, Phase = DuelPhase.Main1, MainPhase = new MainPhase() };
+        room.Fields[0].Init(0, 0, 0);
+        room.Fields[1].Init(0, 0, 1);
+        room.Fields[1].LifePoints = 8000;
+        var ai = new GameAI(new GameClient(new WindBotInfo { Chat = false }), room);
+        ai.Executor = new Witchcraft2026Executor(ai, room);
+        var main = room.MainPhase;
+        main.CanBattlePhase = true;
+        var board = room.Fields[0].MonsterZone;
+        int[] ids = { 21522601, 69964858, 9603252, 59400890, 84523092, 29301451 };
+        for (int i = 0; i < ids.Length; i++)
+        {
+            board[i] = Card(ids[i], CardLocation.MonsterZone, 0);
+            board[i].Sequence = i;
+            board[i].ActionIndex[(int)MainPhaseAction.MainAction.Repos] = i;
+        }
+        var verre = board[0];
+        var pupils = board[1];
+        var vice = board[2];
+        vice.Position = (int)CardPosition.FaceUpDefence;
+        main.ReposableCards.Add(vice);
+        var change = ai.OnSelectIdleCmd(main);
+        Check("132503 offered Vice improves the 9600 attack board before entering Battle",
+            change.Action == MainPhaseAction.MainAction.Repos && change.Index == 2);
+        verre.Position = pupils.Position = (int)CardPosition.FaceUpDefence;
+        main.ReposableCards.Insert(0, verre);
+        main.ReposableCards.Insert(1, pupils);
+        change = ai.OnSelectIdleCmd(main);
+        Check("132503 with 6800 ready prefer Vice over exposing Pupils or Verre",
+            change.Action == MainPhaseAction.MainAction.Repos && change.Index == 2);
+        main.ReposableCards.Remove(vice);
+        change = ai.OnSelectIdleCmd(main);
+        Check("unoffered Vice cannot contribute, use only Pupils for the missing 1200",
+            change.Action == MainPhaseAction.MainAction.Repos && change.Index == 1);
+        vice.Position = (int)CardPosition.FaceUpAttack;
+        Check("after Vice turns up, enter Battle with the support pair still defending",
+            ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToBattlePhase);
+        vice.Position = (int)CardPosition.FaceUpDefence;
+        room.Fields[1].LifePoints = 9500;
+        change = ai.OnSelectIdleCmd(main);
+        Check("both support bodies can combine when one alone falls short",
+            change.Action == MainPhaseAction.MainAction.Repos && change.Index == 1);
+        pupils.Position = (int)CardPosition.FaceUpAttack;
+        main.ReposableCards.Remove(pupils);
+        change = ai.OnSelectIdleCmd(main);
+        Check("after Pupils, re-evaluate the remaining damage for Verre",
+            change.Action == MainPhaseAction.MainAction.Repos && change.Index == 0);
+    }
+
+    private static void LinkCompletionCheck()
+    {
+        var duel = new Duel { Player = 0, Phase = DuelPhase.Main1, Turn = 3, MainPhase = new MainPhase() };
+        var field = duel.Fields[0];
+        field.Init(0, 0, 0);
+        field.SetInitialDeck(new[] { NamedCard.Get(58139997) });
+        duel.Fields[1].Init(0, 0, 1);
+        var ai = new GameAI(new GameClient(new WindBotInfo { Chat = false }), duel);
+        var policy = new Witchcraft2026Executor(ai, duel);
+        ai.Executor = policy;
+        var sheep = Card(50277355, CardLocation.MonsterZone, 0);
+        var pupils = Card(69964858, CardLocation.MonsterZone, 0);
+        var selene = Card(45819647, CardLocation.Extra, 0);
+        field.MonsterZone[0] = sheep;
+        field.MonsterZone[1] = pupils;
+        pupils.Sequence = 1;
+        field.ExtraDeck.Add(selene);
+        policy.SetCard(ExecutorType.SpSummon, selene, -1);
+        Type planner = typeof(Witchcraft2026Executor).GetNestedType("WPlanner", F);
+        var options = (IEnumerable)planner.GetMethod("Actions", F).Invoke(null, new[] { Call(policy, "Observe") });
+        var link = options.Cast<object>().First(a => Get(a, "Kind").ToString() == "LinkSummon");
+        Call(policy, "AcceptAction", link);
+        var pending = (IList)Get(policy, "_predictions");
+        Check("Selene forecast retained until summon", pending.Count == 1);
+        sheep.Location = pupils.Location = CardLocation.Grave;
+        field.Graveyard.Add(sheep);
+        field.Graveyard.Add(pupils);
+        field.ExtraDeck.Remove(selene);
+        selene.Location = CardLocation.MonsterZone;
+        field.MonsterZone[0] = selene;
+        field.MonsterZone[1] = null;
+        duel.SummoningCards.Add(selene);
+        policy.OnSpSummoned();
+        Check("Selene materials checked before the Vice-Madame chain can add Edel", pending.Count == 0);
     }
 
     private static void InteractionChecks()

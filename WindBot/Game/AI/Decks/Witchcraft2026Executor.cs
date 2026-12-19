@@ -100,6 +100,7 @@ namespace WindBot.Game.AI.Decks
             foreach (int id in LowIds)
                 AddExecutor(ExecutorType.Activate, id, QuickResourceAction);
             AddExecutor(ExecutorType.Activate, CardId.Seed, SeedResponse);
+            AddExecutor(ExecutorType.Repos, RepositionForLethal);
             AddExecutor(ExecutorType.GoToBattlePhase, TryBattleForLethal);
             // All planned effects share one comparison, independent of registration order.
             foreach (int id in KnownIds)
@@ -112,7 +113,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Distortion, PlannedAction);
             AddExecutor(ExecutorType.SpellSet, CardId.Celebration, PlannedAction);
             AddExecutor(ExecutorType.Activate, EndPhaseRecovery);
-            AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
+            AddExecutor(ExecutorType.Repos, WitchcraftRepos);
         }
 
         public override bool OnSelectHand() { return true; }
@@ -167,6 +168,11 @@ namespace WindBot.Game.AI.Decks
                     _givenDraws += _fuwalos;
             }
             SummonOutcomes();
+            // Snapshot a completed idle Link before its on-summon chain can change
+            // the board again (e.g. Selene triggering Vice to recruit Edel).
+            if (_predictions.Count == 1 && _predictions[0].Action.Kind == WKind.LinkSummon &&
+                summoned.Any(c => c.Id == _predictions[0].Action.Source))
+                ReconcilePredictions();
             Invalidate();
             base.OnSpSummoned();
         }
@@ -848,9 +854,82 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (PreferDefence(cardId) && positions.Contains(CardPosition.FaceUpDefence))
+            {
+                var data = YGOSharp.OCGWrapper.NamedCard.Get(cardId);
+                bool attack = positions.Contains(CardPosition.FaceUpAttack) && data != null &&
+                    CanPlanDirectDamage() && NeedsDirectDamage(null, data.Attack);
+                Logger.DebugWriteLine("Witchcraft2026 position: summon=" + cardId +
+                    " turnPlayer=" + Duel.Player + " phase=" + Duel.Phase +
+                    (attack ? " attack for lethal" : " protect in defence"));
+                return attack ? CardPosition.FaceUpAttack : CardPosition.FaceUpDefence;
+            }
             if (Duel.Turn <= 1 && cardId != CardId.RedEyesDarkDragoon && cardId != CardId.Haine &&
                 positions.Contains(CardPosition.FaceUpDefence)) return CardPosition.FaceUpDefence;
             return base.OnSelectPosition(cardId, positions);
+        }
+
+        private static bool PreferDefence(int id)
+        {
+            return id == CardId.MadameVerre || id == CardId.Pupils;
+        }
+
+        private bool WitchcraftRepos()
+        {
+            if (!PreferDefence(Card.Id) || !Card.IsFaceup()) return DefaultMonsterRepos();
+            if (!Card.IsAttack() || Card.Attacked || (CanPlanDirectDamage() && NeedsDirectDamage(Card, Card.Attack)))
+                return false;
+            Logger.DebugWriteLine("Witchcraft2026 position: change=" + Card.Id + " return to defence");
+            return true;
+        }
+
+        private bool CanPlanDirectDamage()
+        {
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase && Enemy.LifePoints > 0 &&
+                Enemy.GetMonsters().Count == 0 && Enemy.GetSpells().Count == 0;
+        }
+
+        private bool NeedsDirectDamage(ClientCard candidate, int attack)
+        {
+            // Keep both support effects available in defence. Never rely on an
+            // optional Verre boost or on removing a blocker later in the turn.
+            int missing = Enemy.LifePoints - DirectDamageExcept(candidate);
+            return missing > 0 && attack >= missing;
+        }
+
+        private bool RepositionForLethal()
+        {
+            if (!CanPlanDirectDamage() || Duel.CurrentChain.Count != 0 || !Card.IsDefense() || !Card.IsFaceup())
+                return false;
+            // Only change one offered monster, then recompute from the next idle
+            // prompt. An available Vice can finish in fewer attacks even if the
+            // current attackers already add up to lethal.
+            var ready = Bot.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack() && !c.Attacked &&
+                (IsSpellcasterMaterial(c.Id) || IsLink(c.Id)) && c.Attack > 0).ToList();
+            var offered = Duel.MainPhase.ReposableCards.Where(c => c.IsFaceup() && c.IsDefense() &&
+                !c.Attacked && c.Attack > 0 && IsSpellcasterMaterial(c.Id));
+            var ordered = ready.Concat(offered).OrderByDescending(c => c.Attack)
+                .ThenByDescending(c => c.IsAttack()).ToList();
+            int remaining = Enemy.LifePoints;
+            ClientCard first = null;
+            foreach (ClientCard monster in ordered)
+            {
+                if (first == null && monster.IsDefense()) first = monster;
+                remaining -= monster.Attack;
+                if (remaining <= 0) break;
+            }
+            if (remaining > 0 || first != Card) return false;
+            if (PreferDefence(Card.Id) && ready.Sum(c => c.Attack) >= Enemy.LifePoints) return false;
+            Logger.DebugWriteLine("Witchcraft2026 position: change=" + Card.Id +
+                " attack for lethal; ready=" + ready.Sum(c => c.Attack) + " LP=" + Enemy.LifePoints);
+            return true;
+        }
+
+        private int DirectDamageExcept(ClientCard candidate)
+        {
+            return Bot.GetMonsters().Where(c => c != candidate && c.IsFaceup() && c.IsAttack() && !c.Attacked &&
+                (IsSpellcasterMaterial(c.Id) || IsLink(c.Id))).Sum(c => Math.Max(0, c.Attack));
         }
 
         private static IList<ClientCard> DiscardOrder(IEnumerable<ClientCard> cards)
@@ -2321,8 +2400,7 @@ namespace WindBot.Game.AI.Decks
                 !Duel.MainPhase.CanBattlePhase || Duel.CurrentChain.Count != 0) return false;
             // Conservative empty-field case only. No assumed removal of blockers,
             // no attacks from defense position, no extra attacks, no unknown backrow.
-            int damage = Bot.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack() && !c.Attacked &&
-                (IsSpellcasterMaterial(c.Id) || IsLink(c.Id))).Sum(c => Math.Max(0, c.Attack));
+            int damage = DirectDamageExcept(null);
             bool clear = Enemy.GetMonsters().Count == 0 && Enemy.GetSpells().Count == 0;
             bool lethal = clear && damage >= Enemy.LifePoints && Enemy.LifePoints > 0;
             if (lethal) Logger.DebugWriteLine("Witchcraft2026 lethal: potential=" + damage +
