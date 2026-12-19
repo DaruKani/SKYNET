@@ -91,6 +91,13 @@ class TrainingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.parse(log.replace("left = 0", "left = 1"), receipt, "wind26", m.EMPTY)
 
+    def test_two_hour_pause_respects_existing_history_and_total(self):
+        budget = 7 * 86400
+        self.assertEqual(m.session_limit("run-2h", 0, budget), 7200)
+        self.assertEqual(m.session_limit("run-2h", 8200.5, budget), 15400.5)
+        self.assertEqual(m.session_limit("run-2h", budget - 60, budget), budget)
+        self.assertEqual(m.session_limit("run", 1234, budget), budget)
+
     def test_persistent_resume(self):
         row = game(1)
         with tempfile.TemporaryDirectory() as temp:

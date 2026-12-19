@@ -493,6 +493,10 @@ def task(root, state, job, rows):
     return "wind26", path, version
 
 
+def session_limit(action, initial, duration):
+    return min(initial + 7200, duration) if action == "run-2h" else duration
+
+
 def train(args):
     files, decks, manifest = inputs(args.game)
     root = args.output
@@ -516,7 +520,7 @@ def train(args):
             check(host.digest(path) == manifest["hashes"][k], "Training cache changed")
         export(root, 0, [])
         if root == DEFAULT_OUTPUT:
-            shortcuts = {"Start-or-Resume-7-Days": "run", "Pause": "pause",
+            shortcuts = {"Start-or-Resume-7-Days": "run", "Run-2-Hours": "run-2h", "Pause": "pause",
                          "Play-Leader": "play", "Export-Leader-CS": "export"}
             for name, action in shortcuts.items():
                 tool = os.path.relpath(Path(__file__).with_name("Train-SkyStriker2026.cmd"), root)
@@ -535,6 +539,7 @@ def train(args):
         signal.signal(signal.SIGINT, lambda *_: stop.touch())
         start = time.monotonic()
         initial = state["elapsed"]
+        limit = session_limit(args.action, initial, state["duration"])
         end_cycle = state["round"] + args.cycles if args.cycles else None
         pending = {}
         last = 0
@@ -545,6 +550,10 @@ def train(args):
             nonlocal last
             state["elapsed"] = initial + time.monotonic() - start
             state["status"] = status
+            if status == "running" and limit < state["duration"]:
+                state["pauseAt"] = limit
+            else:
+                state.pop("pauseAt", None)
             with db:
                 save(db, state)
             if time.monotonic() - last >= 5 or status != "running":
@@ -555,8 +564,9 @@ def train(args):
         try:
             with ThreadPoolExecutor(max_workers=args.workers) as pool:
                 while True:
-                    expired = initial + time.monotonic() - start >= state["duration"]
-                    paused = stop.exists() or (end_cycle and state["round"] >= end_cycle)
+                    elapsed = initial + time.monotonic() - start
+                    expired = elapsed >= state["duration"]
+                    paused = elapsed >= limit or stop.exists() or (end_cycle and state["round"] >= end_cycle)
                     low_disk = shutil.disk_usage(root).free < 3 * 1024**3
                     failed = any(n >= 3 for n in failures.values())
                     if not (expired or paused or low_disk or failed):
@@ -614,7 +624,7 @@ def train(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["prepare", "run", "pause", "status", "check", "play", "export"])
+    parser.add_argument("action", choices=["prepare", "run", "run-2h", "pause", "status", "check", "play", "export"])
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--game", type=Path, default=Path(os.environ.get("MDPRO4_ROOT", "D:/Games/MDPro4")))
     parser.add_argument("--days", type=float, default=7)
@@ -664,6 +674,9 @@ def dashboard(root, db, state):
     history = [json.loads(s) for s, in db.execute("SELECT result FROM history ORDER BY cycle DESC LIMIT 40")]
     left = max(0, int(state["duration"] - state["elapsed"]))
     duration = f"{left // 3600} ชม. {left // 60 % 60} นาที"
+    if state.get("pauseAt") is not None:
+        remaining = max(0, int(state["pauseAt"] - state["elapsed"]))
+        duration += f" · พักอัตโนมัติใน {remaining // 3600}:{remaining // 60 % 60:02d}:{remaining % 60:02d}"
     label = {"running": "กำลังฝึก", "paused": "พักแล้ว", "disk-low": "พื้นที่ต่ำกว่า 3 GiB",
              "error": "หยุดเพราะพบข้อผิดพลาด", "finished": "ครบเวลา"}[state["status"]]
     phase = "ค้นทางเล่น" if state["phase"] == "train" else "เทียบกับรุ่นนำ"

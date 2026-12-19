@@ -398,6 +398,13 @@ the deck file, engine, data, build, roster levels and reserved opponents.
 Editing the registered list requires a new output folder. The prior
 `Artifacts/Sky2026/` history remains separate. Run `Start-or-Resume-7-Days.cmd`
 in the new folder to resume, or use the commands above.
+
+For a shorter session double-click `Run-2-Hours.cmd` in the same folder or
+run `& "$tools/Train-SkyStriker2026.cmd" run-2h` from the workspace root.
+Each launch allows at most two additional hours of scheduling within the
+original seven-day budget. Active rooms finish before pausing. The dashboard
+shows the time to automatic pause and the shared total remaining. Use
+`Pause.cmd` to stop earlier. Both launchers share the same history.
 Use the following commands in a second shell with the same environment.
 
 ```powershell
