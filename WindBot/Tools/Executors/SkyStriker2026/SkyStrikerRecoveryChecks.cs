@@ -2638,14 +2638,14 @@ internal static class SkyStrikerRecoveryChecks
     private static void RunRebuildSearchChecks()
     {
         Check("Rebuild OTK search runs independently of portfolio limits",
-            "Use bounded caches and one 25-second decision clock", "True", () =>
+            "Use one traversal and one 25-second decision clock", "True", () =>
         {
             var type = typeof(SkyStriker2026Executor);
             return (int)type.GetField("DecisionLimitMs", Flags).GetRawConstantValue() == 25000 &&
                 (int)type.GetField("SearchLimitMs", Flags).GetRawConstantValue() < 25000 &&
                 type.GetField("FinishWorkLimit", Flags) == null &&
-                (int)type.GetField("CombatCacheCapacity", Flags).GetRawConstantValue() > 0 &&
-                (int)type.GetField("PreparationCacheCapacity", Flags).GetRawConstantValue() > 0;
+                type.GetMethod("SearchPreparations", Flags) == null &&
+                type.GetMethod("GuidedBattlePreparation", Flags) == null;
         });
         Check("Observed Branded board returns a ranked decision and releases search state",
             "Reconstructed Turn 2 from 23:06:55 log; revealed information only","True",()=>{

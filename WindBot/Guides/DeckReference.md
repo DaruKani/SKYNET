@@ -296,13 +296,21 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V7 uses a **25-second decision budget**. The executor
-checks immediate lethal, scores offered moves and tries short Main Phase 1
-preparations. Before deeper OTK search it ranks control and recovery plans.
-A guided pass uses projected damage and different attackers and blockers.
-Iterative deepening can continue until a witness, model exhaustion or the
-deadline. Battle plans prefer fewer lethal steps, then lower resource loss.
-The first verified preparation can be longer than another possible line.
+On `SkyStriker-Rebuild`, V8 uses a **25-second decision budget**. One
+Main Phase 1 traversal checks OTK preparations and ranks fallback plans.
+It checks short lines in breadth order through four actions, then expands
+ranked batches of 64, keeping deferred nodes for later. The first witness
+can be longer than another possible line. Battle plans prefer fewer lethal
+steps, then lower resource loss.
+
+Each traversal compares the complete modeled state before scoring and
+expanding it. An exact local ID represents each inventory or group of flags.
+Different orders that converge share one continuation. The first path keeps
+its offered action, costs and targets. New observations, changed legal
+offers and separate recovery scenarios can require a new search. The battle
+cache reuses only completed results with equivalent search horizons. Both
+tables grow with distinct states until the search ends. The audit tracks
+`preparations`, `expanded`, `duplicates` and `combatHits`.
 
 Main and battle command handlers share one monotonic clock per prompt,
 including retries. Search stops cooperatively at 24.5 seconds, leaving 0.5
@@ -338,8 +346,20 @@ $env:SKYSTRIKER_TEST_DELAY = '1'
 $env:SKYSTRIKER_TEST_DEADLINE = '1'
 python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
 Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v7-recovery -RebuildSearchOnly
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v8-recovery -RebuildSearchOnly
 ```
+
+On 2026-12-19, V8 built in Debug and Release. SS-RL-063 checked two
+quick-play sets in either order and all five-set permutations. The latter
+expanded 31 distinct nonempty subsets once each and skipped 49 duplicate
+transitions. The tests also check a spent normal summon, cache retention
+past 32,000 entries and reuse of solved battle continuations.
+With both switches enabled, Release passed 198 assertions. The reconstructed
+SS-RL-062 position skipped 320,306 duplicate preparations and reused 341,167
+battle results. Search timed out and the dispatcher accepted the fallback
+at 24,501 ms. Peak working set for the test process was 365 MiB. Both focused
+recovery checks passed, including a contested Branded win in 804 ms. These
+measurements are from offline fixtures. No V8 live duel was run.
 
 On 2026-12-19, SS-RL-062 exercised the V7 timeout in Release. The V6 room log
 ended after 186.502 seconds on one decision. The offline stress fixture uses

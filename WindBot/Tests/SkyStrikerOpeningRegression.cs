@@ -418,6 +418,74 @@ public static class SkyStrikerOpeningRegression
             Call(bot, "LeaveSearch", owner);
         }
     }
+    static void UniquePreparationRegression()
+    {
+        var bot = Fixture(new[] { C.WidowAnchor, C.Fallen, C.AshBlossom, C.MaxxC, C.GhostBelle });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        bool owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var budget = Get<object>(bot, "searchBudget");
+            var state = Call(bot, "RouteSnapshot", false, false);
+            var sets = ((IEnumerable)Call(bot, "RouteEdges", state)).Cast<object>()
+                .Where(a => Get<ExecutorType>(a, "Type") == ExecutorType.SpellSet && (bool)Call(bot, "RootOffered", a)).ToList();
+            Check(sets.Count == 2, "SS-RL-063 two distinct offered quick-play sets");
+            var roots = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(sets[0].GetType()));
+            foreach (var action in sets)
+                roots.Add(action);
+            var strategy = Call(bot, "SelectStrategy", state);
+            Check(Call(bot, "FindLethalPreparation", state, roots, strategy) == null && !Get<bool>(budget, "TimedOut"),
+                "SS-RL-063 empty board exhausts without inventing lethal");
+            Console.WriteLine("SS-RL-063 unique=" + Get<long>(budget, "Preparations") + " expanded=" +
+                Get<long>(budget, "ExpandedPreparations") + " duplicates=" + Get<long>(budget, "DuplicatePreparations"));
+            Check(Get<long>(budget, "Preparations") == 3 && Get<long>(budget, "ExpandedPreparations") == 3 &&
+                Get<long>(budget, "DuplicatePreparations") == 1, "SS-RL-063 set A then B and B then A expand once");
+            var key = (string)Call(bot, "RouteKey", state);
+            Set(state, "Normal", !Get<bool>(state, "Normal"));
+            Check(key != (string)Call(bot, "RouteKey", state), "SS-RL-063 spent normal summon remains distinct");
+            var finish = Activator.CreateInstance(T.GetNestedType("FinishState", Flags), true);
+            Set(finish, "LP", 8000);
+            var first = Call(bot, "FinishChoose", finish, 13);
+            long work = Get<long>(budget, "FinishWork");
+            var cache = Get<IDictionary>(budget, "Combat");
+            for (int i = 0; i < 32000; i++)
+                cache.Add("existing" + i, first);
+            Set(finish, "LP", 7900);
+            Call(bot, "FinishChoose", finish, 12);
+            Check(cache.Count >= 32002, "SS-RL-063 retain solved continuations past the old flush threshold");
+            Set(finish, "LP", 8000);
+            work++;
+            Check(ReferenceEquals(first, Call(bot, "FinishChoose", finish, 12)) &&
+                Get<long>(budget, "FinishWork") == work, "SS-RL-063 reuse solved combat with surplus depth");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+
+        // Five distinct sets have 120 complete orderings but only 31 nonempty
+        // subsets. There are 5 * 16 transitions, including 49 convergences.
+        bot = Fixture(new[] { C.WidowAnchor, C.Fallen, C.Droplet, C.Crown, C.Crossout });
+        fixtureDuel.Turn = 2;
+        fixtureDuel.MainPhase.CanBattlePhase = true;
+        owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var budget = Get<object>(bot, "searchBudget");
+            Call(bot, "MainRoutes");
+            Console.WriteLine("SS-RL-063 five sets unique=" + Get<long>(budget, "Preparations") + " expanded=" +
+                Get<long>(budget, "ExpandedPreparations") + " duplicates=" + Get<long>(budget, "DuplicatePreparations"));
+            Check(!Get<bool>(budget, "TimedOut") && Get<long>(budget, "Preparations") == 31 &&
+                Get<long>(budget, "ExpandedPreparations") == 31 && Get<long>(budget, "DuplicatePreparations") == 49,
+                "SS-RL-063 all five-set permutations expand each subset once across batches");
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+    }
+
     static void TimedDecisionRegression()
     {
         // Reconstruct our known resources at 09:00:20 in the 2026-12-19 room.
@@ -477,7 +545,9 @@ public static class SkyStrikerOpeningRegression
         {
             var routes = (IList)Call(bot, "MainRoutes");
             Console.WriteLine("SS-RL-062 elapsedMs=" + watch.ElapsedMilliseconds + " preparations=" +
-                Get<long>(budget, "Preparations") + " routes=" + routes.Count + " timeout=" +
+                Get<long>(budget, "Preparations") + " expanded=" + Get<long>(budget, "ExpandedPreparations") +
+                " duplicates=" + Get<long>(budget, "DuplicatePreparations") + " combat=" + Get<long>(budget, "FinishWork") +
+                " hits=" + Get<long>(budget, "CombatHits") + " routes=" + routes.Count + " timeout=" +
                 Get<bool>(budget, "TimedOut") + " chosen=" + (routes.Count == 0 ? "hold" : Get<string>(routes[0], "BestPath")));
             Check(Get<bool>(budget, "TimedOut") && watch.ElapsedMilliseconds >= until,
                 "SS-RL-062 incomplete search reported separately from model exhaustion");
@@ -490,7 +560,11 @@ public static class SkyStrikerOpeningRegression
             bot.SetCard(type, own.Hand.First(c => c.Id == id), 0);
             Check((bool)Call(bot, "TryRankedOffer", 0, type),
                 "SS-RL-062 selected fallback is accepted by the native dispatcher");
-            Console.WriteLine("SS-RL-062 returned at " + watch.ElapsedMilliseconds + " ms");
+            Console.WriteLine("SS-RL-062 returned at " + watch.ElapsedMilliseconds + " ms, peak working set MiB=" +
+                System.Diagnostics.Process.GetCurrentProcess().PeakWorkingSet64 / 1048576);
+            Check(Get<long>(budget, "DuplicatePreparations") > 0 && Get<long>(budget, "CombatHits") > 0 &&
+                Get<long>(budget, "ExpandedPreparations") <= Get<long>(budget, "Preparations"),
+                "SS-RL-063 stress search skips equivalent preparations and battle continuations");
             Check(watch.ElapsedMilliseconds < until + 500, "SS-RL-062 returned before the dispatch reserve ran out");
         }
         finally
@@ -734,8 +808,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
