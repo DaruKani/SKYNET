@@ -61,6 +61,13 @@ regression harness with the matching database:
 Tools\Executors\Toon\Test-ToonFTK.bat "PATH_TO_CARDS.CDB"
 ```
 
+The limited-Table #320 fixture holds the remaining Table and checks the
+Bookmark search. The World reset checks distinguish the limited route
+from the three-Table #43 route, which saves the reset during Magician's
+search. On 2026-12-19 the Debug harness passed 85/85. Two separate
+no-shuffle Rabbit openings against a passive opponent reached eight
+burns on turn one. Those openings used the three-Table list.
+
 These fixtures are not native duel tests. The original experimental branch
 was tested in Arena; the isolated integration into current main requires
 a fresh build and regression/duel validation.

@@ -694,9 +694,10 @@ internal static class ToonFtkChecks
         Check("320 first Magician search takes Bookmark when Table is held", () =>
         {
             var f = new Fixture(); f.Route();
-            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture f.Card(C.Table, CardLocation.Hand);
+            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture
+            f.Card(C.Table, CardLocation.Hand);
             f.Card(C.Magician, CardLocation.MonsterZone);
-            return f.Search(C.Magician, C.Table, C.Bookmark, C.Terror) == C.Bookmark;
+            return f.Search(C.Magician, C.Terror, C.Bookmark) == C.Bookmark;
         });
         Check("320/321 first Table finds missing Blue if Bookmark held", () =>
         {
@@ -811,9 +812,19 @@ internal static class ToonFtkChecks
             f.Bot.OnMove(table, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
             return (bool)typeof(ToonExecutor).GetField("_magicianSearched", Flags).GetValue(f.Bot);
         });
-        Check("Magician reset accepts before first search resolves", () =>
+        Check("Three-Table route saves the World reset during Magician search", () =>
         {
             var f = new Fixture(); f.Route(); f.Set("_magicianUses", 1);
+            var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            var world = f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Chain(magician, C.Magician * 16 + 1);
+            return !f.AI.OnSelectEffectYn(world, 116699155);
+        });
+        Check("Limited Table route accepts Magician reset before first search resolves", () =>
+        {
+            var f = new Fixture(); f.Route(); f.Set("_magicianUses", 1);
+            f.Card(C.Table, CardLocation.Removed);
+            f.Card(C.Table, CardLocation.Removed);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
             var world = f.Card(C.World, CardLocation.SpellZone, 5);
             f.Chain(magician, C.Magician * 16 + 1);
@@ -830,7 +841,8 @@ internal static class ToonFtkChecks
         Check("second Magician selects Cannon mode, not another search", () =>
         {
             var f = new Fixture(); f.Route();
-            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
+            f.Card(C.Table, CardLocation.Removed); f.Card(C.Table, CardLocation.Removed); // Limited-list fixture
+            f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
             f.Set("_magicianUses", 1); f.Set("_magicianSearched", true);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
