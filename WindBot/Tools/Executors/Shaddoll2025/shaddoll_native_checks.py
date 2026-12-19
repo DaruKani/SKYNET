@@ -24,6 +24,7 @@ CASES = {
     "lev-hedgehog-ariel": [34950192, 4939890, 97518132, 94145021, 97268402],
     "passive": SCHEIREN + MILL,
     "schism-lock": [21011044, 572850, 23912837, 4939890, 14558127, 94145021, 61345801, 84192580],
+    "k9-knight": [28985331, 1498449, 84192580, 77723643, 4939890],
     "k9-draw": SCHEIREN + MILL,
     "k9-mill": SCHEIREN + [97268402] + MILL,
 }
@@ -94,6 +95,23 @@ def verify(case, path, row):
     row["events"] = [s for s in (first + second).splitlines() if s.startswith("(")]
     if case not in CASES:
         check_matrix_board(first, second, row)
+        return
+    if case == "k9-knight":
+        ordered(first, "Infernoid Evil activate effect from Grave", '"Ripper" activate effect from MonsterZone',
+                "Faimena activate effect from Hand", "Apkallone from Extra move to MonsterZone",
+                "Wendi from Deck move to Hand", "Hedgehog from Grave move to MonsterZone",
+                "Apkallone from MonsterZone move to Grave", WENDIK + " from Extra move to MonsterZone",
+                SCHISM + " from Deck move to Hand", "Wendi from Hand move to Grave",
+                "Wendi activate effect from Grave", "Ariel from Deck move to MonsterZone",
+                "Ariel change position to FaceUpDefence", "Hedgehog change position to FaceDownDefence",
+                GRYSTA + " from Removed move to MonsterZone", SCHISM + " from Hand move to SpellZone")
+        board = first.partition("[Shaddoll/BOARD] turn=1 field=")[2].partition(" end")[0]
+        positions = {tuple(slot.split(":")[:3]) for slot in board.split(",")}
+        if not {("4939890", "4", "8"), ("95072744", "4", "8"), ("8852158", "4", "4"),
+                ("21011044", "8", "10")}.issubset(positions):
+            raise ValueError("Expected face-down Hedgehog and Grysta, face-up Wendikuruhu and set Schism")
+        ordered(second, SCHISM + " activate effect", WINDA + " from Extra move to MonsterZone",
+                WENDIK + " activate effect", '"Ripper" change position to FaceDownDefence')
         return
     if case == "schism-lock":
         ordered(first, "Scheiren activate effect from Hand", 'Maxx "C" activate effect from Hand',
