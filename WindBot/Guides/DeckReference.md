@@ -594,8 +594,9 @@ over the visible ATK total for another attacker. With a larger LP margin,
 only a spare duplicate is considered against 2500 or more visible ATK.
 These are heuristics. Scheiren can use a spare monster under visible lethal.
 
-When Uzuhime is visible, compare attack and defence on summon as well as
-on reposition. Count one repeat per remaining Xyz material. If a target
+Compare attack and defence on summon and reposition when the visible text
+indicates reflected damage. For repeat attacks costing one Xyz material,
+count one repeat per remaining material. If a target
 would take lethal reflected damage, a legal quick Fusion into Winda may
 spend a protected Flip engine piece to remove the exposure. The estimate
 compares individual attackers and assumes they can keep attacking. It omits
@@ -660,21 +661,28 @@ Dance resolves. The opponent must find Fighter but cannot summon it
 while the lock holds. Both Winda and Wendikuruhu must survive turn two.
 This fixture scripts only those opening interactions.
 
-For a later chain the focused checks verify Apkallone targets the
-unresolved monster effect, including an offer containing both players'
-cards or two copies of one monster. The turn-four room fixture offers
-War Chief, Fighter, Forbidden Spell Dance, a revived Alluring Dance and
-three friendly cards. Once no opposing monster link is pending, prefer
-Spellcaster's unused Fusion over Fighter's battle protection. Track their
-separate effects by activation description across copies until the next
-turn. This estimates available effects without inspecting the opposing
-Extra Deck. Debug logs list face-up choices under `NEGATE-OPTIONS` with
-card ID, zone index, score and a marker for pending links.
+Shaddoll reads English descriptions from the configured card database.
+It separates field actions from hand and Graveyard clauses, checks visible
+costs and recognizes some once-per-turn slots from public activation
+descriptions. An unresolved lower link takes priority over a speculative
+field activation. Debug logs show face-up choices under `NEGATE-OPTIONS`
+with card ID, zone index, score and a marker for pending links.
 
-The checks also exercise El Fusion as a
-fallback after Schism and the Flip have been spent. Summon prediction
-covers recognized Spell/Trap activations and a single hand Quick Effect
-clause that explicitly summons the card itself in the English database.
+To check that text drives the decision, the focused harness swaps the
+descriptions on two otherwise identical offers. It also varies the Xyz
+material count without changing the text. It uses isolated descriptions
+for cards missing from the offline database. The turn-four regression
+retains the real seven-card target menu. A separate check offers two
+simultaneous Graveyard triggers against a visible direct-response negate.
+It expects Construct before Beast so the recovery is the lower link.
+If Winda leaves, Schism rechecks the legal materials for a replacement
+on the next eligible opposing Main Phase prompt that turn.
+
+This is a rule-based reader. It does not train on duel logs. Unfamiliar
+wording, localized databases, ambiguous description indices and effects
+with multiple conditions can yield an incomplete assessment. The server
+still supplies the legal offers. Hidden cards are not used to decide
+whether an opponent has the required materials.
 The tests do not estimate a win rate or cover all card scripts.
 
 The `k9-knight` case opens Armageddon Knight, Dracotail Faimena,
