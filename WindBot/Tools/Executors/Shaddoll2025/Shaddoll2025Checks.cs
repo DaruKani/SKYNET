@@ -1181,6 +1181,101 @@ internal static class Shaddoll2025Checks
                 Grysta, "Squamata missed the adaptive fusion extender");
         });
 
+        Run("Schism locks before the first summon even when a spare WIND offers a Flip engine", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 2;
+            ClientCard scheiren = f.Add(Scheiren, CardLocation.MonsterZone);
+            ClientCard setWendi = f.Add(Wendi, CardLocation.MonsterZone, 0, true);
+            ClientCard hedge = f.Add(Hedgehog, CardLocation.Grave);
+            f.Add(Droll, CardLocation.Grave);
+            f.Add(Ash, CardLocation.Grave);
+            f.Add(Purulia, CardLocation.Grave);
+            f.Add(Void, CardLocation.Grave);
+            f.Add(Resh, CardLocation.SpellZone, 0, true);
+            ClientCard schism = f.Add(Schism, CardLocation.SpellZone);
+            f.Chain(schism, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Wendikuruhu), f.Extra(Winda)),
+                Winda, "Idle Flip setup displaced the pre-summon lock");
+            ClientCard first = f.Select(HintMsg.FusionMaterial, scheiren, setWendi, hedge);
+            Require(first == scheiren || first == hedge, "Schism spent the set Flip");
+            Is(f.Select(HintMsg.FusionMaterial, first == hedge ? scheiren : hedge, setWendi),
+                first == hedge ? Scheiren : Hedgehog, "Schism lost the planned DARK pair");
+        });
+
+        Run("Scheiren leaves the exact target of a lower Wendikuruhu link in the grave", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard wendi = f.Add(Wendi, CardLocation.Grave);
+            ClientCard fusion = f.Add(Wendikuruhu, CardLocation.Grave);
+            ClientCard scheiren = f.Add(Scheiren, CardLocation.Grave);
+            f.Chain(fusion, false, 1);
+            f.Duel.CurrentChainInfo[0].Targets.Add(wendi);
+            foreach (ClientCard link in new[] { wendi, scheiren })
+            {
+                f.Duel.CurrentChain.Add(link);
+                f.Duel.CurrentChainInfo.Add(new ChainInfo(link, 0, Desc(link.Id, 1)));
+            }
+            f.Duel.SolvingChainIndex = 3;
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda)), Winda, "Expected the offered Winda");
+            Is(f.Select(HintMsg.FusionMaterial, fusion, wendi), Wendikuruhu,
+                "Scheiren shuffled away the pending recovery target");
+        });
+
+        Run("Wendi sets removal under board pressure instead of a delayed draw", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 2;
+            f.Add(Winda, CardLocation.MonsterZone);
+            f.Add(Resh, CardLocation.SpellZone, 0, true);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(CyberDragon, CardLocation.MonsterZone, 1);
+            f.Chain(f.Add(Wendi, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.SpSummon, Card(Beast, CardLocation.Deck), Card(Dragon, CardLocation.Deck),
+                Card(Squamata, CardLocation.Deck)), Squamata, "Wendi ignored the opposing attackers");
+        });
+
+        Run("Scheiren can still use a pending recovery target when the pair is forced", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            ClientCard wendi = f.Add(Wendi, CardLocation.Grave);
+            ClientCard fusion = f.Add(Wendikuruhu, CardLocation.Grave);
+            ClientCard scheiren = f.Add(Scheiren, CardLocation.Grave);
+            f.Chain(fusion, false, 1);
+            f.Duel.CurrentChainInfo[0].Targets.Add(wendi);
+            f.Duel.CurrentChain.Add(scheiren);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(scheiren, 0, Desc(Scheiren, 1)));
+            f.Duel.SolvingChainIndex = 2;
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda)), Winda, "Expected Winda");
+            Is(f.Select(HintMsg.FusionMaterial, wendi), Wendi, "Rejected the only offered material");
+        });
+
+        Run("Wendi prepares a bounce for a live Extra Deck threat", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Duel.Turn = 2;
+            f.Add(Winda, CardLocation.MonsterZone);
+            f.Add(HopeHarbinger, CardLocation.MonsterZone, 1).IsSpecialSummoned = true;
+            f.Add(CyberDragon, CardLocation.MonsterZone, 1);
+            f.Chain(f.Add(Wendi, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.SpSummon, Card(Beast, CardLocation.Deck), Card(Dragon, CardLocation.Deck),
+                Card(Squamata, CardLocation.Deck)), Dragon, "Missed the Extra Deck bounce");
+        });
+
+        Run("Wendi still sets Beast when there is no live removal target", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Chain(f.Add(Wendi, CardLocation.Grave), true, 1);
+            Is(f.Select(HintMsg.SpSummon, Card(Beast, CardLocation.Deck), Card(Dragon, CardLocation.Deck),
+                Card(Squamata, CardLocation.Deck)), Beast, "Quiet board lost the draw");
+        });
+
         Run("Schism chooses Winda for the opponent-turn floodgate", () =>
         {
             Fixture f = new Fixture();
@@ -2322,6 +2417,20 @@ internal static class Shaddoll2025Checks
         }
     }
 
+    private sealed class SchismOpponent : Executor
+    {
+        public SchismOpponent(GameAI ai, Duel duel) : base(ai, duel)
+        {
+            AddExecutor(ExecutorType.Activate, MaxxC, () =>
+            {
+                ChainInfo link = duel.CurrentChainInfo.LastOrDefault();
+                return duel.Turn == 1 && link != null && link.ActivatePlayer == 1 &&
+                    link.ActivateLocation == CardLocation.Hand && link.IsActivateCode(Scheiren);
+            });
+            AddExecutor(ExecutorType.Activate, 32807846); // Reinforcement of the Army
+        }
+    }
+
     private sealed class K9Opponent : Executor
     {
         public K9Opponent(GameAI ai, Duel duel) : base(ai, duel)
@@ -2364,7 +2473,9 @@ internal static class Shaddoll2025Checks
             var behavior = typeof(GameClient).GetField("_behavior", Flags).GetValue(client);
             var ai = (GameAI)typeof(GameBehavior).GetField("_ai", Flags).GetValue(behavior);
             var duel = (Duel)typeof(GameBehavior).GetField("_duel", Flags).GetValue(behavior);
-            if (args.Contains("Deck=AshFixture"))
+            if (args.Contains("Deck=SchismFixture"))
+                ai.Executor = new SchismOpponent(ai, duel);
+            else if (args.Contains("Deck=AshFixture"))
                 ai.Executor = new AshOpponent(ai, duel, Config.GetInt("AshTarget", 0));
             else
                 ai.Executor = new K9Opponent(ai, duel);
@@ -2384,7 +2495,8 @@ internal static class Shaddoll2025Checks
 
     private static int Main(string[] args)
     {
-        if (args.Contains("Deck=K9Fixture") || args.Contains("Deck=AshFixture")) return RunOpponent(args);
+        if (args.Contains("Deck=K9Fixture") || args.Contains("Deck=AshFixture") ||
+            args.Contains("Deck=SchismFixture")) return RunOpponent(args);
         if (args.Length != 3) return 2;
         bool passed = false;
         Dictionary<string, object> report = new Dictionary<string, object>();

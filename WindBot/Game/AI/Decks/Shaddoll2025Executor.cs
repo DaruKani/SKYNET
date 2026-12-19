@@ -1868,7 +1868,14 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.ElShaddollApkallone && BestPersistentOpponentThreatScore() >= 750 &&
                 !EffectUsed(CardId.ElShaddollApkallone + 1)) return 4800;
             if (id == CardId.ElShaddollWinda && !liveWinda && Duel.Player == 1 && !HasUrgentPersistentSpellTrapEngine())
+            {
+                // Before their first body, a spare WIND plus a set Flip can
+                // outscore Winda just because the DARK is on our field.
+                // Prefer the lock only if the pair preserves our live engine.
+                if (Enemy.GetMonsterCount() == 0 && ShouldEstablishWindaBeforeFirstSummon())
+                    return 6400;
                 return 4000 + Math.Min(900, removal);
+            }
             if (removal >= 350) return 2000 + Math.Min(1500, removal);
             return -10000;
         }
@@ -2764,6 +2771,15 @@ namespace WindBot.Game.AI.Decks
         {
             bool banish = owner == CardId.ShaddollSchism || owner == CardId.TohushaddollGrysta || GraveDestinationBlocked();
             int score = c.Location == CardLocation.Grave ? 55 : c.Location == CardLocation.Deck ? 85 : -45;
+            // Higher links resolve first. Keep the exact card promised to
+            // Wendikuruhu if Scheiren has another legal material. A forced
+            // choice must still be playable when there is no alternative.
+            if (owner == CardId.TearlamentsScheiren && c.Location == CardLocation.Grave &&
+                Duel.SolvingChainIndex > 1 && Duel.CurrentChainInfo.Take(Duel.SolvingChainIndex - 1)
+                    .Where((link, index) => !Duel.NegatedChainIndexList.Contains(index + 1))
+                    .Any(link => link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.Grave &&
+                        link.IsActivateCode(CardId.ReeshaddollWendikuruhu) && link.Targets.Contains(c)))
+                score -= 180;
             if (c.Location == CardLocation.Deck && !IsShaddollMonster(c)) score -= IsHandTrap(c) ? 95 : 60;
             if (c.Location == CardLocation.Deck && IsShaddollMonster(c) && EffectUsed(c.Id)) score -= 60;
             if (!banish && c.Location != CardLocation.Grave && IsShaddollMonster(c))
@@ -4203,6 +4219,19 @@ namespace WindBot.Game.AI.Decks
             if (engine && card.IsCode(CardId.ShaddollSquamata) && Enemy.GetMonsterCount()>0) return 220;
             if (engine && card.IsCode(CardId.ShaddollDragon) && Enemy.GetFieldCount()>0) return 215;
             if (card.IsCode(CardId.NaelshaddollAriel) && HasArielRecovery()) return 195;
+            // When rebuilding on their turn, value a useful defensive Flip
+            // over a delayed draw. Check actual public targets for each effect.
+            if (!engine && Duel.Player == 1 && !EffectUsed(card.Id) &&
+                card.IsCode(CardId.ShaddollDragon, CardId.ShaddollSquamata))
+            {
+                bool bounce = card.IsCode(CardId.ShaddollDragon);
+                int removal = Enemy.GetMonsters().Where(c => c.IsFaceup() && !PendingRemoval(c) &&
+                    (IsBattleObstacle(c) || IsPersistentOpponentThreat(c) || Enemy.GetMonsterCount() >= 2) &&
+                    CanApplyEffect(c, CardType.Monster, card.Id, bounce ? EffectUse.Bounce : EffectUse.Destroy, true))
+                    .Select(c => bounce ? (IsExtraDeckMonster(c) ? 250 : 210) : 230)
+                    .DefaultIfEmpty(0).Max();
+                if (removal > 0) return removal;
+            }
             if (card.IsCode(CardId.ShaddollBeast)) return Bot.Hand.Count<=2 ? 175 : 120;
             if (card.IsCode(CardId.ShaddollHedgehog)) return !Bot.HasInHandOrInSpellZone(CardId.ShaddollSchism) ? 180 : 130;
             if (card.IsCode(CardId.ShaddollDragon) && Enemy.GetFieldCount()>0) return 140;

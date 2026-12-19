@@ -20,6 +20,7 @@ MILL = [30328508, 34950192, 61345801]
 CASES = {
     "lev": [34950192, 14558127, 23434538, 94145021, 97268402],
     "passive": SCHEIREN + MILL,
+    "schism-lock": [21011044, 572850, 23912837, 4939890, 14558127, 94145021, 61345801, 84192580],
     "k9-draw": SCHEIREN + MILL,
     "k9-mill": SCHEIREN + [97268402] + MILL,
 }
@@ -91,7 +92,24 @@ def verify(case, path, row):
     if case not in CASES:
         check_matrix_board(first, second, row)
         return
-    if case == "lev":
+    if case == "schism-lock":
+        ordered(first, "Scheiren activate effect from Hand", 'Maxx "C" activate effect from Hand',
+                "Ash Blossom & Joyous Spring activate effect from Hand", "Scheiren from Hand move to MonsterZone",
+                "Hedgehog from Hand move to Grave", "Droll & Lock Bird from Deck move to Grave",
+                "Void Unleashing from Deck move to Grave", "Purulia from Deck move to Grave",
+                "Wendi from Deck move to Hand", "Wendi from Hand move to MonsterZone")
+        board = ["Reeshaddoll Wendi", "Tearlaments Scheiren"]
+        if row["spellsAfterTurnOne"] != sorted([SCHISM, "Resh Shaddoll Incarnation"]):
+            raise ValueError("Missing Schism or Resh")
+        ordered(second, "Reinforcement of the Army activate effect", SCHISM + " activate effect",
+                WINDA + " from Extra move to MonsterZone", "Go to End")
+        for move in ("572850 MonsterZone>Removed", "4939890 Grave>Removed"):
+            if "[Shaddoll/RESOLVED] 21011044 -> " + move not in second:
+                raise ValueError("Wrong Schism material: expected " + move)
+        if (row["monstersAfterTurnTwo"] != sorted(["Reeshaddoll Wendi", WINDA]) or
+                "Wendi change position" in second or "51023024:4:8:0:0" not in second.partition("[Shaddoll/BOARD] turn=2")[2]):
+            raise ValueError("Expected Winda with Wendi still set")
+    elif case == "lev":
         ordered(first, "Lev Shaddoll Fusion from Hand move to SpellZone",
                 "Apkallone from Extra move to Grave", SQUAMATA + " from Hand move to Grave",
                 GRYSTA + " from Deck move to Grave", MESH + " from Extra move to MonsterZone",
@@ -154,14 +172,17 @@ def run_case(args, case, opening):
     target, other = inputs / "target.ydk", inputs / "other.ydk"
     fixture_deck.write_deck(target, opening + deck["main"], deck["extra"])
     k9 = case.startswith("k9")
-    if k9:
+    lock = case == "schism-lock"
+    if lock:
+        fixture_deck.write_deck(other, [23434538, 32807846] + [89631139] * 37 + [28985331], [])
+    elif k9:
         fixture_deck.write_deck(other, [92248362] + [89631139] * 38 + [91025875], [27420823])
     else:
         fixture_deck.write_deck(other, [89631139] * 40, [])
     settings = SimpleNamespace(
         server=inputs / args.server.name, timeout=70, bot_exe=args.bot_exe,
-        opponent_exe=args.opponent_exe if k9 else args.bot_exe, policy="Shaddoll2025",
-        opponent_policy="K9Fixture" if k9 else "OldSchool", policy_seed=1, train=False,
+        opponent_exe=args.opponent_exe if k9 or lock else args.bot_exe, policy="Shaddoll2025",
+        opponent_policy="SchismFixture" if lock else "K9Fixture" if k9 else "OldSchool", policy_seed=1, train=False,
         policy_group=case, model=None, agent=None, opponent_agent=None, shadow=False, explain=False)
     launch = native_smoke.launch
 
