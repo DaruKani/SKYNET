@@ -53,6 +53,9 @@ namespace WindBot.Game.AI.Decks
 
             public const int WhiteStoneOfAncients = 71039903;
             public const int BlueEyesSpiritDragon = 59822133;
+            public const int AmazonessDramaticRescue = 5059914;
+            public const int RakshasaFormation = 57283005;
+            public const int HarpieLadySistersTriangleEcstasy = 27533198;
             public const int ReturnOfTheDragonLords = 6853254;
             public const int DarkMagician = 46986414;
             public const int DarkMagicianTheDragonKnight = 41721210;
@@ -1688,6 +1691,9 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (cardId == CardId.ElShaddollWinda && PromptIs(CardId.ReshShaddollIncarnation) &&
+                positions.Contains(CardPosition.FaceUpDefence))
+                return CardPosition.FaceUpDefence;
             // Lev sets the summoned Fusion's ATK to 0 after this prompt. Keep
             // that combo body out of Attack Position even though card data still
             // contains its printed ATK here.
@@ -1936,6 +1942,26 @@ namespace WindBot.Game.AI.Decks
             return Card.IsFacedown() || MarkUsed(CardId.ShaddollSchism);
         }
 
+        private bool HasStackedEnemySummons()
+        {
+            // Count separate summon events, never the number of bodies in one
+            // effect. Only count known field activations, excluding GY effects
+            // such as Dramatic Rescue's recovery and our own El Fusion link.
+            int summons = 0;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.SpellZone ||
+                    Duel.NegatedChainIndexList.Contains(i + 1))
+                    continue;
+                if (link.IsActivateCode(CardId.AmazonessDramaticRescue, CardId.RakshasaFormation,
+                    CardId.ReturnOfTheDragonLords, CardId.MagicianNavigation, CardId.ShaddollFusion,
+                    CardId.ElShaddollFusion, CardId.ReshShaddollIncarnation) && ++summons == 2)
+                    return true;
+            }
+            return false;
+        }
+
         private bool ReshActivate()
         {
             if (DefaultCheckWhetherCardIsNegated(Card))
@@ -1979,8 +2005,22 @@ namespace WindBot.Game.AI.Decks
                 WindaBlocksFurtherSummon())
                 return false;
 
-            // Do not spend the revival on Draw/Standby or merely because
-            // the opponent has priority. Keep it for rescue or their end phase.
+            // Revive before either summon resolves. Winda starts counting
+            // when face-up, so waiting for the next attack loses this window.
+            if (opponentTurn && !FunctionalWinda() && HasStackedEnemySummons())
+            {
+                ClientCard winda = Bot.Graveyard.FirstOrDefault(c =>
+                    c.IsCode(CardId.ElShaddollWinda) && _properlySummonedFusions.Contains(c));
+                if (winda != null && MarkUsed(CardId.ReshShaddollIncarnation))
+                {
+                    // Resh targets before its link appears in CurrentChainInfo.
+                    AI.SelectCard(winda);
+                    TraceDecision("CONTROL", "Resh: revive Winda before two opposing summon effects resolve");
+                    return true;
+                }
+            }
+
+            // Otherwise keep revival for rescue or the opponent's end phase.
             if (opponentTurn && !endWindow && !threatenedTrap && !battleEmergency)
             {
                 TraceDecision("HOLD", "Incarnation trap: preserve revival until threat or end phase");
@@ -2684,6 +2724,16 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetSpellTrap()
         {
+            // A newly set Resh cannot chain to the wipe. Triangle has one
+            // activated field effect, once per face-up copy each turn.
+            if (Card.IsCode(CardId.ReshShaddollIncarnation) && Enemy.GetMonsters().Any(c =>
+                c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.HarpieLadySistersTriangleEcstasy) &&
+                !_resolvedFieldEffects.Contains(c)))
+            {
+                TraceDecision("HOLD", "Resh: Triangle Ecstasy can still clear the back row");
+                return false;
+            }
+
             // Finish the Lev line in the recorded order even when Schism
             // appears first in the menu. Never wait for an unavailable set.
             if (Card.IsCode(CardId.ShaddollSchism) && _levRouteStage == LevRouteStage.ControlShellPrepared &&
