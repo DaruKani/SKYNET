@@ -49,9 +49,16 @@ Restoring World enables Box and Terror even after the last World search.
 The bot checks the next offer after each resolution. Opposing effects
 can still interrupt the recovery.
 
-On battle turns the bot checks
-whether Ultimate and the remaining attackers can finish, including an
-available Cannon line. It checks LP and the actual summon offers again in
+On battle turns the bot checks whether Ultimate and the remaining
+attackers can finish, including an available Cannon line. A newly summoned
+Blue-Eyes Toon Dragon contributes no attack damage that turn, even with
+Ultimate on the field. When a fresh Blue, a spent Rabbit and Cat would
+otherwise have to fuse together, Table can search a second Blue to keep
+Cat. The next idle menu must still offer Ultimate. When a direct attack
+or useful battle is unavailable, Toon can make a Link before battle.
+After checking other actions it can skip battle against known blockers.
+Debug logs list the attackers passed to Toon when the battle AI receives
+a nonempty attacker list. It checks LP and the actual summon offers again in
 Main Phase 2. Control can spend Rabbit while retaining Cat, recover Eyes
 for Mind Scan, or set a drawn Mind Scan. I:P can turn spare monsters into
 S:P on the opposing turn. Dharc requires a visible DARK revival prospect.
@@ -59,7 +66,14 @@ These are local decisions. They cannot predict future responses or guarantee
 the projected damage.
 
 The native runner uses isolated no-shuffle, no-deck-check games, alternating
-the requested seats in each pair. The first pair recreates the 09:53
+the requested seats in each pair. The single fresh-Blue game uses reduced
+decks padded to 40 cards with Blue-Eyes White Dragons. The opponent
+summons a single Rabbit. On turn two Cat trades it for Blue. The runner
+checks that Table finds the second Blue, Ultimate uses both Blues plus
+Rabbit and deals 4500 while Cat remains. This isolates the play from the
+12:31 duel. The observed-state checks include that duel's three blockers.
+
+The first pair recreates the 09:53
 opening of December 19. Both Toon clients start with Rabbit, Bookmark,
 Animimicat, Ash and Terror in different orders. The runner checks the first
 player's log for Ash stopping Rabbit, Bookmark finding World, Cat entering
@@ -86,8 +100,10 @@ input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 114/114 observed-state checks. All thirteen native games completed
-without forced cleanup. Both Ash openings recovered through Bookmark
+passed 120/120 observed-state checks. All fourteen native games completed
+without forced cleanup. In the reduced fresh-Blue game the prior bot dealt
+1100 with Rabbit on turn two. The updated bot dealt 4500 with Ultimate
+and kept Cat. Both Ash openings recovered through Bookmark
 and dealt 8000 on turn one. With Table going first against Ogre, the prior
 build passed with Cat alone and lost. The updated bot ended with World,
 Rabbit, Cat, Box and set Terror, held Ash, then won on turn three with

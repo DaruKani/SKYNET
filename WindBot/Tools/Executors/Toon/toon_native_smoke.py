@@ -21,6 +21,12 @@ def opening(path, hand, remove=()):
                     extra + "!side\n", encoding="ascii")
 
 
+def reduced_deck(path, cards):
+    extra = DECK.read_text(encoding="utf-8-sig").split("#extra", 1)[1].split("!side", 1)[0]
+    main = cards + [89631139] * (40 - len(cards))
+    path.write_text("#main\n" + "\n".join(map(str, main)) + "\n#extra" + extra + "!side\n", encoding="ascii")
+
+
 def require_order(log, events, context):
     for event in events:
         _, found, log = log.partition(event)
@@ -80,6 +86,28 @@ def check_lost_world(directory):
     print("Verified World recovery, Cat/Terror/Ash interaction and Ultimate lethal", flush=True)
 
 
+def check_fresh_blue(directory):
+    logs = [p.read_text(encoding="utf-8", errors="replace") for p in (directory / "duel-01").glob("client-*.log")]
+    turns = [log.split("(Go to Draw)")[2] for log in logs if log.count("(Go to Draw)") >= 2]
+    plays = [turn for turn in turns if "0 's Animimicat activate effect" in turn]
+    if len(plays) != 1:
+        raise RuntimeError("Expected Cat to bring out Blue on turn two")
+    turn = plays[0]
+    require_order(turn, ("0 's Blue-Eyes Toon Dragon from Deck move to MonsterZone",
+                         "0 's Toon Table of Contents activate effect",
+                         "0 's Blue-Eyes Toon Dragon from Deck move to Hand",
+                         "0 's Blue-Eyes Toon Ultimate Dragon from Extra move to MonsterZone",
+                         "(Go to BattleStart)", "Blue-Eyes Toon Ultimate Dragon direct attack",
+                         "1 got damage , LifePoint left = 3500"), "fresh Blue turn two")
+    for material in ("Blue-Eyes Toon Dragon from Hand", "Blue-Eyes Toon Dragon from MonsterZone",
+                     "Funny Dark Rabbit from MonsterZone"):
+        if f"0 's {material} move to Deck" not in turn:
+            raise RuntimeError(f"Expected Ultimate material {material}")
+    if "Blue-Eyes Toon Dragon direct attack" in turn or "0 's Animimicat from MonsterZone move" in turn:
+        raise RuntimeError("Unexpected Blue attack or loss of Cat")
+    print("Verified fresh Blue into Ultimate for 4500 while keeping Cat", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, required=True)
@@ -98,7 +126,11 @@ def main():
     opening(out / "ash.ydk", [14558127, 45536531, 72921536, 53094821, 91500017])
     opening(out / "lost-world.ydk", [89997728, 72921536, 14558127, 53183600, 8915275])
     opening(out / "ogre.ydk", [59438930, 45536531, 72921536, 53094821, 91500017])
-    for name, opponent, games in [("interrupted", "ash", 2), ("lost-world", "ogre", 2),
+    reduced_deck(out / "fresh-blue.ydk", [45536531, 72921536, 89997728, 42141493, 14558127,
+                                          23434538, 7293697, 53094821, 53183600, 53183600])
+    reduced_deck(out / "single-rabbit.ydk", [45536531])
+    for name, opponent, games in [("fresh-blue", "single-rabbit", 1),
+                                  ("interrupted", "ash", 2), ("lost-world", "ogre", 2),
                                   ("rabbit", "passive", 2), ("replay", "passive", 2),
                                   ("pressure", "passive", 1), ("control", "link", 2),
                                   ("original", "replay", 2)]:
@@ -109,7 +141,9 @@ def main():
                         "--policy", "Toon", "--opponent-policy", "Toon", "--games", str(games),
                         "--deck", str(deck), "--opponent-deck", str(out / (opponent + ".ydk")),
                         "--timeout", "35", "--output-dir", str(out / name)], check=True)
-        if name == "interrupted":
+        if name == "fresh-blue":
+            check_fresh_blue(out / name)
+        elif name == "interrupted":
             check_ash_recovery(out / name)
         elif name == "lost-world":
             check_lost_world(out / name)

@@ -292,8 +292,109 @@ internal static class ToonFtkChecks
         });
     }
 
+    private static Fixture FreshBlue(out ClientCard blue)
+    {
+        var f = new Fixture(); f.Duel.Turn = 3;
+        f.Duel.MainPhase.CanBattlePhase = f.Duel.MainPhase.CanEndPhase = true;
+        f.Set("_catUsed", true); f.Set("_normalUsed", true);
+        f.Card(C.Magician, CardLocation.Removed);
+        f.Card(C.World, CardLocation.SpellZone, 5);
+        f.Card(C.Rabbit, CardLocation.MonsterZone);
+        f.Card(C.Cat, CardLocation.MonsterZone, 1);
+        blue = f.Card(C.Blue, CardLocation.MonsterZone, 2);
+        f.Bot.OnMove(blue, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        var blocker = f.Card(17101624, CardLocation.MonsterZone, 0, false);
+        blocker.Position = (int)CardPosition.FaceUpDefence;
+        blocker.Controller = 1; f.Duel.Fields[1].MonsterZone[0] = blocker;
+        return f;
+    }
+
     private static void ControlChecks()
     {
+        Check("123127: before battle use Table for the missing Blue and keep Cat through Ultimate", () =>
+        {
+            ClientCard blue;
+            var f = FreshBlue(out blue);
+            var main = f.Duel.MainPhase;
+            f.Duel.Fields[0].LifePoints = 7600;
+            f.Card(C.Fuwalos, CardLocation.Hand);
+            f.Card(C.Box, CardLocation.Grave); f.Card(C.Terror, CardLocation.Grave);
+            f.Card(C.Eyes, CardLocation.Grave); f.Card(C.Mind, CardLocation.Grave);
+            f.Card(C.Table, CardLocation.Grave); f.Card(C.Bookmark, CardLocation.Removed);
+            f.Card(C.World, CardLocation.Grave); f.Card(C.World, CardLocation.Grave);
+            foreach (int code in new[] { 27420823, 27533198 })
+            {
+                int zone = code == 27420823 ? 1 : 2;
+                var enemy = f.Card(code, CardLocation.MonsterZone, zone, false);
+                enemy.Controller = 1; f.Duel.Fields[1].MonsterZone[zone] = enemy;
+            }
+            var table = f.Card(C.Table, CardLocation.Hand);
+            f.Offer(table, 0);
+            var ip = f.Card(C.Masquerena, CardLocation.Extra, 0, false);
+            var ultimate = f.Card(C.Ultimate, CardLocation.Extra, 1, false);
+            main.SpecialSummonableCards.Add(ip); main.SpecialSummonableCards.Add(ultimate);
+            if ((int)f.Call("DirectDamage") != 0 ||
+                f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.Activate) return false;
+            f.Chain(table, 0);
+            var target = f.Card(C.Blue, CardLocation.Deck, 0, false);
+            var offered = new List<ClientCard> { f.Card(C.Bookmark, CardLocation.Deck, 0, false), target };
+            if (f.Bot.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() != target) return false;
+            f.ClearChain();
+            main.ActivableCards.Clear(); main.ActivableDescs.Clear();
+            f.Duel.Fields[0].Hand.Remove(table); f.Duel.Fields[0].Graveyard.Add(table);
+            var second = f.Card(C.Blue, CardLocation.Hand);
+            if (f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SpSummon) return false;
+            var cards = f.Duel.Fields[0].GetMonsters().Concat(new[] { second }).ToList();
+            var pick = f.Bot.OnSelectFusionMaterial(cards, 3, 3);
+            return pick != null && pick.Count == 3 && pick.Contains(blue) && pick.Contains(second) &&
+                pick.Any(c => c.IsCode(C.Rabbit));
+        });
+        Check("Do not spend Table for a second Blue without an Ultimate offer or spare Rabbit", () =>
+        {
+            ClientCard blue;
+            var f = FreshBlue(out blue);
+            if ((bool)f.Call("CanCompleteControlFusion")) return false;
+            f.Duel.MainPhase.SpecialSummonableCards.Add(f.Card(C.Ultimate, CardLocation.Extra, 0, false));
+            f.Offer(f.Duel.Fields[0].MonsterZone[0], C.Rabbit * 16 + 2);
+            if ((bool)f.Call("CanCompleteControlFusion")) return false;
+            f.Duel.MainPhase.ActivableCards.Clear(); f.Duel.MainPhase.ActivableDescs.Clear();
+            f.Card(C.Blue, CardLocation.Removed);
+            return !(bool)f.Call("CanCompleteControlFusion");
+        });
+        Check("A Table search for the first Blue needs two other valid materials", () =>
+        {
+            var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;
+            f.Card(C.World, CardLocation.SpellZone, 5);
+            f.Card(C.Cat, CardLocation.MonsterZone); f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
+            f.Card(C.Box, CardLocation.Grave);
+            if ((bool)f.Call("CanCompleteControlFusion")) return false;
+            f.Card(C.Magician, CardLocation.Grave);
+            return (bool)f.Call("CanCompleteControlFusion");
+        });
+        Check("New Blue cannot attack through Ultimate, but can attack next turn", () =>
+        {
+            ClientCard blue;
+            var f = FreshBlue(out blue);
+            f.Card(C.Ultimate, CardLocation.MonsterZone, 3);
+            if ((int)f.Call("DirectDamage") != 5600 || (bool)f.Call("ReadyAttack", blue)) return false;
+            f.Bot.OnNewTurn();
+            return (int)f.Call("DirectDamage") == 8600 && (bool)f.Call("ReadyAttack", blue);
+        });
+        Check("A blocked Rabbit and a fresh Blue do not justify an empty Battle Phase", () =>
+        {
+            ClientCard blue;
+            var f = FreshBlue(out blue);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.ToEndPhase) return false;
+            f.Duel.Fields[1].MonsterZone[0] = null;
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.ToBattlePhase;
+        });
+        Check("A fresh Blue does not delay I:P when Rabbit cannot attack profitably", () =>
+        {
+            ClientCard blue;
+            var f = FreshBlue(out blue);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(f.Card(C.Masquerena, CardLocation.Extra, 0, false));
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.SpSummon;
+        });
         Check("20261219 turn 3: recycle both Blues and spent Rabbit, keep live Cat", () =>
         {
             var f = new Fixture(); f.Duel.Turn = 3; f.Duel.MainPhase.CanBattlePhase = true;

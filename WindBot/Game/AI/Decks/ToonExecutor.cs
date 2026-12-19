@@ -53,6 +53,7 @@ namespace WindBot.Game.AI.Decks
         private int _fuwalosResolved;
         private bool _recoverRabbitWithEyes;
         private bool _destructionSearchNegated;
+        private bool _tableForFusion;
 
         private bool DrollOpponent()
         {
@@ -257,6 +258,23 @@ namespace WindBot.Game.AI.Decks
             return WorldUp() && c.IsCode(CardId.Blue, CardId.Magician, CardId.Cannon) &&
                 !DefaultCheckWhetherCardIsNegated(c) &&
                 !Enemy.GetMonsters().Any(e => e.IsFacedown() || e.HasType(CardType.Toon));
+        }
+
+        // Attack position alone does not justify delaying a Link or entering
+        // battle. Leave unknown defenders and potential trades to battle AI.
+        private bool HasBattlePlay()
+        {
+            bool ultimate = Live(CardId.Ultimate);
+            var defenders = Enemy.GetMonsters();
+            return Bot.GetMonsters().Any(c => ReadyAttack(c) &&
+                (DirectAttackKnown(c, ultimate) || defenders.Any(d => d.IsFacedown() ||
+                    c.Attack > d.GetDefensePower() || d.IsAttack() && c.Attack == d.Attack)));
+        }
+
+        private bool SkipEmptyBattle()
+        {
+            return BattleAvailable() && WorldUp() && Duel.CurrentChain.Count == 0 &&
+                !HasBattlePlay() && Bot.GetMonsters().Any(c => c.IsAttack() && IsToon(c));
         }
 
         private int DirectDamage()
@@ -689,6 +707,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, 46772449, RescueExcitonEffect);
             AddExecutor(ExecutorType.Activate, 6983839, RescueTornadoEffect);
             AddExecutor(ExecutorType.Activate, 90448279, RescueZeusEffect);
+            AddExecutor(ExecutorType.GoToEndPhase, SkipEmptyBattle);
         }
 
         // Deliberately conservative: do not turn an intact Toon board or a
@@ -818,7 +837,7 @@ namespace WindBot.Game.AI.Decks
         private bool ControlLink()
         {
             if (!OwnMain() || Duel.CurrentChain.Count != 0 || Ftk() ||
-                BattleAvailable() && Bot.GetMonsters().Any(ReadyAttack) ||
+                BattleAvailable() && HasBattlePlay() ||
                 Live(CardId.Masquerena) || Live(CardId.LittleKnight)) return false;
             bool dharc = Card.IsCode(CardId.Dharc);
             if (dharc && !Enemy.Graveyard.Any(c => DarkRevival(c) && c.Attack >= 1800)) return false;
@@ -1496,12 +1515,36 @@ namespace WindBot.Game.AI.Decks
                 Accept(CardId.Cannon);
         }
 
+        // The first Blue cannot attack on arrival. Table can supply the
+        // third material without using the Cat or Box we need next turn.
+        private bool CanCompleteControlFusion()
+        {
+            if (!BattleAvailable() || Duel.CurrentChain.Count != 0 || HasMonster(CardId.Ultimate) ||
+                DeckCount(CardId.Blue) == 0 || ExtraCopies(CardId.Ultimate, 3) == 0) return false;
+            if (BlueMaterials() == 0)
+            {
+                // A searched Blue is material, never immediate attack damage.
+                int spare = Bot.Hand.Concat(Bot.Graveyard).Concat(Bot.GetMonsters()).Count(ControlFusionMaterial);
+                return spare >= 2 || spare == 1 && CanSpendRabbit();
+            }
+            return BlueMaterials() == 1 && CanSpendRabbit() &&
+                Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Ultimate)) &&
+                Bot.GetMonsters().Any(c => c.IsCode(CardId.Blue) && c.IsFaceup() &&
+                    _summonedThisTurn.Contains(c));
+        }
+
         private bool StarterSearch()
         {
             if (!OwnMain() || !Usable() || !DefaultCheckWhetherBotCanSearch() || Card.Location == CardLocation.Grave) return false;
             if (Ftk() && !Live(CardId.Warlock) && (HasHand(CardId.Rabbit) || HasMonster(CardId.Rabbit))) return false;
             bool book = Card.IsCode(CardId.Bookmark);
             if (book && _bookmarkUsed) return false;
+            if (!book && !Ftk() && CanCompleteControlFusion())
+            {
+                _tableForFusion = true;
+                Logger.DebugWriteLine("Toon: Table for Blue as Ultimate material");
+                return Accept(CardId.Table);
+            }
             // After the Warlock search is stopped, build actual interaction
             // instead of burning Table for a redundant search. Bookmark can
             // find Box; Table can bridge to Bookmark or get Terror directly.
@@ -1545,11 +1588,8 @@ namespace WindBot.Game.AI.Decks
                     !HasHand(CardId.Eyes) && Available(CardId.Eyes);
                 bool needTerror = !HasSpell(CardId.Terror) && !HasHand(CardId.Terror) &&
                     DeckCount(CardId.Terror) > 0 && !HasMonster(CardId.Box) && !HasHand(CardId.Box);
-                bool needAttack = BattleAvailable() && DirectDamage() < Enemy.LifePoints &&
-                    !HasHand(CardId.Blue) && BlueMaterials() == 0 && Available(CardId.Blue) &&
-                    (Live(CardId.Cat) || HasMonster(CardId.Magician));
-                if (!(needBox || needMind || needTerror || needAttack)) return false;
-                if (!book && !(needTerror || needAttack) &&
+                if (!(needBox || needMind || needTerror)) return false;
+                if (!book && !needTerror &&
                     (_bookmarkUsed || DeckCount(CardId.Bookmark) == 0 || HasHand(CardId.Bookmark))) return false;
                 if (!book && !_bookmarkUsed && HasHand(CardId.Bookmark) && !needTerror) return false;
             }
@@ -1730,6 +1770,14 @@ namespace WindBot.Game.AI.Decks
             return Accept(CardId.Eyes);
         }
 
+        private bool CanSpendRabbit()
+        {
+            return WorldUp() && Live(CardId.Rabbit) &&
+                (Live(CardId.Cat) || Live(CardId.Box) || HasHand(CardId.Terror) ||
+                    Bot.GetSpells().Any(c => c.IsCode(CardId.Terror))) &&
+                !(RabbitPlacementUseful() && MainOffer(CardId.Rabbit, CardLocation.MonsterZone));
+        }
+
         private bool ControlFusion()
         {
             if (BlueMaterials() == 0 || HasMonster(CardId.Ultimate)) return false;
@@ -1741,11 +1789,7 @@ namespace WindBot.Game.AI.Decks
 
             // A spent Rabbit is worth converting if we keep our interruption
             // and either recover a card or gain damage this turn.
-            if (!WorldUp() || !Live(CardId.Rabbit) ||
-                !(Live(CardId.Cat) || Live(CardId.Box) || HasHand(CardId.Terror) ||
-                    Bot.GetSpells().Any(c => c.IsCode(CardId.Terror))) ||
-                safe.Count != 2 || !safe[0].IsCode(CardId.Blue) ||
-                RabbitPlacementUseful() && MainOffer(CardId.Rabbit, CardLocation.MonsterZone)) return false;
+            if (safe.Count != 2 || !safe[0].IsCode(CardId.Blue) || !CanSpendRabbit()) return false;
             var rabbit = Bot.GetMonsters().First(c => c.IsCode(CardId.Rabbit) && c.IsFaceup());
             safe.Add(rabbit);
             bool recover = Bot.Graveyard.Any(c => !safe.Contains(c) && CanRecoverToon(c));
@@ -1914,6 +1958,7 @@ namespace WindBot.Game.AI.Decks
             int id = c.Id;
             bool ftk = Ftk(), warlock = Live(CardId.Warlock);
             if (source == CardId.Destruction) return id == CardId.Warlock ? 1000 : 0;
+            if (_tableForFusion && source == CardId.Table && id == CardId.Blue) return 100000;
             if (source == CardId.Ultimate && !ftk)
             {
                 if (id == CardId.World && !WorldUp() && !HasHand(id)) return 22000;
@@ -2464,6 +2509,13 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectPosition(cardId, positions);
         }
 
+        public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            Logger.DebugWriteLine("Toon battle attackers offered: " +
+                string.Join(",", attackers.Select(c => c.Id.ToString())));
+            return base.OnSelectAttacker(attackers, defenders);
+        }
+
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
             if (attacker.CanDirectAttack && IsToon(attacker) && attacker.Attack > 0)
@@ -2553,6 +2605,7 @@ namespace WindBot.Game.AI.Decks
             if (_magicianPending && HandCount(CardId.Table) + HandCount(CardId.Bookmark) > _magicianFuelBefore)
                 _magicianSearched = true;
             _magicianPending = false;
+            _tableForFusion = false;
             _recoverRabbitWithEyes = false;
             _linkPair = null;
             _singleBanish = _spOwnPicked = false;
@@ -2597,6 +2650,7 @@ namespace WindBot.Game.AI.Decks
             _magicianWorldBridge = false;
             _fuwalosResolved = 0;
             _singleBanish = _spOwnPicked = false;
+            _tableForFusion = false;
             _recoverRabbitWithEyes = false;
             _boxInterruptTarget = null;
             _fusionRecipe = null;
