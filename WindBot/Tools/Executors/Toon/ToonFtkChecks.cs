@@ -318,6 +318,133 @@ internal static class ToonFtkChecks
         return card;
     }
 
+    private static Fixture MindDeclaration(out ClientCard mind, out ClientCard terror)
+    {
+        var f = new Fixture(); f.Duel.Player = 1; f.Duel.Turn = 2;
+        mind = f.Card(C.Mind, CardLocation.SpellZone);
+        terror = f.Card(C.Terror, CardLocation.SpellZone, 1);
+        terror.Position = (int)CardPosition.FaceDownDefence;
+        f.Card(C.World, CardLocation.SpellZone, 5);
+        f.Card(C.Box, CardLocation.MonsterZone);
+        OpposingCard(f, C.Cat, CardLocation.MonsterZone);
+        if (!f.Handler("MindEffect", mind, C.Mind * 16 + 1) ||
+            f.Bot.OnAnnounceCard(new[] { C.Blue, C.Cat }) != C.Cat)
+            throw new InvalidOperationException("Missing Mind Scan declaration");
+        f.Bot.OnChaining(0, mind);
+        f.Chain(mind, C.Mind * 16 + 1);
+        return f;
+    }
+
+    private static void ResolveMind(Fixture f, bool negated = false)
+    {
+        if (negated) f.Duel.NegatedChainIndexList.Add(1);
+        f.Bot.OnChainSolved(1);
+        f.ClearChain();
+        f.Duel.NegatedChainIndexList.Clear();
+    }
+
+    private static int RespondTo(Fixture f, ClientCard enemy, params ClientCard[] responses)
+    {
+        f.Duel.SolvingChainIndex = 0;
+        f.Duel.LastChainPlayer = 1;
+        f.Duel.CurrentChain.Add(enemy);
+        f.Duel.CurrentChainInfo.Add(new ChainInfo(enemy, 1, 0));
+        return f.AI.OnSelectChain(responses, new int[responses.Length], new bool[responses.Length]);
+    }
+
+    private static void MindCoverageChecks()
+    {
+        Check("Terror holds against a resolved name but answers a different top link", () =>
+        {
+            ClientCard mind, terror;
+            var f = MindDeclaration(out mind, out terror);
+            ResolveMind(f);
+            f.Duel.Phase = DuelPhase.Main2; f.Bot.OnNewPhase();
+            if (RespondTo(f, f.Duel.Fields[1].MonsterZone[0], terror) != -1) return false;
+            return RespondTo(f, OpposingCard(f, C.Rabbit, CardLocation.MonsterZone, 1), terror) == 0;
+        });
+        Check("Mind coverage saves Terror, Ash and Imperm against a second copy of the declared name", () =>
+        {
+            ClientCard mind, terror;
+            var f = MindDeclaration(out mind, out terror);
+            ResolveMind(f);
+            var ash = f.Card(C.Ash, CardLocation.Hand);
+            var imperm = f.Card(C.Imperm, CardLocation.SpellZone, 2);
+            imperm.Position = (int)CardPosition.FaceDownDefence;
+            return RespondTo(f, OpposingCard(f, C.Cat, CardLocation.MonsterZone, 1), terror, ash, imperm) == -1;
+        });
+        Check("Terror can answer a name chained above an unresolved declaration", () =>
+        {
+            ClientCard mind, terror;
+            var f = MindDeclaration(out mind, out terror);
+            return RespondTo(f, f.Duel.Fields[1].MonsterZone[0], terror) == 0;
+        });
+        Check("Terror remains available after Mind Scan is negated or leaves before resolution", () =>
+        {
+            foreach (bool negated in new[] { true, false })
+            {
+                ClientCard mind, terror;
+                var f = MindDeclaration(out mind, out terror);
+                if (!negated) f.Bot.OnMove(mind, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+                ResolveMind(f, negated);
+                if (RespondTo(f, f.Duel.Fields[1].MonsterZone[0], terror) != 0) return false;
+            }
+            return true;
+        });
+        Check("Terror resumes when Mind Scan leaves, is replaced, is disabled or flips down and back", () =>
+        {
+            for (int mode = 0; mode < 4; mode++)
+            {
+                ClientCard mind, terror;
+                var f = MindDeclaration(out mind, out terror);
+                ResolveMind(f);
+                if (mode == 0)
+                {
+                    f.Bot.OnMove(mind, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Removed);
+                    f.Bot.OnMove(mind, 0, (int)CardLocation.Removed, 0, (int)CardLocation.SpellZone);
+                }
+                if (mode == 1) f.Duel.Fields[0].SpellZone[0] = f.Card(C.Mind, CardLocation.SpellZone, 0, false);
+                if (mode == 2) typeof(ClientCard).GetProperty("Disabled").SetValue(mind, 1, null);
+                if (mode == 3)
+                {
+                    f.Bot.OnPosChange(mind, (int)CardPosition.FaceUp, (int)CardPosition.FaceDown);
+                    f.Bot.OnPosChange(mind, (int)CardPosition.FaceDown, (int)CardPosition.FaceUp);
+                }
+                if (RespondTo(f, f.Duel.Fields[1].MonsterZone[0], terror) != 0) return false;
+            }
+            return true;
+        });
+        Check("Mind coverage allows Cat above Mind but blocks our matching activation after resolution", () =>
+        {
+            ClientCard mind, terror;
+            var f = MindDeclaration(out mind, out terror);
+            var cat = f.Card(C.Cat, CardLocation.MonsterZone, 1);
+            if (!f.Bot.OnPreActivate(cat)) return false;
+            ResolveMind(f);
+            if (f.Bot.OnPreActivate(cat) || !f.Bot.OnPreActivate(terror)) return false;
+            f.Duel.Player = 0; f.Duel.Turn++; f.Bot.OnNewTurn();
+            return f.Bot.OnPreActivate(cat);
+        });
+        Check("Mind coverage does not block Imperm against a different priority target", () =>
+        {
+            ClientCard mind, terror;
+            var f = MindDeclaration(out mind, out terror);
+            ResolveMind(f);
+            OpposingCard(f, 14878871, CardLocation.MonsterZone, 1);
+            var imperm = f.Card(C.Imperm, CardLocation.SpellZone, 2);
+            imperm.Position = (int)CardPosition.FaceDownDefence;
+            return RespondTo(f, f.Duel.Fields[1].MonsterZone[0], imperm) == 0;
+        });
+        Check("Mind coverage expires on the next turn even with Mind still face up", () =>
+        {
+            ClientCard mind, terror;
+            var f = MindDeclaration(out mind, out terror);
+            ResolveMind(f);
+            f.Duel.Turn++; f.Duel.Player = 0; f.Bot.OnNewTurn();
+            return RespondTo(f, f.Duel.Fields[1].MonsterZone[0], terror) == 0;
+        });
+    }
+
     private static void MindChecks()
     {
         Check("Mind Scan 130444: hold on Fighter while Rabbit and World develop, before Cat is found", () =>
@@ -740,6 +867,7 @@ internal static class ToonFtkChecks
     {
         RabbitRecoveryChecks();
         MindChecks();
+        MindCoverageChecks();
         ControlChecks();
         Check("20261206 231329: negated Destruction search exits impossible burn route and restores Cat", () =>
         {

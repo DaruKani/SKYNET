@@ -110,7 +110,7 @@ def check_fresh_blue(directory):
 
 def check_mind_scan(directory):
     # One fixed opening gives the second player Table and Rabbit. Mind
-    # preempts the spell and Cat handles Rabbit in the same Main Phase.
+    # preempts the spell in Standby and Cat handles Rabbit in Main.
     matched = []
     for path in directory.glob("duel-*/client-*.log"):
         turns = path.read_text(encoding="utf-8", errors="replace").split("(Go to Draw)")
@@ -131,11 +131,26 @@ def check_mind_scan(directory):
         else:
             require_order(turn, ("Toon Mind Scan declares 72921536", "0 's Animimicat activate effect",
                                  "1 's Funny Dark Rabbit from MonsterZone move to Grave",
-                                 "1 's Animimicat from Hand move to MonsterZone"), "Mind Scan reverse opening")
+                                 "1 's Animimicat from Hand move to MonsterZone",
+                                 "1 's Animimicat activate effect",
+                                 "Toon holds Toon Terror: Mind Scan covers 72921536",
+                                 "Toon holds Ash Blossom & Joyous Spring: Mind Scan covers 72921536"),
+                          "Mind Scan reverse opening")
+            if "0 's Toon Terror activate effect" in turn or "0 's Ash Blossom & Joyous Spring activate effect" in turn:
+                raise RuntimeError("Spent a second negate on the covered Cat")
+            if len(turns) < 4:
+                raise RuntimeError("Expected a follow-up turn with Terror still set")
+            followup = turns[3]
+            require_order(followup, ("1 's Mind Scan activate effect", "0 's Toon Terror activate effect",
+                                     "1 's Mind Scan from SpellZone move to Grave",
+                                     "Toon Mind Scan declares 72921536", "(Go to BattleStart)"),
+                          "saved Terror and new declaration")
+            if "0 's Animimicat activate effect" in followup:
+                raise RuntimeError("Activated our own Cat under the resolved declaration")
             matched.append("Cat")
     if sorted(matched) != ["Cat", "Table"]:
         raise RuntimeError("Expected different turn-two declarations across both seats")
-    print("Verified Mind Scan naming Table and opposing Cat while our Cat removes Rabbit", flush=True)
+    print("Verified Mind Scan, Cat tribute, saved Terror and Ash, and turn-three Terror response", flush=True)
 
 
 def main():

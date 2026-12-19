@@ -45,6 +45,9 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _materialPicks = new HashSet<ClientCard>();
         private int _rabbitPlacements, _worldSearches, _magicianUses, _ultimateRecoveries;
         private int[] _mindNames;
+        private ClientCard _mindSource;
+        private int _mindDeclared;
+        private bool _mindResolved;
         private bool _mindCatOffered;
         private readonly HashSet<int> _mindSpent = new HashSet<int>();
         private int _ultimateSummons;
@@ -313,7 +316,8 @@ namespace WindBot.Game.AI.Decks
             if (Live(CardId.Cannon)) return 500 * bodies;
             if (Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Cannon)))
                 return 500 * (bodies + 1);
-            return cat && !_catUsed && WorldUp() && Available(CardId.Cannon) ? 500 * bodies : 0;
+            return cat && !_catUsed && !MindBlocksActivation(CardId.Cat) &&
+                WorldUp() && Available(CardId.Cannon) ? 500 * bodies : 0;
         }
 
         // Look for a battle finish before spending materials on a partial burn.
@@ -383,7 +387,8 @@ namespace WindBot.Game.AI.Decks
         private bool MainOffer(int id, CardLocation location, int description = -1)
         {
             MainPhase main = Duel.MainPhase;
-            return main != null && Enumerable.Range(0, main.ActivableCards.Count).Any(i =>
+            return main != null && !MindBlocksActivation(id) &&
+                Enumerable.Range(0, main.ActivableCards.Count).Any(i =>
                 main.ActivableCards[i].IsCode(id) && main.ActivableCards[i].Location == location &&
                 (description < 0 || main.ActivableDescs[i] == description) &&
                 !DefaultCheckWhetherCardIsNegated(main.ActivableCards[i]) &&
@@ -419,7 +424,7 @@ namespace WindBot.Game.AI.Decks
             state.BifrostUsed = _bifrostUsed;
             state.BifrostCost = BifrostCostAvailable();
             state.EyesUsed = _eyesRevived;
-            state.CatUsed = _catUsed;
+            state.CatUsed = _catUsed || MindBlocksActivation(CardId.Cat);
             state.SearchAllowed = DefaultCheckWhetherBotCanSearch();
             state.GraveAllowed = !Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c =>
                 c.IsFaceup() && c.IsCode(47355498) && !DefaultCheckWhetherCardIsNegated(c)); // Necrovalley
@@ -616,10 +621,13 @@ namespace WindBot.Game.AI.Decks
         public ToonExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             // Interruptions first; never accept our own chain as a negate target.
-            AddExecutor(ExecutorType.Activate, CardId.Terror, () => Duel.LastChainPlayer == 1 && DefaultTrap());
-            AddExecutor(ExecutorType.Activate, CardId.Ash, DefaultAshBlossomAndJoyousSpring);
+            AddExecutor(ExecutorType.Activate, CardId.Terror, () =>
+                Duel.LastChainPlayer == 1 && !MindCoversLastEffect() && DefaultTrap());
+            AddExecutor(ExecutorType.Activate, CardId.Ash, () =>
+                !MindCoversLastEffect() && DefaultAshBlossomAndJoyousSpring());
             AddExecutor(ExecutorType.Activate, CardId.Ogre, DefaultGhostOgreAndSnowRabbit);
-            AddExecutor(ExecutorType.Activate, CardId.Imperm, DefaultInfiniteImpermanence);
+            AddExecutor(ExecutorType.Activate, CardId.Imperm, () =>
+                !MindCoversLastEffect(true) && DefaultInfiniteImpermanence());
             AddExecutor(ExecutorType.Activate, CardId.Maxx, () => Duel.Player == 1 && DefaultMaxxC());
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, () => Duel.Player == 1 && Bot.GetMonsterCount() == 0 && Usable());
             AddExecutor(ExecutorType.Activate, CardId.Droll, DrollOpponent);
@@ -1105,7 +1113,9 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnPreActivate(ClientCard card)
         {
-            bool allowed = base.OnPreActivate(card);
+            // Mind Scan negates the original name on both sides. We may
+            // still chain our own copy above a pending declaration.
+            bool allowed = base.OnPreActivate(card) && !MindBlocksActivation(card.GetNonAltartCode());
             // MyCard World search=1/reset=3; Rabbit ignition=2.
             if (card.IsCode(CardId.World) &&
                 (ActivateDescription == Util.GetStringId(CardId.World, 1) && !AI.SelectingEffectYn ||
@@ -1874,6 +1884,41 @@ namespace WindBot.Game.AI.Decks
                 !HasMonster(CardId.Box) && AcceptSummon(CardId.Blue);
         }
 
+        private void ClearMindDeclaration()
+        {
+            _mindNames = null;
+            _mindSource = null;
+            _mindDeclared = 0;
+            _mindResolved = false;
+        }
+
+        private bool MindSourceLive()
+        {
+            return _mindSource != null && _mindSource.IsFaceup() && _mindSource.IsCode(CardId.Mind) &&
+                Bot.SpellZone.Contains(_mindSource) && !DefaultTrapWillBeNegated(_mindSource);
+        }
+
+        private bool MindBlocksActivation(int id)
+        {
+            return _mindResolved && id == _mindDeclared && MindSourceLive();
+        }
+
+        private bool MindCoversLastEffect(bool checkImpermTarget = false)
+        {
+            if (!_mindResolved || Duel.LastChainPlayer != 1 || !MindSourceLive()) return false;
+            // Compare the original name at activation, even if the card moved
+            // to pay a cost. A different effect above it still needs an answer.
+            var last = Duel.CurrentChainInfo.LastOrDefault();
+            if (last == null || last.ActivatePlayer != 1 || !last.IsActivateCode(_mindDeclared)) return false;
+            if (checkImpermTarget)
+            {
+                var target = DefaultGetDisableMonsterTarget();
+                if (target == null || !target.IsOriginalCode(_mindDeclared)) return false;
+            }
+            Logger.DebugWriteLine("Toon holds " + Card.Name + ": Mind Scan covers " + _mindDeclared);
+            return true;
+        }
+
         private bool MindActivation()
         {
             // A set continuous Trap opens separately from its name declaration.
@@ -1989,6 +2034,8 @@ namespace WindBot.Game.AI.Decks
                     Logger.DebugWriteLine("Toon Mind Scan holds: no uncovered threat");
                 return false;
             }
+            ClearMindDeclaration();
+            _mindSource = Card;
             _mindNames = choices.Select(x => x.Id).Distinct().ToArray();
             Logger.DebugWriteLine("Toon Mind Scan priority: " + choices[0].Priority + " id=" + _mindNames[0]);
             return Accept(CardId.Mind);
@@ -2002,6 +2049,7 @@ namespace WindBot.Game.AI.Decks
                 _mindNames = null;
                 if (name != 0)
                 {
+                    _mindDeclared = name;
                     Logger.DebugWriteLine("Toon Mind Scan declares " + name);
                     return name;
                 }
@@ -2641,9 +2689,19 @@ namespace WindBot.Game.AI.Decks
             base.OnSpSummoned();
         }
 
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            if (card == _mindSource && (currentPosition & (int)CardPosition.FaceDown) != 0)
+                ClearMindDeclaration();
+            base.OnPosChange(card, previousPosition, currentPosition);
+        }
+
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
+            if (_mindSource != null && card == _mindSource &&
+                (currentControler != 0 || currentLocation != (int)CardLocation.SpellZone))
+                ClearMindDeclaration();
             // Count completed placements, not attempted activations. A negated
             // Rabbit must not consume the post-reset placement in the burn line.
             if (previousControler == 0 && currentControler == 0 &&
@@ -2672,6 +2730,12 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             ChainInfo info = Duel.GetCurrentSolvingChainInfo();
+            // The name is announced as part of activation. Higher chain links
+            // resolve before it, and may remove or negate this exact copy.
+            if (_mindDeclared != 0 && info != null && info.ActivatePlayer == 0 &&
+                info.RelatedCard == _mindSource && info.IsActivateCode(CardId.Mind) &&
+                !Duel.IsCurrentSolvingChainNegated() && MindSourceLive())
+                _mindResolved = true;
             if (info != null && info.ActivatePlayer == 0 && info.IsActivateCode(CardId.Destruction) &&
                 Duel.IsCurrentSolvingChainNegated())
                 _destructionSearchNegated = true;
@@ -2704,7 +2768,7 @@ namespace WindBot.Game.AI.Decks
             _catTarget = 0;
             _boxInterruptTarget = null;
             ClearBurnPlan();
-            _mindNames = null;
+            if (!_mindResolved) ClearMindDeclaration();
             _mindCatOffered = false;
             _acceptedSource = _resetTarget = _magicianMode = _eyesMode = 0;
             base.OnChainEnd();
@@ -2734,7 +2798,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             _routeChosen = _ftk = _interrupted = _bookmarkUsed = _normalUsed = _awaitingChain = false;
-            _mindNames = null;
+            ClearMindDeclaration();
             _mindCatOffered = false;
             _mindSpent.Clear();
             _acceptedSource = _summonSource = _resetTarget = _magicianMode = _eyesMode = 0;

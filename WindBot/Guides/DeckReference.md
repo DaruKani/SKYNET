@@ -77,6 +77,16 @@ Phase appearance alone does not justify naming it. This policy has limited
 card coverage and cannot predict every combo. Debug logs include
 `Toon Mind Scan priority` and the subsequent legal declaration.
 
+The declaration takes effect only after that copy resolves successfully.
+A higher chain link can still require a response. While the same Mind
+Scan remains active this turn, Toon saves Terror and Ash against the
+covered name, and saves Impermanence when it would target that name.
+Other chain links and different targets remain eligible. The declaration
+also affects our own cards. Cat can chain above a pending declaration,
+but Toon skips the matching activation after resolution. Removing or
+setting Mind Scan clears the declaration. The bot cannot predict whether
+a later chain link will remove protection.
+
 The native runner uses isolated no-shuffle, no-deck-check games, alternating
 the requested seats in each pair. The single fresh-Blue game uses reduced
 decks padded to 40 cards with Blue-Eyes White Dragons. The opponent
@@ -108,13 +118,14 @@ the opening hand only. The pressure and control decks replace Warlock with
 a vanilla monster, and the Link opponent also replaces Box. Those changes
 exist only in generated fixtures. The runner checks that Mind Scan names
 Table in Standby in one game and opposing Cat in the other. Our Cat
-removes Rabbit in both. The last pair uses the original deck order
+removes Rabbit in both. In the second game it verifies the held negates
+and a later Terror response. The last pair uses the original deck order
 against the replay opening. Check each `result.json` for completion and
 input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
 On 2026-12-19 Debug and Release built successfully. The Debug executor
-passed 130/130 observed-state checks. All fourteen native games completed
+passed 138/138 observed-state checks. All fourteen native games completed
 without forced cleanup. In the reduced fresh-Blue game the prior bot dealt
 1100 with Rabbit on turn two. The updated bot dealt 4500 with Ultimate
 and kept Cat. Both Ash openings recovered through Bookmark
@@ -127,8 +138,9 @@ openings burned 8000 on turn one going first and on turn two going second.
 The pressure case won after converting a spent Rabbit into Ultimate.
 Control split its two games against Link. In the first game, Link used
 Mind Scan for Table and Cat for Rabbit. In the reverse opening Control
-named opposing Cat and tributed Rabbit. Terror also negated and destroyed
-the opposing Cat. The previous build spent Mind Scan and Cat on Rabbit.
+named opposing Cat and tributed Rabbit. The previous build spent Terror
+on the already covered Cat. The updated build kept Terror and Ash, then
+used Terror against the opponent's Mind Scan on turn three.
 The original order lost twice against the replay opening. I:P into S:P,
 Dharc and Formation protection were checked with observed-state fixtures
 only in this run. These fixed games do not measure
