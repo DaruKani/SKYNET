@@ -143,6 +143,8 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _pendingRemoval = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _pendingNegation = new HashSet<ClientCard>();
         private readonly HashSet<int> _usedEnemyFieldEffects = new HashSet<int>();
+        private readonly Dictionary<ClientCard, HashSet<int>> _fieldActivations = new Dictionary<ClientCard, HashSet<int>>();
+        private readonly HashSet<ChainInfo> _formerFieldLinks = new HashSet<ChainInfo>();
         private bool _lostWinda;
         private readonly HashSet<ClientCard> _resolvedFieldEffects = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _chosenFusionMaterials = new HashSet<ClientCard>();
@@ -1104,6 +1106,8 @@ namespace WindBot.Game.AI.Decks
             _normalSpent = false;
             _lastPlanLogged = false;
             _decisionMessages.Clear();
+            _fieldActivations.Clear();
+            _formerFieldLinks.Clear();
             _usedEnemyFieldEffects.Clear();
             _lostWinda = false;
             _resolvedFieldEffects.Clear();
@@ -1156,7 +1160,9 @@ namespace WindBot.Game.AI.Decks
             {
                 if (Duel.Player == 1 && previousControler == 0 && card.IsCode(CardId.ElShaddollWinda))
                     _lostWinda = true;
-                _schismBodies.Remove(card); _resolvedFieldEffects.Remove(card); _enemyExtraOrigin.Remove(card); _enemySpentNegateBodies.Remove(card); _goapTurnedEnemy.Remove(card);
+                ForgetFieldCopy(card);
+                _enemyExtraOrigin.Remove(card);
+                _goapTurnedEnemy.Remove(card);
             }
             if (card != null && currentControler == 1 && currentLocation == (int)CardLocation.MonsterZone && previousLocation == (int)CardLocation.Extra)
                 _enemyExtraOrigin.Add(card);
@@ -1273,6 +1279,10 @@ namespace WindBot.Game.AI.Decks
                 _scheirenSource = null;
                 _scheirenSend = 0;
             }
+            // A negated activation can skip the solved callback.
+            foreach (ChainInfo link in Duel.CurrentChainInfo)
+                RecordEnemyFieldUse(link);
+            _formerFieldLinks.Clear();
             base.OnChainEnd();
             _wendikuruhuFlipped.Clear();
             _wendikuruhuFlipDownPrompt = false;
@@ -1302,23 +1312,57 @@ namespace WindBot.Game.AI.Decks
             base.OnPosChange(card, previousPosition, currentPosition);
             if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0)
             {
-                _schismBodies.Remove(card); _resolvedFieldEffects.Remove(card);
+                ForgetFieldCopy(card);
                 if(card.Controller==1 && card.Id!=0 && (previousPosition & (int)CardPosition.FaceUp)!=0)
                     _goapTurnedEnemy[card]=card.Id;
             }
             else if(card!=null) _goapTurnedEnemy.Remove(card);
         }
 
+        private void ForgetFieldCopy(ClientCard card)
+        {
+            _schismBodies.Remove(card);
+            _resolvedFieldEffects.Remove(card);
+            _enemySpentNegateBodies.Remove(card);
+            _fieldActivations.Remove(card);
+            foreach (ChainInfo link in Duel.CurrentChainInfo)
+                if (object.ReferenceEquals(link.RelatedCard, card))
+                    _formerFieldLinks.Add(link);
+        }
+
+        private bool RecordEnemyFieldUse(ChainInfo link)
+        {
+            if (link == null || link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone)
+                return false;
+            // Shared limits survive a change of zone. A copy's history does not.
+            if (link.ActivateDescription > 0)
+                _usedEnemyFieldEffects.Add(link.ActivateDescription);
+            ClientCard card = link.RelatedCard;
+            if (card == null || card.Controller != 1 || card.Location != CardLocation.MonsterZone ||
+                !card.IsFaceup() || _formerFieldLinks.Contains(link)) return false;
+            HashSet<int> uses;
+            if (!_fieldActivations.TryGetValue(card, out uses))
+                _fieldActivations.Add(card, uses = new HashSet<int>());
+            uses.Add(link.ActivateDescription);
+            return true;
+        }
+
+        private string FieldUseTrace(ClientCard card)
+        {
+            if (card.Location != CardLocation.MonsterZone) return string.Empty;
+            HashSet<int> uses;
+            return _fieldActivations.TryGetValue(card, out uses)
+                ? " observed=" + string.Join("/", uses.OrderBy(id => id)) : " unseen";
+        }
+
         public override void OnChainSolved(int chainIndex)
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone && link.RelatedCard != null)
+            if (RecordEnemyFieldUse(link))
             {
-                // Store only public activations. A named once-per-turn limit
-                // belongs to an effect slot, not to every effect on a copy.
-                if (link.ActivateDescription > 0)
-                    _usedEnemyFieldEffects.Add(link.ActivateDescription);
+                if (!Duel.IsCurrentSolvingChainNegated())
+                    _resolvedFieldEffects.Add(link.RelatedCard);
                 // A narrow inference: a field quick negate responding directly to our qualifying effect.
                 // Never mark a multifunction card's search/recovery as a spent negate merely because it activated.
                 var links = Duel.CurrentChainInfo.ToList();
@@ -1333,9 +1377,6 @@ namespace WindBot.Game.AI.Decks
                     if (t.Contains("once per turn")) _enemySpentNegateNames.Add(link.RelatedCard.Id);
                 }
             }
-            if (link != null && !Duel.IsCurrentSolvingChainNegated() && link.ActivatePlayer == 1 && (link.ActivateLocation == CardLocation.MonsterZone || link.ActivateLocation == CardLocation.Hand) &&
-                link.RelatedCard != null && link.RelatedCard.Location == CardLocation.MonsterZone)
-                _resolvedFieldEffects.Add(link.RelatedCard);
         }
 
         public override void OnSpSummoned()
@@ -1913,7 +1954,7 @@ namespace WindBot.Game.AI.Decks
             {
                 ChainInfo link = Duel.CurrentChainInfo[i];
                 if (link.ActivateLocation == CardLocation.MonsterZone &&
-                    object.ReferenceEquals(link.RelatedCard, card) && PendingEnemyLink(i))
+                    object.ReferenceEquals(link.RelatedCard, card) && !_formerFieldLinks.Contains(link) && PendingEnemyLink(i))
                     return true;
             }
             return false;
@@ -3934,10 +3975,11 @@ namespace WindBot.Game.AI.Decks
             // also has a Quick Effect it used in hand.
             List<ClientCard> ranked = cards.OrderByDescending(c=>CriticalBlocker(c) && score(c)>=0)
                 .ThenByDescending(c => negate && CanNegatePendingMonster(c) && score(c) >= 0)
-                .ThenByDescending(score).ToList();
+                .ThenByDescending(score)
+                .ThenBy(c => negate && _fieldActivations.ContainsKey(c)).ToList();
             if (negate && owner == CardId.ElShaddollApkallone)
                 TraceDecision("NEGATE-OPTIONS", string.Join(", ", ranked.Where(c => c.Controller == 1 && c.IsFaceup())
-                    .Select(c => c.Id + "@" + c.Sequence + "=" + score(c) + (CanNegatePendingMonster(c) ? " pending" : ""))));
+                    .Select(c => c.Id + "@" + c.Sequence + "=" + score(c) + FieldUseTrace(c) + (CanNegatePendingMonster(c) ? " pending" : ""))));
             if (cancelable && ranked.All(c=>score(c)<0)) return new List<ClientCard>();
             IList<ClientCard> chosen=FillSelection(ranked,cards,min,max);
             foreach(ClientCard c in chosen) { if (score(c)<0) continue; if(negate) _pendingNegation.Add(c); else _pendingRemoval.Add(c); }
@@ -4874,14 +4916,16 @@ namespace WindBot.Game.AI.Decks
                 clause.Contains("discard this card") || clause.Contains("special summon this card (from your hand)");
         }
 
-        private bool SpentFieldClause(ClientCard card, string text, int slot)
+        private bool SpentFieldClause(ClientCard card, string text, string clause, int slot)
         {
             // Some scripts use a generic description. Never infer that a
             // different effect was spent when there is no matching index.
             if (!text.Contains("once per turn")) return false;
             if (text.Contains("you can only use") || text.Contains("you can only activate"))
                 return _usedEnemyFieldEffects.Contains(Util.GetStringId(card.Id, slot));
-            return _resolvedFieldEffects.Contains(card) && text.Count(ch => ch == ':') == 1;
+            HashSet<int> uses;
+            return clause.Contains("once per turn") && _fieldActivations.TryGetValue(card, out uses) &&
+                uses.Contains(Util.GetStringId(card.Id, slot));
         }
 
         private static bool CanPayVisibleCost(ClientCard card, string clause)
@@ -4903,7 +4947,7 @@ namespace WindBot.Game.AI.Decks
             foreach (string clause in Clauses(text))
             {
                 if (!clause.Contains(":") && !clause.Contains(";")) continue;
-                if (SpentFieldClause(card, text, slot++)) continue;
+                if (SpentFieldClause(card, text, clause, slot++)) continue;
                 if (!clause.Contains("when ") || !clause.Contains("activat") ||
                     !(clause.Contains("negate the activation") || clause.Contains("negate that effect")) ||
                     !(clause.Contains("in the gy") || clause.Contains("hand or gy") ||
@@ -4942,7 +4986,7 @@ namespace WindBot.Game.AI.Decks
                     condition.Contains("this card is added to your hand") ||
                     (condition.Contains("this card is") && condition.Contains("summoned")) ||
                     condition.Contains("this card was summoned") || clause.StartsWith("flip:") ||
-                    SpentFieldClause(card, text, index)) continue;
+                    SpentFieldClause(card, text, clause, index)) continue;
 
                 if (!CanPayVisibleCost(card, clause)) continue;
                 if (clause.Contains("fusion summon") && !clause.Contains("fusion summoned"))
@@ -4986,7 +5030,7 @@ namespace WindBot.Game.AI.Decks
             int fieldValue;
             if (card.IsMonster() && !HasDamageReflection(card) && !CriticalBlocker(card) &&
                 TryFieldValue(card, out fieldValue)) return fieldValue;
-            if (card.IsMonster() && _resolvedFieldEffects.Contains(card))
+            if (card.IsMonster() && _fieldActivations.ContainsKey(card))
             {
                 OpponentCapability relevant = OpponentCapability.Floodgate | OpponentCapability.Protection;
                 if (!EffectText(card).Contains("this card is in your hand (quick effect)"))

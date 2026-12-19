@@ -2369,6 +2369,129 @@ internal static class Shaddoll2025Checks
             f.Chain(dragon, true, 1);
             Is(f.Select(HintMsg.Destroy, other, board), board.Id, "Ignored Destiny Board");
         });
+        Run("Apkallone follows unseen field use with blank text and identical copies", () =>
+        {
+            foreach (bool swap in new[] { false, true })
+            {
+                var f = new Fixture();
+                var left = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var right = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                WithText(left, string.Empty);
+                WithText(right, string.Empty);
+                var used = swap ? right : left;
+                var unseen = swap ? left : right;
+                f.Chain(used, true);
+                f.Duel.NegatedChainIndexList.Add(1);
+                f.Executor.OnChainSolved(1);
+                f.EndChain();
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No candidate with blank text");
+                Require(ReferenceEquals(f.Select(HintMsg.Disable, left, right), unseen),
+                    "Lost the activation when its resolution was negated");
+            }
+        });
+        Run("An unknown activation is remembered at chain end without a solved callback", () =>
+        {
+            var f = new Fixture();
+            var used = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            WithText(used, string.Empty);
+            WithText(other, string.Empty);
+            f.Duel.CurrentChain.Add(used);
+            f.Duel.CurrentChainInfo.Add(new ChainInfo(used));
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.EndChain();
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No blank-text target");
+            Require(ReferenceEquals(f.Select(HintMsg.Disable, used, other), other), "Lost the unknown activation");
+        });
+        Run("Field use expires on turn change, reset or leaving mid-chain", () =>
+        {
+            foreach (string reset in new[] { "turn", "flip", "leave" })
+            {
+                var f = new Fixture();
+                var first = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                WithText(first, string.Empty);
+                WithText(other, string.Empty);
+                f.Chain(first, true);
+                if (reset == "leave")
+                {
+                    first.Location = CardLocation.Grave;
+                    f.Executor.OnMove(first, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+                    first.Location = CardLocation.MonsterZone;
+                    f.Executor.OnMove(first, 1, (int)CardLocation.Grave, 1, (int)CardLocation.MonsterZone);
+                }
+                f.Executor.OnChainSolved(1);
+                if (reset == "flip")
+                {
+                    f.Executor.OnPosChange(first, (int)CardPosition.FaceUpAttack, (int)CardPosition.FaceDownDefence);
+                    f.Executor.OnPosChange(first, (int)CardPosition.FaceDownDefence, (int)CardPosition.FaceUpAttack);
+                }
+                f.EndChain();
+                if (reset == "turn")
+                {
+                    f.Duel.Turn++;
+                    f.AI.OnNewTurn();
+                }
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No target after " + reset);
+                Require(ReferenceEquals(f.Select(HintMsg.Disable, first, other), first), "History survived " + reset);
+            }
+        });
+        Run("A hand effect that summons its user leaves field use unseen", () =>
+        {
+            var f = new Fixture();
+            var arrived = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            WithText(arrived, string.Empty);
+            WithText(other, string.Empty);
+            arrived.Location = CardLocation.Hand;
+            f.Chain(arrived, true);
+            arrived.Location = CardLocation.MonsterZone;
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No target");
+            Require(ReferenceEquals(f.Select(HintMsg.Disable, arrived, other), arrived),
+                "Hand activation penalized a new field body");
+        });
+        Run("Only the activated once-per-turn slot on this copy loses priority", () =>
+        {
+            foreach (int slot in new[] { 0, 1 })
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var engine = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+                var removal = f.Add(DarkMagician, CardLocation.MonsterZone, 1);
+                WithText(engine, "Once per turn: You can Fusion Summon 1 Fusion Monster from your Extra Deck. " +
+                    "Once per turn: You can draw 1 card.");
+                WithText(removal, "Once per turn: You can destroy 1 card on the field.");
+                f.Chain(engine, true, slot);
+                f.Executor.OnChainSolved(1);
+                f.EndChain();
+                var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+                Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "No remaining threat");
+                Require(ReferenceEquals(f.Select(HintMsg.Disable, engine, removal), slot == 0 ? removal : engine),
+                    "Did not distinguish the two activated slots");
+            }
+        });
+        Run("A fresh pending link still wins after an earlier activation on that copy", () =>
+        {
+            var f = new Fixture();
+            var used = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            var other = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            WithText(used, string.Empty);
+            WithText(other, string.Empty);
+            f.Chain(used, true);
+            f.Executor.OnChainSolved(1);
+            f.EndChain();
+            f.Chain(used, false, 1);
+            var apk = f.Add(Apkallone, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(apk, Desc(Apkallone, 0)), "Missed a second effect");
+            Require(ReferenceEquals(f.Select(HintMsg.Disable, other, used), used), "Ignored pending link");
+        });
+
         Run("Swapping only effect text reverses Apkallone targeting on the same two IDs", () =>
         {
             foreach (bool swap in new[] { false, true })
