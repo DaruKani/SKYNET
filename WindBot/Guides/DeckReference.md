@@ -623,6 +623,20 @@ the Extra Deck after the fallback Winda. The opponent has only the
 specified K9 effects and vanilla filler. The Georgius/Luin and Baronne
 position is a synthetic offer test in the focused harness.
 
+The `lev-hedgehog` check starts with Lev, Fusion Deployment, Hedgehog,
+Cartesia and Schism. The only Hedgehog is in hand. Resolve Construct's
+send before the next idle action. Send Incarnation, reveal Schism for
+Void, take Wendi and El Fusion, and discard Hedgehog to find Ariel.
+Wendi and Construct make Wendikuruhu. Recover El Fusion and set Ariel
+from hand so it can return the banished Squamata face-down. Set El Fusion
+before Schism. The two related cases start with Wendi or Ariel in hand
+alongside Lev and Hedgehog. Hold the first flip for Ariel when the board
+is quiet and the Normal Set remains available. All three checks allow
+extra bodies and require the six-card board, followed by Schism into
+Winda using two graveyard materials while Squamata stays set. These are
+fixed openings against a passive opponent. They do not measure the rate
+against interaction.
+
 The `schism-lock` case starts with Schism, Scheiren, Resh, Hedgehog and Ash.
 The scripted opponent chains Maxx "C" to Scheiren and uses Reinforcement
 of the Army on the next turn. After Ash, the fixed mill is Droll, Void and

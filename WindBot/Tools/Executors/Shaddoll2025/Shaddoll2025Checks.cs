@@ -2087,6 +2087,34 @@ internal static class Shaddoll2025Checks
             Require(!f.AI.OnSelectEffectYn(scheiren, Desc(Scheiren, 1)), "Scheiren recycled the only DARK");
         });
 
+        Run("Construct resolves its send before Void when Hedgehog is already in hand", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Mesh, CardLocation.Grave);
+            f.Add(Squamata, CardLocation.Removed);
+            f.Add(Hedgehog, CardLocation.Hand);
+            f.Add(Schism, CardLocation.Hand);
+            f.Add(Void, CardLocation.Hand);
+            var construct = f.Add(Construct, CardLocation.MonsterZone);
+            f.Chain(construct, true);
+            Is(f.Select(HintMsg.ToGrave, Card(Wendi, CardLocation.Deck), Card(Beast, CardLocation.Deck),
+                Card(Resh, CardLocation.Deck)), Resh, "Construct spent the Wendi needed by Void");
+        });
+
+        Run("Wendikuruhu waits for the available Ariel Set before flipping Grysta", () =>
+        {
+            Fixture f = new Fixture();
+            f.Add(Lev, CardLocation.SpellZone);
+            f.Add(Squamata, CardLocation.Removed);
+            f.Add(Ariel, CardLocation.Hand);
+            f.Add(Beast, CardLocation.MonsterZone);
+            f.Add(Grysta, CardLocation.MonsterZone, 0, true);
+            var wind = f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            Require(!f.AI.OnSelectEffectYn(wind, Desc(Wendikuruhu, 0)),
+                "Spent the flip on Grysta before setting Ariel");
+        });
+
         Run("Construct supplies a DARK when Wendi was already drawn", () =>
         {
             Fixture f = new Fixture();

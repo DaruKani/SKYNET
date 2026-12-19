@@ -19,6 +19,9 @@ SCHEIREN = [77723643, 84192580, 572850, 51023024, 4939890]
 MILL = [30328508, 34950192, 61345801]
 CASES = {
     "lev": [34950192, 14558127, 23434538, 94145021, 97268402],
+    "lev-hedgehog": [34950192, 6498706, 4939890, 95515789, 21011044],
+    "lev-hedgehog-wendi": [34950192, 4939890, 51023024, 94145021, 97268402],
+    "lev-hedgehog-ariel": [34950192, 4939890, 97518132, 94145021, 97268402],
     "passive": SCHEIREN + MILL,
     "schism-lock": [21011044, 572850, 23912837, 4939890, 14558127, 94145021, 61345801, 84192580],
     "k9-draw": SCHEIREN + MILL,
@@ -109,6 +112,30 @@ def verify(case, path, row):
         if (row["monstersAfterTurnTwo"] != sorted(["Reeshaddoll Wendi", WINDA]) or
                 "Wendi change position" in second or "51023024:4:8:0:0" not in second.partition("[Shaddoll/BOARD] turn=2")[2]):
             raise ValueError("Expected Winda with Wendi still set")
+    elif case.startswith("lev-hedgehog"):
+        check_matrix_board(first, second, row)
+        if case == "lev-hedgehog":
+            ordered(first, "Lev Shaddoll Fusion from Hand move to SpellZone",
+                    "Apkallone from Extra move to Grave", SQUAMATA + " from Hand move to Grave",
+                    GRYSTA + " from Deck move to Grave", MESH + " from Extra move to MonsterZone",
+                    "Void Unleashing from Deck move to Hand", MESH + " from MonsterZone move to Grave",
+                    "Construct from Extra move to MonsterZone", "Incarnation from Deck move to Grave",
+                    "Void Unleashing activate effect", "Confirm 0's Hand card: " + SCHISM,
+                    "Hedgehog from Hand move to Grave", "Ariel from Deck move to Hand")
+            for event in ("51023024 Deck>Hand", "6417578 Deck>Hand", "4939890 Hand>Grave"):
+                if "[Shaddoll/RESOLVED] 61345801 -> " + event not in first:
+                    raise ValueError("Wrong Void resolution: " + event)
+        ordered(first, "Wendi from Hand move to Grave", WENDIK + " from Extra move to MonsterZone",
+                EL + " from Grave move to Hand", "Ariel from Hand move to MonsterZone",
+                "Ariel change position to FaceUp", SQUAMATA + " from Removed move to MonsterZone",
+                EL + " from Hand move to SpellZone", SCHISM + " from Hand move to SpellZone", "Go to End")
+        if not row["referenceBoard"] or not row["windaFollowup"]:
+            raise ValueError("Drawn Hedgehog lost the Lev board or Winda follow-up")
+        for turn, log in ((1, first), (2, second)):
+            snapshot = log.partition(f"[Shaddoll/BOARD] turn={turn} field=")[2].partition(" end")[0]
+            if "30328508:4:8:0:0" not in snapshot:
+                raise ValueError(f"Squamata is not set at end of turn {turn}")
+        return
     elif case == "lev":
         ordered(first, "Lev Shaddoll Fusion from Hand move to SpellZone",
                 "Apkallone from Extra move to Grave", SQUAMATA + " from Hand move to Grave",
