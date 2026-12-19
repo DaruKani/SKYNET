@@ -1048,6 +1048,21 @@ every effect. A new pending link can still take priority. The focused checks
 swap the activating copy on two identical blank-text monsters and verify
 the selected object, including when the server supplies no effect index.
 
+Dragon remembers an opponent's confirmed set Spell/Trap across chains.
+It forgets the reveal when that copy leaves, changes controller or is
+shuffled. Debug `DRAGON-OPTIONS` lines show the zone index, score and
+whether the set was revealed. Unknown sets outrank revealed support
+unless the public text indicates a disruption. This is a priority
+estimate and cannot establish what is in the opponent's hand or Extra Deck.
+
+Schism reevaluates public Link arrows at Fusion selection and again
+before sending a monster. The parser recognizes numeric tiers such as
+`2+:` under the English "number of monsters it points to" wording.
+The focused harness changes the occupied zones during a simulated chain.
+It checks the WATER send with one arrow occupied and Shekhinaga with an
+EARTH send and a Shaddoll card in hand after the board fills. These are
+callback tests and do not replay the opponent's scripts.
+
 To check that text drives the decision, the focused harness swaps the
 descriptions on two otherwise identical offers. It also varies the Xyz
 material count without changing the text. It uses isolated descriptions
