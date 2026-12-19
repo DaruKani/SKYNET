@@ -374,6 +374,11 @@ namespace WindBot.Game.AI.Decks
         private IList<ClientCard> SelectUsefulFlips(IList<ClientCard> cards, int min, int max, Func<ClientCard,int> score)
         {
             List<ClientCard> good = cards.Where(c => score(c) > 0).OrderByDescending(score).ToList();
+            // Each main-deck Shaddoll shares its Flip use across copies.
+            // FillSelection still honors a mandatory minimum if names run out.
+            var names = new HashSet<int>();
+            good = good.Where(c => !ShaddollMainMonsterIds.Contains(c.Id) ||
+                (!_wendikuruhuFlipped.Any(old => old.IsCode(c.Id)) && names.Add(c.Id))).ToList();
             int desired = good.Count;
             if (Duel.Player == 0 && IsLevRouteActive() && HasArielRecovery() &&
                 good.Any(c => c.IsCode(CardId.NaelshaddollAriel)) && Enemy.GetFieldCount() == 0)
@@ -1985,19 +1990,15 @@ namespace WindBot.Game.AI.Decks
                     !GraveCost(c) && !c.Contains("if this card is destroyed") &&
                     !c.Contains("when this card is destroyed") &&
                     (c.Contains("fusion summon 1") || c.Contains("special summon 1") ||
-                     c.Contains("special summon it") || c.Contains("special summon that")));
+                     c.Contains("special summon up to") || c.Contains("special summon it") ||
+                     c.Contains("special summon that")));
             }
             if (link.ActivateLocation != CardLocation.Hand) return false;
-            // Restrict the prediction to a single hand Quick Effect clause.
-            // A separate on-summon search or a mention of summoning is insufficient.
-            string text = EffectText(link.RelatedCard);
-            const string quick = "(quick effect)";
-            int pos = text.IndexOf(quick, StringComparison.Ordinal);
-            if (pos < 0 || pos != text.LastIndexOf(quick, StringComparison.Ordinal)) return false;
-            int start = text.LastIndexOf('.', pos) + 1;
-            int end = text.IndexOf('.', pos);
-            return text.Substring(start, pos - start).Contains("this card is in your hand") &&
-                text.Substring(pos, (end < 0 ? text.Length : end) - pos).Contains("special summon this card");
+            // A Main Phase hand starter need not be a Quick Effect. Keep the
+            // hand condition and the self-summon in the same public clause.
+            return Clauses(EffectText(link.RelatedCard)).Any(c =>
+                c.Contains("this card is in your hand") && c.Contains("special summon this card") &&
+                !c.Contains("discard this card") && !c.Contains("banish this card"));
         }
 
         private bool HasPendingEnemySummon()
@@ -2010,8 +2011,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool LockBeforePendingSummon()
         {
-            return Duel.Player == 1 && _opponentSpecialSummonsThisTurn == 0 &&
-                HasPendingEnemySummon() && ShouldEstablishWindaBeforeFirstSummon();
+            if (Duel.Player != 1 || !HasPendingEnemySummon()) return false;
+            if (_opponentSpecialSummonsThisTurn == 0) return ShouldEstablishWindaBeforeFirstSummon();
+            // A prior summon may already have left the field. Do not pass
+            // another summon chain just because the first window was missed.
+            return HasPreparedLevControlBoard() && Enemy.GetMonsterCount() == 0 &&
+                !FunctionalWinda() && Bot.HasInExtra(CardId.ElShaddollWinda) &&
+                HasSchismWindaResources() && !HasUrgentPersistentSpellTrapEngine();
         }
 
         private bool SchismReady()
@@ -2088,9 +2094,10 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.IsFacedown() && Duel.Player != 1) return false;
             bool threatened = DefaultOnBecomeTarget();
-            if (!threatened && !RebuildLostLock() && HasPreparedLevControlBoard() && Enemy.GetMonsterCount() == 0 &&
+            bool pendingLock = LockBeforePendingSummon();
+            if (!pendingLock && !threatened && !RebuildLostLock() && HasPreparedLevControlBoard() && Enemy.GetMonsterCount() == 0 &&
                 Duel.CurrentChain.Count > 0 && !HasUrgentPersistentSpellTrapEngine()) return false;
-            if (!threatened && Duel.Player == 1 && !RebuildLostLock() && (ShouldLeadWithElFusion() ||
+            if (!pendingLock && !threatened && Duel.Player == 1 && !RebuildLostLock() && (ShouldLeadWithElFusion() ||
                 (HasPreparedLevControlBoard() && !ShouldEstablishWindaBeforeFirstSummon() &&
                  !ShouldUseSchismMaterialRemovalWindow() && BestPersistentOpponentThreatScore() < 750))) return false;
             if (EffectUsed(CardId.ShaddollSchism)) return false;
@@ -5335,6 +5342,9 @@ namespace WindBot.Game.AI.Decks
 
         private int ArielRevivalScore(ClientCard card)
         {
+            if (card.IsCode(CardId.TohushaddollGrysta) && !HasGrystaBody() && HasCopyFuel() &&
+                Bot.GetMonsters().Any(c => c.IsFacedown() && c.IsCode(CardId.ShaddollSquamata)))
+                return 480;
             // On the Lev line, Wendi in the GY also enables Grysta. Keep
             // Squamata for Wendikuruhu's interruption when both are offered.
             if (card.IsCode(CardId.ShaddollSquamata) && Duel.Player == 0 &&
