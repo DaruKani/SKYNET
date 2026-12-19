@@ -638,6 +638,10 @@ public static class SkyStrikerOpeningRegression
             Get<List<ClientCard>>(bot, "plannedDropletCosts").Contains(fallen) &&
             Get<List<ClientCard>>(bot, "plannedDropletTargets").Contains(tx),
             "SS-RL-064 dispatcher accepts live Droplet and binds the committed cost and TX");
+        var offeredCosts = own.Hand.Where(c => c != droplet).Concat(new[] { fallen }).ToList();
+        var payment = bot.OnSelectCard(offeredCosts, 1, enemy.GetMonsterCount(), HintMsg.ToGrave, false);
+        Check(payment != null && payment.Contains(fallen) && payment.Count == Get<List<ClientCard>>(bot, "plannedDropletTargets").Count,
+            "SS-RL-068 pay the threatened spell while the last chain link is still TX");
         var counter = new ChainInfo(ripper, 1, (int)Call(bot, "StringId", ripper.Id, 1));
         Check(Call(bot, "ReadOpponentEffect", counter).ToString() == "Counter",
             "SS-RL-064 Ripper hand or grave negate is a counter");
@@ -1154,6 +1158,133 @@ public static class SkyStrikerOpeningRegression
         }
     }
 
+    static void LargeHandRegression()
+    {
+        var bot = Fixture(new[] { C.MaxxC, C.Droplet, C.WidowAnchor, C.WidowAnchor, C.Upstart, C.Vision,
+            C.Engage, C.Crown, C.Talent, C.Raye, C.DrollLockBird, C.PotOfDesires, C.Roze, C.Fallen, C.Linkage,
+            C.WidowAnchor, C.HornetDrones, C.Crown, C.Engage, C.Linkage, C.Vision, C.Upstart, C.Droplet });
+        var own = fixtureDuel.Fields[0];
+        var enemy = fixtureDuel.Fields[1];
+        own.Hand.RemoveAt(0);
+        own.Graveyard.Add(Card(C.MaxxC, CardLocation.Grave, 0));
+        fixtureDuel.Turn = 2;
+        var phase = fixtureDuel.MainPhase;
+        phase.CanBattlePhase = true;
+        foreach (var card in own.Hand)
+        {
+            card.Sequence = own.Hand.IndexOf(card);
+            if (card.IsCode(C.Droplet, C.WidowAnchor, C.Upstart, C.Crown, C.Fallen, C.Vision))
+            {
+                phase.ActivableCards.Add(card);
+                phase.ActivableDescs.Add(card.IsCode(C.Crown, C.Vision) ? card.Id * 16 : 0);
+            }
+        }
+        while (enemy.Hand.Count > 2)
+            enemy.Hand.RemoveAt(2);
+        enemy.MonsterZone[0] = Faceup(23965033, 0, 1);
+        // Public defense position and type, absent from the bundled database.
+        var defender = new ClientCard(64972181, CardLocation.MonsterZone, 1, (int)CardPosition.FaceUpDefence);
+        defender.Controller = 1;
+        typeof(ClientCard).GetProperty("Type", Flags).GetSetMethod(true).Invoke(defender,
+            new object[] { (int)(CardType.Monster | CardType.Effect) });
+        enemy.MonsterZone[1] = defender;
+        enemy.MonsterZone[3] = Faceup(27420823, 3, 1);
+        enemy.MonsterZone[3].Overlays.Add(0);
+        enemy.MonsterZone[4] = Faceup(84815190, 4, 1);
+        enemy.MonsterZone[5] = Faceup(70522875, 5, 1);
+        typeof(ClientCard).GetProperty("Attack", Flags).GetSetMethod(true).Invoke(enemy.MonsterZone[5], new object[] { 3400 });
+        enemy.SpellZone[1] = Card(12496261, CardLocation.SpellZone, 1);
+        enemy.SpellZone[1].Controller = 1;
+        enemy.SpellZone[1].Position = (int)CardPosition.FaceUpAttack;
+        Check(!(bool)Call(bot, "SpellNegator", enemy.MonsterZone[5]), "SS-RL-068 Georgius needs an equip cost");
+        enemy.SpellZone[1].SetEquipTarget(enemy.MonsterZone[5]);
+        Check((bool)Call(bot, "SpellNegator", enemy.MonsterZone[5]), "SS-RL-068 Luin enables Georgius");
+        for (int i = 2; i <= 3; i++)
+            enemy.SpellZone[i] = new ClientCard(0, CardLocation.SpellZone, i,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        bot.OnConfirmCard(enemy.SpellZone[3], 5059914);
+        bot.OnConfirmCard(enemy.Hand[0], 97045738);
+        bool owner = (bool)Call(bot, "EnterSearch");
+        try
+        {
+            var budget = Get<object>(bot, "searchBudget");
+            var ranked = (IList)Call(bot, "MainRoutes");
+            long elapsed = Get<System.Diagnostics.Stopwatch>(budget, "Clock").ElapsedMilliseconds;
+            Console.WriteLine("SS-RL-068 elapsedMs=" + elapsed + " candidates=" + ranked.Count +
+                " preparations=" + Get<long>(budget, "Preparations") + " best=" +
+                (ranked.Count == 0 ? "hold" : Get<string>(ranked[0], "BestPath")));
+            Check(Get<bool>(budget, "SampledPayments") && Get<long>(budget, "Preparations") > 0 &&
+                elapsed < 3000 && ranked.Count > 0, "SS-RL-068 evaluate the 22-card hand before timeout");
+            var droplet = own.Hand.First(c => c.Id == C.Droplet);
+            bot.SetCard(ExecutorType.Activate, droplet, 0);
+            Check((bool)Call(bot, "TryRankedOffer", 0, ExecutorType.Activate),
+                "SS-RL-068 dispatch the top-ranked Droplet from hand");
+            var costs = bot.OnSelectCard(own.Hand.Where(c => c != droplet).ToList(), 1, 5, HintMsg.ToGrave, false);
+            Check(costs != null && costs.Count >= 3, "SS-RL-068 select payment before MSG_CHAINING");
+            bot.OnChaining(0, droplet);
+            fixtureDuel.CurrentChain.Add(droplet);
+            fixtureDuel.CurrentChainInfo.Add(new ChainInfo(droplet, 0, 0));
+            bot.OnSelectChain(new ClientCard[0]);
+            Check(Get<List<ClientCard>>(bot, "plannedDropletTargets") != null,
+                "SS-RL-068 keep resolution choices across another chain prompt");
+            var targets = bot.OnSelectCard(enemy.GetMonsters(), costs.Count, costs.Count, HintMsg.OperateCard, false);
+            Console.WriteLine("SS-RL-068 costs=" + string.Join(",", costs.Select(c => c.Id)) +
+                " targets=" + string.Join(",", targets.Select(c => c.Id)));
+            Check(costs.Distinct().Count() == costs.Count && !costs.Contains(droplet) &&
+                costs.Any(c => c.Id == C.DrollLockBird) && !costs.Any(c => c.IsCode(C.Raye, C.Roze, C.Engage, C.Linkage)),
+                "SS-RL-068 pay distinct spare cards and lock monster responses");
+            Check(targets.Distinct().Count() == costs.Count && targets.Contains(enemy.MonsterZone[4]) &&
+                targets.Contains(enemy.MonsterZone[3]) && targets.Contains(enemy.MonsterZone[5]),
+                "SS-RL-068 cover Baronne, Ripper and equipped Georgius");
+            Check(Get<object>(ranked[0], "ImmediateRecovery") != null,
+                "SS-RL-068 check the unknown back row before committing");
+            foreach (var card in costs.Concat(new[] { droplet }))
+            {
+                own.Hand.Remove(card);
+                card.Location = CardLocation.Grave;
+                card.Sequence = own.Graveyard.Count;
+                own.Graveyard.Add(card);
+            }
+            foreach (var target in targets)
+            {
+                typeof(ClientCard).GetProperty("Disabled", Flags).GetSetMethod(true).Invoke(target, new object[] { 1 });
+                typeof(ClientCard).GetProperty("Attack", Flags).GetSetMethod(true).Invoke(target,
+                    new object[] { (target.Attack + 1) / 2 });
+            }
+            bot.OnChainEnd();
+            fixtureDuel.CurrentChain.Clear();
+            fixtureDuel.CurrentChainInfo.Clear();
+        }
+        finally
+        {
+            Call(bot, "LeaveSearch", owner);
+        }
+        var follow = fixtureDuel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        foreach (var card in own.Hand)
+        {
+            card.Sequence = own.Hand.IndexOf(card);
+            int index = phase.ActivableCards.IndexOf(card);
+            if (index >= 0 && card.Id != C.Droplet)
+            {
+                follow.ActivableCards.Add(card);
+                follow.ActivableDescs.Add(phase.ActivableDescs[index]);
+            }
+            if (phase.SummonableCards.Contains(card))
+                follow.SummonableCards.Add(card);
+            if (phase.SpellSetableCards.Contains(card))
+                follow.SpellSetableCards.Add(card);
+        }
+        var next = (IList)Call(bot, "MainRoutes");
+        Console.WriteLine("SS-RL-068 follow=" + (next.Count == 0 ? "hold" : Get<string>(next[0], "BestPath")));
+        Check(next.Count > 0 && Get<ExecutorType>(next[0], "Type") != ExecutorType.SpellSet &&
+            Get<int>(next[0], "Id") != C.Droplet, "SS-RL-068 continue after successful resolution");
+        var type = Get<ExecutorType>(next[0], "Type");
+        var offered = own.Hand.First(c => c.Id == Get<int>(next[0], "Id"));
+        bot.SetCard(type, offered, type == ExecutorType.Activate ?
+            follow.ActivableDescs[follow.ActivableCards.IndexOf(offered)] : -1);
+        Check((bool)Call(bot, "TryRankedOffer", 0, type), "SS-RL-068 dispatch the follow-up");
+    }
+
     static void BoardPressureRegression()
     {
         var bot = Fixture(new[] { C.Upstart, C.HornetDrones, C.PotOfDesires, C.Raye });
@@ -1556,8 +1687,8 @@ public static class SkyStrikerOpeningRegression
             Opening(new[]{C.Engage,C.AshBlossom,C.MaxxC,C.GhostBelle,C.DrollLockBird},false,"Game8 one-card opener");
             Opening(new[]{C.Engage,C.HornetDrones,C.AshBlossom,C.MaxxC,C.DrollLockBird},true,"Game8 Drones already in hand",C.Linkage);
             BattleStarter(true);BattleStarter(false);BattleStarter(false,C.Linkage);BattleStarter(false,C.WidowAnchor);
-            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();SetKnowledgeRegression();DropletWindowRegression();AmatsuRoomRegression();FallenWipeRegression();SplitChainRegression();TriggerPromptRegression();BackrowChainRegression();BoardPressureRegression();QuietContinuationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
-            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064/065/066/067 PASS "+count+" Game8 assertions");return 0;
+            MokeyBoardRegression();SimpleRemovalRegression();LethalSearchRegression();UniquePreparationRegression();SetKnowledgeRegression();DropletWindowRegression();AmatsuRoomRegression();FallenWipeRegression();SplitChainRegression();TriggerPromptRegression();BackrowChainRegression();LargeHandRegression();BoardPressureRegression();QuietContinuationRegression();TimedDecisionRegression();VisionResolutionRegression();FallenLifecycleRegression();OpponentFollowup();
+            Console.WriteLine("SS-RL-054/055/056/057/058/059/060/061/062/063/064/065/066/067/068 PASS "+count+" Game8 assertions");return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }

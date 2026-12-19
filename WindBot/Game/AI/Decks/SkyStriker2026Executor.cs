@@ -33,7 +33,7 @@ namespace WindBot.Game.AI.Decks
 
         private const int AmazonessRescue = 5059914, DominusPurge = 97045738, K9Izuna = 92248362;
         private bool rescueUsed, purgeUsed;
-        private const int HarpieSistersTx = 27533198, K9Ripper = 27420823;
+        private const int HarpieSistersTx = 27533198, K9Ripper = 27420823, Georgius = 70522875;
         private bool ripperNegateUsed;
         private readonly HashSet<ClientCard> backrowWipeUsed = new HashSet<ClientCard>();
         private readonly HashSet<int> summonedLinks = new HashSet<int>();
@@ -59,7 +59,7 @@ namespace WindBot.Game.AI.Decks
 
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            Logger.DebugWriteLine("[SkyStriker2026] rebuild v12-dev (contextual triggers and Camellia removal)");
+            Logger.DebugWriteLine("[SkyStriker2026] rebuild v13-dev (large hand planning and Droplet dispatch)");
             LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
@@ -155,7 +155,7 @@ namespace WindBot.Game.AI.Decks
         private sealed class SearchBudget
         {
             public Stopwatch Clock;
-            public bool TimedOut;
+            public bool TimedOut, SampledPayments;
             public int SearchUntilMs = SearchLimitMs;
             public readonly Dictionary<string,FinishPlan> Combat=new Dictionary<string,FinishPlan>();
             public int Nodes, Edges;
@@ -397,9 +397,11 @@ namespace WindBot.Game.AI.Decks
         {
             get{return reactionPrompt&&(!Own||EnemyChain!=null)&&!AI.SelectingEffectYn&&ReferenceEquals(chainPromptMain,Duel.MainPhase);}
         }
-        private void ResetReaction()
+        private void ResetReaction(bool resolvingDroplet = false)
         {
-            reactionPrompt=reactionEvaluated=false;reactionOffers.Clear();reactionPlan=null;plannedReactionCost=null;plannedDropletCosts=null;plannedDropletTargets=null;
+            reactionPrompt=reactionEvaluated=false;reactionOffers.Clear();reactionPlan=null;plannedReactionCost=null;plannedDropletCosts=null;
+            if (!resolvingDroplet)
+                plannedDropletTargets = null;
         }
         private bool ManagedReaction(ClientCard c,int desc)
         {
@@ -717,7 +719,9 @@ namespace WindBot.Game.AI.Decks
         public override void OnSelectChain(IList<ClientCard> cards)
         {
             base.OnSelectChain(cards);
-            ResetReaction();reactionPrompt=true;
+            // A later chain prompt can arrive between payment and resolution.
+            ResetReaction(Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Droplet)));
+            reactionPrompt = true;
             chainPromptMain=Duel.MainPhase;observedChainOffers.Clear();InvalidateRoute();
             StartDecision(DecisionKey());
             Audit("chain legal candidates="+string.Join(",",cards.Select(AuditCard)));
@@ -2214,6 +2218,44 @@ namespace WindBot.Game.AI.Decks
                     yield return new[]{pool[i]}.Concat(tail).ToArray();
             }
         }
+        // Large draw hands can produce tens of thousands of payments before
+        // the first battle check. Preserve target subsets and response locks,
+        // choosing expendable copies first within each original card type.
+        private IEnumerable<RouteCost[]> DropletPayments(RouteState inventory, RouteCost[] legal, int count)
+        {
+            if (legal.Length <= 8 || count == 1)
+            {
+                foreach (var costs in DropletCostGroups(legal, 0, count))
+                    yield return costs;
+                yield break;
+            }
+            if (searchBudget != null)
+                searchBudget.SampledPayments = true;
+            var ordered = legal.GroupBy(c => c.Id)
+                .SelectMany(group => group.Select((cost, index) => new
+                {
+                    Cost = cost, Type = RouteOriginalType(cost.Id),
+                    Spare = index + 1 < group.Count()
+                }))
+                .OrderByDescending(c => c.Cost.Source == CardLocation.Hand)
+                .ThenByDescending(c => c.Cost.Id == CardId.DrollLockBird)
+                .ThenByDescending(c => c.Cost.Id == CardId.Upstart)
+                .ThenByDescending(c => c.Spare && c.Cost.Id != CardId.Engage && c.Cost.Id != CardId.Linkage)
+                .ThenByDescending(c => c.Spare)
+                .ThenByDescending(c => CanSpendRouteCard(inventory, c.Cost.Id))
+                .ToList();
+            var types = ordered.Select(c => c.Type).Distinct().ToArray();
+            foreach (var mask in RouteSubsets(types, 0, count).Where(m => m.Length > 0)
+                .OrderByDescending(m => m.Contains((int)CardType.Monster)).ThenByDescending(m => m.Length))
+            {
+                var payment = mask.Select(type => ordered.First(c => c.Type == type).Cost).ToList();
+                payment.AddRange(ordered.Where(c => mask.Contains(c.Type) && !payment.Contains(c.Cost))
+                    .Take(count - payment.Count).Select(c => c.Cost));
+                if (payment.Count == count)
+                    yield return payment.ToArray();
+            }
+        }
+
         // A newly set Quick-Play cannot chain this turn. Do not expose
         // Droplet to a public, unused spell/trap wipe, even as Linkage fuel.
         private bool ExposesDroplet(RouteState state, RouteChoice action)
@@ -2255,8 +2297,11 @@ namespace WindBot.Game.AI.Decks
                 pool.Add(new RouteCost{Id=body,Source=CardLocation.MonsterZone});
             var legal=pool.Where(x=>x.Id!=CardId.Token&&RouteOriginalType(x.Id)!=0&&
                 !RouteRedirect(n,(RouteOriginalType(x.Id)&(int)CardType.Monster)!=0)).ToArray();
-            for(int count=1;count<=Math.Min(targets.Length,legal.Length);count++)
-                foreach(var costs in DropletCostGroups(legal,0,count))
+            int maximum = Math.Min(targets.Length, legal.Length);
+            for (int step = 0; step < maximum; step++)
+            {
+                int count = legal.Length > 8 ? maximum - step : step + 1;
+                foreach (var costs in DropletPayments(inventory, legal, count))
                     foreach(var set in RouteSubsets(targets,0,count).Where(x=>x.Length==count))
                     {
                         if (SearchExpired())
@@ -2267,6 +2312,7 @@ namespace WindBot.Game.AI.Decks
                         foreach(int i in set){RouteRemove(a.Success,i,true,false);a.Success.HalfAttack|=1<<i;}
                         yield return a;
                     }
+            }
         }
         private bool IsPublicSolemn(int i)
         {
@@ -2337,6 +2383,10 @@ namespace WindBot.Game.AI.Decks
         }
         private bool PublicCounterCondition(RouteState n,int i)
         {
+            if (routeEnemies[i].Monster && routeEnemies[i].Card.IsFaceup() && routeEnemies[i].Card.IsCode(Georgius) &&
+                !routeEnemies.Where((e, j) => !e.Monster && e.Card.IsFaceup() && e.Card.EquipTarget != null &&
+                    RouteLive(n, j) && routeEnemies.Where((target, k) => target.Card == e.Card.EquipTarget && RouteLive(n, k)).Any()).Any())
+                return false;
             return !RouteTyphonStops(n,i)&&(!routeEnemies[i].BrandedKing||routeEnemies.Where((e,j)=>e.AlbazFusion&&RouteLive(n,j)).Any());
         }
         private int CounterReserve(RouteState n)
@@ -2597,7 +2647,12 @@ namespace WindBot.Game.AI.Decks
             {
                 quiet=n.Copy();quiet.PendingRayeRevive=quiet.PendingRozeHand=quiet.PendingRozeGrave=quiet.PendingLemnisgateLink=false;
             }
-            foreach (var a in RouteEdgesCore(quiet))
+            bool earlyDroplet = quiet.Droplet && N(quiet.H, CardId.Droplet) + N(quiet.B, CardId.Droplet) > 0 &&
+                quiet.H.Values.Sum() > 8;
+            var edges = RouteEdgesCore(quiet, earlyDroplet);
+            if (earlyDroplet)
+                edges = RouteInterleave(RouteDropletEdges(quiet), edges);
+            foreach (var a in edges)
             {
                 if (SearchExpired())
                     yield break;
@@ -2607,7 +2662,7 @@ namespace WindBot.Game.AI.Decks
                 yield return a;
             }
         }
-        private IEnumerable<RouteChoice> RouteEdgesCore(RouteState n)
+        private IEnumerable<RouteChoice> RouteEdgesCore(RouteState n, bool earlyDroplet)
         {
             bool open=RouteOpen(n);
             // c78397661.lua: the GY effect returns Ecclesia and a Level-8
@@ -2918,7 +2973,11 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
             }
-            foreach(var a in RouteInterleave(RouteLemnisgateRecycleEdges(n),RouteDropletEdges(n)))yield return a;
+            var recycle = RouteLemnisgateRecycleEdges(n);
+            if (!earlyDroplet)
+                recycle = RouteInterleave(recycle, RouteDropletEdges(n));
+            foreach (var a in recycle)
+                yield return a;
         }
         private IEnumerable<RouteChoice> RouteLemnisgateRecycleEdges(RouteState n)
         {
@@ -3027,12 +3086,12 @@ namespace WindBot.Game.AI.Decks
         private enum RouteObjective
         {
             None=0, Win=1, ContestedWin=2, ClearBoard=4, ClearThreat=8, PreparedControl=16, Stabilize=4096,
-            CoverKnown=32, BattleMill=64, KeepEngine=128, Replenish=256, Control=512, Recover=1024, Survive=2048, ExpandControl=8192
+            CoverKnown=32, BattleMill=64, KeepEngine=128, Replenish=256, Control=512, Recover=1024, Survive=2048, ExpandControl=8192, OpenWindow=16384
         }
         // Explicit goal policy; each predicate has an independent path witness.
         private static readonly RouteObjective[] ObjectiveOrder={
             RouteObjective.Win,RouteObjective.ContestedWin,RouteObjective.ClearBoard,RouteObjective.Stabilize,RouteObjective.ClearThreat,
-            RouteObjective.PreparedControl,RouteObjective.CoverKnown,RouteObjective.ExpandControl,RouteObjective.BattleMill,RouteObjective.KeepEngine,
+            RouteObjective.OpenWindow,RouteObjective.PreparedControl,RouteObjective.CoverKnown,RouteObjective.ExpandControl,RouteObjective.BattleMill,RouteObjective.KeepEngine,
             RouteObjective.Replenish,RouteObjective.Control,RouteObjective.Recover,RouteObjective.Survive};
         private sealed class RouteGoal
         {
@@ -3085,6 +3144,24 @@ namespace WindBot.Game.AI.Decks
             }
             return ActiveRuleThreat(e.Card)||KnownCounterTrap(e.Card);
         }
+        private int SuppressedDisruptions(RouteState n)
+        {
+            if (routeInitialState == null || n.Muted == routeInitialState.Muted)
+                return 0;
+            int count = 0;
+            for (int i = 0; i < routeEnemies.Count; i++)
+            {
+                var e = routeEnemies[i];
+                if (!e.Monster || !RouteActive(routeInitialState, i) || !RouteLive(n, i) ||
+                    RouteActive(n, i) || !e.Card.IsFaceup())
+                    continue;
+                if (e.Card.IsCode(K9Ripper) ? !ripperNegateUsed && e.Card.HasXyzMaterial() :
+                    e.Counter || e.MonsterCounter || e.QuickRemoval || e.SearchLock)
+                    count++;
+            }
+            return count;
+        }
+
         private RouteGoal RouteValue(RouteState n)
         {
             var f=Forecast(n);
@@ -3093,6 +3170,11 @@ namespace WindBot.Game.AI.Decks
             // Do not call a borrowed monster a completed nonlethal plan.
             // Keep searching for material conversion; lethal is checked separately.
             bool preserve=!n.SpentProtectedFuel&&n.PendingEnemyTrigger==0&&!RouteHasUnspentBorrowedBody(n);
+            // Temporary suppression expires at end of turn. Credit a chance
+            // to continue through visible disruption, never removal or safety.
+            if (preserve && SuppressedDisruptions(n) > 0 && UnderBoardPressure() &&
+                HasIndependentStarter(n) && RouteOpen(n))
+                goals |= RouteObjective.OpenWindow;
             bool recovery=f.Recovery>0;
             bool usableLink=n.Bodies.Any(id=>RouteLinks.Contains(id)&&!n.DisabledBodies.Contains(id)&&!n.FaceDownBodies.Contains(id));
             // A spent or purposeless link is not an endboard objective merely
@@ -4010,6 +4092,13 @@ namespace WindBot.Game.AI.Decks
                 (n.Normal?12:0)+Math.Min(n.DrawCredit,2)*30+
                 Math.Min(n.Spells,3)*12-activeCounters*95+removed*65-
                 f.EndPhasePressure/80.0-n.EnemyDraws*90;
+            if (HasObjective(goal, RouteObjective.OpenWindow))
+            {
+                v += 240 * SuppressedDisruptions(n);
+                for (int i = 0; i < routeEnemies.Count; i++)
+                    if ((n.HalfAttack & (1 << i)) != 0 && RouteLive(n, i))
+                        v += routeEnemies[i].Attack / 80.0;
+            }
             if(strategy==Strategy.BreakBoard||strategy==Strategy.Lethal)v+=removed*50-activeCounters*50;
             if(strategy==Strategy.Survival&&!f.CanSurviveVisible)v-=700;
             if(strategy==Strategy.Recovery)v+=f.Recovery*60;
@@ -4344,12 +4433,18 @@ namespace WindBot.Game.AI.Decks
                             continue;
                         if (!seen.Add(edge.Success))
                         {
+                            if (parent == origin)
+                                best.Remove(edge);
                             searchBudget.DuplicatePreparations++;
                             continue;
                         }
                         searchBudget.Preparations++;
                         SearchProgress(parent.Depth + 1);
-                        var node = MakePlanNode(edge.Success, parent, edge, strategy, 0, true);
+                        PlanNode node;
+                        if (parent != origin || !best.TryGetValue(edge, out node))
+                            node = MakePlanNode(edge.Success, parent, edge, strategy, 0, true);
+                        else if (RouteCanProjectBattle(node.State))
+                            ProveBattleNode(node, strategy);
                         PlanNode previous;
                         if (!best.TryGetValue(node.FirstMove, out previous) || BetterTerminal(node, previous))
                             best[node.FirstMove] = node;
@@ -4370,7 +4465,10 @@ namespace WindBot.Game.AI.Decks
                     break;
                 // Keep all immediate scores even if recovery work is interrupted.
                 if (frontier[0] == origin && IsIdlePrompt)
-                    PrepareImmediateRecovery(start, roots, strategy);
+                    PrepareImmediateRecovery(start, searchBudget.SampledPayments
+                        ? next.OrderByDescending(n => n.Move.LockMonster && HasObjective(n.Goal, RouteObjective.OpenWindow))
+                            .ThenByDescending(n => n.Value).Take(3).Select(n => n.Move).ToList()
+                        : roots, strategy);
                 // Cover short preparations in breadth order. On larger boards,
                 // descend in batches so we can release finished subtrees instead
                 // of retaining an entire deep layer of mutable duel states.
@@ -4385,7 +4483,8 @@ namespace WindBot.Game.AI.Decks
                 while (deferred.Count > 0 && frontier.Count < batch)
                     frontier.Add(deferred.Pop());
             }
-            Audit("OTK search " + (SearchExpired() ? "incomplete; deadline reached" : "model exhausted") +
+            Audit("OTK search " + (SearchExpired() ? "incomplete; deadline reached" :
+                searchBudget.SampledPayments ? "incomplete; sampled Droplet payments" : "model exhausted") +
                 " preparations=" + searchBudget.Preparations + " duplicates=" + searchBudget.DuplicatePreparations);
             return null;
         }
@@ -4569,7 +4668,7 @@ namespace WindBot.Game.AI.Decks
                         // comparing against holding all remaining resources.
                         var best = BeforeBattleTrigger(failure)
                             ? MakePlanNode(failure, null, null, strategy, 0, false)
-                            : BestContinuation(failure, strategy, 3, 6);
+                            : BestContinuation(failure, strategy, searchBudget.SampledPayments ? 1 : 3, 6);
                         if (PortfolioFull())
                             return;
                         branch = new RecoveryBranch
@@ -4884,19 +4983,32 @@ namespace WindBot.Game.AI.Decks
                 routeHoldOutcome = stopNode.Goal;
                 double hold = stopNode.Value;
                 var offered = RouteEdges(root).Concat(RootOnlyEdges(root)).Where(RootOffered);
-                var roots = offered.GroupBy(PreparationKey).Select(g => g.First()).ToList();
-                if (ReferenceEquals(rejectedPlanPrompt, Duel.MainPhase))
-                    roots.RemoveAll(a => rejectedPlanSteps.Contains(WitnessActionKey(a)));
-                else
+                bool battleSearch = Main1 && Duel.Turn > 1 && Duel.MainPhase.CanBattlePhase;
+                var primary = new Dictionary<RouteChoice, PlanNode>();
+                var roots = new List<RouteChoice>();
+                var unique = new HashSet<string>(StringComparer.Ordinal);
+                if (!ReferenceEquals(rejectedPlanPrompt, Duel.MainPhase))
                 {
                     rejectedPlanPrompt = null;
                     rejectedPlanSteps.Clear();
                 }
-                foreach(var action in roots)AddPublicTimingOutcomes(root,action);
+                foreach (var action in offered)
+                {
+                    if (!unique.Add(PreparationKey(action)) || rejectedPlanSteps.Count > 0 &&
+                        rejectedPlanSteps.Contains(WitnessActionKey(action)))
+                        continue;
+                    roots.Add(action);
+                    AddPublicTimingOutcomes(root, action);
+                    if (!battleSearch)
+                        continue;
+                    AddPublicRemovalOutcomes(root, action);
+                    // Retain immediate scores even if enumerating later moves
+                    // consumes the budget. Defer battle projections to the
+                    // traversal so a single combat tree cannot block this pass.
+                    if (action.Success != null && !SearchExpired())
+                        primary[action] = MakePlanNode(action.Success, stopNode, action, strategy, 0, false);
+                }
                 AuditRootCoverage(roots);
-                if (Main1 && Duel.Turn > 1 && Duel.MainPhase.CanBattlePhase)
-                    foreach (var action in roots)
-                        AddPublicRemovalOutcomes(root, action);
                 Audit("public interaction sets=" + string.Join(",", routeEnemies.Where(e => e.PublicSet > 0)
                     .Select(e => e.PublicSet + "@" + e.Card.Sequence)) +
                     " uncertain=" + routeEnemies.Count(e => e.UncertainSet) +
@@ -4996,9 +5108,8 @@ namespace WindBot.Game.AI.Decks
                 }
                 activePlan=null;
                 if(roots.Count==0)return routeCache;
-                bool battleSearch = Main1 && Duel.Turn > 1 && Duel.MainPhase.CanBattlePhase;
-                var primary = battleSearch ? new Dictionary<RouteChoice, PlanNode>() :
-                    PlanAlternatives(root, roots, strategy);
+                if (!battleSearch)
+                    primary = PlanAlternatives(root, roots, strategy);
                 var lethal = battleSearch ? SearchForLethal(root, roots, strategy, primary, stopNode) : null;
                 if (lethal != null && !SearchExpired() && !lethal.FirstMove.KnownRisk &&
                     lethal.FirstMove.Interrupted == null &&
@@ -5053,6 +5164,12 @@ namespace WindBot.Game.AI.Decks
                         return uncheckedA ? 1 : -1;
                     if(ProvesEarlierGoal(ag,bg))return -1;
                     if(ProvesEarlierGoal(bg,ag))return 1;
+                    if (!aWin && HasObjective(ag, RouteObjective.OpenWindow))
+                    {
+                        int coverage = SuppressedDisruptions(b.Key.Success).CompareTo(SuppressedDisruptions(a.Key.Success));
+                        if (coverage != 0)
+                            return coverage;
+                    }
                     return b.Value.CompareTo(a.Value);
                 });
                 routeCache=ranked.Select(x=>x.Key).Take(RouteDispatchLimit).ToList();
@@ -7711,7 +7828,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool IsCounterDescription(ChainInfo x)
         {
-            return x!=null && (x.IsActivateCode(89604813,12381100,27548199,37818794,84815190,70636044) &&
+            return x!=null && (x.IsActivateCode(89604813,12381100,27548199,37818794,84815190,70636044,Georgius) &&
                 x.ActivateDescription==StringId(x.ActivateId,1) ||
                 x.IsActivateCode(63767246,50954680,80453041,84330567) && x.ActivateDescription==StringId(x.ActivateId,0));
         }
@@ -7734,7 +7851,8 @@ namespace WindBot.Game.AI.Decks
         {
             return Threat(c) && !crownProtected.Contains(c) && !spellNegateUsed.Contains(c) &&
                 !baronneUsed.Contains(c) && !(c.IsCode(12381100)&&magiaSpellUsed) && !CounterSpentInChain(c,true) &&
-                (LuaCounter(c)||c.IsCode(89604813,12381100,21123811,84815190,27548199,63767246,61257789,33198837,99916754,70636044,37818794));
+                (c.IsCode(Georgius) ? Enemy.GetSpells().Any(e => e.IsFaceup() && e.EquipTarget != null) :
+                LuaCounter(c)||c.IsCode(89604813,12381100,21123811,84815190,27548199,63767246,61257789,33198837,99916754,70636044,37818794));
         }
 
         private int SpellNegateCount()
@@ -8749,6 +8867,24 @@ namespace WindBot.Game.AI.Decks
                 (hint==HintMsg.ToGrave || hint==HintMsg.Remove || hint==HintMsg.Discard) &&
                 cards.Any(c=>c.Location==CardLocation.Extra))
                 return SelectForcedLoss(cards,min,max,hint);
+            // c24299458 selects the payment during activation. The latest
+            // chain link can still be the opponent's effect at this point.
+            if (hint == HintMsg.ToGrave && plannedDropletCosts != null && cards.Count > 0 &&
+                cards.All(c => c.Controller == 0 && (c.Location == CardLocation.Hand ||
+                    c.Location == CardLocation.SpellZone || c.Location == CardLocation.MonsterZone)))
+            {
+                var costs = plannedDropletCosts;
+                plannedDropletCosts = null;
+                if (costs.Count >= min && costs.Count <= max && costs.All(cards.Contains))
+                {
+                    dropletCount = costs.Count;
+                    return Pick(cards, costs, min, max, costs.Count);
+                }
+                Audit("PLAN_MISMATCH Droplet costs");
+                InvalidateRoute();
+                ClearActivePlan();
+                plannedDropletTargets = null;
+            }
             // Hosts can ask for activation targets before sending MSG_CHAINING.
             if (plannedCamelliaTarget != null && hint == HintMsg.ToGrave && cards.Count > 0 &&
                 cards.All(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone))
@@ -8885,13 +9021,6 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.ToGrave)
                 {
-                    if(plannedDropletCosts!=null)
-                    {
-                        var costs=plannedDropletCosts;plannedDropletCosts=null;
-                        if(costs.Count>=min&&costs.Count<=max&&costs.All(cards.Contains))
-                        {dropletCount=costs.Count;return Pick(cards,costs,min,max,costs.Count);}
-                        Audit("PLAN_MISMATCH Droplet costs");InvalidateRoute();ClearActivePlan();plannedDropletTargets=null;
-                    }
                     if(plannedReactionCost!=null&&cards.Contains(plannedReactionCost)&&min<=1&&max>=1)
                     {
                         var cost=plannedReactionCost;plannedReactionCost=null;dropletCount=1;

@@ -296,19 +296,34 @@ are recorded in [voiceless-provenance.json](../voiceless-provenance.json).
 implementation at `DaruKani/SKYNET` revision `94a977b2`, with a distinct roster
 entry. No dependency on the separate Witchcraft executor is required.
 
-On `SkyStriker-Rebuild`, V12 uses a **25-second decision budget**. One
+On `SkyStriker-Rebuild`, V13 uses a **25-second decision budget**. One
 Main Phase 1 traversal checks OTK preparations and ranks fallback plans.
 It checks short lines in breadth order through four actions, then expands
 ranked batches of 64, keeping deferred nodes for later. The first witness
 can be longer than another possible line. Battle plans prefer fewer lethal
 steps, then lower resource loss.
 
-V12 retains the shorter 1,500 ms search in Main Phase 1 after turn one when
+V13 retains the shorter 1,500 ms search in Main Phase 1 after turn one when
 the opponent has at least 6,000 LP, four or more monsters and at least
 seven cards on the field, and we have at most one monster. It still tests
 lethal damage while ranking ways to survive and remove threats. This
 heuristic can miss longer wins. The time limit applies to each decision,
 so a turn with multiple prompts can take longer.
+
+V13 scores legal first moves as they arrive, before projecting combat.
+With more than eight cards in hand it interleaves Droplet with other
+plays. For more than eight eligible payments it keeps all single costs
+and samples one multi-card payment per size and combination of original
+card types. Each distinct set of eligible monsters is still considered
+while time remains. Sampling can miss a better use of the hand or an OTK.
+The log marks a sampled traversal incomplete even if it finishes early.
+
+Against a crowded board, temporary suppression of live disruption can
+open a window for a remaining starter. It earns no permanent removal
+credit. Georgius needs a face-up equipped card available for its cost.
+Droplet accepts the payment prompt before MSG_CHAINING and keeps its
+monster choices across further chain prompts until resolution. Both
+selections use cards offered by the host.
 
 The planner schedules defensive sets after development and defers them
 when a profitable attack is available. A set can enable Linkage after
@@ -316,7 +331,7 @@ Amatsu clears itself, or supply an immediate payment. Linkage adds to
 Kagari's projected Spell count when all available back-row fuel is known
 to be Spells.
 
-V12 handles generic trigger descriptions (-1 in SelectEffectYn and 0 in
+V13 handles generic trigger descriptions (-1 in SelectEffectYn and 0 in
 SelectChain) according to the card and the event. Amatsu checks the
 actual battle pair and a quiet chain. Our attack must match its planned
 sacrifice. On defense it evaluates an incoming attack. Azalea separates
@@ -346,7 +361,7 @@ individual targets. A threatened Fallen can trade for a compatible face-up
 card even if the card is a low-priority threat. The handler still checks
 for a payable Extra Deck cost, opposing protection and adverse triggers.
 
-Each traversal compares the complete modeled state before scoring and
+The battle traversal compares the complete modeled state before
 expanding it. An exact local ID represents each inventory or group of flags.
 Different orders that converge share one continuation. The first path keeps
 its offered action, costs and targets. New observations, changed legal
@@ -358,10 +373,12 @@ tables grow with distinct states until the search ends. The audit tracks
 For battle-eligible idle commands the planner scores immediate moves and checks
 modeled adverse outcomes before expanding deeper OTK preparations. It
 shares identical failure states within the decision and looks ahead up to
-three actions with a guided width of six per failure. An immediate lethal
-can stop the comparison early. The recovery check covers the selected
-first action. Zero branches means no modeled interruption of that action.
-It does not establish that the rest of a line is safe. Each saved response
+three actions with a guided width of six per failure. After sampling
+Droplet payments it checks up to three prioritized first moves with one
+follow-up per failure before continuing the OTK search. An immediate lethal
+can stop the comparison early. The log records whether the selected first
+action received a recovery check. A completed check with zero branches
+means no modeled interruption of that action. Later steps can still fail. Each saved response
 must fit the current public state and the next native offer.
 
 After a quiet spell set or normal summon, the planner can replay a nonlethal suffix
@@ -437,8 +454,26 @@ $env:SKYSTRIKER_TEST_DELAY = '1'
 $env:SKYSTRIKER_TEST_DEADLINE = '1'
 python WindBot/Tools/Executors/SkyStriker2026/build_skystriker.py --msbuild "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe"
 Remove-Item Env:SKYSTRIKER_TEST_DELAY, Env:SKYSTRIKER_TEST_DEADLINE
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v12-recovery -RebuildSearchOnly
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-v13-confirmed -RebuildSearchOnly
 ```
+
+On 2026-12-19, V12 lost the local duel against Daru at 11:26:24.
+With 22 cards on turn two, it collected 12,795 starting choices and
+evaluated zero preparations before passing. SS-RL-068 reconstructs that
+hand and public board offline. It supplies a face-up defense monster's
+type because the bundled database lacks 64972181, one material on Ripper,
+Luin equipped to Georgius, the confirmed Rescue and Purge, and an unknown
+set. The fixture supplies legal offers and simulates a successful Droplet
+resolution. It also exercises payment in response to TX.
+
+V13 built in Debug and Release. SS-RL-068 returned Droplet in 1,503 ms
+in the focused Debug run and 1,502 ms in the Release suite. Both paid
+Droll and two Upstarts, selected Ripper, Baronne and Georgius, then
+accepted normal Raye on the next prompt. Release passed 320 assertions
+with both timing switches enabled. SS-RL-062 returned in 24,500 ms and
+SS-RL-065 in 24,501 ms. Both focused recovery checks passed, including
+the Branded case in 692 ms. No live V13 duel or lethal line was verified
+for the 22-card hand.
 
 On 2026-12-19, SS-RL-067 exercised the GameAI yes/no and chain
 dispatchers with explicit and generic descriptions. It also checked
@@ -449,7 +484,7 @@ Debug and Release builds passed. With both timing switches enabled,
 Release passed 308 assertions. SS-RL-062 and SS-RL-065 each returned
 in 24,501 ms. The pressure case used 1,500 ms. Both focused recovery
 checks passed, including a contested Branded line in 661 ms.
-These checks supply prompt data offline. V12 has no live duel result yet.
+These checks supply prompt data offline.
 
 On 2026-12-19, V10 lost the local duel against Daru at 10:48:40. It
 projected 8,300 damage, declined Amatsu's description -1 and took 300
