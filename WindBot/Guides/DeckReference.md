@@ -194,6 +194,15 @@ Marka/Rilliona/Luluwalilith use real engine-offered triggers. Luluwalilith has
 **no qualifying recruit in the current Main Deck**; its native fixture uses
 Effect Veiler only as a test input. Lacrima has no own GY activation.
 
+The planner checks the opponent's face-up Dragunity Lord - Georgius and its
+actual face-up Dragunity Equip cards on each observation. While the lock is
+active, it excludes monster activations in the GY from every projected step.
+GY Spells, Traps and material use remain available. Debug logs show
+`gy-monster-lock` with the source and Equip slots. A later Luin re-equip
+is handled when observed. The planner does not predict that optional chain.
+For Genni copying Celebration, a mode must be available without Genni at
+activation. Genni can then be selected as banished material after paying cost.
+
 Known limits: heuristic draw valuation, finite action coverage, partial public
 effect profiles, aggregated same-name model resources, no automatic side decking,
 and no guarantee of a globally optimal line. Pittore deliberately passes with a
@@ -210,6 +219,9 @@ WindBot\Tools\Executors\Witchcraft2026\Run-Witchcraft2026.bat --build-only
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-WitchcraftOpponentChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/witch-opponent
 ./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-guide -AllowVerifiedLethal
 python WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario seed --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output Artifacts/witch-seed.json
+foreach ($case in 'georgius-equipped','georgius-bare','genni-celebration-short','genni-celebration') {
+    python -B WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario $case --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output "Artifacts/witch-$case.json"
+}
 ```
 
 Use fresh receipt paths, Python 3.11+ and the installed scripts and CDB selected
@@ -218,12 +230,15 @@ their third argument and a room password as their fourth. With the CDB omitted
 they use the bundled `DeckWorkshop/Data/standard/cards.cdb`. Each launch writes a
 timestamped decision log under `Artifacts/executor-logs/`.
 
-On 2026-12-19, the commands above passed 106/106 planner and 119/119
-opponent/GY checks for both Debug and Release (replace `Debug` with `Release`
-and use a fresh output directory). Debug also passed both suites with the
-installed MDPro4 English CDB and 14/14 RDA checks. Two fixed-opening Debug
-duels against passive Default using the installed host passed 44/44 strict
-guide milestones. These runs did not measure Arena strength.
+On 2026-12-19, the Georgius update passed 106/106 planner and 134/134
+opponent/GY checks for both Debug and Release with the installed MDPro4 English
+CDB (use `D:/YourGame/Data/locales/en-US/cards.cdb` for `-Database`). The
+same opponent/GY suite failed 11 checks on `52f811e4`. The turn-three
+fixture reconstructs the relevant public Equip and Witchcrafter resources
+from session 101256. It does not replay the whole duel. The installed core
+passed 50 assertions in 24 grave scenarios. Debug passed 14/14 RDA checks.
+Two fixed-opening Debug duels against passive Default using the installed
+host passed 44/44 strict guide milestones. These runs did not measure Arena strength.
 
 Upstream-based branch validation (2026-11-15): Debug/Release builds; 90/90 planner,
 119/119 opponent/GY and 14/14 RDA regression assertions. Full-bot guide: two

@@ -379,7 +379,8 @@ namespace WindBot.Game.AI.Decks
                 _planKey = key;
                 Logger.DebugWriteLine("Witchcraft2026 compare: hold=" + WPlanner.Evaluate(observed).ToString("0.0") +
                     " best=" + _plan.Score.ToString("0.0") + " nodes=" + _plan.Expanded +
-                    " bounded=" + _plan.TimedOut + " alternatives=" + string.Join(" | ", _plan.Alternatives));
+                    " bounded=" + _plan.TimedOut + " restrictions=[" + RestrictionSummary(observed) +
+                    "] alternatives=" + string.Join(" | ", _plan.Alternatives));
                 if (Duel.Player == 0)
                     Logger.DebugWriteLine("Witchcraft2026 Action Coverage Audit: " + ActionCoverageAudit(observed, _plan));
             }
@@ -486,7 +487,7 @@ namespace WindBot.Game.AI.Decks
         {
             ClientCard target = Enemy.GetMonsters().Concat(Enemy.GetSpells()).Where(c => c.IsFaceup() &&
                 !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget() && !ChainForecast().Removed.Contains(c))
-                .OrderByDescending(c => c.IsFloodgate()).ThenByDescending(c => c.Attack).FirstOrDefault();
+                .OrderByDescending(IsPriorityFloodgate).ThenByDescending(c => c.Attack).FirstOrDefault();
             if (Card.Location != CardLocation.MonsterZone || target == null) return false;
             AcceptAction(new WAction { Kind = WKind.Tactical, Source = CardId.Seed,
                 Location = WZone.Board, Description = 0, Target = target.Id });
@@ -605,7 +606,7 @@ namespace WindBot.Game.AI.Decks
                     return Pick(cards, new[] { CardId.Celebration }, min, max);
             }
             if (hint == HintMsg.Destroy || hint == HintMsg.Disable || hint == HintMsg.ReturnToHand)
-                return cards.OrderByDescending(c => c.Controller == 1).ThenByDescending(c => c.IsFloodgate())
+                return cards.OrderByDescending(c => c.Controller == 1).ThenByDescending(IsPriorityFloodgate)
                     .ThenByDescending(c => c.Attack).Take(Math.Min(max, Math.Max(1, min))).ToList();
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
@@ -1844,7 +1845,7 @@ namespace WindBot.Game.AI.Decks
                 !target.HasType(CardType.Field) && !target.HasType(CardType.Equip)) return 0;
             OpponentThreat threat = OpponentAssessment(target, forecast);
             // Floodgate restriction profiles are separately verified by Outcomes.
-            double restriction = target.IsFaceup() && HardFloodgate(target.Id) && !target.IsDisabled() &&
+            double restriction = target.IsFaceup() && HasFloodgateEffect(target) && !target.IsDisabled() &&
                 !forecast.Disabled.Contains(target) ? 20 : 0;
             return Math.Max(0, threat.Removal + restriction);
         }
@@ -1877,7 +1878,7 @@ namespace WindBot.Game.AI.Decks
                 double live = threat.NegateNow;
                 if (!threat.Supported && Duel.CurrentChainInfo.Select((c, i) => new { c, i }).Any(x =>
                     ReferenceEquals(x.c.RelatedCard, monster) && !forecast.Negated.Contains(x.i))) live = 12;
-                gain += live + threat.Future * .25 + (HardFloodgate(monster.Id) ? 20 : 0); // temporary disable, not permanent removal
+                gain += live + threat.Future * .25 + (HasFloodgateEffect(monster) ? 20 : 0); // temporary disable, not permanent removal
                 reasons.Add(monster.Id + ":" + threat.Explain());
             }
             return TacticalDecision("Verre", gain, InterruptionCost(7),
@@ -2096,7 +2097,8 @@ namespace WindBot.Game.AI.Decks
             WState before = Observe();
             if (!before.Has(attacker.Id, WZone.Board)) return double.NegativeInfinity;
             WState after = before.Copy(); after.Move(attacker.Id, WZone.Board, WZone.Grave);
-            WRestriction removed = after.Restrictions.FirstOrDefault(r => r.Id == defender.Id && r.Player == 1);
+            WRestriction removed = after.Restrictions.FirstOrDefault(r => r.Id == defender.Id && r.Player == 1 &&
+                (r.SourceKey == 0 || r.SourceKey == FieldKey(defender)));
             if (removed != null) after.Restrictions.Remove(removed);
             after.IncomingAttack = Math.Max(0, after.IncomingAttack - defender.Attack);
             // Compare actual modeled continuations, not a blanket floodgate bonus.
@@ -2134,6 +2136,8 @@ namespace WindBot.Game.AI.Decks
         private const int SummonLimiter = 94977269;
         private const int SpellSummonLimiter = 19261966;
         private const int GraveFusionTrigger = 572850;
+        private const int Georgius = (int)Enums.Floodgate.DragunityLordGeorgius;
+        private const int DragunitySetcode = 0x29;
 
         internal sealed class WRestriction
         {
@@ -2141,6 +2145,9 @@ namespace WindBot.Game.AI.Decks
             public bool Active, SpellHandGrave;
             public bool MonsterSource = true;
             public bool NoSpecial, NoMonsterActivation, NoSpellActivation, SpellNegation, FieldMonsterNegation;
+            public int SourceKey;
+            // Immutable slot snapshot. Replace the array when a modeled Equip leaves.
+            public int[] GraveLockEquips;
             public WRestriction Copy() { return (WRestriction)MemberwiseClone(); }
         }
 
@@ -2185,8 +2192,31 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        private static int FieldKey(ClientCard card)
+        {
+            return ((int)card.Location * 16) + card.Sequence + 1;
+        }
+
+        private static bool IsDragunityEquip(ClientCard equip)
+        {
+            return equip.Location == CardLocation.SpellZone && equip.IsFaceup() && equip.HasSetcode(DragunitySetcode);
+        }
+
+        private static bool IsPriorityFloodgate(ClientCard card)
+        {
+            return card.IsFaceup() && (card.Id == Georgius ? HasFloodgateEffect(card) : card.IsFloodgate());
+        }
+
         // Only reviewed persistent restrictions receive the hard-floodgate bonus.
         // The broad IsFloodgate list also contains ordinary reactive bosses.
+        private static bool HasFloodgateEffect(ClientCard card)
+        {
+            if (card.Id != Georgius) return HardFloodgate(card.Id);
+            // c70522875.lua checks this monster's actual face-up Equip group.
+            return card.Controller == 1 && card.Location == CardLocation.MonsterZone &&
+                card.IsFaceup() && !card.IsDisabled() && card.EquipCards.Any(IsDragunityEquip);
+        }
+
         internal static bool HardFloodgate(int id)
         {
             switch (id)
@@ -2234,6 +2264,10 @@ namespace WindBot.Game.AI.Decks
             if (a.Kind == WKind.Normal || a.Kind == WKind.SetTrap || a.Kind == WKind.DarkSummon) return true;
             bool monster = IsSpellcasterMaterial(a.Source) || a.Source == CardId.AshBlossom || a.Source == CardId.MaxxC;
             bool spell = IsModelSpell(a.Source);
+            // Genni still activates a monster effect in the GY when copying a Spell.
+            // Moving a GY material or resolving a GY Spell/Trap is unaffected.
+            if (a.Location == WZone.Grave && (monster || a.Source == CardId.DespianLuluwalilith) &&
+                s.Restrictions.Any(r => r.Active && r.GraveLockEquips != null)) return false;
             if (monster && s.Restrictions.Any(r => r.Active && r.NoMonsterActivation)) return false;
             if (spell && s.Restrictions.Any(r => r.Active && r.NoSpellActivation)) return false;
             if (spell && (a.Location == WZone.Hand || a.Location == WZone.Backrow) &&
@@ -2254,7 +2288,8 @@ namespace WindBot.Game.AI.Decks
                 "/spell-hand-gy=" + r.SpellHandGrave + "/monster=" + r.MonsterSource +
                 "/no-ss=" + r.NoSpecial + "/no-monster=" + r.NoMonsterActivation +
                 "/no-spell=" + r.NoSpellActivation + "/spell-negated=" + r.SpellNegation +
-                "/field-negated=" + r.FieldMonsterNegation));
+                "/field-negated=" + r.FieldMonsterNegation +
+                (r.GraveLockEquips == null ? "" : "/gy-monster-lock=" + r.SourceKey + "@" + string.Join("+", r.GraveLockEquips))));
         }
 
         private void ObserveOutcomes(WState s)
@@ -2267,7 +2302,7 @@ namespace WindBot.Game.AI.Decks
                 bool persistentBackrow = card.Location == CardLocation.SpellZone &&
                     (card.HasType(CardType.Continuous) || card.HasType(CardType.Field) || card.HasType(CardType.Equip));
                 if ((monster || persistentBackrow) && (card.Id == SummonLimiter || card.Id == SpellSummonLimiter ||
-                    HardFloodgate(card.Id)))
+                    HasFloodgateEffect(card)))
                 {
                     int used;
                     _limitCounts.TryGetValue(card, out used);
@@ -2280,7 +2315,10 @@ namespace WindBot.Game.AI.Decks
                         NoMonsterActivation = id == 33746252,
                         NoSpellActivation = id == 84636823,
                         SpellNegation = id == 84636823 || id == 61740673,
-                        FieldMonsterNegation = id == 82732705 });
+                        FieldMonsterNegation = id == 82732705,
+                        SourceKey = id == Georgius ? FieldKey(card) : 0,
+                        GraveLockEquips = id == Georgius ? card.EquipCards.Where(IsDragunityEquip)
+                            .Select(e => e.Controller == 1 ? FieldKey(e) : -FieldKey(e)).OrderBy(k => k).ToArray() : null });
                 }
                 int expires;
                 if (card.Controller == 0 && _expires.TryGetValue(card, out expires)) s.Temporary[card.Id] = expires;
@@ -2603,11 +2641,21 @@ namespace WindBot.Game.AI.Decks
             if (!shield) s.Move(own, WZone.Board, WZone.Grave);
             WRemovalTarget enemy = s.EnemyTargets.First(t => t.Key == action.EnemyKey);
             s.RemovedThreat += enemy.Value;
+            RemoveEnemyTarget(s, enemy);
+        }
+
+        private static void RemoveEnemyTarget(WState s, WRemovalTarget enemy)
+        {
             s.EnemyTargets.Remove(enemy);
-            s.OpposingResponses &= s.EnemyTargets.Aggregate(OpponentResponse.None, (mask, t) => mask | t.Responses);
-            if (!s.EnemyTargets.Any(t => t.Id == enemy.Id))
-                s.Restrictions.RemoveAll(r => r.Player == 1 && r.Id == enemy.Id);
             // A removal cannot cancel an interruption already paid earlier in a route.
+            s.OpposingResponses &= s.EnemyTargets.Aggregate(OpponentResponse.None, (mask, t) => mask | t.Responses);
+            bool lastCopy = !s.EnemyTargets.Any(t => t.Id == enemy.Id);
+            s.Restrictions.RemoveAll(r => r.Player == 1 && r.Id == enemy.Id &&
+                (r.SourceKey == 0 ? lastCopy : r.SourceKey == enemy.Key));
+            foreach (WRestriction r in s.Restrictions.Where(r => r.GraveLockEquips != null &&
+                r.GraveLockEquips.Contains(enemy.Key)))
+                r.GraveLockEquips = r.GraveLockEquips.Where(k => k != enemy.Key).ToArray();
+            s.Restrictions.RemoveAll(r => r.GraveLockEquips != null && r.GraveLockEquips.Length == 0);
         }
 
         private void ObserveCoverage(WState s)
@@ -2620,7 +2668,7 @@ namespace WindBot.Game.AI.Decks
             {
                 s.EnemyTargets.Add(new WRemovalTarget
                 {
-                    Key = ((int)card.Location * 16) + card.Sequence + 1,
+                    Key = FieldKey(card),
                     Id = card.IsFaceup() ? card.Id : 0,
                     Value = RemovalValue(card, false),
                     Responses = _opponent.VisibleResponses(new[] { card })
@@ -2859,6 +2907,11 @@ namespace WindBot.Game.AI.Decks
                     candidates.AddRange(WPlanner.Fusions(available).Where(a => a.Source == spell));
                     if (spell == CardId.Celebration)
                     {
+                        // c64756282.cpfilter passes Genni as the excluded card to
+                        // Celebration's initial legality check. Only after a mode
+                        // qualifies can the banished Genni become Fusion material.
+                        bool canDestroy = s.In(WZone.Board).Any(IsWitchMaterial) && s.EnemyTargets.Count > 0;
+                        if (!canDestroy && !candidates.Any(a => !a.Materials.Contains(CardId.Genni))) continue;
                         available.OccupiedBackrow = 0; // copying does not place a Spell
                         candidates.AddRange(CoverageActions(available).Where(a => a.Kind == WKind.CelebrationDestroy));
                     }
@@ -2898,10 +2951,7 @@ namespace WindBot.Game.AI.Decks
             {
                 WRemovalTarget t = s.EnemyTargets.First(e => e.Key == a.EnemyKey);
                 s.RemovedThreat += t.Value * .5; // bounce preserves their card, unlike destruction
-                s.EnemyTargets.Remove(t);
-                if (!s.EnemyTargets.Any(e => e.Id == t.Id))
-                    s.Restrictions.RemoveAll(r => r.Player == 1 && r.Id == t.Id);
-                s.OpposingResponses &= s.EnemyTargets.Aggregate(OpponentResponse.None, (m, e) => m | e.Responses);
+                RemoveEnemyTarget(s, t);
             }
             if (a.Kind == WKind.SeedRedraw)
             {
