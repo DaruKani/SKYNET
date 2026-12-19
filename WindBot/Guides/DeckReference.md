@@ -542,15 +542,25 @@ The merged binary passed 6 of 11 focused cases. The repaired Debug and Release e
 
 `Deck=Shaddoll2025` selects a 40 Main / 15 Extra / 9 Side list. Its game-one Extra Deck contains El Shaddoll Anoyatyllis. El Shaddoll Grysta and the Link Monster Shaddoll Construct are in the Side Deck. Tohushaddoll Grysta is a different card with a different role in the Lev route. [List](../Decks/AI_Shaddoll2025.ydk) · [Executor](../Game/AI/Decks/Shaddoll2025Executor.cs) · [Focused harness](../Tools/Executors/Shaddoll2025/Shaddoll2025Checks.cs)
 
-The execution layer follows RDA's offer-and-reconcile approach. During the
-bot's Main Phase, the Lev/Meshachrer continuation and the separate Fusion
-opening search restrict their first action to the current engine menu. The
-Fusion planner binds its first action and follows through on trigger choices
-from the observed materials and summons. A changed offer or interrupted
-resolution clears the dependent choices and lets the next search start from
-the actual hand and field. Paid costs, effect usage and Lev's Extra Deck lock
-still apply. These are deck-specific predictions within the existing search
-limits.
+The executor checks each planned action against the current engine menu.
+The main opening search uses a beam of up to 64 states, retaining alternatives
+by starter and possible interruption. The limits are 90 modeled actions,
+12,000 candidates and a 450 ms expansion budget. The smaller Lev/Meshachrer
+planner keeps up to 128 states per step and visits up to 6,000 states.
+Neither search guarantees an optimal line. The opening search reuses a
+matching next step only to break a tie after observing the planned summon.
+Changed offers and negations clear dependent choices. Scheiren stops at the
+unknown mill and the executor evaluates the actual send, draw and graveyard
+before choosing the next action.
+
+Lev can start with Apkallone, then discard Squamata to send Grysta. Armageddon
+Knight sends Squamata directly. Both routes can reach Meshachrer. With Knight,
+Meshachrer can find Lev and Lev can send Infernoid Evil for Void. With Lev
+already active, Meshachrer can find Void directly. Void with a Shaddoll
+monster can find Lev and Schism, leaving Meshachrer to find El Fusion.
+These routes need a discard and the relevant targets still available.
+When Wendi is already in hand, Construct can supply a DARK for Schism.
+Ariel drawn in the opener can be set from hand if the Normal Summon remains.
 
 The Combo Sheet regression preserves Wendikuruhu, Ariel and face-down
 Squamata, with face-up Lev and set El Fusion and Schism. On the opponent's
@@ -580,6 +590,53 @@ Schism first on the set menu and checks that El Shaddoll Fusion is set first,
 then Schism. In two no-shuffle native first-turn checks on 2026-12-19, Lev,
 Ash Blossom, Maxx "C", Droll and Effect Veiler reached the recorded board
 with Squamata face-down. Those runs used a passive synthetic opponent.
+
+### Fixed-hand native checks
+
+From the repository root on Windows, use 64-bit Python 3.11 or later and
+a compatible MDPro4 server DLL, script archive and English database. Change
+the two input paths below for your installation. The test uses the compiled
+Debug executor and a harness-only opponent. It starts isolated loopback
+duels with deck validation and shuffling disabled. Choose fresh outputs.
+
+```powershell
+python WindBot/Tools/bot_tool.py build --configuration Debug
+python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Debug --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --output Artifacts/shaddoll-debug
+$native = @(
+    'WindBot/Tools/Executors/Shaddoll2025/shaddoll_native_checks.py',
+    '--data-root', 'D:/Games/MDPro4/Data',
+    '--server', 'D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll',
+    '--bot-exe', 'WindBot/bin/Debug/WindBot.exe',
+    '--opponent-exe', 'Artifacts/shaddoll-debug/Shaddoll2025Checks.exe'
+)
+python -B @native --output Artifacts/shaddoll-native
+python -B @native --matrix --output Artifacts/shaddoll-matrix
+```
+
+The default checks read actual movements, activations and board snapshots
+from the English Debug log. They check the Lev line through turn two and
+Scheiren with a passive opponent or a scripted Izuna, Lupis and Ripper.
+Purulia changes the draw order. The two K9 cases separately check drawing
+Squamata and milling it after drawing Veiler. In the draw case, the test
+continues through the third turn and checks Dragon returning Ripper to
+the Extra Deck after the fallback Winda. The opponent has only the
+specified K9 effects and vanilla filler. The Georgius/Luin and Baronne
+position is a synthetic offer test in the focused harness.
+
+The matrix plays 55 hands against a passive opponent, with up to four
+simultaneous servers. It tests each of 24 distinct Main Deck names with
+four hand traps, each name with Lev and three hand traps, and each of seven
+Shaddoll monsters with Void and three hand traps. Read `coverage.csv` for
+individual hands and `report.json` for card IDs, input hashes and events.
+The reference check allows additional bodies, requires Ariel to flip and
+return Squamata, and checks the El Fusion then Schism set order. The
+follow-up checks Schism into Winda from the graveyard while keeping
+Squamata unflipped. The expected positive cases are Lev and Knight in
+the first group and all hands in the other two groups. A missing positive
+case, wrong opening or failed duel returns a nonzero exit code. A missed
+board in an exploratory hand does not prove that no legal line exists.
+These fixed hands measure specific continuations. They do not estimate
+random-hand consistency or match strength.
 
 ### Routes covered by the review
 
