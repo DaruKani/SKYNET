@@ -338,6 +338,39 @@ their behavior/completion audits (designated client: one win, one loss).
 These checks are not a frozen Arena comparison or a competitive-strength claim.
 Normal registration is a selection category, not a certification of playing skill.
 
+### Experimental live Lua reactions on the V51 branch
+
+From the workspace root in Developer PowerShell, use MSBuild for .NET Framework
+4.8 and an MDPro4 root containing the host's matching `Data/script.zip` and
+`Data/cards.cdb`. Use a fresh output directory for each run.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
+$env:MDPRO4_ROOT = 'D:\Games\MDPro4'
+& .\WindBot\Tools\Executors\SkyStriker2026\Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot\bin\Release\WindBot.exe -CardDatabase "$env:MDPRO4_ROOT\Data\cards.cdb" -OutputDirectory Artifacts\sky-live-check -LiveLua
+```
+
+The seven reconstructed checks use the selected scripts. To opt into the same
+mode in a duel, set `$env:SKYSTRIKER_LIVE_LUA = '1'` before launching the bot
+from that shell. Clear it with `Remove-Item Env:SKYSTRIKER_LIVE_LUA` to return
+to the default policy. With `Debug=True`, compare `live forecast`, `live response`
+and `live result` with the subsequent chain additions. A positive interruption
+assessment still requires a legal offer and a handler that accepts it.
+
+This mode skips both knowledge tables. It parses local Lua text on demand,
+caches registrations and evaluates possible operations against the visible
+board at response prompts. It follows a subset of named callbacks, group
+selections and straightforward assignments. Branches, replacements, generated
+effects and custom helpers can be missed. Existing route and individual card
+handlers still apply. The server does not send its script text for verification.
+
+Movement evidence is scoped to the resolving opponent link. A movement can
+have several causes. No recorded movement leaves negation, delayed triggers
+and stat changes unverified. `Unassessed` means there was no recorded forecast
+before resolution. Existing move, draw, position and chain callbacks invalidate
+the route so the next legal decision uses the updated state. No weights or
+knowledge files are updated during a duel.
+
 ## Mikanko executor
 
 `Deck=Mikanko` loads `WindBot/Decks/AI_Mikanko.ydk` (40 Main / 15 Extra).

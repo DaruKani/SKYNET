@@ -2668,10 +2668,66 @@ internal static class SkyStrikerRecoveryChecks
             return Call(f.Bot, "StartBattle");
         });
     }
+    private static void LiveChecks()
+    {
+        Environment.SetEnvironmentVariable("SKYSTRIKER_LIVE_LUA", "1");
+        Check("Self recovery is not removal", "Grave operation", "Recover", () =>
+        {
+            var f = new Fixture();
+            var link = f.Chain(f.Add(56651978, 1, CardLocation.Grave), 2);
+            return Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Banish cost does not remove our field", "Target in the activating grave", "Recover", () =>
+        {
+            var f = new Fixture();
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            var link = f.Chain(f.Add(17751597, 1, CardLocation.Grave), 0, f.Add(44362883, 1, CardLocation.Grave));
+            return Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Extra dump and deck search use different groups", "Select from a local group", "Gain", () =>
+        {
+            var f = new Fixture();
+            return Call(f.Bot, "ForecastImpact", f.Chain(f.Add(29948294, 1, CardLocation.SpellZone), 0));
+        });
+        Check("Multiple possible sources stay possible", "Deck or grave", "Gain, Recover", () =>
+        {
+            var f = new Fixture();
+            return Call(f.Bot, "ForecastImpact", f.Chain(f.Add(1984618, 1, CardLocation.SpellZone), 0));
+        });
+        Check("Draw grant is not a draw now", "Registered operation", "DeferredDraw", () =>
+        {
+            var f = new Fixture(2, 0);
+            return Call(f.Bot, "ForecastImpact", f.Chain(f.Add(42141493, 1, CardLocation.Hand), 0));
+        });
+        Check("Same operation changes response with board", "Only a monster is exposed", "False/True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var link = f.Chain(f.Add(44146295, 1, CardLocation.MonsterZone), 0);
+            var empty = Call(f.Bot, "LiveResponse", link);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            return empty + "/" + Call(f.Bot, "LiveResponse", link);
+        });
+        Check("Movement belongs to its resolving link", "No cost or cross-link leakage", "True", () =>
+        {
+            var f = new Fixture();
+            var first = f.Chain(f.Add(56651978, 1, CardLocation.Grave), 2);
+            var last = f.Chain(f.Add(17751597, 1, CardLocation.Grave), 0);
+            var seen = (System.Collections.IDictionary)Field(f.Bot, "observations");
+            Call(f.Bot, "ObserveMovement", 1, CardLocation.Deck, 1, CardLocation.Hand);
+            if (seen.Count != 0) return false;
+            f.Duel.SolvingChainIndex = 2;
+            Call(f.Bot, "ObserveMovement", 1, CardLocation.Grave, 1, CardLocation.Hand);
+            if (seen.Contains(first) || Convert.ToString(seen[last]) != "Recover") return false;
+            f.Bot.OnChainSolved(2);
+            return seen.Count == 0;
+        });
+    }
+
     public static int Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
-        if(args.Length>2&&args[2]=="--v39-only")RunV39();else {RunV39();Run();}
+        if (args.Length > 2 && args[2] == "--live-lua") LiveChecks();
+        else if(args.Length>2&&args[2]=="--v39-only")RunV39();else {RunV39();Run();}
         File.WriteAllText(args[1], new JavaScriptSerializer().Serialize(new {
             kind = "observed-state-dispatcher; not engine legality", checks = Results,
             passed = Failures == 0, failures = Failures }));

@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$BotExecutable,
     [Parameter(Mandatory = $true)][string]$CardDatabase,
-    [Parameter(Mandatory = $true)][string]$OutputDirectory
+    [Parameter(Mandatory = $true)][string]$OutputDirectory,
+    [switch]$LiveLua
 )
 $ErrorActionPreference = 'Stop'
 $binary = (Resolve-Path -LiteralPath $BotExecutable).Path
@@ -24,7 +25,9 @@ $exe = Join-Path $runtime 'SkyStrikerRecoveryChecks.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Recovery harness compilation failed.' }
 Push-Location $runtime
 try {
-    & $exe $database (Join-Path $output 'report.json') | Tee-Object -FilePath (Join-Path $output 'decisions.log')
+    $options = @()
+    if ($LiveLua) { $options += '--live-lua' }
+    & $exe $database (Join-Path $output 'report.json') @options | Tee-Object -FilePath (Join-Path $output 'decisions.log')
     $result = $LASTEXITCODE
 } finally { Pop-Location }
 Get-FileHash -Algorithm SHA256 -LiteralPath $binary, $database | Format-Table -AutoSize

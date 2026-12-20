@@ -54,7 +54,10 @@ namespace WindBot.Game.AI.Decks
         public SkyStriker2026Executor(GameAI ai, Duel duel) : base(ai, duel)
         {
             Logger.DebugWriteLine("[SkyStriker2026] goal-first routes v51-dev (split source, conditional trigger and action model)");
-            LoadKnowledge();
+            if (liveLua)
+                Audit("KB unique cards=0 live Lua only");
+            else
+                LoadKnowledge();
             InitializeScriptRoot();
             // The dispatcher visits every offered activation for each executor.
             // Collect the real prompt first without activating anything.
@@ -463,6 +466,11 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnSelectChain(cards);
             ResetReaction();reactionPrompt=true;
+            if (liveLua)
+            {
+                foreach (var link in Duel.CurrentChainInfo.Where(x => x.ActivatePlayer == 1))
+                    ForecastImpact(link);
+            }
             chainPromptMain=Duel.MainPhase;observedChainOffers.Clear();InvalidateRoute();
             Audit("chain legal candidates="+string.Join(",",cards.Select(AuditCard)));
         }
@@ -1231,10 +1239,194 @@ namespace WindBot.Game.AI.Decks
             }
             return null;
         }
+        // Parse the configured script on demand. Cache its syntax, never the response.
+        private readonly bool liveLua = Environment.GetEnvironmentVariable("SKYSTRIKER_LIVE_LUA") == "1";
+
+        [Flags]
+        private enum BoardChange
+        {
+            Unknown = 0, Gain = 1, Recover = 2, Develop = 4, LoseField = 8,
+            Disable = 16, StopLink = 32, Attribute = 64, Damage = 128,
+            DeferredDraw = 256, LoadGrave = 512, LoseHand = 1024
+        }
+
+        private readonly Dictionary<ChainInfo, BoardChange> forecasts = new Dictionary<ChainInfo, BoardChange>();
+        private readonly Dictionary<ChainInfo, BoardChange> observations = new Dictionary<ChainInfo, BoardChange>();
+
+        private static bool FieldZone(CardLocation zone)
+        {
+            return zone == CardLocation.MonsterZone || zone == CardLocation.SpellZone;
+        }
+
+        private static bool ExposesZone(string body, string zone)
+        {
+            // In a matching group the second location mask is relative to tp.
+            return Regex.IsMatch(body, @"\btp,(?:0|LOCATION_\w+(?:[+|]LOCATION_\w+)*),(?:(?:LOCATION_\w+)[+|])*(?:LOCATION_ONFIELD|LOCATION_" + zone + @")\b");
+        }
+
+        // Follow simple straight-line bindings backwards from the argument of a
+        // movement call. Another group in the same operation can be unrelated.
+        private static string MovementSource(string script, Match call)
+        {
+            string value = call.Groups[2].Value;
+            string preceding = script.Substring(0, call.Index);
+            for (int depth = 0; depth < 5 && Regex.IsMatch(value, @"^\w+$"); depth++)
+            {
+                var binding = Regex.Match(preceding, @"(?m)^[ \t]*(?:local[ \t]+)?" +
+                    Regex.Escape(value) + @"[ \t]*=[ \t]*([^=\r\n;]+)", RegexOptions.RightToLeft);
+                if (!binding.Success) return "";
+                string expression = Regex.Replace(binding.Groups[1].Value, @"\s+", "");
+                var derived = Regex.Match(expression, @"^(\w+):(?:GetFirst|Select|RandomSelect)\(");
+                if (!derived.Success) return expression;
+                value = derived.Groups[1].Value;
+                preceding = preceding.Substring(0, binding.Index);
+            }
+            return value;
+        }
+
+        private BoardChange MovementRisk(ChainInfo link, string script)
+        {
+            BoardChange risk = BoardChange.Unknown;
+            foreach (Match call in Regex.Matches(script,
+                @"\bDuel\.(Remove|Destroy|SendtoDeck|SendtoGrave|GetControl|SendtoHand)\s*\(\s*(e:GetHandler\(\)|Duel\.GetFirstTarget\(\)|\w+)\s*[,)]"))
+            {
+                string method = call.Groups[1].Value;
+                string source = MovementSource(script, call);
+                bool selected = source.StartsWith("Duel.GetFirstTarget(") || source.Contains("CHAININFO_TARGET_CARDS");
+                if (selected && link.Targets.Any(t => t.Controller == 0 && FieldZone(t.Location)))
+                    risk |= BoardChange.LoseField;
+                if (call.Groups[2].Value == "eg" && script.Contains("Duel.NegateActivation(ev)"))
+                {
+                    int index = Duel.CurrentChainInfo.IndexOf(link);
+                    if (index > 0 && Duel.CurrentChainInfo[index - 1].ActivatePlayer == 0 &&
+                        FieldZone(Duel.CurrentChainInfo[index - 1].RelatedCard.Location)) risk |= BoardChange.LoseField;
+                }
+                if (Bot.GetMonsters().Count > 0 && ExposesZone(source, "MZONE") ||
+                    Bot.GetSpells().Count > 0 && ExposesZone(source, "SZONE")) risk |= BoardChange.LoseField;
+                if (Bot.Hand.Count > 0 && source.Contains(",tp,0,LOCATION_HAND,")) risk |= BoardChange.LoseHand;
+                var locations = Regex.Match(source, @",tp,(LOCATION_\w+(?:[+|]LOCATION_\w+)*),0,");
+                string mask = locations.Groups[1].Value;
+                if (method == "SendtoGrave" && mask == "LOCATION_DECK") risk |= BoardChange.LoadGrave;
+                if (method != "SendtoHand" ||
+                    !Regex.IsMatch(script.Substring(call.Index + call.Length), @"^\s*(?:nil|tp)\s*,")) continue;
+                if (mask.Contains("LOCATION_DECK")) risk |= BoardChange.Gain;
+                if (mask.Contains("LOCATION_GRAVE") || mask.Contains("LOCATION_EXTRA") || mask.Contains("LOCATION_REMOVED") ||
+                    selected && link.Targets.Any(t => t.Controller == 1 && RecoveryZone(t.Location)) ||
+                    source == "e:GetHandler()" && RecoveryZone(link.ActivateLocation)) risk |= BoardChange.Recover;
+            }
+            return risk;
+        }
+
+        private static bool RecoveryZone(CardLocation location)
+        {
+            return location == CardLocation.Grave || location == CardLocation.Extra || location == CardLocation.Removed;
+        }
+
+        private BoardChange ReadOperation(ChainInfo link, LuaEffect effect)
+        {
+            // Only inspect the registered operation. Costs have already been paid.
+            string op = Regex.Replace(effect.Operation, @"\s+", "");
+            string target = Regex.Replace(effect.Target, @"\s+", "");
+            string body = target + " " + op;
+            BoardChange change = MovementRisk(link, effect.Operation);
+            if (effect.DeferredDraw) change |= BoardChange.DeferredDraw;
+            bool usesTargets = op.Contains("Duel.GetFirstTarget(") || op.Contains("CHAININFO_TARGET_CARDS");
+            bool aimed = usesTargets && link.Targets.Any(t => t.Controller == 0 && FieldZone(t.Location));
+            bool exposed = aimed || (Bot.GetMonsters().Count > 0 && ExposesZone(body, "MZONE")) ||
+                (Bot.GetSpells().Count > 0 && ExposesZone(body, "SZONE"));
+            bool returns = op.Contains("Duel.SendtoHand(");
+            bool moves = Regex.IsMatch(op, @"Duel\.(?:Remove|Destroy|SendtoDeck|SendtoGrave|GetControl)\(");
+            if (exposed && op.Contains("EFFECT_DISABLE")) change |= BoardChange.Disable;
+            if (Regex.IsMatch(op, @"Duel\.(?:NegateActivation|NegateEffect|ChangeChainOperation)\(ev[,)]"))
+            {
+                int index = Duel.CurrentChainInfo.IndexOf(link);
+                if (index > 0 && Duel.CurrentChainInfo[index - 1].ActivatePlayer == 0) change |= BoardChange.StopLink;
+            }
+            if (op.Contains("Duel.Damage(1-tp,")) change |= BoardChange.Damage;
+            if (Regex.IsMatch(op, @"Duel\.SpecialSummon(?:Step)?\([^,]+,[^,]+,tp,tp,|Duel\.(?:Synchro|Xyz|Link)Summon\(tp,"))
+                change |= BoardChange.Develop;
+            if (op.Contains("Duel.Draw(tp,") || (op.Contains("Duel.Draw(") && target.Contains("CATEGORY_DRAW,nil,0,tp,")))
+                change |= BoardChange.Gain;
+            if (change == BoardChange.Unknown && !moves && !returns && op.Contains("EFFECT_CHANGE_ATTRIBUTE"))
+                change = BoardChange.Attribute;
+            return change;
+        }
+
+        private BoardChange ForecastImpact(ChainInfo link)
+        {
+            var matches = ChainKnowledge(link);
+            BoardChange change = BoardChange.Unknown;
+            if (matches.Count > 0)
+            {
+                change = ReadOperation(link, matches[0]);
+                for (int i = 1; i < matches.Count; i++) change &= ReadOperation(link, matches[i]);
+            }
+            BoardChange previous;
+            if (!forecasts.TryGetValue(link, out previous) || previous != change)
+                Audit("live forecast card=" + link.ActivateId + " desc=" + link.ActivateDescription +
+                    " matches=" + matches.Count + " possible=" + change);
+            forecasts[link] = change;
+            return change;
+        }
+
+        private bool LiveResponse(ChainInfo link)
+        {
+            BoardChange change = ForecastImpact(link);
+            bool urgent = (change & (BoardChange.LoseField | BoardChange.Disable | BoardChange.StopLink | BoardChange.Damage)) != 0;
+            urgent |= (change & BoardChange.LoseHand) != 0;
+            bool extend = (change & (BoardChange.Develop | BoardChange.Gain | BoardChange.LoadGrave)) != 0;
+            bool futureDraw = (change & BoardChange.DeferredDraw) != 0 && Own && Duel.Phase <= DuelPhase.Main2;
+            bool recovery = (change & BoardChange.Recover) != 0;
+            // On their turn a recovered card can be played immediately. During
+            // our push preserve interaction for a direct threat or a new body.
+            bool respond = urgent || extend || futureDraw || (recovery && !Own && Enemy.Hand.Count <= 1);
+            if (change == BoardChange.Unknown)
+                respond = link.Targets.Any(t => t.Controller == 0);
+            Audit("live response card=" + link.ActivateId + " possible=" + change + " interrupt=" + respond);
+            return respond;
+        }
+
+        private void ObserveMovement(int from, CardLocation source, int to, CardLocation destination)
+        {
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 1) return;
+            BoardChange seen;
+            observations.TryGetValue(link, out seen);
+            if (from == 0 && source == CardLocation.Hand && destination != CardLocation.Hand) seen |= BoardChange.LoseHand;
+            if (from == 1 && source == CardLocation.Deck && to == 1 && destination == CardLocation.Grave)
+                seen |= BoardChange.LoadGrave;
+            if (from == 0 && FieldZone(source) && (to != 0 || !FieldZone(destination))) seen |= BoardChange.LoseField;
+            if (to == 1 && destination == CardLocation.MonsterZone &&
+                (from != 1 || source != CardLocation.MonsterZone)) seen |= BoardChange.Develop;
+            if (to == 1 && destination == CardLocation.Hand && from == 1)
+            {
+                if (source == CardLocation.Deck) seen |= BoardChange.Gain;
+                if (source == CardLocation.Grave || source == CardLocation.Extra || source == CardLocation.Removed)
+                    seen |= BoardChange.Recover;
+            }
+            observations[link] = seen;
+        }
+
+        private void CheckResolution(int index)
+        {
+            if (index < 1 || index > Duel.CurrentChainInfo.Count) return;
+            var link = Duel.CurrentChainInfo[index - 1];
+            if (link.ActivatePlayer != 1) return;
+            BoardChange expected, seen;
+            bool evaluated = forecasts.TryGetValue(link, out expected);
+            observations.TryGetValue(link, out seen);
+            Audit("live result link=" + index + " card=" + link.ActivateId + " negated=" +
+                Duel.NegatedChainIndexList.Contains(index) + " possible=" + (evaluated ? expected.ToString() : "Unassessed") +
+                " movement=" + seen);
+            observations.Remove(link);
+            forecasts.Remove(link);
+        }
+
         private bool MeaningfulHostileEffect(ClientCard c)
         {
             var x=PendingHostileEffect(c);
             if(x==null)return false;
+            if (liveLua) return LiveResponse(x);
             var effect=ReadOpponentEffect(x);
             if(effect==OpponentEffect.AttributeChange)
             {
@@ -3664,6 +3856,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            observations.Clear();
+            forecasts.Clear();
             retainedWin.Clear();retainedWinTurn=0;
             foreach(var c in resolvedGrants.Keys.Where(c=>resolvedGrants[c].ThroughTurn<Duel.Turn||!c.IsFaceup()||c.Location!=CardLocation.MonsterZone).ToList())resolvedGrants.Remove(c);
             ResetReaction();
@@ -3715,6 +3909,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (liveLua)
+                ObserveMovement(previousControler, (CardLocation)previousLocation, currentControler, (CardLocation)currentLocation);
             InvalidateRoute();rejectedOffers.Clear();
             if (card == null) return;
             if(card.IsCode(CardId.Typhon))
@@ -3836,6 +4032,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             base.OnChainSolved(chainIndex);
+            if (liveLua) CheckResolution(chainIndex);
             InvalidateRoute();
             ChainInfo x = Duel.GetCurrentSolvingChainInfo();
             ObserveResolvedGrants(x);
@@ -3868,6 +4065,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            observations.Clear();
+            forecasts.Clear();
             ResetReaction();
             plannedRecycle=null;plannedBounce=null;plannedOption=-1;plannedMill=plannedRevive=plannedVisionDiscard=0;
             plannedFallenTarget=null;plannedFallenExtra=0;
@@ -3918,7 +4117,13 @@ namespace WindBot.Game.AI.Decks
             base.OnPosChange(card,previousPosition,currentPosition); InvalidateRoute();
             if(card != null && !card.IsFaceup()) {crownProtected.Remove(card);resolvedGrants.Remove(card);}
         }
-        public override void OnDraw(int player) { base.OnDraw(player); if(player==1&&Own&&enemyMaxxActive)actualMaxxDraws++; InvalidateRoute(); }
+        public override void OnDraw(int player)
+        {
+            base.OnDraw(player);
+            if (liveLua && player == 1) ObserveMovement(player, CardLocation.Deck, player, CardLocation.Hand);
+            if (player == 1 && Own && enemyMaxxActive) actualMaxxDraws++;
+            InvalidateRoute();
+        }
 
         private int FirstDamage(int attack)
         {
@@ -5231,6 +5436,7 @@ namespace WindBot.Game.AI.Decks
         private bool WorthHandInterruption(ClientCard c)
         {
             if(c==null||AlreadyCovered(c))return false;
+            if (liveLua) return MeaningfulHostileEffect(c);
             // Do not spend a scarce response on an optional one-card cantrip
             // while the opponent still has unrevealed resources. Protect our
             // current engine from hand traps, and allow real threats.
@@ -5441,8 +5647,9 @@ namespace WindBot.Game.AI.Decks
                     for(int i=0;d!=null && i<6;i++,d=d.Parent)
                     {candidates.Add(d.FullName);candidates.Add(Path.Combine(d.FullName,"MDPro4"));}
                 }
-                scriptRoot=candidates.FirstOrDefault(p=>File.Exists(Path.Combine(p,"Data","script.zip")));
-                if(scriptRoot==null)Audit("lua resolver unavailable: using packaged KB as unverified-version evidence where available");
+                scriptRoot=liveLua ? (!string.IsNullOrWhiteSpace(configured) && File.Exists(Path.Combine(configured,"Data","script.zip")) ? configured : null)
+                    : candidates.FirstOrDefault(p=>File.Exists(Path.Combine(p,"Data","script.zip")));
+                if(scriptRoot==null)Audit(liveLua ? "live Lua unavailable, check MDPRO4_ROOT" : "lua resolver unavailable: using packaged KB as unverified-version evidence where available");
                 else {Audit("lua resolver root="+scriptRoot);RefreshScripts();}
             }
             catch(Exception e){Audit("lua resolver error "+e.GetType().Name);}
@@ -5514,6 +5721,7 @@ namespace WindBot.Game.AI.Decks
             Engine=32, Attribute=64, Direct=128, BattleProtection=256, Recur=512, Boost=1024, Damage=2048, BattleInterference=4096 }
         private sealed class LuaEffect
         {
+            public bool DeferredDraw;
             public string Code="",Range="",Condition="",Target="",Value="",Operation="",Cost="",Type="",TargetRange="";
             public int Description=-1;
             public string[] Impact=new string[0];
@@ -5735,11 +5943,11 @@ namespace WindBot.Game.AI.Decks
             p=new LuaProfile();luaProfiles[id]=p;
             if(id<=0)return p;
             string source;
-            if(!scriptSources.TryGetValue("c"+id+".lua",out source)){UseKnowledge(id,p,null);return p;}
+            if(!scriptSources.TryGetValue("c"+id+".lua",out source)){if (!liveLua) UseKnowledge(id,p,null);return p;}
             try
             {
                 string raw=ReadScript(source);if(string.IsNullOrEmpty(raw))return p;
-                if(UseKnowledge(id,p,raw))return p;
+                if(!liveLua && UseKnowledge(id,p,raw))return p;
                 p.VersionVerified=false; // Static extraction is not a semantic review.
                 p.ScriptMatched=true; // exact live text, not a reviewed semantic profile
                 string text=LuaStrip(raw);
@@ -5788,12 +5996,21 @@ namespace WindBot.Game.AI.Decks
                         e.Cost=LuaCallback(text,e.Cost);
                         e.Operation=LuaCallback(text,e.Operation);
                         string op=e.Operation;
+                        if (liveLua && op.Contains("Duel.RegisterEffect"))
+                        {
+                            foreach (Match callback in Regex.Matches(op, @":SetOperation\(\s*([\w.]+)\s*\)"))
+                            {
+                                if (Regex.IsMatch(LuaCallback(text, callback.Groups[1].Value), @"Duel\.Draw\(\s*tp\s*,"))
+                                    e.DeferredDraw = true;
+                            }
+                        }
                         if(e.Code.Contains("EFFECT_TO_GRAVE_REDIRECT") && e.Value.Contains("LOCATION_REMOVED"))e.Kind|=LuaKind.Redirect|LuaKind.Rule;
                         if((e.Type.Contains("EFFECT_TYPE_FIELD")||e.Type.Contains("EFFECT_TYPE_SINGLE")) &&
                             (e.Code.Contains("EFFECT_CANNOT_")||e.Code.Contains("EFFECT_DISABLE")||e.Code.Contains("EFFECT_IMMUNE_EFFECT")))e.Kind|=LuaKind.Rule;
                         if(e.Code.Contains("EFFECT_INDESTRUCTABLE_BATTLE"))e.Kind|=LuaKind.BattleProtection;
                         if(Regex.IsMatch(op,@"Duel\.Negate(?:Activation|Effect)\s*\("))e.Kind|=LuaKind.Negate;
-                        if(Regex.IsMatch(op,@"Duel\.(?:Destroy|Remove|SendtoGrave|SendtoDeck|SendtoHand)\s*\("))e.Kind|=LuaKind.Remove;
+                        if (Regex.IsMatch(op, @"Duel\.(?:Destroy|Remove|SendtoGrave|SendtoDeck)\s*\(") ||
+                            !liveLua && Regex.IsMatch(op, @"Duel\.SendtoHand\s*\(")) e.Kind |= LuaKind.Remove;
                         if(Regex.IsMatch(op,@"Duel\.(?:SpecialSummon|Summon|Draw|SendtoHand|SSet)\s*\("))e.Kind|=LuaKind.Engine;
                         if(e.Range.Contains("LOCATION_GRAVE") && (e.Kind&LuaKind.Engine)!=0)e.Kind|=LuaKind.Recur;
                         if(op.Contains("EFFECT_DIRECT_ATTACK"))e.Kind|=LuaKind.Direct;
