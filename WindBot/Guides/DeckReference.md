@@ -311,12 +311,19 @@ tracks distinct monster Attributes activated on the field or in the GY
 during the current turn. The bot conservatively excludes chains marked
 negated or disabled and never counts a hand activation or a summon alone.
 With enough confirmed Attributes it can banish one monster, draw two and
-discard one, or disable two face-up cards. With insufficient Attributes
-it only risks a Main Phase 1 banish for a supported lethal after removing
-that specific face-up blocker. This conditional line can still be stopped.
-An uncovered declaration risks losing the board at the End Phase.
-The handler currently acts on an open chain during the bot's turn.
-Shizuku's End Phase search is never credited ahead of time.
+discard one, or disable two face-up cards. Shizuku's End Phase search is
+never credited ahead of time. After higher-priority plays, the bot can
+set one copy on turn one or in Main Phase 2, keeping the fifth slot open.
+The opponent's turn starts with zero confirmed Attributes. Set Power can
+respond to an opponent's chain or act on an open window. It skips the End
+Phase and its own chain links.
+
+An uncovered declaration risks losing the board at the End Phase. On its
+own turn the bot only risks it for a supported Main Phase 1 lethal after
+banishing a specific face-up blocker. During an opponent's attack it can
+banish the attacker if projected battle damage is lethal or if Power is
+the only card left on its field and damage is positive. New cards placed
+on the field before the End Phase can still be lost.
 
 The bounded RDA-style route planner compares executable continuations and retained
 resources. Each actual offer, chain outcome and interruption can invalidate the
@@ -612,6 +619,7 @@ $game = 'D:/Games/MDPro4'
 python -B "$tools/test_sky2026_train.py"
 python -B "$tools/skystriker_recovery_native.py" --board-only --bot-exe WindBot/bin/Debug/WindBot.exe --data-root "$game/Data" --server "$game/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --output-dir Artifacts/board-native
 python -B "$tools/skystriker_recovery_native.py" --feedback-only --bot-exe WindBot/bin/Debug/WindBot.exe --data-root "$game/Data" --server "$game/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --output-dir Artifacts/feedback-native
+python -B "$tools/skystriker_recovery_native.py" --power-only --bot-exe WindBot/bin/Debug/WindBot.exe --data-root "$game/Data" --server "$game/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --output-dir Artifacts/power-defense
 python -B "$tools/sky2026_compare_board.py" prior --reference $ref --cycle 52 --out Artifacts/board-check --game $game
 python -B "$tools/sky2026_compare_board.py" trial --reference $ref --cycle 52 --out Artifacts/board-check --game $game
 ```
@@ -687,6 +695,35 @@ The previously reserved orders moved from 34/90 to 37/90 wins, including
 17/50 to 19/50 at LV3. The two builds each recorded 11 OTKs across the
 160 orders. These are reused samples with variable server RNG. Keep the
 feedback build separate pending further evaluation.
+
+The Daru defense checks use the public sequence from the December 20
+game. All eight added dispatcher checks failed on `35e3c814` and passed
+on the defense build. They cover Power timing, duplicate sets, Attribute
+reset, the protected Alligator and the Queen's earlier chain link, Zero
+removing a direct attacker, and Raye selecting Kagari when a second
+Graceful & Skull Dice is visible in the graveyard. The simulator sends
+the same activation description for both Dark Time Wizard modes. The
+choice to trade Zero therefore depends on the visible attacker and cannot
+predict a coin result. The Queen protection list is limited to known
+monsters from the selected Lua snapshot.
+
+The Power subset includes two turn-one setups with Widow and Imperm
+already set. The fixture removes those cards on turn two to reconstruct
+a later battle window. One case verifies a direct attack was stopped by
+banishing the attacker. The other checks that the bot kept Power set with
+another monster on its field and a survivable attack. These fixtures do
+not reproduce the entire human duel.
+
+The defense build passed 103 planner and 52 recovery checks in both
+configurations, 42 Python checks and 22 Debug native fixtures. With round
+52 frozen, the previous and current trial receipts show identical results
+on all 90 reserved orders (37 wins, including 19/50 at LV3). Historical
+LV3 wins changed from 47/70 to 46/70 with three gains and four losses.
+Both builds recorded 11 OTKs across 160 orders. Two further runs per
+changed historical order using the previous embedded export and current
+Debug build repeated the Metalmorph and Blue-Eyes gains on both runs.
+The other five pairs varied. The defense changes have no demonstrated
+aggregate win-rate gain.
 
 Local validation on 2026-12-19 covered Debug and Release builds, 92 planner
 and 18 recovery checks, six native recovery cases, five fixed openings,

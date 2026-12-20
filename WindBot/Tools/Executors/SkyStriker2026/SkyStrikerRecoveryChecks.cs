@@ -110,6 +110,121 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void Run()
     {
+        Check("Set one Power alongside Widow and Imperm", "Daru T1, alternate artwork", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(98338153, 0, CardLocation.SpellZone, 1);
+            f.Add(10045474, 0, CardLocation.SpellZone, 2);
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            f.Duel.MainPhase.SpellSetableCards.Add(power);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell) return false;
+            f.Add(71599345, 0, CardLocation.SpellZone, 3);
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell;
+        });
+        Check("Power waits until Main 2 and preserves fifth slot", "after battle only", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.MainPhase.SpellSetableCards.Add(f.Add(71599346, 0, CardLocation.Hand));
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == MainPhaseAction.MainAction.SetSpell) return false;
+            f.Duel.Phase = DuelPhase.Main2;
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell) return false;
+            for (int i = 0; i < 4; i++) f.Add(10045474, 0, CardLocation.SpellZone, i);
+            return f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.SetSpell;
+        });
+        Check("Power defends lethal with other cards at risk", "Daru T2, no inherited attributes", "True", () =>
+        {
+            var f = new Fixture(2);
+            f.Duel.Phase = DuelPhase.Battle;
+            f.Duel.Fields[0].LifePoints = 1700;
+            f.Duel.Fields[0].UnderAttack = true;
+            var power = f.Add(71599346, 0, CardLocation.SpellZone);
+            power.Position = (int)CardPosition.FaceDownDefence;
+            f.Add(98338153, 0, CardLocation.SpellZone, 1);
+            var attacker = f.Add(4881365, 1, CardLocation.MonsterZone);
+            f.Duel.Fields[1].BattlingMonster = attacker;
+            if (f.Offer(power) != 0) return false;
+            var other = f.Add(89631139, 1, CardLocation.MonsterZone, 1);
+            return f.Bot.OnSelectCard(
+                new List<ClientCard> { other, attacker }, 1, 1, HintMsg.Remove, false).Single() == attacker;
+        });
+        Check("Power counts only this turn's resolved attributes", "opponent turn with a board", "True", () =>
+        {
+            var f = new Fixture(2);
+            var power = f.Add(71599346, 0, CardLocation.SpellZone);
+            power.Position = (int)CardPosition.FaceDownDefence;
+            var raye = f.Add(26077389, 0, CardLocation.Grave);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            foreach (var c in new[] { raye, zero })
+            {
+                if (!f.Bot.OnPreActivate(c)) return false;
+                f.Bot.OnChaining(0, c);
+                f.Chain(c, 1);
+                f.Bot.OnChainSolved(1);
+                f.Duel.CurrentChain.Clear();
+                f.Duel.CurrentChainInfo.Clear();
+                f.Bot.OnChainEnd();
+                if (c == raye && f.Handler("PowerEffect", power)) return false;
+            }
+            if (!f.Handler("PowerEffect", power)) return false;
+            f.Duel.Turn++;
+            f.Bot.OnNewTurn();
+            return !f.Handler("PowerEffect", power);
+        });
+        Check("Widow answers Queen below protected Alligator", "Daru T2, chain links 1 and 2", "True", () =>
+        {
+            var f = new Fixture(2);
+            var queen = f.Add(26311506, 1, CardLocation.MonsterZone);
+            var knight = f.Add(4881365, 1, CardLocation.MonsterZone, 1);
+            var widow = f.Add(98338153, 0, CardLocation.SpellZone);
+            widow.Position = (int)CardPosition.FaceDownDefence;
+            foreach (int id in new[] { 63166095, 20508881, 38817296 }) f.Add(id, 0, CardLocation.Grave);
+            f.Chain(queen, 0);
+            f.Chain(knight, 1);
+            if ((bool)Call(f.Bot, "IsWidowTarget", knight) || f.Offer(widow) != 0) return false;
+            return f.AI.GetSelectedCards().Select(new List<ClientCard> { knight, queen }, 1, 1).Single() == queen &&
+                f.Bot.OnSelectYesNo(98338152 * 16);
+        });
+        Check("Queen protection is conditional", "field effect and public codes", "True", () =>
+        {
+            var f = new Fixture(2);
+            var queen = f.Add(26311506, 1, CardLocation.MonsterZone);
+            var knight = f.Add(4881365, 1, CardLocation.MonsterZone, 1);
+            var other = f.Add(23434538, 1, CardLocation.MonsterZone, 2);
+            if ((bool)Call(f.Bot, "CanTargetWithMonsterEffect", knight) ||
+                !(bool)Call(f.Bot, "CanTargetWithMonsterEffect", other)) return false;
+            Set(queen, "Disabled", 1);
+            return (bool)Call(f.Bot, "IsWidowTarget", knight);
+        });
+        Check("Zero removes direct attacker on Wizard", "Daru T2, non-targeting trade", "True", () =>
+        {
+            var f = new Fixture(2);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(26311506, 0, CardLocation.MonsterZone, 2);
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            var knight = f.Add(4881365, 1, CardLocation.MonsterZone);
+            var rocket = f.Add(4040906, 1, CardLocation.MonsterZone, 1);
+            f.Chain(f.Add(40235813, 1, CardLocation.SpellZone), 0);
+            if (!f.Handler("ZeroEffect", zero, 1) || !f.Bot.OnSelectYesNo(76072561 * 16 + 2)) return false;
+            var cards = new List<ClientCard> { rocket, knight };
+            return ((IList<ClientCard>)Call(f.Bot, "SelectZeroDestroyTarget", cards, 1, 1)).Single() == knight &&
+                (bool)Call(f.Bot, "ResistsDestruction", rocket);
+        });
+        Check("Raye recovers value before second Dice", "Daru T2, one banished and one still in GY", "True", () =>
+        {
+            var f = new Fixture(2);
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            var kagari = f.Add(63288574, 0, CardLocation.Extra);
+            var amatsu = f.Add(25072579, 0, CardLocation.Extra, 1);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Add(76630812, 1, CardLocation.Grave);
+            f.Chain(f.Add(76630812, 1, CardLocation.Removed), 1, raye);
+            f.Duel.ChainTargets.Add(raye);
+            if (!f.Handler("RayeEffect", raye)) return false;
+            return f.AI.GetSelectedCards().Select(new List<ClientCard> { amatsu, kagari }, 1, 1).Single() == kagari;
+        });
         Check("Widow never forced onto Zero", "Blue-Eyes T4, Azure-Eyes summon effect", "True", () =>
         {
             var f = new Fixture(4, 0);

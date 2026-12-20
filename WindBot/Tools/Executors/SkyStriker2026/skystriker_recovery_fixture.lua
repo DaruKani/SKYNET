@@ -11,7 +11,7 @@ function s.initial_effect(c)
     e:SetCode(EVENT_PHASE+PHASE_STANDBY)
     e:SetCountLimit(1)
     e:SetOperation(function(e)
-        if Duel.GetTurnCount()~=((case_id==5 or case_id>=7) and 3 or 1) then return end
+        if Duel.GetTurnCount()~=((case_id==5 or (case_id>=7 and case_id<=20)) and 3 or 1) then return end
         e:Reset()
         Duel.Remove(Duel.GetFieldGroup(tp,LOCATION_HAND,LOCATION_HAND),POS_FACEDOWN,REASON_RULE)
         local function card(code,p,loc,seq)
@@ -27,7 +27,27 @@ function s.initial_effect(c)
             else Duel.SendtoHand(tc,p,REASON_RULE) end
             return tc
         end
-        if case_id==1 then
+        if case_id==21 or case_id==22 then
+            -- The other two spell zones have already been committed. The
+            -- tested bot decides whether to set Power. Construct the later
+            -- attack window without scripting either player's response.
+            local a=card(10045474,tp,LOCATION_SZONE,1)
+            local b=card(98338153,tp,LOCATION_SZONE,2)
+            card(71599346,tp,LOCATION_HAND,0)
+            local late=Effect.CreateEffect(c)
+            late:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS)
+            late:SetCode(EVENT_PHASE_START+PHASE_MAIN1)
+            late:SetOperation(function(le)
+                if Duel.GetTurnCount()~=2 then return end
+                le:Reset()
+                Duel.SendtoGrave(a,REASON_RULE)
+                Duel.SendtoGrave(b,REASON_RULE)
+                card(89631139,1-tp,LOCATION_MZONE,1)
+                if case_id==22 then card(23434538,tp,LOCATION_MZONE,2) end
+                Duel.SetLP(tp,5700)
+            end)
+            Duel.RegisterEffect(late,tp)
+        elseif case_id==1 then
             card(51227866,tp,LOCATION_SZONE,0)
             card(98338152,tp,LOCATION_SZONE,1)
             card(98829635,tp,LOCATION_SZONE,2)
@@ -164,7 +184,7 @@ function s.initial_effect(c)
     finish:SetCode(EVENT_PHASE+PHASE_END)
     finish:SetCountLimit(1)
     finish:SetOperation(function()
-        local final_turn=case_id>=7 and 4 or ((case_id==4 or case_id==5) and 3 or 2)
+        local final_turn=(case_id>=7 and case_id<=20) and 4 or ((case_id==4 or case_id==5) and 3 or 2)
         if Duel.GetTurnCount()<final_turn then return end
         if case_id==10 then
             local a=Duel.GetFieldCard(1-tp,LOCATION_MZONE,0)

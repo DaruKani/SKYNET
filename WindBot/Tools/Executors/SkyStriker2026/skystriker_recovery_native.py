@@ -39,9 +39,9 @@ def main():
                                  'power-lethal', 'power-draw', 'power-hold', 'power-disable',
                                  'fallen-winda', 'fallen-short', 'fallen-protected',
                                  'lemn-chaos-max', 'zero-set', 'rank-v-clear', 'pilot-clear', 'roze-recover',
-                                 'amatsu-battle', 'burn-reflection'), 1):
-        if ((a.power_only and not 7 <= number <= 10) or (a.fallen_only and not 11 <= number <= 13)
-                or (a.board_only and not 14 <= number <= 15) or (a.feedback_only and number < 16)):
+                                 'amatsu-battle', 'burn-reflection', 'power-defense', 'power-preserve'), 1):
+        if ((a.power_only and number not in (7, 8, 9, 10, 21, 22)) or (a.fallen_only and not 11 <= number <= 13)
+                or (a.board_only and not 14 <= number <= 15) or (a.feedback_only and not 16 <= number <= 20)):
             continue
         case = root / name
         inputs = case / 'inputs'
@@ -95,6 +95,9 @@ def main():
         if number == 18:
             decks.write_deck(target, [fixture_id] + [89631139] * 33 +
                              [37351133, 63166095, 98338152, 51227866, 34433770, 98338152], [8491308, 63288573])
+            decks.write_deck(other, [89631139] * 40, [])
+        if number in (21, 22):
+            decks.write_deck(target, [fixture_id] + [89631139] * 35 + [23434538, 10045474, 98338153, 71599346], [])
             decks.write_deck(other, [89631139] * 40, [])
         if number == 20:
             decks.write_deck(target, [fixture_id] + [89631139] * 36 + [98338152, 51227866, 34433770], [90673288])
@@ -177,6 +180,19 @@ def main():
                 after = after.partition('Engage! from Deck move to Grave')[2]
                 checks['Hayate mills, Kagari recovers Engage'] = 'Engage! from Grave move to Hand' in after
                 checks['recovered Engage activated'] = 'Engage! activate effect' in after
+            elif number in (21, 22):
+                before, _, after = log.partition('(Go to End)')
+                power = "(0 's Power of the Duelist activate effect"
+                checks['set Power before passing'] = 'Power of the Duelist from Hand move to SpellZone' in before
+                checks['no premature activation'] = power not in before
+                if number == 21:
+                    attack = after.partition('Blue-Eyes White Dragon direct attack!!')[2]
+                    checks['banished attacking monster'] = power in attack and (
+                        "Blue-Eyes White Dragon from MonsterZone move to Removed" in attack.partition(power)[2])
+                    checks['no damage'] = '(0 got damage' not in after
+                else:
+                    checks['no uncovered declaration with board'] = power not in after and (
+                        'Blue-Eyes White Dragon attack' in after and 'Maxx "C" from Deck move to MonsterZone' in after)
             elif number == 20:
                 after = log.partition('Reflect Bounder from Deck move to MonsterZone')[2]
                 checks.update({'Shizuku present': 'Shizuku from Extra move to MonsterZone' in log,
@@ -231,7 +247,8 @@ def main():
                                    'end phase reached': log.count('(Go to Draw)') >= 4})
                 else:
                     checks.update({'declined unsafe activation': effect not in log,
-                                   'power in hand': 'Power of the Duelist' in log,
+                                   'power set in Main 2': 'Power of the Duelist from Hand move to SpellZone'
+                                   in log.partition('(Go to Main2)')[2].partition('(Go to End)')[0],
                                    'end phase reached': log.count('(Go to Draw)') >= 4})
             else:
                 checks.update({'Lumina effect exercised': "(1 's Lumina, Lightsworn Summoner activate effect" in log,

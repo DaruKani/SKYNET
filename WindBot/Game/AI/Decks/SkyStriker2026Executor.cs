@@ -384,6 +384,11 @@ namespace WindBot.Game.AI.Decks
             public const int DimensionShifter = 91800273;
             public const int AriseHeart = 48626373;
             public const int ReflectBounder = 2851070;
+            public const int DarkTimeWizard = 40235813;
+            public const int InsectQueen = 26311506;
+            public const int AlligatorsDragonKnight = 4881365;
+            public const int InvincibleRocketWarrior = 4040906;
+            public const int GracefulSkullDice = 76630812;
             public const int BlueEyesChaosDragon = 20654247;
             public const int MaxMetalmorph = 89812483;
             public const int HuLi = 6327734;
@@ -606,6 +611,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.TwinTwisters, CanSetInteraction);
             AddExecutor(ExecutorType.SpellSet, CardId.MetalfoesFusion, CanSetInteraction);
             AddExecutor(ExecutorType.SpellSet, CardId.HerculesBase, SetWhenHandIsFull);
+            AddExecutor(ExecutorType.SpellSet, CardId.PowerOfTheDuelist, SetPower);
 
             AddExecutor(ExecutorType.Activate, CardId.EvenlyMatched, EvenlyMatchedEffect);
 
@@ -783,19 +789,46 @@ namespace WindBot.Game.AI.Decks
         private static readonly CardAttribute[] PowerPreference = { CardAttribute.Dark, CardAttribute.Fire,
             CardAttribute.Light, CardAttribute.Water, CardAttribute.Wind, CardAttribute.Earth, CardAttribute.Divine };
 
+        private bool SetPower()
+        {
+            return Duel.Player == 0 && Duel.CurrentChain.Count == 0 && Card.Location == CardLocation.Hand &&
+                CanSetInteraction() && !Bot.HasInSpellZone(CardId.PowerOfTheDuelist);
+        }
+
         private bool PowerEffect()
         {
-            if (Duel.Player != 0 || Duel.CurrentChain.Count != 0 || Duel.Phase == DuelPhase.End ||
+            bool defending = Duel.Player == 1;
+            if (Duel.Phase == DuelPhase.End ||
+                (Duel.CurrentChain.Count != 0 && (!defending || Duel.LastChainPlayer != 1)) ||
+                (defending && (Card.Location != CardLocation.SpellZone || !Card.IsFacedown())) ||
+                SpellsSetThisTurn.Contains(Card) ||
                 (Card.Location != CardLocation.Hand && Card.Location != CardLocation.SpellZone) ||
                 DefaultCheckWhetherCardIsNegated(Card)) return false;
             var targets = Enemy.GetMonsters().Where(c => !c.IsFaceup() ||
+                !HasAzureProtection(c) && !ProtectedByHuLi(c) && !ProtectedByInsectQueen(c) &&
                 !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget())
-                .OrderByDescending(c => c.IsFaceup() ? GetRemovalThreatScore(c) : 1200).ToList();
+                .OrderByDescending(c => defending && Bot.UnderAttack && c == Enemy.BattlingMonster)
+                .ThenByDescending(c => c.IsFaceup() ? GetRemovalThreatScore(c) : 1200).ToList();
             PowerTarget = null;
             PowerMode = 0;
-            // Risk an uncovered declaration only for an observed lethal after
-            // this particular banish. Never assume a future draw or attribute.
-            if (Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && Bot.GetMonsterCount() > 0)
+            // Attribute credit expires every turn. An uncovered defensive
+            // declaration is a last resort against an actual attack. If Power
+            // is our last card on the field there is currently nothing to lose
+            // to the End Phase penalty, though new commitments remain at risk.
+            if (defending && PowerAttributes.Count < 2)
+            {
+                ClientCard attacker = Enemy.BattlingMonster;
+                if (!Bot.UnderAttack || attacker == null || !targets.Contains(attacker) ||
+                    !attacker.IsFaceup() || !attacker.IsAttack())
+                    return false;
+                ClientCard blocker = Bot.BattlingMonster;
+                int damage = blocker == null ? attacker.Attack :
+                    blocker.IsAttack() ? Math.Max(0, attacker.Attack - blocker.Attack) : 0;
+                if (damage < Bot.LifePoints && (Bot.GetFieldCount() != 1 || damage <= 0))
+                    return false;
+                PowerTarget = attacker;
+            }
+            else if (!defending && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && Bot.GetMonsterCount() > 0)
                 PowerTarget = targets.FirstOrDefault(c => c.IsFaceup() && EvaluateBattleRoute(false, c).Lethal);
             if (PowerTarget != null)
                 PowerMode = 2;
@@ -2026,6 +2059,17 @@ namespace WindBot.Game.AI.Decks
             return Util.CheckSelectCount(ordered, cards, min, max);
         }
 
+        // Public monster codes with Dark Time Wizard in their AddCodeList.
+        // The Queen protects other cards from targeting, not from Zero.
+        private bool ProtectedByInsectQueen(ClientCard target)
+        {
+            return target != null && target.Controller == 1 && target.IsFaceup() &&
+                target.IsCode(CardId.AlligatorsDragonKnight, CardId.InvincibleRocketWarrior,
+                    CardId.InsectQueen, 77482666, 17242022, 40275470, 76660178) &&
+                Enemy.GetMonsters().Any(c => c != target && c.IsCode(CardId.InsectQueen) &&
+                    c.IsFaceup() && !c.IsDisabled());
+        }
+
         // Re-read the public field for each prompt. Hu-Li protects all Mikanko
         // cards while its controller has an equip, even on a different monster.
         private bool ProtectedByHuLi(ClientCard target)
@@ -2049,7 +2093,7 @@ namespace WindBot.Game.AI.Decks
         {
             return target != null && target.IsFaceup() && target.Location == CardLocation.MonsterZone &&
                 (HasAzureProtection(target) || (!target.IsDisabled() && target.IsCode(CardId.ElShaddollWinda,
-                    CardId.BlueEyesChaosMaxDragon, CardId.BlueEyesChaosDragon)) ||
+                    CardId.BlueEyesChaosMaxDragon, CardId.BlueEyesChaosDragon, CardId.InvincibleRocketWarrior)) ||
                 target.EquipCards.Any(IsProtectionEquip));
         }
 
@@ -2071,7 +2115,7 @@ namespace WindBot.Game.AI.Decks
         {
             return target != null && target.Controller == 1 && target.IsFaceup() &&
                 target.HasType(CardType.Effect) && !target.IsDisabled() && !IsCurrentChainHandled(target) &&
-                !HasAzureProtection(target) && !ProtectedByHuLi(target) &&
+                !HasAzureProtection(target) && !ProtectedByHuLi(target) && !ProtectedByInsectQueen(target) &&
                 !target.IsShouldNotBeTarget() && !target.IsShouldNotBeSpellTrapTarget();
         }
 
@@ -2079,6 +2123,7 @@ namespace WindBot.Game.AI.Decks
         {
             return target != null && target.Controller == 1 && target.IsFaceup() &&
                 target.Location == CardLocation.MonsterZone && !ProtectedByHuLi(target) && !HasAzureProtection(target) &&
+                !ProtectedByInsectQueen(target) &&
                 !target.IsShouldNotBeTarget() && !target.IsShouldNotBeMonsterTarget();
         }
 
@@ -2460,6 +2505,12 @@ namespace WindBot.Game.AI.Decks
             if (target.IsMonster())
             {
                 int monsterScore = GetObservedThreatScore(target);
+                // Both Wizard modes use the same activation description. Trade
+                // into the visible direct attacker without predicting the toss.
+                if (Duel.Player == 1 && target.IsCode(CardId.AlligatorsDragonKnight) && !target.IsDisabled() &&
+                    Duel.LastChainPlayer == 1 && Duel.CurrentChainInfo.Count > 0 &&
+                    Duel.CurrentChainInfo.Last().IsActivateCode(CardId.DarkTimeWizard))
+                    monsterScore = Math.Max(monsterScore, 5300);
                 if (target.IsCode(CardId.HuLi) && ProtectedByHuLi(target))
                     monsterScore = Math.Max(monsterScore, 7500);
                 if (SkyStrikerMirrorObserved && target.IsCode(CardId.Zero))
@@ -4094,6 +4145,18 @@ namespace WindBot.Game.AI.Decks
             if (RayeToZeroSetupPending && !ZeroSummoned && Bot.HasInExtra(CardId.Zero))
             {
                 AI.SelectCard(CardId.Zero);
+                return;
+            }
+
+            // The first Dice banishes itself as cost. A second public copy
+            // can trigger on the replacement Ace, so recover value on summon.
+            if (Duel.Player == 1 && Duel.LastChainPlayer == 1 && Util.IsChainTarget(Card) &&
+                Duel.CurrentChainInfo.Count > 0 && Duel.CurrentChainInfo.Last().IsActivateCode(CardId.GracefulSkullDice) &&
+                Enemy.Graveyard.Any(c => c.IsCode(CardId.GracefulSkullDice)) &&
+                !KagariSummoned && Bot.HasInExtra(CardId.Kagari) &&
+                Bot.Graveyard.Any(c => c.IsSpell() && IsSkyStrikerCard(c)))
+            {
+                AI.SelectCard(CardId.Kagari);
                 return;
             }
 
@@ -6361,7 +6424,13 @@ namespace WindBot.Game.AI.Decks
 
             // Verified against the explicitly selected script.zip. An effect
             // offset identifies a mode, not a general danger rating for its card.
-            if (chain.IsActivateCode(95503687) && chain.HasLocation(CardLocation.MonsterZone))
+            if (chain.IsActivateCode(CardId.InsectQueen) && chain.HasLocation(CardLocation.MonsterZone))
+            {
+                result.Known = true;
+                result.PreventedValue = 3900;
+                result.Reason = "stop recovery of up to two Dark Time Wizard cards";
+            }
+            else if (chain.IsActivateCode(95503687) && chain.HasLocation(CardLocation.MonsterZone))
             {
                 result.Known = true;
                 ClientCard revived = chain.Targets.FirstOrDefault(c => c.Controller == 1 &&
@@ -6399,8 +6468,8 @@ namespace WindBot.Game.AI.Decks
 
         private int GetNegationOutcomeValue(ClientCard target)
         {
-            ChainInfo chain = Duel.CurrentChainInfo.LastOrDefault();
-            if (chain != null && chain.RelatedCard == target)
+            ChainInfo chain = Duel.CurrentChainInfo.LastOrDefault(c => c.RelatedCard == target);
+            if (chain != null)
             {
                 EffectImpact impact = AssessLiveEffect(chain);
                 if (impact.Known)
@@ -6438,6 +6507,7 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             // Banish only: do not clog MZ or grant a banish trigger (e.g. Giant Rex).
             if (target.IsCode(55623480)) return 4500; // Snow
+            if (target.IsCode(CardId.GracefulSkullDice)) return 2800;
             if (target.IsCode(67441435)) return 2500; // Glow-Up Bulb
             if (target.IsCode(CardId.Raye)) return 3500;
             if (target.IsCode(CardId.Roze)) return 1800;
@@ -6628,7 +6698,7 @@ namespace WindBot.Game.AI.Decks
             // the activating monster won't turn off another set Striker spell.
             bool denyMaterial = Duel.Player == 1 && Duel.LastChainPlayer == 1 &&
                 (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
-                Duel.CurrentChain.Count > 0 && Util.GetLastChainCard() == target &&
+                Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.RelatedCard == target) &&
                 !Bot.GetSpells().Any(c => c.IsFacedown() && IsSkyStrikerCard(c) && c != Card);
             bool takeControl = HaveThreeSpellsInGrave() &&
                 (emergencyControl || CanImmediatelyUseControlledMonster(target,
@@ -6749,6 +6819,10 @@ namespace WindBot.Game.AI.Decks
                 if (Duel.LastChainPlayer == 1 && last != null && candidates.Contains(last) &&
                     GetNegationOutcomeValue(last) >= 2400)
                     return last;
+                if (requireTargetable && Duel.LastChainPlayer == 1 && ProtectedByInsectQueen(last))
+                    return candidates.FirstOrDefault(c => c.IsCode(CardId.InsectQueen) &&
+                        Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.RelatedCard == c &&
+                            AssessLiveEffect(link).PreventedValue >= 2400));
                 return null;
             }
             if (Bot.UnderAttack && Enemy.BattlingMonster != null &&
