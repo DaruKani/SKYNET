@@ -48,6 +48,47 @@ class TrainingTests(unittest.TestCase):
         self.assertNotEqual(m.next_mode([a, b]), b["mode"])
         self.assertIsNone(m.next_mode([game(2, True)]))
 
+    def test_quarantine_only_one_training_branch_after_three_matching_retries(self):
+        parent = game(1)
+        mode = m.next_mode([parent])
+        job = dict(seed=9, deck="Burn", limit=3)
+        state = dict(round=1, phase="train", errors=0)
+        failures = {}
+        for _ in range(3):
+            self.assertEqual(m.task(None, state, job, [parent])[0], mode)
+            m.record_failure(state, failures, job, mode.replace("wind26", "wind26base"),
+                             m.OpponentRetry("Opponent MSG_RETRY SelectUnselect"))
+        self.assertFalse(failures)
+        m.save(self.db, state)
+        other = m.task(None, m.read_state(self.db), job, [parent])
+        self.assertIsNotNone(other)
+        self.assertNotEqual(other[0], mode)
+        self.assertFalse(m.games(self.db, job["seed"]))
+        self.assertIsNone(m.next_mode([], {"wind26"}))
+        self.assertEqual(m.task(None, state, dict(job, seed=10), [parent])[0], mode)
+
+    def test_sky_failures_and_evaluation_are_not_skipped(self):
+        for phase, deck, exc in [("train", "Burn", ValueError("failure")),
+                                 ("test", "Frog", m.OpponentRetry("retry"))]:
+            state = dict(round=1, phase=phase, errors=0)
+            failures = {}
+            for _ in range(3):
+                m.record_failure(state, failures, dict(seed=9, deck=deck), "wind26", exc)
+            self.assertEqual(len(failures[9]), 3)
+            self.assertNotIn("rejectedBranches", state)
+
+    def test_retry_requires_clean_target_and_opponent_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = root / "duel-02/client-0.log"
+            log.parent.mkdir()
+            receipt = dict(status="failed", error="Client did not complete exactly one real duel: client-0.log")
+            m.verify_clients(root, receipt, "ready")
+            log.write_text("Got MSG_RETRY. Last message is SelectUnselect")
+            m.verify_clients(root, receipt, "Tick Error")
+            with self.assertRaises(m.OpponentRetry):
+                m.verify_clients(root, receipt, "ready")
+
     def test_wrong_prefix_excluded(self):
         a = game(1)
         b = fork(a)
@@ -163,6 +204,12 @@ class TrainingTests(unittest.TestCase):
         self.assertLess(m.score(b), m.score(a))
         self.assertLess(m.score(a), m.score(game(3, True)))
 
+    def test_followup_is_not_starved_when_no_response_is_offered(self):
+        a = game(10)
+        b = fork(a, False)
+        a["steps"].append(dict(step("later"), turn=4, player=0))
+        self.assertIn(a["steps"][1]["node"][:24], m.next_mode([a, b]))
+
     def test_inherited_choices_are_baseline_and_exploration_can_reverse_them(self):
         rule = "x" + m.sha("legacy") + ":2"
         digest = m.sha(rule)
@@ -264,6 +311,30 @@ class TrainingTests(unittest.TestCase):
             state = dict(level=level, hands=24, seed=1200, round=level)
             self.assertEqual([j["deck"] for j in m.plan(self.db, state) if j["replay"]], [name])
 
+    def test_replay_targets_only_half_the_slots_and_keeps_holdout_frozen(self):
+        for seed in range(4):
+            a = game(seed)
+            if seed >= 2:
+                a["steps"][0]["ctx"] = "zero.ownMain1Control.wall.back.none.other.low.quiet.1"
+            m.put_game(self.db, seed, 0, a)
+            m.update_hand(self.db, seed, "Burn", [a], 1)
+        state = dict(round=1, hands=8, tests=20, level=1, seed=1200)
+        original = m.plan(self.db, state, True)
+        state["probes"] = {a["steps"][0]["ctx"]: 3}
+        self.assertEqual([j["seed"] for j in m.plan(self.db, state) if j["replay"]], [2, 0])
+        self.assertEqual(m.plan(self.db, state, True), original)
+
+    def test_quarantined_opener_has_no_training_vote(self):
+        state = dict(round=1, hands=8, tests=20, level=1, seed=1200,
+                     jobs=[dict(seed=1, deck="Burn", replay=False), dict(seed=2, deck="Burn", replay=False)],
+                     rejectedBranches={"1": {"wind26": {}}})
+        m.put_game(self.db, 2, 0, game(2))
+        with tempfile.TemporaryDirectory() as temp:
+            m.fit_round(Path(temp), self.db, state)
+        self.assertEqual(self.db.execute("SELECT seed FROM hands").fetchall(), [(2,)])
+        self.assertFalse(m.games(self.db, 1))
+        self.assertEqual(state["phase"], "test")
+
     def paired_hands(self, n=6):
         for seed in range(n):
             a = game(seed)
@@ -319,6 +390,38 @@ class TrainingTests(unittest.TestCase):
         self.assertFalse(m.transfer.stable_across_decks(hands))
         hands[5] = ("Rank V", 0, 1, 3.0)
         self.assertTrue(m.transfer.stable_across_decks(hands))
+
+    def test_local_search_requires_support_without_crossing_protected_contexts(self):
+        ctx = "zero.ownMain1Control.body.bare.none.other.low.quiet.63166095"
+        a = ctx.replace("body", "wall")
+        b = ctx.replace("bare", "back")
+        samples = [(i, ["Burn", "Rank V"][i % 2], (set(), [(source, 9726840, 1, 0, 2)]))
+                   for i, source in enumerate([a, b, b, a])]
+        hints = {}
+        picks, report = m.transfer.learn(samples, hints)
+        self.assertNotIn(ctx, picks)
+        self.assertEqual(hints[ctx], 9726840)
+        direct = [(4, "Burn", (set(), [(ctx, 9726840, 1, 0, 2)])),
+                  (5, "Rank V", (set(), [(ctx, 9726840, 1, 0, 2)]))]
+        self.assertNotIn(ctx, m.transfer.learn(samples + direct[:1])[0])
+        picks, report = m.transfer.learn(samples[:2] + direct)
+        self.assertEqual(picks[ctx], 9726840)
+        self.assertEqual(report[0]["method"], "neighbor")
+        for variant in ("body clear", "none link", "Control BreakBoard", "ownMain1 foeMain1"):
+            self.assertNotIn(ctx.replace(*variant.split()), picks)
+        self.assertFalse(m.transfer.learn(samples[:3])[0])
+        self.assertNotIn(ctx, m.transfer.learn(samples + [(5, "Burn", ({ctx}, []))])[0])
+        bad = (5, "Burn", (set(), [(ctx, 9726840, -1, 0, -2)]))
+        self.assertNotIn(ctx, m.transfer.learn(samples + [bad])[0])
+
+    def test_probe_only_prioritizes_untried_training_options(self):
+        a = game(6)
+        ctx = a["steps"][0]["ctx"]
+        default = m.next_mode([a])
+        self.assertNotEqual(m.next_mode([a], probes={ctx: 3}), default)
+        self.assertEqual(m.next_mode([a], probes={ctx: 777}), default)
+        tried = m.next_mode([a], probes={ctx: 3})
+        self.assertEqual(m.next_mode([a], {tried}, {ctx: 3}), default)
 
     def test_automatic_round_refit_and_frozen_comparison(self):
         self.paired_hands()
@@ -424,6 +527,8 @@ class TrainingTests(unittest.TestCase):
         self.assertEqual(summary["byLevel"]["1"], dict(hands=1, prior=1, trial=1, otk=1, target=100, required=1, short=0, passed=True))
         self.assertTrue(summary["ahead"])
         self.assertFalse(summary["promoted"])
+        self.assertEqual(summary["windows"][0], dict(offered=1, used=1, changed=1, winDelta=0, otkDelta=1))
+        self.assertEqual(summary["windows"][2]["offered"], 0)
 
 
 if __name__ == "__main__":

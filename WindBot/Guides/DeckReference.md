@@ -440,7 +440,18 @@ Pause or Ctrl+C stops scheduling and lets active duels finish. Run resumes
 the saved plan and remaining budget. SQLite commits completed duels with
 unique match IDs and round state. An interrupted, uncommitted duel may be
 retried. The trainer stops below 3 GiB free space or after three consecutive
-failures for one order. Failed games supply no reward. If an older run stopped
+failures for one order, with one narrow exception. During training only,
+three identical opponent MSG_RETRY failures on one branch with a clean
+Sky client quarantine that seed and branch in `status.json` under
+`rejectedBranches`. Other branches remain eligible. At most three branches
+can be quarantined per round. An invalid opening contributes no hand.
+Target errors, unknown failures and invalid evaluation pairs still stop the
+run after three attempts. Failed games supply no reward. For an older
+session stopped on an opponent retry such as Ashtra SelectUnselect, run the
+existing `Run-2-Hours.cmd` or `Start-or-Resume-7-Days.cmd` in the same folder.
+The trainer verifies failures again because older receipts did not record
+the cause. No rebuild, new history or checkpoint export is needed.
+If an older run stopped
 with "Missing turn boundary" when turn three skipped its Draw Phase, use the
 same session launcher to retry the uncommitted order. The parser uses the
 executor's turn-three snapshot to separate later wins from turn-two OTKs.
@@ -498,6 +509,23 @@ See each round's `transfer.json` for the supported patterns and contexts.
 The dashboard distinguishes total overrides from matched decisions and
 shows the matched win and OTK differences. Only new rounds use this fit.
 
+For searches outside these groups, the trainer can propose a trial using
+at least four independent orders and two distinct public contexts, each
+at most one feature away. It preserves timing, goal, monster presence,
+default action and possession of Linkage or Raye when either is in the
+choice being compared. The same leave-one-deck-out check applies. No
+order may show a net win or kill decline in this local comparison.
+The new rule needs direct win or kill gains in the destination context
+against two different training decks. Until then, suggestions only order
+experiments. Isolated later-turn gains can also suggest a repeat trial.
+Only offered, untried branches qualify. Up to half the replay slots can
+give priority to orders where a suggestion changes the next experiment
+among the first 64 eligible orders. See `probes` in each new round's
+`transfer.json`. Suggestions do not enter the exported model or holdout
+policy. The dashboard separates verified training trials from evaluation
+hands with offers, actual overrides and matched outcome deltas for each
+decision window. Historical rounds without these counters are excluded.
+
 To refit offline, pause first and wait until active rooms close. From
 the same worktree root with the original build, deck and game inputs, run
 one of the following commands with a fresh review folder on the same drive.
@@ -536,7 +564,8 @@ Vision and Fallen choices, plus timing of eligible Ash, Widow, Droplet,
 Fallen and Lemnisgate responses on opponent turns. A timing trial
 can hold an otherwise accepted optional response. Attack emergencies and
 recognized removal of the responding resource bypass that experiment.
-Search rotates among the opener, opposing responses and follow-up choices.
+Search prioritizes the least explored available window among the opener,
+opposing responses and follow-up choices, breaking ties in that order.
 Earlier choices must match before crediting a later alternative.
 The final result and turn-two kill dominate bounded credit for public LP,
 resources and boards at turn boundaries through the start of turn seven.

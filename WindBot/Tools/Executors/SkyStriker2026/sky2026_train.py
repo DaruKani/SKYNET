@@ -254,12 +254,21 @@ def forks(games):
     return valid
 
 
-def next_mode(games):
+def window(step):
+    return 0 if step.get("turn", 2) == 2 else 1 if step.get("player") else 2
+
+
+def next_mode(games, rejected=(), probes=None):
     if not games:
-        return "wind26"
+        return None if "wind26" in rejected else "wind26"
     options = []
-    seen = {g["mode"] for g in games}
-    for row, last in forks(games).values():
+    seen = {g["mode"] for g in games}.union(rejected)
+    valid = forks(games)
+    visits = [0, 0, 0]
+    for row, last in valid.values():
+        if last >= 0:
+            visits[window(row["steps"][last])] += 1
+    for row, last in valid.values():
         if row["otk"]:
             return None
         for i, s in enumerate(row["steps"]):
@@ -269,14 +278,32 @@ def next_mode(games):
                 mode = command(row["steps"][:i] + [dict(s, pick=pick)])
                 if mode not in seen:
                     # Alternate building deeper continuations and trying sibling routes.
-                    # Rotate between the opening, opposing responses and our
-                    # follow-up. Repeating the same hand must not starve turn 3.
-                    lane = 0 if s.get("turn", 2) == 2 else 1 if s.get("player") else 2
-                    rank = (lane == (len(games) - 1) % 3, bool(last >= 0) == (len(games) % 2 == 0),
+                    # Spend the next visit on the least explored available window.
+                    # A missing enemy response must not consume a follow-up slot.
+                    lane = window(s)
+                    suggested = probes is not None and probes.get(s["ctx"]) == pick
+                    rank = (-visits[lane], -lane, suggested, bool(last >= 0) == (len(games) % 2 == 0),
                             s["state"][-1] > 0,
                             pick in (9726840, 26077387, 8491308, 76072561), score(row), -i, -j)
                     options.append((rank, mode))
     return max(options)[1] if options else None
+
+
+class OpponentRetry(ValueError):
+    """Only the opponent received a verified protocol rejection."""
+
+
+def verify_clients(room, receipt, target_log):
+    if (receipt.get("status") != "failed" or receipt.get("forcedCleanup") or
+            receipt.get("error") != "Client did not complete exactly one real duel: client-0.log" or
+            re.search(r"MSG_RETRY|Invalid card selection|Fail to select|Tick Error|Run Error|Exception",
+                      target_log, re.I)):
+        return
+    path = room / "duel-02/client-0.log"
+    if path.is_file():
+        reason = re.search(r"Got MSG_RETRY\. Last message is (\w+)", path.read_text(encoding="utf8", errors="replace"))
+        if reason:
+            raise OpponentRetry("Opponent MSG_RETRY " + reason[1])
 
 
 def play(files, decks, root, seed, opponent, mode, model, version, bot=None):
@@ -300,8 +327,10 @@ def play(files, decks, root, seed, opponent, mode, model, version, bot=None):
                               model=None, shadow=False, explain=False, sky_lab=mode, sky_model=model)
         receipt = host.run_duel(cfg, room, 2, *paths)
         log = room / "duel-02/client-1.log"
-        return parse(log.read_text(encoding="utf8", errors="replace") if log.exists() else "",
-                     receipt, mode, version)
+        target = log.read_text(encoding="utf8", errors="replace") if log.exists() else ""
+        if "SKY26_BEGIN " + version + " " + mode in target:
+            verify_clients(room, receipt, target)
+        return parse(target, receipt, mode, version)
 
 
 def database(db):
@@ -374,7 +403,7 @@ def put_game(db, seed, arm, row):
                zlib.compress(json.dumps(row, separators=(",", ":")).encode())))
 
 
-def update_hand(db, seed, opponent, rows, cycle):
+def update_hand(db, seed, opponent, rows, cycle, rejected=()):
     # Revisits extend this hand. Replace its votes instead of counting it twice.
     expected = baseline(db)[0]
     check(opponent in TRAIN and rows and all(g["version"] == expected for g in rows), "Invalid training episode")
@@ -395,7 +424,7 @@ def update_hand(db, seed, opponent, rows, cycle):
         db.execute("INSERT INTO evidence VALUES(?,?,?,?,?,?,?)", (seed, s["node"], sha(s["ctx"]),
                    s["pick"], score(best) - score(parent), int(best["otk"]), cycle))
     priority = 0
-    if not solved and len(rows) < 13 and next_mode(rows):
+    if not solved and len(rows) < 13 and next_mode(rows, rejected):
         priority = 1 + 3 * (base["result"] == "loss") + int(bool(base["end"] and base["end"][-1])) - len(rows) / 16
     db.execute("INSERT OR REPLACE INTO hands VALUES(?,?,?,?,?,?,?)",
                (seed, opponent, cycle, len(rows), int(solved), int(base["otk"]), priority))
@@ -439,7 +468,8 @@ def fit_with_transfer(db, cache=None):
                 cache[seed] = depth, transfer.observations(forks(rows), command, score)
             yield seed, opponent, cache[seed][1]
 
-    choices, report = transfer.learn(samples())
+    probes = {}
+    choices, report = transfer.learn(samples(), probes)
     original = fit(db)
     # Preserve existing exact and more specific shared rules. The existing
     # executor checks availability before applying any of the expanded keys.
@@ -465,7 +495,7 @@ def fit_with_transfer(db, cache=None):
         combined.setdefault(rule.split(":")[0], rule)
     rules = sorted(combined.values())
     return rules, dict(method="cross-turn", inherited=len(inherited), orders=len(cache), expanded=len(added),
-                       original=len(original), groups=accepted)
+                       original=len(original), groups=accepted, probes=probes)
 
 
 def folder(root, cycle):
@@ -509,12 +539,28 @@ def plan(db, state, evaluate=False):
         slots = ",".join("?" for _ in pool)
         for seed, key in db.execute(f"""SELECT seed,deck FROM revisit
                 WHERE deck IN ({slots}) AND NOT EXISTS (SELECT 1 FROM hands WHERE hands.seed=revisit.seed)
-                ORDER BY seed LIMIT ?""", (*pool, max(1, count // 4))):
+                ORDER BY seed""", pool):
+            if "wind26" in state.get("rejectedBranches", {}).get(str(seed), {}):
+                continue
             jobs.append(dict(seed=seed, deck=key, limit=5, replay=False, inherited=True))
+            if len(jobs) >= count + max(1, count // 4):
+                break
+        quota = max(1, count // 4)
+        targeted, regular = [], []
         for seed, key, depth in db.execute(f"""SELECT seed,deck,depth FROM hands
                 WHERE priority>0 AND deck IN ({slots})
-                ORDER BY priority DESC,last,seed LIMIT ?""", (*pool, max(1, count // 4))):
-            jobs.append(dict(seed=seed, deck=key, limit=min(13, depth + 2), replay=True))
+                ORDER BY priority DESC,last,seed LIMIT 64""", pool):
+            job = dict(seed=seed, deck=key, limit=min(13, depth + 2), replay=True)
+            if state.get("probes") and len(targeted) < quota // 2:
+                rows = games(db, seed)[:depth]
+                blocked = state.get("rejectedBranches", {}).get(str(seed), {})
+                if next_mode(rows, blocked, state["probes"]) != next_mode(rows, blocked):
+                    targeted.append(job)
+                    continue
+            regular.append(job)
+            if len(regular) >= quota and len(targeted) >= quota // 2:
+                break
+        jobs.extend((targeted + regular)[:quota])
     return jobs
 
 
@@ -525,16 +571,21 @@ def grade(level, wins, total):
                 passed=total > 0 and wins >= required)
 
 
-def matched_change(pair):
+def first_change(pair):
     # Count a decision only when the same public history reached the same offer.
     for left, right in zip(pair[0]["steps"], pair[1]["steps"]):
         if left != right:
-            return left["pick"] != right["pick"] and left == dict(right, pick=left["pick"])
-    return False
+            return right if left == dict(right, pick=left["pick"]) else None
+    return None
+
+
+def matched_change(pair):
+    return first_change(pair) is not None
 
 
 def summarize(db, state):
     choices = [dict(wins=0, otk=0, draws=0) for _ in range(2)]
+    windows = [dict(offered=0, used=0, changed=0, winDelta=0, otkDelta=0) for _ in range(3)]
     changed = overrides = wins_delta = kills_delta = 0
     by_level = {}
     for job in state["jobs"]:
@@ -551,10 +602,21 @@ def summarize(db, state):
             stats["draws"] += int(row["result"] == "draw")
             stats["otk"] += int(row["otk"])
         overrides += any(s["pick"] != s["offers"][0] for s in pair[1]["steps"])
-        if matched_change(pair):
+        for lane, data in enumerate(windows):
+            options = [s for s in pair[1]["steps"] if window(s) == lane]
+            data["offered"] += int(bool(options))
+            data["used"] += int(any(s["pick"] != s["offers"][0] for s in options))
+        change = first_change(pair)
+        if change is not None:
             changed += 1
-            wins_delta += int(pair[1]["result"] == "win") - int(pair[0]["result"] == "win")
-            kills_delta += int(pair[1]["otk"]) - int(pair[0]["otk"])
+            win = int(pair[1]["result"] == "win") - int(pair[0]["result"] == "win")
+            kill = int(pair[1]["otk"]) - int(pair[0]["otk"])
+            wins_delta += win
+            kills_delta += kill
+            data = windows[window(change)]
+            data["changed"] += 1
+            data["winDelta"] += win
+            data["otkDelta"] += kill
     for label, bucket in by_level.items():
         bucket.update(grade(int(label), bucket["trial"], bucket["hands"]))
     meets_targets = all(by_level.get(str(v), {}).get("passed", False) for v in LEVELS)
@@ -568,17 +630,23 @@ def summarize(db, state):
                 prior=prior, trial=new, byLevel=by_level, meetsTargets=meets_targets,
                 hands=state["tests"], overrides=overrides, ahead=improves,
                 matchedChanges=changed, matchedWinDelta=wins_delta, matchedOtkDelta=kills_delta,
-                training=state["training"], promoted=False)
+                training=state["training"], windows=windows, promoted=False)
 
 
 def fit_round(root, db, state, cache=None):
     wins = kills = branches = recovered = 0
     responses = followups = long_wins = 0
+    verified = gained = lost = 0
     for job in state["jobs"]:
         rows = games(db, job["seed"])
+        rejected = state.get("rejectedBranches", {}).get(str(job["seed"]), {})
+        if not rows and "wind26" in rejected:
+            continue
         valid = forks(rows)
         check(rows and rows[0]["mode"] == "wind26", "No valid reference")
-        update_hand(db, job["seed"], job["deck"], rows, state["round"])
+        previous = db.execute("SELECT depth FROM hands WHERE seed=?", (job["seed"],)).fetchone()
+        old_modes = {g["mode"] for g in rows[:previous[0]]} if previous else set()
+        update_hand(db, job["seed"], job["deck"], rows, state["round"], rejected)
         solved = any(g["otk"] for g, _ in valid.values())
         recovered += int(solved and not rows[0]["otk"])
         branches += len(valid) - 1
@@ -586,6 +654,11 @@ def fit_round(root, db, state, cache=None):
             if i < 0:
                 continue
             step = row["steps"][i]
+            if row["mode"] not in old_modes and state.get("probes", {}).get(step["ctx"]) == step["pick"]:
+                parent = valid[command(row["steps"][:i])][0]
+                verified += 1
+                gained += int(row["result"] == "win" and parent["result"] != "win")
+                lost += int(row["result"] != "win" and parent["result"] == "win")
             responses += int(step.get("player") == 1)
             followups += int(step.get("turn", 2) > 2 and step.get("player") == 0)
         if not job["replay"]:
@@ -594,9 +667,11 @@ def fit_round(root, db, state, cache=None):
             wins += any(g["result"] == "win" for g, _ in valid.values())
             kills += int(solved)
     rules, transfer_stats = fit_with_transfer(db, cache)
+    state["probes"] = transfer_stats["probes"]
     publish(folder(root, state["round"]) / "transfer.json", json.dumps(transfer_stats, indent=2).encode())
     state["candidate"] = export(root, state["round"], rules)
     state["training"] = dict(wins=wins, otk=kills, branches=branches, recovered=recovered, rules=len(rules),
+                             verified=verified, gained=gained, lost=lost,
                              responses=responses, followups=followups, longWins=long_wins,
                              patterns=len(transfer_stats["groups"]), expanded=transfer_stats["expanded"],
                              replay=sum(j["replay"] for j in state["jobs"]), level=state["level"])
@@ -647,7 +722,7 @@ def task(root, state, job, rows):
         return None
     if state["phase"] == "train":
         check(job["deck"] in TRAIN, "Holdout leaked into training")
-        mode = next_mode(rows)
+        mode = next_mode(rows, state.get("rejectedBranches", {}).get(str(job["seed"]), {}), state.get("probes"))
         if not mode:
             return None
         prior = state.get("inherited")
@@ -663,6 +738,26 @@ def task(root, state, job, rows):
     if path:
         check(host.digest(path) == version, "Modified checkpoint")
     return "wind26", path, version
+
+
+def record_failure(state, failures, job, mode, exc):
+    seed = job["seed"]
+    history = failures.setdefault(seed, [])
+    history.append(exc)
+    state["errors"] += 1
+    state["diagnostic"] = f"seed {seed}: {exc}"[:320]
+    # Never replace a holdout pair, a Sky error or a general host failure.
+    if (state["phase"] != "train" or job["deck"] not in TRAIN or len(history) != 3 or
+            not all(isinstance(e, OpponentRetry) and str(e) == str(exc) for e in history)):
+        return
+    blocked = state.setdefault("rejectedBranches", {})
+    if sum(v["round"] == state["round"] for modes in blocked.values() for v in modes.values()) >= 3:
+        return
+    key = mode.replace("wind26base", "wind26", 1)
+    blocked.setdefault(str(seed), {})[key] = dict(deck=job["deck"], round=state["round"], reason=str(exc))
+    failures.pop(seed)
+    state.pop("diagnostic")
+    print("Quarantined training branch", seed, job["deck"], key, exc, flush=True)
 
 
 def session_limit(action, initial, duration):
@@ -726,6 +821,8 @@ def train(args):
         last = 0
         failures = {}
         training_cache = {}
+        if "probes" not in state:
+            state["probes"] = fit_with_transfer(db, training_cache)[1]["probes"]
         print(f"WindBot {NAME} | {root} | starting round {state['round']}", flush=True)
 
         def persist(status):
@@ -750,19 +847,19 @@ def train(args):
                     expired = elapsed >= state["duration"]
                     paused = elapsed >= limit or stop.exists() or (end_cycle and state["round"] >= end_cycle)
                     low_disk = shutil.disk_usage(root).free < 3 * 1024**3
-                    failed = any(n >= 3 for n in failures.values())
+                    failed = any(len(attempts) >= 3 for attempts in failures.values())
                     if not (expired or paused or low_disk or failed):
                         for job in state["jobs"]:
                             if len(pending) >= args.workers:
                                 break
                             seed = job["seed"]
-                            if seed in pending.values():
+                            if any(j["seed"] == seed for j, _ in pending.values()):
                                 continue
                             rows = games(db, seed)
                             action = task(root, state, job, rows)
                             if action:
                                 future = pool.submit(play, files, decks, root, seed, job["deck"], *action)
-                                pending[future] = seed
+                                pending[future] = job, action[0]
                     if not pending:
                         if expired or paused or low_disk or failed:
                             status = "error" if failed else "disk-low" if low_disk else "finished" if expired else "paused"
@@ -782,14 +879,14 @@ def train(args):
                         continue
                     done, _ = wait(pending, timeout=2, return_when=FIRST_COMPLETED)
                     for future in done:
-                        seed = pending.pop(future)
+                        job, mode = pending.pop(future)
+                        seed = job["seed"]
                         try:
                             row = future.result()
                         except Exception as exc:
-                            failures[seed] = failures.get(seed, 0) + 1
-                            state["errors"] += 1
-                            state["diagnostic"] = f"seed {seed}: {exc}"[:320]
-                            print(state["diagnostic"], flush=True)
+                            record_failure(state, failures, job, mode, exc)
+                            if "diagnostic" in state:
+                                print(state["diagnostic"], flush=True)
                             continue
                         failures.pop(seed, None)
                         with db:
@@ -869,6 +966,12 @@ def dashboard(root, db, state):
         return f'<a href="rounds/{n:05d}/SkyStriker2026Executor.cs">รุ่น {n} · C#</a>'
     latest = history[0].get("byLevel", {}) if history else {}
     verdict = ("ผ่านครบ 5 ระดับ" if history[0]["meetsTargets"] else "ยังไม่ผ่านครบ 5 ระดับ") if history else "รอผลสอบ"
+    audited = [row for row in history if "windows" in row]
+    coverage = []
+    for i, title in enumerate(("เทิร์น 2", "ตอบโต้คู่แข่ง", "เทิร์นเราหลังเทิร์น 2")):
+        values = [sum(row["windows"][i][key] for row in audited)
+                  for key in ("offered", "used", "changed", "winDelta", "otkDelta")]
+        coverage.append(f"<tr><th>{title}</th>" + "".join(f"<td>{v}</td>" for v in values) + "</tr>")
 
     levels = []
     for level in LEVELS:
@@ -881,6 +984,7 @@ def dashboard(root, db, state):
         levels.append(f'<tr><th>LV{level}</th><td>{names(TRAIN)}</td><td>{names(TEST)}</td>'
                       f'<td>{scoreline}</td><td>{TARGETS[level]}% · {mark}</td></tr>')
     queue = html.escape(", ".join(dict.fromkeys(job["deck"] for job in state["jobs"])))
+    counts = [sum(row["training"].get(key, 0) for row in audited) for key in ("verified", "gained", "lost")]
 
     def stat_delta(entry):
         return f'{entry["matchedWinDelta"]:+d} / {entry["matchedOtkDelta"]:+d}'
@@ -921,12 +1025,19 @@ th{{background:#e6eff6}}tr:hover{{background:#edfdf6}}</style>
 <div><table class="levels"><tr><th>ระดับ</th><th>คู่ฝึก ({len(TRAIN)})</th><th>คู่สอบ ({len(TEST)})</th>
 <th>ผลสอบรอบล่าสุด · ชนะเดิม → ใหม่ / มือ</th><th>เป้าหมาย</th></tr>{''.join(levels)}</table></div>
 <p>ฝึกทีละระดับ หมุนคู่ฝึกต่อจากครั้งก่อน สอบข้ามระดับด้วยมือใหม่ ผลสอบไม่ใช้ฝึก</p></aside>
+<aside><h2>ใช้บทเรียนในมือสอบ · {len(audited)} รอบที่มีข้อมูลจาก 40 รอบล่าสุด</h2>
+<p>ชุดฝึก · มี {len(state.get("probes", {}))} ทางที่เสนอให้ลอง · เทียบทางใหม่กับทางเดิมได้ {counts[0]} ครั้ง
+· พลิกมาชนะ {counts[1]} · เสียชัยชนะ {counts[2]} ครั้ง</p>
+<p>นับครั้งเดียวต่อมือต่อช่วง ผลชนะและ OTK สุทธินับที่จุดแรกที่เลือกต่างกันบนสถานการณ์เดียวกัน</p>
+<div><table><tr><th>ช่วง</th><th>มีตัวเลือกให้เรียน</th><th>ใช้กฎเปลี่ยนคำสั่งเดิม</th><th>เลือกต่างจากรุ่นนำ</th>
+<th>ชนะสุทธิ</th><th>OTK สุทธิ</th></tr>{''.join(coverage)}</table></div></aside>
 <aside><h2>40 รอบล่าสุด · รุ่นนำเดิม → รุ่นทดลอง</h2>
 <div><table><tr><th>ไฟล์</th><th>ระดับ</th><th>รูปแบบ / เงื่อนไขใหม่</th><th>ทางที่เทียบได้</th><th>ฝึกซ้ำ</th><th>ทางเลือกเทิร์นคู่แข่ง</th><th>ทางเลือกเทิร์นถัดมา</th><th>พลิกชนะหลังเทิร์น 2</th><th>OTK เพิ่ม</th><th>มือทดสอบ</th>
 <th>ชนะ</th><th>OTK</th><th>มือที่ใช้กฎ</th><th>เปลี่ยนที่จุดเดียวกัน</th><th>ชนะ / OTK ที่เปลี่ยนในคู่นี้</th><th>ผล</th></tr>{''.join(rows)}</table></div>
 <p>รุ่น 0 ใช้กฎตั้งต้น {("จากรุ่น " + str(state["inherited"]["leader"])) if state.get("inherited") else "ของบอท"} รุ่นนำใช้สำหรับเปรียบเทียบเท่านั้น ไม่มีการติดตั้งหรือเผยแพร่อัตโนมัติ</p>
 <small>ข้อมูลมือฝึกนับครั้งเดียวต่อมือ ผลค้นพบยังไม่ยืนยันว่าจะทำซ้ำได้ในมือใหม่ ความสุ่มของเกมยังมีผล
-· เกมที่ปฏิเสธ {state['errors']} · {html.escape(state.get("diagnostic", ""))}</small></aside></html>"""
+· เกมที่ปฏิเสธ {state['errors']} · แยกทางฝึกที่คู่แข่งตอบผิดซ้ำ {sum(map(len, state.get('rejectedBranches', {}).values()))}
+· {html.escape(state.get("diagnostic", ""))}</small></aside></html>"""
     publish(root / "status.json", json.dumps(state, indent=2).encode(), True)
     publish(root / "Dashboard.html", report.encode("utf8"), True)
 

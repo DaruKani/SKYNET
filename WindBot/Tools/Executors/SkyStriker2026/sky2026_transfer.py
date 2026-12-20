@@ -1,4 +1,4 @@
-"""Learn turn-two preferences from paired decisions, using only completed training orders."""
+"""Learn public decision preferences from completed, paired training orders."""
 from collections import defaultdict
 from itertools import product
 from statistics import mean
@@ -54,24 +54,51 @@ def observations(valid, command, score):
     return protected, comparisons
 
 
-def learn(samples):
+def nearby(ctx, pick):
+    # For searches, only vary one field. Never cross a timing, goal, board
+    # occupancy or default. Keep possession of either card in the trade fixed.
+    fields = ctx.split(".")
+    site, phase, _, _, _, _, _, _, normal = fields
+    if (site not in ("zero", "engage", "adaptControl", "adaptRebuild", "adaptBreakBoard")
+            or phase != "main" and not phase.startswith(("ownMain1", "ownMain2"))
+            or phase.endswith(("Survive", "Finish"))):
+        return
+    yield ctx
+    for i, options, card in ((2, ("body", "wall"), None), (3, ("back", "bare"), None),
+                             (4, ("link", "none"), 9726840), (5, ("raye", "other"), 26077387),
+                             (6, ("three", "low"), None), (7, ("quiet", "reply"), None)):
+        if fields[i] in options and (not card or card not in (int(normal), pick)):
+            yield ".".join(fields[:i] + [options[1 - options.index(fields[i])]] + fields[i + 1:])
+
+
+def learn(samples, probes=None):
     groups = defaultdict(dict)
+    local = defaultdict(dict)
+    examples = defaultdict(set)
+    direct = defaultdict(set)
     protected = set()
     adverse = set()
     positive = defaultdict(set)
     for seed, opponent, (safe, comparisons) in samples:
         protected.update(safe)
         hand = defaultdict(list)
+        neighbors = defaultdict(list)
         for ctx, pick, wins, kills, gain in comparisons:
             if wins < 0 or kills < 0:
                 adverse.add((ctx, pick))
             key = context_key(ctx), pick
             if wins > 0 or kills > 0:
                 positive[key].add(tuple(ctx.split(".")))
+                direct[ctx, pick].add(opponent)
             hand[key].append((wins, kills, gain))
+            for target in nearby(ctx, pick):
+                neighbors[target, pick].append((wins, kills, gain))
+                examples[target, pick].add(ctx)
         for key, votes in hand.items():
             # Repeated decisions in a single order share one vote.
             groups[key][seed] = (opponent, *(mean(v) for v in zip(*votes)))
+        for key, votes in neighbors.items():
+            local[key][seed] = (opponent, *(mean(v) for v in zip(*votes)))
     ranked = []
     for (key, pick), hands in groups.items():
         if len(hands) < 6 or not stable_across_decks(hands):
@@ -101,4 +128,39 @@ def learn(samples):
             report.append(dict(site=site, phase=phase, monsters=blocked, linkage=link, raye=raye,
                                default=int(normal), choice=pick, orders=count, winDelta=round(wins, 3),
                                otkDelta=round(kills, 3), score=round(strength, 4), contexts=expanded))
+    # A group can hide different results across board states. For a remaining
+    # context require independent wins or kills near that exact decision.
+    candidates = []
+    for (ctx, pick), hands in local.items():
+        if (ctx in choices or ctx in protected or (ctx, pick) in adverse or len(hands) < 4
+                or len(examples[ctx, pick]) < 2 or not stable_across_decks(hands)):
+            continue
+        opponents, wins, kills, gains = zip(*hands.values())
+        if (len({d for d, w, k in zip(opponents, wins, kills) if w > 0 or k > 0}) < 2
+                or min(wins) < 0 or min(kills) < 0):
+            continue
+        candidates.append((sum(gains) / (len(hands) + 6), ctx, pick, len(hands), sum(wins), sum(kills)))
+    if probes is None:
+        probes = {}
+    for strength, ctx, pick, count, wins, kills in sorted(candidates, reverse=True):
+        if ctx in choices:
+            continue
+        # A similar board only nominates an experiment. Require direct gains
+        # against two decks in this context before adding a new search rule.
+        if len(direct[ctx, pick]) < 2:
+            probes.setdefault(ctx, pick)
+            continue
+        probes.pop(ctx, None)
+        choices[ctx] = pick
+        site, phase, blocked, link, raye, normal = context_key(ctx)
+        report.append(dict(site=site, phase=phase, monsters=blocked, linkage=link, raye=raye,
+                           default=int(normal), choice=pick, orders=count, winDelta=round(wins, 3),
+                           otkDelta=round(kills, 3), score=round(strength, 4), contexts=[ctx],
+                           method="neighbor"))
+    # Sparse wins on opponent or follow-up turns are worth repeating on
+    # independent orders. These hints are never part of the exported policy.
+    for (ctx, pick), opponents in sorted(direct.items()):
+        if (opponents and ctx.split(".")[1].startswith(("own", "foe"))
+                and ctx not in protected and ctx not in choices and (ctx, pick) not in adverse):
+            probes.setdefault(ctx, pick)
     return choices, report
