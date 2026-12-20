@@ -455,7 +455,6 @@ namespace WindBot.Game.AI.Decks
         private bool ZeroSearchPending;
         private bool LinkageSetupToZeroPending;
         private bool ZeroExitClearancePending;
-        private bool UltimateSkyLinkageSetupPending;
         private bool UltimateSkyChainNegatePending;
         private bool OpponentAddedFromMainDeckThisTurn;
         private bool FallenAndVirtuousPreferDestroy;
@@ -701,7 +700,6 @@ namespace WindBot.Game.AI.Decks
             PreserveEmptyMainZoneForZero = false;
             ZeroSearchPending = false;
             LinkageSetupToZeroPending = false;
-            UltimateSkyLinkageSetupPending = false;
             UltimateSkyChainNegatePending = false;
             LastUltimateSkyTraceSignature = null;
             OpponentAddedFromMainDeckThisTurn = false;
@@ -885,7 +883,6 @@ namespace WindBot.Game.AI.Decks
             LinkageOtkSendTarget = null;
             ForbiddenDropletTargets.Clear();
             UltimateSkyTargets.Clear();
-            UltimateSkyLinkageSetupPending = false;
             UltimateSkyChainNegatePending = false;
             LastUltimateSkyTraceSignature = null;
 
@@ -1205,7 +1202,11 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.ToGrave)
                 {
                     List<ClientCard> ordered = new List<ClientCard>();
-                    ClientCard intended = FindMatchingOfferedCard(cards, LinkageOtkSendTarget);
+                    ClientCard intended = PendingLinkageSpell(cards);
+                    if (intended == null && LinkageOtkSendTarget != null)
+                        intended = LinkageOtkSendTarget.IsSpell()
+                            ? cards.FirstOrDefault(c => c == LinkageOtkSendTarget && !GraveRedirectActive())
+                            : FindMatchingOfferedCard(cards, LinkageOtkSendTarget);
                     if (intended != null)
                         ordered.Add(intended);
                     ordered.AddRange(cards
@@ -1737,7 +1738,6 @@ namespace WindBot.Game.AI.Decks
             // only response mode; evaluate the current field effect before it resolves.
             if (Duel.CurrentChain.Count == 0 && CanStartUltimateSkyLinkagePlan())
             {
-                UltimateSkyLinkageSetupPending = true;
                 TraceUltimateSkyDecision("activate: Linkage fuel for Zero", 0, null);
                 return true;
             }
@@ -2589,6 +2589,31 @@ namespace WindBot.Game.AI.Decks
             return Util.CheckSelectCount(ordered, cards, min, max);
         }
 
+        // A spell can be sent while its lower link is pending. Sending a
+        // spell cannot free an occupied Extra Monster Zone for the summon.
+        private ClientCard PendingLinkageSpell(IList<ClientCard> offered)
+        {
+            if (Bot.GetMonsterCount() != 0 || GraveRedirectActive() ||
+                (Enemy.MonsterZone[5] != null && Enemy.MonsterZone[6] != null))
+                return null;
+            for (int i = Duel.CurrentChainInfo.Count - 1; i >= 0; --i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.SpellZone ||
+                    link.IsActivateCode(CardId.Linkage) || Duel.NegatedChainIndexList.Contains(i + 1) ||
+                    (Duel.SolvingChainIndex > 0 && i + 1 >= Duel.SolvingChainIndex))
+                    continue;
+                ClientCard source = link.RelatedCard;
+                if (source == null || source.Controller != 0 || source.Id != link.ActivateId ||
+                    source.Location != CardLocation.SpellZone || !source.IsFaceup() ||
+                    !source.IsSpell() || IsPersistentSpellTrap(source) || source.IsDisabled() ||
+                    !Bot.GetSpells().Contains(source) || (offered != null && !offered.Contains(source)))
+                    continue;
+                return source;
+            }
+            return null;
+        }
+
         private bool LinkageEffect()
         {
             // The real Lua requires the selected card to reach the GY.
@@ -2604,19 +2629,19 @@ namespace WindBot.Game.AI.Decks
                 !Bot.ExtraDeck.Any(IsSkyStrikerAceLink))
                 return false;
 
-            if (UltimateSkyLinkageSetupPending && Duel.Player == 0 &&
-                Duel.CurrentChainInfo.Any(chain => chain.ActivatePlayer == 0 &&
-                    chain.IsActivateCode(CardId.UltimateSky)) &&
-                Bot.HasInExtra(CardId.Zero))
+            ClientCard pending = PendingLinkageSpell(null);
+            if (pending != null)
             {
-                LinkageOtkSendTarget = Bot.GetSpells().FirstOrDefault(card =>
-                    card.IsCode(CardId.UltimateSky));
-                LinkageSetupToZeroPending = true;
-                UltimateSkyLinkageSetupPending = false;
-                Logger.DebugWriteLine("[SkyStriker2026] Linkage: chain to Ultimate Sky, " +
-                    "send it and restore Zero from the empty board.");
+                // Recheck the exact source when the server asks what to send.
+                // Do not bind this plan to another copy with the same name.
+                LinkageOtkSendTarget = null;
+                LinkageSetupToZeroPending = !ZeroSummoned && Bot.HasInExtra(CardId.Zero);
+                Logger.DebugWriteLine("[SkyStriker2026] Linkage pending source=" + pending.Id +
+                    " depth=" + Duel.CurrentChainInfo.Count);
                 return true;
             }
+            if (Duel.LastChainPlayer == 0 && Duel.CurrentChain.Count > 0 && Bot.GetMonsterCount() == 0)
+                return false;
 
             // Outside the tracked Battle Phase replacement, keeping an existing
             // Ace while Linkage summons another one would put the new Ace in the

@@ -652,6 +652,57 @@ internal static class SkyStrikerRecoveryChecks
             Set(construct, "Disabled", 1);
             return f.Bot.OnPreActivate(f.Add(63166095, 0, CardLocation.Hand));
         });
+        // Exercise the printed IDs in the December 19 Main Deck, plus an
+        // off-list spell. Engine activation legality is tested separately.
+        foreach (int id in new[] { 71599346, 63166095, 98338153, 34433770, 70368879,
+            30271097, 32807848, 20508881, 5318639, 38817296, 55144522 })
+        {
+            Check("Alternate Linkage follows " + id, "pending spell, empty field", "True", () =>
+            {
+                var f = new Fixture(2, 0);
+                f.Add(76072561, 0, CardLocation.Extra);
+                var source = f.Add(id, 0, CardLocation.SpellZone);
+                var linkage = f.Add(9726841, 0, CardLocation.Hand);
+                f.Chain(source, 0);
+                return f.Offer(linkage) == 0;
+            });
+        }
+        Check("Send only the offered pending copy", "spell CL1, opponent CL2, alternate Linkage CL3", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var source = f.Add(98338153, 0, CardLocation.SpellZone);
+            var other = f.Add(98338153, 0, CardLocation.SpellZone, 1);
+            var linkage = f.Add(9726841, 0, CardLocation.SpellZone, 2);
+            f.Chain(source, 0);
+            f.Chain(f.Add(27548199, 1, CardLocation.MonsterZone), 0);
+            f.Chain(linkage, 0);
+            f.Duel.SolvingChainIndex = 3;
+            var cards = new List<ClientCard> { other, source };
+            var choice = f.Bot.OnSelectCard(cards, 1, 1, HintMsg.ToGrave, false);
+            cards.Remove(source);
+            return choice.Single() == source && Call(f.Bot, "PendingLinkageSpell", cards) == null;
+        });
+        Check("Skip ineligible Linkage sources", "persistent, trap, opposing, negated or resolved", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Chain(f.Add(35371948, 0, CardLocation.SpellZone, 5), 0);
+            f.Chain(f.Add(81674782, 0, CardLocation.SpellZone), 0);
+            f.Chain(f.Add(56747793, 0, CardLocation.SpellZone, 1), 0);
+            f.Chain(f.Add(10045474, 0, CardLocation.SpellZone, 2), 0);
+            f.Chain(f.Add(70368879, 1, CardLocation.SpellZone), 0);
+            f.Chain(f.Add(32807848, 0, CardLocation.SpellZone, 3), 0);
+            f.Duel.NegatedChainIndexList.Add(6);
+            f.Chain(f.Add(63166095, 0, CardLocation.SpellZone, 4), 0);
+            f.Duel.SolvingChainIndex = 7;
+            return Call(f.Bot, "PendingLinkageSpell", new object[] { null }) == null;
+        });
+        Check("No spell send with occupied EMZ", "existing Ace must leave first", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(63288574, 0, CardLocation.MonsterZone, 5);
+            f.Chain(f.Add(63166095, 0, CardLocation.SpellZone), 0);
+            return Call(f.Bot, "PendingLinkageSpell", new object[] { null }) == null;
+        });
         Check("Freshly set Linkage is not future battle fuel", "negative: only lethal with a Quick-Play set this turn", "True", () =>
         {
             var f = new Fixture(14, 0);

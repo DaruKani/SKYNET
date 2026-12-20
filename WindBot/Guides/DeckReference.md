@@ -304,6 +304,22 @@ opening checks keep the previous 40/15/15 list in the developer tools as
 `SkyStriker2026-LegacyFixture.ydk`. The native test wrapper runs that suite
 and three openings with the new artwork plus any requested mirror games.
 
+For paired Solo evaluations use only the Main and Extra sections of the
+owner's list. Verify their printed IDs against the registered deck before
+shuffling and compare both players' actual deck files between builds. The
+December 19 input has three 9726841 and two 71599346 in Main and no
+98829635. Do not substitute the legacy fixture for this evaluation.
+
+The recovery checks below exercise alternate Linkage against each other
+spell in that Main Deck and one outside it. These are synthetic offers.
+When the monster field is empty, Linkage can send a disposable own spell
+from a pending lower link, even across another player's response. The
+selector rechecks the offered copy at resolution. Look for
+`Linkage pending source=` in Debug logs and verify the actual graveyard
+movement and summon separately. The handler checks card type and visible
+state. It cannot establish every script's dependence on its source or
+force the planner to open a spell before setting one.
+
 The executor uses the database artwork alias for decisions, effect option
 indices, material uniqueness, battle search and learned choices. The physical
 cards and server offers keep their original identities. Power of the Duelist
