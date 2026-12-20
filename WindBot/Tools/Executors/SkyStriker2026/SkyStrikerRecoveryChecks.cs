@@ -2761,6 +2761,26 @@ internal static class SkyStrikerRecoveryChecks
             f.Duel.CurrentChainInfo.Add(link);
             return Call(f.Bot, "ForecastImpact", link);
         });
+        Check("Routine set waits behind same-goal development", "Preserve battle costs and emergency defense", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var obj = typeof(SkyStriker2026Executor).GetNestedType("RouteObjective", Flags);
+            var set = NewRouteChoice(98338152, ExecutorType.SpellSet);
+            Put(set, "SelectedObjective", Enum.Parse(obj, "ContestedWin"));
+            Put(f.Bot, "routeHoldOutcome", Call(f.Bot, "GoalProof", Enum.Parse(obj, "Survive")));
+            if (!(bool)Call(f.Bot, "DeferSetup", set)) return false;
+            Put(set, "BattleFuel", true);
+            if ((bool)Call(f.Bot, "DeferSetup", set)) return false;
+            f.Duel.Turn = 1;
+            if (!(bool)Call(f.Bot, "DeferSetup", set)) return false;
+            f.Duel.Turn = 2;
+            Put(set, "BattleFuel", false);
+            Put(set, "SelectedObjective", Enum.Parse(obj, "Win"));
+            if ((bool)Call(f.Bot, "DeferSetup", set)) return false;
+            Put(set, "SelectedObjective", Enum.Parse(obj, "PreparedControl"));
+            Put(f.Bot, "routeHoldOutcome", Call(f.Bot, "GoalProof", Enum.Parse(obj, "None")));
+            return !(bool)Call(f.Bot, "DeferSetup", set);
+        });
         Check("Movement belongs to its resolving link", "No cost or cross-link leakage", "True", () =>
         {
             var f = new Fixture();

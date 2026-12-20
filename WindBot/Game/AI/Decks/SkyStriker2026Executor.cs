@@ -940,7 +940,7 @@ namespace WindBot.Game.AI.Decks
             public RouteObjective SelectedObjective;
             public int ProofActions, ProofDraws;
             public string AttemptReason;
-            public bool GuideContinuation, RetainedWitness;
+            public bool GuideContinuation, RetainedWitness, BattleFuel;
             public List<BfsNode> WitnessOutcomes;
             public EndboardCost ResourceCost;
             public string BestPath,FailurePath;
@@ -2422,7 +2422,7 @@ namespace WindBot.Game.AI.Decks
                 foreach(int id in n.H.Keys.Where(x=>RouteSpell(x) && (x!=CardId.Linkage||N(n.H,x)>1)))
                 {
                     var q=n.Copy(); Change(q.H,id,-1); Change(q.B,id,1);if(!RouteQuick(id))Change(q.L,id,1);q.Steps++;
-                    yield return new RouteChoice {Type=ExecutorType.SpellSet,Id=id,Success=q,Label="fuel "+id};
+                    yield return new RouteChoice {Type=ExecutorType.SpellSet,Id=id,Success=q,BattleFuel=true,Label="fuel "+id};
                 }
             if(open && RouteEffectAvailable(n,CardId.Linkage) && n.Bodies.Count<=1)
             {
@@ -3678,6 +3678,19 @@ namespace WindBot.Game.AI.Decks
                 }
             }
         }
+        // Preserve the objective ordering. Keep a quick-play spell available
+        // while developing a line, unless the set is a required battle cost
+        // or we need an emergency defense. Retain the set as a fallback.
+        private bool DeferSetup(RouteChoice choice)
+        {
+            if (!liveLua || choice.Type != ExecutorType.SpellSet ||
+                choice.RetainedWitness || choice.SelectedObjective == RouteObjective.Win ||
+                choice.SelectedObjective == RouteObjective.Survive) return false;
+            if (choice.BattleFuel && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1) return false;
+            return choice.SelectedObjective == RouteObjective.ContestedWin ||
+                HasObjective(routeHoldOutcome, RouteObjective.Survive);
+        }
+
         private List<RouteChoice> MainRoutes()
         {
             if(!IsIdlePrompt)return new List<RouteChoice>();
@@ -3764,9 +3777,10 @@ namespace WindBot.Game.AI.Decks
                 {
                     var candidates=roots.Where(x=>x.SelectedObjective==objective);
                     if(objective==RouteObjective.Win||objective==RouteObjective.ContestedWin)
-                        routeCache.AddRange(candidates.OrderBy(x=>x.ProofActions));
+                        routeCache.AddRange(candidates.OrderBy(DeferSetup).ThenBy(x=>x.ProofActions));
                     else
                         routeCache.AddRange(candidates.OrderBy(x=>x.ResourceCost==null?int.MaxValue:x.ResourceCost.Draws)
+                            .ThenBy(DeferSetup)
                             .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.KeyReserve)
                             .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.KnownCards)
                             .ThenByDescending(x=>x.ResourceCost==null?-1:x.ResourceCost.Extra)

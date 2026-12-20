@@ -350,7 +350,7 @@ $env:MDPRO4_ROOT = 'D:\Games\MDPro4'
 & .\WindBot\Tools\Executors\SkyStriker2026\Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot\bin\Release\WindBot.exe -CardDatabase "$env:MDPRO4_ROOT\Data\cards.cdb" -OutputDirectory Artifacts\sky-live-check -LiveLua
 ```
 
-The twelve reconstructed checks use the selected scripts. To opt into the same
+The thirteen reconstructed checks use the selected scripts. To opt into the same
 mode in a duel, set `$env:SKYSTRIKER_LIVE_LUA = '1'` before launching the bot
 from that shell. Clear it with `Remove-Item Env:SKYSTRIKER_LIVE_LUA` to return
 to the default policy. With `Debug=True`, compare `live forecast`, `live response`
@@ -395,6 +395,33 @@ An extra move can result from a replacement or a separate trigger. The
 movement categories can change across builds. Compare the same starting hands
 and the same observable events before drawing conclusions about a fix.
 The report never feeds card IDs, choices or weights back into the bot.
+
+The experimental mode also orders routine backrow setup after other actions
+with the same planning objective, within the original draw-cost group for
+nonlethal routes. It preserves proven wins, retained witnesses, survival-only
+decisions and Main Phase 1 battle fuel after turn one. This ordering can still
+set before other actions when the planner assigns them different goals.
+
+For a behavior review, supply completed Sky client logs from the test harness
+with `QA_TURN <turn> <player>`, English debug output and player 0 as Sky.
+Run from the workspace root with Python 3.10+ and a fresh output path.
+
+```powershell
+$logs = (Get-ChildItem 'Artifacts/sky-duels/*/duel-01/client-0.log').FullName
+python -B WindBot/Tools/Executors/SkyStriker2026/review_behavior.py @logs --out Artifacts/sky-behavior.json
+```
+
+Events are selected before grouping games by result. Check the source lines
+in both wins and losses. A set group covers consecutive sets until the next
+accepted activation, summon or reposition in that Main Phase. A trigger may be
+mandatory. Entering battle without attacking can open Main Phase 2. Consecutive
+friendly links can protect a target. A positive threat assessment does not
+guarantee an effective legal reply. The follow-up check looks for another
+accepted development action or attack on the same turn after a main-phase
+negation. For draw review, the tool estimates the remaining deck from the
+adjacent `0.ydk` and observed movements. It flags own-turn draws outside Draw
+Phase at six cards or fewer. Missing movement messages can affect this estimate.
+None of these events alone proves a mistake.
 
 ## Mikanko executor
 
