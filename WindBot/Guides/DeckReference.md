@@ -316,9 +316,55 @@ When the monster field is empty, Linkage can send a disposable own spell
 from a pending lower link, even across another player's response. The
 selector rechecks the offered copy at resolution. Look for
 `Linkage pending source=` in Debug logs and verify the actual graveyard
-movement and summon separately. The handler checks card type and visible
-state. It cannot establish every script's dependence on its source or
-force the planner to open a spell before setting one.
+movement and summon separately. The handler checks card type, visible
+state and recognized Lua operations requiring the original spell to stay
+on the field. Routine Linkage fuel follows development. Urgent lines can
+still set earlier. Unrecognized script dependencies remain possible.
+
+The existing Alter worktree on `codex/sky-board-read` contains the normal
+executor, alternate-art list, Fallen and CrossTurn decisions, and script
+reader together. Use that worktree root for the commands in this section.
+The ordinary executor embeds the frozen CrossTurn round 52 choices
+(1,219 exact positions and 132 contexts). It tries an exact key first,
+then a context key if absent, and keeps the normal choice when the result
+is unavailable. Lab mode `SkyLab=wind26` without `SkyModel=` retains its
+empty control. Training histories and installed clients are independent.
+
+The reader inspects Lua text without executing it. Set `MDPRO4_ROOT` to
+read `Data/script.zip`, with loose expansion scripts and then YPK files in
+reverse filename order taking precedence. A separate
+`SKYSTRIKER_SCRIPT_ZIP` overrides the archive. With neither set, the bot
+looks beside an explicit `DbPath=` database or above its locale directory.
+Set `SKYSTRIKER_LIVE_LUA=0` to disable reading. Missing scripts fall back
+to the local handlers. The reader uses public link descriptions, zones
+and targets. Shared effects across ambiguous matches can influence a
+response. Debug logs compare expected changes with movement during each
+resolving link and record observed plays. The planner drops stale plans.
+Movement alone cannot prove causality or detect every lock or negation.
+
+For offline checks only, use Python 3.11+, Visual Studio MSBuild, .NET
+Framework 4.8, a compatible English database and matching scripts. Use
+fresh report names. These commands never launch a duel or write a model.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+$tools = 'WindBot/Tools/Executors/SkyStriker2026'
+$logs = 'Artifacts/kb-albaz-elfnote'
+$env:MDPRO4_ROOT = (Resolve-Path "$logs/official").Path
+& "$tools/Invoke-SkyStrikerRecoveryChecks.ps1" -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase "$env:MDPRO4_ROOT/Data/cards.cdb" -OutputDirectory Artifacts/alter-recovery -LiveLua
+$files = (Get-ChildItem "$logs/fresh52/*-Orcust-v52/duel-01/client-0.log").FullName
+python -B "$tools/review_behavior.py" @files --executor WindBot/Game/AI/Decks/SkyStriker2026Executor.cs --out Artifacts/alter-review.json
+python -B "$tools/review_live_lua.py" "$logs/link" --out Artifacts/reader-review.json
+```
+
+The example paths refer to local, ignored evidence. Substitute the matching
+script root, database and completed seat-zero logs on another machine.
+`--executor` requires matching non-trial wind26 traces and verifies each
+recorded offer against the embedded table. Omit it for ordinary Debug
+logs. The separate reader review needs `live result` lines. Keep the two
+cohorts separate. Older logs lack some observed plays and forecasts.
+Flags point to lines for inspection, and a replayed choice says nothing
+about which offers the merged planner will encounter in a future game.
 
 The executor uses the database artwork alias for decisions, effect option
 indices, material uniqueness, battle search and learned choices. The physical

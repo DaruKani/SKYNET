@@ -737,10 +737,177 @@ internal static class SkyStrikerRecoveryChecks
             return f.Handler("LemnisgateEffect", f.Add(34433770, 0, CardLocation.Hand));
         });
     }
+    private static void LiveChecks()
+    {
+        Environment.SetEnvironmentVariable("SKYSTRIKER_LIVE_LUA", "1");
+        Check("CrossTurn V52 snapshot", "regular executor, no lab override", "1351", () =>
+        {
+            var f = new Fixture();
+            return ((System.Collections.IDictionary)typeof(SkyStriker2026Executor)
+                .GetField("SkyChoices", Flags).GetValue(f.Bot)).Count;
+        });
+        Check("Existing public disable changes removal priority", "Game 38, same trap before and after binding", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            var trap = f.Add(25542642, 1, CardLocation.SpellZone);
+            f.Add(78397661, 0, CardLocation.Extra);
+            Set(zero, "Disabled", 1);
+            int before = (int)Call(f.Bot, "GetFallenAndVirtuousDestroyScore", trap);
+            trap.AddCardTarget(zero);
+            int after = (int)Call(f.Bot, "GetFallenAndVirtuousDestroyScore", trap);
+            return before < 3500 && after >= 3500 &&
+                f.Handler("FallenAndVirtuousEffect", f.Add(30271097, 0, CardLocation.Hand));
+        });
+        Check("Current target valuation survives an intervening chain", "Game 38, pending public lock", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(78397661, 0, CardLocation.Extra);
+            var trap = f.Add(25542642, 1, CardLocation.SpellZone);
+            f.Chain(zero, 0);
+            f.Chain(trap, 0, zero);
+            var fallen = f.Add(30271097, 0, CardLocation.Hand);
+            return f.Offer(fallen) == 0;
+        });
+        Check("Opponent recovery does not spend an answer on our turn", "same operation, different player", "False/True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var link = f.Chain(f.Add(56651978, 1, CardLocation.Grave), 2);
+            object first = Call(f.Bot, "LiveResponse", link);
+            f.Duel.Player = 1;
+            return first + "/" + Call(f.Bot, "LiveResponse", link);
+        });
+        Check("Routine Linkage set waits on the first turn", "ordinary set and late fallback differ", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Add(9726841, 0, CardLocation.Hand);
+            var spell = f.Add(98338153, 0, CardLocation.Hand);
+            f.Bot.SetCard(ExecutorType.SpellSet, spell, -1);
+            return !(bool)Call(f.Bot, "SetUrgentLinkageFuel");
+        });
+        Check("A target check on the spell is different from a check on its victim", "Linkage source dependency", "True", () =>
+        {
+            var effect = typeof(SkyStriker2026Executor).GetNestedType("LuaEffect", Flags);
+            var entry = Activator.CreateInstance(effect, true);
+            var op = effect.GetField("Operation", Flags);
+            op.SetValue(entry, "local c=e:GetHandler() if not c:IsRelateToEffect(e) then return end");
+            var method = typeof(SkyStriker2026Executor).GetMethod("RequiresSpellOnField", Flags);
+            if (!(bool)method.Invoke(null, new[] { entry })) return false;
+            op.SetValue(entry, "local tc=Duel.GetFirstTarget() if tc:IsRelateToEffect(e) then return end");
+            return !(bool)method.Invoke(null, new[] { entry });
+        });
+        Check("Self recovery is not removal", "Grave operation", "Recover", () =>
+        {
+            var f = new Fixture();
+            var link = f.Chain(f.Add(56651978, 1, CardLocation.Grave), 2);
+            return Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Banish cost does not remove our field", "Target in the activating grave", "Recover", () =>
+        {
+            var f = new Fixture();
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            var link = f.Chain(f.Add(17751597, 1, CardLocation.Grave), 0, f.Add(44362883, 1, CardLocation.Grave));
+            return Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Extra dump and deck search use different groups", "Select from a local group", "Gain", () =>
+        {
+            var f = new Fixture();
+            return Call(f.Bot, "ForecastImpact", f.Chain(f.Add(29948294, 1, CardLocation.SpellZone), 0));
+        });
+        Check("Multiple possible sources stay possible", "Deck or grave", "Gain, Recover", () =>
+        {
+            var f = new Fixture();
+            return Call(f.Bot, "ForecastImpact", f.Chain(f.Add(1984618, 1, CardLocation.SpellZone), 0));
+        });
+        Check("Draw grant is not a draw now", "Registered operation", "DeferredDraw", () =>
+        {
+            var f = new Fixture(2, 0);
+            return Call(f.Bot, "ForecastImpact", f.Chain(f.Add(42141493, 1, CardLocation.Hand), 0));
+        });
+        Check("Same operation changes response with board", "Only a monster is exposed", "False/True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var link = f.Chain(f.Add(44146295, 1, CardLocation.MonsterZone), 0);
+            var empty = Call(f.Bot, "LiveResponse", link);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            return empty + "/" + Call(f.Bot, "LiveResponse", link);
+        });
+        Check("New field activation and subsequent effect", "Public transition and target", "Gain/LockTarget", () =>
+        {
+            var f = new Fixture();
+            var field = f.Add(35371948, 1, CardLocation.SpellZone, 5);
+            f.Bot.OnMove(field, 1, (int)CardLocation.Hand, 1, (int)CardLocation.SpellZone);
+            f.Bot.OnChaining(1, field);
+            var link = new ChainInfo(field, 1, 0);
+            f.Duel.CurrentChainInfo.Add(link);
+            f.Duel.CurrentChain.Add(field);
+            var opening = Call(f.Bot, "ForecastImpact", link);
+            f.Bot.OnChainEnd();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Duel.CurrentChain.Clear();
+            var target = f.Add(30271097, 0, CardLocation.SpellZone);
+            target.Position = (int)CardPosition.FaceDownDefence;
+            f.Bot.OnChaining(1, field);
+            return opening + "/" + Call(f.Bot, "ForecastImpact", f.Chain(field, 1, target));
+        });
+        Check("No observed activation remains ambiguous", "Description zero in isolation", "Unknown", () =>
+        {
+            var f = new Fixture();
+            var c = f.Add(35371948, 1, CardLocation.SpellZone, 5);
+            var link = new ChainInfo(c, 1, 0);
+            f.Duel.CurrentChainInfo.Add(link);
+            return Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Set from deck depends on available space", "Same link on two boards", "True/False", () =>
+        {
+            var f = new Fixture();
+            var link = f.Chain(f.Add(30741503, 1, CardLocation.MonsterZone), 0,
+                f.Add(57835716, 1, CardLocation.Removed));
+            var available = Call(f.Bot, "LiveResponse", link);
+            for (int i = 0; i < 5; i++) f.Add(25542642, 1, CardLocation.SpellZone, i);
+            return available + "/" + Call(f.Bot, "LiveResponse", link);
+        });
+        Check("Continuous target belongs to the affected player", "Compare the two controllers", "Disable/Unknown", () =>
+        {
+            var f = new Fixture();
+            var trap = f.Add(25542642, 1, CardLocation.SpellZone);
+            var link = new ChainInfo(trap, 1, 0);
+            f.Duel.CurrentChainInfo.Add(link);
+            link.Targets.Add(f.Add(90673288, 0, CardLocation.MonsterZone, 5));
+            var ours = Call(f.Bot, "ForecastImpact", link);
+            link.Targets.Clear();
+            link.Targets.Add(f.Add(30741503, 1, CardLocation.MonsterZone, 6));
+            return ours + "/" + Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Alternate printing uses base operation", "Script missing for alternate art", "LoadGrave", () =>
+        {
+            var f = new Fixture();
+            var link = new ChainInfo(f.Add(81439174, 1, CardLocation.SpellZone), 1, 0);
+            f.Duel.CurrentChainInfo.Add(link);
+            return Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Movement belongs to its resolving link", "No cost or cross-link leakage", "True", () =>
+        {
+            var f = new Fixture();
+            var first = f.Chain(f.Add(56651978, 1, CardLocation.Grave), 2);
+            var last = f.Chain(f.Add(17751597, 1, CardLocation.Grave), 0);
+            var seen = (System.Collections.IDictionary)typeof(SkyStriker2026Executor).GetField("observations", Flags).GetValue(f.Bot);
+            Call(f.Bot, "ObserveMovement", 1, CardLocation.Deck, 1, CardLocation.Hand);
+            if (seen.Count != 0) return false;
+            f.Duel.SolvingChainIndex = 2;
+            Call(f.Bot, "ObserveMovement", 1, CardLocation.Grave, 1, CardLocation.Hand);
+            if (seen.Contains(first) || Convert.ToString(seen[last]) != "Recover") return false;
+            f.Bot.OnChainSolved(2);
+            return seen.Count == 0;
+        });
+    }
+
     public static int Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
         Run();
+        if (args.Contains("--live-lua")) LiveChecks();
         File.WriteAllText(args[1], new JavaScriptSerializer().Serialize(new {
             kind = "observed-state-dispatcher; not engine legality", checks = Results,
             passed = Failures == 0, failures = Failures }));
