@@ -55,6 +55,41 @@ function s.initial_effect(c)
                 card(code,tp,LOCATION_GRAVE,0)
             end
             Duel.SetLP(1-tp,600)
+        elseif case_id==16 or case_id==17 then
+            -- Ensure a battle is available, then construct only the public
+            -- post-battle board. All Link selections use the actual scripts.
+            local attacker=card(case_id==16 and 63288573 or 89631139,tp,LOCATION_MZONE,case_id==16 and 5 or 1)
+            local late=Effect.CreateEffect(c)
+            late:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS)
+            late:SetCode(EVENT_PHASE_START+PHASE_MAIN2)
+            late:SetOperation(function(le)
+                le:Reset()
+                if case_id==16 then
+                    card(37351133,tp,LOCATION_MZONE,2)
+                    local tiras=card(31386180,1-tp,LOCATION_MZONE,1)
+                    Duel.GetControl(tiras,tp,PHASE_END,1)
+                else
+                    Duel.SendtoGrave(attacker,REASON_RULE)
+                    card(26077387,tp,LOCATION_MZONE,2)
+                end
+                card(63166095,tp,LOCATION_HAND,0)
+            end)
+            Duel.RegisterEffect(late,tp)
+        elseif case_id==18 then
+            card(37351133,tp,LOCATION_MZONE,1)
+            for _,code in ipairs({98338152,51227866,34433770}) do
+                card(code,tp,LOCATION_GRAVE,0)
+            end
+        elseif case_id==20 then
+            card(90673288,tp,LOCATION_MZONE,5)
+            card(2851070,1-tp,LOCATION_MZONE,1)
+            for _,code in ipairs({98338152,51227866,34433770}) do
+                card(code,tp,LOCATION_GRAVE,0)
+            end
+            Duel.SetLP(tp,1300)
+        elseif case_id==19 then
+            card(25072579,tp,LOCATION_MZONE,5)
+            card(89631139,1-tp,LOCATION_MZONE,1)
         elseif case_id==14 then
             card(55410871,1-tp,LOCATION_MZONE,2)
             card(34433770,tp,LOCATION_HAND,0)

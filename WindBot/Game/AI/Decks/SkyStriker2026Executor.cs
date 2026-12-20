@@ -176,9 +176,7 @@ namespace WindBot.Game.AI.Decks
             if ((goal == SkyGoal.BreakBoard || goal == SkyGoal.Survive) &&
                 Bot.HasInDeck(CardId.Lemnisgate) && CanProfitablySearchLemnisgate())
                 return CardId.Lemnisgate;
-            bool effectTarget = Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
-                c.HasType(CardType.Effect) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget() &&
-                !ProtectedByHuLi(c));
+            bool effectTarget = Enemy.GetMonsters().Any(IsWidowTarget);
             if (EmptyMainMonsterZone() && !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) &&
                 Bot.HasInDeck(CardId.WidowAnchor) && (goal == SkyGoal.Survive && effectTarget ||
                 ReserveCounter() && (Duel.Phase == DuelPhase.Main2 ||
@@ -193,7 +191,7 @@ namespace WindBot.Game.AI.Decks
         private bool CanSetLemnisgate()
         {
             return Duel.Player == 0 && Duel.Phase == DuelPhase.Main2 &&
-                Bot.GetSpellCountWithoutField() < 5 && !Bot.HasInSpellZone(CardId.Lemnisgate) &&
+                Bot.GetSpellCountWithoutField() < 4 && !Bot.HasInSpellZone(CardId.Lemnisgate) &&
                 Bot.Graveyard.Count(c => c.IsSpell() && IsSkyStrikerCard(c)) >= 2 &&
                 Bot.Graveyard.Count(c => c.IsMonster() && IsSkyStrikerAce(c)) >= 2;
         }
@@ -382,6 +380,10 @@ namespace WindBot.Game.AI.Decks
             public const int SuperStarslayerTyphon = 93039339;
             public const int ElShaddollWinda = 94977269;
             public const int BlueEyesChaosMaxDragon = 55410871;
+            public const int AzureEyesSilverDragon = 40908371;
+            public const int DimensionShifter = 91800273;
+            public const int AriseHeart = 48626373;
+            public const int ReflectBounder = 2851070;
             public const int BlueEyesChaosDragon = 20654247;
             public const int MaxMetalmorph = 89812483;
             public const int HuLi = 6327734;
@@ -461,6 +463,8 @@ namespace WindBot.Game.AI.Decks
         private readonly List<ClientCard> TurnNegatedCards = new List<ClientCard>();
         private readonly List<ClientCard> MultiroleSetCards = new List<ClientCard>();
         private readonly List<ClientCard> ControlledEnemyCards = new List<ClientCard>();
+        private readonly Dictionary<ClientCard, int> AzureProtection = new Dictionary<ClientCard, int>();
+        private int ShifterThroughTurn;
 
         public SkyStriker2026Executor(GameAI ai, Duel duel)
             : base(ai, duel)
@@ -476,6 +480,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.GhostOgre, DefaultGhostOgreAndSnowRabbit);
             AddExecutor(ExecutorType.Activate, CardId.EffectVeiler, DefaultEffectVeiler);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, DefaultInfiniteImpermanence);
+            AddExecutor(ExecutorType.Activate, CardId.Zero, EscapeWithZero);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
             AddExecutor(ExecutorType.Activate, CardId.Amatsu, AmatsuEffect);
             AddExecutor(ExecutorType.Activate, CardId.Zero, ZeroEffect);
@@ -483,6 +488,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.SolemnStrike, DefaultSolemnStrike);
             AddExecutor(ExecutorType.Activate, CardId.SolemnJudgment, DefaultSolemnJudgment);
 
+            AddExecutor(ExecutorType.SpSummon, ClearMainZonesAfterBattle);
             AddExecutor(ExecutorType.Activate, CardId.Raye, RayeEffect);
             AddExecutor(ExecutorType.Activate, CardId.Roze, RozeEffect);
             AddExecutor(ExecutorType.Activate, CardId.TwinTwisters, TwinTwistersEffect);
@@ -534,6 +540,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Zeke, ZekeSummon);
             AddExecutor(ExecutorType.SpSummon, CardId.Azalea, AzaleaSummon);
             AddExecutor(ExecutorType.SpSummon, CardId.Camellia, CamelliaSummon);
+            AddExecutor(ExecutorType.SpSummon, CardId.Hayate, StartHayateRecovery);
             AddExecutor(ExecutorType.SpSummon, CardId.Kagari, KagariSummon);
             AddExecutor(ExecutorType.Activate, CardId.Kagari, KagariEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Amatsu, AmatsuSummon);
@@ -584,20 +591,20 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Shizuku, ShizukuEffect);
 
             AddExecutor(ExecutorType.SpellSet, CardId.HornetDrones, SetHornetDrones);
-            AddExecutor(ExecutorType.SpellSet, CardId.SolemnWarning, Util.IsTurn1OrMain2);
-            AddExecutor(ExecutorType.SpellSet, CardId.SolemnJudgment, Util.IsTurn1OrMain2);
-            AddExecutor(ExecutorType.SpellSet, CardId.WidowAnchor, Util.IsTurn1OrMain2);
-            AddExecutor(ExecutorType.SpellSet, CardId.InfiniteImpermanence, Util.IsTurn1OrMain2);
-            AddExecutor(ExecutorType.SpellSet, CardId.SharkCannon, Util.IsTurn1OrMain2);
+            AddExecutor(ExecutorType.SpellSet, CardId.SolemnWarning, CanSetInteraction);
+            AddExecutor(ExecutorType.SpellSet, CardId.SolemnJudgment, CanSetInteraction);
+            AddExecutor(ExecutorType.SpellSet, CardId.WidowAnchor, CanSetInteraction);
+            AddExecutor(ExecutorType.SpellSet, CardId.InfiniteImpermanence, CanSetInteraction);
+            AddExecutor(ExecutorType.SpellSet, CardId.SharkCannon, CanSetInteraction);
             AddExecutor(ExecutorType.SpellSet, CardId.Lemnisgate, CanSetLemnisgate);
             AddExecutor(ExecutorType.SpellSet, CardId.Linkage, SetLinkage);
             AddExecutor(ExecutorType.SpellSet, CardId.UltimateSky, SetUltimateSky);
             AddExecutor(ExecutorType.SpellSet, CardId.TheFallenAndTheVirtuous,
                 SetFallenAndVirtuous);
-            AddExecutor(ExecutorType.SpellSet, CardId.ForbiddenDroplet, Util.IsTurn1OrMain2);
-            AddExecutor(ExecutorType.SpellSet, CardId.ForbiddenCrown, Util.IsTurn1OrMain2);
-            AddExecutor(ExecutorType.SpellSet, CardId.TwinTwisters, Util.IsTurn1OrMain2);
-            AddExecutor(ExecutorType.SpellSet, CardId.MetalfoesFusion, Util.IsTurn1OrMain2);
+            AddExecutor(ExecutorType.SpellSet, CardId.ForbiddenDroplet, CanSetInteraction);
+            AddExecutor(ExecutorType.SpellSet, CardId.ForbiddenCrown, CanSetInteraction);
+            AddExecutor(ExecutorType.SpellSet, CardId.TwinTwisters, CanSetInteraction);
+            AddExecutor(ExecutorType.SpellSet, CardId.MetalfoesFusion, CanSetInteraction);
             AddExecutor(ExecutorType.SpellSet, CardId.HerculesBase, SetWhenHandIsFull);
 
             AddExecutor(ExecutorType.Activate, CardId.EvenlyMatched, EvenlyMatchedEffect);
@@ -612,6 +619,13 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            if (Duel.Turn == 1)
+            {
+                AzureProtection.Clear();
+                ShifterThroughTurn = 0;
+            }
+            foreach (ClientCard expired in AzureProtection.Where(p => p.Value < Duel.Turn).Select(p => p.Key).ToArray())
+                AzureProtection.Remove(expired);
             if (SkyTraining && Duel.Turn == 3) Logger.WriteLine("SKY26_END " + SkySnapshot());
             PowerAttributes.Clear();
             PowerOffers.Clear();
@@ -747,6 +761,17 @@ namespace WindBot.Game.AI.Decks
             if (chainIndex < 1 || chainIndex > Duel.CurrentChainInfo.Count ||
                 Duel.NegatedChainIndexList.Contains(chainIndex)) return;
             ChainInfo link = Duel.CurrentChainInfo[chainIndex - 1];
+            if (link.IsActivateCode(CardId.DimensionShifter))
+                ShifterThroughTurn = Duel.Turn + 1;
+            // c40908371 applies only to Dragons present when the summon
+            // trigger resolves. Its Standby revival does not renew the shield.
+            if (link.ActivatePlayer == 1 && link.IsActivateCode(CardId.AzureEyesSilverDragon) &&
+                link.HasLocation(CardLocation.MonsterZone) &&
+                link.ActivateDescription == Util.GetStringId(CardId.AzureEyesSilverDragon, 0))
+            {
+                foreach (ClientCard dragon in Enemy.GetMonsters().Where(c => c.IsFaceup() && c.HasRace(CardRace.Dragon)))
+                    AzureProtection[dragon] = Duel.Turn + 1;
+            }
             CardAttribute attribute;
             if (link.ActivatePlayer != 0 || (link.ActivateType & (int)CardType.Monster) == 0 ||
                 !PowerActivations.TryGetValue(chainIndex, out attribute)) return;
@@ -880,6 +905,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
+            if (card != null && currentLocation != (int)CardLocation.MonsterZone)
+                AzureProtection.Remove(card);
             BattlePlanKey = null;
             if (card != null)
             {
@@ -1415,8 +1442,18 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectAttackTarget(attacker, defenders);
         }
 
+        private bool LethalReflection(ClientCard attacker, ClientCard defender)
+        {
+            // c2851070 deals the attacking monster's ATK before damage
+            // calculation, even if it would lose this battle.
+            return defender.IsFaceup() && defender.IsAttack() && !defender.IsDisabled() &&
+                defender.IsCode(CardId.ReflectBounder) && attacker.Attack >= Bot.LifePoints;
+        }
+
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
         {
+            if (LethalReflection(attacker, defender))
+                return false;
             if (!defender.IsMonsterHasPreventActivationEffectInBattle() &&
                 attacker.IsCode(CardId.BorrelswordDragon) && !attacker.IsDisabled() &&
                 !BorrelswordAttackEffectUsed && defender.IsFaceup())
@@ -1901,7 +1938,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetUltimateSky()
         {
-            return Util.IsTurn1OrMain2() && Bot.GetSpellCountWithoutField() < 5;
+            return CanSetInteraction();
+        }
+
+        private bool CanSetInteraction()
+        {
+            return Util.IsTurn1OrMain2() && Bot.GetSpellCountWithoutField() < 4;
         }
 
         private bool TripleTacticsTalentEffect()
@@ -2003,18 +2045,40 @@ namespace WindBot.Game.AI.Decks
 
         // Only for destruction by spells and monster effects. Max Metalmorph
         // still protects its wearer if the wearer's own effects are negated.
-        private static bool ResistsDestruction(ClientCard target)
+        private bool ResistsDestruction(ClientCard target)
         {
             return target != null && target.IsFaceup() && target.Location == CardLocation.MonsterZone &&
-                ((!target.IsDisabled() && target.IsCode(CardId.ElShaddollWinda,
+                (HasAzureProtection(target) || (!target.IsDisabled() && target.IsCode(CardId.ElShaddollWinda,
                     CardId.BlueEyesChaosMaxDragon, CardId.BlueEyesChaosDragon)) ||
                 target.EquipCards.Any(IsProtectionEquip));
         }
 
-        private bool CanTargetMonsterForBanish(ClientCard target)
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0)
+                AzureProtection.Remove(card);
+        }
+
+        private bool HasAzureProtection(ClientCard target)
+        {
+            int last;
+            return target != null && target.IsFaceup() && AzureProtection.TryGetValue(target, out last) &&
+                Duel.Turn <= last;
+        }
+
+        private bool IsWidowTarget(ClientCard target)
         {
             return target != null && target.Controller == 1 && target.IsFaceup() &&
-                target.Location == CardLocation.MonsterZone && !ProtectedByHuLi(target) &&
+                target.HasType(CardType.Effect) && !target.IsDisabled() && !IsCurrentChainHandled(target) &&
+                !HasAzureProtection(target) && !ProtectedByHuLi(target) &&
+                !target.IsShouldNotBeTarget() && !target.IsShouldNotBeSpellTrapTarget();
+        }
+
+        private bool CanTargetWithMonsterEffect(ClientCard target)
+        {
+            return target != null && target.Controller == 1 && target.IsFaceup() &&
+                target.Location == CardLocation.MonsterZone && !ProtectedByHuLi(target) && !HasAzureProtection(target) &&
                 !target.IsShouldNotBeTarget() && !target.IsShouldNotBeMonsterTarget();
         }
 
@@ -2166,7 +2230,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool ShouldSetFallenAndVirtuousFromAlbion()
         {
-            if (Duel.Phase != DuelPhase.End || Bot.GetSpellCountWithoutField() >= 5 ||
+            if (Duel.Phase != DuelPhase.End || Bot.GetSpellCountWithoutField() >= 4 ||
                 Bot.HasInSpellZone(CardId.TheFallenAndTheVirtuous))
                 return false;
             if (!HasFallenAndVirtuousFollowUp())
@@ -2182,7 +2246,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetFallenAndVirtuous()
         {
-            return Util.IsTurn1OrMain2() && Bot.GetSpellCountWithoutField() < 5 &&
+            return CanSetInteraction() &&
                 !Bot.HasInSpellZone(CardId.TheFallenAndTheVirtuous) &&
                 HasFallenAndVirtuousFollowUp();
         }
@@ -2247,7 +2311,17 @@ namespace WindBot.Game.AI.Decks
                     AmatsuRedirectPending = true;
                 return shouldRedirect;
             }
-            return ActivateDescription == Util.GetStringId(CardId.Amatsu, 1);
+            // Single optional attack triggers can arrive without a string id.
+            return ActivateDescription == Util.GetStringId(CardId.Amatsu, 1) ||
+                ActivateDescription == -1 && AI.SelectingEffectYn && Duel.CurrentChain.Count == 0 &&
+                Bot.BattlingMonster == Card && Enemy.BattlingMonster != null;
+        }
+
+        private bool EscapeWithZero()
+        {
+            return Duel.LastChainPlayer == 1 && Duel.CurrentChain.Count > 0 &&
+                ActivateDescription == Util.GetStringId(CardId.Zero, 1) && Util.IsChainTarget(Card) &&
+                ZeroEffect();
         }
 
         private bool ZeroEffect()
@@ -2375,6 +2449,12 @@ namespace WindBot.Game.AI.Decks
                 return target.Location == CardLocation.MonsterZone ? 1200 : 800;
             if (!target.IsFaceup())
                 return 0;
+            // Destroying a resolving Field Spell can deny its on-field
+            // operation. Keep this separate from normal/quick-play spells.
+            if (target.HasType(CardType.Field) && Duel.LastChainPlayer == 1 &&
+                Duel.CurrentChain.Count > 0 && Util.GetLastChainCard() == target &&
+                !target.IsDisabled() && !HasSetSkyStrikerInteraction() && CanPlanZeroExitClearance())
+                return 5200;
             if (IsProtectionEquip(target))
                 return 7000;
             if (target.IsMonster())
@@ -2460,6 +2540,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool LinkageEffect()
         {
+            // The real Lua requires the selected card to reach the GY.
+            if (GraveRedirectActive())
+                return false;
             // A second unresolved copy cannot reuse the first copy's fuel or
             // empty Extra Monster Zone. Battle replacements are separate chains.
             if (Duel.CurrentChainInfo.Any(chain => chain.ActivatePlayer == 0 &&
@@ -2560,11 +2643,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetPlannedLinkageFuel()
         {
+            if (GraveRedirectActive())
+                return false;
             int plannedFuel = GetStrategicSearchTarget(
                 SkyStrategicActionKind.SetLinkageFuel);
             if (plannedFuel == 0 || Card == null || !Card.IsCode(plannedFuel) ||
                 !Bot.HasInHand(CardId.Linkage) || !EmptyMainMonsterZone() ||
-                Bot.GetSpellCountWithoutField() >= 5)
+                Bot.GetSpellCountWithoutField() >= 4)
                 return false;
 
             Logger.DebugWriteLine("[SkyStriker2026:RDA] set " + Card.Name +
@@ -2870,6 +2955,96 @@ namespace WindBot.Game.AI.Decks
             return (disabled ? 7000 : 4800) + (rayeOrRozeReady ? 1800 : 0);
         }
 
+        private bool CanClearWithPair(int link, ClientCard a, ClientCard b)
+        {
+            if (a == b || a.IsCode(CardId.Zero) || b.IsCode(CardId.Zero))
+                return false;
+            if (link == CardId.Zero)
+                return !ZeroSummoned && IsSkyStrikerAce(a) && IsSkyStrikerAce(b);
+            if (link == CardId.Zeke)
+                return !ZekeSummoned && (IsSkyStrikerAce(a) || IsSkyStrikerAce(b));
+            if (link == CardId.Camellia)
+                return !CamelliaSummoned && a.HasType(CardType.Effect) && b.HasType(CardType.Effect);
+            return link == CardId.Azalea && !AzaleaSummoned &&
+                a.HasAttribute(CardAttribute.Light | CardAttribute.Dark) &&
+                b.HasAttribute(CardAttribute.Light | CardAttribute.Dark);
+        }
+
+        private bool CanClearWithOne(int link, ClientCard material)
+        {
+            if (!IsSkyStrikerAce(material) || material.IsCode(CardId.Zero))
+                return false;
+            switch (link)
+            {
+                case CardId.Kagari: return !KagariSummoned && !material.HasAttribute(CardAttribute.Fire);
+                case CardId.Shizuku: return !ShizukuSummoned && !material.HasAttribute(CardAttribute.Water);
+                case CardId.Hayate: return !HayateSummoned && !material.HasAttribute(CardAttribute.Wind);
+                case CardId.Kaina: return !KainaSummoned && !material.HasAttribute(CardAttribute.Earth);
+                default: return false;
+            }
+        }
+
+        // This runs only after Battle. Include the current EMZ occupant so the
+        // resulting Link can actually vacate every main monster zone.
+        private bool ClearMainZonesAfterBattle()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main2 || Duel.CurrentChain.Count != 0 ||
+                Card.Location != CardLocation.Extra || !Card.HasType(CardType.Link) ||
+                EmptyMainMonsterZone() || Duel.MainPhase == null)
+                return false;
+            bool engage = Bot.HasInSpellZone(CardId.Engage) ||
+                Bot.HasInHand(CardId.Engage) && Bot.GetSpellCountWithoutField() < 5;
+            List<ClientCard> bodies = Bot.GetMonsters();
+            if ((!engage && !bodies.Any(ControlledEnemyCards.Contains)) ||
+                bodies.Count > 3 || bodies.Any(c => !c.IsFaceup() || c.IsCode(CardId.Zero)))
+                return false;
+
+            IList<ClientCard> offers = Duel.MainPhase.SpecialSummonableCards;
+            if (!offers.Contains(Card))
+                return false;
+            int chosen = 0;
+            var materials = new List<ClientCard>();
+            if (bodies.Count == 1)
+            {
+                int[] order = Bot.HasInGraveyard(CardId.Engage)
+                    ? new[] { CardId.Kagari, CardId.Shizuku, CardId.Hayate, CardId.Kaina }
+                    : new[] { CardId.Shizuku, CardId.Hayate, CardId.Kagari, CardId.Kaina };
+                chosen = order.FirstOrDefault(id => offers.Any(c => c.IsCode(id)) && CanClearWithOne(id, bodies[0]));
+                materials.Add(bodies[0]);
+            }
+            else
+            {
+                // With three bodies, spend a borrowed monster and the EMZ
+                // first. Do not leave a Zero that cannot itself be linked off.
+                foreach (int id in new[] { CardId.Zero, CardId.Zeke, CardId.Camellia, CardId.Azalea })
+                {
+                    ClientCard link = offers.FirstOrDefault(c => c.IsCode(id));
+                    if (link == null || bodies.Count == 3 && id == CardId.Zero)
+                        continue;
+                    foreach (ClientCard remaining in bodies.Count == 2 ? new ClientCard[] { null } :
+                        bodies.Where(c => c.Sequence < 5).OrderBy(c => ControlledEnemyCards.Contains(c)).ToArray())
+                    {
+                        var pair = bodies.Where(c => c != remaining).ToList();
+                        if (!CanClearWithPair(id, pair[0], pair[1]))
+                            continue;
+                        if (remaining != null && !Bot.ExtraDeck.Any(next => !next.IsCode(id) &&
+                            CanClearWithPair(next.GetNonAltartCode(), link, remaining)))
+                            continue;
+                        materials = pair;
+                        chosen = id;
+                        break;
+                    }
+                    if (chosen != 0) break;
+                }
+            }
+            if (chosen == 0 || !Card.IsCode(chosen) || Util.GetBotAvailZonesFromExtraDeck(materials) == 0)
+                return false;
+            AI.SelectMaterials(materials);
+            AI.SelectPlace(Zones.ExtraMonsterZones);
+            TraceBoardChoice("clear-main", Card);
+            return true;
+        }
+
         private bool ZeroSummon()
         {
             if (ZeroSummoned)
@@ -2983,7 +3158,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool AmatsuSummon()
         {
-            if (AmatsuSummoned)
+            if (AmatsuSummoned || PreserveHayateAttack())
                 return false;
 
             if (HornetSetupStage == HornetZeroSetupStage.NeedBridgeLink)
@@ -3051,7 +3226,7 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
             if (ActivateDescription == Util.GetStringId(CardId.Zeke, 0))
-                return Enemy.GetMonsters().Any(CanTargetMonsterForBanish);
+                return Enemy.GetMonsters().Any(CanTargetWithMonsterEffect);
             return ActivateDescription == Util.GetStringId(CardId.Zeke, 1) &&
                 Bot.GetMonsters().Concat(Bot.GetSpells())
                     .Any(card => card != Card && GetFieldResourceValue(card) < 1000) &&
@@ -3388,7 +3563,11 @@ namespace WindBot.Game.AI.Decks
                 int counter = CounterSearch(goal);
                 if (counter != 0)
                     priority = new[] { counter }.Concat(priority).Distinct().ToArray();
-                var available = priority.Where(Bot.HasInDeck).ToList();
+                bool redirect = GraveRedirectActive();
+                if (redirect)
+                    priority = new[] { CardId.WidowAnchor, CardId.Raye, CardId.HornetDrones }
+                        .Concat(priority).Distinct().OrderBy(id => id == CardId.Linkage).ToArray();
+                var available = priority.Where(id => (!redirect || id != CardId.Linkage) && Bot.HasInDeck(id)).ToList();
                 if (available.Count > 1 && goal != SkyGoal.Finish &&
                     !(goal == SkyGoal.Survive && counter != 0) &&
                     !ShouldPrioritizeLinkageForOtkSearch() && !ShouldPrepareWidowLinkageOtk())
@@ -3918,10 +4097,10 @@ namespace WindBot.Game.AI.Decks
                 return;
             }
 
-            bool battleDefense = Duel.Player == 1 &&
-                Duel.Phase > DuelPhase.Main1 && Duel.Phase < DuelPhase.Main2 &&
-                Enemy.GetMonsters().Any(card => card.IsFaceup() && card.IsAttack() &&
-                    !card.Attacked);
+            bool defending = Duel.Player == 1 &&
+                Duel.Phase > DuelPhase.Main1 && Duel.Phase < DuelPhase.Main2;
+            bool battleDefense = defending && GetBestKainaTarget(Enemy.GetMonsters()
+                .Where(c => c.IsAttack() && (!c.Attacked || c == Enemy.BattlingMonster))) != null;
             if (battleDefense && !KainaSummoned && Bot.HasInExtra(CardId.Kaina))
             {
                 AI.SelectCard(CardId.Kaina, CardId.Amatsu, CardId.Shizuku,
@@ -3929,6 +4108,12 @@ namespace WindBot.Game.AI.Decks
                 return;
             }
 
+            if (defending && !battleDefense && !KagariSummoned && Bot.HasInExtra(CardId.Kagari) &&
+                Bot.Graveyard.Any(c => c.IsSpell() && IsSkyStrikerCard(c)))
+            {
+                AI.SelectCard(CardId.Kagari);
+                return;
+            }
             if (Duel.Player == 1 && !AmatsuSummoned && Bot.HasInExtra(CardId.Amatsu))
             {
                 AI.SelectCard(CardId.Amatsu, CardId.Kaina, CardId.Shizuku,
@@ -3960,7 +4145,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool KagariSummon()
         {
-            if (KagariSummoned)
+            if (KagariSummoned || PreserveHayateAttack())
                 return false;
 
             if (HornetSetupStage == HornetZeroSetupStage.NeedKagari)
@@ -4049,6 +4234,38 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool PreserveHayateAttack()
+        {
+            return Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase &&
+                Bot.GetMonsterCount() == 1 && Bot.GetMonsters().Any(c => c.IsCode(CardId.Hayate) &&
+                    c.IsFaceup() && !c.IsDisabled() && c.IsAttack() && !c.Attacked) &&
+                CanRecoverEngageAfterBattle();
+        }
+
+        private bool CanRecoverEngageAfterBattle()
+        {
+            return !KagariSummoned && HornetSetupStage == HornetZeroSetupStage.None &&
+                !GraveRedirectActive() && Bot.HasInExtra(CardId.Kagari) && Bot.HasInDeck(CardId.Engage) &&
+                !Bot.HasInHandOrInSpellZone(CardId.Engage) && !Bot.HasInGraveyard(CardId.Engage) &&
+                Bot.GetSpellCountWithoutField() < 5 && !GetBattleRoute().Lethal && !ShouldReserveKagariForLinkageOtk();
+        }
+
+        private bool StartHayateRecovery()
+        {
+            // Keep Kagari available for Main 2 instead of recovering a
+            // lower-value spell before Hayate can send Engage.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase ||
+                HayateSummoned || Bot.GetMonsterCount() != 1 || !Bot.HasInMonstersZone(CardId.Roze, true) ||
+                !CanRecoverEngageAfterBattle())
+                return false;
+            ClientCard material = GetSafeSkyStrikerLinkOneMaterial(c => c.IsCode(CardId.Roze), false);
+            if (material == null)
+                return false;
+            AI.SelectMaterials(new[] { material });
+            AI.SelectPlace(Zones.ExtraMonsterZones);
+            return true;
+        }
+
         private bool HayateSummon()
         {
             if (HayateSummoned)
@@ -4093,7 +4310,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool HayateEffect()
         {
-            if (DefaultCheckWhetherCardIsNegated(Card))
+            if (GraveRedirectActive() || DefaultCheckWhetherCardIsNegated(Card))
                 return false;
             if (Bot.HasInMonstersZone(CardId.BorrelswordDragon, true) &&
                 !Bot.HasInGraveyard(CardId.Raye) && Bot.HasInDeck(CardId.Raye))
@@ -4151,7 +4368,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard GetBestKainaTarget(IEnumerable<ClientCard> cards)
         {
             return cards.Where(card => card != null && card.Controller == 1 &&
-                card.IsFaceup() && card.IsMonster())
+                card.IsFaceup() && card.IsMonster() && CanTargetWithMonsterEffect(card))
                 .OrderByDescending(card => !card.Attacked && card.IsAttack() ? 1 : 0)
                 .ThenByDescending(card => card.Attack)
                 .ThenByDescending(GetObservedThreatScore)
@@ -4189,7 +4406,7 @@ namespace WindBot.Game.AI.Decks
         private bool IsHayateCrashTarget(ClientCard hayate, ClientCard target)
         {
             if (hayate == null || target == null || !target.IsAttack() ||
-                target.IsMonsterHasPreventActivationEffectInBattle())
+                target.IsMonsterHasPreventActivationEffectInBattle() || LethalReflection(hayate, target))
                 return false;
             int hayatePower = hayate.GetAttackPower();
             return target.GetDefensePower() >= hayatePower &&
@@ -4738,13 +4955,18 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanRecycleWidowWithShizuku(ClientCard widow)
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.End && Duel.CurrentChain.Count == 0 &&
+                widow.Location == CardLocation.Hand && EmptyMainMonsterZone() &&
+                Bot.HasInSpellZone(CardId.Multirole, true, true) && !Bot.HasInGraveyard(CardId.WidowAnchor) &&
+                Bot.GetSpellCountWithoutField() < 5 &&
+                Bot.GetMonsters().Any(c => c.IsCode(CardId.Shizuku) && c.IsFaceup() && !c.IsDisabled());
+        }
+
         private bool WidowAnchorEndPhaseEffect()
         {
-            if (Duel.Player != 0 || Duel.Phase != DuelPhase.End ||
-                Card.Location != CardLocation.Hand ||
-                !Bot.HasInSpellZone(CardId.Multirole, true, true) ||
-                Bot.HasInGraveyard(CardId.WidowAnchor) ||
-                Bot.GetSpellCountWithoutField() >= 5)
+            if (!CanRecycleWidowWithShizuku(Card))
                 return false;
             AI.SelectCard(CardId.Shizuku);
             return true;
@@ -5033,6 +5255,13 @@ namespace WindBot.Game.AI.Decks
         {
             if (card != null && !CurrentChainHandledCards.Contains(card))
                 CurrentChainHandledCards.Add(card);
+        }
+
+        private bool GraveRedirectActive()
+        {
+            return (ShifterThroughTurn > 0 && Duel.Turn <= ShifterThroughTurn) ||
+                Enemy.GetMonsters().Concat(Bot.GetMonsters()).Any(c => c.IsFaceup() &&
+                    !c.IsDisabled() && c.IsCode(CardId.AriseHeart));
         }
 
         private bool HasUsefulBlockedSkyStrikerSpell()
@@ -6004,7 +6233,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetHornetDrones()
         {
-            return Util.IsTurn1OrMain2() && (SetWhenHandIsFull() || Bot.HasInMonstersZone(CardId.TopologicBomberDragon, true));
+            return CanSetInteraction() && (SetWhenHandIsFull() || Bot.HasInMonstersZone(CardId.TopologicBomberDragon, true));
         }
 
         private bool SetLinkage()
@@ -6395,6 +6624,12 @@ namespace WindBot.Game.AI.Decks
 
             bool emergencyControl = HaveThreeSpellsInGrave() &&
                 ShouldTakeControlForEmergencyDefense(target);
+            // Deny the opponent material during their Main Phase when taking
+            // the activating monster won't turn off another set Striker spell.
+            bool denyMaterial = Duel.Player == 1 && Duel.LastChainPlayer == 1 &&
+                (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
+                Duel.CurrentChain.Count > 0 && Util.GetLastChainCard() == target &&
+                !Bot.GetSpells().Any(c => c.IsFacedown() && IsSkyStrikerCard(c) && c != Card);
             bool takeControl = HaveThreeSpellsInGrave() &&
                 (emergencyControl || CanImmediatelyUseControlledMonster(target,
                     Duel.Player == 0 && Duel.Phase < DuelPhase.Main2));
@@ -6427,7 +6662,9 @@ namespace WindBot.Game.AI.Decks
             {
                 Kind = TacticalActionKind.WidowAnchor,
                 Score = score,
-                TakeControl = takeControl,
+                // A useful steal after negation does not make an otherwise
+                // low-value activation worth spending Widow Anchor on.
+                TakeControl = takeControl || (denyMaterial && HaveThreeSpellsInGrave()),
                 Reason = emergencyControl ? "take control to stop lethal damage" :
                     takeControl ? "negate and convert target into tempo/material" :
                     stoppingBattle ? "negate an attacking monster effect" : "efficient single-target negate"
@@ -6501,8 +6738,7 @@ namespace WindBot.Game.AI.Decks
             List<ClientCard> candidates = Enemy.GetMonsters()
                 .Where(card => card.IsFaceup() && card.HasType(CardType.Effect) &&
                     !card.IsDisabled() && !IsCurrentChainHandled(card) &&
-                    (!requireTargetable || !ProtectedByHuLi(card) && !card.IsShouldNotBeTarget() &&
-                    !card.IsShouldNotBeSpellTrapTarget()))
+                    (!requireTargetable || IsWidowTarget(card)))
                 .ToList();
             if (candidates.Count == 0)
                 return null;
@@ -8127,6 +8363,12 @@ namespace WindBot.Game.AI.Decks
         public override bool OnPreActivate(ClientCard card)
         {
             if (!base.OnPreActivate(card)) return false;
+            // The sole intentional self-target is the Shizuku/Multirole recycle.
+            if (card.IsCode(CardId.WidowAnchor) && !Enemy.GetMonsters().Any(IsWidowTarget) &&
+                !CanRecycleWidowWithShizuku(card))
+                return false;
+            if (card.IsCode(CardId.Linkage) && GraveRedirectActive())
+                return false;
             // Capture location before costs move Raye or a hand trap to the GY.
             if (card.IsMonster())
             {

@@ -110,6 +110,154 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void Run()
     {
+        Check("Widow never forced onto Zero", "Blue-Eyes T4, Azure-Eyes summon effect", "True", () =>
+        {
+            var f = new Fixture(4, 0);
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            var azure = f.Add(40908371, 1, CardLocation.MonsterZone);
+            var widow = f.Add(98338153, 0, CardLocation.Hand);
+            f.Chain(azure, 0);
+            f.Bot.OnChainSolved(1);
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            return !f.Bot.OnPreActivate(widow) && !(bool)Call(f.Bot, "IsWidowTarget", azure);
+        });
+        Check("Azure-Eyes protects only dragons present at resolution", "Blue-Eyes T4-T5", "True", () =>
+        {
+            var f = new Fixture(4, 0);
+            var azure = f.Add(40908371, 1, CardLocation.MonsterZone);
+            var early = f.Add(89631139, 1, CardLocation.MonsterZone, 1);
+            f.Chain(azure, 0);
+            f.Bot.OnChainSolved(1);
+            f.Duel.Turn++;
+            var late = f.Add(89631139, 1, CardLocation.MonsterZone, 2);
+            bool protectedEarly = !(bool)Call(f.Bot, "CanTargetWithMonsterEffect", early);
+            bool lateAllowed = (bool)Call(f.Bot, "CanTargetWithMonsterEffect", late);
+            f.Duel.Turn++;
+            return protectedEarly && lateAllowed && (bool)Call(f.Bot, "CanTargetWithMonsterEffect", early);
+        });
+        Check("Negated or standby Azure-Eyes grants no shield", "distinct Lua offsets", "True", () =>
+        {
+            var f = new Fixture(5);
+            var azure = f.Add(40908371, 1, CardLocation.MonsterZone);
+            f.Chain(azure, 0);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Bot.OnChainSolved(1);
+            f.Chain(azure, 1);
+            f.Bot.OnChainSolved(2);
+            return (bool)Call(f.Bot, "CanTargetWithMonsterEffect", azure);
+        });
+        Check("Multirole recycle still needs Shizuku", "intentional self target only", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.End;
+            f.Add(24010609, 0, CardLocation.SpellZone);
+            var widow = f.Add(98338152, 0, CardLocation.Hand);
+            if (f.Bot.OnPreActivate(widow)) return false;
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            return f.Bot.OnPreActivate(widow) && f.Handler("WidowAnchorEndPhaseEffect", widow);
+        });
+        Check("Raye chooses recovery over an unusable Kaina", "Blue-Eyes T5", "True", () =>
+        {
+            var f = new Fixture(5);
+            f.Duel.Phase = DuelPhase.Battle;
+            var raye = f.Add(26077387, 0, CardLocation.MonsterZone);
+            var kagari = f.Add(63288573, 0, CardLocation.Extra);
+            var kaina = f.Add(12421694, 0, CardLocation.Extra);
+            f.Add(63166095, 0, CardLocation.Grave);
+            f.Chain(f.Add(40908371, 1, CardLocation.MonsterZone), 0);
+            f.Bot.OnChainSolved(1);
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Bot.SetCard(ExecutorType.Activate, raye, raye.Id * 16);
+            Call(f.Bot, "RayeSelectTarget");
+            return f.AI.GetSelectedCards().Select(new List<ClientCard> { kaina, kagari }, 1, 1).Single() == kagari;
+        });
+        Check("Zero can remove an activating field with follow-up", "Archfiend T3, no set counter", "True", () =>
+        {
+            var f = new Fixture(3);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Add(26077387, 0, CardLocation.Grave);
+            f.Add(37351133, 0, CardLocation.Grave);
+            var field = f.Add(90764871, 1, CardLocation.SpellZone, 5);
+            f.Chain(field, 0);
+            return f.Handler("ZeroEffect", zero, 1) && Call(f.Bot, "GetBestZeroDestroyTarget") == field;
+        });
+        Check("Shifter blocks Linkage through the following turn", "Kashtira T1-T2", "True", () =>
+        {
+            var f = new Fixture(1);
+            var linkage = f.Add(9726841, 0, CardLocation.Hand);
+            f.Chain(f.Add(91800273, 1, CardLocation.Grave), 0);
+            f.Bot.OnChainSolved(1);
+            f.Duel.Turn = 2;
+            if (f.Bot.OnPreActivate(linkage)) return false;
+            f.Duel.Turn = 3;
+            return !(bool)Call(f.Bot, "GraveRedirectActive");
+        });
+        Check("Arise-Heart redirect ends on removal", "live replacement", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(48626373, 1, CardLocation.MonsterZone);
+            if (!(bool)Call(f.Bot, "GraveRedirectActive")) return false;
+            f.Duel.Fields[1].MonsterZone[0] = null;
+            return !(bool)Call(f.Bot, "GraveRedirectActive");
+        });
+        Check("Reject lethal reflection only", "Burn T9, 1300 LP", "True", () =>
+        {
+            var f = new Fixture(9, 0);
+            f.Duel.Fields[0].LifePoints = 1300;
+            var shizuku = f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            var bounder = f.Add(2851070, 1, CardLocation.MonsterZone, 1);
+            var other = f.Add(23434538, 1, CardLocation.MonsterZone, 2);
+            if (f.Bot.OnPreBattleBetween(shizuku, bounder) || !f.Bot.OnPreBattleBetween(shizuku, other)) return false;
+            bounder.Position = (int)CardPosition.FaceUpDefence;
+            return !(bool)Call(f.Bot, "LethalReflection", shizuku, bounder);
+        });
+        Check("Reserve the fifth spell zone", "Burn T9", "True", () =>
+        {
+            var f = new Fixture(9, 0);
+            f.Duel.Phase = DuelPhase.Main2;
+            for (int i = 0; i < 3; i++) f.Add(98338152, 0, CardLocation.SpellZone, i);
+            if (!(bool)Call(f.Bot, "CanSetInteraction")) return false;
+            f.Add(51227866, 0, CardLocation.SpellZone, 3);
+            return !(bool)Call(f.Bot, "CanSetInteraction");
+        });
+        Check("Avoid stranded link in a three-body cleanup", "no second link available", "False", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Add(63166095, 0, CardLocation.Hand);
+            f.Add(63288573, 0, CardLocation.MonsterZone, 5);
+            f.Add(31386180, 0, CardLocation.MonsterZone, 1);
+            f.Add(37351133, 0, CardLocation.MonsterZone, 2);
+            var zeke = f.Add(75147529, 0, CardLocation.Extra);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(zeke);
+            f.Bot.SetCard(ExecutorType.SpSummon, zeke, -1);
+            return Call(f.Bot, "ClearMainZonesAfterBattle");
+        });
+        Check("Zero escapes Drillbeam before Maxx C", "Apophis T2, both offered", "1", () =>
+        {
+            var f = new Fixture(2);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            var maxx = f.Add(23434538, 0, CardLocation.Hand);
+            f.Add(26077387, 0, CardLocation.Grave);
+            f.Add(37351133, 0, CardLocation.Grave);
+            f.Chain(f.Add(29095457, 1, CardLocation.SpellZone), 0, zero);
+            f.Duel.ChainTargets.Add(zero);
+            return f.AI.OnSelectChain(new[] { maxx, zero },
+                new[] { maxx.Id * 16, zero.Id * 16 + 1 }, new[] { false, false });
+        });
+        Check("Widow takes activating Beryl with no other backrow", "opponent Main, three spells", "True", () =>
+        {
+            var f = new Fixture(2);
+            var widow = f.Add(98338152, 0, CardLocation.SpellZone);
+            widow.Position = (int)CardPosition.FaceDownDefence;
+            foreach (int id in new[] { 63166095, 51227866, 34433770 })
+                f.Add(id, 0, CardLocation.Grave);
+            f.Chain(f.Add(63198739, 1, CardLocation.MonsterZone), 0);
+            return f.Offer(widow) == 0 && f.Bot.OnSelectYesNo(98338152 * 16);
+        });
         Check("Zero takes a set blocker after splitting", "c76072561 offset 2, unknown identity", "True", () =>
         {
             var f = new Fixture(2, 0);

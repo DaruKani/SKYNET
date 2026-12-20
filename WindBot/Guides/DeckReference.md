@@ -611,6 +611,7 @@ $ref = 'D:/ygopro/John/SKYNET/Artifacts/sky-cross-turn'
 $game = 'D:/Games/MDPro4'
 python -B "$tools/test_sky2026_train.py"
 python -B "$tools/skystriker_recovery_native.py" --board-only --bot-exe WindBot/bin/Debug/WindBot.exe --data-root "$game/Data" --server "$game/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --output-dir Artifacts/board-native
+python -B "$tools/skystriker_recovery_native.py" --feedback-only --bot-exe WindBot/bin/Debug/WindBot.exe --data-root "$game/Data" --server "$game/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --output-dir Artifacts/feedback-native
 python -B "$tools/sky2026_compare_board.py" prior --reference $ref --cycle 52 --out Artifacts/board-check --game $game
 python -B "$tools/sky2026_compare_board.py" trial --reference $ref --cycle 52 --out Artifacts/board-check --game $game
 ```
@@ -648,6 +649,44 @@ three consistent gains against BlueEyesMaxDragon and no consistent losses
 within that selected subset. The reserved 50-order panel tied at 20 wins
 and one OTK each. An additional 40 independent LV3 orders tied at 14 wins
 and four OTKs each. These comparisons do not justify promotion.
+
+The Himmelsjäger replay checks use public actions from eight December
+duels. Replay packets establish actions and outcomes. They cannot establish
+the entire offer list or prove which alternative would have won. The
+mirror is a positive example. The old Apophis opening with Hornet Drones
+requires that card in the main deck. The current training list sides it.
+
+The feedback subset above reconstructs five situations with the original
+card scripts. Omit the subset flag and use a new output directory for the
+full suite. The Rank V test borrows Tiras with Kagari and Roze on board.
+The executor checks for a second Link before committing the first, then
+checks the next real summon offer. It covers up to three face-up bodies
+after battle when Engage is available or a borrowed monster can be spent.
+It skips boards containing Zero, which cannot be Link Material. The other
+fixtures cover a lone Raye in Main 2, Hayate sending Engage before Kagari
+recovers it, Amatsu trading on attack declaration without Raye in grave,
+and avoiding lethal Reflect Bounder damage at 1,300 LP. The constructor
+sets the starting position and ends the fixture artificially.
+
+Dispatcher checks cover Azure-Eyes protection at resolution and expiry,
+the deliberate Shizuku and Multirole recycle, Zero escaping a targeted
+effect before Maxx C, a conditional Field Spell response, Widow Anchor's
+optional steal and keeping a spell zone open. Linkage needs its fuel to
+reach the graveyard. The redirect check covers resolved Dimension Shifter
+and active Arise-Heart. Other replacement effects need separate coverage.
+
+On 2026-12-20 the feedback build passed 103 planner and 44 recovery
+checks per configuration, 42 Python checks and all 20 native fixtures.
+Of the five feedback cases, only lone Raye passed on the preceding board
+build (`b07cd556`). Comparing each build's trial receipts on identical
+orders with round 52 frozen gave 47/70 historical LV3 wins on both builds.
+Among the eight changed historical outcomes, two losses repeated across
+all three runs per build (Blue-Eyes order 19263237 and Toadally Awesome
+order 19288211). The other six pairs varied between runs.
+The previously reserved orders moved from 34/90 to 37/90 wins, including
+17/50 to 19/50 at LV3. The two builds each recorded 11 OTKs across the
+160 orders. These are reused samples with variable server RNG. Keep the
+feedback build separate pending further evaluation.
 
 Local validation on 2026-12-19 covered Debug and Release builds, 92 planner
 and 18 recovery checks, six native recovery cases, five fixed openings,

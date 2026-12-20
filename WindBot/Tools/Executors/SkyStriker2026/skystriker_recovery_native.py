@@ -21,6 +21,7 @@ def main():
     subset.add_argument('--power-only', action='store_true')
     subset.add_argument('--fallen-only', action='store_true')
     subset.add_argument('--board-only', action='store_true')
+    subset.add_argument('--feedback-only', action='store_true')
     a = p.parse_args()
     root = a.output_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -37,9 +38,10 @@ def main():
                                  'multi-attacker-lethal', 'lemn-free-battle', 'ultimate-mill-hold',
                                  'power-lethal', 'power-draw', 'power-hold', 'power-disable',
                                  'fallen-winda', 'fallen-short', 'fallen-protected',
-                                 'lemn-chaos-max', 'zero-set'), 1):
+                                 'lemn-chaos-max', 'zero-set', 'rank-v-clear', 'pilot-clear', 'roze-recover',
+                                 'amatsu-battle', 'burn-reflection'), 1):
         if ((a.power_only and not 7 <= number <= 10) or (a.fallen_only and not 11 <= number <= 13)
-                or (a.board_only and number < 14)):
+                or (a.board_only and not 14 <= number <= 15) or (a.feedback_only and number < 16)):
             continue
         case = root / name
         inputs = case / 'inputs'
@@ -85,6 +87,21 @@ def main():
         if number == 15:
             decks.write_deck(target, [fixture_id] + [89631139] * 37 + [26077387, 37351133], [76072561])
             decks.write_deck(other, [89631139] * 39 + [18144506], [])
+        if number in (16, 17):
+            extra = [63288573, 75147529, 63013339] if number == 16 else [8491308]
+            pilot = 37351133 if number == 16 else 26077387
+            decks.write_deck(target, [fixture_id] + [89631139] * 36 + [pilot, 63166095, 98338152], extra)
+            decks.write_deck(other, [89631139] * 40, [31386180] if number == 16 else [])
+        if number == 18:
+            decks.write_deck(target, [fixture_id] + [89631139] * 33 +
+                             [37351133, 63166095, 98338152, 51227866, 34433770, 98338152], [8491308, 63288573])
+            decks.write_deck(other, [89631139] * 40, [])
+        if number == 20:
+            decks.write_deck(target, [fixture_id] + [89631139] * 36 + [98338152, 51227866, 34433770], [90673288])
+            decks.write_deck(other, [89631139] * 39 + [2851070], [])
+        if number == 19:
+            decks.write_deck(target, [fixture_id] + [89631139] * 39, [25072579])
+            decks.write_deck(other, [89631139] * 40, [])
         if 11 <= number <= 13:
             # The setup takes cards from deck after the two opening draws.
             main = [fixture_id] + [89631139] * 20 + [26077389, 9726841, 34433770, 30271097,
@@ -145,6 +162,31 @@ def main():
                 checks.update({'both pilots summoned': all('Sky Striker Ace - ' + name + ' from Deck move to MonsterZone'
                                                             in after for name in ('Raye', 'Roze')),
                                'set card destroyed after split': "Harpie's Feather Duster from SpellZone move to Grave" in after})
+            elif number in (16, 17):
+                after = log.partition('(Go to Main2)')[2].partition('(Go to End)')[0]
+                pilot = 'Roze' if number == 16 else 'Raye'
+                before, engage, _ = after.partition("(0 's Sky Striker Mobilize - Engage! activate effect")
+                checks.update({'Engage activated in Main 2': bool(engage),
+                               'pilot used': pilot + ' from MonsterZone move to Grave' in before,
+                               'links after battle': before.count('from Extra move to MonsterZone') >=
+                               (2 if number == 16 else 1)})
+                if number == 16:
+                    checks['Tiras used'] = 'Tiras, Keeper of Genesis from MonsterZone move to Grave' in before
+            elif number == 18:
+                after = log.partition('Hayate from Extra move to MonsterZone')[2]
+                after = after.partition('Engage! from Deck move to Grave')[2]
+                checks['Hayate mills, Kagari recovers Engage'] = 'Engage! from Grave move to Hand' in after
+                checks['recovered Engage activated'] = 'Engage! activate effect' in after
+            elif number == 20:
+                after = log.partition('Reflect Bounder from Deck move to MonsterZone')[2]
+                checks.update({'Shizuku present': 'Shizuku from Extra move to MonsterZone' in log,
+                               'survives turn': '(Go to Draw)' in after,
+                               'avoids fatal attack': 'Shizuku attack' not in after})
+            elif number == 19:
+                after = log.partition('Amatsu activate effect')[2]
+                checks['attack trigger resolves without Raye'] = (
+                    'Amatsu from MonsterZone move to Grave' in after and
+                    'Blue-Eyes White Dragon from MonsterZone move to Grave' in after)
             elif number in (12, 13):
                 checks.update({'public Winda present': "El Shaddoll Winda from Extra move to MonsterZone" in log,
                                'Fallen offered': "30271097@Hand" in log,
