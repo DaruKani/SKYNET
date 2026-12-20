@@ -187,7 +187,7 @@ python Tools/Skynet/test_ygo_agent_shadow.py
 python Tools/Skynet/test_demonstrations.py
 ```
 
-With a compatible Windows server DLL and matching data, run a fixed-order native smoke test into a fresh output directory. Its results establish that the chosen clients can complete those duels. Use fresh shuffled matches to compare playing strength.
+With a compatible Windows server DLL and matching data, run a fixed-order native smoke test into a fresh output directory. Its results establish that the chosen clients can complete those duels. Use fresh shuffled matches to compare playing strength. Callers of `native_smoke.run_duel` can pass `shuffle=True` on the argument object to enable host shuffling. The smoke command keeps its fixed-order default. The [Sky Striker exam](../WindBot/Guides/DeckReference.md#shuffled-sky-striker-exam) uses the shuffled mode.
 
 ```powershell
 python Tools/Skynet/native_smoke.py `

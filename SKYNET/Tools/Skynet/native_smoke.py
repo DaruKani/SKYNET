@@ -75,10 +75,11 @@ def run_duel(args, root, number, deck, opponent_deck):
     stage = os.link if getattr(args, "private_cached_inputs", False) else shutil.copy2
     stage(root / "inputs" / "script.zip", server_dir / "Data" / "script.zip")
     stage(root / "inputs" / "cards.cdb", server_dir / "cards.cdb")
+    no_shuffle = not getattr(args, "shuffle", False)
     target_seat = (number - 1) % 2
     row = {"duel": number, "matchId": str(uuid.uuid4()), "targetSeat": target_seat, "policySeed": args.policy_seed + number,
            "agent": args.agent, "opponentAgent": args.opponent_agent,
-           "coreSeed": None, "noDeckCheck": True, "noShuffle": True, "status": "failed"}
+           "coreSeed": None, "noDeckCheck": True, "noShuffle": no_shuffle, "status": "failed"}
     processes = []
     logs = []
     server = None
@@ -88,7 +89,7 @@ def run_duel(args, root, number, deck, opponent_deck):
         logs.append(server_log)
         server = launch([sys.executable, str(Path(__file__).resolve()), "--server-child",
                          "--server", str(args.server), "--server-args",
-                         "0 0 0 0 5 T T 8000 5 1 0 0"], server_dir, server_log)
+                         f"0 0 0 0 5 T {'T' if no_shuffle else 'F'} 8000 5 1 0 0"], server_dir, server_log)
         deadline = time.monotonic() + args.timeout
         port = None
         while time.monotonic() < deadline and server.poll() is None:

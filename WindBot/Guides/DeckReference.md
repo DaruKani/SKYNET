@@ -695,6 +695,52 @@ test client elects to play second. Normal Solo keeps the existing turn
 preference. Use the existing build, regression and Solo sync procedures for
 a reviewed source change.
 
+#### Shuffled Sky Striker exam
+
+The registered Alter executor uses parts of the
+[Game8 opening analysis](../../SKYNET/Research/PolicyNotes.md#sky-striker-battle-routes).
+The battle planner can tag Raye into Zero, use Zero's search instead of
+its split, and recover Linkage with Kagari. A separate route saves Zero's
+split for the end. Each summon and trigger still needs a real offer. The
+old Hornet Drones opener requires a card absent from the Alter list.
+An outstanding battle conversion defers voluntary self-chains while a
+response from the opponent gets a new evaluation.
+Before drawing, a normal summon or an offered starter search can be
+projected through the same damage calculation. The projection assumes
+an uninterrupted summon and does not create an executable offer. On a
+quiet board the shared Link-1 material filter also checks whether a
+rotation would forfeit a pending End Phase search.
+
+For a single discard after a draw, the executor compares remaining access
+to a starter, attacker replacement, search and draw. The last two come
+from possible Lua operations when live reading is enabled. Conditional
+effects may remain unusable. These options never add unknown cards to a
+damage forecast. The comparison does not cover every multi-card cost.
+
+Use Windows x64, Python 3.11+, Visual Studio MSBuild with .NET Framework
+4.8, a matching 4962 server and a local Data snapshot containing
+`cards.cdb` and `script.zip`. From the Alter checkout root, choose a
+fresh output path on NTFS for each build.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+python -B WindBot/Tools/Executors/SkyStriker2026/sky2026_exam.py --game D:/Games/MDPro4 --data Artifacts/kb-albaz-elfnote/official/Data --out Artifacts/alter-exam --games 20 --workers 3
+```
+
+The runner checks Main and Extra against the game Deck copy of
+`AI_SkyStriker2026.ydk`, ignores Side, shuffles both Main Decks independently
+and enables server shuffling. Seats alternate. The ordinary Debug executor
+uses live Lua and its embedded rules. No training or promotion occurs.
+
+Mokey Mokey and Mokey Mokey King each require 20 wins by lethal damage
+on the first turn eligible for battle (T2 going second, T3 going first).
+Passing without attacking consumes that turn. Dragunity requires 20 wins
+from at least 8000 opposing LP to zero in one own turn. Failure at one
+of these stages stops progression. After all three pass, each non-Rush
+LV3 deck needs at least 15 wins in 20 games. Inspect `index.html`,
+`exam.json` and the linked raw logs. Exit 1 indicates a failed threshold
+and 2 an invalid stage. A sample cannot guarantee every possible deal.
+
 #### Comparing Sky Striker board decisions against a frozen leader
 
 Use an isolated candidate checkout. Keep the reference build, trainer

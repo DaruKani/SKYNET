@@ -739,6 +739,27 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void LiveChecks()
     {
+        Check("Discard preserves the last draw, a second draw frees it", "live Lua and remaining hand", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var draw = f.Add(71599346, 0, CardLocation.Hand);
+            var other = f.Add(30271097, 0, CardLocation.Hand);
+            var offers = new List<ClientCard> { draw, other };
+            if (((List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", offers, 1, 1)).First() != other)
+                return false;
+            f.Add(70368879, 0, CardLocation.Hand);
+            return ((List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", offers, 1, 1)).First() == draw;
+        });
+        Check("Discard keeps a starter plus conversion", "preserve route after paying", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(63288574, 0, CardLocation.Extra);
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            var starter = f.Add(26077389, 0, CardLocation.Hand);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            var offers = new List<ClientCard> { link, starter, draw };
+            return ((List<ClientCard>)Call(f.Bot, "OrderDiscardOptions", offers, 1, 1)).First() == draw;
+        });
         Environment.SetEnvironmentVariable("SKYSTRIKER_LIVE_LUA", "1");
         Check("CrossTurn V52 snapshot", "regular executor, no lab override", "1351", () =>
         {
@@ -917,6 +938,145 @@ internal static class SkyStrikerRecoveryChecks
 
     private static void RouteChecks()
     {
+        Check("Vision protects last Linkage before attack planning", "draw phase with Zero", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Draw;
+            f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            var vision = f.Add(20508881, 0, CardLocation.Hand);
+            if (!f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+            var link = f.Add(9726841, 0, CardLocation.Hand);
+            if (f.Handler("RadiantTyphoonVisionEffect", vision) ||
+                !(bool)Call(f.Bot, "IsLastBattleLinkage", link)) return false;
+            f.Add(9726841, 0, CardLocation.Hand);
+            return !(bool)Call(f.Bot, "IsLastBattleLinkage", link);
+        });
+        Check("Zero waits for our resolving Linkage", "battle replacement before split", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            zero.Attacked = true;
+            f.Add(26077389, 0, CardLocation.Grave);
+            f.Add(37351134, 0, CardLocation.Grave);
+            f.Chain(f.Add(9726841, 0, CardLocation.SpellZone), 0);
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            var vision = f.Add(20508881, 0, CardLocation.SpellZone, 1);
+            if (f.Handler("RadiantTyphoonVisionEffect", vision)) return false;
+            f.Chain(vision, 0);
+            if (f.Handler("ZeroEffect", zero, 1)) return false;
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            return f.Handler("ZeroEffect", zero, 1);
+        });
+        Check("Shared material filter preserves pending access", "quiet field then disabled", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            var source = f.Add(90673289, 0, CardLocation.MonsterZone, 5);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(63166095) });
+            f.Add(98338153, 0, CardLocation.Grave);
+            f.Add(98338153, 0, CardLocation.Hand);
+            f.Bot.GetType().GetField("ShizukuSummoned", Flags).SetValue(f.Bot, true);
+            if (Call(f.Bot, "MaterialsForAmatsuSummon") != null ||
+                Call(f.Bot, "MaterialsForKagariSummon") != null ||
+                !(bool)Call(f.Bot, "PreserveEndPhaseAccess", source)) return false;
+            Set(source, "Disabled", 1);
+            return !(bool)Call(f.Bot, "PreserveEndPhaseAccess", source);
+        });
+        Check("An offered search can make another draw unnecessary", "no invented offers or LP", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(26077389), NamedCard.Get(9726841) });
+            var engage = f.Add(63166095, 0, CardLocation.Hand);
+            var draw = f.Add(70368879, 0, CardLocation.Hand);
+            foreach (int id in new[] { 76072561, 63288574, 8491309 })
+                f.Add(id, 0, CardLocation.Extra);
+            if ((bool)Call(f.Bot, "ProjectStarterLethal", false)) return false;
+            f.Duel.MainPhase.ActivableCards.Add(engage);
+            if (!(bool)Call(f.Bot, "ProjectStarterLethal", false) ||
+                f.Handler("UpstartGoblinEffect", draw) || f.Duel.Fields[0].GetMonsterCount() != 0)
+                return false;
+            f.Duel.Fields[1].LifePoints = 10000;
+            return !(bool)Call(f.Bot, "ProjectStarterLethal", false);
+        });
+        Check("Pending search protects the next action's zone", "opposing response reopens evaluation", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Phase = DuelPhase.Battle;
+            var source = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            var body = f.Add(37351134, 0, CardLocation.Hand);
+            f.Bot.GetType().GetField("StrategicSearchTargetPending", Flags).SetValue(f.Bot, 9726840);
+            f.Chain(source, 0);
+            if (!(bool)Call(f.Bot, "AwaitBattleContinuation") || f.Handler("RozeEffect", body)) return false;
+            f.Chain(f.Add(10045474, 1, CardLocation.SpellZone), 0, source);
+            if ((bool)Call(f.Bot, "AwaitBattleContinuation")) return false;
+            f.Bot.OnChainEnd();
+            return (int)Read(f.Bot, "StrategicSearchTargetPending") == 0;
+        });
+        Check("Raye searches the missing Battle Linkage", "Zero search consumes split", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Duel.Fields[1].LifePoints = 8000;
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            Set(raye, "Attack", 1500);
+            foreach (int id in new[] { 76072561, 63288574, 8491309 })
+                f.Add(id, 0, CardLocation.Extra);
+            f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726841) });
+            var route = Call(f.Bot, "GetBattleRoute", false);
+            var steps = ((System.Collections.IEnumerable)Read(route, "Steps")).Cast<object>()
+                .Select(step => (string)Read(step, "Kind")).ToArray();
+            Console.WriteLine("Battle search damage=" + Read(route, "Damage") + " steps=" +
+                string.Join(",", steps) + " search=" + Call(f.Bot, "CanSearchBattleLinkage") +
+                " Raye=" + raye.GetNonAltartCode() + " reason=" + Read(route, "Reason"));
+            return (bool)Read(route, "Lethal") && steps.Contains("zero-search") &&
+                !steps.Contains("zero-exit") && steps.Count(step => step == "linkage") == 2;
+        });
+        Check("Main exit cannot swallow an offered Battle attack", "native exam stale main packet", "Attack", () =>
+        {
+            var f = new Fixture(3, 0);
+            var zero = f.Add(76072561, 0, CardLocation.MonsterZone, 5);
+            f.Duel.MainPhase.CanBattlePhase = true;
+            f.Duel.MainPhase.CanEndPhase = true;
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.Bot.OnNewPhase();
+            var battle = new BattlePhase { CanEndPhase = true, CanMainPhaseTwo = true };
+            battle.AttackableCards.Add(zero);
+            return f.AI.OnSelectBattleCmd(battle).Action;
+        });
+        Check("Widow projects a controlled material with Roze", "Tiras to Zeke, then free Engage", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            var tiras = f.Add(31386180, 1, CardLocation.MonsterZone);
+            var roze = f.Add(37351134, 0, CardLocation.Hand);
+            f.Add(63166095, 0, CardLocation.Hand);
+            for (int i = 0; i < 3; ++i) f.Add(70368879, 0, CardLocation.Grave);
+            f.Duel.Phase = DuelPhase.Main2;
+            if ((int)Call(f.Bot, "ProjectControlExit", tiras) != 0) return false;
+            f.Add(75147529, 0, CardLocation.Extra);
+            if ((int)Call(f.Bot, "ProjectControlExit", tiras) != 75147529 ||
+                !(bool)Call(f.Bot, "CanImmediatelyUseControlledMonster", tiras, false)) return false;
+            if (tiras.Controller != 1 || Project(f).Count != 0) return false;
+            f.Duel.Fields[1].MonsterZone[0] = null;
+            f.Duel.Fields[0].MonsterZone[0] = tiras;
+            tiras.Controller = 0;
+            ((List<ClientCard>)Read(f.Bot, "ControlledEnemyCards")).Add(tiras);
+            f.Duel.MainPhase.SummonableCards.Add(roze);
+            if (f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action != MainPhaseAction.MainAction.Summon) return false;
+            var g = new Fixture(3, 0);
+            g.Duel.Phase = DuelPhase.Main2;
+            var controlled = g.Add(31386180, 0, CardLocation.MonsterZone);
+            ((List<ClientCard>)Read(g.Bot, "ControlledEnemyCards")).Add(controlled);
+            g.Add(37351134, 0, CardLocation.MonsterZone, 1);
+            g.Add(63166095, 0, CardLocation.Hand);
+            var zeke = g.Add(75147529, 0, CardLocation.Extra);
+            g.Duel.MainPhase.SpecialSummonableCards.Add(zeke);
+            var links = Project(g);
+            if (links.Count != 1 || (int)Read(Read(links[0], "After"), "MainOther") != 0) return false;
+            g.AI.OnSelectIdleCmd(g.Duel.MainPhase);
+            return Read(Read(g.Bot, "committedRoute"), "Offer") == zeke;
+        });
         Check("Modern Link pairs use the same candidates without reserving targets", "visible threat and 2 materials", "True", () =>
         {
             foreach (int id in new[] { 75147529, 63013339, 98462037 })
