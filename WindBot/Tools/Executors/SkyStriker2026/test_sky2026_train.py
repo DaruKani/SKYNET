@@ -120,6 +120,76 @@ class TrainingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.parse_duel(tail)
 
+    def test_cross_turn_markers_keep_later_win_out_of_otk(self):
+        receipt = dict(status="passed", exitCodes=[0, 0], serverExitCode=0, forcedCleanup=False,
+                       result="win", matchId="fixture")
+        snap = "8000,6100,3,1,2,2,1,3,1"
+        ctx = "widow100.foeMain1Control.body.back.none.other.low.reply.1"
+        log = (f"SKY26_BEGIN {m.EMPTY} wind26\nSKY26_TURN 1 1 {snap}\n(Go to Draw)\n"
+               f"SKY26_TURN 2 0 {snap}\n(Go to Draw)\n(0 draw 1 card)\n"
+               f"SKY26_END {snap}\nSKY26_TURN 3 1 {snap}\n(Go to Standby)\n"
+               f"SKY26_STEP {m.sha('chain')} {ctx} 2 1,2 {snap}\n"
+               f"SKY26_TURN 4 0 {snap}\n(Go to Draw)\n(1 got damage , LifePoint left = 0)")
+        result = m.parse(log, receipt, "wind26", m.EMPTY)
+        self.assertFalse(result["otk"])
+        self.assertEqual(result["turn"], 4)
+        self.assertEqual((result["steps"][0]["turn"], result["steps"][0]["player"]), (3, 1))
+        for wrong in [log.replace("TURN 4", "TURN 5"), log.replace("TURN 3 1", "TURN 3 0"),
+                      log.replace("SKY26_END", "missing"), log.replace(" 2 1,2 ", " 3 1,2 ")]:
+            with self.assertRaises(ValueError):
+                m.parse(wrong, receipt, "wind26", m.EMPTY)
+
+    def test_search_budget_visits_reaction_and_followup(self):
+        a = game(10)
+        a["steps"].extend([dict(step("react"), turn=3, player=1), dict(step("next"), turn=4, player=0)])
+        rows = [a]
+        for i in range(3):
+            mode = m.next_mode(rows)
+            self.assertIn(a["steps"][i]["node"][:24], mode)
+            child = deepcopy(a)
+            child["mode"] = mode
+            choices = dict(v.split(".") for v in mode.split("-")[1:])
+            for choice in child["steps"]:
+                choice["pick"] = int(choices.get(choice["node"][:24], choice["offers"][0]))
+            rows.append(child)
+        self.assertEqual(len(m.forks(rows)), 4)
+
+    def test_survival_credit_is_bounded_and_loses_to_wins(self):
+        a = game(3)
+        b = deepcopy(a)
+        b["checkpoints"] = [dict(turn=4, player=0, state=[7200, 4000, 4, 1, 2, 0, 0, 4, 0])]
+        self.assertGreater(m.score(b), m.score(a))
+        b["result"] = "loss"
+        self.assertLess(m.score(b), m.score(a))
+        self.assertLess(m.score(a), m.score(game(3, True)))
+
+    def test_inherited_choices_are_baseline_and_exploration_can_reverse_them(self):
+        rule = "x" + m.sha("legacy") + ":2"
+        digest = m.sha(rule)
+        self.db.execute("INSERT INTO baseline VALUES(1,?,?)", (digest, rule))
+        self.assertEqual(m.fit_with_transfer(self.db)[0], [rule])
+        parent = game("legacy")
+        parent.update(version=digest, result="loss")
+        parent["steps"][0].update(offers=[2, 1], pick=2)
+        child = deepcopy(parent)
+        child["steps"][0]["pick"] = 1
+        child.update(mode=m.command(child["steps"]), result="win", match="new")
+        for i, row in enumerate((parent, child)):
+            m.put_game(self.db, 30, i, row)
+        m.update_hand(self.db, 30, "Burn", [parent, child], 1)
+        self.assertEqual(m.fit_with_transfer(self.db)[0], [rule[:-1] + "1"])
+        with self.assertRaises(ValueError):
+            m.update_hand(self.db, 30, "Burn", [game(1)], 2)
+
+    def test_archived_orders_are_replayed_only_against_training_decks(self):
+        self.db.executemany("INSERT INTO revisit VALUES(?,?)", [(22, "Rank V"), (25, "Frog")])
+        state = dict(round=1, level=2, hands=8, tests=20, seed=50000)
+        jobs = m.plan(self.db, state)
+        self.assertEqual([j["seed"] for j in jobs if j.get("inherited")], [22])
+        self.assertFalse(any(j.get("inherited") for j in m.plan(self.db, state, True)))
+        m.update_hand(self.db, 22, "Rank V", [game(22, True)], 1)
+        self.assertFalse(any(j.get("inherited") for j in m.plan(self.db, state)))
+
     def test_two_hour_pause_respects_existing_history_and_total(self):
         budget = 7 * 86400
         self.assertEqual(m.session_limit("run-2h", 0, budget), 7200)

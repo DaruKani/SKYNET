@@ -29,13 +29,13 @@ BOT = ROOT / "WindBot/bin/Debug/WindBot.exe"
 SOURCE = ROOT / "WindBot/Game/AI/Decks/SkyStriker2026Executor.cs"
 NAME = "SkyStriker2026"
 TRAINING_DECK = ROOT / "WindBot/Decks/AI_SkyStriker2026.ydk"
-DEFAULT_OUTPUT = ROOT / "Artifacts/Sky2026-Fallen"
+DEFAULT_OUTPUT = ROOT / "Artifacts/Sky2026-CrossTurn"
 TARGETS = {1: 100, 2: 100, 3: 75, 4: 50, 5: 50}
 LEVELS = tuple(TARGETS)
 # These opponents never supply training votes, including in pre-ladder sessions.
 HOLDOUT = {"Frog", "Horus", "Dragunity", "HeroBeat1103", "Orcust", "Odion",
            "Swordsoul", "Labrynth", "ChaosRitual"}
-VERSION = "wind26-lv1-5-fallen-v3"
+VERSION = "wind26-cross-turn-v4"
 EMPTY = hashlib.sha256(b"").hexdigest()
 
 
@@ -139,6 +139,17 @@ def parse(log, receipt, mode, version):
     check(re.findall(r"SKY26_BEGIN ([^\r\n]+)", log) == [version + " " + mode], "Wrong executor or rules")
     check(not re.search(r"MSG_RETRY|Invalid card selection|Fail to select|Tick Error|Run Error", log, re.I),
           "Invalid duel response")
+    # The per-turn snapshots are taken before the draw. Retain the dedicated
+    # end-of-turn-two boundary so older, verifiable logs still parse.
+    checkpoints = []
+    step_turns = []
+    for event, fields in re.findall(r"SKY26_(TURN|STEP) ([^\r\n]+)", log):
+        if event == "TURN":
+            number, player, raw = fields.split()
+            check(int(number) == len(checkpoints) + 1 and player in ("0", "1"), "Bad turn sequence")
+            checkpoints.append(dict(turn=int(number), player=int(player), state=snapshot(raw)))
+        else:
+            step_turns.append(len(checkpoints))
     # The executor emits SKY26_END on NEW_TURN 3, even if its Draw Phase is skipped.
     opening_log, boundary, later = log.partition("SKY26_END ")
     turns = opening_log.split("(Go to Draw)")[1:]
@@ -147,7 +158,7 @@ def parse(log, receipt, mode, version):
     turn = len(turns)
     state = None
     if boundary:
-        check(turn == 2 and "SKY26_END " not in later and "SKY26_STEP " not in later,
+        check(turn == 2 and "SKY26_END " not in later and (checkpoints or "SKY26_STEP " not in later),
               "Invalid turn boundary")
         state = snapshot(later.partition("\n")[0].strip())
         phases = re.findall(r"\(Go to (\w+)\)", later)
@@ -157,25 +168,44 @@ def parse(log, receipt, mode, version):
             turn = max(turn, int(n))
     # A genuine first-turn defeat (e.g. Toon) has no turn-two draw.
     # Verify the public opening deal and the authoritative terminal result.
-    if len(turns) == 1:
+    if checkpoints:
+        turn = len(checkpoints)
+        check(checkpoints[0]["player"] == 1 and (turn < 2 or checkpoints[1]["player"] == 0),
+              "Wrong starting player")
+        check(bool(boundary) == (turn >= 3) and (turn < 3 or checkpoints[2]["state"] == state),
+              "Missing turn boundary")
+    if turn == 1:
         opening = re.findall(r"\(([01]) draw 5 card\)", log.split("(Go to Draw)", 1)[0])
         check(opening == ["1", "0"] and receipt["result"] == "loss" and
               "(0 got damage , LifePoint left = 0)" in turns[0] and "SKY26_STEP " not in log,
               "Unverified first-turn loss")
-    else:
+    elif not checkpoints:
         check(len(turns) >= 2 and "(0 draw 1 card)" in turns[1], "Expected WindBot to play second")
     steps = []
+    baseline = mode.split("-")[0] == "wind26base"
     for raw in re.findall(r"SKY26_STEP ([^\r\n]+)", log):
         node, ctx, pick, choices, start = raw.split()
         choices = list(map(int, choices.split(",")))
         check(re.fullmatch("[0-9a-f]{64}", node) and re.fullmatch(r"[a-zA-Z0-9.]{1,140}", ctx)
               and 2 <= len(choices) <= 12 and len(set(choices)) == len(choices)
               and all(0 < c < 1000000000 for c in choices) and int(pick) in choices
-              and int(ctx.split(".")[-1]) == choices[0] and len(steps) < 64, "Bad branch")
-        steps.append(dict(node=node, ctx=ctx, pick=int(pick), offers=choices, state=snapshot(start)))
+              and len(ctx.split(".")) == 9 and int(ctx.split(".")[-1]) in (choices if baseline else choices[:1])
+              and len(steps) < 64, "Bad branch")
+        number = step_turns[len(steps)] or 2
+        player = checkpoints[number - 1]["player"] if checkpoints else 0
+        if checkpoints:
+            phase = ctx.split(".")[1]
+            check(2 <= step_turns[len(steps)] <= 6 and
+                  (number == 2 and phase in ("main", "battle") or phase.startswith("foe" if player else "own")),
+                  "Choice outside learning window")
+        steps.append(dict(node=node, ctx=ctx, pick=int(pick), offers=choices, state=snapshot(start),
+                          turn=number, player=player))
     result = receipt["result"]
-    otk = turn == 2 and result == "win" and "(1 got damage , LifePoint left = 0)" in turns[1]
-    return dict(mode=mode, version=version, match=receipt["matchId"], steps=steps, result=result,
+    second = log.split("SKY26_TURN 2 ", 1)[1] if checkpoints and turn == 2 else (
+        turns[1] if len(turns) == 2 else "")
+    otk = turn == 2 and result == "win" and "(1 got damage , LifePoint left = 0)" in second
+    return dict(mode=mode.replace("wind26base", "wind26", 1), version=version, match=receipt["matchId"],
+                checkpoints=checkpoints[:7], steps=steps, result=result,
                 turn=turn, otk=otk, end=state)
 
 
@@ -186,8 +216,18 @@ def score(row):
     if not row["end"]:
         return result
     own, enemy, hand, mons, back, blockers, traps, _, _ = row["end"]
-    return (result + .6 * max(-1, (8000 - enemy) / 8000) + .1 * min(own / 8000, 1)
-            + .018 * min(10, hand + mons + back) - .045 * blockers - .015 * traps)
+    # A win always outweighs pressure or merely surviving more turns. Compare
+    # remaining public boards at the end of our turn and on our next opportunity.
+    def position(s):
+        own, enemy, hand, mons, back, blockers, traps, _, _ = s
+        return (.18 * min(own / 8000, 1) - .18 * min(enemy / 8000, 1)
+                + .025 * min(9, hand + mons + back) - .04 * min(10, blockers + traps))
+    value = position(row["end"])
+    for point in row.get("checkpoints", []):
+        if point["turn"] >= 4:
+            value += .5 ** (point["turn"] - 3) * (position(point["state"]) +
+                       (.12 if point["player"] == 0 and point["state"][0] > 0 else 0))
+    return result + max(-.45, min(.45, value))
 
 
 def command(steps):
@@ -229,13 +269,17 @@ def next_mode(games):
                 mode = command(row["steps"][:i] + [dict(s, pick=pick)])
                 if mode not in seen:
                     # Alternate building deeper continuations and trying sibling routes.
-                    rank = (bool(last >= 0) == (len(games) % 2 == 0), s["state"][-1] > 0,
+                    # Rotate between the opening, opposing responses and our
+                    # follow-up. Repeating the same hand must not starve turn 3.
+                    lane = 0 if s.get("turn", 2) == 2 else 1 if s.get("player") else 2
+                    rank = (lane == (len(games) - 1) % 3, bool(last >= 0) == (len(games) % 2 == 0),
+                            s["state"][-1] > 0,
                             pick in (9726840, 26077387, 8491308, 76072561), score(row), -i, -j)
                     options.append((rank, mode))
     return max(options)[1] if options else None
 
 
-def play(files, decks, root, seed, opponent, mode, model, version):
+def play(files, decks, root, seed, opponent, mode, model, version, bot=None):
     with tempfile.TemporaryDirectory(dir=root, prefix="room-") as room:
         room = Path(room)
         source = room / "inputs"
@@ -250,7 +294,7 @@ def play(files, decks, root, seed, opponent, mode, model, version):
             path = source / f"{n}.ydk"
             path.write_text("\n".join(["#main", *order, "#extra", *extra, "!side", ""]), encoding="ascii")
             paths.append(path)
-        cfg = SimpleNamespace(server=files["server"], timeout=105, bot_exe=BOT, opponent_exe=BOT,
+        cfg = SimpleNamespace(server=files["server"], timeout=105, bot_exe=bot or BOT, opponent_exe=BOT,
                               private_cached_inputs=True, policy=NAME, opponent_policy=opponent, policy_seed=seed - 2,
                               policy_group=VERSION, agent=None, opponent_agent=None, train=False,
                               model=None, shadow=False, explain=False, sky_lab=mode, sky_model=model)
@@ -263,6 +307,8 @@ def play(files, decks, root, seed, opponent, mode, model, version):
 def database(db):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS baseline(id INTEGER PRIMARY KEY CHECK(id=1), digest TEXT, rules TEXT);
+        CREATE TABLE IF NOT EXISTS revisit(seed INTEGER PRIMARY KEY, deck TEXT);
         CREATE TABLE IF NOT EXISTS games(seed INTEGER, arm INTEGER, match TEXT UNIQUE, data BLOB NOT NULL,
             PRIMARY KEY(seed, arm));
         CREATE TABLE IF NOT EXISTS hands(seed INTEGER PRIMARY KEY, deck TEXT, last INTEGER, depth INTEGER,
@@ -273,6 +319,49 @@ def database(db):
         CREATE INDEX IF NOT EXISTS broad_votes ON evidence(broad,choice);
         CREATE TABLE IF NOT EXISTS history(cycle INTEGER PRIMARY KEY, result TEXT NOT NULL);
     """)
+
+
+def inherit(db, source, manifest, seed):
+    # A new build must never resume a partially played old branch. Import
+    # the selected rules and a queue of difficult TRAINING orders only.
+    path = source.resolve()
+    check((path / "history.db").is_file(), "Missing prior history")
+    with closing(sqlite3.connect((path / "history.db").as_uri() + "?mode=ro", uri=True)) as old:
+        old.execute("BEGIN")
+        state = read_state(old)
+        check(state["status"] in ("paused", "finished"), "Pause the previous trainer before import")
+        expected = state["manifest"]
+        check(expected["format"] in ("wind26-lv1-5-v2", "wind26-lv1-5-fallen-v3") and
+              all(expected[key] == manifest[key] for key in ("levels", "holdout", "decks", "orders")) and
+              all(expected["hashes"][key] == manifest["hashes"][key]
+                  for key in ("trainingDeck", "db", "script", "server")), "Incompatible deck or engine")
+        check(seed > state["seed"] + (state["round"] + 1) * 1000, "Choose a fresh seed range")
+        cycle = state["leader"]
+        rules = (folder(path, cycle) / "rules.txt").read_text(encoding="ascii").splitlines()
+        check(sha("\n".join(rules)) == state["leaderHash"] and len(rules) <= 4096 and
+              len({r.split(":")[0] for r in rules}) == len(rules) and
+              all(re.fullmatch(r"[xg][0-9a-f]{64}:[1-9]\d{0,8}", r) for r in rules), "Bad prior checkpoint")
+        if cycle:
+            result = json.loads(old.execute("SELECT result FROM history WHERE cycle=?", (cycle,)).fetchone()[0])
+            check(result["ahead"] and result["candidate"] == state["leaderHash"], "Unverified leader")
+        db.execute("INSERT INTO baseline VALUES(1,?,?)", (state["leaderHash"], "\n".join(rules)))
+        count = 0
+        for order, opponent in old.execute("SELECT seed,deck FROM hands WHERE solved=0 ORDER BY seed"):
+            check(opponent in TRAIN and state["seed"] < order < seed, "Unexpected historical order")
+            first = games(old, order)[0]
+            if first["result"] == "loss" and first["version"] == EMPTY:
+                db.execute("INSERT INTO revisit VALUES(?,?)", (order, opponent))
+                count += 1
+        return dict(leader=cycle, digest=state["leaderHash"], rules=len(rules), orders=count,
+                    priorDuels=state["total"], priorBuild=expected["hashes"]["bot"])
+
+
+def baseline(db):
+    row = db.execute("SELECT digest,rules FROM baseline WHERE id=1").fetchone()
+    if not row:
+        return EMPTY, []
+    check(sha(row[1]) == row[0], "Damaged inherited rules")
+    return row[0], row[1].splitlines()
 
 
 def games(db, seed):
@@ -287,7 +376,8 @@ def put_game(db, seed, arm, row):
 
 def update_hand(db, seed, opponent, rows, cycle):
     # Revisits extend this hand. Replace its votes instead of counting it twice.
-    check(opponent in TRAIN and rows and all(g["version"] == EMPTY for g in rows), "Invalid training episode")
+    expected = baseline(db)[0]
+    check(opponent in TRAIN and rows and all(g["version"] == expected for g in rows), "Invalid training episode")
     valid = forks(rows)
     db.execute("DELETE FROM evidence WHERE seed=?", (seed,))
     solved = any(g["otk"] for g, _ in valid.values())
@@ -335,6 +425,7 @@ def fit(db, limit=4096):
 
 def fit_with_transfer(db, cache=None):
     # Use only completed training arms. Trial pairs never appear in hands.
+    expected_version, inherited = baseline(db)
     if cache is None:
         cache = {}
 
@@ -343,7 +434,7 @@ def fit_with_transfer(db, cache=None):
             check(opponent in TRAIN and 1 <= depth <= 13, "Invalid training hand")
             if seed not in cache or cache[seed][0] != depth:
                 rows = games(db, seed)[:depth]
-                check(len(rows) == depth and all(row["version"] == EMPTY for row in rows),
+                check(len(rows) == depth and all(row["version"] == expected_version for row in rows),
                       "Incomplete or foreign training data")
                 cache[seed] = depth, transfer.observations(forks(rows), command, score)
             yield seed, opponent, cache[seed][1]
@@ -366,8 +457,14 @@ def fit_with_transfer(db, cache=None):
             accepted.append(dict(group, contexts=active))
     # Keep the highest-benefit exact choices when the table fills up.
     retained = fit(db, 4096 - len(added)) if len(original) + len(added) > 4096 else original
-    rules = sorted(retained + added)
-    return rules, dict(method="paired-v2", orders=len(cache), expanded=len(added),
+    combined = {line.split(":")[0]: line for line in retained + added}
+    # New matched evidence wins conflicts. Retain inherited shared rules first.
+    for rule in inherited:
+        if len(combined) >= 4096:
+            break
+        combined.setdefault(rule.split(":")[0], rule)
+    rules = sorted(combined.values())
+    return rules, dict(method="cross-turn", inherited=len(inherited), orders=len(cache), expanded=len(added),
                        original=len(original), groups=accepted)
 
 
@@ -410,6 +507,10 @@ def plan(db, state, evaluate=False):
                  limit=2 if evaluate else 2 + min(level, 3), replay=False) for i in range(count)]
     if not evaluate:
         slots = ",".join("?" for _ in pool)
+        for seed, key in db.execute(f"""SELECT seed,deck FROM revisit
+                WHERE deck IN ({slots}) AND NOT EXISTS (SELECT 1 FROM hands WHERE hands.seed=revisit.seed)
+                ORDER BY seed LIMIT ?""", (*pool, max(1, count // 4))):
+            jobs.append(dict(seed=seed, deck=key, limit=5, replay=False, inherited=True))
         for seed, key, depth in db.execute(f"""SELECT seed,deck,depth FROM hands
                 WHERE priority>0 AND deck IN ({slots})
                 ORDER BY priority DESC,last,seed LIMIT ?""", (*pool, max(1, count // 4))):
@@ -472,6 +573,7 @@ def summarize(db, state):
 
 def fit_round(root, db, state, cache=None):
     wins = kills = branches = recovered = 0
+    responses = followups = long_wins = 0
     for job in state["jobs"]:
         rows = games(db, job["seed"])
         valid = forks(rows)
@@ -480,13 +582,22 @@ def fit_round(root, db, state, cache=None):
         solved = any(g["otk"] for g, _ in valid.values())
         recovered += int(solved and not rows[0]["otk"])
         branches += len(valid) - 1
+        for row, i in valid.values():
+            if i < 0:
+                continue
+            step = row["steps"][i]
+            responses += int(step.get("player") == 1)
+            followups += int(step.get("turn", 2) > 2 and step.get("player") == 0)
         if not job["replay"]:
+            long_wins += int(rows[0]["result"] == "loss" and not solved and
+                             any(g["result"] == "win" and g["turn"] > 2 for g, _ in valid.values()))
             wins += any(g["result"] == "win" for g, _ in valid.values())
             kills += int(solved)
     rules, transfer_stats = fit_with_transfer(db, cache)
     publish(folder(root, state["round"]) / "transfer.json", json.dumps(transfer_stats, indent=2).encode())
     state["candidate"] = export(root, state["round"], rules)
     state["training"] = dict(wins=wins, otk=kills, branches=branches, recovered=recovered, rules=len(rules),
+                             responses=responses, followups=followups, longWins=long_wins,
                              patterns=len(transfer_stats["groups"]), expanded=transfer_stats["expanded"],
                              replay=sum(j["replay"] for j in state["jobs"]), level=state["level"])
     state["phase"] = "test"
@@ -501,7 +612,7 @@ def end_round(root, db, state):
         state["leader"] = state["round"]
         state["leaderHash"] = state["candidate"]
     state["round"] += 1
-    state["level"] = LEVELS[(state["round"] - 1) % len(LEVELS)]
+    state["level"] = LEVELS[(state["round"] + state.get("firstLevel", 1) - 2) % len(LEVELS)]
     state["phase"] = "train"
     state["jobs"] = plan(db, state)
 
@@ -537,11 +648,18 @@ def task(root, state, job, rows):
     if state["phase"] == "train":
         check(job["deck"] in TRAIN, "Holdout leaked into training")
         mode = next_mode(rows)
-        return (mode, None, EMPTY) if mode else None
+        if not mode:
+            return None
+        prior = state.get("inherited")
+        if prior:
+            model = folder(root, 0) / "rules.txt"
+            check(host.digest(model) == prior["digest"], "Damaged baseline")
+            return mode.replace("wind26", "wind26base", 1), model, prior["digest"]
+        return mode, None, EMPTY
     check(job["deck"] in TEST, "Bad evaluation group")
     cycle = state["round"] if rows else state["leader"]
     version = state["candidate"] if rows else state["leaderHash"]
-    path = folder(root, cycle) / "rules.txt" if cycle else None
+    path = folder(root, cycle) / "rules.txt" if cycle or state.get("inherited") else None
     if path:
         check(host.digest(path) == version, "Modified checkpoint")
     return "wind26", path, version
@@ -558,13 +676,20 @@ def train(args):
     with exclusive(root), closing(sqlite3.connect(root / "history.db")) as db:
         database(db)
         state = read_state(db)
+        if args.inherit:
+            check(state is None and args.action == "prepare" and args.inherit.resolve() != root,
+                  "Use --inherit only with prepare and a fresh session")
         if state is None:
             check(not (root / "rounds").exists(), "Missing training history")
             state = dict(manifest=manifest, seed=args.seed, hands=args.hands, tests=args.tests,
                          duration=args.days * 86400, elapsed=0, phase="train", level=1, round=1, total=0,
                          leader=0, leaderHash=EMPTY, retries=0, errors=0, status="ready")
-            state["jobs"] = plan(db, state)
             with db:
+                if args.inherit:
+                    state["inherited"] = inherit(db, args.inherit, manifest, args.seed)
+                    state["leaderHash"] = state["inherited"]["digest"]
+                    state["level"] = state["firstLevel"] = 3
+                state["jobs"] = plan(db, state)
                 save(db, state)
         check(state["manifest"] == manifest, "Build, deck or inputs changed. Start a new output folder.")
         for k, name in (("db", "cards.cdb"), ("script", "script.zip")):
@@ -572,7 +697,9 @@ def train(args):
             if not path.exists():
                 publish(path, files[k].read_bytes())
             check(host.digest(path) == manifest["hashes"][k], "Training cache changed")
-        export(root, 0, [])
+        base_hash, base_rules = baseline(db)
+        check(base_hash == state.get("inherited", {}).get("digest", EMPTY), "Wrong baseline")
+        export(root, 0, base_rules)
         if root == DEFAULT_OUTPUT:
             shortcuts = {"Start-or-Resume-7-Days": "run", "Run-2-Hours": "run-2h", "Pause": "pause",
                          "Play-Leader": "play", "Export-Leader-CS": "export"}
@@ -689,7 +816,8 @@ def main():
     parser.add_argument("--hands", type=int, default=24)
     parser.add_argument("--tests", type=int, default=20)
     parser.add_argument("--cycles", type=int, default=0, help="Pause after this many rounds (0 for duration)")
-    parser.add_argument("--seed", type=int, default=19260211)
+    parser.add_argument("--seed", type=int, default=91260211)
+    parser.add_argument("--inherit", type=Path, help="Read an earlier paused AltArt/Fallen leader and training orders")
     args = parser.parse_args()
     args.output = args.output.resolve()
     args.game = args.game.resolve()
@@ -766,10 +894,15 @@ def dashboard(root, db, state):
         patterns = (f'<a href="rounds/{entry["cycle"]:05d}/transfer.json">{t["patterns"]} / {t["expanded"]}</a>'
                     if "patterns" in t else "—")
         cells = [source_link(entry["cycle"]), stage, patterns, str(t["branches"]), str(t["replay"]),
+                 str(t.get("responses", 0)), str(t.get("followups", 0)), str(t.get("longWins", 0)),
                  str(t["recovered"]), str(entry["hands"]), stat("wins"), stat("otk"),
                  str(entry["overrides"]), str(entry["matchedChanges"]), stat_delta(entry),
                  "ขึ้นนำ" if entry["ahead"] else "คงรุ่นเดิม"]
         rows.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    prior = state.get("inherited")
+    inherited = (f'<p>เริ่มจาก V{prior["leader"]} · {prior["rules"]} กฎ จากประวัติ {prior["priorDuels"]:,} ดูเอล'
+                 f' · คิวเดิมที่ยังรอทดลองใหม่ {db.execute("SELECT count(*) FROM revisit WHERE seed NOT IN (SELECT seed FROM hands)").fetchone()[0]} มือ</p>'
+                 if prior else "")
     report = f"""<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="12"><title>WindBot · Sky Striker 2026</title>
 <style>body{{font:16px/1.6 'Leelawadee UI',sans-serif;background:#eef3f8;color:#173046;
@@ -778,19 +911,20 @@ margin:30px auto;max-width:1160px;padding:0 16px}}header{{background:#112b43;col
 section,aside{{background:#fff;border-radius:12px;padding:15px}}b{{display:block;color:#006958;font-size:26px}}a{{color:#006858}}small{{color:#547087}}
 div{{overflow:auto}}table{{width:100%;border-collapse:collapse;font-size:14px}}td,th{{text-align:left;padding:9px;border-bottom:1px solid #dbe4ed;white-space:nowrap}}
 th{{background:#e6eff6}}tr:hover{{background:#edfdf6}}</style>
-<header>WindBot · SkyStriker2026 · Fallen 40/15<h1>{label} · รอบ {state['round']} · ฝึก LV{state['level']} · {phase}</h1>เวลาฝึกที่เหลือ {duration}　|　อัปเดต {time.strftime('%Y-%m-%d %H:%M:%S')}</header>
-<article><section>ดูเอลจบแล้ว รวมทดสอบ<b>{state['total']:,}</b></section>
+<header>WindBot · SkyStriker2026 · Cross-turn 40/15<h1>{label} · รอบ {state['round']} · ฝึก LV{state['level']} · {phase}</h1>เวลาฝึกที่เหลือ {duration}　|　อัปเดต {time.strftime('%Y-%m-%d %H:%M:%S')}</header>
+{inherited}<article><section>ดูเอลใหม่ รวมทดสอบ<b>{state['total']:,}</b></section>
 <section>มือฝึกที่สรุปแล้ว<b>{totals[0]:,}</b></section><section>ปิดเทิร์น 2 ได้<b>{totals[1]:,} / {totals[0]:,}</b></section>
 <section>มือที่พบ OTK เพิ่ม<b>+{totals[1]-totals[2]:,}</b></section><section>รุ่นนำสำหรับตรวจ<b>{source_link(state['leader'])}</b></section></article>
-<aside><h2>Solo LV1 → LV2 → LV3 → LV4 → LV5 → LV1 · {verdict}</h2>
+<aside><h2>Solo LV1–LV5 · {verdict}</h2>
 <p>คู่ดวลในขั้นตอนนี้ · {queue}</p>
+<p>เทิร์น 2–6 · เมื่อปิดเกมไม่ได้ ฝึกการแก้บอร์ด เก็บการ์ดขัด และเล่นต่อเทิร์นถัดไป จำนวนทางเลือกนับรวมการลองซ้ำในแต่ละรอบ</p>
 <div><table class="levels"><tr><th>ระดับ</th><th>คู่ฝึก ({len(TRAIN)})</th><th>คู่สอบ ({len(TEST)})</th>
 <th>ผลสอบรอบล่าสุด · ชนะเดิม → ใหม่ / มือ</th><th>เป้าหมาย</th></tr>{''.join(levels)}</table></div>
 <p>ฝึกทีละระดับ หมุนคู่ฝึกต่อจากครั้งก่อน สอบข้ามระดับด้วยมือใหม่ ผลสอบไม่ใช้ฝึก</p></aside>
 <aside><h2>40 รอบล่าสุด · รุ่นนำเดิม → รุ่นทดลอง</h2>
-<div><table><tr><th>ไฟล์</th><th>ระดับ</th><th>รูปแบบ / เงื่อนไขใหม่</th><th>ทางที่เทียบได้</th><th>ฝึกซ้ำ</th><th>OTK เพิ่ม</th><th>มือทดสอบ</th>
+<div><table><tr><th>ไฟล์</th><th>ระดับ</th><th>รูปแบบ / เงื่อนไขใหม่</th><th>ทางที่เทียบได้</th><th>ฝึกซ้ำ</th><th>ทางเลือกเทิร์นคู่แข่ง</th><th>ทางเลือกเทิร์นถัดมา</th><th>พลิกชนะหลังเทิร์น 2</th><th>OTK เพิ่ม</th><th>มือทดสอบ</th>
 <th>ชนะ</th><th>OTK</th><th>มือที่ใช้กฎ</th><th>เปลี่ยนที่จุดเดียวกัน</th><th>ชนะ / OTK ที่เปลี่ยนในคู่นี้</th><th>ผล</th></tr>{''.join(rows)}</table></div>
-<p>รุ่น 0 คือโค้ดเริ่มต้นของการฝึก รุ่นนำใช้สำหรับเปรียบเทียบเท่านั้น ไม่มีการติดตั้งหรือเผยแพร่อัตโนมัติ</p>
+<p>รุ่น 0 ใช้กฎตั้งต้น {("จากรุ่น " + str(state["inherited"]["leader"])) if state.get("inherited") else "ของบอท"} รุ่นนำใช้สำหรับเปรียบเทียบเท่านั้น ไม่มีการติดตั้งหรือเผยแพร่อัตโนมัติ</p>
 <small>ข้อมูลมือฝึกนับครั้งเดียวต่อมือ ผลค้นพบยังไม่ยืนยันว่าจะทำซ้ำได้ในมือใหม่ ความสุ่มของเกมยังมีผล
 · เกมที่ปฏิเสธ {state['errors']} · {html.escape(state.get("diagnostic", ""))}</small></aside></html>"""
     publish(root / "status.json", json.dumps(state, indent=2).encode(), True)

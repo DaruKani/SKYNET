@@ -56,6 +56,7 @@ namespace WindBot.Game.AI.Decks
             string[] args = Environment.GetCommandLineArgs();
             string mode = args.FirstOrDefault(s => s.StartsWith("SkyLab=wind26", StringComparison.Ordinal));
             SkyTraining = mode != null;
+            TrainingBaseline = SkyTraining && mode.Split('-')[0] == "SkyLab=wind26base";
             string[] rules = Sky2026Rules;
             if (SkyTraining)
             {
@@ -68,7 +69,7 @@ namespace WindBot.Game.AI.Decks
                 if (path != null)
                 {
                     string file = path.Substring("SkyModel=".Length);
-                    if (new System.IO.FileInfo(file).Length > 512000 || SkyTrials.Count > 0)
+                    if (new System.IO.FileInfo(file).Length > 512000 || SkyTrials.Count > 0 && !TrainingBaseline)
                         throw new InvalidOperationException("Invalid SkyStriker2026 candidate.");
                     rules = System.IO.File.ReadAllLines(file);
                 }
@@ -83,6 +84,132 @@ namespace WindBot.Game.AI.Decks
             }
             if (SkyTraining)
                 Logger.WriteLine("SKY26_BEGIN " + SkyDigest(string.Join("\n", rules)) + " " + mode.Substring(7));
+        }
+
+        private enum SkyGoal { Finish, BreakBoard, Survive, Control, Rebuild }
+
+        private bool TrainingBaseline;
+        private string LastGoalTrace;
+        private bool SkyLearnWindow
+        {
+            get
+            {
+                return Duel.Turn >= 2 && Duel.Turn <= 6 && SkyDecisions < 64 &&
+                    (Duel.Turn != 2 || Duel.Player == 0 && Duel.Phase >= DuelPhase.Main1);
+            }
+        }
+
+        // An upper bound on currently visible attackers, not a simulation of
+        // the opponent's summons. Do not count an unknown set card as damage.
+        private int VisiblePressure()
+        {
+            return Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack() &&
+                !(Duel.Player == 1 && c.Attacked && c != Enemy.BattlingMonster))
+                .Sum(c => Math.Max(0, c.Attack));
+        }
+
+        private static SkyGoal ChooseGoal(bool finish, bool exposed, bool obstacle, bool engine)
+        {
+            if (finish) return SkyGoal.Finish;
+            if (exposed) return SkyGoal.Survive;
+            if (obstacle) return SkyGoal.BreakBoard;
+            return engine ? SkyGoal.Control : SkyGoal.Rebuild;
+        }
+
+        private SkyGoal CurrentGoal()
+        {
+            // Recompute from the latest prompt. Only the bounded battle planner
+            // may certify damage. An unsupported board isn't proof of no OTK.
+            bool finish = Duel.Player == 0 && Duel.Turn > 1 && Duel.CurrentChain.Count == 0 &&
+                Duel.Phase >= DuelPhase.Main1 && Duel.Phase < DuelPhase.Main2 && GetBattleRoute().Lethal;
+            bool exposed = VisiblePressure() >= Math.Max(1, Bot.LifePoints);
+            bool obstacle = Enemy.GetMonsters().Any(c => c.IsFaceup() &&
+                ((!c.IsDisabled() && (c.IsFloodgate() || c.IsMonsterDangerous() ||
+                c.IsMonsterShouldBeDisabledBeforeItUseEffect())) || c.GetDefensePower() >= 1500)) ||
+                Enemy.GetSpells().Any(c => c.IsFaceup() && IsPersistentSpellTrap(c)) ||
+                Enemy.GetSpellCount() >= 2;
+            SkyGoal goal = ChooseGoal(finish, exposed, obstacle, HasLiveSkyStrikerAccess());
+            string trace = Duel.Turn + "/" + Duel.Player + "/" + Duel.Phase + "/" + goal;
+            if (LastGoalTrace != trace)
+            {
+                LastGoalTrace = trace;
+                Logger.DebugWriteLine("[SkyStriker2026:goal] " + trace);
+            }
+            return goal;
+        }
+
+        private bool ReserveCounter()
+        {
+            if (Duel.Player != 0 || Duel.Turn < 2 || !EmptyMainMonsterZone() ||
+                !HasLiveSkyStrikerAccess() || Bot.HasInHandOrInSpellZone(CardId.WidowAnchor))
+                return false;
+            return !Bot.HasInHandOrInSpellZone(CardId.InfiniteImpermanence) &&
+                !(Bot.HasInHandOrInSpellZone(CardId.TheFallenAndTheVirtuous) && HasFallenAndVirtuousFollowUp());
+        }
+
+        private bool BreakBeforeCommit()
+        {
+            if (Duel.Player != 0 || Duel.Turn < 2 || Duel.Phase != DuelPhase.Main1 ||
+                Duel.CurrentChain.Count != 0 || LinkageOtk != LinkageOtkStage.None)
+                return false;
+            SkyGoal plan = CurrentGoal();
+            if (plan != SkyGoal.BreakBoard && plan != SkyGoal.Survive)
+                return false;
+            bool lockOnField = Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                (c.IsFloodgate() || c.IsMonsterShouldBeDisabledBeforeItUseEffect())) ||
+                Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate());
+            if (!lockOnField && plan != SkyGoal.Survive)
+                return false;
+            if (Card.IsCode(CardId.TheFallenAndTheVirtuous))
+                return FallenAndVirtuousEffect();
+            if (Card.IsCode(CardId.Lemnisgate))
+                return Card.Location != CardLocation.Grave && !Bot.HasInHand(CardId.TheFallenAndTheVirtuous) &&
+                    LemnisgateEffect();
+            return Card.IsCode(CardId.WidowAnchor) && WidowAnchorEffectFirst();
+        }
+
+        private int CounterSearch(SkyGoal goal)
+        {
+            if (goal == SkyGoal.Finish || ShouldPrioritizeLinkageForOtkSearch() ||
+                ShouldPrepareWidowLinkageOtk() || LinkageOtk != LinkageOtkStage.None)
+                return 0;
+            if ((goal == SkyGoal.BreakBoard || goal == SkyGoal.Survive) &&
+                Bot.HasInDeck(CardId.Lemnisgate) && CanProfitablySearchLemnisgate())
+                return CardId.Lemnisgate;
+            bool effectTarget = Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                c.HasType(CardType.Effect) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget());
+            if (EmptyMainMonsterZone() && !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) &&
+                Bot.HasInDeck(CardId.WidowAnchor) && (goal == SkyGoal.Survive && effectTarget ||
+                ReserveCounter() && (Duel.Phase == DuelPhase.Main2 ||
+                goal == SkyGoal.BreakBoard && effectTarget && Enemy.GetFieldCount() >= 2)))
+                return CardId.WidowAnchor;
+            if ((goal == SkyGoal.Rebuild || Duel.Phase == DuelPhase.Main2 && !HasLiveSkyStrikerAccess()) &&
+                Bot.HasInDeck(CardId.Raye) && !Bot.HasInHand(CardId.Raye))
+                return CardId.Raye;
+            return 0;
+        }
+
+        private bool CanSetLemnisgate()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main2 &&
+                Bot.GetSpellCountWithoutField() < 5 && !Bot.HasInSpellZone(CardId.Lemnisgate) &&
+                Bot.Graveyard.Count(c => c.IsSpell() && IsSkyStrikerCard(c)) >= 2 &&
+                Bot.Graveyard.Count(c => c.IsMonster() && IsSkyStrikerAce(c)) >= 2;
+        }
+
+        private bool ShouldAnswerNow(string site, ClientCard resource, int value)
+        {
+            // This is an optional response already accepted by its own handler.
+            // Never sample passing a lethal attack or losing the response itself.
+            if (Duel.Player != 1 || Duel.Turn < 3 || !SkyLearnWindow ||
+                !ReactionOffers.Contains(resource) || value >= 6500 || Bot.UnderAttack ||
+                CurrentGoal() == SkyGoal.Survive || IsThreatenedByPendingRemoval(resource) ||
+                Duel.CurrentChain.Count > 0 && Duel.LastChainPlayer != 1)
+                return true;
+            ClientCard last = Duel.CurrentChain.Count > 0 ? Util.GetLastChainCard() : null;
+            int code = last != null && last.IsFaceup() ? last.GetNonAltartCode() : 0;
+            // Internal policy alternatives, never server response indices.
+            return SkyPick(site + code, 1, new[] { 2 }) == 1;
         }
 
         private bool SkyWindow
@@ -103,12 +230,14 @@ namespace WindBot.Game.AI.Decks
 
         private int SkyPick(string site, int normal, IEnumerable<int> alternatives)
         {
-            if (!SkyWindow || (!SkyTraining && SkyChoices.Count == 0)) return normal;
+            if (!SkyLearnWindow || (!SkyTraining && SkyChoices.Count == 0)) return normal;
             int[] offered = new[] { normal }.Concat(alternatives).Distinct().Take(12).ToArray();
             if (offered.Length < 2) return normal;
             string wall = Enemy.GetMonsters().Any(c => c.IsFaceup() && c.GetDefensePower() >= 1500)
                 ? "wall" : Enemy.GetMonsterCount() > 0 ? "body" : "clear";
-            string context = string.Join(".", new[] { site, Duel.Phase == DuelPhase.Main1 ? "main" : "battle",
+            string phase = SkyWindow ? (Duel.Phase == DuelPhase.Main1 ? "main" : "battle") :
+                (Duel.Player == 0 ? "own" : "foe") + Duel.Phase.ToString() + CurrentGoal();
+            string context = string.Join(".", new[] { site, phase,
                 wall, Enemy.GetSpellCount() > 0 ? "back" : "bare", Bot.HasInHand(CardId.Linkage) ? "link" : "none",
                 Bot.HasInHand(CardId.Raye) ? "raye" : "other", GetSpellCountInGrave() >= 3 ? "three" : "low",
                 SkyResponses > 0 ? "reply" : "quiet", normal.ToString() });
@@ -122,9 +251,13 @@ namespace WindBot.Game.AI.Decks
                     c.GetNonAltartCode() + ":" + c.Attack + ":" + c.Defense + ":" + c.Attacked + ":" + c.IsDisabled()))) +
                 "|" + string.Join(",", offered));
             int value;
-            bool known = SkyTrials.TryGetValue(node.Substring(0, 24), out value) ||
-                SkyChoices.TryGetValue("x" + node, out value) || SkyChoices.TryGetValue("g" + SkyDigest(context), out value);
+            bool known = SkyChoices.TryGetValue("x" + node, out value) ||
+                SkyChoices.TryGetValue("g" + SkyDigest(context), out value);
             int chosen = known && offered.Contains(value) ? value : normal;
+            if (TrainingBaseline && chosen != normal)
+                offered = offered.OrderByDescending(id => id == chosen).ToArray();
+            if (SkyTrials.TryGetValue(node.Substring(0, 24), out value) && offered.Contains(value))
+                chosen = value;
             if (SkyTraining)
                 Logger.WriteLine("SKY26_STEP " + node + " " + context + " " + chosen + " " +
                     string.Join(",", offered) + " " + SkySnapshot());
@@ -136,7 +269,7 @@ namespace WindBot.Game.AI.Decks
         private List<ClientCard> SkyOrder(string site, List<ClientCard> ordered, int min, int max,
             Func<ClientCard, bool> allowed)
         {
-            if (!SkyWindow || min > 1 || max < 1 || ordered.Count < 2 || !allowed(ordered[0])) return ordered;
+            if (!SkyLearnWindow || min > 1 || max < 1 || ordered.Count < 2 || !allowed(ordered[0])) return ordered;
             int id = SkyPick(site, ordered[0].GetNonAltartCode(), ordered.Where(allowed).Select(c => c.GetNonAltartCode()));
             return ordered.OrderByDescending(c => allowed(c) && c.IsCode(id)).ToList();
         }
@@ -354,6 +487,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.UltimateSky, UltimateSkyEffect);
             AddExecutor(ExecutorType.Activate, CardId.ForbiddenCrown, ForbiddenCrownEffect);
 
+            AddExecutor(ExecutorType.Activate, CardId.TheFallenAndTheVirtuous, BreakBeforeCommit);
+            AddExecutor(ExecutorType.Activate, CardId.WidowAnchor, BreakBeforeCommit);
+            AddExecutor(ExecutorType.Activate, CardId.Lemnisgate, BreakBeforeCommit);
             AddExecutor(ExecutorType.Activate, CardId.PowerOfTheDuelist, PowerEffect);
             AddExecutor(ExecutorType.Summon, CardId.Raye, OpenRayeAttack);
             AddExecutor(ExecutorType.Activate, CardId.RadiantTyphoonVision, TryVisionBeforeRemoval);
@@ -447,6 +583,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.WidowAnchor, Util.IsTurn1OrMain2);
             AddExecutor(ExecutorType.SpellSet, CardId.InfiniteImpermanence, Util.IsTurn1OrMain2);
             AddExecutor(ExecutorType.SpellSet, CardId.SharkCannon, Util.IsTurn1OrMain2);
+            AddExecutor(ExecutorType.SpellSet, CardId.Lemnisgate, CanSetLemnisgate);
             AddExecutor(ExecutorType.SpellSet, CardId.Linkage, SetLinkage);
             AddExecutor(ExecutorType.SpellSet, CardId.UltimateSky, SetUltimateSky);
             AddExecutor(ExecutorType.SpellSet, CardId.TheFallenAndTheVirtuous,
@@ -476,8 +613,16 @@ namespace WindBot.Game.AI.Decks
             PowerActivations.Clear();
             PowerMode = 0;
             PowerTarget = null;
-            SkyHistory = "wind26-v1";
-            SkyResponses = SkyDecisions = 0;
+            if (SkyTraining)
+                Logger.WriteLine("SKY26_TURN " + Duel.Turn + " " + Duel.Player + " " + SkySnapshot());
+            if (Duel.Turn <= 2)
+            {
+                SkyHistory = "wind26-v1";
+                SkyDecisions = 0;
+            }
+            else
+                SkyHistory = SkyDigest(SkyHistory + "|" + Duel.Turn + "|" + Duel.Player + "|" + SkySnapshot());
+            SkyResponses = 0;
             RetireSkyStrategicPlan();
             StrategicSearchTargetPending = 0;
             KagariSummoned = false;
@@ -556,7 +701,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChaining(int player, ClientCard card)
         {
-            if (SkyWindow && player == 1) SkyResponses++;
+            if (SkyLearnWindow && player == 1) SkyResponses++;
             RecordAcceptedOutcome(player, card);
             if (player == 0 && card.IsCode(CardId.Zero)) ZeroEffectSpent = true;
             CardAttribute attribute;
@@ -1468,7 +1613,7 @@ namespace WindBot.Game.AI.Decks
                     "current field effect is already guaranteed negated.");
                 return false;
             }
-            return DefaultAshBlossomAndJoyousSpring();
+            return DefaultAshBlossomAndJoyousSpring() && ShouldAnswerNow("ash", Card, 0);
         }
 
         private static bool ShouldHoldAshAgainstGuaranteedNegation(
@@ -1864,6 +2009,7 @@ namespace WindBot.Game.AI.Decks
             TacticalDecision decision = GetBestTacticalDecision();
             if (decision.Kind != TacticalActionKind.ForbiddenDroplet)
                 return false;
+            if (!ShouldAnswerNow("droplet", Card, decision.Score)) return false;
             ForbiddenDropletTargets.AddRange(decision.Targets);
             foreach (ClientCard target in ForbiddenDropletTargets)
                 MarkCurrentChainHandled(target);
@@ -1926,6 +2072,12 @@ namespace WindBot.Game.AI.Decks
                 ? GetFallenAndVirtuousReviveScore(FallenAndVirtuousReviveTarget) : 0;
             FallenAndVirtuousPreferDestroy = FallenOpensBattle || destroyScore >= reviveScore;
             bool activate = FallenOpensBattle || Math.Max(destroyScore, reviveScore) >= 3500;
+            if (activate && !ShouldAnswerNow("destroy", Card, Math.Max(destroyScore, reviveScore)))
+            {
+                FallenAndVirtuousDestroyTarget = FallenAndVirtuousReviveTarget = null;
+                FallenAndVirtuousPreferDestroy = false;
+                return false;
+            }
             if (FallenAndVirtuousPreferDestroy && activate)
                 MarkCurrentChainHandled(FallenAndVirtuousDestroyTarget);
             Logger.DebugWriteLine("[SkyStriker2026] TFTV destroy=" + destroyScore +
@@ -2417,6 +2569,7 @@ namespace WindBot.Game.AI.Decks
             if (!TryBuildLemnisgatePlan(out pairCount, out usefulBounces,
                 out bounceValue, out recycleCost))
                 return false;
+            if (!ShouldAnswerNow("bounce", Card, bounceValue - recycleCost)) return false;
             LemnisgateRecyclePairCount = pairCount;
 
             Logger.DebugWriteLine("[SkyStriker2026] Lemnisgate: recycle pairs=" +
@@ -3131,14 +3284,22 @@ namespace WindBot.Game.AI.Decks
 
         private void SelectTrainingSearch(int[] priority)
         {
-            if (SkyWindow && Duel.Phase == DuelPhase.Main1)
+            if (Duel.Player == 0 && Duel.Turn >= 2 &&
+                (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2))
             {
+                SkyGoal goal = CurrentGoal();
+                int counter = CounterSearch(goal);
+                if (counter != 0)
+                    priority = new[] { counter }.Concat(priority).Distinct().ToArray();
                 var available = priority.Where(Bot.HasInDeck).ToList();
-                if (available.Count > 1)
+                if (available.Count > 1 && goal != SkyGoal.Finish &&
+                    !(goal == SkyGoal.Survive && counter != 0) &&
+                    !ShouldPrioritizeLinkageForOtkSearch() && !ShouldPrepareWidowLinkageOtk())
                 {
-                    int search = SkyPick("engage", available[0], available.Where(id =>
+                    string site = counter == 0 ? "engage" : "adapt" + goal;
+                    int search = SkyPick(site, available[0], available.Where(id =>
                         id == CardId.Raye || id == CardId.HornetDrones || id == CardId.Linkage ||
-                        id == CardId.WidowAnchor || id == CardId.Lemnisgate));
+                        id == CardId.WidowAnchor || id == CardId.Lemnisgate && CanProfitablySearchLemnisgate()));
                     priority = priority.OrderByDescending(id => id == search).ToArray();
                 }
             }
@@ -3210,6 +3371,7 @@ namespace WindBot.Game.AI.Decks
             if (decision.Kind != TacticalActionKind.WidowAnchor ||
                 decision.Targets.Count == 0)
                 return false;
+            if (!ShouldAnswerNow("widow", Card, decision.Score)) return false;
             ClientCard target = decision.Targets[0];
             WidowAnchorTakeControl = decision.TakeControl;
             WidowAnchorTarget = target;
@@ -4890,7 +5052,8 @@ namespace WindBot.Game.AI.Decks
                 !ordered.Contains(card)));
             ordered.AddRange(OrderCardsById(cards, GetSkyStrikerSearchPriority(true), false)
                 .Where(card => !ordered.Contains(card)));
-            if (LinkageOtk == LinkageOtkStage.None && Duel.Phase == DuelPhase.Main1)
+            if (LinkageOtk == LinkageOtkStage.None &&
+                (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2))
                 ordered = SkyOrder("zero", ordered, min, max, c => c.Controller == 0 &&
                     c.IsCode(CardId.Engage, CardId.Linkage, CardId.WidowAnchor, CardId.HornetDrones));
             return Util.CheckSelectCount(ordered, cards, min, max);
@@ -5638,6 +5801,15 @@ namespace WindBot.Game.AI.Decks
             int copies = Bot.Hand.Count(candidate => candidate.IsCode(card.GetNonAltartCode()));
             if (copies > 1)
                 return 100;
+            if (Duel.Player == 0 && Duel.Turn >= 2 && (Enemy.GetFieldCount() >= 2 ||
+                VisiblePressure() >= Bot.LifePoints || Duel.Phase >= DuelPhase.Main2))
+            {
+                if (card.IsCode(CardId.InfiniteImpermanence, CardId.WidowAnchor) ||
+                    card.IsCode(CardId.TheFallenAndTheVirtuous) && HasFallenAndVirtuousFollowUp())
+                    return 4800;
+                if (card.IsCode(CardId.Engage) || card.IsCode(CardId.Raye) && Bot.GetMonsterCount() == 0)
+                    return 5100;
+            }
             int reserve = GetStrategicReserveValue(card);
             if (reserve > 0)
                 return reserve;
@@ -6356,6 +6528,9 @@ namespace WindBot.Game.AI.Decks
             if (target.IsMonster())
             {
                 score = GetObservedThreatScore(target);
+                if (target.IsAttack() && target.Attack > 0 &&
+                    VisiblePressure() >= Math.Max(1, Bot.LifePoints))
+                    score += 5200 + Math.Min(3000, target.Attack);
             }
             else
             {

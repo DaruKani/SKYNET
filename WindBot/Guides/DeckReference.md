@@ -392,13 +392,34 @@ time between exits and resumes. The process must be running for duels to
 advance. Windows sleep, a native timeout or draining active rooms can affect
 effective play time. There is no background service or automatic restart.
 The `prepare` action creates a paused session and local shortcuts under
-`Artifacts/Sky2026-Fallen/` without starting a duel. Open `Dashboard.html`
+`Artifacts/Sky2026-CrossTurn/` without starting a duel. Open `Dashboard.html`
 in that directory for the queue and results. Session fingerprints include
 the deck file, engine, data, build, roster levels and reserved opponents.
 Editing the registered list requires a new output folder. The earlier
 `Artifacts/Sky2026/` and `Artifacts/Sky2026-AltArt/` histories stay separate.
-The Fallen trainer starts at round zero with no imported votes or decisions. Run `Start-or-Resume-7-Days.cmd`
-in the new folder to resume, or use the commands above.
+The cross-turn session is independent of the original AltArt and Fallen
+histories. For a fresh session use the commands above. To continue from a
+paused AltArt or Fallen trainer, replace the prepare command above with
+the following before the first run. Use the folder that contains history.db.
+
+```powershell
+python "$tools/sky2026_train.py" prepare --inherit ../sky-strategy/Artifacts/Sky2026-AltArt --seed 100260211
+& "$tools/Train-SkyStriker2026.cmd" export
+```
+
+Import reads the original SQLite file in read-only mode. Deck contents and
+order, roster, holdout, server, database and scripts must match. The
+selected leader's checked rule table becomes the new build's round zero.
+Its choices are the default during exploration. A trial can reverse a
+prior choice, and new supported rules take priority on conflicting keys.
+The trainer imports seeds of unsolved losses against training opponents
+for fresh simulation. It excludes old holdout outcomes, incomplete
+branches and old rewards. The dashboard separates the earlier duel count
+from new games. The old history has no turn-three choice labels. There is
+no conversion of those games into invented opponent-turn examples.
+Use a new output directory for each build and a fresh seed range.
+
+Use `Start-or-Resume-7-Days.cmd` in the new folder to resume.
 
 For a shorter session double-click `Run-2-Hours.cmd` in the same folder or
 run `& "$tools/Train-SkyStriker2026.cmd" run-2h` from the workspace root.
@@ -436,8 +457,10 @@ The trainer reads `AI_LV1` through `AI_LV5` in `WindBot/BotWrapper/bot.conf`
 and resolves each registration to its YDK. It excludes Rush, unnumbered
 groups and the target itself. The schedule cycles through levels 1 to 5,
 one level per round regardless of score. Each visit resumes the rotation
-within that level. A default round tries 24 new second-player orders
-and up to six unsolved hands from that level. It tries at most two new
+within that level. Imported sessions begin with LV3, then LV4, LV5, LV1
+and LV2. A default round tries 24 new second-player orders, up to six
+previously unseen archived losses and up to six unsolved hands from that
+level. Archived losses receive up to four fresh alternatives. It tries at most two new
 branches on LV1, three on LV2 and four on LV3 to LV5 per fresh order.
 Replays try two further branches with a lifetime maximum of twelve
 alternatives per hand.
@@ -499,10 +522,27 @@ change during play. Retry an interrupted comparison with the identical
 command and unchanged session to reuse complete receipts. See `Review.html`,
 `result.json` and `pairs/`. Evaluation outcomes never supply training votes.
 
-Search is limited to supported turn-two choices around Engage, Zero, Raye,
-Linkage, Vision discards and Fallen removal. The battle planner retains its
-existing lethal-line priority. The trainer only explores available
-continuations. Real duel RNG remains unknown. The two shared Game8-inspired
+The executor rechecks visible pressure, blockers, engine access and a
+supported finish when choosing removal, search or responses. It can retain
+interaction for the next turn and set Lemnisgate in Main Phase 2 with two
+grave pairs. The pressure estimate sums visible attackers, without trying
+to predict hidden cards, future summons or actual damage through defenders.
+An unsupported battle route is inconclusive. The bot still takes available
+attacks and retains its existing lethal-line priority.
+
+Learning starts in our second-turn Main Phase 1 and ends after turn six
+or 64 logged choices. It covers selected Engage, Zero, Raye, Linkage,
+Vision and Fallen choices, plus timing of eligible Ash, Widow, Droplet,
+Fallen and Lemnisgate responses on opponent turns. A timing trial
+can hold an otherwise accepted optional response. Attack emergencies and
+recognized removal of the responding resource bypass that experiment.
+Search rotates among the opener, opposing responses and follow-up choices.
+Earlier choices must match before crediting a later alternative.
+The final result and turn-two kill dominate bounded credit for public LP,
+resources and boards at turn boundaries through the start of turn seven.
+Counts in the dashboard include replayed alternatives. Long wins count
+fresh orders whose baseline lost, with a later win and no discovered OTK.
+Real duel RNG remains unknown. The two shared Game8-inspired
 changes preserve Raye's attack before tagging through set back row and
 keep Linkage available for the Kagari and Zero follow-up. They are
 conditional WindBot decisions, independent of the experimental SKYNET model.
@@ -520,7 +560,7 @@ Round zero is the starting WindBot build. No checkpoint is automatically
 installed, copied into source control or published.
 
 `export` copies the leader source and corresponding `AI_SkyStriker2026.ydk`
-to `Artifacts/Sky2026-Fallen/review/` for manual review. Each round also keeps its own source under `rounds/`.
+to `Artifacts/Sky2026-CrossTurn/review/` for manual review. Each round also keeps its own source under `rounds/`.
 With a local 4962 room on port 7911, `Train-SkyStriker2026.cmd play`
 explicitly tests the leader using WindBot and the local rule table. The
 test client elects to play second. Normal Solo keeps the existing turn

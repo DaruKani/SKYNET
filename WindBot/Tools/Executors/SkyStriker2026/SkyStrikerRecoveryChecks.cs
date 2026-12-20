@@ -110,6 +110,36 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void Run()
     {
+        Check("Switch objectives as the public board changes", "Same turn, no hidden information", "Survive,BreakBoard,Control,Rebuild,Finish", () =>
+        {
+            var f = new Fixture(4, 0);
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Duel.Fields[0].LifePoints = 2500;
+            var goals = new List<object> { Call(f.Bot, "CurrentGoal") };
+            f.Duel.Fields[0].LifePoints = 8000;
+            goals.Add(Call(f.Bot, "CurrentGoal"));
+            f.Duel.Fields[1].MonsterZone[0] = null;
+            f.Add(26077387, 0, CardLocation.Hand);
+            goals.Add(Call(f.Bot, "CurrentGoal"));
+            f.Duel.Fields[0].Hand.Clear();
+            goals.Add(Call(f.Bot, "CurrentGoal"));
+            goals.Add(Call(f.Bot, "ChooseGoal", true, true, true, false));
+            return string.Join(",", goals);
+        });
+        Check("Reserve live Lemnisgate only with two pairs in Main 2", "Count both grave resources", "False,False,True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(34433770, 0, CardLocation.Hand);
+            f.Add(26077387, 0, CardLocation.Grave);
+            f.Add(63166095, 0, CardLocation.Grave);
+            var values = new List<object> { Call(f.Bot, "CanSetLemnisgate") };
+            f.Duel.Phase = DuelPhase.Main2;
+            values.Add(Call(f.Bot, "CanSetLemnisgate"));
+            f.Add(37351133, 0, CardLocation.Grave);
+            f.Add(9726840, 0, CardLocation.Grave);
+            values.Add(Call(f.Bot, "CanSetLemnisgate"));
+            return string.Join(",", values);
+        });
         Check("Duster: salvage Shark by banishing public Snow", "232745 turn 5; offers reconstructed; Snow public in GY", "0", () =>
         {
             var f = new Fixture(5);
