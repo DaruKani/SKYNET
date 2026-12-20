@@ -352,6 +352,7 @@ $tools = 'WindBot/Tools/Executors/SkyStriker2026'
 $logs = 'Artifacts/kb-albaz-elfnote'
 $env:MDPRO4_ROOT = (Resolve-Path "$logs/official").Path
 & "$tools/Invoke-SkyStrikerRecoveryChecks.ps1" -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase "$env:MDPRO4_ROOT/Data/cards.cdb" -OutputDirectory Artifacts/alter-recovery -LiveLua
+& "$tools/Invoke-SkyStrikerPlannerChecks.ps1" -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase "$env:MDPRO4_ROOT/Data/cards.cdb" -OutputDirectory Artifacts/alter-planner
 $files = (Get-ChildItem "$logs/fresh52/*-Orcust-v52/duel-01/client-0.log").FullName
 python -B "$tools/review_behavior.py" @files --executor WindBot/Game/AI/Decks/SkyStriker2026Executor.cs --out Artifacts/alter-review.json
 python -B "$tools/review_live_lua.py" "$logs/link" --out Artifacts/reader-review.json
@@ -394,6 +395,35 @@ extension, Lemnisgate field/GY conversion, modern Ace links and the
 Fallen/Dogma/Ecclesia package have explicit decisions and offered-card callbacks.
 Draw/search restrictions and the Main Monster Zone condition constrain planning;
 a plan cannot reserve an unavailable search and suppress a real setup action.
+
+Alter binds its ordered executor registrations to each Main Phase packet.
+Each conditional branch retains the physical card, effect description and
+original handler. GameAI still supplies the actual candidate and response
+index. The original handler runs only on dispatch. Reaching a later handler
+retires the earlier candidates, including those filtered before dispatch.
+The closing set list reserves one spell/trap slot. Battle and End follow
+the other actions unless an earlier battle handler already accepted.
+Quick windows use their own offers, including at chain depth zero.
+
+The nine Striker Links share material selectors between projection and
+execution. The search models Ace rotations, Roze plus an existing Ace into
+Zero, recovery and some further searches. The root uses offered copies.
+Future steps remain predictions. Other branches, including responses,
+TY-PHON, repositioning and conditional effects, run their guards one
+action at a time and wait for the next observation. There is no general
+simulation of Lua, future draws, opposing responses or every continuation.
+An `Unmodeled` line still measures a gap in the multi-step forecast.
+Inspect `window=`, `offeredMask=`, `projectedLinks=`, `conditional=`
+and the matching `route handler=` trace to distinguish it from a pass.
+Shared decision metadata can show the binding delegate. The deck trace
+records the original handler name and acceptance, which alone cannot
+establish successful resolution.
+
+The recovery checks read the built `Decks/AI_SkyStriker2026.ydk` through
+Extra and bind synthetic offers for its 55 physical cards (30 printed
+IDs). They also check Link materials, separate effect descriptions,
+closing sets and phase exits. These fixtures test dispatch and projection.
+Use the original logs only for historical behavior.
 
 Battle planning uses observed attackable targets, spent attackers and current
 damage modifiers, with bounded search and replanning after each event. It does

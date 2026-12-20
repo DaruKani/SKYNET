@@ -108,6 +108,33 @@ internal static class SkyStrikerPlannerChecks
         Set(risk, "PotPermitted", false);
         Set(risk, "RootActionMask", ActionMask("ActivatePot") | ActionMask("NormalRoze"));
         Check("Rejected Pot risk cannot deadlock the offered Roze setup", risk, "NormalRoze", 0);
+        object pair = BaseState();
+        SetExtra(pair, "Kagari");
+        Set(pair, "ExtraAceId", 63288573);
+        Set(pair, "ExtraFire", true);
+        Set(pair, "ExtraKagari", false);
+        Set(pair, "HandRoze", true);
+        Set(pair, "RootActionMask", ActionMask("NormalRoze"));
+        Check("Project Roze plus existing Kagari through Zero search", pair,
+            "NormalRoze", 0, "LinkZero", "ResolveZeroSearch");
+
+        object rotate = BaseState();
+        SetExtra(rotate, "Bridge");
+        Set(rotate, "ExtraAceId", 25072579);
+        Set(rotate, "GraveEngage", true);
+        Set(rotate, "GraveEngageCopies", 1);
+        Set(rotate, "GraveSpells", 1);
+        Set(rotate, "RootActionMask", ActionMask("LinkKagari"));
+        Check("Rotate Amatsu through Kagari, recover Engage and finish Shizuku",
+            rotate, "LinkKagari", 0, "ActivateEngage", "LinkShizuku");
+
+        object rota = BaseState();
+        Set(rota, "HandReinforcement", true);
+        Set(rota, "DeckRaye", false);
+        Set(rota, "MainRaye", 1);
+        Set(rota, "RootActionMask", ActionMask("ActivateReinforcement"));
+        Check("ROTA can find Roze with an occupied MMZ", rota, "ActivateReinforcement", 0);
+
         object locked = BaseState();
         Set(locked, "CanSearch", false);
         Set(locked, "CanDraw", false);

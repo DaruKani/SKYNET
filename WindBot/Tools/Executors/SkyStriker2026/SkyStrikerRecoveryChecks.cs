@@ -903,10 +903,229 @@ internal static class SkyStrikerRecoveryChecks
         });
     }
 
+
+    private static object Read(object target, string name)
+    {
+        return target.GetType().GetField(name, Flags).GetValue(target);
+    }
+
+    private static System.Collections.IList Project(Fixture f)
+    {
+        object state = Call(f.Bot, "CaptureSkyStrategicState");
+        return (System.Collections.IList)Call(f.Bot, "ProjectOfferedLinks", state);
+    }
+
+    private static void RouteChecks()
+    {
+        Check("Modern Link pairs use the same candidates without reserving targets", "visible threat and 2 materials", "True", () =>
+        {
+            foreach (int id in new[] { 75147529, 63013339, 98462037 })
+            {
+                var f = new Fixture(4, 0);
+                f.Duel.Phase = DuelPhase.Main2;
+                f.Add(89631139, 1, CardLocation.MonsterZone);
+                f.Add(26077389, 0, CardLocation.MonsterZone, 0);
+                f.Add(25072579, 0, CardLocation.MonsterZone, 5);
+                for (int i = 0; i < (id == 98462037 ? 4 : 1); i++)
+                    f.Add(70368879, 0, CardLocation.Grave);
+                var link = f.Add(id, 0, CardLocation.Extra);
+                f.Duel.MainPhase.SpecialSummonableCards.Add(link);
+                var moves = Project(f);
+                if (moves.Count != 1 || Read(f.Bot, "AzaleaDestroyTarget") != null ||
+                    (int)Read(Read(moves[0], "After"), "MainRaye") != 0) return false;
+                f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                var chosen = Read(f.Bot, "committedRoute");
+                if (chosen == null || Read(chosen, "Offer") != link) return false;
+            }
+            return true;
+        });
+        Check("Every Alter printing binds its registered actions", "40 main / 15 extra, no side, hypothetical offers", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            var main = f.Duel.MainPhase;
+            var cards = new List<ClientCard>();
+            var location = CardLocation.Hand;
+            foreach (string line in File.ReadAllLines("Decks/AI_SkyStriker2026.ydk"))
+            {
+                if (line.Trim() == "!side") break;
+                if (line.Trim() == "#extra") location = CardLocation.Extra;
+                int id;
+                if (!int.TryParse(line, out id)) continue;
+                ClientCard card = f.Add(id, 0, location);
+                cards.Add(card);
+                main.ActivableCards.Add(card);
+                main.ActivableDescs.Add(id * 16);
+                if (location == CardLocation.Extra) main.SpecialSummonableCards.Add(card);
+                else if (card.IsMonster()) main.SummonableCards.Add(card);
+                else main.SpellSetableCards.Add(card);
+            }
+            Type planner = f.Bot.GetType().GetNestedType("SkyStrategicPlanner", Flags);
+            var handlers = (List<CardExecutor>)Read(f.Bot, "skyHandlers");
+            var branches = ((System.Collections.IEnumerable)planner.GetMethod("BindMain", Flags)
+                .Invoke(null, new object[] { handlers, main })).Cast<object>().ToList();
+            foreach (var card in cards)
+            {
+                var matches = branches.Where(b => Read(b, "Offer") == card)
+                    .Select(b => (CardExecutor)Read(b, "Handler")).Where(h => h.CardId > 0).ToList();
+                if (!matches.Any(h => h.Type == ExecutorType.Activate)) return false;
+                if (handlers.Any(h => h.CardId > 0 && card.IsOriginalCode(h.CardId) &&
+                    !matches.Contains(h))) return false;
+            }
+            return cards.Count == 55 && cards.Select(c => c.Id).Distinct().Count() == 30 &&
+                Read(f.Bot, "committedRoute") == null && f.Bot.Executors.Count == handlers.Count;
+        });
+        Check("Closing plan reserves a slot and does not count duplicate Power", "T1 offers", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            f.Add(98338153, 0, CardLocation.SpellZone, 0);
+            f.Add(98338153, 0, CardLocation.SpellZone, 1);
+            foreach (int id in new[] { 71599346, 71599346, 10045474 })
+                f.Duel.MainPhase.SpellSetableCards.Add(f.Add(id, 0, CardLocation.Hand));
+            f.Duel.MainPhase.CanEndPhase = true;
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            object plan = Read(f.Bot, "StrategicPlan");
+            var sets = ((System.Collections.IEnumerable)Read(plan, "ClosingSets")).Cast<object>().ToList();
+            return sets.Count == 2 && (string)Read(sets[0], "Name") == "CanSetInteraction" &&
+                (string)Read(sets[1], "Name") == "SetPower" && Read(plan, "Selected") == sets[0];
+        });
+        Check("Battle and end are separate guarded exits", "no imaginary attacker on the second prompt", "True", () =>
+        {
+            foreach (bool attacker in new[] { true, false })
+            {
+                var f = new Fixture(4, 0);
+                if (attacker) f.Add(89631139, 0, CardLocation.MonsterZone);
+                f.Duel.MainPhase.CanBattlePhase = true;
+                f.Duel.MainPhase.CanEndPhase = true;
+                f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                object selected = Read(Read(f.Bot, "StrategicPlan"), "Selected");
+                if (selected == null || (string)Read(selected, "Name") !=
+                    (attacker ? "FinishMainForBattle" : "FinishMainForEnd")) return false;
+            }
+            return true;
+        });
+        Check("Only an offered backrow Engage can enter the root", "set spell is not in hand", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var engage = f.Add(63166095, 0, CardLocation.SpellZone);
+            if ((bool)Read(Call(f.Bot, "CaptureSkyStrategicState"), "HandEngage")) return false;
+            f.Duel.MainPhase.ActivableCards.Add(engage);
+            if (!(bool)Read(Call(f.Bot, "CaptureSkyStrategicState"), "HandEngage")) return false;
+            f.Bot.OnSelectChain(new ClientCard[0]);
+            return !(bool)Read(Call(f.Bot, "CaptureSkyStrategicState"), "HandEngage");
+        });
+        Check("TY-PHON is conditional on the visible threat", "alternate extra route in Main 2", "True", () =>
+        {
+            var f = new Fixture(4, 0);
+            f.Duel.Phase = DuelPhase.Main2;
+            f.Add(89631139, 1, CardLocation.MonsterZone);
+            f.Add(25072579, 0, CardLocation.MonsterZone, 5);
+            var typhon = f.Add(93039339, 0, CardLocation.Extra);
+            f.Duel.MainPhase.SpecialSummonableCards.Add(typhon);
+            f.Duel.MainPhase.CanEndPhase = true;
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            object selected = Read(Read(f.Bot, "StrategicPlan"), "Selected");
+            return Read(selected, "Offer") == typhon && (string)Read(selected, "Name") == "SuperStarslayerTyphonSummon";
+        });
+        Check("Roze plus an existing Link projects Zero and frees the MMZ", "Games 5/16/17/18/20/23/27", "True", () =>
+        {
+            foreach (int id in new[] { 63288574, 25072579, 90673289, 12421694 })
+            {
+                var f = new Fixture(4, 0);
+                f.Duel.Phase = DuelPhase.Main2;
+                var roze = f.Add(37351134, 0, CardLocation.MonsterZone, 0);
+                var link = f.Add(id, 0, CardLocation.MonsterZone, 5);
+                var zero = f.Add(76072561, 0, CardLocation.Extra);
+                f.Duel.MainPhase.SpecialSummonableCards.Add(zero);
+                var moves = Project(f);
+                if (moves.Count != 1) return false;
+                var after = Read(moves[0], "After");
+                if (Read(Read(moves[0], "Action"), "Kind").ToString() != "LinkZero" ||
+                    (int)Read(after, "MainRoze") != 0 || !(bool)Read(after, "GraveRoze") ||
+                    !(bool)Read(after, "PendingZeroSearch") || (int)Read(after, "GraveAceMonsters") != 2 ||
+                    f.Duel.Fields[0].MonsterZone[0] != roze || f.Duel.Fields[0].MonsterZone[5] != link ||
+                    (bool)Read(f.Bot, "ZeroSummoned")) return false;
+                f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                var chosen = Read(f.Bot, "committedRoute");
+                if (chosen == null || Read(chosen, "Offer") != zero) return false;
+            }
+            return true;
+        });
+        Check("Offered Link rotations share material checks", "Kagari, Hayate, Amatsu, Kaina, Shizuku", "True", () =>
+        {
+            foreach (var pair in new[] { new[] {63288574, 25072579}, new[] {25072579, 90673289},
+                new[] {12421694, 90673289}, new[] {8491309, 63288574}, new[] {90673289, 63288574},
+                new[] {25072579, 12421694}, new[] {63288574, 8491309} })
+            {
+                var f = new Fixture(4, 0);
+                if (pair[1] != 8491309) f.Duel.Phase = DuelPhase.Main2;
+                f.Add(pair[0], 0, CardLocation.MonsterZone, 5);
+                f.Add(63166095, 0, CardLocation.Grave);
+                f.Add(89631139, 1, CardLocation.MonsterZone);
+                var link = f.Add(pair[1], 0, CardLocation.Extra);
+                if (Project(f).Count != 0) return false;
+                f.Duel.MainPhase.SpecialSummonableCards.Add(link);
+                var moves = Project(f);
+                if (moves.Count != 1 || (bool)Read(f.Bot, "KagariSummoned") ||
+                    (bool)Read(f.Bot, "ShizukuSummoned") || (bool)Read(f.Bot, "HayateSummoned") ||
+                    (bool)Read(f.Bot, "KainaSummoned")) return false;
+                f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+                var chosen = Read(f.Bot, "committedRoute");
+                if (chosen == null || Read(chosen, "Offer") != link) return false;
+            }
+            return true;
+        });
+        Check("Raye quick window cannot reuse idle normal summon", "Game 8 T1", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            var raye = f.Add(26077389, 0, CardLocation.MonsterZone);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Duel.MainPhase.SummonableCards.Add(f.Add(37351134, 0, CardLocation.Hand));
+            f.Bot.OnSelectChain(new[] { raye });
+            var state = Call(f.Bot, "CaptureSkyStrategicState");
+            object route = Call(f.Bot, "GetStrategicRecommendation");
+            return (int)Read(state, "RootActionMask") == (1 << 7) &&
+                route != null && Read(route, "Kind").ToString() == "RayeTagZero" &&
+                Project(f).Count == 0;
+        });
+        Check("Quick Linkage reuses set card, then idle prompt refreshes", "Game 28 T1", "True", () =>
+        {
+            var f = new Fixture(1, 0);
+            var quick = f.Add(9726841, 0, CardLocation.Hand);
+            f.Add(98338153, 0, CardLocation.SpellZone);
+            f.Add(76072561, 0, CardLocation.Extra);
+            f.Bot.OnSelectChain(new[] { quick });
+            var route = Call(f.Bot, "GetStrategicRecommendation");
+            if (route == null || Read(route, "Kind").ToString() != "ActivateLinkage") return false;
+            f.Duel.MainPhase = new MainPhase();
+            f.Duel.MainPhase.ActivableCards.Add(f.Add(63166095, 0, CardLocation.Hand));
+            return (int)Call(f.Bot, "CurrentRootMask") == (1 << 2);
+        });
+        Check("Physical copies and effect descriptions remain distinct", "one main command, two descriptions", "True", () =>
+        {
+            var f = new Fixture(3, 0);
+            var power = f.Add(71599346, 0, CardLocation.Hand);
+            var second = f.Add(71599346, 0, CardLocation.Hand);
+            foreach (var card in new[] { power, power, second })
+            {
+                f.Duel.MainPhase.ActivableCards.Add(card);
+                f.Duel.MainPhase.ActivableDescs.Add(10 + f.Duel.MainPhase.ActivableDescs.Count);
+            }
+            f.Duel.MainPhase.SpellSetableCards.Add(power);
+            f.Duel.MainPhase.CanEndPhase = true;
+            f.AI.OnSelectIdleCmd(f.Duel.MainPhase);
+            var rows = ((System.Collections.IEnumerable)Read(f.Bot, "promptRoutes")).Cast<object>().ToList();
+            var modes = rows.Where(r => (string)Read(r, "Name") == "PowerEffect").ToList();
+            return modes.Count == 3 && modes.Select(r => (int)Read(r, "Description")).SequenceEqual(new[] {10,11,12}) &&
+                Read(modes[2], "Offer") == second && rows.Any(r => (string)Read(r, "Name") == "SetPower") &&
+                rows.Any(r => (string)Read(r, "Name") == "FinishMainForEnd");
+        });
+    }
+
     public static int Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
         Run();
+        RouteChecks();
         if (args.Contains("--live-lua")) LiveChecks();
         File.WriteAllText(args[1], new JavaScriptSerializer().Serialize(new {
             kind = "observed-state-dispatcher; not engine legality", checks = Results,
