@@ -2707,6 +2707,60 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(90673288, 0, CardLocation.MonsterZone, 5);
             return empty + "/" + Call(f.Bot, "LiveResponse", link);
         });
+        Check("New field activation and subsequent effect", "Public transition and target", "Gain/LockTarget", () =>
+        {
+            var f = new Fixture();
+            var field = f.Add(35371948, 1, CardLocation.SpellZone, 5);
+            f.Bot.OnMove(field, 1, (int)CardLocation.Hand, 1, (int)CardLocation.SpellZone);
+            f.Bot.OnChaining(1, field);
+            var link = new ChainInfo(field, 1, 0);
+            f.Duel.CurrentChainInfo.Add(link);
+            f.Duel.CurrentChain.Add(field);
+            var opening = Call(f.Bot, "ForecastImpact", link);
+            f.Bot.OnChainEnd();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Duel.CurrentChain.Clear();
+            var target = f.Add(30271097, 0, CardLocation.SpellZone);
+            target.Position = (int)CardPosition.FaceDownDefence;
+            f.Bot.OnChaining(1, field);
+            return opening + "/" + Call(f.Bot, "ForecastImpact", f.Chain(field, 1, target));
+        });
+        Check("No observed activation remains ambiguous", "Description zero in isolation", "Unknown", () =>
+        {
+            var f = new Fixture();
+            var c = f.Add(35371948, 1, CardLocation.SpellZone, 5);
+            var link = new ChainInfo(c, 1, 0);
+            f.Duel.CurrentChainInfo.Add(link);
+            return Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Set from deck depends on available space", "Same link on two boards", "True/False", () =>
+        {
+            var f = new Fixture();
+            var link = f.Chain(f.Add(30741503, 1, CardLocation.MonsterZone), 0,
+                f.Add(57835716, 1, CardLocation.Removed));
+            var available = Call(f.Bot, "LiveResponse", link);
+            for (int i = 0; i < 5; i++) f.Add(25542642, 1, CardLocation.SpellZone, i);
+            return available + "/" + Call(f.Bot, "LiveResponse", link);
+        });
+        Check("Continuous target belongs to the affected player", "Compare the two controllers", "Disable/Unknown", () =>
+        {
+            var f = new Fixture();
+            var trap = f.Add(25542642, 1, CardLocation.SpellZone);
+            var link = new ChainInfo(trap, 1, 0);
+            f.Duel.CurrentChainInfo.Add(link);
+            link.Targets.Add(f.Add(90673288, 0, CardLocation.MonsterZone, 5));
+            var ours = Call(f.Bot, "ForecastImpact", link);
+            link.Targets.Clear();
+            link.Targets.Add(f.Add(30741503, 1, CardLocation.MonsterZone, 6));
+            return ours + "/" + Call(f.Bot, "ForecastImpact", link);
+        });
+        Check("Alternate printing uses base operation", "Script missing for alternate art", "LoadGrave", () =>
+        {
+            var f = new Fixture();
+            var link = new ChainInfo(f.Add(81439174, 1, CardLocation.SpellZone), 1, 0);
+            f.Duel.CurrentChainInfo.Add(link);
+            return Call(f.Bot, "ForecastImpact", link);
+        });
         Check("Movement belongs to its resolving link", "No cost or cross-link leakage", "True", () =>
         {
             var f = new Fixture();

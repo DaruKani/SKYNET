@@ -1119,9 +1119,20 @@ namespace WindBot.Game.AI.Decks
         private List<LuaEffect> ChainKnowledge(ChainInfo x)
         {
             if(x==null)return new List<LuaEffect>();
-            var p=Profile(x.ActivateId);
+            int scriptId = x.ActivateId;
+            if (liveLua && !scriptSources.ContainsKey("c" + scriptId + ".lua") &&
+                YGOSharp.OCGWrapper.NamedCard.IsAltartAlias(scriptId, x.ActivateAlias))
+                scriptId = x.ActivateAlias;
+            var p = Profile(scriptId);
             var exact=p.Effects.Where(e=>e.Description>=0 &&
-                x.ActivateDescription==StringId(x.ActivateId,e.Description)).ToList();
+                (x.ActivateDescription == StringId(x.ActivateId, e.Description) ||
+                 x.ActivateDescription == StringId(scriptId, e.Description))).ToList();
+            // Description zero alone does not distinguish a card activation
+            // from a later effect in the same zone. Bind the transition to one link.
+            if (liveLua && x.ActivatePlayer == 1 && x.ActivateLocation == CardLocation.SpellZone &&
+                (x.ActivateDescription == 0 || x.ActivateDescription == -1) &&
+                openingLinks.Contains(Duel.CurrentChainInfo.IndexOf(x) + 1))
+                return p.Effects.Where(e => e.Type.Contains("EFFECT_TYPE_ACTIVATE")).ToList();
             // A description can be shared across registrations. Prefer a
             // compatible activation snapshot; a range-less unusual callback
             // remains usable by exact description if no known zone contradicts it.
@@ -1247,11 +1258,14 @@ namespace WindBot.Game.AI.Decks
         {
             Unknown = 0, Gain = 1, Recover = 2, Develop = 4, LoseField = 8,
             Disable = 16, StopLink = 32, Attribute = 64, Damage = 128,
-            DeferredDraw = 256, LoadGrave = 512, LoseHand = 1024
+            DeferredDraw = 256, LoadGrave = 512, LoseHand = 1024,
+            SetFromDeck = 2048, LockTarget = 4096
         }
 
         private readonly Dictionary<ChainInfo, BoardChange> forecasts = new Dictionary<ChainInfo, BoardChange>();
         private readonly Dictionary<ChainInfo, BoardChange> observations = new Dictionary<ChainInfo, BoardChange>();
+        private readonly HashSet<int> openingLinks = new HashSet<int>();
+        private ClientCard openingSpell;
 
         private static bool FieldZone(CardLocation zone)
         {
@@ -1287,6 +1301,14 @@ namespace WindBot.Game.AI.Decks
         private BoardChange MovementRisk(ChainInfo link, string script)
         {
             BoardChange risk = BoardChange.Unknown;
+            // Follow the actual group being set. A different group in this
+            // operation can be returned to the deck or sent to the grave.
+            foreach (Match call in Regex.Matches(script, @"\bDuel\.(SSet)\s*\(\s*tp\s*,\s*(\w+)\s*[,)]"))
+            {
+                if (MovementSource(script, call).Contains(",tp,LOCATION_DECK,0,") &&
+                    Enemy.SpellZone.Take(5).Any(zone => zone == null))
+                    risk |= BoardChange.SetFromDeck;
+            }
             foreach (Match call in Regex.Matches(script,
                 @"\bDuel\.(Remove|Destroy|SendtoDeck|SendtoGrave|GetControl|SendtoHand)\s*\(\s*(e:GetHandler\(\)|Duel\.GetFirstTarget\(\)|\w+)\s*[,)]"))
             {
@@ -1332,6 +1354,13 @@ namespace WindBot.Game.AI.Decks
             if (effect.DeferredDraw) change |= BoardChange.DeferredDraw;
             bool usesTargets = op.Contains("Duel.GetFirstTarget(") || op.Contains("CHAININFO_TARGET_CARDS");
             bool aimed = usesTargets && link.Targets.Any(t => t.Controller == 0 && FieldZone(t.Location));
+            if (aimed && op.Contains(":SetCardTarget("))
+            {
+                if (op.Contains("EFFECT_CANNOT_TRIGGER")) change |= BoardChange.LockTarget;
+                if (target.Contains("CATEGORY_DISABLE") && link.Targets.Any(t =>
+                    t.Controller == 0 && t.Location == CardLocation.MonsterZone && t.IsFaceup() && !t.IsDisabled()))
+                    change |= BoardChange.Disable;
+            }
             bool exposed = aimed || (Bot.GetMonsters().Count > 0 && ExposesZone(body, "MZONE")) ||
                 (Bot.GetSpells().Count > 0 && ExposesZone(body, "SZONE"));
             bool returns = op.Contains("Duel.SendtoHand(");
@@ -1373,8 +1402,9 @@ namespace WindBot.Game.AI.Decks
         {
             BoardChange change = ForecastImpact(link);
             bool urgent = (change & (BoardChange.LoseField | BoardChange.Disable | BoardChange.StopLink | BoardChange.Damage)) != 0;
-            urgent |= (change & BoardChange.LoseHand) != 0;
-            bool extend = (change & (BoardChange.Develop | BoardChange.Gain | BoardChange.LoadGrave)) != 0;
+            urgent |= (change & (BoardChange.LoseHand | BoardChange.LockTarget)) != 0;
+            bool extend = (change & (BoardChange.Develop | BoardChange.Gain | BoardChange.LoadGrave |
+                BoardChange.SetFromDeck)) != 0;
             bool futureDraw = (change & BoardChange.DeferredDraw) != 0 && Own && Duel.Phase <= DuelPhase.Main2;
             bool recovery = (change & BoardChange.Recover) != 0;
             // On their turn a recovered card can be played immediately. During
@@ -3856,6 +3886,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            openingLinks.Clear();
+            openingSpell = null;
             observations.Clear();
             forecasts.Clear();
             retainedWin.Clear();retainedWinTurn=0;
@@ -3909,6 +3941,24 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (liveLua && card != null)
+            {
+                if (card == openingSpell) openingSpell = null;
+                if (previousControler == 1 && previousLocation == (int)CardLocation.Deck &&
+                    currentControler == 1 && currentLocation == (int)CardLocation.SpellZone && card.IsFacedown())
+                {
+                    var resolving = Duel.GetCurrentSolvingChainInfo();
+                    if (resolving != null && resolving.ActivatePlayer == 1)
+                    {
+                        BoardChange seen;
+                        observations.TryGetValue(resolving, out seen);
+                        observations[resolving] = seen | BoardChange.SetFromDeck;
+                    }
+                }
+                if (Duel.SolvingChainIndex == 0 && previousControler == 1 && currentControler == 1 &&
+                    previousLocation == (int)CardLocation.Hand && currentLocation == (int)CardLocation.SpellZone &&
+                    card.IsFaceup()) openingSpell = card;
+            }
             if (liveLua)
                 ObserveMovement(previousControler, (CardLocation)previousLocation, currentControler, (CardLocation)currentLocation);
             InvalidateRoute();rejectedOffers.Clear();
@@ -3996,6 +4046,12 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            if (liveLua)
+            {
+                if (player == 1 && card != null && openingSpell == card)
+                    openingLinks.Add(Duel.CurrentChainInfo.Count + 1);
+                openingSpell = null;
+            }
             InvalidateRoute();rejectedOffers.Clear();
             // GameBehavior calls this BEFORE appending the new ChainInfo. The previous
             // chain link is not this activation. Use the supplied card and location.
@@ -4065,6 +4121,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            openingLinks.Clear();
+            openingSpell = null;
             observations.Clear();
             forecasts.Clear();
             ResetReaction();
@@ -4110,11 +4168,18 @@ namespace WindBot.Game.AI.Decks
         // beatable monster board. It never invents a draw or unknown opponent identity.
         // Actual legal offers and LP after each attack decide subsequent actions.
         public override void OnNewPhase() { base.OnNewPhase(); InvalidateRoute();rejectedOffers.Clear();
+            openingSpell = null;
             if(pendingDecision!=null){Audit("#"+pendingDecision.Number+" phaseChanged "+AuditState());pendingDecision=null;}
             Audit("phase "+AuditState()); }
         public override void OnPosChange(ClientCard card,int previousPosition,int currentPosition)
         {
             base.OnPosChange(card,previousPosition,currentPosition); InvalidateRoute();
+            if (liveLua && card != null && card.Controller == 1 && card.Location == CardLocation.SpellZone)
+            {
+                if (card == openingSpell) openingSpell = null;
+                if (Duel.SolvingChainIndex == 0 && (previousPosition & (int)CardPosition.FaceDown) != 0 &&
+                    (currentPosition & (int)CardPosition.FaceUp) != 0) openingSpell = card;
+            }
             if(card != null && !card.IsFaceup()) {crownProtected.Remove(card);resolvedGrants.Remove(card);}
         }
         public override void OnDraw(int player)

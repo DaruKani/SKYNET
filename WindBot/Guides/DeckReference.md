@@ -350,7 +350,7 @@ $env:MDPRO4_ROOT = 'D:\Games\MDPro4'
 & .\WindBot\Tools\Executors\SkyStriker2026\Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot\bin\Release\WindBot.exe -CardDatabase "$env:MDPRO4_ROOT\Data\cards.cdb" -OutputDirectory Artifacts\sky-live-check -LiveLua
 ```
 
-The seven reconstructed checks use the selected scripts. To opt into the same
+The twelve reconstructed checks use the selected scripts. To opt into the same
 mode in a duel, set `$env:SKYSTRIKER_LIVE_LUA = '1'` before launching the bot
 from that shell. Clear it with `Remove-Item Env:SKYSTRIKER_LIVE_LUA` to return
 to the default policy. With `Debug=True`, compare `live forecast`, `live response`
@@ -370,6 +370,31 @@ and stat changes unverified. `Unassessed` means there was no recorded forecast
 before resolution. Existing move, draw, position and chain callbacks invalidate
 the route so the next legal decision uses the updated state. No weights or
 knowledge files are updated during a duel.
+
+For an activation with no description, the reader uses a public move from
+hand to a face-up spell/trap zone or a flip from face-down to face-up. That
+observation belongs to the next matching chain link only. Without it, multiple
+compatible registrations can still give an unknown result. When a printing
+has no local script, the alternate-art alias check can select its base script.
+The reader also checks the controller of a continuous target and available
+backrow space for a possible set from deck. These are partial forecasts.
+
+To review new results from the workspace root, use Python 3.10+ and a fresh
+output path. Supply Sky's debug log files, or directories where Sky always
+used client 0. Directory scanning includes all nested `client-0.log` files,
+so keep repeat runs separate when counting a comparison.
+
+```powershell
+python -B WindBot/Tools/Executors/SkyStriker2026/review_live_lua.py Artifacts/sky-duels --out Artifacts/sky-review.json
+```
+
+The report groups unpredicted movements by public card, activation zone and
+forecast. It links back to up to three source locations per group. Check the
+activation, targets, immediate reply and resolution before building a fixture.
+An extra move can result from a replacement or a separate trigger. The
+movement categories can change across builds. Compare the same starting hands
+and the same observable events before drawing conclusions about a fix.
+The report never feeds card IDs, choices or weights back into the bot.
 
 ## Mikanko executor
 
