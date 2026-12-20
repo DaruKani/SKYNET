@@ -2781,6 +2781,58 @@ internal static class SkyStrikerRecoveryChecks
             Put(f.Bot, "routeHoldOutcome", Call(f.Bot, "GoalProof", Enum.Parse(obj, "None")));
             return !(bool)Call(f.Bot, "DeferSetup", set);
         });
+        // These are synthetic offers, not a claim that every opening hand
+        // meets the activation requirements of every card in the list.
+        foreach (int id in new[] { 20508881, 24299458, 25311006, 30271097, 32807846,
+            34433770, 35261759, 52340444, 63166095, 65681983, 70368879, 98338152, 98829635, 55144522 })
+        {
+            Check("Linkage reuses spell " + id, "Own normal or quick-play activation", "True", () =>
+            {
+                var f = new Fixture(2, 0);
+                f.Add(63288573, 0, CardLocation.Extra);
+                var spell = f.Add(id, 0, CardLocation.SpellZone);
+                var linkage = f.Add(9726840, 0, CardLocation.Hand);
+                f.Chain(spell, 0);
+                return f.Offer(linkage) == 0 && Field(f.Bot, "linkageFuel") == spell;
+            });
+        }
+        Check("Linkage follows the exact pending copy", "Own CL1, enemy CL2, Linkage CL3", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(63288573, 0, CardLocation.Extra);
+            var spell = f.Add(70368879, 0, CardLocation.SpellZone);
+            var other = f.Add(70368879, 0, CardLocation.SpellZone, 1);
+            var linkage = f.Add(9726840, 0, CardLocation.SpellZone, 2);
+            f.Chain(spell, 0);
+            f.Chain(f.Add(27548199, 1, CardLocation.MonsterZone), 0);
+            f.Chain(linkage, 0);
+            f.Duel.SolvingChainIndex = 3;
+            var cards = new List<ClientCard> { other, spell };
+            var choice = (IList<ClientCard>)Call(f.Bot, "SelectCardCore", cards, 1, 1, HintMsg.ToGrave, false);
+            cards.Remove(spell);
+            return choice.Single() == spell && Call(f.Bot, "PendingLinkageSpell", cards) == null;
+        });
+        Check("Linkage rejects unsafe sources", "Field, continuous, equip, trap, opponent, negated, resolved", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Chain(f.Add(35371948, 0, CardLocation.SpellZone, 5), 0);
+            f.Chain(f.Add(81674782, 0, CardLocation.SpellZone), 0);
+            f.Chain(f.Add(56747793, 0, CardLocation.SpellZone, 1), 0);
+            f.Chain(f.Add(10045474, 0, CardLocation.SpellZone, 2), 0);
+            f.Chain(f.Add(70368879, 1, CardLocation.SpellZone), 0);
+            f.Chain(f.Add(70368879, 0, CardLocation.SpellZone, 3), 0);
+            f.Duel.NegatedChainIndexList.Add(6);
+            f.Chain(f.Add(63166095, 0, CardLocation.SpellZone, 4), 0);
+            f.Duel.SolvingChainIndex = 7;
+            return Call(f.Bot, "PendingLinkageSpell", new object[] { null }) == null;
+        });
+        Check("Linkage cannot free an occupied EMZ with a spell", "Existing Ace requires a different line", "0", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(63288573, 0, CardLocation.Extra);
+            f.Add(90673288, 0, CardLocation.MonsterZone, 5);
+            return Call(f.Bot, "PendingSpellLinkageTarget");
+        });
         Check("Movement belongs to its resolving link", "No cost or cross-link leakage", "True", () =>
         {
             var f = new Fixture();

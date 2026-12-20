@@ -350,12 +350,25 @@ $env:MDPRO4_ROOT = 'D:\Games\MDPro4'
 & .\WindBot\Tools\Executors\SkyStriker2026\Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot\bin\Release\WindBot.exe -CardDatabase "$env:MDPRO4_ROOT\Data\cards.cdb" -OutputDirectory Artifacts\sky-live-check -LiveLua
 ```
 
-The thirteen reconstructed checks use the selected scripts. To opt into the same
+The reconstructed checks use the selected scripts. To opt into the same
 mode in a duel, set `$env:SKYSTRIKER_LIVE_LUA = '1'` before launching the bot
 from that shell. Clear it with `Remove-Item Env:SKYSTRIKER_LIVE_LUA` to return
 to the default policy. With `Debug=True`, compare `live forecast`, `live response`
 and `live result` with the subsequent chain additions. A positive interruption
 assessment still requires a legal offer and a handler that accepts it.
+
+When offered Linkage, Sky can reuse its own face-up, disposable spell on
+a pending lower link, including across an opponent response. This requires
+space to summon without sending an Ace. The bot checks for graveyard
+redirection, persistent cards, negated links and recognized Lua operations
+that depend on the source staying on the field. The script check is heuristic.
+Sending occurs during resolution. When prompted, Sky rechecks the exact
+card against the server's choices. A later negate can still stop the original
+spell. Look for `Linkage reuse source=`, then check movement to the grave,
+the Extra Deck summon and the lower link's result separately. The focused
+checks simulate offers for the deck's spells and an off-list spell. They do
+not establish that every hand can legally activate those spells. A separate
+Main Phase plan can still set a card for Linkage without an active chain.
 
 This mode skips both knowledge tables. It parses local Lua text on demand,
 caches registrations and evaluates possible operations against the visible

@@ -5199,17 +5199,80 @@ namespace WindBot.Game.AI.Decks
             }
             return next;
         }
+        // A normal or quick-play spell on a lower link normally leaves the
+        // field anyway. Linkage sends it during resolution, not on activation.
+        private ClientCard PendingLinkageSpell(IList<ClientCard> offered)
+        {
+            for (int i = Duel.CurrentChainInfo.Count - 1; i >= 0; --i)
+            {
+                var link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 0 || link.ActivateLocation != CardLocation.SpellZone ||
+                    !PendingLink(i) || link.IsActivateCode(CardId.Linkage)) continue;
+                var spell = link.RelatedCard;
+                if (spell == null || spell.Controller != 0 || spell.Location != CardLocation.SpellZone ||
+                    spell.Id != link.ActivateId || !spell.IsFaceup() || !spell.IsSpell() ||
+                    PersistentSpellTrap(spell) || spell.IsDisabled() || CannotReachGrave(spell) ||
+                    !Bot.GetSpells().Contains(spell) || (offered != null && !offered.Contains(spell))) continue;
+
+                // A few otherwise disposable spells require their own source
+                // to remain related. A condition on the target is different.
+                if (ChainKnowledge(link).Any(RequiresSpellOnField)) continue;
+                return spell;
+            }
+            return null;
+        }
+
+        private static bool RequiresSpellOnField(LuaEffect effect)
+        {
+            string op = effect.Operation;
+            const string check = @":\s*(?:IsRelateToEffect|IsOnField|IsFaceup|IsLocation)\s*\(";
+            if (Regex.IsMatch(op, @"e:GetHandler\(\)\s*" + check)) return true;
+            foreach (Match alias in Regex.Matches(op, @"\b(\w+)\s*=\s*e:GetHandler\(\)"))
+            {
+                if (Regex.IsMatch(op, @"\b" + Regex.Escape(alias.Groups[1].Value) + @"\s*" + check))
+                    return true;
+            }
+            return false;
+        }
+
+        private int PendingSpellLinkageTarget()
+        {
+            // Sending a spell does not vacate an occupied Extra Monster Zone.
+            // The server can still offer Linkage because it could send the Ace.
+            if (Bot.GetMonsterCount() != 0 || typhonSummonLocked || Duel.SolvingChainIndex != 0 ||
+                (Enemy.MonsterZone[5] != null && Enemy.MonsterZone[6] != null)) return 0;
+            if (Ready(CardId.Zero) && CanSplit && (!Own || Enemy.GetMonsterCount() > 1))
+                return CardId.Zero;
+            // Linkage itself will also be available for recovery after the chain.
+            if (Ready(CardId.Kagari) && !DefaultCheckWhetherCardIdIsNegated(CardId.Kagari))
+                return CardId.Kagari;
+            if (Ready(CardId.Zero) && !zeroSpent) return CardId.Zero;
+            if (Battle && Ready(CardId.Hayate)) return CardId.Hayate;
+            if (Ready(CardId.Shizuku)) return CardId.Shizuku;
+            return BestFinalLink();
+        }
+
         private bool Linkage()
         {
             if (!Open || Duel.CurrentChainInfo.Any(x => x.ActivatePlayer == 0 && x.IsActivateCode(CardId.Linkage)))
                 return false;
-            ClientCard chainFuel;
-            int chainOpening=FallenLinkageOpening(out chainFuel);
-            if(chainOpening!=0)
+            var chainFuel = PendingLinkageSpell(null);
+            if (chainFuel != null)
             {
-                linkageFuel=chainFuel;linkageTarget=chainOpening;
-                Trace("Linkage chains to Fallen; reuse resolving spell, next="+chainOpening);
-                return true;
+                int nextLink = PendingSpellLinkageTarget();
+                if (nextLink != 0)
+                {
+                    // Preserve the existing removal/finisher proof when available.
+                    // All other activations use the same eligibility and selection.
+                    ClientCard projectedFuel;
+                    int finisher = FallenLinkageOpening(out projectedFuel);
+                    if (finisher != 0 && projectedFuel == chainFuel) nextLink = finisher;
+                    linkageFuel = chainFuel;
+                    linkageTarget = nextLink;
+                    Audit("Linkage reuse source=" + chainFuel.Id + " depth=" + Duel.CurrentChainInfo.Count +
+                        " next=" + nextLink);
+                    return true;
+                }
             }
             ClientCard ace = Ace;
             ClientCard fuel = ace != null && ace.Sequence >= 5 ? ace :
@@ -7188,7 +7251,16 @@ namespace WindBot.Game.AI.Decks
                 return Pick(cards,new[]{plannedZekeFuel},min,max);
             if (id == CardId.Linkage)
             {
-                if (hint == HintMsg.ToGrave) return Pick(cards, cards.OrderBy(c=>CannotReachGrave(c)).ThenByDescending(c=>c==linkageFuel).ThenByDescending(CanSpendCard).ThenByDescending(IsSpentActivation), min, max);
+                if (hint == HintMsg.ToGrave)
+                {
+                    var pending = PendingLinkageSpell(cards);
+                    if (pending != null && Bot.GetMonsterCount() == 0)
+                    {
+                        Audit("Linkage selected pending source=" + pending.Id);
+                        return Pick(cards, new[] { pending }, min, max);
+                    }
+                    return Pick(cards, cards.OrderBy(c=>CannotReachGrave(c)).ThenByDescending(c=>c==linkageFuel).ThenByDescending(CanSpendCard).ThenByDescending(IsSpentActivation), min, max);
+                }
                 if (hint == HintMsg.SpSummon) return ById(cards, new[] { linkageTarget, CardId.Kagari, CardId.Zero, CardId.Hayate, CardId.Shizuku, CardId.Amatsu }, min, max);
             }
             if (id == CardId.Raye && hint == HintMsg.SpSummon)
