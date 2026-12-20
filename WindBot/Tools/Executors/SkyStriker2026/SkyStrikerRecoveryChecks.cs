@@ -110,6 +110,120 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void Run()
     {
+        Check("Zero takes a set blocker after splitting", "c76072561 offset 2, unknown identity", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var set = new ClientCard(0, CardLocation.MonsterZone, 0,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            f.Duel.Fields[1].MonsterZone[0] = set;
+            var own = f.Add(26077387, 0, CardLocation.MonsterZone);
+            if (!f.Bot.OnSelectYesNo(76072561 * 16 + 2)) return false;
+            var cards = new List<ClientCard> { own, set };
+            var selected = (IList<ClientCard>)Call(f.Bot, "SelectZeroDestroyTarget", cards, 1, 1);
+            return selected.Count == 1 && selected[0] == set;
+        });
+        Check("Zero passes with only our cards", "No opponent field", "False", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(26077387, 0, CardLocation.MonsterZone);
+            return f.Bot.OnSelectYesNo(76072561 * 16 + 2);
+        });
+        Check("Zero keeps a valid planned answer through resolution", "Existing target still live, chain bonus gone", "True", () =>
+        {
+            var f = new Fixture(5, 1);
+            var planned = f.Add(89631139, 1, CardLocation.MonsterZone);
+            var other = f.Add(18940556, 1, CardLocation.MonsterZone, 1);
+            typeof(SkyStriker2026Executor).GetField("ZeroDestroyTarget", Flags).SetValue(f.Bot, planned);
+            if (!f.Bot.OnSelectYesNo(76072561 * 16 + 2)) return false;
+            var offered = new List<ClientCard> { other, planned };
+            return ((IList<ClientCard>)Call(f.Bot, "SelectZeroDestroyTarget", offered, 1, 1)).Single() == planned;
+        });
+        Check("Temporary negation permits removal without a redundant negate", "Tyranno and Winda", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var tyranno = f.Add(18940556, 1, CardLocation.MonsterZone);
+            var winda = f.Add(94977269, 1, CardLocation.MonsterZone, 1);
+            Set(tyranno, "Disabled", 1);
+            Set(winda, "Disabled", 1);
+            return Call(f.Bot, "GetBestTacticalMonsterTarget", true) == null &&
+                (int)Call(f.Bot, "GetLemnisgateBounceValue", tyranno) >= 2500 &&
+                (int)Call(f.Bot, "GetRemovalThreatScore", winda) > (int)Call(f.Bot, "GetObservedThreatScore", winda);
+        });
+        Check("Hold Fallen against an equip alone on the opponent turn", "No removal follow-up", "0", () =>
+        {
+            var f = new Fixture(3, 1);
+            var equip = f.Add(89812483, 1, CardLocation.SpellZone);
+            equip.SetEquipTarget(f.Add(27268998, 1, CardLocation.MonsterZone));
+            return Call(f.Bot, "GetSpellTrapDestructionScore", equip);
+        });
+        Check("Winda blocks destruction until disabled", "c94977269 e3, e4", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var winda = f.Add(94977269, 1, CardLocation.MonsterZone);
+            var score = (int)Call(f.Bot, "GetObservedThreatScore", winda);
+            if (f.Bot.OnSelectYesNo(76072561 * 16 + 2) ||
+                (bool)Call(f.Bot, "IsLiveAzaleaDestroyTarget", winda)) return false;
+            Set(winda, "Disabled", 1);
+            return f.Bot.OnSelectYesNo(76072561 * 16 + 2) &&
+                (bool)Call(f.Bot, "IsLiveAzaleaDestroyTarget", winda) &&
+                (int)Call(f.Bot, "GetObservedThreatScore", winda) < score;
+        });
+        Check("A fresh shield invalidates the previous Zero target", "Max Metalmorph attached after activation", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var boss = f.Add(80870883, 1, CardLocation.MonsterZone);
+            if (!f.Bot.OnSelectYesNo(76072561 * 16 + 2)) return false;
+            var equip = f.Add(89812483, 1, CardLocation.SpellZone);
+            equip.SetEquipTarget(boss);
+            Set(boss, "Disabled", 1);
+            var cards = new List<ClientCard> { boss, equip };
+            var selected = (IList<ClientCard>)Call(f.Bot, "SelectZeroDestroyTarget", cards, 1, 1);
+            if (selected.Single() != equip || (bool)Call(f.Bot, "CanDestroyWithFallen", boss)) return false;
+            Set(equip, "Disabled", 1);
+            return (bool)Call(f.Bot, "CanDestroyWithFallen", boss);
+        });
+        Check("MST strips protection before guessing at a set card", "Max Metalmorph on a monster in Main1", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var set = new ClientCard(0, CardLocation.SpellZone, 0,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            f.Duel.Fields[1].SpellZone[0] = set;
+            var equip = f.Add(89812483, 1, CardLocation.SpellZone, 1);
+            equip.SetEquipTarget(f.Add(80870883, 1, CardLocation.MonsterZone));
+            if (!f.Handler("MysticalSpaceTyphoonEffect", f.Add(5318639, 0, CardLocation.Hand))) return false;
+            return f.AI.GetSelectedCards().Select(new List<ClientCard> { set, equip }, 1, 1).Single() == equip;
+        });
+        Check("Hu-Li protects its archetype across the field", "Equip on Ni-Ni, c6327734 protects both", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var hu = f.Add(6327734, 1, CardLocation.MonsterZone);
+            var ni = f.Add(54862960, 1, CardLocation.MonsterZone, 1);
+            var equip = f.Add(43527730, 1, CardLocation.SpellZone);
+            equip.SetEquipTarget(ni);
+            if ((bool)Call(f.Bot, "CanDestroyWithFallen", ni) ||
+                (bool)Call(f.Bot, "IsLiveAzaleaDestroyTarget", equip) ||
+                Call(f.Bot, "GetBestTacticalMonsterTarget", true) != null ||
+                Call(f.Bot, "GetBestZeroDestroyTarget") != hu) return false;
+            Set(hu, "Disabled", 1);
+            return (bool)Call(f.Bot, "CanDestroyWithFallen", ni) &&
+                (bool)Call(f.Bot, "IsLiveAzaleaDestroyTarget", equip);
+        });
+        Check("Zeke avoids a self-banish when only the opponent is protected", "c75147529 target required", "False", () =>
+        {
+            var f = new Fixture(2, 0);
+            f.Add(55410871, 1, CardLocation.MonsterZone);
+            return f.Handler("ZekeEffect", f.Add(75147529, 0, CardLocation.MonsterZone));
+        });
+        Check("Lemnisgate can return Chaos MAX through protection", "No targeting at field return", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var boss = f.Add(55410871, 1, CardLocation.MonsterZone);
+            var body = f.Add(89631139, 1, CardLocation.MonsterZone, 1);
+            var selected = (IList<ClientCard>)Call(f.Bot, "SelectLemnisgateBounceTargets",
+                new List<ClientCard> { body, boss }, 1, 1);
+            return selected.Single() == boss && (int)Call(f.Bot, "GetLemnisgateBounceValue", boss) >= 2500 &&
+                (int)Call(f.Bot, "GetZeroDestroyScore", boss) == 0;
+        });
         Check("Switch objectives as the public board changes", "Same turn, no hidden information", "Survive,BreakBoard,Control,Rebuild,Finish", () =>
         {
             var f = new Fixture(4, 0);

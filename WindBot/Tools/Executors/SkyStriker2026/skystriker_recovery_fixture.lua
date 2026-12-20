@@ -55,6 +55,15 @@ function s.initial_effect(c)
                 card(code,tp,LOCATION_GRAVE,0)
             end
             Duel.SetLP(1-tp,600)
+        elseif case_id==14 then
+            card(55410871,1-tp,LOCATION_MZONE,2)
+            card(34433770,tp,LOCATION_HAND,0)
+            for _,code in ipairs({98338152,51227866,76072561,90673288}) do
+                card(code,tp,LOCATION_GRAVE,0)
+            end
+        elseif case_id==15 then
+            card(76072561,tp,LOCATION_MZONE,5)
+            card(18144506,1-tp,LOCATION_SZONE,2)
         elseif case_id==13 then
             card(94977269,1-tp,LOCATION_MZONE,2)
             card(30271097,tp,LOCATION_HAND,0)

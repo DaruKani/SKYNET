@@ -177,7 +177,8 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInDeck(CardId.Lemnisgate) && CanProfitablySearchLemnisgate())
                 return CardId.Lemnisgate;
             bool effectTarget = Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() &&
-                c.HasType(CardType.Effect) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget());
+                c.HasType(CardType.Effect) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget() &&
+                !ProtectedByHuLi(c));
             if (EmptyMainMonsterZone() && !Bot.HasInHandOrInSpellZone(CardId.WidowAnchor) &&
                 Bot.HasInDeck(CardId.WidowAnchor) && (goal == SkyGoal.Survive && effectTarget ||
                 ReserveCounter() && (Duel.Phase == DuelPhase.Main2 ||
@@ -380,6 +381,11 @@ namespace WindBot.Game.AI.Decks
             public const int EcclesiaAndTheDarkDragon = 78397661;
             public const int SuperStarslayerTyphon = 93039339;
             public const int ElShaddollWinda = 94977269;
+            public const int BlueEyesChaosMaxDragon = 55410871;
+            public const int BlueEyesChaosDragon = 20654247;
+            public const int MaxMetalmorph = 89812483;
+            public const int HuLi = 6327734;
+            public const int NiNi = 54862960;
             public const int ForbiddenDroplet = 24299458;
             public const int ForbiddenCrown = 98829635;
             public const int TheHallowedAzamina = 94845588;
@@ -759,7 +765,7 @@ namespace WindBot.Game.AI.Decks
                 DefaultCheckWhetherCardIsNegated(Card)) return false;
             var targets = Enemy.GetMonsters().Where(c => !c.IsFaceup() ||
                 !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget())
-                .OrderByDescending(c => c.IsFaceup() ? GetObservedThreatScore(c) : 1200).ToList();
+                .OrderByDescending(c => c.IsFaceup() ? GetRemovalThreatScore(c) : 1200).ToList();
             PowerTarget = null;
             PowerMode = 0;
             // Risk an uncovered declaration only for an observed lethal after
@@ -1430,7 +1436,10 @@ namespace WindBot.Game.AI.Decks
             {
                 if (LinkageOtk == LinkageOtkStage.RayeRozeReady)
                     return false;
-                if (ZeroDestroyTarget == null)
+                // Preserve the original answer to an active chain link. The
+                // chain bonus can change between activation and resolution.
+                if (ZeroDestroyTarget == null || GetZeroDestroyScore(ZeroDestroyTarget) <= 0 ||
+                    !(Enemy.GetMonsters().Contains(ZeroDestroyTarget) || Enemy.GetSpells().Contains(ZeroDestroyTarget)))
                     ZeroDestroyTarget = GetBestZeroDestroyTarget();
                 return ZeroDestroyTarget != null;
             }
@@ -1975,6 +1984,47 @@ namespace WindBot.Game.AI.Decks
             return Util.CheckSelectCount(ordered, cards, min, max);
         }
 
+        // Re-read the public field for each prompt. Hu-Li protects all Mikanko
+        // cards while its controller has an equip, even on a different monster.
+        private bool ProtectedByHuLi(ClientCard target)
+        {
+            return target != null && target.Controller == 1 && target.IsFaceup() &&
+                target.HasSetcode(0x18d) &&
+                Enemy.GetMonsters().Any(c => c.IsFaceup() && !c.IsDisabled() && c.IsCode(CardId.HuLi)) &&
+                Enemy.GetSpells().Any(c => c.IsFaceup() && (c.EquipTarget != null || c.HasType(CardType.Equip)));
+        }
+
+        private static bool IsProtectionEquip(ClientCard card)
+        {
+            return card != null && card.IsFaceup() && !card.IsDisabled() &&
+                card.IsCode(CardId.MaxMetalmorph) && card.EquipTarget != null &&
+                card.EquipTarget.Controller == 1 && card.EquipTarget.IsFaceup();
+        }
+
+        // Only for destruction by spells and monster effects. Max Metalmorph
+        // still protects its wearer if the wearer's own effects are negated.
+        private static bool ResistsDestruction(ClientCard target)
+        {
+            return target != null && target.IsFaceup() && target.Location == CardLocation.MonsterZone &&
+                ((!target.IsDisabled() && target.IsCode(CardId.ElShaddollWinda,
+                    CardId.BlueEyesChaosMaxDragon, CardId.BlueEyesChaosDragon)) ||
+                target.EquipCards.Any(IsProtectionEquip));
+        }
+
+        private bool CanTargetMonsterForBanish(ClientCard target)
+        {
+            return target != null && target.Controller == 1 && target.IsFaceup() &&
+                target.Location == CardLocation.MonsterZone && !ProtectedByHuLi(target) &&
+                !target.IsShouldNotBeTarget() && !target.IsShouldNotBeMonsterTarget();
+        }
+
+        private void TraceBoardChoice(string action, ClientCard target)
+        {
+            if (SkyTraining && target != null)
+                Logger.WriteLine("SKY26_BOARD " + Duel.Turn + " " + action + " " +
+                    (target.IsFaceup() ? target.GetNonAltartCode().ToString() : "set"));
+        }
+
         private bool MysticalSpaceTyphoonEffect()
         {
             if (Duel.CurrentChain.Any(card => card.Controller == 0 &&
@@ -1999,6 +2049,29 @@ namespace WindBot.Game.AI.Decks
                     AI.SelectCard(target);
                     return true;
                 }
+            }
+            ClientCard shield = Enemy.GetSpells().FirstOrDefault(c => IsProtectionEquip(c) &&
+                !IsCurrentChainHandled(c) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget());
+            if (shield != null && Duel.Player == 0 && Duel.CurrentChain.Count == 0 &&
+                !Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() && c.IsFloodgate()))
+            {
+                MarkCurrentChainHandled(shield);
+                AI.SelectCard(shield);
+                TraceBoardChoice("strip-equip", shield);
+                return true;
+            }
+            // The generic fallback may select a protected face-up equip.
+            if (Enemy.GetSpells().Any(ProtectedByHuLi))
+            {
+                ClientCard legal = Enemy.GetSpells().FirstOrDefault(c => !ProtectedByHuLi(c) &&
+                    !IsCurrentChainHandled(c) && (c.IsFacedown() ? Duel.Player == 0 :
+                    (c.IsFloodgate() || Duel.Player == 1 && IsPersistentSpellTrap(c)) &&
+                    !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()));
+                if (legal == null)
+                    return false;
+                AI.SelectCard(legal);
+                TraceBoardChoice("mst-alternative", legal);
+                return true;
             }
             return DefaultMysticalSpaceTyphoon();
         }
@@ -2288,18 +2361,27 @@ namespace WindBot.Game.AI.Decks
         private ClientCard GetBestZeroDestroyTarget()
         {
             return Enemy.GetMonsters().Concat(Enemy.GetSpells())
-                .Where(card => card != null && card.IsFaceup())
                 .OrderByDescending(GetZeroDestroyScore)
                 .FirstOrDefault(card => GetZeroDestroyScore(card) > 0);
         }
 
         private int GetZeroDestroyScore(ClientCard target)
         {
-            if (target == null || target.Controller != 1 || !target.IsFaceup())
+            if (target == null || target.Controller != 1 || ResistsDestruction(target))
                 return 0;
+            // c76072561 selects any field card without targeting. A set card
+            // is a fallback after splitting, never a reason alone to split.
+            if (target.IsFacedown())
+                return target.Location == CardLocation.MonsterZone ? 1200 : 800;
+            if (!target.IsFaceup())
+                return 0;
+            if (IsProtectionEquip(target))
+                return 7000;
             if (target.IsMonster())
             {
                 int monsterScore = GetObservedThreatScore(target);
+                if (target.IsCode(CardId.HuLi) && ProtectedByHuLi(target))
+                    monsterScore = Math.Max(monsterScore, 7500);
                 if (SkyStrikerMirrorObserved && target.IsCode(CardId.Zero))
                     monsterScore += 4800;
                 if (SkyStrikerMirrorObserved && IsSkyStrikerAceLink(target) &&
@@ -2311,7 +2393,7 @@ namespace WindBot.Game.AI.Decks
                     monsterScore += 5000;
                 if (Duel.CurrentChain.Contains(target))
                     monsterScore -= 1800;
-                return Math.Max(0, monsterScore);
+                return Math.Max(1, monsterScore);
             }
 
             return GetSpellTrapDestructionScore(target);
@@ -2328,7 +2410,11 @@ namespace WindBot.Game.AI.Decks
                 return 1800;
             if (!IsPersistentSpellTrap(target))
                 return 0;
-            int score = target.IsFloodgate() ? 6500 : 3500;
+            // Stripping the equip is not itself removal of its wearer. Avoid
+            // spending a saved interruption on it during the opponent's turn.
+            if (IsProtectionEquip(target) && Duel.Player == 1)
+                return 0;
+            int score = target.IsFloodgate() && !target.IsDisabled() ? 6500 : 3500;
             if (SkyStrikerMirrorObserved && target.IsCode(CardId.Multirole, CardId.AreaZero))
                 score += target.IsCode(CardId.Multirole) ? 5000 : 2800;
             return score;
@@ -2362,12 +2448,13 @@ namespace WindBot.Game.AI.Decks
         {
             List<ClientCard> ordered = new List<ClientCard>();
             ClientCard intended = FindMatchingOfferedCard(cards, ZeroDestroyTarget);
-            if (intended != null)
+            if (intended != null && GetZeroDestroyScore(intended) > 0)
                 ordered.Add(intended);
             ordered.AddRange(cards.Where(card => card.Controller == 1 &&
                 !ordered.Contains(card)).OrderByDescending(GetZeroDestroyScore));
             ordered.AddRange(cards.Where(card => !ordered.Contains(card)));
             ZeroDestroyTarget = null;
+            TraceBoardChoice("zero-destroy", ordered.FirstOrDefault());
             return Util.CheckSelectCount(ordered, cards, min, max);
         }
 
@@ -2745,11 +2832,18 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             }
 
+            if (card.IsFacedown())
+                return card.Location == CardLocation.MonsterZone ? 1200 : 800;
             if (card.IsMonster())
             {
                 if (HasFreeBattleRemoval(card))
                     return 0;
-                int score = card.IsFaceup() ? GetObservedThreatScore(card) : 1200;
+                // The field return of c34433770 neither targets nor destroys.
+                if (ResistsDestruction(card))
+                    return card.IsCode(CardId.ElShaddollWinda) && !card.IsDisabled() ? 9800 : 8000;
+                if (card.IsFaceup() && card.IsCode(CardId.HuLi) && ProtectedByHuLi(card))
+                    return 7500;
+                int score = card.IsFaceup() ? GetRemovalThreatScore(card) : 1200;
                 if (card.HasType(CardType.Fusion | CardType.Synchro | CardType.Xyz |
                     CardType.Link))
                     score += 1800;
@@ -2761,7 +2855,7 @@ namespace WindBot.Game.AI.Decks
                 return score;
             }
             if (IsPersistentSpellTrap(card))
-                return card.IsFloodgate() ? 9000 : 4500;
+                return card.IsFloodgate() && !card.IsDisabled() ? 9000 : 4500;
 
             // Returning a resolving Normal/Quick-Play Spell or Trap does not undo
             // its effect, so it is deliberately worth nothing here.
@@ -2957,7 +3051,7 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherCardIsNegated(Card))
                 return false;
             if (ActivateDescription == Util.GetStringId(CardId.Zeke, 0))
-                return Enemy.GetMonsters().Any(card => card.IsFaceup());
+                return Enemy.GetMonsters().Any(CanTargetMonsterForBanish);
             return ActivateDescription == Util.GetStringId(CardId.Zeke, 1) &&
                 Bot.GetMonsters().Concat(Bot.GetSpells())
                     .Any(card => card != Card && GetFieldResourceValue(card) < 1000) &&
@@ -3006,6 +3100,7 @@ namespace WindBot.Game.AI.Decks
             return target != null && target.Controller == 1 &&
                 (target.Location == CardLocation.MonsterZone ||
                 target.Location == CardLocation.SpellZone) &&
+                !ResistsDestruction(target) && !ProtectedByHuLi(target) &&
                 !target.IsShouldNotBeTarget() && !target.IsShouldNotBeMonsterTarget() &&
                 !IsCurrentChainHandled(target);
         }
@@ -3014,21 +3109,23 @@ namespace WindBot.Game.AI.Decks
         {
             if (!IsLiveAzaleaDestroyTarget(target))
                 return 0;
+            if (target.IsFacedown())
+                return target.Location == CardLocation.MonsterZone ? 1400 : 1800;
             int score;
             if (target.IsMonster())
             {
-                score = target.IsFaceup() ? GetObservedThreatScore(target) : 1400;
+                score = GetObservedThreatScore(target);
                 if (target.HasType(CardType.Fusion | CardType.Synchro | CardType.Xyz |
                     CardType.Link))
                     score += 1400;
             }
             else if (IsPersistentSpellTrap(target))
-                score = target.IsFloodgate() ? 9000 : 4500;
+                score = target.IsFloodgate() && !target.IsDisabled() ? 9000 : 4500;
             else
-                score = target.IsFacedown() ? 1800 : 300;
+                score = 300;
 
-            if (target == Util.GetProblematicEnemyMonster() ||
-                target == Util.GetBestEnemySpell() || target.IsFloodgate())
+            if (target.IsFaceup() && !target.IsDisabled() && (target == Util.GetProblematicEnemyMonster() ||
+                target == Util.GetBestEnemySpell() || target.IsFloodgate()))
                 score += 3000;
             return score;
         }
@@ -5377,7 +5474,7 @@ namespace WindBot.Game.AI.Decks
             return target != null && target.Controller == 1 && target.IsFaceup() &&
                 (target.Location == CardLocation.MonsterZone ||
                 target.Location == CardLocation.SpellZone) &&
-                (!target.IsCode(CardId.ElShaddollWinda) || target.IsDisabled());
+                !ResistsDestruction(target) && !ProtectedByHuLi(target);
         }
 
         private IList<ClientCard> SelectFallenAndVirtuousDestroyTarget(
@@ -5543,7 +5640,10 @@ namespace WindBot.Game.AI.Decks
             if (selected != null)
             {
                 foreach (ClientCard target in selected.Where(card => card.Controller == 1))
+                {
                     MarkCurrentChainHandled(target);
+                    TraceBoardChoice("lemnisgate-return", target);
+                }
             }
             return selected;
         }
@@ -6401,7 +6501,7 @@ namespace WindBot.Game.AI.Decks
             List<ClientCard> candidates = Enemy.GetMonsters()
                 .Where(card => card.IsFaceup() && card.HasType(CardType.Effect) &&
                     !card.IsDisabled() && !IsCurrentChainHandled(card) &&
-                    (!requireTargetable || !card.IsShouldNotBeTarget() &&
+                    (!requireTargetable || !ProtectedByHuLi(card) && !card.IsShouldNotBeTarget() &&
                     !card.IsShouldNotBeSpellTrapTarget()))
                 .ToList();
             if (candidates.Count == 0)
@@ -6421,13 +6521,29 @@ namespace WindBot.Game.AI.Decks
             return candidates.OrderByDescending(GetObservedThreatScore).FirstOrDefault();
         }
 
+        private int GetRemovalThreatScore(ClientCard card)
+        {
+            // Temporary negation buys time, but a monster left in play can
+            // lock the next turn. This value is only for return or banish.
+            int score = GetObservedThreatScore(card);
+            if (card != null && card.IsFaceup() && card.IsDisabled() &&
+                card.IsFloodgate() && !IsCurrentChainHandled(card))
+                score += 4000;
+            return score;
+        }
+
         private int GetObservedThreatScore(ClientCard card)
         {
             if (card == null || IsCurrentChainHandled(card))
                 return 0;
             int score = Math.Min(2200, Math.Max(0, card.GetAttackPower()) / 2);
-            if (card.IsFloodgate())
+            if (card.IsFaceup() && !card.IsDisabled() && card.IsFloodgate())
                 score += 5200;
+            // Ni-Ni can steal a monster on our turn when equipped. The general
+            // danger flag already covers Mikanko battle damage reflection.
+            if (Duel.Player == 0 && card.IsFaceup() && !card.IsDisabled() &&
+                card.IsCode(CardId.NiNi) && card.EquipCards.Any(c => c.IsFaceup()))
+                score += 1800;
             if (card.IsMonsterShouldBeDisabledBeforeItUseEffect())
                 score += 3900;
             if (card.IsMonsterDangerous())

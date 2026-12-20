@@ -596,6 +596,59 @@ test client elects to play second. Normal Solo keeps the existing turn
 preference. Use the existing build, regression and Solo sync procedures for
 a reviewed source change.
 
+#### Comparing Sky Striker board decisions against a frozen leader
+
+Use an isolated candidate checkout. Keep the reference build, trainer
+database, rules and deck intact. This comparison requires the same game
+inputs as the original session, Python 3.11+, Windows x64 and the Debug
+build from each checkout. Place output on the same NTFS volume as the
+reference cache. Run from the candidate root after building both WindBot
+configurations. Set the reference path to the original checkout.
+
+```powershell
+$tools = 'WindBot/Tools/Executors/SkyStriker2026'
+$ref = 'D:/ygopro/John/SKYNET/Artifacts/sky-cross-turn'
+$game = 'D:/Games/MDPro4'
+python -B "$tools/test_sky2026_train.py"
+python -B "$tools/skystriker_recovery_native.py" --board-only --bot-exe WindBot/bin/Debug/WindBot.exe --data-root "$game/Data" --server "$game/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --output-dir Artifacts/board-native
+python -B "$tools/sky2026_compare_board.py" prior --reference $ref --cycle 52 --out Artifacts/board-check --game $game
+python -B "$tools/sky2026_compare_board.py" trial --reference $ref --cycle 52 --out Artifacts/board-check --game $game
+```
+
+The first command for the reference freezes a plan with up to three
+historical base wins and three losses per LV3 training deck plus 50 fresh
+reserved orders. Both clients replay the orders. Only the Sky executable
+changes and both Sky runs use the same rule file. Reuse the exact command
+to retry incomplete rooms. A changed build needs a new output folder.
+For an independent LV3 panel, run both arms in another folder with
+`--per-group 0 --fresh-level 3 --fresh 40 --seed 1895100031`. Supply
+`--exclude-plan Artifacts/board-check/plan.json` and repeat that option for
+each prior offline panel. The tool also excludes the session's recorded
+and pending orders. Frozen order does not fix the server RNG.
+The per-room `seconds` includes setup, both players and cleanup. Board
+trace counts include unchanged choices and cannot establish causality.
+No scores or rules are written to the original session.
+
+On 2026-12-20 the board trial used the 1,351 rules from round 52.
+The executor separates targeting protection from destruction protection,
+keeps an available Zero answer across chain resolution, and weighs the risk
+of a temporarily negated blocker returning. The checks cover Winda, both
+Chaos Dragons, Hu-Li and Max Metalmorph. This is partial card coverage.
+The Debug and Release builds each passed 103 planner and 31 recovery
+checks. All 15 scripted native fixtures passed. The two new fixtures
+failed on the reference build and passed on the candidate. Zero destroyed
+the set card after splitting and Lemnisgate returned Chaos MAX with two
+recycle pairs. Fixture setup and termination are artificial.
+
+On the same 70 LV3 training orders the reference won 44 and the final
+candidate won 47, with six gains, three losses and six OTKs per build.
+The first experimental change had tied 44 each. Fourteen changed outcomes
+were replayed twice to investigate regressions. The final version retained
+three consistent gains against BlueEyesMaxDragon and no consistent losses
+within that selected subset. The reserved 50-order panel tied at 20 wins
+and one OTK each. An additional 40 independent LV3 orders tied at 14 wins
+and four OTKs each. These comparisons do not justify promotion.
+
 Local validation on 2026-12-19 covered Debug and Release builds, 92 planner
 and 18 recovery checks, six native recovery cases, five fixed openings,
 two mirror completions and eleven offline trainer tests. A separate short run

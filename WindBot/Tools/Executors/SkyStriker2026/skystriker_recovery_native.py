@@ -20,6 +20,7 @@ def main():
     subset = p.add_mutually_exclusive_group()
     subset.add_argument('--power-only', action='store_true')
     subset.add_argument('--fallen-only', action='store_true')
+    subset.add_argument('--board-only', action='store_true')
     a = p.parse_args()
     root = a.output_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -35,8 +36,10 @@ def main():
     for number, name in enumerate(('duster-snow', 'ultimate-lumina', 'ultimate-michael',
                                  'multi-attacker-lethal', 'lemn-free-battle', 'ultimate-mill-hold',
                                  'power-lethal', 'power-draw', 'power-hold', 'power-disable',
-                                 'fallen-winda', 'fallen-short', 'fallen-protected'), 1):
-        if (a.power_only and not 7 <= number <= 10) or (a.fallen_only and number < 11):
+                                 'fallen-winda', 'fallen-short', 'fallen-protected',
+                                 'lemn-chaos-max', 'zero-set'), 1):
+        if ((a.power_only and not 7 <= number <= 10) or (a.fallen_only and not 11 <= number <= 13)
+                or (a.board_only and number < 14)):
             continue
         case = root / name
         inputs = case / 'inputs'
@@ -75,7 +78,14 @@ def main():
                              [26077389, 37351134, 9726841, 98338153, 71599346, 63166095, 34433770, 26077389, 37351134, 9726841],
                              [63288574, 76072561, 8491309])
             decks.write_deck(other, [89631139] * 38 + [95503687, 77558536], [])
-        if number >= 11:
+        if number == 14:
+            decks.write_deck(target, [fixture_id] + [89631139] * 36 + [34433770, 98338152, 51227866],
+                             [76072561, 90673288])
+            decks.write_deck(other, [89631139] * 39 + [55410871], [])
+        if number == 15:
+            decks.write_deck(target, [fixture_id] + [89631139] * 37 + [26077387, 37351133], [76072561])
+            decks.write_deck(other, [89631139] * 39 + [18144506], [])
+        if 11 <= number <= 13:
             # The setup takes cards from deck after the two opening draws.
             main = [fixture_id] + [89631139] * 20 + [26077389, 9726841, 34433770, 30271097,
                 63166095, 63166095, 9726841, 37351134, 70368879, 70368879, 71599346, 20508881,
@@ -120,6 +130,21 @@ def main():
                 checks.update({'Lemnisgate retained': "(0 's Sky Striker Special Maneuver - Lemnisgate! activate effect" not in log,
                                'known 3000 attacker battles blocker': "(0 's Blue-Eyes White Dragon attack  1 's Thousand Dragon)" in log,
                                'actual damage reduces LP to zero': '(1 got damage , LifePoint left = 0)' in log})
+            elif number == 14:
+                bounce = "(0 's Sky Striker Special Maneuver - Lemnisgate! activate effect"
+                after = log.partition(bounce)[2].partition("Lemnisgate! from SpellZone move to Grave")[0]
+                # The public move hides the name on entering the opponent's hand.
+                checks.update({'two pairs spent': 'Lemnisgate: recycle pairs=2' in log and
+                               after.count("from Grave move to Extra") == 2 and after.count("from Grave move to Deck") == 2,
+                               'Chaos MAX returned': "Blue-Eyes Chaos MAX Dragon from Deck move to MonsterZone" in log
+                               and "MonsterZone 's Blue-Eyes Chaos MAX Dragon become target" in after
+                               and "(1 's UnKnowCard from MonsterZone move to Hand)" in after})
+            elif number == 15:
+                split = "(0 's Sky Striker Ace = Zero activate effect"
+                after = log.partition(split)[2]
+                checks.update({'both pilots summoned': all('Sky Striker Ace - ' + name + ' from Deck move to MonsterZone'
+                                                            in after for name in ('Raye', 'Roze')),
+                               'set card destroyed after split': "Harpie's Feather Duster from SpellZone move to Grave" in after})
             elif number in (12, 13):
                 checks.update({'public Winda present': "El Shaddoll Winda from Extra move to MonsterZone" in log,
                                'Fallen offered': "30271097@Hand" in log,

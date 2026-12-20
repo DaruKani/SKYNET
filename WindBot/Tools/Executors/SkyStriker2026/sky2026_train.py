@@ -306,7 +306,7 @@ def verify_clients(room, receipt, target_log):
             raise OpponentRetry("Opponent MSG_RETRY " + reason[1])
 
 
-def play(files, decks, root, seed, opponent, mode, model, version, bot=None):
+def play(files, decks, root, seed, opponent, mode, model, version, bot=None, board_trace=None):
     with tempfile.TemporaryDirectory(dir=root, prefix="room-") as room:
         room = Path(room)
         source = room / "inputs"
@@ -328,6 +328,8 @@ def play(files, decks, root, seed, opponent, mode, model, version, bot=None):
         receipt = host.run_duel(cfg, room, 2, *paths)
         log = room / "duel-02/client-1.log"
         target = log.read_text(encoding="utf8", errors="replace") if log.exists() else ""
+        if board_trace is not None:
+            board_trace.extend(re.findall(r"SKY26_BOARD ([^\r\n]+)", target))
         if "SKY26_BEGIN " + version + " " + mode in target:
             verify_clients(room, receipt, target)
         return parse(target, receipt, mode, version)

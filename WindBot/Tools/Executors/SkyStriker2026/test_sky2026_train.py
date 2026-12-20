@@ -28,6 +28,25 @@ def fork(parent, kill=True):
 
 
 class TrainingTests(unittest.TestCase):
+    def test_board_comparison_separates_replays_and_fresh_orders(self):
+        import sky2026_compare_board as board
+        from types import SimpleNamespace
+        args = SimpleNamespace(per_group=1, fresh=10, seed=1880000011, fresh_level=3, exclude_plan=[])
+        for seed, result in enumerate(("loss", "win", "loss")):
+            row = dict(game(seed), result=result)
+            m.put_game(self.db, seed, 0, row)
+            m.update_hand(self.db, seed, "Mikanko", [row], 1)
+        jobs = board.panel(self.db, {"jobs": []}, m.deck(m.NAME)[0], args)
+        self.assertEqual([j["seed"] for j in jobs[:2]], [0, 1])
+        self.assertEqual(len(jobs), 12)
+        self.assertTrue(all(j["deck"] in m.TEST and m.LEVEL[j["deck"]] == 3 for j in jobs[2:]))
+        played = [dict(game(1), result="loss", board=[]), dict(game(1), board=["2 zero-destroy set"])]
+        stats = board.summarize(jobs, [played] * len(jobs))
+        self.assertEqual(stats["fresh"]["gained"], 10)
+        self.assertEqual(stats["loss"]["pairs"], 1)
+        args.per_group = 0
+        self.assertEqual(board.panel(self.db, {"jobs": []}, m.deck(m.NAME)[0], args), jobs[2:])
+
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         m.database(self.db)
