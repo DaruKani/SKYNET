@@ -454,6 +454,256 @@ internal static class FireKingChecks
             "Kirin restores the second Level 8 for Sanctuary");
     }
 
+    private static MainPhase Menu(Fixture f)
+    {
+        return f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = f.Duel.Turn > 1 };
+    }
+
+    private static void Offer(MainPhase menu, ClientCard card, int index, int desc = 0)
+    {
+        menu.ActivableIndexes.Add(index);
+        menu.ActivableCards.Add(card);
+        menu.ActivableDescs.Add(desc);
+    }
+
+    private static void Move(Fixture f, ClientCard card, CardLocation destination, int slot = 0)
+    {
+        var field = f.Duel.Fields[card.Controller];
+        var from = card.Location;
+        if (from == CardLocation.Hand) field.Hand.Remove(card);
+        if (from == CardLocation.SpellZone) field.SpellZone[card.Sequence] = null;
+        if (from == CardLocation.MonsterZone) field.MonsterZone[card.Sequence] = null;
+        card.LastLocation = from;
+        card.Location = destination;
+        card.Sequence = slot;
+        if (destination == CardLocation.MonsterZone) field.MonsterZone[slot] = card;
+        if (destination == CardLocation.SpellZone) field.SpellZone[slot] = card;
+        if (destination == CardLocation.Grave) field.Graveyard.Add(card);
+        if (destination == CardLocation.Removed) field.Banished.Add(card);
+        f.AI.OnMove(card, card.Controller, (int)from, card.Controller, (int)destination);
+    }
+
+    private static void Link(Fixture f, ClientCard card, int desc = 0)
+    {
+        f.Duel.LastChainLocation = card.Location;
+        f.AI.OnChaining(card, card.Controller);
+        f.Duel.CurrentChain.Add(card);
+        f.Duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
+        f.Duel.LastChainPlayer = card.Controller;
+    }
+
+    private static void Resolve(Fixture f, bool negated = false)
+    {
+        if (negated) f.Duel.NegatedChainIndexList.Add(1);
+        for (int i = f.Duel.CurrentChain.Count; i > 0; i--)
+        {
+            f.Duel.SolvingChainIndex = i;
+            f.AI.OnChainSolved(i);
+        }
+        f.End();
+        f.Duel.NegatedChainIndexList.Clear();
+    }
+
+    private static void OriginalAccess(string mode)
+    {
+        var f = new Fixture();
+        f.AI.OnNewTurn();
+        f.Put(Sacred, CardLocation.Hand);
+        var original = f.Put(Original, CardLocation.Hand);
+        f.Put(Ash, CardLocation.Hand);
+        if (mode != "last Ash")
+        {
+            f.Put(Ash, CardLocation.Hand);
+            f.Put(Ash, CardLocation.Hand);
+        }
+        if (mode == "Ponix") f.Put(Ponix, CardLocation.Hand);
+        if (mode == "Colossus") f.Put(15291624, CardLocation.MonsterZone, 0, 1);
+        if (mode == "banish") f.Put(30241314, CardLocation.SpellZone, 0, 1);
+        if (mode == "special lock") f.Put(42009836, CardLocation.MonsterZone, 0, 1);
+        if (mode == "no Ponix")
+            for (int i = 0; i < 3; i++) f.Put(Ponix, CardLocation.Grave);
+        if (mode == "full")
+            for (int i = 0; i < 5; i++)
+                f.Put(i < 3 ? InfiniteImpermanence : CalledByTheGrave, CardLocation.SpellZone, i).Position =
+                    (int)CardPosition.FaceDownDefence;
+        if (mode == "tax" || mode == "Droll")
+        {
+            Link(f, f.Put(mode == "tax" ? MaxxC : Droll, CardLocation.Hand, 0, 1));
+            Resolve(f);
+        }
+        var menu = Menu(f);
+        foreach (var card in f.Duel.Fields[0].Hand.Where(c => c.IsCode(Ash, Ponix)))
+        {
+            card.ActionIndex[0] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+        }
+        var action = f.AI.OnSelectIdleCmd(menu);
+        if (mode == "Ponix")
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Ponix,
+                "Preserve the direct Ponix starter over spending a spare Ash");
+            return;
+        }
+        if (mode != "live" && mode != "negated")
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Summon && !f.AI.HaveSelectedCards(),
+                "Preserve Ash with " + mode);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Ash,
+            "Put an expendable Ash on the field for Original");
+        var fuel = menu.SummonableCards[action.Index];
+        Move(f, fuel, CardLocation.MonsterZone);
+        f.Duel.LastSummonPlayer = 0;
+        f.Duel.SummoningCards.Add(fuel);
+        f.AI.OnSummoning();
+        f.Duel.SummoningCards.Clear();
+        menu = Menu(f);
+        Offer(menu, original, 3, Original * 16);
+        action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+            "Take the offered Original after the normal summon");
+        Move(f, original, CardLocation.SpellZone);
+        Link(f, original, Original * 16);
+        Check(f.Pick(HintMsg.ToGrave, fuel) == Ash, "Pay the same face-up Ash for Original");
+        Move(f, fuel, CardLocation.Grave);
+        if (mode == "negated")
+        {
+            Link(f, f.Put(Ash, CardLocation.Hand, 0, 1));
+            Resolve(f, true);
+            Move(f, original, CardLocation.Grave);
+            Check(!f.AI.HaveSelectedCards() && f.Duel.Fields[0].GetMonsterCount() == 0
+                && f.Duel.Fields[0].Graveyard.Contains(fuel) && f.Duel.Fields[0].GetCardCountInDeck(Ponix) == 3,
+                "A negated Original keeps its paid cost and leaves no pending summon");
+            return;
+        }
+        f.Duel.SolvingChainIndex = 1;
+        Check(f.Pick(HintMsg.SpSummon, Make(Poplar), Make(Ponix)) == Ponix,
+            "Original takes Ponix ahead of the other offered Level 1");
+        var ponix = f.Put(Ponix, CardLocation.MonsterZone);
+        Resolve(f);
+        Move(f, original, CardLocation.Grave);
+        Check(f.Duel.Fields[0].Hand.Count(c => c.Id == Ash) == 2 && f.AI.OnSelectEffectYn(ponix, Ponix * 16 + 1),
+            "Ponix can search and the unused copies of Ash remain in hand");
+        Link(f, ponix, Ponix * 16 + 1);
+        f.Duel.SolvingChainIndex = 1;
+        Check(f.Pick(HintMsg.AddToHand, Make(SkyBurn), Make(Island), Make(Sanctuary)) == Sanctuary,
+            "Resume the Sanctuary line after paying Ash");
+        Resolve(f);
+    }
+
+    private static void EmergencyAccess(string mode)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.AI.OnNewTurn();
+        var sacred = f.Put(mode == "no Sacred" ? Ash : Sacred, CardLocation.Hand);
+        var one = f.Put(OneForOne, CardLocation.Hand);
+        var other = f.Put(OneForOne, CardLocation.Hand);
+        var enemy = f.Put(7894706, CardLocation.MonsterZone, 0, 1);
+        if (mode == "spent search" || mode == "Qixing" || mode == "spent Sacred")
+        {
+            var ponix = f.Put(Ponix, CardLocation.MonsterZone);
+            Link(f, ponix, Ponix * 16 + 1);
+            Resolve(f);
+            Move(f, ponix, CardLocation.Grave);
+            f.Put(mode == "Qixing" ? 47710198 : 89631139, CardLocation.MonsterZone, 1, 1);
+            if (mode == "Qixing") f.Duel.Fields[0].LifePoints = 300;
+            if (mode == "spent Sacred")
+            {
+                Link(f, sacred, Sacred * 16);
+                Resolve(f, true);
+            }
+        }
+        else
+        {
+            var sanctuary = f.Put(Sanctuary, CardLocation.SpellZone);
+            Move(f, sanctuary, CardLocation.Removed);
+            f.Put(15291624, CardLocation.MonsterZone, 1, 1);
+            f.Put(29301450, CardLocation.MonsterZone, 5, 1);
+            f.Put(59138498, CardLocation.MonsterZone, 2, 1);
+            f.Put(59138498, CardLocation.MonsterZone, 3, 1);
+            if (mode == "below lethal") enemy.Position = (int)CardPosition.FaceUpDefence;
+        }
+        var menu = Menu(f);
+        Offer(menu, one, 3);
+        Offer(menu, other, 6);
+        var action = f.AI.OnSelectIdleCmd(menu);
+        if (mode != "Colossus" && mode != "spent search")
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate && !f.AI.HaveSelectedCards(),
+                "Hold the emergency One for One with " + mode);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && (action.Index == 3 || action.Index == 6),
+            "Deploy Ponix under visible lethal after " + mode);
+        var spell = action.Index == 3 ? one : other;
+        Move(f, spell, CardLocation.SpellZone);
+        Link(f, spell);
+        Check(f.Pick(HintMsg.ToGrave, sacred) == Sacred, "Send Sacred before recruiting the blocker");
+        Move(f, sacred, CardLocation.Grave);
+        f.Duel.SolvingChainIndex = 1;
+        Check(f.Pick(HintMsg.SpSummon, Make(Poplar), Make(Ponix)) == Ponix,
+            "Choose Ponix to enable the Sacred battle recovery");
+        var position = f.AI.OnSelectPosition(Ponix, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+        Check(position == CardPosition.FaceUpDefence, "Use defense so Ponix can absorb the attack");
+        var blocker = f.Put(Ponix, CardLocation.MonsterZone);
+        blocker.Position = (int)position;
+        Resolve(f);
+        Move(f, spell, CardLocation.Grave);
+        if (mode == "Colossus")
+            Check(!f.AI.OnSelectEffectYn(blocker, Ponix * 16 + 1), "Do not search into Colossus");
+        menu = Menu(f);
+        var link = f.Duel.Fields[0].ExtraDeck.First(c => c.Id == Linkuriboh);
+        menu.SpecialSummonableCards.Add(link);
+        Check(f.AI.OnSelectIdleCmd(menu).Action != MainPhaseAction.MainAction.SpSummon,
+            "Preserve the FIRE body for Sacred instead of converting it to Linkuriboh");
+    }
+
+    private static void PreserveNormal(int normal, int copies)
+    {
+        var f = new Fixture();
+        f.AI.OnNewTurn();
+        var spell = f.Put(OneForOne, CardLocation.Hand);
+        var body = f.Put(normal, CardLocation.Hand);
+        var cost = new List<ClientCard> { body };
+        for (int i = 0; i < copies; i++) cost.Add(f.Put(MaxxC, CardLocation.Hand));
+        var menu = Menu(f);
+        menu.SummonableCards.Add(body);
+        Offer(menu, spell, 2);
+        var action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+            "One for One can still recruit Ponix before the normal summon");
+        Move(f, spell, CardLocation.SpellZone);
+        Link(f, spell);
+        var paid = f.AI.OnSelectCard(cost, 1, 1, HintMsg.ToGrave, false).Single();
+        Check(cost.Contains(paid) && paid.Id == (copies == 1 ? normal : MaxxC),
+            "Preserve the only Maxx C but pay a duplicate ahead of " + body.Name);
+        Move(f, paid, CardLocation.Grave);
+        Link(f, f.Put(Ash, CardLocation.Hand, 0, 1));
+        Resolve(f, true);
+        Move(f, spell, CardLocation.Grave);
+        Check(f.Duel.Fields[0].Hand.Count(c => c.Id == MaxxC) == 1 && !f.AI.HaveSelectedCards(),
+            "After Ash the chosen cost stays paid and no recruit is pending");
+        if (copies == 1) return;
+        menu = Menu(f);
+        menu.SummonableCards.Add(body);
+        action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == body,
+            "Use the retained normal summon after the paid spell failed");
+    }
+
+
+    private static void LevelOneAccess()
+    {
+        foreach (var mode in new[] { "last Ash", "Ponix", "no Ponix", "Colossus", "banish", "special lock", "tax",
+            "Droll", "full", "live", "negated" })
+            OriginalAccess(mode);
+        foreach (var mode in new[] { "below lethal", "Qixing", "no Sacred", "spent Sacred", "Colossus", "spent search" })
+            EmergencyAccess(mode);
+    }
+
+
     public static int Main(string[] args)
     {
         if (args.Length != 2)
@@ -473,6 +723,10 @@ internal static class FireKingChecks
             else MainDeck.Add(NamedCard.Get(canonical));
         }
         Check(MainDeck.Count == 40 && Extra.Count == 15, "40 Main and 15 Extra");
+        LevelOneAccess();
+        PreserveNormal(Arvata, 2);
+        PreserveNormal(Rangbali, 2);
+        PreserveNormal(Arvata, 1);
         Opening();
         Extensions();
         AlternateRoutes();

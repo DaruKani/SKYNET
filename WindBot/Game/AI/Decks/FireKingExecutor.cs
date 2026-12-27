@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Diagnostics;
+using System.Threading;
+using WindBot.Game.AI.Enums;
 using YGOSharp.OCGWrapper.Enums;
 using static WindBot.Game.AI.Decks.FireKingExecutor.CardId;
 
@@ -50,9 +53,15 @@ namespace WindBot.Game.AI.Decks
         // or Special Summon succeeded. Those facts come from the next observed position.
         private bool _ponixSearch, _ulcanixSearch, _ulcanixRecruit, _kirinRevive, _arvataRevive;
         private bool _protectIsland, _burnSelectedOwn;
+        private bool _originalUsed, _sacredSummon;
+        private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
+        private ClientCard _paymentSpell;
+        private int _paymentId;
 
         public FireKingExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
+            if (ai.Game != null && ai.Game.Connection != null)
+                ai.Game.Connection.Disconnected += Disconnect;
             AddExecutor(ExecutorType.Activate, Arvata, ArvataEffect);
             AddExecutor(ExecutorType.Activate, Rangbali, RangbaliEffect);
             AddExecutor(ExecutorType.Activate, Sanctuary, SanctuaryEffect);
@@ -92,14 +101,20 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, Rangbali);
             AddExecutor(ExecutorType.Summon, Barong);
             AddExecutor(ExecutorType.Summon, Ulcanix, () => Bot.GetMonsterCount() == 0);
+            AddExecutor(ExecutorType.Activate, OneForOne, AccessPonix);
+            AddExecutor(ExecutorType.Activate, Original, AccessPonix);
+            AddExecutor(ExecutorType.Summon, AshBlossomJoyousSpring, AccessPonix);
             FinishRoutes();
         }
 
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            if (player != 0 || card != _paymentSpell) _paymentSpell = null;
             if (player != 0 || card == null)
                 return;
+            _originalUsed |= card.IsCode(Original);
+            _sacredSummon |= card.IsCode(Sacred) && (card.Location == CardLocation.Hand || card.Location == CardLocation.Grave);
             if (card.Location == CardLocation.MonsterZone)
             {
                 _ponixSearch |= card.IsCode(Ponix);
@@ -113,14 +128,29 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        private void Disconnect(Exception error)
+        {
+            _lifetime.Cancel();
+            _paymentSpell = null;
+        }
+
+        public override void OnNewPhase()
+        {
+            base.OnNewPhase();
+            _paymentSpell = null;
+        }
+
         public override void OnChainEnd()
         {
+            _paymentSpell = null;
             _protectIsland = _burnSelectedOwn = false;
             base.OnChainEnd();
         }
 
         public override void OnNewTurn()
         {
+            _paymentSpell = null;
+            _originalUsed = _sacredSummon = false;
             _ponixSearch = _ulcanixSearch = _ulcanixRecruit = _kirinRevive = _arvataRevive = false;
             _protectIsland = _burnSelectedOwn = false;
             base.OnNewTurn();
@@ -213,6 +243,158 @@ namespace WindBot.Game.AI.Decks
             // Sending Sacred as cost puts it in the GY before Island's destruction event.
             return Ready() && !_ponixSearch && !Field(Ponix) && Live(Ponix)
                 && DefaultCheckWhetherBotCanSearch();
+        }
+
+        // Search only the last routes to Ponix after the normal engine actions have
+        // declined. A predicted spell after a Normal Summon is never queued.
+        private enum Entry { Hold, NormalAsh, SendFieldAsh, SendSacred, SendHandAsh }
+
+        private struct Access
+        {
+            public int Ash, SacredHand;
+            public bool Normal, FieldAsh, Original, One, GraveOpen, SacredGrave;
+            public bool PonixOut, Search, Danger;
+        }
+
+        private struct Choice
+        {
+            public Entry First;
+            public int Value, Nodes;
+        }
+
+        // At most a Normal Summon, payment and summon. A stop competes at every
+        // position. Count a search as a prospect, never as a card already drawn.
+        private static void Explore(Access p, Entry first, int spent, int depth, long until,
+            CancellationToken cancellation, ref Choice best)
+        {
+            if (best.Nodes >= 12 || depth > 2 || cancellation.IsCancellationRequested || Stopwatch.GetTimestamp() >= until)
+                return;
+            best.Nodes++;
+            bool floatReady = p.SacredHand > 0 || (p.GraveOpen && p.SacredGrave);
+            int value = -spent;
+            if (p.PonixOut && p.Search) value += 4;
+            if (p.PonixOut && p.Danger && floatReady) value += 5;
+            if (value > best.Value)
+            {
+                best.First = first;
+                best.Value = value;
+            }
+            if (p.PonixOut || depth == 2) return;
+
+            if (p.Normal && p.Ash > 1)
+            {
+                Access next = p;
+                next.Normal = false;
+                next.FieldAsh = true;
+                next.Ash--;
+                Explore(next, Entry.NormalAsh, spent + 1, depth + 1, until, cancellation, ref best);
+            }
+            if (p.Original && p.FieldAsh && p.Ash > 0)
+            {
+                Access next = p;
+                next.Original = next.FieldAsh = false;
+                next.PonixOut = true;
+                Explore(next, first == Entry.Hold ? Entry.SendFieldAsh : first, spent + 2, depth + 1,
+                    until, cancellation, ref best);
+            }
+            if (!p.One) return;
+            Access paid = p;
+            paid.One = false;
+            paid.PonixOut = true;
+            if (p.SacredHand > 0)
+            {
+                Access next = paid;
+                next.SacredHand--;
+                next.SacredGrave = true;
+                Explore(next, Entry.SendSacred, spent + 2, depth + 1, until, cancellation, ref best);
+            }
+            if (p.Ash > 1)
+            {
+                paid.Ash--;
+                Explore(paid, Entry.SendHandAsh, spent + 2, depth + 1, until, cancellation, ref best);
+            }
+        }
+
+        private bool ActiveSpell(int id)
+        {
+            return Bot.HasInSpellZone(id, true, true) || Enemy.HasInSpellZone(id, true, true);
+        }
+
+        private bool AccessPonix()
+        {
+            long until = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 25;
+            MainPhase menu = Duel.MainPhase;
+            if (menu == null || Duel.Player != 0 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn ||
+                (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) ||
+                _lifetime.IsCancellationRequested || !Bot.HasInDeck(Ponix) || Card == null || Card.Controller != 0)
+                return false;
+
+            bool normal = Type == ExecutorType.Summon;
+            bool one = Card.IsCode(OneForOne);
+            if (normal)
+            {
+                if (Card.Location != CardLocation.Hand || !menu.SummonableCards.Contains(Card) ||
+                    !Hand(Original) || menu.SummonableCards.Any(c => c.IsCode(Ponix, Ulcanix, Poplar))) return false;
+            }
+            else if (Type != ExecutorType.Activate || !menu.ActivableCards.Contains(Card) ||
+                (Card.Location != CardLocation.Hand && (Card.Location != CardLocation.SpellZone || !Card.IsFacedown())) ||
+                (ActivateDescription != -1 && ActivateDescription != 0 && ActivateDescription != Util.GetStringId(Card.Id, 0)))
+                return false;
+            int bodies = Bot.GetMonsterCount();
+            if ((normal || one) ? bodies != 0 : bodies != 1 || !Bot.HasInMonstersZone(AshBlossomJoyousSpring, faceUp: true))
+                return false;
+
+            ClientCard spell = normal ? Bot.Hand.First(c => c.IsCode(Original)) : Card;
+            if (DefaultSpellWillBeNegated(spell) || DefaultCheckWhetherSpellActivateWillBeNegated(spell) ||
+                (spell.Location == CardLocation.Hand && DefaultSpellMustSetFirst()) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, one ? CardLocation.Hand : CardLocation.MonsterZone) ||
+                ActiveSpell(_CardId.DeckLockdown) || ActiveSpell((int)Floodgate.VanitysEmptiness) ||
+                enemyResolvedEffectIdList.Contains(_CardId.MaxxC) || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos))
+                return false;
+            var live = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()).ToList();
+            if (live.Any(c => c.IsCode((int)Floodgate.FossilDynaPachycephalo, (int)Floodgate.VanitysFiend,
+                (int)Floodgate.VanitysRuler, (int)Floodgate.SpellCanceller, (int)Floodgate.BarrierStatueoftheDrought,
+                (int)Floodgate.BarrierStatueoftheHeavens, (int)Floodgate.BarrierStatueoftheStormwinds,
+                (int)Floodgate.BarrierStatueoftheAbyss, (int)Floodgate.BarrierStatueoftheTorrent))) return false;
+
+            var p = new Access
+            {
+                Normal = normal, FieldAsh = bodies == 1, One = one, Original = !one,
+                Ash = Bot.Hand.Count(c => c.IsCode(AshBlossomJoyousSpring)),
+                SacredHand = Bot.Hand.Count(c => c.IsCode(Sacred)),
+                SacredGrave = Grave(Sacred),
+                GraveOpen = !ActiveSpell((int)Floodgate.Necrovalley) && !ActiveSpell((int)Floodgate.SoulDrain)
+            };
+            if (one)
+            {
+                if (_sacredSummon || DefaultCheckWhetherCardIdIsNegated(Sacred) || Bot.LifePoints <= 0 ||
+                    (Bot.LifePoints <= 1200 && live.Any(c => c.IsCode((int)Floodgate.SwordsoulSinisterSovereign_QixingLongyuan))))
+                    return false;
+                p.Danger = Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints;
+            }
+            else
+            {
+                if (_ponixSearch || _originalUsed || ActiveSpell(_CardId.SkillDrain) || DefaultCheckWhetherNumber41IsActive() ||
+                    DefaultCheckWhetherCardIdIsNegated(Ponix) || (normal && (enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)
+                    || ActiveSpell((int)Floodgate.SecretVillageoftheSpellcasters)))) return false;
+                p.Search = DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(Sanctuary, Island, SkyBurn, Circle, Onslaught);
+            }
+
+            var best = new Choice();
+            Explore(p, Entry.Hold, 0, 0, until, _lifetime.Token, ref best);
+            if (_lifetime.IsCancellationRequested || Stopwatch.GetTimestamp() >= until || !ReferenceEquals(menu, Duel.MainPhase))
+                return false;
+            if (normal) return best.First == Entry.NormalAsh;
+            if (one && (best.First == Entry.SendSacred || best.First == Entry.SendHandAsh))
+                return AcceptPayment(best.First == Entry.SendSacred ? Sacred : AshBlossomJoyousSpring);
+            return !one && best.First == Entry.SendFieldAsh && AcceptPayment(AshBlossomJoyousSpring);
+        }
+
+        private bool AcceptPayment(int id)
+        {
+            _paymentSpell = Card;
+            _paymentId = id;
+            return true;
         }
 
         private bool PoplarEffect()
@@ -518,6 +700,21 @@ namespace WindBot.Game.AI.Decks
 
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
+            // Some cost prompts precede the link. Scope the choice to the
+            // accepted spell and recheck the actual payment zone and offer.
+            if (_paymentSpell != null && hint == HintMsg.ToGrave && min == 1 && max == 1 &&
+                Duel.Player == 0 && Duel.SolvingChainIndex == 0 && !AI.HaveSelectedCards())
+            {
+                ClientCard spell = _paymentSpell;
+                _paymentSpell = null;
+                if (Duel.CurrentChain.Count == 0 || Duel.GetCurrentChainCard() == spell)
+                {
+                    bool hand = spell.IsCode(OneForOne);
+                    ClientCard cost = cards.FirstOrDefault(c => c != null && c.Controller == 0 && c.Id == _paymentId &&
+                        (hand ? c.Location == CardLocation.Hand : c.Location == CardLocation.MonsterZone && c.IsFaceup()));
+                    if (cost != null) return new List<ClientCard> { cost };
+                }
+            }
             if (_protectIsland && hint == HintMsg.DestroyReplace)
             {
                 _protectIsland = false;
@@ -658,8 +855,17 @@ namespace WindBot.Game.AI.Decks
                 || source == Ulcanix || source == Wolf))
                 return Search(source, cards, min, max);
             if (source == OneForOne && hint == HintMsg.ToGrave)
+            {
+                if (min == 1 && max == 1 && !Hand(Sacred) && !_ponixSearch && Live(Ponix))
+                {
+                    var hand = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand).Distinct().ToList();
+                    if (hand.Count(c => c.IsCode(MaxxC)) >= 2 && hand.Any(c => c.IsCode(Arvata, Rangbali))
+                        && !hand.Any(c => c.IsCode(Sacred, HighGarunix, Barong, Poplar)))
+                        return Prefer(hand, min, max, MaxxC);
+                }
                 return Prefer(cards, min, max, Sacred, HighGarunix, Barong, Poplar, Rangbali, Arvata,
                     _CardId.MaxxC, _CardId.AshBlossom, Kirin, Ulcanix);
+            }
             if (source == Poplar && hint == HintMsg.AddToHand)
                 return Prefer(cards, min, max, Original);
             if (source == Poplar && hint == HintMsg.Target)
