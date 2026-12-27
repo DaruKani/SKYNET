@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [9975d77](https://github.com/IceYGO/windbot/commit/9975d77b4ae1ff087ad21f9032da5d0b6dfae7c2) · Refine Crackdown timing and Link removal priorities.
 - [1ce3cc8](https://github.com/IceYGO/windbot/commit/1ce3cc8d8a591af8853db7c3ef2ce67dac5f97cd) · Allow a repeatable random seed for standalone bot choices.
 - [36ef576](https://github.com/IceYGO/windbot/commit/36ef5769e84201c883a486563be809e009b4f276) · Support GoFirst for standalone and HTTP launches.
 - [c11d08b](https://github.com/IceYGO/windbot/commit/c11d08b55be99dcccd20a2e460c193c863f8571f) · Choose first by default and honor deck-specific opening choices.
