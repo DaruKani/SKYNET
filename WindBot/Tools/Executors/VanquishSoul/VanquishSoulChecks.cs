@@ -16,6 +16,12 @@ using Id = WindBot.Game.AI.Decks.VanquishSoulExecutor.CardId;
 
 internal static class VanquishSoulChecks
 {
+    private const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
+    private const int Baronne = 84815190; // Baronne de Fleur
+    private const int RoyalDecree = 51452091; // Royal Decree
+    private const int Emptiness = 5851097; // Vanity's Emptiness
+    private const int Dyna = 42009836; // Fossil Dyna Pachycephalo
+    private const int Wombat = 9637706; // Des Wombat
     private const int Droll = 94145021;
     private static int passed;
     private static Deck deck;
@@ -326,6 +332,101 @@ internal static class VanquishSoulChecks
         Check(f.Offer(snow, 0) < 0, "Two FIRE monsters cannot supply three distinct Snow Devil attributes");
     }
 
+    private static Fixture SnowBattle(int life, params int[] hand)
+    {
+        var f = new Fixture(hand);
+        f.Duel.Turn = 11;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.Duel.Fields[0].LifePoints = life;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Put(Id.Snow, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        return f;
+    }
+
+    private static bool OfferSnow(Fixture f, ClientCard attacker)
+    {
+        f.Duel.Fields[1].BattlingMonster = attacker;
+        f.Duel.Fields[0].UnderAttack = attacker != null;
+        return f.AI.OnSelectChain(new[] { f.Duel.Fields[0].SpellZone[2] }, new[] { Id.Snow * 16 },
+            new[] { false }, attacker == null ? 8 : 0x1000000) == 0;
+    }
+
+    private static void SnowDefense(bool negated, bool twoAttributes)
+    {
+        int fighter = twoAttributes ? Id.Borger : Id.Caesar;
+        var f = twoAttributes ? SnowBattle(100, fighter, Id.AshBlossomJoyousSpring) : SnowBattle(2800, fighter);
+        ClientCard attacker = f.Put(Chixiao, CardLocation.MonsterZone, 2, 1);
+        ClientCard baronne = negated ? f.Put(Baronne, CardLocation.MonsterZone, 1, 1) : null;
+        Check(!OfferSnow(f, null), "Wait for an actual attack before spending a partial Snow Devil");
+        Check(OfferSnow(f, attacker), "Answer a lethal direct attack with a live Snow Devil summon");
+        ClientCard snow = f.Duel.Fields[0].SpellZone[2];
+        snow.Position = (int)CardPosition.FaceUpAttack;
+        var choices = f.Duel.Fields[0].Hand.ToList();
+        int count = choices.Count;
+        for (int i = 0; i < count; i++)
+        {
+            var reveal = f.AI.OnSelectCard(choices, i == 0 ? 1 : 0, 1, HintMsg.Confirm, i != 0);
+            Check(reveal.Count == 1 && choices.Remove(reveal[0]), "Pay each distinct reveal from the offered hand");
+        }
+        f.Begin(snow, Id.Snow * 16);
+        ClientCard held = f.InHand(fighter);
+        var positions = new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence };
+        if (negated)
+        {
+            f.OpponentLink(baronne);
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.Duel.SolvingChainIndex = 2;
+            f.AI.OnChainSolved(2);
+        }
+        f.Duel.SolvingChainIndex = 1;
+        if (!negated)
+        {
+            f.Duel.Fields[1].LifePoints -= 400;
+            Check(f.AI.OnSelectYesNo(Id.Snow * 16 + 1), "Accept the optional summon after Snow Devil inflicts damage");
+            var summon = f.AI.OnSelectCard(new[] { held }, 1, 1, HintMsg.SpSummon, false);
+            Check(summon.Single() == held, "Use the offered fighter after revealing it");
+            Check(f.AI.OnSelectPosition(fighter, positions) == CardPosition.FaceUpDefence,
+                "Summon the defender in face-up defense against Chixiao");
+        }
+        f.AI.OnChainSolved(1);
+        f.End();
+        Check(!f.AI.HaveSelectedCards() && !f.AI.HaveSelectedPosition(),
+            "Clear defensive prompts after resolution or negation");
+        Check(f.AI.OnSelectPosition(fighter, positions) == CardPosition.FaceUpAttack,
+            "Do not carry the emergency position into another summon");
+    }
+
+    private static void SnowGuards()
+    {
+        var safe = SnowBattle(2801, Id.Borger, Id.AshBlossomJoyousSpring);
+        safe.Put(Baronne, CardLocation.MonsterZone, 1, 1);
+        Check(!OfferSnow(safe, safe.Put(Chixiao, CardLocation.MonsterZone, 2, 1)),
+            "Another visible attacker might have already attacked");
+        var spent = SnowBattle(5400, Id.Caesar, Id.MaxxC);
+        spent.Put(15291624, CardLocation.MonsterZone, 2, 1); // Thunder Dragon Colossus
+        Check(!OfferSnow(spent, spent.Put(70636044, CardLocation.MonsterZone, 1, 1)),
+            "Do not add the Colossus attack that already left 5400 LP to Varudras's 3000");
+        var stranded = SnowBattle(100, Id.Crow, Id.AshBlossomJoyousSpring);
+        Check(!OfferSnow(stranded, stranded.Put(Chixiao, CardLocation.MonsterZone, 2, 1)),
+            "Two reveal attributes alone cannot put a blocker on the field");
+        var guarded = SnowBattle(100, Id.Borger);
+        guarded.Duel.Fields[0].BattlingMonster = guarded.Put(Id.Razen, CardLocation.MonsterZone);
+        Check(!OfferSnow(guarded, guarded.Put(Chixiao, CardLocation.MonsterZone, 2, 1)),
+            "Do not spend a partial Snow Devil as if an attack on Razen were direct");
+        foreach (int id in new[] { RoyalDecree, Emptiness, Dyna, Wombat })
+        {
+            var f = SnowBattle(100, Id.Borger);
+            ClientCard attacker = f.Put(Chixiao, CardLocation.MonsterZone, 2, 1);
+            var zone = id == RoyalDecree || id == Emptiness ? CardLocation.SpellZone : CardLocation.MonsterZone;
+            ClientCard blocker = f.Put(id, zone, 1, 1);
+            Check(!OfferSnow(f, attacker), "Hold Snow Devil when its emergency summon is blocked by " + blocker.Name);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(blocker, 1);
+            Check(OfferSnow(f, attacker), "Ignore a disabled " + blocker.Name + " when defending a direct attack");
+        }
+    }
+
     private static void Columns()
     {
         var f = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring, Id.MaxxC);
@@ -562,6 +663,10 @@ internal static class VanquishSoulChecks
         }
         SnowReveals(false);
         SnowReveals(true);
+        SnowDefense(false, true);
+        SnowDefense(false, false);
+        SnowDefense(true, true);
+        SnowGuards();
         OpponentTurn();
         StartEndPhase(false);
         StartEndPhase(true);

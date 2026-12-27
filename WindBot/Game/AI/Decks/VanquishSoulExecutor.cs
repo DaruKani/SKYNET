@@ -45,6 +45,21 @@ namespace WindBot.Game.AI.Decks
             public const int Utopia = 84013237; // Number 39: Utopia
             public const int Lightning = 56832966; // Number S39: Utopia the Lightning
             public const int Dweller = 21044178; // Abyss Dweller
+
+            // Other card references
+            public const int VanitysEmptiness = 5851097; // Vanity's Emptiness
+            public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
+            public const int Kristya = 59509952; // Archlord Kristya
+            public const int VanitysFiend = 47084486; // Vanity's Fiend
+            public const int VanitysRuler = 72634965; // Vanity's Ruler
+            public const int Jowgen = 41855169; // Jowgen the Spiritualist
+            public const int LastWarrior = 86099788; // The Last Warrior from Another Planet
+            public const int Jinzo = 77585513; // Jinzo
+            public const int DesWombat = 9637706; // Des Wombat
+            public const int PrimeMaterial = 12298909; // Prime Material Dragon
+            public const int OracleKing = 82956492; // D/D/D Oracle King d'Arc
+            public const int GreedySarameya = 21313376; // Number 14: Greedy Sarameya
+            public const int BlackWingedDragon = 9012916; // Black-Winged Dragon
         }
 
         private static readonly int[] Starters = { CardId.Razen, CardId.Mad, CardId.Pantera };
@@ -1032,6 +1047,40 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool LethalDirectAttack()
+        {
+            ClientCard attacker = Enemy.BattlingMonster;
+            return Duel.Player == 1 && (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep)
+                && Bot.UnderAttack && Bot.GetMonsterCount() == 0 && Bot.LifePoints > 0
+                && attacker != null && Enemy.MonsterZone.Contains(attacker) && attacker.IsFaceup()
+                && attacker.IsAttack() && attacker.Attack >= Bot.LifePoints;
+        }
+
+        // Even a single reveal can put a defender in the way. Snow must
+        // inflict the first 400 before the hand summon is offered.
+        private bool SnowBlock()
+        {
+            if (!LethalDirectAttack() || Enemy.LifePoints <= 400 || !Ready()
+                || Card.Location != CardLocation.SpellZone || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || !Bot.Hand.Any(c => Fighters.Contains(c.Id))) return false;
+            var traps = new[] { _CardId.RoyalDecreel, CardId.VanitysEmptiness };
+            if (Enemy.HasInSpellZone(traps, true, true) || Bot.HasInSpellZone(traps, true, true)) return false;
+            return !Enemy.HasInMonstersZone(new[] { CardId.FossilDyna, CardId.Kristya, CardId.VanitysFiend,
+                CardId.VanitysRuler, CardId.Jowgen, CardId.LastWarrior, CardId.Jinzo, CardId.DesWombat,
+                CardId.PrimeMaterial, CardId.OracleKing, CardId.GreedySarameya, CardId.BlackWingedDragon },
+                notDisabled: true, faceUp: true);
+        }
+
+        public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Snow)
+                && link.ActivateLocation == CardLocation.SpellZone && !Duel.IsCurrentSolvingChainNegated()
+                && LethalDirectAttack() && Fighters.Contains(cardId) && positions.Contains(CardPosition.FaceUpDefence))
+                return CardPosition.FaceUpDefence;
+            return base.OnSelectPosition(cardId, positions);
+        }
+
         private bool SnowEffect()
         {
             int types = Bot.Hand.Where(c => c.HasAttribute(CardAttribute.Fire | CardAttribute.Dark | CardAttribute.Earth))
@@ -1040,7 +1089,8 @@ namespace WindBot.Game.AI.Decks
                 || types == 3 && (Enemy.GetMonsterCount() >= 2
                     || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2400) && !Field(CardId.Sue)
                     || Enemy.GetMonsterCount() > 0 && (Duel.Player == 0 || Enemy.BattlingMonster != null))
-                || Respond() && types >= 2 && DefaultOnBecomeTarget();
+                || Respond() && types >= 2 && DefaultOnBecomeTarget()
+                || (types == 1 || types == 2) && SnowBlock();
             snowReveals.Clear();
             return revealingSnow;
         }
