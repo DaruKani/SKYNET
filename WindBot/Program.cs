@@ -97,6 +97,7 @@ namespace WindBot
             Info.HostInfo = Config.GetString("HostInfo", Info.HostInfo);
             Info.Version = Config.GetInt("Version", Info.Version);
             Info.GoFirst = Config.GetBool("GoFirst", Info.GoFirst);
+            Info.Seed = Config.GetInt("Seed", Info.Seed);
             Info.Hand = Config.GetInt("Hand", Info.Hand);
             Info.Debug = Config.GetBool("Debug", Info.Debug);
             Info.Chat = Config.GetBool("Chat", Info.Chat);
@@ -228,6 +229,9 @@ namespace WindBot
                 string gofirst = queryParams.Get("gofirst");
                 if (gofirst != null)
                     Info.GoFirst = bool.Parse(gofirst);
+                string seed = queryParams.Get("seed");
+                if (seed != null)
+                    Info.Seed = int.Parse(seed);
                 string hand = queryParams.Get("hand");
                 if (hand != null)
                     Info.Hand = Int32.Parse(hand);
@@ -307,7 +311,10 @@ namespace WindBot
 
         private static void Run(object o)
         {
-            GameClient.RunSession((WindBotInfo)o);
+            WindBotInfo info = (WindBotInfo)o;
+            if (info.Seed != 0)
+                Rand = new Random(info.Seed);
+            GameClient.RunSession(info);
         }
 
         public static FileStream ReadFile(string directory, string filename, string extension)
