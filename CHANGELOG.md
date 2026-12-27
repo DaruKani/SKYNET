@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Vanquish Soul** · Preserve the last FIRE reveal through the Mad Love opening.
 - **Invoked** · Choose the Oceanus and Mechaba route when Law or a spare discard is available.
 - **White Forest and GMX** · Save the appropriate resources for Azamina Fusion and Report instead of spending them early.
 - **DoomZ** · Distinguish setting up Command from using it face up.

@@ -203,5 +203,79 @@
       "Vanquish Soul, Start!",
       "Vanquish Soul Snow Devil"
     ]
+  },
+  {
+    "name": "Mad Love saves Jiaolong for Sue",
+    "hand": [
+      "Vanquish Soul Dr. Mad Love",
+      "Vanquish Soul Jiaolong",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "Vanquish Soul Dr. Mad Love",
+        "MonsterZone"
+      ],
+      [
+        "Vanquish Soul, Start!",
+        "Hand"
+      ],
+      [
+        "Vanquish Soul, Start!",
+        "SpellZone"
+      ],
+      [
+        "Vanquish Soul Hollie Sue",
+        "Hand"
+      ],
+      [
+        "Vanquish Soul Hollie Sue",
+        "MonsterZone"
+      ],
+      [
+        "Vanquish Soul Dr. Mad Love",
+        "Grave"
+      ],
+      [
+        "Rock of the Vanquisher",
+        "MonsterZone"
+      ],
+      [
+        "Vanquish Soul Dr. Mad Love",
+        "Hand"
+      ],
+      [
+        "Vanquish Soul Razen",
+        "MonsterZone"
+      ],
+      [
+        "Vanquish Soul Jiaolong",
+        "MonsterZone"
+      ],
+      [
+        "Vanquish Soul Heavy Borger",
+        "Hand"
+      ],
+      [
+        "Vanquish Soul Razen",
+        "Hand"
+      ],
+      [
+        "Vanquish Soul Heavy Borger",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ],
+    "draw": "Infinite Impermanence"
   }
 ]

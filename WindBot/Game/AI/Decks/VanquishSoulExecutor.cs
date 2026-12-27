@@ -127,7 +127,14 @@ namespace WindBot.Game.AI.Decks
         private bool JiaoEffect()
         {
             if (!Ready()) return false;
-            if (Card.Location == CardLocation.Hand) return true;
+            if (Card.Location == CardLocation.Hand)
+            {
+                // Rock can recover Mad Love for the DARK reveal. Keep our only FIRE
+                // until Sue can reveal both and summon Razen from the Deck.
+                return !(Duel.Player == 0 && Field(CardId.Sue) && Field(CardId.Mad) &&
+                    !Field(CardId.Rock) && Bot.HasInExtra(CardId.Rock) && Bot.HasInDeck(CardId.Razen) &&
+                    RevealCount(CardAttribute.Fire) == 1);
+            }
             if (Offset(2)) return DefaultCheckWhetherBotCanSearch();
             return Offset(1) && Enemy.BattlingMonster != null && Enemy.BattlingMonster.IsAttack();
         }
