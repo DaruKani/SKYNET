@@ -24,6 +24,7 @@ import {
     NTooltip,
     useMessage,
 } from 'naive-ui';
+import { bulkSelection, filterDecks } from './deck-selection.mjs';
 import './deck-workshop.css';
 
 const SettingsModal = defineAsyncComponent(() => import('./SettingsModal.vue'));
@@ -75,6 +76,7 @@ const remoteTarget = computed(() => challenger.value?.mode === 'remote'
     ? `${challenger.value.host}:${challenger.value.port}` : '');
 watch([remoteTarget, deckVariant, challengerVersion], () => { confirmedRemote.value = ''; });
 const deckListExpanded = ref(true);
+const deckSearch = ref('');
 const gamesPerMatchup = ref(20);
 const stopAfterMinutes = ref(60);
 const timerRunId = ref('');
@@ -166,36 +168,21 @@ const runKindDescriptions = {
     ranking: 'Rank candidate decks in random best-of-three matches until stopped.',
 };
 
-const regressionDeckOptions = computed(() => (system.value?.configuration.decks || []).map((item) => ({
-    aiLevel: item.aiLevel,
-    currentLabel: item.currentLabel,
-    format: item.format,
-    value: item.deck,
-})).filter((item) => item.format !== 'rush'));
-const currentDeckOptions = computed(() => (system.value?.configuration.currentDecks || []).map((item) => ({
-    aiLevel: item.aiLevel,
-    currentLabel: item.currentLabel,
-    format: item.format,
-    value: item.deck,
-})).filter((item) => item.format !== 'rush'));
-const oldDeckOptions = computed(() => (system.value?.configuration.oldDecks || []).map((item) => ({
-    aiLevel: item.aiLevel,
-    currentLabel: item.currentLabel,
-    format: item.format,
-    value: item.deck,
-})).filter((item) => item.format !== 'rush'));
+function standardDeckOptions(catalog) {
+    return computed(() => (system.value?.configuration[catalog] || [])
+        .filter(item => item.format !== 'rush')
+        .map(({ aiLevel, currentLabel, deck }) => ({ aiLevel, currentLabel, value: deck })));
+}
+const regressionDeckOptions = standardDeckOptions('decks');
+const currentDeckOptions = standardDeckOptions('currentDecks');
+const oldDeckOptions = standardDeckOptions('oldDecks');
 const catalogDeckOptions = computed(() => (
     experimentKind.value === 'regression' ? regressionDeckOptions.value : currentDeckOptions.value
 ));
+const catalogDeckNames = computed(() => new Set(catalogDeckOptions.value.map(option => option.value)));
 const targetDeckOptions = computed(() => {
-    const query = String(targetDeck.value || '').trim().toLocaleLowerCase();
     const options = challengerVersion.value === 'old' ? oldDeckOptions.value : currentDeckOptions.value;
-    return options
-        .filter((option) => (
-            query === ''
-            || option.value.toLocaleLowerCase().includes(query)
-            || option.currentLabel.toLocaleLowerCase().includes(query)
-        ))
+    return filterDecks(options, targetDeck.value || '')
         .map((option) => ({
             displayLabel: option.currentLabel === option.value
                 ? option.value
@@ -219,7 +206,7 @@ const deckOptions = computed(() => {
         return 0;
     });
 });
-const bulkDeckCount = computed(() => deckOptions.value.filter((item) => item.aiLevel !== 1).length);
+const visibleDecks = computed(() => filterDecks(deckOptions.value, deckSearch.value));
 const availableAiLevels = computed(() => [...new Set(
     deckOptions.value
         .map((option) => option.aiLevel)
@@ -233,21 +220,9 @@ const availableAiLevels = computed(() => [...new Set(
     }
     return right - left;
 }));
-const effectiveSelectedDeckSet = computed(() => {
-    if (!allDecks.value) {
-        return new Set(selectedDecks.value);
-    }
-    const target = String(targetDeck.value || '').trim();
-    return new Set(deckOptions.value
-        .filter((option) => option.aiLevel !== 1
-            && (experimentKind.value !== 'challenge' || option.value !== target))
-        .map((option) => option.value));
-});
-const allDeckCount = computed(() => {
-    if (experimentKind.value !== 'challenge') return bulkDeckCount.value;
-    const target = String(targetDeck.value || '').trim();
-    return deckOptions.value.filter((item) => item.aiLevel !== 1 && item.value !== target).length;
-});
+const effectiveSelectedDeckSet = computed(() => allDecks.value
+    ? bulkSelection(deckOptions.value, experimentKind.value === 'challenge' ? targetDeck.value || '' : '')
+    : new Set(selectedDecks.value));
 const displayedRun = computed(() => selectedRun.value);
 const historyPageCount = computed(() => Math.max(1, Math.ceil(
     historyTotal.value / historyPageSize,
@@ -334,7 +309,7 @@ const canStart = computed(() => {
     if (!selectedSrvpro.value || !configurationReady.value || activeRun.value) {
         return false;
     }
-    const selectedCount = allDecks.value ? bulkDeckCount.value : new Set(selectedDecks.value).size;
+    const selectedCount = effectiveSelectedDeckSet.value.size;
     if (experimentKind.value === 'challenge') {
         if (deckVariant.value && (!deckVariant.value.code || challenger.value?.mode === 'skynet'
             || (remoteTarget.value && confirmedRemote.value !== remoteTarget.value))) return false;
@@ -497,6 +472,7 @@ async function api(path, options) {
 }
 
 async function applyRunConfiguration(run) {
+    deckSearch.value = '';
     experimentKind.value = run.kind;
     await nextTick();
     deckVariant.value = run.config?.variant || null;
@@ -856,6 +832,7 @@ async function prepareChallenge({ name, variant }) {
         return;
     }
     runSelectionRequest++;
+    deckSearch.value = '';
     experimentKind.value = 'challenge';
     await nextTick();
     challengerVersion.value = version;
@@ -1274,6 +1251,7 @@ function handleDeckSelection(deck, checked) {
 }
 
 function selectRegressionRetestDecks() {
+    deckSearch.value = '';
     allDecks.value = false;
     selectedDecks.value = [...regressionRetestDecks.value];
     deckListExpanded.value = true;
@@ -1321,21 +1299,20 @@ function handleAiLevelSelection(aiLevel, checked) {
         .map((option) => option.value);
 }
 
-watch(catalogDeckOptions, (options) => {
+watch(catalogDeckNames, (available) => {
     if (!system.value?.configuration?.valid || recentDecksValidated) {
         return;
     }
-    const available = new Set(options.map((option) => option.value));
     recentDecks.value = recentDecks.value.filter((deck) => available.has(deck));
     selectedDecks.value = [...recentDecks.value];
     recentDecksValidated = true;
 });
 
 watch(experimentKind, () => {
+    deckSearch.value = '';
     deckVariant.value = null;
     allDecks.value = false;
-    const available = new Set(catalogDeckOptions.value.map((option) => option.value));
-    selectedDecks.value = selectedDecks.value.filter((deck) => available.has(deck));
+    selectedDecks.value = selectedDecks.value.filter((deck) => catalogDeckNames.value.has(deck));
 });
 
 onMounted(async () => {
@@ -1536,31 +1513,36 @@ onBeforeUnmount(() => {
                                     <div class="field-heading">
                                         <span>{{ experimentKind === 'challenge' ? 'Opponent decks' : 'Test decks' }}</span>
                                         <div class="field-heading-actions">
+                                            <n-button v-if="effectiveSelectedDeckSet.size || allDecks"
+                                                text type="primary" size="small" :disabled="!!activeRun"
+                                                @click="allDecks = false; selectedDecks = []">
+                                                Clear selection
+                                            </n-button>
                                             <n-button
                                                 v-if="experimentKind === 'regression'
                                                     && displayedRun?.kind === 'regression'
                                                     && terminalStatuses.has(displayedRun.status)"
                                                 text
                                                 type="primary"
-                                                size="tiny"
+                                                size="small"
                                                 :disabled="!!activeRun || regressionRetestDecks.length === 0"
                                                 @click="selectRegressionRetestDecks"
                                             >
                                                 Retest outliers
                                             </n-button>
                                             <n-button
+                                                v-if="recentDecks.length"
                                                 text
                                                 type="primary"
-                                                size="tiny"
-                                                :disabled="recentDecks.length === 0"
+                                                size="small"
                                                 @click="clearRecentDecks"
                                             >
-                                                Clear recent decks
+                                                Forget recent decks
                                             </n-button>
                                             <n-button
                                                 text
                                                 type="primary"
-                                                size="tiny"
+                                                size="small"
                                                 :loading="refreshingDecks"
                                                 @click="refreshBotConfigs"
                                             >
@@ -1576,49 +1558,48 @@ onBeforeUnmount(() => {
                                             aria-controls="deck-options"
                                             @click="deckListExpanded = !deckListExpanded"
                                         >
-                                            <span>
-                                                {{ allDecks
-                                                    ? `All decks (excluding LV1; ${allDeckCount})`
-                                                    : selectedDecks.length
-                                                        ? `Selected ${selectedDecks.length} / ${deckOptions.length}`
-                                                        : `Choose decks (${deckOptions.length})` }}
-                                            </span>
+                                            <span>{{ effectiveSelectedDeckSet.size }} of {{ deckOptions.length }} selected</span>
                                             <small>{{ deckListExpanded ? 'Collapse' : 'Expand' }}</small>
                                         </button>
-                                        <div v-show="deckListExpanded" id="deck-options" class="deck-options">
-                                            <n-checkbox
-                                                v-for="option in deckOptions"
-                                                :key="option.value"
-                                                class="deck-option"
-                                                :checked="allDecks
-                                                    ? option.aiLevel !== 1
-                                                        && (experimentKind !== 'challenge'
-                                                            || String(targetDeck || '').trim() !== option.value)
-                                                    : selectedDecks.includes(option.value)"
-                                                :disabled="allDecks || !!activeRun"
-                                                @update:checked="handleDeckSelection(option.value, $event)"
-                                            >
-                                                <span class="deck-option-main">
-                                                    <strong>{{ option.value }}</strong>
-                                                    <small>{{ option.currentLabel }}</small>
+                                        <div v-show="deckListExpanded" id="deck-options">
+                                            <div v-if="deckOptions.length" class="deck-search">
+                                                <n-input v-model:value="deckSearch" clearable size="small"
+                                                    :input-props="{ 'aria-label': 'Filter decks by name or executor' }"
+                                                    placeholder="Filter by name or executor" />
+                                                <small v-if="deckSearch.trim()" role="status">{{ visibleDecks.length }} shown</small>
+                                            </div>
+                                            <div class="deck-options">
+                                                <n-checkbox
+                                                    v-for="option in visibleDecks"
+                                                    :key="option.value"
+                                                    class="deck-option"
+                                                    :checked="effectiveSelectedDeckSet.has(option.value)"
+                                                    :disabled="allDecks || !!activeRun"
+                                                    @update:checked="handleDeckSelection(option.value, $event)"
+                                                >
+                                                    <span class="deck-option-main">
+                                                        <strong>{{ option.value }}</strong>
+                                                        <small v-if="option.currentLabel !== option.value">{{ option.currentLabel }}</small>
+                                                    </span>
+                                                    <span class="deck-option-tags">
+                                                        <span v-if="recentDeckSet.has(option.value)" class="recent-deck">Recent</span>
+                                                        <span v-if="option.aiLevel" class="ai-level">LV{{ option.aiLevel }}</span>
+                                                    </span>
+                                                </n-checkbox>
+                                                <span v-if="!visibleDecks.length" class="deck-options-empty">
+                                                    {{ deckOptions.length ? 'No matching decks. Try another name.' : 'No Standard decks available.' }}
                                                 </span>
-                                                <span class="deck-option-tags">
-                                                    <span v-if="recentDeckSet.has(option.value)" class="recent-deck">Recent</span>
-                                                    <span v-if="option.aiLevel" class="ai-level">LV{{ option.aiLevel }}</span>
-                                                </span>
-                                            </n-checkbox>
-                                            <span v-if="deckOptions.length === 0" class="deck-options-empty">
-                                                No deck profiles available
-                                            </span>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="deck-bulk-controls">
+                                    <small v-if="deckSearch.trim()">The choices below include decks hidden by your search.</small>
                                     <n-checkbox
                                         v-model:checked="allDecks"
                                         :disabled="!!activeRun"
                                     >
-                                        {{ experimentKind === 'regression' ? 'All matching profiles' : 'All candidate decks' }}
+                                        {{ experimentKind === 'challenge' ? 'All except LV1 and challenger' : 'All except LV1' }}
                                     </n-checkbox>
                                     <span class="ai-level-controls">
                                         <n-checkbox

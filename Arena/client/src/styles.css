@@ -579,6 +579,18 @@ input {
     font-size: 12px;
 }
 
+.deck-search {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px 12px;
+}
+
+.deck-search small {
+    flex-shrink: 0;
+    color: var(--arena-muted);
+}
+
 .deck-options {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
