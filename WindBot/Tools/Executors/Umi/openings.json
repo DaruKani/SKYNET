@@ -11,7 +11,8 @@
       ["Sea Stealth Attack", "SpellZone"],
       ["Kairyu-Shin's Dark Reef", "SpellZone"]
     ],
-    "board": ["Ocean Dragon Lord - Kairyu-Shin", "Electric Jellyfish", "Mega Fortress Whale", "Doom Kraken"]
+    "board": ["Ocean Dragon Lord - Kairyu-Shin", "Electric Jellyfish", "Mega Fortress Whale", "Doom Kraken"],
+    "spells": ["Sea Stealth Attack", "A Legendary Ocean"]
   },
   {
     "name": "Electric Jellyfish sends Ocean for Sea Stealth Attack",
@@ -23,7 +24,8 @@
       ["Sea Stealth Attack", "Hand"],
       ["Sea Stealth Attack", "SpellZone"]
     ],
-    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"]
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["Sea Stealth Attack", "A Legendary Ocean"]
   },
   {
     "name": "A Legendary Ocean reduces Kairyu-Shin and retains the Fish Sonar body",
@@ -36,7 +38,8 @@
       ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
       ["Sea Stealth Attack", "SpellZone"]
     ],
-    "board": ["Ocean Dragon Lord - Kairyu-Shin", "Giga Gagagigo"]
+    "board": ["Ocean Dragon Lord - Kairyu-Shin", "Giga Gagagigo"],
+    "spells": ["A Legendary Ocean", "Sea Stealth Attack"]
   },
   {
     "name": "Sea Stealth II and Fish Sonar provide a tribute",
@@ -50,7 +53,8 @@
       ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
       ["Sea Stealth Attack", "SpellZone"]
     ],
-    "board": ["Ocean Dragon Lord - Kairyu-Shin"]
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["Sea Stealth II", "Sea Stealth Attack"]
   },
   {
     "name": "First Penguin searches and supplies the tribute",
@@ -64,7 +68,8 @@
       ["A Legendary Ocean", "Hand"],
       ["A Legendary Ocean", "SpellZone"]
     ],
-    "board": ["Ocean Dragon Lord - Kairyu-Shin"]
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["A Legendary Ocean"]
   },
   {
     "name": "Seventh Tachyon searches a Level 5 WATER monster",
@@ -77,7 +82,8 @@
       ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
       ["Sea Stealth Attack", "SpellZone"]
     ],
-    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"]
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["Sea Stealth Attack", "A Legendary Ocean"]
   },
   {
     "name": "Seventh Tachyon searches the missing Electric Jellyfish",
@@ -90,7 +96,8 @@
       ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
       ["Sea Stealth Attack", "SpellZone"]
     ],
-    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"]
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["Sea Stealth Attack", "A Legendary Ocean"]
   },
   {
     "name": "Warrior of Atlantis enables the reduced normal summon",
@@ -102,7 +109,8 @@
       ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
       ["Sea Stealth Attack", "SpellZone"]
     ],
-    "board": ["Ocean Dragon Lord - Kairyu-Shin"]
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["Sea Stealth Attack", "A Legendary Ocean"]
   },
   {
     "name": "Dark Reef deploys the lock during the opponent's Draw Phase",
@@ -112,6 +120,93 @@
       ["Sea Stealth Attack", "SpellZone"],
       ["Kairyu-Shin's Dark Reef", "SpellZone"]
     ],
-    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"]
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["Sea Stealth Attack", "Sea Stealth II"]
+  },
+  {
+    "name": "Jellyfish and Kairyu-Shin activate a second Ocean immediately",
+    "hand": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin", "Ash Blossom & Joyous Spring", "Ash Blossom & Joyous Spring", "Ash Blossom & Joyous Spring"],
+    "moves": [
+      ["Electric Jellyfish", "MonsterZone"],
+      ["A Legendary Ocean", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["A Legendary Ocean", "Hand"],
+      ["A Legendary Ocean", "SpellZone"]
+    ],
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["A Legendary Ocean"]
+  },
+  {
+    "name": "Sonar finds Jellyfish while holding Kairyu-Shin",
+    "hand": ["A Legendary Ocean", "Ocean Dragon Lord - Kairyu-Shin", "Fish Sonar", "Ash Blossom & Joyous Spring", "Infinite Impermanence"],
+    "moves": [
+      ["A Legendary Ocean", "SpellZone"],
+      ["Fish Sonar", "SpellZone"],
+      ["Electric Jellyfish", "Hand"],
+      ["Giga Gagagigo", "MonsterZone"],
+      ["Electric Jellyfish", "MonsterZone"],
+      ["A Legendary Ocean", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "Hand"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin", "Giga Gagagigo"],
+    "spells": ["A Legendary Ocean", "Sea Stealth Attack"]
+  },
+  {
+    "name": "Drawn Giga under Ocean does not block the reduced Normal Summon",
+    "hand": ["A Legendary Ocean", "Giga Gagagigo", "Fish Sonar", "Ash Blossom & Joyous Spring", "Infinite Impermanence"],
+    "moves": [
+      ["A Legendary Ocean", "SpellZone"],
+      ["Fish Sonar", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["A Legendary Ocean", "Sea Stealth Attack"]
+  },
+  {
+    "name": "Duplicate Fish Sonar under Ocean",
+    "hand": ["A Legendary Ocean", "Fish Sonar", "Fish Sonar", "Ash Blossom & Joyous Spring", "Infinite Impermanence"],
+    "moves": [
+      ["A Legendary Ocean", "SpellZone"],
+      ["Fish Sonar", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["Giga Gagagigo", "MonsterZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin", "Giga Gagagigo"],
+    "spells": ["A Legendary Ocean", "Sea Stealth Attack"]
+  },
+  {
+    "name": "Terraforming supplies Ocean before the reduced Normal Summon",
+    "hand": ["Terraforming", "Ocean Dragon Lord - Kairyu-Shin", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Called by the Grave"],
+    "moves": [
+      ["Terraforming", "SpellZone"],
+      ["A Legendary Ocean", "Hand"],
+      ["A Legendary Ocean", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "Hand"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["A Legendary Ocean", "Sea Stealth Attack"]
+  },
+  {
+    "name": "Sonar finds Kairyu-Shin for Jellyfish without an active Ocean",
+    "hand": ["Fish Sonar", "Electric Jellyfish", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Called by the Grave"],
+    "moves": [
+      ["Fish Sonar", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["Electric Jellyfish", "MonsterZone"],
+      ["A Legendary Ocean", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "Hand"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"],
+    "spells": ["A Legendary Ocean", "Sea Stealth Attack"]
   }
 ]

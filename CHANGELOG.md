@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added the [Umi planner](WindBot/Guides/DeckReference.md#umi) for lock timing, recovery and legal WATER responses. Covered the normal Penguin summon and a Kraken line against Fossil Dyna.
+
 - Gave [Yummy](WindBot/Guides/DeckReference.md#yummy) a bounded planner for Cupsy Way, Cat and Link choices. Added live Level and Tuner checks and preserved the Neko alias.
 
 - Added [Cubic Vajra](WindBot/Guides/DeckReference.md) search, paid revival and optional Fusion decisions for compatible card data. Preserved the Standard deck and checked thirteen ordered openings with the alternate list.

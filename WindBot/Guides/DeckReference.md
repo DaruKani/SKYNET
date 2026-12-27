@@ -109,6 +109,7 @@ Individual matchups are small samples. Review actual play order in
 | Revision | CyberDragon | SacredBeast | TheCrimsonKing | Swordsoul |
 | --- | --- | --- | --- | --- |
 | Yummy | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
+| Umi | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
 
 ### Yummy
 
@@ -119,6 +120,16 @@ A changed Level or Tuner flag can rule out the Elf route before the
 executor commits its materials. Six stock openings have native evidence.
 The two Solfachord branches require a separate package. Going second
 against the Crimson King remains weak. Keep the existing Solo level.
+
+### Umi
+
+The [Umi control openings](https://www.masterduelmeta.com/articles/guides/umi-control-guide-metrona)
+weigh an immediate Kairyu-Shin lock against recovering the field spell
+and saving a WATER response. With Fossil Dyna active, Kraken in hand
+cannot be counted as a live Special Summon. The dispatcher can still
+choose a legal Normal Summon. The [Umi tests](../Tools/Executors/Umi/)
+cover these choices and paid costs. The Swordsoul result declined.
+Fifth-summon Nibiru recovery and alternate Reef timing need more evidence.
 
 ## Existing bot comparisons in Arena
 

@@ -20,6 +20,9 @@ internal sealed class UmiChecks
     private const int Penguin = 12975671, Sonar = 22819092, Tachyon = 7477101, Kraken = 69436288;
     private const int Ark = 48739166, DarkArk = 12744567, Brionac = 50321796;
     private const int Veiler = 97268402, Droll = 94145021, Ash = 14558127, MaxxC = 23434538;
+    private const int Imperm = 10045474;
+    private const int Shifter = 91800273, FossilDyna = 42009836, SkillDrain = 82732705, Cyclone = 8267140;
+    private const int IronWall = 30459350, Lancea = 34267821;
     private static readonly List<int> MainDeck = new List<int>();
     private static readonly List<int> Extra = new List<int>();
     private static int _passed;
@@ -50,6 +53,7 @@ internal sealed class UmiChecks
     private static ClientCard Card(int id, CardLocation location = CardLocation.Deck, int player = 0)
     {
         var card = new ClientCard(id, location, 0, (int)CardPosition.FaceUpAttack) { Controller = player };
+        typeof(ClientCard).GetProperty("Owner").SetValue(card, player);
         foreach (string field in new[] { "Type", "Level", "Attribute", "Attack", "Defense" })
             typeof(ClientCard).GetProperty(field).SetValue(card, typeof(NamedCard).GetProperty(field).GetValue(card.Data));
         return card;
@@ -96,6 +100,212 @@ internal sealed class UmiChecks
         return _ai.OnSelectCard(cards, 1, 1, hint, false).Single();
     }
 
+    private MainPhase Menu()
+    {
+        return _duel.MainPhase = new MainPhase { CanEndPhase = true };
+    }
+
+    private static void Offer(MainPhase menu, ClientCard card, int index, int description = 0)
+    {
+        menu.ActivableCards.Add(card);
+        menu.ActivableDescs.Add(description);
+        menu.ActivableIndexes.Add(index);
+    }
+
+    private void Move(ClientCard card, CardLocation destination, int slot = 0)
+    {
+        CardLocation from = card.Location;
+        if (from == CardLocation.Hand) Bot.Hand.Remove(card);
+        if (from == CardLocation.SpellZone) Bot.SpellZone[card.Sequence] = null;
+        if (from == CardLocation.MonsterZone) Bot.MonsterZone[card.Sequence] = null;
+        card.Location = destination;
+        card.Sequence = slot;
+        if (destination == CardLocation.Grave) Bot.Graveyard.Add(card);
+        if (destination == CardLocation.SpellZone) Bot.SpellZone[slot] = card;
+        if (destination == CardLocation.MonsterZone) Bot.MonsterZone[slot] = card;
+        _ai.OnMove(card, 0, (int)from, 0, (int)destination);
+    }
+
+    private void NegateFirstLink(ClientCard answer)
+    {
+        Chain(answer);
+        _duel.SolvingChainIndex = 2;
+        _duel.NegatedChainIndexList.Add(1);
+        _ai.OnChainSolved(2);
+        End();
+    }
+
+    private void InterruptedPenguin()
+    {
+        var ocean = Place(Ocean, CardLocation.Hand);
+        var penguin = Place(Penguin, CardLocation.Hand);
+        var sonar = Place(Sonar, CardLocation.Hand);
+        var giga = Place(Giga, CardLocation.Hand);
+        var ash = Place(Ash, CardLocation.Hand);
+        MainPhase menu = Menu();
+        penguin.ActionIndex[1] = 4;
+        menu.SpecialSummonableCards.Add(penguin);
+        Offer(menu, sonar, 8);
+        Offer(menu, ocean, 3);
+        MainPhaseAction action = _ai.OnSelectIdleCmd(menu);
+        if (action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3)
+        {
+            Move(ocean, CardLocation.SpellZone, 5);
+            Chain(ocean);
+            End();
+            menu = Menu();
+            menu.SpecialSummonableCards.Add(penguin);
+            Offer(menu, sonar, 8);
+            action = _ai.OnSelectIdleCmd(menu);
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 4,
+            "drawn Giga favors Penguin before Sonar");
+        Move(penguin, CardLocation.MonsterZone);
+        penguin.Position = (int)CardPosition.FaceUpDefence;
+        _duel.SummoningCards.Add(penguin);
+        _ai.OnSpSummoned();
+        _duel.SummoningCards.Clear();
+        menu = Menu();
+        Offer(menu, sonar, 1);
+        if (ocean.Location == CardLocation.Hand) Offer(menu, ocean, 3);
+        Offer(menu, penguin, 5, Penguin * 16 + 1);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5,
+            "choose the Penguin ignition offer over the backup spell");
+        Chain(penguin, Penguin * 16 + 1);
+        Check(Pick(HintMsg.Discard, Bot.Hand.ToArray()) == giga, "pay Giga and preserve Sonar through interruption");
+        Move(giga, CardLocation.Grave);
+        var brionac = Bot.ExtraDeck.Single(c => c.Id == Brionac);
+        Check(Pick(HintMsg.Confirm, brionac) == brionac, "reveal the offered Brionac");
+        NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+        menu = Menu();
+        Offer(menu, sonar, 2);
+        if (ocean.Location == CardLocation.Hand) Offer(menu, ocean, 6);
+        action = _ai.OnSelectIdleCmd(menu);
+        if (action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6)
+        {
+            Move(ocean, CardLocation.SpellZone, 5);
+            Chain(ocean);
+            End();
+            menu = Menu();
+            Offer(menu, sonar, 2);
+            action = _ai.OnSelectIdleCmd(menu);
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2 && !_ai.HaveSelectedCards(),
+            "Ash retires the expected Penguin search and admits the spare Sonar offer");
+        Move(sonar, CardLocation.SpellZone);
+        Chain(sonar);
+        _duel.SolvingChainIndex = 1;
+        var target = Card(Dragon);
+        Check(Pick(HintMsg.AddToHand, Card(Jelly), target, Card(Kraken)) == target,
+            "Sonar replaces the negated Dragon search instead of assuming it succeeded");
+        var dragon = Place(Dragon, CardLocation.Hand);
+        End();
+        Move(sonar, CardLocation.Grave);
+        Check(ocean.Location == CardLocation.SpellZone, "the reduced Normal Summon has an active Ocean");
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+        dragon.ActionIndex[0] = 3;
+        menu = Menu();
+        menu.SummonableCards.Add(dragon);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3 && Bot.Graveyard.Contains(giga),
+            "use the reduced Normal Summon with the original cost still paid");
+    }
+
+    private void PreserveBackupSearch()
+    {
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var penguin = Place(Penguin, CardLocation.MonsterZone);
+        var tachyon = Place(Tachyon, CardLocation.Hand);
+        var giga = Place(Giga, CardLocation.Hand);
+        var imperm = Place(Imperm, CardLocation.Hand);
+        Check(_ai.OnSelectEffectYn(penguin, Penguin * 16 + 1), "Penguin can pay Giga with a backup search in hand");
+        Chain(penguin, Penguin * 16 + 1);
+        Check(Pick(HintMsg.Discard, tachyon, giga, imperm) == giga,
+            "discard Giga even with Seventh Tachyon listed first");
+        Move(giga, CardLocation.Grave);
+        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.Single(c => c.Id == Brionac)).Id == Brionac,
+            "reveal Brionac after paying Giga");
+        NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+        MainPhase menu = Menu();
+        Offer(menu, tachyon, 5);
+        MainPhaseAction action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5 && Bot.Graveyard.Contains(giga),
+            "use the retained Tachyon after Ash with the discard still paid");
+        Move(tachyon, CardLocation.SpellZone);
+        Chain(tachyon);
+        Check(Pick(HintMsg.Confirm, Bot.ExtraDeck.Where(c => c.Id != Brionac).ToArray()).Id == DarkArk,
+            "choose the Rank 5 reveal after Penguin fails");
+        _duel.SolvingChainIndex = 1;
+        var dragon = Place(Dragon, CardLocation.Hand);
+        Check(Pick(HintMsg.ToDeck, dragon, imperm) == imperm,
+            "top-deck an available card without returning the only Dragon");
+        End();
+    }
+
+    private void SearchLock(bool negated)
+    {
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var dragon = Place(Dragon, CardLocation.Hand);
+        var sonar = Place(Sonar, CardLocation.Hand);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+        Chain(Card(Droll, CardLocation.Grave, 1));
+        End(negated);
+        var menu = Menu();
+        Offer(menu, sonar, 7);
+        dragon.ActionIndex[0] = 2;
+        menu.SummonableCards.Add(dragon);
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (negated)
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+                "negated Droll keeps the Sonar line above a direct Normal Summon");
+        else
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 2,
+                "resolved Droll favors the direct Normal Summon over Sonar");
+    }
+
+    private void ResourceLimits()
+    {
+        var penguin = Place(Penguin, CardLocation.MonsterZone);
+        Place(Ash, CardLocation.Hand);
+        for (int i = 0; i < 3; ++i) Place(Dragon, CardLocation.Grave);
+        Check(!_ai.OnSelectEffectYn(penguin, Penguin * 16 + 1) && !_ai.HaveSelectedCards(),
+            "decline a Penguin discard after all three Dragon targets are exhausted");
+    }
+
+    private void ChooseSupport(bool backrow)
+    {
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        var dragon = Place(Dragon, CardLocation.Hand);
+        Place(Ash, CardLocation.Hand);
+        Place(Ash, CardLocation.Hand);
+        Place(backrow ? Imperm : Ash, CardLocation.Hand);
+        var menu = Menu();
+        Offer(menu, jelly, 9, Jelly * 16);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 9,
+            "use the offered Jellyfish ignition effect");
+        Chain(jelly, Jelly * 16);
+        var cost = Card(Ocean);
+        Check(Pick(HintMsg.ToGrave, cost) == cost, "choose the offered deck Ocean");
+        Place(Ocean, CardLocation.Grave);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, dragon) == dragon, "summon the real hand Dragon");
+        Move(dragon, CardLocation.MonsterZone, 1);
+        End();
+        menu = Menu();
+        Offer(menu, dragon, 1);
+        action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1, "obtain support after the paid summon");
+        Chain(dragon);
+        _duel.SolvingChainIndex = 1;
+        var ocean = Card(Ocean);
+        var attack = Card(Stealth);
+        Check(Pick(HintMsg.AddToHand, attack, Card(Reef), ocean, Card(SeaII)) == (backrow ? attack : ocean),
+            backrow ? "delay recovery through Attack with Impermanence available" : "seek immediate Ocean without supporting backrow");
+        End();
+    }
+
     private void JellyfishOpening()
     {
         ClientCard dragon = Place(Dragon, CardLocation.Hand);
@@ -118,6 +328,220 @@ internal sealed class UmiChecks
         _duel.SolvingChainIndex = 1;
         Check(Pick(HintMsg.SpSummon, Card(Whale, CardLocation.Hand), dragon) == dragon, "resolving link outranks newest link");
         End();
+    }
+
+    private void NoJellyfishLine(int lockCard)
+    {
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var dragon = Place(Dragon, CardLocation.Hand);
+        var jelly = Place(Jelly, CardLocation.Hand);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+        typeof(ClientCard).GetProperty("Level").SetValue(jelly, 3);
+        if (lockCard == Shifter)
+        {
+            Chain(Card(Shifter, CardLocation.Grave, 1));
+            End();
+        }
+        else if (lockCard == FossilDyna)
+            _duel.Fields[1].MonsterZone[0] = Card(FossilDyna, CardLocation.MonsterZone, 1);
+        else
+            _duel.Fields[1].SpellZone[0] = Card(SkillDrain, CardLocation.SpellZone, 1);
+        var menu = Menu();
+        jelly.ActionIndex[0] = 4;
+        dragon.ActionIndex[0] = 7;
+        menu.SummonableCards.Add(jelly);
+        menu.SummonableCards.Add(dragon);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 7 && !_ai.HaveSelectedCards(),
+            "prefer reduced Dragon over blocked Jellyfish line under " + NamedCard.Get(lockCard).Name);
+    }
+
+    private void BreakDyna()
+    {
+        _duel.Turn = 3;
+        Bot.LifePoints = 500;
+        _duel.Fields[1].LifePoints = 8000;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var dyna = Card(FossilDyna, CardLocation.MonsterZone, 1);
+        _duel.Fields[1].MonsterZone[0] = dyna;
+        var penguin = Place(Penguin, CardLocation.Hand);
+        var kraken = Place(Kraken, CardLocation.Hand);
+        var ash = Place(Ash, CardLocation.Hand);
+        penguin.ActionIndex[0] = 0;
+        kraken.ActionIndex[0] = 1;
+        ash.ActionIndex[0] = 2;
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        menu.SummonableCards.Add(penguin);
+        menu.SummonableCards.Add(kraken);
+        menu.SummonableCards.Add(ash);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 1 && !_ai.HaveSelectedCards(),
+            "Normal Summon Kraken over Penguin when Fossil Dyna blocks Special Summons at 500 LP");
+        Move(kraken, CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Attack").SetValue(kraken, kraken.Data.Attack + 200);
+        _duel.Phase = DuelPhase.BattleStart;
+        _ai.OnNewPhase();
+        var attack = _ai.Executor.OnSelectAttackTarget(kraken, new[] { dyna });
+        Check(kraken.Attack > dyna.Attack && attack != null && attack.Action == BattlePhaseAction.BattleAction.Attack,
+            "attack the offered Fossil Dyna with the Ocean-boosted Kraken");
+    }
+
+    private void ReefRemoval()
+    {
+        _duel.Player = 1;
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var reef = Place(Reef, CardLocation.SpellZone);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        Chain(Card(Cyclone, CardLocation.SpellZone, 1));
+        _duel.CurrentChainInfo[0].Targets.Add(ocean);
+        _duel.ChainTargets.Add(ocean);
+        Check(_ai.OnSelectEffectYn(reef, 0), "spend the targeted Ocean on Reef before Cosmic Cyclone can banish it");
+        Chain(reef);
+        Check(Pick(HintMsg.ToGrave, ocean) == ocean, "use the offered targeted field as payment");
+        Move(ocean, CardLocation.Grave);
+        _duel.SolvingChainIndex = 2;
+        var dragon = Card(Dragon);
+        var jelly = Card(Jelly);
+        var group = _ai.OnSelectCard(new[] { Card(Giga), jelly, dragon }, 1, 2, HintMsg.SpSummon, false);
+        Check(group.SequenceEqual(new[] { dragon, jelly }), "Reef takes the two missing names after removal");
+    }
+
+    private void KrakenRevival()
+    {
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.BattleStart;
+        var sea = Place(SeaII, CardLocation.SpellZone);
+        var trap = Place(Stealth, CardLocation.SpellZone, 1);
+        var kraken = Place(Kraken, CardLocation.Grave);
+        var attacker = Card(89631139, CardLocation.MonsterZone, 1);
+        _duel.Fields[1].MonsterZone[0] = attacker;
+        Check(_ai.OnSelectEffectYn(sea, SeaII * 16), "accept battle-start revival with Kraken in the graveyard");
+        Chain(sea, SeaII * 16);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, kraken) == kraken, "accept the offered Kraken");
+        Bot.Graveyard.Remove(kraken);
+        Move(kraken, CardLocation.MonsterZone);
+        kraken.Position = (int)CardPosition.FaceUpDefence;
+        End();
+        Check(!_ai.OnSelectEffectYn(trap, Stealth * 16 + 1), "keep the lone revived Kraken until the attack");
+        _duel.Fields[1].BattlingMonster = attacker;
+        Bot.BattlingMonster = kraken;
+        Bot.UnderAttack = true;
+        Check(_ai.OnSelectEffectYn(kraken, Kraken * 16 + 1), "return the revived Kraken to negate an attack");
+    }
+
+    private void ReplayAndLethal()
+    {
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.BattleStart;
+        var dragon = Place(Dragon, CardLocation.MonsterZone);
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 1);
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var enemy = _duel.Fields[1];
+        var wall = Card(89631139, CardLocation.MonsterZone, 1);
+        enemy.MonsterZone[0] = wall;
+        Bot.BattlingMonster = dragon;
+        Check(!_ai.OnSelectBattleReplay(), "decline a losing replay against the new defender");
+        Place(Stealth, CardLocation.SpellZone);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+        Check(_ai.OnSelectBattleReplay(), "replay when Stealth destroys the defender using printed Level");
+        enemy.MonsterZone[0] = null;
+        enemy.LifePoints = dragon.Attack;
+        dragon.CanDirectAttack = jelly.CanDirectAttack = true;
+        dragon.ActionIndex[1] = 5;
+        jelly.ActionIndex[1] = 2;
+        var battle = _ai.Executor.OnBattle(new[] { jelly, dragon }, new ClientCard[0]);
+        Check(battle != null && battle.Action == BattlePhaseAction.BattleAction.Attack && battle.Index == 5,
+            "take an offered lethal attack before the weaker attacker");
+        Bot.MonsterZone[0] = null;
+        Check(!_ai.OnSelectBattleReplay(), "cancel a stale replay after removal of the attacker");
+    }
+
+    private void LegalColumns()
+    {
+        _duel.Fields[1].SpellZone[3] = new ClientCard(0, CardLocation.SpellZone, 3, (int)CardPosition.FaceDownDefence)
+        {
+            Controller = 1
+        };
+        Check(_ai.Executor.OnSelectPlace(Sonar, 0, CardLocation.SpellZone, 2 | 16) == 16,
+            "use an offered column away from an unknown set backrow");
+        Check(_ai.Executor.OnSelectPlace(Sonar, 0, CardLocation.SpellZone, 2) == 2,
+            "honor the only remaining column");
+    }
+
+    private void EscapeDrain(int obstacle)
+    {
+        var enemy = _duel.Fields[1];
+        enemy.SpellZone[0] = Card(SkillDrain, CardLocation.SpellZone, 1);
+        var dragon = Place(Dragon, CardLocation.MonsterZone);
+        var giga = Place(Giga, CardLocation.MonsterZone, 1);
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 2);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(dragon, 1);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(jelly, 1);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        if (obstacle == Stealth) trap.Position = (int)CardPosition.FaceDownDefence;
+        if (obstacle != Ocean) Place(Ocean, CardLocation.SpellZone, 5);
+        if (obstacle == IronWall) enemy.SpellZone[1] = Card(IronWall, CardLocation.SpellZone, 1);
+        if (obstacle == Lancea)
+        {
+            Chain(Card(Lancea, CardLocation.Grave, 1), Lancea * 16 + 1);
+            End();
+        }
+        if (obstacle == Giga)
+        {
+            Chain(trap, Stealth * 16 + 1);
+            Move(giga, CardLocation.Removed);
+            Bot.Banished.Add(giga);
+            End();
+        }
+        var menu = Menu();
+        Offer(menu, dragon, 5);
+        var action = _ai.OnSelectIdleCmd(menu);
+        if (obstacle != 0)
+        {
+            string reason = obstacle == Ocean ? "no Umi" : obstacle == Stealth ? "Attack is set" :
+                obstacle == Giga ? "Attack has already banished a monster" : NamedCard.Get(obstacle).Name;
+            Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && !_ai.HaveSelectedCards(),
+                "decline a disabled Dragon search with " + reason);
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5,
+            "attempt the disabled Dragon search with an available Stealth escape");
+        Chain(dragon);
+        int index = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false });
+        Check(index == 0, "chain the offered Stealth banish to Dragon");
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, giga, jelly, dragon) == dragon, "banish the exact disabled searcher as cost");
+        Move(dragon, CardLocation.Removed);
+        Bot.Banished.Add(dragon);
+        _duel.SolvingChainIndex = 2;
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        var reef = Card(Reef);
+        Check(Pick(HintMsg.AddToHand, Card(Ocean), reef) == reef,
+            "the first link still selects a legal support card after Dragon leaves the field");
+        End();
+    }
+
+    private void PreserveNormalUnderMaxx()
+    {
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var dragon = Place(Dragon, CardLocation.Hand);
+        var jelly = Place(Jelly, CardLocation.Hand);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+        typeof(ClientCard).GetProperty("Level").SetValue(jelly, 3);
+        Chain(Card(MaxxC, CardLocation.Grave, 1));
+        End();
+        var menu = Menu();
+        dragon.ActionIndex[0] = 2;
+        menu.SummonableCards.Add(jelly);
+        menu.SummonableCards.Add(dragon);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 2,
+            "establish the lock by Normal Summon without feeding a resolved Maxx C");
     }
 
     private void Interruption()
@@ -377,6 +801,24 @@ internal sealed class UmiChecks
         new UmiChecks().SetReef();
         new UmiChecks().NumberAfterRemoval();
         new UmiChecks().DefensiveChoices();
+        new UmiChecks().InterruptedPenguin();
+        new UmiChecks().PreserveBackupSearch();
+        new UmiChecks().SearchLock(true);
+        new UmiChecks().SearchLock(false);
+        new UmiChecks().ResourceLimits();
+        new UmiChecks().ChooseSupport(true);
+        new UmiChecks().ChooseSupport(false);
+        new UmiChecks().NoJellyfishLine(Shifter);
+        new UmiChecks().NoJellyfishLine(FossilDyna);
+        new UmiChecks().NoJellyfishLine(SkillDrain);
+        new UmiChecks().ReefRemoval();
+        new UmiChecks().KrakenRevival();
+        new UmiChecks().ReplayAndLethal();
+        new UmiChecks().LegalColumns();
+        new UmiChecks().PreserveNormalUnderMaxx();
+        foreach (int obstacle in new[] { IronWall, Lancea, Giga, Ocean, Stealth, 0 })
+            new UmiChecks().EscapeDrain(obstacle);
+        new UmiChecks().BreakDyna();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
