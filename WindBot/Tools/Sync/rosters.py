@@ -18,11 +18,6 @@ SOLO_EXCLUSIONS = {
     "BES": "The Vic Viper and Gray Layer list lacks a full guide for its alternate starts and recovery.",
     "DarkTimeWizard": "The current list lacks a complete guide for its coin-toss and recovery branches.",
 }
-# Keep the quoted Deck= arguments intact when writing localized menus.
-SOLO_NAMES = {
-    "Blue-Eyes 2025": "Blue-Eyes_2025",
-    "Shaddoll 2025": "Shaddoll_2025",
-}
 RUSH_START = "# Rush Support Start"
 RUSH_END = "# Rush Support End"
 
@@ -182,7 +177,6 @@ def _read(path, raw=None):
         if bool(deck) == bool(random):
             raise ValueError(f"{context}: expected one Deck= or Random= argument")
         # Match SoloBotCatalog.ReadLocalized, including the bring-your-own-deck variant.
-        deck = SOLO_NAMES.get(deck, deck)
         key = "random:" + random if random else ("custom:" if "SELECT_DECKFILE" in flags else "deck:") + deck
         if key in entries:
             raise ValueError(f"{context}: duplicate menu entry {key}")
@@ -261,8 +255,7 @@ def validate_rosters(windbot_root):
                 raise ValueError(f"{roster.path}: launch arguments for {key} differ from English")
             if key.startswith("random:"):
                 continue
-            deck = entry.arguments["deck"]
-            name = SOLO_NAMES.get(deck, deck)
+            name = entry.arguments["deck"]
             if name in SOLO_EXCLUSIONS:
                 raise ValueError(f"{roster.path}: excluded Solo executor {name}")
             if name not in registrations:

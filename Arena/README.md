@@ -136,7 +136,7 @@ and marks gaps in prompt coverage. Hidden cards remain masked.
 
 After [setting up WindBot](#normal-windbot-setup), choose **Challenge** and
 select the duel server, challenger agent and deck. To replay the Shaddoll
-matchup, choose **Shaddoll 2025** as the challenger and select only Lightsworn
+matchup, choose `Shaddoll_2025` as the challenger and select only Lightsworn
 under **Opponent decks**. Set **Matches per opponent** to 1 and check the
 total before starting. Keep Arena running until the rankings settle.
 [Read match results](#experiments-and-results) from the challenger's perspective.

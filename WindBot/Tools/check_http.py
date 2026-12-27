@@ -152,20 +152,20 @@ class ServerChecks(unittest.TestCase):
                 host.accept()
 
     def test_renamed_decks(self):
-        aliases = {
-            "Blue-Eyes_2025": ("Blue-Eyes 2025", "BE2025"),
-            "Shaddoll_2025": ("Shaddoll 2025", "Shaddoll2025"),
-            "DarkTimeWizard": ("TimeWizard",),
-            "Kairyu-Shin": ("Umi",),
-        }
-        for current, names in aliases.items():
+        aliases = (
+            ("BE2025", "Blue-Eyes_2025"),
+            ("Shaddoll2025", "Shaddoll_2025"),
+            ("TimeWizard", "DarkTimeWizard"),
+            ("Umi", "Kairyu-Shin"),
+        )
+        for old, current in aliases:
             ydk = self.runtime / "Decks" / f"AI_{current}.ydk"
             main, side = ydk.read_text(encoding="utf-8-sig").split("!side")
             cards = [int(line) for line in main.splitlines() if line.strip().isdigit()]
             side_cards = [int(line) for line in side.splitlines() if line.strip().isdigit()]
             payload = struct.pack("<" + "i" * (2 + len(cards) + len(side_cards)),
                                   len(cards), len(side_cards), *cards, *side_cards)
-            for deck in (current, *names):
+            for deck in (current, old):
                 with self.subTest(deck=deck), socket.create_server(("127.0.0.1", 0)) as host:
                     host.settimeout(5)
                     args = dict(name="Test", deck=deck, host="127.0.0.1", port=host.getsockname()[1], chat="false")

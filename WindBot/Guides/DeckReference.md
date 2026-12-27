@@ -213,8 +213,7 @@ compatible duel host and are outside the stock scenario command.
 
 ### Shaddoll_2025
 
-Use `Deck=Shaddoll_2025` or the Solo spelling `Deck='Shaddoll 2025'`.
-Older launch commands using `Deck=Shaddoll2025` still select this list.
+Use `Deck=Shaddoll_2025`. Older launch commands using `Deck=Shaddoll2025` still select this list.
 
 The [Shaddoll guide](https://ygotac.com/shaddoll_combo/) gives several
 Fusion lines for the same opening. The search tracks successful Extra
@@ -305,8 +304,7 @@ Keep the current difficulty and investigate the Sacred Beast losses.
 
 ### Blue-Eyes_2025
 
-Use `Deck=Blue-Eyes_2025` or the Solo spelling `Deck='Blue-Eyes 2025'`.
-Older launch commands using `Deck=BE2025` still select this list.
+Use `Deck=Blue-Eyes_2025`. Older launch commands using `Deck=BE2025` still select this list.
 
 The [Blue-Eyes guide](https://ygotac.com/blue-eyes_combo/) and
 [additional openings](https://www.ygocombo.com/guides/blue-eyes/)

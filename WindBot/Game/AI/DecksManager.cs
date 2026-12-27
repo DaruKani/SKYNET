@@ -45,20 +45,10 @@ namespace WindBot.Game.AI
             { "ST1732", "Cyberse" }
         };
 
-        // The Solo menus use spaces in the two year labels. Other deck names
-        // containing spaces are independent registrations.
-        private static readonly Dictionary<string, string> SoloNames = new Dictionary<string, string>
-        {
-            { "Blue-Eyes 2025", "Blue-Eyes_2025" },
-            { "Shaddoll 2025", "Shaddoll_2025" }
-        };
-
-        internal static string ResolveName(string name)
+        private static string ResolveName(string name)
         {
             string canonical;
-            if (name != null && (DeckAliases.TryGetValue(name, out canonical) || SoloNames.TryGetValue(name, out canonical)))
-                return canonical;
-            return name;
+            return name != null && DeckAliases.TryGetValue(name, out canonical) ? canonical : name;
         }
 
         public static void Init()
