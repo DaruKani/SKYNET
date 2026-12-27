@@ -57,5 +57,22 @@ internal static class SacredBeastFiendsmithChecks
         var material = Card(C.Uria, CardLocation.Overlay, 0);
         Check(ai.OnSelectCard(new[] { material }.ToList(), 1, 1, 0, false).Single() == material,
             "Leave the detach prompt alone");
+
+        foreach (int id in new[] { C.HarpiesFeatherDuster, 58570206 })
+        {
+            var spell = Card(id, CardLocation.SpellZone, 1);
+            duel.Fields[1].SpellZone[0] = spell;
+            duel.CurrentChainInfo.Clear();
+            duel.CurrentChainInfo.Add(new ChainInfo(spell, 1, 0));
+            duel.CurrentChainInfo.Add(new ChainInfo(boss, 0, description + 1));
+            duel.SolvingChainIndex = 2;
+            Check(!ai.Executor.OnSelectYesNo(description + 3), "Exclude a negated activation still in the zone");
+            duel.Fields[1].SpellZone[1] = enemy;
+            Check(ai.Executor.OnSelectYesNo(description + 3), "Keep a separate opposing spell eligible");
+            duel.Fields[1].SpellZone[1] = null;
+            duel.Fields[1].MonsterZone[0] = Card(C.Martyr, CardLocation.MonsterZone, 1);
+            Check(ai.Executor.OnSelectYesNo(description + 3), "Keep an opposing monster eligible");
+            duel.Fields[1].MonsterZone[0] = null;
+        }
     }
 }

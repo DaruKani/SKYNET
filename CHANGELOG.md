@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Sacred Beast Fiendsmith** · Save Varudras material when destroying a friendly card would be the only option after a negate.
 - **Cyber Dragon Fusion** · Avoid a second 2,100 LP hit in the train opening and turn stranded Wurm and Nachster into S:P Little Knight.
 - **Solo** · Add an Expert draft for LV5, promote eight opponents across all 11 languages and document the results behind each change.
 - **Vanquish Soul** · Return the targeted monster and choose damage when Droll prevents drawing.

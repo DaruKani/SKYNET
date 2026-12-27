@@ -198,8 +198,14 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(CardId.Varudras, 3)) return EnemyBoard();
-            return base.OnSelectYesNo(desc);
+            if (desc != Util.GetStringId(CardId.Varudras, 3)) return base.OnSelectYesNo(desc);
+            // A negated Spell/Trap activation can still occupy a client zone even
+            // though the server no longer offers it for the mandatory destruction.
+            int previous = Duel.SolvingChainIndex - 2;
+            ChainInfo link = previous >= 0 && previous < Duel.CurrentChainInfo.Count
+                ? Duel.CurrentChainInfo[previous] : null;
+            if (Enemy.GetMonsterCount() > 0) return true;
+            return Enemy.GetSpells().Any(c => link == null || c != link.RelatedCard);
         }
 
         private static int DiscardRank(ClientCard card)
