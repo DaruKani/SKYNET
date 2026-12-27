@@ -9,6 +9,7 @@
 ### 27 December 2026
 
 <!-- newest first -->
+- **[PR #11](https://github.com/ElderLich/SKYNET/pull/11)** · Improve Shaddoll openings, Winda control and recovery.
 - **[PR #10](https://github.com/ElderLich/SKYNET/pull/10)** · Give Toon recovery lines and battle finishes after a missed FTK.
 - **[PR #9](https://github.com/ElderLich/SKYNET/pull/9)** · Use Witchcrafter protection and graveyard resources in 2026 lines.
 - **[PR #8](https://github.com/ElderLich/SKYNET/pull/8)** · Plan Mikanko continuations around Cyber Slash.
