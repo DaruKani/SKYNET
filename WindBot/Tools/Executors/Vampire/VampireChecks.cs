@@ -167,6 +167,61 @@ internal static class VampireChecks
         Check(Pick(HintMsg.SpSummon, L.Grave, Shadow, Scarlet) == Scarlet, "Revive Scarlet for Sucker");
     }
 
+    private static void WorldOpening()
+    {
+        Start();
+        ClientField bot = _duel.Fields[0];
+        Put(World, L.SpellZone, 5);
+        ClientCard ghost = Put(Ghost, L.MonsterZone);
+        ClientCard familiar = Put(Familiar, L.Hand);
+        Link(ghost);
+        Check(Pick(HintMsg.ToGrave, L.Hand, Retainer, Familiar) == Familiar,
+            "World opening uses Familiar as Ghost's cost");
+        bot.Hand.Remove(familiar);
+        familiar = Put(Familiar, L.Grave);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, L.Deck, Grace, Shadow, Scarlet) == Scarlet,
+            "Ghost finds the revival cost");
+        Check(Pick(HintMsg.ToGrave, L.Deck, Familiar, Retainer) == Retainer,
+            "keep Retainer in reserve");
+        End();
+        ClientCard scarlet = Put(Scarlet, L.Hand);
+        ClientCard retainer = Put(Retainer, L.Grave);
+        Check(!_ai.OnSelectEffectYn(retainer, -1) && _ai.OnSelectEffectYn(familiar, -1),
+            "Familiar goes before Retainer when Sucker is available");
+        Link(familiar, 1);
+        Check(_ai.OnSelectCard(new[] { ghost, scarlet }, 1, 1, HintMsg.ToGrave, false).Single() == scarlet,
+            "Familiar keeps Ghost as the second Link Material");
+        bot.Hand.Remove(scarlet);
+        bot.Graveyard.Remove(familiar);
+        Put(Scarlet, L.Grave);
+        End();
+        familiar = Put(Familiar, L.MonsterZone, 1);
+        Link(familiar);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, L.Deck, Shadow, Voivode) == Voivode,
+            "find Voivode before summoning Sucker");
+        bot.SpellZone[5] = null;
+        Check(Pick(HintMsg.AddToHand, L.Deck, Voivode, Shadow) == Shadow,
+            "removal of World restores the Shadow route");
+        Put(World, L.SpellZone, 5);
+        Put(Voivode, L.Hand);
+        End();
+        Check(!_ai.OnSelectEffectYn(retainer, -1), "Retainer preserves the Link pair");
+        ClientCard spare = Put(Retainer, L.MonsterZone, 2);
+        _duel.MainPhase.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == Sucker));
+        Check(_ai.OnSelectIdleCmd(_duel.MainPhase).Action == MainPhaseAction.MainAction.SpSummon,
+            "Link Summon Sucker with the offered pair");
+        var materials = _ai.OnSelectCard(new[] { spare, familiar, ghost }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(materials.Contains(ghost) && materials.Contains(familiar), "Ghost must reach the GY even with another body");
+        bot.MonsterZone[0] = bot.MonsterZone[1] = bot.MonsterZone[2] = null;
+        Put(Ghost, L.Grave);
+        Put(Sucker, L.MonsterZone, 5);
+        Check(!_ai.OnSelectEffectYn(retainer, -1), "reserve Voivode for the opponent's Main Phase");
+        bot.SpellZone[5] = null;
+        Check(_ai.OnSelectEffectYn(retainer, -1), "re-evaluate the servant after losing World");
+    }
+
     private static void Interruptions()
     {
         Start();
@@ -276,6 +331,7 @@ internal static class VampireChecks
         NamedCardsManager.Init(args.Single());
         GhostRoute();
         DomainRoute();
+        WorldOpening();
         Interruptions();
         ZombieControl();
         Console.WriteLine("Passed " + _checks + " Vampire synthetic checks");

@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Vampire** · Ghost can set up Voivode and tribute two opposing Zombies while keeping Sucker.
 - **Cubic** · Improve Fusion decisions in both builds. The Vajra variant remains an adaptation without the unavailable card.
 - **Yummy and Pumpking** · Reuse resources after the first push and plan around removal and search restrictions.
 - **Spellcasters and Dragons** · Improve Dark Magician starts, Chaos Ritual swaps and Blue-Eyes 2025 Synchro lines.

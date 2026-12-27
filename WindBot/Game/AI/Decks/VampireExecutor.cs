@@ -201,9 +201,25 @@ namespace WindBot.Game.AI.Decks
             return canSummon && Duel.CurrentChain.Count == 0;
         }
 
+        // Preserve the Ghost + Familiar pair for Sucker. Recheck the field between
+        // prompts so removing Zombie World puts the ordinary Shadow route back in play.
+        private bool CanPrepareSucker()
+        {
+            return Duel.Player == 0 && !_ghostSummonUsed && WorldActive() && Field(Ghost)
+                && !Field(Sucker) && Bot.HasInExtra(Sucker) && Bot.LifePoints > (Field(Familiar) ? 500 : 1000)
+                && DefaultCheckWhetherBotCanSearch() && Live(Voivode);
+        }
+
+        private bool HoldVoivode()
+        {
+            return WorldActive() && Hand(Voivode) && Bot.LifePoints > 500 && !_ghostSummonUsed
+                && (Bot.HasInMonstersZone(Sucker, notDisabled: true, faceUp: true) && Grave(Ghost)
+                    || Field(Ghost) && Field(Familiar) && Bot.HasInExtra(Sucker));
+        }
+
         private bool CanFeedServant()
         {
-            return Bot.Hand.Any(c => c.HasSetcode(0x8e)) || Field(Ghost) || Field(Domain);
+            return !HoldVoivode() && (Bot.Hand.Any(c => c.HasSetcode(0x8e)) || Field(Ghost) || Field(Domain));
         }
 
         private bool ServantEffect()
@@ -215,6 +231,9 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Grave || !CanFeedServant())
                 return false;
             if (Card.IsCode(Familiar) ? _familiarRevived : _retainerRevived)
+                return false;
+            if (Card.IsCode(Retainer) && CanPrepareSucker() && !_familiarRevived
+                && Grave(Familiar) && (Hand(Scarlet) || Hand(Grace)))
                 return false;
             return Bot.LifePoints > 500 && (DefaultCheckWhetherBotCanSearch() || Field(Ghost) && Hand(Shadow));
         }
@@ -344,7 +363,9 @@ namespace WindBot.Game.AI.Decks
                 && (Expendable(c) || c.IsCode(Shadow, Scarlet, Grace))).ToList();
             bool domainRoute = zombies.Any(c => c.IsCode(Familiar) && c.Level == 6)
                 && Field(Grace) && Field(Shadow) && Field(Scarlet);
-            if (domainRoute)
+            if (HoldVoivode())
+                zombies = zombies.Where(c => c.IsCode(Ghost, Familiar)).ToList();
+            else if (domainRoute)
                 zombies = zombies.Where(c => c.IsCode(Shadow, Scarlet)).ToList();
             else
             {
@@ -416,12 +437,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (WorldActive() && Field(Sucker) && !Hand(Voivode))
                 return Voivode;
+            if (CanPrepareSucker() && !_familiarRevived && Grave(Familiar))
+                return Bot.HasInDeck(Scarlet) ? Scarlet : Grace;
             return Field(Familiar) || Hand(Grace) || !Live(Scarlet) || Bot.LifePoints <= 3500 ? Shadow : Grace;
         }
 
         private int FamiliarSearch()
         {
-            if (WorldActive() && Field(Sucker))
+            if (WorldActive() && (Field(Sucker) || CanPrepareSucker() && Field(Familiar)))
                 return Voivode;
             if (!_ghostSummonUsed && Grave(Ghost))
                 return !Hand(Shadow) ? Shadow : Voivode;
@@ -443,6 +466,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (cards.All(c => c.Location == CardLocation.Deck))
                         return Prefer(cards, min, max, _retainerRevived ? Familiar : Retainer, Familiar);
+                    if (CanPrepareSucker() && !_familiarRevived && Hand(Familiar))
+                        return Prefer(cards, min, max, Familiar, Retainer, Grace, Ghost);
                     return Prefer(cards, min, max, Retainer, Grace, Ghost, Familiar, Domain, Fraulein, Scarlet, Voivode, Shadow, Domination, Desire);
                 }
             }
@@ -452,6 +477,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (source == Retainer)
                         return Prefer(cards, min, max, Grace, Ghost, Domain, Familiar, Fraulein, Scarlet, Domination);
+                    if (CanPrepareSucker())
+                        return Prefer(cards, min, max, Scarlet, Grace, Retainer, Domain, Ghost);
                     return Prefer(cards, min, max, Field(Ghost) ? Ghost : Domain, Grace, Retainer, Ghost, Fraulein, Domination);
                 }
                 if (hint == HintMsg.AddToHand)
