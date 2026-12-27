@@ -130,6 +130,7 @@ Individual matchups are small samples. Review actual play order in
 | WhiteForestAzamina | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
 | VanquishSoul | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
 | AncientGear | 11 → 13 | 1 → 1 | 6 → 4 | 4 → 3 |
+| BE2025 | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
 
 ### Yummy
 
@@ -248,6 +249,24 @@ the expected endpoint, four different outcomes, ten list conflicts and
 three untested cases. There is no evidence of an overall gain in the
 shuffled run. The planner won 21 of 80, compared with 22 on the original.
 Keep the current difficulty and investigate the Sacred Beast losses.
+
+### BE2025
+
+The [Blue-Eyes guide](https://ygotac.com/blue-eyes_combo/) and
+[additional openings](https://www.ygocombo.com/guides/blue-eyes/)
+include different Extra Deck packages. The planner tracks the materials
+for Spirit and Magia, pays for protection only when the threatened route
+is still live and checks the current zone before extending. Across stock
+and variant tests the review credited four exact and eight adapted lines.
+Four other hands reached a field without proving the indexed steps and one
+ended differently.
+
+For separate tests, use `Deck=BE2025` and an absolute `DeckFile` pointing
+to [Primite](../Tools/Executors/BE2025/AI_BE2025Primite.ydk) or
+[Sora](../Tools/Executors/BE2025/AI_BE2025Sora.ydk). The latter uses a
+[different Extra Deck](https://note.com/sora0403/n/n5ec8a3fabe92).
+Only the stock list was scored here. The gain against TheCrimsonKing and
+drop against Swordsoul warrant further checks. Keep LV5.
 
 ## Existing bot comparisons in Arena
 

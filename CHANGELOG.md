@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Extended [BE2025](WindBot/Guides/DeckReference.md#be2025) with planning for Magia, Spirit and protection, plus separately selectable Primite and Sora lists for the alternate guide lines.
+
 - Added [AncientGear](WindBot/Guides/DeckReference.md#ancientgear) Fusion cost planning, drawn Babel recovery and its own Standard test suite. Recorded the weaker matchups for follow-up.
 
 - Made [VanquishSoul](WindBot/Guides/DeckReference.md#vanquishsoul) plan around the attributes left in hand and align Razen with an opposing Extra Monster Zone without sacrificing a friendly monster.

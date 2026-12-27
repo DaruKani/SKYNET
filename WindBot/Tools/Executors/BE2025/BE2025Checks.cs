@@ -391,6 +391,335 @@ internal static class BE2025Checks
         Check("Beryl recovers next Standby", ai.OnSelectEffectYn(berylCard, ai.Executor.Util.GetStringId(beryl, 2)));
     }
 
+    private static GameAI PlanningBot(Deck deck, out Duel duel, params int[] hand)
+    {
+        GameAI ai = CreateBot(deck, out duel);
+        duel.Turn = 1;
+        duel.Fields[0].LifePoints = duel.Fields[1].LifePoints = 8000;
+        var bot = duel.Fields[0];
+        foreach (var card in deck.ExtraCards)
+            bot.ExtraDeck.Add(Card(card.Id, CardLocation.Extra));
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var remaining = deck.Cards.ToList();
+        foreach (int id in hand)
+        {
+            ClientCard card = Card(id, CardLocation.Hand);
+            typeof(ClientCard).GetProperty("Level").SetValue(card, card.Data.Level, null);
+            remaining.Remove(remaining.First(c => c.Id == id));
+            card.Sequence = bot.Hand.Count;
+            bot.Hand.Add(card);
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        }
+        bot.SetInitialDeck(remaining);
+        return ai;
+    }
+
+    private static void AddLink(GameAI ai, Duel duel, ClientCard card, int desc)
+    {
+        ai.OnChaining(card, card.Controller);
+        duel.CurrentChain.Add(card);
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
+        duel.LastChainPlayer = card.Controller;
+        duel.LastChainLocation = card.Location;
+    }
+
+    private static void NormalSummoned(GameAI ai, Duel duel, ClientCard sage)
+    {
+        ClientField bot = duel.Fields[0];
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        bot.Hand.Remove(sage);
+        sage.Location = CardLocation.MonsterZone;
+        bot.MonsterZone[0] = sage;
+        ai.OnMove(sage, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+    }
+
+    private static void CrossoutChecks(Deck deck)
+    {
+        const int sageId = 8240199, maidenId = 17947697, crossout = 65681983, ash = 14558127, veiler = 97268402;
+        foreach (int interruption in new[] { ash, veiler, Impermanence })
+        {
+            Duel duel;
+            GameAI ai = PlanningBot(deck, out duel, sageId, crossout, 42141493, ash, Impermanence);
+            ClientField bot = duel.Fields[0];
+            ClientCard sage = bot.Hand[0], protect = bot.Hand[1];
+            string label = "Crossout vs " + interruption + " ";
+            duel.MainPhase = new MainPhase { CanEndPhase = true };
+            duel.MainPhase.SummonableCards.Add(sage);
+            Check(label + "normal Sage", ai.OnSelectIdleCmd(duel.MainPhase).Action == MainPhaseAction.MainAction.Summon);
+            NormalSummoned(ai, duel, sage);
+            Check(label + "trigger Sage", ai.OnSelectEffectYn(sage, sage.Id * 16));
+            AddLink(ai, duel, sage, sage.Id * 16);
+            ClientCard reply = Card(interruption, interruption == Impermanence ? CardLocation.SpellZone : CardLocation.Hand);
+            reply.Controller = 1;
+            AddLink(ai, duel, reply, -1);
+            if (interruption != ash)
+                duel.ChainTargets.Add(sage);
+            Check(label + "protect Sage", ai.OnSelectEffectYn(protect, 0));
+            bot.Hand.Remove(protect);
+            protect.Location = CardLocation.SpellZone;
+            bot.SpellZone[0] = protect;
+            AddLink(ai, duel, protect, 0);
+            Check(label + "declare only the public responding identity",
+                ai.OnAnnounceCard(new[] { sageId, interruption, maidenId }) == interruption);
+            duel.SolvingChainIndex = 3;
+            ClientCard cost = Card(interruption, CardLocation.Deck);
+            Check(label + "banish the actual offered copy", Choose(ai, HintMsg.Remove, cost) == cost);
+            cost.Location = CardLocation.Removed;
+            bot.Banished.Add(cost);
+            ai.OnMove(cost, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Removed);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(2);
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            ClientCard maiden = Card(maidenId, CardLocation.Deck);
+            Check(label + "Sage still adds Maiden after the intervening banish",
+                Choose(ai, HintMsg.AddToHand, Card(veiler, CardLocation.Deck), maiden,
+                    Card(67768675, CardLocation.Deck)) == maiden);
+            ai.OnChainSolved(1);
+            ai.OnChainEnd();
+        }
+    }
+
+    private static MainPhase IdleOffer(Duel duel, ClientCard normal, params ClientCard[] spells)
+    {
+        var main = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        if (normal != null)
+            main.SummonableCards.Add(normal);
+        foreach (ClientCard spell in spells)
+        {
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
+            main.ActivableCards.Add(spell);
+            int desc = spell.IsCode(80326401, 17947697, 17725109) ? spell.Id * 16 : 0;
+            if (spell.Location == CardLocation.Grave)
+                ++desc;
+            main.ActivableDescs.Add(desc);
+        }
+        return main;
+    }
+
+    private static object Private(GameAI ai, string name)
+    {
+        return ai.Executor.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance).GetValue(ai.Executor);
+    }
+
+    private static void Negated(Duel duel, GameAI ai, int index)
+    {
+        duel.NegatedChainIndexList.Add(index);
+        for (int i = duel.CurrentChain.Count; i > 0; --i)
+        {
+            duel.SolvingChainIndex = i;
+            ai.OnChainSolved(i);
+        }
+        ai.OnChainEnd();
+        duel.SolvingChainIndex = 0;
+        duel.CurrentChain.Clear();
+        duel.CurrentChainInfo.Clear();
+        duel.NegatedChainIndexList.Clear();
+        duel.LastChainPlayer = -1;
+        duel.ChainTargets.Clear();
+    }
+
+    private static Deck PrimiteList(Deck stock)
+    {
+        var deck = new Deck();
+        foreach (var card in stock.Cards.Where(c => c.Id != 93437091))
+            deck.Cards.Add(card);
+        foreach (int id in new[] { 63198739, 56506740, 29095457 })
+            deck.Cards.Add(NamedCard.Get(id));
+        foreach (var card in stock.ExtraCards)
+            deck.ExtraCards.Add(card);
+        return deck;
+    }
+
+    private static void PlannerChecks(Deck deck)
+    {
+        const int sageId = 8240199, maidenId = 17947697, wishesId = 80326401, ash = 14558127;
+        const int berylId = 63198739, lodeId = 56506740;
+        Duel duel;
+        GameAI ai = PlanningBot(deck, out duel, sageId, wishesId, ash, Impermanence, Impermanence);
+        ClientField bot = duel.Fields[0];
+        var sage = bot.Hand[0];
+        var wishes = bot.Hand[1];
+        Check("Recognize the exact stock list", (bool)Private(ai, "_stock") && !(bool)Private(ai, "_variant"));
+        var offer = IdleOffer(duel, sage, wishes);
+        var chosen = ai.OnSelectIdleCmd(offer);
+        var before = Private(ai, "_prediction");
+        Check("Sage normal first preserves the Wishes recovery",
+            chosen.Action == MainPhaseAction.MainAction.Summon && chosen.Index == 0 && before != null);
+        Check("No rejected activation pays its cost",
+            bot.Hand.Count == 5 && bot.Deck.Count == 35 && !ai.HaveSelectedCards());
+        NormalSummoned(ai, duel, sage);
+        Check("Sage commits a search before Veiler", ai.OnSelectEffectYn(sage, sage.Id * 16));
+        AddLink(ai, duel, sage, sage.Id * 16);
+        var veiler = Card(97268402, CardLocation.Hand);
+        veiler.Controller = 1;
+        AddLink(ai, duel, veiler, -1);
+        duel.ChainTargets.Add(sage);
+        Negated(duel, ai, 1);
+        Check("Veiler invalidates the search and forecast", Private(ai, "_prediction") == null && !ai.HaveSelectedCards());
+        offer = IdleOffer(duel, null, wishes);
+        chosen = ai.OnSelectIdleCmd(offer);
+        var after = Private(ai, "_prediction");
+        Check("Use the real Wishes after Veiler", chosen.Action == MainPhaseAction.MainAction.Activate &&
+            chosen.Index == 0 && after != null && !ReferenceEquals(before, after));
+        Check("No fictitious Maiden or paid discard before the prompt",
+            !bot.HasInHand(maidenId) && bot.Hand.Contains(wishes) && bot.Hand.Count == 4);
+        bot.Hand.Remove(wishes);
+        wishes.Location = CardLocation.SpellZone;
+        bot.SpellZone[0] = wishes;
+        AddLink(ai, duel, wishes, wishes.Id * 16);
+        var copies = bot.Hand.Where(c => c.Id == Impermanence).ToList();
+        var payment = Choose(ai, HintMsg.Discard, bot.Hand[0], copies[0], copies[1]);
+        Check("Discard only an offered duplicate", copies.Contains(payment));
+        bot.Hand.Remove(payment);
+        payment.Location = CardLocation.Grave;
+        bot.Graveyard.Add(payment);
+        ai.OnMove(payment, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+        var blossom = Card(ash, CardLocation.Hand);
+        blossom.Controller = 1;
+        AddLink(ai, duel, blossom, -1);
+        Negated(duel, ai, 1);
+        Check("Failed Wishes keeps the discard spent without adding phantom cards",
+            Private(ai, "_prediction") == null && bot.Graveyard.Contains(payment) && bot.Hand.Count == 2 &&
+            !bot.HasInHand(maidenId) && !ai.HaveSelectedCards());
+        offer = IdleOffer(duel, null);
+        offer.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == Spirit));
+        Check("A fresh Link offer recovers the negated Sage",
+            ai.OnSelectIdleCmd(offer).Action == MainPhaseAction.MainAction.SpSummon);
+        ai.CleanSelectMaterials();
+
+        var primite = PrimiteList(deck);
+        ai = PlanningBot(primite, out duel, sageId, berylId, ash, 94145021, 97268402);
+        bot = duel.Fields[0];
+        Check("Three specific replacements select Primite", primite.Cards.Count == 40 &&
+            primite.ExtraCards.Count == 15 && (bool)Private(ai, "_variant") && !(bool)Private(ai, "_stock"));
+        offer = IdleOffer(duel, bot.Hand[0]);
+        bot.Hand[1].ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        offer.SummonableCards.Add(bot.Hand[1]);
+        chosen = ai.OnSelectIdleCmd(offer);
+        Check("Beryl before Sage reserves the Mausoleum normal",
+            chosen.Action == MainPhaseAction.MainAction.Summon && chosen.Index == 1 && Private(ai, "_prediction") != null);
+        var beryl = bot.Hand[1];
+        NormalSummoned(ai, duel, beryl);
+        Check("Variant Beryl accepts placement", ai.OnSelectEffectYn(beryl, beryl.Id * 16));
+        AddLink(ai, duel, beryl, beryl.Id * 16);
+        duel.SolvingChainIndex = 1;
+        var lode = Card(lodeId, CardLocation.Deck);
+        Check("Use an actual offered Lode", Choose(ai, HintMsg.Set, Card(29095457, CardLocation.Deck), lode) == lode);
+        var malformed = PrimiteList(deck);
+        malformed.Cards[39] = NamedCard.Get(93437091);
+        ai = PlanningBot(malformed, out duel);
+        Check("Missing Drillbeam leaves the custom list outside both exact planners",
+            !(bool)Private(ai, "_stock") && !(bool)Private(ai, "_variant"));
+
+        ai = PlanningBot(deck, out duel, maidenId, ash, 94145021, 97268402, 24224830);
+        bot = duel.Fields[0];
+        offer = IdleOffer(duel, bot.Hand[0], bot.Hand[0]);
+        chosen = ai.OnSelectIdleCmd(offer);
+        Check("Maiden sends itself instead of consuming the Normal Summon",
+            chosen.Action == MainPhaseAction.MainAction.Activate && Private(ai, "_prediction") != null);
+        var type = ai.Executor.GetType();
+        const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance;
+        var choose = type.GetMethod("ChooseLine", instance);
+        var gate = (System.Threading.SemaphoreSlim)type.GetField("SearchSlots",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+        int permits = gate.CurrentCount;
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0))
+                held++;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var expired = choose.Invoke(ai.Executor, new object[] { offer });
+            watch.Stop();
+            Check("Waiting for a busy planner observes the shared deadline",
+                expired == null && gate.CurrentCount == 0 && watch.ElapsedMilliseconds < 1000);
+        }
+        finally
+        {
+            if (held > 0)
+                gate.Release(held);
+        }
+        Check("Expired work does not leak or over-release permits", permits > 0 && gate.CurrentCount == permits);
+        type.GetMethod("OnDisconnected", instance).Invoke(ai.Executor, new object[] { null });
+        Check("Disconnect cancels pending and future plans", Private(ai, "_prediction") == null &&
+            choose.Invoke(ai.Executor, new object[] { offer }) == null && gate.CurrentCount == permits);
+    }
+
+    private static Deck SoraList(Deck stock)
+    {
+        var deck = new Deck();
+        foreach (var card in stock.Cards)
+            deck.Cards.Add(card);
+        foreach (var card in stock.ExtraCards)
+            deck.ExtraCards.Add(card);
+        foreach (int id in new[] { 89604813, 59822133 })
+            deck.ExtraCards.Remove(deck.ExtraCards.First(c => c.Id == id));
+        deck.ExtraCards.Add(NamedCard.Get(29053656));
+        deck.ExtraCards.Add(NamedCard.Get(24361622));
+        return deck;
+    }
+
+    private static void SoraChecks(Deck stock)
+    {
+        Duel duel;
+        Deck list = SoraList(stock);
+        GameAI ai = PlanningBot(list, out duel, 8240199, 14558127, 97268402, Impermanence, 23434538);
+        Check("The exact Sora Extra Deck selects a separate route",
+            (bool)Private(ai, "_sora") && !(bool)Private(ai, "_stock") && !(bool)Private(ai, "_variant"));
+        var main = IdleOffer(duel, duel.Fields[0].Hand[0]);
+        Check("Sora starts Sage through the same legal offer and prediction",
+            ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon && Private(ai, "_prediction") != null);
+        const int quetz = 29053656;
+        Check("Quetzalcoatl chooses attack when the mask offers both positions",
+            ai.OnSelectPosition(quetz, new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack }) ==
+            CardPosition.FaceUpAttack);
+        Check("A defense-only Quetzalcoatl mask cannot be overridden",
+            ai.OnSelectPosition(quetz, new[] { CardPosition.FaceUpDefence }) == CardPosition.FaceUpDefence);
+        Check("Quetzalcoatl respects the one open main zone",
+            ai.Executor.OnSelectPlace(quetz, 0, CardLocation.MonsterZone, 1 << 3) == 1 << 3);
+        Check("Sora retains the available Extra Monster Zone for Seal",
+            ai.Executor.OnSelectPlace(24361622, 0, CardLocation.MonsterZone, (1 << 5) | (1 << 2)) == 1 << 5);
+
+        ai = PlanningBot(list, out duel);
+        var bot = duel.Fields[0];
+        var maiden = bot.MonsterZone[0] = Card(17947697, CardLocation.MonsterZone);
+        var veiler = Card(97268402, CardLocation.Grave);
+        var sage = Card(8240199, CardLocation.Grave);
+        foreach (var card in new[] { veiler, sage })
+        {
+            typeof(ClientCard).GetProperty("Level").SetValue(card, 1, null);
+            typeof(ClientCard).GetProperty("Attribute").SetValue(card, (int)CardAttribute.Light, null);
+            bot.Graveyard.Add(card);
+        }
+        var mausoleum = bot.SpellZone[5] = Card(24382602, CardLocation.SpellZone);
+        AddLink(ai, duel, mausoleum, 0);
+        duel.ChainTargets.Add(maiden);
+        Check("Sora Maiden can revive a tuner in response to Mausoleum",
+            ai.OnSelectEffectYn(maiden, maiden.Id * 16 + 2));
+        AddLink(ai, duel, maiden, maiden.Id * 16 + 2);
+        duel.SolvingChainIndex = 2;
+        Check("Revive Sage ahead of the earlier discarded Veiler for the natural Synchro",
+            Choose(ai, HintMsg.SpSummon, veiler, sage) == sage);
+
+        list.ExtraCards[14] = NamedCard.Get(59822133);
+        ai = PlanningBot(list, out duel);
+        Check("A Quetzalcoatl list without Seal cannot claim the full route",
+            !(bool)Private(ai, "_sora") && !(bool)Private(ai, "_stock") && !(bool)Private(ai, "_variant"));
+        list = PrimiteList(stock);
+        var extra = SoraList(stock);
+        for (int i = 0; i < list.ExtraCards.Count; ++i)
+            list.ExtraCards[i] = extra.ExtraCards[i];
+        ai = PlanningBot(list, out duel);
+        Check("A mixed Primite and Sora build cannot use either exact forecast",
+            !(bool)Private(ai, "_sora") && !(bool)Private(ai, "_stock") && !(bool)Private(ai, "_variant"));
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 3) return 2;
@@ -409,6 +738,9 @@ internal static class BE2025Checks
             GuideChecks(deck);
             RoarChecks(deck);
             PrimiteChecks(deck);
+            SoraChecks(deck);
+            PlannerChecks(deck);
+            CrossoutChecks(deck);
         }
         catch (Exception exception)
         {

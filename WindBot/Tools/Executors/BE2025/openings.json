@@ -1,0 +1,397 @@
+[
+  {
+    "name": "Sage reaches the three Synchros with Crossout held",
+    "hand": [
+      "Sage with Eyes of Blue",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Called by the Grave",
+      "Crossout Designator"
+    ],
+    "draw": "Blue-Eyes White Dragon",
+    "moves": [
+      [
+        "Sage with Eyes of Blue",
+        "MonsterZone"
+      ],
+      [
+        "Maiden of White",
+        "Hand"
+      ],
+      [
+        "Maiden of White",
+        "Grave"
+      ],
+      [
+        "True Light",
+        "SpellZone"
+      ],
+      [
+        "Wishes for Eyes of Blue",
+        "SpellZone"
+      ],
+      [
+        "Kaibaman the Legend",
+        "Hand"
+      ],
+      [
+        "Spirit with Eyes of Blue",
+        "MonsterZone"
+      ],
+      [
+        "Mausoleum of White",
+        "SpellZone"
+      ],
+      [
+        "Kaibaman the Legend",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes White Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Ultimate Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Crimson Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Stardust Sifr Divine Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Synchro Rumble",
+        "SpellZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Stardust Sifr Divine Dragon",
+      "Blue-Eyes Ultimate Spirit Dragon",
+      "Blue-Eyes Spirit Dragon"
+    ],
+    "spells": [
+      "Majesty of the White Dragons",
+      "True Light",
+      "Crossout Designator"
+    ]
+  },
+  {
+    "name": "Sage reaches Magia before tagging Crimson Dragon",
+    "hand": [
+      "Sage with Eyes of Blue",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Blue-Eyes White Dragon",
+    "moves": [
+      [
+        "Sage with Eyes of Blue",
+        "MonsterZone"
+      ],
+      [
+        "Maiden of White",
+        "Hand"
+      ],
+      [
+        "Maiden of White",
+        "Grave"
+      ],
+      [
+        "True Light",
+        "SpellZone"
+      ],
+      [
+        "Wishes for Eyes of Blue",
+        "SpellZone"
+      ],
+      [
+        "Kaibaman the Legend",
+        "Hand"
+      ],
+      [
+        "Spirit with Eyes of Blue",
+        "MonsterZone"
+      ],
+      [
+        "Mausoleum of White",
+        "SpellZone"
+      ],
+      [
+        "Kaibaman the Legend",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes White Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Ultimate Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Chaos MAX Dragon",
+        "Hand"
+      ],
+      [
+        "Ultimate Fusion",
+        "SpellZone"
+      ],
+      [
+        "Dragon Master Magia",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Crimson Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Stardust Sifr Divine Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Synchro Rumble",
+        "Hand"
+      ],
+      [
+        "Synchro Rumble",
+        "SpellZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Dragon Master Magia",
+      "Stardust Sifr Divine Dragon",
+      "Blue-Eyes Ultimate Spirit Dragon",
+      "Blue-Eyes Spirit Dragon"
+    ],
+    "spells": [
+      "Majesty of the White Dragons",
+      "True Light"
+    ]
+  },
+  {
+    "name": "Maiden accesses Sage through True Light and Wishes",
+    "hand": [
+      "Maiden of White",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Blue-Eyes White Dragon",
+    "moves": [
+      [
+        "Maiden of White",
+        "Grave"
+      ],
+      [
+        "True Light",
+        "SpellZone"
+      ],
+      [
+        "Wishes for Eyes of Blue",
+        "SpellZone"
+      ],
+      [
+        "Sage with Eyes of Blue",
+        "Hand"
+      ],
+      [
+        "Sage with Eyes of Blue",
+        "MonsterZone"
+      ],
+      [
+        "Kaibaman the Legend",
+        "Hand"
+      ],
+      [
+        "Spirit with Eyes of Blue",
+        "MonsterZone"
+      ],
+      [
+        "Mausoleum of White",
+        "SpellZone"
+      ],
+      [
+        "Kaibaman the Legend",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes White Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Ultimate Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Chaos MAX Dragon",
+        "Hand"
+      ],
+      [
+        "Ultimate Fusion",
+        "SpellZone"
+      ],
+      [
+        "Dragon Master Magia",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Crimson Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Stardust Sifr Divine Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Synchro Rumble",
+        "Hand"
+      ],
+      [
+        "Synchro Rumble",
+        "SpellZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Dragon Master Magia",
+      "Stardust Sifr Divine Dragon",
+      "Blue-Eyes Ultimate Spirit Dragon",
+      "Blue-Eyes Spirit Dragon"
+    ],
+    "spells": [
+      "Majesty of the White Dragons",
+      "True Light"
+    ]
+  },
+  {
+    "name": "Wishes and Roar establish Tyrant beside Sifr and Ultimate Spirit",
+    "hand": [
+      "Wishes for Eyes of Blue",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Blue-Eyes White Dragon",
+    "moves": [
+      [
+        "Wishes for Eyes of Blue",
+        "SpellZone"
+      ],
+      [
+        "Roar of the Blue-Eyed Dragons",
+        "Hand"
+      ],
+      [
+        "Sage with Eyes of Blue",
+        "Hand"
+      ],
+      [
+        "Sage with Eyes of Blue",
+        "MonsterZone"
+      ],
+      [
+        "Maiden of White",
+        "Hand"
+      ],
+      [
+        "Maiden of White",
+        "Grave"
+      ],
+      [
+        "Spirit with Eyes of Blue",
+        "MonsterZone"
+      ],
+      [
+        "Mausoleum of White",
+        "SpellZone"
+      ],
+      [
+        "Roar of the Blue-Eyed Dragons",
+        "SpellZone"
+      ],
+      [
+        "Blue-Eyes White Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Tyrant Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Crimson Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Synchro Rumble",
+        "Hand"
+      ],
+      [
+        "Synchro Rumble",
+        "SpellZone"
+      ],
+      [
+        "Blue-Eyes Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Blue-Eyes Ultimate Spirit Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Stardust Sifr Divine Dragon",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Stardust Sifr Divine Dragon",
+      "Blue-Eyes Tyrant Dragon",
+      "Blue-Eyes Ultimate Spirit Dragon"
+    ],
+    "spells": [
+      "Majesty of the White Dragons",
+      "True Light"
+    ]
+  }
+]
