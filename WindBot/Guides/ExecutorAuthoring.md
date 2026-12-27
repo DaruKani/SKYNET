@@ -313,7 +313,7 @@ and the bundled Standard and Rush databases. No host is required.
 
 ```powershell
 python WindBot/Tools/test_executor_coverage.py
-python WindBot/Tools/executor_coverage.py --focus Umi CyberDragonFusion Shaddoll2025 --output Artifacts/WindBot/coverage-example
+python WindBot/Tools/executor_coverage.py --focus Umi CyberDragonFusion Shaddol_2025 --output Artifacts/WindBot/coverage-example
 ```
 
 The [audit](../Tools/executor_coverage.py) builds an isolated Release client,
@@ -337,11 +337,11 @@ choose a fresh run directory and resolve the database before entering the client
 directory. Capture is optional and requires an absolute, non-root path.
 
 ```powershell
-$run = Join-Path $PWD 'Artifacts/Shaddoll2025/trace-example'
+$run = Join-Path $PWD 'Artifacts/Shaddol_2025/trace-example'
 $cardDb = (Resolve-Path 'DeckWorkshop/Data/standard/cards.cdb').Path
 Push-Location WindBot/bin/Release
 try {
-    .\WindBot.exe Deck=Shaddoll2025 Host=127.0.0.1 Port=7911 "DbPath=$cardDb" "TraceData=$run/traces"
+    .\WindBot.exe Deck=Shaddol_2025 Host=127.0.0.1 Port=7911 "DbPath=$cardDb" "TraceData=$run/traces"
 } finally { Pop-Location }
 
 python WindBot/Tools/analyze_traces.py --traces "$run/traces" --output "$run/summary.json" --decisions-csv "$run/decisions.csv"

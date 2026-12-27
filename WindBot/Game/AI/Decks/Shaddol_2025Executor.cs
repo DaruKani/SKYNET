@@ -9,8 +9,8 @@ using WindBot.Game.AI;
 
 namespace WindBot.Game.AI.Decks
 {
-    [Deck("Shaddoll2025", "AI_Shaddoll2025")]
-    public class Shaddoll2025Executor : DefaultExecutor
+    [Deck("Shaddol_2025", "AI_Shaddol_2025")]
+    public class Shaddol_2025Executor : DefaultExecutor
     {
         public static class CardId
         {
@@ -1268,7 +1268,7 @@ namespace WindBot.Game.AI.Decks
             CardId.ReeshaddollWendikuruhu
         };
 
-        public Shaddoll2025Executor(GameAI ai, Duel duel)
+        public Shaddol_2025Executor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
             if (AI.Game != null && AI.Game.Connection != null)

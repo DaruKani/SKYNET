@@ -61,7 +61,7 @@ For Standard prompt regressions run
 `python WindBot/Tools/check_executor_scenarios.py --deck CubicVajra` from the
 workspace root after a Debug build.
 
-For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `Blue-Eyes_2025` and the Shaddoll guide to `Shaddoll2025`. The current [`RaiseMoon` implementation](#raisemoon) separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [launch aliases](../AGENTS.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
+For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `Blue-Eyes_2025` and the Shaddoll guide to `Shaddol_2025`. The current [`RaiseMoon` implementation](#raisemoon) separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [launch aliases](../AGENTS.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
 
 ### Run the checks
 
@@ -128,7 +128,7 @@ and limitations. Check play order in [Duel review](../../Arena/README.md#structu
 | [Yummy](#yummy) | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
 | [Umi](#umi) | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
 | [RaiseMoon](#raisemoon) | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
-| [Shaddoll2025](#shaddoll2025) | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
+| [Shaddol_2025](#shaddol_2025) | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
 | [CyberDragonFusion](#cyberdragonfusion) | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
 | [SacredBeastFiendsmith](#sacredbeastfiendsmith) | 18 → 20 | 7 → 7 | 3 → 12 | 8 → 12 |
 | [WhiteForest](#whiteforest) | 20 → 20 | 2 → 6 | 9 → 6 | 9 → 14 |
@@ -209,13 +209,15 @@ are ordered duel recipes with specified draws and opposing setups. Eight
 won and three verified deliberate holds in losses. They require a separate
 compatible duel host and are outside the stock scenario command.
 
-### Shaddoll2025
+### Shaddol_2025
+
+Use `Deck=Shaddol_2025`. Older launch commands using `Deck=Shaddoll2025` still select this list.
 
 The [Shaddoll guide](https://ygotac.com/shaddoll_combo/) gives several
 Fusion lines for the same opening. The search tracks successful Extra
 Deck summons through removal and stops crediting an incompatible Grysta
 or Lev follow-up. A failed summon leaves that option open. The
-[regressions](../Tools/Executors/Shaddoll2025/) distinguish paying for
+[regressions](../Tools/Executors/Shaddol_2025/) distinguish paying for
 a play from resolving it. The final rerun included 11 maintained openings,
 five guide cases and five focused native cases. Earlier branch checks
 cover a wider range of hands and alternate lists. Keep the existing Solo
@@ -450,16 +452,16 @@ cases regressed. Shuffled evaluation is still pending.
 | `RaiseMoon` | 10–6 | 13–3 | +3 | 7–1 → 8–0 | 3–5 → 5–3 |
 | `Odion` | 12–4 | 13–3 | +1 | 8–0 → 7–1 | 4–4 → 6–2 |
 | `Exosister` | 8–8 | 11–5 | +3 | 6–2 → 8–0 | 2–6 → 3–5 |
-| `Shaddoll2025` | 13–11 | 11–13 | -2 | 12–0 → 10–2 | 1–11 → 1–11 |
+| `Shaddol_2025` | 13–11 | 11–13 | -2 | 12–0 → 10–2 | 1–11 → 1–11 |
 | `Elfnote` | 12–4 | 13–3 | +1 | 8–0 → 8–0 | 4–4 → 5–3 |
 
 Dark Magician gained five wins against Cyber Dragon and two against Sacred Beast. All four extra Blue-Eyes wins came against Sacred Beast. Yummy improved against Cyber Dragon but still won only one match against Sacred Beast. The two fewer Shaddoll wins came against Cyber Dragon. Its low-life Construct recovery was checked separately and never qualified in the final match sample.
 
 ### Reading the comparison
 
-Use [Arena Challenge](../../Arena/README.md#experiments-and-results) with the same two opponent binaries and Standard card pool on both sides of the comparison. Freeze the original executable, decks and roster before changing a bot. Test each side against each opponent eight times, or twelve for Pumpking and Shaddoll2025. Map the baseline `Neko` to `Yummy`. Record wins, losses and disconnects separately, with half the launches in each seat. The bot that launches first can still choose to go second.
+Use [Arena Challenge](../../Arena/README.md#experiments-and-results) with the same two opponent binaries and Standard card pool on both sides of the comparison. Freeze the original executable, decks and roster before changing a bot. Test each side against each opponent eight times, or twelve for Pumpking and Shaddol_2025. Map the baseline `Neko` to `Yummy`. Record wins, losses and disconnects separately, with half the launches in each seat. The bot that launches first can still choose to go second.
 
-The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`). The revised runtime prefixes were `5525c325e9` and `a952b9a95f` for Blue-Eyes_2025, ChaosRitual and DarkMagician, `a952b9a95f` for Yummy and RaiseMoon, `2a4bb4ad42` for Odion and Elfnote, `d491b4f981` for Exosister, `940a0b7370` for Shaddoll2025 and `f76c71d5a5` for Pumpking. Some deck lists changed alongside the decisions. The shuffles were independent. Small samples against two opponents cannot isolate a single code change or establish overall playing strength.
+The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`). The revised runtime prefixes were `5525c325e9` and `a952b9a95f` for Blue-Eyes_2025, ChaosRitual and DarkMagician, `a952b9a95f` for Yummy and RaiseMoon, `2a4bb4ad42` for Odion and Elfnote, `d491b4f981` for Exosister, `940a0b7370` for Shaddol_2025 and `f76c71d5a5` for Pumpking. Some deck lists changed alongside the decisions. The shuffles were independent. Small samples against two opponents cannot isolate a single code change or establish overall playing strength.
 
 The first Exosister revision also scored 11–5. In the later sample the bot used ZEUS to clear four opposing cards in one duel and kept Magnifica against a lone threat in another. Both decisions led to wins.
 
@@ -475,7 +477,7 @@ The December review uses provisional Solo groups. These determine the random opp
 | LV3 → LV4 | Dark Magician, Odion, Raise Moon, Mikanko | The first three finished 10–6, 13–3 and 13–3 in the comparison above. [Mikanko](#mikanko-executor) won 110 of 150 matches across 30 opponents in its earlier test. |
 | LV3 → LV4 | GemKnight, SacredBeastFiendsmith | Each won 5 of 8 matches twice. Their combined records against CyberDragon and SacredBeast were 8–0 and 2–6 for GemKnight, 7–1 and 3–5 for SacredBeastFiendsmith. |
 
-In separate follow-ups, Yummy went from 12–4 to 9–7 against the original opponents. Neither new decision occurred in those matches. Shaddoll2025 repeated its comparison at 8–6 versus 5–9. Keep both at their current levels. These follow-ups and the later Blue-Eyes results use separate builds or opponent mixes and are excluded from the main table.
+In separate follow-ups, Yummy went from 12–4 to 9–7 against the original opponents. Neither new decision occurred in those matches. Shaddol_2025 repeated its comparison at 8–6 versus 5–9. Keep both at their current levels. These follow-ups and the later Blue-Eyes results use separate builds or opponent mixes and are excluded from the main table.
 
 For six new decks, each opening test series used four shuffled matches per opponent. Springans, GemKnight and SacredBeastFiendsmith repeated the series on the same binaries. All 72 matches settled and all 172 duels had complete traces. Despite balanced room launch order, these three bots took the first turn in every duel against CyberDragon. Springans finished 9–7 with only two wins against SacredBeast. The first eight matches for Memento, VanquishSoul and CyberDragonFusion ended 3–5, 2–6 and 0–8. Leave those four bots at LV3 until there is stronger evidence across matchups and turn orders.
 
@@ -1498,14 +1500,14 @@ The merged binary passed 6 of 11 focused cases. The repaired Debug and Release e
 
 ## Shaddoll 2025 executor
 
-`Deck=Shaddoll2025` selects a 40 Main / 15 Extra / 9 Side list. Its game-one Extra Deck contains El Shaddoll Anoyatyllis. El Shaddoll Grysta and the Link Monster Shaddoll Construct are in the Side Deck. Tohushaddoll Grysta is a different card with a different role in the Lev route. [List](../Decks/AI_Shaddoll2025.ydk) · [Executor](../Game/AI/Decks/Shaddoll2025Executor.cs) · [Focused harness](../Tools/Executors/Shaddoll2025/Shaddoll2025Checks.cs)
+`Deck=Shaddol_2025` selects a 40 Main / 15 Extra / 9 Side list. Its game-one Extra Deck contains El Shaddoll Anoyatyllis. El Shaddoll Grysta and the Link Monster Shaddoll Construct are in the Side Deck. Tohushaddoll Grysta is a different card with a different role in the Lev route. [List](../Decks/AI_Shaddol_2025.ydk) · [Executor](../Game/AI/Decks/Shaddol_2025Executor.cs) · [Focused harness](../Tools/Executors/Shaddol_2025/Shaddol_2025Checks.cs)
 
 ### Run the checks
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release
-python WindBot/Tools/bot_tool.py check --suite runtime --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --registration Shaddoll2025 --output Artifacts/Shaddoll2025/review/runtime
-python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --output Artifacts/Shaddoll2025/review/focused
+python WindBot/Tools/bot_tool.py check --suite runtime --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddol_2025.ydk --registration Shaddol_2025 --output Artifacts/Shaddol_2025/review/runtime
+python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddol_2025.ydk --output Artifacts/Shaddol_2025/review/focused
 ```
 
 The first check verifies SQLite, the card IDs and the compiled registration. The second exercises the executor through synthetic choices and callbacks. Read its `report.json` for individual decisions, failures and the state reached by the Lev fixture. A shuffled match can end before the bot sees the opening that a fixed-hand fixture tests.
@@ -1564,7 +1566,7 @@ The contributor recorded these runs across several deck lists and executor revis
 
 Broad challenge run `77fa0384-9f9f-46b7-9172-9548647d0fe3` completed 183
 single-match Arena entries across 61 Standard opponents with no recorded
-disconnects. Shaddoll2025 went 66-117 (36.1%); excluding the three mirror
+disconnects. Shaddol_2025 went 66-117 (36.1%); excluding the three mirror
 entries it went 64-116 (35.6%). Its trace tree contains 874 captures, 873 of
 them complete. After normalizing the older writer's mislabeled card callbacks,
 the analyzer recovers 22,939 selection rows instead of reporting zero. The same
@@ -1576,14 +1578,14 @@ the next randomized sample, so this update is committed before any new Arena
 run.
 
 Arena run `517f9b9a-61be-43c8-ba7f-30055724bbb7` used the current 40/15/9 list
-and completed three Normal-level matches against `Lightsworn`: Shaddoll2025 won
+and completed three Normal-level matches against `Lightsworn`: Shaddol_2025 won
 2–1, all three results were observed and the Shaddoll client recorded no
 disconnects. This is a functional regression sample, not an estimate of matchup
 win rate or competitive strength.
 
 Scheduler-fix run `da97e47f-5c46-447e-b3c8-578b3024fd51` expanded the smoke
 matrix to 30 Normal-level games before the temporary Grysta/Anoyatyllis Extra Deck swap.
-Shaddoll2025 went 1–4 against Blue-Eyes, 0–5 against Chaos-MAX, 2–3 against Dark
+Shaddol_2025 went 1–4 against Blue-Eyes, 0–5 against Chaos-MAX, 2–3 against Dark
 Magician, 2–3 against Mathmech, 5–0 against Salamangreat and 4–1 against Sky
 Striker, with no Shaddoll disconnects. The later run
 `2e3b4c81-d8d1-4d16-a3ba-7be06f03d567` completed another 18 observed games:
@@ -1598,13 +1600,13 @@ small-sample variance; they are not evidence of competitive strength.
 Combo-Sheet correction run `1e840c39-f0bb-4f82-8836-20e200ae7c44` used the
 restored game-one Extra Deck and the executor that records Wendikuruhu, Ariel,
 Squamata, El Shaddoll Fusion and Schism correctly. It completed one Normal-level
-game each against Blue-Eyes, Dark Magician and Sky Striker: Shaddoll2025 went
+game each against Blue-Eyes, Dark Magician and Sky Striker: Shaddol_2025 went
 0–3 with zero disconnects. This older run predated structured per-action traces,
 so it proves runtime completion only and does not show that Lev was drawn or that
 the deterministic combo occurred.
 
 Quick-Fusion chain-guard run `7c0cdc0b-b92d-4eb5-b6ea-d12f3f9ac91b`
-completed one Normal-level game against Lightsworn: Shaddoll2025 won 1–0 with
+completed one Normal-level game against Lightsworn: Shaddol_2025 won 1–0 with
 zero disconnects. This confirms the corrected build completed a real Lua-backed
 duel; the exact logged Void opening remains covered by the deterministic
 chain-lifecycle regression.
@@ -1621,13 +1623,13 @@ This small successful sample verifies execution and traceability, not an expecte
 Blue-Eyes win rate.
 
 Completed run `f07d557f-7b67-4927-98c7-366eb2005067` recorded 486 underlying
-duels across 200 Arena entries. Shaddoll2025 went 325–161 by duel and 151–49 by
+duels across 200 Arena entries. Shaddol_2025 went 325–161 by duel and 151–49 by
 Arena result. The two weak Arena matchups were Blue-Eyes at 3–17 and Orcust at
 8–12. The prepared control shell was observed in 46 duels and went 40–6; with El
 Shaddoll Fusion also observed it went 37–4. This supports preserving the core Lev
 route while correcting its response policy rather than replacing the route.
 
-Against the bundled legacy Blue-Eyes bot, Shaddoll2025 went 12–34 by individual
+Against the bundled legacy Blue-Eyes bot, Shaddol_2025 went 12–34 by individual
 duel. Twenty-three of the 34 losses showed Number 38: Hope Harbinger Dragon
 Titanic Galaxy and twenty-one showed Blue-Eyes Spirit Dragon. The list also uses
 cards outside current tournament legality because Arena deck checks are disabled.
@@ -1639,7 +1641,7 @@ priorities now have focused regressions. This run predates those corrections and
 is not a post-fix win-rate result.
 
 Completed post-timing run `3d471151-ffb4-4bad-89e7-446ea571169a` recorded 488
-underlying duels across 200 Arena entries. Shaddoll2025 went 313–175 by duel and
+underlying duels across 200 Arena entries. Shaddol_2025 went 313–175 by duel and
 140–60 by Arena result. Blue-Eyes improved from the preceding run's 3–17 Arena
 result to 12–8 and Orcust finished 10–10, but Dark Magician fell from 15–5 to
 5–15; Rank V finished 14–6 and Salamangreat 17–3. The Dark Magician losses

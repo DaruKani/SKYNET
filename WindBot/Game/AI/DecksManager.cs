@@ -36,6 +36,7 @@ namespace WindBot.Game.AI
             { "Monarch506", "Monarch" },
             { "Neko", "Yummy" },
             { "RitualArt506", "AdvancedRitualArt" },
+            { "Shaddoll2025", "Shaddol_2025" },
             { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
             { "SixSamurai506", "SixSamurai" },
             { "Zombie506", "ZombieSwarm" },

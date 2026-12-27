@@ -16,7 +16,7 @@ using YGOSharp.OCGWrapper.Enums;
 
 // Synthetic legal-offer and callback checks. These exercise the compiled
 // executor but do not execute Lua or establish that a complete combo resolves.
-internal static class Shaddoll2025Checks
+internal static class Shaddol_2025Checks
 {
     private const int Wendi = 51023024, Grysta = 95072744, Beast = 3717252;
     private const int Dragon = 77723643, Squamata = 30328508, Hedgehog = 4939890;
@@ -52,7 +52,7 @@ internal static class Shaddoll2025Checks
     {
         internal readonly Duel Duel = new Duel();
         internal readonly GameAI AI;
-        internal readonly Shaddoll2025Executor Executor;
+        internal readonly Shaddol_2025Executor Executor;
         internal ClientField Bot { get { return Duel.Fields[0]; } }
         internal ClientField Enemy { get { return Duel.Fields[1]; } }
 
@@ -73,12 +73,12 @@ internal static class Shaddoll2025Checks
             AI = new GameAI(new GameClient(new WindBotInfo
             {
                 Chat = false,
-                Deck = "Shaddoll2025",
+                Deck = "Shaddol_2025",
                 Dialog = "default"
             }), Duel);
-            Executor = new Shaddoll2025Executor(AI, Duel);
+            Executor = new Shaddol_2025Executor(AI, Duel);
             AI.Executor = Executor;
-            Executor.Deck = "AI_Shaddoll2025";
+            Executor.Deck = "AI_Shaddol_2025";
             AI.OnNewTurn();
             AI.OnNewPhase();
         }
@@ -661,7 +661,7 @@ internal static class Shaddoll2025Checks
                 0, (int)CardLocation.Grave);
             f.Add(Grysta, CardLocation.Hand);
 
-            Require((bool)typeof(Shaddoll2025Executor)
+            Require((bool)typeof(Shaddol_2025Executor)
                 .GetField("_waitingForLevWendi", Flags).GetValue(f.Executor),
                 "Construct send did not arm the Wendi-search wait state");
 
@@ -2423,7 +2423,7 @@ internal static class Shaddoll2025Checks
             var veiler = f.Add(Veiler, CardLocation.MonsterZone);
             Set(veiler, "Attribute", (int)CardAttribute.Dark);
             var group = new List<ClientCard> { grysta, veiler };
-            var legal = typeof(Shaddoll2025Executor).GetMethod("LegalMaterialGroup", Flags);
+            var legal = typeof(Shaddol_2025Executor).GetMethod("LegalMaterialGroup", Flags);
             Require(!(bool)legal.Invoke(f.Executor, new object[] { Construct, group }) &&
                 (bool)legal.Invoke(f.Executor, new object[] { Winda, group }),
                 "Printed LIGHT replaced an observed DARK attribute");
@@ -2520,7 +2520,7 @@ internal static class Shaddoll2025Checks
             f.Add(Squamata, CardLocation.Hand);
             f.Add(Wendi, CardLocation.Hand);
             f.SelectIdle(new KeyValuePair<ClientCard, int>(spell, 0));
-            var type = typeof(Shaddoll2025Executor);
+            var type = typeof(Shaddol_2025Executor);
             var active = type.GetField("_openingCommit", Flags);
             Require(active.GetValue(f.Executor) != null, "Expected a committed Fusion");
             var budget = type.GetMethod("DecisionBudget", Flags).Invoke(f.Executor, null);
@@ -2535,7 +2535,7 @@ internal static class Shaddoll2025Checks
         Run("A saturated planner consumes its deadline once and preserves both permits", () =>
         {
             var f = new Fixture();
-            var type = typeof(Shaddoll2025Executor);
+            var type = typeof(Shaddol_2025Executor);
             var gate = (System.Threading.SemaphoreSlim)type.GetField("SearchSlots", Flags).GetValue(null);
             int held = 0;
             try
@@ -2613,7 +2613,7 @@ internal static class Shaddoll2025Checks
 
     private static void CheckExtraRestriction(Fixture f, bool locked)
     {
-        var type = typeof(Shaddoll2025Executor);
+        var type = typeof(Shaddol_2025Executor);
         var opening = type.GetMethod("ReadOpeningState", Flags).Invoke(f.Executor, null);
         var control = type.GetMethod("ReadControlState", Flags).Invoke(f.Executor, null);
         var continuations = (IEnumerable)type.GetMethod("GrystaContinuations", Flags)
@@ -2645,7 +2645,7 @@ internal static class Shaddoll2025Checks
             menu.ActivableDescs.Add(0);
             f.Duel.MainPhase = menu;
             var action = f.AI.OnSelectIdleCmd(menu);
-            var plan = typeof(Shaddoll2025Executor).GetField("_openingCommit", Flags).GetValue(f.Executor);
+            var plan = typeof(Shaddol_2025Executor).GetField("_openingCommit", Flags).GetValue(f.Executor);
             Require(plan != null && action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
                 "Failed to activate Shaddoll Fusion");
             Require((int)plan.GetType().GetField("FirstTarget", Flags).GetValue(plan) == Construct,

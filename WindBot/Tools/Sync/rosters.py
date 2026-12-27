@@ -68,6 +68,10 @@ RENAMED_DECKS = {
         "AdvancedRitualArt",
         "3f149afda90d2445fa486a45545fb01d41d3860c080a01b449e40fba787643ab",
         ("c3c5a3456c619269f04ff63cafe3da0d2ee8770da1e07430c0a06f7038c30cc8",)),
+    "Shaddoll2025": DeckRename(
+        "Shaddol_2025",
+        "311a12c7d853a03b63547a33626fd29138481de54e6aab108d9677a9b309ce81",
+        ("7ff0f6e208f82ecd7309f6c330bc29906c30e6657226a8a5b1eb641e8af5e0ed",)),
     "SirokamiDarkMagician": DeckRename(
         "DarkMagicianTheDragonKnight",
         "9cbd50dae2562a7ea3422a940a8c1516a622a19819513c302aac74740b24afc5",
