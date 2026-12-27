@@ -778,6 +778,380 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.AddToHand, Card(Kraken), Card(Jelly)).Id == Jelly, "choose the Rank 4 Jellyfish");
     }
 
+    private ClientCard Opponent(int id, int slot, bool defense = false)
+    {
+        var card = Card(id, CardLocation.MonsterZone, 1);
+        card.Sequence = slot;
+        if (defense)
+            card.Position = (int)CardPosition.FaceUpDefence;
+        _duel.Fields[1].MonsterZone[slot] = card;
+        return card;
+    }
+
+    private void SingleUmiReef(bool warrior, bool sea, bool negated)
+    {
+        _duel.Player = 1;
+        _duel.Turn = warrior ? 3 : 6;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = warrior ? 5600 : 3000;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var umi = Place(sea ? SeaII : Ocean, CardLocation.SpellZone, sea ? 2 : 5);
+        var reef = Place(Reef, CardLocation.SpellZone, 1);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        int choice;
+        if (warrior)
+        {
+            var atlantis = Place(43797906, CardLocation.MonsterZone, 2);
+            typeof(ClientCard).GetProperty("Attack").SetValue(atlantis, 2100);
+            var called = Place(24224830, CardLocation.SpellZone, 3);
+            called.Position = (int)CardPosition.FaceDownDefence;
+            _duel.Fields[1].Graveyard.Add(Card(20001443, CardLocation.Grave, 1));
+            Opponent(56495148, 0, true);
+            Opponent(47710198, 1);
+            Opponent(69248256, 2);
+            Opponent(56495147, 3);
+            choice = _ai.OnSelectChain(new[] { reef, called }, new[] { 0, 0 }, new[] { false, false }, 8);
+        }
+        else
+        {
+            Place(Stealth, CardLocation.SpellZone);
+            Opponent(70636044, 0);
+            Opponent(15291624, 1);
+            Opponent(7894706, 2);
+            Opponent(59138498, 3);
+            Opponent(96345184, 4, true);
+            choice = _ai.OnSelectChain(new[] { reef }, new[] { 0 }, new[] { false }, 8);
+        }
+        string label = " with " + NamedCard.Get(umi.Id).Name + (warrior ? " and Warrior" : " on an empty monster field");
+        Check(choice == 0, "use the sole Umi for Reef before outnumbered defenders take damage" + label);
+        reef.Position = (int)CardPosition.FaceUpAttack;
+        Chain(reef);
+        Check(Pick(HintMsg.ToGrave, umi) == umi, "send the offered Umi as cost" + label);
+        Move(umi, CardLocation.Grave);
+        if (negated)
+        {
+            NegateFirstLink(Card(Ash, CardLocation.Grave, 1));
+            Check(Bot.Graveyard.Contains(umi) && !_ai.HaveSelectedCards(), "a stopped Reef leaves its cost paid and no queued summon");
+            return;
+        }
+        _duel.SolvingChainIndex = 1;
+        var whale = Card(Whale);
+        var kraken = Card(Kraken);
+        var normal = Card(Giga);
+        var first = _ai.OnSelectCard(new[] { Card(Dragon), Card(Jelly), normal, kraken, whale }, 1, 1, HintMsg.SpSummon, false);
+        var second = _ai.OnSelectCard(new[] { normal, Card(Dragon), kraken, Card(Jelly) }, 0, 1, HintMsg.SpSummon, true);
+        Check(first.Single() == whale && second.Single() == kraken, "split Reef prompts choose Whale then Kraken" + label);
+        Place(Whale, CardLocation.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+        Place(Kraken, CardLocation.MonsterZone, 1).Position = (int)CardPosition.FaceUpDefence;
+        Check(_ai.OnSelectYesNo(Reef * 16) && Pick(HintMsg.SpSummon, normal) == normal,
+            "accept the separate offered Giga Gagagigo reinforcement" + label);
+    }
+
+    private void HoldReef(int keeper)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = keeper != 0 ? 2000 : 6001;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var reef = Place(Reef, CardLocation.SpellZone, 1);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        if (keeper != 0)
+            Place(keeper, CardLocation.MonsterZone);
+        if (keeper == Giga)
+            Place(Stealth, CardLocation.SpellZone);
+        Opponent(89631139, 0);
+        // A WATER attacker can coexist with one non-WATER under Kairyu-Shin.
+        Opponent(43793530, 1);
+        Check(_ai.OnSelectChain(new[] { reef }, new[] { 0 }, new[] { false }, 8) == -1 && !_ai.HaveSelectedCards(),
+            "hold the sole Umi without a new emergency or with a protected defender " + keeper);
+    }
+
+    private void LastBlocker(int life, bool duplicate, bool offered)
+    {
+        _duel.Turn = 9;
+        Bot.LifePoints = life;
+        _duel.Fields[1].LifePoints = 6400;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Opponent(93490857, 0, true);
+        Opponent(56495148, 1, true);
+        var boss = Opponent(96633955, 2);
+        typeof(ClientCard).GetProperty("Attack").SetValue(boss, 3200);
+        Place(81275309, CardLocation.Hand);
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        for (int i = 0; i < (duplicate ? 2 : 1); ++i)
+        {
+            var ash = Place(Ash, CardLocation.Hand, i + 1);
+            ash.ActionIndex[0] = ash.ActionIndex[3] = i;
+            if (offered)
+            {
+                menu.SummonableCards.Add(ash);
+                menu.MonsterSetableCards.Add(ash);
+            }
+        }
+        var action = _ai.OnSelectIdleCmd(menu);
+        bool needed = offered && life <= boss.Attack;
+        Check((needed ? action.Action == MainPhaseAction.MainAction.SetMonster && action.Index >= 0
+            && action.Index < menu.MonsterSetableCards.Count : action.Action == MainPhaseAction.MainAction.ToEndPhase)
+            && !_ai.HaveSelectedCards(), "set an offered Ash only against visible lethal, LP " + life + ", offered " + offered);
+    }
+
+    private void LateReef(int timing, int life, bool direct, bool answer)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 8;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Stealth, CardLocation.SpellZone);
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var reef = Place(Reef, CardLocation.SpellZone, 1);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        var enemy = Opponent(7894706, 0);
+        // Opposing monsters do not get an Attacked flag from our battle menu.
+        if (direct)
+        {
+            Bot.UnderAttack = true;
+            _duel.Fields[1].BattlingMonster = enemy;
+        }
+        int choice = _ai.OnSelectChain(new[] { reef }, new[] { 0 }, new[] { false }, timing);
+        Check(choice == (answer ? 0 : -1) && !_ai.HaveSelectedCards(),
+            "spend Ocean during battle only for a live emergency, timing " + timing + ", LP " + life);
+    }
+
+    private void StealthIdentity(bool disabled)
+    {
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.BattleStart;
+        var dragon = Place(Dragon, CardLocation.MonsterZone);
+        var sea = Place(SeaII, CardLocation.SpellZone);
+        Place(Stealth, CardLocation.SpellZone, 1);
+        if (disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(sea, 1);
+        Opponent(89631139, 0);
+        Bot.BattlingMonster = dragon;
+        Check(_ai.OnSelectBattleReplay() == !disabled,
+            "only live Sea Stealth II supports the printed-Level battle effect, disabled " + disabled);
+    }
+
+    private void ChengyingBattle(bool disabled, bool grave, bool alternative, bool direct, int obstacle = 0)
+    {
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = 5250;
+        var enemy = _duel.Fields[1];
+        enemy.LifePoints = direct ? 1800 : 8000;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        Place(Stealth, CardLocation.SpellZone);
+        var dragon = Place(Dragon, CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Level").SetValue(dragon, 4);
+        typeof(ClientCard).GetProperty("Attack").SetValue(dragon, disabled ? 2200 : 1800);
+        var boss = Opponent(96633955, 2);
+        typeof(ClientCard).GetProperty("Attack").SetValue(boss, disabled ? 3200 : 3600);
+        if (disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(boss, 1);
+        if (grave)
+            foreach (int id in new[] { Imperm, 55273560, 56495147, 20001443, 93490856 })
+                enemy.Graveyard.Add(Card(id, CardLocation.Grave, 1));
+        if (obstacle == Lancea)
+        {
+            Chain(Card(Lancea, CardLocation.Grave, 1), Lancea * 16 + 1);
+            End();
+        }
+        else if (obstacle != 0)
+            enemy.SpellZone[obstacle == IronWall ? 0 : 5] = Card(obstacle, CardLocation.SpellZone, 1);
+        string state = " with replacement cost " + grave + ", disabled " + disabled + " and lock " + obstacle;
+        if (alternative)
+        {
+            var token = Opponent(56495148, 1, true);
+            var baronne = Opponent(84815190, 3);
+            var choice = _ai.Executor.OnSelectAttackTarget(dragon, new[] { boss, baronne, token });
+            Check(choice != null && Pick(HintMsg.AttackTarget, token, boss, baronne) == baronne,
+                "use Sea Stealth Attack on the alternative without a destruction replacement");
+        }
+        else if (direct)
+        {
+            dragon.CanDirectAttack = true;
+            Check(_ai.Executor.OnSelectAttackTarget(dragon, new[] { boss }) != null && _ai.OnSelectBattleDirectAttack(),
+                "take an offered direct lethal past Chengying");
+        }
+        else
+        {
+            bool attack = disabled || !grave || obstacle != 0;
+            Check((_ai.Executor.OnSelectAttackTarget(dragon, new[] { boss }) != null) == attack,
+                "assess Chengying before attacking" + state);
+            Bot.BattlingMonster = dragon;
+            Check(_ai.OnSelectBattleReplay() == attack, "recheck Chengying at replay" + state);
+        }
+    }
+
+    private void KeepKraken(bool otherDefender, bool pending)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 2;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = 8000;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var kraken = Place(Kraken, CardLocation.MonsterZone);
+        var defender = otherDefender ? Place(Jelly, CardLocation.MonsterZone, 1) : kraken;
+        _duel.Fields[1].BattlingMonster = Opponent(89631139, 0);
+        Bot.BattlingMonster = defender;
+        Bot.UnderAttack = true;
+        if (pending)
+        {
+            Check(_ai.OnSelectEffectYn(kraken, Kraken * 16 + 1), "return Kraken to negate an opposing attack");
+            Chain(kraken, Kraken * 16 + 1);
+        }
+        int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, pending ? 0 : 4096);
+        if (pending)
+        {
+            Check(choice == -1 && !_ai.HaveSelectedCards(), "keep the defender in place until Kraken returns, other defender " + otherDefender);
+            End();
+        }
+        else
+        {
+            Check(choice == 0, "protect the losing defender when no Kraken return is pending");
+            Chain(trap, Stealth * 16 + 1);
+            Check(Pick(HintMsg.Remove, defender) == defender, "pay with the defender offered to Sea Stealth Attack");
+        }
+    }
+
+    private void ChaoticBattle(bool disabled, bool weaken, bool alternative)
+    {
+        _duel.Turn = 5;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = 5550;
+        _duel.Fields[1].LifePoints = weaken ? 150 : 8000;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        Place(Stealth, CardLocation.SpellZone);
+        var attacker = Place(weaken ? Giga : 81275309, CardLocation.MonsterZone);
+        typeof(ClientCard).GetProperty("Attack").SetValue(attacker, weaken ? 2650 : 2300);
+        var boss = Opponent(7894706, 0);
+        if (disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(boss, 1);
+        if (weaken)
+            typeof(ClientCard).GetProperty("Attack").SetValue(boss, 2500);
+        if (alternative)
+        {
+            var other = Opponent(89631139, 1);
+            Check(_ai.Executor.OnSelectAttackTarget(attacker, new[] { boss, other }) != null
+                && Pick(HintMsg.AttackTarget, boss, other) == other,
+                "prefer the unprotected defender to Chaotic Phantasmal");
+            return;
+        }
+        bool attack = disabled || weaken;
+        Check((_ai.Executor.OnSelectAttackTarget(attacker, new[] { boss }) != null) == attack,
+            "compare real battle power against Chaotic Phantasmal, disabled " + disabled + ", weakened " + weaken);
+        Bot.BattlingMonster = attacker;
+        Check(_ai.OnSelectBattleReplay() == attack,
+            "reassess Chaotic Phantasmal on replay, disabled " + disabled + ", weakened " + weaken);
+    }
+
+    private void ContestedKraken(bool targetKraken, bool otherDefender)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = 7300;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var kraken = Place(Kraken, CardLocation.MonsterZone);
+        var jelly = Place(Jelly, CardLocation.MonsterZone, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(jelly, 1600);
+        var enemy = Opponent(7894706, 0);
+        _duel.Fields[1].BattlingMonster = enemy;
+        Bot.BattlingMonster = otherDefender ? jelly : kraken;
+        Bot.UnderAttack = true;
+        Chain(kraken, Kraken * 16 + 1);
+        Chain(enemy, 7894706 * 16);
+        var target = targetKraken ? kraken : jelly;
+        _duel.CurrentChainInfo[1].Targets.Add(target);
+        _duel.ChainTargets.Add(target);
+        var choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 0);
+        if (targetKraken && otherDefender)
+        {
+            Check(choice == 0, "protect a different losing defender if Chaotic Phantasmal targets the pending Kraken");
+            Chain(trap, Stealth * 16 + 1);
+            Check(Pick(HintMsg.Remove, kraken, jelly) == jelly, "banish the threatened Jellyfish instead of the returning Kraken");
+        }
+        else
+            Check(choice == -1 && !_ai.HaveSelectedCards(), "hold Stealth without a distinct defender to save, target Kraken " + targetKraken);
+    }
+
+    private void ReefThreshold(int lp, int defenders, bool two, bool expected)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = lp;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var reef = Place(Reef, CardLocation.SpellZone, 1);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        if (two)
+            Place(SeaII, CardLocation.SpellZone, 2);
+        for (int i = 0; i < defenders; i++)
+        {
+            var warrior = Place(43797906, CardLocation.MonsterZone, i);
+            typeof(ClientCard).GetProperty("Attack").SetValue(warrior, 2100);
+            typeof(ClientCard).GetProperty("Defense").SetValue(warrior, 1400);
+            typeof(ClientCard).GetProperty("Level").SetValue(warrior, 3);
+        }
+        Opponent(89631139, 0);
+        Opponent(89631139, 1);
+        int choice = _ai.OnSelectChain(new[] { reef }, new[] { 0 }, new[] { false }, 8);
+        string label = "LP " + lp + " Warrior count " + defenders + " two Umi " + two
+            + " projected battle damage " + (6000 - defenders * 2100)
+            + " Reef index " + choice + " expected " + (expected ? 0 : -1);
+        Check(choice == (expected ? 0 : -1), label);
+    }
+
+    private void SaveWarriorDuringKraken()
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = 5600;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var kraken = Place(Kraken, CardLocation.MonsterZone);
+        var warrior = Place(43797906, CardLocation.MonsterZone, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(warrior, 2100);
+        typeof(ClientCard).GetProperty("Level").SetValue(warrior, 3);
+        _duel.Fields[1].BattlingMonster = Opponent(89631139, 0);
+        Bot.BattlingMonster = warrior;
+        Bot.UnderAttack = true;
+        Chain(kraken, Kraken * 16 + 1);
+        var removal = Card(4178474, CardLocation.SpellZone, 1);
+        _duel.Fields[1].SpellZone[0] = removal;
+        Chain(removal);
+        _duel.Fields[1].Graveyard.Add(Card(Ash, CardLocation.Grave, 1));
+        _duel.CurrentChainInfo[1].Targets.Add(warrior);
+        _duel.ChainTargets.Add(warrior);
+        int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 0);
+        Check(choice == 0, "protect Warrior from Raigeki Break despite Kraken's pending attack negate");
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, kraken, warrior) == warrior, "banish the targeted Warrior and keep Kraken for its return");
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -819,6 +1193,52 @@ internal sealed class KairyuShinChecks
         foreach (int obstacle in new[] { IronWall, Lancea, Giga, Ocean, Stealth, 0 })
             new KairyuShinChecks().EscapeDrain(obstacle);
         new KairyuShinChecks().BreakDyna();
+        new KairyuShinChecks().SingleUmiReef(false, false, false);
+        new KairyuShinChecks().SingleUmiReef(true, false, false);
+        new KairyuShinChecks().SingleUmiReef(false, true, true);
+        foreach (int defender in new[] { 0, Dragon, Jelly, Whale, Kraken, Giga })
+            new KairyuShinChecks().HoldReef(defender);
+        new KairyuShinChecks().LateReef(67108864, 200, false, false);
+        new KairyuShinChecks().LateReef(16, 200, false, false);
+        new KairyuShinChecks().LateReef(4096, 5000, true, true);
+        new KairyuShinChecks().LateReef(4096, 5001, true, false);
+        new KairyuShinChecks().StealthIdentity(false);
+        new KairyuShinChecks().StealthIdentity(true);
+        new KairyuShinChecks().LastBlocker(1800, true, true);
+        new KairyuShinChecks().LastBlocker(3200, false, true);
+        new KairyuShinChecks().LastBlocker(3201, false, true);
+        new KairyuShinChecks().LastBlocker(1800, true, false);
+        new KairyuShinChecks().ChengyingBattle(false, true, true, false);
+        new KairyuShinChecks().ChengyingBattle(false, true, false, false);
+        new KairyuShinChecks().ChengyingBattle(true, true, false, false);
+        new KairyuShinChecks().ChengyingBattle(false, false, false, false);
+        new KairyuShinChecks().ChengyingBattle(false, true, false, true);
+        foreach (int obstacle in new[] { IronWall, Lancea, 47355498 })
+            new KairyuShinChecks().ChengyingBattle(false, true, false, false, obstacle);
+        new KairyuShinChecks().KeepKraken(false, true);
+        new KairyuShinChecks().KeepKraken(true, true);
+        new KairyuShinChecks().KeepKraken(false, false);
+        new KairyuShinChecks().ChaoticBattle(false, false, false);
+        new KairyuShinChecks().ChaoticBattle(false, false, true);
+        new KairyuShinChecks().ChaoticBattle(true, false, false);
+        new KairyuShinChecks().ChaoticBattle(false, true, false);
+        new KairyuShinChecks().ContestedKraken(true, true);
+        new KairyuShinChecks().ContestedKraken(false, true);
+        new KairyuShinChecks().ContestedKraken(true, false);
+        new KairyuShinChecks().ReefThreshold(5600, 1, false, false);
+        new KairyuShinChecks().ReefThreshold(3900, 1, false, true);
+        new KairyuShinChecks().ReefThreshold(3901, 1, false, false);
+        new KairyuShinChecks().ReefThreshold(6000, 1, false, false);
+        new KairyuShinChecks().ReefThreshold(6001, 1, false, false);
+        new KairyuShinChecks().ReefThreshold(5600, 0, false, true);
+        new KairyuShinChecks().ReefThreshold(6000, 0, false, true);
+        new KairyuShinChecks().ReefThreshold(6001, 0, false, false);
+        new KairyuShinChecks().ReefThreshold(5600, 2, false, false);
+        new KairyuShinChecks().ReefThreshold(1801, 2, false, false);
+        new KairyuShinChecks().ReefThreshold(1800, 2, false, true);
+        new KairyuShinChecks().ReefThreshold(5600, 1, true, true);
+        new KairyuShinChecks().ReefThreshold(6001, 1, true, true);
+        new KairyuShinChecks().SaveWarriorDuringKraken();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

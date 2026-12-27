@@ -47,6 +47,10 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int Umi = 22702055; // Umi
+            public const int Chengying = 96633955; // Swordsoul Supreme Sovereign - Chengying
+            public const int Necrovalley = 47355498; // Necrovalley
+            public const int Chaotic = 7894706; // The Chaotic Phantasmal Sacred Beasts
+            public const int RaigekiBreak = 4178474; // Raigeki Break
         }
 
         private ClientCard _temporaryMonster;
@@ -105,6 +109,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Reef, () => DefaultSpellSet() ||
                 (Bot.GetSpellCountWithoutField() == 4 && Field(CardId.SeaStealthII) && Field(CardId.StealthAttack)));
             AddExecutor(ExecutorType.SpellSet, () => !Card.IsCode(CardId.StealthAttack, CardId.Reef) && DefaultSpellSet());
+            // After exhausting the live starters, keep a blocker against
+            // visible lethal on an otherwise empty field.
+            AddExecutor(ExecutorType.MonsterSet, CardId.AshBlossomJoyousSpring, () => Bot.GetMonsterCount() == 0
+                && Bot.LifePoints > 0 && Enemy.GetFaceupMonsters().Where(c => c.IsAttack())
+                    .Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints);
         }
 
         // The modeled pool comes from the registered Standard list. Counts in a position
@@ -1215,6 +1224,46 @@ namespace WindBot.Game.AI.Decks
                 || (Duel.Player == 1 && (Hand(CardId.Kraken) || Bot.UnderAttack));
         }
 
+        private ClientCard PendingKraken(out ClientCard rescue)
+        {
+            // Kraken must reach the hand on resolution to negate the attack.
+            rescue = null;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; ++i)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.IsActivateCode(CardId.Kraken) && link.ActivateDescription == Util.GetStringId(CardId.Kraken, 1)
+                    && !Duel.NegatedChainIndexList.Contains(i + 1) && link.RelatedCard != null
+                    && link.RelatedCard.Location == CardLocation.MonsterZone && link.RelatedCard.Controller == 0)
+                {
+                    for (int j = Duel.CurrentChainInfo.Count - 1; j > i; --j)
+                    {
+                        ChainInfo reply = Duel.CurrentChainInfo[j];
+                        if (reply.ActivatePlayer != 1 || Duel.NegatedChainIndexList.Contains(j + 1))
+                            continue;
+                        // Banish a different WATER before Break can destroy it.
+                        // A negate targeting that ally alone does not warrant this.
+                        if (reply.IsActivateCode(CardId.RaigekiBreak))
+                        {
+                            ClientCard target = Bot.GetFaceupMonsters().FirstOrDefault(c => c != link.RelatedCard
+                                && c.HasAttribute(CardAttribute.Water) && reply.Targets.Contains(c));
+                            if (target != null)
+                            {
+                                rescue = target;
+                                break;
+                            }
+                        }
+                        // A higher link targeting Kraken can stop the return.
+                        if (reply.Targets.Contains(link.RelatedCard) && Bot.BattlingMonster != link.RelatedCard
+                            && SaveDefender())
+                            rescue = Bot.BattlingMonster;
+                    }
+                    return link.RelatedCard;
+                }
+            }
+            return null;
+        }
+
         private bool UseStealthAttack()
         {
             if (!Ready())
@@ -1225,6 +1274,9 @@ namespace WindBot.Game.AI.Decks
                 return true; // Mandatory start-of-Damage-Step destruction.
             if (!HasUmi())
                 return false;
+            ClientCard rescue;
+            if (PendingKraken(out rescue) != null)
+                return rescue != null;
             if (ActivateDescription == Util.GetStringId(CardId.StealthAttack, 1) && DrainTarget() != null)
                 return true;
             // The core can advance directly from BattleStart to Main2. Protect the
@@ -1279,8 +1331,39 @@ namespace WindBot.Game.AI.Decks
                 return true;
             if (waters.Count >= 2)
                 return BattleEmergency() || !Active(CardId.Kairyu) || !Active(CardId.Jellyfish) || Duel.Phase == DuelPhase.End;
+            // Spend the last Umi for blockers against plausible lethal damage
+            // when no live lock or battle protection needs it.
+            if (ReefEmergency() && !Active(CardId.Kairyu) && !Active(CardId.Jellyfish)
+                && !Active(CardId.Whale) && !Active(CardId.Kraken) && !Bot.GetFaceupMonsters().Any(StealthBattle))
+                return true;
             return Duel.Player == 1 && Duel.Phase == DuelPhase.End &&
                 (!Active(CardId.Kairyu) || Hand(CardId.Ocean) || Hand(CardId.SeaStealthII));
+        }
+
+        private bool ReefEmergency()
+        {
+            // The phase can still be BattleStart after damage. Only our
+            // attackers have an updated Attacked flag in the battle menu.
+            const int battleStart = 0x8, attackDeclaration = 0x1000;
+            if (Duel.Player != 1 || CurrentTiming == -1 || Bot.LifePoints <= 0)
+                return false;
+            if ((CurrentTiming & battleStart) != 0 && Duel.Phase == DuelPhase.BattleStart)
+            {
+                // Upper estimate for ordinary combat. Charge the weakest attacks
+                // to blockers, leaving the strongest hits available for direct
+                // damage. A defense-position blocker absorbs one whole attack.
+                var hits = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0)
+                    .Select(c => c.Attack).OrderBy(a => a).ToList();
+                var blocks = Bot.GetMonsters().Select(c => c.IsAttack() ? Math.Max(0, c.Attack) : int.MaxValue)
+                    .OrderBy(a => a).Take(hits.Count).Reverse().ToList();
+                int damage = hits.Sum();
+                for (int i = 0; i < blocks.Count; ++i)
+                    damage -= Math.Min(hits[i], blocks[i]);
+                return damage >= Bot.LifePoints;
+            }
+            ClientCard attacker = Enemy.BattlingMonster;
+            return (CurrentTiming & attackDeclaration) != 0 && Bot.UnderAttack && Bot.BattlingMonster == null
+                && Bot.GetMonsterCount() == 0 && attacker != null && attacker.GetAttackPower() >= Bot.LifePoints;
         }
 
         private bool UseKraken()
@@ -1513,6 +1596,14 @@ namespace WindBot.Game.AI.Decks
                     .ThenByDescending(c => c.Location == CardLocation.Grave).Take(1).ToList();
             if (source == CardId.StealthAttack && hint == HintMsg.Remove)
             {
+                ClientCard rescue;
+                ClientCard pending = PendingKraken(out rescue);
+                if (pending != null)
+                {
+                    own.Remove(pending);
+                    if (rescue != null && own.Contains(rescue))
+                        return new[] { rescue };
+                }
                 ClientCard dragon = DrainTarget();
                 if (dragon != null && own.Contains(dragon))
                     return new[] { dragon };
@@ -1618,12 +1709,28 @@ namespace WindBot.Game.AI.Decks
             return DefaultMonsterRepos();
         }
 
+        private bool CanSurviveStealth(ClientCard defender)
+        {
+            if (!defender.IsFaceup() || defender.IsDisabled())
+                return false;
+            // Do not assume both of Chaotic's destruction protections have
+            // been spent. Chengying can banish a graveyard card instead.
+            if (defender.IsCode(CardId.Chaotic))
+                return true;
+            return defender.IsCode(CardId.Chengying) && Enemy.Graveyard.Count > 0
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && !Bot.HasInSpellZone(CardId.Necrovalley, true, true)
+                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true);
+        }
+
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
         {
             if (!base.OnPreBattleBetween(attacker, defender))
                 return false;
             if (StealthBattle(attacker) && !defender.IsMonsterHasPreventActivationEffectInBattle()
-                && !defender.IsMonsterInvincible())
+                && !defender.IsMonsterInvincible() && !CanSurviveStealth(defender))
                 attacker.RealPower = Math.Max(attacker.RealPower, defender.RealPower + 1);
             return true;
         }
