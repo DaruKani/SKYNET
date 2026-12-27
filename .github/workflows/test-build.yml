@@ -64,12 +64,12 @@ jobs:
       - name: Stage explicit product payload
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path Artifacts/package/Data -Force | Out-Null
-          ./SKYNET/Tools/Skynet/Install-MDPro4.ps1 -GameRoot Artifacts/package -Configuration Release
+          New-Item -ItemType Directory -Path Artifacts/SKYNET/package/Data -Force | Out-Null
+          ./SKYNET/Tools/Skynet/Install-MDPro4.ps1 -GameRoot Artifacts/SKYNET/package -Configuration Release
       - uses: actions/upload-artifact@v6
         with:
           name: SKYNET-windows
-          path: Artifacts/package/Data/Skynet/
+          path: Artifacts/SKYNET/package/Data/Skynet/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:

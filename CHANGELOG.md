@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **SKYNET** · Find [build outputs and run commands](SKYNET/README.md#build-and-run) under `SKYNET/`. Package staging and evaluation examples use `Artifacts/SKYNET/`.
 - **WindBot** · The [quick start](WindBot/README.md) covers playing and launching bots. Find RDA authoring, diagnostics and the import workflow through its guide links.
 - **Opening checks** · Successful runs keep one copy of matching card and script inputs. Failed openings retain their server files for diagnosis.
 - **Evidence** · WindBot and SKYNET records now point to the reorganized executor and project folders.

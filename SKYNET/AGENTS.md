@@ -3,7 +3,8 @@
 ## Product and boundaries
 
 SKYNET is an experimental deck-independent MDPro4 duel AI. Build `Skynet.sln`
-with Visual Studio/MSBuild for .NET Framework 4.8; the output is `SKYNET.exe`.
+with Visual Studio/MSBuild for .NET Framework 4.8. Keep build output under
+`SKYNET/bin/<configuration>/` regardless of the working directory.
 The owner prioritizes testing and improving the duel AI. Expedition gameplay,
 progression and campaign content are outside the project scope.
 The project is a classic non-SDK C# project with Any CPU and x86 configurations.
@@ -45,8 +46,8 @@ Current normal-bot source lives in `../WindBot/`.
 - The current bootstrap excludes unknown optional effects from training. A future
   generalized policy must be introduced and evaluated explicitly; do not equate
   a parsed card description or a source-index entry with implemented semantics.
-  Mandatory effects
-  must remain selectable even when unsupported or strategically undesirable.
+  Mandatory effects must remain selectable even when unsupported or strategically
+  undesirable.
 - Card knowledge must be checked against the matching Lua script. StringId
   offsets are prompt-string offsets, not printed effect paragraph numbers.
 - OnSelectCard uses GetCurrentChainCard during activation and
@@ -101,8 +102,7 @@ is currently unknown; a policy seed must not be mislabeled as a duel seed.
 
 ## Validation and collaboration
 
-For protocol, common state or selection changes, build Debug Any CPU. Release is
-also checked in CI. Run the focused Python tools as relevant:
+From `SKYNET/`, build both configurations and run the applicable offline checks.
 
 ```powershell
 msbuild Skynet.sln /p:Configuration=Debug /p:Platform="Any CPU"
@@ -110,12 +110,13 @@ msbuild Skynet.sln /p:Configuration=Release /p:Platform="Any CPU"
 python Tools/Skynet/test_learning.py
 python Tools/Skynet/test_ygo_agent_inspection.py
 python Tools/Skynet/test_ygo_agent_shadow.py
+python Tools/Skynet/test_demonstrations.py
 python ../Arena/Tools/test_arena_process_owner.py
 ```
 
 The old standalone Tests project was removed by the owner; do not restore it.
-For card behavior changes, focused local C# harnesses can live under ignored
-Artifacts/ with exact inputs and result receipts. Use an explicitly configured
+Keep local harnesses, inputs and results together in a fresh
+`../Artifacts/SKYNET/<run>/` folder. Use an explicitly configured
 cards.cdb for database-dependent checks and report any skipped cases. Builds,
 regressions, real duels, Unity lifetime checks and visual acceptance are separate
 evidence; report what actually ran. Normal Unity compilation is not a player or

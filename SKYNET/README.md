@@ -2,20 +2,22 @@
 
 <img src="Branding/skynet-logo.png" width="160" align="right" alt="SKYNET project logo">
 
-SKYNET is the experimental duel player in this workspace. Give it a deck list and it scores the legal actions offered by the duel server using shared card knowledge. The general policy can reuse a supported effect across decks. For an unfamiliar card it can still make basic plays, but it declines optional effects it does not understand.
+SKYNET is an experimental duel bot. It scores legal moves offered by the server, reuses supported effects across decks and skips unfamiliar optional effects. Training is off by default.
 
-[Workspace](../README.md) · [Policy and research notes](Research/PolicyNotes.md) · [Compare players in Arena](../Arena/README.md)
+[Choose a player](#choose-a-player) · [Install into MDPro4](#install-into-mdpro4) · [Training](#can-it-teach-itself) · [Compare in Arena](../Arena/README.md#configure-a-skynet-comparison) · [Workspace](../README.md)
 
 ## Build and run
 
-Run these commands from **`SKYNET/`** in a Visual Studio Developer PowerShell with the .NET Framework 4.8 targeting pack. The help command works before you set up a duel host. Python 3.11+ is needed for the development tools.
+Run all commands on this page from **`SKYNET/`**. Use Visual Studio Developer PowerShell with the .NET Framework 4.8 targeting pack. The Python tools require Python 3.11 or later.
 
 ```powershell
 msbuild Skynet.sln /p:Configuration=Release /p:Platform="Any CPU"
 .\bin\Release\SKYNET.exe --help
 ```
 
-Start a compatible duel host and open a room. This example uses the bundled Standard database and the Vanguard research deck. Supply the database, protocol version and room password used by your host.
+MSBuild puts the executable and its resources in **`SKYNET/bin/Release/`** even when you build from the workspace root. The help command works offline.
+
+To play, open a room on a compatible duel host. This example uses the Vanguard deck and [bundled Standard database](../DeckWorkshop/README.md#included-data-and-provenance). Match the database and protocol version to the host.
 
 ```powershell
 .\bin\Release\SKYNET.exe Agent=skynet "DeckFile=Decks/AI_Skynet.ydk" `
@@ -23,7 +25,7 @@ Start a compatible duel host and open a room. This example uses the bundled Stan
   PolicyTraining=false Explain=true
 ```
 
-Each process joins one room. `HostInfo` carries the password, `Version` overrides the protocol version, and `Name` sets the display name. `Explain=true` prints ranked choices and reasons for supported general-policy decisions. Chat and training default to off. [Runtime options](Program.cs) · [Bundled data](../DeckWorkshop/README.md#included-data-and-provenance)
+Each process joins one room. Use `HostInfo` for the password, `Version` for the protocol and `Name` for your display name. `Explain=true` prints the general policy's ranked choices and reasons. [Runtime options](Program.cs)
 
 ## Choose a player
 
@@ -33,13 +35,13 @@ Each process joins one room. `HostInfo` carries the password, `Version` override
 | `Agent=expert-oldschool` | [OldSchool](Decks/AI_ExpertOldSchool.ydk) | A small, frozen deck executor for integration comparisons. |
 | `Agent=expert-swordsoul` | [Swordsoul–Tenyi](Decks/AI_ExpertSwordsoul.ydk) | A reviewed full-deck executor with its own action, selection and lifecycle logic. |
 
-Set `DeckFile` to the matching list when switching players. Each expert owns the entire duel and rejects training and model overrides. To write a normal deck-specific executor, use WindBot. [Effect coverage and known gaps](Research/PolicyNotes.md#bootstrap-card-coverage) · [Expert review receipts](Catalog/expert-baselines.json) · [WindBot authoring](../WindBot/Guides/ExecutorAuthoring.md)
+Change `DeckFile` with `Agent`. Both experts reject training and model overrides. To write your own deck executor, follow the [WindBot guide](../WindBot/Guides/ExecutorAuthoring.md). [Supported effects](Research/PolicyNotes.md#bootstrap-card-coverage) · [Expert review receipts](Catalog/expert-baselines.json)
 
 ## Can it teach itself?
 
-The learner adjusts **nine weights** that influence the general policy's choices. Card rules, material selection and prompt handling come from reviewed code. A new weight file can change the ranking of supported actions. Adding support for a new effect requires implementing and checking its decisions.
+The general policy can adjust **nine weights** that rank supported moves. New effects, material choices and prompt handling still need code and tests.
 
-1. **Collect completed duels.** Start the bot once per room against an explicitly configured opponent. Give each stable deck-and-opponent group its own `PolicyGroup`. Use the same source model across groups and collect enough distinct groups for the training and holdout partitions.
+1. **Collect completed duels.** Start one process per room. Give each deck and opponent pairing a stable `PolicyGroup`. Use one source model and enough distinct groups for both training and holdout. Interrupted duels supply no training outcome.
 
    ```powershell
    .\bin\Release\SKYNET.exe "DbPath=../DeckWorkshop/Data/standard/cards.cdb" `
@@ -47,29 +49,29 @@ The learner adjusts **nine weights** that influence the general policy's choices
      PolicyTraining=true PolicyData=Training PolicySeed=42 PolicyGroup=vanguard-vs-dragon
    ```
 
-2. **Train a candidate offline.** Run the trainer on the collected episodes. It checks the policy revision and source model and excludes held-out groups from the update.
+2. **Train a candidate offline.** The trainer checks the policy revision and source model, then excludes held-out groups. Choose a new filename on a drive that supports hard links.
 
    ```powershell
    python Tools/Skynet/train.py --episodes Training --output Models/local/candidate-001.json
    ```
 
-3. **Play fresh, frozen matches.** Use the original deck and opponents with `PolicyTraining=false`. Run the candidate with `PolicyModel=Models/local/candidate-001.json` and compare with the original model across both seats. Policy sampling and the duel core have separate random-number generators. Leave the CSV's `seed` empty and supply a unique `matchId` when the core seed is unknown.
+3. **Play fresh, frozen matches.** Set `PolicyTraining=false`. Compare the original model with `PolicyModel=Models/local/candidate-001.json` across both seats using the same deck and opponents. Save the results in a CSV and summarize them.
 
    ```powershell
-   python Tools/Skynet/evaluate.py Artifacts/evaluation/results.csv
+   python Tools/Skynet/evaluate.py ../Artifacts/SKYNET/evaluation/results.csv
    ```
 
-The evaluator reads a CSV with `model,opponent,seed,seat,result,matchId`, where seats are `0` and `1` and results are `win`, `loss` or `draw`. It summarizes each opponent and model. Promoting a candidate is a separate decision. Interrupted duels supply no terminal training label. [Trainer](Tools/Skynet/train.py) · [Evaluator](Tools/Skynet/evaluate.py) · [Recorded comparisons](Research/PolicyNotes.md#recorded-arena-comparisons)
+Use columns `model,opponent,seed,seat,result,matchId`, seats `0` or `1`, and results `win`, `loss` or `draw`. If the duel core's seed is unknown, leave it empty and supply a unique `matchId`. `PolicySeed` controls the bot's own sampling. Promotion is manual. [Trainer](Tools/Skynet/train.py) · [Evaluator](Tools/Skynet/evaluate.py) · [Recorded comparisons](Research/PolicyNotes.md#recorded-arena-comparisons)
 
 ## Install into MDPro4
 
-On Windows, build Release and select the game directory explicitly. The installer copies SKYNET's executable, libraries, decks, dialogs, logo and license into `Data/Skynet/` and writes a hash manifest there.
+Use a Windows game build with the [SKYNET Solo adapter](Tools/Skynet/SoloSelector.Skynet.cs) already integrated. After building Release, select the game directory explicitly.
 
 ```powershell
 .\Tools\Skynet\Install-MDPro4.ps1 -GameRoot 'D:/YourGame' -Configuration Release
 ```
 
-The game build must already include the SKYNET Solo host adapter and its call sites. In a compatible build, select **ocgcore → SKYNET** in Solo, then choose the opponent's deck. The adapter uses the game's locale database and starts the bot with training disabled. [Installer](Tools/Skynet/Install-MDPro4.ps1) · [Adapter source](Tools/Skynet/SoloSelector.Skynet.cs)
+The [installer](Tools/Skynet/Install-MDPro4.ps1) copies the runtime and a hash manifest into `Data/Skynet/`. In Solo, select **ocgcore → SKYNET** and choose the opponent's deck. The game uses its locale database and disables training.
 
 ## Verify a change
 
@@ -83,14 +85,14 @@ python Tools/Skynet/test_ygo_agent_shadow.py
 python Tools/Skynet/test_demonstrations.py
 ```
 
-With a compatible Windows server DLL and matching data, run a fixed-order native smoke test into a fresh output directory. Its results establish that the chosen clients can complete those duels. Use fresh shuffled matches to compare playing strength.
+For a fixed-order smoke test, supply a compatible Windows server DLL, matching data and a new run directory. This checks duel completion. Use fresh shuffled matches for strength comparisons.
 
 ```powershell
 python Tools/Skynet/native_smoke.py `
   --server 'D:/YourGame/Assets/Plugins/Windows/ygoserver.dll' `
   --data-root 'D:/YourGame/Data' --bot-exe bin/Release/SKYNET.exe `
   --deck Decks/AI_Skynet.ydk --opponent-deck Decks/AI_Skynet.ydk `
-  --games 2 --output-dir Artifacts/qa/my-run
+  --games 2 --output-dir ../Artifacts/SKYNET/smoke-01
 ```
 
 ## Source and research

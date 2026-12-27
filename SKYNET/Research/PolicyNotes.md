@@ -2,7 +2,7 @@
 
 [SKYNET quick start](../README.md) · [Workspace](../../README.md) · [Evaluation receipts](../Catalog/expert-baselines.json)
 
-Use this reference to inspect a supported route, reproduce a recorded experiment or see what a proposed learning feature still requires. Run its commands from **`SKYNET/`**. Benchmark figures belong to the listed models, opponents and settings.
+Run commands from **`SKYNET/`**. Keep each run under **`../Artifacts/SKYNET/<run>/`**. Benchmark figures apply only to the listed models, opponents and settings.
 
 | Topic | Read |
 | --- | --- |
@@ -10,40 +10,16 @@ Use this reference to inspect a supported route, reproduce a recorded experiment
 | Expert source and evaluation | [Executor imports](#reuse-existing-executors-without-inheriting-every-bug) · [Recorded checks](#recorded-validation) · [Arena comparisons](#recorded-arena-comparisons) |
 | Research and future work | [Strategy authoring](#friendly-strategy-authoring) · [Neural policy](#path-to-a-neural-player) · [YGO Agent inspection](#ygo-agent-useful-research-explicit-integration-limits) |
 
-## Revised architecture: knowledge, plans and learning
+## How SKYNET chooses a move
 
-The policy scores legal actions and can learn nine shared residual weights. The
-shared Swordsoul module connects Emergence, Mo Ye, Taia, Longyuan, Chixiao and
-Chengying, including costs, searches, materials and interruption. It re-evaluates observed resources
-after each prompt. A second shared module covers the core Chimera searches,
-two-material Fusions, graveyard protection and recovery. Neither module searches
-simulated future states. The broader card
-representation and configurable planning layers below remain work in progress.
+The general policy scores legal offers using shared card rules and nine adjustable
+weights. For example, an effect that discards and searches needs rules for both
+choices. The policy can favor a search that completes a route and a discard that
+protects the next play. Each server prompt supplies the current legal options.
 
-The table describes the **target architecture**; the shipped subset is listed below:
-
-| Layer | Responsibility |
-| --- | --- |
-| Card reference and representation | Load configured CDB text/base data and associate verified script/source evidence; represent effects so knowledge can transfer between cards |
-| Reusable effect knowledge | Preserve reviewed executor decisions, prompt handling, targets, materials, restrictions and lifecycle state as shared modules |
-| Situational strategy and planning | Choose goals from the board and resources, compare supported sequences, account for public threats and replan after interruption |
-| Optional deck profiles | Let users customize goals, packages, priorities and routes without writing another large executor |
-| Learned policy/value | Learn contextual action, target and route preferences from expert demonstrations and real duels |
-| Protocol boundary | Execute only current legal offers and actual prompt candidates; keep hidden identities unavailable |
-
-For example, a shared effect module knows that an effect discards a card and then
-searches. The strategy layer decides which search completes a useful line and
-which discard preserves follow-up. The planner compares that line with a safer
-alternative. Learning can improve that comparison from outcomes. The next actual
-server message remains authoritative if an interruption changes the position.
-
-Broad card coverage needs both knowledge reuse and generalization. Card text and
-script analysis can provide representations or propose modules, but do not prove
-that costs, timing or rulings were interpreted correctly. Tested patterns can
-transfer to other cards; unusual effects still need review. The goal is to reduce
-manual work per card and remove mandatory per-deck programming, not to promise
-perfect play of every unseen card. The current unknown-effect exclusion is a
-bootstrap limitation, not the intended final architecture.
+The Swordsoul and Chimera modules reassess observed resources after interruptions.
+They do not simulate future states. New effects require checking cost, timing,
+selection and reset behavior against the matching Lua and actual prompts.
 
 ### Reuse existing executors without inheriting every bug
 
@@ -114,7 +90,7 @@ python Tools/Skynet/catalog_sources.py `
   --workspace-root .. `
   --executor-dir WindBot/Game/AI/Decks `
   --shared-source WindBot/Game/AI/DefaultExecutor.cs `
-  --output SKYNET/Artifacts/catalog-review.json
+  --output Artifacts/SKYNET/catalog-review/sources.json
 ```
 
 The tool reads only explicitly selected workspace sources, caps file count/size,
@@ -270,9 +246,8 @@ Hashes, script provenance and scope are recorded in
 
 For Arena, add a **Chimera Core** deck profile pointing to this `.ydk`, select
 **SKYNET · general policy**, and enable **Decision explanations**. Arena runs
-frozen evaluation. Use **Candidate output** above the experiment controls to
-inspect the chosen route and declined effects. The local Arena profile is saved
-as **Chimera Core** with explanations enabled.
+frozen evaluation. Open **Candidate output** to inspect the chosen route and
+declined effects.
 
 The first frozen Arena evaluations on October 20, 2026 produced:
 
@@ -368,28 +343,11 @@ validation catalog.
 
 ### Friendly strategy authoring
 
-The planned workflow is: import a `.ydk`, see available effect support and gaps,
-choose reusable packages, adjust goals/priorities, run a test and inspect choices.
-A future visual editor should produce the same validated profile format. Advanced
-contributors can still implement unusual mechanics in C#.
-
-This is an illustrative profile, **not a format loaded by the current binary**:
-
-```json
-{
-  "name": "My Resonator Deck",
-  "deck": "my-resonators.ydk",
-  "knowledge": ["common-staples", "resonator-core"],
-  "firstPlayerGoal": "establish-interruption",
-  "secondPlayerGoal": "clear-threats-and-find-lethal",
-  "searchPriority": ["missing-starter", "missing-combo-piece", "follow-up"],
-  "preserve": ["unused-interruption", "next-turn-starter"]
-}
-```
-
-Those choices must refer to implemented capabilities. A goal name alone does not
-teach the engine how to achieve it. A deck without a profile should still use the
-general policy and shared knowledge.
+SKYNET currently accepts a `.ydk` and uses the general policy. The proposed
+optional profile would let a player see gaps in effect coverage, choose supported
+packages and adjust priorities such as preserving a starter for the next turn.
+The binary does not yet load strategy profiles. Unusual mechanics still need
+reviewed C# behavior.
 
 ### RDA planner audit
 
@@ -558,7 +516,7 @@ Inspect selected decks without importing or executing the research code:
 ```powershell
 python Tools/Skynet/inspect_ygo_agent.py `
   --source-root Research/ygo-agent --deck Decks/AI_Skynet.ydk `
-  --output Artifacts/ygo-agent-inspection.json
+  --workspace-root .. --output ../Artifacts/SKYNET/inspection/vocabulary.json
 ```
 
 The tool caps reads and counts, hashes inputs and reports vocabulary coverage
@@ -579,10 +537,16 @@ candidate list. I/O failures disable capture without changing decisions. Limits
 are 4,096 rows, 16 MiB per duel and 1 MiB per row. Other prompt types remain
 explicitly unsupported.
 
+For the [native smoke example](../README.md#verify-a-change) with shadow capture
+enabled, select one actual client file. The examples below use the first seat
+in the first duel.
+
 ```powershell
+$capture = Get-ChildItem ../Artifacts/SKYNET/smoke-01/duel-01/client-0/shadow -Filter *.jsonl -File |
+  Select-Object -First 1 -ExpandProperty FullName
 python Tools/Skynet/ygo_agent_shadow.py `
-  --source-root Research/ygo-agent --capture 'Artifacts/qa/client/shadow/duel.jsonl' `
-  --output Artifacts/shadow-report.json
+  --workspace-root .. --source-root Research/ygo-agent --capture $capture `
+  --output ../Artifacts/SKYNET/smoke-01/shadow-report.json
 ```
 
 The mapper checks the pinned encoder contract, card visibility, vocabulary,
@@ -594,9 +558,8 @@ Audit ordinary card-selection demonstrations independently of the YGO Agent
 mapper:
 
 ```powershell
-python Tools/Skynet/inspect_demonstrations.py `
-  --capture 'Artifacts/qa/client/shadow/duel.jsonl' `
-  --output Artifacts/demonstration-audit.json
+python Tools/Skynet/inspect_demonstrations.py --capture $capture `
+  --output ../Artifacts/SKYNET/smoke-01/demonstration-audit.json
 ```
 
 Repeat `--capture` for up to 32 explicit files. The auditor checks raw candidate
@@ -633,44 +596,14 @@ weights or embeddings have been downloaded, and neural inference is not active.
 
 ## Testing and improvement roadmap
 
-Shared staples, readable decision diagnostics, Swordsoul and core Chimera
-coverage, and a reviewed modern Swordsoul–Tenyi expert are implemented.
-Validation receipts distinguish focused cases from full-duel comparisons.
-The next milestones are wider modern effect coverage, complete neural
-training observations and clearer user-authored preferences. The following work
-is planned:
-
-1. **Choose reviewed expertise.** Compare local and recent upstream versions,
-   record provenance, fix known defects and pin the exact baseline. Start with a
-   broader Tenyi, interruption and Extra Deck coverage after these Swordsoul routes; use Crimson King's planner as
-   architectural input after its remaining resource issues are addressed.
-2. **Preserve or port the complete behavior.** Introduce effect/prompt context and
-   pure proposal/commit interfaces. Preserve a selected expert executor in a
-   separately owned compatibility mode where appropriate. Port costs, selections,
-   resets and restrictions together; do not splice stateful handlers into scoring.
-3. **Make strategy configurable and observable.** Add the minimal validated profile,
-   context-aware goals, a short supported plan and readable explanations. Test a
-   changed deck list without another executor class. General play must not depend
-   on a custom profile for every deck.
-4. **Check equivalence and actual strength.** Test interrupted plans, multiple
-   effects, mandatory prompts, moved source cards, rejected candidates leaving no
-   state and simultaneous duels. Then compare against the pinned expert using
-   real varied matches and both seats. Report coverage, failures, latency and
-   per-matchup results. Keep fixed-order correctness fixtures separate.
-5. **Learn from expertise and experience.** Collect public-state context, offered
-   alternatives, actual actions/targets and completed outcomes. Use reviewed expert
-   demonstrations to seed richer policy/value learning, then bounded exploration
-   and fresh frozen evaluation on held-out decks/opponents. Nine global weights
-   cannot express the full intended strategy system. Card/effect representations
-   and generic prompt handling are prerequisites for stronger unseen-card play.
-
-Skynet Arena supplies the experiment UI and native launcher for that work.
-Dedicated SRVPro experiments now run locally against both prior general policies
-and the pinned modern expert. Wider opponents and held-out deck lists remain
-necessary before making competitive-strength claims. The imported YGO Agent supplies a
-research reference for contextual learning, with the concrete compatibility
-gates above.
-
-Each completed update gets a descriptive commit and its actual validation
-results. The project scope is the duel AI and its MDPro4 integration; an Expedition
-mode, progression economy and campaign content are outside this roadmap.
+1. Extend Tenyi, interruption and Extra Deck coverage using pinned expert sources.
+   Review costs, selections, resets and restrictions together.
+2. Test interruptions, mandatory prompts, moved sources, rejected candidates and
+   simultaneous duels. Keep fixed-order correctness checks separate from shuffled
+   comparisons against frozen experts in both seats.
+3. Test [optional priorities](#friendly-strategy-authoring) on a changed list.
+   Keep general play available without a custom profile.
+4. Finish public observation and prompt recording before training on reviewed
+   demonstrations. Evaluate candidates on held-out decks and opponents in
+   [Arena](../../Arena/README.md#configure-a-skynet-comparison). Report coverage,
+   failures, latency and per-matchup results.
