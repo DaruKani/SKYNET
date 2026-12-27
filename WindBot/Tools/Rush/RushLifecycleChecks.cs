@@ -2,13 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
 using YGOSharp.Network;
+using YGOSharp.Network.Enums;
 using YGOSharp.OCGWrapper.Enums;
 
 internal static partial class RushChecks
@@ -27,7 +30,63 @@ internal static partial class RushChecks
         }
     }
 
-    private static void LifecycleChecks()
+    private static void CheckUndoReply(GameBehavior behavior, BinaryReader reply, bool finishable, bool cancelable)
+    {
+        byte[] prompt =
+        {
+            (byte)StocMessage.GameMsg, (byte)GameMessage.SelectUnselect, 0,
+            Convert.ToByte(finishable), Convert.ToByte(cancelable),
+            1, 2, 0, 1, // display min/max, no forward candidates, one undo
+            0, 0, 0, 0, 1, (byte)CardLocation.Hand, 0, 0 // hidden hand card
+        };
+        using (var packet = new BinaryReader(new MemoryStream(prompt)))
+            behavior.OnPacket(packet);
+        int size = reply.ReadUInt16();
+        byte[] expected = finishable || cancelable ? BitConverter.GetBytes(-1) : new byte[] { 1, 0 };
+        Check("Undo-only reply with finishable=" + finishable + " and cancelable=" + cancelable,
+            reply.ReadByte() == (byte)CtosMessage.Response && reply.ReadBytes(size - 1).SequenceEqual(expected));
+    }
+
+    private static void UndoOnlyChecks(string deckDirectory)
+    {
+        var client = new GameClient(new WindBotInfo
+        {
+            Deck = Registrations[0], Dialog = "default",
+            DeckFile = Path.Combine(deckDirectory, "AI_" + Registrations[0] + ".ydk")
+        });
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        var peer = new TcpClient { ReceiveTimeout = 4000 };
+        try
+        {
+            listener.Start();
+            peer.Connect((IPEndPoint)listener.LocalEndpoint);
+            var connection = new YGOClient(new NetworkClient(listener.AcceptSocket()));
+            typeof(GameClient).GetProperty("Connection").SetValue(client, connection, null);
+            var behavior = new GameBehavior(client);
+            var ai = (GameAI)typeof(GameBehavior).GetField("_ai", BindingFlags.Instance | BindingFlags.NonPublic)
+                .GetValue(behavior);
+            ai.Duel.IsFirst = true;
+            ai.Duel.Fields[0].Init(0, 0, 0);
+            ai.Duel.Fields[1].Init(0, 0, 1);
+            ai.Duel.AddCard(CardLocation.Hand, 0, 1, 0, 0);
+            using (var reply = new BinaryReader(peer.GetStream()))
+            {
+                CheckUndoReply(behavior, reply, true, false);
+                CheckUndoReply(behavior, reply, false, true);
+                ai.SelectCard(120109014);
+                CheckUndoReply(behavior, reply, false, false);
+                Check("Mandatory undo preserves the next card selector", ai.HaveSelectedCards());
+            }
+        }
+        finally
+        {
+            client.Connection?.Close();
+            peer.Close();
+            listener.Stop();
+        }
+    }
+
+    private static void LifecycleChecks(string deckDirectory)
     {
         string absent = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".ydk");
         var client = new GameClient(new WindBotInfo { Deck = Registrations[0], DeckFile = absent });
@@ -41,6 +100,7 @@ internal static partial class RushChecks
             rejected = ex.Message.Contains(absent);
         }
         Check("A missing deck is reported during setup before joining the room", rejected);
+        UndoOnlyChecks(deckDirectory);
 
         var transport = new NetworkClient();
         var packets = new BinaryClient(transport);

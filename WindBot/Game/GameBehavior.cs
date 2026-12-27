@@ -1437,17 +1437,18 @@ namespace WindBot.Game
                 candidateIndexes.Add(i);
             }
             int count2 = packet.ReadByte();
-            // The second group contains cards that are selected already and an interactive client may return one card among them
-            // to undo an earlier selection. We assume the bot only advances through the first group and does not backtrack here,
-            // so these cards are consumed but not exposed to the AI.
-            // TODO: handle the second group properly if needed.
+            // The second group contains undo choices. Prefer forward progress, but when
+            // neither advancing nor ending is legal, the core requires one undo index.
+            bool forcedUndo = count == 0 && count2 > 0 && !finishable && !cancelable;
             for (int i = 0; i < count2; ++i)
             {
                 int id = packet.ReadInt32();
                 int player = GetLocalPlayer(packet.ReadByte());
                 CardLocation loc = (CardLocation)packet.ReadByte();
                 int seq = packet.ReadByte();
-                packet.ReadByte(); // pos
+                int position = packet.ReadByte();
+                if (forcedUndo)
+                    _trace.AddSelectionCandidate(traceCandidates, i, id, player, (int)loc, seq, position);
                 ClientCard card;
                 if (((int)loc & (int)CardLocation.Overlay) != 0)
                     card = new ClientCard(id, CardLocation.Overlay, -1);
@@ -1473,8 +1474,21 @@ namespace WindBot.Game
             if (observation != null)
             {
                 observation.Prompt = "select_unselect";
-                if (count2 > 0)
+                if (forcedUndo)
+                    observation.Unsupported.Add("undo-only-selection");
+                else if (count2 > 0)
                     observation.Unsupported.Add("undo-candidates-not-captured");
+            }
+            if (forcedUndo)
+            {
+                // Both groups share one index space. With no forward cards, the
+                // first offered undo card is at index zero, even if its ID is hidden.
+                byte[] result = { 1, 0 };
+                BinaryWriter reply = GamePacketFactory.Create(CtosMessage.Response);
+                reply.Write(result);
+                Connection.Send(reply);
+                _trace.CommitSelection(observation, result, false, "forced-undo");
+                return;
             }
             IList<ClientCard> selected = _ai.OnSelectCard(cards, selectionMin, 1, _select_hint, aiEndSelect);
             SendCardSelectionResponse(cards, candidateIndexes, selected,

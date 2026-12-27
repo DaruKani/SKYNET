@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Duel client** · If the host requires an undo, the bot now returns an offered card and keeps its next planned selection.
 - **The Crimson King** · Both printings of Quetzacoatl now match the planned revival without confusing it with the negate.
 - **Shaddoll** · A missing database, deck or executable during evidence collection now fails the check.
 - **Rush** · Alternate Yamiruler keeps its Trap Hole protection, and different Monster Reborn printings count together.

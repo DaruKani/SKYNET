@@ -266,7 +266,7 @@ The MDPro4 roster has eight Rush registrations. Pass the exact name to `--deck`.
 | `AI_RD2` | `BusterBlader`, `DinocarriageDynarmix`, `Mituzi`, `SaikyoBattleFlag`, `TheLegend` |
 | `AI_RD3` | `Excutie`, `ObsidianMagical` |
 
-Build WindBot and run the offline checks for all eight decks together. The suite loads every listed card, exercises the effect callbacks and records allocated bytes over 12,000 prompts per deck. It also checks that completed duel objects can be collected and that a failed launch releases the client.
+Build WindBot and run the offline checks for all eight decks together. The suite loads every listed card, exercises the effect callbacks and records allocated bytes over 12,000 prompts per deck. It also checks that completed duel objects can be collected and that a failed launch releases the client. A local loopback socket on an automatically assigned port verifies the response bytes for mandatory undo, finish and cancel prompts. No duel server is required.
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release

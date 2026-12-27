@@ -165,7 +165,7 @@ internal static partial class RushChecks
                 Decks.Add(name, deck);
                 Profile(name);
             }
-            LifecycleChecks();
+            LifecycleChecks(args[1]);
             CombatChecks();
             SpecialistChecks();
         }
