@@ -1372,7 +1372,8 @@ namespace WindBot.Game.AI.Decks
             if (IsUnlinkedFaceupCall(card))
                 return 0;
             if (IsSpentDeltaFieldCost(card) || (card.IsCode(CardId.DeltaOfInvitation)
-                && card.IsFaceup() && Bot.GetMonsterCount() == 0 && !Enemy.GetFaceupMonsters().Any(IsZombie)))
+                && card.IsFaceup() && ((Bot.GetMonsterCount() == 0 && !Enemy.GetFaceupMonsters().Any(IsZombie))
+                    || CanBreakSearchLockWithDelta())))
                 return 10;
             if (card.IsCode(CardId.FlyingMary))
                 return 20;
@@ -3315,6 +3316,17 @@ namespace WindBot.Game.AI.Decks
                     && !c.IsCode(CardId.DeltaOfInvitation));
         }
 
+        private bool CanBreakSearchLockWithDelta()
+        {
+            // A face-down Zombie cannot enable Delta's Token. Spend Delta on a 3500 ATK
+            // Eldlich instead, then use the saved search in Main Phase 2.
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1
+                && !Bot.GetFaceupMonsters().Any(IsZombie) && !Enemy.GetFaceupMonsters().Any(IsZombie)
+                && Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled()
+                    && c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh)
+                    && c.GetDefensePower() < 3500);
+        }
+
         private bool CanStartEldlichRoute()
         {
             if (zombieLockedThisTurn || dominusImpulseHandLock
@@ -3329,7 +3341,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
 
-            return HasEldlichLinkSeedOnField() || HasEldlichCostBesidesDelta();
+            return HasEldlichLinkSeedOnField() || HasEldlichCostBesidesDelta() || CanBreakSearchLockWithDelta();
         }
 
         private bool CanContinueEldlichRouteFromCurrentBoard()

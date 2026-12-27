@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Pumpking** · Use Delta of Invitation to revive Eldlich against an active search lock when the token route is unavailable.
 - **Angelechy** · Keep Enlisted available for Hyperion and avoid losing the fifth piece needed for Verdict.
 - **WindBot tools** · Catch duplicate raw printings in executor constants and include decks without Spells in the grouped audit.
 - **WindBot** · Look up cards by section in the revised executors. The [card ID check](WindBot/Tools/check_card_ids.py) checks English names, deck membership and Overframe printings.
