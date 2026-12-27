@@ -185,4 +185,6 @@ The repository includes the selected MDPro4 dialogs and roster. `Dialogs/default
 
 Multiple effects can queue selections in one chain. When debugging a wrong target, verify which effect owns the prompt and whether a queued selection was left behind. [Selection contract](Guides/ExecutorAuthoring.md#route-each-prompt-at-its-actual-stage)
 
+The client uses [YGOSharp.Network](YGOSharp.Network/) for packet framing, [OCGWrapper](YGOSharp.OCGWrapper/) for card records and [shared enums](YGOSharp.OCGWrapper.Enums/) for protocol constants. See the [Mono.Data.Sqlite source notes](ThirdParty/Mono.Data.Sqlite/README.md) and [bundled SQLite hashes](ThirdParty/sqlite/README.md).
+
 WindBot derives from the YGOPro/WindBot ecosystem and retains its original attribution. [License](LICENSE) · [YGOPro](https://github.com/Fluorohydride/ygopro) · [YGOSharp](https://github.com/IceYGO/ygosharp) · [SRVPro](https://github.com/mycard/srvpro) · [Upstream WindBot Arena](https://github.com/mercury233/windbot-arena) · [Original template generator](https://mercury233.me/windbot/gen.html)

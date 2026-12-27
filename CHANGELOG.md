@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [75c37c2](https://github.com/IceYGO/windbot/commit/75c37c24cdb77f784d061405ac72901863c951a5) · Document the bundled SQLite sources and YGOSharp boundaries.
 - [afba8fe](https://github.com/IceYGO/windbot/commit/afba8fe1b90f10c01fd020c052d850351c3e31a5) · Exit promptly when WindBot cannot find its card database.
 - [804a012](https://github.com/IceYGO/windbot/commit/804a012fa976a4729ae9abbc7ea021b9a4af819f) · Open quoted database paths without creating missing files.
 - [628c6b1](https://github.com/IceYGO/windbot/commit/628c6b148f8e7853b912b51ec4f98d4981c2effe) · Isolate standalone bot randomness by worker thread.
