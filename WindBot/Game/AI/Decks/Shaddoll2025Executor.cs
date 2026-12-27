@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 using WindBot.Game;
@@ -58,6 +59,9 @@ namespace WindBot.Game.AI.Decks
             // Side Deck
             public const int ElShaddollGrysta = 48424886; // El Shaddoll Grysta
             public const int ShaddollConstruct = 86938484; // Shaddoll Construct
+
+            // Other card references
+            public const int Mathematician = 41386308; // Mathematician
         }
 
         private const int ShaddollSetcode = 0x9d;
@@ -116,8 +120,14 @@ namespace WindBot.Game.AI.Decks
         private int _pendingFusionTargetId;
         private int _pendingFusionOwnerId;
         private CardType _voidRevealedType;
+        private CardType _voidOriginalType;
+        private bool _pendingReshPayment;
         private int _voidDiscardedMonsterId;
         private bool _shaddollExtraDeckLock;
+        // The oath limits future summons. A separate activity counter checks
+        // earlier successes, even after the summoned card leaves the field.
+        private bool _incompatibleExtraSummoned;
+        private readonly HashSet<ClientCard> _pendingExtraSummons = new HashSet<ClientCard>();
         private bool _levTributedMesh;
         private ClientCard _levTributedApkallone;
         private bool _levOpponentTurnBranch;
@@ -427,7 +437,89 @@ namespace WindBot.Game.AI.Decks
         // Bounded GOAP over the public Shaddoll combo state. Each action has
         // preconditions and explicit resource transitions. No additive utility
         // scores are used to choose a path. Engine offers remain authoritative.
-        private enum ControlAction { MeshSearch, ActivateLev, VoidSearch, TributeMesh, ConstructHedgehog, ConstructResh, FuseWendikuruhu }
+        // Both beams run synchronously. A menu can visit many activation predicates
+        // and score the same position again while evaluating a fallback. All such
+        // searches share one deadline, including the wait for process capacity.
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+        private readonly CancellationTokenSource _plannerLifetime = new CancellationTokenSource();
+        private PlanningBudget _decisionBudget;
+
+        private sealed class PlanningBudget
+        {
+            private readonly CancellationToken _token;
+            private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+            private int _remainingNodes = 16000;
+
+            public PlanningBudget(CancellationToken token)
+            {
+                _token = token;
+            }
+
+            // Reserve the tail of the same absolute deadline for scoring.
+            public bool StopExpanding
+            {
+                get { return Expired || _remainingNodes <= 16 || _clock.ElapsedMilliseconds >= 375; }
+            }
+
+            public bool Expired
+            {
+                get { return _token.IsCancellationRequested || _clock.ElapsedMilliseconds >= 450 || _remainingNodes <= 0; }
+            }
+
+            public bool Visit()
+            {
+                if (StopExpanding) return false;
+                _remainingNodes--;
+                return true;
+            }
+
+            public T Run<T>(Func<T> search) where T : class
+            {
+                if (Expired) return null;
+                bool entered = false;
+                try
+                {
+                    entered = SearchSlots.Wait(Math.Max(0, 450 - (int)_clock.ElapsedMilliseconds), _token);
+                    if (!entered || Expired) return null;
+                    T result = search();
+                    return _token.IsCancellationRequested ? null : result;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    if (entered) SearchSlots.Release();
+                }
+            }
+        }
+
+        private PlanningBudget DecisionBudget()
+        {
+            return _decisionBudget ?? (_decisionBudget = new PlanningBudget(_plannerLifetime.Token));
+        }
+
+        private void OnPlannerDisconnected(Exception error)
+        {
+            // Search has no worker to join. Cancel any gate waiter and prevent
+            // any subsequent callback from reusing a predicted choice.
+            _plannerLifetime.Cancel();
+            ClearOpeningCommit();
+            _nextOpening = null;
+            _goapVoidStep = null;
+            _pendingConversion = null;
+            _goapConstructCommitted = _goapWendikuruhuCommitted = _goapLevDumpEvil = false;
+            _planningMenu = null;
+        }
+
+        private enum ControlAction
+        {
+            MeshSearch, ActivateLev, VoidSearch, TributeMesh, ConstructHedgehog, ConstructResh,
+            FuseWendikuruhu, FuseWithMesh, FlipHedgehog, TributeWind, FuseShekhinaga
+        }
+
+        private ControlAction? _pendingConversion;
         private sealed class ControlStep
         {
             public ControlAction Action;
@@ -438,7 +530,9 @@ namespace WindBot.Game.AI.Decks
         {
             public Dictionary<int,int> Hand = new Dictionary<int,int>();
             public Dictionary<int,int> Deck = new Dictionary<int,int>();
-            public bool Mesh, Construct, Lev, MeshSearch, LevStart, VoidSearch, Tribute, Hedgehog, ConstructSend, ReshInGrave, ReshSet, SchismSet, Done, HandTrapSpent;
+            public bool IncompatibleExtra, Mesh, Construct, Lev, MeshSearch, LevStart, VoidSearch, Tribute, Hedgehog, ConstructSend, ReshInGrave, ReshSet, SchismSet, Done, HandTrapSpent;
+            public int Life;
+            public bool PaidSearch, SecondMesh, Wind, WindInGrave, WendiUp, WendiSet, HedgehogSet, HedgehogUp, Shekhinaga;
             public List<ControlStep> Path = new List<ControlStep>();
             public int Count(int id) { int n; return Hand.TryGetValue(id, out n) ? n : 0; }
             public bool Has(int id) { return Count(id) > 0; }
@@ -464,7 +558,10 @@ namespace WindBot.Game.AI.Decks
             {
                 return string.Join(",",Hand.OrderBy(x=>x.Key).Select(x=>x.Key+":"+x.Value)) + "|" +
                     string.Join(",",Deck.OrderBy(x=>x.Key).Select(x=>x.Key+":"+x.Value)) + "|" +
-                    string.Join("",new[] {Mesh,Construct,Lev,MeshSearch,LevStart,VoidSearch,Tribute,Hedgehog,ConstructSend,ReshInGrave,ReshSet,SchismSet,Done,HandTrapSpent}.Select(x=>x?"1":"0"));
+                    Life + "|" + string.Join("", new[] { IncompatibleExtra, Mesh, Construct, Lev, MeshSearch, LevStart, VoidSearch,
+                        Tribute, Hedgehog, ConstructSend, ReshInGrave, ReshSet, SchismSet, Done, HandTrapSpent,
+                        PaidSearch, SecondMesh, Wind, WindInGrave, WendiUp, WendiSet, HedgehogSet, HedgehogUp,
+                        Shekhinaga }.Select(x => x ? "1" : "0"));
             }
             public bool HasSchism { get { return SchismSet || Has(CardId.ShaddollSchism); } }
             public bool HasResh { get { return ReshInGrave || ReshSet || Has(CardId.ReshShaddollIncarnation); } }
@@ -591,22 +688,70 @@ namespace WindBot.Game.AI.Decks
                 Bot.GetMonsters().Any(c=>c.IsFacedown() && c.HasType(CardType.Flip) && !group.Contains(c))) return true;
             return false;
         }
+        private bool SetMonster(int id)
+        {
+            return Bot.GetMonsters().Any(card => card.IsCode(id) && card.IsFacedown());
+        }
+
+        private bool HasIncarnationInGrave()
+        {
+            return Bot.Graveyard.Any(c => c.IsCode(CardId.ReshShaddollIncarnation));
+        }
+
+        private bool SettingUpHedgehog()
+        {
+            return ReadyForSecondMesh() && LiveMonster(CardId.ReeshaddollWendikuruhu) &&
+                !EffectUsed(CardId.LevShaddollFusion + 1) && Bot.HasInExtra(CardId.ElShaddollMeshachrer) &&
+                HasIncarnationInGrave() && RecoverableElFusion() && DefaultCheckWhetherBotCanSearch() &&
+                Bot.LifePoints > 2 * MeshSearchCost;
+        }
+
+        private bool ReadyForSecondMesh()
+        {
+            if (_incompatibleExtraSummoned) return false;
+            // The longer conversion crosses the fifth summon and needs a second
+            // payment. Prefer the shorter shell into public pressure or draw tax.
+            return Duel.Player == 0 && IsMainPhase() && LiveLev() && Enemy.GetFieldCount() == 0 &&
+                Bot.HasInExtra(CardId.ElShaddollShekhinaga) && Bot.HasInExtra(CardId.ElShaddollWinda) &&
+                Bot.HasInDeck(CardId.ShaddollDragon) && Bot.Deck.Count > 5 &&
+                !EffectUsed(CardId.ReshShaddollIncarnation) &&
+                !enemyResolvedEffectIdList.Any(id => DrawsOnSummon(PublicText(id), CardLocation.Deck | CardLocation.Extra)) &&
+                !resolvedEffectIdList.Contains(_CardId.ArtifactLancea);
+        }
+
+        private bool RecoverWind()
+        {
+            return Bot.Graveyard.Any(card => card.IsCode(CardId.ReeshaddollWendikuruhu) &&
+                _properlySummonedFusions.Contains(card));
+        }
+
         private bool ControlRouteWindow()
         {
             return Duel.Player == 0 && IsMainPhase() && !FunctionalWinda() &&
                 (CurrentEngineBlocks() & (EngineBlock.GraveDestination|EngineBlock.GraveEffects|EngineBlock.Search|EngineBlock.Summon|EngineBlock.MonsterEffects))==0 &&
                 !WindaBlocksFurtherSummon() && !ShouldStopSpecialSummoning(CardLocation.Extra) &&
-                !LiveMonster(CardId.ReeshaddollWendikuruhu) && !EffectUsed(CardId.ReeshaddollWendi) &&
-                Bot.HasInExtra(CardId.ReeshaddollWendikuruhu) &&
-                ShaddollMainMonsterIds.Any(id=>id!=CardId.ReeshaddollWendi && Bot.HasInDeck(id)) &&
+                ((!LiveMonster(CardId.ReeshaddollWendikuruhu) && !EffectUsed(CardId.ReeshaddollWendi) &&
+                  Bot.HasInExtra(CardId.ReeshaddollWendikuruhu) &&
+                  ShaddollMainMonsterIds.Any(id => id != CardId.ReeshaddollWendi && Bot.HasInDeck(id))) ||
+                 (ReadyForSecondMesh() && (LiveMonster(CardId.ReeshaddollWendikuruhu) || RecoverWind()))) &&
                 Bot.GetMonsterCount() < 5;
         }
         private ControlState ReadControlState()
         {
             var x = new ControlState {
+                Life = Bot.LifePoints,
+                IncompatibleExtra = _incompatibleExtraSummoned,
+                SecondMesh = ReadyForSecondMesh() && !EffectUsed(CardId.ShaddollFusion) && Bot.GetMonsterCount() <= 3 &&
+                    Bot.HasInExtra(CardId.ElShaddollMeshachrer) && !EffectUsed(CardId.LevShaddollFusion + 1),
+                Wind = LiveMonster(CardId.ReeshaddollWendikuruhu),
+                WindInGrave = RecoverWind(),
+                WendiUp = LiveMonster(CardId.ReeshaddollWendi),
+                WendiSet = SetMonster(CardId.ReeshaddollWendi),
+                HedgehogUp = LiveMonster(CardId.ShaddollHedgehog),
+                HedgehogSet = SetMonster(CardId.ShaddollHedgehog),
                 Mesh=LiveMonster(CardId.ElShaddollMeshachrer), Construct=LiveMonster(CardId.ElShaddollConstruct),
-                Lev=LiveLev(), MeshSearch=HasLiveMeshSearch(), LevStart=!EffectUsed(CardId.LevShaddollFusion),
-                VoidSearch=!EffectUsed(CardId.VoidUnleashing), Tribute=!EffectUsed(CardId.LevShaddollFusion+1),
+                Lev=LiveLev(), MeshSearch=HasLiveMeshSearch(), LevStart=!_incompatibleExtraSummoned && !EffectUsed(CardId.LevShaddollFusion),
+                VoidSearch=!EffectUsed(CardId.VoidUnleashing), Tribute=!_incompatibleExtraSummoned && !EffectUsed(CardId.LevShaddollFusion+1),
                 Hedgehog=!EffectUsed(CardId.ShaddollHedgehog),
                 ConstructSend=Duel.SolvingChainIndex>0 && PromptIs(CardId.ElShaddollConstruct),
                 SchismSet=Bot.HasInSpellZone(CardId.ShaddollSchism),
@@ -639,9 +784,52 @@ namespace WindBot.Game.AI.Decks
                 id==CardId.ShaddollFusion?1:2).FirstOrDefault();
             if(filler!=0) yield return filler;
         }
-        private IEnumerable<ControlState> ControlSuccessors(ControlState x, bool constructAvailable, bool evilAvailable)
+        private static IEnumerable<ControlState> ControlSuccessors(ControlState x, bool constructAvailable, bool evilAvailable, PlanningBudget budget)
         {
             if (x.Done) yield break;
+            // Each of these branches models the guaranteed resources of a
+            // successful pair of triggers. Real interruptions re-enter from the
+            // observed zones and can still use the Construct branch instead.
+            if (!x.IncompatibleExtra && x.SecondMesh && x.Lev && x.Tribute && x.ReshInGrave && x.Life > 2 * MeshSearchCost)
+            {
+                if (x.Mesh && x.Hedgehog && x.HasDeck(CardId.ShaddollHedgehog) &&
+                    x.Has(CardId.ReeshaddollWendi) && x.Has(CardId.ElShaddollFusion))
+                {
+                    var n = x.Next(ControlAction.FuseWithMesh);
+                    n.Spend(CardId.ReeshaddollWendi);
+                    n.Spend(CardId.ElShaddollFusion);
+                    n.TakeDeck(CardId.ShaddollHedgehog);
+                    n.Mesh = n.MeshSearch = false;
+                    n.Wind = n.WendiUp = n.HedgehogSet = true;
+                    yield return n;
+                }
+                if (x.Wind && x.WendiUp && x.HedgehogSet && x.Hedgehog && x.HasDeck(CardId.ShaddollFusion))
+                {
+                    var n = x.Next(ControlAction.FlipHedgehog);
+                    n.WendiUp = n.HedgehogSet = n.Hedgehog = false;
+                    n.HedgehogUp = n.WendiSet = true;
+                    n.TakeDeck(CardId.ShaddollFusion);
+                    n.Add(CardId.ShaddollFusion);
+                    yield return n;
+                }
+                if (x.Wind && x.WendiSet && x.HedgehogUp && x.Has(CardId.ShaddollFusion))
+                {
+                    var n = x.Next(ControlAction.TributeWind);
+                    n.Wind = n.Tribute = n.SecondMesh = false;
+                    n.WindInGrave = n.Mesh = n.MeshSearch = true;
+                    n.Add(CardId.ElShaddollFusion);
+                    yield return n;
+                }
+            }
+            if (x.Mesh && x.WindInGrave && x.HedgehogUp && x.WendiSet && x.ReshInGrave &&
+                x.Has(CardId.ShaddollFusion) && x.HasSchism && x.Has(CardId.ElShaddollFusion))
+            {
+                var n = x.Next(ControlAction.FuseShekhinaga);
+                n.Spend(CardId.ShaddollFusion);
+                n.Mesh = n.MeshSearch = n.WindInGrave = n.HedgehogUp = false;
+                n.Wind = n.Shekhinaga = n.Done = true;
+                yield return n;
+            }
             // Construct resolves before the next idle action. Never plan a
             // Void search or El Fusion between its summon and its send.
             if (x.Construct && x.ConstructSend)
@@ -665,17 +853,20 @@ namespace WindBot.Game.AI.Decks
             }
             if (x.Mesh && x.MeshSearch)
             {
-                foreach (int id in ControlSearchIds.Where(x.HasDeck))
+                foreach (int id in ControlSearchIds.Where(x.HasDeck).OrderByDescending(i =>
+                    x.SecondMesh && i == CardId.ElShaddollFusion && x.Has(CardId.VoidUnleashing)))
                 {
                     if ((id==CardId.VoidUnleashing && !x.VoidSearch) || (id==CardId.LevShaddollFusion && !x.LevStart) ||
                         x.Has(id) || (id==CardId.ShaddollSchism && x.HasSchism) ||
                         (id==CardId.ReshShaddollIncarnation && x.HasResh) ||
                         (id==CardId.LevShaddollFusion && x.Lev)) continue;
                     var n=x.Next(ControlAction.MeshSearch,id); n.MeshSearch=false;
+                    if (!x.PaidSearch) n.Life -= MeshSearchCost;
+                    n.PaidSearch = false;
                     n.TakeDeck(id); n.Add(id); yield return n;
                 }
             }
-            if (!x.Lev && x.LevStart && x.Has(CardId.LevShaddollFusion))
+            if (!x.IncompatibleExtra && !x.Lev && x.LevStart && x.Has(CardId.LevShaddollFusion))
             {
                 // Lev's activation can send Evil to access Void. If Void is
                 // already held, Lev does not need another copy for this plan.
@@ -699,9 +890,14 @@ namespace WindBot.Game.AI.Decks
                     foreach (int first in ControlVoidCandidates(x,types[0]))
                     foreach (int second in ControlVoidCandidates(x,types[1]))
                     {
+                        if (budget.StopExpanding) yield break;
                         // Keep the search pair separate from the discard. A
                         // newly searched Incarnation is a legitimate GY resource.
                         var after=x.Next(ControlAction.VoidSearch,reveal,first,second);
+                        // An existing monster reveal can take El Fusion and
+                        // Schism together. Bank the second search in that case.
+                        if (t == 1 && x.HasDeck(CardId.ShaddollSchism) && x.HasDeck(CardId.ElShaddollFusion))
+                            after.SecondMesh = false;
                         after.VoidSearch=false; after.Spend(CardId.VoidUnleashing);
                         after.TakeDeck(first); after.TakeDeck(second); after.Add(first); after.Add(second);
                         var choices=after.Hand.Keys.Where(id=>id!=0 &&
@@ -734,7 +930,7 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
             }
-            if (x.Mesh && x.Lev && x.Tribute && constructAvailable)
+            if (!x.IncompatibleExtra && x.Mesh && x.Lev && x.Tribute && constructAvailable)
             {
                 var n=x.Next(ControlAction.TributeMesh);
                 n.Mesh=false; n.MeshSearch=false; n.Construct=true; n.ConstructSend=true; n.Tribute=false; yield return n;
@@ -749,36 +945,49 @@ namespace WindBot.Game.AI.Decks
         private List<ControlStep> FindControlPlan(bool meshPrompt = false, IList<ClientCard> offered = null,
             MainPhase menu = null)
         {
-            if (!ControlRouteWindow()) return null;
+            var budget = DecisionBudget();
+            if (_plannerLifetime.IsCancellationRequested || !Bot.DeckTrackingActive || !ControlRouteWindow()) return null;
             var root=ReadControlState();
-            if (!root.Mesh && !root.Construct) return null;
+            if (!root.Mesh && !root.Construct && !root.Wind) return null;
             bool constructAvailable=Bot.HasInExtra(CardId.ElShaddollConstruct);
             bool evilAvailable=Bot.HasInExtra(CardId.InfernoidEvil);
-            if(meshPrompt) root.MeshSearch=true; // the current engine prompt proves this action exists
+            // The 800 LP are gone at a resolving search prompt. Never charge twice.
+            if (meshPrompt) root.PaidSearch = root.MeshSearch = true;
             var offers=offered==null?null:new HashSet<int>(offered.Select(c=>c.Id));
             var available = menu == null ? null : new HashSet<ControlAction>(
                 new[] { ControlAction.MeshSearch, ControlAction.ActivateLev, ControlAction.VoidSearch,
-                    ControlAction.TributeMesh, ControlAction.FuseWendikuruhu }.Where(a => HasControlOffer(menu, a)));
+                    ControlAction.TributeMesh, ControlAction.FuseWendikuruhu, ControlAction.FuseWithMesh,
+                    ControlAction.FlipHedgehog, ControlAction.TributeWind, ControlAction.FuseShekhinaga }
+                    .Where(a => HasControlOffer(menu, a)));
             string cacheKey=root.Key()+"|"+ReadPublicOpponent().Key()+"|"+constructAvailable+"|"+evilAvailable+"|"+meshPrompt+"|"+
                 (offers==null?"":string.Join(",",offers.OrderBy(x=>x))) + "|" +
                 (available == null ? "*" : string.Join(",", available.OrderBy(a => a)));
             List<ControlStep> cached;
             if(_goapCache.TryGetValue(cacheKey,out cached)) return cached;
             if(_goapCache.Count>=64) _goapCache.Clear();
+            var result = budget.Run(() => SearchControl(root, constructAvailable, evilAvailable, meshPrompt, offers, available, budget));
+            if (!budget.StopExpanding) _goapCache[cacheKey] = result;
+            return result;
+        }
+
+        private static List<ControlStep> SearchControl(ControlState root, bool constructAvailable, bool evilAvailable,
+            bool meshPrompt, HashSet<int> offers, HashSet<ControlAction> available, PlanningBudget budget)
+        {
             // A finite Lev route consumes an action flag on every transition.
             // Keep several first actions alive when discard variants compete.
             const int width = 128, limit = 6000;
             var frontier = new List<ControlState> { root };
             var seen = new HashSet<string> { root.Key() };
             ControlState fallback = null;
-            while (frontier.Count > 0 && seen.Count < limit)
+            for (int depth = 0; depth < 8 && frontier.Count > 0 && seen.Count < limit && !budget.StopExpanding; depth++)
             {
                 var next = new List<ControlState>();
                 foreach (var x in frontier)
                 {
-                    if (seen.Count >= limit) break;
-                    foreach (var n in ControlSuccessors(x, constructAvailable, evilAvailable))
+                    if (budget.StopExpanding || seen.Count >= limit || next.Count >= 1024) break;
+                    foreach (var n in ControlSuccessors(x, constructAvailable, evilAvailable, budget))
                     {
+                        if (!budget.Visit() || next.Count >= 1024) break;
                         if (x.Path.Count == 0 &&
                             (meshPrompt && (n.Path[0].Action != ControlAction.MeshSearch ||
                              (offers != null && !offers.Contains(n.Path[0].A))) ||
@@ -790,22 +999,25 @@ namespace WindBot.Game.AI.Decks
                         if (seen.Count >= limit) break;
                     }
                 }
-                if (fallback != null && fallback.HasSchism && fallback.ReshInGrave && !fallback.HandTrapSpent) break;
+                if (budget.StopExpanding || fallback != null && fallback.HasSchism && fallback.ReshInGrave &&
+                    !fallback.HandTrapSpent && (!root.SecondMesh || fallback.Shekhinaga)) break;
                 var ranked = next.OrderByDescending(n => n.HasSchism).ThenBy(n => n.HandTrapSpent)
                     .ThenByDescending(n => n.Construct).ThenByDescending(n => n.Has(CardId.ReeshaddollWendi))
                     .ThenByDescending(n => n.Has(CardId.ElShaddollFusion)).ToList();
                 frontier = ranked.GroupBy(n => n.Path[0].Action).Select(g => g.First())
                     .Union(ranked).Take(width).ToList();
             }
-            var result=fallback==null?null:fallback.Path;
-            _goapCache[cacheKey]=result;
-            return result;
+            return fallback == null ? null : fallback.Path;
         }
 
         private static bool BetterControlFinish(ControlState candidate, ControlState current)
         {
             if (candidate.HasSchism != current.HasSchism) return candidate.HasSchism;
             if (candidate.HandTrapSpent != current.HandTrapSpent) return !candidate.HandTrapSpent;
+            if (candidate.Shekhinaga != current.Shekhinaga) return candidate.Shekhinaga;
+            if (candidate.Shekhinaga && candidate.Path[0].Action == ControlAction.MeshSearch &&
+                current.Path[0].Action == ControlAction.MeshSearch && candidate.Path[0].A != current.Path[0].A)
+                return candidate.Path[0].A == CardId.ElShaddollFusion;
             if (candidate.ReshInGrave != current.ReshInGrave) return candidate.ReshInGrave;
             if (candidate.HasResh != current.HasResh) return candidate.HasResh;
             return candidate.Path.Count < current.Path.Count;
@@ -833,10 +1045,16 @@ namespace WindBot.Game.AI.Decks
                     return HasActivationOffer(menu, CardId.ElShaddollMeshachrer, CardLocation.MonsterZone, 1);
                 case ControlAction.ActivateLev:
                     return HasActivationOffer(menu, CardId.LevShaddollFusion, CardLocation.Hand | CardLocation.SpellZone, 0);
+                case ControlAction.FlipHedgehog:
+                    return HasActivationOffer(menu, CardId.ReeshaddollWendikuruhu, CardLocation.MonsterZone, 0);
+                case ControlAction.FuseShekhinaga:
+                    return HasActivationOffer(menu, CardId.ShaddollFusion, CardLocation.Hand | CardLocation.SpellZone);
+                case ControlAction.TributeWind:
                 case ControlAction.TributeMesh:
                     return HasActivationOffer(menu, CardId.LevShaddollFusion, CardLocation.SpellZone, 1);
                 case ControlAction.VoidSearch:
                     return HasActivationOffer(menu, CardId.VoidUnleashing, CardLocation.Hand | CardLocation.SpellZone, 0);
+                case ControlAction.FuseWithMesh:
                 case ControlAction.FuseWendikuruhu:
                     return HasActivationOffer(menu, CardId.ElShaddollFusion, CardLocation.Hand | CardLocation.SpellZone);
                 default:
@@ -850,9 +1068,17 @@ namespace WindBot.Game.AI.Decks
             if (!AI.SelectingEffectYn && Duel.Player == 0 && IsMainPhase() &&
                 Duel.CurrentChain.Count == 0 && menu != null && !ReferenceEquals(menu, _seenPlanningMenu))
             {
+                _decisionBudget = null;
                 _seenPlanningMenu = menu;
                 _planningMenu = menu;
-                _nextOpening = _openingSummonObserved && _openingCommit != null ? _openingCommit.NextKey : null;
+                _nextOpening = null;
+                if (_openingSummonObserved && _openingCommit != null && _openingCommit.NextKey != null)
+                {
+                    if (_openingCommit.FirstResult == ReadOpeningState().ObservedKey())
+                        _nextOpening = _openingCommit.NextKey;
+                    else
+                        TraceDecision("REPLAN", "Fusion, materials or trigger results changed before the next menu");
+                }
                 ClearOpeningCommit();
                 // A new idle menu proves there is no pending Hedgehog trigger.
                 // If the expected Wendi never arrived, release the reservation.
@@ -909,14 +1135,16 @@ namespace WindBot.Game.AI.Decks
                 // Lev can still send Apkallone to find and discard Grysta.
                 if (Duel.Turn == 1 && _planningMenu != null && !LiveLev() &&
                     (Bot.HasInHand(CardId.NaelshaddollAriel) || _normalSpent ||
-                     !_planningMenu.SummonableCards.Any(c => c.IsCode(CardId.ArmageddonKnight))) &&
+                     !_planningMenu.SummonableCards.Any(c => c.IsCode(CardId.ArmageddonKnight, CardId.Mathematician))) &&
                     !LiveMonster(CardId.ElShaddollMeshachrer) && !LiveMonster(CardId.ElShaddollConstruct) &&
                     !EffectUsed(CardId.LevShaddollFusion) && CanStartLevPrimaryRoute() &&
                     HasActivationOffer(_planningMenu, CardId.LevShaddollFusion, CardLocation.Hand, 0))
                     return MakeRoute(RouteGoal.LevStart, "Lev before Knight keeps the Normal Set", CardId.LevShaddollFusion);
-                if (!_normalSpent && Bot.HasInHand(CardId.ArmageddonKnight) && CanStartArmageddonRoute() &&
+                if (!_normalSpent && (Bot.HasInHand(CardId.ArmageddonKnight) || Bot.HasInHand(CardId.Mathematician)) &&
+                    CanStartArmageddonRoute() &&
                     Bot.HasInDeck(CardId.ShaddollSquamata) && !LiveMonster(CardId.ElShaddollMeshachrer) && !LiveMonster(CardId.ElShaddollConstruct))
-                    return MakeRoute(RouteGoal.Knight,"Knight into Mesh",CardId.ArmageddonKnight);
+                    return MakeRoute(RouteGoal.Knight, "Normal Summon into Mesh",
+                        Bot.HasInHand(CardId.ArmageddonKnight) ? CardId.ArmageddonKnight : CardId.Mathematician);
                 if (LiveMonster(CardId.ElShaddollMeshachrer) && FindControlPlan()!=null)
                     return MakeRoute(RouteGoal.MeshRecovery,"GOAP control route",CardId.ReeshaddollWendi,CardId.ElShaddollFusion,CardId.ShaddollSchism,CardId.LevShaddollFusion);
                 if (LiveMonster(CardId.ElShaddollConstruct) && FindControlPlan()!=null)
@@ -1043,6 +1271,9 @@ namespace WindBot.Game.AI.Decks
         public Shaddoll2025Executor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            if (AI.Game != null && AI.Game.Connection != null)
+                AI.Game.Connection.Disconnected += OnPlannerDisconnected;
+
             AddExecutor(ExecutorType.GoToEndPhase, PreparePlanningMenu);
             AddExecutor(ExecutorType.GoToBattlePhase, PreparePlanningMenu);
             AddExecutor(ExecutorType.Activate, PreparePlanningMenu);
@@ -1103,9 +1334,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.ShaddollFusion, ShaddollFusionActivate);
             AddExecutor(ExecutorType.Activate, CardId.TearlamentsScheiren, ScheirenActivate);
             AddExecutor(ExecutorType.Activate, CardId.ArmageddonKnight, ArmageddonKnightActivate);
+            AddExecutor(ExecutorType.Activate, CardId.Mathematician, MathematicianActivate);
 
             // Establish a flip body only after the non-Normal-Summon starters.
             AddExecutor(ExecutorType.Summon, CardId.ArmageddonKnight, ArmageddonKnightSummon);
+            AddExecutor(ExecutorType.Summon, CardId.Mathematician, ArmageddonKnightSummon);
             AddExecutor(ExecutorType.Summon, CardId.BlazingCartesia, CartesiaSummon);
             AddExecutor(ExecutorType.MonsterSet, CardId.ShaddollSquamata, SetShaddollMonster);
             AddExecutor(ExecutorType.MonsterSet, CardId.ShaddollDragon, SetShaddollMonster);
@@ -1140,6 +1373,13 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            _decisionBudget = null;
+            if (Duel.Turn <= 1)
+            {
+                _schismBodies.Clear();
+                _enemyExtraOrigin.Clear();
+                _properlySummonedFusions.Clear();
+            }
             _elFusionWithoutSchism = false;
             base.OnNewTurn();
             TraceOpeningBoard();
@@ -1157,9 +1397,12 @@ namespace WindBot.Game.AI.Decks
             _opponentSpecialSummonsThisTurn = 0;
             _coveredOpponentLink = null;
             _pendingFusionTargetId = 0; _pendingFusionOwnerId = 0;
-            _voidRevealedType = 0;
+            _voidOriginalType = _voidRevealedType = 0;
+            _pendingReshPayment = false;
             _voidDiscardedMonsterId = 0;
             _shaddollExtraDeckLock = false;
+            _incompatibleExtraSummoned = false;
+            _pendingExtraSummons.Clear();
             _levTributedMesh = false; _levRecycledWendikuruhu = false; _levTributedApkallone = null;
             _levOpponentTurnBranch = false;
             _levMeshSearchResolved = false;
@@ -1171,6 +1414,7 @@ namespace WindBot.Game.AI.Decks
             _armageddonRouteStarted = false;
             _armageddonMeshSummoned = false;
             _answeredOpponentBodies.Clear(); _goapCache.Clear();
+            _pendingConversion = null;
             _goapVoidStep=null; _goapConstructCommitted=false; _goapWendikuruhuCommitted=false; _goapLevDumpEvil=false;
             _normalSpent = false;
             _lastPlanLogged = false;
@@ -1186,6 +1430,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewPhase()
         {
+            _decisionBudget = null;
             _planningMenu = null;
             _nextOpening = null;
             ClearOpeningCommit();
@@ -1194,6 +1439,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChaining(int player, ClientCard card)
         {
+            _decisionBudget = null;
             _planningMenu = null;
             _elFusionWithoutSchism = false;
             base.OnChaining(player, card);
@@ -1204,6 +1450,7 @@ namespace WindBot.Game.AI.Decks
         }
         public override void OnSelectChain(IList<ClientCard> cards)
         {
+            _decisionBudget = null;
             // A chain prompt can still expose the previous idle menu on Duel.
             // A set trap may be unavailable even though it is still face-down.
             _elFusionWithoutSchism = cards != null && cards.Any(c => c.IsCode(CardId.ElShaddollFusion)) &&
@@ -1212,6 +1459,14 @@ namespace WindBot.Game.AI.Decks
             _planningMenu = null;
             base.OnSelectChain(cards); CurrentPlan();
             _preferredGraveTrigger = null;
+            if (cards != null && SettingUpHedgehog() &&
+                cards.Any(c => c != null && c.Controller == 0 && c.Location == CardLocation.Grave &&
+                    c.IsCode(CardId.ElShaddollMeshachrer)))
+            {
+                _preferredGraveTrigger = cards.FirstOrDefault(c => c != null && c.Controller == 0 &&
+                    c.Location == CardLocation.Grave && c.IsCode(CardId.ReeshaddollWendi));
+                if (_preferredGraveTrigger != null) return;
+            }
             if (cards == null || !Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(CanAnswerGraveTrigger))
                 return;
             List<ClientCard> graveTriggers = cards.Where(c => c != null &&
@@ -1250,12 +1505,14 @@ namespace WindBot.Game.AI.Decks
                     _lostWinda = true;
                 ForgetFieldCopy(card);
                 _enemyExtraOrigin.Remove(card);
+                _pendingExtraSummons.Remove(card);
             }
             if (card != null && currentControler == 1 && currentLocation == (int)CardLocation.MonsterZone && previousLocation == (int)CardLocation.Extra)
                 _enemyExtraOrigin.Add(card);
             if (card != null && currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone &&
                 previousLocation == (int)CardLocation.Extra)
             {
+                _pendingExtraSummons.Add(card);
                 _properlySummonedFusions.Add(card);
                 ChainInfo link = Duel.GetCurrentSolvingChainInfo();
                 if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.ShaddollSchism))
@@ -1280,7 +1537,7 @@ namespace WindBot.Game.AI.Decks
                     if (IsLevDump(solving) && previousLocation == (int)CardLocation.Extra &&
                         currentLocation == (int)CardLocation.Grave)
                         _levDumpObserved = true;
-                    if (CanDevelopArmageddonRoute() && solving.IsActivateCode(CardId.ArmageddonKnight) &&
+                    if (CanDevelopArmageddonRoute() && solving.IsActivateCode(CardId.ArmageddonKnight, CardId.Mathematician) &&
                         card.IsCode(CardId.ShaddollSquamata) &&
                         currentLocation == (int)CardLocation.Grave)
                         _armageddonRouteStarted = true;
@@ -1357,6 +1614,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
+            _decisionBudget = null;
             _planningMenu = null;
             _preferredGraveTrigger = null;
             ReconcilePlannedChain();
@@ -1374,6 +1632,7 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
             _wendikuruhuFlipped.Clear();
             _wendikuruhuFlipDownPrompt = false;
+            _pendingConversion = null;
             _goapVoidStep=null; _goapConstructCommitted=false; _goapWendikuruhuCommitted=false; _goapLevDumpEvil=false;
             // If Hedgehog resolved without adding Wendi (negated or no longer
             // available), release the planned wait so legal fallback Fusions
@@ -1389,7 +1648,8 @@ namespace WindBot.Game.AI.Decks
             }
             _coveredOpponentLink = null;
             _pendingFusionTargetId = 0; _pendingFusionOwnerId = 0;
-            _voidRevealedType = 0;
+            _voidOriginalType = _voidRevealedType = 0;
+            _pendingReshPayment = false;
             _levTributedMesh = false; _levRecycledWendikuruhu = false; _levTributedApkallone = null;
             _pendingRemoval.Clear(); _pendingNegation.Clear(); _chosenFusionMaterials.Clear(); _selectedFusionGroup = null; _grystaCopyId = 0; _queuedTargetOwner = 0;
             CurrentPlan();
@@ -1479,7 +1739,17 @@ namespace WindBot.Game.AI.Decks
         public override void OnSpSummoned()
         {
             if (Duel.LastSummonPlayer == 0)
+            {
                 _specialSummonsThisTurn++;
+                foreach (var card in Duel.LastSummonedCards)
+                {
+                    if (card == null || card.Controller != 0 ||
+                        (!_pendingExtraSummons.Remove(card) && card.LastLocation != CardLocation.Extra)) continue;
+                    if (card.IsFaceup() && card.HasSetcode(ShaddollSetcode)) continue;
+                    _incompatibleExtraSummoned = true;
+                    _nextOpening = null;
+                }
+            }
             else if (Duel.LastSummonPlayer == 1)
                 _opponentSpecialSummonsThisTurn++;
             base.OnSpSummoned();
@@ -1489,9 +1759,18 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectCard(
             IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
+            _decisionBudget = null;
             if (cards == null || cards.Count == 0)
                 return base.OnSelectCard(cards, min, max, hint, cancelable);
             CurrentPlan();
+
+            if (_pendingReshPayment && hint == HintMsg.Remove && Duel.SolvingChainIndex == 0 &&
+                cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
+            {
+                _pendingReshPayment = false;
+                return SelectControlId(cards, min, max, CardId.ElShaddollMeshachrer) ??
+                    SelectByScore(cards, min, max, ReshCostScore);
+            }
 
             // Grysta requests a copy and any inherited target before its chain link exists.
             if (Duel.SolvingChainIndex == 0 && _queuedTargetOwner == CardId.TohushaddollGrysta)
@@ -1629,7 +1908,16 @@ namespace WindBot.Game.AI.Decks
                     return SelectByScore(cards,min,max,MeshSearchScore);
                 }
                 if (hint == HintMsg.SpSummon)
+                {
+                    // A lower chain link must not move Hedgehog out of the
+                    // grave before its search trigger can be offered.
+                    if (_waitingForLevWendi && !EffectUsed(CardId.ShaddollHedgehog) &&
+                        !Bot.HasInHand(CardId.ReeshaddollWendi) && cards.Any(c => !c.IsCode(CardId.ShaddollHedgehog)))
+                        return SelectByScore(cards, min, max, c => c.IsCode(CardId.ShaddollHedgehog) ? -1000 : RevivalScore(c));
+                    if (SettingUpHedgehog() && cards.Any(c => c.IsCode(CardId.ReeshaddollWendi)))
+                        return SelectControlId(cards, min, max, CardId.ReeshaddollWendi);
                     return SelectByScore(cards, min, max, RevivalScore);
+                }
             }
 
             if (PromptIs(CardId.ElShaddollApkallone))
@@ -1725,6 +2013,9 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.AddToHand)
                 {
                     bool monstersOnly = cards.All(c => c.IsMonster());
+                    if (!monstersOnly && SettingUpHedgehog() && SetMonster(CardId.ReeshaddollWendi) &&
+                        cards.Any(c => c.IsCode(CardId.ShaddollFusion)))
+                        return SelectControlId(cards, min, max, CardId.ShaddollFusion);
                     if(monstersOnly){var opening=OpeningChoice(CardId.ShaddollHedgehog,cards,min,max);if(opening!=null)return opening;}
                     if(monstersOnly && ControlRouteWindow() && !Bot.HasInHand(CardId.ReeshaddollWendi) &&
                         (LiveMonster(CardId.ElShaddollMeshachrer) || LiveMonster(CardId.ElShaddollConstruct)))
@@ -1737,11 +2028,23 @@ namespace WindBot.Game.AI.Decks
                 }
             }
 
+            if (PromptIs(CardId.Mathematician) && hint == HintMsg.ToGrave &&
+                cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck))
+                return SelectByScore(cards, min, max, c => SourceLevel(c.Id) <= 4 ? ArmageddonSendScore(c) : -1000);
+
             if (PromptIs(CardId.ArmageddonKnight) && hint == HintMsg.ToGrave)
                 return SelectByScore(cards, min, max, ArmageddonSendScore);
 
             if (PromptIs(CardId.ReeshaddollWendi) && hint == HintMsg.SpSummon)
+            {
+                if (SettingUpHedgehog() && !EffectUsed(CardId.ShaddollHedgehog) && Bot.HasInDeck(CardId.ShaddollFusion) &&
+                    cards.Any(c => c.IsCode(CardId.ShaddollHedgehog)))
+                    return SelectControlId(cards, min, max, CardId.ShaddollHedgehog);
+                if (Duel.Player == 1 && LiveMonster(CardId.ElShaddollShekhinaga) &&
+                    LiveMonster(CardId.ReeshaddollWendikuruhu) && cards.Any(c => c.IsCode(CardId.ShaddollDragon)))
+                    return SelectControlId(cards, min, max, CardId.ShaddollDragon);
                 return OpeningChoice(CardId.ReeshaddollWendi,cards,min,max) ?? SelectByScore(cards,min,max,WendiSummonScore);
+            }
 
             if (PromptIs(CardId.ShaddollDragon) &&
                 (hint == HintMsg.Destroy || hint == HintMsg.ReturnToHand || hint == HintMsg.Target))
@@ -2003,8 +2306,18 @@ namespace WindBot.Game.AI.Decks
         private bool WendikuruhuActivate()
         {
             if (Card.Location == CardLocation.Grave)
-                return CanUseOrderedGraveTrigger(Card) && HasRecoverableShaddollCard();
+            {
+                if (!CanUseOrderedGraveTrigger(Card) || !HasRecoverableShaddollCard()) return false;
+                if (ReadyForSecondMesh() && SetMonster(CardId.ReeshaddollWendi) &&
+                    LiveMonster(CardId.ElShaddollMeshachrer) && LiveMonster(CardId.ShaddollHedgehog) &&
+                    RecoverableElFusion())
+                    AI.SelectCard(Bot.Graveyard.First(c => c.IsCode(CardId.ElShaddollFusion)));
+                return true;
+            }
             if (Card.Location != CardLocation.MonsterZone || Card.IsDisabled() || EffectUsed(CardId.ReeshaddollWendikuruhu)) return false;
+            if (Duel.CurrentChain.Count == 0 && SettingUpHedgehog() &&
+                NextControlAction()?.Action == ControlAction.FlipHedgehog)
+                return MarkUsed(CardId.ReeshaddollWendikuruhu);
             bool selfThreat=EnemyThreatens(Card) || DefaultOnBecomeTarget();
             bool usefulFlip=Bot.GetMonsters().Any(c=>c.IsFacedown() && c.HasType(CardType.Flip) &&
                 (FlipUpControlScore(c)>0 || (selfThreat && c.IsCode(CardId.TohushaddollGrysta) && HasCopyFuel())));
@@ -2285,6 +2598,21 @@ namespace WindBot.Game.AI.Decks
                 (Bot.BattlingMonster == null || Bot.BattlingMonster.IsFacedown());
             if (Card.Location == CardLocation.Grave)
             {
+                if (!opponentTurn && LiveLev() && (SettingUpHedgehog() ||
+                    SetMonster(CardId.ReeshaddollWendi) && (RecoverWind() || LiveMonster(CardId.ElShaddollShekhinaga))))
+                    return false;
+                if (opponentTurn && (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby) &&
+                    LiveMonster(CardId.ElShaddollShekhinaga) && LiveMonster(CardId.ReeshaddollWendikuruhu) &&
+                    SetMonster(CardId.ReeshaddollWendi) && Bot.GetMonsterCount() <= 3 &&
+                    !EffectUsed(CardId.ReeshaddollWendi) && Bot.HasInDeck(CardId.ShaddollDragon) &&
+                    !GraveEngineBlocked() && !WindaBlocksFurtherSummon() &&
+                    Bot.Graveyard.Count(c => c.IsCode(CardId.ElShaddollMeshachrer)) >= 2 &&
+                    MarkUsed(CardId.ReshShaddollIncarnation))
+                {
+                    // Pay with the spare EARTH, preserving the DARK for Schism.
+                    _pendingReshPayment = true;
+                    return true;
+                }
                 bool hasCost = Bot.Graveyard.Any(c => c != Card && IsShaddollCard(c));
                 bool flipNow = Bot.GetMonsters().Any(IsUsefulFacedownFlip);
                 bool reset = LiveMonster(CardId.ReeshaddollWendikuruhu) &&
@@ -2449,7 +2777,7 @@ namespace WindBot.Game.AI.Decks
         private bool ReserveArmageddonStarter()
         {
             return !EffectUsed(CardId.VoidUnleashing) && CurrentPlan().Goal == RouteGoal.Knight &&
-                (_planningMenu == null || _planningMenu.SummonableCards.Any(c => c.IsCode(CardId.ArmageddonKnight)));
+                (_planningMenu == null || _planningMenu.SummonableCards.Any(c => c.IsCode(CardId.ArmageddonKnight, CardId.Mathematician)));
         }
 
         private bool KeepKnightOpening()
@@ -2477,6 +2805,12 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Player==0)
             {
                 ControlStep step=NextControlAction();
+                if (step != null && step.Action == ControlAction.FuseWithMesh && Duel.CurrentChain.Count == 0 &&
+                    !HasLiveMeshSearch() && ConversionMaterials(step.Action) != null)
+                {
+                    _pendingConversion = step.Action;
+                    return true;
+                }
                 if(step!=null && step.Action!=ControlAction.FuseWendikuruhu) return false;
                 if(CanCommitControlFusion() && (Duel.CurrentChain.Count==0 || Duel.LastChainPlayer!=0))
                 { _goapWendikuruhuCommitted=true; return true; }
@@ -2619,7 +2953,7 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(VoidDiscardScore).FirstOrDefault() ?? reveal;
             _goapVoidStep = new ControlStep { Action = ControlAction.VoidSearch,
                 A = reveal.Id, B = CardId.ShaddollFusion, C = trap, D = cost.Id };
-            _voidRevealedType = CardType.Monster;
+            _voidOriginalType = _voidRevealedType = CardType.Monster;
             AI.SelectCard(reveal);
             TraceDecision("BREAK", "Void -> Shaddoll Fusion + trap; recheck deck access and Apkallone at resolution");
             return true;
@@ -2665,7 +2999,8 @@ namespace WindBot.Game.AI.Decks
                 ClientCard planned=Bot.Hand.FirstOrDefault(c=>c!=Card && c.IsCode(step.A) && HasVoidPair(GetBaseType(c)));
                 if(planned!=null && MarkUsed(CardId.VoidUnleashing))
                 {
-                    _goapVoidStep=step; _voidRevealedType=GetBaseType(planned);
+                    _goapVoidStep = step;
+                    _voidOriginalType = _voidRevealedType = GetBaseType(planned);
                     AI.SelectCard(planned); return true;
                 }
                 return false;
@@ -2679,13 +3014,14 @@ namespace WindBot.Game.AI.Decks
             if (reveal == null)
                 return false;
             if (!MarkUsed(CardId.VoidUnleashing)) return false;
-            _voidRevealedType = GetBaseType(reveal);
+            _voidOriginalType = _voidRevealedType = GetBaseType(reveal);
             AI.SelectCard(reveal);
             return true;
         }
 
         private bool LevPrimaryActivate()
         {
+            if (_incompatibleExtraSummoned) return false;
             if(GraveEngineBlocked()) { TraceDecision("HOLD","Lev: Extra Deck dump cannot produce GY value"); return false; }
             if (ReserveArmageddonStarter()) return false;
             if (DefaultCheckWhetherCardIsNegated(Card) || HasSafeLethalOnBoard())
@@ -2711,8 +3047,14 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool RecoverableElFusion()
+        {
+            return Bot.Graveyard.Any(c => c.IsCode(CardId.ElShaddollFusion));
+        }
+
         private bool LevTributeActivate()
         {
+            if (_incompatibleExtraSummoned) return false;
             if (Card.Location != CardLocation.SpellZone || !Card.IsFaceup() || EffectUsed(CardId.LevShaddollFusion + 1) ||
                 DefaultCheckWhetherCardIsNegated(Card) || HasSafeLethalOnBoard())
                 return false;
@@ -2732,6 +3074,14 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             ClientCard recycle = Bot.GetMonsters().FirstOrDefault(c=>c.IsCode(CardId.ReeshaddollWendikuruhu) && c.IsFaceup());
+            if (recycle != null && ReadyForSecondMesh() && RecoverableElFusion() &&
+                NextControlAction()?.Action == ControlAction.TributeWind && MarkUsed(CardId.LevShaddollFusion + 1))
+            {
+                _pendingConversion = ControlAction.TributeWind;
+                _shaddollExtraDeckLock = true;
+                AI.SelectCard(recycle);
+                return true;
+            }
             bool recoverSchism = Bot.Graveyard.Any(c=>c.IsCode(CardId.ShaddollSchism)) && !Bot.HasInHandOrInSpellZone(CardId.ShaddollSchism);
             bool meshTrade = Duel.Player==0 && Duel.Phase==DuelPhase.Main1 && Bot.GetMonsters().Any(c=>c.IsCode(CardId.ElShaddollMeshachrer) && c.IsFaceup() && c.IsAttack() &&
                 Enemy.GetMonsters().Any(e=>e.IsFaceup() && e.IsAttack() && e.Attack==c.Attack && e.Attack>0 && !ReflectedBattle(e) && !HasBattleImmunity(e)));
@@ -2774,7 +3124,7 @@ namespace WindBot.Game.AI.Decks
         private bool InterruptedKnight()
         {
             return Duel.Player == 0 && _normalSpent && _armageddonRouteStarted && !_armageddonMeshSummoned &&
-                !Bot.HasInMonstersZone(CardId.ArmageddonKnight) && !FunctionalBoard() &&
+                !(Bot.HasInMonstersZone(CardId.ArmageddonKnight) || Bot.HasInMonstersZone(CardId.Mathematician)) && !FunctionalBoard() &&
                 Bot.GetMonsters().Any(c => c.IsFacedown() && IsShaddollMonster(c));
         }
 
@@ -2800,7 +3150,17 @@ namespace WindBot.Game.AI.Decks
             // Extra Deck type is a heuristic, not proof of its summon provenance.
             bool deckMaterialWindow = EnemyDeckFusionWindow();
             if (PreferDeckFusionNow()) TraceDecision("PLAN", "deck Fusion available before consuming hand/field engine");
-            if(Duel.Player==0 && !deckMaterialWindow && NextControlAction()!=null) return false;
+            if (!deckMaterialWindow)
+            {
+                var advance = NextControlAction();
+                if (advance != null)
+                {
+                    if (advance.Action != ControlAction.FuseShekhinaga || ConversionMaterials(advance.Action) == null ||
+                        !MarkUsed(CardId.ShaddollFusion)) return false;
+                    _pendingConversion = advance.Action;
+                    return true;
+                }
+            }
             bool recovery = !Bot.GetMonsters().Any(c => c.IsFaceup() && c.IsMonster()) && deckMaterialWindow;
             if (recovery) return MarkUsed(CardId.ShaddollFusion);
             if (ReserveArmageddonStarter()) return false;
@@ -2862,8 +3222,19 @@ namespace WindBot.Game.AI.Decks
             if(GraveEngineBlocked()) return false;
             if (!Bot.HasInDeck(CardId.ShaddollSquamata) && !HasShaddollSendTarget()) return false;
             _normalSpent = true;
-            TraceDecision("SUMMON", "Armageddon; evaluate next action after resolution");
+            TraceDecision("SUMMON", Card.Id + " -> evaluate next action after resolution");
             return true;
+        }
+
+        private bool MathematicianActivate()
+        {
+            if (Card.Location == CardLocation.Grave)
+                return (ActivateDescription <= 0 || ActivateDescription == Util.GetStringId(Card.Id, 1)) &&
+                    DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 1 && !DefaultCheckWhetherCardIsNegated(Card);
+            return Card.Location == CardLocation.MonsterZone &&
+                (ActivateDescription <= 0 || ActivateDescription == Util.GetStringId(Card.Id, 0)) &&
+                !DefaultCheckWhetherCardIsNegated(Card) && !GraveEngineBlocked() &&
+                ShaddollMainMonsterIds.Any(id => Bot.HasInDeck(id) && SourceLevel(id) <= 4 && !EffectUsed(id));
         }
 
         private bool ArmageddonKnightActivate()
@@ -2946,12 +3317,14 @@ namespace WindBot.Game.AI.Decks
                 _queuedTargetOwner = CardId.TohushaddollGrysta;
                 return true;
             }
+            if (_incompatibleExtraSummoned) return false;
             if(ReservedFlipName(CardId.TohushaddollGrysta))
             { TraceDecision("HOLD","Grysta GY: reserve shared OPT for field copy"); return false; }
             if (!CanUseOrderedGraveTrigger(Card) || FunctionalWinda() ||
                 ShouldStopSpecialSummoning(CardLocation.Extra) || !HasFusionResources(true))
                 return false;
-            bool committed = CanCommitArmageddonMesh() || (IsLevRouteActive() && _levRouteStage < LevRouteStage.MeshachrerSummoned);
+            bool committed = CanCommitArmageddonMesh() || HasGraveMeshMaterials(false) ||
+                (IsLevRouteActive() && _levRouteStage < LevRouteStage.MeshachrerSummoned);
             if (!committed && !WorthFusion(CardId.TohushaddollGrysta, FunctionalBoard() ? 170 : 45)) return false;
             if (!MarkUsed(CardId.TohushaddollGrysta))
                 return false;
@@ -3003,7 +3376,10 @@ namespace WindBot.Game.AI.Decks
             }
             // Meshachrer's Graveyard revival has no count limit in the selected
             // script. Do not turn it into a fabricated hard once-per-turn.
-            return Bot.GetMonsterCount() < 5 && Bot.Graveyard.Any(IsShaddollMonster);
+            return Card.Location == CardLocation.Grave && CanUseOrderedGraveTrigger(Card) &&
+                Bot.GetMonsterCount() < 5 && Bot.Graveyard.Any(c => c != Card && IsShaddollMonster(c) &&
+                    (!c.HasType(CardType.Fusion) || _properlySummonedFusions.Contains(c)) &&
+                    (!c.IsCode(CardId.ShaddollHedgehog) || !_waitingForLevWendi));
         }
 
         private bool FusionRecoveryActivate()
@@ -3023,6 +3399,8 @@ namespace WindBot.Game.AI.Decks
             return Enemy.GetMonsters().Any(enemy => enemy.IsFaceup() && enemy.IsAttack() && enemy.BaseDefense > 0 &&
                 !IsBattleObstacle(enemy) && Bot.GetMonsters().Any(attacker => attacker.IsFaceup() && attacker.IsAttack() &&
                     attacker.Attack > 0 && !attacker.Attacked && attacker.Attack <= enemy.Attack &&
+                    (attacker.Attack < enemy.Attack || !CanStartLevPrimaryRoute() ||
+                     attacker.Attack - Math.Max(0, enemy.Attack - enemy.BaseDefense) >= Enemy.LifePoints) &&
                     attacker.Attack > Math.Max(0, enemy.Attack - enemy.BaseDefense)));
         }
 
@@ -3254,6 +3632,15 @@ namespace WindBot.Game.AI.Decks
             return FillSelection(selected, cards, min, max);
         }
 
+        // Hand and freshly offered deck cards can arrive as code-only objects.
+        // Respect every nonzero live attribute and never guess a field change.
+        private static int MaterialAttribute(ClientCard card)
+        {
+            if (card.Attribute != 0 || card.Location == CardLocation.MonsterZone || card.Data == null)
+                return card.Attribute;
+            return card.Data.Attribute;
+        }
+
         private bool LegalMaterialGroup(int id, IList<ClientCard> group)
         {
             if (group.Any(c => c == null || !c.IsMonster())) return false;
@@ -3262,25 +3649,30 @@ namespace WindBot.Game.AI.Decks
                 if (group.Count != 3) return false;
                 for (int i = 0; i < 3; i++)
                     for (int j = 0; j < 3; j++)
-                        if (i != j && IsShaddollMonster(group[i]) && group[j].HasAttribute(CardAttribute.Dark) &&
-                            group[3-i-j].HasAttribute(CardAttribute.Earth)) return true;
+                        if (i != j && IsShaddollMonster(group[i]) && (MaterialAttribute(group[j]) & (int)CardAttribute.Dark) != 0 &&
+                            (MaterialAttribute(group[3-i-j]) & (int)CardAttribute.Earth) != 0) return true;
                 return false;
             }
             if (group.Count != 2) return false;
             ClientCard a = group[0], b = group[1];
+            int first = MaterialAttribute(a), second = MaterialAttribute(b);
             if (id == CardId.GranguignolDuskDragon)
-                return (a.IsCode(CardId.BlazingCartesia) && b.HasAttribute(CardAttribute.Light | CardAttribute.Dark)) ||
-                    (b.IsCode(CardId.BlazingCartesia) && a.HasAttribute(CardAttribute.Light | CardAttribute.Dark));
+            {
+                int mask = (int)(CardAttribute.Light | CardAttribute.Dark);
+                return a.CurrentCode == CardId.BlazingCartesia && (second & mask) != 0 ||
+                    b.CurrentCode == CardId.BlazingCartesia && (first & mask) != 0;
+            }
             if (id == CardId.ElShaddollApkallone)
-                return IsShaddollMonster(a) && IsShaddollMonster(b) && a.Attribute != b.Attribute;
+                return first != 0 && second != 0 && IsShaddollMonster(a) && IsShaddollMonster(b) && first != second;
             CardAttribute required = id == CardId.ElShaddollConstruct ? CardAttribute.Light :
                 id == CardId.ElShaddollWinda ? CardAttribute.Dark :
                 id == CardId.ElShaddollShekhinaga ? CardAttribute.Earth :
                 id == CardId.ElShaddollAnoyatyllis ? CardAttribute.Water :
                 id == CardId.ReeshaddollWendikuruhu ? CardAttribute.Wind : 0;
-            return required != 0 && ((IsShaddollMonster(a) && b.HasAttribute(required)) ||
-                (IsShaddollMonster(b) && a.HasAttribute(required)));
+            return required != 0 && (IsShaddollMonster(a) && (second & (int)required) != 0 ||
+                IsShaddollMonster(b) && (first & (int)required) != 0);
         }
+
         private List<ClientCard> AvailableMaterials(int owner)
         {
             IEnumerable<ClientCard> pool = Bot.GetMonsters();
@@ -3322,7 +3714,7 @@ namespace WindBot.Game.AI.Decks
             if (c.Location == CardLocation.MonsterZone && IsUsefulFacedownFlip(c) && LiveMonster(CardId.ReeshaddollWendikuruhu) && !EnemyThreatens(c)) score -= 210;
             if (c.Location == CardLocation.MonsterZone && c.IsCode(CardId.ElShaddollWinda) && c.IsDisabled() && target == CardId.ElShaddollWinda) score += 220;
             if (target == CardId.ElShaddollMeshachrer && owner == CardId.TohushaddollGrysta && CanCommitArmageddonMesh() &&
-                c.IsCode(CardId.ArmageddonKnight) && c.Location == CardLocation.MonsterZone) score += 500;
+                c.IsCode(CardId.ArmageddonKnight, CardId.Mathematician) && c.Location == CardLocation.MonsterZone) score += 500;
             if (target == CardId.ElShaddollMeshachrer && owner == CardId.TohushaddollGrysta &&
                 c.Location == CardLocation.Grave && c.IsCode(CardId.TohushaddollGrysta, CardId.ShaddollSquamata, CardId.ElShaddollApkallone)) score += 120;
             if (target == CardId.ReeshaddollWendikuruhu && route.Goal == RouteGoal.ConstructControl &&
@@ -3331,8 +3723,13 @@ namespace WindBot.Game.AI.Decks
         }
         private bool FusionAllowedByEffect(int owner, int id)
         {
+            return FusionAllowedByEffect(owner, id, _shaddollExtraDeckLock);
+        }
+
+        private static bool FusionAllowedByEffect(int owner, int id, bool shaddollLock)
+        {
             if (id == CardId.GranguignolDuskDragon)
-                return !_shaddollExtraDeckLock && (owner == CardId.BlazingCartesia || owner == CardId.DracotailFaimena || owner == CardId.TearlamentsScheiren);
+                return !shaddollLock && (owner == CardId.BlazingCartesia || owner == CardId.DracotailFaimena || owner == CardId.TearlamentsScheiren);
             if (!ShaddollFusionIds.Contains(id)) return false;
             if (owner == CardId.DracotailFaimena)
             {
@@ -3359,11 +3756,14 @@ namespace WindBot.Game.AI.Decks
         {
             public int HandCount, Summons, Life;
             public EngineBlock Blocks;
-            public List<int> Field=new List<int>(), Grave=new List<int>(), Removed=new List<int>(), KnownHand=new List<int>(), KnownSet=new List<int>(), Spent=new List<int>(), Chain=new List<int>();
+            public List<int> Field=new List<int>(), Grave=new List<int>(), Removed=new List<int>(), KnownSet=new List<int>(), Spent=new List<int>(), Chain=new List<int>();
             public bool HasNegate, HasGraveThreat, HasFusionThreat, HasSummonThreat, HasRemoval;
+            public readonly List<int> SpellResponses = new List<int>();
+            public readonly List<int> MonsterResponses = new List<int>();
+            public readonly List<int> HandResponses = new List<int>();
             public string Key()
             {
-                return string.Join("|",new[]{Field,Grave,Removed,KnownHand,KnownSet,Spent}.Select(a=>string.Join(",",a.OrderBy(i=>i))))+
+                return string.Join("|",new[]{Field,Grave,Removed,KnownSet,Spent,SpellResponses,MonsterResponses,HandResponses}.Select(a=>string.Join(",",a.OrderBy(i=>i))))+
                     "|"+string.Join(",",Chain)+"|"+HandCount+"|"+Summons+"|"+Life+"|"+Blocks+"|"+HasNegate+"|"+HasGraveThreat+"|"+HasFusionThreat+"|"+HasSummonThreat+"|"+HasRemoval;
             }
         }
@@ -3381,7 +3781,10 @@ namespace WindBot.Game.AI.Decks
                 x.Field.Add(c.Id);
                 if(c.IsDisabled()) {x.Spent.Add(c.Id);continue;}
                 var cap=GetOpponentCapabilities(c);
-                x.HasNegate|=EnemyNegateCanAnswer(c,null,CardType.Monster,true);
+                if (EnemyNegateCanAnswer(c, null, CardType.Spell, false)) x.SpellResponses.Add(c.Id);
+                if (EnemyNegateCanAnswer(c, null, CardType.Monster, false)) x.HandResponses.Add(c.Id);
+                if (EnemyNegateCanAnswer(c, null, CardType.Monster, true)) x.MonsterResponses.Add(c.Id);
+                x.HasNegate = x.MonsterResponses.Count > 0;
                 x.HasRemoval|=(cap&OpponentCapability.Removal)!=0;
                 string t=EffectText(c);
                 x.HasFusionThreat|=t.Contains("fusion summon");
@@ -3389,13 +3792,12 @@ namespace WindBot.Game.AI.Decks
             }
             x.Grave.AddRange(Enemy.Graveyard.Where(c=>c!=null).Select(c=>c.Id));
             x.Removed.AddRange(Enemy.Banished.Where(c=>c!=null&&c.IsFaceup()).Select(c=>c.Id));
-            // The client represents unconfirmed hand cards by id zero.
-            // Do not read unknown deck identities or face-down card data.
-            x.KnownHand.AddRange(Enemy.Hand.Where(c=>c!=null&&c.Id!=0).Select(c=>c.Id));
+            // Unknown cards contribute only a count. Never inspect a hidden
+            // hand slot to infer a response, even on a previously revealed card.
             x.Spent.AddRange(_enemySpentNegateNames);
             x.Spent.AddRange(enemyResolvedEffectIdList);
             foreach(var l in Duel.CurrentChainInfo)if(l.ActivatePlayer==1)x.Chain.Add(l.ActivateId);
-            foreach(int id in x.KnownHand.Concat(x.Grave).Concat(x.Removed))
+            foreach(int id in x.Grave.Concat(x.Removed))
             {
                 var d=NamedCard.Get(id);if(d==null)continue;
                 string t=(d.Description??"").ToLowerInvariant();
@@ -3405,15 +3807,101 @@ namespace WindBot.Game.AI.Decks
             }
             return x;
         }
+        // Search never holds a ClientCard or a MainPhase. A field copy can have
+        // a different name, level, attribute and available damage than its print.
+        private sealed class OpeningBody
+        {
+            public int Id, Code, Attribute, Level, Type, Sequence, Attack;
+            public bool Disabled;
+
+            public static OpeningBody Printed(int id)
+            {
+                var data = NamedCard.Get(id);
+                if (data == null) return null;
+                return new OpeningBody
+                {
+                    Id = id, Code = id, Attribute = data.Attribute, Level = data.Level, Type = data.Type,
+                    Sequence = -1, Attack = id == CardId.ReeshaddollWendikuruhu ? 0 : Math.Max(0, data.Attack)
+                };
+            }
+
+            public string Key()
+            {
+                return string.Join(":", Id, Code, Attribute, Level, Type, Sequence, Attack, Disabled);
+            }
+        }
+
+        private sealed class OpeningOffers
+        {
+            public readonly Dictionary<int, CardLocation> Activations = new Dictionary<int, CardLocation>();
+            public readonly HashSet<int> Sets = new HashSet<int>();
+
+            public bool Allows(int id, CardLocation location)
+            {
+                CardLocation zones;
+                return Activations.TryGetValue(id, out zones) && (zones & location) != 0;
+            }
+
+            public string Key()
+            {
+                return string.Join(",", Activations.OrderBy(p => p.Key).Select(p => p.Key + ":" + (int)p.Value)) +
+                    "/" + string.Join(",", Sets.OrderBy(i => i));
+            }
+        }
+
+        private static OpeningOffers ReadOpeningOffers(MainPhase menu)
+        {
+            if (menu == null) return null;
+            var offers = new OpeningOffers();
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                var source = menu.ActivableCards[i];
+                if (source == null || source.Controller != 0 || source.IsDisabled()) continue;
+                int description = menu.ActivableDescs[i];
+                if (description > 0 && description != source.Id * 16) continue;
+                CardLocation zones;
+                offers.Activations.TryGetValue(source.Id, out zones);
+                offers.Activations[source.Id] = zones | source.Location;
+            }
+            foreach (var card in menu.MonsterSetableCards)
+                if (card != null && card.Controller == 0) offers.Sets.Add(card.Id);
+            return offers;
+        }
+
         private sealed class OpeningState
         {
-            public List<int> Hand=new List<int>(), Field=new List<int>(), Set=new List<int>(), Grave=new List<int>(), Extra=new List<int>();
+            public List<int> Hand=new List<int>(), Set=new List<int>(), Grave=new List<int>(), Extra=new List<int>();
+            public List<OpeningBody> Field = new List<OpeningBody>();
+            public List<int> SetSpells = new List<int>();
+            public readonly Dictionary<int, int> MillSends = new Dictionary<int, int>();
+            public bool DirectWindow, ShaddollLock, IncompatibleExtra, NoBanish, DeckSummonStopped;
+            public int SpellSpace, Summons;
+            public CardLocation FirstLocation;
+            public int FirstSlotA = -1, FirstSlotB = -1;
+            public string FirstResult;
+
+            public bool Active(int id)
+            {
+                return Field.Any(body => body.Id == id && !body.Disabled);
+            }
+
+            public string ObservedKey()
+            {
+                return IncompatibleExtra + "|" + string.Join("|", new[] { Hand, Set, Grave, Extra, SetSpells }
+                    .Select(zone => string.Join(",", zone.OrderBy(id => id)))) + "|" +
+                    string.Join(",", Field.Select(body => body.Id).OrderBy(id => id)) + "|" +
+                    string.Join(",", Deck.OrderBy(pair => pair.Key).Select(pair => pair.Key + ":" + pair.Value));
+            }
             public Dictionary<int,int> Deck=new Dictionary<int,int>(), Choices=new Dictionary<int,int>();
             public HashSet<int> Used=new HashSet<int>();
             public int FirstOwner,FirstTarget,FirstA,FirstB,Depth;
             public string Outcome="";
             public HashSet<int> SimulatedResponses=new HashSet<int>();
-            public string FirstKey(){return FirstOwner+":"+FirstTarget+":"+FirstA+":"+FirstB;}
+            public string FirstKey()
+            {
+                return FirstOwner + ":" + FirstTarget + ":" + FirstA + ":" + FirstB + ":" +
+                    (int)FirstLocation + ":" + FirstSlotA + ":" + FirstSlotB;
+            }
             public bool Normal,Schism;
             public bool AwaitMill;
             public int SendPriority;
@@ -3424,7 +3912,7 @@ namespace WindBot.Game.AI.Decks
             public OpeningState Clone()
             {
                 var n=(OpeningState)MemberwiseClone();
-                n.Hand=new List<int>(Hand);n.Field=new List<int>(Field);n.Set=new List<int>(Set);
+                n.Hand=new List<int>(Hand);n.Field=new List<OpeningBody>(Field);n.SetSpells=new List<int>(SetSpells);n.Set=new List<int>(Set);
                 n.Grave=new List<int>(Grave);n.Extra=new List<int>(Extra);
                 n.Deck=new Dictionary<int,int>(Deck);n.Choices=new Dictionary<int,int>(Choices);
                 n.Used=new HashSet<int>(Used);n.SimulatedResponses=new HashSet<int>(SimulatedResponses);return n;
@@ -3434,8 +3922,11 @@ namespace WindBot.Game.AI.Decks
             public void Choice(int owner,int target){if(Depth==1)Choices[owner]=target;}
             public string Key()
             {
-                return string.Join("|",new[]{Hand,Field,Set,Grave,Extra,Used.ToList()}.Select(a=>string.Join(",",a.OrderBy(i=>i))))+
-                    "|"+string.Join(",",Deck.OrderBy(x=>x.Key).Select(x=>x.Key+":"+x.Value))+"|"+Normal+"|"+Schism+"|"+Opponent.Key()+"|"+FirstKey()+"|"+Outcome+"|"+string.Join(",",SimulatedResponses.OrderBy(i=>i));
+                return ObservedKey() + "|" + string.Join(",", Field.Select(body => body.Key())) + "|" +
+                    string.Join(",", Used.OrderBy(i => i)) + "|" + Normal + "|" + Schism + "|" + DirectWindow +
+                    "|" + ShaddollLock + "|" + NoBanish + "|" + DeckSummonStopped + "|" + SpellSpace +
+                    "|" + Summons + "|" + FirstKey() + "|" + Outcome + "|" +
+                    string.Join(",", SimulatedResponses.OrderBy(i => i));
             }
         }
         private OpeningState _openingCommit;
@@ -3459,7 +3950,7 @@ namespace WindBot.Game.AI.Decks
         private void ObserveOpeningMove(ChainInfo link, ClientCard card, int from, int to)
         {
             if (_openingCommit == null) return;
-            if (ReferenceEquals(link.RelatedCard, _openingSource) &&
+            if (_openingSource != null && ReferenceEquals(link.RelatedCard, _openingSource) &&
                 from == (int)CardLocation.Extra && to == (int)CardLocation.MonsterZone)
             {
                 _openingSummonObserved = link.IsActivateCode(_openingCommit.FirstOwner) &&
@@ -3480,7 +3971,7 @@ namespace WindBot.Game.AI.Decks
                 ChainInfo link = Duel.CurrentChainInfo[i];
                 if (link.ActivatePlayer != 0) continue;
                 bool negated = Duel.NegatedChainIndexList.Contains(i + 1);
-                if (ReferenceEquals(link.RelatedCard, _openingSource))
+                if (_openingSource != null && ReferenceEquals(link.RelatedCard, _openingSource))
                 {
                     if (negated || !_openingSummonObserved)
                     {
@@ -3516,24 +4007,36 @@ namespace WindBot.Game.AI.Decks
                 (link.ActivateDescription == Util.GetStringId(CardId.LevShaddollFusion, 0) ||
                  link.ActivateDescription <= 0 && !EffectUsed(CardId.LevShaddollFusion + 1));
         }
-        private bool OpeningShaddoll(int id)
+        private static bool OpeningShaddoll(int id)
         {return ShaddollMainMonsterIds.Contains(id)||ShaddollFusionIds.Contains(id);}
-        private bool OpeningMonster(int id)
+        private static bool OpeningMonster(int id)
         {var c=NamedCard.Get(id);return c!=null && (c.Type & (int)CardType.Monster)!=0;}
-        private bool OpeningAttribute(int id,CardAttribute attr)
-        {var c=NamedCard.Get(id);return c!=null && (c.Attribute & (int)attr)!=0;}
-        private bool OpeningLegal(int target,int a,int b)
+        private static bool OpeningLegal(int target, int first, int second)
         {
-            if(target==CardId.ElShaddollApkallone)
-            {var x=NamedCard.Get(a);var y=NamedCard.Get(b);return OpeningShaddoll(a)&&OpeningShaddoll(b)&&x!=null&&y!=null&&x.Attribute!=y.Attribute;}
-            if(target==CardId.GranguignolDuskDragon)
-                return a==CardId.BlazingCartesia&&OpeningAttribute(b,CardAttribute.Light|CardAttribute.Dark) ||
-                    b==CardId.BlazingCartesia&&OpeningAttribute(a,CardAttribute.Light|CardAttribute.Dark);
-            CardAttribute attr=target==CardId.ElShaddollConstruct?CardAttribute.Light:
-                target==CardId.ElShaddollWinda?CardAttribute.Dark:target==CardId.ElShaddollShekhinaga?CardAttribute.Earth:
-                target==CardId.ElShaddollAnoyatyllis?CardAttribute.Water:target==CardId.ReeshaddollWendikuruhu?CardAttribute.Wind:0;
-            return attr!=0 && (OpeningShaddoll(a)&&OpeningAttribute(b,attr)||OpeningShaddoll(b)&&OpeningAttribute(a,attr));
+            return LegalPair(target, OpeningBody.Printed(first), OpeningBody.Printed(second));
         }
+
+        private static bool LegalPair(int target, OpeningBody a, OpeningBody b)
+        {
+            if (a == null || b == null || (a.Type & (int)CardType.Monster) == 0 ||
+                (b.Type & (int)CardType.Monster) == 0) return false;
+            if (target == CardId.ElShaddollApkallone)
+                return OpeningShaddoll(a.Code) && OpeningShaddoll(b.Code) && a.Attribute != b.Attribute;
+            if (target == CardId.GranguignolDuskDragon)
+            {
+                int mask = (int)(CardAttribute.Light | CardAttribute.Dark);
+                return a.Code == CardId.BlazingCartesia && (b.Attribute & mask) != 0 ||
+                    b.Code == CardId.BlazingCartesia && (a.Attribute & mask) != 0;
+            }
+            CardAttribute attr = target == CardId.ElShaddollConstruct ? CardAttribute.Light :
+                target == CardId.ElShaddollWinda ? CardAttribute.Dark :
+                target == CardId.ElShaddollShekhinaga ? CardAttribute.Earth :
+                target == CardId.ElShaddollAnoyatyllis ? CardAttribute.Water :
+                target == CardId.ReeshaddollWendikuruhu ? CardAttribute.Wind : 0;
+            return attr != 0 && (OpeningShaddoll(a.Code) && (b.Attribute & (int)attr) != 0 ||
+                OpeningShaddoll(b.Code) && (a.Attribute & (int)attr) != 0);
+        }
+
         private bool OpeningWindow()
         {
             return Duel.Player==0 && IsMainPhase() &&
@@ -3546,7 +4049,31 @@ namespace WindBot.Game.AI.Decks
         {
             var x=new OpeningState{Normal=!_normalSpent,Schism=IsLiveSchism(),Opponent=ReadPublicOpponent()};
             x.Hand.AddRange(Bot.Hand.Select(c=>c.Id));x.Grave.AddRange(Bot.Graveyard.Select(c=>c.Id));
-            x.Field.AddRange(Bot.GetMonsters().Where(c=>!c.IsFacedown()).Select(c=>c.Id));
+            x.ShaddollLock = _shaddollExtraDeckLock;
+            x.IncompatibleExtra = _incompatibleExtraSummoned;
+            x.Summons = _specialSummonsThisTurn;
+            x.NoBanish = resolvedEffectIdList.Contains(_CardId.ArtifactLancea) ||
+                Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) ||
+                Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+            x.DeckSummonStopped = ShouldStopSpecialSummoning(CardLocation.Deck);
+            x.DirectWindow = Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                Enemy.LifePoints > 0 && Enemy.GetMonsterCount() == 0 && Enemy.GetSpellCount() == 0;
+            x.SpellSpace = Bot.SpellZone.Take(5).Count(c => c == null);
+            x.SetSpells.AddRange(Bot.GetSpells().Where(c => c.IsFacedown() && !c.IsDisabled() &&
+                c.IsCode(CardId.ElShaddollFusion, CardId.ShaddollFusion)).Select(c => c.Id));
+            foreach (var c in Bot.GetMonsters().Where(c => !c.IsFacedown()))
+            {
+                x.Field.Add(new OpeningBody
+                {
+                    Id = c.Id, Code = c.CurrentCode, Attribute = c.Attribute, Level = c.Level, Type = c.Type,
+                    Disabled = c.IsDisabled(), Sequence = c.Sequence,
+                    Attack = !c.Attacked && c.IsAttack() && !_schismBodies.Contains(c) ? Math.Max(0, c.Attack) : 0
+                });
+            }
+            if (Bot.HasInHand(CardId.TearlamentsScheiren) && Bot.Deck.Count > 3 &&
+                !ShouldStopSpecialSummoning(CardLocation.Hand))
+                foreach (var send in Bot.Hand.Where(IsShaddollMonster))
+                    x.MillSends[send.Id] = ScheirenSendScore(send);
             x.Set.AddRange(Bot.GetMonsters().Where(c=>c.IsFacedown()).Select(c=>c.Id));
             x.Extra.AddRange(Bot.ExtraDeck.Select(c=>c.Id));x.Used.UnionWith(_usedEffects);
             foreach(int id in ControlSearchIds.Concat(ShaddollMainMonsterIds).Distinct())x.Deck[id]=Bot.GetCardCountInDeck(id);
@@ -3554,10 +4081,10 @@ namespace WindBot.Game.AI.Decks
         }
         // Re-evaluate the actual post-mill state. No future mill or hidden draw
         // contributes a material. This branch spends two distinct GY cards.
-        private IEnumerable<OpeningState> GrystaContinuations(OpeningState state)
+        private static IEnumerable<OpeningState> GrystaContinuations(OpeningState state)
         {
-            if (state.Used.Contains(CardId.TohushaddollGrysta) || state.Field.Count + state.Set.Count >= 5 ||
-                state.Field.Contains(CardId.ElShaddollWinda)) yield break;
+            if (state.IncompatibleExtra || state.Used.Contains(CardId.TohushaddollGrysta) || state.Field.Count + state.Set.Count >= 5 ||
+                state.NoBanish || state.Active(CardId.ElShaddollWinda)) yield break;
             var grave = state.Grave.Where(OpeningMonster).ToList();
             foreach (int target in state.Extra.Distinct().Where(ShaddollFusionIds.Contains))
             {
@@ -3570,7 +4097,9 @@ namespace WindBot.Game.AI.Decks
                     next.Grave.Remove(grave[i]);
                     next.Grave.Remove(grave[j]);
                     next.Extra.Remove(target);
-                    next.Field.Add(target);
+                    next.Field.Add(OpeningBody.Printed(target));
+                    next.ShaddollLock = true;
+                    next.Summons++;
                     next.GrystaFusion = target;
                     yield return next;
                 }
@@ -3584,32 +4113,56 @@ namespace WindBot.Game.AI.Decks
                 !GraveEngineBlocked() && !FunctionalWinda() && !ShouldStopSpecialSummoning(CardLocation.Extra);
         }
 
+        private bool HasGraveMeshMaterials(bool beforeSend)
+        {
+            if (_incompatibleExtraSummoned) return false;
+            // A mill is worth nothing until the materials are actually in the
+            // grave. Keep Scheiren on the field when the DARK is already there.
+            if (Duel.Player != 0 || !IsMainPhase() || !LiveMonster(CardId.TearlamentsScheiren) ||
+                !Bot.HasInExtra(CardId.ElShaddollMeshachrer) || !Bot.HasInExtra(CardId.ElShaddollConstruct) ||
+                !Bot.HasInDeck(CardId.LevShaddollFusion) || !DefaultCheckWhetherBotCanSearch() ||
+                Bot.LifePoints <= 2 * MeshSearchCost || GraveEngineBlocked() ||
+                WindaBlocksFurtherSummon() || ShouldStopSpecialSummoning(CardLocation.Extra) ||
+                resolvedEffectIdList.Contains(_CardId.ArtifactLancea) ||
+                Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) ||
+                Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true))
+                return false;
+            if (beforeSend ? EffectUsed(CardId.TohushaddollGrysta) || !Bot.HasInDeck(CardId.TohushaddollGrysta) :
+                !Bot.Graveyard.Any(c => c.IsCode(CardId.TohushaddollGrysta))) return false;
+            return Bot.Graveyard.Any(shaddoll => shaddoll.IsCode(CardId.ShaddollSquamata) &&
+                Bot.Graveyard.Any(dark => dark != shaddoll && dark.IsMonster() &&
+                    (MaterialAttribute(dark) & (int)CardAttribute.Dark) != 0));
+        }
+
         private bool CanSendGrystaForControl()
         {
+            if (_incompatibleExtraSummoned) return false;
             if (Duel.Player != 0 || !IsMainPhase() || FunctionalBoard() || GraveEngineBlocked() ||
                 IsLevRouteActive() || CanCommitArmageddonMesh() || EffectUsed(CardId.TohushaddollGrysta) ||
                 WindaBlocksFurtherSummon() || ShouldStopSpecialSummoning(CardLocation.Extra)) return false;
+            if (HasGraveMeshMaterials(true)) return true;
             var state = ReadOpeningState();
             state.Grave.Add(CardId.TohushaddollGrysta);
             return GrystaContinuations(state).Any(n => (n.GrystaFusion == CardId.ReeshaddollWendikuruhu &&
                 OpeningGoal(n) >= 5) || (n.GrystaFusion == CardId.ElShaddollWinda && CanLockIncomingSummons()));
         }
 
-        private bool OpeningSchismReady(OpeningState x)
+        private static bool OpeningSchismReady(OpeningState x)
         {
-            if(!x.Schism&&!x.Hand.Contains(CardId.ShaddollSchism))return false;
+            if (!x.Schism && (x.SpellSpace <= 0 || !x.Hand.Contains(CardId.ShaddollSchism))) return false;
             var g=x.Grave.Where(OpeningMonster).ToList();
             for(int i=0;i<g.Count;i++)for(int j=i+1;j<g.Count;j++)
                 if(x.Extra.Any(t=>ShaddollFusionIds.Contains(t)&&OpeningLegal(t,g[i],g[j])))return true;
             return false;
         }
-        private int OpeningGoal(OpeningState x)
+        private static int OpeningGoal(OpeningState x)
         {
-            bool controller=x.Field.Contains(CardId.ReeshaddollWendikuruhu);
+            if (DirectFinish(x)) return 9;
+            bool controller=x.Active(CardId.ReeshaddollWendikuruhu);
             bool copy=x.Set.Contains(CardId.TohushaddollGrysta)&&x.Grave.Any(i=>ShaddollMainMonsterIds.Contains(i)&&i!=CardId.TohushaddollGrysta);
             bool fuel=copy||x.Set.Any(i=>ShaddollMainMonsterIds.Contains(i)&&i!=CardId.TohushaddollGrysta&&i!=CardId.NaelshaddollAriel);
-            bool schism=OpeningSchismReady(x),winda=x.Field.Contains(CardId.ElShaddollWinda);
-            bool negate=x.Field.Contains(CardId.ElShaddollShekhinaga)&&x.Hand.Any(i=>OpeningShaddoll(i)||ShaddollSpellTrapIds.Contains(i));
+            bool schism=OpeningSchismReady(x),winda=x.Active(CardId.ElShaddollWinda);
+            bool negate=x.Active(CardId.ElShaddollShekhinaga)&&x.Hand.Any(i=>OpeningShaddoll(i)||ShaddollSpellTrapIds.Contains(i));
             // Ordered predicates: the controller alone does not satisfy a goal.
             if(controller&&fuel&&schism&&copy)return 8;
             if(controller&&fuel&&schism)return 7;
@@ -3621,20 +4174,21 @@ namespace WindBot.Game.AI.Decks
             return 0;
         }
         // Capability coverage is an ordered predicate, not a sum of threat weights.
-        private bool OpeningHasAnswer(OpeningState x)
+        private static bool OpeningHasAnswer(OpeningState x)
         {
+            if (DirectFinish(x)) return true;
             var o=x.Opponent;
-            bool flip=x.Field.Contains(CardId.ReeshaddollWendikuruhu)&&x.Set.Any(i=>ShaddollMainMonsterIds.Contains(i));
+            bool flip=x.Active(CardId.ReeshaddollWendikuruhu)&&x.Set.Any(i=>ShaddollMainMonsterIds.Contains(i));
             bool removal=x.Set.Contains(CardId.ShaddollSquamata)||x.Set.Contains(CardId.ShaddollDragon)||
                 (x.Set.Contains(CardId.TohushaddollGrysta)&&x.Grave.Any(i=>i==CardId.ShaddollSquamata||i==CardId.ShaddollDragon));
-            bool lockReady=x.Field.Contains(CardId.ElShaddollWinda)||OpeningSchismReady(x);
-            bool negate=x.Field.Contains(CardId.ElShaddollShekhinaga)&&x.Hand.Any(i=>OpeningShaddoll(i)||ShaddollSpellTrapIds.Contains(i));
+            bool lockReady=x.Active(CardId.ElShaddollWinda)||OpeningSchismReady(x);
+            bool negate=x.Active(CardId.ElShaddollShekhinaga)&&x.Hand.Any(i=>OpeningShaddoll(i)||ShaddollSpellTrapIds.Contains(i));
             if(o.HasFusionThreat||o.HasSummonThreat)return lockReady||negate||(flip&&removal);
             if(o.HasNegate||o.HasRemoval)return negate||(flip&&removal)||OpeningSchismReady(x);
             if(o.HasGraveThreat)return x.Hand.Contains(CardId.DrollLockBird)||x.Set.Contains(CardId.NaelshaddollAriel)||lockReady;
             return true;
         }
-        private bool OpeningBetter(OpeningState a,OpeningState b)
+        private static bool OpeningBetter(OpeningState a,OpeningState b)
         {
             if(b==null)return true;
             bool aa=OpeningHasAnswer(a),ab=OpeningHasAnswer(b);if(aa!=ab)return aa;
@@ -3643,13 +4197,13 @@ namespace WindBot.Game.AI.Decks
             if(a.Hand.Count!=b.Hand.Count)return a.Hand.Count>b.Hand.Count;
             return a.Depth<b.Depth;
         }
-        private IEnumerable<OpeningState> OpeningTrigger(OpeningState x,int id,int depth)
+        private static IEnumerable<OpeningState> OpeningTrigger(OpeningState x,int id,int depth)
         {
             if(depth>2||x.Used.Contains(id)){yield return x;yield break;}
-            if(id==CardId.ReeshaddollWendi&&x.Field.Count+x.Set.Count<5&&!x.Field.Contains(CardId.ElShaddollWinda))
+            if(id==CardId.ReeshaddollWendi && !x.DeckSummonStopped && x.Field.Count+x.Set.Count<5 && !x.Active(CardId.ElShaddollWinda))
             {
                 foreach(int set in ShaddollMainMonsterIds.Where(i=>i!=id))
-                {var n=x.Clone();if(!n.Take(set))continue;n.Used.Add(id);n.Set.Add(set);n.Choice(id,set);yield return n;}
+                {var n=x.Clone();if(!n.Take(set))continue;n.Used.Add(id);n.Set.Add(set);n.Summons++;n.Choice(id,set);yield return n;}
             }
             else if (id == CardId.TohushaddollGrysta)
             {
@@ -3661,9 +4215,9 @@ namespace WindBot.Game.AI.Decks
                 {var n=x.Clone();if(!n.Take(send))continue;n.Used.Add(id);n.Grave.Add(send);n.Choice(id,send);
                  foreach(var q in OpeningTrigger(n,send,depth+1))yield return q;}
             }
-            else if(id==CardId.ShaddollHedgehog)
+            else if (id == CardId.ShaddollHedgehog && (x.Opponent.Blocks & EngineBlock.Search) == 0)
             {
-                foreach(int search in ShaddollMainMonsterIds)
+                foreach (int search in ShaddollMainMonsterIds.Where(i => i != id))
                 {var n=x.Clone();if(!n.Take(search))continue;n.Used.Add(id);n.Hand.Add(search);n.Choice(id,search);yield return n;}
             }
             else if(id==CardId.ElShaddollConstruct||id==CardId.ElShaddollAnoyatyllis||id==CardId.ElShaddollWinda)
@@ -3674,7 +4228,7 @@ namespace WindBot.Game.AI.Decks
             // No credit for an unmodelled draw or optional effect.
             yield return x;
         }
-        private IEnumerable<OpeningState> OpeningAfterFusion(OpeningState x,int a,int b,int target)
+        private static IEnumerable<OpeningState> OpeningAfterFusion(OpeningState x,int a,int b,int target)
         {
             foreach (var first in OpeningTrigger(x, a, 0))
             foreach (var state in OpeningTrigger(first, b, 0))
@@ -3682,7 +4236,7 @@ namespace WindBot.Game.AI.Decks
                 yield return state;
                 if (target != CardId.ElShaddollConstruct) continue;
                 foreach (int send in new[] { CardId.ShaddollHedgehog, CardId.ReeshaddollWendi,
-                    CardId.ReshShaddollIncarnation, CardId.ShaddollDragon, CardId.ShaddollSquamata })
+                    CardId.ShaddollSchism, CardId.ReshShaddollIncarnation, CardId.ShaddollDragon, CardId.ShaddollSquamata })
                 {
                     var n = state.Clone();
                     if (!n.Take(send)) continue;
@@ -3692,138 +4246,220 @@ namespace WindBot.Game.AI.Decks
                 }
             }
         }
-        private IEnumerable<int> OpeningInterruptions(OpeningState x,int owner)
+        private static bool DirectFinish(OpeningState state)
         {
-            // Unknown cards represent one possible response class per
-            // action. Never assign an identity to an unrevealed card.
+            return state.DirectWindow && state.Field.Sum(body => body.Attack) >= state.Opponent.Life;
+        }
+
+        private static IEnumerable<int> OpeningInterruptions(OpeningState x, int owner)
+        {
+            // Reserve at most one anonymous hand response per unrevealed slot.
             if (owner == CardId.ShaddollFusion || owner == CardId.BlazingCartesia)
             {
-                bool fromDeck = owner == CardId.ShaddollFusion;
-                int response = fromDeck ? -1 : -2;
+                int response = owner == CardId.ShaddollFusion ? -1 : -2;
                 if (!x.SimulatedResponses.Contains(response) &&
-                    (x.Opponent.HandCount > x.Opponent.KnownHand.Count || x.Opponent.KnownHand.Any(id =>
-                    {
-                        string text = PublicText(id);
-                        return text.Contains("negate") && (fromDeck ?
-                            text.Contains("from the deck") && text.Contains("discard this card") :
-                            text.Contains("target 1") && text.Contains("monster") && text.Contains("end of this turn"));
-                    })))
+                    x.Opponent.HandCount > x.SimulatedResponses.Count(id => id < 0))
                     yield return response;
             }
-            // Query the actual revealed negate bodies, with source-type
-            // restrictions, instead of treating all negates as omninegates.
-            var type=owner==CardId.ShaddollFusion||owner==CardId.ElShaddollFusion?CardType.Spell:CardType.Monster;
-            foreach(var c in Enemy.GetMonsters().Concat(Enemy.GetSpells()))
-                if(c.IsFaceup()&&!x.SimulatedResponses.Contains(c.Id)&&EnemyNegateCanAnswer(c,null,type,owner==CardId.BlazingCartesia))
-                    yield return c.Id;
+            var counters = owner == CardId.BlazingCartesia ? x.Opponent.MonsterResponses :
+                owner == CardId.DracotailFaimena ? x.Opponent.HandResponses : x.Opponent.SpellResponses;
+            foreach (int id in counters.Distinct())
+                if (id > 0 && !x.SimulatedResponses.Contains(id)) yield return id;
         }
-        private IEnumerable<OpeningState> OpeningMoves(OpeningState x, MainPhase menu)
+
+        private static CardLocation OpeningSource(OpeningState state, int owner, OpeningOffers offers)
         {
-            if (x.AwaitMill) yield break;
-            // The mill is an observation boundary. Rank the known send, but
-            // never plan a second action against invented top cards.
-            if (x.Depth == 0 && x.Hand.Contains(CardId.TearlamentsScheiren) &&
-                !x.Used.Contains(CardId.TearlamentsScheiren) && Bot.Deck.Count > 3 &&
-                x.Field.Count + x.Set.Count < 5 && !ShouldStopSpecialSummoning(CardLocation.Hand) &&
-                (menu == null || HasActivationOffer(menu, CardId.TearlamentsScheiren, CardLocation.Hand)))
+            if (state.Used.Contains(owner)) return 0;
+            if (owner == CardId.BlazingCartesia)
+                return state.Active(owner) && (offers == null || offers.Allows(owner, CardLocation.MonsterZone))
+                    ? CardLocation.MonsterZone : 0;
+            if (state.SetSpells.Contains(owner) && (offers == null || offers.Allows(owner, CardLocation.SpellZone)))
+                return CardLocation.SpellZone;
+            if (state.Hand.Contains(owner) && (owner == CardId.DracotailFaimena || state.SpellSpace > 0) &&
+                (offers == null || offers.Allows(owner, CardLocation.Hand)))
+                return CardLocation.Hand;
+            return 0;
+        }
+
+        private static void SetFusionStep(OpeningState state, int owner, CardLocation from,
+            int target, OpeningBody a, OpeningBody b)
+        {
+            // Only initial field copies have a sequence. Future bodies are
+            // re-matched at the next actual menu before anything is committed.
+            state.Depth++;
+            if (state.Depth == 1)
             {
-                foreach (var send in Bot.Hand.Where(IsShaddollMonster).GroupBy(c => c.Id).Select(g => g.First()))
+                state.FirstOwner = owner;
+                state.FirstLocation = from;
+                state.FirstTarget = target;
+                state.FirstA = a.Id;
+                state.FirstB = b.Id;
+                state.FirstSlotA = a.Sequence;
+                state.FirstSlotB = b.Sequence;
+            }
+            else if (state.Depth == 2)
+                state.NextKey = string.Join(":", owner, target, a.Id, b.Id, (int)from, a.Sequence, b.Sequence);
+        }
+
+        private static IEnumerable<OpeningState> OpeningMoves(OpeningState x, OpeningOffers offers, PlanningBudget budget)
+        {
+            if (x.AwaitMill || budget.StopExpanding || DirectFinish(x)) yield break;
+            // Do not assume a mill result. Search resumes only from an observed graveyard.
+            if (x.Depth == 0 && !x.Used.Contains(CardId.TearlamentsScheiren) &&
+                x.Field.Count + x.Set.Count < 5 &&
+                (offers == null || offers.Allows(CardId.TearlamentsScheiren, CardLocation.Hand)))
+            {
+                foreach (var send in x.MillSends)
                 {
                     var n = x.Clone();
                     n.Depth = 1;
                     n.AwaitMill = true;
                     n.FirstOwner = CardId.TearlamentsScheiren;
-                    n.FirstTarget = send.Id;
-                    n.SendPriority = ScheirenSendScore(send);
-                    n.Route = "Scheiren -> send " + send.Id + " -> observe mill";
+                    n.FirstLocation = CardLocation.Hand;
+                    n.FirstTarget = send.Key;
+                    n.SendPriority = send.Value;
+                    n.Route = "Scheiren -> send " + send.Key + " -> observe mill";
                     n.Hand.Remove(n.FirstOwner);
-                    n.Field.Add(n.FirstOwner);
-                    n.Hand.Remove(send.Id);
-                    n.Grave.Add(send.Id);
+                    n.Field.Add(OpeningBody.Printed(n.FirstOwner));
+                    n.Summons++;
+                    n.Hand.Remove(send.Key);
+                    n.Grave.Add(send.Key);
                     n.Used.Add(n.FirstOwner);
                     yield return n;
                 }
             }
-            if(x.Normal&&x.Field.Count+x.Set.Count<5)
+            if (x.Normal && x.Field.Count + x.Set.Count < 5)
+            {
                 foreach (int id in x.Hand.Where(i => ShaddollMainMonsterIds.Contains(i) &&
                     i != CardId.TohushaddollGrysta && i != CardId.ShaddollBeast &&
-                    (menu == null || menu.MonsterSetableCards.Any(c => c.IsCode(i)))).Distinct())
-                {var n=x.Clone();n.Normal=false;n.Hand.Remove(id);n.Set.Add(id);n.Depth++;
-                 n.Route += " set " + id;
-                 if (n.Depth == 2) n.NextKey = "-1:" + id + ":0:0";
-                 if(n.Depth==1){n.FirstOwner=-1;n.FirstTarget=id;}yield return n;}
-            if(x.Field.Contains(CardId.ElShaddollWinda))yield break;
-            foreach(int owner in new[]{CardId.ShaddollFusion,CardId.ElShaddollFusion,CardId.DracotailFaimena,CardId.BlazingCartesia})
-            {
-                bool cart=owner==CardId.BlazingCartesia;
-                if (menu != null && !HasActivationOffer(menu, owner,
-                    cart ? CardLocation.MonsterZone : CardLocation.Hand, 0)) continue;
-                if(x.Used.Contains(owner)||(cart?!x.Field.Contains(owner):!x.Hand.Contains(owner)))continue;
-                var b0=x.Clone();b0.Used.Add(owner);
-                if(!cart){b0.Hand.Remove(owner);b0.Grave.Add(owner);}
-                var pool=b0.Hand.Where(OpeningMonster).Concat(b0.Field).Concat(b0.Set).ToList();
-                for(int i=0;i<pool.Count;i++)for(int j=i+1;j<pool.Count;j++)
+                    (offers == null || offers.Sets.Contains(i))).Distinct())
                 {
-                    int a=pool[i],b=pool[j];
-                    // Reserve the flip bodies already produced by the plan.
-                    if(b0.Set.Contains(a)||b0.Set.Contains(b)||a==CardId.ReeshaddollWendikuruhu||b==CardId.ReeshaddollWendikuruhu)continue;
-                    foreach(int target in b0.Extra.Distinct())
+                    var n = x.Clone();
+                    n.Normal = false;
+                    n.Hand.Remove(id);
+                    n.Set.Add(id);
+                    n.Depth++;
+                    n.Route += " set " + id;
+                    if (n.Depth == 2) n.NextKey = "-1:" + id + ":0:0:0:-1:-1";
+                    if (n.Depth == 1)
                     {
-                        if(!FusionAllowedByEffect(owner,target)||!OpeningLegal(target,a,b))continue;
-                        if (owner == CardId.DracotailFaimena && target == CardId.ElShaddollWinda) continue;
-                        var n=b0.Clone();n.Extra.Remove(target);
-                        foreach(int id in new[]{a,b})
-                        {if(!n.Hand.Remove(id))n.Field.Remove(id);n.Grave.Add(id);}
-                        if(n.Field.Count+n.Set.Count>=5)continue;
-                        n.Field.Add(target);n.Depth++;
-                        n.Route += " " + owner + " -> " + target;
-                        if (n.Depth == 2) n.NextKey = owner + ":" + target + ":" + a + ":" + b;
-                        if(n.Depth==1){n.FirstOwner=owner;n.FirstTarget=target;n.FirstA=a;n.FirstB=b;}
-                        foreach(var q in OpeningAfterFusion(n,a,b,target))yield return q;
-                        // A negated activation spends its cost/OPT, but does
-                        // not consume Fusion materials or summon a monster.
-                        foreach(int response in OpeningInterruptions(x,owner).Distinct())
+                        n.FirstOwner = -1;
+                        n.FirstTarget = id;
+                    }
+                    yield return n;
+                }
+            }
+            if (x.Active(CardId.ElShaddollWinda)) yield break;
+            foreach (int owner in new[] { CardId.ShaddollFusion, CardId.ElShaddollFusion,
+                CardId.DracotailFaimena, CardId.BlazingCartesia })
+            {
+                CardLocation from = OpeningSource(x, owner, offers);
+                if (from == 0) continue;
+                var paid = x.Clone();
+                paid.Used.Add(owner);
+                if (from == CardLocation.SpellZone)
+                {
+                    paid.SetSpells.Remove(owner);
+                    paid.SpellSpace++;
+                }
+                else if (from == CardLocation.Hand) paid.Hand.Remove(owner);
+                if (from != CardLocation.MonsterZone) paid.Grave.Add(owner);
+
+                // Do not spend a face-down Flip body or the controller. A hand
+                // copy of the same name remains a distinct legal material.
+                var pool = paid.Hand.Where(OpeningMonster).Select(OpeningBody.Printed)
+                    .Concat(paid.Field.Where(body => body.Id != CardId.ReeshaddollWendikuruhu)).ToList();
+                for (int i = 0; i < pool.Count; i++)
+                for (int j = i + 1; j < pool.Count; j++)
+                {
+                    var a = pool[i];
+                    var b = pool[j];
+                    foreach (int target in paid.Extra.Distinct())
+                    {
+                        if (budget.StopExpanding) yield break;
+                        if (!FusionAllowedByEffect(owner, target, x.ShaddollLock) || !LegalPair(target, a, b)) continue;
+                        if (owner == CardId.DracotailFaimena && target == CardId.ElShaddollWinda && !x.DirectWindow) continue;
+                        var n = paid.Clone();
+                        n.Extra.Remove(target);
+                        foreach (var material in new[] { a, b })
                         {
-                            var fail=b0.Clone();fail.Depth++;
-                            fail.SimulatedResponses.Add(response);
-                            if(fail.Depth==1){fail.FirstOwner=owner;fail.FirstTarget=target;fail.FirstA=a;fail.FirstB=b;}
-                            fail.Outcome+=(fail.Outcome.Length==0?"":",")+fail.Depth+":"+response;
-                            yield return fail;
+                            if (!n.Field.Remove(material)) n.Hand.Remove(material.Id);
+                            n.Grave.Add(material.Id);
+                        }
+                        if (n.Field.Count + n.Set.Count >= 5) continue;
+                        n.Field.Add(OpeningBody.Printed(target));
+                        // Set this before material triggers. A negated
+                        // activation branches from paid, which has no summon.
+                        if (!ShaddollFusionIds.Contains(target)) n.IncompatibleExtra = true;
+                        n.Summons++;
+                        n.Route += " " + owner + " -> " + target;
+                        SetFusionStep(n, owner, from, target, a, b);
+                        // A stopped activation spends the discard, but it does
+                        // not consume the offered materials or summon a Fusion.
+                        foreach (int response in OpeningInterruptions(x, owner))
+                        {
+                            var failed = paid.Clone();
+                            SetFusionStep(failed, owner, from, target, a, b);
+                            failed.SimulatedResponses.Add(response);
+                            failed.Outcome += (failed.Outcome.Length == 0 ? "" : ",") + failed.Depth + ":" + response;
+                            yield return failed;
+                        }
+                        foreach (var result in OpeningAfterFusion(n, a.Id, b.Id, target))
+                        {
+                            if (budget.StopExpanding) yield break;
+                            if (result.Depth == 1) result.FirstResult = result.ObservedKey();
+                            yield return result;
                         }
                     }
                 }
             }
         }
+
         private OpeningState FindOpeningPlan()
         {
-            if(!OpeningWindow())return null;
+            var budget = DecisionBudget();
+            if (_plannerLifetime.IsCancellationRequested || !Bot.DeckTrackingActive || !OpeningWindow()) return null;
             var root = ReadOpeningState();
-            MainPhase menu = AI.SelectingEffectYn ? null : _planningMenu;
-            string offers = menu == null ? "*" : string.Join(",", menu.ActivableCards.Select((c, i) =>
-                c.Id + ":" + c.Location + ":" + menu.ActivableDescs[i])) + "/" +
-                string.Join(",", menu.MonsterSetableCards.Select(c => c.Id));
-            string key = root.Key() + "|" + offers + "|" + _nextOpening;
-            OpeningState cached;if(_openingCache.TryGetValue(key,out cached))return cached;
-            if(_openingCache.Count>=32)_openingCache.Clear();
-            // Two beams share a budget. Keep the best boards and preserve
-            // representatives of different starters and interrupted routes.
-            const int maxDepth = 90, width = 64, limit = 12000;
-            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var offers = ReadOpeningOffers(AI.SelectingEffectYn ? null : _planningMenu);
+            string key = root.Key() + "|" + root.Opponent.Key() + "|" + (offers == null ? "*" : offers.Key()) +
+                "|" + _nextOpening + "|" + string.Join(",", root.MillSends.OrderBy(pair => pair.Key));
+            OpeningState cached;
+            if (_openingCache.TryGetValue(key, out cached)) return cached;
+            if (_openingCache.Count >= 32) _openingCache.Clear();
+            string next = _nextOpening;
+            var result = budget.Run(() => SearchOpening(root, offers, next, budget));
+            if (result == null) return null;
+            if (!budget.StopExpanding) _openingCache[key] = result.Plan;
+            TraceDecision("SEARCH", result.Detail);
+            return result.Plan;
+        }
+
+        private sealed class OpeningResult
+        {
+            public OpeningState Plan;
+            public string Detail;
+        }
+
+        private static OpeningResult SearchOpening(OpeningState root, OpeningOffers offers, string next, PlanningBudget budget)
+        {
+            // Four once-per-turn Fusion starters plus a Normal Set. The beam
+            // stores one branch per first action and possible interruption.
+            const int maxDepth = 5, width = 64, limit = 12000;
             var frontier = new List<OpeningState> { root };
             var seen = new HashSet<string> { root.Key() };
             var success = new Dictionary<string, OpeningState>();
             var recovery = new Dictionary<string, Dictionary<string, OpeningState>>();
             OpeningState mill = null;
             int visited = 0, reached = 0;
-            while (frontier.Count > 0 && reached < maxDepth && visited < limit && watch.ElapsedMilliseconds < 450)
+            while (frontier.Count > 0 && reached < maxDepth && visited < limit && !budget.StopExpanding)
             {
                 var candidates = new List<OpeningState>();
                 foreach (var parent in frontier)
                 {
-                    if (visited >= limit || watch.ElapsedMilliseconds >= 450) break;
-                    foreach (var x in OpeningMoves(parent, parent.Depth == 0 ? menu : null))
+                    if (visited >= limit || budget.StopExpanding || candidates.Count >= 1024) break;
+                    foreach (var x in OpeningMoves(parent, parent.Depth == 0 ? offers : null, budget))
                     {
-                        if (++visited > limit || watch.ElapsedMilliseconds >= 450) break;
+                        if (++visited > limit || !budget.Visit() || candidates.Count >= 1024) break;
                         if (!seen.Add(x.Key())) continue;
                         reached = x.Depth;
                         if (x.AwaitMill)
@@ -3847,6 +4483,7 @@ namespace WindBot.Game.AI.Decks
                         candidates.Add(x);
                     }
                 }
+                if (budget.StopExpanding) break;
                 var ranked = candidates.OrderByDescending(OpeningHasAnswer).ThenByDescending(OpeningGoal)
                     .ThenByDescending(x => x.Hand.Count(ControlHandTrap)).ThenByDescending(x => x.Hand.Count).ToList();
                 var diverse = ranked.GroupBy(x => x.FirstKey() + "/" + x.Outcome).Select(g => g.First());
@@ -3854,35 +4491,54 @@ namespace WindBot.Game.AI.Decks
             }
 
             OpeningState best = null;
-            int bestWorst = -1;
+            int bestWorst = -1, bestValue = -1;
             foreach (var p in success)
             {
+                if (budget.Expired) break;
                 var x = p.Value;
                 if (OpeningGoal(x) <= OpeningGoal(root) && !(OpeningHasAnswer(x) && !OpeningHasAnswer(root))) continue;
                 Dictionary<string, OpeningState> outcomes;
                 int worst = OpeningGoal(x);
+                int visibleWorst = worst;
                 if (recovery.TryGetValue(p.Key, out outcomes))
-                    worst = Math.Min(worst, outcomes.Values.Min(OpeningGoal));
-                // A previously observed continuation only wins an exact tie.
-                if (best == null || worst > bestWorst || worst == bestWorst &&
-                    (OpeningBetter(x, best) || p.Key == _nextOpening && !OpeningBetter(best, x)))
+                {
+                    foreach (var interrupted in outcomes.Values)
+                    {
+                        if (budget.Expired) break;
+                        int goal = OpeningGoal(interrupted);
+                        worst = Math.Min(worst, goal);
+                        if (interrupted.SimulatedResponses.All(id => id > 0))
+                            visibleWorst = Math.Min(visibleWorst, goal);
+                    }
+                }
+                // Visible responses take precedence. An anonymous hand risk
+                // breaks close ties but cannot veto an extra live interruption.
+                int value = 4 * visibleWorst + worst;
+                if (best == null || value > bestValue || value == bestValue &&
+                    (OpeningBetter(x, best) || p.Key == next && !OpeningBetter(best, x)))
                 {
                     best = x;
                     bestWorst = worst;
+                    bestValue = value;
                 }
             }
             if (mill != null && OpeningGoal(root) < 3 && (best == null || OpeningGoal(best) < 3))
                 best = mill;
-            TraceDecision("SEARCH", "beam depth=" + reached + "/" + maxDepth + " states=" + visited +
-                " interruption roots=" + recovery.Count + " worst recovery=" + bestWorst +
-                " route=" + (best == null ? "hold" : best.Route) +
-                (_nextOpening == null ? "" : best != null && best.FirstKey() == _nextOpening ? " resumed" : " repaired"));
-            _openingCache[key]=best;return best;
+            return new OpeningResult
+            {
+                Plan = best,
+                Detail = "beam depth=" + reached + "/" + maxDepth + " states=" + visited +
+                    " interruption roots=" + recovery.Count + " worst recovery=" + bestWorst +
+                    " route=" + (best == null ? "hold" : best.Route) +
+                    (next == null ? "" : best != null && best.FirstKey() == next ? " resumed" : " repaired")
+            };
         }
+
         private bool CommitOpeningFusion(int owner)
         {
             var plan = FindOpeningPlan();
-            if (plan == null || plan.FirstOwner != owner ||
+            if (plan == null || plan.FirstOwner != owner || Card == null || Card.IsDisabled() ||
+                Card.Location != plan.FirstLocation || ActivateDescription > 0 && ActivateDescription != Util.GetStringId(owner, 0) ||
                 MatchOpeningFusion(plan, owner, Bot.ExtraDeck.Select(c => c.Id), AvailableMaterials(owner)) == null)
                 return false;
             // Do not discard the quick Fusion on a quiet board for a
@@ -3901,7 +4557,7 @@ namespace WindBot.Game.AI.Decks
 
         private FusionPlan OpeningFusion(int owner,IEnumerable<int> targets,IList<ClientCard> pool)
         {
-            if (_openingSource == null || _openingCommit.FirstOwner != owner ||
+            if (_openingSource == null || _openingCommit == null || _openingCommit.FirstOwner != owner ||
                 (Duel.SolvingChainIndex > 0 && !ReferenceEquals(Duel.GetCurrentSolvingChainInfo()?.RelatedCard, _openingSource)))
                 return null;
             var plan = MatchOpeningFusion(_openingCommit, owner, targets, pool);
@@ -3913,11 +4569,18 @@ namespace WindBot.Game.AI.Decks
             return plan;
         }
 
+        private static bool IsOpeningMaterial(ClientCard card, int id, int sequence)
+        {
+            if (card == null || card.Controller != 0 || !card.IsCode(id)) return false;
+            return sequence < 0 ? card.Location == CardLocation.Hand :
+                card.Location == CardLocation.MonsterZone && card.Sequence == sequence && !card.IsFacedown();
+        }
+
         private FusionPlan MatchOpeningFusion(OpeningState p, int owner, IEnumerable<int> targets, IList<ClientCard> pool)
         {
             if(p==null||p.FirstOwner!=owner||!targets.Contains(p.FirstTarget))return null;
-            var a=pool.FirstOrDefault(c=>c.IsCode(p.FirstA)&&!c.IsFacedown());
-            var b=pool.FirstOrDefault(c=>c!=a&&c.IsCode(p.FirstB)&&!c.IsFacedown());
+            var a = pool.FirstOrDefault(c => IsOpeningMaterial(c, p.FirstA, p.FirstSlotA));
+            var b = pool.FirstOrDefault(c => c != a && IsOpeningMaterial(c, p.FirstB, p.FirstSlotB));
             if(a==null||b==null)return null;
             var group=new List<ClientCard>{a,b};
             if (!FusionAllowedByEffect(owner, p.FirstTarget) || !LegalMaterialGroup(p.FirstTarget, group) ||
@@ -4114,6 +4777,19 @@ namespace WindBot.Game.AI.Decks
             if (value>score) {score=value;best=group;}
         }
 
+        private FusionPlan ConversionMaterials(ControlAction action)
+        {
+            bool first = action == ControlAction.FuseWithMesh;
+            int target = first ? CardId.ReeshaddollWendikuruhu : CardId.ElShaddollShekhinaga;
+            var mesh = Bot.GetMonsters().FirstOrDefault(c => c.IsCode(CardId.ElShaddollMeshachrer) && c.IsFaceup());
+            var second = first ? Bot.Hand.FirstOrDefault(c => c.IsCode(CardId.ReeshaddollWendi)) :
+                Bot.GetMonsters().FirstOrDefault(c => c.IsCode(CardId.ShaddollHedgehog) && c.IsFaceup());
+            if (mesh == null || second == null || !Bot.HasInExtra(target) || !ReadyForSecondMesh() ||
+                GraveEngineBlocked() || WindaBlocksFurtherSummon() || !first && !RecoverWind()) return null;
+            var pair = new List<ClientCard> { mesh, second };
+            return LegalMaterialGroup(target, pair) ? new FusionPlan { Target = target, Materials = pair } : null;
+        }
+
         private IList<ClientCard> SelectFusionTarget(IList<ClientCard> cards, int min, int max, int ownerId)
         {
             List<ClientCard> allowed = cards.Where(c => FusionAllowedByEffect(ownerId,c.Id)).ToList();
@@ -4130,6 +4806,23 @@ namespace WindBot.Game.AI.Decks
             IList<ClientCard> result=null;
             if (deckWindow && Bot.LifePoints <= MeshSearchCost && ConstructCanClearAttacker())
                 result = SelectControlId(pool, min, max, CardId.ElShaddollConstruct);
+            if (_pendingConversion == ControlAction.TributeWind && ownerId == CardId.LevShaddollFusion)
+                result = SelectControlId(pool, min, max, CardId.ElShaddollMeshachrer);
+            if ((_pendingConversion == ControlAction.FuseWithMesh && ownerId == CardId.ElShaddollFusion) ||
+                (_pendingConversion == ControlAction.FuseShekhinaga && ownerId == CardId.ShaddollFusion))
+            {
+                var conversion = ConversionMaterials(_pendingConversion.Value);
+                if (conversion != null)
+                {
+                    result = SelectControlId(pool, min, max, conversion.Target);
+                    if (result != null) plan = conversion;
+                }
+                if (result == null)
+                {
+                    _pendingConversion = null;
+                    TraceDecision("REPLAN", "Mesh conversion lost a target or material during the chain");
+                }
+            }
             if(ownerId==CardId.LevShaddollFusion && _goapConstructCommitted)
                 result=SelectControlId(pool,min,max,CardId.ElShaddollConstruct);
             if(ownerId==CardId.ElShaddollFusion && _goapWendikuruhuCommitted)
@@ -4281,7 +4974,7 @@ namespace WindBot.Game.AI.Decks
                 card.IsCode(CardId.ElShaddollWinda))
                 return FlipEngineLive() && _opponentSpecialSummonsThisTurn>1 ? 45 : 245;
             if (ownerId == CardId.TohushaddollGrysta &&
-                (IsLevRouteActive() || CanCommitArmageddonMesh()) &&
+                (IsLevRouteActive() || CanCommitArmageddonMesh() || HasGraveMeshMaterials(false)) &&
                 card.IsCode(CardId.ElShaddollMeshachrer))
                 return 240;
             if (ownerId == CardId.LevShaddollFusion && _levRecycledWendikuruhu && card.IsCode(CardId.ElShaddollConstruct)) return 2400;
@@ -4382,7 +5075,7 @@ namespace WindBot.Game.AI.Decks
             if (_pendingFusionTargetId == CardId.ElShaddollMeshachrer &&
                 _armageddonRouteStarted && !_armageddonMeshSummoned && !IsLevRouteActive())
             {
-                if (card.IsCode(CardId.ArmageddonKnight) &&
+                if (card.IsCode(CardId.ArmageddonKnight, CardId.Mathematician) &&
                     card.Location == CardLocation.MonsterZone) return 2000;
                 if (card.Location == CardLocation.Grave &&
                     card.IsCode(CardId.ShaddollSquamata, CardId.TohushaddollGrysta))
@@ -4481,6 +5174,7 @@ namespace WindBot.Game.AI.Decks
 
         private int ShaddollSendScore(ClientCard card)
         {
+            if (_incompatibleExtraSummoned && card.IsCode(CardId.TohushaddollGrysta)) return -100;
             if (card.IsCode(CardId.ShaddollDragon) && Enemy.GetSpells().Any(c =>
                 IsPersistentOpponentThreat(c) && OpponentThreatScore(c) >= 800) &&
                 !EffectUsed(CardId.ShaddollDragon)) return 190;
@@ -4549,6 +5243,15 @@ namespace WindBot.Game.AI.Decks
 
         private int ApkalloneSearchScore(ClientCard card)
         {
+            // A drawn Squamata already pays the discard. Acquire the missing
+            // spell instead of another copy of a shared once-per-turn trigger.
+            if (card.IsCode(CardId.ElShaddollFusion) && IsLevRouteActive() && ReadyForSecondMesh() &&
+                CanContinueLevThroughSquamata() && Bot.HasInHand(CardId.ShaddollSquamata) &&
+                Bot.LifePoints > 3 * MeshSearchCost && Bot.ExtraDeck.Count(c => c.IsCode(CardId.ElShaddollMeshachrer)) >= 2 &&
+                !Bot.HasInHandOrInSpellZone(card.Id) && Bot.HasInDeck(CardId.VoidUnleashing) &&
+                Bot.HasInDeck(CardId.ReeshaddollWendi) && Bot.HasInDeck(CardId.ShaddollHedgehog) &&
+                Bot.HasInDeck(CardId.ReshShaddollIncarnation) && Bot.HasInDeck(CardId.ShaddollFusion))
+                return 260;
             if (card.IsCode(CardId.ReeshaddollWendi) && NeedWendiForQuickFusion()) return 600;
             if (IsLevRouteActive() && CanContinueLevThroughSquamata() &&
                 card.IsCode(CardId.ShaddollSquamata)) return 240;
@@ -4575,11 +5278,12 @@ namespace WindBot.Game.AI.Decks
 
         private int SquamataSendScore(ClientCard card)
         {
+            if (_incompatibleExtraSummoned && card.IsCode(CardId.TohushaddollGrysta)) return -100;
             if (Duel.Player == 1 && LiveMonster(CardId.ElShaddollApkallone) &&
                 card.IsCode(CardId.TohushaddollGrysta) && !EffectUsed(card.Id) &&
                 Bot.Graveyard.Any(c => c.IsCode(CardId.ShaddollSquamata)) && Bot.HasInExtra(CardId.ElShaddollShekhinaga)) return 220;
             if ((IsLevRouteActive() || (_armageddonRouteStarted && !_armageddonMeshSummoned &&
-                Bot.HasInMonstersZone(CardId.ArmageddonKnight))) &&
+                (Bot.HasInMonstersZone(CardId.ArmageddonKnight) || Bot.HasInMonstersZone(CardId.Mathematician)))) &&
                 Bot.HasInExtra(CardId.ElShaddollMeshachrer) &&
                 card.IsCode(CardId.TohushaddollGrysta)) return 240;
             return ShaddollSendScore(card);
@@ -4604,6 +5308,10 @@ namespace WindBot.Game.AI.Decks
 
         private int VoidDiscardScore(ClientCard card)
         {
+            if (_voidOriginalType == CardType.Spell && card.IsCode(CardId.ShaddollSquamata) &&
+                !EffectUsed(card.Id) && !IsLevRouteActive() && !Bot.HasInHand(CardId.LevShaddollFusion) &&
+                Bot.HasInHand(CardId.ShaddollSchism) && Bot.HasInDeck(CardId.ReeshaddollWendi) &&
+                CanSetFromWendi() && !Bot.Graveyard.Any(c => c.IsMonster())) return 400;
             // Preserve an unused starter and turn a duplicate Knight into discard fuel.
             if (card.IsCode(CardId.ArmageddonKnight) && Bot.Hand.Count(c => c.IsCode(card.Id)) > 1) return 300;
             // Do not spend the once-per-turn trigger or the only Ariel
@@ -4670,6 +5378,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanDevelopArmageddonRoute()
         {
+            if (_incompatibleExtraSummoned) return false;
             return Duel.Player == 0 && !FunctionalWinda() && ControlBoardScore() < 100 &&
                 !HasPreparedLevControlBoard() && !_armageddonMeshSummoned;
         }
@@ -4683,6 +5392,7 @@ namespace WindBot.Game.AI.Decks
 
         private int ContextualShaddollSendScore(ClientCard card)
         {
+            if (_incompatibleExtraSummoned && card.IsCode(CardId.TohushaddollGrysta)) return -100;
             if (card.IsCode(CardId.LevShaddollFusion) && (LiveLev() || Bot.HasInHand(CardId.LevShaddollFusion))) return -250;
             if(ReservedFlipName(card.Id)) return -10000;
             if (EffectUsed(card.Id)) return -100;
@@ -4700,6 +5410,8 @@ namespace WindBot.Game.AI.Decks
 
         private int ReshCostScore(ClientCard card)
         {
+            if (card.IsCode(CardId.ElShaddollMeshachrer) &&
+                Bot.Graveyard.Count(c => c.IsCode(CardId.ElShaddollMeshachrer)) > 1) return 300;
             int score = EffectUsed(card.Id) ? 110 : 25;
             if (card.IsCode(CardId.ShaddollBeast, CardId.ShaddollHedgehog,
                 CardId.ShaddollDragon, CardId.ShaddollSquamata)) score += 15;
@@ -4713,7 +5425,7 @@ namespace WindBot.Game.AI.Decks
 
         private int ShaddollMonsterSearchScore(ClientCard card)
         {
-            if (card.IsCode(CardId.TohushaddollGrysta) && !EffectUsed(card.Id) && HasFusionResources(true)) return 110;
+            if (!_incompatibleExtraSummoned && card.IsCode(CardId.TohushaddollGrysta) && !EffectUsed(card.Id) && HasFusionResources(true)) return 110;
             if (card.IsCode(CardId.ShaddollSquamata) && !EffectUsed(card.Id)) return 100;
             if (EffectUsed(card.Id)) return 30;
             if (card.IsCode(CardId.ReeshaddollWendi) && Bot.GetMonsterCount() < 5) return 90;
@@ -4741,7 +5453,7 @@ namespace WindBot.Game.AI.Decks
                  Bot.GetMonsters().Any(c => c.IsFacedown() && c.HasType(CardType.Flip)))) return 116;
             if (card.IsCode(CardId.ElShaddollFusion) && !Bot.HasInHandOrInSpellZone(CardId.ElShaddollFusion)) return 112;
             if (card.IsCode(CardId.ShaddollFusion) && !Bot.HasInHandOrInSpellZone(CardId.ShaddollFusion)) return 108;
-            if (card.IsCode(CardId.LevShaddollFusion) && !Bot.HasInHandOrInSpellZone(CardId.LevShaddollFusion)) return 104;
+            if (!_incompatibleExtraSummoned && card.IsCode(CardId.LevShaddollFusion) && !Bot.HasInHandOrInSpellZone(CardId.LevShaddollFusion)) return 104;
             return card.IsMonster() ? ShaddollMonsterSearchScore(card) : 35;
         }
 
@@ -4759,12 +5471,20 @@ namespace WindBot.Game.AI.Decks
                 if ((_voidRevealedType & CardType.Monster) == 0 &&
                     card.IsCode(CardId.ReeshaddollWendi)) return 230;
             }
+            // Revealing a Spell rules out Lev. A single discarded Grysta with
+            // no grave partner would have to banish live hand traps. Squamata
+            // instead supplies both the DARK for Schism and a Wendi send.
+            if (_voidOriginalType == CardType.Spell && card.IsCode(CardId.ShaddollSquamata) &&
+                !EffectUsed(card.Id) && !IsLevRouteActive() && CanSetFromWendi() &&
+                Bot.HasInDeck(CardId.ReeshaddollWendi) && Bot.HasInExtra(CardId.ElShaddollWinda) &&
+                Bot.GetMonsterCount() == 0 && !Bot.Graveyard.Any(c => c.IsMonster()))
+                return 128;
             if (card.IsCode(CardId.ShaddollSchism)) return 130;
-            if (card.IsCode(CardId.LevShaddollFusion) && !_shaddollExtraDeckLock &&
+            if (card.IsCode(CardId.LevShaddollFusion) && !_incompatibleExtraSummoned && !_shaddollExtraDeckLock &&
                 !Bot.HasInHandOrInSpellZone(CardId.LevShaddollFusion)) return 125;
             if (card.IsCode(CardId.ElShaddollFusion)) return 115;
             if (card.IsCode(CardId.ShaddollFusion)) return Enemy.GetMonsters().Any(IsExtraDeckMonster) ? 122 : 105;
-            if (card.IsCode(CardId.TohushaddollGrysta) && HasFusionResources(true)) return 118;
+            if (!_incompatibleExtraSummoned && card.IsCode(CardId.TohushaddollGrysta) && HasFusionResources(true)) return 118;
             if (card.IsCode(CardId.ShaddollSquamata)) return 112;
             return ShaddollSearchScore(card);
         }
@@ -5460,7 +6180,7 @@ namespace WindBot.Game.AI.Decks
             // Simultaneous grave triggers are placed from the most important
             // effect first. The final, lower-value link is the only activation
             // a direct-response grave negate can chain to.
-            if (card.IsCode(CardId.TohushaddollGrysta) && HasFusionResources(true)) return 1000;
+            if (!_incompatibleExtraSummoned && card.IsCode(CardId.TohushaddollGrysta) && HasFusionResources(true)) return 1000;
             if (card.IsCode(CardId.ShaddollHedgehog) &&
                 !Bot.HasInHand(CardId.ReeshaddollWendi)) return 940;
             if (card.IsCode(CardId.ElShaddollApkallone)) return 920;
@@ -5721,12 +6441,14 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanStartLevPrimaryRoute()
         {
+            if (_incompatibleExtraSummoned) return false;
             return Bot.HasInExtra(CardId.ElShaddollApkallone) &&
                 (CanContinueLevThroughSquamata() || CanContinueLevThroughGrysta());
         }
 
         private bool CanContinueLevThroughSquamata()
         {
+            if (_incompatibleExtraSummoned) return false;
             return !EffectUsed(CardId.ShaddollSquamata) &&
                 !EffectUsed(CardId.TohushaddollGrysta) && !FunctionalWinda() &&
                 (Bot.HasInDeck(CardId.ShaddollSquamata) || Bot.HasInHand(CardId.ShaddollSquamata)) &&
@@ -5736,6 +6458,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanContinueLevThroughGrysta()
         {
+            if (_incompatibleExtraSummoned) return false;
             return !EffectUsed(CardId.TohushaddollGrysta) && !FunctionalWinda() &&
                 Bot.HasInExtra(CardId.ElShaddollMeshachrer) &&
                 (Bot.HasInDeck(CardId.TohushaddollGrysta) || Bot.HasInHand(CardId.TohushaddollGrysta)) &&
@@ -5758,14 +6481,16 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanCommitArmageddonMesh()
         {
+            if (_incompatibleExtraSummoned) return false;
             return Duel.Player == 0 && _armageddonRouteStarted && !_armageddonMeshSummoned &&
-                !IsLevRouteActive() && Bot.HasInMonstersZone(CardId.ArmageddonKnight) &&
+                !IsLevRouteActive() && (Bot.HasInMonstersZone(CardId.ArmageddonKnight) || Bot.HasInMonstersZone(CardId.Mathematician)) &&
                 Bot.Graveyard.Any(c => c.IsCode(CardId.ShaddollSquamata)) &&
                 Bot.Graveyard.Any(c => c.IsCode(CardId.TohushaddollGrysta));
         }
 
         private bool IsArmageddonLevRoute()
         {
+            if (_incompatibleExtraSummoned) return false;
             // Legacy name: now recognizes Mesh from any legal summoning route.
             return Duel.Player == 0 && LiveMonster(CardId.ElShaddollMeshachrer) &&
                 (CurrentPlan().Goal == RouteGoal.MeshRecovery ||
@@ -5916,18 +6641,18 @@ namespace WindBot.Game.AI.Decks
         {
             ChainInfo solving = Duel.GetCurrentSolvingChainInfo();
             if (solving != null)
-                return solving.ActivateId;
+                return solving.ActivatePlayer == 0 ? solving.ActivateId : 0;
             ClientCard chainCard = Duel.GetCurrentChainCard();
-            return chainCard == null ? 0 : chainCard.Id;
+            return chainCard == null || chainCard.Controller != 0 ? 0 : chainCard.Id;
         }
 
         private bool PromptIs(int cardId)
         {
             ChainInfo solving = Duel.GetCurrentSolvingChainInfo();
             if (solving != null)
-                return solving.IsActivateCode(cardId);
+                return solving.ActivatePlayer == 0 && solving.IsActivateCode(cardId);
             ClientCard chainCard = Duel.GetCurrentChainCard();
-            return chainCard != null && chainCard.IsCode(cardId);
+            return chainCard != null && chainCard.Controller == 0 && chainCard.IsCode(cardId);
         }
 
         private bool IsFusionPromptOwner()

@@ -33,6 +33,11 @@
       "Reeshaddoll Wendikuruhu",
       "Naelshaddoll Ariel",
       "Shaddoll Squamata"
+    ],
+    "spells": [
+      "Lev Shaddoll Fusion",
+      "El Shaddoll Fusion",
+      "Shaddoll Schism"
     ]
   },
   {
@@ -71,6 +76,11 @@
       "Reeshaddoll Wendikuruhu",
       "Naelshaddoll Ariel",
       "Shaddoll Squamata"
+    ],
+    "spells": [
+      "Lev Shaddoll Fusion",
+      "El Shaddoll Fusion",
+      "Shaddoll Schism"
     ]
   },
   {
@@ -109,6 +119,287 @@
       "Naelshaddoll Ariel",
       "Shaddoll Squamata",
       "Shaddoll Dragon"
+    ],
+    "spells": [
+      "Lev Shaddoll Fusion",
+      "El Shaddoll Fusion",
+      "Shaddoll Schism"
+    ]
+  },
+  {
+    "name": "Grysta and Veiler with Shaddoll Fusion",
+    "hand": [
+      "Dracotail Faimena",
+      "Effect Veiler",
+      "Tohushaddoll Grysta",
+      "Shaddoll Fusion",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Shaddoll Fusion", "SpellZone"],
+      ["Effect Veiler", "Grave"],
+      ["Tohushaddoll Grysta", "Grave"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Shaddoll Squamata", "Grave"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Shaddoll Hedgehog", "Grave"],
+      ["Reeshaddoll Wendi", "Hand"],
+      ["Reeshaddoll Wendi", "MonsterZone"]
+    ],
+    "board": [
+      "El Shaddoll Construct",
+      "El Shaddoll Construct",
+      "Reeshaddoll Wendi"
+    ]
+  },
+  {
+    "name": "Deployment and Squamata",
+    "hand": [
+      "Fusion Deployment",
+      "Shaddoll Squamata",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Fusion Deployment", "SpellZone"],
+      ["Blazing Cartesia, the Virtuous", "MonsterZone"],
+      ["Shaddoll Squamata", "Grave"],
+      ["Blazing Cartesia, the Virtuous", "Grave"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Tohushaddoll Grysta", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["Shaddoll Schism", "Hand"],
+      ["Shaddoll Squamata", "MonsterZone"],
+      ["Shaddoll Schism", "SpellZone"]
+    ],
+    "board": [
+      "El Shaddoll Construct",
+      "El Shaddoll Meshachrer",
+      "Shaddoll Squamata"
+    ],
+    "spells": [
+      "Shaddoll Schism"
+    ]
+  },
+  {
+    "name": "Void revealing Schism",
+    "hand": [
+      "Void Unleashing",
+      "Shaddoll Schism",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Void Unleashing", "SpellZone"],
+      ["Lev Shaddoll Fusion", "Hand"],
+      ["Tohushaddoll Grysta", "Grave"],
+      ["Lev Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Apkallone", "Grave"],
+      ["Shaddoll Squamata", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Tohushaddoll Grysta", "MonsterZone"],
+      ["Reeshaddoll Wendi", "Hand"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Naelshaddoll Ariel", "MonsterZone"],
+      ["Shaddoll Squamata", "MonsterZone"]
+    ],
+    "board": [
+      "Reeshaddoll Wendikuruhu",
+      "Naelshaddoll Ariel",
+      "Shaddoll Squamata",
+      "Tohushaddoll Grysta"
+    ],
+    "spells": [
+      "Lev Shaddoll Fusion",
+      "El Shaddoll Fusion",
+      "Shaddoll Schism"
+    ]
+  },
+  {
+    "name": "Void and Beast",
+    "hand": [
+      "Void Unleashing",
+      "Shaddoll Beast",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Void Unleashing", "SpellZone"],
+      ["Lev Shaddoll Fusion", "Hand"],
+      ["Shaddoll Beast", "Grave"],
+      ["Lev Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Apkallone", "Grave"],
+      ["Shaddoll Squamata", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Shaddoll Beast", "MonsterZone"],
+      ["Reeshaddoll Wendi", "Hand"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Naelshaddoll Ariel", "MonsterZone"],
+      ["Shaddoll Squamata", "MonsterZone"]
+    ],
+    "board": [
+      "Reeshaddoll Wendikuruhu",
+      "Naelshaddoll Ariel",
+      "Shaddoll Squamata",
+      "Shaddoll Beast"
+    ],
+    "spells": [
+      "Lev Shaddoll Fusion",
+      "El Shaddoll Fusion",
+      "Shaddoll Schism"
+    ]
+  },
+  {
+    "name": "Duplicate Lev",
+    "hand": [
+      "Lev Shaddoll Fusion",
+      "Lev Shaddoll Fusion",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Lev Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Apkallone", "Grave"],
+      ["Shaddoll Squamata", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["Void Unleashing", "Hand"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Reeshaddoll Wendi", "Hand"],
+      ["Void Unleashing", "SpellZone"],
+      ["Shaddoll Schism", "Hand"],
+      ["Lev Shaddoll Fusion", "Grave"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Naelshaddoll Ariel", "MonsterZone"],
+      ["Shaddoll Squamata", "MonsterZone"]
+    ],
+    "board": [
+      "Reeshaddoll Wendikuruhu",
+      "Naelshaddoll Ariel",
+      "Shaddoll Squamata"
+    ],
+    "spells": [
+      "Lev Shaddoll Fusion",
+      "El Shaddoll Fusion",
+      "Shaddoll Schism"
+    ]
+  },
+  {
+    "name": "Lev with Wendi already in hand",
+    "hand": [
+      "Lev Shaddoll Fusion",
+      "Reeshaddoll Wendi",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Lev Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Apkallone", "Grave"],
+      ["Shaddoll Squamata", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["Void Unleashing", "Hand"],
+      ["Void Unleashing", "SpellZone"],
+      ["Shaddoll Schism", "Hand"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Naelshaddoll Ariel", "MonsterZone"],
+      ["Shaddoll Squamata", "MonsterZone"]
+    ],
+    "board": [
+      "Reeshaddoll Wendikuruhu",
+      "Naelshaddoll Ariel",
+      "Shaddoll Squamata"
+    ],
+    "spells": [
+      "Lev Shaddoll Fusion",
+      "El Shaddoll Fusion",
+      "Shaddoll Schism"
+    ]
+  },
+  {
+    "name": "Void revealing El Fusion without a Lev starter",
+    "hand": [
+      "Void Unleashing",
+      "El Shaddoll Fusion",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Void Unleashing", "SpellZone"],
+      ["Shaddoll Schism", "Hand"],
+      ["Shaddoll Squamata", "Hand"],
+      ["Shaddoll Squamata", "Grave"],
+      ["Reeshaddoll Wendi", "Grave"],
+      ["Tohushaddoll Grysta", "MonsterZone"]
+    ],
+    "board": [
+      "Tohushaddoll Grysta"
+    ],
+    "spells": [
+      "Shaddoll Schism",
+      "El Shaddoll Fusion"
+    ]
+  },
+  {
+    "name": "Lev and Void with a second Meshachrer",
+    "hand": [
+      "Lev Shaddoll Fusion",
+      "Void Unleashing",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Lev Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Apkallone", "Grave"],
+      ["Shaddoll Squamata", "Grave"],
+      ["Tohushaddoll Grysta", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Void Unleashing", "SpellZone"],
+      ["Reeshaddoll Wendi", "Hand"],
+      ["Resh Shaddoll Incarnation", "Grave"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Meshachrer", "Grave"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"],
+      ["Reeshaddoll Wendi", "MonsterZone"],
+      ["Shaddoll Hedgehog", "MonsterZone"],
+      ["Shaddoll Fusion", "Hand"],
+      ["Reeshaddoll Wendikuruhu", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Shaddoll Schism", "Hand"],
+      ["Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Shekhinaga", "MonsterZone"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"]
+    ],
+    "board": [
+      "Reeshaddoll Wendi",
+      "El Shaddoll Shekhinaga",
+      "Reeshaddoll Wendikuruhu"
+    ],
+    "spells": [
+      "Lev Shaddoll Fusion",
+      "Shaddoll Schism",
+      "El Shaddoll Fusion"
     ]
   }
 ]

@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Updated [Shaddoll2025](WindBot/Guides/DeckReference.md#shaddoll2025) to remember successful Extra Deck summons and avoid planning illegal Grysta or Lev follow-ups after the summoned card leaves play.
+
 - Taught [RaiseMoon](WindBot/Guides/DeckReference.md#raisemoon) to compare Xyz continuations and preserve the direct attack restriction when a monster changes or arrives later in the turn.
 
 - Added the [Umi planner](WindBot/Guides/DeckReference.md#umi) for lock timing, recovery and legal WATER responses. Covered the normal Penguin summon and a Kraken line against Fossil Dyna.

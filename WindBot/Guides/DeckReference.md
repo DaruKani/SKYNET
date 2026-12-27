@@ -111,6 +111,7 @@ Individual matchups are small samples. Review actual play order in
 | Yummy | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
 | Umi | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
 | RaiseMoon | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
+| Shaddoll2025 | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
 
 ### Yummy
 
@@ -143,6 +144,18 @@ cover that restriction and its exception. The branch review verified
 44 exact and 14 adapted entries. Six gave different results, 14 require
 list changes, two sources were blocked and 45 entries remain untested.
 The total stayed at 64 wins in 80 matches. Keep the existing Solo level.
+
+### Shaddoll2025
+
+The [Shaddoll guide](https://ygotac.com/shaddoll_combo/) gives several
+Fusion lines for the same opening. The search tracks successful Extra
+Deck summons through removal and stops crediting an incompatible Grysta
+or Lev follow-up. A failed summon leaves that option open. The
+[regressions](../Tools/Executors/Shaddoll2025/) distinguish paying for
+a play from resolving it. The final rerun included 11 maintained openings,
+five guide cases and five focused native cases. Earlier branch checks
+cover a wider range of hands and alternate lists. Keep the existing Solo
+level while the weaker Sacred Beast and Swordsoul matchups are reviewed.
 
 ## Existing bot comparisons in Arena
 
