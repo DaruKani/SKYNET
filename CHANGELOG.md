@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Gave [WhiteForest](WindBot/Guides/DeckReference.md#whiteforest) and [WhiteForestAzamina](WindBot/Guides/DeckReference.md#whiteforestazamina) independent cost and route decisions with shared Filia checks for hand and set copies. Both suites now run with the Standard scenarios.
+
 - Made [SacredBeastFiendsmith](WindBot/Guides/DeckReference.md#sacredbeastfiendsmith) compare setup costs, preserve lethal attacks and distinguish a live destruction target from a negated activation before detaching again with Varudras.
 
 - Added [CyberDragonFusion](WindBot/Guides/DeckReference.md#cyberdragonfusion) route comparison, two recovery plays found in Arena losses and regression hands for Repair Plant and Regulus.

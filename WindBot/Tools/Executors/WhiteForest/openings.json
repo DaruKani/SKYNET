@@ -1,0 +1,280 @@
+[
+  {
+    "name": "Silvy reuses Witch for Diabellze",
+    "hand": [
+      "Silvy of the White Forest",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Called by the Grave",
+    "moves": [
+      ["Silvy of the White Forest", "MonsterZone"],
+      ["Witch of the White Forest", "Hand"],
+      ["Witch of the White Forest", "SpellZone"],
+      ["Elzette, Azamina of the White Forest", "Hand"],
+      ["Elzette, Azamina of the White Forest", "MonsterZone"],
+      ["Rciela, Sinister Soul of the White Forest", "MonsterZone"],
+      ["Witch of the White Forest", "Grave"],
+      ["Sinful Spoils of Slumber - Morrian", "Hand"],
+      ["Elzette of the White Forest", "Hand"],
+      ["Sinful Spoils of Slumber - Morrian", "Grave"],
+      ["Elzette of the White Forest", "MonsterZone"],
+      ["Diabellze the White Witch", "Hand"],
+      ["Diabell, Queen of the White Forest", "MonsterZone"],
+      ["Sinful Spoils of Slumber - Morrian", "SpellZone"],
+      ["Witch of the White Forest", "Hand"],
+      ["Witch of the White Forest", "Grave"],
+      ["Diabellze the White Witch", "MonsterZone"],
+      ["Curse of Diabell", "Grave"],
+      ["Filia Diabell", "Hand"],
+      ["Filia Diabell", "SpellZone"],
+      ["Diabellstar Vengeance", "Hand"],
+      ["Filia Diabell", "Grave"],
+      ["Filia Diabell", "Removed"],
+      ["Curse of Diabell", "Removed"],
+      ["Diabellstar Vengeance", "MonsterZone"]
+    ],
+    "board": [
+      "Diabellze the White Witch",
+      "Diabell, Queen of the White Forest",
+      "Diabellstar Vengeance"
+    ],
+    "spells": [
+      "Sinful Spoils of Slumber - Morrian"
+    ]
+  },
+  {
+    "name": "Witch alone into Tri-Edge and Baronne",
+    "hand": [
+      "Witch of the White Forest",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Called by the Grave",
+    "moves": [
+      ["Witch of the White Forest", "SpellZone"],
+      ["Astellar of the White Forest", "Hand"],
+      ["Astellar of the White Forest", "MonsterZone"],
+      ["Witch of the White Forest", "Grave"],
+      ["Silvy of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Hand"],
+      ["Rciela, Sinister Soul of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Grave"],
+      ["Woes of the White Forest", "Hand"],
+      ["Tales of the White Forest", "SpellZone"],
+      ["Astellar of the White Forest", "MonsterZone"],
+      ["Elzette of the White Forest", "Hand"],
+      ["Tales of the White Forest", "Grave"],
+      ["Diabell, Queen of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Hand"],
+      ["Woes of the White Forest", "Grave"],
+      ["Elzette of the White Forest", "MonsterZone"],
+      ["Rucia of the White Forest", "Hand"],
+      ["Woes of the White Forest", "SpellZone"],
+      ["Rucia of the White Forest", "MonsterZone"],
+      ["Rciela, Sinister Soul of the White Forest", "Extra"],
+      ["Silvy of the White Forest", "MonsterZone"],
+      ["Elzette of the White Forest", "Grave"],
+      ["Rucia of the White Forest", "Grave"],
+      ["Tri-Edge Master", "MonsterZone"],
+      ["Silvy of the White Forest", "Grave"],
+      ["Tri-Edge Master", "Grave"],
+      ["Baronne de Fleur", "MonsterZone"]
+    ],
+    "board": [
+      "Baronne de Fleur",
+      "Diabell, Queen of the White Forest"
+    ],
+    "spells": [
+      "Woes of the White Forest"
+    ]
+  },
+  {
+    "name": "Witch through Elzette for Morrian and Vengeance",
+    "hand": [
+      "Witch of the White Forest",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\""
+    ],
+    "draw": "Called by the Grave",
+    "moves": [
+      ["Witch of the White Forest", "SpellZone"],
+      ["Elzette of the White Forest", "Hand"],
+      ["Witch of the White Forest", "Grave"],
+      ["Elzette of the White Forest", "MonsterZone"],
+      ["Silvy of the White Forest", "Hand"],
+      ["Silvy of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Hand"],
+      ["Rciela, Sinister Soul of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Grave"],
+      ["Diabellze the White Witch", "Hand"],
+      ["Tales of the White Forest", "SpellZone"],
+      ["Elzette, Azamina of the White Forest", "Hand"],
+      ["Elzette, Azamina of the White Forest", "MonsterZone"],
+      ["Diabell, Queen of the White Forest", "MonsterZone"],
+      ["Sinful Spoils of Slumber - Morrian", "Hand"],
+      ["Tales of the White Forest", "Hand"],
+      ["Sinful Spoils of Slumber - Morrian", "Grave"],
+      ["Diabellze the White Witch", "MonsterZone"],
+      ["Curse of Diabell", "Grave"],
+      ["Filia Diabell", "Hand"],
+      ["Filia Diabell", "SpellZone"],
+      ["Diabellstar Vengeance", "Hand"],
+      ["Filia Diabell", "Grave"],
+      ["Filia Diabell", "Removed"],
+      ["Curse of Diabell", "Removed"],
+      ["Diabellstar Vengeance", "MonsterZone"]
+    ],
+    "board": [
+      "Diabellze the White Witch",
+      "Diabell, Queen of the White Forest",
+      "Diabellstar Vengeance"
+    ],
+    "spells": [
+      "Sinful Spoils of Slumber - Morrian"
+    ]
+  },
+  {
+    "name": "Elzette makes Queen with two traps",
+    "hand": [
+      "Elzette of the White Forest",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Effect Veiler"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Infinite Impermanence", "Grave"],
+      ["Elzette of the White Forest", "MonsterZone"],
+      ["Silvy of the White Forest", "Hand"],
+      ["Silvy of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Hand"],
+      ["Rciela, Sinister Soul of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Grave"],
+      ["Woes of the White Forest", "Hand"],
+      ["Tales of the White Forest", "SpellZone"],
+      ["Elzette, Azamina of the White Forest", "Hand"],
+      ["Tales of the White Forest", "Grave"],
+      ["Elzette, Azamina of the White Forest", "MonsterZone"],
+      ["Diabell, Queen of the White Forest", "MonsterZone"],
+      ["Sinful Spoils of Slumber - Morrian", "Hand"],
+      ["Tales of the White Forest", "Hand"],
+      ["Woes of the White Forest", "SpellZone"],
+      ["Sinful Spoils of Slumber - Morrian", "SpellZone"]
+    ],
+    "board": [
+      "Diabell, Queen of the White Forest"
+    ],
+    "spells": [
+      "Woes of the White Forest",
+      "Sinful Spoils of Slumber - Morrian"
+    ]
+  },
+  {
+    "name": "Astellar spends spare trap to make Baronne",
+    "hand": [
+      "Astellar of the White Forest",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Effect Veiler"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Astellar of the White Forest", "MonsterZone"],
+      ["Infinite Impermanence", "Grave"],
+      ["Silvy of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Hand"],
+      ["Rciela, Sinister Soul of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Grave"],
+      ["Woes of the White Forest", "Hand"],
+      ["Tales of the White Forest", "SpellZone"],
+      ["Astellar of the White Forest", "MonsterZone"],
+      ["Elzette of the White Forest", "Hand"],
+      ["Tales of the White Forest", "Grave"],
+      ["Diabell, Queen of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Hand"],
+      ["Woes of the White Forest", "Grave"],
+      ["Elzette of the White Forest", "MonsterZone"],
+      ["Rucia of the White Forest", "Hand"],
+      ["Woes of the White Forest", "SpellZone"],
+      ["Rucia of the White Forest", "MonsterZone"],
+      ["Rciela, Sinister Soul of the White Forest", "Extra"],
+      ["Silvy of the White Forest", "MonsterZone"],
+      ["Elzette of the White Forest", "Grave"],
+      ["Rucia of the White Forest", "Grave"],
+      ["Tri-Edge Master", "MonsterZone"],
+      ["Silvy of the White Forest", "Grave"],
+      ["Tri-Edge Master", "Grave"],
+      ["Baronne de Fleur", "MonsterZone"]
+    ],
+    "board": [
+      "Baronne de Fleur",
+      "Diabell, Queen of the White Forest"
+    ],
+    "spells": [
+      "Woes of the White Forest"
+    ]
+  },
+  {
+    "name": "Witch keeps its tuner effect to reach Baronne",
+    "hand": [
+      "Witch of the White Forest",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Effect Veiler"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Witch of the White Forest", "SpellZone"],
+      ["Astellar of the White Forest", "Hand"],
+      ["Astellar of the White Forest", "MonsterZone"],
+      ["Infinite Impermanence", "Grave"],
+      ["Silvy of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Hand"],
+      ["Rciela, Sinister Soul of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Grave"],
+      ["Woes of the White Forest", "Hand"],
+      ["Tales of the White Forest", "SpellZone"],
+      ["Astellar of the White Forest", "MonsterZone"],
+      ["Elzette of the White Forest", "Hand"],
+      ["Tales of the White Forest", "Grave"],
+      ["Diabell, Queen of the White Forest", "MonsterZone"],
+      ["Tales of the White Forest", "Hand"],
+      ["Woes of the White Forest", "Grave"],
+      ["Elzette of the White Forest", "MonsterZone"],
+      ["Diabellze the White Witch", "Hand"],
+      ["Woes of the White Forest", "SpellZone"],
+      ["Elzette of the White Forest", "Grave"],
+      ["Diabell, Queen of the White Forest", "Grave"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Tales of the White Forest", "Grave"],
+      ["Diabellze the White Witch", "MonsterZone"],
+      ["Curse of Diabell", "Grave"],
+      ["Filia Diabell", "Hand"],
+      ["Filia Diabell", "SpellZone"],
+      ["Diabellstar Vengeance", "Hand"],
+      ["Filia Diabell", "Grave"],
+      ["Filia Diabell", "Removed"],
+      ["Curse of Diabell", "Removed"],
+      ["Diabellstar Vengeance", "MonsterZone"]
+    ],
+    "board": [
+      "Diabellze the White Witch",
+      "Baronne de Fleur",
+      "Diabellstar Vengeance"
+    ],
+    "spells": [
+      "Woes of the White Forest",
+      "Witch of the White Forest"
+    ]
+  }
+]

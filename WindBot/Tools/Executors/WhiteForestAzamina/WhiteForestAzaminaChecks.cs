@@ -1,0 +1,710 @@
+// These are synthetic decisions and prompt checks. They do not execute Lua.
+// In a VS Developer PowerShell from the repository root, with an isolated WindBot build in $bin:
+// $db = (Resolve-Path DeckWorkshop/Data/standard/cards.cdb).Path
+// csc /nologo /langversion:6 /platform:x64 "/r:$bin/WindBot.exe" "/out:$bin/WhiteForestAzaminaChecks.exe" WindBot/Tools/Executors/WhiteForestAzamina/WhiteForestAzaminaChecks.cs
+// Push-Location $bin
+// try { & .\WhiteForestAzaminaChecks.exe $db } finally { Pop-Location }
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using WindBot;
+using WindBot.Game;
+using WindBot.Game.AI;
+using WindBot.Game.AI.Decks;
+using YGOSharp.OCGWrapper;
+using YGOSharp.OCGWrapper.Enums;
+using static WindBot.Game.AI.Decks.WhiteForestAzaminaExecutor.CardId;
+
+internal static class WhiteForestAzaminaChecks
+{
+    private static Duel duel;
+    private static GameAI ai;
+    private static ClientField bot;
+    private static int checkedCount;
+
+    private static void Check(bool success, string name)
+    {
+        if (!success)
+            throw new InvalidOperationException(name + " failed, last decision " + ai.LastDecisionSource);
+        checkedCount++;
+    }
+
+    private static ClientCard Card(int id, CardLocation location, int player = 0, bool disabled = false)
+    {
+        var card = new ClientCard(id, location, 0, (int)CardPosition.FaceUpAttack) { Controller = player };
+        if (card.Data == null || location != CardLocation.MonsterZone && location != CardLocation.Hand)
+            return card;
+        var data = card.Data;
+        using (var stream = new MemoryStream())
+        {
+            var writer = new BinaryWriter(stream);
+            writer.Write((int)(Query.Type | Query.Level | Query.Attribute | Query.Race | Query.Attack | Query.Defence | Query.Status | Query.Link));
+            writer.Write(data.Type);
+            writer.Write(data.HasType(CardType.Link) ? 0 : data.Level);
+            writer.Write(data.Attribute);
+            writer.Write(data.Race);
+            writer.Write(data.Attack);
+            writer.Write(data.Defense);
+            writer.Write(disabled ? 1 : 0);
+            writer.Write(data.HasType(CardType.Link) ? data.Level : 0);
+            writer.Write(data.LinkMarker);
+            stream.Position = 0;
+            card.Update(new BinaryReader(stream), duel);
+        }
+        return card;
+    }
+
+    private static void Start(params int[] monsters)
+    {
+        duel = new Duel { Turn = 1, Phase = DuelPhase.Main1, Player = 0 };
+        bot = duel.Fields[0];
+        bot.Init(0, 0, 0);
+        duel.Fields[1].Init(0, 0, 1);
+        duel.Fields[1].LifePoints = bot.LifePoints = 8000;
+        var deck = File.ReadAllLines("Decks/AI_WhiteForestAzamina.ydk");
+        bot.SetInitialDeck(deck.SkipWhile(s => s != "#main").Skip(1).TakeWhile(s => s != "#extra")
+            .Select(s => NamedCard.Get(int.Parse(s))));
+        foreach (var id in deck.SkipWhile(s => s != "#extra").Skip(1).TakeWhile(s => s != "!side"))
+            bot.ExtraDeck.Add(Card(int.Parse(id), CardLocation.Extra));
+        for (int i = 0; i < monsters.Length; i++)
+        {
+            bot.MonsterZone[i] = Card(monsters[i], CardLocation.MonsterZone);
+            bot.MonsterZone[i].Sequence = i;
+        }
+        ai = new GameAI(new GameClient(new WindBotInfo { Chat = false }), duel);
+        ai.Executor = new WhiteForestAzaminaExecutor(ai, duel);
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+    }
+
+    private static void Chain(ClientCard card, int offset)
+    {
+        ai.OnChaining(card, card.Controller);
+        duel.CurrentChain.Add(card);
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, card.Id * 16 + offset));
+        duel.LastChainPlayer = card.Controller;
+    }
+
+    private static void Finish(bool negated = false)
+    {
+        duel.SolvingChainIndex = 1;
+        if (negated)
+            duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        ai.OnChainEnd();
+        duel.SolvingChainIndex = 0;
+        duel.LastChainPlayer = -1;
+        duel.NegatedChainIndexList.Clear();
+        duel.CurrentChain.Clear();
+        duel.CurrentChainInfo.Clear();
+    }
+
+    private static IList<ClientCard> Select(int hint, int min, int max, params ClientCard[] cards)
+    {
+        var picks = ai.OnSelectCard(cards, min, max, hint, false);
+        Check(picks.Count >= min && picks.Count <= max && picks.Distinct().Count() == picks.Count
+            && picks.All(c => cards.Contains(c)), "selection bounds");
+        return picks;
+    }
+
+    private static int Special(params int[] offers)
+    {
+        var main = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        foreach (var id in offers)
+        {
+            var card = bot.ExtraDeck.First(c => c.Id == id);
+            card.ActionIndex[1] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(card);
+        }
+        var result = ai.OnSelectIdleCmd(main);
+        return result.Action == MainPhaseAction.MainAction.SpSummon ? offers[result.Index] : 0;
+    }
+
+    private static bool Accept(ClientCard card, int offset)
+    {
+        return ai.OnSelectChain(new[] { card }, new[] { card.Id * 16 + offset }, new[] { false }) == 0;
+    }
+
+    private static MainPhase Idle(bool battle = false)
+    {
+        return duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
+    }
+
+    private static int PlannerCounter(string name)
+    {
+        var field = typeof(WhiteForestAzaminaExecutor).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (field == null || field.FieldType != typeof(int))
+            throw new InvalidOperationException("Missing planner diagnostic " + name);
+        return (int)field.GetValue(ai.Executor);
+    }
+
+    private static void DrawHand(params int[] ids)
+    {
+        var remaining = File.ReadAllLines("Decks/AI_WhiteForestAzamina.ydk").SkipWhile(s => s != "#main")
+            .Skip(1).TakeWhile(s => s != "#extra").Select(int.Parse).ToList();
+        foreach (int id in ids)
+        {
+            if (!remaining.Remove(id))
+                throw new InvalidOperationException("Cannot draw " + id);
+            var card = Card(id, CardLocation.Hand);
+            card.Sequence = bot.Hand.Count;
+            bot.Hand.Add(card);
+        }
+        bot.SetInitialDeck(remaining.Select(id => NamedCard.Get(id)));
+    }
+
+    private static void OfferActivation(MainPhase main, ClientCard card, int description)
+    {
+        main.ActivableIndexes.Add(main.ActivableCards.Count);
+        main.ActivableCards.Add(card);
+        main.ActivableDescs.Add(description);
+    }
+
+    private static void OfferNormal(MainPhase main, ClientCard card)
+    {
+        card.ActionIndex[0] = main.SummonableCards.Count;
+        main.SummonableCards.Add(card);
+    }
+
+    private static bool Flag(string name)
+    {
+        return (bool)typeof(WhiteForestAzaminaExecutor).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(ai.Executor);
+    }
+
+    private static void WitchLimits()
+    {
+        Start();
+        var witch = bot.SpellZone[5] = Card(Witch, CardLocation.SpellZone);
+        Chain(witch, 0);
+        Finish(true);
+        Check(!Flag("_darkLocked"), "a negated field search imposes no DARK lock");
+
+        Start();
+        Chain(bot.SpellZone[5] = Card(Witch, CardLocation.SpellZone), 0);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectYesNo(Witch * 16 + 3), "take Witch search with available targets");
+        Check(!Flag("_darkLocked"), "selecting yes alone does not impose a lock");
+        var added = Card(Astellar, CardLocation.Hand);
+        bot.Hand.Add(added);
+        ai.OnMove(added, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        Finish();
+        Check(Flag("_darkLocked"), "Witch added a monster");
+        var gaze = bot.SpellZone[0] = Card(Gaze, CardLocation.SpellZone);
+        bot.Graveyard.Add(Card(Magician, CardLocation.Grave));
+        duel.Player = 1;
+        Check(!Accept(gaze, 0), "Gaze respects the current turn Witch lock");
+        ai.OnNewTurn();
+        Check(!Flag("_darkLocked"), "DARK lock expires at turn change");
+        Check(Accept(gaze, 0), "Gaze can summon Dragoon after the lock expires");
+    }
+
+
+    private static void DeceptionIntoHallowed()
+    {
+        Start(Rciela, Diabell, Baronne);
+        var deception = bot.SpellZone[0] = Card(Deception, CardLocation.SpellZone);
+        Chain(deception, 0);
+        Check(Select(HintMsg.Release, 1, 1, bot.MonsterZone[2], bot.MonsterZone[1], bot.MonsterZone[0])
+            .Single().Id == Rciela, "tribute Rciela before the two bosses");
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(AzaminaElzette, CardLocation.Deck),
+            Card(Hallowed, CardLocation.Deck)).Single().Id == Hallowed, "Deception obtains the Fusion spell");
+        Finish();
+
+        Start();
+        bot.Graveyard.Add(Card(Silvy, CardLocation.Grave));
+        bot.Graveyard.Add(Card(Rciela, CardLocation.Grave));
+        deception = bot.SpellZone[0] = Card(Deception, CardLocation.SpellZone);
+        Chain(bot.SpellZone[1] = Card(Hallowed, CardLocation.SpellZone), 0);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.SpSummon, 1, 1, Card(Ilia, CardLocation.Extra),
+            Card(Sol, CardLocation.Extra), Card(Mu, CardLocation.Extra)).Single().Id == Mu,
+            "Mu connects to the revivable level four tuner");
+        Check(Select(HintMsg.ToGrave, 1, 1, Card(Morrian, CardLocation.Hand), deception).Single() == deception,
+            "consume Deception for the first Fusion");
+        Finish();
+        Chain(Card(Mu, CardLocation.MonsterZone), 0);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(Morrian, CardLocation.Deck),
+            Card(Wanted, CardLocation.Deck)).Single().Id == Wanted, "Mu finds WANTED");
+        Finish();
+
+        Start(Mu, Silvy);
+        Check(Special(Baronne) == Baronne, "Baronne converts Mu into a return target");
+        Start(Baronne);
+        var mu = Card(Mu, CardLocation.Grave);
+        bot.Graveyard.Add(mu);
+        var elzette = Card(AzaminaElzette, CardLocation.Grave);
+        bot.Graveyard.Add(elzette);
+        Chain(Card(Hallowed, CardLocation.Grave), 1);
+        Check(Select(HintMsg.ToDeck, 1, 1, elzette, mu).Single() == mu, "Hallowed recycles Mu before Elzette");
+        Finish();
+    }
+
+    private static void ResolveWanted()
+    {
+        Start(Baronne);
+        DrawHand(Wanted, Hallowed, Witch, InfiniteImpermanence, AshBlossomJoyousSpring);
+        var wanted = bot.Hand[0];
+        Check(!Accept(wanted, 0), "reserve WANTED as the second Hallowed cost");
+        bot.Hand.RemoveAt(1);
+        Chain(bot.SpellZone[0] = Card(Hallowed, CardLocation.SpellZone), 0);
+        Check(Accept(wanted, 0), "chain WANTED to the second Hallowed");
+        bot.Hand.Remove(wanted);
+        wanted = bot.SpellZone[1] = Card(Wanted, CardLocation.SpellZone);
+        Chain(wanted, 0);
+        duel.SolvingChainIndex = 2;
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(Vengeance, CardLocation.Deck),
+            Card(BlackWitch, CardLocation.Deck)).Single().Id == BlackWitch, "resolve link two for Black Witch");
+        bot.Hand.Add(Card(BlackWitch, CardLocation.Hand));
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.SpSummon, 1, 1, Card(Sol, CardLocation.Extra),
+            Card(Ilia, CardLocation.Extra)).Single().Id == Ilia, "resolve link one for Ilia");
+        Check(Select(HintMsg.ToGrave, 1, 1, Card(Morrian, CardLocation.Hand), wanted).Single() == wanted,
+            "use the resolved WANTED still on the field");
+        Finish();
+        Check(!ai.HaveSelectedCards(), "release both links' prompts");
+    }
+
+    private static void MagicianSetup()
+    {
+        Start(BlackWitch, Diabell);
+        Check(Special(Magician) == Magician, "access Gaze by banishing Black Witch");
+        Check(Select(HintMsg.Remove, 1, 1, bot.MonsterZone[0]).Single().Id == BlackWitch, "pay the offered banish");
+        Start(Magician, Diabell);
+        Chain(bot.MonsterZone[0], 0);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(Gaze, CardLocation.Deck)).Single().Id == Gaze,
+            "take Gaze before tributing Magician");
+        Finish();
+        Chain(bot.SpellZone[0] = Card(Deception, CardLocation.SpellZone), 0);
+        Check(Select(HintMsg.Release, 1, 1, bot.MonsterZone[1], bot.MonsterZone[0]).Single().Id == Magician,
+            "tribute Magician and preserve Queen");
+        Finish();
+        Start(Diabell, Baronne, Diabellze, Ilia, Vengeance);
+        duel.Player = 1;
+        var magician = Card(Magician, CardLocation.Grave);
+        bot.Graveyard.Add(magician);
+        Chain(bot.SpellZone[1] = Card(Gaze, CardLocation.SpellZone), 0);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.ToDeck, 1, 1, magician).Single() == magician, "return Magician to Extra");
+        ClientCard dragoon = bot.ExtraDeck.Single(c => c.IsCode(Dragoon));
+        Check(Select(HintMsg.SpSummon, 1, 1, dragoon).Single() == dragoon,
+            "choose the actual Dragoon printing from the starting Extra Deck");
+        Finish();
+        Start(Dragoon);
+        duel.Player = 1;
+        Chain(duel.Fields[1].MonsterZone[0] = Card(Silvy, CardLocation.MonsterZone, 1), 0);
+        Check(!Accept(bot.MonsterZone[0], 1), "Dragoon cannot negate with no discard");
+        bot.Hand.Add(Card(Tales, CardLocation.Hand));
+        Check(Accept(bot.MonsterZone[0], 1), "live discard enables Dragoon");
+    }
+
+    private static void FusionMaterials()
+    {
+        Start(Diabellze);
+        var elzette = Card(AzaminaElzette, CardLocation.Hand);
+        var tuner = Card(Silvy, CardLocation.Hand);
+        bot.Hand.Add(elzette);
+        bot.Hand.Add(tuner);
+        Chain(bot.SpellZone[0] = Card(Spoils, CardLocation.SpellZone), 0);
+        duel.SolvingChainIndex = 1;
+        var pair = Select(HintMsg.FusionMaterial, 2, 2, bot.MonsterZone[0], tuner, elzette);
+        Check(pair.Contains(elzette) && pair.Contains(tuner), "use a spare Illusion and Spellcaster before Diabellze");
+        Finish();
+    }
+
+    private static void RedirectedPayments()
+    {
+        foreach (bool all in new[] { false, true })
+        {
+            Start();
+            duel.Fields[1].SpellZone[0] = Card(all ? 30241314 : 81674782, CardLocation.SpellZone, 1);
+            DrawHand(Hallowed, Deception, AshBlossomJoyousSpring);
+            var main = Idle();
+            OfferActivation(main, bot.Hand[0], Hallowed * 16);
+            var act = ai.OnSelectIdleCmd(main);
+            Check((act.Action == MainPhaseAction.MainAction.Activate) == !all,
+                "Hallowed can send Deception under Dimensional Fissure but not Macro Cosmos");
+        }
+        Start();
+        duel.Fields[1].SpellZone[0] = Card(81674782, CardLocation.SpellZone, 1);
+        DrawHand(Hallowed, Vengeance, AshBlossomJoyousSpring);
+        var idle = Idle();
+        OfferActivation(idle, bot.Hand[0], Hallowed * 16);
+        Check(ai.OnSelectIdleCmd(idle).Action != MainPhaseAction.MainAction.Activate,
+            "a redirected monster payment cannot reach the graveyard");
+    }
+
+    private static void ConserveIlia()
+    {
+        foreach (bool search in new[] { false, true })
+        {
+            Start(Ilia);
+            duel.Turn = 2;
+            duel.Player = 1;
+            var gaia = duel.Fields[1].SpellZone[0] = Card(CrimsonGaia, CardLocation.SpellZone, 1);
+            ai.OnChaining(gaia, 1);
+            duel.CurrentChain.Add(gaia);
+            duel.CurrentChainInfo.Add(new ChainInfo(gaia, 1, search ? CrimsonGaia * 16 : 0));
+            duel.LastChainPlayer = 1;
+            Check(Accept(bot.MonsterZone[0], 0) == search, "reserve Ilia for the search on Crimson Gaia");
+        }
+    }
+
+    private static void PreserveMorrian()
+    {
+        Start(Diabell, Baronne, Diabellze, Ilia);
+        var morrian = Card(Morrian, CardLocation.Hand);
+        bot.Hand.Add(morrian);
+        var gaze = Card(Gaze, CardLocation.Hand);
+        bot.Hand.Add(gaze);
+        var curse = Card(Curse, CardLocation.Grave);
+        var filia = Card(Filia, CardLocation.Grave);
+        var imperm = Card(InfiniteImpermanence, CardLocation.Grave);
+        bot.Graveyard.Add(curse);
+        bot.Graveyard.Add(filia);
+        bot.Graveyard.Add(imperm);
+        var vengeance = Card(Vengeance, CardLocation.Grave);
+        bot.Graveyard.Add(vengeance);
+        Chain(vengeance, 0);
+        Check(Select(HintMsg.Remove, 1, 1, gaze, filia).Single() == filia, "avoid spending Gaze for Vengeance");
+        bot.Graveyard.Remove(filia);
+        Check(Select(0, 1, 1, morrian, curse, imperm).Single() == curse,
+            "second trap prompt has no hint and should preserve Morrian in hand");
+        Finish(true);
+        Check(!ai.HaveSelectedCards(), "retire the Vengeance cost prompts after negation");
+    }
+
+    private static void ProtectSpoils()
+    {
+        Start(Diabell, Diabellze, Vengeance);
+        bot.Hand.Add(Card(Silvy, CardLocation.Hand));
+        var spoils = bot.SpellZone[0] = Card(Spoils, CardLocation.SpellZone);
+        spoils.Position = (int)CardPosition.FaceDownDefence;
+        duel.Turn = 2;
+        duel.Player = 1;
+        duel.Phase = DuelPhase.Draw;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(!Accept(spoils, 0), "keep Spoils on an empty opposing draw phase");
+        duel.Phase = DuelPhase.Main1;
+        ai.OnNewPhase();
+        var removal = duel.Fields[1].SpellZone[0] = Card(5318639, CardLocation.SpellZone, 1);
+        Chain(removal, 0);
+        duel.CurrentChainInfo.Last().Targets.Add(spoils);
+        duel.ChainTargets.Add(spoils);
+        duel.LastChainTargets.Add(spoils);
+        Check(Accept(spoils, 0), "use a live Fusion before targeted removal resolves");
+    }
+
+    private static void PlanAndRecover()
+    {
+        Start();
+        DrawHand(Elzette, InfiniteImpermanence, AshBlossomJoyousSpring,
+            AshBlossomJoyousSpring, CalledByTheGrave);
+        var main = Idle();
+        OfferNormal(main, bot.Hand[0]);
+        OfferActivation(main, bot.Hand[0], Elzette * 16);
+        var picked = ai.OnSelectIdleCmd(main);
+        Check(picked.Action == MainPhaseAction.MainAction.Activate && picked.Index == 0,
+            "special summon and search before using the normal");
+        Check(PlannerCounter("_alternatives") >= 2 && PlannerCounter("_depth") > 1,
+            "compare distinct multi-action lines");
+        int searches = PlannerCounter("_searchCount");
+        int divergences = PlannerCounter("_divergences");
+        var elzette = bot.Hand[0];
+        Chain(elzette, 0);
+        Check(Select(HintMsg.ToGrave, 1, 1, bot.Hand[4], bot.Hand[1]).Single() == bot.Hand[1],
+            "preserve Called by the Grave under an expected hand trap");
+        bot.Hand.RemoveAt(1);
+        bot.Graveyard.Add(Card(InfiniteImpermanence, CardLocation.Grave));
+        Chain(Card(AshBlossomJoyousSpring, CardLocation.Grave, 1), 0);
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        Finish(true);
+        Check(!ai.HaveSelectedCards() && bot.Hand.Count == 4 && !bot.HasInHand(Silvy),
+            "negation keeps the cost and adds no Silvy");
+        main = Idle();
+        OfferNormal(main, elzette);
+        ai.OnSelectIdleCmd(main);
+        Check(PlannerCounter("_searchCount") > searches && PlannerCounter("_divergences") > divergences,
+            "replan after the lost search");
+
+        foreach (bool protectedLine in new[] { false, true })
+        {
+            Start(Elzette, Silvy);
+            DrawHand(Tales, AshBlossomJoyousSpring, AshBlossomJoyousSpring,
+                protectedLine ? CalledByTheGrave : AshBlossomJoyousSpring);
+            bot.Graveyard.Add(Card(InfiniteImpermanence, CardLocation.Grave));
+            Chain(Card(Elzette, CardLocation.Hand), 0);
+            Finish();
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            Chain(bot.MonsterZone[1], 0);
+            Finish();
+            Check(Special(TriEdge, Rciela) == Rciela, "prefer the available Rciela search");
+            var pair = Select(HintMsg.SynchroMaterial, 2, 2, bot.MonsterZone[1], bot.MonsterZone[0]);
+            Check(pair.Contains(bot.MonsterZone[0]) && pair.Contains(bot.MonsterZone[1]), "use both legal materials");
+            bot.Graveyard.Add(Card(Elzette, CardLocation.Grave));
+            bot.Graveyard.Add(Card(Silvy, CardLocation.Grave));
+            bot.MonsterZone[1] = null;
+            var rciela = bot.MonsterZone[0] = Card(Rciela, CardLocation.MonsterZone);
+            // GameBehavior clears a completed material selection when the summon starts.
+            ai.CleanSelectMaterials();
+            duel.SummoningCards.Add(rciela);
+            ai.OnSpSummoning();
+            duel.SummoningCards.Clear();
+            Chain(rciela, 0);
+            Check(Select(HintMsg.ToGrave, 1, 1, bot.Hand.Where(c => c.IsSpell()).ToArray()).Single().Id == Tales,
+                "pay Tales to keep the protected line available");
+            bot.Hand.RemoveAt(0);
+            bot.Graveyard.Add(Card(Tales, CardLocation.Grave));
+            duel.SolvingChainIndex = 1;
+            var result = Select(HintMsg.AddToHand, 1, 1, Card(Witch, CardLocation.Deck),
+                Card(AzaminaElzette, CardLocation.Deck)).Single();
+            Check(result.Id == (protectedLine ? AzaminaElzette : Witch),
+                "Rciela weighs the longer Magician setup against a guarded Witch line");
+        }
+    }
+
+    private static bool Predicts(int id, bool field)
+    {
+        object state = typeof(WhiteForestAzaminaExecutor).GetField("_expected",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(ai.Executor);
+        if (state == null)
+            return false;
+        if (!field)
+            return ((List<int>)state.GetType().GetField("Hand").GetValue(state)).Contains(id);
+        foreach (object body in (System.Collections.IEnumerable)state.GetType().GetField("Field").GetValue(state))
+            if ((int)body.GetType().GetField("Id").GetValue(body) == id)
+                return true;
+        return false;
+    }
+
+    private static void OfferFilia()
+    {
+        var main = Idle(true);
+        var spell = bot.Hand.First(c => c.Id == Filia);
+        OfferActivation(main, spell, 0);
+        var action = ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "take the offered Filia activation");
+        bot.Hand.Remove(spell);
+        spell.Location = CardLocation.SpellZone;
+        bot.SpellZone[0] = spell;
+        ai.OnMove(spell, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        ai.OnChaining(spell, 0);
+        duel.CurrentChain.Add(spell);
+        duel.CurrentChainInfo.Add(new ChainInfo(spell, 0, 0));
+        duel.LastChainPlayer = 0;
+        duel.SolvingChainIndex = 1;
+    }
+
+    private static void FiliaOptions()
+    {
+        foreach (bool spare in new[] { false, true })
+        {
+            Start();
+            duel.Turn = 2;
+            if (spare)
+                DrawHand(Filia, Woes);
+            else
+                DrawHand(Filia);
+            var victim = duel.Fields[1].MonsterZone[0] = Card(90681088, CardLocation.MonsterZone, 1);
+            duel.Fields[1].LifePoints = 1800;
+            OfferFilia();
+            Check(Predicts(Vengeance, true) && !Predicts(Vengeance, false),
+                "Filia puts Vengeance directly on the field against Ponix");
+            Check(Card(Vengeance, CardLocation.MonsterZone).Attack - victim.Attack >= duel.Fields[1].LifePoints,
+                "printed attack alone covers the remaining LP");
+            Check(Select(HintMsg.OperateCard, 1, 1, Card(Diabellze, CardLocation.Deck),
+                Card(Vengeance, CardLocation.Deck)).Single().Id == Vengeance, "choose the direct attacker");
+            int[] options = spare ? new[] { 1152, 1190 } : new[] { 1190, 1152 };
+            Check(options[ai.OnSelectOption(options)] == 1152, "choose the offered summon option by description");
+            Finish();
+        }
+
+        Start(Diabell);
+        duel.Turn = 2;
+        DrawHand(Filia, Woes, Curse);
+        duel.Fields[1].MonsterZone[0] = Card(90681088, CardLocation.MonsterZone, 1);
+        OfferFilia();
+        int chosen = Select(HintMsg.OperateCard, 1, 1, Card(Diabellze, CardLocation.Deck),
+            Card(Vengeance, CardLocation.Deck)).Single().Id;
+        Check(Predicts(chosen, false) && !Predicts(chosen, true), "occupied board preserves the add line");
+        Finish();
+
+        Start();
+        duel.Turn = 2;
+        DrawHand(Filia);
+        duel.Fields[1].MonsterZone[0] = Card(90681088, CardLocation.MonsterZone, 1);
+        Chain(Card(94145021, CardLocation.Grave, 1), 0);
+        Finish();
+        OfferFilia();
+        Check(Predicts(Vengeance, true) && !Predicts(Vengeance, false),
+            "Droll prevents adding but leaves direct summons available");
+        Check(Select(HintMsg.OperateCard, 1, 1, Card(Vengeance, CardLocation.Deck)).Single().Id == Vengeance,
+            "the legal summon needs no option prompt");
+        Finish();
+
+        Start();
+        duel.Turn = 2;
+        DrawHand(Filia, Woes);
+        duel.Fields[1].MonsterZone[0] = Card(42009836, CardLocation.MonsterZone, 1);
+        var locked = Idle(true);
+        OfferActivation(locked, bot.Hand[0], 0);
+        Check(ai.OnSelectIdleCmd(locked).Action != MainPhaseAction.MainAction.Activate,
+            "hold Filia when Fossil Dyna prevents both summon lines");
+
+        Start();
+        duel.Turn = 2;
+        DrawHand(Filia);
+        duel.Fields[1].MonsterZone[0] = Card(90681088, CardLocation.MonsterZone, 1);
+        duel.Fields[1].LifePoints = 1800;
+        OfferFilia();
+        Finish(true);
+        Check(!ai.HaveSelectedCards(), "a negated Filia has no pending prompts");
+
+        Start();
+        duel.Turn = 2;
+        DrawHand(Filia);
+        duel.Fields[1].MonsterZone[0] = Card(90681088, CardLocation.MonsterZone, 1);
+        duel.Fields[1].LifePoints = 1800;
+        OfferFilia();
+        duel.Fields[1].MonsterZone[0] = null;
+        Check(Select(HintMsg.OperateCard, 1, 1, Card(Diabellze, CardLocation.Deck)).Single().Id == Diabellze,
+            "accept the replacement offer when the original target disappears");
+        Finish();
+        Check(!ai.HaveSelectedCards(), "retire the missing option when add becomes mandatory");
+    }
+
+    private static void SetFilia()
+    {
+        foreach (bool drain in new[] { false, true })
+        {
+            foreach (bool compete in new[] { true, false })
+            {
+                Start();
+                duel.Turn = 3;
+                if (compete)
+                    DrawHand(Filia, Silvy);
+                else
+                    DrawHand(Filia);
+                var spell = bot.Hand[0];
+                bot.Hand.Remove(spell);
+                spell.Location = CardLocation.SpellZone;
+                spell.Position = (int)CardPosition.FaceDownDefence;
+                bot.SpellZone[0] = spell;
+                duel.Fields[1].MonsterZone[0] = Card(90681088, CardLocation.MonsterZone, 1);
+                duel.Fields[1].LifePoints = 1800;
+                if (drain)
+                    duel.Fields[1].SpellZone[0] = Card(82732705, CardLocation.SpellZone, 1);
+                var main = Idle(true);
+                if (compete)
+                    OfferNormal(main, bot.Hand.Single());
+                OfferActivation(main, spell, 0);
+                var pick = ai.OnSelectIdleCmd(main);
+                Check(pick.Action == MainPhaseAction.MainAction.Activate && pick.Index == 0,
+                    "use the offered set Filia before filling the field, Skill Drain " + drain);
+                Check(Predicts(Vengeance, true) && !Predicts(Vengeance, false),
+                    "set Filia can summon Vengeance directly");
+                object state = typeof(WhiteForestAzaminaExecutor).GetField("_expected",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(ai.Executor);
+                var back = (List<int>)state.GetType().GetField("Back").GetValue(state);
+                var grave = (List<int>)state.GetType().GetField("Grave").GetValue(state);
+                Check(!back.Contains(Filia) && grave.Count(id => id == Filia) == 1
+                    && Predicts(Silvy, false) == compete, "spend the set copy once and preserve the normal summon");
+                spell.Position = (int)CardPosition.FaceUpAttack;
+                ai.OnChaining(spell, 0);
+                duel.CurrentChain.Add(spell);
+                duel.CurrentChainInfo.Add(new ChainInfo(spell, 0, 0));
+                duel.LastChainPlayer = 0;
+                duel.SolvingChainIndex = 1;
+                Check(Select(HintMsg.OperateCard, 1, 1, Card(Diabellze, CardLocation.Deck),
+                    Card(Vengeance, CardLocation.Deck)).Single().Id == Vengeance, "resolve the set source");
+                Check(ai.OnSelectOption(new[] { 1190, 1152 }) == 1, "summon Vengeance from the set source");
+                Finish();
+            }
+        }
+        Start();
+        duel.Turn = 3;
+        DrawHand(Silvy);
+        var unavailable = bot.SpellZone[0] = Card(Filia, CardLocation.SpellZone);
+        unavailable.Position = (int)CardPosition.FaceDownDefence;
+        duel.Fields[1].MonsterZone[0] = Card(90681088, CardLocation.MonsterZone, 1);
+        duel.Fields[1].LifePoints = 1800;
+        var normal = Idle(true);
+        OfferNormal(normal, bot.Hand[0]);
+        Check(ai.OnSelectIdleCmd(normal).Action == MainPhaseAction.MainAction.Summon,
+            "take the available normal when the set card was not offered");
+    }
+
+    private static void FiliaSource()
+    {
+        // The stock list has one copy. Inject a second solely to distinguish
+        // source locations when the packet offers just one of the two.
+        foreach (bool useSet in new[] { false, true })
+        {
+            foreach (bool occupy in new[] { false, true })
+            {
+                if (occupy)
+                    Start(Diabell);
+                else
+                    Start();
+                duel.Turn = 3;
+                DrawHand(Filia, Woes, Curse);
+                var set = bot.SpellZone[0] = Card(Filia, CardLocation.SpellZone);
+                set.Position = (int)CardPosition.FaceDownDefence;
+                duel.Fields[1].MonsterZone[0] = Card(90681088, CardLocation.MonsterZone, 1);
+                duel.Fields[1].LifePoints = 1800;
+                var main = Idle(true);
+                OfferActivation(main, useSet ? set : bot.Hand[0], 0);
+                var pick = ai.OnSelectIdleCmd(main);
+                Check(pick.Action == MainPhaseAction.MainAction.Activate && pick.Index == 0,
+                    "use the sole offered copy of Filia");
+                object state = typeof(WhiteForestAzaminaExecutor).GetField("_expected",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(ai.Executor);
+                Check(state != null, "project the Filia activation");
+                var back = (List<int>)state.GetType().GetField("Back").GetValue(state);
+                var grave = (List<int>)state.GetType().GetField("Grave").GetValue(state);
+                Check(back.Contains(Filia) != useSet && Predicts(Filia, false) == useSet
+                    && grave.Count(id => id == Filia) == 1, "preserve only the other copy");
+                Check(occupy ? Predicts(Vengeance, false) || Predicts(Diabellze, false) : Predicts(Vengeance, true),
+                    "source selection preserves the projected add or summon");
+            }
+        }
+    }
+
+    public static int Main(string[] args)
+    {
+        try
+        {
+            NamedCardsManager.Init(args[0]);
+            WitchLimits();
+            DeceptionIntoHallowed();
+            ResolveWanted();
+            MagicianSetup();
+            FusionMaterials();
+            RedirectedPayments();
+            ProtectSpoils();
+            ConserveIlia();
+            PreserveMorrian();
+            PlanAndRecover();
+            FiliaOptions();
+            SetFilia();
+            FiliaSource();
+            Console.WriteLine("WhiteForestAzamina synthetic decisions and prompt checks passed: " + checkedCount);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+    }
+}

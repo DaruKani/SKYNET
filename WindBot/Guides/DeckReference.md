@@ -114,6 +114,8 @@ Individual matchups are small samples. Review actual play order in
 | Shaddoll2025 | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
 | CyberDragonFusion | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
 | SacredBeastFiendsmith | 18 → 20 | 7 → 10 | 3 → 9 | 8 → 12 |
+| WhiteForest | 20 → 20 | 2 → 6 | 9 → 6 | 9 → 14 |
+| WhiteForestAzamina | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
 
 ### Yummy
 
@@ -187,6 +189,28 @@ also exercise Hamon protection and attack replays. The review counted
 one untested branch. The revision won 51 matches against the four frozen
 opponents. An earlier build won 55 but missed the battle decisions above.
 Keep the existing Solo level.
+
+### WhiteForest
+
+The [White Forest guide](https://ygotac.com/white-forest_combo/)
+shares starters with the Azamina list. The executor prices spell payments
+and compares two-material Synchro routes. A set Filia can still summon
+Vengeance through a full back row. Normal Summoning Silvy first can close
+a winning line. The [checks](../Tools/Executors/WhiteForest/) exercise
+the set and hand copies with reversed option orders, Droll and Skill Drain.
+Six guide openings passed on the serial rerun. Under load a fallback
+missed one opening. The Crimson King result declined. Keep the current
+Solo level pending further tests.
+
+### WhiteForestAzamina
+
+The [Azamina lines](https://ygotac.com/white-forest-azamina_combo/)
+plan Hallowed payments, graveyard costs and a follow-up separately from
+the shared White Forest starters. The [tests](../Tools/Executors/WhiteForestAzamina/)
+include the same set Filia decision as WhiteForest. Five indexed lines
+and one additional Witch line were verified on the combined build. Some
+cold starts used the tactical fallback. The revised executor still managed
+only two wins against Sacred Beast. The deck and Solo level are unchanged.
 
 ## Existing bot comparisons in Arena
 
