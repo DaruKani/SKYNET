@@ -33,7 +33,7 @@ function cm.operation(e,tp,eg,ep,ev,re,r,rp)
 			e1:SetTargetRange(1,0)
 			e1:SetValue(cm.damval)
 			e1:SetReset(RESET_PHASE+PHASE_END)
-			Duel.RegisterEffect(tp,e1)
+			Duel.RegisterEffect(e1,tp)
 			RD.CreateCannotActivateSameCodeEffect(e,aux.Stringid(m,3),m,tp,list[2])
 		end
 	end
