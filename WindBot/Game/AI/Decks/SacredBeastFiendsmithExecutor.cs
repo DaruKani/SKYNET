@@ -165,12 +165,12 @@ namespace WindBot.Game.AI.Decks
                 Grave = new List<int>(), Removed = new List<int>(), Spells = new List<int>();
             public List<Unit> Monsters = new List<Unit>();
             public HashSet<int> Used = new HashSet<int>();
-            public int MonsterMask, EMZ, Space, ParadiseUses, Summons, OpponentLife, Damage, Draws;
+            public int MonsterMask, EMZ, Space, ParadiseUses, Summons, OpponentLife, Damage, Draws, OtherDeckCards;
             public int OpponentHand, OpponentBoard, OpponentBackrow, OpponentNegates, OpponentAttack;
             public int Depth, Exposed, DrawTax, SpecialEvents, Delay;
             public bool Normal, Search, Draw, NoBanish, BanishMonster, BanishSpell, NoDeckSummon;
             public bool Winda, CanBattle, Tax, AssaultSet, ThunderUsed, ReserveAssault, NoSpecial;
-            public bool RequiemUsed, FirstDraw;
+            public bool RequiemUsed, FirstDraw, GraveLocked;
             public Step First;
             public string Expected;
             public int Grade;
@@ -371,7 +371,17 @@ namespace WindBot.Game.AI.Decks
                     yield return new Step(CardId.Raviel, CardLocation.Hand) { Picks = new[] { name } };
                 }
             }
-            if (x.Hand.Contains(CardId.Uria) && x.Open(CardId.Uria) && !x.Hand.Contains(CardId.Assault) &&
+            // If Martyr was stopped, a second Assault can pay Summoner
+            // while the first stays available to set. Uria discards itself
+            // on resolution, then its revival unlocks Paradise before
+            // Summoner leaves for Colossus.
+            bool spareAssault = x.Hand.Count == 2 && x.Hand.Contains(CardId.Assault) &&
+                x.Has(CardId.Martyr) && !x.Active(CardId.Martyr) && x.Active(CardId.Summoner) &&
+                x.Open(CardId.Summoner, 1) && x.CanSummon && x.SpaceLeft > 0 && !x.BanishMonster &&
+                !x.GraveLocked && !x.Tax && x.Spells.Contains(CardId.Paradise) && x.Draw &&
+                x.Open(CardId.Paradise, 1) && LevelTen(x) == 0;
+            if (x.Hand.Contains(CardId.Uria) && x.Open(CardId.Uria) &&
+                (!x.Hand.Contains(CardId.Assault) || spareAssault) &&
                 x.Deck.Contains(CardId.Assault) && !x.AssaultSet &&
                 (x.Spells.Contains(CardId.Paradise) || !x.Access(CardId.Thunderclap) ||
                  x.Hand.Count(Beasts.Contains) > 1 || !x.Access(CardId.Martyr)))
@@ -393,7 +403,10 @@ namespace WindBot.Game.AI.Decks
             if (x.Spells.Contains(CardId.Thunderclap) && x.Open(CardId.Thunderclap) && x.Space >= 2 &&
                 (x.Hand.Any(Beasts.Contains) || x.Spells.Contains(CardId.Paradise)))
                 yield return new Step(CardId.Thunderclap, CardLocation.SpellZone);
-            if (x.Spells.Contains(CardId.Paradise) && x.Draw && x.Open(CardId.Paradise, 1) && x.Monsters.Any(c => Beasts.Contains(c.Id)))
+            // A search such as Uria's removes a card before Paradise
+            // resolves. Deck tracks only engine names, so keep the rest.
+            if (x.Spells.Contains(CardId.Paradise) && x.Draw && x.Deck.Count + x.OtherDeckCards >= 2 &&
+                x.Open(CardId.Paradise, 1) && x.Monsters.Any(c => Beasts.Contains(c.Id)))
                 yield return new Step(CardId.Paradise, CardLocation.SpellZone, 1);
             if (!x.CanSummon) yield break;
             if (x.SpaceLeft > 0)
@@ -1081,6 +1094,7 @@ namespace WindBot.Game.AI.Decks
                     Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) ||
                     Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true),
                 BanishMonster = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                GraveLocked = Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true),
                 BanishSpell = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
                 Tax = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
                 NoDeckSummon = Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
@@ -1102,6 +1116,7 @@ namespace WindBot.Game.AI.Decks
             x.ReserveAssault = x.Hand.Contains(CardId.Assault) && x.Hand.Contains(CardId.Uria);
             foreach (int id in EngineNames)
                 x.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
+            x.OtherDeckCards = Bot.Deck.Count - x.Deck.Count;
             foreach (var c in Bot.GetMonsters())
             {
                 x.Monsters.Add(new Unit
@@ -1570,6 +1585,26 @@ namespace WindBot.Game.AI.Decks
                 (c.Location == CardLocation.Hand || c.Location == CardLocation.Grave))
                 .OrderByDescending(c => c.Location == CardLocation.Grave).ToList();
             var hamon = offered.FirstOrDefault(c => c.Id == CardId.Hamon);
+            var uria = offered.FirstOrDefault(c => c.Id == CardId.Uria);
+            var raviel = offered.FirstOrDefault(c => c.Id == CardId.Raviel);
+            // The Caesar fallback favors a grave Uria. With no opposing
+            // backrow and at most two Traps in both graves, even Assault
+            // reaching the grave leaves Uria below either 4000 DEF Beast.
+            if (raviel != null && uria != null && uria.Location == CardLocation.Grave &&
+                Bot.HasInMonstersZone(Caesar, faceUp: true) && Enemy.GetSpellCount() == 0 &&
+                Bot.Graveyard.Concat(Enemy.Graveyard).Count(c => c.HasType(CardType.Trap)) <= 2)
+            {
+                if (hamon == null || DefaultCheckWhetherCardIdIsNegated(CardId.Hamon)) return raviel;
+                // Require two expendable bodies already present. With a
+                // level ten up, Assault itself can remove one enemy first.
+                var bodies = Bot.GetFaceupMonsters();
+                if (bodies.Count(c => c.IsCode(CardId.Martyr, CardId.Summoner)) >= 2 &&
+                    Enemy.GetMonsterCount() >= (bodies.Any(c => Beasts.Contains(c.Id)) ? 3 : 2) &&
+                    !DefaultCheckWhetherCardIdIsNegated(CardId.Raviel) && !DefaultCheckWhetherNumber41IsActive() &&
+                    !Bot.HasInSpellZone(_CardId.SkillDrain, true, true) &&
+                    !Enemy.HasInMonstersZone(CardId.Chaos, true, faceUp: true)) return raviel;
+                return hamon;
+            }
             if (hamon == null || DefaultCheckWhetherCardIdIsNegated(CardId.Hamon)) return null;
             int tributes = Bot.GetFaceupMonsters().Count(c => Sacred(c.Id));
             for (int i = 0; i + 1 < Duel.SolvingChainIndex && i < Duel.CurrentChainInfo.Count; i++)
@@ -1584,7 +1619,6 @@ namespace WindBot.Game.AI.Decks
             // Keep Uria's immediate removal only for a public permanent
             // that will still exist after the chain. An unknown set card
             // or a normal spell about to leave does not outweigh Hamon.
-            var uria = offered.FirstOrDefault(c => c.Id == CardId.Uria);
             if (uria != null && !DefaultCheckWhetherCardIdIsNegated(CardId.Uria) &&
                 Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() &&
                     (c.HasType(CardType.Field) || c.HasType(CardType.Continuous) || c.HasType(CardType.Equip)) &&

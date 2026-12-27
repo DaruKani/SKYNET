@@ -517,6 +517,128 @@ internal static class SacredBeastFiendsmithChecks
             "Spend the three Level 10s in hand and keep the on-field Hamon");
     }
 
+    private static void ParadiseAfterSearch()
+    {
+        // Check the forecast itself. The immediate Uria search can still
+        // be worthwhile with no draw, so its selection alone proves little.
+        var type = typeof(SacredBeastFiendsmithExecutor);
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.Static;
+        Func<object, string, int> value = (obj, field) => (int)obj.GetType().GetField(field).GetValue(obj);
+        Func<string, object, int, int, object> find = (name, pos, id, index) =>
+            ((System.Collections.IEnumerable)type.GetMethod(name, flags).Invoke(null, new[] { pos })).Cast<object>()
+                .FirstOrDefault(q => value(q, "Id") == id && value(q, "Offset") == index &&
+                    (id != C.Summoner || value(q, "Target") == C.Uria));
+        Func<object, object, object> advance = (pos, step) =>
+            type.GetMethod("Advance", flags).Invoke(null, new object[] { pos, step, false });
+        foreach (int left in new[] { 2, 3, 4 })
+        {
+            var f = new Fixture();
+            f.Add(C.Hamon, CardLocation.Grave);
+            f.Add(C.Summoner, CardLocation.MonsterZone);
+            var martyr = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+            f.Add(C.Varudras, CardLocation.MonsterZone, 2).RawOverlays.Add(C.Raviel);
+            var paradise = f.Add(C.Paradise, CardLocation.SpellZone, 5);
+            f.Hand(C.Assault);
+            f.Hand(C.Uria);
+            f.Link(paradise, C.Paradise * 16, true);
+            f.End(false);
+            f.Link(martyr, C.Martyr * 16 + 1, true);
+            f.End(true);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(martyr, 1, null);
+            // Leave a single searchable Assault and only non-engine cards.
+            foreach (var item in Deck.Load("AI_SacredBeastFiendsmith").Cards)
+            {
+                if (f.Bot.Deck.Count <= left) break;
+                if (f.Bot.GetCardCountInDeck(item.Id) <= (item.Id == C.Assault ? 1 : 0)) continue;
+                f.Bot.Banished.Add(f.Add(item.Id, CardLocation.Removed));
+            }
+            Check(f.Bot.Deck.Count == left && f.Bot.GetCardCountInDeck(C.Assault) == 1,
+                "Track the remaining Assault at deck size " + left);
+            f.Duel.MainPhase = new MainPhase();
+            var root = type.GetMethod("Observe", flags).Invoke(f.AI.Executor, null);
+            var search = find("SearchMoves", root, C.Uria, 0);
+            var searched = advance(root, search);
+            var revived = advance(searched, find("Develop", searched, C.Summoner, 1));
+            var draw = find("Develop", revived, C.Paradise, 1);
+            Check((draw != null) == (left >= 3) && value(revived, "Draws") == 0,
+                "Require two cards after Uria searches from " + left);
+            if (draw != null)
+                Check(value(advance(revived, draw), "Draws") == 2, "Credit two Paradise draws after searching from " + left);
+        }
+    }
+
+    private static void MartyrRecovery()
+    {
+        foreach (string state in new[] { "live", "spent", "disabled", "draw used", "grave locked", "no spare" })
+        {
+            var f = new Fixture();
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            var summoner = f.Add(C.Summoner, CardLocation.MonsterZone);
+            var martyr = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+            f.Add(C.Varudras, CardLocation.MonsterZone, 2).RawOverlays.Add(C.Raviel);
+            var paradise = f.Add(C.Paradise, CardLocation.SpellZone, 5);
+            f.Hand(C.Assault);
+            var uria = f.Hand(C.Uria);
+            f.Link(Card(C.Hamon, CardLocation.Hand, 0), C.Hamon * 16, true);
+            f.End(false);
+            f.Link(Card(C.Summoner, CardLocation.Grave, 0), C.Summoner * 16 + 2, true);
+            f.End(false);
+            f.Link(paradise, C.Paradise * 16, true);
+            f.End(false);
+            f.Link(martyr, C.Martyr * 16 + 1, true);
+            f.End(true);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(martyr, 1, null);
+            if (state == "spent")
+            {
+                f.Link(summoner, C.Summoner * 16 + 1, true);
+                f.End(true);
+            }
+            if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(summoner, 1, null);
+            if (state == "draw used")
+            {
+                f.Link(paradise, C.Paradise * 16 + 1, true);
+                f.End(false);
+            }
+            if (state == "grave locked") f.Enemy.SpellZone[5] = Card(47355498, CardLocation.SpellZone, 1);
+            if (state == "no spare")
+            {
+                f.Add(C.Assault, CardLocation.Grave);
+                f.Add(C.Assault, CardLocation.Grave);
+            }
+            var menu = new MainPhase();
+            if (state != "no spare") Fixture.Offer(menu, uria, C.Uria * 16);
+            if (state != "spent" && state != "disabled") Fixture.Offer(menu, summoner, C.Summoner * 16 + 1);
+            var chosen = f.Select(menu, C.Colossus);
+            Check(chosen != null && chosen.Id == (state == "live" ? C.Uria : C.Colossus),
+                "Check the spare Assault route after Martyr is negated with Summoner and Paradise " + state);
+            if (state != "live") continue;
+            f.Link(uria, C.Uria * 16, true);
+            var spare = Card(C.Assault, CardLocation.Deck, 0);
+            Check(f.AI.OnSelectCard(new[] { spare }, 1, 1, 506, false).Single() == spare,
+                "Search the second Combined Assault on resolution");
+            f.End(false);
+            var second = f.Hand(C.Assault);
+            f.Bot.Hand.Remove(uria);
+            uria.Location = CardLocation.Grave;
+            f.Bot.Graveyard.Add(uria);
+            f.AI.OnMove(uria, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            var follow = new MainPhase();
+            Fixture.Offer(follow, summoner, C.Summoner * 16 + 1);
+            Check(f.Select(follow, C.Colossus) == summoner, "Use field Summoner before releasing it for Colossus");
+            var payment = f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.Discard, false).Single();
+            Check(payment.Id == C.Assault && f.Bot.Hand.Contains(payment) && f.Bot.Hand.Contains(second),
+                "Pay one of two actual Combined Assault copies");
+            f.Bot.Hand.Remove(payment);
+            payment.Location = CardLocation.Grave;
+            f.Bot.Graveyard.Add(payment);
+            f.AI.OnMove(payment, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            f.Link(summoner, C.Summoner * 16 + 1, true);
+            Check(f.AI.OnSelectCard(new[] { hamon, uria }, 1, 1, HintMsg.SpSummon, false).Single() == uria &&
+                f.Bot.Hand.Single().Id == C.Assault, "Revive Uria while retaining one settable Assault");
+        }
+    }
+
     private static void ColossusTribute()
     {
         // The summon procedure offers both Thunder monsters, with Hamon first.
@@ -791,6 +913,85 @@ internal static class SacredBeastFiendsmithChecks
             1, "Respect a missing Hamon offer");
     }
 
+    private static Fixture CaesarResponse(int attackers, int tributes)
+    {
+        var f = OpponentBattle(attackers, 8000);
+        f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone).RawOverlays.Add(C.FiendsmithEngraver);
+        for (int i = 1; i <= tributes; i++) f.Add(C.Martyr, CardLocation.MonsterZone, i);
+        return f;
+    }
+
+    private static void CaesarWithTributes()
+    {
+        var f = CaesarResponse(2, 2);
+        var offers = ThreeBeasts(f);
+        ResolveAssault(f, offers, 0, "Take the live Raviel wipe when Uria has no Spell or Trap to remove");
+        var raviel = offers[0];
+        f.Bot.Graveyard.Remove(raviel);
+        raviel.Location = CardLocation.MonsterZone;
+        raviel.Sequence = 3;
+        raviel.Position = (int)CardPosition.FaceUpDefence;
+        f.Bot.MonsterZone[3] = raviel;
+        f.AI.OnMove(raviel, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        f.End(false);
+        Check(f.AI.OnSelectEffectYn(raviel, C.Raviel * 16 + 1),
+            "Use the newly revived Raviel while two opponents remain");
+        var tributes = new[] { f.Bot.MonsterZone[2], f.Bot.MonsterZone[1] };
+        var chosen = f.AI.OnSelectCard(tributes, 2, 2, HintMsg.Release, false);
+        Check(chosen.Distinct().Count() == 2 && chosen.All(tributes.Contains),
+            "Pay exactly the two offered Martyrs without spending Caesar");
+    }
+
+    private static void CaesarWithoutHamon()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = CaesarResponse(1, 0);
+            f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+            f.Add(C.Assault, CardLocation.Grave);
+            var offers = new[] { f.Hand(C.Raviel), f.Add(C.Uria, CardLocation.Grave),
+                f.Add(C.Raviel, CardLocation.Grave) };
+            if (reversed) Array.Reverse(offers);
+            ResolveAssault(f, offers, reversed ? 0 : 2,
+                "Preserve the hand copy and take 4000 DEF over a weak targetless Uria");
+        }
+    }
+
+    private static void CaesarDuplicateHamon()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = CaesarResponse(1, 1);
+            var offers = new[] { f.Hand(C.Hamon), f.Add(C.Raviel, CardLocation.Grave),
+                f.Add(C.Uria, CardLocation.Grave), f.Add(C.Hamon, CardLocation.Grave) };
+            if (reversed) Array.Reverse(offers);
+            ResolveAssault(f, offers, reversed ? 0 : 3,
+                "Keep protective Hamon and preserve its hand copy with one live tribute");
+        }
+    }
+
+    private static void CaesarAlternatives()
+    {
+        var f = CaesarResponse(2, 2);
+        f.Enemy.SpellZone[5] = Card(57554544, CardLocation.SpellZone, 1);
+        ResolveAssault(f, ThreeBeasts(f), 2, "Keep Uria when a Field Spell remains a live target");
+        f = CaesarResponse(1, 0);
+        f.Enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0,
+            (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        ResolveAssault(f, new[] { f.Add(C.Uria, CardLocation.Grave), f.Hand(C.Raviel) },
+            0, "A set backrow card can be removed without knowing its identity");
+        f = CaesarResponse(1, 0);
+        for (int i = 0; i < 3; i++) f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+        f.Add(C.Assault, CardLocation.Grave);
+        ResolveAssault(f, new[] { f.Hand(C.Raviel), f.Add(C.Uria, CardLocation.Grave) },
+            1, "Preserve Uria with enough Traps for a strong defense");
+        f = CaesarResponse(1, 1);
+        ResolveAssault(f, new[] { f.Hand(C.Hamon), f.Add(C.Raviel, CardLocation.Grave) },
+            0, "An absent Uria offer cannot displace the protective Hamon");
+        f = CaesarResponse(2, 1);
+        ResolveAssault(f, ThreeBeasts(f), 1, "Caesar is not a second tribute for Raviel");
+    }
+
     private static void HandRavielFirst()
     {
         var f = DefensiveResponse(2);
@@ -849,11 +1050,12 @@ internal static class SacredBeastFiendsmithChecks
             RankTenLines, LinkPlacement, ReleasedBeforeLinks, RecoverSummoner,
               ProtectMartyr, PreserveLinkColumns, InterruptedStarters, SearchLock, ParadiseLines,
             PreserveCrimson, PaidSummoner, NegatedCardOrEffect, ExactOffer,
-              HamonEmergency, RavielCost, GraveAssault, ColossusTribute,
+              HamonEmergency, RavielCost, GraveAssault, ColossusTribute, MartyrRecovery, ParadiseAfterSearch,
               HamonBattleDamage, IslandEffects, NegatedIslandWithAttacker, TrackedIsland,
               LethalBattle, RemoveBlocker, ActualReplay, EmptyMaterial,
               ExposedMartyr, OpposingReleased, OpposingHeavyPolymerization, AssaultControls, PendingTribute,
-              HandRavielFirst, GraveRavielFirst, HandOnlyRaviel
+              HandRavielFirst, GraveRavielFirst, HandOnlyRaviel,
+              CaesarWithTributes, CaesarWithoutHamon, CaesarDuplicateHamon, CaesarAlternatives
         })
         {
             try { test(); }
