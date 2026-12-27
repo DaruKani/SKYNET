@@ -7,6 +7,7 @@ namespace WindBot.Game.AI.Decks
     [Deck("VanquishSoul", "AI_VanquishSoul")]
     public class VanquishSoulExecutor : RouteExecutor
     {
+        private const int Crow = 24508238;
         private const int Razen = 29302858;
         private const int Mad = 29280200;
         private const int Sue = 93156774;
@@ -31,6 +32,7 @@ namespace WindBot.Game.AI.Decks
         public VanquishSoulExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            AddExecutor(ExecutorType.Activate, Crow, CrowEffect);
             AddExecutor(ExecutorType.Activate, Razen, RazenEffect);
             AddExecutor(ExecutorType.Activate, Mad, MadEffect);
             AddExecutor(ExecutorType.Activate, Jiao, JiaoEffect);
@@ -39,11 +41,12 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, Borger, BorgerEffect);
             AddExecutor(ExecutorType.Activate, Rock, RockEffect);
             AddExecutor(ExecutorType.Activate, Snow, SnowEffect);
-            AddExecutor(ExecutorType.Activate, Start, () => !Field(Start) || Card.Location == CardLocation.SpellZone);
+            AddExecutor(ExecutorType.Activate, Start, StartEffect);
             AddExecutor(ExecutorType.Activate, Stake, () => !Field(Razen) || !Field(Mad));
             AddExecutor(ExecutorType.Activate, Continue, () => Bot.LifePoints > 500 && !Respond());
             AddExecutor(ExecutorType.Activate, Pantera, () => Card.Location == CardLocation.Hand
                 || (Hand(Jiao) && Duel.Player == 0) || Enemy.BattlingMonster != null);
+            AddExecutor(ExecutorType.Summon, Mad, () => Field(Jiao) && !Field(Mad) && !Field(Start));
             AddExecutor(ExecutorType.Summon, Razen, () => !Field(Razen));
             AddExecutor(ExecutorType.Summon, Mad, () => !Field(Mad));
             AddExecutor(ExecutorType.Summon, Pantera);
@@ -71,6 +74,19 @@ namespace WindBot.Game.AI.Decks
         private bool Offset(int offset)
         {
             return ActivateDescription == Util.GetStringId(Card.Id, offset);
+        }
+
+        private bool CrowEffect()
+        {
+            // Keep the DARK reveal unless a live chain depends on a card in their GY.
+            if (!Respond()) return false;
+            ClientCard target = Duel.LastChainTargets.FirstOrDefault(c => c.Controller == 1
+                && c.Location == CardLocation.Grave && Enemy.Graveyard.Contains(c));
+            if (target == null && Enemy.Graveyard.Contains(Duel.GetCurrentChainCard()))
+                target = Duel.GetCurrentChainCard();
+            if (target == null) return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         private bool RazenEffect()
@@ -115,7 +131,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool CaesarEffect()
         {
-            if (Card.Location == CardLocation.Hand) return TagOut();
+            if (Card.Location == CardLocation.Hand) return Respond() || TagOut() && EnemyBoard();
             return Ready() && (Offset(1) ? Respond() && DefaultOnBecomeTarget() : Offset(2) && EnemyBoard());
         }
 
@@ -129,6 +145,7 @@ namespace WindBot.Game.AI.Decks
         private bool RockEffect()
         {
             if (!Ready()) return false;
+            if (Hand(Razen) && Grave(Mad) && !Field(Razen) && !Hand(Sue)) return Offset(0);
             if (Offset(1)) return Grave(Razen) || Grave(Mad) || Grave(Sue);
             return Offset(0) && (!Grave(Razen) && !Grave(Mad) || Duel.Player == 1);
         }
@@ -136,10 +153,19 @@ namespace WindBot.Game.AI.Decks
         private bool LinkStarter()
         {
             if (Field(Rock)) return false;
-            ClientCard starter = Bot.GetFaceupMonsters().FirstOrDefault(c => Starters.Contains(c.Id));
+            ClientCard starter = Bot.GetFaceupMonsters().Where(c => Starters.Contains(c.Id))
+                .OrderByDescending(c => c.Id == Razen).FirstOrDefault();
             if (starter == null || (!Hand(Sue) && !Field(Jiao) && !Hand(Borger)
                 && !Util.IsTurn1OrMain2() && !starter.IsDisabled())) return false;
             AI.SelectMaterials(starter);
+            return true;
+        }
+
+        private bool StartEffect()
+        {
+            if (Card.Location == CardLocation.Hand) return !Field(Start);
+            if (Offset(0) && Field(Jiao) && Field(Mad))
+                AI.SelectCard(Jiao); // A FIRE target leaves the DARK Borger eligible.
             return true;
         }
 
@@ -161,13 +187,18 @@ namespace WindBot.Game.AI.Decks
             int min, int max, int hint, bool cancelable)
         {
             if (source == Stake && hint == HintMsg.Confirm)
-                return Prefer(cards, min, max, _CardId.AshBlossom, Jiao, Borger, Mad, Razen);
+                return Prefer(cards, min, max, _CardId.AshBlossom, Crow, Jiao, Borger, Mad, Razen);
             if (source == Razen && hint == HintMsg.AddToHand)
             {
+                if (Field(Start) && Field(Rock) && !Hand(Borger)) return Prefer(cards, min, max, Borger, Jiao, Caesar);
                 bool twoFires = RevealCount(CardAttribute.Fire) > 0 && !Field(Jiao) && !Hand(Jiao);
                 return Prefer(cards, min, max, twoFires ? Jiao : !Hand(Sue) && !Field(Sue) ? Sue : Borger,
                     Mad, Caesar, Pantera);
             }
+            if (source == Jiao && hint == HintMsg.AddToHand && Field(Borger) && !Field(Sue) && !Hand(Sue))
+                return Prefer(cards, min, max, Sue, Caesar, Mad);
+            if (source == Jiao && hint == HintMsg.AddToHand && Grave(Stake) && !Field(Start) && !Hand(Mad))
+                return Prefer(cards, min, max, Mad, Start);
             if ((source == Mad || source == Jiao) && hint == HintMsg.AddToHand)
                 return Prefer(cards, min, max, !Field(Start) && !Hand(Start) ? Start : source == Mad ? Snow : Borger,
                     Sue, Caesar, Snow, Continue);
@@ -176,9 +207,19 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.Set) return Prefer(cards, min, max, Snow);
                 if (hint == HintMsg.Target) return Prefer(cards, min, max, Jiao, Razen, Mad, Sue);
                 if (hint == HintMsg.AddToHand)
+                {
+                    if (Field(Mad) && Field(Jiao) && !Hand(Borger))
+                        return Prefer(cards, min, max, Borger, Sue, Caesar);
+                    if (Field(Mad) && !Field(Razen) && RevealCount(CardAttribute.Fire) == 0)
+                        return Prefer(cards, min, max, Razen, Sue, Jiao);
                     return Prefer(cards, min, max, !Hand(Sue) && !Field(Sue) ? Sue : Caesar, Borger, Razen, Jiao);
+                }
             }
-            if (hint == HintMsg.SpSummon && (source == Sue || source == Rock || source == Stake || source == Snow))
+            if (source == Sue && hint == HintMsg.SpSummon && Field(Rock) && Field(Mad) && Field(Start))
+                return Prefer(cards, min, max, Borger, Razen, Caesar);
+            if (source == Stake && hint == HintMsg.SpSummon)
+                return Prefer(cards, min, max, Razen, Mad, Pantera, Sue);
+            if (hint == HintMsg.SpSummon && (source == Sue || source == Rock || source == Snow))
                 return Prefer(cards, min, max, !Field(Mad) && !Field(Start) && source == Sue ? Mad : Razen,
                     Mad, Sue, Caesar, Borger, Jiao);
             if (source == Rock || source == Continue || ((source == Caesar || source == Borger) && hint == HintMsg.ReturnToHand))

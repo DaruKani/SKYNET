@@ -22,10 +22,14 @@
       "Vanquish Soul Jiaolong",
       "Rock of the Vanquisher",
       "Vanquish Soul Hollie Sue"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
     ]
   },
   {
-    "name": "Razen with DARK",
+    "name": "Razen with Heavy Borger",
     "hand": [
       "Vanquish Soul Razen",
       "Vanquish Soul Heavy Borger",
@@ -46,6 +50,158 @@
     "board": [
       "Rock of the Vanquisher",
       "Vanquish Soul Hollie Sue"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Razen with D.D. Crow",
+    "hand": [
+      "Vanquish Soul Razen",
+      "D.D. Crow",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul Caesar Valius", "Hand"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Dr. Mad Love"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Dr. Mad Love with FIRE",
+    "hand": [
+      "Vanquish Soul Dr. Mad Love",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Dr. Mad Love", "Hand"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Dr. Mad Love with D.D. Crow",
+    "hand": [
+      "Vanquish Soul Dr. Mad Love",
+      "D.D. Crow",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!"
+    ]
+  },
+  {
+    "name": "Stake your Soul with FIRE",
+    "hand": [
+      "Stake your Soul!",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Stake your Soul!", "SpellZone"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Jiaolong", "Hand"],
+      ["Vanquish Soul Jiaolong", "MonsterZone"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Jiaolong",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Stake your Soul with D.D. Crow",
+    "hand": [
+      "Stake your Soul!",
+      "D.D. Crow",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Stake your Soul!", "SpellZone"],
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
     ]
   }
 ]

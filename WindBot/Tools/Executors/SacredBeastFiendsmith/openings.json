@@ -16,11 +16,18 @@
       ["Fallen Paradise of the Sacred Beasts", "SpellZone"],
       ["Inferno of the Sacred Beasts - Uria, Lord of Searing Flames", "MonsterZone"],
       ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
-      ["Moon of the Closed Heaven", "MonsterZone"],
+      ["Summoner of the Sacred Beasts", "MonsterZone"],
+      ["Reprodocus", "MonsterZone"],
       ["Fiendsmith's Requiem", "MonsterZone"],
       ["Lacrima the Crimson Tears", "MonsterZone"],
       ["Fiendsmith's Sequence", "MonsterZone"],
       ["Fiendsmith's Lacrima", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["Charmer Quartet in Bloom", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Magistus Chorozo", "MonsterZone"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
       ["D/D/D Wave High King Caesar", "MonsterZone"],
       ["Thunder Dragon Colossus", "MonsterZone"],
       ["Sacred Beasts Combined Assault", "SpellZone"]
@@ -28,7 +35,12 @@
     "board": [
       "Varudras, the Final Bringer of the End Times",
       "D/D/D Wave High King Caesar",
-      "Thunder Dragon Colossus"
+      "Thunder Dragon Colossus",
+      "Baronne de Fleur"
+    ],
+    "spells": [
+      "Sacred Beasts Combined Assault",
+      "Fallen Paradise of the Sacred Beasts"
     ]
   },
   {
@@ -48,14 +60,171 @@
       ["Martyr of the Sacred Beasts", "MonsterZone"],
       ["Fallen Paradise of the Sacred Beasts", "SpellZone"],
       ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
+      ["Summoner of the Sacred Beasts", "MonsterZone"],
+      ["Reprodocus", "MonsterZone"],
       ["Fiendsmith's Requiem", "MonsterZone"],
+      ["Lacrima the Crimson Tears", "MonsterZone"],
       ["Fiendsmith's Sequence", "MonsterZone"],
       ["Fiendsmith's Lacrima", "MonsterZone"],
-      ["D/D/D Wave High King Caesar", "MonsterZone"]
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["Charmer Quartet in Bloom", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Magistus Chorozo", "MonsterZone"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["D/D/D Wave High King Caesar", "MonsterZone"],
+      ["Inferno of the Sacred Beasts - Uria, Lord of Searing Flames", "MonsterZone"],
+      ["Thunder Dragon Colossus", "MonsterZone"],
+      ["Sacred Beasts Combined Assault", "SpellZone"]
     ],
     "board": [
       "Varudras, the Final Bringer of the End Times",
-      "D/D/D Wave High King Caesar"
+      "D/D/D Wave High King Caesar",
+      "Thunder Dragon Colossus",
+      "Baronne de Fleur",
+      "Inferno of the Sacred Beasts - Uria, Lord of Searing Flames"
+    ],
+    "spells": [
+      "Sacred Beasts Combined Assault",
+      "Fallen Paradise of the Sacred Beasts"
+    ]
+  },
+  {
+    "name": "Raviel",
+    "hand": [
+      "Infinity of the Sacred Beasts - Raviel, Lord of Phantasms",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder", "Hand"],
+      ["Sacred Beasts Released", "Hand"],
+      ["Sacred Beasts Released", "SpellZone"],
+      ["Infinity of the Sacred Beasts - Raviel, Lord of Phantasms", "MonsterZone"],
+      ["Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder", "MonsterZone"],
+      ["Martyr of the Sacred Beasts", "MonsterZone"],
+      ["Fallen Paradise of the Sacred Beasts", "SpellZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
+      ["Summoner of the Sacred Beasts", "MonsterZone"],
+      ["Reprodocus", "MonsterZone"],
+      ["Fiendsmith's Requiem", "MonsterZone"],
+      ["Lacrima the Crimson Tears", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Fiendsmith's Lacrima", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["Charmer Quartet in Bloom", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Magistus Chorozo", "MonsterZone"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["D/D/D Wave High King Caesar", "MonsterZone"],
+      ["Inferno of the Sacred Beasts - Uria, Lord of Searing Flames", "MonsterZone"],
+      ["Thunder Dragon Colossus", "MonsterZone"],
+      ["Sacred Beasts Combined Assault", "SpellZone"]
+    ],
+    "board": [
+      "Varudras, the Final Bringer of the End Times",
+      "D/D/D Wave High King Caesar",
+      "Thunder Dragon Colossus",
+      "Baronne de Fleur",
+      "Inferno of the Sacred Beasts - Uria, Lord of Searing Flames"
+    ],
+    "spells": [
+      "Sacred Beasts Combined Assault",
+      "Fallen Paradise of the Sacred Beasts"
+    ]
+  },
+  {
+    "name": "Hamon with Combined Assault",
+    "hand": [
+      "Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder",
+      "Sacred Beasts Combined Assault",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Sacred Beasts Released", "Hand"],
+      ["Sacred Beasts Released", "SpellZone"],
+      ["Infinity of the Sacred Beasts - Raviel, Lord of Phantasms", "MonsterZone"],
+      ["Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder", "MonsterZone"],
+      ["Martyr of the Sacred Beasts", "MonsterZone"],
+      ["Fallen Paradise of the Sacred Beasts", "SpellZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
+      ["Summoner of the Sacred Beasts", "MonsterZone"],
+      ["Reprodocus", "MonsterZone"],
+      ["Fiendsmith's Requiem", "MonsterZone"],
+      ["Lacrima the Crimson Tears", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Fiendsmith's Lacrima", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["Charmer Quartet in Bloom", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Infinity of the Sacred Beasts - Raviel, Lord of Phantasms", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["D/D/D Wave High King Caesar", "MonsterZone"],
+      ["Inferno of the Sacred Beasts - Uria, Lord of Searing Flames", "MonsterZone"],
+      ["Thunder Dragon Colossus", "MonsterZone"],
+      ["Sacred Beasts Combined Assault", "SpellZone"]
+    ],
+    "board": [
+      "Varudras, the Final Bringer of the End Times",
+      "D/D/D Wave High King Caesar",
+      "Thunder Dragon Colossus",
+      "Infinity of the Sacred Beasts - Raviel, Lord of Phantasms",
+      "Inferno of the Sacred Beasts - Uria, Lord of Searing Flames"
+    ],
+    "spells": [
+      "Sacred Beasts Combined Assault",
+      "Fallen Paradise of the Sacred Beasts"
+    ]
+  },
+  {
+    "name": "Raviel with Combined Assault",
+    "hand": [
+      "Infinity of the Sacred Beasts - Raviel, Lord of Phantasms",
+      "Sacred Beasts Combined Assault",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder", "Hand"],
+      ["Sacred Beasts Released", "Hand"],
+      ["Sacred Beasts Released", "SpellZone"],
+      ["Infinity of the Sacred Beasts - Raviel, Lord of Phantasms", "MonsterZone"],
+      ["Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder", "MonsterZone"],
+      ["Martyr of the Sacred Beasts", "MonsterZone"],
+      ["Fallen Paradise of the Sacred Beasts", "SpellZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
+      ["Summoner of the Sacred Beasts", "MonsterZone"],
+      ["Reprodocus", "MonsterZone"],
+      ["Fiendsmith's Requiem", "MonsterZone"],
+      ["Lacrima the Crimson Tears", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Fiendsmith's Lacrima", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["Charmer Quartet in Bloom", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Infinity of the Sacred Beasts - Raviel, Lord of Phantasms", "MonsterZone"],
+      ["Fiendsmith Engraver", "MonsterZone"],
+      ["D/D/D Wave High King Caesar", "MonsterZone"],
+      ["Inferno of the Sacred Beasts - Uria, Lord of Searing Flames", "MonsterZone"],
+      ["Thunder Dragon Colossus", "MonsterZone"],
+      ["Sacred Beasts Combined Assault", "SpellZone"]
+    ],
+    "board": [
+      "Varudras, the Final Bringer of the End Times",
+      "D/D/D Wave High King Caesar",
+      "Thunder Dragon Colossus",
+      "Infinity of the Sacred Beasts - Raviel, Lord of Phantasms",
+      "Inferno of the Sacred Beasts - Uria, Lord of Searing Flames"
+    ],
+    "spells": [
+      "Sacred Beasts Combined Assault",
+      "Fallen Paradise of the Sacred Beasts"
     ]
   }
 ]
