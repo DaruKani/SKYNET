@@ -133,6 +133,11 @@ namespace WindBot.Game.AI.Decks
                 Kind = kind;
             }
 
+            public bool DiscardsOnResolution
+            {
+                get { return Effect == Use.UniDiscard || Effect == Use.PumpkinHand; }
+            }
+
             public bool Matches(Step offer)
             {
                 return offer != null && Source == offer.Source && From == offer.From && Kind == offer.Kind
@@ -168,6 +173,7 @@ namespace WindBot.Game.AI.Decks
             public List<Body> Field;
             public bool DeltaActive, ForgottenActive, MarySpell, CanSpendDelta;
             public int Calls, ReadyCalls, SetCalls, Backrow, Life, Enemies, RemovedEnemies, Summons, Specials, Draws, Pressure, Risk;
+            public int EmergencyCost, EmergencyZone = -1;
 
             public Position Copy()
             {
@@ -235,6 +241,7 @@ namespace WindBot.Game.AI.Decks
         private Position _expected;
         private Use _used;
         private int _link, _summons, _specials, _forgottenThrough, _setAtActivation;
+        private ClientCard _forgottenSend;
         private bool _validated, _compatible, _disconnected;
         private readonly object _requestLock = new object();
         private CancellationTokenSource _request;
@@ -259,6 +266,17 @@ namespace WindBot.Game.AI.Decks
                 || !Extras.Select(id => Bot.ExtraDeck.Count(c => c.Id == id)).SequenceEqual(new[] { 1, 1, 1, 2, 1, 1, 1, 3, 1, 1, 2 }))
                 Logger.DebugWriteLine("[Pumpking] List differs from stock. Using tracked resources.");
             return _compatible;
+        }
+
+        private Use UniEffect(int description)
+        {
+            // Both effects target a face-up monster. The description identifies
+            // which one was offered, including when both are still available.
+            if (description == Util.GetStringId(Uni, 0))
+                return Use.UniDiscard;
+            if (description == Util.GetStringId(Uni, 1))
+                return Use.UniSend;
+            return Use.None;
         }
 
         private Step Offer(ClientCard card, ExecutorType kind, int desc)
@@ -291,8 +309,11 @@ namespace WindBot.Game.AI.Decks
                 return new Step(id, from, Use.ArmySummon);
             if (from == Monster && card.IsFaceup())
             {
-                if (id == Uni && (first || second))
-                    return new Step(id, Monster, second ? Use.UniSend : Use.UniDiscard) { Slot = card.Sequence };
+                if (id == Uni)
+                {
+                    Use effect = UniEffect(desc);
+                    return effect == Use.None ? null : new Step(id, Monster, effect) { Slot = card.Sequence };
+                }
                 if (id == Great && desc == Util.GetStringId(id, 2))
                     return new Step(id, Monster, Use.Bounce) { Slot = card.Sequence };
                 if (first && card.IsCode(Samuel, Changshi, Sheridan, Mary))
@@ -425,6 +446,18 @@ namespace WindBot.Game.AI.Decks
                     p.ReadyCalls++;
                 else if (m.From == Spell && menu.ActivableCards[i].IsFacedown())
                     p.Set.Add(m.Source);
+            }
+            if (p.Field.Count == 0 && p.Life > 0 && rules.EnemyPower >= p.Life
+                && p.CanSpecial(Lord, Hand) && rules.Offers.Any(o => o.Effect == Use.LordGrave))
+            {
+                // Capture a specific set card, including a trap that cannot
+                // itself be activated. The model never reads live field slots.
+                ClientCard cost = GetBestEldlichGraveFieldCost();
+                if (cost != null)
+                {
+                    p.EmergencyCost = cost.Id;
+                    p.EmergencyZone = cost.Sequence;
+                }
             }
             foreach (var c in menu.SummonableCards)
                 rules.Offers.Add(Offer(c, ExecutorType.Summon, -1));
@@ -586,11 +619,21 @@ namespace WindBot.Game.AI.Decks
                 && p.Backrow > 0 && p.Settable() > 0 && !p.Rules.NoGrave && !p.Rules.Banish && p.Room())
                 yield return new Step(Pumpkin, Hand, Use.PumpkinHand, Haunted, p.Grave.Contains(Haunted) ? Grave : DrawPile)
                     { Pay = Pumpkin, PayFrom = Hand };
+            // Recover an interrupted tuner only if Call has no regular target
+            // and the revived Uni-Zombie can still send a card from the Deck.
+            bool recoverUni = p.ReadyCalls > 0 && p.Field.Count == 0 && p.Grave.Contains(Uni)
+                && !p.Spent(Use.UniSend) && !p.Rules.Drain && p.CanUse(Uni) && p.CanSpecial(Uni, Grave)
+                && !p.Rules.Negated.Contains(Haunted)
+                && !p.Grave.Any(id => Revivals.Contains(id) && p.CanSpecial(id, Grave)) && Mills(p, Uni).Any();
             if (p.ReadyCalls > 0 && !p.Rules.Negated.Contains(Haunted))
+            {
                 foreach (int id in Revivals)
                     if (p.Grave.Contains(id) && p.CanSpecial(id, Grave) && (id == Pumpkin || p.Enemies > 0
                         || !p.Spent(Use.ArmySummon) || !p.Has(Legion)))
                         yield return new Step(Haunted, Spell, Use.None, id, Grave);
+                if (recoverUni)
+                    yield return new Step(Haunted, Spell, Use.None, Uni, Grave);
+            }
             if (p.Rules.Search)
             {
                 if (!p.Spent(Use.StareHand) && p.Hand.Contains(Stare) && p.CanUse(Stare))
@@ -635,7 +678,7 @@ namespace WindBot.Game.AI.Decks
             if (p.CanActivate(Forgotten) && !p.Spent(Use.ForgottenField) && !p.ForgottenActive
                 && !p.Has(Angel) && !(p.Has(Mary) && RankTenOpen(p))
                 && p.Settable() > 0 && p.Backrow > 0 && (p.Spent(Use.PumpkinHand)
-                    || (!p.Hand.Contains(Pumpkin) && p.Grave.Any(id => Revivals.Contains(id)))))
+                    || (!p.Hand.Contains(Pumpkin) && (recoverUni || p.Grave.Any(id => Revivals.Contains(id))))))
                 yield return SpellAction(p, Forgotten, Use.ForgottenField);
             if (p.Calls > 0 && !p.Spent(Use.ArmySummon) && p.CanUse(Army))
                 foreach (var from in new[] { Hand, Grave })
@@ -694,12 +737,18 @@ namespace WindBot.Game.AI.Decks
             if (!p.Grave.Contains(Lord) || p.Spent(Use.LordGrave) || !p.CanSpecial(Lord, Hand)
                 || p.Rules.NoGrave || p.Rules.Banish)
                 yield break;
+            bool spendDelta = p.DeltaActive && (p.CanSpendDelta || p.Spent(Use.MakeToken) || p.Rules.BreakLock);
+            bool spendCall = p.OrphanCalls() > 0 || (p.SetCalls > 0 && p.ReadyCalls == 0);
             if (p.MarySpell)
                 yield return new Step(Lord, Grave, Use.LordGrave, Lord, Hand) { Pay = Mary, PayFrom = Spell };
-            if (p.DeltaActive && (p.CanSpendDelta || p.Spent(Use.MakeToken) || p.Rules.BreakLock))
+            if (spendDelta)
                 yield return new Step(Lord, Grave, Use.LordGrave, Lord, Hand) { Pay = Delta, PayFrom = Spell };
-            if (p.OrphanCalls() > 0 || (p.SetCalls > 0 && p.ReadyCalls == 0))
+            if (spendCall)
                 yield return new Step(Lord, Grave, Use.LordGrave, Lord, Hand) { Pay = Haunted, PayFrom = Spell };
+            if (!p.MarySpell && !spendDelta && !spendCall && p.EmergencyCost != 0
+                && p.RemovedEnemies == 0 && p.Field.Count == 0 && (p.EmergencyCost != Delta || p.DeltaActive))
+                yield return new Step(Lord, Grave, Use.LordGrave, Lord, Hand)
+                    { Pay = p.EmergencyCost, PayFrom = Spell, PayZone = p.EmergencyZone };
         }
 
         // The extra Rank 6 costs a further summon from the GY and Extra
@@ -904,6 +953,11 @@ namespace WindBot.Game.AI.Decks
             if (m.PayFrom == DrawPile) p.Deck.Remove(m.Pay);
             if (m.PayFrom == Spell)
             {
+                if (m.PayZone == p.EmergencyZone && m.PayZone >= 0)
+                {
+                    p.EmergencyCost = 0;
+                    p.EmergencyZone = -1;
+                }
                 if (m.Pay == Haunted)
                 {
                     if (p.OrphanCalls() > 0) p.Calls--;
@@ -1613,7 +1667,21 @@ namespace WindBot.Game.AI.Decks
                 _decision = Plan(menu);
             }
             if (_decision == null)
-                return !_disconnected && tactical();
+            {
+                if (_disconnected || !tactical())
+                    return false;
+                // The fallback still pays the same Stare cost. Keep only the
+                // accepted activation, leaving its search to the live prompt.
+                if (offered.Effect == Use.StareHand)
+                {
+                    offered.Pay = Stare;
+                    offered.PayFrom = Hand;
+                    _pending = new Decision { First = offered };
+                    _link = 0;
+                    RetireMenu();
+                }
+                return true;
+            }
             Step m = _decision.First;
             if (m == null || !m.Matches(offered))
                 return false;
@@ -1653,6 +1721,7 @@ namespace WindBot.Game.AI.Decks
                     break;
                 case Use.LordGrave:
                     pendingEldlichGraveFieldCost = Bot.GetSpells().FirstOrDefault(c => c.IsCode(m.Pay)
+                        && (m.PayZone < 0 || c.Sequence == m.PayZone && GetEldlichGraveFieldCostScore(c) < int.MaxValue)
                         && (m.Pay != Haunted || c.IsFacedown() || IsUnlinkedFaceupCall(c)));
                     if (pendingEldlichGraveFieldCost == null)
                         return false;
@@ -1669,7 +1738,8 @@ namespace WindBot.Game.AI.Decks
             if (m.Kind != ExecutorType.Activate)
                 _expected = _decision.Predicted;
             Logger.DebugWriteLine("[Pumpking] Chose " + m.Kind + " " + m.Source + " " + m.Effect
-                + " target " + m.Target + " payment " + m.Pay + " from " + m.PayFrom + " score " + _decision.Score);
+                + " target " + m.Target + (m.DiscardsOnResolution ? " resolution discard " : " payment ")
+                + m.Pay + " from " + m.PayFrom + " score " + _decision.Score);
             RetireMenu();
             return true;
         }
@@ -1689,6 +1759,7 @@ namespace WindBot.Game.AI.Decks
         {
             RetireMenu();
             _pending = null;
+            _forgottenSend = null;
             _link = 0;
         }
 
@@ -1791,11 +1862,16 @@ namespace WindBot.Game.AI.Decks
                 _used |= Use.BloomEffect;
                 if (!negated) _used |= Use.ZombieLock;
             }
-            if (id == Uni)
+            if (id == Uni && field)
             {
-                bool mill = desc == Util.GetStringId(Uni, 1);
-                _used |= mill ? Use.UniSend : Use.UniDiscard;
-                if (mill && !negated) _used |= Use.ZombieAttack;
+                Use effect = UniEffect(desc);
+                _used |= effect;
+                // The mill imposes the attack restriction even if its target
+                // has left the field. A negated link never runs that operation.
+                if (effect == Use.UniSend && !negated)
+                    _used |= Use.ZombieAttack;
+                Logger.DebugWriteLine("[Pumpking] Uni-Zombie " + effect + " negated " + negated
+                    + " Zombie-only attacks " + ((_used & Use.ZombieAttack) != 0));
             }
             if (id == Delta)
             {
@@ -1805,7 +1881,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == Forgotten)
             {
-                if (desc == Util.GetStringId(Forgotten, 1))
+                if (desc == Util.GetStringId(Forgotten, 1)
+                    || (desc == -1 && _forgottenSend != null && chain.RelatedCard == _forgottenSend))
                     _used |= Use.ForgottenSend;
                 else if (!negated)
                 {
@@ -1836,6 +1913,7 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = resolving ? Duel.GetCurrentSolvingChainInfo() : Duel.CurrentChainInfo.LastOrDefault();
             return _link == (resolving ? Duel.SolvingChainIndex : Duel.CurrentChain.Count)
                 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(_pending.First.Source)
+                && (_pending.First.Source != Uni || UniEffect(link.ActivateDescription) == _pending.First.Effect)
                 && !Duel.IsCurrentSolvingChainNegated() ? _pending.First : null;
         }
 
@@ -1871,9 +1949,12 @@ namespace WindBot.Game.AI.Decks
                 result = cards.FirstOrDefault(c => c.Id == m.Pay && c.Controller == 0 && c.Location == Hand);
                 if (result != null && m.Effect == Use.LordHand) eldlichHandCostPromptCompleted = true;
             }
-            if (!solving && m.Effect == Use.LordGrave && hint == HintMsg.ToGrave
-                && pendingEldlichGraveFieldCost != null && cards.Contains(pendingEldlichGraveFieldCost))
-                result = pendingEldlichGraveFieldCost;
+            if (!solving && m.Effect == Use.LordGrave && hint == HintMsg.ToGrave)
+            {
+                result = FindMatchingCandidate(cards, pendingEldlichGraveFieldCost);
+                if (result != null)
+                    pendingEldlichGraveFieldCost = null;
+            }
             if (!solving && m.Source == Uni && hint == HintMsg.Faceup)
                 result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Monster && c.Sequence == m.Slot);
             if (!solving && (m.Source == Haunted || m.Source == Mary || m.Source == Samuel || m.Source == Mezuki)
@@ -2219,6 +2300,13 @@ namespace WindBot.Game.AI.Decks
 
             AddExecutor(ExecutorType.Repos, MonsterRepos);
             AddExecutor(ExecutorType.SpellSet, SpellSet);
+            // Preserve a stranded Mezuki for later costs unless the public
+            // attack-position monsters already threaten lethal damage.
+            AddExecutor(ExecutorType.MonsterSet, Mezuki, () => !_disconnected && Duel.Player == 0
+                && Card.Controller == 0 && Card.Location == Hand && Bot.GetMonsterCount() == 0
+                && summonCount > 0 && (_used & Use.Normal) == 0 && Bot.LifePoints > 0
+                && Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack())
+                    .Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints);
         }
 
 
@@ -3208,6 +3296,15 @@ namespace WindBot.Game.AI.Decks
                 return 30;
             if (IsFreshSetCallForEldlich(card))
                 return 40;
+            // Keep a live interruption unless the visible attackers can end
+            // the duel and the Golden Lord is needed to defend an empty board.
+            if (card.IsFacedown() && card.IsCode(CardId.InfiniteImpermanence)
+                && Duel.Player == 0 && Bot.GetMonsterCount() == 0 && Bot.LifePoints > 0
+                && Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints
+                && !Bot.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
+                && !Enemy.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Trap, Spell))
+                return 50;
 
             return int.MaxValue;
         }
@@ -6157,6 +6254,7 @@ namespace WindBot.Game.AI.Decks
             return revivable
                 .Where(c => c != null
                     && c.Attack > 0
+                    && CanAttackAfterUni(c)
                     && IsAvailableOwnTurnCallTarget(c))
                 .OrderByDescending(c => c.Attack)
                 .FirstOrDefault(c => c.Attack >= missingDamage);
@@ -7305,8 +7403,17 @@ namespace WindBot.Game.AI.Decks
         {
             if (IsCardEffectNegated())
                 return false;
-            if (ActivateDescription == Util.GetStringId(CardId.CallOfTheForgotten, 1))
-                return Enemy.GetMonsterCount() > 0;
+            if (ActivateDescription == Util.GetStringId(Forgotten, 1)
+                || (AI.SelectingEffectYn && ActivateDescription == -1))
+            {
+                // A face-up Field Spell offered here can only be responding
+                // to Call of the Haunted. The initial setting effect is separate.
+                if (Card.Controller != 0 || Card.Location != Spell || !Card.IsFaceup()
+                    || Bot.SpellZone[5] != Card || Enemy.GetMonsterCount() == 0)
+                    return false;
+                _forgottenSend = Card;
+                return true;
+            }
             if (Bot.HasInSpellZone(CardId.CallOfTheForgotten, faceUp: true) || !HasOpenSpellZone())
                 return false;
             if (eldlichRouteRank10CommitPending || (Bot.HasInSpellZone(CardId.DeltaOfInvitation, faceUp: true)
@@ -8047,9 +8154,22 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
 
+            // The core retains BattleStart through damage and the end of the
+            // Battle Step. Only count the whole board at the opening window.
+            const int battleStart = 0x8, attackDeclaration = 0x1000;
+            bool opening = CurrentTiming >= 0 && (CurrentTiming & battleStart) != 0;
+            bool declared = CurrentTiming >= 0 && (CurrentTiming & attackDeclaration) != 0;
+            bool defend = Duel.Player == 1 && Duel.CurrentChain.Count == 0
+                && (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep)
+                && Card.Location == Spell && Card.IsFacedown() && Bot.GetMonsterCount() == 0
+                && Bot.LifePoints > 0
+                && ((opening && Enemy.GetMonsters().Where(c => c.IsFaceup() && c.IsAttack())
+                        .Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints)
+                    || (declared && Enemy.BattlingMonster != null
+                        && Enemy.BattlingMonster.Attack >= Bot.LifePoints));
             List<ClientCard> revivable = Bot.Graveyard
                 .Where(c => c.IsMonster() && c.IsCanRevive())
-                .Where(c => !HasFaceupFieldSpell()
+                .Where(c => defend || !HasFaceupFieldSpell()
                     || !c.IsCode(CardId.DoomkingBalerdroch))
                 .ToList();
             if (revivable.Count == 0)
@@ -8060,6 +8180,29 @@ namespace WindBot.Game.AI.Decks
                     DebugRoute("HOLD Call of the Haunted: Doomking will self-revive under Field Spell");
                 }
                 return false;
+            }
+
+            // Necrovalley can negate the revival after a legal activation.
+            // Keep the independent Forgotten response available below.
+            if (defend && !Bot.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
+                && !Enemy.HasInSpellZone((int)Floodgate.Necrovalley, true, true))
+            {
+                bool canStopAttack = (_used & Use.HairDisable) == 0
+                    && !Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                    && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                    && !DefaultCheckWhetherCardIdIsNegated(Stare)
+                    && Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack()
+                        && !c.IsDisabled() && !c.IsShouldNotBeTarget());
+                ClientCard blocker = revivable.Where(c => c.Attack > 0)
+                    .OrderByDescending(c => canStopAttack && c.IsCode(Stare))
+                    .ThenByDescending(c => c.Attack).FirstOrDefault();
+                if (blocker != null)
+                {
+                    plannedCallReviveId = blocker.Id;
+                    callReviveSelectionPending = true;
+                    DebugRoute("ACCEPT Call against direct lethal, revive=" + blocker.Id);
+                    return true;
+                }
             }
 
             if (Duel.Player == 0)
@@ -8346,6 +8489,11 @@ namespace WindBot.Game.AI.Decks
 
 
                 ClientCard exactCost = GetBestEldlichGraveFieldCost();
+                // The tactical fallback also needs a legal summon from hand
+                // before spending the last interruption on recovery.
+                if (exactCost != null && exactCost.IsCode(CardId.InfiniteImpermanence)
+                    && !Capture(null).CanSpecial(Lord, Hand))
+                    exactCost = null;
                 if (!HasOpenMainMonsterZone() || exactCost == null)
                 {
                     pendingEldlichGraveFieldCost = null;
@@ -8448,22 +8596,22 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanAttackAfterUni(ClientCard card)
+        {
+            return (_used & Use.ZombieAttack) == 0 || IsZombie(card);
+        }
+
         private int GetPotentialAttackContribution(ClientCard card)
         {
-            if (card == null || !card.IsFaceup() || card.Attack <= 0
-                || ((_used & Use.ZombieAttack) != 0 && !IsZombie(card)))
+            if (card == null || !card.IsFaceup() || card.Attacked || card.Attack <= 0 || !CanAttackAfterUni(card))
                 return 0;
             if (card.IsAttack())
                 return card.Attack;
 
-
-            if (BattlePhaseIsAvailableThisTurn()
-                && card.IsCode(CardId.OfficiatorOfDoomSamuel, CardId.Varudras))
-            {
-                return card.Attack;
-            }
-
-            return 0;
+            // Newly summoned defenders cannot normally change position. Count
+            // a defender only when the current menu offers that exact card.
+            return card.IsDefense() && BattlePhaseIsAvailableThisTurn() && Duel.MainPhase != null
+                && Duel.MainPhase.ReposableCards.Contains(card) ? card.Attack : 0;
         }
 
         private int GetPotentialDirectBattleDamage(
@@ -10593,6 +10741,9 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
 
+            if (existingSamuel != null && (existingSamuel.Attacked || !CanAttackAfterUni(existingSamuel)))
+                return false;
+
             int samuelAttack = existingSamuel != null
                 ? existingSamuel.Attack
                 : (NamedCard.Get(CardId.OfficiatorOfDoomSamuel) == null
@@ -10614,7 +10765,7 @@ namespace WindBot.Game.AI.Decks
             if (Enemy.LifePoints <= 0)
                 return null;
             foreach (var attacker in attackers.Where(c => !c.Attacked && c.Attack > 0
-                && ((_used & Use.ZombieAttack) == 0 || IsZombie(c))).OrderByDescending(c => c.Attack))
+                && CanAttackAfterUni(c)).OrderByDescending(c => c.Attack))
             {
                 if (attacker.CanDirectAttack && attacker.Attack >= Enemy.LifePoints)
                     return AI.Attack(attacker, null);
@@ -10636,7 +10787,7 @@ namespace WindBot.Game.AI.Decks
         {
             var attacker = Bot.BattlingMonster;
             return attacker != null && attacker.Controller == 0 && attacker.IsFaceup() && attacker.IsAttack()
-                && ((_used & Use.ZombieAttack) == 0 || IsZombie(attacker)) && base.OnSelectBattleReplay();
+                && CanAttackAfterUni(attacker) && base.OnSelectBattleReplay();
         }
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
@@ -10685,6 +10836,12 @@ namespace WindBot.Game.AI.Decks
 
             if (cardId == CardId.Varudras)
             {
+                // Varudras has equal ATK and DEF. At the position prompt its
+                // field race is not yet available, so check Zombie World.
+                if ((_used & Use.ZombieAttack) != 0
+                    && !Bot.HasInSpellZone((int)Floodgate.ZombieWorld, true, true)
+                    && !Enemy.HasInSpellZone((int)Floodgate.ZombieWorld, true, true))
+                    return CardPosition.FaceUpDefence;
                 if (BattlePhaseIsAvailableThisTurn())
                 {
                     DebugRoute("POSITION Varudras: Attack; Battle Phase available");
@@ -10725,7 +10882,8 @@ namespace WindBot.Game.AI.Decks
 
             if (Duel.Phase == DuelPhase.Main1)
             {
-
+                if (Card.IsFaceup() && Card.IsDefense() && !CanAttackAfterUni(Card))
+                    return false;
 
                 if (Card.IsCode(CardId.OfficiatorOfDoomSamuel))
                 {
@@ -10797,8 +10955,16 @@ namespace WindBot.Game.AI.Decks
                 && (previousLocation & (int)_pending.First.PayFrom) != 0
                 && (currentLocation == (int)Grave || currentLocation == (int)CardLocation.Removed))
             {
-                _pending.CostObserved = true;
-                Logger.DebugWriteLine("[Pumpking] Observed payment " + card.Id + " to " + (CardLocation)currentLocation);
+                if (_pending.First.DiscardsOnResolution)
+                {
+                    if (Duel.SolvingChainIndex > 0 && Pending() != null)
+                        Logger.DebugWriteLine("[Pumpking] Observed resolution discard " + card.Id + " to " + (CardLocation)currentLocation);
+                }
+                else if (Duel.SolvingChainIndex == 0 && Duel.CurrentChain.Count == _link)
+                {
+                    _pending.CostObserved = true;
+                    Logger.DebugWriteLine("[Pumpking] Observed payment " + card.Id + " to " + (CardLocation)currentLocation);
+                }
             }
             if (card != null)
             {
@@ -10941,7 +11107,9 @@ namespace WindBot.Game.AI.Decks
 
                 if (movedToOurMonsterZone)
                 {
-                    if (movedFromOurHand && !card.IsSpecialSummoned)
+                    // OnMove precedes the Special Summon notification. A face-up
+                    // arrival uses the Normal Summon only when OnSummoning fires.
+                    if (movedFromOurHand && card.IsFacedown())
                         summonCount = 0;
 
                     if ((previousLocation & (int)CardLocation.Grave) != 0
@@ -10958,8 +11126,6 @@ namespace WindBot.Game.AI.Decks
 
                     if (IsHublot(card))
                     {
-                        if (movedFromOurHand && !card.IsSpecialSummoned)
-                            summonCount = 0;
                         pumpkingStarterSeenThisDuel = true;
                         pumpkingComboState = PumpkingComboState.HublotSummoned;
                     }

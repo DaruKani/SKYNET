@@ -197,6 +197,14 @@ internal static class PumpkingDeltaChecks
         return (bool)position.GetType().GetMethod("CanSpecial").Invoke(position, new object[] { id, from, false });
     }
 
+    private static bool CostObserved()
+    {
+        var pending = typeof(PumpkingExecutor).GetField("_pending", Hidden).GetValue(ai.Executor);
+        if (pending == null)
+            throw new InvalidOperationException("Expected an accepted activation");
+        return (bool)pending.GetType().GetField("CostObserved").GetValue(pending);
+    }
+
     private static void PaidStare(bool withPumpking)
     {
         Start();
@@ -221,6 +229,7 @@ internal static class PumpkingDeltaChecks
             "Stare searches before committing " + primary.Name);
         AddLink(stare);
         Move(stare, G);
+        Check(CostObserved(), "Stare pays its cost before the opposing response");
         AddLink(Put(Ash, G, 0, 1));
         Solve(2);
         Solve(1, true);
@@ -244,6 +253,7 @@ internal static class PumpkingDeltaChecks
             Check(Select(0, 1, 1, bot.Hand.Reverse().ToArray()).Single() == primary,
                 "the resolving Pumpking discards itself after setting Call");
             Move(primary, G);
+            Check(!CostObserved(), "Pumpking discards on resolution after setting Call");
             Solve(1);
             menu = Menu();
             Offer(menu, set, 8);
@@ -557,6 +567,84 @@ internal static class PumpkingDeltaChecks
         Check(!ai.OnSelectBattleReplay(), "decline a losing replay when Eldlich appears");
     }
 
+    private static void UniDiscard()
+    {
+        Start();
+        var uni = Put(Uni, M);
+        var bloom = Put(Bloom, H);
+        var menu = Menu();
+        Offer(menu, uni, 9, -1);
+        Offer(menu, uni, 3, 0);
+        Offer(menu, uni, 7, Uni * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+            "only a known Uni-Zombie discard description may claim this offer");
+        AddLink(uni);
+        Check(Select(HintMsg.Faceup, 1, 1, uni).Single() == uni && !CostObserved(),
+            "targeting a monster has not paid a discard");
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.Discard, 1, 1, bloom).Single() == bloom,
+            "Uni-Zombie discards the offered Bloom during resolution");
+        Move(bloom, G);
+        Check(!CostObserved(), "a resolving Uni-Zombie discard is not an activation cost");
+        Solve(1);
+        Move(uni, G);
+        Put(CardId.Varudras, M);
+        Check(PotentialDamage() == 3000, "the discard effect does not restrict Varudras");
+    }
+
+    private static int PotentialDamage()
+    {
+        var method = typeof(PumpkingExecutor).GetMethod("GetPotentialDirectBattleDamage", Hidden);
+        return (int)method.Invoke(ai.Executor, new object[] { null });
+    }
+
+    private static CardPosition SamuelPosition()
+    {
+        return ai.OnSelectPosition(Samuel, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+    }
+
+    private static void AttackEligibility()
+    {
+        Start();
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        enemy.LifePoints = 1000;
+        var varudras = Put(CardId.Varudras, M);
+        varudras.Position = (int)CardPosition.FaceUpDefence;
+        var menu = Menu();
+        menu.CanBattlePhase = true;
+        Check(SamuelPosition() == CardPosition.FaceUpAttack && PotentialDamage() == 0,
+            "a newly summoned defender cannot replace Samuel as the finisher");
+        menu.ReposableCards.Add(varudras);
+        Check(SamuelPosition() == CardPosition.FaceUpDefence && PotentialDamage() == 3000,
+            "an offered position change makes Varudras available for lethal");
+        var uni = Put(Uni, M, 1);
+        AddLink(uni, 1);
+        Move(uni, G);
+        Solve(1);
+        Check(PotentialDamage() == 0 && SamuelPosition() == CardPosition.FaceUpAttack,
+            "the resolved mill restricts attacks even if its target left the field");
+        varudras.ActionIndex[2] = 4;
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action != MainPhaseAction.MainAction.Repos,
+            "keep the locked Wyrm in defense despite an offered position change");
+        typeof(ClientCard).GetProperty("Race").SetValue(varudras, (int)CardRace.Zombie);
+        varudras.Position = (int)CardPosition.FaceUpAttack;
+        menu.ReposableCards.Clear();
+        Check(PotentialDamage() == 3000 && SamuelPosition() == CardPosition.FaceUpDefence,
+            "a live Zombie race makes Varudras eligible under the restriction");
+        varudras.Attacked = true;
+        Check(PotentialDamage() == 0, "spent attackers contribute no further damage");
+        varudras.Attacked = false;
+        typeof(ClientCard).GetProperty("Race").SetValue(varudras, (int)CardRace.Wyrm);
+        duel.Turn++;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        Check(PotentialDamage() == 3000, "Uni-Zombie's attack restriction expires when the turn changes");
+    }
+
     private static void Finishers()
     {
         foreach (bool negated in new[] { false, true })
@@ -565,16 +653,327 @@ internal static class PumpkingDeltaChecks
             duel.Turn = 3;
             ai.OnNewTurn();
             ai.OnNewPhase();
-            Put(CardId.Varudras, M, 0);
+            var varudras = Put(CardId.Varudras, M, 0);
             var uni = Put(Uni, M, 1);
             AddLink(uni, 1);
             Solve(1, negated);
             Move(uni, G);
             enemy.LifePoints = 1000;
-            var position = ai.OnSelectPosition(Samuel, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+            var position = SamuelPosition();
             Check((position == CardPosition.FaceUpAttack) == !negated,
                 "Samuel supplies lethal when Uni-Zombie locks Varudras out of battle");
+            Move(varudras, G);
+            var boss = ai.OnSelectPosition(CardId.Varudras, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+            Check((boss == CardPosition.FaceUpAttack) == negated,
+                "choose defense for a new Varudras only while the attack restriction applies");
         }
+    }
+
+    private static void RecoverUni(bool spent)
+    {
+        Start();
+        duel.Turn = 6;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        bot.LifePoints = 3800;
+        enemy.LifePoints = 5400;
+        Put(84815190, M, 0, 1); // Baronne de Fleur
+        var uni = Put(Uni, M);
+        if (spent)
+        {
+            AddLink(uni, 1);
+            Solve(1, true);
+        }
+        Move(uni, G);
+        Put(Fortification, G);
+        var call = Put(Call, S);
+        call.Position = (int)CardPosition.FaceDown;
+        var menu = Menu();
+        Offer(menu, call, 7);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (spent)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate,
+                "a negated send stays spent even after Uni-Zombie leaves the field");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+            "recover a live Uni-Zombie with no other revival targets");
+        Check(Select(HintMsg.SpSummon, 1, 1, uni).Single() == uni,
+            "target the offered tuner from the graveyard");
+        AddLink(call);
+        call.Position = (int)CardPosition.FaceUp;
+        Move(uni, M);
+        Solve(1);
+        menu = Menu();
+        Offer(menu, uni, 9, Uni * 16 + 1);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 9,
+            "use the recovered tuner's live send on the next menu");
+    }
+
+    private static void RecoverEldlich(bool threatened, bool spareCall)
+    {
+        Start();
+        duel.Turn = 10;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        bot.LifePoints = threatened ? 1500 : 3800;
+        Put(83755611, M, 0, 1); // Baxia, Brightness of the Yang Zing
+        var lord = Put(Eldlich, G);
+        var trap = Put(CardId.InfiniteImpermanence, S);
+        trap.Position = (int)CardPosition.FaceDown;
+        var call = spareCall ? Put(Call, S, 1) : null;
+        var belle = Put(CardId.GhostBelle, H);
+        var menu = Menu();
+        menu.SummonableCards.Add(belle);
+        Offer(menu, lord, 6, Eldlich * 16 + 1);
+        Offer(menu, trap, 8);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (!threatened)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate || action.Index != 6,
+                "keep a set Impermanence when the visible attack is not lethal");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "recover Eldlich to defend against visible lethal damage");
+        AddLink(lord, 1);
+        var costs = spareCall ? new[] { trap, call } : new[] { trap };
+        var paid = Select(HintMsg.ToGrave, 1, 1, costs).Single();
+        Check(paid == (spareCall ? call : trap),
+            "prefer an unlinked Call and spend Impermanence only as a last resort");
+        Move(paid, G);
+        duel.SolvingChainIndex = 1;
+        Move(lord, H);
+        Check(Select(HintMsg.SpSummon, 1, 1, belle, lord).Single() == lord,
+            "summon the recovered Golden Lord from hand");
+        Solve(1);
+    }
+
+    private static void EmergencyLock()
+    {
+        Start();
+        duel.Turn = 4;
+        ai.OnNewTurn();
+        bot.LifePoints = 1000;
+        Put(42009836, M, 0, 1); // Fossil Dyna Pachycephalo
+        var lord = Put(Eldlich, G);
+        Put(CardId.InfiniteImpermanence, S).Position = (int)CardPosition.FaceDown;
+        var menu = Menu();
+        Offer(menu, lord, 6, Eldlich * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action != MainPhaseAction.MainAction.Activate,
+            "preserve Impermanence when the Golden Lord cannot be Special Summoned");
+    }
+
+    private static void ForgottenTrigger()
+    {
+        Start();
+        var field = Put(Forgotten, S, 5);
+        Check(!ai.OnSelectEffectYn(field, -1), "decline a send with no opposing monster");
+        var enemyCard = Put(83755611, M, 0, 1);
+        Check(ai.OnSelectEffectYn(field, -1), "recognize the send trigger on the active Field Spell");
+        ai.OnChaining(field, 0);
+        duel.CurrentChain.Add(field);
+        duel.CurrentChainInfo.Add(new ChainInfo(field, 0, -1));
+        Check(Select(HintMsg.ToGrave, 1, 1, enemyCard).Single() == enemyCard,
+            "choose the opposing monster from the live send prompt");
+        Solve(1);
+        string used = typeof(PumpkingExecutor).GetField("_used", Hidden).GetValue(ai.Executor).ToString();
+        Check(used.Contains("ForgottenSend") && !used.Contains("ForgottenField"),
+            "distinguish the send from the initial activation that sets Calls");
+        Start();
+        Put(83755611, M, 0, 1);
+        var set = Put(Forgotten, S, 5);
+        set.Position = (int)CardPosition.FaceDown;
+        Check(!ai.OnSelectEffectYn(set, -1), "a face-down Field Spell cannot claim the send");
+    }
+
+    private static void DirectAttackCall(int life, bool occupied, bool spent, bool zeroOnly,
+        int timing = 8, bool negated = false)
+    {
+        Start();
+        duel.Player = 1;
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        bot.LifePoints = life;
+        var attacker = Put(83755611, M, 0, 1); // Baxia, 2300 ATK
+        if (timing == 0x1000)
+            enemy.BattlingMonster = attacker;
+        if (occupied)
+            Put(Hubrow, M);
+        var call = Put(Call, S);
+        call.Position = (int)CardPosition.FaceDown;
+        var belle = Put(CardId.GhostBelle, G);
+        ClientCard stare = null;
+        ClientCard mammoth = null;
+        if (!zeroOnly)
+        {
+            stare = Put(Snake, spent ? M : G, 1);
+            if (spent)
+            {
+                AddLink(stare, 1);
+                Solve(1, negated);
+                Move(stare, G);
+            }
+            mammoth = Put(CardId.GreatMammothOfTheNetherworld, G, 2);
+        }
+        int chosen = ai.OnSelectChain(new[] { call }, new[] { -1 }, new[] { false }, timing);
+        if (zeroOnly || occupied || life > 2300 || timing == 0x4000000 || timing == 0x10)
+        {
+            Check(chosen < 0, "hold Call without a useful direct lethal defense");
+            return;
+        }
+        Check(chosen == 0, "respond to an open Battle Phase before a lethal direct attack");
+        Check(Select(HintMsg.SpSummon, 1, 1, mammoth, belle, stare).Single() == (spent ? mammoth : stare),
+            "prefer a live Stare, then the stronger offered blocker after Stare was used");
+    }
+
+    private const int SkillDrain = 82732705, Necrovalley = 47355498;
+
+    private static void DirectAttackCall(int floodgate, int controller, bool forgotten = false)
+    {
+        Start();
+        duel.Player = 1;
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        bot.LifePoints = 800;
+        var attacker = Put(CardId.DarkMagician, M, 0, 1);
+        var call = Put(Call, S);
+        call.Position = (int)CardPosition.FaceDown;
+        if (floodgate == Snake)
+        {
+            var names = (List<int>)typeof(DefaultExecutor)
+                .GetField("crossoutDesignatorIdList", Hidden).GetValue(ai.Executor);
+            names.Add(Snake);
+        }
+        else
+            Put(floodgate, S, floodgate == Necrovalley ? 5 : 1, controller);
+        if (forgotten)
+            Put(Forgotten, S, 5);
+        var stare = Put(Snake, G);
+        var mammoth = Put(CardId.GreatMammothOfTheNetherworld, G, 1);
+        int chosen = ai.OnSelectChain(new[] { call }, new[] { -1 }, new[] { false }, 8);
+        if (floodgate == Necrovalley)
+        {
+            Check(chosen == (forgotten ? 0 : -1), forgotten
+                ? "preserve the independent Forgotten send through Necrovalley"
+                : "hold emergency Call when Necrovalley prevents revival");
+            return;
+        }
+        Check(chosen == 0 && !attacker.IsDisabled() && attacker.Attack == 2500,
+            "defend against a Normal Monster even when Stare is negated");
+        var target = Select(HintMsg.SpSummon, 1, 1, stare, mammoth).Single();
+        Check(target == mammoth && attacker.Attack - target.Attack < bot.LifePoints
+            && attacker.Attack - stare.Attack >= bot.LifePoints,
+            "choose the 2200 ATK Mammoth when a negated Stare would take lethal damage");
+    }
+
+    private static void StareWithoutSearchSlot()
+    {
+        Start();
+        var stare = Put(Snake, H);
+        Put(Ghost, H);
+        var menu = Menu();
+        Offer(menu, stare, 7, Snake * 16);
+        var slots = (System.Threading.SemaphoreSlim)typeof(PumpkingExecutor)
+            .GetField("SearchSlots", BindingFlags.NonPublic | BindingFlags.Static).GetValue(null);
+        int held = 0;
+        try
+        {
+            while (slots.Wait(0))
+                held++;
+            var action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+                "accept the legal Stare fallback after the search wait expires");
+            AddLink(stare);
+            Move(stare, G);
+            Check(CostObserved(), "observe the Stare payment even when the planner timed out");
+        }
+        finally
+        {
+            if (held > 0)
+                slots.Release(held);
+        }
+    }
+
+    private static void NormalAfterReverie()
+    {
+        foreach (int id in new[] { Hubrow, Bloom })
+        {
+            Start();
+            var reverie = Put(Reverie, H);
+            var starter = Put(id, H);
+            Move(reverie, M);
+            duel.LastSummonPlayer = 0;
+            duel.SummoningCards.Add(reverie);
+            reverie.IsSpecialSummoned = true;
+            ai.OnSpSummoned();
+            duel.SummoningCards.Clear();
+            var menu = Menu();
+            starter.ActionIndex[0] = 3;
+            menu.SummonableCards.Add(starter);
+            var action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3,
+                "Reverie leaves the offered Normal Summon for " + starter.Name);
+            Move(starter, M, 1);
+            ai.OnSummoning();
+            Check((int)typeof(PumpkingExecutor).GetField("summonCount", Hidden).GetValue(ai.Executor) == 0,
+                "consume the Normal Summon on its own announcement");
+        }
+    }
+
+    private static void LastBlocker()
+    {
+        foreach (int life in new[] { 8000, 3800, 2300, 1500, 1000 })
+        {
+            Start();
+            if (life != 8000)
+            {
+                duel.Turn = 4;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                var baxia = Put(83755611, M, 0, 1);
+                if (life == 1000)
+                    baxia.Position = (int)CardPosition.FaceUpDefence;
+            }
+            bot.LifePoints = life;
+            Put(CardId.DoomkingBalerdroch, H);
+            Put(Army, H);
+            var field = Put(Forgotten, H);
+            Put(Changshi, H);
+            var blocker = Put(CardId.Mezuki, H);
+            var choices = Menu();
+            blocker.ActionIndex[3] = 4;
+            choices.SummonableCards.Add(blocker);
+            choices.MonsterSetableCards.Add(blocker);
+            choices.SpellSetableCards.Add(field);
+            Offer(choices, field, 8, Forgotten * 16);
+            var action = ai.OnSelectIdleCmd(choices);
+            if (life == 1500 || life == 2300)
+                Check(action.Action == MainPhaseAction.MainAction.SetMonster && action.Index == 4,
+                    "set a stranded Mezuki to block visible lethal damage");
+            else
+                Check(action.Action == MainPhaseAction.MainAction.ToEndPhase,
+                    "keep Mezuki in hand without a visible lethal threat");
+        }
+        Start();
+        duel.Turn = 4;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        bot.LifePoints = 1500;
+        Put(83755611, M, 0, 1);
+        var primary = Put(Ghost, H);
+        var mezuki = Put(CardId.Mezuki, H);
+        var menu = Menu();
+        menu.MonsterSetableCards.Add(mezuki);
+        Offer(menu, primary, 2, Ghost * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "a live Pumpking starter takes priority over setting Mezuki");
     }
 
     public static void Main(string[] args)
@@ -619,6 +1018,32 @@ internal static class PumpkingDeltaChecks
         DeltaStarter(false);
         DeltaStarter(true);
         Finishers();
+        UniDiscard();
+        AttackEligibility();
+        RecoverUni(false);
+        RecoverUni(true);
+        RecoverEldlich(true, false);
+        RecoverEldlich(false, false);
+        RecoverEldlich(true, true);
+        EmergencyLock();
+        ForgottenTrigger();
+        LastBlocker();
+        NormalAfterReverie();
+        DirectAttackCall(2300, false, false, false);
+        DirectAttackCall(2000, false, true, false);
+        DirectAttackCall(2301, false, false, false);
+        DirectAttackCall(1500, true, false, false);
+        DirectAttackCall(1500, false, false, true);
+        DirectAttackCall(2000, false, true, false, 0x1000, true);
+        DirectAttackCall(500, false, false, false, 0x4000000);
+        DirectAttackCall(500, false, false, false, 0x10);
+        StareWithoutSearchSlot();
+        DirectAttackCall(SkillDrain, 1);
+        DirectAttackCall(SkillDrain, 0);
+        DirectAttackCall(Snake, 1);
+        DirectAttackCall(Necrovalley, 1);
+        DirectAttackCall(Necrovalley, 0);
+        DirectAttackCall(Necrovalley, 1, true);
         BattleOrder();
         Console.WriteLine(ok+" assertions passed");
     }
