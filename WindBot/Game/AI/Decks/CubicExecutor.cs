@@ -51,19 +51,22 @@ namespace WindBot.Game.AI.Decks
 
             // Put Bodhi below Duza in the trigger chain so the sends resolve
             // before a Fusion. A completed boss never counts as a spare body.
-            AddExecutor(ExecutorType.Activate, Bodhi, () => Ready() && Effect(Bodhi, 2) && FusionGoal() != 0);
-            AddExecutor(ExecutorType.Activate, Duza, () => Ready() && (Effect(Duza, 0)
+            AddExecutor(ExecutorType.Activate, Bodhi, () => Ready() && Card.Location == CardLocation.SpellZone
+                && (Effect(Bodhi, 2) || OptionalTrigger()) && FusionGoal() != 0);
+            AddExecutor(ExecutorType.Activate, Duza, () => Ready() && ((Effect(Duza, 0) || OptionalTrigger())
+                    && ShouldSendWithDuza()
                 || Effect(Duza, 1) && Bot.BattlingMonster == Card));
             AddExecutor(ExecutorType.Activate, Unification, () => Ready() &&
                 (Card.Location == CardLocation.Grave ? !HoldFusions() : FusionGoal() != 0));
             AddExecutor(ExecutorType.Activate, Pritima, () => Ready() && Card.Location == CardLocation.MonsterZone
-                && (Effect(Pritima, 1) && DefaultCheckWhetherBotCanSearch() && Bot.Hand.Count > 0
+                && ((Effect(Pritima, 1) || OptionalTrigger()) && DefaultCheckWhetherBotCanSearch() && Bot.Hand.Count > 0
                     || Effect(Pritima, 2) && FusionGoal() != 0));
             AddExecutor(ExecutorType.Activate, Dimension, () => Ready() && !Field(Dimension) && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Summon, Duza, () => Bot.HasInDeck(Karma, Unification, Dharma, Vijam));
             AddExecutor(ExecutorType.Activate, Goods, () => Ready() && Bot.HasInDeck(Karma, Unification, Dharma));
             AddExecutor(ExecutorType.Activate, Karma, () => Ready() && Card.Location == CardLocation.Grave && DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Activate, Bodhi, () => Ready() && !Field(Bodhi) && !Effect(Bodhi, 1) && !Effect(Bodhi, 2));
+            AddExecutor(ExecutorType.Activate, Bodhi, () => Ready() && !Field(Bodhi)
+                && !Effect(Bodhi, 1) && !Effect(Bodhi, 2) && !DelayBodhi());
             AddExecutor(ExecutorType.SpSummon, Alditia, ContactFusion);
             AddExecutor(ExecutorType.Activate, Alditia, () => Recycle(2));
             AddExecutor(ExecutorType.Activate, Vagrada, () => Recycle(3));
@@ -103,9 +106,32 @@ namespace WindBot.Game.AI.Decks
             return ActivateDescription == Util.GetStringId(id, offset);
         }
 
+        private bool OptionalTrigger()
+        {
+            // Some hosts give a generic yes/no prompt for a lone trigger.
+            // An unlabelled free-chain offer is not a summon trigger.
+            return AI.SelectingEffectYn && ActivateDescription == -1;
+        }
+
         private bool HasBoss()
         {
             return Field(Alditia) || Field(Vagrada) || Field(Infinity);
+        }
+
+        protected virtual bool DelayBodhi()
+        {
+            return false;
+        }
+
+        protected virtual bool ShouldSendWithDuza()
+        {
+            return Bot.HasInDeck(Karma, Dharma, Vijam, Unification);
+        }
+
+        private bool CanFinishWithDharma()
+        {
+            return Field(Infinity) && Grave(Dharma) && Grave(Duza) && Hand(Vijam)
+                && !Hand(Duza) && !Field(Duza) && Duel.Player == 0;
         }
 
         protected List<ClientCard> Bodies()
@@ -142,6 +168,8 @@ namespace WindBot.Game.AI.Decks
                     && !Duel.CurrentChain.Any(c => c.Controller == 0 && c.IsCode(Alditia, Vagrada, Bodhi));
             if (Duel.CurrentChain.Count != 0 || !DefaultCheckWhetherBotCanSearch())
                 return false;
+            if (count == 3 && Field(Infinity) && Grave(Karma) && !Hand(Vijam) && Bot.HasInDeck(Vijam))
+                return false;
             return count == 2 ? !Field(Infinity) || Field(Bodhi) : Field(Bodhi) || Hand(Bodhi);
         }
 
@@ -160,7 +188,7 @@ namespace WindBot.Game.AI.Decks
             var seed = bodies.FirstOrDefault(c => c.IsCode(Vijam));
             var other = bodies.Where(c => c != seed).OrderByDescending(c => c.IsCode(Duza))
                 .ThenByDescending(c => c.IsCode(Vijam)).FirstOrDefault();
-            if (seed == null || other == null || Field(Alditia))
+            if (seed == null || other == null || Field(Alditia) || CanFinishWithDharma())
                 return false;
             // Do not immediately turn the revived Duza and Vijam back into
             // Alditia. Pritima or Dimension will trigger the next Bodhi Fusion.
@@ -177,7 +205,7 @@ namespace WindBot.Game.AI.Decks
         // after every link, including a failed mill or the loss of a monster.
         protected virtual int FusionGoal()
         {
-            if (HoldFusions())
+            if (HoldFusions() || CanFinishWithDharma())
                 return 0;
             var bodies = Bodies();
             if (bodies.Count >= 3 && !Field(Infinity) && !Field(Vagrada) && !_vagradaUsed && Bot.HasInExtra(Vagrada)
@@ -187,9 +215,8 @@ namespace WindBot.Game.AI.Decks
                 return Infinity;
             if (bodies.Count >= 3 && !Field(Vagrada) && Bot.HasInExtra(Vagrada))
                 return Vagrada;
-            if (bodies.Count >= 2 && bodies.Any(c => c.IsCode(Vijam)) && !Field(Alditia) && Bot.HasInExtra(Alditia)
-                && (Duel.Player == 1 || _alditiaUsed && _vagradaUsed))
-                return Alditia;
+            // Alditia uses its own procedure. A two-body hand cannot pay
+            // for a Bodhi Fusion without sacrificing a completed boss.
             return 0;
         }
 
@@ -210,7 +237,7 @@ namespace WindBot.Game.AI.Decks
             return new[] { Karma, Dharma, Unification, Vijam };
         }
 
-        private int[] SearchOrder()
+        protected virtual int[] SearchOrder()
         {
             if (Field(Infinity) && !Hand(Vijam))
                 return new[] { Vijam, Duza, Pritima };
@@ -249,7 +276,7 @@ namespace WindBot.Game.AI.Decks
             return new[] { Vijam, Duza, Pritima, Karma };
         }
 
-        private int DiscardCost(ClientCard c)
+        protected virtual int DiscardCost(ClientCard c)
         {
             if (c.IsCode(Karma, Unification, Dharma))
                 return 0;
@@ -391,7 +418,13 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.SpSummon && cards.Any(c => c.Location == CardLocation.Extra))
                     return Prefer(cards, min, max, FusionGoal(), Infinity, Vagrada, Alditia);
                 if (hint == HintMsg.FusionMaterial)
-                    return Prefer(cards, min, max, Vijam, Duza, Pritima, Alditia, Vagrada, Infinity);
+                {
+                    // The procedure asks for one material at a time. Save the
+                    // final hand-held Vijam for Alditia after Dharma resolves.
+                    var field = cards.Where(c => c.Location == CardLocation.MonsterZone).ToList();
+                    return Prefer(field, min, max, Vijam, Duza, Pritima)
+                        ?? Prefer(cards, min, max, Vijam, Duza, Pritima, Alditia, Vagrada, Infinity);
+                }
             }
 
             switch (source)
