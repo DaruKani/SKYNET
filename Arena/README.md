@@ -118,6 +118,14 @@ configuration. Export the YDK or deck code separately to reproduce the experimen
    **Match order & activity** shows accepted launches. Once the rankings come
    in, open the matchup for wins and disconnects.
 
+After a Regression or Challenge ends, check the status in Results or History.
+A warning counts missing scores in the final SRVPro rankings for each matchup.
+For example, 19 of 20 against one opponent leaves one missing score even if
+another matchup reports 21 of 20. Rerun the affected matchup separately and
+keep the earlier partial result out of the comparison. JSON exports preserve
+the run status and include `missingScores`. A zero count means the rankings
+covered the requested matches. Other modes and unfinished runs report `null`.
+
 Local WindBot mode launches the executable directly on Windows and uses Mono on
 Linux. The normal bot's guide lists the compiler, Mono and SQLite prerequisites
 and explains its roster and dialog sources.

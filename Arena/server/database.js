@@ -292,12 +292,29 @@ class ArenaDatabase {
         return row?.received_at || null;
     }
 
+    missingScores(run) {
+        if (run.status !== 'completed' || !['challenge', 'regression'].includes(run.kind)) {
+            return null;
+        }
+        // Challenge targets share a rank across opponents. Count the opponent rows
+        // separately so extra scores in one matchup cannot hide a gap in another.
+        const row = this.db.prepare(`
+            SELECT SUM(MAX(0, target_games - COALESCE((
+                SELECT MIN(c.observed_games) FROM competitors AS c
+                WHERE c.matchup_id = m.id AND (? <> 'challenge' OR c.source = 'opponent')
+            ), 0))) AS missing
+            FROM matchups AS m WHERE m.run_id = ?
+        `).get(run.kind, run.id);
+        return row.missing || 0;
+    }
+
     getRun(runId) {
         const row = this.db.prepare('SELECT * FROM runs WHERE id = ?').get(runId);
         if (!row) {
             return null;
         }
         const run = mapRunRow(row);
+        run.missingScores = this.missingScores(run);
         const matchupRows = this.db.prepare(
             'SELECT * FROM matchups WHERE run_id = ? ORDER BY ordinal',
         ).all(runId);
@@ -407,6 +424,7 @@ class ArenaDatabase {
         return rows.map((row) => ({
             ...mapRunRow(row),
             deckName: row.deck_name,
+            missingScores: this.missingScores(row),
             matchupCount: row.matchup_count,
         }));
     }

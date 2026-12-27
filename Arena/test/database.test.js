@@ -8,6 +8,44 @@ const test = require('node:test');
 const { ArenaDatabase } = require('../server/database');
 const { normalizeRank } = require('../server/stats');
 
+test('completed experiments report per-matchup gaps in history and results', (context) => {
+    const database = new ArenaDatabase(':memory:');
+    context.after(() => database.close());
+    function participant(slot, source, rankName) {
+        return {
+            slot, source, rankName, botLabel: rankName, deck: rankName, dialog: null,
+            executionMode: 'local', endpointHost: '127.0.0.1', endpointPort: 2399,
+        };
+    }
+    for (const kind of ['challenge', 'regression']) {
+        const challenge = kind === 'challenge';
+        database.createRun({
+            id: kind, kind, gamesPerMatchup: 20, config: {}, srvproId: 'srvpro-1',
+            createdAt: '2026-08-08T00:00:00.000Z',
+            matchups: ['A', 'B'].map((label) => ({
+                label, aiLevel: 1, competitors: [
+                    participant(1, challenge ? 'target' : 'current', challenge ? 'Shared' : label + '1'),
+                    participant(2, challenge ? 'opponent' : 'old', label + '2'),
+                ],
+            })),
+        });
+        const ranks = challenge
+            ? [['Shared', { win: 40 }], ['A2', { lose: 21 }], ['B2', { lose: 19 }]]
+            : [['A1', { win: 21 }], ['A2', { lose: 21 }], ['B1', { win: 19 }], ['B2', { lose: 20 }]];
+        database.recordRank(kind, normalizeRank(ranks), ranks);
+        assert.equal(database.getRun(kind).missingScores, null);
+        database.setRunStatus(kind, 'completed');
+        const result = database.getRun(kind);
+        assert.equal(result.observedGames, 40);
+        assert.equal(result.missingScores, 1);
+        assert.equal(database.listRuns().find((row) => row.id === kind).missingScores, 1);
+        const late = challenge ? [['B2', { lose: 20 }]] : [['B1', { win: 20 }]];
+        database.recordRank(kind, normalizeRank(late), late);
+        assert.equal(database.getRun(kind).missingScores, 0);
+        assert.equal(database.listRuns().find((row) => row.id === kind).missingScores, 0);
+    }
+});
+
 test('settings revisions advance when the clock lags and stale writes are atomic', (context) => {
     const database = new ArenaDatabase(':memory:');
     context.after(() => database.close());

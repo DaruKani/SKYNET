@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Flagged missing SRVPro scores in [Arena](Arena/README.md#normal-windbot-setup) results, history and exports. A surplus against one opponent can no longer hide a short series against another.
+
 - Taught [DarkMagician](WindBot/Guides/DeckReference.md#darkmagician) when Ice Bell can finish alone, how to recover with tuners already in hand and when Gaze can create a second attack. The Azamina branch has a separate test list.
 
 - Extended [BE2025](WindBot/Guides/DeckReference.md#be2025) with planning for Magia, Spirit and protection, plus separately selectable Primite and Sora lists for the alternate guide lines.

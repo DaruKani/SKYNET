@@ -145,6 +145,13 @@ const statusTypes = {
     stopped: 'default',
     stopping: 'warning',
 };
+function resultStatus(run) {
+    if (run.missingScores > 0) {
+        return run.missingScores === 1 ? '1 missing score' : `${run.missingScores} missing scores`;
+    }
+    return statusLabels[run.status] || run.status;
+}
+
 const runKindLabels = {
     regression: 'Regression',
     challenge: 'Challenge',
@@ -277,7 +284,9 @@ const launchPanelState = computed(() => {
     return activeRun.value ? 'running' : 'ready';
 });
 const terminalRunActionLabel = computed(() => (
-    `Experiment ${statusLabels[displayedRun.value?.status] || 'Finished'}`
+    displayedRun.value?.missingScores > 0
+        ? resultStatus(displayedRun.value)
+        : `Experiment ${statusLabels[displayedRun.value?.status] || 'Finished'}`
 ));
 const stopCountdown = computed(() => {
     const run = activeRun.value;
@@ -1080,7 +1089,8 @@ function serializeResults(run, format) {
                 kind: run.kind,
                 kindLabel: runKindLabels[run.kind] || 'Results',
                 status: run.status,
-                statusLabel: statusLabels[run.status] || run.status,
+                statusLabel: resultStatus(run),
+                missingScores: run.missingScores,
                 createdAt: run.createdAt,
                 startedAt: run.startedAt,
                 finishedAt: run.finishedAt,
@@ -1110,7 +1120,7 @@ function serializeResults(run, format) {
 
     const summary = [
         ['Experiment ID', run.id],
-        ['Status', statusLabels[run.status] || run.status],
+        ['Status', resultStatus(run)],
         ['Created at', formatDate(run.createdAt)],
         [run.kind === 'tag' ? 'Completed tag duels' : 'Completed matches', run.kind === 'tag' ? 'Not scored' : run.observedGames],
         [run.kind === 'tag' ? 'Launched tag duels' : 'Launched matches', `${run.launchedGames}${
@@ -1737,8 +1747,8 @@ onBeforeUnmount(() => {
                                     <div>
                                         <div class="results-title-line">
                                             <h2>Results</h2>
-                                            <n-tag size="small" :type="statusTypes[displayedRun.status]">
-                                                {{ statusLabels[displayedRun.status] || displayedRun.status }}
+                                            <n-tag size="small" :type="displayedRun.missingScores > 0 ? 'warning' : statusTypes[displayedRun.status]">
+                                                {{ resultStatus(displayedRun) }}
                                             </n-tag>
                                         </div>
                                         <p class="results-meta">
@@ -2049,7 +2059,7 @@ onBeforeUnmount(() => {
                                             <small>
                                                 {{ formatDate(run.createdAt) }}
                                                 · {{ formatDuration(getRunElapsedMilliseconds(run)) }}
-                                                · {{ statusLabels[run.status] }}
+                                                · {{ resultStatus(run) }}
                                             </small>
                                         </span>
                                     </button>
