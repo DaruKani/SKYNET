@@ -115,6 +115,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Jupredo, JupredoEffect);
             AddExecutor(ExecutorType.Activate, CardId.Vidolium, VidoliumEffect);
             AddExecutor(ExecutorType.Activate, CardId.Raiders, UseRaiders);
+            AddExecutor(ExecutorType.Activate, CardId.Doomdurg, () => Ready() && CommandPair() && Card.IsFacedown());
+            AddExecutor(ExecutorType.Activate, CardId.Change, () => CommandPair() && Field(CardId.Doomdurg) && UseChange());
             AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, () => !Monster(CardId.Champion) && Pair(4, CardId.Elara, CardId.Amalthe, CardId.Medius));
             AddExecutor(ExecutorType.Activate, CardId.Merrymaker, () => Ready() && Duel.Player == 1
                 && ActivateDescription == Util.GetStringId(CardId.Merrymaker, 1) && (Util.IsChainTarget(Card) || EnemyMonster()));
@@ -132,7 +134,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Vidolia, UseVidolia);
             AddExecutor(ExecutorType.SpSummon, CardId.Varudras, () => Pair(10, CardId.Jupredo));
             AddExecutor(ExecutorType.Activate, CardId.Jupiter, () => Ready() && (ActivateDescription == Util.GetStringId(CardId.Jupiter, 1)
-                || Grave(CardId.Drastea) || Grave(CardId.Elara) || Grave(CardId.Amalthe) || EnemyBoard()));
+                || Card.Overlays.Contains(CardId.Drastea) || Grave(CardId.Drastea) || Grave(CardId.Elara)
+                || Grave(CardId.Amalthe) || EnemyBoard()));
             AddExecutor(ExecutorType.SpSummon, CardId.Jupiter, JupiterOverlay);
             AddExecutor(ExecutorType.Activate, CardId.Medius, () => Ready() && Card.Location == CardLocation.Grave
                 && !Monster(CardId.Champion) && (Monster(CardId.Elara) || Monster(CardId.Amalthe) || Monster(CardId.Patron))
@@ -181,9 +184,34 @@ namespace WindBot.Game.AI.Decks
                 && !Monster(CardId.Knight) && Bot.HasInExtra(CardId.Knight) && Bot.Hand.Any(c => !c.IsCode(CardId.Raiders, CardId.Drastea));
         }
 
+        // Detaching A.D.R.A.S.T.E.I.A. from the Drastrius stack lets it
+        // destroy Graflareio, recover Amalthe and trigger Elara from Deck.
+        private bool AmaltheBridge()
+        {
+            return Grave(CardId.Amalthe) && Grave(CardId.Adrasteia) && !Grave(CardId.Change)
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Graflareio) && c.Overlays.Contains(CardId.Drastrius))
+                && Bot.LifePoints > 500 && Searchable(CardId.Elara);
+        }
+
+        private bool EquippedDrastea()
+        {
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Drastea)
+                && c.EquipCards.Any(e => e.IsCode(CardId.Doomdurg))
+                && c.EquipCards.Any(e => e.IsCode(CardId.Jupredo)));
+        }
+
+        private bool CommandPair()
+        {
+            return Monster(CardId.Elara) && Monster(CardId.Amalthe) && Grave(CardId.Drastea)
+                && Accessible(CardId.Doomdurg) && !Accessible(CardId.Destruction);
+        }
+
         private bool UseAdrasteia()
         {
             if (!Ready()) return false;
+            if (Card.Location == CardLocation.Grave && EquippedDrastea() && Bot.HasInExtra(CardId.Jupiter))
+                return Bot.LifePoints > 800;
+            if (Card.Location == CardLocation.Grave && AmaltheBridge()) return true;
             if (Card.Location == CardLocation.Grave && ClockworkLine() && Monster(CardId.Graflareio))
                 return Bot.LifePoints > 500 && Grave(CardId.Amalthe);
             if (Card.Location == CardLocation.Grave)
@@ -200,7 +228,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return DefaultCheckWhetherBotCanSearch();
-            if (Monster(CardId.Knight)) return Monster(CardId.Jupredo);
+            if (Monster(CardId.Knight) || Monster(CardId.Champion)) return Monster(CardId.Jupredo);
             return Monster(CardId.Medius) || !Monster(CardId.Graflareio) && !Grave(CardId.Adrasteia)
                 && (Monster(CardId.Elara) || Monster(CardId.Amalthe) || Monster(CardId.Drastea));
         }
@@ -211,6 +239,8 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave) return EnemyMonster();
             if (Card.Location == CardLocation.Hand || Card.IsFacedown()) return !Field(CardId.Raiders);
             if (Monster(CardId.Knight)) return Monster(CardId.Jupiter) && Field(CardId.Patron);
+            if (Monster(CardId.Jupiter) && Monster(CardId.Jupredo) && Field(CardId.Graflareio))
+                return !Field(CardId.Patron) && Bot.HasInDeck(CardId.Jupredo);
             if (Monster(CardId.Graflareio) || Field(CardId.Jupredo) || Hand(CardId.Jupredo)) return true;
             if (Monster(CardId.Champion) || Monster(CardId.Drastrius) || Monster(CardId.Drastea)) return false;
             return Hand(CardId.Patron) || Hand(CardId.Amalthe) || Hand(CardId.Elara) || Hand(CardId.Destruction)
@@ -221,7 +251,7 @@ namespace WindBot.Game.AI.Decks
         private bool ChampionEffect()
         {
             if (!Ready()) return false;
-            if (ActivateDescription == Util.GetStringId(CardId.Champion, 2))
+            if (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Champion, 2))
                 return EnemyBoard() || Monster(CardId.Jupiter) && Monster(CardId.Drastea) && Field(CardId.Doomdurg);
             return Searchable(CardId.Regulus);
         }
@@ -238,7 +268,13 @@ namespace WindBot.Game.AI.Decks
                     || Monster(CardId.Graflareio) && !Accessible(CardId.Raiders) || Field(CardId.Raiders) && !Monster(CardId.Drastrius);
             if (Card.EquipCards.Count == 0 || Monster(CardId.Drastrius)) return false;
             if (Duel.Player == 1) return EnemyMonster() || Respond() || Duel.Phase == DuelPhase.End;
+            if (EquippedDrastea() && Bot.HasInExtra(CardId.Jupiter) && (Card.EquipCards.Count >= 3
+                || Grave(CardId.Adrasteia) && Bot.LifePoints > 800 && !Used(CardId.Adrasteia, 1))) return false;
             if (Card.EquipCards.Any(c => c.IsCode(CardId.Adrasteia))) return true;
+            // Save Drastea for Jupiter when Change can summon Jupredo.
+            // D.O.O.M.D.U.R.G. can still chain to destroy Change itself.
+            if (ChangeInChain() && Hand(CardId.Jupredo) && Grave(CardId.Adrasteia)
+                && Bot.HasInExtra(CardId.Jupiter) && Bot.LifePoints > 800 && !EnemyMonster()) return false;
             // Stack the command above the Xyz effect and the Change activation.
             if (ChangeInChain()) return Bot.Hand.Count > 0 && !Used(CardId.Jupredo, 2) && Bot.HasInDeck(CardId.Jupredo);
             return EnemyMonster() || Accessible(CardId.Destruction) && !Used(CardId.Jupredo, 2);
@@ -247,6 +283,7 @@ namespace WindBot.Game.AI.Decks
         private bool FireCommand()
         {
             if (ChangeInChain()) return true;
+            if (Duel.Player == 0 && EquippedDrastea() && Bot.HasInExtra(CardId.Jupiter)) return false;
             if (Duel.Player == 1) return Field(CardId.Raiders) && !Used(CardId.Raiders, 0) && EnemyMonster();
             return Bot.GetSpells().Any(c => c.IsCode(CardId.Jupredo) && c.IsFaceup()) && !Used(CardId.Jupredo, 2);
         }
@@ -262,7 +299,8 @@ namespace WindBot.Game.AI.Decks
         private bool UseDestruction()
         {
             if (!Ready()) return false;
-            if (Card.Location == CardLocation.Grave) return Monster(CardId.Drastea) || Monster(CardId.Drastrius) || Monster(CardId.Jupiter);
+            if (Card.Location == CardLocation.Grave) return Monster(CardId.Drastea) || Monster(CardId.Drastrius)
+                || Monster(CardId.Jupiter) || Monster(CardId.Elara) && Monster(CardId.Amalthe) && Grave(CardId.Drastea);
             return Duel.Player == 1 && (Monster(CardId.Drastrius) || Monster(CardId.Diactorus) || Monster(CardId.Graflareio));
         }
 
@@ -271,6 +309,7 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return true;
             if (Duel.Player == 1 || Duel.GetCurrentChainCard() != null) return false;
+            if (CommandPair()) return true;
             if (Monster(CardId.Drastea) || Monster(CardId.Drastrius))
                 return (Field(CardId.Doomdurg) || Bot.GetFaceupMonsters().Any(c => c.Overlays.Contains(CardId.Doomdurg)))
                     && !Accessible(CardId.Destruction);
@@ -291,7 +330,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Extra) return DefaultCheckWhetherBotCanSearch();
-            return Grave(CardId.Patron) && (Monster(CardId.Medius) || Monster(CardId.Knight)) || Grave(CardId.Jupredo) || Hand(CardId.Jupredo) || Hand(CardId.Patron);
+            return Grave(CardId.Patron) && (Monster(CardId.Medius) || Monster(CardId.Knight) || Monster(CardId.Champion)) || Grave(CardId.Jupredo) || Hand(CardId.Jupredo) || Hand(CardId.Patron);
         }
 
         private bool UseVidolia()
@@ -312,7 +351,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.SpellZone)
                 return !Accessible(CardId.Raiders) && EnemyBoard() && (Hand(CardId.Patron) || Hand(CardId.Amalthe) || Hand(CardId.Elara));
             if (Card.Location == CardLocation.MonsterZone)
-                return !Monster(CardId.Knight) && Bot.GetFaceupMonsters().Count(c => c.Level == 10) < 2 && !Grave(CardId.Adrasteia)
+                return !Monster(CardId.Knight) && !EquippedDrastea() && Bot.GetFaceupMonsters().Count(c => c.Level == 10) < 2 && !Grave(CardId.Adrasteia)
                     && !Accessible(CardId.Vidolia) && Bot.Deck.Count > 5;
             return false;
         }
@@ -337,6 +376,7 @@ namespace WindBot.Game.AI.Decks
                     // summon a second body. Elara alone needs Patron first.
                     bool shortElara = Grave(CardId.Adrasteia) && !Grave(CardId.Amalthe) && !Grave(CardId.Patron)
                         && Bot.Hand.All(c => c.IsCode(CardId.Raiders));
+                    if (AmaltheBridge() && Hand(CardId.Change) && !EnemyBoard()) return false;
                     return EnemyBoard() || shortElara || !Accessible(CardId.Raiders) || Used(CardId.Raiders, 0);
                 }
                 if (desc == Util.GetStringId(CardId.Jupredo, 3)) return EnemyBoard();
@@ -346,7 +386,8 @@ namespace WindBot.Game.AI.Decks
                     return EnemyMonster();
                 if (desc == Util.GetStringId(CardId.Drastea, 2)) return true;
                 if (desc == Util.GetStringId(CardId.Change, 2))
-                    return Hand(CardId.Elara) || Hand(CardId.Amalthe) || Hand(CardId.Drastea) && !Monster(CardId.Drastea);
+                    return Hand(CardId.Elara) || Hand(CardId.Amalthe) || Hand(CardId.Drastea) && !Monster(CardId.Drastea)
+                        || Hand(CardId.Jupredo) && Monster(CardId.Drastea) && Grave(CardId.Adrasteia);
                 if (desc == Util.GetStringId(CardId.Terminus, 2)) return DefaultCheckWhetherBotCanSearch();
                 if (desc == Util.GetStringId(CardId.Jupredo, 4))
                     return Bot.Hand.Any(c => !c.IsCode(CardId.Destruction, CardId.Drastea, CardId.Regulus));
@@ -422,14 +463,19 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Graflareio:
                     if (hint == HintMsg.Destroy)
                         return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Graflareio);
+                    if (hint == HintMsg.AddToHand && AmaltheBridge() && !Accessible(CardId.Change))
+                        return Prefer(cards, min, max, CardId.Change, CardId.Raiders);
                     if (hint == HintMsg.AddToHand)
                         return Accessible(CardId.Raiders) ? Prefer(cards, min, max, CardId.Change, CardId.Destruction, CardId.Doomdurg)
                             : Prefer(cards, min, max, CardId.Raiders, CardId.Change, CardId.Destruction);
+                    if (Monster(CardId.Amalthe) && Grave(CardId.Drastea) && Hand(CardId.Change))
+                        return Prefer(cards, min, max, CardId.Elara, CardId.Patron);
                     if (Monster(CardId.Elara) && Grave(CardId.Medius)) return Prefer(cards, min, max, CardId.Amalthe, CardId.Patron);
                     if (Used(CardId.Patron, 1) || ClockworkLine()) return Prefer(cards, min, max, CardId.Jupredo, CardId.Amalthe, CardId.Elara);
                     return Prefer(cards, min, max, CardId.Patron, CardId.Jupredo, CardId.Elara, CardId.Amalthe);
                 case CardId.Adrasteia:
-                    if (hint == HintMsg.SpSummon && ClockworkLine()) return Prefer(cards, min, max, CardId.Amalthe, CardId.Elara);
+                    if (hint == HintMsg.SpSummon && (ClockworkLine() || Grave(CardId.Graflareio) && Grave(CardId.Drastea)
+                        && Hand(CardId.Change) && !Monster(CardId.Elara))) return Prefer(cards, min, max, CardId.Amalthe, CardId.Elara);
                     if (hint == HintMsg.SpSummon)
                         return Grave(CardId.Drastea) ? Prefer(cards, min, max, CardId.Drastea, CardId.Elara, CardId.Amalthe)
                             : Prefer(cards, min, max, CardId.Elara, CardId.Amalthe, CardId.Drastea);
@@ -437,17 +483,19 @@ namespace WindBot.Game.AI.Decks
                     {
                         var safe = cards.Where(c => c.Controller == 0 &&
                             Bot.LifePoints > 100 * Math.Max(c.Level, c.Rank)).ToList();
-                        if (ClockworkLine()) return Prefer(safe, min, max, CardId.Graflareio, CardId.Patron, CardId.Jupredo);
+                        if (EquippedDrastea()) return Prefer(safe, min, max, CardId.Drastea);
+                        if (ClockworkLine() || AmaltheBridge()) return Prefer(safe, min, max, CardId.Graflareio, CardId.Patron, CardId.Jupredo);
                         return Prefer(safe, min, max, CardId.Patron, CardId.Jupredo);
                     }
                     return Prefer(cards, min, max, CardId.Elara, CardId.Amalthe, CardId.Patron, CardId.Drastea);
                 case CardId.Doomdurg:
-                    return Prefer(cards, min, max, CardId.Drastea, CardId.Drastrius);
+                    return Prefer(cards, min, max, CardId.Drastea, CardId.Drastrius, CardId.Elara);
                 case CardId.Patron:
                     if (hint == HintMsg.Target) return Prefer(cards, min, max, CardId.Medius, CardId.Jupredo, CardId.Elara, CardId.Amalthe, CardId.Drastea);
                     if (Monster(CardId.Knight) && hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Destruction, CardId.Change);
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Diactorus, CardId.Drastrius, CardId.Jupiter);
-                    if (Monster(CardId.Graflareio)) return Prefer(cards, min, max, CardId.Raiders, CardId.Change);
+                    if (Monster(CardId.Graflareio) || Monster(CardId.Jupiter) && Monster(CardId.Jupredo))
+                        return Prefer(cards, min, max, CardId.Raiders, CardId.Change);
                     if (!Monster(CardId.Elara) && !Monster(CardId.Drastea) && !Monster(CardId.Amalthe))
                         return Prefer(cards, min, max, CardId.Elara, CardId.Amalthe);
                     if (Field(CardId.Raiders) && !Used(CardId.Raiders, 0)) return Prefer(cards, min, max, CardId.Jupredo, CardId.Change);
@@ -459,22 +507,25 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Destroy)
                         return Prefer(cards, min, max, CardId.Graflareio, CardId.Jupredo, CardId.Patron, CardId.Destruction, CardId.Amalthe, CardId.Elara);
                     if (Monster(CardId.Knight) && Monster(CardId.Jupiter)) return Prefer(cards, min, max, CardId.Drastea, CardId.Elara);
+                    if (Monster(CardId.Jupiter) && Monster(CardId.Jupredo)) return Prefer(cards, min, max, CardId.Jupredo);
                     return Grave(CardId.Amalthe) || Grave(CardId.Medius) ? Prefer(cards, min, max, CardId.Elara, CardId.Amalthe, CardId.Jupredo)
                         : Prefer(cards, min, max, CardId.Amalthe, CardId.Elara, CardId.Jupredo);
                 case CardId.Change:
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Destruction, CardId.Drastea, CardId.Raiders);
+                    if (hint == HintMsg.SpSummon && Monster(CardId.Drastea) && Grave(CardId.Adrasteia))
+                        return Prefer(cards, min, max, CardId.Jupredo, CardId.Amalthe, CardId.Elara);
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Amalthe, CardId.Elara, CardId.Drastea);
                     var deck = cards.Where(c => c.Location == CardLocation.Deck).ToList();
-                    int[] order = Monster(CardId.Drastea) || Monster(CardId.Drastrius)
+                    int[] order = Monster(CardId.Drastea) || Monster(CardId.Drastrius) || CommandPair()
                         ? new[] { CardId.Destruction, CardId.Patron, CardId.Elara, CardId.Amalthe } : new[] { CardId.Patron, CardId.Amalthe, CardId.Elara };
-                    if (!Monster(CardId.Drastea) && !Monster(CardId.Drastrius) && Bot.Hand.Count > 0 && Bot.HasInExtra(CardId.Knight)
+                    if (!CommandPair() && !Monster(CardId.Drastea) && !Monster(CardId.Drastrius) && Bot.Hand.Count > 0 && Bot.HasInExtra(CardId.Knight)
                         && Searchable(CardId.Elara) && !Used(CardId.Amalthe, 0))
                         order = new[] { CardId.Amalthe, CardId.Patron, CardId.Elara };
                     return Prefer(deck, min, max, order) ?? Prefer(cards, min, max, order);
                 case CardId.Destruction:
                     if (cards.Any(c => c.Location == CardLocation.Deck))
                         return Prefer(cards, min, max, CardId.Jupredo, CardId.Patron, CardId.Elara);
-                    return Prefer(cards, min, max, CardId.Drastrius, CardId.Drastea, CardId.Diactorus, CardId.Graflareio, CardId.Jupiter);
+                    return Prefer(cards, min, max, CardId.Drastrius, CardId.Drastea, CardId.Diactorus, CardId.Graflareio, CardId.Jupiter, CardId.Elara);
                 case CardId.Regulus:
                     return Prefer(cards, min, max, CardId.Patron, CardId.Graflareio, CardId.Diactorus, CardId.Jupredo, CardId.Regulus);
                 case CardId.Champion:
@@ -482,9 +533,10 @@ namespace WindBot.Game.AI.Decks
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Doomdurg);
                 case CardId.Terminus:
                     if (hint == HintMsg.AddToHand)
-                        return Grave(CardId.Jupredo) || Monster(CardId.Knight) ? Prefer(cards, min, max, CardId.Vidolium, CardId.Medius)
+                        return Grave(CardId.Jupredo) || Monster(CardId.Knight) || Monster(CardId.Champion) ? Prefer(cards, min, max, CardId.Vidolium, CardId.Medius)
                             : Prefer(cards, min, max, CardId.Medius, CardId.Vidolium);
-                    if (Monster(CardId.Knight)) return Prefer(cards, min, max, CardId.Patron, CardId.Jupredo);
+                    if (Monster(CardId.Knight) || Monster(CardId.Champion) && Grave(CardId.Drastea))
+                        return Prefer(cards, min, max, CardId.Patron, CardId.Jupredo);
                     return Prefer(cards.Where(c => c.Location == CardLocation.Extra).ToList(), min, max, CardId.Jupredo)
                         ?? Prefer(cards, min, max, CardId.Patron, CardId.Jupredo);
                 case CardId.Knight:
@@ -496,7 +548,7 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Vidolium:
                     if (hint == HintMsg.SpSummon)
                         return Monster(CardId.Medius) || Monster(CardId.Knight) ? Prefer(cards, min, max, CardId.Patron, CardId.Jupredo) : Prefer(cards, min, max, CardId.Jupredo, CardId.Patron);
-                    return Monster(CardId.Jupredo) || Monster(CardId.Knight) ? Prefer(cards, min, max, CardId.Vidolia, CardId.Jupredo) : Prefer(cards, min, max, CardId.Jupredo, CardId.Vidolia);
+                    return Monster(CardId.Jupredo) || Monster(CardId.Knight) || Monster(CardId.Champion) ? Prefer(cards, min, max, CardId.Vidolia, CardId.Jupredo) : Prefer(cards, min, max, CardId.Jupredo, CardId.Vidolia);
                 case CardId.Vidolia:
                 case CardId.Jupredo:
                     if (hint == HintMsg.Confirm || hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Jupiter);
@@ -506,12 +558,21 @@ namespace WindBot.Game.AI.Decks
                             CardId.Jupredo, CardId.Medius, CardId.Change, CardId.Doomdurg, _CardId.AshBlossom, _CardId.InfiniteImpermanence, _CardId.CalledByTheGrave);
                     if (hint == HintMsg.Destroy) return Threat(cards, min, max)
                         ?? Prefer(cards.Where(c => c.Location == CardLocation.Hand).ToList(), min, max, CardId.Patron, CardId.Amalthe, CardId.Elara);
-                    if (Monster(CardId.Knight)) return Prefer(cards, min, max, CardId.Terminus, CardId.Vidolia);
+                    if (Monster(CardId.Jupiter) && Monster(CardId.Jupredo))
+                        return Prefer(cards, min, max, CardId.Vidolia, CardId.Terminus);
+                    if (Monster(CardId.Knight) || Grave(CardId.Drastea) && Accessible(CardId.Destruction))
+                        return Prefer(cards, min, max, CardId.Terminus, CardId.Vidolia);
                     if (!Used(CardId.Raiders, 0) || !Monster(CardId.Drastrius))
                         return Prefer(cards, min, max, Used(CardId.Patron, 1) ? CardId.Destruction : CardId.Change, CardId.Destruction, CardId.Terminus);
                     return Prefer(cards, min, max, CardId.Terminus, CardId.Vidolia, CardId.Destruction);
                 case CardId.Jupiter:
-                    if (hint == HintMsg.Equip) return Prefer(cards, min, max, CardId.Doomdurg, CardId.Adrasteia);
+                    if (hint == HintMsg.Equip)
+                    {
+                        int equips = cards.Count(c => c.Controller == 0 && c.IsCode(CardId.Doomdurg, CardId.Adrasteia));
+                        return Prefer(cards, Math.Max(min, Math.Min(max, equips)), max, CardId.Doomdurg, CardId.Adrasteia);
+                    }
+                    if (hint == HintMsg.SpSummon && Field(CardId.Patron) && Field(CardId.Graflareio))
+                        return Prefer(cards, min, max, CardId.Jupredo, CardId.Drastea);
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Drastea, CardId.Elara, CardId.Amalthe, CardId.Patron);
                     return Threat(cards, min, max);
                 case CardId.Varudras:
