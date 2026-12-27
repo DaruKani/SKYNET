@@ -516,6 +516,266 @@ internal static class YummyChecks
         Check(Select(HintMsg.Discard, 1, 1, bot.Hand.ToArray())[0].Id != Marshmao, "No recovery without Lollipo Way");
     }
 
+    private static void DynamicElfMaterials()
+    {
+        foreach (int level in new[] { 1, 2 })
+        {
+            foreach (bool tuner in new[] { false, true })
+            {
+                Start(CupsyWay, Cupsy, Marshmao);
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == CupsyWay));
+                bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+                ClientCard marshmao = bot.MonsterZone[2];
+                using (var stream = new MemoryStream())
+                {
+                    var writer = new BinaryWriter(stream);
+                    writer.Write((int)(Query.Type | Query.Level));
+                    writer.Write(marshmao.Data.Type | (tuner ? (int)CardType.Tuner : 0));
+                    writer.Write(level);
+                    stream.Position = 0;
+                    marshmao.Update(new BinaryReader(stream), duel);
+                }
+                Check(marshmao.Level == level && marshmao.IsTuner() == tuner, "observed level and tuner flag");
+                Check(Special(Elf) == Elf, "Elf remains legal when Marshmao cannot be a level one non-tuner");
+                var materials = Select(HintMsg.LinkMaterial, 2, 2, bot.GetMonsters().ToArray());
+                Check(materials.Contains(bot.MonsterZone[0]) && materials.Contains(marshmao),
+                    "spend Cupsy Way and Marshmao to leave Cupsy");
+            }
+        }
+    }
+
+    private static void PostChainLink()
+    {
+        // I:P chooses S:P during resolution. Materials arrive as separate
+        // one-card selection prompts after the chain has already ended.
+        foreach (bool heraldFirst in new[] { false, true })
+        {
+            Start(Masquerena, Herald, LollipoWay, Elf);
+            duel.Turn = 2;
+            duel.Player = 1;
+            duel.Fields[1].MonsterZone[0] = Card(69247929, CardLocation.MonsterZone, 1);
+            ClientCard ip = bot.MonsterZone[0], herald = bot.MonsterZone[1];
+            ClientCard way = bot.MonsterZone[2], elf = bot.MonsterZone[3];
+            Check(Accept(ip, 0), "I:P answers a lasting target");
+            Chain(ip, 0);
+            duel.SolvingChainIndex = 1;
+            var target = bot.ExtraDeck.First(c => c.Id == LittleKnight);
+            Check(Select(HintMsg.SpSummon, 1, 1, target).Single() == target, "choose S:P on resolution");
+            Finish();
+            var offers = (heraldFirst ? new[] { herald, ip, way, elf } : new[] { ip, herald, way, elf }).ToList();
+            var first = Select(HintMsg.LinkMaterial, 1, 1, offers.ToArray()).Single();
+            var secondOffers = first == ip ? offers.Where(c => c != ip).ToArray() : new[] { ip };
+            var second = Select(HintMsg.LinkMaterial, 1, 1, secondOffers).Single();
+            Check((first == ip || second == ip) && first != herald && second != herald,
+                "after I:P resolves, keep Herald even when offered first");
+            Check(!ai.HaveSelectedCards(), "post-chain selections consumed");
+        }
+    }
+
+    private static void SpentLinkMaterial()
+    {
+        Start(Masquerena, LollipoWay, Herald, Snatchy, Elf);
+        duel.Turn = 2;
+        duel.Player = 1;
+        bot.MonsterZone[3] = Card(Snatchy, CardLocation.MonsterZone, 0, true);
+        bot.MonsterZone[3].Sequence = 3;
+        Chain(bot.MonsterZone[0], 0);
+        duel.SolvingChainIndex = 1;
+        Select(HintMsg.SpSummon, 1, 1, bot.ExtraDeck.First(c => c.Id == LittleKnight));
+        Finish();
+        var offers = bot.GetMonsters().ToList();
+        var first = Select(HintMsg.LinkMaterial, 1, 1, offers.ToArray()).Single();
+        offers.Remove(first);
+        var second = Select(HintMsg.LinkMaterial, 1, 1, offers.ToArray()).Single();
+        Check(first.Id == Masquerena && second.Id == Snatchy,
+            "spend disabled Snatchy and keep live Herald and Way");
+        ai.OnSpSummoning();
+        Check(ai.Executor.OnSelectLinkMaterial(offers, 1, 1) == null, "I:P intent retires when summon begins");
+
+        Start(Masquerena, LollipoWay, Herald, Elf);
+        duel.Player = 1;
+        Chain(bot.MonsterZone[0], 0);
+        Finish(true);
+        Check(ai.Executor.OnSelectLinkMaterial(bot.GetMonsters(), 1, 1) == null,
+            "negated I:P does not take unrelated materials");
+    }
+
+    private static void DirectAttackLocks()
+    {
+        Start(LittleKnight, Cooky);
+        var attacker = bot.BattlingMonster = bot.MonsterZone[1];
+        duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+        Chain(bot.MonsterZone[0], 0);
+        Finish();
+        Check(!ai.Executor.OnSelectBattleDirectAttack(attacker, true), "S:P prevents another monster attacking directly");
+        Check(!ai.OnSelectBattleReplay(), "do not replay as a direct attack under S:P");
+        var action = ai.Executor.OnBattle(new[] { attacker }, new List<ClientCard>());
+        Check(action != null && action.Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+            "leave battle when no direct attack is allowed");
+        ai.OnNewTurn();
+        Check(ai.Executor.OnSelectBattleDirectAttack(attacker, true), "S:P lock expires");
+        Chain(bot.MonsterZone[0], 0);
+        Finish(true);
+        Check(ai.Executor.OnSelectBattleDirectAttack(attacker, true), "negated S:P does not prevent direct attacks");
+    }
+
+    private static int PlannerCounter(string name)
+    {
+        var field = typeof(YummyExecutor).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (field == null || field.FieldType != typeof(int))
+            throw new InvalidOperationException("Missing planner diagnostic " + name);
+        return (int)field.GetValue(ai.Executor);
+    }
+
+    private static void DrawHand(params int[] ids)
+    {
+        var remaining = File.ReadAllLines("Decks/AI_Yummy.ydk").SkipWhile(s => s != "#main")
+            .Skip(1).TakeWhile(s => s != "#extra").Select(int.Parse).ToList();
+        foreach (int id in ids)
+        {
+            if (!remaining.Remove(id))
+                throw new InvalidOperationException("Cannot draw " + id);
+            var card = Card(id, CardLocation.Hand);
+            card.Sequence = bot.Hand.Count;
+            bot.Hand.Add(card);
+        }
+        bot.SetInitialDeck(remaining.Select(id => NamedCard.Get(id)));
+    }
+
+    private static void ClearVisibleLock()
+    {
+        foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486 })
+        {
+            for (int scenario = 0; scenario < 3; scenario++)
+            {
+                Start();
+                duel.Turn = 2;
+                DrawHand(Cupsy, 10045474, 24224830, 14558127, 97268402);
+                ClientCard cupsy = bot.Hand[0], imperm = bot.Hand[1];
+                var target = duel.Fields[1].MonsterZone[0] = Card(threat, CardLocation.MonsterZone, 1, scenario == 1);
+                var other = duel.Fields[1].MonsterZone[1] = Card(41999284, CardLocation.MonsterZone, 1);
+                other.Sequence = 1;
+                if (scenario == 2)
+                    bot.SpellZone[0] = Card(Mignon, CardLocation.SpellZone);
+                var main = Idle(true);
+                main.SummonableCards.Add(cupsy);
+                if (scenario != 2)
+                {
+                    foreach (var spell in new[] { bot.Hand[2], imperm })
+                    {
+                        main.ActivableIndexes.Add(main.ActivableCards.Count);
+                        main.ActivableCards.Add(spell);
+                        main.ActivableDescs.Add(0);
+                    }
+                }
+                var answer = ai.OnSelectIdleCmd(main);
+                if (scenario != 0)
+                {
+                    Check(answer.Action != MainPhaseAction.MainAction.Activate && !ai.HaveSelectedCards(),
+                        "skip unavailable or unnecessary Impermanence");
+                    continue;
+                }
+                Check(answer.Action == MainPhaseAction.MainAction.Activate && answer.Index == 1,
+                    "use Impermanence before committing a starter into " + threat);
+                bot.Hand.Remove(imperm);
+                Chain(bot.SpellZone[0] = Card(10045474, CardLocation.SpellZone), 0);
+                Check(Select(HintMsg.Disable, 1, 1, other, target).Single() == target,
+                    "target the visible lock before Linkuriboh");
+                Finish();
+            }
+        }
+    }
+
+    private static void SearchBudget()
+    {
+        Start();
+        DrawHand(Cupsy, Drones, 14558127, 97268402, 24224830);
+        var main = Idle();
+        main.SummonableCards.Add(bot.Hand[0]);
+        var slots = (System.Threading.SemaphoreSlim)typeof(YummyExecutor).GetField("SearchSlots",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+        int available = slots.CurrentCount;
+        int taken = 0;
+        try
+        {
+            while (taken < available && slots.Wait(0))
+                taken++;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var choice = ai.OnSelectIdleCmd(main);
+            timer.Stop();
+            Check(taken > 0 && PlannerCounter("_searchCount") == 0 && timer.ElapsedMilliseconds < 1000,
+                "queued search timeout covers slot acquisition");
+            Check(choice.Action == MainPhaseAction.MainAction.Summon && !ai.HaveSelectedCards(),
+                "a slot timeout falls back to a real offered action");
+        }
+        finally
+        {
+            if (taken > 0)
+                slots.Release(taken);
+        }
+        main = Idle();
+        main.SummonableCards.Add(bot.Hand[0]);
+        ai.OnSelectIdleCmd(main);
+        Check(PlannerCounter("_searchCount") == 1 && slots.CurrentCount == available,
+            "a new offer gets a fresh search with no leaked permit");
+    }
+
+    private static void ConserveUnderDrawTax()
+    {
+        Start(Snatchy, Cooky);
+        Chain(Card(42141493, CardLocation.Hand, 1), 0);
+        Finish();
+        Check(Special(CupsyWay, LollipoWay) == 0 && PlannerCounter("_alternatives") > 0,
+            "preserve a quick Synchro for next turn instead of feeding Fuwalos");
+        Check(!ai.HaveSelectedCards(), "stopping does not leave material requests");
+        ai.OnNewTurn();
+        Check(Special(CupsyWay, LollipoWay) == CupsyWay, "resume when Fuwalos expires");
+    }
+
+    private static void PlanAndRecover()
+    {
+        Start();
+        DrawHand(Cupsy, Drones, 14558127, 97268402, 24224830);
+        ClientCard cupsy = bot.Hand[0], drones = bot.Hand[1];
+        var main = Idle();
+        main.SummonableCards.Add(cupsy);
+        main.ActivableCards.Add(drones);
+        main.ActivableDescs.Add(0);
+        main.ActivableIndexes.Add(0);
+        int before = PlannerCounter("_searchCount");
+        var choice = ai.OnSelectIdleCmd(main);
+        Check(choice.Action == MainPhaseAction.MainAction.Activate && choice.Index == 0,
+            "Drones before Cupsy keeps the normal summon");
+        int searches = PlannerCounter("_searchCount");
+        int divergences = PlannerCounter("_divergences");
+        Check(searches > before && PlannerCounter("_alternatives") >= 2 && PlannerCounter("_depth") > 1,
+            "search compared multiple lines beyond the first action");
+        Check(!ai.HaveSelectedCards(), "unchosen normal line did not queue materials");
+
+        // The activation leaves the hand. Its resolution makes no token.
+        bot.Hand.Remove(drones);
+        bot.SpellZone[0] = Card(Drones, CardLocation.SpellZone);
+        Chain(bot.SpellZone[0], 0);
+        Finish(true);
+        bot.SpellZone[0] = null;
+        bot.Graveyard.Add(Card(Drones, CardLocation.Grave));
+        main = Idle();
+        main.SummonableCards.Add(cupsy);
+        choice = ai.OnSelectIdleCmd(main);
+        Check(choice.Action == MainPhaseAction.MainAction.Summon && choice.Index == 0,
+            "after Drones is negated, take the remaining normal summon");
+        Check(PlannerCounter("_searchCount") > searches && PlannerCounter("_divergences") > divergences,
+            "missing token caused a new search");
+        Check(!ai.HaveSelectedCards() && bot.Graveyard.Single().Id == Drones && bot.GetMonsterCount() == 0,
+            "replanning keeps predicted summons out of observed state");
+
+        Start();
+        DrawHand(27204311, 14558127, 97268402, 24224830, 10045474);
+        Check(ai.OnSelectIdleCmd(Idle()).Action == MainPhaseAction.MainAction.ToEndPhase
+            && !ai.HaveSelectedCards(), "do not invent an unavailable starter");
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -527,6 +787,14 @@ internal static class YummyChecks
             Recovery();
             ArenaDecisions();
             ContinueWithCupsy();
+            DynamicElfMaterials();
+            PostChainLink();
+            SpentLinkMaterial();
+            DirectAttackLocks();
+            PlanAndRecover();
+            ClearVisibleLock();
+            SearchBudget();
+            ConserveUnderDrawTax();
             Console.WriteLine("Yummy synthetic decisions and prompt checks passed: " + checkedCount);
             return 0;
         }

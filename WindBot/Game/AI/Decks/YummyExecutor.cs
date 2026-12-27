@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Diagnostics;
+using System.Threading;
 using YGOSharp.OCGWrapper.Enums;
 
 namespace WindBot.Game.AI.Decks
@@ -49,6 +51,11 @@ namespace WindBot.Game.AI.Decks
             public const int LittleKnight = 29301450; // S:P Little Knight
 
             // Other card references
+            public const int Phantasmal = 7894706; // The Chaotic Phantasmal Sacred Beasts
+            public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
+            public const int Kristya = 59509952; // Archlord Kristya
+            public const int VanityFiend = 47084486; // Vanity's Fiend
+            public const int Necrovalley = 47355498; // Necrovalley
             public const int Token = 52340445; // Sky Striker Ace Token
         }
 
@@ -64,7 +71,14 @@ namespace WindBot.Game.AI.Decks
 
         public YummyExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
+            if (AI.Game != null && AI.Game.Connection != null)
+                AI.Game.Connection.Disconnected += error =>
+                {
+                    _lifetime.Cancel();
+                    Retire(false);
+                };
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, DefaultMaxxC);
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ClearSummonThreat);
             AddExecutor(ExecutorType.Activate, CardId.Nibiru, () => Ready() && Duel.Player == 1
                 && Enemy.GetFaceupMonsters().Count >= Bot.GetFaceupMonsters().Count + 2 && !Field(CardId.Herald));
             AddExecutor(ExecutorType.Activate, CardId.Herald, () => Card.Location == CardLocation.MonsterZone
@@ -83,48 +97,52 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
             AddExecutor(ExecutorType.Activate, CardId.Assist, AssistEffect);
             AddExecutor(ExecutorType.Activate, CardId.Gravity, () => Ready() && Enemy.GetMonstersInExtraZone().Count > 0);
-            AddExecutor(ExecutorType.GoToBattlePhase, () => Enemy.GetMonsterCount() == 0
+            AddExecutor(ExecutorType.GoToBattlePhase, () => !_directLocked && Enemy.GetMonsterCount() == 0
                 && Bot.GetFaceupMonsters().Where(c => c != _noDirectAttack && c.IsAttack())
                     .Sum(c => c.GetAttackPower()) >= Enemy.LifePoints);
 
+            AddExecutor(ExecutorType.Activate, PlanOffer);
+            AddExecutor(ExecutorType.SpSummon, PlanOffer);
+            AddExecutor(ExecutorType.Summon, PlanOffer);
+
             // The token line keeps the normal summon available if Kagari is stopped.
-            AddExecutor(ExecutorType.Activate, CardId.Engage, () => !Hand(CardId.Drones) && Searchable(CardId.Drones) && Bot.HasInExtra(CardId.Kagari));
-            AddExecutor(ExecutorType.SpSummon, CardId.Kagari, () => Materials(Body(CardId.Token)));
-            AddExecutor(ExecutorType.Activate, CardId.Kagari, () => Ready() && Grave(CardId.Drones));
-            AddExecutor(ExecutorType.Activate, CardId.Mignon, MignonEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Acroquey, AcroqueyEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Drones, UseDrones);
-            AddExecutor(ExecutorType.SpSummon, CardId.CupsyWay, MakeWay);
-            AddExecutor(ExecutorType.SpSummon, CardId.LollipoWay, MakeWay);
-            AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
-            AddExecutor(ExecutorType.SpSummon, CardId.CookyWay, MakeWay);
-            AddExecutor(ExecutorType.SpSummon, CardId.Cupsy, Extend);
-            AddExecutor(ExecutorType.SpSummon, CardId.Cooky, Extend);
-            AddExecutor(ExecutorType.SpSummon, CardId.Lollipo, Extend);
-            AddExecutor(ExecutorType.Activate, CardId.Marshmao, SummonMarshmao);
+            AddLine(ExecutorType.Activate, CardId.Engage, () => !Hand(CardId.Drones) && Searchable(CardId.Drones) && Bot.HasInExtra(CardId.Kagari));
+            AddLine(ExecutorType.SpSummon, CardId.Kagari, () => Materials(Body(CardId.Token)));
+            AddLine(ExecutorType.Activate, CardId.Kagari, () => Ready() && Grave(CardId.Drones));
+            AddLine(ExecutorType.Activate, CardId.Mignon, MignonEffect);
+            AddLine(ExecutorType.Activate, CardId.Acroquey, AcroqueyEffect);
+            AddLine(ExecutorType.Activate, CardId.Drones, UseDrones);
+            AddLine(ExecutorType.SpSummon, CardId.CupsyWay, MakeWay);
+            AddLine(ExecutorType.SpSummon, CardId.LollipoWay, MakeWay);
+            AddLine(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
+            AddLine(ExecutorType.SpSummon, CardId.CookyWay, MakeWay);
+            AddLine(ExecutorType.SpSummon, CardId.Cupsy, Extend);
+            AddLine(ExecutorType.SpSummon, CardId.Cooky, Extend);
+            AddLine(ExecutorType.SpSummon, CardId.Lollipo, Extend);
+            AddLine(ExecutorType.Activate, CardId.Marshmao, SummonMarshmao);
 
             // Cooky can make Elf before Marcher. Cupsy and Drones normally make
             // Herald first. When short a discard, link Cupsy Way away for Lollipo.
-            AddExecutor(ExecutorType.SpSummon, CardId.Elf, MakeElf);
-            AddExecutor(ExecutorType.SpSummon, CardId.Sorrowcat, MakeSorrowcat);
-            AddExecutor(ExecutorType.SpSummon, CardId.Gravity, MakeGravity);
-            AddExecutor(ExecutorType.Activate, CardId.Sorrowcat, SorrowcatEffect);
-            AddExecutor(ExecutorType.SpSummon, CardId.Marcher, MakeMarcher);
-            AddExecutor(ExecutorType.SpSummon, CardId.Herald, MakeHerald);
-            AddExecutor(ExecutorType.Activate, CardId.Surprise, UseSurprise);
-            AddExecutor(ExecutorType.SpSummon, CardId.Snatchy, MakeSnatchy);
-            AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, MakeLittleKnight);
+            AddLine(ExecutorType.SpSummon, CardId.Elf, MakeElf);
+            AddLine(ExecutorType.SpSummon, CardId.Sorrowcat, MakeSorrowcat);
+            AddLine(ExecutorType.SpSummon, CardId.Gravity, MakeGravity);
+            AddLine(ExecutorType.Activate, CardId.Sorrowcat, SorrowcatEffect);
+            AddLine(ExecutorType.SpSummon, CardId.Marcher, MakeMarcher);
+            AddLine(ExecutorType.SpSummon, CardId.Herald, MakeHerald);
+            AddLine(ExecutorType.Activate, CardId.Surprise, UseSurprise);
+            AddLine(ExecutorType.SpSummon, CardId.Snatchy, MakeSnatchy);
+            AddLine(ExecutorType.SpSummon, CardId.LittleKnight, MakeLittleKnight);
             foreach (int starter in Starters)
-                AddExecutor(ExecutorType.Summon, starter, NormalStarter);
-            AddExecutor(ExecutorType.Activate, CardId.OneForOne, OneForOneRecovery);
+                AddLine(ExecutorType.Summon, starter, NormalStarter);
+            AddLine(ExecutorType.Activate, CardId.OneForOne, OneForOneRecovery);
             // After the combo, each extra Beast also boosts every other Yummy.
             foreach (int starter in Starters)
             {
                 if (starter == CardId.Marshmao)
-                    AddExecutor(ExecutorType.Activate, CardId.Marshmao, () => Ready() && PushForBattle());
+                    AddLine(ExecutorType.Activate, CardId.Marshmao, () => Ready() && PushForBattle());
                 else
-                    AddExecutor(ExecutorType.SpSummon, starter, PushForBattle);
-                AddExecutor(ExecutorType.Summon, starter, PushForBattle);
+                    AddLine(ExecutorType.SpSummon, starter, PushForBattle);
+                AddLine(ExecutorType.Summon, starter, PushForBattle);
             }
             AddExecutor(ExecutorType.SpellSet, CardId.Surprise, () => !KeepFieldEmpty() && !Bot.HasInSpellZone(CardId.Surprise));
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
@@ -138,6 +156,22 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link == null || link.ActivatePlayer != 0)
                 return;
+            bool negated = Duel.IsCurrentSolvingChainNegated();
+            if (negated)
+                Retire(true);
+            if (link.IsActivateCode(CardId.LittleKnight) && link.ActivateDescription == Util.GetStringId(CardId.LittleKnight, 0) && !negated)
+                _directLocked = true;
+            if (link.IsActivateCode(CardId.Masquerena) && !negated && Duel.Player == 1)
+                _linkAfterResolution = true;
+            if (link.IsActivateCode(CardId.Marshmao) && link.ActivateLocation == CardLocation.Hand)
+                _handSpecials.Add(CardId.Marshmao);
+            if (link.IsActivateCode(CardId.Sorrowcat) && link.ActivateLocation == CardLocation.Grave)
+                _catReturned = true;
+            if (link.IsActivateCode(CardId.Marcher) || link.IsActivateCode(CardId.Acroquey)
+                && link.ActivateDescription == Util.GetStringId(CardId.Acroquey, 0))
+                _usedTriggers.Add(link.ActivateId);
+            if (link.IsActivateCode(CardId.Elf))
+                _elfUsed = true;
             if (link.IsActivateCode(CardId.Surprise))
             {
                 _surpriseBounced |= _surpriseOption == 1;
@@ -162,6 +196,10 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            Retire(false);
+            _linkAfterResolution = _directLocked = _normalSpent = _catReturned = _elfUsed = false;
+            _summonCount = 0;
+            _handSpecials.Clear();
             _surpriseBounced = _surpriseRevived = _surpriseReturned = false;
             _surpriseOption = 0;
             _noDirectAttack = null;
@@ -173,12 +211,1142 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone && previousLocation != currentLocation)
+                _summonCount++;
             if (card == _noDirectAttack && currentLocation != (int)CardLocation.MonsterZone)
                 _noDirectAttack = null;
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
                 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Surprise))
                 _noDirectAttack = card;
+        }
+
+        // Imperm loses its from-hand window as soon as the first starter is placed.
+        // A public summon lock or repeatable negate can otherwise stop both it and
+        // Snatchy. The ordinary reactive handler still owns chains and set copies.
+        private static bool BlocksStarter(ClientCard c)
+        {
+            return c.Controller == 1 && c.Location == CardLocation.MonsterZone && c.IsFaceup() && !c.IsDisabled()
+                && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()
+                && c.IsCode(CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend);
+        }
+
+        private bool ClearSummonThreat()
+        {
+            return IsIdleOffer() && Card.Location == CardLocation.Hand && Bot.GetFieldCount() == 0 && Ready()
+                && (Bot.HasInHand(Starters) || Bot.HasInHand(new[] { CardId.OneForOne, CardId.Drones, CardId.Engage }))
+                && Enemy.GetFaceupMonsters().Any(BlocksStarter);
+        }
+
+        // The planner owns idle offers. Trigger chains and opponent-turn prompts keep their
+        // live handlers. Only the first transition is committed. A fresh idle packet always
+        // starts from the actual board, even when the previous forecast was accurate.
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+        private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
+        private readonly HashSet<int> _handSpecials = new HashSet<int>();
+        private MainPhase _packet;
+        private Decision _decision;
+        private Position _expected;
+        private Play _pending;
+        private bool _normalSpent, _directLocked, _catReturned, _elfUsed;
+        private int _summonCount, _searchCount, _divergences, _alternatives, _depth;
+
+        // Only the adapter keeps references to offered cards. The search uses copies of
+        // card properties, and a zone index for each specific material, including doubles.
+        private sealed class Offer
+        {
+            public ClientCard Card;
+            public int Id, Controller;
+            public ExecutorType Kind;
+            public int Description;
+            public CardLocation From;
+        }
+
+        private sealed class Play
+        {
+            public readonly ExecutorType Kind;
+            public readonly int Id;
+            public readonly CardLocation From;
+            public readonly int[] Materials;
+            public int Target, Second, Cost, Option;
+            public Play(ExecutorType kind, int id, CardLocation from, params int[] materials)
+            {
+                Kind = kind;
+                Id = id;
+                From = from;
+                Materials = materials;
+            }
+        }
+
+        private sealed class Decision
+        {
+            public Play First;
+            public Position After;
+            public Offer Match;
+            public int Score, Alternatives, Depth;
+        }
+
+        private struct Unit
+        {
+            public int Id, Name, Zone, Level, Link, Attack, Arrows, AppliedBoost;
+            public bool Beast, Tuner, Effect, Negated, FaceUp, CanAttack, Direct;
+            public bool One { get { return FaceUp && Level == 1 && !Tuner && (Starters.Contains(Id) || Id == CardId.Token); } }
+            public bool Way { get { return FaceUp && Level == 2 && Tuner && Ways.Contains(Id); } }
+        }
+
+        private sealed class Position
+        {
+            public List<int> Hand, Deck, Grave, Extra, Removed;
+            public List<Unit> Field;
+            public HashSet<int> Used, Extended;
+            public HashSet<int> Suppressed;
+            public Dictionary<int, Unit> Printed;
+            public int Turn, EnemyCards, EnemyMonsters, EnemyLife, EnemyBeasts, EnemyArrows, BlockedExtra;
+            public int FieldSpell, Summons, Draws, Risk, Breaks, FlipTargets, Life;
+            public bool Normal, Battle, DirectLocked, Search, NoSpecial, NoGrave, NoHandGrave, NoSpellGrave;
+            public bool Revived, Bounced, CatReturned, ElfUsed, SkillDrain, GraveLocked, CanLinkElf;
+            public bool Maxx, Fuwalos, Purulia, Nyalus, ThreateningMonster;
+
+            public Position Copy()
+            {
+                Position next = (Position)MemberwiseClone();
+                next.Hand = new List<int>(Hand);
+                next.Deck = new List<int>(Deck);
+                next.Grave = new List<int>(Grave);
+                next.Extra = new List<int>(Extra);
+                next.Removed = new List<int>(Removed);
+                next.Field = new List<Unit>(Field);
+                next.Used = new HashSet<int>(Used);
+                next.Extended = new HashSet<int>(Extended);
+                // Printed definitions and name negations are immutable for this search.
+                return next;
+            }
+
+            public bool Has(int id)
+            {
+                return Field.Any(c => c.FaceUp && c.Id == id);
+            }
+
+            public bool Live(int id)
+            {
+                return Field.Any(c => c.FaceUp && c.Id == id && !c.Negated);
+            }
+
+            public int Room { get { return 5 - Field.Count(c => c.Zone < 5); } }
+            public bool Pressure { get { return Maxx || Fuwalos || Purulia || Nyalus; } }
+            public bool Mignon { get { return FieldSpell == CardId.Mignon; } }
+
+            public bool Reconciles(Position actual)
+            {
+                return Turn == actual.Turn && Search == actual.Search && NoGrave == actual.NoGrave
+                    && FieldSpell == actual.FieldSpell && EnemyCards == actual.EnemyCards
+                    && Pressure == actual.Pressure && DirectLocked == actual.DirectLocked
+                    && Hand.OrderBy(i => i).SequenceEqual(actual.Hand.OrderBy(i => i))
+                    && Grave.OrderBy(i => i).SequenceEqual(actual.Grave.OrderBy(i => i))
+                    && Extra.OrderBy(i => i).SequenceEqual(actual.Extra.OrderBy(i => i))
+                    && Deck.OrderBy(i => i).SequenceEqual(actual.Deck.OrderBy(i => i))
+                    && Field.Count == actual.Field.Count && Field.All(c => actual.Field.Any(a =>
+                        a.Zone == c.Zone && a.Id == c.Id && a.Name == c.Name && a.Level == c.Level
+                        && a.Tuner == c.Tuner && a.Beast == c.Beast && a.Negated == c.Negated));
+            }
+        }
+
+        private static readonly int[] MainNames =
+        {
+            CardId.Nibiru, CardId.Fuwalos, CardId.AshBlossomJoyousSpring, CardId.MaxxC,
+            CardId.Cooky, CardId.Marshmao, CardId.Lollipo, CardId.Cupsy, CardId.EffectVeiler,
+            CardId.CalledByTheGrave, CardId.Surprise, CardId.Mignon, CardId.Acroquey,
+            CardId.OneForOne, CardId.Drones, CardId.Engage, CardId.InfiniteImpermanence, CardId.Assist
+        };
+        private static readonly int[] ExtraNames =
+        {
+            CardId.Herald, CardId.Sorrowcat, CardId.Marcher, CardId.CookyWay, CardId.LollipoWay,
+            CardId.CupsyWay, CardId.Gravity, CardId.Snatchy, CardId.Kagari, CardId.Elf, CardId.Masquerena,
+            CardId.LittleKnight
+        };
+
+        // Card data validates the active list, never the order of hidden deck slots. An
+        // unfamiliar engine or missing script identity leaves the reactive policy available.
+        private Position Observe()
+        {
+            if (!Bot.DeckTrackingActive || Bot.Hand.Count > 60 || Bot.ExtraDeck.Count > 15
+                || Bot.Hand.Any(c => c == null || !MainNames.Contains(c.Id))
+                || Bot.ExtraDeck.Any(c => c == null || !ExtraNames.Contains(c.Id)))
+                return null;
+            var definitions = new Dictionary<int, Unit>();
+            var suppressed = new HashSet<int>();
+            var deck = new List<int>();
+            foreach (int id in MainNames.Concat(ExtraNames).Concat(new[] { CardId.Token }))
+            {
+                var data = YGOSharp.OCGWrapper.NamedCard.Get(id);
+                if (data == null)
+                    return null;
+                if (MainNames.Contains(id))
+                {
+                    int n = Bot.GetCardCountInDeck(id);
+                    if (n > 3 || n < 0)
+                        return null;
+                    deck.AddRange(Enumerable.Repeat(id, n));
+                }
+                if (DefaultCheckWhetherCardIdIsNegated(id))
+                    suppressed.Add(id);
+                bool link = data.HasType(CardType.Link);
+                definitions[id] = new Unit
+                {
+                    Id = id, Name = id, FaceUp = true, Level = link ? 0 : data.Level,
+                    Link = link ? data.Level : 0, Attack = data.Attack, Tuner = data.HasType(CardType.Tuner),
+                    Beast = data.Race == (int)CardRace.Beast && data.Attribute == (int)CardAttribute.Light,
+                    Effect = data.HasType(CardType.Effect), Direct = true
+                };
+            }
+            if ((Bot.Deck.Count > 0 && deck.Count != Bot.Deck.Count) || !Ways.All(id => definitions[id].Way)
+                || definitions[CardId.Snatchy].Link != 1 || Starters.Any(id => !definitions[id].One || !definitions[id].Beast))
+                return null;
+            var state = new Position
+            {
+                Printed = definitions, Suppressed = suppressed, Deck = deck,
+                Hand = Bot.Hand.Select(c => c.Id).ToList(), Extra = Bot.ExtraDeck.Select(c => c.Id).ToList(),
+                Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
+                Removed = Bot.Banished.Where(c => c.IsFaceup()).Select(c => c.Id).ToList(),
+                Field = new List<Unit>(), Used = new HashSet<int>(_usedTriggers), Extended = new HashSet<int>(_handSpecials),
+                Turn = Duel.Turn, Life = Bot.LifePoints, EnemyLife = Enemy.LifePoints,
+                EnemyCards = Enemy.GetFieldCount(), EnemyMonsters = Enemy.GetMonsterCount(),
+                EnemyBeasts = Enemy.GetFaceupMonsters().Count(c => c.HasRace(CardRace.Beast) && c.HasAttribute(CardAttribute.Light)),
+                ThreateningMonster = Enemy.GetFaceupMonsters().Any(c => c.GetAttackPower() >= 2500
+                    || (!c.IsDisabled() && (c.IsMonsterDangerous() || c.IsFloodgate() || c.IsMonsterInvincible()))),
+                FlipTargets = Enemy.GetFaceupMonsters().Count(c => !c.HasType(CardType.Link | CardType.Token)
+                    && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()),
+                EnemyArrows = Enemy.GetFaceupMonsters().Aggregate(0, (mask, c) => mask | (c.GetLinkedZones() >> 16)),
+                BlockedExtra = (Enemy.MonsterZone[5] != null ? 64 : 0) | (Enemy.MonsterZone[6] != null ? 32 : 0),
+                FieldSpell = Bot.HasInSpellZone(CardId.Mignon, true, true) ? CardId.Mignon
+                    : Bot.HasInSpellZone(CardId.Acroquey, true, true) ? CardId.Acroquey : 0,
+                Normal = !_normalSpent, Summons = _summonCount, Revived = _surpriseRevived, Bounced = _surpriseBounced,
+                CatReturned = _catReturned, ElfUsed = _elfUsed, DirectLocked = _directLocked,
+                Search = DefaultCheckWhetherBotCanSearch(), Battle = Duel.MainPhase.CanBattlePhase,
+                NoGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                NoSpellGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
+                NoHandGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
+                GraveLocked = Enemy.HasInSpellZone(CardId.Necrovalley, true, true),
+                SkillDrain = Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
+                NoSpecial = Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled()
+                    && c.IsCode(CardId.FossilDyna, CardId.Kristya, CardId.VanityFiend)),
+                Maxx = enemyResolvedEffectIdList.Contains(CardId.MaxxC),
+                Fuwalos = enemyResolvedEffectIdList.Contains(CardId.Fuwalos),
+                Purulia = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia),
+                Nyalus = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyNyalus),
+                CanLinkElf = Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Elf)
+            };
+            for (int zone = 0; zone < Bot.MonsterZone.Length; zone++)
+            {
+                ClientCard card = Bot.MonsterZone[zone];
+                if (card == null)
+                    continue;
+                state.Field.Add(new Unit
+                {
+                    Id = card.Id, Name = card.CurrentCode, Zone = zone, FaceUp = card.IsFaceup(),
+                    Tuner = card.IsTuner(), Effect = card.HasType(CardType.Effect), Link = card.LinkCount,
+                    Level = card.Type == 0 && card.Data != null ? card.Data.Level : card.Level,
+                    Beast = card.HasRace(CardRace.Beast) && card.HasAttribute(CardAttribute.Light),
+                    Negated = DefaultCheckWhetherCardIsNegated(card), Arrows = card.GetLinkedZones(),
+                    Attack = card.GetAttackPower(), CanAttack = card.IsAttack(), Direct = card != _noDirectAttack,
+                    AppliedBoost = state.Mignon && YummyMonster(card.Id)
+                        ? 500 * (state.EnemyBeasts + Bot.GetFaceupMonsters().Count(c => c.HasRace(CardRace.Beast)
+                            && c.HasAttribute(CardAttribute.Light))) : 0
+                });
+            }
+            return state;
+        }
+
+        private static bool YummyMonster(int id)
+        {
+            return Starters.Contains(id) || Ways.Contains(id) || id == CardId.Snatchy;
+        }
+
+        private static Play SummonExtra(int id, params Unit[] materials)
+        {
+            return new Play(ExecutorType.SpSummon, id, CardLocation.Extra, materials.Select(c => c.Zone).ToArray());
+        }
+
+        private static Play Activate(int id, int target = 0)
+        {
+            return new Play(ExecutorType.Activate, id, CardLocation.Hand) { Target = target };
+        }
+
+        private static int Available(IEnumerable<int> cards, params int[] order)
+        {
+            return order.FirstOrDefault(cards.Contains);
+        }
+
+        // Generate profitable lines, not every legally interchangeable ordering. A live
+        // offer is still required for the first action. Later actions are hypotheses.
+        private static IEnumerable<Play> Lines(Position s)
+        {
+            var ones = s.Field.Where(c => c.One).ToList();
+            var ways = s.Field.Where(c => c.Way).ToList();
+            var links = s.Field.Where(c => c.FaceUp && c.Link == 1).ToList();
+            bool herald = s.Has(CardId.Herald);
+            bool elf = s.Has(CardId.Elf);
+            bool ip = s.Has(CardId.Masquerena);
+            bool fresh = !s.Used.Contains(CardId.CupsyWay) && s.Search && s.Deck.Count(Starters.Contains) >= 2;
+            bool canClimb = !herald && s.Extra.Contains(CardId.Herald) && ways.Count > 0 && ones.Count >= 2;
+            bool revive = !s.Revived && s.Hand.Contains(CardId.Surprise) && !s.GraveLocked && s.Room > 0;
+            bool recover = revive && s.Grave.Contains(CardId.Marshmao) && !s.Used.Contains(CardId.Marshmao);
+            bool damage = s.Battle && s.Mignon && s.Room > 0;
+            bool lollipo = !s.Used.Contains(CardId.LollipoWay) && s.Extra.Contains(CardId.LollipoWay);
+            Unit token = ones.FirstOrDefault(c => c.Id == CardId.Token);
+            if (!s.NoSpecial && s.Room == 5 && s.Extra.Contains(CardId.Kagari) && s.Search
+                && !s.Hand.Contains(CardId.Drones) && s.Hand.Contains(CardId.Engage) && s.Deck.Contains(CardId.Drones))
+                yield return Activate(CardId.Engage, CardId.Drones);
+            if (!s.NoSpecial && s.Room == 5 && s.Hand.Contains(CardId.Drones)
+                && (links.Count > 0 || s.Extra.Contains(CardId.Kagari)))
+                yield return Activate(CardId.Drones);
+            if (!s.NoSpecial && token.Id != 0 && s.Extra.Contains(CardId.Kagari))
+                yield return SummonExtra(CardId.Kagari, token);
+
+            if (!s.NoSpecial && s.Mignon && links.Count != 0 && s.Room > 0 && !s.GraveLocked
+                && !s.Used.Contains(CardId.Mignon))
+            {
+                int target = Available(s.Grave, Starters);
+                if (target != 0)
+                    yield return new Play(ExecutorType.Activate, CardId.Mignon, CardLocation.SpellZone) { Target = target };
+            }
+            bool catClimb = s.Has(CardId.Gravity) && !herald && s.Extra.Contains(CardId.Herald)
+                && (s.Has(CardId.Sorrowcat) || (s.Grave.Contains(CardId.Sorrowcat) && s.Grave.Any(Ways.Contains)
+                    && !s.GraveLocked && !s.CatReturned));
+            if (!s.NoSpecial && !catClimb && links.Count > 0 && ones.Count > 0)
+            {
+                Unit link = links.OrderBy(c => Rank(c.Id, new[] { CardId.Kagari, CardId.Gravity, CardId.Snatchy })).First();
+                Unit one = token.Id != 0 ? token : ones.OrderBy(c => Rank(c.Id, Starters)).First();
+                if (fresh && !s.Has(CardId.CupsyWay) && s.Extra.Contains(CardId.CupsyWay))
+                    yield return SummonExtra(CardId.CupsyWay, link, one);
+                int stored = s.Grave.Count(YummyMonster) + (s.NoGrave ? 0
+                    : (YummyMonster(link.Id) ? 1 : 0) + (YummyMonster(one.Id) ? 1 : 0));
+                if (lollipo && !s.Has(CardId.LollipoWay) && stored >= 2 && !s.GraveLocked && s.Room >= 2)
+                    yield return SummonExtra(CardId.LollipoWay, link, one);
+                if (!s.Used.Contains(CardId.CookyWay) && s.Extra.Contains(CardId.CookyWay)
+                    && (s.FlipTargets > 0 || (!herald && !fresh && !lollipo && stored >= 2)))
+                    yield return SummonExtra(CardId.CookyWay, link, one);
+            }
+
+            if (!s.NoSpecial && s.Room > 0 && !ip)
+            {
+                foreach (int id in Starters)
+                {
+                    if (!s.Hand.Contains(id) || s.Extended.Contains(id))
+                        continue;
+                    if (id == CardId.Marshmao)
+                    {
+                        if (s.Field.All(c => c.FaceUp && c.Beast) && !s.Has(id)
+                            && (s.Field.Count == 0 || (ways.Count > 0 && ones.Count < 2)
+                                || (links.Count > 0 && ones.Count == 0) || damage))
+                            yield return Activate(id);
+                        continue;
+                    }
+                    if (ways.Count == 0 && links.Count == 0)
+                        continue;
+                    if (herald)
+                    {
+                        bool rescue = id == CardId.Cupsy && !s.NoGrave && !s.Pressure && !s.GraveLocked && !elf
+                            && s.CanLinkElf && !s.Suppressed.Contains(CardId.Elf)
+                            && ways.Any(c => c.Id == CardId.LollipoWay && c.Negated);
+                        if (!recover && ones.Count == 0 && (rescue || (elf && ways.Count != 0 && s.Extra.Contains(CardId.Masquerena))
+                            || (lollipo && (links.Count > 0 || (s.Has(CardId.CupsyWay) && s.Extra.Contains(CardId.Snatchy)))) || damage))
+                            yield return new Play(ExecutorType.SpSummon, id, CardLocation.Hand);
+                    }
+                    else if (damage || (ones.Count == 0 && links.Count != 0)
+                        || (!elf && !s.Has(CardId.Marcher) && ways.Count != 0 && (ones.Count == 0
+                            || (ones.Count == 1 && (s.Has(CardId.Marshmao) || !s.Hand.Contains(CardId.Marshmao))))))
+                        yield return new Play(ExecutorType.SpSummon, id, CardLocation.Hand);
+                }
+            }
+
+            if (!s.NoSpecial && ways.Count > 0 && ones.Count > 0)
+            {
+                Unit way = ways.OrderBy(c => c.Id == CardId.LollipoWay ? 0 : 1).First();
+                Unit partner = ones.OrderBy(c => Rank(c.Id, elf
+                    ? new[] { CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Cupsy }
+                    : new[] { CardId.Cooky, CardId.Cupsy, CardId.Lollipo, CardId.Marshmao })).First();
+                // A changed level or Tuner flag excludes a Beast from the Synchro
+                // line. Elf can still use that Beast alongside a Level 2 Way.
+                Unit mao = s.Field.FirstOrDefault(c => c.FaceUp && c.Id == CardId.Marshmao);
+                bool keepCupsy = !herald && way.Id == CardId.CupsyWay && ones.Any(c => c.Id == CardId.Cupsy)
+                    && !s.Grave.Contains(CardId.Kagari) && s.Mignon && s.Extra.Contains(CardId.Snatchy) && lollipo;
+                bool elfFirst = keepCupsy && ones.Any(c => c.Id == CardId.Marshmao);
+                bool changedMao = keepCupsy && mao.Id != 0 && !mao.One && s.CanLinkElf;
+                if (!elf && !s.Has(CardId.Marcher) && s.Extra.Contains(CardId.Elf)
+                    && (elfFirst || changedMao || (way.Id == CardId.LollipoWay && !canClimb)))
+                {
+                    Unit spare = elfFirst || changedMao ? mao
+                        : ones.OrderBy(c => Rank(c.Id, Starters)).First();
+                    yield return SummonExtra(CardId.Elf, way, spare);
+                }
+                if (!ip && s.Extra.Contains(CardId.Masquerena) && s.Extra.Contains(CardId.LittleKnight)
+                    && ((elf && herald) || (!s.Search && links.Count > 0 && way.Id == CardId.LollipoWay))
+                    && !(s.FlipTargets > 0 && links.Count > 0 && s.Extra.Contains(CardId.CookyWay)))
+                    yield return SummonExtra(CardId.Masquerena, way, ones.OrderBy(c => c.Id == CardId.Marshmao ? 0 : 1).First());
+                if (canClimb)
+                {
+                    bool cat = way.Id == CardId.CupsyWay && s.Extra.Contains(CardId.Gravity) && s.Extra.Contains(CardId.Sorrowcat)
+                        && s.Field.All(c => c.Zone < 5) && s.Hand.Contains(CardId.Surprise)
+                        && (!s.Extra.Contains(CardId.Marcher) || RecycleWay(s))
+                        && !s.NoGrave && !s.GraveLocked;
+                    if (cat)
+                        yield return SummonExtra(CardId.Sorrowcat, way, partner);
+                    // Without another revival, linking first keeps Cupsy available for
+                    // Lollipo Way. Marcher first would spend it to return a disabled Way.
+                    bool reserveCupsy = elfFirst && !cat && !revive && s.CanLinkElf && !s.GraveLocked
+                        && !s.NoGrave && !s.Pressure && !s.Suppressed.Contains(CardId.Elf);
+                    if (s.Extra.Contains(CardId.Marcher) && !reserveCupsy)
+                        yield return SummonExtra(CardId.Marcher, way, partner);
+                    yield return SummonExtra(CardId.Herald, way, ones[0], ones[1]);
+                }
+            }
+
+            Unit tuner = s.Field.FirstOrDefault(c => c.FaceUp && c.Tuner && c.Level == 3
+                && (c.Id == CardId.Marcher || c.Id == CardId.Sorrowcat));
+            if (!s.NoSpecial && !herald && s.Extra.Contains(CardId.Herald) && ones.Count > 0)
+            {
+                if (tuner.Id == CardId.Sorrowcat && tuner.Zone >= 5 && s.Extra.Contains(CardId.Gravity)
+                    && !s.GraveLocked && !s.NoGrave && s.Grave.Any(Ways.Contains))
+                    yield return SummonExtra(CardId.Gravity, tuner);
+                if (tuner.Id != 0)
+                    yield return SummonExtra(CardId.Herald, tuner, ones.OrderBy(c => c.Id == CardId.Marshmao ? 0 : 1).First());
+                if (s.Grave.Contains(CardId.Sorrowcat) && !s.CatReturned && !s.GraveLocked && s.Room > 0
+                    && s.Grave.Any(Ways.Contains))
+                    yield return new Play(ExecutorType.Activate, CardId.Sorrowcat, CardLocation.Grave)
+                        { Target = Available(s.Grave, Ways) };
+            }
+
+            bool freeExtension = ways.Count > 0 && s.Hand.Any(i => Starters.Contains(i)
+                && !s.Extended.Contains(i) && (i != CardId.Marshmao || s.Field.All(c => c.FaceUp && c.Beast)));
+            bool drollBoard = !s.Search && (ip || (links.Count > 0 && s.Has(CardId.LollipoWay)));
+            if (!s.NoSpecial && !catClimb && !drollBoard && (!freeExtension || recover) && revive && s.Grave.Any(Starters.Contains)
+                && !(s.Grave.Contains(CardId.Kagari) && s.Has(CardId.CupsyWay) && !s.Used.Contains(CardId.Snatchy))
+                && ((recover && (herald || tuner.Id != 0)) || (ones.Count == 0 && !ip
+                    && (links.Count > 0 || ways.Count > 0 || tuner.Id != 0 || s.Field.Count == 0))))
+                yield return new Play(ExecutorType.Activate, CardId.Surprise, CardLocation.Hand)
+                    { Target = Available(s.Grave, CardId.Marshmao, CardId.Cupsy, CardId.Cooky, CardId.Lollipo), Option = 2 };
+
+            if (!s.NoSpecial && links.Count == 0 && tuner.Id == 0 && !ip && s.Extra.Contains(CardId.Snatchy))
+            {
+                Unit cup = ways.FirstOrDefault(c => c.Id == CardId.CupsyWay && c.Beast);
+                bool mignon = s.Mignon || s.Hand.Contains(CardId.Mignon)
+                    || (!s.Used.Contains(CardId.Snatchy) && s.Deck.Contains(CardId.Mignon));
+                if (!canClimb && cup.Id != 0 && lollipo && (ones.Count > 0 || (!s.Used.Contains(CardId.Mignon)
+                    && mignon && !s.GraveLocked && s.Grave.Any(Starters.Contains))))
+                    yield return SummonExtra(CardId.Snatchy, cup);
+                if (ways.Count == 0 && (!herald || fresh) && ones.Any(c => c.Beast) && (fresh || lollipo || s.FlipTargets > 0))
+                    yield return SummonExtra(CardId.Snatchy, ones.Where(c => c.Beast).OrderBy(c => Rank(c.Id, Starters)).First());
+            }
+            if (!s.NoSpecial && !ip && !herald && !elf && s.EnemyCards > 0 && s.Extra.Contains(CardId.LittleKnight))
+            {
+                Unit body = s.Field.FirstOrDefault(c => c.FaceUp && c.Effect && (c.Way || c.Id == CardId.Snatchy));
+                if (body.Id != 0 && ones.Any(c => c.Effect))
+                    yield return SummonExtra(CardId.LittleKnight, body, ones.First(c => c.Effect));
+            }
+            if (s.Normal && s.Room > 0 && (damage || (ones.Count == 0 && (!(herald || elf || ip) || (fresh && ways.Count == 0)))))
+            {
+                foreach (int id in Starters)
+                    if (s.Hand.Contains(id))
+                        yield return new Play(ExecutorType.Summon, id, CardLocation.Hand);
+            }
+            if (!s.NoSpecial && !s.NoHandGrave && !herald && s.Room > 0 && s.Hand.Contains(CardId.OneForOne)
+                && ones.Count == 0 && s.Deck.Any(Starters.Contains))
+            {
+                int cost = Available(s.Hand, CardId.Fuwalos, CardId.Lollipo, CardId.Marshmao, CardId.Nibiru,
+                    CardId.Cooky, CardId.EffectVeiler, CardId.AshBlossomJoyousSpring, CardId.MaxxC);
+                if (cost != 0)
+                    yield return new Play(ExecutorType.Activate, CardId.OneForOne, CardLocation.Hand)
+                        { Cost = cost, Target = Available(s.Deck, Starters) };
+            }
+        }
+
+        // When Herald strands a send-to-grave hand trap and there is no other
+        // engine card, put Cupsy Way back and retain Marcher for the next turn.
+        private static bool RecycleWay(Position s)
+        {
+            return s.Grave.Contains(CardId.Snatchy) && !s.Grave.Contains(CardId.Kagari)
+                && (!s.Mignon || (!s.Hand.Any(Starters.Contains) && !s.Hand.Contains(CardId.CalledByTheGrave)
+                    && s.Hand.Any(id => id == CardId.MaxxC || id == CardId.EffectVeiler) && s.EnemyCards == 0));
+        }
+
+        private static void Send(Position s, int id, bool banish)
+        {
+            if (id != CardId.Token)
+                (banish ? s.Removed : s.Grave).Add(id);
+        }
+
+        private static bool Place(Position s, int id, CardLocation from, bool disabled = false, bool direct = true)
+        {
+            Unit card = s.Printed[id];
+            bool extra = from == CardLocation.Extra;
+            bool link = extra && card.Link != 0;
+            int arrows = s.Field.Aggregate(s.EnemyArrows, (mask, c) => mask | c.Arrows);
+            bool emz = extra && !s.Field.Any(c => c.Zone >= 5) && s.BlockedExtra != 96;
+            int zone = -1;
+            if (emz && (link || id == CardId.Sorrowcat))
+                zone = (s.BlockedExtra & 32) == 0 ? 5 : 6;
+            else
+            {
+                bool shield = id == CardId.Herald || id == CardId.Masquerena || (s.Has(CardId.Elf) && Ways.Contains(id));
+                foreach (int candidate in shield ? new[] { 2, 0, 4, 1, 3 } : new[] { 1, 3, 4, 0, 2 })
+                {
+                    if ((!link || (arrows & (1 << candidate)) != 0) && !s.Field.Any(c => c.Zone == candidate))
+                    {
+                        zone = candidate;
+                        break;
+                    }
+                }
+            }
+            if (zone < 0)
+                return false;
+            card.Zone = zone;
+            card.Negated = disabled || s.Suppressed.Contains(id) || s.SkillDrain;
+            card.Direct = direct;
+            card.CanAttack = card.Link > 0 || (s.Battle && id != CardId.Herald && id != CardId.Marcher && id != CardId.Token);
+            if (zone >= 5)
+            {
+                if (id == CardId.Elf || id == CardId.Masquerena)
+                    card.Arrows = zone == 5 ? 5 : 20;
+                if (id == CardId.Snatchy)
+                    card.Arrows = zone == 5 ? 2 : 8;
+            }
+            s.Field.Add(card);
+            s.Summons++;
+            if (s.Summons == 5 && !s.Live(CardId.Herald))
+                s.Risk += s.Hand.Contains(CardId.Surprise) && !s.Revived ? 4 : 12;
+            if (from != 0)
+            {
+                if (s.Maxx)
+                    s.Draws++;
+                if ((s.Fuwalos && (extra || from == CardLocation.Deck)) || (s.Nyalus && from == CardLocation.Grave))
+                    s.Draws++;
+            }
+            if (s.Purulia && (from == 0 || from == CardLocation.Hand))
+                s.Draws++;
+            return true;
+        }
+
+        private static int DiscardPrice(Position s, int id)
+        {
+            if (s.Hand.Count(i => i == id) > 1)
+                return 0;
+            if (id == CardId.Surprise || (id == CardId.Cupsy && !s.Used.Contains(id)))
+                return 100;
+            if (id == CardId.Marshmao)
+                return 80;
+            if (id == CardId.EffectVeiler)
+                return 14;
+            if (id == CardId.MaxxC)
+                return 17;
+            if (Starters.Contains(id))
+                return s.Hand.Any(h => h != id && h != CardId.Marshmao && Starters.Contains(h)) ? 5 : 90;
+            if (id == CardId.Engage || id == CardId.Drones || id == CardId.Mignon || id == CardId.Acroquey
+                || id == CardId.Assist || id == CardId.Fuwalos || id == CardId.OneForOne)
+                return 10;
+            return 20;
+        }
+
+        private static bool AddSearchPair(Position s, Play action)
+        {
+            var order = new List<int>();
+            if (!s.Used.Contains(CardId.Cupsy) && !s.Hand.Contains(CardId.Cupsy) && !s.Hand.Contains(CardId.Surprise))
+                order.Add(CardId.Cupsy);
+            if (!s.Hand.Contains(CardId.Marshmao) && !s.Has(CardId.Marshmao))
+                order.Add(CardId.Marshmao);
+            order.AddRange(new[] { CardId.Cooky, CardId.Lollipo, CardId.Cupsy, CardId.Marshmao }.Where(i => !s.Hand.Contains(i)));
+            var first = s.Deck.Where(Starters.Contains).OrderBy(id => order.Contains(id) ? order.IndexOf(id) : order.Count).ToList();
+            var pair = first.Distinct().Concat(first.Skip(1)).Take(2).ToList();
+            if (pair.Count != 2)
+                return false;
+            action.Target = pair[0];
+            action.Second = pair[1];
+            foreach (int id in pair)
+            {
+                s.Deck.Remove(id);
+                s.Hand.Add(id);
+            }
+            bool preserve = s.Turn == 1 && s.Hand.Contains(CardId.Surprise) && s.Hand.Contains(CardId.Marshmao)
+                && s.Hand.Contains(CardId.Cooky) && s.Grave.Contains(CardId.Cupsy) && !s.NoHandGrave && !s.Revived
+                && !s.Used.Contains(CardId.LollipoWay) && !s.Used.Contains(CardId.Marshmao)
+                && new[] { CardId.Snatchy, CardId.LollipoWay, CardId.Marcher, CardId.Herald, CardId.Elf }.All(s.Extra.Contains)
+                && s.Hand.Distinct().Count() == s.Hand.Count && s.Hand.All(id => id == CardId.Cooky || id == CardId.Surprise
+                    || id == CardId.Marshmao || id == CardId.AshBlossomJoyousSpring || id == CardId.InfiniteImpermanence
+                    || id == CardId.Nibiru || id == CardId.CalledByTheGrave);
+            action.Cost = preserve ? CardId.Marshmao : s.Hand.OrderBy(id => DiscardPrice(s, id)).First();
+            s.Hand.Remove(action.Cost);
+            Send(s, action.Cost, s.NoHandGrave || (s.Live(CardId.Herald) && s.Printed[action.Cost].Effect));
+            return true;
+        }
+
+        // Include only deterministic, optional triggers that we intend to take. Unknown
+        // draws never supply a named cost or material. Reconciliation catches negations.
+        private static bool Trigger(Position s, Play action, int id)
+        {
+            if (!s.Live(id) || s.Used.Contains(id))
+                return true;
+            if (id == CardId.Cupsy && s.Search)
+            {
+                int target = s.Hand.Contains(CardId.Surprise)
+                    ? Available(s.Deck, s.Hand.Contains(CardId.Marshmao) ? CardId.Cooky : CardId.Marshmao,
+                        CardId.Lollipo, CardId.Assist, CardId.Surprise)
+                    : Available(s.Deck, CardId.Surprise, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Mignon);
+                if (target != 0 && s.Deck.Remove(target))
+                {
+                    s.Used.Add(id);
+                    s.Hand.Add(target);
+                }
+            }
+            if (id == CardId.Marshmao && !s.GraveLocked && s.Grave.Remove(CardId.Surprise))
+            {
+                s.Used.Add(id);
+                s.Hand.Add(CardId.Surprise);
+            }
+            if (id == CardId.Kagari && !s.GraveLocked && s.Grave.Remove(CardId.Drones))
+                s.Hand.Add(CardId.Drones);
+            if (id == CardId.Snatchy && !s.Mignon)
+            {
+                int field = Available(s.Deck.Concat(s.Hand), CardId.Mignon, CardId.Acroquey);
+                if (field != 0 && field != s.FieldSpell)
+                {
+                    if (!s.Deck.Remove(field))
+                        s.Hand.Remove(field);
+                    if (s.FieldSpell != 0)
+                        s.Grave.Add(s.FieldSpell);
+                    s.FieldSpell = field;
+                    s.Used.Add(id);
+                }
+            }
+            if (action.From != CardLocation.Extra)
+                return true;
+            if (id == CardId.CupsyWay && s.Search)
+            {
+                if (!AddSearchPair(s, action))
+                    return false;
+                s.Used.Add(id);
+            }
+            if (id == CardId.LollipoWay && !s.GraveLocked)
+            {
+                bool striker = s.Grave.Contains(CardId.Kagari) && s.Has(CardId.Herald) && !s.Revived;
+                int[] order = striker
+                    ? new[] { CardId.Cupsy, CardId.Snatchy, CardId.Cooky, CardId.Lollipo, CardId.Marshmao }
+                    : new[] { CardId.Cupsy, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Snatchy };
+                var names = s.Grave.Where(YummyMonster).OrderBy(i => Rank(i, order)).ToList();
+                var pair = names.Distinct().Concat(names.Skip(1)).Take(2).ToList();
+                if (pair.Count != 2 || s.Room < 2)
+                    return false;
+                action.Target = pair[0];
+                action.Second = pair[1];
+                int before = s.Draws;
+                foreach (int target in pair)
+                {
+                    s.Grave.Remove(target);
+                    if (!Place(s, target, CardLocation.Grave, true))
+                        return false;
+                }
+                // Both summons belong to one event for Maxx "C" and Nyalus.
+                s.Draws = before + (s.Draws - before) / 2;
+                s.Used.Add(id);
+            }
+            if (id == CardId.Marcher && !s.GraveLocked && s.Room > 0)
+            {
+                int target = Available(s.Grave, CardId.LollipoWay, CardId.CupsyWay, CardId.CookyWay);
+                if (target != 0 && s.Grave.Remove(target))
+                {
+                    action.Target = target;
+                    s.Used.Add(id);
+                    return Place(s, target, CardLocation.Grave, true);
+                }
+            }
+            if (id == CardId.Elf && !s.ElfUsed && !s.GraveLocked && s.Room > 0)
+            {
+                int target = Available(s.Grave, CardId.LollipoWay, CardId.CupsyWay, CardId.CookyWay);
+                if (target != 0 && s.Grave.Remove(target))
+                {
+                    s.ElfUsed = true;
+                    if (!Place(s, target, CardLocation.Grave))
+                        return false;
+                }
+            }
+            if (id == CardId.CookyWay && s.FlipTargets > 0)
+            {
+                s.Breaks += Math.Min(2, s.FlipTargets);
+                s.FlipTargets = Math.Max(0, s.FlipTargets - 2);
+                s.Used.Add(id);
+            }
+            if (id == CardId.LittleKnight && s.EnemyCards > 0)
+            {
+                s.Breaks++;
+                s.EnemyCards--;
+                s.DirectLocked = true;
+            }
+            if (Ways.Contains(id) && s.FieldSpell == CardId.Acroquey && s.EnemyCards > 0 && s.Used.Add(CardId.Acroquey))
+            {
+                s.Breaks++;
+                s.EnemyCards--;
+            }
+            return true;
+        }
+
+        private static Position Apply(Position before, Play play)
+        {
+            Position s = before.Copy();
+            int id = play.Id;
+            if (play.From == CardLocation.Extra)
+            {
+                if (!s.Extra.Remove(id))
+                    return null;
+                foreach (int zone in play.Materials)
+                {
+                    int index = s.Field.FindIndex(c => c.Zone == zone);
+                    if (index < 0)
+                        return null;
+                    Unit material = s.Field[index];
+                    s.Field.RemoveAt(index);
+                    Send(s, material.Id, s.NoGrave || (material.Id == CardId.Sorrowcat && s.CatReturned));
+                }
+                if (!Place(s, id, CardLocation.Extra) || !Trigger(s, play, id))
+                    return null;
+                return s;
+            }
+            if (play.From == CardLocation.Hand && !s.Hand.Remove(id))
+                return null;
+            if (Starters.Contains(id))
+            {
+                bool normal = play.Kind == ExecutorType.Summon;
+                if (normal)
+                    s.Normal = false;
+                else
+                    s.Extended.Add(id);
+                if (!Place(s, id, normal ? 0 : CardLocation.Hand) || !Trigger(s, play, id))
+                    return null;
+            }
+            else if (id == CardId.Mignon)
+            {
+                s.Used.Add(id);
+                if (!s.Grave.Remove(play.Target) || !Place(s, play.Target, CardLocation.Grave) || !Trigger(s, play, play.Target))
+                    return null;
+            }
+            else if (id == CardId.Sorrowcat)
+            {
+                if (!s.Grave.Remove(play.Target) || !s.Grave.Remove(id) || !Place(s, id, CardLocation.Grave))
+                    return null;
+                s.Extra.Add(play.Target);
+                s.CatReturned = true;
+            }
+            else
+            {
+                if (id == CardId.Engage)
+                {
+                    if (!s.Deck.Remove(play.Target))
+                        return null;
+                    s.Hand.Add(play.Target);
+                }
+                if (id == CardId.Drones && !Place(s, CardId.Token, CardLocation.SpellZone))
+                    return null;
+                if (id == CardId.Surprise)
+                {
+                    if (!s.Grave.Remove(play.Target) || !Place(s, play.Target, CardLocation.Grave, false, false))
+                        return null;
+                    s.Revived = true;
+                }
+                if (id == CardId.OneForOne)
+                {
+                    if (!s.Hand.Remove(play.Cost) || !s.Deck.Remove(play.Target) || !Place(s, play.Target, CardLocation.Deck))
+                        return null;
+                    s.Grave.Add(play.Cost);
+                }
+                Send(s, id, s.NoSpellGrave);
+                if ((id == CardId.OneForOne || id == CardId.Surprise) && !Trigger(s, play, play.Target))
+                    return null;
+            }
+            return s;
+        }
+
+        private static int Evaluate(Position s)
+        {
+            bool herald = s.Live(CardId.Herald);
+            bool spare = s.Hand.Any(Starters.Contains);
+            int score = s.Breaks * 75 - s.Risk - s.Draws * 74 + (s.Normal && spare ? 18 : 0);
+            score += s.Field.Count * 9 + (s.Mignon ? 14 : 0);
+            score += s.Hand.Count(i => i == CardId.Nibiru || i == CardId.AshBlossomJoyousSpring
+                || i == CardId.InfiniteImpermanence || i == CardId.CalledByTheGrave) * 13;
+            score += spare ? 6 : 0;
+            if (s.Hand.Contains(CardId.Surprise))
+                score += !s.Revived && s.Grave.Any(YummyMonster) ? 26 : 13;
+            if (herald)
+                score += 156;
+            if (s.Live(CardId.Elf))
+                score += 56 + (herald ? 36 : 0) + (s.Grave.Any(Ways.Contains) ? 20 : 0);
+            if (s.Live(CardId.Masquerena) && s.Extra.Contains(CardId.LittleKnight))
+                score += s.Field.Any(c => c.Effect && c.Id != CardId.Masquerena && c.Id != CardId.Herald) ? 89 : 12;
+            if (s.Live(CardId.LittleKnight))
+                score += 52;
+            if (s.Field.Any(c => c.Way && !c.Negated))
+                score += s.Grave.Any(YummyMonster) && !s.GraveLocked ? 48 : 16;
+            if (s.Live(CardId.Snatchy) && s.Field.Any(c => c.One) && s.Life > 100 && s.Extra.Any(Ways.Contains))
+                score += s.Pressure ? 95 : 28;
+            if (s.Battle && !s.DirectLocked && s.EnemyMonsters == 0)
+            {
+                int boost = s.Mignon ? 500 * (s.EnemyBeasts + s.Field.Count(c => c.Beast && c.FaceUp)) : 0;
+                int damage = s.Field.Where(c => c.CanAttack && c.Direct && c.FaceUp).Sum(c => c.Attack
+                    + (YummyMonster(c.Id) ? boost - c.AppliedBoost : 0));
+                score += damage >= s.EnemyLife ? 2000 : damage / 100;
+            }
+            return score;
+        }
+
+        // Tie-break comparable end boards by what remains if the first response fails.
+        private static int Resilience(Position s, Play play)
+        {
+            if (play.Id == CardId.Drones || play.Id == CardId.Engage)
+                return s.Normal && s.Hand.Any(Starters.Contains) ? 85 : 15;
+            // The fifth summon opens the Nibiru window. Cupsy's search can still
+            // resolve after a tribute and leave Surprise plus the normal summon.
+            if (s.Has(CardId.CupsyWay) && s.Summons >= 4 && s.Search && !s.Used.Contains(CardId.Cupsy)
+                && s.Hand.Contains(CardId.Cupsy) && !s.Extended.Contains(CardId.Cupsy)
+                && !s.Suppressed.Contains(CardId.Cupsy) && !s.Hand.Contains(CardId.Surprise) && s.Deck.Contains(CardId.Surprise))
+            {
+                if (play.Id == CardId.Cupsy && play.Kind == ExecutorType.SpSummon)
+                    return 54;
+                if (play.Id == CardId.Marshmao)
+                    return -24;
+            }
+            // A live Cupsy can secure Surprise before any special summon. A negated
+            // search still leaves Marshmao in hand for the next legal window.
+            if (s.Field.Count == 0 && s.Search && !s.Pressure && !s.Suppressed.Contains(CardId.Cupsy)
+                && s.Deck.Contains(CardId.Surprise) && !s.Hand.Contains(CardId.Surprise) && s.Normal)
+            {
+                if (play.Id == CardId.Cupsy && play.Kind == ExecutorType.Summon)
+                    return 55;
+                if (play.Id == CardId.Marshmao && s.Hand.Contains(CardId.Cupsy))
+                    return -45;
+            }
+            if (play.Id == CardId.Masquerena && !s.Search)
+                return 45;
+            // Reviving Marshmao recovers the just-spent spell. Keep Mignon free
+            // for Cupsy, and a second Beast for the battle push after a thin start.
+            if (play.Id == CardId.Surprise && play.Target == CardId.Marshmao && s.Battle && !s.Pressure
+                && s.Mignon && !s.Used.Contains(CardId.Mignon) && s.Grave.Contains(CardId.Cupsy)
+                && s.Has(CardId.CupsyWay) && !s.Used.Contains(CardId.Marshmao) && !s.Suppressed.Contains(CardId.Marshmao)
+                && !s.SkillDrain && !s.NoSpellGrave && s.Room >= 2 && !s.Hand.Any(Starters.Contains))
+                return 50;
+            if (play.Id == CardId.Mignon)
+                return 32;
+            if (play.Id == CardId.Sorrowcat || play.Id == CardId.Gravity)
+                return 94;
+            if (play.Id == CardId.Elf && s.Has(CardId.CupsyWay) && !RecycleWay(s))
+                return 80;
+            if (play.Id == CardId.CupsyWay)
+            {
+                // A lone modest obstacle can usually be beaten in battle. Searching
+                // two names while we can still extend is worth more than flipping it.
+                bool rebuild = s.Battle && s.EnemyMonsters == 1 && !s.ThreateningMonster && !s.Pressure
+                    && !s.SkillDrain && !s.Suppressed.Contains(CardId.CupsyWay) && s.Room >= 1
+                    && s.Hand.Count(Starters.Contains) <= 1;
+                return rebuild ? 97 : 40;
+            }
+            if (play.Id == CardId.Marcher)
+                return 25;
+            if (play.Id == CardId.Herald && s.Has(CardId.Sorrowcat) && s.Has(CardId.Gravity))
+                return 48;
+            if (play.Id == CardId.OneForOne)
+                return -12;
+            if (play.Id == CardId.Cupsy && !s.Used.Contains(CardId.Cupsy) && s.Search)
+                return 10;
+            return 0;
+        }
+
+        private sealed class Branch
+        {
+            public Position Board, FirstResult;
+            public Play First;
+            public int Value, Safety;
+        }
+
+        // One clock includes waiting for a slot, reading the client, matching and all
+        // search depths. We retain at most 48 candidate positions and six frontier
+        // positions, with no parent lists or persistent transposition cache.
+        private Decision Plan(MainPhase packet)
+        {
+            const int limitMs = 110, maxNodes = 320, maxDepth = 14, width = 6, maxCandidates = 48;
+            var watch = Stopwatch.StartNew();
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token))
+            {
+                budget.CancelAfter(limitMs);
+                bool entered = false;
+                try
+                {
+                    entered = SearchSlots.Wait(Math.Max(0, limitMs - (int)watch.ElapsedMilliseconds), budget.Token);
+                    if (!entered)
+                        return null;
+                    Position root = Observe();
+                    if (root == null)
+                        return null;
+                    if (_expected != null && !_expected.Reconciles(root))
+                        _divergences++;
+                    _expected = null;
+                    _pending = null;
+                    _searchCount++;
+                    var offers = ReadOffers(packet);
+                    var best = new Decision { Score = Evaluate(root) };
+                    var frontier = new List<Branch> { new Branch { Board = root } };
+                    int nodes = 0;
+                    for (int d = 0; d < maxDepth && frontier.Count > 0 && nodes < maxNodes; d++)
+                    {
+                        var next = new List<Branch>();
+                        foreach (Branch branch in frontier)
+                        {
+                            foreach (Play play in Lines(branch.Board))
+                            {
+                                if (budget.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs)
+                                    return null;
+                                if (d == 0 && !offers.Any(o => Matches(play, o)))
+                                    continue;
+                                if (nodes++ >= maxNodes || next.Count >= maxCandidates)
+                                    break;
+                                Position after = Apply(branch.Board, play);
+                                if (after == null)
+                                    continue;
+                                if (d == 0)
+                                    best.Alternatives++;
+                                var candidate = new Branch
+                                {
+                                    Board = after, First = branch.First ?? play, FirstResult = branch.FirstResult ?? after,
+                                    Safety = d == 0 ? Resilience(root, play) : branch.Safety
+                                };
+                                candidate.Value = Evaluate(after) + candidate.Safety;
+                                next.Add(candidate);
+                                bool stop = root.Pressure || (root.Live(CardId.Herald) && root.Live(CardId.Elf))
+                                    || (root.Battle && !root.DirectLocked && root.EnemyMonsters == 0);
+                                if ((best.First == null && !stop) || candidate.Value > best.Score)
+                                {
+                                    best.Score = candidate.Value;
+                                    best.First = candidate.First;
+                                    best.After = candidate.FirstResult;
+                                    best.Depth = d + 1;
+                                }
+                            }
+                            if (nodes >= maxNodes || next.Count >= maxCandidates)
+                                break;
+                        }
+                        frontier = next.OrderByDescending(n => n.Value).Take(width).ToList();
+                    }
+                    if (best.First != null)
+                        best.Match = offers.FirstOrDefault(o => Matches(best.First, o));
+                    _alternatives = best.Alternatives;
+                    _depth = best.Depth;
+                    return budget.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs ? null : best;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    if (entered)
+                        SearchSlots.Release();
+                }
+            }
+        }
+
+        private List<Offer> ReadOffers(MainPhase main)
+        {
+            var offers = new List<Offer>();
+            foreach (ClientCard c in main.SummonableCards)
+                offers.Add(new Offer { Card = c, Id = c.Id, Controller = c.Controller, From = c.Location, Kind = ExecutorType.Summon, Description = -1 });
+            foreach (ClientCard c in main.SpecialSummonableCards)
+                offers.Add(new Offer { Card = c, Id = c.Id, Controller = c.Controller, From = c.Location, Kind = ExecutorType.SpSummon, Description = -1 });
+            for (int i = 0; i < main.ActivableCards.Count && i < main.ActivableDescs.Count; ++i)
+            {
+                ClientCard c = main.ActivableCards[i];
+                if (!DefaultCheckWhetherCardIsNegated(c))
+                    offers.Add(new Offer { Card = c, Id = c.Id, Controller = c.Controller, From = c.Location, Kind = ExecutorType.Activate, Description = main.ActivableDescs[i] });
+            }
+            return offers;
+        }
+
+        private static bool Matches(Play play, Offer offer)
+        {
+            if (play.Kind != offer.Kind || play.Id != offer.Id || play.From != offer.From || offer.Controller != 0)
+                return false;
+            if (play.Kind != ExecutorType.Activate)
+                return true;
+            if (play.Id == CardId.Mignon || play.Id == CardId.Sorrowcat)
+                return offer.Description == play.Id * 16 + 1;
+            return offer.Description == play.Id * 16 || (offer.Description == 0
+                && (play.Id == CardId.Drones || play.Id == CardId.Engage || play.Id == CardId.OneForOne));
+        }
+
+        private bool IsIdleOffer()
+        {
+            MainPhase main = Duel.MainPhase;
+            if (!OwnMain() || main == null || AI.SelectingEffectYn || CurrentTiming != -1 || Duel.SolvingChainIndex != 0)
+                return false;
+            if (Type == ExecutorType.SpSummon)
+                return main.SpecialSummonableCards.Contains(Card);
+            if (Type == ExecutorType.Summon)
+                return main.SummonableCards.Contains(Card);
+            return Type == ExecutorType.Activate && main.ActivableCards.Contains(Card);
+        }
+
+        private bool PlanOffer()
+        {
+            if (!IsIdleOffer() || _lifetime.IsCancellationRequested)
+                return false;
+            if (_packet != Duel.MainPhase)
+            {
+                _packet = Duel.MainPhase;
+                _decision = Plan(_packet);
+            }
+            Decision decision = _decision;
+            if (decision == null || decision.Match == null || _lifetime.IsCancellationRequested)
+                return false;
+            Offer match = decision.Match;
+            Play action = decision.First;
+            if (match.Kind != Type || match.Card != Card || Card.Location != match.From || match.Description != ActivateDescription)
+                return false;
+            if (action.Materials.Length > 0)
+            {
+                ClientCard[] materials = action.Materials.Select(zone => Bot.MonsterZone[zone]).ToArray();
+                if (materials.Any(c => c == null || !c.IsFaceup() || c.Controller != 0) || !Materials(materials))
+                    return false;
+            }
+            if (action.Id == CardId.Surprise)
+                _surpriseOption = action.Option;
+            _expected = decision.After;
+            _pending = action;
+            _packet = null;
+            _decision = null;
+            return true;
+        }
+
+        private void AddLine(ExecutorType kind, int id, Func<bool> tactical)
+        {
+            AddExecutor(kind, id, () =>
+            {
+                Decision decision = _decision;
+                if (decision != null && _packet == Duel.MainPhase && decision.First == null
+                    && decision.Alternatives > 0 && IsIdleOffer())
+                    return false;
+                return tactical();
+            });
+        }
+
+        private void Retire(bool interrupted)
+        {
+            _packet = null;
+            _decision = null;
+            if (interrupted && _expected != null)
+                _divergences++;
+            _expected = null;
+            _pending = null;
+        }
+
+        // I:P chooses the Link monster during resolution, but the subsequent Link
+        // material prompts arrive after ChainEnd. Keep this one intent across that gap.
+        private bool _linkAfterResolution;
+
+        public override IList<ClientCard> OnSelectLinkMaterial(IList<ClientCard> cards, int min, int max)
+        {
+            if (_linkAfterResolution && Duel.Player == 1 && Duel.CurrentChain.Count == 0)
+            {
+                var picks = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsFaceup())
+                    .Distinct().OrderBy(c => c.Id == CardId.Masquerena ? 0 : c.Id == CardId.Herald ? 9
+                        : c.IsDisabled() ? 1 : c.Id == CardId.Elf ? 3 : c.IsCode(Ways) ? 5 : 2)
+                    .Take(Math.Max(min, 1)).ToList();
+                if (picks.Count >= min && picks.Count > 0 && picks.Count <= max)
+                    return picks;
+            }
+            return base.OnSelectLinkMaterial(cards, min, max);
+        }
+
+        public override void OnSummoning()
+        {
+            if (Duel.LastSummonPlayer == 0)
+                _normalSpent = true;
+            base.OnSummoning();
+        }
+
+        public override void OnSpSummoning()
+        {
+            _linkAfterResolution = false;
+            if (Duel.LastSummonPlayer == 0 && _pending != null && _pending.From == CardLocation.Hand
+                && _pending.Kind == ExecutorType.SpSummon && Duel.SummoningCards.Any(c => c != null && c.Id == _pending.Id))
+                _handSpecials.Add(_pending.Id);
+            base.OnSpSummoning();
+        }
+
+        public override void OnChaining(int player, ClientCard card)
+        {
+            if (player == 1)
+                Retire(true);
+            _linkAfterResolution = false;
+            base.OnChaining(player, card);
+        }
+
+        public override void OnNewPhase()
+        {
+            Retire(false);
+            _linkAfterResolution = false;
+            base.OnNewPhase();
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            if (defenders.Count == 0)
+            {
+                ClientCard finisher = attackers.Where(c => !_directLocked && c != _noDirectAttack)
+                    .OrderByDescending(c => c.GetAttackPower()).FirstOrDefault();
+                if (finisher != null && (finisher.GetAttackPower() >= Enemy.LifePoints || attackers.Contains(_noDirectAttack)))
+                    return AI.Attack(finisher, null);
+                if (finisher == null && Duel.BattlePhase.CanMainPhaseTwo)
+                    return AI.ToMainPhase2();
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
+        public override bool OnSelectBattleReplay()
+        {
+            if (Enemy.GetMonsterCount() == 0 && (_directLocked || Bot.BattlingMonster == _noDirectAttack))
+                return false;
+            return base.OnSelectBattleReplay();
+        }
+
+        public override bool OnSelectBattleDirectAttack(ClientCard attacker, bool preselectedAnswer)
+        {
+            return !_directLocked && attacker != _noDirectAttack && base.OnSelectBattleDirectAttack(attacker, preselectedAnswer);
+        }
+
+        private IList<ClientCard> PlannedPicks(int source, IList<ClientCard> cards, int min, int max, int hint)
+        {
+            Play play = _pending;
+            ChainInfo link = RouteLink();
+            if (play == null || play.Id != source || link == null || min <= 0 || max < min)
+                return null;
+            bool pair = (source == CardId.CupsyWay && hint == HintMsg.AddToHand)
+                || (source == CardId.LollipoWay && hint == HintMsg.SpSummon);
+            bool discard = (source == CardId.CupsyWay && hint == HintMsg.Discard)
+                || (source == CardId.OneForOne && hint == HintMsg.ToGrave);
+            bool single = (source == CardId.Mignon || source == CardId.Surprise || source == CardId.OneForOne
+                || source == CardId.Marcher) && hint == HintMsg.SpSummon;
+            if (!(pair || discard || single) || (pair && (min != 2 || link.ActivateDescription != source * 16))
+                || (Ways.Contains(source) && Duel.GetCurrentSolvingChainInfo() == null))
+                return null;
+            int[] targets = pair ? new[] { play.Target, play.Second } : new[] { discard ? play.Cost : play.Target };
+            if (targets.Length < min || targets.Length > max)
+                return null;
+            var picks = new List<ClientCard>();
+            foreach (int id in targets)
+            {
+                CardLocation zone = discard ? CardLocation.Hand : source == CardId.OneForOne || source == CardId.CupsyWay
+                    ? CardLocation.Deck : CardLocation.Grave;
+                ClientCard pick = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == zone && c.Id == id && !picks.Contains(c));
+                if (pick == null)
+                    return null;
+                picks.Add(pick);
+            }
+            return picks;
         }
 
         // Re-evaluate the next step from current monsters and actual offers.
@@ -485,6 +1653,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready())
                 return false;
+            if (SummonTrigger() && Duel.Player == 1 && Field(CardId.Mignon) && Live(CardId.Acroquey) && EnemyBoard())
+                return true;
             if (SummonTrigger())
                 return !Field(CardId.Mignon) && (Live(CardId.Mignon) || (!Field(CardId.Acroquey) && Live(CardId.Acroquey)));
             if (ActivateDescription != Util.GetStringId(CardId.Snatchy, 1) || Bot.LifePoints <= 100 || Ones().Count == 0)
@@ -508,7 +1678,12 @@ namespace WindBot.Game.AI.Decks
                 if (!Respond() || DefaultCheckWhetherCardIdIsNegated(Card.Id)
                     || !Bot.Graveyard.Any(c => c.IsCode(Starters) || c.IsCode(Ways) || c.Id == CardId.Snatchy))
                     return false;
-                return Duel.LastChainTargets.Contains(Card) || (Duel.Player == 1
+                bool ashOnSearch = Card.Id == CardId.CupsyWay && Duel.CurrentChainInfo.Count >= 2
+                    && Duel.CurrentChainInfo.Last().IsActivateCode(CardId.AshBlossomJoyousSpring)
+                    && Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.RelatedCard == Card
+                        && c.ActivateDescription == Util.GetStringId(CardId.CupsyWay, 0))
+                    && Grave(CardId.Snatchy) && Bot.HasInGraveyard(Starters);
+                return ashOnSearch || Duel.LastChainTargets.Contains(Card) || (Duel.Player == 1
                     && (EnemyBoard() || (Grave(CardId.Cupsy) && !_usedTriggers.Contains(CardId.Cupsy))));
             }
             if (!Ready() || !SummonTrigger())
@@ -548,6 +1723,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool LittleKnightEffect()
         {
+            if (SummonTrigger() && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Enemy.GetMonsterCount() == 0
+                && Bot.GetFaceupMonsters().Where(c => c.IsAttack() && c != _noDirectAttack).Sum(c => c.GetAttackPower()) >= Enemy.LifePoints)
+                return false;
             return Ready() && (SummonTrigger() ? EnemyBoard() || Enemy.Graveyard.Count > 0
                 : Respond() && Enemy.GetFaceupMonsters().Count > 0);
         }
@@ -589,6 +1767,12 @@ namespace WindBot.Game.AI.Decks
             }
             if (_surpriseRevived || Bot.GetMonstersInMainZone().Count >= 5)
                 return false;
+            if (Duel.Player == 1 && Duel.Phase == DuelPhase.Main1 && Duel.CurrentChain.Count == 0
+                && Body(Ways) == null && !Field(CardId.Elf) && Bot.HasInGraveyard(Ways) && Bot.HasInGraveyard(Starters))
+            {
+                _surpriseOption = 2;
+                return true;
+            }
             if (Respond() && Duel.LastChainTargets.Contains(Card) && (Bot.HasInGraveyard(Ways)
                 || Bot.HasInGraveyard(Starters) || Bot.HasInHand(Starters)))
             {
@@ -598,6 +1782,11 @@ namespace WindBot.Game.AI.Decks
             // A fast-effect window after Snatchy or Cupsy Way precedes the
             // idle offer for Mignon and hand summons. Let them act first.
             if (!OwnMain() || CurrentTiming != -1)
+                return false;
+            // After a locked search, I:P and a Link partner already threaten
+            // removal. Save the revival for the opposing turn.
+            if (!DefaultCheckWhetherBotCanSearch() && Field(CardId.Masquerena) && !EnemyBoard()
+                && Body(CardId.Snatchy, CardId.Elf) != null)
                 return false;
             // Keep the Striker line's last free body for I:P. Its first
             // Snatchy can still recover Cupsy via Mignon after making Herald.
@@ -727,6 +1916,8 @@ namespace WindBot.Game.AI.Decks
                     return Names(cards, min, max, CardId.Cupsy, CardId.Snatchy, CardId.Cooky, CardId.Lollipo, CardId.Marshmao);
                 return Names(cards, min, max, CardId.Cupsy, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Snatchy);
             }
+            if (link != null && link.IsActivateCode(CardId.CupsyWay) && Duel.Player == 0 && cards.Any(c => c.Id == CardId.Snatchy))
+                return Names(cards, min, max, CardId.Snatchy, CardId.Cooky, CardId.Cupsy, CardId.Marshmao, CardId.Lollipo);
             List<int> live = new List<int>();
             if (Enemy.GetFaceupMonsters().Count > 0 && !_usedTriggers.Contains(CardId.Cooky))
                 live.Add(CardId.Cooky);
@@ -743,8 +1934,15 @@ namespace WindBot.Game.AI.Decks
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
+            var planned = PlannedPicks(source, cards, min, max, hint);
+            if (planned != null)
+                return planned;
             switch (source)
             {
+                case CardId.InfiniteImpermanence:
+                    if (hint == HintMsg.Disable && min == 1 && max == 1 && cards.Any(BlocksStarter))
+                        return cards.Where(BlocksStarter).OrderByDescending(c => c.Id != CardId.Phantasmal).Take(1).ToList();
+                    break;
                 case CardId.Engage:
                 case CardId.Kagari:
                     return Prefer(cards, min, max, CardId.Drones);
@@ -765,7 +1963,8 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Surprise, CardId.Mignon, CardId.Assist, CardId.Acroquey);
                 case CardId.Snatchy:
                     if (hint == HintMsg.ToField)
-                        return Prefer(cards, min, max, CardId.Mignon, CardId.Acroquey);
+                        return Prefer(cards, min, max, Duel.Player == 1 && EnemyBoard() ? CardId.Acroquey : CardId.Mignon,
+                            CardId.Mignon, CardId.Acroquey);
                     if (hint == HintMsg.SpSummon)
                         return Prefer(cards, min, max, CanFlip() ? CardId.CookyWay : CardId.CupsyWay, CardId.LollipoWay, CardId.CupsyWay, CardId.Herald);
                     if (hint == HintMsg.SynchroMaterial)

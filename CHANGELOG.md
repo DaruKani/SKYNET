@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Gave [Yummy](WindBot/Guides/DeckReference.md#yummy) a bounded planner for Cupsy Way, Cat and Link choices. Added live Level and Tuner checks and preserved the Neko alias.
+
 - Added [Cubic Vajra](WindBot/Guides/DeckReference.md) search, paid revival and optional Fusion decisions for compatible card data. Preserved the Standard deck and checked thirteen ordered openings with the alternate list.
 
 - Added actual first or second play order to [Arena Duel review](Arena/README.md#structured-duel-traces) and its filtered export. Missing and contradictory order records stay unknown.

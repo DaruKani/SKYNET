@@ -1,0 +1,422 @@
+[
+  {
+    "name": "Cupsy preserves four interruptions",
+    "hand": [
+      "Cupsy☆Yummy",
+      "Nibiru, the Primal Being",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Mulcharmy Fuwalos",
+    "moves": [
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Yummyusment☆Mignon", "SpellZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cooky☆Yummy", "Hand"],
+      ["Marshmao☆Yummy", "Hand"],
+      ["Marshmao☆Yummy", "Grave"],
+      ["Cooky☆Yummy", "MonsterZone"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Martial Metal Marcher", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Grave"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Spright Elf", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Lollipo★Yummy Way",
+      "Herald of the Arc Light",
+      "Spright Elf"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ]
+  },
+  {
+    "name": "Cupsy through Marcher before Elf",
+    "hand": [
+      "Cupsy☆Yummy",
+      "Nibiru, the Primal Being",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Yummyusment☆Mignon", "SpellZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cooky☆Yummy", "Hand"],
+      ["Marshmao☆Yummy", "Hand"],
+      ["Cooky☆Yummy", "MonsterZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Martial Metal Marcher", "MonsterZone"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Martial Metal Marcher", "Grave"],
+      ["Marshmao☆Yummy", "Grave"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Grave"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Spright Elf", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Herald of the Arc Light",
+      "Spright Elf",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise"
+    ]
+  },
+  {
+    "name": "Cupsy through Sorrowcat and Gravity",
+    "hand": [
+      "Cupsy☆Yummy",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Effect Veiler"
+    ],
+    "draw": "Mulcharmy Fuwalos",
+    "moves": [
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Yummyusment☆Mignon", "SpellZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cooky☆Yummy", "Hand"],
+      ["Marshmao☆Yummy", "Hand"],
+      ["Cooky☆Yummy", "MonsterZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Shamisen Samsara Sorrowcat", "MonsterZone"],
+      ["Shamisen Samsara Sorrowcat", "Grave"],
+      ["Gravity Controller", "MonsterZone"],
+      ["Cupsy★Yummy Way", "Extra"],
+      ["Shamisen Samsara Sorrowcat", "MonsterZone"],
+      ["Shamisen Samsara Sorrowcat", "Removed"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Spright Elf", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Herald of the Arc Light",
+      "Spright Elf",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise"
+    ]
+  },
+  {
+    "name": "Cooky through Elf before Marcher",
+    "hand": [
+      "Cooky☆Yummy",
+      "Nibiru, the Primal Being",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Cooky☆Yummy", "MonsterZone"],
+      ["Cooky☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Yummyusment☆Mignon", "SpellZone"],
+      ["Cooky☆Yummy", "MonsterZone"],
+      ["Cooky☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cupsy☆Yummy", "Hand"],
+      ["Marshmao☆Yummy", "Hand"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Spright Elf", "MonsterZone"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Martial Metal Marcher", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Grave"],
+      ["Yummy☆Surprise", "Hand"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Herald of the Arc Light",
+      "Spright Elf",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise"
+    ]
+  },
+  {
+    "name": "Cooky through Sorrowcat and Gravity",
+    "hand": [
+      "Cooky☆Yummy",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Effect Veiler"
+    ],
+    "draw": "Mulcharmy Fuwalos",
+    "moves": [
+      ["Cooky☆Yummy", "MonsterZone"],
+      ["Cooky☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Yummyusment☆Mignon", "SpellZone"],
+      ["Cooky☆Yummy", "MonsterZone"],
+      ["Cooky☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cupsy☆Yummy", "Hand"],
+      ["Marshmao☆Yummy", "Hand"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Shamisen Samsara Sorrowcat", "MonsterZone"],
+      ["Shamisen Samsara Sorrowcat", "Grave"],
+      ["Gravity Controller", "MonsterZone"],
+      ["Cupsy★Yummy Way", "Extra"],
+      ["Shamisen Samsara Sorrowcat", "MonsterZone"],
+      ["Shamisen Samsara Sorrowcat", "Removed"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Spright Elf", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Herald of the Arc Light",
+      "Spright Elf",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise"
+    ]
+  },
+  {
+    "name": "Hornet Drones via Kagari and Marcher",
+    "hand": [
+      "Sky Striker Mecha - Hornet Drones",
+      "Nibiru, the Primal Being",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Sky Striker Mecha - Hornet Drones", "SpellZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Grave"],
+      ["Sky Striker Ace - Kagari", "MonsterZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Hand"],
+      ["Sky Striker Mecha - Hornet Drones", "SpellZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Grave"],
+      ["Sky Striker Ace - Kagari", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cupsy☆Yummy", "Hand"],
+      ["Marshmao☆Yummy", "Hand"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Martial Metal Marcher", "MonsterZone"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Martial Metal Marcher", "Grave"],
+      ["Marshmao☆Yummy", "Grave"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Yummyusment☆Mignon", "SpellZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Spright Elf", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Grave"],
+      ["Yummy☆Surprise", "Hand"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Herald of the Arc Light",
+      "Spright Elf",
+      "I:P Masquerena",
+      "Yummy★Snatchy"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise"
+    ]
+  },
+  {
+    "name": "Drones alongside a normal starter",
+    "hand": [
+      "Cupsy☆Yummy",
+      "Sky Striker Mecha - Hornet Drones",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Sky Striker Mecha - Hornet Drones", "SpellZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Grave"],
+      ["Sky Striker Ace - Kagari", "MonsterZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Hand"],
+      ["Sky Striker Mecha - Hornet Drones", "SpellZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Grave"],
+      ["Sky Striker Ace - Kagari", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Martial Metal Marcher", "MonsterZone"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Spright Elf", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Herald of the Arc Light",
+      "Spright Elf",
+      "I:P Masquerena",
+      "Yummy★Snatchy"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise"
+    ]
+  },
+  {
+    "name": "Cupsy spends duplicate instead of interaction",
+    "hand": [
+      "Cupsy☆Yummy",
+      "Cupsy☆Yummy",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Yummy☆Surprise", "Hand"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Yummyusment☆Mignon", "SpellZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Yummy★Snatchy", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cupsy☆Yummy", "Grave"],
+      ["Cooky☆Yummy", "MonsterZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Martial Metal Marcher", "MonsterZone"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Spright Elf", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Herald of the Arc Light",
+      "Spright Elf",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise"
+    ]
+  },
+  {
+    "name": "Engage retrieves Drones",
+    "hand": [
+      "Sky Striker Mobilize - Engage!",
+      "Nibiru, the Primal Being",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      ["Sky Striker Mecha - Hornet Drones", "Hand"],
+      ["Sky Striker Mecha - Hornet Drones", "SpellZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Grave"],
+      ["Sky Striker Ace - Kagari", "MonsterZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Hand"],
+      ["Sky Striker Mecha - Hornet Drones", "SpellZone"],
+      ["Sky Striker Mecha - Hornet Drones", "Grave"],
+      ["Sky Striker Ace - Kagari", "Grave"],
+      ["Cupsy★Yummy Way", "MonsterZone"],
+      ["Cupsy☆Yummy", "MonsterZone"],
+      ["Marshmao☆Yummy", "MonsterZone"],
+      ["Martial Metal Marcher", "MonsterZone"],
+      ["Herald of the Arc Light", "MonsterZone"],
+      ["Yummy★Snatchy", "MonsterZone"],
+      ["Lollipo★Yummy Way", "MonsterZone"],
+      ["Spright Elf", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Yummy☆Surprise", "SpellZone"]
+    ],
+    "board": [
+      "Herald of the Arc Light",
+      "Spright Elf",
+      "I:P Masquerena",
+      "Yummy★Snatchy"
+    ],
+    "spells": [
+      "Yummyusment☆Mignon",
+      "Yummy☆Surprise"
+    ]
+  }
+]

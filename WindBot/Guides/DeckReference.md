@@ -95,6 +95,31 @@ outside the current list, including Sleepy Scapegoats. Keep those variants
 separate. Revisit Solo after the current engine has detailed starter, coin
 outcome, interruption and recovery lines with native evidence.
 
+## Planner comparisons in Arena
+
+From the repository root, run the [prompt and native opening checks](#guide-openings-and-prompt-checks)
+for the named deck. Arena rows below use 20 shuffled best-of-three matches
+per opponent per version with both launch seats balanced. Scores are server
+match wins for the named executor against frozen opponents at `73048743`.
+The first number is the predecessor and the second is the revision. The
+database, scripts and lists stayed fixed. The shuffles were independent.
+Individual matchups are small samples. Review actual play order in
+[Duel review](../../Arena/README.md#structured-duel-traces).
+
+| Revision | CyberDragon | SacredBeast | TheCrimsonKing | Swordsoul |
+| --- | --- | --- | --- | --- |
+| Yummy | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
+
+### Yummy
+
+The [Cupsy Way lines](https://ygotac.com/yummy_combo/) depend on the spare
+discard, available Cat material and whether the Normal Summon remains.
+The bounded search compares those costs with keeping a live Herald or Way.
+A changed Level or Tuner flag can rule out the Elf route before the
+executor commits its materials. Six stock openings have native evidence.
+The two Solfachord branches require a separate package. Going second
+against the Crimson King remains weak. Keep the existing Solo level.
+
 ## Existing bot comparisons in Arena
 
 **27 December 2026** · In the main comparison of ten existing bots, nine revisions won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.
