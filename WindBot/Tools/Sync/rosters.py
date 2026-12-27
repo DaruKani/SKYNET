@@ -15,6 +15,7 @@ DECK_ATTRIBUTE = re.compile(
 
 # Unfinished executors may still be launched by developers using an explicit Deck=.
 SOLO_EXCLUSIONS = {
+    "BES": "The Vic Viper and Gray Layer list lacks a full guide for its alternate starts and recovery.",
     "TimeWizard": "The current list lacks a complete guide for its coin-toss and recovery branches.",
 }
 RUSH_START = "# Rush Support Start"

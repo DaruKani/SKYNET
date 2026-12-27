@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Withheld the new [B.E.S. bot](WindBot/Guides/DeckReference.md#bes-review-hold) from all eleven Solo menus until the Vic Viper list has a complete guide. Its executor and deck remain available by name.
+
 - Withheld [TimeWizard](WindBot/Guides/DeckReference.md#timewizard-review-hold) from all eleven Solo menus until its current list has a complete combo guide. Its deck and explicit launch remain available.
 
 **[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [11 launch aliases](WindBot/README.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)

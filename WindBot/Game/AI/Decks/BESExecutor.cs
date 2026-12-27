@@ -9,7 +9,7 @@ namespace WindBot.Game.AI.Decks
     // Gray Layer bridges to Planet Pathfinder and turns
     // Metal Slave's destruction into a second removal. Re-evaluate the bridge
     // after each offer, since paying the tribute does not guarantee the search.
-    [Deck("BES", "AI_BES", "Normal")]
+    [Deck("BES", "AI_BES", "NotFinished")]
     public class BESExecutor : RouteExecutor
     {
         public static class CardId

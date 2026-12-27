@@ -61,6 +61,16 @@ python WindBot/Tools/check_route_openings.py --bot-exe WindBot/bin/Debug/WindBot
 
 Omit the repeated `--deck` options to run all registered [opening fixtures](../Tools/Executors/). The Debug log supplies the observed hand, ordered movement milestones and cards required on the next opposing draw. Extra cards are allowed. Each report under `Artifacts/route-openings/` records the inputs and results. Different lines can share a hand or finish on the same board. A passing fixture establishes only its own milestones. Use [Arena matches](#existing-bot-comparisons-in-arena) for shuffled comparisons.
 
+### B.E.S. review hold
+
+The [B.E.S. guide](https://www.masterduelmeta.com/articles/guides/bes-talset)
+explains Gray Layer and the protection plan. Its suggested finish uses
+Extra Deck choices outside this Vic Viper list. The [Derringer and Zelos
+opening](https://archetypesnexus.com/pages/B.E.S.%20Deck%20Analysis.html)
+covers one route. Keep `Deck=BES` available for explicit play and withhold the
+Solo entry until the supplied engine has step-by-step alternate starts,
+interruption responses and recovery lines.
+
 ### TimeWizard review hold
 
 `TimeWizard` is registered as `NotFinished` and withheld from Solo. The original
