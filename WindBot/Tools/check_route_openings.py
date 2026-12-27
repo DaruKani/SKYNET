@@ -8,6 +8,7 @@ deck order changes. The matching YDK's real printings and Extra Deck are kept.
 import argparse
 from collections import Counter
 import concurrent.futures
+import filecmp
 import json
 from pathlib import Path
 import re
@@ -85,6 +86,19 @@ def check_trace(log, case):
     return board
 
 
+def remove_server_copies(directory):
+    """Keep the original inputs and any server files changed during the duel."""
+    for relative in ("cards.cdb", "Data/script.zip"):
+        copy = directory / "server" / relative
+        original = directory.parent / "inputs" / copy.name
+        try:
+            if filecmp.cmp(original, copy, shallow=False):
+                copy.unlink()
+        except OSError as error:
+            # A locked staging file must not turn a verified opening into a failure.
+            print(f"Skipped cleanup of {copy}: {error}", file=sys.stderr)
+
+
 def run_case(number, name, case, args, folder, names):
     source = DECKS / f"AI_{name}.ydk"
     fixture = folder / "inputs" / f"opening-{number:02d}.ydk"
@@ -109,6 +123,8 @@ def run_case(number, name, case, args, folder, names):
                 raise ValueError(f"{path} reported {failure.group()}")
         result["board"] = check_trace(logs[f"client-{(number - 1) % 2}.log"], case)
         result["passed"] = True
+        if row["serverExitCode"] == 0 and not row["forcedCleanup"]:
+            remove_server_copies(directory)
     except (OSError, KeyError, ValueError) as error:
         result["error"] = str(error)
     return result

@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Opening checks** · Successful runs keep one copy of matching card and script inputs. Failed openings retain their server files for diagnosis.
 - **Evidence** · WindBot and SKYNET records now point to the reorganized executor and project folders.
 - **WindBot tools** · Find each run under `Artifacts/<Deck>/`, with shared suites in `Batches/` and registration audits in `WindBot/`.
 - **Workspace** · Keep local session prompts in `Handoff/` and downloaded combo sheets in `Combo Sheets/`. Both folders stay out of Git.

@@ -12,10 +12,30 @@ import unittest
 from unittest.mock import patch
 
 import bot_tool
+import check_route_openings
 import fixture_deck
 
 
 class PortableToolTests(unittest.TestCase):
+    def test_opening_cleanup_preserves_inputs_and_changed_server_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            inputs = Path(temp) / "inputs"
+            inputs.mkdir()
+            duel = Path(temp) / "duel-01"
+            server = duel / "server"
+            (server / "Data").mkdir(parents=True)
+            (inputs / "cards.cdb").write_bytes(b"cards")
+            (inputs / "script.zip").write_bytes(b"original")
+            (server / "cards.cdb").write_bytes(b"cards")
+            (server / "Data/script.zip").write_bytes(b"modified")
+            (duel / "result.json").write_text("{}")
+            check_route_openings.remove_server_copies(duel)
+            self.assertFalse((server / "cards.cdb").exists())
+            self.assertEqual((inputs / "cards.cdb").read_bytes(), b"cards")
+            self.assertEqual((inputs / "script.zip").read_bytes(), b"original")
+            self.assertEqual((server / "Data/script.zip").read_bytes(), b"modified")
+            self.assertTrue((duel / "result.json").exists())
+
     def test_artifact_runs_are_unique_and_grouped_by_scope(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(bot_tool, "ROOT", Path(temp) / "WindBot"):
             for decks, scope in [(["Umi", "Umi"], "Umi"), (["Umi", "Yummy"], "Batches"), ([], "WindBot")]:
