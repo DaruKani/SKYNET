@@ -1,6 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Diagnostics;
+using System.Threading;
+using WindBot.Game.AI.Enums;
+using YGOSharp.OCGWrapper;
+using static WindBot.Game.AI.Decks.OgdoadicExecutor.CardId;
 using YGOSharp.OCGWrapper.Enums;
 
 namespace WindBot.Game.AI.Decks
@@ -54,13 +59,15 @@ namespace WindBot.Game.AI.Decks
             public const int PrimalToken = 27204312; // Primal Being Token
         }
 
-        private int _pending;
-        private CardLocation _pendingLocation;
+        private int _offered;
+        private CardLocation _offeredLocation;
         private bool _normalUsed, _habakiriUsed, _prayersTribute;
         private readonly Dictionary<int, CardLocation> _attempts = new Dictionary<int, CardLocation>();
 
         public OgdoadicExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
+            if (AI.Game != null && AI.Game.Connection != null)
+                AI.Game.Connection.Disconnected += OnDisconnected;
             // Reserve the trap's grave effect until a useful revival and tribute coexist.
             Offer(CardId.Purification, UsePurification);
             Offer(CardId.Murakumo, UseMurakumo);
@@ -86,7 +93,7 @@ namespace WindBot.Game.AI.Decks
             Offer(CardId.Echidna, () => ActivateDescription == Util.GetStringId(CardId.Echidna, 1)
                 ? CanSearch() && Enemy.GetFaceupMonsters().Any(c => c.Attack == 0)
                 : Enemy.GetFaceupMonsters().Any(c => c.Attack > 0) || CanSearch());
-            Offer(CardId.Lizardose, () => DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 1
+            Offer(CardId.Lizardose, () => !CannotBanish() && DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 1
                 && Bot.Graveyard.Any(c => c.IsCode(CardId.Nunu, CardId.Zohah, CardId.NightSword, CardId.Nauya, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.Keurse)));
 
             // Lead with Nunu. Even if the send is negated, Nunu itself is in the GY.
@@ -96,45 +103,50 @@ namespace WindBot.Game.AI.Decks
                 && (!Grave(CardId.Keurse) || !Grave(CardId.Nauya)) && !Field(CardId.Keurse) && !Field(CardId.Futsu));
             Offer(CardId.Nauya, MillLight);
             Offer(CardId.Zohah, UseZohah);
-            Offer(CardId.Nunu, () => Card.Location == CardLocation.Grave && !LimitSummons()
+            Offer(CardId.Nunu, () => Card.Location == CardLocation.Grave && !LimitSummons() && !GraveLocked()
                 && (LevelFours() == 1 || CanNormalFour() || Grave(CardId.Keurse) || Hand(CardId.Daybreak)));
-            AddExecutor(ExecutorType.SpSummon, CardId.King, () => CanSearch() && !LimitSummons()
+            Summon(ExecutorType.SpSummon, CardId.King, () => CanSearch() && !LimitSummons()
                 && Pair(4, CardId.Nunu, CardId.NightSword, CardId.Zohah, CardId.Nauya, CardId.Saji, CardId.Aramasa, CardId.Kusanagi));
             Offer(CardId.Keurse, ReviveKeurse);
             Offer(CardId.Daybreak, UseTokens);
-            AddExecutor(ExecutorType.SpSummon, CardId.Spider, () => !Field(CardId.Spider) && Tokens() >= 2 && !Field(CardId.Lizardose)
+            Summon(ExecutorType.SpSummon, CardId.Spider, () => !Field(CardId.Spider) && Tokens() >= 2 && !Field(CardId.Lizardose)
                 && !Field(CardId.Unicorn) && Link(1, CardId.Spider, CardId.Token));
-            AddExecutor(ExecutorType.SpSummon, CardId.Lizardose, () => Link(2, CardId.Lizardose, CardId.Spider, CardId.Token));
-            AddExecutor(ExecutorType.SpSummon, CardId.Unicorn, () => Link(3, CardId.Unicorn, CardId.Lizardose, CardId.Token));
-            AddExecutor(ExecutorType.SpSummon, CardId.Bao, () => Link(4, CardId.Bao, CardId.Unicorn, CardId.Token)
+            Summon(ExecutorType.SpSummon, CardId.Lizardose, () => Link(2, CardId.Lizardose, CardId.Spider, CardId.Token));
+            Summon(ExecutorType.SpSummon, CardId.Unicorn, () => Link(3, CardId.Unicorn, CardId.Lizardose, CardId.Token));
+            Summon(ExecutorType.SpSummon, CardId.Bao, () => Link(4, CardId.Bao, CardId.Unicorn, CardId.Token)
                 || Tokens() == 0 && Link(4, CardId.Bao, CardId.Unicorn, CardId.King));
-            Offer(CardId.Daybreak, () => Card.Location == CardLocation.Grave && CanMill()
+            Offer(CardId.Daybreak, () => Card.Location == CardLocation.Grave && !CannotBanish() && !GraveLocked() && CanMill()
                 && (NeedSerpent() || Field(CardId.Futsu) || Field(CardId.Murakumo)));
-            AddExecutor(ExecutorType.SpSummon, CardId.Echidna, MakeEchidna);
+            Summon(ExecutorType.SpSummon, CardId.Echidna, MakeEchidna);
 
             // A lone Nauya gets Water Lily instead of spending its hand effect.
-            AddExecutor(ExecutorType.Summon, CardId.Nauya, () => !Used(CardId.Nauya, CardLocation.MonsterZone) || LevelFours() == 1);
-            AddExecutor(ExecutorType.Summon, CardId.Zohah, () => LevelFours() == 1 || Grave(CardId.Keurse) || Hand(CardId.Lily));
+            Summon(ExecutorType.Summon, CardId.Nauya, () => !Used(CardId.Nauya, CardLocation.MonsterZone) || LevelFours() == 1);
+            Summon(ExecutorType.Summon, CardId.Zohah, () => LevelFours() == 1 || Grave(CardId.Keurse) || Hand(CardId.Lily));
             Offer(CardId.Lily, () => CanMill() && !LimitSummons());
             // A drawn Saji cannot be summoned by Habakiri. Secure Prayers first.
-            AddExecutor(ExecutorType.Summon, CardId.Saji, () => Hand(CardId.Habakiri) && !Hand(CardId.Prayers)
+            Summon(ExecutorType.Summon, CardId.Saji, () => Hand(CardId.Habakiri) && !Hand(CardId.Prayers)
                 && !_habakiriUsed && !Bot.HasInDeck(CardId.Saji) && Searchable(CardId.Prayers));
             Offer(CardId.Habakiri, () => Card.Location == CardLocation.Hand && !_habakiriUsed
                 && Bot.HasInDeck(CardId.Saji, CardId.Aramasa, CardId.Kusanagi));
             Offer(CardId.Prayers, UsePrayers);
             // Leave room for both ritual monsters to return after Aron's tribute.
-            AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, () => Field(CardId.Murakumo)
+            Summon(ExecutorType.SpSummon, CardId.Masquerena, () => Field(CardId.Murakumo)
                 && Bot.GetMonstersInMainZone().Count >= 4 && (Hand(CardId.Aron) || Grave(CardId.Aron)) && MakeMasquerena());
             Offer(CardId.Ritual, () => !LimitSummons() || !Field(CardId.Murakumo));
             Offer(CardId.Aron, ReviveAron);
-            AddExecutor(ExecutorType.Summon, CardId.Aramasa, () => CanSearch() || LevelFours() == 1);
-            AddExecutor(ExecutorType.Summon, CardId.Saji, () => CanSearch() || LevelFours() == 1);
-            AddExecutor(ExecutorType.Summon, CardId.Kusanagi, () => Grave(CardId.Ritual) || Grave(CardId.Prayers) || LevelFours() == 1 || Grave(CardId.Keurse));
-            AddExecutor(ExecutorType.Summon, CardId.NightSword, NormalExtender);
-            AddExecutor(ExecutorType.Summon, CardId.Nunu, NormalExtender);
-            AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
-            AddExecutor(ExecutorType.SpSummon, CardId.Knight, BreakBoard);
+            Summon(ExecutorType.Summon, CardId.Aramasa, () => CanSearch() || LevelFours() == 1);
+            Summon(ExecutorType.Summon, CardId.Saji, () => CanSearch() || LevelFours() == 1);
+            Summon(ExecutorType.Summon, CardId.Kusanagi, () => Grave(CardId.Ritual) || Grave(CardId.Prayers) || LevelFours() == 1 || Grave(CardId.Keurse));
+            Summon(ExecutorType.Summon, CardId.NightSword, NormalExtender);
+            Summon(ExecutorType.Summon, CardId.Nunu, NormalExtender);
+            Summon(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
+            Summon(ExecutorType.SpSummon, CardId.Knight, BreakBoard);
             FinishRoutes();
+        }
+
+        private void Summon(ExecutorType kind, int id, Func<bool> tactical)
+        {
+            AddExecutor(kind, id, () => TryPlan(tactical));
         }
 
         // Capture only accepted actions, for costs that can arrive before MSG_CHAINING.
@@ -142,27 +154,2090 @@ namespace WindBot.Game.AI.Decks
         {
             AddExecutor(ExecutorType.Activate, id, () =>
             {
-                if (!Ready() || !useful()) return false;
+                if (!Ready() || !TryPlan(useful)) return false;
                 // The Mikoto destruction replacements don't start a chain.
                 if (ActivateDescription == 96 && Card.IsCode(CardId.Saji, CardId.Kusanagi, CardId.Aramasa)) return true;
-                _pending = id;
-                _pendingLocation = Card.Location;
+                _offered = id;
+                _offeredDesc = ActivateDescription;
+                _offeredLocation = Card.Location;
                 return true;
             });
+        }
+
+        // Positions contain only independent copies of visible state. Arrays in a
+        // body are immutable once installed. No client objects enter the search.
+        [Flags]
+        private enum Use
+        {
+            None = 0, Normal = 1, DarkMill = 2, LightMill = 4, Self = 8, Recover = 16, SendBoth = 32,
+            KeurseRevive = 64, KeurseCall = 128, AronRevive = 256, GetSpell = 512, Night = 1024,
+            Water = 2048, Dawn = 4096, Recycle = 8192, Reveal = 16384, Pray = 32768, Trap = 65536,
+            FromDeck = 131072, FromHand = 262144, FindMonster = 524288, FindRitual = 1048576,
+            Retrieve = 2097152, HabakiriReturn = 4194304, MurakumoReturn = 8388608, FutsuReturn = 16777216,
+            Wipe = 33554432, Draw = 67108864, ShadowEffect = 134217728, ReptileExtra = 268435456,
+            NoDirect = 536870912, Spin = 1073741824
+        }
+
+        private enum Effect
+        {
+            Card, Trigger
+        }
+
+        private struct Material
+        {
+            public int Id, Zone, Level;
+            public CardLocation From;
+        }
+
+        private sealed class Step
+        {
+            public ExecutorType Kind;
+            public int Source, Target, Pay, PayZone = -1, Zone = -1, Option, Life, Mill, Add, Tokens;
+            public CardLocation From, PayFrom, TargetFrom;
+            public Effect Mode;
+            public Use Trigger;
+            public int[] Materials, Batch;
+            public Material[] Tributes;
+
+            public Step(int source, CardLocation from, Effect mode = Effect.Card, ExecutorType kind = ExecutorType.Activate)
+            {
+                Source = source;
+                From = from;
+                Mode = mode;
+                Kind = kind;
+            }
+
+            public bool Matches(Step other)
+            {
+                return other != null && Source == other.Source && From == other.From && Mode == other.Mode
+                    && Kind == other.Kind && (Source != King || From != CardLocation.MonsterZone || Zone == other.Zone);
+            }
+        }
+
+        private struct Body
+        {
+            public int Id, Code, Zone, Level, Power, Arrows;
+            public bool FaceUp, Live, Reptile, Attacker, BanishOnLeave, Lock, Restricted, Exhausted, RitualSummoned, EffectMonster;
+            public int[] Attached;
+        }
+
+        private static readonly int[] Remnants = { Nunu, Nauya, Zohah };
+        private const int RoyalPrison = 26586849;
+        private static readonly int[] Mikoto = { Saji, Aramasa, Kusanagi };
+        private static readonly int[] Rituals = { Habakiri, Murakumo, Futsu };
+        private static readonly int[] Mitsurugi = { Saji, Aramasa, Kusanagi, Habakiri, Murakumo, Futsu };
+        private static readonly int[] Reptiles = { Nunu, Nauya, Zohah, Keurse, Aron, NightSword, Habakiri, Murakumo, Futsu, Saji, Aramasa, Kusanagi };
+        private static readonly int[] Links = { Spider, Lizardose, Unicorn, Bao, Masquerena, Echidna, Knight };
+        private static readonly Dictionary<int, int> MainCounts = new Dictionary<int, int>
+        {
+            { Nunu, 3 }, { Nauya, 3 }, { Zohah, 1 }, { Keurse, 1 }, { Aron, 1 }, { NightSword, 1 },
+            { Habakiri, 3 }, { Murakumo, 1 }, { Futsu, 1 }, { Aramasa, 2 }, { Saji, 1 }, { Kusanagi, 1 },
+            { AshBlossomJoyousSpring, 3 }, { MaxxC, 3 }, { SnakeRain, 3 }, { Lily, 2 }, { Daybreak, 2 },
+            { Prayers, 3 }, { Ritual, 2 }, { CalledByTheGrave, 2 }, { Purification, 1 }
+        };
+
+        private sealed class Conditions
+        {
+            public bool Search, Draw, NoDeck, Banish, BanishSpell, Drain, NoSpecial, DarkOnly, LightOnly, NoGrave, Winda;
+            public bool NoRemove, Maxx, Fuwalos, Purulia, Battle, MonsterNegate, SpellNegate, NeedsLink, OneAtOnce;
+            public bool NoGraveSummon;
+            public int WeakestVisibleAttack = int.MaxValue;
+            public int Meowls, EnemyLife, EnemyPower, EnemyBackrow, EnemyArrows, FreeExtra, OpposingGY;
+            public readonly HashSet<int> NonDark = new HashSet<int>();
+            public readonly HashSet<int> NonLight = new HashSet<int>();
+            public readonly HashSet<int> Negated = new HashSet<int>();
+            public readonly HashSet<int> UnavailableNormals = new HashSet<int>();
+            public readonly Dictionary<int, Body> Printed = new Dictionary<int, Body>();
+            public readonly List<Step> Offers = new List<Step>();
+        }
+
+        private sealed class Position
+        {
+            public Conditions Rules;
+            public List<int> Hand, Deck, Extra, Grave, Set, Banished, Proper;
+            public List<Body> Field;
+            public int Summons, Specials, Backrow, Life, Enemies, FaceUpEnemies, ZeroAttack, Draws, Pressure, Risk, EnemyRemoved;
+            public bool TrapSet, PrayersSet, TemporaryBao, Root;
+            public Use Used, Events;
+
+            public Position Copy()
+            {
+                var copy = (Position)MemberwiseClone();
+                copy.Root = false;
+                copy.Hand = new List<int>(Hand);
+                copy.Deck = new List<int>(Deck);
+                copy.Extra = new List<int>(Extra);
+                copy.Grave = new List<int>(Grave);
+                copy.Set = new List<int>(Set);
+                copy.Field = new List<Body>(Field);
+                copy.Banished = new List<int>(Banished);
+                copy.Proper = new List<int>(Proper);
+                return copy;
+            }
+
+            public bool Has(int id) { return Field.Any(c => c.FaceUp && c.Code == id); }
+            public bool Active(int id) { return Field.Any(c => c.Live && c.Code == id); }
+            public bool Spent(Use use) { return (Used & use) != 0; }
+            public bool Available(int id) { return Hand.Contains(id) || Set.Contains(id); }
+            public bool Room() { return Field.Count(c => c.Zone < 5) < 5; }
+            public bool CanActivate(int id) { return Available(id) && (Set.Contains(id) || Backrow > 0); }
+            public bool CanReturn(int id) { return !Rituals.Contains(id) || Proper.Contains(id); }
+            public bool CanSpecial(int id, CardLocation from, bool freesMainZone = false)
+            {
+                if (Rules.NoSpecial || (Rules.Winda && Specials > 0) || (from == CardLocation.Deck && Rules.NoDeck)
+                    || (from == CardLocation.Grave && (Rules.NoGrave || Rules.NoGraveSummon || !CanReturn(id)))
+                    || (Rules.DarkOnly && Rules.NonDark.Contains(id)) || (Rules.LightOnly && Rules.NonLight.Contains(id)))
+                    return false;
+                if (!Rules.Printed[id].Reptile && ((from == CardLocation.Extra && Spent(Use.ReptileExtra))
+                    || Field.Any(b => b.Lock && b.FaceUp)))
+                    return false;
+                return from == CardLocation.Extra || freesMainZone || Room();
+            }
+
+            public int EmptyMain(int allowed = 31)
+            {
+                foreach (Body b in Field)
+                    allowed &= ~(1 << b.Zone);
+                foreach (int i in new[] { 0, 4, 2, 1, 3 })
+                    if ((allowed & (1 << i)) != 0)
+                        return i;
+                return -1;
+            }
+
+            public void Schedule(Use effect)
+            {
+                Events |= effect & ~Used;
+            }
+        }
+
+        private sealed class Decision
+        {
+            public Step First;
+            public Position Predicted;
+            public int Score;
+            public bool CostObserved;
+        }
+
+        private Use _used;
+        private int _charged, _summons, _specials, _link, _offeredDesc, _beforeLife;
+        private MainPhase _menu;
+        private Decision _decision, _pending;
+        private Position _expected;
+        private bool _validated, _compatible, _disconnected;
+        private readonly HashSet<int> _spentNegates = new HashSet<int>();
+        private readonly HashSet<ClientCard> _cannotAttack = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _immobile = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _spentKings = new HashSet<ClientCard>();
+        private int _ritualOption, _tokenCount;
+        private readonly HashSet<ClientCard> _banishOnLeave = new HashSet<ClientCard>();
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+        private readonly object _requestLock = new object();
+        private CancellationTokenSource _request;
+
+        private bool ValidateDeck()
+        {
+            if (!Bot.DeckTrackingActive)
+                return false;
+            if (_validated)
+                return _compatible;
+            _validated = true;
+            _compatible = MainCounts.Keys.Concat(Links).Concat(new[] { King }).All(id => NamedCard.Get(id) != null)
+                && Reptiles.All(id => NamedCard.Get(id).Race == (int)CardRace.Reptile)
+                && Rituals.All(id => NamedCard.Get(id).HasType(CardType.Ritual) && NamedCard.Get(id).Level == 8)
+                && Remnants.Concat(Mikoto).All(id => NamedCard.Get(id).Level == 4)
+                && NamedCard.Get(King).HasType(CardType.Xyz) && NamedCard.Get(King).Level == 4
+                && Links.All(id => NamedCard.Get(id).HasType(CardType.Link))
+                && Links.Select(id => NamedCard.Get(id).Level).SequenceEqual(new[] { 1, 2, 3, 4, 2, 2, 2 });
+            if (!_compatible)
+                Logger.WriteErrorLine("[Ogdoadic] Card definitions differ from the expected list. Using reactive choices.");
+            var visible = Bot.Hand.Concat(Bot.GetMonsters()).Concat(Bot.GetSpells())
+                .Concat(Bot.Graveyard).Concat(Bot.Banished).Where(c => c != null && c.Owner != 1).ToList();
+            if (!MainCounts.All(k => Bot.GetCardCountInDeck(k.Key) + visible.Count(c => c.Id == k.Key) == k.Value)
+                || !Links.Concat(new[] { King }).Select(id => Bot.ExtraDeck.Count(c => c.Id == id)).SequenceEqual(new[] { 2, 2, 2, 2, 1, 1, 2, 3 }))
+                Logger.DebugWriteLine("[Ogdoadic] List differs from AI_Ogdoadic. Using tracked resources.");
+            return _compatible;
+        }
+
+        private bool Description(int id, int desc, int offset)
+        {
+            return desc == -1 || desc == Util.GetStringId(id, offset) || (offset == 0 && desc == 0);
+        }
+
+        private Step Offer(ClientCard card, ExecutorType kind, int desc)
+        {
+            if (card == null || card.Controller != 0)
+                return null;
+            int id = card.Id;
+            CardLocation from = card.Location;
+            if (kind == ExecutorType.Summon)
+                return from == CardLocation.Hand && Reptiles.Contains(id) && card.Level <= 4
+                    ? new Step(id, from, Effect.Card, kind) : null;
+            if (kind == ExecutorType.SpSummon)
+                return from == CardLocation.Extra && (Links.Contains(id) || id == King)
+                    ? new Step(id, from, Effect.Card, kind) : null;
+            if (kind != ExecutorType.Activate || !OnPreActivate(card) || DefaultCheckWhetherCardIsNegated(card))
+                return null;
+            if (from == CardLocation.Hand && card.IsCode(Nunu, Nauya, Habakiri) && Description(id, desc, 0))
+                return new Step(id, from);
+            if (from == CardLocation.Grave && card.IsCode(Nunu, Zohah, Keurse, Aron, Daybreak, Purification)
+                && Description(id, desc, card.IsCode(Keurse, Aron) ? 0 : 1))
+                return new Step(id, from);
+            if (from == CardLocation.MonsterZone && card.IsCode(King, Lizardose, Echidna, Bao)
+                && Description(id, desc, id == Echidna ? 1 : 0))
+                return new Step(id, from) { Zone = card.Sequence };
+            if ((from == CardLocation.Hand || (from == CardLocation.SpellZone && card.IsFacedown()))
+                && card.IsCode(SnakeRain, Lily, Daybreak, Prayers, Ritual) && Description(id, desc, 0)
+                && !DefaultCheckWhetherSpellActivateWillBeNegated(card))
+                return new Step(id, from);
+            return null;
+        }
+
+        private Position Capture(MainPhase menu)
+        {
+            var enemy = Enemy.GetFaceupMonsters();
+            var own = Bot.GetMonsters();
+            var live = own.Concat(enemy).Where(c => c.IsFaceup() && !c.IsDisabled()).ToList();
+            var rules = new Conditions
+            {
+                Search = CanSearch(), Draw = DefaultCheckWhetherBotCanDraw(),
+                LightOnly = live.Any(c => c.IsCode((int)Floodgate.BarrierStatueoftheHeavens)),
+                OneAtOnce = live.Any(c => c.IsCode(59822133)),
+                NoDeck = Bot.HasInSpellZone(_CardId.DeckLockdown, true, true)
+                    || Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
+                Banish = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
+                BanishSpell = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
+                Drain = Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
+                Winda = live.Any(c => c.IsCode((int)Floodgate.ElShaddollWinda)),
+                NoSpecial = live.Any(c => c.IsCode((int)Floodgate.FossilDynaPachycephalo, (int)Floodgate.VanitysFiend,
+                    (int)Floodgate.BarrierStatueoftheDrought,
+                    (int)Floodgate.BarrierStatueoftheStormwinds, (int)Floodgate.BarrierStatueoftheTorrent, (int)Floodgate.BarrierStatueoftheInferno)
+                    || (c.Controller == 1 && c.IsCode((int)Floodgate.VanitysRuler))),
+                NoGrave = GraveLocked(),
+                NoGraveSummon = Bot.HasInSpellZone(RoyalPrison, true, true)
+                    || Enemy.HasInSpellZone(RoyalPrison, true, true),
+                WeakestVisibleAttack = enemy.Where(c => c.IsAttack() && !c.IsMonsterDangerous())
+                    .Select(c => Math.Max(0, c.Attack)).DefaultIfEmpty(int.MaxValue).Min(),
+                DarkOnly = live.Any(c => c.IsCode((int)Floodgate.BarrierStatueoftheAbyss)),
+                NoRemove = CannotBanish(),
+                Meowls = enemyResolvedEffectIdList.Count(i => i == _CardId.MulcharmyNyalus),
+                Maxx = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
+                Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
+                Purulia = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia),
+                MonsterNegate = enemy.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id)
+                    && c.IsCode((int)Floodgate.SwordsoulGrandmaster_Chixiao, (int)Floodgate.BaronnedeFleur)),
+                SpellNegate = enemy.Any(c => !c.IsDisabled() && !_spentNegates.Contains(c.Id)
+                    && c.IsCode((int)Floodgate.AdamancipatorRisenDragite, (int)Floodgate.BaronnedeFleur)),
+                EnemyPower = enemy.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)),
+                EnemyLife = Enemy.LifePoints, EnemyBackrow = Enemy.GetSpellCount(),
+                OpposingGY = Enemy.GetMonstersInMainZone().Count == 5 ? 0 : Enemy.Graveyard.Count(c => c.IsMonster() && c.IsCanRevive()),
+                Battle = menu != null && menu.CanBattlePhase && Duel.Phase == DuelPhase.Main1,
+                NeedsLink = Duel.IsNewRule,
+                FreeExtra = (Enemy.MonsterZone[6] == null ? 32 : 0) | (Enemy.MonsterZone[5] == null ? 64 : 0),
+                EnemyArrows = enemy.Where(c => c.Sequence >= 5).Aggregate(0, (mask, c) => mask | (c.GetLinkedZones() >> 16))
+            };
+            var p = new Position
+            {
+                Root = true, Rules = rules, Used = _used, Pressure = _charged, Summons = _summons, Specials = _specials,
+                FaceUpEnemies = enemy.Count, ZeroAttack = enemy.Count(c => c.Attack == 0),
+                Hand = Bot.Hand.Select(c => c.Id).ToList(), Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
+                Banished = Bot.Banished.Where(c => c.IsFaceup()).Select(c => c.Id).ToList(),
+                Proper = Bot.Graveyard.Where(c => Rituals.Contains(c.Id) && c.IsCanRevive()).Select(c => c.Id).ToList(),
+                Deck = new List<int>(), Extra = Bot.ExtraDeck.Select(c => c.Id).ToList(), Set = new List<int>(),
+                Life = Bot.LifePoints, Enemies = Enemy.GetMonsterCount(), Backrow = 5 - Bot.GetSpellCountWithoutField(),
+                TrapSet = Bot.HasInSpellZone(Purification), PrayersSet = Bot.HasInSpellZone(Prayers),
+                Field = own.Select(c => new Body
+                {
+                    // Token aliases share a name with other sources. Keep
+                    // the physical token identity for the Spider ladder.
+                    Id = c.Id, Code = c.HasType(CardType.Token) ? c.Id : c.CurrentCode, Zone = c.Sequence, Level = c.Level, Power = c.Attack,
+                    Live = c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c), Reptile = c.HasRace(CardRace.Reptile),
+                    FaceUp = c.IsFaceup(), EffectMonster = c.HasType(CardType.Effect), RitualSummoned = c.IsCanRevive(),
+                    Attacker = c.IsAttack() && !c.Attacked, Arrows = c.IsFaceup() ? c.GetLinkedZones() & 31 : 0,
+                    BanishOnLeave = _banishOnLeave.Contains(c), Restricted = _cannotAttack.Contains(c),
+                    Lock = _immobile.Contains(c), Attached = c.Overlays.ToArray(), Exhausted = _spentKings.Contains(c)
+                }).ToList()
+            };
+            rules.Printed[Token] = new Body { Id = Token, Code = Token, FaceUp = true, Reptile = true, Level = 2 };
+            rules.NonLight.Add(Token);
+            foreach (int id in MainCounts.Keys.Concat(Links).Concat(new[] { King }))
+            {
+                NamedCard c = NamedCard.Get(id);
+                rules.Printed[id] = new Body
+                {
+                    Code = id, Id = id, Level = Links.Contains(id) || id == King ? 0 : c.Level,
+                    Power = c.Attack, Reptile = c.Race == (int)CardRace.Reptile,
+                    FaceUp = true, Attacker = true, EffectMonster = c.HasType(CardType.Effect)
+                };
+                if (c.Attribute != (int)CardAttribute.Light)
+                    rules.NonLight.Add(id);
+                if (c.Attribute != (int)CardAttribute.Dark)
+                    rules.NonDark.Add(id);
+                if (MainCounts.ContainsKey(id))
+                    p.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
+                if (DefaultCheckWhetherCardIdIsNegated(id))
+                    rules.Negated.Add(id);
+            }
+            if (menu == null)
+                return p;
+            for (int i = 0; i < menu.ActivableCards.Count && i < menu.ActivableDescs.Count; i++)
+            {
+                Step offer = Offer(menu.ActivableCards[i], ExecutorType.Activate, menu.ActivableDescs[i]);
+                if (offer == null)
+                    continue;
+                rules.Offers.Add(offer);
+                if (offer.From == CardLocation.SpellZone && offer.Mode == Effect.Card)
+                    p.Set.Add(offer.Source);
+            }
+            foreach (var c in menu.SummonableCards)
+                rules.Offers.Add(Offer(c, ExecutorType.Summon, -1));
+            if (p.Room())
+                foreach (var c in Bot.Hand.Where(c => c.IsMonster()))
+                    if (!menu.SummonableCards.Any(o => o.Id == c.Id))
+                        rules.UnavailableNormals.Add(c.Id);
+            foreach (var c in menu.SpecialSummonableCards)
+                rules.Offers.Add(Offer(c, ExecutorType.SpSummon, -1));
+            return p;
+        }
+
+        private static int First(List<int> pool, params int[] order)
+        {
+            foreach (int id in order)
+                if (id > 0 && pool.Contains(id))
+                    return id;
+            return 0;
+        }
+
+        private static Use TriggerOf(int id)
+        {
+            switch (id)
+            {
+                case Saji: return Use.FindRitual;
+                case Aramasa: return Use.FindMonster;
+                case Kusanagi: return Use.Retrieve;
+                case Murakumo: return Use.MurakumoReturn;
+                case Futsu: return Use.FutsuReturn;
+                case Habakiri: return Use.HabakiriReturn;
+                case Keurse: return Use.KeurseCall;
+                case Nauya: return Use.GetSpell;
+                case NightSword: return Use.Night;
+                default: return Use.None;
+            }
+        }
+
+        private static int SearchTarget(Position p, int source)
+        {
+            if (!p.Rules.Search && source != Kusanagi)
+                return 0;
+            switch (source)
+            {
+                case Nauya:
+                    bool ladder = p.Has(Keurse) && !p.Available(Daybreak)
+                        && (p.Spent(Use.Normal) || !p.Banished.Contains(Nunu) || !p.Deck.Contains(NightSword));
+                    return First(p.Deck, ladder || p.Available(Lily) ? Daybreak : Lily, Lily, Daybreak);
+                case Saji:
+                    return First(p.Deck, !p.Available(Prayers) && !p.Spent(Use.Pray) ? Prayers : 0,
+                        !p.Available(Ritual) ? Ritual : Purification, Purification, Prayers, Ritual);
+                case Aramasa:
+                    return First(p.Deck, !p.Spent(Use.Reveal) && !p.Hand.Contains(Habakiri) ? Habakiri : 0,
+                        !p.Hand.Contains(Murakumo) && !p.Has(Murakumo) ? Murakumo : Futsu, Kusanagi, Saji, Habakiri);
+                case Habakiri:
+                    return First(p.Deck, !p.Available(Ritual) ? Ritual : 0,
+                        !p.Hand.Contains(Murakumo) && !p.Has(Murakumo) ? Murakumo : Purification, Prayers, Ritual, Futsu);
+                case Murakumo:
+                case Futsu:
+                    return First(p.Deck, !p.Available(Prayers) && !p.PrayersSet ? Prayers : Purification, Purification, Ritual, Prayers, Saji);
+                case Kusanagi:
+                    return First((p.Rules.NoGrave ? p.Banished : p.Grave.Concat(p.Banished).ToList()),
+                        Ritual, Prayers, Purification, Murakumo, Futsu, Saji, Aramasa);
+                default: return 0;
+            }
+        }
+
+        private static Step FollowUp(Position p)
+        {
+            // Search and return are one resolving effect. Proper summoning is
+            // tracked independently of the card reaching the graveyard.
+            foreach (int id in new[] { Keurse, Nauya, Kusanagi, Habakiri, Saji, Aramasa, Murakumo, Futsu, NightSword })
+            {
+                Use trigger = TriggerOf(id);
+                if ((p.Events & trigger) == 0)
+                    continue;
+                var m = new Step(id, CardLocation.Grave, Effect.Trigger) { Trigger = trigger };
+                if (p.Rules.Negated.Contains(id))
+                    return m;
+                if (id == NightSword || id == Keurse)
+                {
+                    if (id == NightSword && !p.Rules.Maxx && p.Grave.Contains(id) && p.CanSpecial(id, CardLocation.Grave))
+                        m.Target = id;
+                    if (id == Keurse)
+                        m.Target = new[] { Nauya, Zohah, Nunu }.FirstOrDefault(t => p.Grave.Contains(t)
+                            && p.CanSpecial(t, CardLocation.Grave));
+                    return m;
+                }
+                m.Add = SearchTarget(p, id);
+                if (m.Add != 0 && Rituals.Contains(id) && p.Grave.Contains(id) && p.CanSpecial(id, CardLocation.Grave))
+                    m.Target = id;
+                return m;
+            }
+            return null;
+        }
+
+        private static int Keep(Position p, int id)
+        {
+            if (id == Keurse || id == Aron) return 0;
+            if (p.Hand.Count(i => i == id) > 1) return 4;
+            if (id == Purification || id == Zohah || id == NightSword) return 9;
+            if (id == Habakiri && p.Spent(Use.Reveal) && !p.Available(Prayers)) return 12;
+            if (id == AshBlossomJoyousSpring || id == MaxxC) return 16;
+            if (id == CalledByTheGrave) return 21;
+            if (id == Ritual || id == Prayers || id == Habakiri || id == Murakumo) return 32;
+            return 24;
+        }
+
+        private static Step Spell(Position p, int id)
+        {
+            return new Step(id, p.Set.Contains(id) ? CardLocation.SpellZone : CardLocation.Hand);
+        }
+
+        private static IEnumerable<Step> Mills(Position p)
+        {
+            if (p.Rules.Banish)
+                yield break;
+            bool nunu = p.Hand.Contains(Nunu) && !p.Spent(Use.DarkMill) && !p.Rules.Negated.Contains(Nunu);
+            bool nauya = p.Hand.Contains(Nauya) && !p.Spent(Use.LightMill) && !p.Rules.Negated.Contains(Nauya);
+            if (nunu || nauya)
+            {
+                bool reserveNormal = IndependentMills(p);
+                foreach (int source in new[] { Nunu, Nauya })
+                {
+                    if (source == Nunu ? !nunu : !nauya)
+                        continue;
+                    if (reserveNormal && source == Nauya && nunu && p.Deck.Contains(Zohah)
+                        && (!p.Root || p.Rules.Offers.Any(o => o != null && o.Source == Nunu && o.Kind == ExecutorType.Activate)))
+                        continue;
+                    int[] order = source == Nunu ? new[] { Zohah, Nauya, Aramasa, Saji } : new[] { Keurse, Nunu, Aron };
+                    if (reserveNormal && source == Nauya && p.Deck.Contains(Keurse)) order = new[] { Keurse };
+                    if (reserveNormal && source == Nunu && p.Deck.Contains(Zohah)) order = new[] { Zohah };
+                    foreach (int id in order.Where(i => p.Deck.Contains(i) && (source == Nunu
+                        ? !p.Rules.NonDark.Contains(i) : !p.Rules.NonLight.Contains(i))).Take(2))
+                        yield return new Step(source, CardLocation.Hand) { Mill = id, Pay = source, PayFrom = CardLocation.Hand };
+                }
+            }
+            if ((!p.Rules.Maxx || p.Rules.Battle) && p.CanActivate(SnakeRain) && !p.Has(Keurse) && !p.Has(Futsu) && (!p.Grave.Contains(Keurse) || !p.Grave.Contains(Nauya)))
+            {
+                var cards = new List<int>(p.Hand);
+                if (!p.Set.Contains(SnakeRain)) cards.Remove(SnakeRain);
+                // Do not discard our only protection against a hand trap when
+                // another copy of a once-per-turn response is expendable.
+                bool duplicate = cards.Count(i => i == MaxxC) > 1 || cards.Count(i => i == AshBlossomJoyousSpring) > 1;
+                foreach (int pay in cards.Distinct().Where(i => i != CalledByTheGrave || !duplicate || cards.Count(c => c == i) > 1)
+                    .OrderBy(i => Keep(p, i)).Take(2))
+                {
+                    foreach (int extender in new[] { Zohah, NightSword })
+                    {
+                        var priority = new[] { Nunu, Nauya, Keurse, extender, NightSword, Zohah, Aron, Saji, Aramasa };
+                        var group = priority.Distinct().Where(i => p.Deck.Contains(i) && i != pay && !p.Grave.Contains(i) && !p.Has(i))
+                            .Concat(p.Deck.Where(i => Reptiles.Contains(i))).Distinct().Take(4).ToArray();
+                        if (group.Length != 4)
+                            continue;
+                        Step m = Spell(p, SnakeRain);
+                        m.Pay = pay;
+                        m.PayFrom = CardLocation.Hand;
+                        m.Batch = group;
+                        yield return m;
+                    }
+                }
+            }
+            if (p.CanActivate(Lily) && !p.Spent(Use.Water))
+            {
+                int count = p.Grave.Where(i => Reptiles.Contains(i) || i == King || i == Lizardose || i == Echidna).Distinct().Count();
+                foreach (int id in new[] { Nunu, NightSword, Keurse, Nauya, Aramasa, Saji, Aron, Zohah, Kusanagi })
+                {
+                    if (!p.Deck.Contains(id) || (p.Grave.Contains(id) && count < 5))
+                        continue;
+                    Step m = Spell(p, Lily);
+                    m.Mill = id;
+                    if (count + (p.Grave.Contains(id) ? 0 : 1) >= 5)
+                    {
+                        m.Target = new[] { Murakumo, Futsu, !p.Spent(Use.Reveal) ? Aramasa : Saji, Keurse, Nauya, Aron, Nunu, Zohah }
+                            .FirstOrDefault(i => (p.Grave.Contains(i) || i == id) && p.CanSpecial(i, CardLocation.Grave));
+                        m.TargetFrom = CardLocation.Grave;
+                    }
+                    yield return m;
+                }
+            }
+            if (p.Grave.Contains(Daybreak) && !p.Rules.NoRemove && !p.Spent(Use.Recycle) && !p.Rules.NoGrave)
+            {
+                int back = First(p.Banished, NightSword, Kusanagi, Nunu, Zohah, Saji, Nauya, Keurse, Aron);
+                if (back > 0)
+                    foreach (int id in new[] { NightSword, Nunu, Aron, Keurse, Nauya }.Where(i => i == back || p.Deck.Contains(i)))
+                        yield return new Step(Daybreak, CardLocation.Grave)
+                        {
+                            Pay = Daybreak, PayFrom = CardLocation.Grave, Target = back, TargetFrom = CardLocation.Removed, Mill = id
+                        };
+            }
+        }
+
+        private static Material Tribute(Body b)
+        {
+            return new Material { Id = b.Id, From = CardLocation.MonsterZone, Zone = b.Zone, Level = b.Level };
+        }
+
+        private static bool IndependentMills(Position p)
+        {
+            // When the hand can load both halves for free, keep the Normal
+            // Summon for the rank-four search. Reopen costs if either send
+            // failed, a remnant moved or the recovery path became unavailable.
+            return p.Rules.Search && !p.Rules.Banish && !p.Rules.NoGrave && !p.Rules.NoSpecial && !p.Rules.Winda
+                && !p.Rules.Maxx && !p.Rules.Drain && !p.Spent(Use.Normal) && p.Extra.Contains(King)
+                && p.Deck.Contains(Saji) && p.Deck.Contains(Lily) && p.Deck.Contains(NightSword)
+                && !p.Rules.Negated.Contains(Keurse) && !p.Rules.Negated.Contains(Nauya)
+                && !p.Rules.Negated.Contains(Nunu) && !p.Rules.Negated.Contains(King)
+                && (!p.Root || p.Rules.Offers.Any(o => o != null && o.Kind == ExecutorType.Activate && (o.Source == Nunu
+                    || o.Source == Nauya || o.Source == Keurse || o.Source == Lily)))
+                && (p.Grave.Contains(Nunu) && !p.Spent(Use.Self) || p.Has(Nunu) || p.Banished.Contains(Nunu)
+                    || p.Hand.Contains(Nunu) && !p.Spent(Use.DarkMill))
+                && (p.Hand.Contains(Nauya) && p.Deck.Contains(Keurse) && !p.Spent(Use.LightMill)
+                    || p.Spent(Use.LightMill) && (p.Grave.Contains(Keurse) || p.Has(Keurse))
+                        && (p.Grave.Contains(Nauya) || p.Has(Nauya)));
+        }
+
+        private static IEnumerable<Step> Raise(Position p)
+        {
+            if (p.Rules.NoGrave)
+                yield break;
+            if (!p.Spent(Use.Recover | Use.Normal) && !p.Rules.Banish && p.Grave.Contains(Zohah) && !IndependentMills(p)
+                && !RankSearch(p) && !p.Rules.Negated.Contains(Zohah) && (p.Grave.Contains(Nunu) || p.Grave.Contains(Keurse)
+                    || p.Field.Any(b => b.FaceUp && b.Level == 4)))
+                foreach (int pay in p.Hand.Distinct().OrderBy(i => Keep(p, i)).Take(2))
+                    yield return new Step(Zohah, CardLocation.Grave) { PayFrom = CardLocation.Hand, Pay = pay };
+            if (p.Grave.Contains(Nunu) && !p.Spent(Use.Self) && !p.Rules.Negated.Contains(Nunu)
+                && !(p.Hand.Contains(Nauya) && !p.Spent(Use.LightMill) && IndependentMills(p))
+                && p.CanSpecial(Nunu, CardLocation.Grave) && (p.Field.Count == 0
+                    || p.Field.Any(b => b.FaceUp && (Remnants.Contains(b.Code) || b.Code == Keurse || b.Code == Aron || b.Code == Token))))
+                yield return new Step(Nunu, CardLocation.Grave);
+            bool light = p.Grave.Contains(Keurse) && !p.Spent(Use.KeurseRevive)
+                && !p.Rules.Negated.Contains(Keurse) && p.CanSpecial(Keurse, CardLocation.Grave, true);
+            bool king = p.Grave.Contains(Aron) && !p.Spent(Use.AronRevive)
+                && !p.Rules.Negated.Contains(Aron) && p.CanSpecial(Aron, CardLocation.Grave, true);
+            if (light || king)
+            {
+                for (int i = 0; i < p.Field.Count; i++)
+                {
+                    Body a = p.Field[i];
+                    if (a.Id == 0)
+                        continue;
+                    if (light && (p.Room() || a.Zone < 5) && (!p.Field.Any(b => b.Lock && b.FaceUp) || a.Lock || !p.Grave.Contains(Nauya)))
+                        yield return new Step(Keurse, CardLocation.Grave)
+                        {
+                            Pay = a.Id, PayZone = a.Zone, PayFrom = CardLocation.MonsterZone, Tributes = new[] { Tribute(a) }
+                        };
+                    if (!king)
+                        continue;
+                    if (p.Field.Count(b => b.Code == King && b.FaceUp) >= 2 && p.Has(Futsu) && p.Has(Murakumo)
+                        && p.Extra.Contains(Masquerena) && p.CanSpecial(Masquerena, CardLocation.Extra)
+                        && p.Rules.FreeExtra != 0 && !p.Field.Any(b => b.Zone >= 5) && p.Extra.Contains(Knight)
+                        && (!p.Root || p.Rules.Offers.Any(o => o != null && o.Source == Masquerena && o.From == CardLocation.Extra)))
+                        continue;
+                    for (int j = i + 1; j < p.Field.Count; j++)
+                    {
+                        Body b = p.Field[j];
+                        if (b.Id == 0 || !p.Room() && a.Zone >= 5 && b.Zone >= 5)
+                            continue;
+                        yield return new Step(Aron, CardLocation.Grave)
+                        {
+                            Pay = a.Id, PayZone = a.Zone, PayFrom = CardLocation.MonsterZone,
+                            Tributes = new[] { Tribute(a), Tribute(b) }
+                        };
+                    }
+                }
+            }
+            if (!p.Rules.NoRemove && !p.Spent(Use.Trap) && p.Grave.Contains(Purification) && p.Room() && p.Field.Count > 0)
+            {
+                foreach (int id in new[] { Murakumo, Futsu, Aron, Keurse, Saji, Aramasa, Nauya })
+                {
+                    if (!p.Grave.Contains(id) || !p.CanSpecial(id, CardLocation.Grave))
+                        continue;
+                    foreach (Body b in p.Field.Where(b => b.Id > 0 && !Rituals.Contains(b.Code)).Take(2))
+                        yield return new Step(Purification, CardLocation.Grave)
+                        {
+                            PayFrom = CardLocation.Grave, Pay = Purification, Target = id, TargetFrom = CardLocation.Grave,
+                            Tributes = new[] { Tribute(b) }
+                        };
+                    break;
+                }
+            }
+        }
+
+        private static IEnumerable<Material[]> Exact(List<Material> pool, int start, int levels, int limit)
+        {
+            for (int i = start; i < pool.Count; i++)
+            {
+                Material part = pool[i];
+                if (part.Level == levels)
+                    yield return new[] { part };
+                else if (limit > 1 && part.Level > 0 && part.Level < levels)
+                    foreach (var rest in Exact(pool, i + 1, levels - part.Level, limit - 1))
+                        yield return new[] { part }.Concat(rest).ToArray();
+            }
+        }
+
+        private static IEnumerable<Step> Rites(Position p)
+        {
+            if (!p.CanActivate(Ritual))
+                yield break;
+            foreach (int mode in new[] { 2, 1 })
+            {
+                if (p.Spent(mode == 2 ? Use.FromHand : Use.FromDeck) || mode == 1 && RankSearch(p))
+                    continue;
+                CardLocation from = mode == 2 ? CardLocation.Hand : CardLocation.Deck;
+                foreach (int target in new[] { Murakumo, Futsu, Habakiri })
+                {
+                    if (!(mode == 2 ? p.Hand : p.Deck).Contains(target) || !p.CanSpecial(target, from, true))
+                        continue;
+                    var pool = new List<Material>();
+                    if (mode == 2)
+                    {
+                        foreach (int id in new[] { Kusanagi, !p.Spent(Use.FindRitual) ? Saji : NightSword, NightSword,
+                            Aramasa, Aron, Keurse, Saji, Nunu, Nauya, Zohah, Habakiri, Futsu, Murakumo }.Distinct())
+                            if (p.Deck.Contains(id))
+                                pool.Add(new Material { Id = id, Level = p.Rules.Printed[id].Level, From = CardLocation.Deck, Zone = -1 });
+                    }
+                    var hand = new List<int>(p.Hand);
+                    if (mode == 2)
+                        hand.Remove(target);
+                    foreach (int id in hand.Where(i => Reptiles.Contains(i)).OrderBy(i => i == Aron ? 0 : i == Keurse ? 1 : 2))
+                        pool.Add(new Material { Id = id, Level = p.Rules.Printed[id].Level, From = CardLocation.Hand, Zone = -1 });
+                    pool.AddRange(p.Field.Where(b => b.Reptile && b.Level > 0 && b.Id != 0).Select(Tribute));
+                    foreach (Material[] group in Exact(pool, 0, p.Rules.Printed[target].Level, mode == 2 ? 2 : 5)
+                        .Where(g => p.Room() || g.Any(i => i.From == CardLocation.MonsterZone && i.Zone < 5)).Take(6))
+                    {
+                        Step m = Spell(p, Ritual);
+                        m.Option = mode;
+                        m.Target = target;
+                        m.TargetFrom = from;
+                        m.Tributes = group;
+                        yield return m;
+                    }
+                }
+            }
+        }
+
+        private static IEnumerable<Step> MitsurugiPlays(Position p)
+        {
+            if (!p.Spent(Use.Reveal) && p.Hand.Contains(Habakiri) && !p.Rules.Negated.Contains(Habakiri))
+            {
+                foreach (int id in Mikoto)
+                {
+                    if (!p.Deck.Contains(id) || !p.CanSpecial(id, CardLocation.Deck))
+                        continue;
+                    yield return new Step(Habakiri, CardLocation.Hand)
+                    {
+                        Target = id, TargetFrom = CardLocation.Deck,
+                        Tributes = new[] { new Material { From = CardLocation.MonsterZone, Id = id, Zone = p.EmptyMain() } }
+                    };
+                    foreach (Body b in p.Field.Where(b => b.Code == Token || b.Code == King && b.Exhausted
+                        && !p.Extra.Contains(Masquerena) || b.Code == Saji && p.Spent(Use.FindRitual)))
+                        yield return new Step(Habakiri, CardLocation.Hand)
+                        {
+                            Target = id, TargetFrom = CardLocation.Deck, Tributes = new[] { Tribute(b) }
+                        };
+                }
+            }
+            if (!p.CanActivate(Prayers) || p.Spent(Use.Pray))
+                yield break;
+            if (p.Rules.Search)
+            {
+                foreach (int target in new[] { Habakiri, Aramasa, Murakumo, Saji, Futsu, Kusanagi })
+                {
+                    if (!p.Deck.Contains(target) || (p.Hand.Contains(target) && target != Aramasa))
+                        continue;
+                    Step find = Spell(p, Prayers);
+                    find.Add = target;
+                    yield return find;
+                }
+            }
+            if (p.Life <= 800)
+                yield break;
+            foreach (int id in new[] { Murakumo, Futsu, Saji, Aramasa, Kusanagi, Habakiri })
+            {
+                CardLocation from = p.Grave.Contains(id) ? CardLocation.Grave : CardLocation.Hand;
+                if ((from == CardLocation.Hand && (!p.Hand.Contains(id) || Rituals.Contains(id)))
+                    || !p.CanSpecial(id, from))
+                    continue;
+                Step m = Spell(p, Prayers);
+                m.Life = 800;
+                m.Target = id;
+                m.TargetFrom = from;
+                yield return m;
+            }
+            if (!p.Rules.Search)
+                yield break;
+            if (p.Hand.Contains(Habakiri) && p.Spent(Use.Reveal) && !p.Spent(Use.HabakiriReturn)
+                && p.Deck.Contains(Murakumo) && !p.Hand.Contains(Murakumo))
+            {
+                Step bridge = Spell(p, Prayers);
+                bridge.Add = Murakumo;
+                bridge.Pay = Habakiri;
+                bridge.PayFrom = CardLocation.Hand;
+                bridge.Tributes = new[] { new Material { From = CardLocation.Hand, Id = Habakiri, Zone = -1 } };
+                yield return bridge;
+            }
+            var costs = p.Hand.Where(i => Reptiles.Contains(i)).Distinct()
+                .Select(i => new Material { Id = i, From = CardLocation.Hand, Zone = -1 })
+                .Concat(p.Field.Where(b => b.Reptile && b.Id != 0).Select(Tribute))
+                .OrderBy(t => t.Id == Habakiri && p.Spent(Use.Reveal) ? -1 : Keep(p, t.Id)).Take(3);
+            foreach (Material pay in costs)
+            {
+                // Keep a live Normal Summon if the tribute can instead prepare
+                // Keurse for recovery, including after a stopped search.
+                if (pay.From == CardLocation.Hand && pay.Id == Nauya && p.Hand.Contains(Keurse)
+                    && !p.Spent(Use.Normal | Use.GetSpell) && !p.Rules.Banish && !p.Rules.NoGrave)
+                    continue;
+                foreach (int id in new[] { Aramasa, Saji, Kusanagi })
+                {
+                    if (!p.Deck.Contains(id) || p.Spent(TriggerOf(id)) ||
+                        !p.CanSpecial(id, CardLocation.Hand, pay.From == CardLocation.MonsterZone && pay.Zone < 5))
+                        continue;
+                    Step both = Spell(p, Prayers);
+                    both.Add = both.Target = id;
+                    both.TargetFrom = CardLocation.Hand;
+                    both.Life = 800;
+                    both.Pay = pay.Id;
+                    both.PayFrom = pay.From;
+                    both.PayZone = pay.Zone;
+                    both.Tributes = new[] { pay };
+                    yield return both;
+                }
+            }
+        }
+
+        private static bool RankSearch(Position p)
+        {
+            // Overlay the revived bodies while they can still be detached
+            // instead of banished. A spent King can still make I:P later.
+            return p.Rules.Search && !p.Rules.Maxx && !p.Rules.Fuwalos && !p.Rules.Drain
+                && !p.Rules.Negated.Contains(King) && p.Enemies == 0 && p.Extra.Contains(King)
+                && p.CanSpecial(King, CardLocation.Extra)
+                && p.Field.Count(b => b.FaceUp && b.Level == 4 && b.Code != Token && b.Code != PrimalToken) >= 2
+                && (!p.Root || p.Rules.Offers.Any(o => o != null && o.Source == King && o.From == CardLocation.Extra))
+                && (p.Has(Keurse) && !p.Spent(Use.Normal) && p.Deck.Contains(Saji)
+                    || p.Has(Murakumo) && !p.Spent(Use.FromDeck) && p.Available(Ritual) && p.Deck.Contains(Aron)
+                    || p.Has(Nauya) && !p.Spent(Use.Reveal) && p.Deck.Contains(Habakiri));
+        }
+
+        private static bool CanClimb(Position p)
+        {
+            if (p.Rules.Maxx || p.Rules.Fuwalos || p.Spent(Use.ReptileExtra) || !p.Extra.Contains(Bao)
+                || !p.CanSpecial(Bao, CardLocation.Extra) || !p.Rules.NeedsLink && p.Field.Count >= 5
+                || p.Rules.NeedsLink && p.Rules.FreeExtra == 0)
+                return false;
+            int tokens = p.Field.Count(b => b.Code == Token);
+            if (p.Has(Unicorn)) return tokens > 0;
+            if (!p.Extra.Contains(Unicorn)) return false;
+            if (p.Has(Lizardose)) return tokens >= 2;
+            if (!p.Extra.Contains(Lizardose)) return false;
+            if (p.Has(Spider)) return tokens >= 3;
+            return tokens >= 4 && p.Extra.Contains(Spider);
+        }
+
+        private static bool BridgeUnused(Position p)
+        {
+            return !p.Spent(Use.LightMill | Use.GetSpell | Use.KeurseRevive | Use.Dawn | Use.ReptileExtra)
+                && !p.Rules.Banish && !p.Rules.NoGrave && !p.Rules.Maxx && !p.Rules.Fuwalos && p.Rules.Meowls == 0
+                && !p.Rules.Drain && !p.Rules.Negated.Contains(Nauya) && !p.Rules.Negated.Contains(Keurse)
+                && !p.Grave.Contains(Nauya) && !p.Grave.Contains(Keurse) && !p.Hand.Contains(Nauya)
+                && p.Deck.Contains(Nauya) && p.Deck.Contains(Keurse) && p.Deck.Contains(Daybreak)
+                && p.CanSpecial(Keurse, CardLocation.Grave, true) && p.CanSpecial(Nauya, CardLocation.Grave, true)
+                && p.Extra.Contains(Bao) && p.Extra.Contains(Spider) && p.Extra.Contains(Lizardose) && p.Extra.Contains(Unicorn);
+        }
+
+        private static IEnumerable<Step> Engines(Position p)
+        {
+            if (p.CanActivate(Daybreak) && !p.Spent(Use.Dawn) && p.CanSpecial(Token, CardLocation.Hand, true))
+            {
+                foreach (Body b in p.Field.Where(b => b.FaceUp && b.Reptile && b.Level >= 2 && b.Id != 0))
+                {
+                    int free = 5 - p.Field.Count(c => c.Zone < 5) + (b.Zone < 5 ? 1 : 0);
+                    if (free <= 0)
+                        continue;
+                    Step tokens = Spell(p, Daybreak);
+                    tokens.Pay = b.Id;
+                    tokens.PayFrom = CardLocation.MonsterZone;
+                    tokens.PayZone = b.Zone;
+                    tokens.Tributes = new[] { Tribute(b) };
+                    tokens.Tokens = Math.Min(p.Rules.OneAtOnce ? 1 : b.Level / 2, free);
+                    yield return tokens;
+                }
+            }
+            if (p.Active(King) && p.Rules.Search)
+            {
+                foreach (Body king in p.Field.Where(b => b.Code == King && b.Live && !b.Exhausted && b.Attached != null && b.Attached.Length > 0))
+                {
+                    int pay = First(king.Attached.ToList(), Nunu, Nauya, NightSword, Zohah, Saji, Aramasa, Kusanagi);
+                    bool bridge = BridgeUnused(p) && p.Enemies == 0 && !p.Rules.OneAtOnce && !p.Rules.Winda;
+                    bool rankStarter = p.Has(Keurse) && !p.Spent(Use.Normal | Use.FindRitual) && p.Deck.Contains(Saji)
+                        && !p.Rules.Drain && !p.Rules.Negated.Contains(Saji) && !p.Hand.Contains(Saji) && p.Room();
+                    bool aron = p.Has(Murakumo) && p.Available(Ritual) && !p.Spent(Use.FromDeck)
+                        && p.Deck.Contains(Aron) && p.Deck.Contains(Futsu) && !p.Rules.NoGrave;
+                    foreach (int id in new[] { Nauya, Habakiri, Aron, Saji, Kusanagi, Aramasa, Murakumo, Nunu })
+                    {
+                        if (!p.Deck.Contains(id) || p.Hand.Contains(id) || id == Habakiri && p.Spent(Use.Reveal))
+                            continue;
+                        if (rankStarter && id != Saji || !rankStarter && bridge && id != Nauya
+                            || !rankStarter && !bridge && aron && id != Aron)
+                            continue;
+                        yield return new Step(King, CardLocation.MonsterZone)
+                        {
+                            Zone = king.Zone, Add = id, PayFrom = CardLocation.Overlay, Pay = pay != 0 ? pay : king.Attached[0]
+                        };
+                    }
+                }
+            }
+            if (p.Active(Echidna) && p.Rules.Search && p.ZeroAttack > 0 && !p.Spent(Use.ReptileExtra))
+            {
+                int[] targets = new[] { Habakiri, Aron, Murakumo, Nauya, Aramasa, Saji }.Where(i =>
+                    p.Deck.Contains(i) && (i != Habakiri || !p.Spent(Use.Reveal))).Take(p.ZeroAttack).ToArray();
+                if (targets.Length > 0)
+                    yield return new Step(Echidna, CardLocation.MonsterZone) { Batch = targets, Add = targets[0] };
+            }
+            if (p.Active(Lizardose) && p.Rules.Draw && !p.Rules.NoGrave && !p.Rules.NoRemove && !p.Spent(Use.Draw) && p.Deck.Count > 1)
+            {
+                foreach (int id in new[] { Nunu, Zohah, NightSword, Saji, Aramasa, Kusanagi, Nauya, Keurse })
+                {
+                    if (!p.Grave.Contains(id))
+                        continue;
+                    if (id != Nunu && p.Spent(Use.Self) && p.Grave.Contains(Nunu) && p.Has(Nauya)
+                        && p.Field.Any(c => c.Power != 0 && c.FaceUp))
+                        continue;
+                    int power = p.Rules.Printed[id].Power;
+                    Body target = p.Field.Where(b => b.FaceUp && b.Power != power).OrderBy(b => b.Power).FirstOrDefault();
+                    if (target.Id == 0 && p.FaceUpEnemies == 0)
+                        continue;
+                    yield return new Step(Lizardose, CardLocation.MonsterZone)
+                    {
+                        Pay = id, PayFrom = CardLocation.Grave, Target = target.Id, Zone = target.Zone
+                    };
+                }
+            }
+            if (p.Active(Bao) && !p.Spent(Use.ShadowEffect) && p.Hand.Count > 0)
+            {
+                foreach (int pay in p.Hand.Distinct().OrderBy(i => Keep(p, i)).Take(2))
+                {
+                    if (p.Enemies + p.Rules.EnemyBackrow > p.EnemyRemoved)
+                        yield return new Step(Bao, CardLocation.MonsterZone)
+                        {
+                            Pay = pay, PayFrom = CardLocation.Hand, Option = 2
+                        };
+                    if (p.Rules.NoRemove)
+                        continue;
+                    foreach (int id in new[] { Nunu, Zohah, Nauya, Aramasa, Saji, Kusanagi, Murakumo, Futsu, Aron, Keurse })
+                    {
+                        if ((!p.Grave.Contains(id) && (id != pay || p.Rules.Banish))
+                            || (p.Rules.NonLight.Contains(id) && p.Rules.NonDark.Contains(id))
+                            || !p.CanSpecial(id, CardLocation.Grave, p.Field.Any(b => b.Id == Bao && b.Zone < 5)))
+                            continue;
+                        yield return new Step(Bao, CardLocation.MonsterZone)
+                        {
+                            Pay = pay, PayFrom = CardLocation.Hand, Option = 3, Target = id, TargetFrom = CardLocation.Grave
+                        };
+                    }
+                }
+            }
+        }
+
+        private static Step ExtraStep(Position p, int id, params Body[] materials)
+        {
+            int[] slots = materials.Select(m => m.Zone).ToArray();
+            int extra = p.Rules.NeedsLink ? p.Rules.FreeExtra : 0;
+            int arrows = p.Rules.NeedsLink ? p.Rules.EnemyArrows : 31;
+            int occupied = 0;
+            foreach (Body b in p.Field)
+            {
+                if (slots.Contains(b.Zone))
+                    continue;
+                if (b.Zone >= 5)
+                    extra = 0;
+                occupied |= 1 << b.Zone;
+                arrows |= b.Arrows;
+            }
+            int available = (id == King ? 31 : arrows) & ~occupied;
+            int zone = -1;
+            if (Links.Contains(id))
+                zone = (extra & 32) != 0 ? 5 : (extra & 64) != 0 ? 6 : -1;
+            if (zone < 0)
+                for (int i = 0; i < 5; i++)
+                    if ((available & (1 << i)) != 0)
+                    {
+                        zone = i;
+                        break;
+                    }
+            return zone < 0 ? null : new Step(id, CardLocation.Extra, Effect.Card, ExecutorType.SpSummon)
+                { Zone = zone, Materials = slots };
+        }
+
+        private static IEnumerable<Step> ExtraChoices(Position p)
+        {
+            var bodies = p.Field.Where(b => b.FaceUp && b.Id > 0).ToArray();
+            if (p.Extra.Contains(Spider) && !p.Has(Spider) && p.CanSpecial(Spider, CardLocation.Extra)
+                && !p.Has(Lizardose) && !p.Has(Unicorn) && bodies.Count(b => b.Code == Token) >= 2)
+            {
+                Step spider = ExtraStep(p, Spider, bodies.First(b => b.Code == Token));
+                if (spider != null)
+                    yield return spider;
+            }
+            foreach (int id in new[] { King, Lizardose, Unicorn, Bao, Echidna, Masquerena, Knight })
+            {
+                if (!p.Extra.Contains(id) || !p.CanSpecial(id, CardLocation.Extra) || id != King && p.Has(id))
+                    continue;
+                for (int i = 0; i < bodies.Length; i++)
+                {
+                    for (int j = i + 1; j < bodies.Length; j++)
+                    {
+                        Body a = bodies[i], b = bodies[j];
+                        bool pair = a.Code == Token || b.Code == Token;
+                        bool valid;
+                        switch (id)
+                        {
+                            case King:
+                                valid = !pair && a.Level == 4 && b.Level == 4 && a.Code != PrimalToken && b.Code != PrimalToken;
+                                break;
+                            case Lizardose:
+                                valid = pair && (a.Code == Spider || b.Code == Spider);
+                                break;
+                            case Unicorn:
+                                valid = pair && (a.Code == Lizardose || b.Code == Lizardose);
+                                break;
+                            case Bao:
+                                valid = (a.Code == Unicorn || b.Code == Unicorn)
+                                    && (pair || (!p.Has(Token) && (a.Code == King || b.Code == King)));
+                                break;
+                            case Echidna:
+                                valid = p.FaceUpEnemies > 0 && !p.Has(Token) && (a.Reptile || b.Reptile)
+                                    && !p.Spent(Use.ReptileExtra) && !Rituals.Contains(a.Code) && !Rituals.Contains(b.Code)
+                                    && (a.Code == PrimalToken || b.Code == PrimalToken || a.Code == King || b.Code == King);
+                                break;
+                            case Knight:
+                                valid = !p.Rules.NoRemove && a.EffectMonster && b.EffectMonster && (p.Enemies > 0 || !p.Rules.Battle && p.Rules.EnemyBackrow > 0)
+                                    && (a.Code == King || b.Code == King || Links.Contains(a.Code) || Links.Contains(b.Code))
+                                    && !Rituals.Contains(a.Code) && !Rituals.Contains(b.Code);
+                                break;
+                            default:
+                                valid = !RankSearch(p) && !Links.Contains(a.Code) && !Links.Contains(b.Code)
+                                    && !Rituals.Contains(a.Code) && !Rituals.Contains(b.Code) && p.Extra.Contains(Knight)
+                                    && bodies.Any(c => c.Zone != a.Zone && c.Zone != b.Zone && c.EffectMonster);
+                                break;
+                        }
+                        if (!valid)
+                            continue;
+                        Step m = ExtraStep(p, id, a, b);
+                        if (m != null)
+                            yield return m;
+                    }
+                }
+            }
+        }
+
+        private static IEnumerable<Step> Expand(Position p)
+        {
+            if (p.Events != Use.None)
+            {
+                Step next = FollowUp(p);
+                if (next != null)
+                    yield return next;
+                yield break;
+            }
+            if (p.Active(Lizardose) && !p.Spent(Use.Draw) && p.Rules.Draw && p.Deck.Count > 4
+                && p.Enemies == 0 && p.Has(Token) && p.Grave.Contains(Daybreak) && !p.Rules.NoRemove)
+            {
+                bool offeredDraw = false;
+                foreach (Step m in Engines(p).Where(s => s.Source == Lizardose))
+                {
+                    if (p.Root && !p.Rules.Offers.Any(o => m.Matches(o))) continue;
+                    offeredDraw = true;
+                    yield return m;
+                }
+                if (offeredDraw) yield break;
+            }
+            // The token bridge is fragile. Once a full conversion is available
+            // finish it without using the graveyard recovery or the once-duel
+            // recruit. The conversion competes with stopping and using Lizardose.
+            if (p.Enemies == 0 && CanClimb(p))
+            {
+                bool offered = false;
+                foreach (Step m in ExtraChoices(p).Where(s => s.Source == Spider || s.Source == Lizardose
+                    || s.Source == Unicorn || s.Source == Bao))
+                {
+                    if (p.Root && !p.Rules.Offers.Any(o => m.Matches(o))) continue;
+                    offered = true;
+                    yield return m;
+                }
+                foreach (Step m in Engines(p).Where(s => s.Source == Lizardose))
+                    yield return m;
+                if (offered)
+                    yield break;
+            }
+            foreach (Step m in Mills(p)) yield return m;
+            foreach (Step m in Raise(p)) yield return m;
+            if (!p.Spent(Use.Normal) && p.Room())
+                foreach (int id in new[] { Nauya, Saji, Aramasa, Zohah, Kusanagi, NightSword, Nunu })
+                    if (p.Hand.Contains(id) && !p.Rules.UnavailableNormals.Contains(id)
+                        && (!(id == Nunu || id == Nauya) || !IndependentMills(p)))
+                        yield return new Step(id, CardLocation.Hand, Effect.Card, ExecutorType.Summon);
+            foreach (Step m in Engines(p)) yield return m;
+            foreach (Step m in ExtraChoices(p)) yield return m;
+            foreach (Step m in MitsurugiPlays(p)) yield return m;
+            foreach (Step m in Rites(p)) yield return m;
+        }
+
+        private static void Send(Position p, int id, bool byEffect, bool tribute, bool redirect = false, bool proper = false)
+        {
+            if (id == Token || id == PrimalToken)
+                return;
+            if (!p.Rules.NoRemove && (redirect || p.Rules.Banish))
+                p.Banished.Add(id);
+            else
+            {
+                p.Grave.Add(id);
+                if (id == NightSword && byEffect)
+                    p.Schedule(Use.Night);
+                if (proper && Rituals.Contains(id))
+                    p.Proper.Add(id);
+            }
+            if (tribute && Mitsurugi.Contains(id))
+                p.Schedule(TriggerOf(id));
+        }
+
+        private static Body Leave(Position p, int zone, bool tribute, bool effect, bool overlay = false)
+        {
+            Body b = p.Field.First(c => c.Zone == zone);
+            p.Field.Remove(b);
+            if (!overlay)
+                Send(p, b.Id, effect, tribute, b.BanishOnLeave, b.RitualSummoned);
+            if (b.Attached != null)
+                foreach (int id in b.Attached)
+                    Send(p, id, false, false);
+            return b;
+        }
+
+        private static void Release(Position p, Step m)
+        {
+            bool effect = m.Source == Ritual || m.Source == Habakiri || m.Source == Purification;
+            foreach (Material t in m.Tributes)
+            {
+                if (t.From == CardLocation.MonsterZone)
+                    Leave(p, t.Zone, true, effect);
+                else
+                {
+                    (t.From == CardLocation.Deck ? p.Deck : p.Hand).Remove(t.Id);
+                    Send(p, t.Id, effect, true);
+                }
+            }
+        }
+
+        private static void Deploy(Position p, int id, CardLocation from, int source, bool normal = false,
+            int zone = -1, int[] attached = null)
+        {
+            if (from == CardLocation.Deck) p.Deck.Remove(id);
+            if (from == CardLocation.Grave) p.Grave.Remove(id);
+            if (from == CardLocation.Extra) p.Extra.Remove(id);
+            if (from == CardLocation.Hand && id != Token) p.Hand.Remove(id);
+            bool proper = Rituals.Contains(id) && (source == Ritual || from == CardLocation.Grave && p.Proper.Remove(id));
+            Body b = p.Rules.Printed[id];
+            b.Zone = zone < 0 ? p.EmptyMain() : zone;
+            b.Live = !p.Rules.Drain && !p.Rules.Negated.Contains(id);
+            b.Attached = attached;
+            b.Restricted = source == Prayers;
+            b.RitualSummoned = proper;
+            b.Lock = source == Nunu && id == Nunu && from == CardLocation.Grave;
+            b.BanishOnLeave = b.Lock || source == Keurse && id != Keurse || source == NightSword;
+            if (b.Zone >= 5)
+            {
+                if (id == Spider || id == Unicorn || id == Lizardose) b.Arrows = 1 << (b.Zone == 5 ? 1 : 3);
+                if (id == Masquerena || id == Bao) b.Arrows = b.Zone == 5 ? 5 : 20;
+                if (id == Echidna) b.Arrows = b.Zone == 5 ? 4 : 16;
+            }
+            p.Field.Add(b);
+            p.Summons++;
+            if (!normal)
+            {
+                p.Specials++;
+                if (from == CardLocation.Grave || from == CardLocation.Removed)
+                    p.Pressure += p.Rules.Meowls;
+                if (p.Rules.Maxx || p.Rules.Fuwalos && (from == CardLocation.Extra || from == CardLocation.Deck)
+                    || p.Rules.Purulia && from == CardLocation.Hand && id != Token)
+                    p.Pressure++;
+            }
+            else if (p.Rules.Purulia)
+                p.Pressure++;
+            if (!b.Live)
+                return;
+            if (id == Nauya || id == Keurse || Mikoto.Contains(id))
+                p.Schedule(TriggerOf(id));
+            if (id == Echidna && p.FaceUpEnemies > p.ZeroAttack)
+                p.ZeroAttack++;
+            if (id == Knight && !p.Spent(Use.NoDirect) && (p.Enemies != 0 || p.Rules.EnemyBackrow > 0))
+            {
+                if (p.Enemies > 0) p.Enemies--;
+                p.EnemyRemoved++;
+                p.Used |= Use.NoDirect;
+            }
+            if (id == Murakumo && !p.Spent(Use.Wipe) && p.Enemies > 0 && !KeepBattleTarget(p))
+            {
+                p.EnemyRemoved += p.Enemies;
+                p.Enemies = p.ZeroAttack = p.FaceUpEnemies = 0;
+                p.Used |= Use.Wipe;
+            }
+        }
+
+        private static bool KeepBattleTarget(Position p)
+        {
+            if (!p.Rules.Battle || p.Rules.EnemyLife <= 0 || p.Enemies == 0 || p.EnemyRemoved != 0
+                || p.Rules.WeakestVisibleAttack == int.MaxValue)
+                return false;
+            var attackers = p.Field.Where(b => b.Attacker && b.FaceUp && b.Power > 0);
+            bool locked = p.Spent(Use.NoDirect);
+            return attackers.Any(b => (locked || b.Restricted) && b.Power - p.Rules.WeakestVisibleAttack >= p.Rules.EnemyLife)
+                && (locked || attackers.Where(b => !b.Restricted).Sum(b => b.Power) < p.Rules.EnemyLife);
+        }
+
+        private static void Add(Position p, int id)
+        {
+            if (id != 0 && p.Deck.Remove(id))
+                p.Hand.Add(id);
+        }
+
+        private static void Mill(Position p, int id)
+        {
+            if (id != 0 && p.Deck.Remove(id))
+                Send(p, id, true, false);
+        }
+
+        private static Position Resolve(Position from, Step m)
+        {
+            Position p = from.Copy();
+            int id = m.Source;
+            if (m.Trigger != Use.None)
+            {
+                p.Events &= ~m.Trigger;
+                if (m.Target == 0 && m.Add == 0)
+                    return p;
+                p.Used |= m.Trigger;
+                if (id == Kusanagi)
+                {
+                    if (p.Rules.NoGrave || !p.Grave.Remove(m.Add)) p.Banished.Remove(m.Add);
+                    p.Hand.Add(m.Add);
+                }
+                else
+                    Add(p, m.Add);
+                if (m.Target != 0)
+                    Deploy(p, m.Target, CardLocation.Grave, id);
+                return p;
+            }
+            if (m.Kind == ExecutorType.Summon)
+            {
+                p.Used |= Use.Normal;
+                Deploy(p, id, CardLocation.Hand, id, true);
+                return p;
+            }
+            if (m.Kind == ExecutorType.SpSummon)
+            {
+                var spent = m.Materials.Select(slot => Leave(p, slot, false, false, id == King).Id).ToArray();
+                Deploy(p, id, CardLocation.Extra, id, false, m.Zone, id == King ? spent : null);
+                return p;
+            }
+            if (id == SnakeRain || id == Lily || id == Ritual || id == Prayers || id == Daybreak && m.From != CardLocation.Grave)
+            {
+                if (m.From == CardLocation.SpellZone)
+                {
+                    p.Set.Remove(id);
+                    p.Backrow++;
+                    if (id == Prayers) p.PrayersSet = false;
+                }
+                else p.Hand.Remove(id);
+                (p.Rules.BanishSpell ? p.Banished : p.Grave).Add(id);
+            }
+            if (m.PayFrom == CardLocation.Hand && m.Tributes == null)
+            {
+                p.Hand.Remove(m.Pay);
+                Send(p, m.Pay, false, false);
+            }
+            if (m.PayFrom == CardLocation.Grave)
+            {
+                p.Grave.Remove(m.Pay);
+                p.Banished.Add(m.Pay);
+            }
+            if (m.Tributes != null && id != Habakiri && id != Purification)
+                Release(p, m);
+            switch (id)
+            {
+                case Nunu:
+                    if (m.From == CardLocation.Grave)
+                    {
+                        p.Used |= Use.Self;
+                        Deploy(p, id, m.From, id);
+                    }
+                    else
+                    {
+                        p.Used |= Use.DarkMill;
+                        Mill(p, m.Mill);
+                    }
+                    break;
+                case Nauya:
+                    p.Used |= Use.LightMill;
+                    Mill(p, m.Mill);
+                    break;
+                case SnakeRain:
+                    foreach (int reptile in m.Batch)
+                        Mill(p, reptile);
+                    break;
+                case Lily:
+                    p.Used |= Use.Water;
+                    Mill(p, m.Mill);
+                    if (m.Target != 0) Deploy(p, m.Target, CardLocation.Grave, id);
+                    break;
+                case Zohah:
+                    p.Used |= Use.Recover;
+                    p.Grave.Remove(id);
+                    p.Hand.Add(id);
+                    break;
+                case Aron:
+                case Keurse:
+                    p.Used |= id == Aron ? Use.AronRevive : Use.KeurseRevive;
+                    Deploy(p, id, m.From, id);
+                    // The opponent chooses whether to revive. Count exposure,
+                    // never a guaranteed target for Echidna or an attack.
+                    if (id == Keurse && p.Rules.OpposingGY != 0)
+                        p.Risk += 24;
+                    break;
+                case King:
+                    int index = p.Field.FindIndex(c => c.Zone == m.Zone);
+                    Body king = p.Field[index];
+                    king.Exhausted = true;
+                    var attached = king.Attached.ToList();
+                    attached.Remove(m.Pay);
+                    king.Attached = attached.ToArray();
+                    p.Field[index] = king;
+                    Send(p, m.Pay, false, false);
+                    Add(p, m.Add);
+                    break;
+                case Daybreak:
+                    if (m.From == CardLocation.Grave)
+                    {
+                        p.Used |= Use.Recycle;
+                        p.Banished.Remove(m.Target);
+                        p.Deck.Add(m.Target);
+                        Mill(p, m.Mill);
+                    }
+                    else
+                    {
+                        p.Used |= Use.Dawn;
+                        for (int i = 0; i < m.Tokens; i++)
+                            Deploy(p, Token, CardLocation.Hand, id);
+                        p.Specials -= m.Tokens - 1;
+                        if (p.Rules.Maxx) p.Pressure -= m.Tokens - 1;
+                    }
+                    break;
+                case Ritual:
+                    p.Used |= m.Option == 2 ? Use.FromHand : Use.FromDeck;
+                    Deploy(p, m.Target, m.TargetFrom, id);
+                    break;
+                case Habakiri:
+                    p.Used |= Use.Reveal;
+                    Deploy(p, m.Target, m.TargetFrom, id);
+                    Release(p, m);
+                    break;
+                case Prayers:
+                    p.Used |= Use.Pray;
+                    Add(p, m.Add);
+                    p.Life -= m.Life;
+                    if (m.Target > 0) Deploy(p, m.Target, m.TargetFrom, id);
+                    break;
+                case Purification:
+                    p.Used |= Use.Trap;
+                    Deploy(p, m.Target, m.TargetFrom, id);
+                    Release(p, m);
+                    break;
+                case Echidna:
+                    p.Used |= Use.ReptileExtra;
+                    foreach (int reptile in m.Batch)
+                        Add(p, reptile);
+                    break;
+                case Lizardose:
+                    p.Used |= Use.Draw;
+                    p.Draws++;
+                    if (m.Target != 0 && p.FaceUpEnemies == 0)
+                    {
+                        int slot = p.Field.FindIndex(c => c.Zone == m.Zone);
+                        Body b = p.Field[slot];
+                        b.Power = p.Rules.Printed[m.Pay].Power;
+                        p.Field[slot] = b;
+                    }
+                    break;
+                case Bao:
+                    p.Used |= Use.ShadowEffect;
+                    if (m.Option == 3)
+                    {
+                        p.Field.RemoveAt(p.Field.FindIndex(c => c.Code == Bao));
+                        p.Banished.Add(id);
+                        p.TemporaryBao = true;
+                        Deploy(p, m.Target, CardLocation.Grave, id);
+                    }
+                    else
+                    {
+                        p.EnemyRemoved++;
+                        if (p.Enemies > 0) p.Enemies--;
+                    }
+                    break;
+            }
+            return p;
+        }
+
+        // Price exposure at the point where a line gives up the alternative.
+        // E.g. a material committed before King searches cannot pay a later cost.
+        private static int Exposure(Position p, Step m)
+        {
+            if (m.Trigger != Use.None)
+                return 0;
+            int id = m.Source;
+            int risk = 1;
+            if (p.Rules.Meowls > 0 && m.From == CardLocation.Grave && (id == Nunu || id == Keurse || id == Aron))
+                risk += 46;
+            if (p.Rules.Fuwalos && m.From == CardLocation.Extra && id != King) risk += 48;
+            if (m.PayFrom == CardLocation.Hand && id != Nunu && id != Nauya && id != Prayers)
+                risk += Keep(p, m.Pay) * 2;
+            if (m.Kind == ExecutorType.Summon)
+            {
+                if (p.Hand.Contains(Nunu) && !p.Spent(Use.DarkMill) && !p.Rules.Banish && !p.Rules.Maxx)
+                    risk += 300;
+                if (id == Zohah && p.Grave.Contains(Nunu) && !p.Spent(Use.Self) && !p.Rules.Maxx)
+                    risk += 36;
+                if (id == Nauya && !p.Rules.Banish && !p.Spent(Use.LightMill)
+                    && (p.Grave.Contains(Nunu) || p.Hand.Contains(Zohah) || p.Has(King)) && p.Deck.Contains(Keurse))
+                    risk += 265;
+                if (id == Nunu && !p.Spent(Use.DarkMill) && !p.Rules.Banish)
+                    risk += 28;
+                if (p.Rules.MonsterNegate && !p.Has(Murakumo))
+                    risk += 18;
+                return risk;
+            }
+            if (m.Kind == ExecutorType.SpSummon)
+            {
+                if (id != King && p.Field.Any(b => b.Code == King && b.Live && !b.Exhausted && b.Attached != null && b.Attached.Length > 0))
+                    risk += 140;
+                if (id == Unicorn && p.Active(Lizardose) && p.Rules.Draw && !p.Spent(Use.Draw)
+                    && p.Grave.Any(i => Remnants.Contains(i) || i == Keurse))
+                    risk += 80;
+                if (id == King && p.Has(Nunu) && p.Grave.Contains(Keurse) && p.Grave.Contains(Nauya)
+                    && !p.Spent(Use.KeurseRevive) && p.Has(Zohah) && !p.Rules.NoGrave && !p.Rules.Maxx)
+                    risk += 98;
+                if (id == Masquerena && CanClimb(p)) risk += 420;
+                if (id == Masquerena && p.Has(Nauya) && p.Has(Token) && !p.Spent(Use.Recycle)
+                    && p.Grave.Contains(Daybreak) && p.Extra.Contains(Bao) && !p.Rules.NoRemove && p.Rules.Draw)
+                    risk += 150;
+                return risk;
+            }
+            if (m.From == CardLocation.Hand && p.Rules.SpellNegate && m.Pay != 0 && !Reptiles.Contains(id))
+                risk += 24;
+            if (p.Rules.Maxx && !p.Rules.Battle)
+            {
+                if (id == SnakeRain || id == Daybreak || id == Lily || id == Nauya || id == Nunu)
+                    risk += 165;
+                if (p.Has(Murakumo) && (id == Ritual || id == Keurse || id == Aron)) risk += 240;
+            }
+            if (id == Habakiri)
+            {
+                if (p.Field.Count == 0 && p.Grave.Contains(Keurse) && p.Grave.Contains(Nauya)
+                    && p.Grave.Contains(Nunu) && !p.Spent(Use.Self) && !p.Rules.NoGrave && !p.Rules.Maxx)
+                    risk += 230;
+                if (m.Target == Kusanagi && p.Has(Saji) && p.Deck.Contains(Aramasa) && !p.Spent(Use.FindMonster))
+                    risk += 65;
+                if (p.Hand.Contains(Nauya) && !p.Spent(Use.Normal) && p.Rules.Search && p.Field.Count == 0)
+                    risk += 70;
+                if (p.Hand.Contains(Saji) && !p.Spent(Use.Normal) && !p.Available(Prayers))
+                    risk += 270;
+                if (p.Deck.Contains(Saji) && !p.Spent(Use.FindRitual) && !p.Available(Prayers) && m.Target != Saji)
+                    risk += 150;
+                if (p.Rules.Search && !p.Rules.Banish && !p.Rules.Maxx
+                    && (p.Hand.Contains(Nunu) && !p.Spent(Use.DarkMill) || p.Available(SnakeRain)
+                        && p.Hand.Count > 2 && !p.Grave.Contains(Keurse)))
+                    risk += 270;
+            }
+            if (id == SnakeRain)
+            {
+                bool fast = p.Enemies > 0 || p.Spent(Use.Normal)
+                    || p.Hand.Any(i => i != m.Pay && (Remnants.Contains(i) || Mikoto.Contains(i)));
+                if (m.Batch.Contains(fast ? Zohah : NightSword) && !m.Batch.Contains(fast ? NightSword : Zohah))
+                    risk += 70;
+            }
+            if (id == Nunu && m.From == CardLocation.Grave && p.Grave.Contains(Zohah) && !p.Spent(Use.Recover | Use.Normal)
+                && !p.Hand.Contains(Zohah) && p.Hand.Count > 0 && !p.Spent(Use.LightMill) && !p.Hand.Contains(Nauya))
+                risk += 83;
+            if (id == Nunu && m.From == CardLocation.Grave && p.Hand.Contains(Nauya) && !p.Spent(Use.LightMill)
+                && p.Deck.Contains(Keurse) && !p.Grave.Contains(Keurse))
+                risk += 130;
+            if (id == Nunu && m.From == CardLocation.Hand && m.Mill != (p.Hand.Contains(Zohah)
+                || p.Grave.Contains(Zohah) ? Nauya : Zohah))
+                risk += 100;
+            if (id == Nauya)
+            {
+                if (!p.Grave.Contains(Keurse) && m.Mill != Keurse && p.Deck.Contains(Keurse)) risk += 100;
+                if (p.Hand.Contains(Nunu) && !p.Spent(Use.DarkMill)) risk += 45;
+                if (p.Field.Count == 0 && !p.Grave.Contains(Nunu) && !p.Hand.Any(i => i != Nauya && (Mikoto.Contains(i) || Remnants.Contains(i))))
+                    risk += 95;
+            }
+            if (id == Zohah && (p.Hand.Contains(Nauya) && !p.Spent(Use.LightMill) ||
+                p.Spent(Use.LightMill) && (p.Grave.Contains(Keurse) || p.Has(Keurse)) && !p.Rules.NoGrave
+                    && (p.Grave.Contains(Nauya) || p.Has(Nauya))))
+                risk += 390;
+            if (id == Keurse && p.Has(Nunu) && p.Has(Zohah) && m.Pay != Nunu)
+                risk += 150;
+            if (id == Keurse && Rituals.Contains(m.Pay) && p.Has(King) && p.Grave.Contains(Nauya)
+                && !p.Spent(Use.GetSpell)) risk += 180;
+            if (id == Keurse && m.Pay == King && p.Field.Any(b => b.Zone == m.PayZone && b.Live && !b.Exhausted && b.Attached.Length > 0))
+                risk += 125;
+            if (id == Lily && p.Has(Keurse) && p.Has(Nauya) && p.Banished.Contains(Nunu) && p.Deck.Contains(NightSword)
+                && !p.Spent(Use.Night) && m.Mill != NightSword && m.Target == 0) risk += 150;
+            if (id == Lily && !p.Spent(Use.Self) && !p.Grave.Contains(Nunu) && p.Deck.Contains(Nunu)
+                && (p.Has(Nauya) || p.Has(Zohah)) && m.Target == 0 && m.Mill != Nunu)
+                risk += 70;
+            if (id == King && p.Rules.Search)
+            {
+                bool legacy = p.Has(Keurse) && !p.Spent(Use.Normal) && p.Deck.Contains(Saji) && !p.Spent(Use.FindRitual);
+                bool dark = BridgeUnused(p);
+                if (legacy && m.Add != Saji || !legacy && dark && m.Add != Nauya) risk += 135;
+                if (!legacy && !dark && !p.Spent(Use.Reveal) && !p.Hand.Contains(Habakiri)
+                    && p.Deck.Contains(Habakiri) && m.Add != Habakiri)
+                    risk += 320;
+                if (p.Spent(Use.Reveal | Use.GetSpell) && p.Has(Murakumo) && p.Available(Ritual)
+                    && !p.Spent(Use.FromDeck) && p.Deck.Contains(Aron) && m.Add != Aron && !dark) risk += 220;
+            }
+            if (id == Prayers && m.Target == Aramasa && p.Hand.Contains(Habakiri) && p.Spent(Use.Reveal)
+                && p.Deck.Contains(Murakumo) && p.Field.Any(b => b.FaceUp && !b.Live))
+                risk += 195;
+            if (id == Prayers && p.Hand.Contains(Habakiri) && !p.Spent(Use.Reveal))
+                risk += 150;
+            if (id == Aron && p.Has(Murakumo) && p.Has(Futsu) && p.Field.Count(b => b.Code == King) >= 2
+                && p.CanSpecial(Masquerena, CardLocation.Extra) && p.Extra.Contains(Masquerena)) risk += 67;
+            if (id == Ritual)
+            {
+                if (m.Option == 1 && p.Has(Murakumo) && p.Has(King) && p.Hand.Contains(Nauya)
+                    && !p.Spent(Use.LightMill | Use.KeurseRevive) && p.Deck.Contains(Keurse) && !p.Rules.NoGrave
+                    && !p.Rules.Maxx) risk += 275;
+                if (m.Option == 1 && p.Has(Murakumo) && p.Rules.Search && !p.Rules.Maxx
+                    && !p.Hand.Contains(Aron) && p.Deck.Contains(Aron)
+                    && (p.Field.Count(b => b.FaceUp && b.Level == 4) >= 2 && p.Extra.Contains(King)
+                        || p.Field.Any(b => b.Code == King && b.Live && !b.Exhausted && b.Attached.Length > 0)))
+                    risk += 290;
+                if (m.Option == 2 && p.Deck.Contains(NightSword) && !p.Spent(Use.Night)
+                    && p.Spent(Use.FindRitual) && !m.Tributes.Any(t => t.Id == NightSword)) risk += 210;
+                if (m.Target != Murakumo && !p.Has(Murakumo) && (p.Hand.Contains(Murakumo) || p.Deck.Contains(Murakumo)))
+                    risk += 85;
+                if (m.Option == 2 && !p.Spent(Use.Retrieve) && p.Deck.Contains(Kusanagi)
+                    && !m.Tributes.Any(t => t.Id == Kusanagi)) risk += 45;
+                if (m.Option == 1 && p.Hand.Contains(Aron) && !m.Tributes.Any(t => t.Id == Aron))
+                    risk += 55;
+            }
+            if (id == Prayers && m.Add != Habakiri && !p.Spent(Use.Reveal) && p.Deck.Contains(Habakiri)
+                && !p.Hand.Contains(Habakiri) && m.Tributes == null) risk += 104;
+            // Once Keurse has provided the entire link ladder, keep the banished
+            // name and Daybreak as insurance against losing the field. With only
+            // three tokens the extra level four can instead finish the ladder.
+            if (id == Daybreak && m.From == CardLocation.Grave && p.Has(Token)
+                && (p.Has(Lizardose) && p.Field.Count(b => b.Code == Token) >= 2 || p.Has(Unicorn))
+                && p.Extra.Contains(Bao) && !p.Spent(Use.ShadowEffect) && p.Hand.Count > 0) risk += 165;
+            if (id == Daybreak && m.From == CardLocation.Grave && p.Has(Bao)
+                && !p.Spent(Use.ShadowEffect) && p.Hand.Count > 0 && !p.Hand.Contains(Habakiri))
+                risk += 175;
+            if (id == Bao && m.Option == 3 && p.Field.Any(b => b.Level == 4) && !p.Hand.Contains(Habakiri)
+                && !p.Spent(Use.Reveal) && p.Grave.Contains(Zohah) && m.Target != Zohah)
+                risk += 55;
+            return risk;
+        }
+
+        private static int Evaluate(Position p)
+        {
+            int value = p.Draws * 83 + p.EnemyRemoved * 110 - p.Risk - p.Pressure * (p.Rules.Maxx ? 85 : 54);
+            if (p.Rules.Fuwalos || p.Rules.Meowls > 0)
+                value -= Math.Max(0, p.Pressure - 2) * 114;
+            int direct = 0;
+            bool tribute = false;
+            foreach (Body b in p.Field)
+            {
+                if (!b.FaceUp) continue;
+                if (b.Reptile && b.Level >= 5) tribute = true;
+                if (b.Attacker && !b.Restricted && b.Power > 0)
+                    direct += b.Power;
+                value += Math.Max(0, b.Power / 85) + (b.Code == Token ? 1 : 15);
+                if (!b.Live)
+                {
+                    // A disabled King can release its attached Zohah for Keurse.
+                    // Price the available follow-up without assuming an opposing draw.
+                    if (b.Code == King && b.Attached != null && b.Attached.Contains(Zohah) && p.Grave.Contains(Keurse)
+                        && !p.Spent(Use.KeurseRevive | Use.KeurseCall | Use.SendBoth) && !p.Rules.NoGrave
+                        && p.Rules.Search && p.CanSpecial(Keurse, CardLocation.Grave, true))
+                        value -= 32;
+                    continue;
+                }
+                switch (b.Code)
+                {
+                    case Murakumo:
+                        // The opponent can discard instead of accepting negation.
+                        value += 204;
+                        break;
+                    case Futsu: value += p.Rules.NoGrave ? 18 : p.Grave.Any(i => Reptiles.Contains(i) && p.CanReturn(i)) ? 156 : 56; break;
+                    case Aron: value += 128; break;
+                    case Habakiri: value += 52; break;
+                    case Masquerena: value += p.Extra.Contains(Knight) && p.Field.Any(c => c.Zone != b.Zone && c.EffectMonster) ? 148 : 0; break;
+                    case Lizardose: value += 18; break;
+                    case Unicorn: value += 36; break;
+                    case Knight: value += 106; break;
+                    case Bao: value += 162; break;
+                    case King: value += b.Exhausted ? 2 : 21; break;
+                    case Aramasa:
+                    case Kusanagi:
+                    case Saji:
+                        if (p.Field.Count > 1) value += 9;
+                        break;
+                }
+            }
+            if (p.TemporaryBao && p.Room()) value += 165;
+            if (p.Rules.Battle && p.Enemies == 0 && !p.Spent(Use.NoDirect))
+            {
+                value += direct / 65;
+                if (p.Rules.EnemyLife > 0 && direct >= p.Rules.EnemyLife) value += 3000;
+            }
+            if (p.Has(Murakumo) && KeepBattleTarget(p)) value += 3000;
+            if ((p.TrapSet || p.Hand.Contains(Purification) && p.Backrow > 0) && tribute) value += 142;
+            if ((p.PrayersSet || p.Hand.Contains(Prayers) && p.Backrow > 0) && p.Life > 800 && tribute) value += 68;
+            if (p.Life <= p.Rules.EnemyPower && p.Enemies != 0 && !p.Has(Murakumo)) value -= 50;
+            if (p.Summons >= 5 && !p.Has(Murakumo) && !p.Has(Bao) && !p.Has(Masquerena)) value -= 26;
+            if (!p.Spent(Use.Normal)) value += 8;
+            foreach (int id in p.Hand.Distinct())
+            {
+                value += 8;
+                if (id == MaxxC || id == AshBlossomJoyousSpring || id == CalledByTheGrave) value += 32;
+                if (id == Habakiri && !p.Spent(Use.Reveal)) value += p.Deck.Contains(Saji) ? 42 : 5;
+                if ((id == Murakumo || id == Futsu) && p.Available(Ritual)) value += 20;
+                if (id == Ritual && !p.Spent(Use.FromDeck)) value += 18;
+                if (id == Prayers || id == Lily || id == Daybreak) value += 17;
+                if (id == Aron && p.Available(Ritual) && !p.Spent(Use.FromDeck)) value += 28;
+            }
+            if (p.Grave.Contains(Keurse) && p.Grave.Contains(Nauya) && !p.Spent(Use.KeurseRevive)) value += 35;
+            if (p.Grave.Contains(Nunu) && !p.Spent(Use.Self) && !p.Rules.NoGrave) value += 9;
+            if (!p.Rules.NoRemove && p.Grave.Contains(Daybreak) && p.Banished.Any(i => Reptiles.Contains(i)) && !p.Spent(Use.Recycle)) value += 12;
+            return value;
+        }
+
+        private static int Potential(Position p)
+        {
+            int v = 0;
+            if (p.Events != Use.None) v += 68;
+            if (p.Active(King) && p.Field.Any(b => b.Code == King && !b.Exhausted)) v += 120;
+            if (p.Has(Keurse) && p.Available(Daybreak) && !p.Spent(Use.Dawn)) v += 135;
+            if (p.Has(Token) && (p.Has(Spider) || p.Has(Unicorn) || p.Has(Lizardose) || p.Has(Nauya))) v += 125;
+            if (p.Active(Bao) && !p.Spent(Use.ShadowEffect) && p.Has(Nauya)) v += 90;
+            if (p.Available(Ritual) && p.Hand.Any(i => Rituals.Contains(i)) && !p.Spent(Use.FromHand)) v += 105;
+            if (p.Grave.Contains(Aron) && p.Has(Futsu) && p.Has(Murakumo) && !p.Spent(Use.AronRevive)) v += 156;
+            if (p.Hand.Contains(Habakiri) && p.Available(Prayers) && p.Spent(Use.Reveal) && !p.Spent(Use.Pray)) v += 80;
+            if (p.Field.Count(b => b.FaceUp && b.Level == 4) >= 2 && p.Rules.Search) v += 120;
+            return v;
+        }
+
+        private sealed class Node
+        {
+            public Position State;
+            public Decision Start;
+            public int Score;
+        }
+
+        private const int BudgetMs = 320;
+
+        private static Decision Search(Position root, Stopwatch clock, CancellationToken token)
+        {
+            const int depthLimit = 23, width = 13, perDepth = 135, nodeLimit = 1980;
+            int visited = 0;
+            var best = new Decision { Score = Evaluate(root) };
+            var frontier = new List<Node> { new Node { State = root } };
+            for (int depth = 0; depth < depthLimit && frontier.Count != 0; depth++)
+            {
+                var next = new List<Node>();
+                foreach (Node n in frontier)
+                {
+                    if (next.Count >= perDepth)
+                        break;
+                    foreach (Step m in Expand(n.State))
+                    {
+                        if (token.IsCancellationRequested)
+                            return null;
+                        // Do not turn the initial score into a deliberate pass
+                        // when the slot wait left no time to settle a branch.
+                        if (clock.ElapsedMilliseconds >= BudgetMs - 20)
+                            return best.First == null ? null : best;
+                        if (++visited > nodeLimit)
+                            return best;
+                        if (depth == 0 && !root.Rules.Offers.Any(o => m.Matches(o)))
+                            continue;
+                        Position after = Resolve(n.State, m);
+                        after.Risk += Exposure(n.State, m);
+                        int score = Evaluate(after);
+                        var start = n.Start ?? new Decision { First = m, Predicted = after };
+                        if (after.Events == Use.None && score > best.Score)
+                        {
+                            best = start;
+                            best.Score = score;
+                        }
+                        // A pending trigger extends this line only. It is not an
+                        // instruction for the client and may be declined later.
+                        next.Add(new Node { Start = start, State = after, Score = score + Potential(after) });
+                        if (next.Count >= perDepth)
+                            break;
+                    }
+                }
+                if (token.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
+                    return null;
+                // Preserve alternative first actions through low-scoring material
+                // steps. Otherwise a single starter can crowd out every other line.
+                var ordered = next.OrderByDescending(n => n.Score).ToList();
+                frontier = ordered.GroupBy(n => n.Start).Select(g => g.First()).Take(width / 2).ToList();
+                frontier.AddRange(ordered.Except(frontier).Take(width - frontier.Count));
+            }
+            return best;
+        }
+
+        private Decision Plan(MainPhase menu)
+        {
+            var clock = Stopwatch.StartNew();
+            using (var request = new CancellationTokenSource())
+            {
+                lock (_requestLock)
+                {
+                    if (_disconnected)
+                        return null;
+                    _request = request;
+                }
+                bool entered = false;
+                try
+                {
+                    request.CancelAfter(BudgetMs);
+                    if (!ValidateDeck())
+                        return null;
+                    Position root = Capture(menu);
+                    if (_expected != null)
+                    {
+                        bool matched = SameOutcome(_expected, root);
+                        Logger.DebugWriteLine(matched ? "[Ogdoadic] Observed planned outcome." : "[Ogdoadic] Outcome changed. Replanning.");
+                        _expected = null;
+                    }
+                    int remaining = BudgetMs - (int)clock.ElapsedMilliseconds;
+                    if (remaining <= 0 || !SearchSlots.Wait(remaining, request.Token))
+                        return null;
+                    entered = true;
+                    Decision result = Search(root, clock, request.Token);
+                    if (result == null || request.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
+                    {
+                        Logger.DebugWriteLine("[Ogdoadic] Search deadline reached. Reassessing the current offer.");
+                        return null;
+                    }
+                    return result;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    if (entered)
+                        SearchSlots.Release();
+                    lock (_requestLock)
+                        _request = null;
+                }
+            }
+        }
+
+        private static bool SameOutcome(Position expected, Position observed)
+        {
+            return expected.Banished.OrderBy(i => i).SequenceEqual(observed.Banished.OrderBy(i => i))
+                && expected.Specials == observed.Specials && expected.Summons == observed.Summons
+                && expected.Life == observed.Life && expected.Enemies == observed.Enemies
+                && expected.Rules.Search == observed.Rules.Search && expected.Rules.Banish == observed.Rules.Banish
+                && expected.Hand.OrderBy(i => i).SequenceEqual(observed.Hand.OrderBy(i => i))
+                && expected.Deck.OrderBy(i => i).SequenceEqual(observed.Deck.OrderBy(i => i))
+                && expected.Extra.OrderBy(i => i).SequenceEqual(observed.Extra.OrderBy(i => i))
+                && expected.Grave.OrderBy(i => i).SequenceEqual(observed.Grave.OrderBy(i => i))
+                && expected.Field.OrderBy(b => b.Zone).Select(b => new { b.Code, b.Level, b.Live, b.Zone })
+                    .SequenceEqual(observed.Field.OrderBy(b => b.Zone).Select(b => new { b.Code, b.Level, b.Live, b.Zone }));
+        }
+
+        private bool CommitMaterials(Step step)
+        {
+            var materials = new List<ClientCard>();
+            foreach (int slot in step.Materials)
+            {
+                var c = Bot.MonsterZone[slot];
+                if (c == null || c.Controller != 0 || !c.IsFaceup() || materials.Contains(c))
+                    return false;
+                materials.Add(c);
+            }
+            if (step.Source == King)
+            {
+                if (materials.Count != 2 || materials.Any(c => c.Level != 4 || c.HasType(CardType.Token))
+                    || (Util.GetBotAvailZonesFromExtraDeck(materials, CardType.Xyz) & (1 << step.Zone)) == 0)
+                    return false;
+            }
+            else
+            {
+                if (Util.GetLinkMaterials(materials, NamedCard.Get(step.Source).Level, materials.Count, materials.Count).Count == 0
+                    || step.Zone < 0 || (Util.GetBotAvailZonesFromExtraDeck(materials, CardType.Link) & (1 << step.Zone)) == 0)
+                    return false;
+            }
+            AI.SelectPlace(1 << step.Zone);
+            AI.SelectMaterials(materials, Links.Contains(step.Source) ? HintMsg.LinkMaterial : HintMsg.XyzMaterial);
+            return true;
+        }
+
+        private bool TryPlan(Func<bool> tactical)
+        {
+            if (_disconnected || Card == null || Card.Controller != 0)
+                return false;
+            if (Duel.Player != 0 || Duel.CurrentChain.Count != 0 || Duel.SolvingChainIndex != 0
+                || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                || AI.SelectingEffectYn || CurrentTiming != -1)
+                return tactical();
+            var menu = Duel.MainPhase;
+            if (menu == null || (Type == ExecutorType.SpSummon && !menu.SpecialSummonableCards.Contains(Card))
+                || (Type == ExecutorType.Summon && !menu.SummonableCards.Contains(Card))
+                || (Type == ExecutorType.Activate && !menu.ActivableCards.Contains(Card)))
+                return tactical();
+            Step offer = Offer(Card, Type, ActivateDescription);
+            if (offer == null)
+                return false;
+            if (_menu != menu)
+            {
+                _menu = menu;
+                _decision = Plan(menu);
+            }
+            if (_decision == null)
+                return !_disconnected && tactical();
+            Step selected = _decision.First;
+            if (selected == null || !selected.Matches(offer))
+                return false;
+            if (selected.Materials != null && !CommitMaterials(selected))
+                return false;
+            _pending = _decision;
+            if (selected.Source == Ritual)
+                _ritualOption = selected.Option;
+            _tokenCount = 1;
+            _beforeLife = Bot.LifePoints;
+            _link = 0;
+            if (selected.Kind != ExecutorType.Activate)
+                _expected = _decision.Predicted;
+            Logger.DebugWriteLine("[Ogdoadic] Chose " + selected.Kind + " " + selected.Source + " " + selected.Mode
+                + " add " + selected.Add + " target " + selected.Target + " mill " + selected.Mill + " payment " + selected.Pay + " from " + selected.PayFrom
+                + " score " + _decision.Score);
+            RetireMenu();
+            return true;
+        }
+
+        private void RetireMenu()
+        {
+            lock (_requestLock)
+            {
+                if (_request != null)
+                    _request.Cancel();
+                _menu = null;
+                _decision = null;
+            }
+        }
+
+        private void ResetAction()
+        {
+            RetireMenu();
+            _offered = _offeredDesc = _ritualOption = _tokenCount = 0;
+            _pending = null;
+            _link = 0;
+        }
+
+        private void OnDisconnected(Exception error)
+        {
+            lock (_requestLock)
+                _disconnected = true;
+            ResetAction();
+            _expected = null;
+        }
+
+        public override void OnNewPhase()
+        {
+            base.OnNewPhase();
+            _prayersTribute = false;
+            ResetAction();
+            _expected = null;
+        }
+
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.LastSummonPlayer == 0)
+            {
+                _normalUsed = true;
+                _used |= Use.Normal;
+                _summons++;
+                if (enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)) _charged++;
+            }
+            ResetAction();
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            int own = Duel.SummoningCards.Count(c => c != null && c.Controller == 0);
+            _summons += own;
+            if (own > 0)
+            {
+                _specials++;
+                // Concurrent tokens are one summon event. Count only observed
+                // source zones, including summons during a resolving chain.
+                CardLocation origins = Duel.SummoningCards.Where(c => c != null && c.Controller == 0 && !c.HasType(CardType.Token))
+                    .Aggregate((CardLocation)0, (mask, c) => mask | c.LastLocation);
+                if (enemyResolvedEffectIdList.Contains(_CardId.MaxxC)) _charged++;
+                if ((origins & CardLocation.Hand) != 0 && enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)) _charged++;
+                if ((origins & (CardLocation.Deck | CardLocation.Extra)) != 0 && enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) _charged++;
+                if ((origins & (CardLocation.Grave | CardLocation.Removed)) != 0)
+                    _charged += enemyResolvedEffectIdList.Count(i => i == _CardId.MulcharmyNyalus);
+            }
+            RetireMenu();
+            if (_pending != null && _pending.First.Kind == ExecutorType.SpSummon)
+                ResetAction();
         }
 
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
-            if (player == 0 && card != null)
+            RetireMenu();
+            if (player != 0)
             {
-                CardLocation origin = _pending == card.Id ? _pendingLocation : card.Location;
-                if (card.IsCode(CardId.Habakiri) && origin == CardLocation.Hand) _habakiriUsed = true;
-                CardLocation prior;
-                _attempts.TryGetValue(card.Id, out prior);
-                _attempts[card.Id] = prior | origin;
+                _offered = 0;
+                _expected = null;
+                if (_pending != null && _pending.First.Kind == ExecutorType.Activate)
+                    _pending.Predicted = null;
+                return;
             }
-            _pending = 0;
+            if (card == null)
+                return;
+            int id = card.Id;
+            if (_pending != null && _pending.First.Kind == ExecutorType.Activate && _link == 0 && id == _pending.First.Source)
+                _link = Duel.CurrentChain.Count + 1;
+            CardLocation origin = _offered == id ? _offeredLocation : card.Location;
+            CardLocation prior;
+            _attempts.TryGetValue(id, out prior);
+            _attempts[id] = prior | origin;
+            bool grave = origin == CardLocation.Grave;
+            switch (id)
+            {
+                case Habakiri:
+                    if (origin == CardLocation.Hand)
+                    {
+                        _habakiriUsed = true;
+                        _used |= Use.Reveal;
+                    }
+                    else _used |= Use.HabakiriReturn;
+                    break;
+                case Murakumo:
+                    if (origin != CardLocation.MonsterZone) _used |= Use.MurakumoReturn;
+                    else if (_offeredDesc == Util.GetStringId(id, 0)) _used |= Use.Wipe;
+                    break;
+                case Futsu:
+                    if (origin != CardLocation.MonsterZone) _used |= Use.FutsuReturn;
+                    break;
+                case Aramasa:
+                case Saji:
+                case Kusanagi:
+                case NightSword:
+                    _used |= TriggerOf(id);
+                    break;
+                case Nunu: _used |= grave ? Use.Self : Use.DarkMill; break;
+                case Nauya: _used |= origin == CardLocation.Hand ? Use.LightMill : Use.GetSpell; break;
+                case Keurse: _used |= grave ? Use.KeurseRevive : Use.KeurseCall; break;
+                case Aron:
+                    if (grave) _used |= Use.AronRevive;
+                    break;
+                case Zohah: _used |= grave && _offeredDesc != Util.GetStringId(id, 0) ? Use.Recover : Use.SendBoth; break;
+                case King: _spentKings.Add(card); break;
+                case Daybreak: _used |= grave ? Use.Recycle : Use.Dawn; break;
+                case Lizardose: _used |= Use.Draw; break;
+                case Bao:
+                    if (Duel.Phase != DuelPhase.Standby) _used |= Use.ShadowEffect;
+                    break;
+                case Purification: _used |= Use.Trap; break;
+                case Ritual:
+                    if (_ritualOption != 0) _used |= _ritualOption == 2 ? Use.FromHand : Use.FromDeck;
+                    break;
+            }
+            _offered = _offeredDesc = 0;
+        }
+
+        public override void OnChainSolved(int chainIndex)
+        {
+            base.OnChainSolved(chainIndex);
+            RetireMenu();
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null)
+                return;
+            if (link.ActivatePlayer == 1)
+            {
+                if (link.IsActivateCode((int)Floodgate.SwordsoulGrandmaster_Chixiao)
+                    || (link.IsActivateCode((int)Floodgate.AdamancipatorRisenDragite, (int)Floodgate.BaronnedeFleur)
+                        && link.ActivateDescription == Util.GetStringId(link.ActivateId, 1)))
+                    _spentNegates.Add(link.ActivateId);
+                return;
+            }
+            bool negated = Duel.IsCurrentSolvingChainNegated();
+            if (!negated)
+            {
+                if (link.IsActivateCode(Echidna) && link.ActivateDescription == Util.GetStringId(Echidna, 1))
+                    _used |= Use.ReptileExtra;
+                if (link.IsActivateCode(Knight) && link.ActivateDescription == Util.GetStringId(Knight, 0))
+                    _used |= Use.NoDirect;
+                if (link.IsActivateCode(Lily)) _used |= Use.Water;
+                if (link.IsActivateCode(Prayers)) _used |= Use.Pray;
+            }
+            if (_pending != null && _link == Duel.SolvingChainIndex && link.IsActivateCode(_pending.First.Source))
+            {
+                var m = _pending.First;
+                _expected = negated ? null : _pending.Predicted;
+                if (m.Pay != 0 && !_pending.CostObserved)
+                    Logger.DebugWriteLine("[Ogdoadic] Expected payment absent. Recheck the next menu.");
+                if (m.Life != 0 && _beforeLife - Bot.LifePoints != m.Life)
+                    Logger.DebugWriteLine("[Ogdoadic] Damage changed during this chain. Rechecking LP.");
+                if (negated)
+                    Logger.DebugWriteLine("[Ogdoadic] Negated. Replan with observed costs.");
+                ResetAction();
+            }
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation,
+            int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            RetireMenu();
+            if (card == null)
+                return;
+            _banishOnLeave.Remove(card);
+            _cannotAttack.Remove(card);
+            _immobile.Remove(card);
+            _spentKings.Remove(card);
+            if (currentControler != 0 || previousControler != 0)
+                return;
+            if (_pending != null && card.Id == _pending.First.Pay && (CardLocation)previousLocation == _pending.First.PayFrom
+                && (currentLocation == (int)CardLocation.Grave || currentLocation == (int)CardLocation.Removed))
+            {
+                _pending.CostObserved = true;
+                Logger.DebugWriteLine("[Ogdoadic] Observed payment " + card.Id + " to " + (CardLocation)currentLocation);
+            }
+            ChainInfo link = RouteLink();
+            if (link == null || Duel.SolvingChainIndex == 0 || currentLocation != (int)CardLocation.MonsterZone)
+                return;
+            if (previousLocation == (int)CardLocation.Grave)
+            {
+                if (link.IsActivateCode(Nunu) && card.IsCode(Nunu))
+                    _immobile.Add(card);
+                if (link.IsActivateCode(Nunu, NightSword) || link.IsActivateCode(Keurse) && !card.IsCode(Keurse))
+                    _banishOnLeave.Add(card);
+            }
+            if (link.IsActivateCode(Prayers))
+                _cannotAttack.Add(card);
+        }
+
+        public override void OnChainEnd()
+        {
+            ResetAction();
+            _prayersTribute = false;
+            base.OnChainEnd();
+        }
+
+        public override void OnNewTurn()
+        {
+            ResetAction();
+            _expected = null;
+            _normalUsed = _prayersTribute = false;
+            _charged = _summons = _specials = 0;
+            _spentNegates.Clear();
+            _spentKings.Clear();
+            _attempts.Clear();
+            if (Duel.Turn <= 1)
+            {
+                _validated = _habakiriUsed = false;
+                _banishOnLeave.Clear();
+                _cannotAttack.Clear();
+                _immobile.Clear();
+            }
+            _used = _habakiriUsed ? Use.Reveal : Use.None;
+            base.OnNewTurn();
+        }
+
+        private Step Pending(int source)
+        {
+            if (_pending == null || _pending.First.Kind != ExecutorType.Activate || _pending.First.Source != source)
+                return null;
+            if (_link == 0)
+                return _offered == source && Duel.SolvingChainIndex == 0 ? _pending.First : null;
+            int current = Duel.SolvingChainIndex != 0 ? Duel.SolvingChainIndex : Duel.CurrentChain.Count;
+            ChainInfo link = RouteLink();
+            return current == _link && link != null && link.IsActivateCode(source)
+                && !Duel.IsCurrentSolvingChainNegated() ? _pending.First : null;
+        }
+
+        private IList<ClientCard> PlannedSelection(int source, IList<ClientCard> cards, int min, int max, int hint)
+        {
+            Step m = Pending(source);
+            if (m == null)
+                return null;
+            bool resolving = Duel.SolvingChainIndex != 0;
+            var own = cards.Where(c => c.Controller == 0).Distinct().ToList();
+            int amount = Math.Max(1, min);
+            if (amount > max || own.Count < amount)
+                return null;
+            if (m.Batch != null && resolving && (source == SnakeRain && hint == HintMsg.ToGrave
+                || source == Echidna && hint == HintMsg.AddToHand))
+            {
+                var batch = own.Where(c => c.Location == CardLocation.Deck && m.Batch.Contains(c.Id))
+                    .GroupBy(c => c.Id).Select(g => g.First()).OrderBy(c => Array.IndexOf(m.Batch, c.Id)).Take(max).ToList();
+                if (batch.Count >= amount)
+                    return batch;
+            }
+            if (m.Tributes != null && (hint == HintMsg.Release || source == Daybreak && !resolving)
+                && resolving == (source == Ritual || source == Habakiri || source == Purification))
+            {
+                var batch = new List<ClientCard>();
+                foreach (Material t in m.Tributes)
+                {
+                    var c = own.FirstOrDefault(x => x.Id == t.Id && x.Location == t.From && !batch.Contains(x)
+                        && (t.Zone < 0 || x.Sequence == t.Zone || source == Habakiri));
+                    if (c != null) batch.Add(c);
+                }
+                if (batch.Count >= amount)
+                {
+                    if (source == Prayers) _prayersTribute = true;
+                    return batch.Take(amount).ToList();
+                }
+            }
+            if (amount != 1)
+                return null;
+            ClientCard result = null;
+            if (!resolving && m.Pay != 0 && (m.PayFrom == CardLocation.Hand || m.PayFrom == CardLocation.Overlay
+                || source == Lizardose && hint == HintMsg.Remove))
+                result = own.FirstOrDefault(c => c.Id == m.Pay && c.Location == m.PayFrom);
+            if (!resolving && source == Daybreak && hint == HintMsg.ToDeck)
+                result = own.FirstOrDefault(c => c.Id == m.Target && c.Location == CardLocation.Removed);
+            if (resolving && hint == HintMsg.ToGrave && m.Mill != 0)
+                result = own.FirstOrDefault(c => c.Id == m.Mill && c.Location == CardLocation.Deck);
+            if (resolving && hint == HintMsg.AddToHand && m.Add != 0)
+                result = own.FirstOrDefault(c => c.Id == m.Add && c.Location == CardLocation.Deck);
+            if ((resolving || source == Purification) && hint == HintMsg.SpSummon && m.Target != 0)
+                result = own.FirstOrDefault(c => c.Id == m.Target && c.Location == m.TargetFrom);
+            if (!resolving && source == Lizardose && hint == HintMsg.Target && cards.All(c => c.Controller == 0))
+                result = own.FirstOrDefault(c => c.Id == m.Target && c.Location == CardLocation.MonsterZone && c.Sequence == m.Zone);
+            return result == null ? null : new[] { result };
         }
 
         private bool Used(int id, CardLocation origin)
@@ -171,34 +2246,17 @@ namespace WindBot.Game.AI.Decks
             return _attempts.TryGetValue(id, out attempts) && (attempts & origin) != 0;
         }
 
-        public override void OnSummoning()
+        private bool GraveLocked()
         {
-            base.OnSummoning();
-            if (Duel.LastSummonPlayer == 0) _normalUsed = true;
+            return Enemy.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
+                || Bot.HasInSpellZone((int)Floodgate.Necrovalley, true, true);
         }
 
-        public override void OnChainEnd()
+        private bool CannotBanish()
         {
-            base.OnChainEnd();
-            _pending = 0;
-            _prayersTribute = false;
-        }
-
-        public override void OnNewPhase()
-        {
-            base.OnNewPhase();
-            _pending = 0;
-            _prayersTribute = false;
-        }
-
-        public override void OnNewTurn()
-        {
-            base.OnNewTurn();
-            _pending = 0;
-            _normalUsed = false;
-            _prayersTribute = false;
-            _attempts.Clear();
-            if (Duel.Turn <= 1) _habakiriUsed = false;
+            return resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                || Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
         private bool CanSearch() { return DefaultCheckWhetherBotCanSearch(); }
@@ -228,6 +2286,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (ActivateDescription == Util.GetStringId(CardId.Zohah, 0) || Card.Location == CardLocation.MonsterZone)
                 return CanSearch() && (Field(CardId.Aron) || !Hand(CardId.Nauya) && !Grave(CardId.Nauya));
+            if (Hand(Nauya) && !Used(Nauya, CardLocation.Hand) || Used(Nauya, CardLocation.Hand)
+                && (Grave(Keurse) || Field(Keurse)) && (Grave(Nauya) || Field(Nauya))) return false;
             return Card.Location == CardLocation.Grave && !_normalUsed && !LimitSummons()
                 && Bot.Hand.Any(c => DiscardCost(c) < 5 || c.IsCode(CardId.Murakumo, CardId.Futsu))
                 && (!CanNormalFour() || Hand(CardId.Keurse)) && (Grave(CardId.Nunu) || LevelFours() == 1 || Grave(CardId.Keurse));
@@ -284,8 +2344,20 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanReviveRitual()
         {
-            return Bot.LifePoints > 800 && !LimitSummons() && Bot.GetMonstersInMainZone().Count < 5
-                && UsefulRitualInGrave();
+            return CanPayPrayers(true);
+        }
+
+        private bool CanPayPrayers(bool requireRitual = false)
+        {
+            if (Bot.LifePoints <= 800 || LimitSummons())
+                return false;
+            // Recheck the resolved search, proper Ritual Summons, current
+            // free zones and locks at the point where damage is optional.
+            Position p = Capture(null);
+            if (!requireRitual && Mikoto.Any(i => p.Hand.Contains(i) && p.CanSpecial(i, CardLocation.Hand)))
+                return true;
+            return Mitsurugi.Any(i => (!requireRitual || i == Futsu || i == Murakumo && p.Enemies > 0)
+                && p.Grave.Contains(i) && p.CanSpecial(i, CardLocation.Grave));
         }
 
         private bool UsefulRitualInGrave()
@@ -297,6 +2369,7 @@ namespace WindBot.Game.AI.Decks
         private bool UsePurification()
         {
             if (Card.Location != CardLocation.Grave) return Respond();
+            if (CannotBanish() || GraveLocked()) return false;
             return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.King, CardId.Token, CardId.Saji, CardId.Aramasa, CardId.Zohah, CardId.NightSword))
                 && (UsefulRitualInGrave() || Grave(CardId.Aron) && Duel.Player == 1);
         }
@@ -305,6 +2378,18 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location != CardLocation.MonsterZone) return CanSearch();
             if (ActivateDescription == Util.GetStringId(CardId.Murakumo, 1)) return Respond();
+            if (Duel.Player == 0 && Duel.Turn > 1 && Enemy.LifePoints > 0
+                && (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase
+                    || Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep))
+            {
+                // Prayers forbids direct damage from the revived monster.
+                // Keep a public lethal defender unless clearing also wins.
+                var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked).ToList();
+                var targets = Enemy.GetFaceupMonsters();
+                if (attackers.Where(DirectAllowed).Sum(c => Math.Max(0, c.GetAttackPower())) < Enemy.LifePoints
+                    && attackers.Any(c => !DirectAllowed(c) && LethalDefender(c, targets) != null))
+                    return false;
+            }
             return Enemy.GetMonsterCount() > 0 || ActivateDescription == -1 && Respond();
         }
 
@@ -378,8 +2463,8 @@ namespace WindBot.Game.AI.Decks
         // link even if a later effect moved a card or changed its controller.
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
-            if (_pending != 0 && Duel.GetCurrentSolvingChainInfo() == null && !AI.HaveSelectedCards())
-                return SelectRoute(_pending, cards, min, max, hint, cancelable);
+            if (_offered != 0 && Duel.GetCurrentSolvingChainInfo() == null && !AI.HaveSelectedCards())
+                return SelectRoute(_offered, cards, min, max, hint, cancelable);
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
@@ -390,6 +2475,8 @@ namespace WindBot.Game.AI.Decks
             if (min == 0 && cancelable && (hint == HintMsg.Release || hint == HintMsg.LinkMaterial))
                 return new List<ClientCard>();
 
+            var selected = PlannedSelection(source, cards, min, max, hint);
+            if (selected != null) return selected;
             if ((source == CardId.SnakeRain || source == CardId.Zohah || source == CardId.Unicorn || source == CardId.Bao)
                 && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand))
                 return cards.Distinct().OrderBy(DiscardCost).Take(min).ToList();
@@ -407,7 +2494,7 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.ToGrave)
                         return Prefer(cards, min, max, Grave(CardId.Keurse) ? CardId.Nunu : CardId.Keurse, CardId.Nunu, CardId.Aron);
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, Field(CardId.Keurse) && !Hand(CardId.Daybreak) || Hand(CardId.Lily) ? CardId.Daybreak : CardId.Lily, CardId.Lily, CardId.Daybreak);
+                        return Prefer(cards, min, max, Field(CardId.Keurse) && !Hand(CardId.Daybreak) && (_normalUsed || !Bot.Banished.Any(c => c.IsCode(Nunu)) || !Bot.HasInDeck(NightSword)) || Hand(CardId.Lily) ? CardId.Daybreak : CardId.Lily, CardId.Lily, CardId.Daybreak);
                     break;
                 case CardId.SnakeRain:
                     if (hint == HintMsg.ToGrave) return SnakeRainTargets(cards, min, max);
@@ -566,6 +2653,9 @@ namespace WindBot.Game.AI.Decks
 
         private int KingSearch()
         {
+            if (Field(Keurse) && !_normalUsed && Bot.HasInDeck(Saji) && (_used & Use.FindRitual) == 0) return Saji;
+            if (Field(Murakumo) && Hand(Ritual) && Bot.HasInDeck(Aron) && Used(Nauya, CardLocation.MonsterZone))
+                return Aron;
             if (!Used(CardId.Nauya, CardLocation.MonsterZone) && !Used(CardId.Nauya, CardLocation.Hand)
                 && !Hand(CardId.Nauya) && !Grave(CardId.Nauya) && !Grave(CardId.Keurse) && Bot.HasInDeck(CardId.Keurse) && Bot.HasInDeck(CardId.Nauya))
                 return CardId.Nauya;
@@ -585,6 +2675,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (_prayersTribute && Field(CardId.Saji) && !_habakiriUsed && !Hand(CardId.Habakiri)) return CardId.Aramasa;
             if (!_habakiriUsed && !Hand(CardId.Habakiri)) return CardId.Habakiri;
+            if (_habakiriUsed && _prayersTribute && !Hand(Murakumo) && Bot.HasInDeck(Murakumo)
+                && Bot.GetFaceupMonsters().Any(c => c.IsDisabled()))
+                return Murakumo;
             if (!LimitSummons() && Bot.LifePoints > 800 && !Hand(CardId.Aramasa) && !Field(CardId.Aramasa)
                 && !Used(CardId.Aramasa, CardLocation.MonsterZone) && !Used(CardId.Aramasa, CardLocation.Grave)) return CardId.Aramasa;
             return Hand(CardId.Murakumo) || Field(CardId.Murakumo) ? CardId.Futsu : CardId.Murakumo;
@@ -620,16 +2713,30 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
+            // The fourth prompt follows successful damage. Lua offers
+            // it only with an open zone and an eligible summon.
+            if (desc == Util.GetStringId(Prayers, 4))
+                return Bot.LifePoints > 0;
+            Step prayers = Pending(Prayers);
+            if (prayers != null)
+            {
+                if (desc == Util.GetStringId(Prayers, 1)) return prayers.Tributes != null;
+                if (desc == Util.GetStringId(Prayers, 2)) return prayers.Add != 0 && CanSearch() || !CanPayPrayers();
+                if (desc == Util.GetStringId(Prayers, 3))
+                    return prayers.Target != 0 && CanPayPrayers();
+            }
+            Step day = Pending(Daybreak);
+            if (desc == 210 && day != null && day.Tokens > 0 && _tokenCount++ >= day.Tokens)
+                return false;
             if (desc == Util.GetStringId(CardId.Prayers, 1))
                 return Hand(CardId.Habakiri) && _habakiriUsed || Duel.Player == 1 && Field(CardId.Murakumo) && CanSearch()
                     || Duel.Player == 0 && Field(CardId.Saji) && !_habakiriUsed && Bot.LifePoints > 800 && !LimitSummons()
                         && Searchable(CardId.Aramasa) && Bot.Hand.Any(c => c.IsCode(CardId.Keurse, CardId.Aron, CardId.NightSword, CardId.Nunu, CardId.Zohah, CardId.Kusanagi));
             // Without a tribute the search and revival are mutually exclusive.
             if (desc == Util.GetStringId(CardId.Prayers, 2))
-                return Bot.LifePoints <= 800 || CanSearch() && (_prayersTribute || !CanReviveRitual());
-            if (desc == Util.GetStringId(CardId.Prayers, 3) || desc == Util.GetStringId(CardId.Prayers, 4))
-                return Bot.LifePoints > 800 && !LimitSummons() && (Hand(CardId.Aramasa) || Hand(CardId.Saji) || Hand(CardId.Kusanagi)
-                    || Grave(CardId.Aramasa) || Grave(CardId.Saji) || Grave(CardId.Kusanagi) || Grave(CardId.Murakumo) || Grave(CardId.Futsu));
+                return !CanPayPrayers() || CanSearch() && (_prayersTribute || !CanReviveRitual());
+            if (desc == Util.GetStringId(CardId.Prayers, 3))
+                return CanPayPrayers();
             if (desc == Util.GetStringId(CardId.Daybreak, 2)) return CanMill();
             if (desc == Util.GetStringId(CardId.Lily, 0) || desc == Util.GetStringId(CardId.Murakumo, 4)
                 || desc == Util.GetStringId(CardId.Futsu, 2) || desc == Util.GetStringId(CardId.Habakiri, 3)) return !LimitSummons();
@@ -643,17 +2750,121 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectOption(IList<int> options)
         {
+            Step m = Pending(Ritual) ?? Pending(Bao);
+            if (m != null && m.Option != 0)
+            {
+                int preferred = Util.GetStringId(m.Source, m.Option);
+                if (options.Contains(preferred)) return options.IndexOf(preferred);
+            }
             int ritual = Util.GetStringId(CardId.Ritual, Field(CardId.Murakumo) && Bot.HasInDeck(CardId.Futsu) ? 1 : 2);
             if (options.Contains(ritual)) return options.IndexOf(ritual);
-            bool revive = Duel.Player == 0 && NeedsLevelFour() || UsefulRitualInGrave()
-                && (Enemy.GetMonsterCount() >= 2 || !EnemyBoard());
+            bool revive = !CannotBanish() && !GraveLocked() && (Duel.Player == 0 && NeedsLevelFour() || UsefulRitualInGrave()
+                && (Enemy.GetMonsterCount() >= 2 || !EnemyBoard()));
             int bao = Util.GetStringId(CardId.Bao, revive ? 3 : 2);
             if (options.Contains(bao)) return options.IndexOf(bao);
             return base.OnSelectOption(options);
         }
 
+        private bool DirectAllowed(ClientCard c)
+        {
+            return c != null && (_used & Use.NoDirect) == 0 && !_cannotAttack.Contains(c);
+        }
+
+        public override bool OnSelectBattleReplay()
+        {
+            ClientCard attacker = Bot.BattlingMonster;
+            if (attacker == null || attacker.Attack <= 0 || !DirectAllowed(attacker) && Enemy.GetMonsterCount() == 0)
+                return false;
+            return base.OnSelectBattleReplay();
+        }
+
+        public override bool OnSelectBattleDirectAttack(ClientCard attacker, bool preselectedAnswer)
+        {
+            return DirectAllowed(attacker) && preselectedAnswer;
+        }
+
+        public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            // Use the body that cannot attack directly to clear a blocker,
+            // preserving unrestricted damage for the remaining attackers.
+            return attackers.Where(c => _cannotAttack.Contains(c) && defenders.Any(d => d.IsFaceup()
+                && c.Attack > GetBattleTargetPower(d))).OrderBy(c => c.Attack).FirstOrDefault();
+        }
+
+        private bool WinsBattle(ClientCard attacker, ClientCard defender, int damage)
+        {
+            if (attacker == null || defender == null || attacker.Controller != 0 || defender.Controller != 1
+                || attacker.Location != CardLocation.MonsterZone || defender.Location != CardLocation.MonsterZone
+                || !attacker.IsFaceup() || !attacker.IsAttack()
+                || !defender.IsFaceup() || damage > 0 && !defender.IsAttack())
+                return false;
+            attacker.RealPower = attacker.GetAttackPower();
+            defender.RealPower = GetBattleTargetPower(defender);
+            return OnPreBattleBetween(attacker, defender)
+                && (damage > 0 ? attacker.RealPower - defender.RealPower >= damage
+                    : attacker.RealPower > defender.RealPower || attacker.IsLastAttacker
+                        && defender.IsAttack() && attacker.RealPower == defender.RealPower);
+        }
+
+        private ClientCard LethalDefender(ClientCard attacker, IList<ClientCard> defenders)
+        {
+            if (Enemy.LifePoints <= 0)
+                return null;
+            return defenders.Where(c => c != null && c.IsFaceup() && c.IsAttack())
+                .OrderBy(c => c.Attack).FirstOrDefault(c => WinsBattle(attacker, c, Enemy.LifePoints));
+        }
+
+        public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
+        {
+            var lethal = LethalDefender(attacker, defenders);
+            return lethal != null ? AI.Attack(attacker, lethal) : base.OnSelectAttackTarget(attacker, defenders);
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker, ClientCard preferred,
+            IList<ClientCard> legalTargets, bool cancelable)
+        {
+            // The declaration did not specify this attacker's legal defenders.
+            // Recompute damage after the server narrows or changes the offer.
+            var lethal = LethalDefender(attacker, legalTargets);
+            if (lethal != null)
+                return new List<ClientCard> { lethal };
+            if (preferred != null && legalTargets.Contains(preferred) && WinsBattle(attacker, preferred, 0))
+                return null;
+            if (legalTargets.Any(c => !c.IsFaceup()))
+                return base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable);
+            var alternate = legalTargets.Where(c => c.IsFaceup()).OrderByDescending(c => GetBattleTargetPower(c))
+                .FirstOrDefault(c => WinsBattle(attacker, c, 0));
+            if (alternate != null)
+                return new List<ClientCard> { alternate };
+            return cancelable ? new List<ClientCard>() : null;
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            if ((_used & Use.NoDirect) == 0)
+            {
+                var lethal = attackers.Where(c => c.CanDirectAttack && !c.Attacked && c.Attack >= Enemy.LifePoints
+                    && Enemy.LifePoints > 0 && !_cannotAttack.Contains(c)).OrderByDescending(c => c.Attack).FirstOrDefault();
+                if (lethal != null) return AI.Attack(lethal, null);
+            }
+            foreach (var attacker in attackers.Where(c => !c.Attacked))
+            {
+                var target = LethalDefender(attacker, defenders);
+                if (target != null)
+                    return AI.Attack(attacker, target);
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
+            if (player == 0 && location == CardLocation.SpellZone)
+            {
+                int safe = available & 31;
+                foreach (int i in infiniteImpermanenceNegatedColumns)
+                    if (i >= 0 && i < 5) safe &= ~(1 << i);
+                if (safe != 0) return safe;
+            }
             // Keep the Extra Monster Zone free for the Spider -> Lizardose ladder.
             if (cardId == CardId.King && player == 0 && location == CardLocation.MonsterZone)
             {

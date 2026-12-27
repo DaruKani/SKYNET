@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
@@ -617,6 +619,617 @@ internal class OgdoadicChecks
         Assert(f.Accept(cost, 1), "normal summon restored next turn");
     }
 
+    private MainPhase Menu()
+    {
+        return duel.MainPhase = new MainPhase { CanEndPhase = true };
+    }
+
+    private static void Offer(MainPhase menu, ClientCard card, int index, int desc = 0)
+    {
+        menu.ActivableCards.Add(card);
+        menu.ActivableDescs.Add(desc);
+        menu.ActivableIndexes.Add(index);
+    }
+
+    private void Move(ClientCard card, L destination, int zone = 0)
+    {
+        var source = card.Location;
+        duel.RemoveCard(source, card, 0, card.Sequence);
+        duel.AddCard(destination, card, 0, zone, card.Position, card.Id);
+        ai.OnMove(card, 0, (int)source, 0, (int)destination);
+    }
+
+    private void Solve(int index, bool negated = false)
+    {
+        duel.SolvingChainIndex = index;
+        if (negated)
+            duel.NegatedChainIndexList.Add(index);
+        ai.OnChainSolved(index);
+        if (index == 1)
+            End();
+    }
+
+    private bool CanProject(int id, L from, bool freesZone = false)
+    {
+        var capture = typeof(OgdoadicExecutor).GetMethod("Capture", Flags);
+        var position = capture.Invoke(ai.Executor, new object[] { Menu() });
+        return (bool)position.GetType().GetMethod("CanSpecial", Flags)
+            .Invoke(position, new object[] { id, from, freesZone });
+    }
+
+    private static void RainAgainstAsh(bool drawTax)
+    {
+        var f = new OgdoadicChecks();
+        f.Resolve(23434538, !drawTax);
+        var rain = f.Add(SnakeRain, L.Hand);
+        var habakiri = f.Add(Habakiri, L.Hand);
+        f.Add(23434538, L.Hand);
+        f.Add(23434538, L.Hand);
+        f.Add(23434538, L.Hand);
+        var menu = f.Menu();
+        Offer(menu, habakiri, 7, Habakiri * 16);
+        Offer(menu, rain, 2);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        if (drawTax)
+        {
+            Assert(action.Action == A.Activate && action.Index == 7,
+                "resolved Maxx C favors the shorter Habakiri line over Snake Rain");
+            return;
+        }
+        Assert(action.Action == A.Activate && action.Index == 2,
+            "with no draw pressure, use Snake Rain before spending Habakiri");
+        f.Move(rain, L.SpellZone);
+        var paid = f.ai.OnSelectCard(f.Bot.Hand, 1, 1, HintMsg.Discard, false).Single();
+        Assert(paid.Id == 23434538 && f.Bot.Hand.Contains(paid),
+            "Rain discards an offered duplicate, retaining the once-per-duel starter");
+        f.Move(paid, L.Grave);
+        f.Chain(rain);
+        f.Chain(f.Add(14558127, L.Grave, 1));
+        f.Solve(2);
+        f.Solve(1, true);
+        f.Move(rain, L.Grave);
+        menu = f.Menu();
+        Offer(menu, habakiri, 4, Habakiri * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 4 && !f.ai.HaveSelectedCards() &&
+            f.Bot.Graveyard.SequenceEqual(new[] { paid, rain }) && f.Bot.Hand.Count == 3,
+            "after Ash, keep the payment and replan to the actual Habakiri offer without four imagined mills");
+        f.Chain(habakiri);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.SpSummon, Aramasa, Kusanagi, Saji) == Saji,
+            "the first new summon prompt belongs to Habakiri");
+        var saji = f.Add(Saji, L.MonsterZone);
+        Assert(f.Pick(HintMsg.Release, saji) == Saji, "the recruited Saji is available for tribute");
+        f.Move(saji, L.Grave);
+        f.Solve(1);
+        f.Chain(saji);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers) == Prayers, "Saji bridges to Prayers after the interruption");
+        f.Solve(1);
+    }
+
+    private static void KeepCalledBy()
+    {
+        var f = new OgdoadicChecks();
+        var rain = f.Add(SnakeRain, L.Hand);
+        var habakiri = f.Add(Habakiri, L.Hand);
+        var called = f.Add(24224830, L.Hand);
+        f.Add(23434538, L.Hand);
+        f.Add(23434538, L.Hand);
+        var menu = f.Menu();
+        Offer(menu, rain, 2);
+        Offer(menu, habakiri, 7, Habakiri * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 2, "start with Snake Rain when holding protection");
+        f.Move(rain, L.SpellZone);
+        var paid = f.ai.OnSelectCard(f.Bot.Hand, 1, 1, HintMsg.Discard, false).Single();
+        Assert(paid.Id == 23434538 && f.Bot.Hand.Contains(paid),
+            "discard a duplicate Maxx C and preserve the only Called by the Grave for Ash");
+        f.Move(paid, L.Grave);
+        f.Chain(rain);
+        var ash = f.Add(14558127, L.Grave, 1);
+        f.Chain(ash);
+        Assert(f.Accept(called), "protect Snake Rain after the opponent actually discards Ash");
+        Assert(f.Pick(HintMsg.Remove, ash) == 14558127, "target the public Ash in the opposing graveyard");
+    }
+
+    private static void TwoRemnants()
+    {
+        var f = new OgdoadicChecks();
+        var nunu = f.Add(Nunu, L.Hand);
+        var nauya = f.Add(Nauya, L.Hand);
+        f.Add(14558127, L.Hand);
+        f.Add(23434538, L.Hand);
+        f.Add(24224830, L.Hand);
+        var menu = f.Menu();
+        nunu.ActionIndex[0] = 4;
+        nauya.ActionIndex[0] = 5;
+        menu.SummonableCards.Add(nauya);
+        menu.SummonableCards.Add(nunu);
+        Offer(menu, nauya, 3, Nauya * 16);
+        Offer(menu, nunu, 6, Nunu * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 6, "with both Remnants, use Nunu before the Normal Summon");
+        f.Chain(nunu);
+        f.Move(nunu, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.ToGrave, Nauya, Zohah, Saji) == Zohah, "Nunu loads Zohah while Nauya is held");
+        var zohah = f.Add(Zohah, L.Grave);
+        f.Solve(1);
+        menu = f.Menu();
+        menu.SummonableCards.Add(nauya);
+        Offer(menu, zohah, 1, Zohah * 16 + 1);
+        Offer(menu, nunu, 7, Nunu * 16 + 1);
+        Offer(menu, nauya, 3, Nauya * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 3, "Nauya puts Keurse in the graveyard before spending a discard");
+        f.Chain(nauya);
+        f.Move(nauya, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.ToGrave, Nunu, Keurse, Aron) == Keurse, "Nauya sends Keurse");
+        var keurse = f.Add(Keurse, L.Grave);
+        f.Solve(1);
+        menu = f.Menu();
+        Offer(menu, zohah, 1, Zohah * 16 + 1);
+        Offer(menu, nunu, 7, Nunu * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 7, "bring back Nunu without an early Zohah hand cost");
+        f.Chain(nunu, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(nunu, L.MonsterZone);
+        f.Solve(1);
+        menu = f.Menu();
+        Offer(menu, zohah, 1, Zohah * 16 + 1);
+        Offer(menu, keurse, 8, Keurse * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 8 && f.Pick(HintMsg.Release, nunu) == Nunu,
+            "Keurse releases the self-revived Nunu");
+        f.Move(nunu, L.Removed);
+        f.Chain(keurse);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(keurse, L.MonsterZone);
+        f.Solve(1);
+        Assert(f.Accept(keurse, 1), "Keurse accepts its revival trigger");
+        f.Chain(keurse, 1);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.Pick(HintMsg.SpSummon, zohah, nauya) == Nauya, "Keurse chooses Nauya over Zohah");
+        f.Move(nauya, L.MonsterZone, 1);
+        f.Solve(1);
+        Assert(f.Accept(nauya, 1), "the revived Nauya can search");
+        f.Chain(nauya, 1);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Daybreak, Lily) == Lily, "use Water Lily for the Night Sword pair");
+        var lily = f.Add(Lily, L.Hand);
+        f.Solve(1);
+        menu = f.Menu();
+        Offer(menu, lily, 3);
+        Offer(menu, zohah, 1, Zohah * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 3, "use Lily before Zohah");
+        f.Move(lily, L.SpellZone);
+        f.Chain(lily);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.ToGrave, Nunu, Aramasa, NightSword) == NightSword,
+            "send Night Sword by effect with fewer than five graveyard names");
+        var serpent = f.Add(NightSword, L.Grave);
+        f.Solve(1);
+        f.Move(lily, L.Grave);
+        Assert(f.Accept(serpent), "revive Night Sword after Lily sends it by effect");
+        f.Chain(serpent);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(serpent, L.MonsterZone, 2);
+        f.Solve(1);
+        menu = f.Menu();
+        var link = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
+        var xyz = f.Bot.ExtraDeck.First(c => c.Id == King);
+        link.ActionIndex[1] = 2;
+        xyz.ActionIndex[1] = 4;
+        menu.SpecialSummonableCards.Add(link);
+        menu.SpecialSummonableCards.Add(xyz);
+        Offer(menu, zohah, 1, Zohah * 16 + 1);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.SpSummon && action.Index == 4,
+            "overlay the two level fours for King before committing either to I:P");
+        var pair = f.ai.OnSelectCard(new[] { serpent, nauya }, 2, 2, HintMsg.XyzMaterial, false);
+        Assert(pair.Count == 2 && pair.Contains(serpent) && pair.Contains(nauya),
+            "keep Keurse and overlay Nauya with Night Sword");
+    }
+
+    private static void BattleOrder()
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        var strong = f.Add(Murakumo, L.MonsterZone);
+        var small = f.Add(Saji, L.MonsterZone);
+        strong.ActionIndex[1] = 4;
+        small.ActionIndex[1] = 8;
+        strong.CanDirectAttack = small.CanDirectAttack = true;
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = 900;
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(small);
+        battle.AttackableCards.Add(strong);
+        var action = f.ai.OnSelectBattleCmd(battle);
+        Assert(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == 4,
+            "take direct lethal with the strongest legal attacker");
+
+        f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        strong = f.Add(Murakumo, L.MonsterZone);
+        small = f.Add(Kusanagi, L.Grave);
+        f.Chain(Card(Prayers, L.SpellZone));
+        f.duel.SolvingChainIndex = 1;
+        f.Move(small, L.MonsterZone, 1);
+        f.Solve(1);
+        strong.ActionIndex[1] = 4;
+        small.ActionIndex[1] = 8;
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = 3200;
+        var blocker = f.Add(Saji, L.MonsterZone, 1);
+        battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(strong);
+        battle.AttackableCards.Add(small);
+        action = f.ai.OnSelectBattleCmd(battle);
+        Assert(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == 8,
+            "use the Prayers revival to clear a blocker and preserve Murakumo for direct damage");
+        f.Bot.BattlingMonster = small;
+        typeof(ClientCard).GetProperty("Attack").SetValue(blocker, 3000);
+        Assert(!f.ai.OnSelectBattleReplay(), "decline a losing replay after the defender changes");
+        f.duel.RemoveCard(L.MonsterZone, blocker, 1, blocker.Sequence);
+        Assert(!f.ai.OnSelectBattleReplay(), "a Prayers revival cannot replay directly after the last blocker leaves");
+    }
+
+    private static void DamageTarget(int life, bool magician, bool limited, bool unsafeOnly, bool prayer)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        var boss = f.Add(Murakumo, prayer ? L.Grave : L.MonsterZone);
+        if (prayer)
+        {
+            f.Chain(Card(Prayers, L.SpellZone));
+            f.duel.SolvingChainIndex = 1;
+            f.Move(boss, L.MonsterZone);
+            f.Solve(1);
+        }
+        var dark = f.Add(46986414, L.MonsterZone, 1);
+        var blue = f.Add(89631139, L.MonsterZone, 1);
+        if (unsafeOnly)
+            typeof(ClientCard).GetProperty("Attack").SetValue(blue, 4000);
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = life;
+        boss.ActionIndex[1] = 4;
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(boss);
+        var action = f.ai.OnSelectBattleCmd(battle);
+        Assert(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == 4,
+            "Murakumo can attack a face-up defender at " + life + " LP");
+        var offered = limited ? new[] { blue } : new[] { blue, dark };
+        var chosen = f.ai.OnSelectCard(offered, 1, 1, HintMsg.AttackTarget, true);
+        if (unsafeOnly)
+            Assert(chosen.Count == 0, "cancel after losing the lethal target when the only legal defender wins");
+        else if (limited)
+            Assert(chosen.Single() == blue, "recheck the server's actual defenders when Dark Magician is absent");
+        else
+            Assert(chosen.Single() == (magician ? dark : blue), "choose " + (magician ? "Dark Magician for lethal" :
+                "Blue-Eyes for the larger trade") + " at " + life + " LP");
+        if (prayer)
+            Assert(!f.ai.Executor.OnSelectBattleDirectAttack(boss, true),
+                "a Prayers revival can deal lethal through a monster but cannot attack directly");
+    }
+
+    private static void RecheckDamage()
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var blue = f.Add(89631139, L.MonsterZone, 1);
+        var dark = f.Add(46986414, L.MonsterZone, 1);
+        var smaller = f.Add(Saji, L.MonsterZone, 1);
+        f.duel.Phase = DuelPhase.BattleStep;
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = 600;
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(boss);
+        Assert(f.ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+            "choose a live natural lethal with multiple defenders");
+        var chosen = f.ai.OnSelectCard(new[] { blue, dark }, 1, 1, HintMsg.AttackTarget, true);
+        Assert(chosen.Single() == dark && !chosen.Contains(smaller),
+            "preserve lethal when only Blue-Eyes and Dark Magician are offered");
+    }
+
+    private static OgdoadicChecks LoneNauya()
+    {
+        var f = new OgdoadicChecks();
+        var card = f.Add(Nauya, L.Hand);
+        card.ActionIndex[0] = 7;
+        var menu = f.Menu();
+        menu.SummonableCards.Add(card);
+        Offer(menu, card, 2, Nauya * 16);
+        return f;
+    }
+
+    private static void ExpiredTree(bool cancelled)
+    {
+        var f = LoneNauya();
+        var model = typeof(OgdoadicExecutor);
+        var cap = (int)model.GetField("BudgetMs", Flags).GetRawConstantValue();
+        var state = model.GetMethod("Capture", Flags).Invoke(f.ai.Executor, new object[] { f.duel.MainPhase });
+        var search = model.GetMethod("Search", Flags);
+        var expired = Stopwatch.StartNew();
+        if (!cancelled)
+            Thread.Sleep(cap + 1);
+        object outcome = search.Invoke(null, new object[] { state, expired, new CancellationToken(cancelled) });
+        Assert(!f.ai.HaveSelectedCards() && f.Bot.Hand.Single().Id == Nauya,
+            "search cutoffs leave live state untouched");
+        // Feed the real cutoff result back to its original menu. A second search here
+        // would hide a no-action decision accepted just inside the scheduling reserve.
+        model.GetField("_menu", Flags).SetValue(f.ai.Executor, f.duel.MainPhase);
+        model.GetField("_decision", Flags).SetValue(f.ai.Executor, outcome);
+        var action = f.ai.OnSelectIdleCmd(f.duel.MainPhase);
+        Assert(action.Action == A.Summon && action.Index == 7, cancelled
+            ? "a cancelled tree cannot veto the offered Nauya summon"
+            : "an expired tree cannot veto the offered Nauya summon");
+        Assert(outcome == null, "an interrupted tree without a settled action releases tactical fallback");
+    }
+
+    private static void BlockedNauya(bool cancel, bool closeToCutoff)
+    {
+        var f = LoneNauya();
+        var model = typeof(OgdoadicExecutor);
+        var gate = (SemaphoreSlim)model.GetField("SearchSlots", Flags).GetValue(null);
+        var request = model.GetField("_request", Flags);
+        int cap = (int)model.GetField("BudgetMs", Flags).GetRawConstantValue();
+        int held = 0;
+        Exception error = null;
+        MainPhaseAction action = null;
+        var worker = new Thread(() =>
+        {
+            try { action = f.ai.OnSelectIdleCmd(f.duel.MainPhase); }
+            catch (Exception ex) { error = ex; }
+        });
+        worker.IsBackground = true;
+        try
+        {
+            while (gate.Wait(0)) held++;
+            worker.Start();
+            Assert(SpinWait.SpinUntil(() => request.GetValue(f.ai.Executor) != null, cap + 300),
+                "the live idle dispatcher entered the search queue");
+            if (cancel)
+            {
+                var active = (CancellationTokenSource)request.GetValue(f.ai.Executor);
+                active.Cancel();
+            }
+            if (closeToCutoff)
+            {
+                Thread.Sleep(Math.Max(0, cap - 17));
+                gate.Release();
+                held--;
+            }
+            Assert(worker.Join(cap + 500) && error == null && request.GetValue(f.ai.Executor) == null,
+                "the blocked dispatcher returns and retires its search");
+            string reason = cancel ? "cancellation" : closeToCutoff ? "a late slot" : "queue timeout";
+            Assert(action != null && action.Action == A.Summon && action.Index == 7,
+                "lone Nauya still takes its offered Normal Summon after " + reason);
+            Assert(!f.ai.HaveSelectedCards() && f.Bot.Hand.Single().Id == Nauya,
+                "fallback leaves no invented cards or stale selections");
+        }
+        finally
+        {
+            if (held > 0) gate.Release(held);
+        }
+    }
+
+    private static void PaidPrayers(int life)
+    {
+        var f = new OgdoadicChecks();
+        f.Bot.LifePoints = life;
+        var saji = f.Add(Saji, L.MonsterZone);
+        var aron = f.Add(Aron, L.Hand);
+        var prayer = f.Add(Prayers, L.Hand);
+        Assert(f.Accept(prayer) && f.ai.OnSelectYesNo(Prayers * 16 + 1),
+            "activate both Prayers modes at " + life + " LP");
+        Assert(f.Pick(HintMsg.Release, saji, aron) == Aron, "Prayers tributes the spare Reptile");
+        f.Move(aron, L.Grave);
+        f.Chain(prayer);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 2), "search before the optional Prayers damage");
+        Assert(f.DeckPick(HintMsg.AddToHand, Habakiri, Aramasa) == Aramasa,
+            "Prayers obtains a legal summon before the damage prompt");
+        var aramasa = f.Add(Aramasa, L.Hand);
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 3), "take the survivable 800 damage at " + life + " LP");
+        f.Bot.LifePoints -= 800;
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 4),
+            "Prayers has already dealt damage at " + f.Bot.LifePoints + " LP");
+        Assert(f.Pick(HintMsg.SpSummon, aramasa) == Aramasa,
+            "accept the offered Aramasa after paying exactly once");
+        f.Move(aramasa, L.MonsterZone, 1);
+        f.Solve(1);
+        Assert(!f.ai.Executor.OnSelectBattleDirectAttack(aramasa, true),
+            "the resolved Prayers summon retains its direct-attack restriction");
+    }
+
+    private static void PrayersAccess(int floodgate, bool proper)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.Bot.LifePoints = 801;
+        f.Add(Nauya, L.MonsterZone, 1);
+        var boss = f.Add(Murakumo, L.Grave);
+        if (proper)
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+        if (floodgate != 0)
+        {
+            int zone = floodgate == 47355498 ? 5 : 0;
+            f.duel.Fields[1].SpellZone[zone] = Card(floodgate, L.SpellZone, 1);
+        }
+        var prayer = Card(Prayers, L.SpellZone);
+        bool live = proper && floodgate == 0;
+        Assert(f.Accept(prayer) == live, "revival needs a properly summoned ritual and an accessible graveyard");
+        if (live)
+        {
+            f.Chain(prayer);
+            f.duel.SolvingChainIndex = 1;
+            Assert(!f.ai.OnSelectYesNo(Prayers * 16 + 2), "skip the search for an exclusive revival");
+            f.Bot.LifePoints -= 800;
+            Assert(f.ai.OnSelectYesNo(Prayers * 16 + 4), "revive the proper ritual at one remaining LP");
+            Assert(f.Pick(HintMsg.SpSummon, boss) == Murakumo, "revive the offered Murakumo");
+            return;
+        }
+        // A newly resolved lock after a tribute and search can strand the only
+        // summonable card in the graveyard while the damage prompt remains legal.
+        f.Chain(prayer);
+        f.duel.SolvingChainIndex = 1;
+        Assert(!f.ai.OnSelectYesNo(Prayers * 16 + 3), "do not pay for an inaccessible revival");
+        f.Add(Aramasa, L.Hand);
+        Assert(f.ai.OnSelectYesNo(Prayers * 16 + 3), "a legal hand summon bypasses a graveyard restriction");
+    }
+
+    private static void OptionalWipe(int life, bool prayer)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.duel.Fields[1].LifePoints = life;
+        f.Menu().CanBattlePhase = true;
+        f.Add(46986414, L.MonsterZone, 1);
+        var boss = f.Add(Murakumo, prayer ? L.Grave : L.MonsterZone);
+        if (prayer)
+        {
+            typeof(ClientCard).GetProperty("ProcCompleted").SetValue(boss, 1);
+            f.Chain(Card(Prayers, L.SpellZone));
+            f.duel.SolvingChainIndex = 1;
+            f.Move(boss, L.MonsterZone);
+            f.Solve(1);
+        }
+        bool clear = !prayer || life > 700;
+        Assert(f.Accept(boss) == clear, clear
+            ? "keep Murakumo's optional wipe when it does not remove a unique lethal target"
+            : "keep the only lethal target when Prayers prevents direct damage");
+    }
+
+    private static void NegatedReveal()
+    {
+        var f = new OgdoadicChecks();
+        var first = f.Add(Habakiri, L.Hand);
+        var other = f.Add(Habakiri, L.Hand);
+        var menu = f.Menu();
+        Offer(menu, first, 3, Habakiri * 16);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 3, "take a legal Habakiri reveal");
+        f.Chain(first);
+        f.Chain(f.Add(14558127, L.Grave, 1));
+        f.Solve(2);
+        f.Solve(1, true);
+        Assert(!f.Accept(other) && !f.ai.HaveSelectedCards(), "another copy cannot retry a negated once-per-duel reveal");
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        Assert(!f.Accept(other), "the negated reveal remains spent across turns");
+        f.duel.Turn = 1;
+        f.ai.OnNewTurn();
+        Assert(f.Accept(other), "a new duel makes the reveal available again");
+    }
+
+    private static void NunuRestriction()
+    {
+        var f = new OgdoadicChecks();
+        var nunu = f.Add(Nunu, L.Grave);
+        var nauya = f.Add(Nauya, L.MonsterZone);
+        f.Chain(nunu, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(nunu, L.MonsterZone, 1);
+        f.Solve(1);
+        Assert(f.CanProject(King, L.Extra) && !f.CanProject(Masquerena, L.Extra),
+            "Nunu's self-revival permits King but blocks a non-Reptile Link");
+        f.duel.RemoveCard(L.MonsterZone, nunu, 0, nunu.Sequence);
+        f.duel.RemoveCard(L.MonsterZone, nauya, 0, nauya.Sequence);
+        nunu.Location = nauya.Location = L.Overlay;
+        f.ai.OnMove(nunu, 0, (int)L.MonsterZone, 0, (int)L.Overlay);
+        f.ai.OnMove(nauya, 0, (int)L.MonsterZone, 0, (int)L.Overlay);
+        var king = f.Add(King, L.MonsterZone);
+        king.RawOverlays.Add(Nunu);
+        king.RawOverlays.Add(Nauya);
+        f.Bot.ExtraDeck.Remove(f.Bot.ExtraDeck.First(c => c.Id == King));
+        Assert(f.CanProject(Masquerena, L.Extra), "Nunu beneath King no longer restricts the next Link Summon");
+        f = new OgdoadicChecks();
+        nunu = f.Add(Nunu, L.Grave);
+        f.Chain(nunu, 1);
+        f.Solve(1, true);
+        Assert(f.CanProject(Masquerena, L.Extra), "negated Nunu does not impose a field restriction");
+    }
+
+    private static void OccupiedZones()
+    {
+        var f = new OgdoadicChecks();
+        f.Add(Keurse, L.Grave);
+        f.Add(Nauya, L.Grave);
+        foreach (int id in new[] { Nunu, Zohah, NightSword, Aramasa, Saji })
+            f.Add(id, L.MonsterZone);
+        Assert(!f.CanProject(Nauya, L.Grave) && f.CanProject(Keurse, L.Grave, true),
+            "Keurse can release a main-zone body where a free revival would overflow");
+        f.Add(42009836, L.MonsterZone, 1);
+        Assert(!f.CanProject(Keurse, L.Grave, true), "making room cannot bypass Fossil Dyna");
+        f = new OgdoadicChecks();
+        var valley = f.Add(47355498, L.Hand, 1);
+        f.duel.RemoveCard(L.Hand, valley, 1, valley.Sequence);
+        f.duel.AddCard(L.SpellZone, valley, 1, 5, valley.Position, valley.Id);
+        Assert(!f.CanProject(Keurse, L.Grave, true), "Necrovalley prevents a projected graveyard revival");
+        f = new OgdoadicChecks();
+        f.Add(94977269, L.MonsterZone, 1);
+        Assert(f.CanProject(Nunu, L.Grave), "Winda allows the first revival");
+        var nunu = f.Add(Nunu, L.MonsterZone);
+        f.duel.SummoningCards.Add(nunu);
+        f.ai.OnSpSummoned();
+        f.duel.SummoningCards.Clear();
+        Assert(!f.CanProject(Keurse, L.Grave, true), "Keurse cannot bypass Winda by releasing the first summon");
+    }
+
+    private static void RitualAndKeurse()
+    {
+        var f = new OgdoadicChecks();
+        var ritual = f.Add(Ritual, L.Hand);
+        var keurse = f.Add(Keurse, L.Hand);
+        var menu = f.Menu();
+        Offer(menu, ritual, 3);
+        var action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 3, "the held Keurse enables Ritual from deck");
+        f.Move(ritual, L.SpellZone);
+        f.Chain(ritual);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.SpSummon, Habakiri, Futsu, Murakumo) == Murakumo,
+            "Ritual chooses Murakumo to recover after tribute");
+        Assert(f.Pick(HintMsg.Release, keurse) == Keurse, "use the Level 8 Keurse as the single material");
+        f.Move(keurse, L.Grave);
+        var murakumo = f.Add(Murakumo, L.MonsterZone);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(murakumo, 1);
+        f.Solve(1);
+        f.Move(ritual, L.Grave);
+        menu = f.Menu();
+        Offer(menu, keurse, 6, Keurse * 16);
+        action = f.ai.OnSelectIdleCmd(menu);
+        Assert(action.Action == A.Activate && action.Index == 6,
+            "Keurse can release the properly summoned ritual even without a Nauya revival target");
+        Assert(f.Pick(HintMsg.Release, murakumo) == Murakumo, "release Murakumo to trigger its recovery");
+        f.Move(murakumo, L.Grave);
+        f.Chain(keurse);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(keurse, L.MonsterZone);
+        f.Solve(1);
+        Assert(f.Accept(murakumo, 2), "take the tributed Murakumo trigger");
+        f.Chain(murakumo, 2);
+        f.duel.SolvingChainIndex = 1;
+        Assert(f.DeckPick(HintMsg.AddToHand, Ritual, Prayers, Purification) == Prayers,
+            "recover Prayers for follow-up");
+        Assert(f.ai.OnSelectYesNo(Murakumo * 16 + 4), "return the properly summoned Murakumo");
+        f.Solve(1);
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -640,6 +1253,37 @@ internal class OgdoadicChecks
             Recovery();
             Responses();
             Extensions();
+            RainAgainstAsh(false);
+            RainAgainstAsh(true);
+            KeepCalledBy();
+            NegatedReveal();
+            TwoRemnants();
+            NunuRestriction();
+            OccupiedZones();
+            RitualAndKeurse();
+            BattleOrder();
+            DamageTarget(600, true, false, false, false);
+            DamageTarget(700, true, false, false, false);
+            DamageTarget(701, false, false, false, false);
+            DamageTarget(1400, false, false, false, false);
+            DamageTarget(600, false, true, false, false);
+            DamageTarget(600, false, true, true, false);
+            DamageTarget(600, true, false, false, true);
+            RecheckDamage();
+            ExpiredTree(false);
+            ExpiredTree(true);
+            BlockedNauya(false, false);
+            BlockedNauya(false, true);
+            BlockedNauya(true, false);
+            PaidPrayers(801);
+            PaidPrayers(1600);
+            PrayersAccess(0, false);
+            PrayersAccess(0, true);
+            PrayersAccess(47355498, true);
+            PrayersAccess(26586849, true);
+            OptionalWipe(700, true);
+            OptionalWipe(701, true);
+            OptionalWipe(700, false);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }

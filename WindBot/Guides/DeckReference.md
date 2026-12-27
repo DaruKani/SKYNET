@@ -135,6 +135,7 @@ Individual matchups are small samples. Review actual play order in
 | GemKnight | 12 → 19 | 1 → 5 | 4 → 5 | 4 → 4 |
 | Pumpking | 18 → 20 | 5 → 11 | 4 → 5 | 4 → 10 |
 | Chimera | 19 → 20 | 5 → 2 | 6 → 5 | 9 → 13 |
+| Ogdoadic | 19 → 20 | 2 → 7 | 2 → 11 | 8 → 15 |
 
 ### Yummy
 
@@ -357,6 +358,14 @@ used other cards and one source was blocked. The trial gained a single
 match overall and fell against Sacred Beast. Follow-up battle checks
 require King, Lars, Dragostapelia, Guardian Chimera and Illusion Beast
 to choose lethal damage in either legal target order.
+
+### Ogdoadic
+
+The planner compares Reptile starters, tribute costs, revival targets
+and a stop before exposing another body. The 53-win trial preceded
+additional tests for lone Nauya when a search cannot finish, Murakumo
+attack targets and the post-damage window for Prayers. All 18 tracked
+openings passed on the follow-up. A separate S:P wipe case remains open.
 
 ## Existing bot comparisons in Arena
 

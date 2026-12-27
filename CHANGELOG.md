@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [Ogdoadic](WindBot/Guides/DeckReference.md#ogdoadic) search and recovery with checks for Nauya, Murakumo and Prayers.
+
 - Made [Chimera](WindBot/Guides/DeckReference.md#chimera) weigh Fusion payments and preserve winning attacks across changes to the offered targets.
 
 - Added [Pumpking](WindBot/Guides/DeckReference.md#pumpking) planning for revival costs, Rank 6 choices and attack restrictions after Uni-Zombie resolves.

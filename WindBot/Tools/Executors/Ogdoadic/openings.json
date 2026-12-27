@@ -1,0 +1,763 @@
+[
+  {
+    "name": "Nunu and Zohah lead through four tokens to A Bao and the second King",
+    "hand": [
+      "Nunu, the Ogdoadic Remnant",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Zohah, the Ogdoadic Boundless", "Grave"],
+      ["Zohah, the Ogdoadic Boundless", "Hand"],
+      ["Nunu, the Ogdoadic Remnant", "MonsterZone"],
+      ["Zohah, the Ogdoadic Boundless", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "Hand"],
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Knightmare Unicorn", "MonsterZone"],
+      ["A Bao A Qu, the Lightless Shadow", "MonsterZone"],
+      ["Zohah, the Ogdoadic Boundless", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "MonsterZone"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"]
+    ],
+    "board": [
+      "A Bao A Qu, the Lightless Shadow",
+      "Aron, the Ogdoadic King",
+      "Futsu no Mitama no Mitsurugi",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "Normal Nauya finds Lily and reaches Habakiri, two Kings, I:P and Aron",
+    "hand": [
+      "Nauya, the Ogdoadic Remnant",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Water Lily", "Hand"],
+      ["Ogdoadic Water Lily", "SpellZone"],
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Nunu, the Ogdoadic Remnant", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Grave"],
+      ["Mitsurugi no Mikoto, Aramasa", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "Hand"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "Grave"],
+      ["Night Sword Serpent", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Aron, the Ogdoadic King", "Grave"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Futsu no Mitama no Mitsurugi", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "Grave"],
+      ["Aron, the Ogdoadic King", "MonsterZone"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"]
+    ],
+    "board": [
+      "Aron, the Ogdoadic King",
+      "Futsu no Mitama no Mitsurugi",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "Two Remnants use Water Lily for Night Sword, then detach Nauya for Saji",
+    "hand": [
+      "Nunu, the Ogdoadic Remnant",
+      "Nauya, the Ogdoadic Remnant",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Zohah, the Ogdoadic Boundless", "Grave"],
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Nunu, the Ogdoadic Remnant", "MonsterZone"],
+      ["Nunu, the Ogdoadic Remnant", "Removed"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Water Lily", "Hand"],
+      ["Ogdoadic Water Lily", "SpellZone"],
+      ["Night Sword Serpent", "Grave"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Hand"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "Grave"],
+      ["Mitsurugi Prayers", "Hand"]
+    ],
+    "board": [
+      "Keurse, the Ogdoadic Light",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers"
+    ]
+  },
+  {
+    "name": "Snake Rain loads four Reptiles before the Daybreak and A Bao ladder",
+    "hand": [
+      "Snake Rain",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Snake Rain", "SpellZone"],
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Zohah, the Ogdoadic Boundless", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Knightmare Unicorn", "MonsterZone"],
+      ["A Bao A Qu, the Lightless Shadow", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "MonsterZone"]
+    ],
+    "board": [
+      "A Bao A Qu, the Lightless Shadow",
+      "Futsu no Mitama no Mitsurugi",
+      "Aron, the Ogdoadic King",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "Habakiri recruits Saji and reaches the Ogdoadic engine through Ritual",
+    "hand": [
+      "Ame no Habakiri no Mitsurugi",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Grave"],
+      ["Mitsurugi no Mikoto, Aramasa", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "Hand"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "Grave"],
+      ["Night Sword Serpent", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "Hand"],
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "MonsterZone"]
+    ],
+    "board": [
+      "Futsu no Mitama no Mitsurugi",
+      "Aron, the Ogdoadic King",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "Prayers finds Aramasa before Ritual summons Habakiri and Murakumo",
+    "hand": [
+      "Mitsurugi Prayers",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Mitsurugi no Mikoto, Aramasa", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "Grave"],
+      ["Night Sword Serpent", "Grave"],
+      ["Ame no Habakiri no Mitsurugi", "MonsterZone"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "Hand"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "MonsterZone"]
+    ],
+    "board": [
+      "Aron, the Ogdoadic King",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers"
+    ]
+  },
+  {
+    "name": "Normal Aramasa finds Habakiri to bridge Saji and the King search",
+    "hand": [
+      "Mitsurugi no Mikoto, Aramasa",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "Hand"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "Hand"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Aron, the Ogdoadic King", "MonsterZone"]
+    ],
+    "board": [
+      "Aron, the Ogdoadic King",
+      "Futsu no Mitama no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "Saji searches Prayers before Habakiri recruits Aramasa",
+    "hand": [
+      "Mitsurugi no Mikoto, Saji",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "Hand"]
+    ],
+    "board": [
+      "Mitsurugi no Mikoto, Aramasa"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Keurse tributes the ritual Murakumo to recover Prayers and a second body",
+    "hand": [
+      "Mitsurugi Ritual",
+      "Keurse, the Ogdoadic Light",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "MonsterZone"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"]
+    ],
+    "board": [
+      "Ame no Murakumo no Mitsurugi",
+      "Ame no Habakiri no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Nauya sends Keurse and the drawn Zohah supplies its tribute",
+    "hand": [
+      "Nauya, the Ogdoadic Remnant",
+      "Zohah, the Ogdoadic Boundless",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Zohah, the Ogdoadic Boundless", "MonsterZone"],
+      ["Zohah, the Ogdoadic Boundless", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Knightmare Unicorn", "MonsterZone"],
+      ["A Bao A Qu, the Lightless Shadow", "MonsterZone"],
+      ["Zohah, the Ogdoadic Boundless", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"]
+    ],
+    "board": [
+      "A Bao A Qu, the Lightless Shadow",
+      "Ame no Murakumo no Mitsurugi",
+      "Futsu no Mitama no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers"
+    ]
+  },
+  {
+    "name": "With Zohah drawn, Nunu sends Nauya and King finds Habakiri",
+    "hand": [
+      "Nunu, the Ogdoadic Remnant",
+      "Zohah, the Ogdoadic Boundless",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Nunu, the Ogdoadic Remnant", "MonsterZone"],
+      ["Zohah, the Ogdoadic Boundless", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Grave"],
+      ["Mitsurugi no Mikoto, Aramasa", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "Hand"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "Grave"],
+      ["Night Sword Serpent", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Aron, the Ogdoadic King", "Grave"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Futsu no Mitama no Mitsurugi", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "Grave"],
+      ["Aron, the Ogdoadic King", "MonsterZone"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"]
+    ],
+    "board": [
+      "Aron, the Ogdoadic King",
+      "Futsu no Mitama no Mitsurugi",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "Night Sword returns only after Daybreak recycles the Snake Rain discard",
+    "hand": [
+      "Snake Rain",
+      "Night Sword Serpent",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Snake Rain", "SpellZone"],
+      ["Night Sword Serpent", "Grave"],
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Night Sword Serpent", "Removed"],
+      ["Night Sword Serpent", "Grave"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "MonsterZone"]
+    ],
+    "board": [
+      "Futsu no Mitama no Mitsurugi",
+      "Aron, the Ogdoadic King",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "With Habakiri held Snake Rain sets up two Kings and the Aron search",
+    "hand": [
+      "Snake Rain",
+      "Ame no Habakiri no Mitsurugi",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Snake Rain", "SpellZone"],
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Grave"],
+      ["Mitsurugi no Mikoto, Aramasa", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "Hand"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "Grave"],
+      ["Night Sword Serpent", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "Hand"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Aron, the Ogdoadic King", "MonsterZone"]
+    ],
+    "board": [
+      "Aron, the Ogdoadic King",
+      "Ame no Murakumo no Mitsurugi",
+      "Futsu no Mitama no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "With Ritual drawn Habakiri adds Purification before calling Murakumo",
+    "hand": [
+      "Ame no Habakiri no Mitsurugi",
+      "Mitsurugi Ritual",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Grave"],
+      ["Mitsurugi no Mikoto, Aramasa", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "Hand"],
+      ["Mitsurugi Great Purification", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "Grave"],
+      ["Night Sword Serpent", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Night Sword Serpent", "MonsterZone"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "Hand"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Aron, the Ogdoadic King", "MonsterZone"]
+    ],
+    "board": [
+      "Aron, the Ogdoadic King",
+      "Ame no Murakumo no Mitsurugi",
+      "Haggard Lizardose"
+    ],
+    "spells": [
+      "Mitsurugi Prayers",
+      "Mitsurugi Great Purification"
+    ]
+  },
+  {
+    "name": "Lily sends Nunu to pair with a normally summoned Zohah",
+    "hand": [
+      "Ogdoadic Water Lily",
+      "Zohah, the Ogdoadic Boundless",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Zohah, the Ogdoadic Boundless", "MonsterZone"],
+      ["Ogdoadic Water Lily", "SpellZone"],
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Nunu, the Ogdoadic Remnant", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "Hand"],
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Knightmare Unicorn", "MonsterZone"],
+      ["A Bao A Qu, the Lightless Shadow", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"]
+    ],
+    "board": [
+      "A Bao A Qu, the Lightless Shadow",
+      "Futsu no Mitama no Mitsurugi",
+      "Aron, the Ogdoadic King",
+      "Ame no Murakumo no Mitsurugi",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Great Purification",
+      "Mitsurugi Prayers"
+    ]
+  },
+  {
+    "name": "Nauya draws Lily while Daybreak converts Futsu into four tokens",
+    "hand": [
+      "Nauya, the Ogdoadic Remnant",
+      "Ogdoadic Daybreak",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Water Lily", "Hand"],
+      ["Ogdoadic Water Lily", "SpellZone"],
+      ["Nunu, the Ogdoadic Remnant", "Grave"],
+      ["Nunu, the Ogdoadic Remnant", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Grave"],
+      ["Mitsurugi no Mikoto, Aramasa", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Murakumo no Mitsurugi", "Hand"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Futsu no Mitama no Mitsurugi", "Grave"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Knightmare Unicorn", "MonsterZone"],
+      ["A Bao A Qu, the Lightless Shadow", "MonsterZone"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"]
+    ],
+    "board": [
+      "Ame no Murakumo no Mitsurugi",
+      "Futsu no Mitama no Mitsurugi",
+      "A Bao A Qu, the Lightless Shadow",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers"
+    ]
+  },
+  {
+    "name": "Saji and Night Sword enable both Prayers modes before King and A Bao",
+    "hand": [
+      "Mitsurugi no Mikoto, Saji",
+      "Night Sword Serpent",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Mitsurugi no Mikoto, Saji", "MonsterZone"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Night Sword Serpent", "Grave"],
+      ["Mitsurugi no Mikoto, Aramasa", "Hand"],
+      ["Mitsurugi no Mikoto, Aramasa", "MonsterZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["King of the Feral Imps", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "Hand"],
+      ["Nauya, the Ogdoadic Remnant", "Grave"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Keurse, the Ogdoadic Light", "MonsterZone"],
+      ["Nauya, the Ogdoadic Remnant", "MonsterZone"],
+      ["Ogdoadic Daybreak", "Hand"],
+      ["Ogdoadic Daybreak", "SpellZone"],
+      ["Keurse, the Ogdoadic Light", "Grave"],
+      ["Link Spider", "MonsterZone"],
+      ["Haggard Lizardose", "MonsterZone"],
+      ["Knightmare Unicorn", "MonsterZone"],
+      ["A Bao A Qu, the Lightless Shadow", "MonsterZone"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["King of the Feral Imps", "MonsterZone"]
+    ],
+    "board": [
+      "A Bao A Qu, the Lightless Shadow",
+      "King of the Feral Imps",
+      "I:P Masquerena"
+    ],
+    "spells": [
+      "Mitsurugi Prayers"
+    ]
+  },
+  {
+    "name": "Kusanagi and Saji recover Ritual and Prayers after summoning a drawn Murakumo",
+    "hand": [
+      "Mitsurugi Ritual",
+      "Ame no Murakumo no Mitsurugi",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Mitsurugi no Mikoto, Kusanagi", "Grave"],
+      ["Mitsurugi no Mikoto, Saji", "Grave"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Mitsurugi Ritual", "Hand"],
+      ["Mitsurugi Prayers", "SpellZone"],
+      ["Ame no Habakiri no Mitsurugi", "Hand"],
+      ["Mitsurugi Ritual", "SpellZone"],
+      ["Ame no Murakumo no Mitsurugi", "Grave"],
+      ["Futsu no Mitama no Mitsurugi", "MonsterZone"],
+      ["Mitsurugi Prayers", "Hand"],
+      ["Ame no Murakumo no Mitsurugi", "MonsterZone"]
+    ],
+    "board": [
+      "Ame no Murakumo no Mitsurugi",
+      "Futsu no Mitama no Mitsurugi"
+    ],
+    "spells": [
+      "Mitsurugi Prayers"
+    ]
+  }
+]
