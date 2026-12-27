@@ -34,6 +34,11 @@ namespace WindBot
 
         internal static void Main(string[] args)
         {
+            // Native opening checks read the redirected log as UTF-8. Preserve
+            // symbols that distinguish cards, including the two Yummy stars.
+            if (Console.IsOutputRedirected)
+                Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+
             Config.Load(args);
             Logger.SetLogFile(Config.GetString("LogPath"));
             Logger.WriteLine("WindBot starting...");

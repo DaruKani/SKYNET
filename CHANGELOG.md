@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Diagnostics** · Redirected logs preserve the different star symbols in Yummy card names.
 - **Raise Moon** · Play the refactored draw engine in Solo with protected Extra Monster Zone placement, chain-aware removal and bounded Xyz choices.
 - **Odion** · Mark can prepare a second Set and search legal back row cards. Verdict recognizes Treasures and Garura can draw from the graveyard.
 - **Exosister** · Five checked openings reach Magnifica with Betrayal and Returnia. Three retain Karmael alongside it.
