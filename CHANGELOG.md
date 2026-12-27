@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [AncientGear](WindBot/Guides/DeckReference.md#ancientgear) Fusion cost planning, drawn Babel recovery and its own Standard test suite. Recorded the weaker matchups for follow-up.
+
 - Made [VanquishSoul](WindBot/Guides/DeckReference.md#vanquishsoul) plan around the attributes left in hand and align Razen with an opposing Extra Monster Zone without sacrificing a friendly monster.
 
 - Saved Cubic Vajra’s Infinity removal when the only target is an expiring spell or trap. Added regression checks for Feather Duster, persistent cards, a second target and a later threat.

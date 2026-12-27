@@ -129,6 +129,7 @@ Individual matchups are small samples. Review actual play order in
 | WhiteForest | 20 → 20 | 2 → 6 | 9 → 6 | 9 → 14 |
 | WhiteForestAzamina | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
 | VanquishSoul | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
+| AncientGear | 11 → 13 | 1 → 1 | 6 → 4 | 4 → 3 |
 
 ### Yummy
 
@@ -236,6 +237,17 @@ Twelve ended differently, eight need other lists, ten were inaccessible
 and eight are untested. The version before the column correction won
 33 of 80, compared with 28 here and 22 before the new planner. Keep
 the current level. The K9 packages still need separate testing.
+
+### AncientGear
+
+The [Ancient Gear routes](https://ygotac.com/ancient-gear_combo/)
+require different Fusion payments depending on which pieces are already
+in hand. The [checks](../Tools/Executors/AncientGear/) cover drawn Babel
+and starter recovery. The review found 19 adapted lines, three wins before
+the expected endpoint, four different outcomes, ten list conflicts and
+three untested cases. There is no evidence of an overall gain in the
+shuffled run. The planner won 21 of 80, compared with 22 on the original.
+Keep the current difficulty and investigate the Sacred Beast losses.
 
 ## Existing bot comparisons in Arena
 
