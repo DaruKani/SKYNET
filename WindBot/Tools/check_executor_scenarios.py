@@ -12,8 +12,8 @@ import bot_tool
 
 ROOT = bot_tool.ROOT
 # Each harness takes the English CDB, optionally followed by the YDK and a report path.
-DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "Lunalight", "Mitsurugi", "Odion",
-                 "Ogdoadic", "Pumpking", "Rikka", "SacredBeastFiendsmith", "Vampire", "VanquishSoul",
+DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "Invoked", "Lunalight", "Mitsurugi",
+                 "Odion", "Ogdoadic", "Pumpking", "Rikka", "SacredBeastFiendsmith", "Vampire", "VanquishSoul",
                  "WhiteForest", "WhiteForestAzamina", "Yummy"}
 WITH_DECK = {"AncientGear", "ChaosRitual", "Chimera", "CubicVajra", "CyberDragonFusion", "DarkMagician",
              "FireKing", "FlameSwordsman", "GemKnight", "Memento", "RaiseMoon", "Tachyon", "TimeWizard", "Umi"}

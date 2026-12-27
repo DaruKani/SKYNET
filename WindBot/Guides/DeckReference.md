@@ -137,6 +137,7 @@ Individual matchups are small samples. Review actual play order in
 | Chimera | 19 → 20 | 5 → 2 | 6 → 5 | 9 → 13 |
 | Ogdoadic | 19 → 20 | 2 → 7 | 2 → 11 | 8 → 15 |
 | Tachyon | 19 → 20 | 6 → 5 | 10 → 6 | 9 → 10 |
+| Invoked | 10 → 19 | 2 → 6 | 2 → 5 | 5 → 9 |
 
 ### Yummy
 
@@ -377,6 +378,15 @@ regressions cover two attacks that win without an overlay and an
 empty field where setting Ash can block lethal despite Regained.
 Draglubion's attack restriction still limits the damage estimate.
 Repeat the shuffled comparison before adjusting difficulty.
+
+### Invoked
+
+The planner compares Invocation materials in each Graveyard with
+keeping resources for Mechaba. Aleister's combat boost checks the
+actual recipient. Twelve of 58 source rows passed with adaptations
+in an earlier review. The 39-win trial preceded a separate correction
+for imminent lethal. With the engine exhausted, the bot can set
+Virakam to block an attack while keeping Belle in hand.
 
 ## Existing bot comparisons in Arena
 

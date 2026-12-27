@@ -1,0 +1,896 @@
+// Run with check_executor_scenarios.py --deck Invoked.
+using System;
+using System.Linq;
+using WindBot;
+using WindBot.Game;
+using WindBot.Game.AI;
+using WindBot.Game.AI.Decks;
+using YGOSharp.OCGWrapper;
+using YGOSharp.OCGWrapper.Enums;
+using C = WindBot.Game.AI.Decks.InvokedExecutor.CardId;
+
+internal static class InvokedChecks
+{
+    private static void Check(bool success, string message)
+    {
+        if (!success) throw new Exception(message);
+        Console.WriteLine("OK " + message);
+    }
+
+    private static ClientCard Card(int id, CardLocation location, int controller)
+    {
+        return new ClientCard(id, location, 0, (int)CardPosition.FaceUpAttack) { Controller = controller };
+    }
+
+    private sealed class Fixture
+    {
+        internal readonly Duel Duel;
+        internal readonly GameAI AI;
+        internal ClientField Bot { get { return Duel.Fields[0]; } }
+        internal ClientField Enemy { get { return Duel.Fields[1]; } }
+
+        internal Fixture()
+        {
+            var deck = Deck.Load("AI_Invoked");
+            if (deck == null || deck.Cards.Count != 40 || deck.ExtraCards.Count != 15)
+                throw new Exception("Run with the supplied Invoked YDK");
+            Duel = new Duel { Turn = 1, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
+            Bot.Init(deck.Cards.Count, 0, 0);
+            Enemy.Init(40, 0, 1);
+            Bot.LifePoints = Enemy.LifePoints = 8000;
+            Bot.SetInitialDeck(deck.Cards);
+            foreach (var card in deck.ExtraCards) Bot.ExtraDeck.Add(Card(card.Id, CardLocation.Extra, 0));
+            AI = new GameAI(new GameClient(new WindBotInfo
+            {
+                Chat = false,
+                Deck = "Invoked",
+                Dialog = "default"
+            }), Duel);
+            AI.Executor = new InvokedExecutor(AI, Duel);
+            AI.Executor.Deck = "AI_Invoked";
+            AI.OnNewTurn();
+            AI.OnNewPhase();
+        }
+
+        internal ClientCard Add(int id, CardLocation zone, int slot = 0)
+        {
+            var extra = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(id));
+            var card = extra ?? Card(id, zone, 0);
+            if (extra != null)
+                Bot.ExtraDeck.Remove(extra);
+            else
+            {
+                if (!Bot.HasInDeck(id)) throw new Exception("Missing fixture card " + id);
+                typeof(ClientField).GetMethod("TrackRemoveFromDeck", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic).Invoke(Bot, new object[] { id });
+                Bot.Deck.RemoveAt(Bot.Deck.Count - 1);
+            }
+            card.Location = zone;
+            card.Sequence = slot;
+            card.Position = (int)(zone == CardLocation.Hand ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack);
+            if (zone == CardLocation.Hand) Bot.Hand.Add(card);
+            if (zone == CardLocation.Removed) Bot.Banished.Add(card);
+            if (zone == CardLocation.Grave) Bot.Graveyard.Add(card);
+            if (zone == CardLocation.MonsterZone) Bot.MonsterZone[slot] = card;
+            if (zone == CardLocation.SpellZone) Bot.SpellZone[slot] = card;
+            foreach (string key in new[] { "Type", "Level", "Attribute", "Race", "Attack", "Defense" })
+            {
+                object value = card.Data.GetType().GetProperty(key).GetValue(card.Data, null);
+                typeof(ClientCard).GetProperty(key).SetValue(card, value, null);
+            }
+            return card;
+        }
+
+        internal ClientCard Threat(int id = 89631139, int slot = 0)
+        {
+            var c = Card(id, CardLocation.MonsterZone, 1);
+            c.Sequence = slot;
+            foreach (string key in new[] { "Type", "Level", "Attribute", "Race", "Attack", "Defense" })
+            {
+                object value = c.Data.GetType().GetProperty(key).GetValue(c.Data, null);
+                typeof(ClientCard).GetProperty(key).SetValue(c, value, null);
+            }
+            Enemy.MonsterZone[slot] = c;
+            return c;
+        }
+
+        internal void GoSecond()
+        {
+            Duel.Turn = 2;
+            AI.OnNewTurn();
+            AI.OnNewPhase();
+            Threat();
+        }
+
+        internal void OpponentMain()
+        {
+            Duel.Turn = 2;
+            Duel.Player = 1;
+            AI.OnNewTurn();
+            AI.OnNewPhase();
+        }
+
+        internal void Pay(ClientCard card, CardLocation destination)
+        {
+            var from = card.Location;
+            if (from == CardLocation.Hand) Bot.Hand.Remove(card);
+            if (from == CardLocation.Extra) Bot.ExtraDeck.Remove(card);
+            if (from == CardLocation.Grave) Bot.Graveyard.Remove(card);
+            if (from == CardLocation.SpellZone) Bot.SpellZone[card.Sequence] = null;
+            if (from == CardLocation.MonsterZone) Bot.MonsterZone[card.Sequence] = null;
+            card.LastLocation = from;
+            card.Location = destination;
+            card.Position = (int)CardPosition.FaceUpAttack;
+            if (destination == CardLocation.Grave) Bot.Graveyard.Add(card);
+            if (destination == CardLocation.Removed) Bot.Banished.Add(card);
+            AI.OnMove(card, 0, (int)from, 0, (int)destination);
+        }
+
+        internal ClientCard Hand(int id) { return Add(id, CardLocation.Hand); }
+
+        internal ClientCard Extra(int id) { return Bot.ExtraDeck.First(c => c.IsCode(id)); }
+
+        internal static void Offer(MainPhase menu, ClientCard card, int desc)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(desc);
+        }
+
+        internal ClientCard Select(MainPhase menu, params int[] summons)
+        {
+            foreach (int id in summons)
+            {
+                var card = Extra(id);
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(card);
+            }
+            menu.CanEndPhase = true;
+            Duel.MainPhase = menu;
+            var action = AI.OnSelectIdleCmd(menu);
+            if (action.Action == MainPhaseAction.MainAction.Activate)
+                return menu.ActivableCards[action.Index];
+            if (action.Action == MainPhaseAction.MainAction.SpSummon)
+                return menu.SpecialSummonableCards[action.Index];
+            if (action.Action == MainPhaseAction.MainAction.Summon)
+                return menu.SummonableCards[action.Index];
+            return null;
+        }
+
+        internal void Link(ClientCard card, int desc, bool solving)
+        {
+            AI.OnChaining(card, card.Controller);
+            Duel.CurrentChain.Add(card);
+            Duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
+            Duel.LastChainPlayer = card.Controller;
+            Duel.LastChainLocation = card.Location;
+            Duel.SolvingChainIndex = solving ? Duel.CurrentChain.Count : 0;
+        }
+
+        internal void End(bool negated)
+        {
+            int index = Duel.CurrentChain.Count;
+            Duel.SolvingChainIndex = index;
+            if (negated) Duel.NegatedChainIndexList.Add(index);
+            AI.OnChainSolved(index);
+            AI.OnChainEnd();
+            Duel.CurrentChain.Clear();
+            Duel.CurrentChainInfo.Clear();
+            Duel.NegatedChainIndexList.Clear();
+            Duel.SolvingChainIndex = 0;
+            Duel.LastChainPlayer = -1;
+        }
+    }
+
+    private static MainPhase Activate(ClientCard card, int desc)
+    {
+        var menu = new MainPhase();
+        Fixture.Offer(menu, card, desc);
+        return menu;
+    }
+
+    private static bool Chain(Fixture f, ClientCard card, int description)
+    {
+        return f.AI.OnSelectChain(new[] { card }, new[] { description }, new[] { false }) == 0;
+    }
+
+    private static void TriggerDroll(Fixture f, bool negated)
+    {
+        var droll = Card(94145021, CardLocation.Hand, 1);
+        f.Link(droll, 94145021 * 16, true);
+        f.End(negated);
+    }
+
+    private static void SearchLock()
+    {
+        foreach (bool negated in new[] { false, true })
+        {
+            var f = new Fixture();
+            TriggerDroll(f, negated);
+            var aleister = f.Add(C.Aleister, CardLocation.MonsterZone);
+            Check(f.AI.OnSelectEffectYn(aleister, C.Aleister * 16 + 1) == negated,
+                "Distinguish a resolved Droll from an attempted one for Aleister");
+            var rem = f.Add(C.Reminiscent, CardLocation.MonsterZone, 1);
+            Check(f.AI.OnSelectEffectYn(rem, C.Reminiscent * 16 + 1) == negated,
+                "Do not spend the Extra Deck cost for a blocked search");
+        }
+    }
+
+    private static void MeltdownChoice()
+    {
+        var f = new Fixture();
+        var meltdown = f.Hand(C.Meltdown);
+        Check(f.Select(Activate(meltdown, 0)) == meltdown, "Find an Aleister starter through Meltdown");
+        f.Link(meltdown, 0, true);
+        var aleister = Card(C.Aleister, CardLocation.Deck, 0);
+        Check(f.AI.OnSelectCard(new[] { aleister }, 1, 1, HintMsg.AddToHand, false).Single() == aleister,
+            "The Meltdown search only offers the original Aleister");
+    }
+
+    private static void DuplicateStarter()
+    {
+        var f = new Fixture();
+        var held = f.Hand(C.Aleister);
+        var meltdown = f.Add(C.Meltdown, CardLocation.SpellZone, 5);
+        f.Link(meltdown, 0, true);
+        var choices = new[] { Card(C.Aleister, CardLocation.Deck, 0), Card(C.Aleister, CardLocation.Deck, 0) };
+        var chosen = f.AI.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false);
+        Check(chosen.Count == 1 && choices.Contains(chosen.Single()) && !chosen.Contains(held),
+            "Return one offered copy with another Aleister already in hand");
+    }
+
+    private static void MeltdownDroll()
+    {
+        var f = new Fixture();
+        TriggerDroll(f, false);
+        var meltdown = f.Hand(C.Meltdown);
+        var aleister = f.Hand(C.Aleister);
+        var menu = Activate(meltdown, 0);
+        menu.SummonableCards.Add(aleister);
+        Check(f.Select(menu) == aleister, "Take the available starter before a blocked Meltdown search");
+    }
+
+    private static void NormalPriority()
+    {
+        var f = new Fixture();
+        var aleister = f.Hand(C.Aleister);
+        var rem = f.Hand(C.Reminiscent);
+        f.Hand(C.InfiniteImpermanence);
+        var menu = new MainPhase();
+        menu.SummonableCards.Add(rem);
+        aleister.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        menu.SummonableCards.Add(aleister);
+        Check(f.Select(menu) == aleister, "Keep the original Aleister normal summon with both starters");
+    }
+
+    private static void PaidReminiscent()
+    {
+        var f = new Fixture();
+        var rem = f.Add(C.Reminiscent, CardLocation.MonsterZone);
+        f.Hand(C.Law);
+        f.Add(C.Baronne, CardLocation.MonsterZone, 1);
+        f.Add(C.Sorath, CardLocation.Removed);
+        var raidjin = f.Extra(C.Raidjin);
+        var mechaba = f.Extra(C.Mechaba);
+        var oceanus = f.Extra(C.Oceanus);
+        Check(f.AI.OnSelectEffectYn(rem, C.Reminiscent * 16 + 1), "Accept a live Reminiscent search");
+        var paid = f.AI.OnSelectCard(new[] { oceanus, mechaba, raidjin }, 1, 1, HintMsg.Remove, false);
+        Check(paid.Count == 1 && paid.Single() == raidjin, "Keep Oceanus and Mechaba for the Law route");
+        f.Pay(raidjin, CardLocation.Removed);
+        f.Link(rem, C.Reminiscent * 16 + 1, true);
+        f.End(true);
+        var virakam = f.Hand(C.Virakam);
+        Check(f.Select(Activate(virakam, C.Virakam * 16)) == virakam,
+            "Accept an actual Virakam offer after the paid search was negated");
+        Check(!f.Bot.HasInExtra(C.Raidjin) && f.Bot.Banished.Contains(raidjin) &&
+            !f.Bot.Hand.Any(c => c.IsCode(C.Sword, C.Invocation)), "Do not refund the cost or invent a search");
+    }
+
+    private static void OceanusZones()
+    {
+        foreach (uint mask in new uint[] { 0x7f, 0x26, 0x51, 0x15, 0x08 })
+        {
+            var f = new Fixture();
+            uint place = f.AI.OnSelectPlace(C.Oceanus, 1, mask);
+            Check((place & mask) == place && place != 0 && (place & (place - 1)) == 0,
+                "Respect the exact Oceanus zone mask " + mask);
+            if ((mask & 0x60) != 0) Check((place & 0x60) != 0, "Take an available Extra Monster Zone");
+        }
+    }
+
+    private static void AeonSelection()
+    {
+        var f = new Fixture();
+        var aeon = f.Add(C.Aeon, CardLocation.MonsterZone, 1);
+        var baronne = f.Add(C.Baronne, CardLocation.MonsterZone, 2);
+        var publicCard = f.Threat();
+        Check(!f.AI.OnSelectYesNo(C.Aeon * 16 + 2), "Decline the optional opposing Extra Deck inspection");
+        f.Link(aeon, C.Aeon * 16, true);
+        var targets = f.AI.OnSelectCard(new[] { baronne, publicCard, aeon }, 1, 3, HintMsg.Remove, false);
+        Check(targets.Count == 1 && targets.Single() == publicCard,
+            "A variable banish count must not consume friendly monsters");
+    }
+
+    private static void RaidjinTargets()
+    {
+        var f = new Fixture();
+        f.OpponentMain();
+        var raidjin = f.Add(C.Raidjin, CardLocation.MonsterZone);
+        var link = f.Threat(C.LittleKnight);
+        f.Link(link, C.LittleKnight * 16, false);
+        Check(!Chain(f, raidjin, C.Raidjin * 16), "Decline a response against only a Link monster");
+        var enemy = f.Threat(C.Baronne, 1);
+        Check(Chain(f, raidjin, C.Raidjin * 16), "Accept a response with a valid face-up target");
+        var selected = f.AI.OnSelectCard(new[] { raidjin, enemy }, 1, 1, HintMsg.PosChange, false);
+        Check(selected.Single() == enemy, "Turn the opposing monster face-down instead of Raidjin");
+    }
+
+    private static void LittleKnight()
+    {
+        var f = new Fixture();
+        f.OpponentMain();
+        var little = f.Add(C.LittleKnight, CardLocation.MonsterZone, 5);
+        var mechaba = f.Add(C.Mechaba, CardLocation.MonsterZone, 1);
+        var threat = f.Threat(C.Baronne);
+        f.Link(threat, C.Baronne * 16, false);
+        Check(Chain(f, little, C.LittleKnight * 16 + 1), "Respond to a live monster with Little Knight");
+        var own = f.AI.OnSelectCard(new[] { mechaba, little }, 1, 1, HintMsg.Remove, false);
+        Check(own.Count == 1 && own.Single() == little, "Temporarily banish Little Knight before Mechaba");
+        var second = f.AI.OnSelectCard(new[] { mechaba, threat }, 1, 1, HintMsg.Remove, false);
+        Check(second.Count == 1 && second.Single() == threat, "Use the second prompt on the opposing threat");
+    }
+
+    private static void LittleKnightReplay()
+    {
+        foreach (bool negated in new[] { false, true })
+        {
+            var f = new Fixture();
+            var little = f.Add(C.LittleKnight, CardLocation.MonsterZone, 5);
+            var attacker = f.Add(C.Mechaba, CardLocation.MonsterZone, 1);
+            f.Enemy.Graveyard.Add(Card(89631139, CardLocation.Grave, 1));
+            f.Link(little, C.LittleKnight * 16, true);
+            f.End(negated);
+            f.Bot.BattlingMonster = attacker;
+            Check(f.AI.OnSelectBattleReplay() == negated,
+                "S:P field-wide direct attack restriction depends on successful resolution");
+        }
+    }
+    private static void MechabaSend()
+    {
+        foreach (int kind in new[] { C.Baronne, C.Raigeki, C.InfiniteImpermanence })
+        {
+            var f = new Fixture();
+            f.OpponentMain();
+            var mechaba = f.Add(C.Mechaba, CardLocation.MonsterZone);
+            var hostile = kind == C.Baronne ? f.Threat(kind) : Card(kind, CardLocation.SpellZone, 1);
+            if (kind != C.Baronne) f.Enemy.SpellZone[0] = hostile;
+            var matching = f.Hand(kind == C.Baronne ? C.EffectVeiler :
+                kind == C.Raigeki ? C.Sword : C.InfiniteImpermanence);
+            var spare = f.Hand(kind == C.Baronne ? C.Law : C.Aleister);
+            f.Link(hostile, kind == C.Baronne ? kind * 16 : 0, false);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(mechaba);
+            Check(Chain(f, mechaba, C.Mechaba * 16), "Answer a matching live card type for " + kind);
+            var cost = f.AI.OnSelectCard(new[] { matching }, 1, 1, HintMsg.Discard, false);
+            Check(cost.Single() == matching, "Return the exact same-type send from the offer");
+            f.Pay(matching, CardLocation.Grave);
+            f.Link(mechaba, C.Mechaba * 16, true);
+            f.End(true);
+            Check(f.Bot.Hand.Single() == spare && f.Bot.Graveyard.Contains(matching),
+                "A negated Mechaba keeps the original payment");
+        }
+    }
+
+    private static void MechabaNoCost()
+    {
+        foreach (bool replaced in new[] { false, true })
+        {
+            var f = new Fixture();
+            f.OpponentMain();
+            var mechaba = f.Add(C.Mechaba, CardLocation.MonsterZone);
+            f.Hand(C.EffectVeiler);
+            if (replaced)
+            {
+                f.Hand(C.Sword);
+                f.Enemy.SpellZone[1] = Card(30241314, CardLocation.SpellZone, 1);
+            }
+            var hostile = Card(C.Raigeki, CardLocation.SpellZone, 1);
+            f.Enemy.SpellZone[0] = hostile;
+            f.Link(hostile, 0, false);
+            Check(!Chain(f, mechaba, C.Mechaba * 16), replaced
+                ? "No send-to-Grave cost through Macro Cosmos" : "No spell payment from a monster-only hand");
+        }
+    }
+
+    private static void AleisterBattle()
+    {
+        foreach (int opposingAttack in new[] { 1800, 3000, 4200 })
+        {
+            var f = new Fixture();
+            f.OpponentMain();
+            var mechaba = f.Add(C.Mechaba, CardLocation.MonsterZone);
+            var aleister = f.Hand(C.Aleister);
+            var enemy = f.Threat();
+            typeof(ClientCard).GetProperty("Attack").SetValue(enemy, opposingAttack, null);
+            f.Duel.Phase = DuelPhase.Damage;
+            f.Bot.BattlingMonster = mechaba;
+            f.Enemy.BattlingMonster = enemy;
+            bool act = Chain(f, aleister, C.Aleister * 16);
+            Check(act == (opposingAttack == 3000), "Save an otherwise losing Fusion battle at " + opposingAttack);
+            if (!act) continue;
+            var spare = f.Add(C.Raidjin, CardLocation.MonsterZone, 1);
+            var selected = f.AI.OnSelectCard(new[] { spare, mechaba }, 1, 1, HintMsg.Faceup, false);
+            Check(selected.Single() == mechaba, "Apply the boost to the actual battling Fusion");
+        }
+    }
+
+    private static void LawDodge()
+    {
+        var f = new Fixture();
+        f.OpponentMain();
+        var law = f.Add(C.Law, CardLocation.SpellZone);
+        law.Position = (int)CardPosition.FaceDownDefence;
+        var sorath = f.Add(C.Sorath, CardLocation.MonsterZone);
+        var aeon = f.Add(C.Aeon, CardLocation.MonsterZone, 1);
+        var pressure = Card(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
+        f.Enemy.SpellZone[0] = pressure;
+        f.Link(pressure, 0, false);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(aeon);
+        f.Duel.ChainTargets.Add(aeon);
+        f.Duel.LastChainTargets.Add(aeon);
+        Check(Chain(f, law, 0), "Let Law convert the marked Fusion before the opponent negates it");
+        var paid = f.AI.OnSelectCard(new[] { sorath, aeon }, 1, 1, HintMsg.Release, false);
+        Check(paid.Single() == aeon, "Pay the hostile target and keep the unmarked monster");
+        f.Pay(aeon, CardLocation.Grave);
+        f.Link(law, 0, true);
+        var offered = new[] { f.Extra(C.Oceanus), f.Extra(C.Raidjin), f.Extra(C.Mechaba) };
+        var chosen = f.AI.OnSelectCard(offered, 1, 1, HintMsg.SpSummon, false);
+        Check(chosen.Count == 1 && offered.Contains(chosen.Single()) &&
+            chosen.Single().Data.Attribute != aeon.Data.Attribute, "Use a different original Attribute from the live offer");
+    }
+
+    private static void SpareInvocation()
+    {
+        var f = new Fixture();
+        f.Hand(C.AshBlossomJoyousSpring);
+        var invocation = f.Hand(C.Invocation);
+        var impermanence = f.Hand(C.InfiniteImpermanence);
+        f.Add(C.CalledByTheGrave, CardLocation.Grave);
+        f.Add(C.Almiraj, CardLocation.Removed);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 1);
+        aleister.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(aleister, 1, null);
+        f.Add(C.Sorath, CardLocation.MonsterZone, 2);
+        f.Add(C.Gardna, CardLocation.MonsterZone, 6);
+        var menu = Activate(invocation, C.Invocation * 16);
+        menu.SpellSetableCards.Add(invocation);
+        menu.SpellSetableCards.Add(impermanence);
+        var chorozo = f.Extra(C.Chorozo);
+        Check(f.Select(menu, C.Chorozo) == chorozo, "Convert Sorath and revived Aleister before the spare Invocation");
+    }
+
+    private static void NormalSummon(Fixture f, ClientCard normal)
+    {
+        // GameBehavior.InternalOnSummoning populates only SummoningCards until MSG_SUMMONED.
+        f.Duel.LastSummonedCards.Clear();
+        f.Duel.SummoningCards.Add(normal);
+        f.Duel.LastSummonPlayer = normal.Controller;
+        f.AI.OnSummoning();
+        f.Duel.LastSummonedCards.Add(normal);
+        f.Duel.SummoningCards.Clear();
+    }
+
+    private static void AlmirajFirst()
+    {
+        var f = new Fixture();
+        var impermanence = f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.EffectVeiler);
+        f.Hand(C.AshBlossomJoyousSpring);
+        var invocation = f.Hand(C.Invocation);
+        var called = f.Hand(C.CalledByTheGrave);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 2);
+        NormalSummon(f, aleister);
+        f.Link(aleister, C.Aleister * 16 + 1, true);
+        f.End(false);
+        var menu = Activate(invocation, C.Invocation * 16);
+        menu.SpellSetableCards.Add(impermanence);
+        menu.SpellSetableCards.Add(invocation);
+        menu.SpellSetableCards.Add(called);
+        var almiraj = f.Extra(C.Almiraj);
+        Check(f.Select(menu, C.Almiraj) == almiraj, "Keep Aleister and Almiraj available for the long line");
+    }
+
+    private static void MadnessBeforeInvocation(bool hasLaw)
+    {
+        var f = new Fixture();
+        var impermanence = f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.AshBlossomJoyousSpring);
+        var spare = f.Hand(hasLaw ? C.Law : C.AshBlossomJoyousSpring);
+        var called = f.Hand(C.CalledByTheGrave);
+        var sorath = f.Add(C.Sorath, CardLocation.Grave);
+        f.Add(C.Baybarron, CardLocation.Grave);
+        var rem = f.Add(C.Reminiscent, CardLocation.MonsterZone, 2);
+        NormalSummon(f, rem);
+        f.Link(rem, C.Reminiscent * 16 + 1, true);
+        f.End(false);
+        f.Pay(rem, CardLocation.Grave);
+        f.Add(C.Virakam, CardLocation.MonsterZone, 1);
+        f.Add(C.Chorozo, CardLocation.MonsterZone, 2);
+        var invocation = f.Add(C.Invocation, CardLocation.SpellZone, 2);
+        invocation.Position = (int)CardPosition.FaceDownDefence;
+        var menu = Activate(invocation, C.Invocation * 16);
+        Fixture.Offer(menu, sorath, C.Sorath * 16 + 1);
+        menu.SpellSetableCards.Add(impermanence);
+        if (hasLaw) menu.SpellSetableCards.Add(spare);
+        menu.SpellSetableCards.Add(called);
+        var madness = f.Extra(C.Madness);
+        Check(f.Select(menu, C.Madness, C.LittleKnight, C.Masquerena) == madness,
+            "Make Madness before consuming the set Invocation " + (hasLaw ? "with Law" : "with duplicate Ash"));
+    }
+
+    private static void HeldLaw() { MadnessBeforeInvocation(true); }
+    private static void SearchLaw() { MadnessBeforeInvocation(false); }
+
+    private static void RecoverBeforeReminiscent()
+    {
+        var f = new Fixture();
+        var rem = f.Hand(C.Reminiscent);
+        f.Hand(C.AshBlossomJoyousSpring);
+        var impermanence = f.Hand(C.InfiniteImpermanence);
+        f.Add(C.CalledByTheGrave, CardLocation.Grave);
+        var invocation = f.Add(C.Invocation, CardLocation.Grave);
+        f.Add(C.Almiraj, CardLocation.Removed);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 2);
+        NormalSummon(f, aleister);
+        f.Pay(aleister, CardLocation.Removed);
+        f.Add(C.Sorath, CardLocation.MonsterZone, 2);
+        f.Add(C.Gardna, CardLocation.MonsterZone, 6);
+        var menu = Activate(rem, C.Reminiscent * 16);
+        Fixture.Offer(menu, invocation, C.Invocation * 16 + 1);
+        menu.SpellSetableCards.Add(impermanence);
+        Check(f.Select(menu) == invocation, "Recover Aleister for Sorath before spending the held Reminiscent");
+    }
+
+    private static void ActivateInvocation(Fixture f, ClientCard invocation)
+    {
+        f.Bot.Hand.Remove(invocation);
+        invocation.Location = CardLocation.SpellZone;
+        invocation.Sequence = 2;
+        invocation.Position = (int)CardPosition.FaceUpAttack;
+        f.Bot.SpellZone[2] = invocation;
+        f.AI.OnMove(invocation, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        f.Link(invocation, C.Invocation * 16, true);
+    }
+
+    private static ClientCard LinkSummon(Fixture f, ClientCard material, int extra)
+    {
+        var selected = f.AI.OnSelectCard(new[] { material }, 1, 1, HintMsg.LinkMaterial, false);
+        Check(selected.Single() == material, "Consume the actual Link material for " + extra);
+        f.Pay(material, CardLocation.Grave);
+        var monster = f.Add(extra, CardLocation.MonsterZone, 6);
+        monster.LastLocation = CardLocation.Extra;
+        f.AI.OnMove(monster, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        f.Duel.LastSummonedCards.Clear();
+        f.AI.CleanSelectMaterials();
+        f.Duel.SummoningCards.Add(monster);
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSpSummoning();
+        monster.IsSpecialSummoned = true;
+        f.Duel.LastSummonedCards.Add(monster);
+        f.AI.OnSpSummoned();
+        f.Duel.SummoningCards.Clear();
+        return monster;
+    }
+
+    private static void VirakamAfterSorath()
+    {
+        var f = new Fixture();
+        var impermanence = f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.Reminiscent);
+        var virakam = f.Hand(C.Virakam);
+        f.Hand(C.AshBlossomJoyousSpring);
+        var invocation = f.Hand(C.Invocation);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 2);
+        NormalSummon(f, aleister);
+        Check(f.Select(new MainPhase(), C.Almiraj) == f.Extra(C.Almiraj), "Use the normal Aleister as Link material");
+        var almiraj = LinkSummon(f, aleister, C.Almiraj);
+        Check(f.Select(new MainPhase(), C.Gardna) == f.Extra(C.Gardna), "Take the offered Gardna link");
+        LinkSummon(f, almiraj, C.Gardna);
+        var menu = Activate(virakam, C.Virakam * 16);
+        Fixture.Offer(menu, invocation, C.Invocation * 16);
+        menu.SpellSetableCards.Add(impermanence);
+        menu.SpellSetableCards.Add(invocation);
+        Check(f.Select(menu) == invocation, "Start the Sorath route before Virakam with all three starters");
+        ActivateInvocation(f, invocation);
+        var offers = new[] { f.Extra(C.Sorath), f.Extra(C.Omega), f.Extra(C.Mechaba),
+            f.Extra(C.Baybarron), f.Extra(C.Oceanus) };
+        var fusion = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false);
+        Check(fusion.Single() == offers[0], "Choose Sorath on the five-way Fusion prompt after Gardna");
+    }
+
+    private static void DarkHoleDefense()
+    {
+        var f = new Fixture();
+        var mechaba = f.Add(C.Mechaba, CardLocation.MonsterZone);
+        f.Add(C.Oceanus, CardLocation.MonsterZone, 6);
+        f.Hand(C.AshBlossomJoyousSpring);
+        var called = f.Hand(C.CalledByTheGrave);
+        var menu = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(called);
+        f.Duel.MainPhase = menu;
+        Check(f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToEndPhase,
+            "Keep the last spell in hand for a live Mechaba payment");
+        f.OpponentMain();
+        var hole = Card(53129443, CardLocation.SpellZone, 1);
+        f.Enemy.SpellZone[0] = hole;
+        f.Link(hole, 0, false);
+        Check(Chain(f, mechaba, C.Mechaba * 16), "Protect the board against Dark Hole with Mechaba");
+        var selected = f.AI.OnSelectCard(new[] { called }, 1, 1, HintMsg.Discard, false);
+        Check(selected.Single() == called, "Send the retained spell to negate Dark Hole");
+    }
+
+    private static void ClearBirth()
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Threat(68304193);
+        f.Enemy.SpellZone[0] = Card(69540484, CardLocation.SpellZone, 1);
+        var duster = f.Hand(C.HarpiesFeatherDuster);
+        var invocation = f.Hand(C.Invocation);
+        f.Add(C.Aleister, CardLocation.Grave);
+        f.Add(C.Almiraj, CardLocation.Grave);
+        var menu = Activate(invocation, C.Invocation * 16);
+        Fixture.Offer(menu, duster, 0);
+        Check(f.Select(menu) == duster, "Clear an active Kashtira Birth before exposing both grave materials");
+    }
+
+    private static void ChorozoBeforeReminiscent()
+    {
+        var f = new Fixture();
+        var rem = f.Hand(C.Reminiscent);
+        var impermanence = f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.AshBlossomJoyousSpring);
+        f.Add(C.CalledByTheGrave, CardLocation.Grave);
+        f.Add(C.Almiraj, CardLocation.Removed);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 1);
+        aleister.Position = (int)CardPosition.FaceUpDefence;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(aleister, 1, null);
+        f.Add(C.Sorath, CardLocation.MonsterZone, 2);
+        f.Add(C.Gardna, CardLocation.MonsterZone, 6);
+        var menu = Activate(rem, C.Reminiscent * 16);
+        menu.SpellSetableCards.Add(impermanence);
+        var chorozo = f.Extra(C.Chorozo);
+        Check(f.Select(menu, C.Chorozo) == chorozo, "Make Chorozo before the held Reminiscent after Sorath revives Aleister");
+    }
+
+    private static void OgreAfterPayment()
+    {
+        var f = new Fixture();
+        var rem = f.Add(C.Reminiscent, CardLocation.MonsterZone, 2);
+        NormalSummon(f, rem);
+        f.Hand(C.Raigeki);
+        f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.EffectVeiler);
+        f.Hand(C.SolemnJudgment);
+        f.Pay(f.Extra(C.Mechaba), CardLocation.Removed);
+        f.Link(rem, C.Reminiscent * 16 + 1, false);
+        var ogre = Card(59438930, CardLocation.Hand, 1);
+        f.Link(ogre, ogre.Id * 16, true);
+        ogre.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(ogre);
+        f.Pay(rem, CardLocation.Grave);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        var search = new[] {
+            Card(C.Invocation, CardLocation.Deck, 0), Card(C.Invocation, CardLocation.Deck, 0),
+            Card(C.Invocation, CardLocation.Deck, 0), Card(C.Sword, CardLocation.Deck, 0),
+            Card(C.Sword, CardLocation.Deck, 0), Card(C.Sword, CardLocation.Deck, 0)
+        };
+        var chosen = f.AI.OnSelectCard(search, 1, 1, HintMsg.AddToHand, false);
+        Check(search.Take(3).Contains(chosen.Single()), "Find Invocation after Ogre destroys Reminiscent before the paid search resolves");
+        f.End(false);
+        var invocation = f.Hand(C.Invocation);
+        Check(f.Select(Activate(invocation, C.Invocation * 16)) == invocation,
+            "Use the two public graveyards after Ogre without reclaiming Mechaba");
+        ActivateInvocation(f, invocation);
+        var baybarron = f.Extra(C.Baybarron);
+        Check(f.AI.OnSelectCard(new[] { baybarron }, 1, 1, HintMsg.SpSummon, false).Single() == baybarron,
+            "Use the actual Baybarron offer after a paid search");
+    }
+
+    private static void DrawPressure(int effect)
+    {
+        var f = new Fixture();
+        var tax = Card(effect, CardLocation.Hand, 1);
+        f.Link(tax, effect * 16, true);
+        tax.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(tax);
+        f.End(false);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 2);
+        NormalSummon(f, aleister);
+        f.Hand(C.Raigeki);
+        f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.HarpiesFeatherDuster);
+        f.Hand(C.SolemnJudgment);
+        var invocation = f.Hand(C.Invocation);
+        var almiraj = f.Extra(C.Almiraj);
+        var opening = Activate(invocation, C.Invocation * 16);
+        foreach (var card in f.Bot.Hand) opening.SpellSetableCards.Add(card);
+        Check(f.Select(opening, C.Almiraj) == almiraj, "Preserve the short LIGHT Fusion line under " + effect);
+        LinkSummon(f, aleister, C.Almiraj);
+        Check(f.Select(new MainPhase(), C.Gardna) == f.Extra(C.Gardna), "Take Gardna under " + effect);
+        var gardna = LinkSummon(f, almiraj, C.Gardna);
+        Check(f.Select(Activate(invocation, C.Invocation * 16)) == invocation, "Keep the legal Fusion under " + effect);
+        ActivateInvocation(f, invocation);
+        var offers = new[] { f.Extra(C.Sorath), f.Extra(C.Omega), f.Extra(C.Mechaba),
+            f.Extra(C.Baybarron) };
+        if (effect == 42141493) offers = offers.Concat(new[] { f.Extra(C.Raidjin) }).ToArray();
+        var fusion = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false);
+        Check(fusion.Single() == offers[2], "Take the short Mechaba route under " + effect);
+        f.Pay(aleister, CardLocation.Removed);
+        f.Pay(gardna, CardLocation.Removed);
+        f.Pay(invocation, CardLocation.Grave);
+        f.Add(C.Mechaba, CardLocation.MonsterZone, 2);
+        f.End(false);
+        Check(f.Select(Activate(invocation, C.Invocation * 16 + 1)) == invocation,
+            "Recycle Invocation without feeding an extra special summon to " + effect);
+    }
+
+    private static void FuwalosLine() { DrawPressure(42141493); }
+    private static void MaxxLine() { DrawPressure(C.MaxxC); }
+
+    private static void LethalBoost()
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 3;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.Enemy.LifePoints = 500;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        var mechaba = f.Add(C.Mechaba, CardLocation.MonsterZone);
+        var aleister = f.Hand(C.Aleister);
+        var target = f.Threat(89631139);
+        var battle = new BattlePhase { CanEndPhase = true, CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(mechaba);
+        var reply = f.AI.OnSelectBattleCmd(battle);
+        Check(reply.Action == BattlePhaseAction.BattleAction.Attack, "Declare exact lethal through a 3000 ATK monster");
+        var selected = f.AI.OnSelectCard(new[] { target }, 1, 1, HintMsg.AttackTarget, false);
+        Check(selected.Single() == target, "Target the visible defender for the 500 damage attack");
+        f.Bot.BattlingMonster = mechaba;
+        f.Enemy.BattlingMonster = target;
+        f.Duel.Phase = DuelPhase.Damage;
+        f.AI.OnNewPhase();
+        Check(Chain(f, aleister, C.Aleister * 16), "Apply the lethal boost in the Damage Step");
+        Check(f.AI.OnSelectCard(new[] { mechaba }, 1, 1, HintMsg.Faceup, false).Single() == mechaba,
+            "Boost the actual attacking Mechaba");
+    }
+
+    private static void GardnaBeforeInvocation()
+    {
+        var f = new Fixture();
+        f.Hand(C.EffectVeiler);
+        var invocation = f.Hand(C.Invocation);
+        var impermanence = f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.Reminiscent);
+        f.Hand(C.AshBlossomJoyousSpring);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 2);
+        NormalSummon(f, aleister);
+        f.Link(aleister, C.Aleister * 16 + 1, true);
+        f.End(false);
+        var almiraj = f.Extra(C.Almiraj);
+        Check(f.Select(Activate(invocation, C.Invocation * 16), C.Almiraj) == almiraj,
+            "Take Almiraj with both Aleisters available");
+        LinkSummon(f, aleister, C.Almiraj);
+        var menu = Activate(invocation, C.Invocation * 16);
+        menu.SpellSetableCards.Add(invocation);
+        menu.SpellSetableCards.Add(impermanence);
+        var gardna = f.Extra(C.Gardna);
+        Check(f.Select(menu, C.Gardna) == gardna, "Use Gardna before committing Ash as a FIRE Fusion material");
+    }
+
+    private static void BattleWithSorath(bool defense, bool gardna)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 3;
+        f.Duel.Player = defense ? 1 : 0;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.Enemy.LifePoints = defense ? 8000 : 500;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        var boss = f.Add(C.Mechaba, CardLocation.MonsterZone);
+        var sorath = f.Add(C.Sorath, CardLocation.MonsterZone, 1);
+        sorath.Position = (int)CardPosition.FaceUpDefence;
+        if (gardna) f.Add(C.Gardna, CardLocation.MonsterZone, 5).Attacked = true;
+        var aleister = f.Hand(C.Aleister);
+        var enemy = f.Threat(89631139);
+        if (!defense)
+        {
+            var menu = new BattlePhase { CanEndPhase = true, CanMainPhaseTwo = true };
+            menu.AttackableCards.Add(boss);
+            var reply = f.AI.OnSelectBattleCmd(menu);
+            Check(reply.Action == BattlePhaseAction.BattleAction.Attack, "Commit a visible 500 damage lethal with Sorath in defense");
+            var target = f.AI.OnSelectCard(new[] { enemy }, 1, 1, HintMsg.AttackTarget, false);
+            Check(target.Single() == enemy, "Target Blue-Eyes with Mechaba");
+        }
+        f.Bot.BattlingMonster = boss;
+        f.Enemy.BattlingMonster = enemy;
+        f.Duel.Phase = DuelPhase.Damage;
+        f.AI.OnNewPhase();
+        Check(Chain(f, aleister, C.Aleister * 16), "Spend Aleister for the current 2500 versus 3000 battle");
+        var chosen = f.AI.OnSelectCard(new[] { sorath, boss }, 1, 1, HintMsg.Faceup, false).Single();
+        Check(chosen == boss, defense ? "Boost the attacked Mechaba while Sorath and Gardna are present" :
+            "Boost the committed attacker with Gardna " + (gardna ? "spent" : "absent"));
+        if (!defense)
+            Check(boss.Attack + 1000 - enemy.Attack == f.Enemy.LifePoints, "The selected boost reaches exact lethal");
+    }
+
+    private static void AttackWithGardna() { BattleWithSorath(false, true); }
+    private static void AttackWithoutGardna() { BattleWithSorath(false, false); }
+    private static void DefendWithGardna() { BattleWithSorath(true, true); }
+
+    private static void SorathSetup()
+    {
+        var f = new Fixture();
+        var sorath = f.Add(C.Sorath, CardLocation.MonsterZone, 2);
+        f.Add(C.Gardna, CardLocation.MonsterZone, 6);
+        var aleister = f.Hand(C.Aleister);
+        Check(Chain(f, aleister, C.Aleister * 16), "Keep the Main Phase Sorath setup");
+        Check(f.AI.OnSelectCard(new[] { sorath }, 1, 1, HintMsg.Faceup, false).Single() == sorath,
+            "Target Sorath during the setup without an active battle");
+    }
+
+    private static void EmergencySet()
+    {
+        foreach (int life in new[] { 3700, 8000 })
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Bot.LifePoints = life;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+            foreach (int id in new[] { C.Virakam, C.GhostBelleHauntedMansion })
+            {
+                var card = f.Hand(id);
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = menu.MonsterSetableCards.Count;
+                menu.MonsterSetableCards.Add(card);
+                menu.SummonableCards.Add(card);
+            }
+            f.Threat(59281922, 1);
+            var infinity = f.Threat(10443957, 2);
+            typeof(ClientCard).GetProperty("Attack").SetValue(infinity, 2500);
+            menu.SpellSetableCards.Add(f.Hand(C.Invocation));
+            var action = f.AI.OnSelectIdleCmd(menu);
+            Check((action.Action == MainPhaseAction.MainAction.SetMonster) == (life == 3700),
+                "Use the spare body only against visible lethal, LP " + life);
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        Config.Load(new string[0]);
+        NamedCardsManager.Init(args[0]);
+        EmergencySet();
+        int failures = 0;
+        foreach (var test in new Action[]
+        {
+            SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
+            OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,
+            MechabaSend, MechabaNoCost, AleisterBattle, LawDodge, SpareInvocation,
+            AlmirajFirst, HeldLaw, SearchLaw, RecoverBeforeReminiscent, VirakamAfterSorath,
+            DarkHoleDefense, ClearBirth, ChorozoBeforeReminiscent, OgreAfterPayment,
+            FuwalosLine, MaxxLine, LethalBoost, GardnaBeforeInvocation,
+            AttackWithGardna, AttackWithoutGardna, DefendWithGardna, SorathSetup
+        })
+        {
+            try { test(); }
+            catch (Exception ex)
+            {
+                Console.WriteLine("FAIL " + test.Method.Name + " " + ex);
+                failures++;
+            }
+        }
+        if (failures != 0) throw new Exception("Failed groups: " + failures);
+    }
+}
