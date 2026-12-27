@@ -48,6 +48,14 @@ overwrite external game settings. Preserve the WindBot/YGOSharp licenses and
 attribution. Do not automatically compile downloaded or source-indexed research.
 External repositories are read-only references unless separately authorized.
 
+Keep working prompts, resume instructions and short progress tables in the
+ignored root `Handoff/` folder. Leave downloaded `Combo Sheets/` in place.
+Treat past handoffs as context unless the owner explicitly resumes one.
+Keep local run evidence under `Artifacts/<Deck>/<run>/` using the exact
+registration. Use `Artifacts/Batches/<run>/` for comparisons across decks
+and `Artifacts/<project>/<run>/` for shared tools. Keep existing run IDs,
+frozen inputs and test receipts intact when resuming.
+
 ## Validation and collaboration
 
 Use agents to help on each task. Give them independent checks or distinct edit

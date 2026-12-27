@@ -167,6 +167,8 @@ $RECYCLE.BIN/
 Training/
 Models/local/
 [Aa]rtifacts/
+/Handoff/
+/Combo Sheets/
 LegacyWindBot/
 __pycache__/
 *.pyc

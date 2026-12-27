@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Workspace** · Keep local session prompts in `Handoff/` and downloaded combo sheets in `Combo Sheets/`. Both folders stay out of Git.
 - **Contributors** · [Record completed changes](CONTRIBUTING.md#record-each-change) while keeping unfinished executor work out of release notes.
 - **Arena** · [Duel review](Arena/README.md#structured-duel-traces) shows actual play order in filtered exports. History and exports flag missing scores for each opponent.
 
