@@ -16,6 +16,7 @@ const {
     buildTagEntries,
     inspectConfiguration,
     loadBotConfigText,
+    parseBotConfig,
 } = require('./bot-config');
 const { normalizeRank } = require('./stats');
 const { SkynetRuntime } = require('./skynet-runtime');
@@ -465,6 +466,12 @@ class ArenaService {
                 }
                 if (!content.trim()) {
                     throw requestError(`${name === 'current' ? 'Current' : 'Baseline'} bot.conf URL returned empty content`, 502);
+                }
+                // Never replace a working remote roster with a malformed JSON response or an error page.
+                try {
+                    if (!parseBotConfig(content).size) throw new Error('No runnable bots found.');
+                } catch (error) {
+                    throw requestError(`${name === 'current' ? 'Current' : 'Baseline'} roster rejected. ${error.message}`, 502);
                 }
                 return [name, content, content !== instance.botConfText];
             });

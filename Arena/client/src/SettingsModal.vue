@@ -393,13 +393,13 @@ function removeSrvpro(index) {
                                                 placeholder="Remote WindBot hostname or IP"
                                             />
                                         </n-form-item>
-                                        <n-form-item label="Remote bot.conf URL (optional)" class="span-2">
+                                        <n-form-item label="Remote bot.conf or bots.json URL (optional)" class="span-2">
                                             <n-input
                                                 v-model:value="draft.windbots[name].botConfUrl"
-                                                placeholder="https://windbot.example.com/bot.conf"
+                                                placeholder="http://windbot.example.com:2399/bots.json"
                                             />
                                         </n-form-item>
-                                        <n-form-item label="Remote bot.conf (pasted or fetched)" class="span-2">
+                                        <n-form-item label="Remote roster (bot.conf or bots.json)" class="span-2">
                                             <n-input
                                                 v-model:value="draft.windbots[name].botConfText"
                                                 type="textarea"
@@ -419,7 +419,8 @@ function removeSrvpro(index) {
                                 type="warning"
                                 :bordered="false"
                             >
-                                Start the remote WindBot in ServerMode before testing. Saving fetches a configured bot.conf URL; Refresh catalog fetches it again.
+                                Start the remote WindBot in ServerMode before testing. Paste a roster or use its /bots.json URL.
+                                Saving and Refresh catalog fetch the configured URL. Use bot.conf to retain Solo tiers and localized labels.
                             </n-alert>
                         </section>
                     </div>

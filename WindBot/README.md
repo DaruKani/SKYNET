@@ -133,6 +133,20 @@ http://127.0.0.1:2399/?name=WindBot&deck=TheCrimsonKing&host=127.0.0.1&port=7911
 
 Required query parameters are `name`, `host` and `port`. Optional parameters include `deck`, `dialog`, `version`, `password`, `hand`, `chat` and `debug`. Local trace launches also accept `tracedata`, `traceroom` and `traceorder`. The duel host must already be running. [Arena participant setup](../Arena/README.md#participant-modes)
 
+### Discover bots
+
+With ServerMode running, open `http://127.0.0.1:2399/bots.json` or `/bots` on
+the configured listener. GET returns the normal registrations in a `windbots`
+array with deck, dialog, name and format. HEAD checks availability. Neither
+starts a client. Use GET on `/runbot` or `/` to launch a bot. Success confirms
+launch acceptance only. [Remote Arena setup](../Arena/README.md#remote-roster-discovery)
+
+From the workspace root, test the Release build on an ephemeral loopback port.
+
+```powershell
+python WindBot/Tools/check_http.py --exe WindBot/bin/Release/WindBot.exe --database DeckWorkshop/Data/standard/cards.cdb
+```
+
 ## Sync the MDPro4 Solo bots
 
 Run from the workspace root with Python 3.8 or later. By default the script uses sibling checkouts named `MDPro4` and `MDPro4_Data`.

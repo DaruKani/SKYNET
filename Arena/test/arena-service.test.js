@@ -1380,6 +1380,15 @@ test('saving a remote bot.conf URL fetches and persists its content', async (con
     responseText += '\n# changed';
     const changed = await service.refreshBotConfigs();
     assert.equal(changed.contentChanged, true);
+    responseText = JSON.stringify({ windbots: [{ deck: 'Agents', name: 'WindBot', dialog: 'default' }] });
+    const catalog = await service.refreshBotConfigs();
+    assert.equal(catalog.configuration.currentDecks[0].deck, 'Agents');
+    const lastValid = responseText;
+    for (const broken of ['{"windbots":[]}', '<html>Unavailable</html>']) {
+        responseText = broken;
+        await assert.rejects(service.refreshBotConfigs(), /roster rejected/);
+        assert.equal(savedSettings.windbots.current.botConfText, lastValid);
+    }
 });
 
 for (const mode of ['local', 'remote']) {

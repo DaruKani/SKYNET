@@ -20,7 +20,35 @@ function participantName(name) {
     return prefix + suffix;
 }
 
+function parseBotCatalog(content) {
+    let catalog;
+    try {
+        catalog = JSON.parse(content);
+    } catch {
+        throw new Error('Invalid bots.json. Expected a JSON object with a windbots array.');
+    }
+    if (!Array.isArray(catalog?.windbots) || !catalog.windbots.length) {
+        throw new Error('Invalid bots.json. Expected a nonempty windbots array.');
+    }
+    const bots = new Map();
+    for (const [index, bot] of catalog.windbots.entries()) {
+        const { deck, name, dialog = 'default', format = 'standard' } = bot || {};
+        const valid = (value) => typeof value === 'string' && value.trim() && !/[\x00-\x1f]/.test(value);
+        if (!valid(deck) || deck === 'SELECT_DECKFILE' || !valid(dialog) || /[/\\:]/.test(dialog)
+            || ['.', '..'].includes(dialog) || !['standard', 'rush'].includes(format)
+            || (name !== undefined && !valid(name)) || bots.has(deck)) {
+            throw new Error(`Invalid or duplicate bot in bots.json at position ${index + 1}.`);
+        }
+        // Generated upstream entries all use the same nickname.
+        const label = name && name !== 'WindBot' ? name : deck;
+        bots.set(deck, { aiLevel: null, deck, dialog, format, label });
+    }
+    return bots;
+}
+
 function parseBotConfig(content) {
+    const trimmed = content.trimStart();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) return parseBotCatalog(trimmed);
     const bots = new Map();
     const blocks = content.split(/(?=^!)/m);
     for (const block of blocks) {

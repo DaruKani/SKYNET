@@ -79,6 +79,15 @@ Linux. The normal bot's guide lists the compiler, Mono and SQLite prerequisites
 and explains its roster and dialog sources.
 [WindBot build and runtime guide](../WindBot/README.md#build-and-check-on-windows-or-linux)
 
+### Remote roster discovery
+
+In **Settings → Agents**, choose Remote WindBot. Supply the server host and port,
+then enter its roster URL, for example `http://127.0.0.1:2399/bots.json` for a
+server on the Arena host. Save to load the list. **Refresh catalog** repeats the
+request after a bot upgrade. You can paste the JSON instead. The generated list
+identifies Standard and Rush registrations. Use the original `bot.conf` for
+translated names, custom dialogs and difficulty groups.
+
 ### Structured duel traces
 
 In **Settings → Agents**, enable **Structured duel traces** for a **Local WindBot**,

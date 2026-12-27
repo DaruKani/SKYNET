@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 namespace WindBot.Game.AI
@@ -95,6 +96,20 @@ namespace WindBot.Game.AI
         public static bool HasDeck(string name)
         {
             return name != null && _decks.ContainsKey(ResolveName(name));
+        }
+
+        internal static IEnumerable<string> NormalDeckNames
+        {
+            get
+            {
+                return _decks.Where(pair => pair.Value.Level == "Normal")
+                    .Select(pair => pair.Key).OrderBy(name => name, StringComparer.Ordinal);
+            }
+        }
+
+        internal static bool IsRushDeck(string name)
+        {
+            return typeof(RushExecutor).IsAssignableFrom(_decks[ResolveName(name)].Type);
         }
     }
 }

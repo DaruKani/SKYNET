@@ -1,5 +1,8 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
 using System.Threading;
 using System.Net;
 using System.Net.Sockets;
@@ -108,8 +111,50 @@ namespace WindBot
             Run(Info);
         }
 
+        [DataContract]
+        private sealed class BotEntry
+        {
+            [DataMember(Name = "deck")]
+            public string Deck;
+            [DataMember(Name = "name")]
+            public string Name;
+            [DataMember(Name = "dialog")]
+            public string Dialog;
+            [DataMember(Name = "format")]
+            public string Format;
+        }
+
+        [DataContract]
+        private sealed class BotCatalog
+        {
+            [DataMember(Name = "windbots")]
+            public readonly List<BotEntry> Bots = new List<BotEntry>();
+        }
+
+        private static byte[] BuildBotCatalog()
+        {
+            var defaults = new WindBotInfo();
+            var catalog = new BotCatalog();
+            foreach (string deck in DecksManager.NormalDeckNames)
+            {
+                catalog.Bots.Add(new BotEntry
+                {
+                    Name = defaults.Name,
+                    Deck = deck,
+                    Dialog = defaults.Dialog,
+                    Format = DecksManager.IsRushDeck(deck) ? "rush" : "standard"
+                });
+            }
+            using (var buffer = new MemoryStream())
+            {
+                new DataContractJsonSerializer(typeof(BotCatalog)).WriteObject(buffer, catalog);
+                return buffer.ToArray();
+            }
+        }
+
         private static void RunAsServer(IPAddress bindAddress, int serverPort)
         {
+            byte[] botCatalog = BuildBotCatalog();
             TcpListener mainServer = new TcpListener(bindAddress, serverPort);
             SemaphoreSlim requestSlots = new SemaphoreSlim(16);
             try
@@ -126,7 +171,7 @@ namespace WindBot
                         {
                             try
                             {
-                                HandleServerRequest(client);
+                                HandleServerRequest(client, botCatalog);
                             }
                             catch (IOException)
                             {
@@ -150,12 +195,13 @@ namespace WindBot
             }
         }
 
-        private static void HandleServerRequest(TcpClient client)
+        private static void HandleServerRequest(TcpClient client, byte[] botCatalog)
         {
             client.ReceiveTimeout = 5000;
             client.SendTimeout = 5000;
             NetworkStream stream = client.GetStream();
             int statusCode = 400;
+            bool head = false;
 
             try
             {
@@ -164,15 +210,11 @@ namespace WindBot
                 BufferedStream input = new BufferedStream(stream);
                 string requestLine = ReadHttpLine(input, ref remaining, elapsed);
                 string[] requestParts = requestLine.Split(' ');
+                head = requestParts[0] == "HEAD";
                 if (requestParts.Length != 3 || !requestParts[1].StartsWith("/", StringComparison.Ordinal)
                     || (requestParts[2] != "HTTP/1.1" && requestParts[2] != "HTTP/1.0"))
                 {
-                    WriteHttpResponse(stream, 400);
-                    return;
-                }
-                if (requestParts[0] != "GET")
-                {
-                    WriteHttpResponse(stream, 405);
+                    WriteHttpResponse(stream, 400, head);
                     return;
                 }
 
@@ -181,7 +223,26 @@ namespace WindBot
                 Uri requestUri;
                 if (!Uri.TryCreate("http://127.0.0.1" + requestParts[1], UriKind.Absolute, out requestUri))
                 {
-                    WriteHttpResponse(stream, 400);
+                    WriteHttpResponse(stream, 400, head);
+                    return;
+                }
+
+                if (requestUri.AbsolutePath == "/bots" || requestUri.AbsolutePath == "/bots.json")
+                {
+                    if (requestParts[0] == "GET" || head)
+                        WriteHttpResponse(stream, 200, head, botCatalog);
+                    else
+                        WriteHttpResponse(stream, 405, false, allow: "GET, HEAD");
+                    return;
+                }
+                if (requestUri.AbsolutePath != "/" && requestUri.AbsolutePath != "/runbot")
+                {
+                    WriteHttpResponse(stream, 404, head);
+                    return;
+                }
+                if (requestParts[0] != "GET")
+                {
+                    WriteHttpResponse(stream, 405, head, allow: "GET");
                     return;
                 }
 
@@ -247,7 +308,8 @@ namespace WindBot
                     Info.Chat = bool.Parse(chat);
 
                 if (string.IsNullOrWhiteSpace(Info.Name) || string.IsNullOrWhiteSpace(Info.Host)
-                    || port == null || Info.Port < 1 || Info.Port > 65535 || deckfile != null)
+                    || port == null || Info.Port < 1 || Info.Port > 65535 || deckfile != null
+                    || Info.Hand < 0 || Info.Hand > 3)
                 {
                     statusCode = 400;
                 }
@@ -275,7 +337,7 @@ namespace WindBot
                 statusCode = 500;
             }
 
-            WriteHttpResponse(stream, statusCode);
+            WriteHttpResponse(stream, statusCode, head);
         }
 
         private static string ReadHttpLine(Stream stream, ref int remaining, Stopwatch elapsed)
@@ -298,19 +360,30 @@ namespace WindBot
             throw new InvalidDataException("HTTP request exceeded the header size or time limit.");
         }
 
-        private static void WriteHttpResponse(NetworkStream stream, int statusCode)
+        private static void WriteHttpResponse(NetworkStream stream, int statusCode, bool head,
+            byte[] body = null, string allow = null)
         {
             string reason = statusCode == 200 ? "OK"
                 : statusCode == 400 ? "Bad Request"
                 : statusCode == 404 ? "Not Found"
                 : statusCode == 405 ? "Method Not Allowed"
                 : "Internal Server Error";
+            if (body == null)
+            {
+                string message = statusCode == 200 ? "Bot started." : reason;
+                string success = statusCode == 200 ? "true" : "false";
+                body = Encoding.UTF8.GetBytes("{\"success\":" + success + ",\"message\":\"" + message + "\"}");
+            }
             byte[] response = Encoding.ASCII.GetBytes(
                 "HTTP/1.1 " + statusCode + " " + reason + "\r\n" +
-                "Content-Length: 0\r\n" +
+                "Content-Type: application/json; charset=utf-8\r\n" +
+                "Content-Length: " + body.Length + "\r\n" +
+                (allow != null ? "Allow: " + allow + "\r\n" : "") +
                 "Connection: close\r\n" +
                 "Cache-Control: no-store\r\n\r\n");
             stream.Write(response, 0, response.Length);
+            if (!head)
+                stream.Write(body, 0, body.Length);
         }
 
         private static void Run(object o)

@@ -57,6 +57,31 @@ test('parseBotConfig parses supported entries and filters manual bots', () => {
     assert.equal(bots.get('Unleveled').aiLevel, null);
 });
 
+test('WindBot JSON catalogs support repeated nicknames, deck names with spaces and explicit Rush format', () => {
+    const settings = createDefaultArenaSettings();
+    const botConfText = JSON.stringify({ windbots: [
+        { name: 'WindBot', deck: 'Level VIII', dialog: 'default' },
+        { name: 'WindBot', deck: 'Agents', dialog: 'Universal.EN' },
+        { name: 'Rush', deck: 'Mituzi', format: 'rush' },
+    ] });
+    Object.assign(settings.windbots.current, { mode: 'remote', host: 'windbot', botConfText });
+    const bots = parseBotConfig('\uFEFF' + botConfText);
+    assert.equal(bots.get('Level VIII').label, 'Level VIII');
+    assert.equal(bots.get('Agents').dialog, 'Universal.EN');
+    assert.equal(bots.get('Mituzi').format, 'rush');
+    assert.throws(() => buildChallengeMatchups(settings, 'Agents', ['Mituzi']), /Rush Duel/);
+    assert.deepEqual(buildChallengeMatchups(settings, 'Agents', ['Level VIII']).map(item => item.label), ['Level VIII']);
+});
+
+test('malformed bot catalogs cannot create ambiguous participants or choose paths', () => {
+    for (const text of ['{', '[]', '{}', '{"windbots":[]}', ...[
+        [null], [{ deck: 'A', dialog: '../private' }], [{ deck: 'A', format: 'unknown' }],
+        [{ deck: 'A' }, { deck: 'A' }], [{ deck: 'SELECT_DECKFILE' }],
+    ].map(windbots => JSON.stringify({ windbots }))]) {
+        assert.throws(() => parseBotConfig(text), /bots\.json/);
+    }
+});
+
 test('parseBotConfig accepts MDPro4 quoted names and English dialogs', () => {
     const bots = parseBotConfig(`
 !Mokey Mokey King

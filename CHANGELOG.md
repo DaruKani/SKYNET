@@ -38,6 +38,7 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [be31ca0](https://github.com/IceYGO/windbot/commit/be31ca0d56582f41c1144804dc470664c8d3a6ff) · Load a remote server’s [available bots](Arena/README.md#remote-roster-discovery) from `/bots.json` in Arena.
 - [0206175](https://github.com/IceYGO/windbot/commit/0206175923e34c444f0798d90a3de2c07e801ed8) · Identify the Winter Raven cards in all eleven Ashtra menu descriptions.
 - [9be8d61](https://github.com/IceYGO/windbot/commit/9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4) · Find the new opponents and the level changes in the [December deck guide](WindBot/CHANGELOG.md#december-2026-solo-deck-guide).
 - [de58768](https://github.com/IceYGO/windbot/commit/de58768030f5c4d895b645fd6ea240c09c2b8b45) · [Classic card effects](WindBot/README.md#classic-card-effects) for Rescue Cat, Dark Strike Fighter, Goyo Guardian and Brionac.
