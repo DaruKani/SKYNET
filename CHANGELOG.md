@@ -9,6 +9,7 @@
 ### 27 December 2026
 
 <!-- newest first -->
+- **Shaddoll** · A missing database, deck or executable during evidence collection now fails the check.
 - **Rush** · Alternate Yamiruler keeps its Trap Hole protection, and different Monster Reborn printings count together.
 - **Witchcraft 2026** · The planner sees both alternate-art Link Monsters and can still turn I:P into the offered S:P.
 - **Mikanko** · Run the [post-Storm scenario](WindBot/Guides/DeckReference.md#mikanko-executor) with the bundled deck using `--synthetic-storm`.

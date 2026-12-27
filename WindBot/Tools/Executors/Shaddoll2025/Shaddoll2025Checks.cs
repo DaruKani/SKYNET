@@ -2047,7 +2047,6 @@ internal static class Shaddoll2025Checks
             NamedCardsManager.Init(Path.GetFullPath(args[0]));
             ParseDeck(args[1]);
             Decisions();
-            passed = Results.All(result => (bool)result["passed"]);
             report["databaseSha256"] = Hash(args[0]);
             report["deckSha256"] = Hash(args[1]);
             report["executableSha256"] = Hash(typeof(Executor).Assembly.Location);
@@ -2057,6 +2056,7 @@ internal static class Shaddoll2025Checks
             report["results"] = Results;
             report["levComboEvidence"] = LevComboEvidence;
             report["evidence"] = "Deterministic compiled-executor route replay using the selected script semantics; no Lua engine execution.";
+            passed = Results.All(result => (bool)result["passed"]);
         }
         catch (Exception error)
         {
