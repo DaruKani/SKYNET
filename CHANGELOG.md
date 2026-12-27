@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [5e952a2](https://github.com/IceYGO/windbot/commit/5e952a200e64f95a2b465fc6d7fab282d4c53da2) · Move Ashtra and Labrynth to Solo level 5.
 - [9a321ac](https://github.com/IceYGO/windbot/commit/9a321ac73d767f1915ca93bd632cbb0b0a0dce86) · Give Ashtra its Winter Raven opening and recovery lines.
 - [8ccba1f](https://github.com/IceYGO/windbot/commit/8ccba1f34f49fd719becab61ec1251fa2b2adff7) · Allow a finishable selection to end before the first pick.
 - [84e33f8](https://github.com/IceYGO/windbot/commit/84e33f8db5072d9c4cfd12facf97da945643365d) · Separate Dragon Knight decisions from the older Magician bot.
