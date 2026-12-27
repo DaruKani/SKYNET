@@ -6,6 +6,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 
 | Deck or topic | What you can check |
 | --- | --- |
+| [Guide openings](#guide-openings-and-prompt-checks) | Standard variants, callback checks and fixed-hand duels |
 | [Existing bots in Arena](#existing-bot-comparisons-in-arena) | Before and after results by opponent for ten revised executors |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
 | [Toon](#toon) | FTK priority, Ultimate damage, Mind Scan and Link decisions |
@@ -20,6 +21,46 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
 
+## Guide openings and prompt checks
+
+The [YGO Tactics index](https://ygotac.com/combo_list/) supplies reference positions. [Fire King Sanctuary](https://fire-king.arqalite.org/index.html) and [YGOCombo](https://www.ygocombo.com/guides/) give additional starting hands. The executable lists use the repository's Standard pool. Check the actual list before assuming that every package, restriction or alternate line from another format applies.
+
+| Group | New registrations | Decision to inspect |
+| --- | --- | --- |
+| Tribute and battle | `Umi`, `TimeWizard`, `FlameSwordsman`, `BES`, `AncientGear`, `Tenpai` | Check reduced Levels, coin outcomes, equips and attack order. |
+| Fusion | `Chimera`, `GemKnight`, `Invoked`, `Lunalight`, `CyberDragonFusion`, `Darklord` | Save the intended material or opposing-turn Fusion before extending. |
+| Synchro and Spell Zones | `Angelechy`, `WhiteForest`, `WhiteForestAzamina` | Check column and back-row space before moving a monster into a Spell Zone. |
+| Xyz and rank changes | `PhantomKnights`, `Tachyon`, `Springans`, `DoomZ` | Follow the detached or equipped card into its next location. |
+| Graveyard and tribute costs | `Vampire`, `FireKing`, `Memento`, `Ogdoadic`, `Rikka`, `Mitsurugi` | Check what was sent, destroyed or tributed and whether the effect resolved. |
+| Alternative costs and engines | `ClownCrew`, `VanquishSoul`, `MagnetWarrior`, `GMX`, `SacredBeastFiendsmith`, `Cubic`, `CubicVajra` | Check the available scales, attributes, revivals and engine-specific restrictions. |
+
+Keep `CyberDragon` and `SacredBeast` available for their original game plans. The train and Fiendsmith packages have separate registrations because their starters, material priorities and Extra Decks differ. White Forest's Azamina build also has separate Fusion costs. The two Cubic variants share common decisions. The Standard snapshot lacks Cubic Vajra (35848331) and its script. `CubicVajra` uses Cubic Wave and two Unifications as an adaptation. The unavailable card itself cannot be played.
+
+For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `BE2025` and the Shaddoll guide to `Shaddoll2025`. The current `RaiseMoon` implementation separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [alias table](../README.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
+
+### Run the checks
+
+Use a Visual Studio Developer PowerShell, .NET Framework 4.8 and 64-bit Python 3.11+ from the workspace root. Rebuild after changing source. The offline checks use the bundled English Standard card database.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
+python WindBot/Tools/check_card_ids.py
+python WindBot/Tools/check_executor_scenarios.py --configuration Debug
+python WindBot/Tools/check_executor_scenarios.py --configuration Release
+python WindBot/Tools/check_executor_scenarios.py --deck Yummy --deck RaiseMoon
+```
+
+The card check verifies grouped constants, English names and actual YDK printings. Pass registrations explicitly to include files that have lost their section headings. The [registration audit](../README.md#audit-executor-registrations-offline) separately shows which cards have dedicated decisions, shared handlers or no exact match. The [scenario runner](../Tools/check_executor_scenarios.py) compiles its listed harnesses in temporary directories, using a separate database copy per process. Logs go to `Artifacts/executor-scenarios/`. These cases simulate legal offers and callback order. The fixtures can miss unmodeled prompts.
+
+For a real duel use an explicitly trusted, loopback-only x64 server compatible with the native smoke runner and a matching Standard Lua archive. Replace the two installation paths in this example. The runner verifies the database and archive against the repository's provenance. A host missing the Lua method `Card.IsCardType` can fail during Angelechy Verdict even if the script archive matches.
+
+```powershell
+python WindBot/Tools/check_route_openings.py --bot-exe WindBot/bin/Debug/WindBot.exe --server D:/YourGame/loopback/ygoserver.dll --database DeckWorkshop/Data/standard/cards.cdb --scripts D:/YourGame/Data/script.zip --deck GemKnight --deck Memento
+```
+
+Omit the repeated `--deck` options to run all registered [opening fixtures](../Tools/Executors/). The Debug log supplies the observed hand, ordered movement milestones and cards required on the next opposing draw. Extra cards are allowed. Each report under `Artifacts/route-openings/` records the inputs and results. Different lines can share a hand or finish on the same board. A passing fixture establishes only its own milestones. Use [Arena matches](#existing-bot-comparisons-in-arena) for shuffled comparisons.
+
 ## Existing bot comparisons in Arena
 
 **27 December 2026** · In the last tested revision of each of ten existing bots, nine won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.
@@ -33,7 +74,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | `Pumpking` | 12–12 | 14–10 | +2 | 10–2 → 10–2 | 2–10 → 4–8 |
 | `RaiseMoon` | 10–6 | 13–3 | +3 | 7–1 → 8–0 | 3–5 → 5–3 |
 | `Odion` | 12–4 | 13–3 | +1 | 8–0 → 7–1 | 4–4 → 6–2 |
-| `Exosister` | 8–8 | 11–5 | +3 | 6–2 → 7–1 | 2–6 → 4–4 |
+| `Exosister` | 8–8 | 11–5 | +3 | 6–2 → 8–0 | 2–6 → 3–5 |
 | `Shaddoll2025` | 13–11 | 11–13 | -2 | 12–0 → 10–2 | 1–11 → 1–11 |
 | `Elfnote` | 12–4 | 13–3 | +1 | 8–0 → 8–0 | 4–4 → 5–3 |
 
@@ -43,9 +84,11 @@ Dark Magician gained five wins against Cyber Dragon and two against Sacred Beast
 
 Use [Arena Challenge](../../Arena/README.md#experiments-and-results) with the same two opponent binaries and Standard card pool on both sides of the comparison. Freeze the original executable, decks and roster before changing a bot. Test each side against each opponent eight times, or twelve for Pumpking and Shaddoll2025. Map the baseline `Neko` to `Yummy`. Record wins, losses and disconnects separately, with half the launches in each seat. The bot that launches first can still choose to go second.
 
-The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`). The revised runtime prefixes were `5525c325e9` and `a952b9a95f` for BE2025, ChaosRitual and DarkMagician, `a952b9a95f` for Yummy and RaiseMoon, `2a4bb4ad42` for Odion, Exosister and Elfnote, `940a0b7370` for Shaddoll2025 and `f76c71d5a5` for Pumpking. Some deck lists changed alongside the decisions. The shuffles were independent. Small samples against two opponents cannot isolate a single code change or establish overall playing strength.
+The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`). The revised runtime prefixes were `5525c325e9` and `a952b9a95f` for BE2025, ChaosRitual and DarkMagician, `a952b9a95f` for Yummy and RaiseMoon, `2a4bb4ad42` for Odion and Elfnote, `d491b4f981` for Exosister, `940a0b7370` for Shaddoll2025 and `f76c71d5a5` for Pumpking. Some deck lists changed alongside the decisions. The shuffles were independent. Small samples against two opponents cannot isolate a single code change or establish overall playing strength.
 
-Across 32 challenges, Arena settled all 528 matches without a timeout or disconnect. Completed duel traces independently confirmed 522 scores. Six matches relied on Arena for the final outcome because a trace ended early. The table excludes preliminary runs and superseded revisions. In the first equal-size pass, the aggregate went from 95 to 111 wins in 160 matches. The larger follow-ups replaced the Pumpking and Shaddoll comparisons above, after an interim 17–7 and 16–8 respectively.
+The first Exosister revision also scored 11–5. In the later sample the bot used ZEUS to clear four opposing cards in one duel and kept Magnifica against a lone threat in another. Both decisions led to wins.
+
+Across 34 challenges, Arena settled all 544 matches without a timeout or disconnect. Completed duel traces independently confirmed 538 scores. Six matches relied on Arena for the final outcome because a trace ended early. The table excludes preliminary runs and superseded revisions. In the first equal-size pass, the aggregate went from 95 to 111 wins in 160 matches. The larger follow-ups replaced the Pumpking and Shaddoll comparisons above, after an interim 17–7 and 16–8 respectively.
 
 ## Toon
 
@@ -335,7 +378,7 @@ evidence, local compatibility changes and focused checks. The
 [personal-executor receipt](../personal-executor-provenance.json) records the supplied
 files and fixes. Metalmorph's obsolete `100256007` and Odion's `100257013` were
 mapped to released cards `76636978` and `27118421`, respectively, using the selected
-database and matching Lua scripts. Both `.ydk` files and their handlers use those IDs.
+database and matching Lua scripts. Odion now uses the Overframe printing `27118422` in the YDK. The decision still matches `27118421`.
 
 The personal executors have a follow-up script and callback audit described below.
 Coverage is limited to the recorded scenarios.

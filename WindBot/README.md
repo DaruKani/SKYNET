@@ -79,6 +79,8 @@ route and does not plan Zeus's optional overlay refill.
 
 ## Audit executor registrations offline
 
+See [guide openings and prompt checks](Guides/DeckReference.md#guide-openings-and-prompt-checks) for the grouped card check, offline suites and native duel commands. The [Arena comparison table](Guides/DeckReference.md#existing-bot-comparisons-in-arena) separates each revised bot by opponent.
+
 From the workspace root, use the build prerequisites above and the versioned
 Standard and Rush databases in `DeckWorkshop/Data/`. No duel host is needed.
 

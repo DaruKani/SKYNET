@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **WindBot tools** · [Run the offline prompt suites](WindBot/Guides/DeckReference.md#run-the-checks) in Debug or Release. Inspect native opening milestones and updated Arena results separately.
 - **Exosister** · Consider ZEUS after battle when the reset helps more than keeping the existing field.
 - **Cyber Dragon Fusion** · Two extra hands check Gustav using drawn Convex Knight or Jizukiru.
 - **Lunalight** · Recover Gold Leo and keep Perfume Dancer available for Silver Hound after the second Fusion.
