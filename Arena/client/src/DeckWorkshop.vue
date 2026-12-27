@@ -319,8 +319,8 @@ onBeforeUnmount(() => { unmounted = true; requestSequence++; graphResizeObserver
         <section class="dw-heading">
             <div>
                 <div class="dw-eyebrow"><span class="dw-signal"></span> WINDBOT / AUTHORING LAB</div>
-                <h1>Deck <em>Workshop.</em></h1>
-                <p>Turn a deck into a map of its cards, effects, and code. Build your next executor from evidence.</p>
+                <h1>Deck <em>Workshop</em></h1>
+                <p>Import a deck to inspect card effects and Lua scripts. Standard decks also support tuning and executor generation.</p>
             </div>
             <div class="dw-heading-aside">
                 <span class="dw-version">YDK → LUA → C#</span>
