@@ -1,0 +1,513 @@
+[
+  {
+    "name": "Ghost and Familiar hold Voivode with Sucker and Zombie World",
+    "hand": [
+      "Vampire Ghost",
+      "Vampire Familiar",
+      "Zombie World",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Vampire Ghost", "MonsterZone"],
+      ["Vampire Familiar", "Grave"],
+      ["Vampire Scarlet Scourge", "Hand"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Scarlet Scourge", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Vampire Voivode", "Hand"],
+      ["Vampire Ghost", "Grave"],
+      ["Vampire Sucker", "MonsterZone"]
+    ],
+    "board": [
+      "Vampire Sucker"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "Grace feeds Ghost before Scarlet revives her for Sheridan and Domination",
+    "hand": [
+      "Vampire Ghost",
+      "Vampire Grace",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vampire Ghost", "MonsterZone"],
+      ["Vampire Grace", "Grave"],
+      ["Vampire Scarlet Scourge", "Hand"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Ghost", "Grave"],
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire Domination", "Hand"],
+      ["Vampire Ghost", "Removed"],
+      ["Vampire Scarlet Scourge", "MonsterZone"],
+      ["Vampire Grace", "MonsterZone"],
+      ["Dhampir Vampire Sheridan", "MonsterZone"]
+    ],
+    "board": [
+      "Dhampir Vampire Sheridan"
+    ],
+    "spells": [
+      "Vampire Domination"
+    ]
+  },
+  {
+    "name": "Ghost spends Domination to set up a Domain tribute for Shadow",
+    "hand": [
+      "Vampire Ghost",
+      "Vampire Domination",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vampire Ghost", "MonsterZone"],
+      ["Shadow Vampire", "Hand"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Ghost", "Grave"],
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire's Domain", "Hand"],
+      ["Vampire's Domain", "SpellZone"],
+      ["Shadow Vampire", "MonsterZone"],
+      ["Vampire Voivode", "MonsterZone"]
+    ],
+    "board": [
+      "Shadow Vampire",
+      "Vampire Voivode"
+    ],
+    "spells": [
+      "Vampire's Domain"
+    ]
+  },
+  {
+    "name": "Mezuki revives Retainer for Domain, then Sucker draws a second Ghost for Yuki-Onna",
+    "hand": [
+      "One for One",
+      "Mezuki",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["One for One", "SpellZone"],
+      ["Mezuki", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Vampire Ghost", "Hand"],
+      ["Vampire Ghost", "MonsterZone"],
+      ["Vampire Familiar", "Grave"],
+      ["Shadow Vampire", "Hand"],
+      ["Vampire Retainer", "Grave"],
+      ["Mezuki", "Removed"],
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire's Domain", "Hand"],
+      ["Vampire's Domain", "SpellZone"],
+      ["Vampire Retainer", "Grave"],
+      ["Shadow Vampire", "MonsterZone"],
+      ["Vampire Voivode", "MonsterZone"],
+      ["Vampire Ghost", "Grave"],
+      ["Vampire Sucker", "MonsterZone"],
+      ["Vampire's Domain", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Vampire Ghost", "Removed"],
+      ["Vampire Ghost", "MonsterZone"],
+      ["Yuki-Onna, the Absolute Zero Mayakashi", "MonsterZone"]
+    ],
+    "board": [
+      "Yuki-Onna, the Absolute Zero Mayakashi",
+      "Vampire Voivode"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Ghost and Retainer convert Desire and Shadow into Beatrice",
+    "hand": [
+      "Vampire Ghost",
+      "Vampire Retainer",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vampire Ghost", "MonsterZone"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Grace", "Hand"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Grace", "Grave"],
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire's Desire", "Hand"],
+      ["Vampire's Desire", "SpellZone"],
+      ["Vampire Familiar", "Grave"],
+      ["Vampire Ghost", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Shadow Vampire", "Hand"],
+      ["Vampire Ghost", "Removed"],
+      ["Shadow Vampire", "MonsterZone"],
+      ["Vampire Scarlet Scourge", "MonsterZone"],
+      ["Vampire Grace", "MonsterZone"],
+      ["Beatrice, Lady of the Eternal", "MonsterZone"]
+    ],
+    "board": [
+      "Beatrice, Lady of the Eternal"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "Zombie World lets Uni-Zombie send Bloom for Doomking",
+    "hand": [
+      "Zombie World",
+      "Uni-Zombie",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Zombie World", "SpellZone"],
+      ["Uni-Zombie", "MonsterZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Doomking Balerdroch", "MonsterZone"]
+    ],
+    "board": [
+      "Uni-Zombie",
+      "Doomking Balerdroch"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "Zombie World lets Foolish Burial send Bloom for Doomking",
+    "hand": [
+      "Zombie World",
+      "Foolish Burial",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Zombie World", "SpellZone"],
+      ["Foolish Burial", "SpellZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Doomking Balerdroch", "MonsterZone"]
+    ],
+    "board": [
+      "Doomking Balerdroch"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "Uni-Zombie discards Banshee before sending Bloom",
+    "hand": [
+      "Necroworld Banshee",
+      "Uni-Zombie",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Uni-Zombie", "MonsterZone"],
+      ["Necroworld Banshee", "Grave"],
+      ["Necroworld Banshee", "Removed"],
+      ["Zombie World", "SpellZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Doomking Balerdroch", "MonsterZone"]
+    ],
+    "board": [
+      "Doomking Balerdroch",
+      "Uni-Zombie"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "Uni-Zombie and Burial send Banshee before Bloom",
+    "hand": [
+      "Uni-Zombie",
+      "Foolish Burial",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Necroworld Banshee", "Grave"],
+      ["Necroworld Banshee", "Removed"],
+      ["Zombie World", "SpellZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Doomking Balerdroch", "MonsterZone"]
+    ],
+    "board": [
+      "Doomking Balerdroch",
+      "Uni-Zombie"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "A drawn Doomking uses Uni-Zombie and Mezuki",
+    "hand": [
+      "Uni-Zombie",
+      "Doomking Balerdroch",
+      "Zombie World",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Zombie World", "SpellZone"],
+      ["Uni-Zombie", "MonsterZone"],
+      ["Doomking Balerdroch", "Grave"],
+      ["Mezuki", "Grave"],
+      ["Mezuki", "Removed"],
+      ["Doomking Balerdroch", "MonsterZone"]
+    ],
+    "board": [
+      "Doomking Balerdroch",
+      "Uni-Zombie"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "Uni-Zombie mills Banshee before discarding a drawn Bloom",
+    "hand": [
+      "Uni-Zombie",
+      "Glow-Up Bloom",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Uni-Zombie", "MonsterZone"],
+      ["Necroworld Banshee", "Grave"],
+      ["Necroworld Banshee", "Removed"],
+      ["Zombie World", "SpellZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Doomking Balerdroch", "MonsterZone"]
+    ],
+    "board": [
+      "Doomking Balerdroch",
+      "Uni-Zombie"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "One for One uses Bloom as Link material before the Zombie lock",
+    "hand": [
+      "One for One",
+      "Mezuki",
+      "Zombie World",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Zombie World", "SpellZone"],
+      ["One for One", "SpellZone"],
+      ["Mezuki", "Grave"],
+      ["Glow-Up Bloom", "MonsterZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Doomking Balerdroch", "MonsterZone"]
+    ],
+    "board": [
+      "Doomking Balerdroch",
+      "Linkuriboh"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  },
+  {
+    "name": "Familiar and Retainer use Desire to revive Voivode beside Sucker",
+    "hand": [
+      "Vampire Familiar",
+      "Vampire Retainer",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vampire Familiar", "MonsterZone"],
+      ["Vampire Familiar", "Grave"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Vampire Voivode", "Hand"],
+      ["Vampire Voivode", "Grave"],
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire's Desire", "Hand"],
+      ["Vampire Sucker", "MonsterZone"],
+      ["Vampire's Desire", "SpellZone"],
+      ["Linkuriboh", "Grave"],
+      ["Vampire Voivode", "MonsterZone"]
+    ],
+    "board": [
+      "Vampire Sucker",
+      "Vampire Voivode"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Familiar sends a paid Domain without losing its extra summon",
+    "hand": [
+      "Vampire Familiar",
+      "Vampire's Domain",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vampire Familiar", "MonsterZone"],
+      ["Vampire Familiar", "Grave"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Vampire's Domain", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Shadow Vampire", "Hand"],
+      ["Shadow Vampire", "MonsterZone"],
+      ["Vampire Voivode", "MonsterZone"]
+    ],
+    "board": [
+      "Linkuriboh",
+      "Shadow Vampire",
+      "Vampire Voivode"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Desire mills Retainer before Familiar spends a resolved Domain",
+    "hand": [
+      "Vampire Familiar",
+      "Vampire's Desire",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vampire Familiar", "MonsterZone"],
+      ["Vampire's Desire", "SpellZone"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Familiar", "Grave"],
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire's Domain", "Hand"],
+      ["Vampire's Domain", "SpellZone"],
+      ["Vampire's Domain", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Shadow Vampire", "Hand"],
+      ["Shadow Vampire", "MonsterZone"],
+      ["Vampire Voivode", "MonsterZone"],
+      ["Linkuriboh", "MonsterZone"]
+    ],
+    "board": [
+      "Linkuriboh",
+      "Shadow Vampire",
+      "Vampire Voivode"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Desire mills Familiar for Retainer, Linkuriboh and a live Domination",
+    "hand": [
+      "Vampire Retainer",
+      "Vampire's Desire",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire's Desire", "SpellZone"],
+      ["Vampire Familiar", "Grave"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Vampire Ghost", "Hand"],
+      ["Vampire Ghost", "Grave"],
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire Domination", "Hand"]
+    ],
+    "board": [
+      "Linkuriboh",
+      "Vampire Retainer"
+    ],
+    "spells": [
+      "Vampire Domination"
+    ]
+  },
+  {
+    "name": "Uni-Zombie and Retainer make Sucker before Familiar spends the paid Domain",
+    "hand": [
+      "Uni-Zombie",
+      "Vampire Familiar",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Uni-Zombie", "MonsterZone"],
+      ["Vampire Retainer", "Grave"],
+      ["Vampire Familiar", "Grave"],
+      ["Vampire Retainer", "MonsterZone"],
+      ["Vampire's Domain", "Hand"],
+      ["Vampire's Domain", "SpellZone"],
+      ["Vampire Sucker", "MonsterZone"],
+      ["Vampire's Domain", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Shadow Vampire", "Hand"],
+      ["Shadow Vampire", "MonsterZone"],
+      ["Vampire Voivode", "MonsterZone"]
+    ],
+    "board": [
+      "Vampire Sucker",
+      "Shadow Vampire",
+      "Vampire Voivode"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Uni-Zombie and World combine the Doomking and Sucker lines with Voivode",
+    "hand": [
+      "Vampire Ghost",
+      "Uni-Zombie",
+      "Zombie World",
+      "Vampire Familiar",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Uni-Zombie", "MonsterZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Doomking Balerdroch", "MonsterZone"],
+      ["Vampire Familiar", "Grave"],
+      ["Vampire Ghost", "Grave"],
+      ["Vampire Familiar", "MonsterZone"],
+      ["Shadow Vampire", "Hand"],
+      ["Vampire Ghost", "Removed"],
+      ["Shadow Vampire", "MonsterZone"],
+      ["Vampire Voivode", "MonsterZone"],
+      ["Vampire Sucker", "MonsterZone"]
+    ],
+    "board": [
+      "Vampire Voivode",
+      "Doomking Balerdroch",
+      "Vampire Sucker"
+    ],
+    "spells": [
+      "Zombie World"
+    ]
+  }
+]
