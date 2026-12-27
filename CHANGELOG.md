@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Yummy** · The former Neko bot now uses the Sky Striker opening. Old launch commands and the MDPro4 migration are supported.
 - **WindBot** · Share Fiendsmith continuation logic between hybrid strategies.
 - **Upstream** · The [WindBot receipt](WindBot/executor-provenance.json) now accounts for 49 individual ports and 11 remaining skips.
 - **Deck Workshop** · Tune copies, measure opening-hand odds against a baseline and challenge the original list with the same executor.

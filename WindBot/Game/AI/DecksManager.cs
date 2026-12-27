@@ -33,6 +33,7 @@ namespace WindBot.Game.AI
             { "HeroBeat1103", "HeroBeat" },
             { "LSixSamurai", "LegendarySixSamurai" },
             { "Monarch506", "Monarch" },
+            { "Neko", "Yummy" },
             { "RitualArt506", "AdvancedRitualArt" },
             { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
             { "SixSamurai506", "SixSamurai" },

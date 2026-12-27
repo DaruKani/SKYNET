@@ -53,6 +53,10 @@ RENAMED_DECKS = {
         "Monarch",
         "5f0e25253240d87b7a47ad422561cdb7373eefa7e6958124c2cc6fced82a1685",
         ("76d70e095e133ddac99d4280f832fbc6a364a40e3ecb01017ae22894338883da",)),
+    "Neko": DeckRename(
+        "Yummy",
+        "bab2f6e6aab6a99e7af4ea44b0dfb29fc05c64b4f9f59862b40e116281a413f1",
+        ("36ed91ed0a64d640eeefd128be152b619bbbff0aa6a8f76e489b84974f0b3750",)),
     "RitualArt506": DeckRename(
         "AdvancedRitualArt",
         "3f149afda90d2445fa486a45545fb01d41d3860c080a01b449e40fba787643ab",

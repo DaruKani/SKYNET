@@ -184,6 +184,7 @@ Use the local name for `Deck=`, `<Name>Executor.cs` and `AI_<Name>.ydk` when app
 | `HeroBeat1103` | `HeroBeat` | HERO Beat (2011) |
 | `LSixSamurai` | `LegendarySixSamurai` | Legendary Six Samurai |
 | `Monarch506` | `Monarch` | Monarch (2007) |
+| `Neko` | `Yummy` | Yummy |
 | `RitualArt506` | `AdvancedRitualArt` | Advanced Ritual Art (2007) |
 | `SirokamiDarkMagician` | `DarkMagicianTheDragonKnight` | Dark Magician the Dragon Knight |
 | `SixSamurai506` | `SixSamurai` | Six Samurai (2007) |
