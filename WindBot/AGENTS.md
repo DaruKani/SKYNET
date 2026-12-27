@@ -205,6 +205,13 @@ Keep `[Deck("ExternalName", "AI_FileName", "Level")]` unique and paired with
 localized rosters and dialogs with the completed executor, keeping the original
 resource provenance. Run the roster checks before publishing.
 
+Review Solo difficulty after each executor improvement. Compare actual shuffled
+Arena matches against several opponents, including the previous version where
+available. Record opponent mix, sample sizes and limitations in the deck guide.
+Promote the bot when the evidence supports it. Keep the same difficulty in
+every locale and verify the corresponding random pool and catalog. A passing
+opening, file length or card count alone cannot establish a higher level.
+
 Deck, enum, `.ydk` and dialog globs already exist. Other new core source requires
 explicit project inclusion. Read registration order, overrides and relevant
 neighboring implementations before modifying an executor. Avoid unrelated

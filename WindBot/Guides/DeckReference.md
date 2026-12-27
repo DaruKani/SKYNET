@@ -63,7 +63,7 @@ Omit the repeated `--deck` options to run all registered [opening fixtures](../T
 
 ## Existing bot comparisons in Arena
 
-**27 December 2026** · In the last tested revision of each of ten existing bots, nine won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.
+**27 December 2026** · In the main comparison of ten existing bots, nine revisions won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.
 
 | Registration | Before | Revised | Change in wins | vs CyberDragon | vs SacredBeast |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -89,6 +89,20 @@ The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`)
 The first Exosister revision also scored 11–5. In the later sample the bot used ZEUS to clear four opposing cards in one duel and kept Magnifica against a lone threat in another. Both decisions led to wins.
 
 Across 34 challenges, Arena settled all 544 matches without a timeout or disconnect. Completed duel traces independently confirmed 538 scores. Six matches relied on Arena for the final outcome because a trace ended early. The table excludes preliminary runs and superseded revisions. In the first equal-size pass, the aggregate went from 95 to 111 wins in 160 matches. The larger follow-ups replaced the Pumpking and Shaddoll comparisons above, after an interim 17–7 and 16–8 respectively.
+
+### Solo level review
+
+The December review uses provisional Solo groups. These determine the random opponents a player can meet. Raising a level cannot add decisions to an executor.
+
+| Change | Bots | Supporting observations |
+| --- | --- | --- |
+| LV4 → LV5 | Blue-Eyes 2025, Toon FTK | Blue-Eyes gained four wins against Sacred Beast in the main comparison. A later test was even at 11–5 per version and a separate direct series went 4–2 for the revision. [Toon](#toon) won 43 of 49 historical shuffled duels, including 25 first-turn wins under its custom rules. The Expert menu warns about turn-one wins. |
+| LV3 → LV4 | Dark Magician, Odion, Raise Moon, Mikanko | The first three finished 10–6, 13–3 and 13–3 in the comparison above. [Mikanko](#mikanko-executor) won 110 of 150 matches across 30 opponents in its earlier test. |
+| LV3 → LV4 | GemKnight, SacredBeastFiendsmith | Each won 5 of 8 matches twice. Their combined records against CyberDragon and SacredBeast were 8–0 and 2–6 for GemKnight, 7–1 and 3–5 for SacredBeastFiendsmith. |
+
+In separate follow-ups, Yummy went from 12–4 to 9–7 against the original opponents. Neither new decision occurred in those matches. Shaddoll2025 repeated its comparison at 8–6 versus 5–9. Keep both at their current levels. These follow-ups and the later Blue-Eyes results use separate builds or opponent mixes and are excluded from the main table.
+
+For six new decks, each opening test series used four shuffled matches per opponent. Springans, GemKnight and SacredBeastFiendsmith repeated the series on the same binaries. All 72 matches settled and all 172 duels had complete traces. Despite balanced room launch order, these three bots took the first turn in every duel against CyberDragon. Springans finished 9–7 with only two wins against SacredBeast. The first eight matches for Memento, VanquishSoul and CyberDragonFusion ended 3–5, 2–6 and 0–8. Leave those four bots at LV3 until there is stronger evidence across matchups and turn orders.
 
 ## Toon
 
@@ -370,7 +384,7 @@ These imports use the English `Universal.EN` dialog. Dark Magician the Dragon Kn
 | Odion | `Odion` | Supplied personal source and deck |
 | Bakura - Destiny Board | `DestinyBoard` | Workspace implementation with unrestricted rules and released Necrofear |
 
-For Solo random draft, Bakura and Dragon Knight start at `AI_LV2`. Bakura won four of its 80 recorded final-version matches. Dragon Knight has a recorded completion against OldSchool and limited matchup evidence. Metalmorph and Odion start at `AI_LV3` based on their mixed results against RDA and Swordsoul. These are provisional menu tiers. [Recorded match comparisons](#recorded-validation-and-arena-results)
+For Solo random draft, Bakura and Dragon Knight start at `AI_LV2`. Bakura won four of its 80 recorded final-version matches. Dragon Knight has a recorded completion against OldSchool and limited matchup evidence. Metalmorph and Odion originally started at `AI_LV3` based on their mixed results against RDA and Swordsoul. Odion moved to `AI_LV4` in the [Solo review](#solo-level-review). These are provisional menu tiers. [Recorded match comparisons](#recorded-validation-and-arena-results)
 
 The pinned upstream revisions were unreviewed at import. The
 [upstream receipt](../executor-provenance.json) records exact revisions, script
@@ -1027,7 +1041,7 @@ remain under `Artifacts/destiny-board-implementation-20261102/`.
 
 ## Blue-Eyes 2025
 
-`Deck=BE2025` selects the 40 Main / 15 Extra / 14 Side list. PR #4 moved Blue-Eyes Tyrant Dragon into the starting Extra Deck and one copy of Spirit with Eyes of Blue to the Side Deck. The reviewed configuration registers in the launcher as `AI_LV4`. [Deck](../Decks/AI_BE2025.ydk) · [Executor](../Game/AI/Decks/BE2025Executor.cs)
+`Deck=BE2025` selects the 40 Main / 15 Extra / 14 Side list. PR #4 moved Blue-Eyes Tyrant Dragon into the starting Extra Deck and one copy of Spirit with Eyes of Blue to the Side Deck. The current launcher lists it at `AI_LV5` after the [Solo review](#solo-level-review). [Deck](../Decks/AI_BE2025.ydk) · [Executor](../Game/AI/Decks/BE2025Executor.cs)
 
 Spirit tributes itself for cost, so a full row at activation can still produce a legal summon. At resolution it chooses among the offered Blue-Eyes monsters. It can revive a Normal Blue-Eyes from the Graveyard to save a hand copy. For an Effect Monster such as Jet Dragon, summoning from the hand preserves its effects and ability to attack. Tyrant Dragon ranks the offered settable Traps and can prefer interruption when True Light is already on the field. [Spirit script](../../DeckWorkshop/Data/standard/scripts/c42097666.lua) · [Tyrant Dragon script](../../DeckWorkshop/Data/standard/scripts/c11443677.lua)
 

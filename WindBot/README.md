@@ -199,6 +199,14 @@ Use the same menu order in every language. Put Standard entries before `# Rush S
 
 To withhold an unfinished bot, register it as `NotFinished`, add its ID and reason to `SOLO_EXCLUSIONS`, and remove its entries from every roster. Sync removes previously published entries for those IDs. Raise Moon is a playable Standard deck after its draw, response and Xyz review. [Solo roster exclusions](Tools/Sync/rosters.py)
 
+### Solo difficulty
+
+Standard random draft uses the `AI_LV1` through `AI_LV5` groups in each roster.
+**Expert** uses LV5, including the experimental Toon FTK deck. Raising a level
+changes matchmaking and the label shown in Arena. The executor plays the same
+way. Keep `[Deck]` registration eligibility separate from these menu flags.
+[Promotion evidence](Guides/DeckReference.md#solo-level-review)
+
 ### Executor names across imports
 
 Use the local name for `Deck=`, `<Name>Executor.cs` and `AI_<Name>.ydk` when applying upstream changes. Older `Deck=` commands still select the same bot. Only the local registration enters the random pool. An explicit `DeckFile` path still needs to point to a real file.

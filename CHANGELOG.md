@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Solo** · Add an Expert draft for LV5, promote eight opponents across all 11 languages and document the results behind each change.
 - **Vanquish Soul** · Return the targeted monster and choose damage when Droll prevents drawing.
 - **Sacred Beast Fiendsmith** · Protect friendly cards after a Varudras negate and take its destruction trigger on the opposing turn.
 - **Arena** · Show the same Solo difficulty in local and remote catalogs, including rated Rush decks.
