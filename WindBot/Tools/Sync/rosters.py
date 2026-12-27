@@ -85,6 +85,10 @@ RENAMED_DECKS = {
         "DarkTimeWizard",
         "1fb078e43d0abe7753fb17228f1745bdafbc61e524732f81168aa4b3564952fa",
         ("fdc2953515eb23352300e138bac8eafae064f3bfc292c54db3d556537711d056",)),
+    "Umi": DeckRename(
+        "Kairyu-Shin",
+        "744616882d74f7b6a04426767a57dce32f71b4b63712a02992c3c352c4cbc213",
+        ("b93a9f240cd35bf2ebf758661893c0f3cd498f6b6cc4fe6862b1aab5bc886c80",)),
     "Zombie506": DeckRename(
         "ZombieSwarm",
         "df493c1a3ca3b4caeb561163155945a3c5b7812a19c211812fd012e30ba73622",

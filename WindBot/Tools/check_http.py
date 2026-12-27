@@ -85,6 +85,8 @@ class ServerChecks(unittest.TestCase):
         self.assertNotIn("Shaddoll2025", decks)
         self.assertNotIn("DarkTimeWizard", decks)
         self.assertNotIn("TimeWizard", decks)
+        self.assertIn("Kairyu-Shin", decks)
+        self.assertNotIn("Umi", decks)
         self.assertIn("Level VIII", decks)
         self.assertNotIn("Lucky", decks)
         self.assertNotIn("Test", decks)
@@ -154,6 +156,7 @@ class ServerChecks(unittest.TestCase):
             ("BE2025", "Blue-Eyes_2025"),
             ("Shaddoll2025", "Shaddol_2025"),
             ("TimeWizard", "DarkTimeWizard"),
+            ("Umi", "Kairyu-Shin"),
         )
         for old, current in aliases:
             ydk = self.runtime / "Decks" / f"AI_{current}.ydk"

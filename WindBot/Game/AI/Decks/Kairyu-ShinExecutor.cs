@@ -10,8 +10,8 @@ using YGOSharp.OCGWrapper.Enums;
 namespace WindBot.Game.AI.Decks
 {
     // Replan every idle menu and bind accepted searches to the resolving link.
-    [Deck("Umi", "AI_Umi")]
-    public class UmiExecutor : RouteExecutor
+    [Deck("Kairyu-Shin", "AI_Kairyu-Shin")]
+    public class KairyuShinExecutor : RouteExecutor
     {
         public static class CardId
         {
@@ -51,7 +51,7 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard _temporaryMonster;
 
-        public UmiExecutor(GameAI ai, Duel duel) : base(ai, duel)
+        public KairyuShinExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += OnDisconnected;
@@ -292,12 +292,12 @@ namespace WindBot.Game.AI.Decks
                 && ValidReveal(CardId.Ark, CardType.Xyz, 4)
                 && ValidReveal(CardId.DarkArk, CardType.Xyz, 5);
             if (!_compatible)
-                Logger.WriteErrorLine("[Umi] Model card definitions differ from the loaded database.");
+                Logger.WriteErrorLine("[Kairyu-Shin] Model card definitions differ from the loaded database.");
             if (!MainCounts.All(entry => Bot.GetCardCountInDeck(entry.Key)
                 + known.Count(c => c.Id == entry.Key) == entry.Value)
                 || Bot.ExtraDeck.Count != 3 || !Bot.HasInExtra(CardId.Brionac)
                 || !Bot.HasInExtra(CardId.Ark) || !Bot.HasInExtra(CardId.DarkArk))
-                Logger.DebugWriteLine("[Umi] Tracked list differs from AI_Umi. Only observed resources will be used.");
+                Logger.DebugWriteLine("[Kairyu-Shin] Tracked list differs from AI_Kairyu-Shin. Only observed resources will be used.");
             return _compatible;
         }
 
@@ -889,7 +889,7 @@ namespace WindBot.Game.AI.Decks
                     if (_expected != null)
                     {
                         bool matched = SameOutcome(_expected, root);
-                        Logger.DebugWriteLine(matched ? "[Umi] Observed planned outcome." : "[Umi] Outcome changed. Replanning.");
+                        Logger.DebugWriteLine(matched ? "[Kairyu-Shin] Observed planned outcome." : "[Kairyu-Shin] Outcome changed. Replanning.");
                         _expected = null;
                     }
                     int remaining = BudgetMs - (int)clock.ElapsedMilliseconds;
@@ -953,7 +953,7 @@ namespace WindBot.Game.AI.Decks
             _link = 0;
             if (move.Kind != ExecutorType.Activate)
                 _expected = _decision.Predicted;
-            Logger.DebugWriteLine("[Umi] Chose " + move.Kind + " " + move.Source + " target " + move.Target
+            Logger.DebugWriteLine("[Kairyu-Shin] Chose " + move.Kind + " " + move.Source + " target " + move.Target
                 + " payment " + move.Payment + " from " + move.PayFrom + " score " + _decision.Score);
             _decision = null;
             _menu = null;
@@ -1073,9 +1073,9 @@ namespace WindBot.Game.AI.Decks
                 _expected = negated ? null : _pending.Predicted;
                 if ((_pending.First.Source == CardId.Jellyfish || _pending.First.Source == CardId.Penguin)
                     && !_pending.CostObserved)
-                    Logger.DebugWriteLine("[Umi] Expected payment not observed. Recheck the next menu.");
+                    Logger.DebugWriteLine("[Kairyu-Shin] Expected payment not observed. Recheck the next menu.");
                 if (negated)
-                    Logger.DebugWriteLine("[Umi] Effect negated. Replan with observed costs.");
+                    Logger.DebugWriteLine("[Kairyu-Shin] Effect negated. Replan with observed costs.");
                 ResetAction();
             }
         }
@@ -1577,7 +1577,7 @@ namespace WindBot.Game.AI.Decks
                 && (currentLocation == (int)CardLocation.Grave || currentLocation == (int)CardLocation.Removed))
             {
                 _pending.CostObserved = true;
-                Logger.DebugWriteLine("[Umi] Observed cost " + card.Id + " to " + (CardLocation)currentLocation);
+                Logger.DebugWriteLine("[Kairyu-Shin] Observed cost " + card.Id + " to " + (CardLocation)currentLocation);
             }
             if (card == _temporaryMonster)
                 _temporaryMonster = null;

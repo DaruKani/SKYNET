@@ -313,7 +313,7 @@ and the bundled Standard and Rush databases. No host is required.
 
 ```powershell
 python WindBot/Tools/test_executor_coverage.py
-python WindBot/Tools/executor_coverage.py --focus Umi CyberDragonFusion Shaddol_2025 --output Artifacts/WindBot/coverage-example
+python WindBot/Tools/executor_coverage.py --focus Kairyu-Shin CyberDragonFusion Shaddol_2025 --output Artifacts/WindBot/coverage-example
 ```
 
 The [audit](../Tools/executor_coverage.py) builds an isolated Release client,

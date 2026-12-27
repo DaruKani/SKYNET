@@ -40,6 +40,7 @@ namespace WindBot.Game.AI
             { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
             { "SixSamurai506", "SixSamurai" },
             { "TimeWizard", "DarkTimeWizard" },
+            { "Umi", "Kairyu-Shin" },
             { "Zombie506", "ZombieSwarm" },
             { "ST1732", "Cyberse" }
         };

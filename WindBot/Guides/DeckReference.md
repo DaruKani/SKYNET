@@ -28,7 +28,7 @@ The [YGO Tactics index](https://ygotac.com/combo_list/) supplies reference posit
 
 | Group | Registrations under review | Decision to inspect |
 | --- | --- | --- |
-| Tribute and battle | `Umi`, [`DarkTimeWizard`](#darktimewizard-review-hold), `FlameSwordsman`, [`BES`](#bes-review-hold), `AncientGear`, `Tenpai` | Check reduced Levels, coin outcomes, equips and attack order. |
+| Tribute and battle | `Kairyu-Shin`, [`DarkTimeWizard`](#darktimewizard-review-hold), `FlameSwordsman`, [`BES`](#bes-review-hold), `AncientGear`, `Tenpai` | Check reduced Levels, coin outcomes, equips and attack order. |
 | Fusion | `Chimera`, `GemKnight`, `Invoked`, `Lunalight`, `CyberDragonFusion`, `Darklord` | Save the intended material or opposing-turn Fusion before extending. |
 | Synchro and Spell Zones | `Angelechy`, `WhiteForest`, `WhiteForestAzamina` | Check column and back-row space before moving a monster into a Spell Zone. |
 | Xyz and rank changes | `PhantomKnights`, `Tachyon`, `Springans`, `DoomZ` | Follow the detached or equipped card into its next location. |
@@ -126,7 +126,7 @@ and limitations. Check play order in [Duel review](../../Arena/README.md#structu
 | Revision | CyberDragon | SacredBeast | TheCrimsonKing | Swordsoul |
 | --- | --- | --- | --- | --- |
 | [Yummy](#yummy) | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
-| [Umi](#umi) | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
+| [Kairyu-Shin](#kairyu-shin) | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
 | [RaiseMoon](#raisemoon) | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
 | [Shaddol_2025](#shaddol_2025) | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
 | [CyberDragonFusion](#cyberdragonfusion) | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
@@ -155,13 +155,15 @@ executor commits its materials. Six stock openings have native evidence.
 The two Solfachord branches require a separate package. Going second
 against the Crimson King remains weak. Keep the existing Solo level.
 
-### Umi
+### Kairyu-Shin
+
+Use `Deck=Kairyu-Shin` to launch Umi Control. `Deck=Umi` remains a launch alias.
 
 The [Umi control openings](https://www.masterduelmeta.com/articles/guides/umi-control-guide-metrona)
 weigh an immediate Kairyu-Shin lock against recovering the field spell
 and saving a WATER response. With Fossil Dyna active, Kraken in hand
 cannot be counted as a live Special Summon. The dispatcher can still
-choose a legal Normal Summon. The [Umi tests](../Tools/Executors/Umi/)
+choose a legal Normal Summon. The [Kairyu-Shin tests](../Tools/Executors/Kairyu-Shin/)
 cover these choices and paid costs. The Swordsoul result declined.
 Fifth-summon Nibiru recovery and alternate Reef timing need more evidence.
 

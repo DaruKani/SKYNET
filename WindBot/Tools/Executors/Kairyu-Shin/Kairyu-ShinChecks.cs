@@ -1,5 +1,5 @@
-// Compile with csc /langversion:6 /reference:WindBot.exe UmiChecks.cs in an isolated
-// WindBot output directory. Run UmiChecks.exe <standard/cards.cdb> <AI_Umi.ydk>.
+// Compile with csc /langversion:6 /reference:WindBot.exe Kairyu-ShinChecks.cs in an isolated
+// WindBot output directory. Run Kairyu-ShinChecks.exe <standard/cards.cdb> <AI_Kairyu-Shin.ydk>.
 // These are synthetic client offers and callbacks. They do not execute Lua.
 using System;
 using System.Collections.Generic;
@@ -13,7 +13,7 @@ using WindBot.Game.AI.Decks;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 
-internal sealed class UmiChecks
+internal sealed class KairyuShinChecks
 {
     private const int Ocean = 295517, Stealth = 19089195, SeaII = 58203736, Reef = 95602345;
     private const int Dragon = 23931679, Jelly = 95824983, Giga = 43793530, Whale = 96546575;
@@ -30,15 +30,15 @@ internal sealed class UmiChecks
     private readonly GameAI _ai;
     private ClientField Bot { get { return _duel.Fields[0]; } }
 
-    private UmiChecks()
+    private KairyuShinChecks()
     {
         Bot.Init(MainDeck.Count, 0, 0);
         Bot.SetInitialDeck(MainDeck.Select(NamedCard.Get));
         _duel.Fields[1].Init(40, 0, 1);
         foreach (int id in Extra)
             Bot.ExtraDeck.Add(Card(id, CardLocation.Extra));
-        _ai = new GameAI(new GameClient(new WindBotInfo { Chat = false, Deck = "Umi", Dialog = "default" }), _duel);
-        _ai.Executor = new UmiExecutor(_ai, _duel);
+        _ai = new GameAI(new GameClient(new WindBotInfo { Chat = false, Deck = "Kairyu-Shin", Dialog = "default" }), _duel);
+        _ai.Executor = new KairyuShinExecutor(_ai, _duel);
         _ai.OnNewTurn();
         _ai.OnNewPhase();
     }
@@ -791,34 +791,34 @@ internal sealed class UmiChecks
         }
         Check(MainDeck.Count == 40 && Extra.Count == 3 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null),
             "deck entries in configured Standard database");
-        new UmiChecks().JellyfishOpening();
-        new UmiChecks().Interruption();
-        new UmiChecks().Searches();
-        new UmiChecks().StealthReef();
-        new UmiChecks().Battle();
-        new UmiChecks().BattleEscape();
-        new UmiChecks().BattleStartRevival();
-        new UmiChecks().SetReef();
-        new UmiChecks().NumberAfterRemoval();
-        new UmiChecks().DefensiveChoices();
-        new UmiChecks().InterruptedPenguin();
-        new UmiChecks().PreserveBackupSearch();
-        new UmiChecks().SearchLock(true);
-        new UmiChecks().SearchLock(false);
-        new UmiChecks().ResourceLimits();
-        new UmiChecks().ChooseSupport(true);
-        new UmiChecks().ChooseSupport(false);
-        new UmiChecks().NoJellyfishLine(Shifter);
-        new UmiChecks().NoJellyfishLine(FossilDyna);
-        new UmiChecks().NoJellyfishLine(SkillDrain);
-        new UmiChecks().ReefRemoval();
-        new UmiChecks().KrakenRevival();
-        new UmiChecks().ReplayAndLethal();
-        new UmiChecks().LegalColumns();
-        new UmiChecks().PreserveNormalUnderMaxx();
+        new KairyuShinChecks().JellyfishOpening();
+        new KairyuShinChecks().Interruption();
+        new KairyuShinChecks().Searches();
+        new KairyuShinChecks().StealthReef();
+        new KairyuShinChecks().Battle();
+        new KairyuShinChecks().BattleEscape();
+        new KairyuShinChecks().BattleStartRevival();
+        new KairyuShinChecks().SetReef();
+        new KairyuShinChecks().NumberAfterRemoval();
+        new KairyuShinChecks().DefensiveChoices();
+        new KairyuShinChecks().InterruptedPenguin();
+        new KairyuShinChecks().PreserveBackupSearch();
+        new KairyuShinChecks().SearchLock(true);
+        new KairyuShinChecks().SearchLock(false);
+        new KairyuShinChecks().ResourceLimits();
+        new KairyuShinChecks().ChooseSupport(true);
+        new KairyuShinChecks().ChooseSupport(false);
+        new KairyuShinChecks().NoJellyfishLine(Shifter);
+        new KairyuShinChecks().NoJellyfishLine(FossilDyna);
+        new KairyuShinChecks().NoJellyfishLine(SkillDrain);
+        new KairyuShinChecks().ReefRemoval();
+        new KairyuShinChecks().KrakenRevival();
+        new KairyuShinChecks().ReplayAndLethal();
+        new KairyuShinChecks().LegalColumns();
+        new KairyuShinChecks().PreserveNormalUnderMaxx();
         foreach (int obstacle in new[] { IronWall, Lancea, Giga, Ocean, Stealth, 0 })
-            new UmiChecks().EscapeDrain(obstacle);
-        new UmiChecks().BreakDyna();
+            new KairyuShinChecks().EscapeDrain(obstacle);
+        new KairyuShinChecks().BreakDyna();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
