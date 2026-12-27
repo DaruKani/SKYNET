@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [Cubic Vajra](WindBot/Guides/DeckReference.md) search, paid revival and optional Fusion decisions for compatible card data. Preserved the Standard deck and checked thirteen ordered openings with the alternate list.
+
 - Added actual first or second play order to [Arena Duel review](Arena/README.md#structured-duel-traces) and its filtered export. Missing and contradictory order records stay unknown.
 
 - Withheld the new [B.E.S. bot](WindBot/Guides/DeckReference.md#bes-review-hold) from all eleven Solo menus until the Vic Viper list has a complete guide. Its executor and deck remain available by name.

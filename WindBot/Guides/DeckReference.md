@@ -34,7 +34,20 @@ The [YGO Tactics index](https://ygotac.com/combo_list/) supplies reference posit
 | Graveyard and tribute costs | `Vampire`, `FireKing`, `Memento`, `Ogdoadic`, `Rikka`, `Mitsurugi` | Check what was sent, destroyed or tributed and whether the effect resolved. |
 | Alternative costs and engines | `ClownCrew`, `VanquishSoul`, `MagnetWarrior`, `GMX`, `SacredBeastFiendsmith`, `Cubic`, `CubicVajra` | Check the available scales, attributes, revivals and engine-specific restrictions. |
 
-Keep `CyberDragon` and `SacredBeast` available for their original game plans. The train and Fiendsmith packages have separate registrations because their starters, material priorities and Extra Decks differ. White Forest's Azamina build also has separate Fusion costs. The two Cubic variants share common decisions. The Standard snapshot lacks Cubic Vajra (35848331) and its script. `CubicVajra` uses Cubic Wave and two Unifications as an adaptation. The unavailable card itself cannot be played.
+Keep `CyberDragon` and `SacredBeast` available for their original game plans. The train and Fiendsmith packages have separate registrations because their starters, material priorities and Extra Decks differ. White Forest's Azamina build also has separate Fusion costs. The two Cubic variants share common decisions. The Standard `CubicVajra` list retains Wave and two Unifications.
+
+For the [Vajra routes](https://www.ygocombo.com/guides/cubic-vajra/), use
+`Deck=CubicVajra` with `DeckFile` pointing to the absolute path of the
+[alternate list](../Tools/Executors/CubicVajra/AI_CubicVajra.ydk). Both clients
+and the server must recognize its printing and the server needs matching Lua.
+The [opening fixtures](../Tools/Executors/CubicVajra/vajra-openings.json)
+check two Fusion orders. The early Vagrada line recycles its materials
+before Infinity. The Infinity opener holds Vajra for the revived Vijam and
+the first Vagrada. The Vajra and Vijam hand can finish without Dimension.
+These fixtures require the alternate list and are outside the Standard run.
+For Standard prompt regressions run
+`python WindBot/Tools/check_executor_scenarios.py --deck CubicVajra` from the
+workspace root after a Debug build.
 
 For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `BE2025` and the Shaddoll guide to `Shaddoll2025`. The current `RaiseMoon` implementation separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [alias table](../README.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
 
