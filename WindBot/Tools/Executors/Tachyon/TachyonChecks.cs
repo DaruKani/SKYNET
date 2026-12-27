@@ -841,6 +841,149 @@ internal static class TachyonChecks
             "Attack the legal zero-ATK target with the only unlocked attacker");
     }
 
+    private static MainPhase LinkuribohMenu(bool disabled, params int[] ranks)
+    {
+        Monster(0, Spiral).Position = (int)CardPosition.FaceUpDefence;
+        Monster(1, Infinity);
+        ClientCard raviel = Make(96345184, CardLocation.MonsterZone, 1);
+        raviel.Position = (int)CardPosition.FaceUpDefence;
+        duel.Fields[1].MonsterZone[0] = raviel;
+        ClientCard link = Make(41999284, CardLocation.MonsterZone, 1);
+        link.Sequence = 5;
+        if (disabled)
+            Set(link, "Disabled", 1);
+        duel.Fields[1].MonsterZone[5] = link;
+        MainPhase menu = Menu();
+        OfferRanks(menu, ranks);
+        return menu;
+    }
+
+    private static void AttackResponse()
+    {
+        Start(2, Ash);
+        MainPhase menu = LinkuribohMenu(false, Draglubion, Harbinger, Tachyon, Dragluxion);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.SpSummon && action.Index == 3,
+            "An active Linkuriboh can erase the only Numeron strike, prefer the offered Dragluxion");
+        var pair = ai.OnSelectCard(new[] { bot.MonsterZone[1], bot.MonsterZone[0] }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(bot.MonsterZone[1]) && pair.Contains(bot.MonsterZone[0]),
+            "Use the two offered Level 8 materials for the alternate route");
+        ai.CleanSelectMaterials();
+        bot.MonsterZone[1] = null;
+        var dragon = Monster(0, Dragluxion);
+        dragon.RawOverlays.AddRange(new[] { Spiral, Infinity });
+        menu = Menu();
+        Activate(menu, dragon, Dragluxion * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Commit the Dragluxion rank change");
+        Link(dragon, Dragluxion * 16 + 1, true);
+        Check(Pick(HintMsg.SpSummon, CardLocation.Extra, Draglubion, Harbinger, Tachyon) == Tachyon,
+            "Choose 107 on resolution despite the tempting damage from 97");
+        EndLink();
+        ClientCard boss = Monster(0, Tachyon);
+        boss.RawOverlays.Add(Dragluxion);
+        Monster(1, Harbinger);
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        Check(ai.OnSelectChain(new[] { boss }, new[] { Tachyon * 16 }, new[] { false }) == 0,
+            "Use the Battle Start negate against Linkuriboh even with Harbinger present");
+
+        Start(2, Ash);
+        menu = LinkuribohMenu(false, Draglubion, Harbinger, Tachyon);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.SpSummon && action.Index == 2,
+            "Use a directly offered 107 when Dragluxion is unavailable");
+        Start(2, Ash);
+        menu = LinkuribohMenu(true, Draglubion, Harbinger, Tachyon, Dragluxion);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.SpSummon && action.Index == 0, "A disabled Linkuriboh does not divert a winning attack");
+        Start(2, Ash);
+        menu = LinkuribohMenu(false, Draglubion);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.SpSummon && action.Index == 0, "Never invent an unoffered route to 107");
+        Start(2, Ash);
+        menu = LinkuribohMenu(false, Draglubion, Harbinger, Tachyon, Dragluxion);
+        duel.Fields[1].MonsterZone[5] = null;
+        duel.Fields[1].MonsterZone[1] = Make(Ash, CardLocation.MonsterZone, 1);
+        duel.Fields[1].MonsterZone[1].Sequence = 1;
+        Set(duel.Fields[1].MonsterZone[1], "Attack", 300);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.SpSummon && action.Index == 0,
+            "An ordinary 300 ATK monster leaves the Numeron strike available");
+
+        foreach (bool counter in new[] { false, true })
+        {
+            Start(2, counter ? Counter : Ash);
+            menu = LinkuribohMenu(false, Draglubion, Harbinger);
+            boss = Monster(2, Tachyon);
+            boss.RawOverlays.Add(Dragluxion);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Tachyon));
+            action = ai.OnSelectIdleCmd(menu);
+            Check((action.Action == Action.SpSummon && action.Index == 0) == counter,
+                "Preserve 107's battle negate unless Transmigration can answer Linkuriboh, held counter " + counter);
+        }
+    }
+
+    private static void DirectAttackers(params ClientCard[] offered)
+    {
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        foreach (ClientCard card in offered)
+        {
+            card.CanDirectAttack = true;
+            card.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = duel.BattlePhase.AttackableCards.Count;
+            duel.BattlePhase.AttackableCards.Add(card);
+        }
+    }
+
+    private static bool AttackIndex(int index)
+    {
+        BattlePhaseAction action = ai.OnSelectBattleCmd(duel.BattlePhase);
+        return action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == index;
+    }
+
+    private static void PrimalFinish()
+    {
+        Start(2);
+        DirectAttackers(Monster(0, Primal), Monster(1, Draglubion), Monster(2, Magnamhut));
+        Check(AttackIndex(0), "Attack with Primal before 97 absorbs the required 3000 damage");
+
+        Start(2);
+        DirectAttackers(Monster(1, Draglubion), Monster(2, Magnamhut), Monster(0, Primal));
+        Check(AttackIndex(2), "Find Primal at the actual offered battle index");
+
+        Start(2);
+        ClientCard primal = Monster(0, Primal);
+        Set(primal, "Disabled", 1);
+        DirectAttackers(primal, Monster(1, Draglubion), Monster(2, Magnamhut));
+        Check(AttackIndex(2), "Keep normal attack order when Primal cannot attach");
+
+        Start(2);
+        duel.Fields[1].LifePoints = 8501;
+        DirectAttackers(Monster(0, Primal), Monster(1, Draglubion), Monster(2, Magnamhut));
+        Check(AttackIndex(2), "An 8500 total falls short of 8501 LP");
+
+        Start(2);
+        duel.Fields[1].LifePoints = 5500;
+        DirectAttackers(Monster(0, Primal), Monster(1, Draglubion), Monster(2, Magnamhut));
+        Check(AttackIndex(2), "Keep normal order when 97 and Magnamhut alone can win");
+
+        Start(2);
+        Monster(0, Primal);
+        DirectAttackers(Monster(1, Draglubion), Monster(2, Magnamhut));
+        Check(AttackIndex(1), "Never count an unoffered Primal as an attacker");
+
+        Start(2);
+        DirectAttackers(Monster(0, Primal), Monster(1, Primal), Monster(2, Magnamhut));
+        Check(AttackIndex(2), "Keep normal order without a Dragon Xyz");
+
+        Start(2);
+        ClientCard numeron = Monster(1, Numeron);
+        Set(numeron, "Attack", 9000);
+        DirectAttackers(Monster(0, Primal), numeron, Monster(2, Magnamhut));
+        Check(AttackIndex(1), "Preserve an immediate winning Numeron attack");
+    }
+
     private static void DirectLethal()
     {
         Start(3, Seventh, Ash);
@@ -977,6 +1120,8 @@ internal static class TachyonChecks
         BattleRace(7733560, false, false);
         Finishers();
         DirectLethal();
+        AttackResponse();
+        PrimalFinish();
         BudgetChecks();
         Console.WriteLine("Passed {0} Tachyon checks.", checks);
         return 0;

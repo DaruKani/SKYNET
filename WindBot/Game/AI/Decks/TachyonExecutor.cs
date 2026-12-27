@@ -46,6 +46,9 @@ namespace WindBot.Game.AI.Decks
             public const int Neo = 68396121; // Number C107: Neo Galaxy-Eyes Tachyon Dragon
             public const int Numeron = 57314798; // Number 100: Numeron Dragon
             public const int Sentry = 49678559; // Number 102: Star Seraph Sentry
+
+            // Other card references
+            public const int Linkuriboh = 41999284; // Linkuriboh
         }
 
         private static readonly int[] MainList =
@@ -120,7 +123,7 @@ namespace WindBot.Game.AI.Decks
             public bool Normal, Infinity, Seventh, Seyfert, Cloud, Fly, Lubellion, Tribute;
             public bool Spiral, Levels, Primal, TrapSearch, DragSearch, Overlay, Locked;
             public bool CanSearch, FieldGrave, HandGrave, EnemyLarge, EnemyDragonXyz;
-            public bool Battle, Tax, Fuwalos, Regained, Delayed, Hidden, Direct;
+            public bool Battle, Tax, Fuwalos, Regained, Delayed, Hidden, Direct, Linkuriboh;
             public int Room, Slots, EnemyCost, Dragons, Exposure, EnemyLP, EnemyAtk, Rank, Bodies;
 
             public Position Copy()
@@ -175,6 +178,12 @@ namespace WindBot.Game.AI.Decks
             {
                 return !Locked && !Infinity && Room >= 2 && (Bodies == 0 || EnemyLarge)
                     && (Deck.Contains(CardId.Spiral) || Deck.Contains(CardId.Primal));
+            }
+
+            public bool CanStrike()
+            {
+                return Battle && (!Linkuriboh || Slots > 0 && Hand.Contains(CardId.Transmigration)
+                    && (Field.Contains(CardId.Tachyon) || Field.Contains(CardId.Neo)));
             }
 
             public bool HasXyz()
@@ -232,6 +241,7 @@ namespace WindBot.Game.AI.Decks
                 EnemyLarge = enemy.Any(c => c.Attack >= 2000),
                 EnemyDragonXyz = enemy.Any(c => c.HasRace(CardRace.Dragon) && c.HasType(CardType.Xyz)),
                 EnemyLP = Enemy.LifePoints,
+                Linkuriboh = LiveLinkuriboh(),
                 EnemyAtk = enemy.Where(c => c.IsAttack() && !UnsafeBattle(c)).Select(c => c.Attack).DefaultIfEmpty(30000).Min(),
                 Rank = bodies.Concat(enemy).Sum(c => c.Rank),
                 Hidden = Enemy.GetSpellCount() > 0 || enemy.Count < Enemy.GetMonsterCount(),
@@ -541,7 +551,7 @@ namespace WindBot.Game.AI.Decks
                 int detach = next.NinetySeven.Contains(CardId.Primal) ? CardId.Primal : next.NinetySeven[0];
                 next.NinetySeven.Remove(detach);
                 if (next.FieldGrave) next.Grave.Add(detach);
-                bool attack = p.Battle && (p.Rank + 1) * 1000 >= p.EnemyLP + (p.Direct ? 0 : p.EnemyAtk);
+                bool attack = p.CanStrike() && (p.Rank + 1) * 1000 >= p.EnemyLP + (p.Direct ? 0 : p.EnemyAtk);
                 int boss = attack ? CardId.Numeron : CardId.Harbinger;
                 int material = attack ? CardId.Harbinger : CardId.Numeron;
                 if (next.Extra.Remove(boss) && next.Extra.Remove(material))
@@ -559,7 +569,7 @@ namespace WindBot.Game.AI.Decks
             bool number = p.Field.Contains(CardId.Tachyon) || p.Field.Contains(CardId.Neo);
             bool counter = p.Hand.Contains(CardId.Transmigration);
             int score = p.Hand.Count * 2 + p.Field.Count * 5 + p.Eights.Count * 5;
-            if (p.Field.Contains(CardId.Numeron) && p.Battle && p.Rank * 1000 >= p.EnemyLP + (p.Direct ? 0 : p.EnemyAtk))
+            if (p.Field.Contains(CardId.Numeron) && p.CanStrike() && p.Rank * 1000 >= p.EnemyLP + (p.Direct ? 0 : p.EnemyAtk))
                 score += p.Hidden ? 370 : 480;
             if (p.Field.Contains(CardId.Harbinger)) score += 43;
             if (number) score += counter ? 92 : 35;
@@ -800,6 +810,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Infinity, () => Planned(InfinityEffect()));
             AddExecutor(ExecutorType.Activate, CardId.Dragluxion, () => (Effect(0) || UnlabelledTrigger())
                 && Card.Location == CardLocation.MonsterZone && Ready() && DefaultCheckWhetherBotCanSearch());
+            // Linkuriboh can stop the only attack allowed by 97. Use an offered
+            // route to 107 first so it can negate at the start of battle.
+            AddExecutor(ExecutorType.SpSummon, CardId.Dragluxion, () => NeedBattleNegate() && SummonDragluxion());
+            AddExecutor(ExecutorType.SpSummon, CardId.Tachyon, () => NeedBattleNegate() && RankEightPair());
             AddExecutor(ExecutorType.SpSummon, CardId.Draglubion, () => NumeronAttack() && SummonDraglubion());
             AddExecutor(ExecutorType.SpSummon, CardId.Dragluxion, SummonDragluxion);
             AddExecutor(ExecutorType.Activate, CardId.Dragluxion, () => Overlay() && CounterFirst());
@@ -1225,6 +1239,18 @@ namespace WindBot.Game.AI.Decks
                 var target = Lethal(attacker, defenders);
                 if (target != null) return AI.Attack(attacker, target);
             }
+            // Primal must attach on a Dragon Xyz attack, even a direct one.
+            // Spend its attack first if that damage is needed to finish.
+            if (!locked && Duel.Player == 0 && defenders.Count == 0 && Enemy.GetMonsterCount() == 0)
+            {
+                var direct = attackers.Where(c => c.Controller == 0 && c.CanDirectAttack && !c.Attacked
+                    && c.IsFaceup() && c.IsAttack() && c.GetAttackPower() > 0).Distinct().ToList();
+                var primals = direct.Where(c => c.Id == CardId.Primal && !DefaultCheckWhetherCardIsNegated(c)).ToList();
+                if (primals.Count > 0 && direct.Any(c => c.HasType(CardType.Xyz) && c.HasRace(CardRace.Dragon))
+                    && direct.Sum(c => c.GetAttackPower()) >= Enemy.LifePoints
+                    && direct.Except(primals).Sum(c => c.GetAttackPower()) < Enemy.LifePoints)
+                    return AI.Attack(primals.OrderByDescending(c => c.GetAttackPower()).First(), null);
+            }
             return base.OnBattle(attackers, defenders);
         }
 
@@ -1236,12 +1262,27 @@ namespace WindBot.Game.AI.Decks
                 : new List<ClientCard> { target };
         }
 
+        private bool LiveLinkuriboh()
+        {
+            return Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Linkuriboh && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private bool NeedBattleNegate()
+        {
+            return !TachyonReady() && Bot.HasInExtra(CardId.Tachyon) && !DefaultCheckWhetherCardIdIsNegated(CardId.Tachyon)
+                && LiveLinkuriboh() && NumeronAttack();
+        }
+
         private bool NumeronAttack()
         {
             if (Duel.Player != 0 || Duel.Turn == 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
                 || !Bot.HasInExtra(CardId.Numeron) || locked || DefaultCheckWhetherCardIdIsNegated(CardId.Numeron)
                 || DefaultCheckWhetherCardIdIsNegated(CardId.Draglubion)
                 || !Bot.HasInExtra(new[] { CardId.Harbinger, CardId.Tachyon, CardId.Neo }))
+                return false;
+            if (LiveLinkuriboh() && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Tachyon && c.OverlayCount > 0
+                && !DefaultCheckWhetherCardIsNegated(c)) && (!Hand(CardId.Transmigration)
+                    || DefaultCheckWhetherCardIdIsNegated(CardId.Transmigration) || !Bot.SpellZone.Take(5).Any(c => c == null)))
                 return false;
             int power = 1000 * (1 + Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters()).Sum(c => c.Rank));
             if (!Field(CardId.Draglubion))
@@ -1334,7 +1375,7 @@ namespace WindBot.Game.AI.Decks
             if (!Ready() || Duel.Player != 0 || Field(CardId.Numeron)) return false;
             bool protect = Bot.HasInMonstersZone(CardId.Harbinger, notDisabled: true, faceUp: true);
             return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() && c.HasType(CardType.Effect)
-                && (!protect || c.GetDefensePower() >= Card.Attack || c.IsFloodgate()));
+                && (!protect || c.Id == CardId.Linkuriboh || c.GetDefensePower() >= Card.Attack || c.IsFloodgate()));
         }
 
         private bool NumeronEffect()
