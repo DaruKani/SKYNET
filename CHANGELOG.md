@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [8f850e2](https://github.com/IceYGO/windbot/commit/8f850e2a0c3151fbc43f2b7f9ba6be8d4a898117) · Reserve deck space for Lightsworn mills and revise classic plays.
 - [673e1d9](https://github.com/IceYGO/windbot/commit/673e1d92dfefa78cea7544bb901c95d2728f0df1) · Respect Mudragon and Barrier protection on opposing boards.
 - [b292a3c](https://github.com/IceYGO/windbot/commit/b292a3c01a792bd76d33cf5de73d12d0b1a1b3be) · Track Salamangreat restrictions and refine material selection.
 - [e44ee4e](https://github.com/IceYGO/windbot/commit/e44ee4eb2b475a446d905749c8c5be7ba2f85f5b) · Account for freed zones when summoning from the Extra Deck.
