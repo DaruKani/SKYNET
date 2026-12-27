@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [8c432e4](https://github.com/IceYGO/windbot/commit/8c432e437f75056f543b9b447ece0e04d740279b) · Order fallback selections by hint and card location.
 - [1f77b51](https://github.com/IceYGO/windbot/commit/1f77b51eedb62b2d12340e64e8981fd93ded780f) · Clarify WindBot chain timing and activation checks.
 - [082e259](https://github.com/IceYGO/windbot/commit/082e259c40c1534fcda4c1bfafe3bd6dcd184422) · Align Solo rule compatibility for the updated deck lists.
 - [55cb8f4](https://github.com/IceYGO/windbot/commit/55cb8f4cb6de62bbb7be7307df16078c736f04be) · Add Agents, Six Samurai and five more classic opponents.
