@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **[Duel review](Arena/README.md#structured-duel-traces)** · Compare two recordings, inspect offered actions and export selected decisions locally. [WindBot 6702f8e](https://github.com/IceYGO/windbot/commit/6702f8e53de94c16cb3837b9812512ace9ad12da)
 - **[WindBot import history](WindBot/README.md#review-windbot-updates)** · Look up all 46 ports and 14 skipped revisions through `9be8d61`. Cat Synchro was the last new executor.
 - **Duel client** · A Side Deck size error now reports a deck issue instead of naming a card.
 - **Dragon Knight** · A face-down card with cached stats no longer gets picked as a visible threat. Debug logs hide its identity.

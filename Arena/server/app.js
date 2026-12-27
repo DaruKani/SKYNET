@@ -23,6 +23,9 @@ function createApp(config, database, arenaService, shutdownSignal) {
     app.get('/api/workshop/status', (request, response, next) => {
         try { response.json(workshop.status()); } catch (error) { next(error); }
     });
+    app.get('/api/workshop/card-names', (request, response, next) => {
+        try { response.json(workshop.cardNames(request.query.format)); } catch (error) { next(error); }
+    });
     app.post('/api/workshop/analyze', (request, response, next) => {
         try { response.json(workshop.analyze(request.body)); } catch (error) { next(error); }
     });

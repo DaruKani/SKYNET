@@ -400,7 +400,18 @@ function createWorkshop(options = {}) {
         return generateFiles(input.name, analysis, workspaceRoot);
     }
 
-    return { status, analyze, generate };
+    // Load the complete name index so reviewing a trace never sends its cards to Arena.
+    function cardNames(format) {
+        if (typeof format !== 'string') fail('Choose the standard or rush format.');
+        const db = openDatabase(format);
+        try {
+            return db.prepare('SELECT id, name FROM texts ORDER BY id').raw().all();
+        } finally {
+            db.close();
+        }
+    }
+
+    return { status, analyze, generate, cardNames };
 }
 
 module.exports = { createWorkshop, parseYdk, inspectLua, maskLua, LIMITS };

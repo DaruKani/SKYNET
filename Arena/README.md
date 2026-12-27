@@ -108,6 +108,19 @@ the launcher when creating the experiment. The default output is the workspace's
 "Duel Log Arena.bat" -SkipWindBotBuild -SkipArenaBuild
 ```
 
+Open **Duel review** (`#traces`) and select a local `.jsonl` or `.jsonl.gz`
+capture. Choose Standard or Rush to load the corresponding public name index.
+Filter the timeline by turn, prompt, source or card. Select a decision to see the
+observed board, offered choices and response. Use **Card usage** to find an
+opportunity the bot passed. Open a second capture to compare turns and LP.
+
+The viewer reads `windbot-public-observation-v1` from your browser. Traces stay
+local. Each file is limited to 16 MiB including after decompression, 4,096 records
+and 1 MiB per row. All turns and prompts include coverage gaps. A snapshot
+shows the state before a response. Hidden cards remain masked. The JSON export
+summarizes the filtered decisions. It cannot reproduce a duel or train SKYNET.
+Upstream LogViewer archives use a different format.
+
 Run the analyzer from the repository root. It orders captures by start time and
 exports a summary and decision table.
 

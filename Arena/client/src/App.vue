@@ -27,8 +27,12 @@ import './deck-workshop.css';
 
 const SettingsModal = defineAsyncComponent(() => import('./SettingsModal.vue'));
 const DeckWorkshop = defineAsyncComponent(() => import('./DeckWorkshop.vue'));
-const workshopOpen = ref(window.location.hash === '#workshop');
-function updateWorkspacePage() { workshopOpen.value = window.location.hash === '#workshop'; }
+const DuelReview = defineAsyncComponent(() => import('./DuelReview.vue'));
+const workspace = ref(window.location.hash);
+const workshopOpen = computed(() => workspace.value === '#workshop');
+const reviewOpen = computed(() => workspace.value === '#traces');
+const arenaOpen = computed(() => !workshopOpen.value && !reviewOpen.value);
+function updateWorkspacePage() { workspace.value = window.location.hash; }
 
 defineProps({
     darkMode: { type: Boolean, default: false },
@@ -1332,8 +1336,9 @@ onBeforeUnmount(() => {
                 </span>
             </a>
             <nav class="workspace-nav" aria-label="Workspace">
-                <a href="#arena" :class="{ active: !workshopOpen }" :aria-current="!workshopOpen ? 'page' : undefined">Arena</a>
+                <a href="#arena" :class="{ active: arenaOpen }" :aria-current="arenaOpen ? 'page' : undefined">Arena</a>
                 <a href="#workshop" :class="{ active: workshopOpen }" :aria-current="workshopOpen ? 'page' : undefined">Deck Workshop</a>
+                <a href="#traces" :class="{ active: reviewOpen }" :aria-current="reviewOpen ? 'page' : undefined">Duel review</a>
             </nav>
             <div class="topbar-actions">
                 <div class="theme-control" title="Switch light / dark theme">
@@ -1355,8 +1360,11 @@ onBeforeUnmount(() => {
             </div>
         </header>
 
-        <KeepAlive><DeckWorkshop v-if="workshopOpen" /></KeepAlive>
-        <main v-show="!workshopOpen">
+        <KeepAlive>
+            <DeckWorkshop v-if="workshopOpen" />
+            <DuelReview v-else-if="reviewOpen" @settings="openSettings" />
+        </KeepAlive>
+        <main v-show="arenaOpen">
             <section class="hero">
                 <div class="hero-copy">
                     <span class="eyebrow">DUEL EXPERIMENT LAB</span>
