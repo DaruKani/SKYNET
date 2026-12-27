@@ -9,7 +9,7 @@ using WindBot.Game.AI;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 
-internal static class BE2025Checks
+internal static class BlueEyes_2025Checks
 {
     private const int Spirit = 42097666, BlueEyes = 89631139, JetDragon = 30576089;
     private const int Tyrant = 11443677, TrueLight = 62089826, Impermanence = 10045474;
@@ -36,7 +36,7 @@ internal static class BE2025Checks
         duel.Fields[0].Init(deck.Cards.Count, 0, 0);
         duel.Fields[0].SetInitialDeck(deck.Cards);
         duel.Fields[1].Init(40, 0, 1);
-        var ai = new GameAI(new GameClient(new WindBotInfo { Deck = "BE2025", Dialog = "default", Chat = false }), duel);
+        var ai = new GameAI(new GameClient(new WindBotInfo { Deck = "Blue-Eyes_2025", Dialog = "default", Chat = false }), duel);
         ai.Executor = DecksManager.Instantiate(ai, duel);
         return ai;
     }
@@ -1066,9 +1066,9 @@ internal static class BE2025Checks
             NamedCardsManager.Init(args[0]);
             DecksManager.Init();
             Deck deck = Deck.Load(args[1]);
-            if (!DecksManager.HasDeck("BE2025") || deck == null || !deck.ExtraCards.Any(c => Card(c.Id, CardLocation.Extra).IsCode(Tyrant)) ||
+            if (!DecksManager.HasDeck("Blue-Eyes_2025") || deck == null || !deck.ExtraCards.Any(c => Card(c.Id, CardLocation.Extra).IsCode(Tyrant)) ||
                 !deck.ExtraCards.Any(c => Card(c.Id, CardLocation.Extra).IsCode(Spirit)))
-                throw new InvalidDataException("Supply the registered BE2025 deck with Spirit and Tyrant in the Extra Deck.");
+                throw new InvalidDataException("Supply the registered Blue-Eyes_2025 deck with Spirit and Tyrant in the Extra Deck.");
             SpiritChecks(deck);
             TyrantChecks(deck);
             GuideChecks(deck);
@@ -1100,7 +1100,7 @@ internal static class BE2025Checks
         {
             format = "windbot-be-2025-check-v1", passed, results = Results, error
         }));
-        Console.WriteLine("{0} {1} BE2025 focused checks.", passed ? "PASS" : "FAIL", Results.Count);
+        Console.WriteLine("{0} {1} Blue-Eyes_2025 focused checks.", passed ? "PASS" : "FAIL", Results.Count);
         return passed ? 0 : 1;
     }
 }

@@ -61,7 +61,7 @@ For Standard prompt regressions run
 `python WindBot/Tools/check_executor_scenarios.py --deck CubicVajra` from the
 workspace root after a Debug build.
 
-For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `BE2025` and the Shaddoll guide to `Shaddoll2025`. The current [`RaiseMoon` implementation](#raisemoon) separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [launch aliases](../AGENTS.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
+For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `Blue-Eyes_2025` and the Shaddoll guide to `Shaddoll2025`. The current [`RaiseMoon` implementation](#raisemoon) separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [launch aliases](../AGENTS.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
 
 ### Run the checks
 
@@ -135,7 +135,7 @@ and limitations. Check play order in [Duel review](../../Arena/README.md#structu
 | [WhiteForestAzamina](#whiteforestazamina) | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
 | [VanquishSoul](#vanquishsoul) | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
 | [AncientGear](#ancientgear) | 11 → 13 | 1 → 1 | 6 → 4 | 4 → 3 |
-| [BE2025](#be2025) | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
+| [Blue-Eyes_2025](#blue-eyes_2025) | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
 | [DarkMagician](#darkmagician) | 16 → 17 | 8 → 4 | 3 → 2 | 5 → 8 |
 | [GemKnight](#gemknight) | 12 → 19 | 1 → 5 | 4 → 5 | 4 → 4 |
 | [Pumpking](#pumpking) | 18 → 20 | 5 → 11 | 4 → 5 | 4 → 10 |
@@ -298,7 +298,9 @@ three untested cases. There is no evidence of an overall gain in the
 shuffled run. The planner won 21 of 80, compared with 22 on the original.
 Keep the current difficulty and investigate the Sacred Beast losses.
 
-### BE2025
+### Blue-Eyes_2025
+
+Use `Deck=Blue-Eyes_2025`. Older launch commands using `Deck=BE2025` still select this list.
 
 The [Blue-Eyes guide](https://ygotac.com/blue-eyes_combo/) and
 [additional openings](https://www.ygocombo.com/guides/blue-eyes/)
@@ -315,9 +317,9 @@ It checks whether Necrovalley actually prevents revival before choosing
 between a hand and Graveyard target. Those cases and the legal attack
 target check followed the scored revision above.
 
-For separate tests, use `Deck=BE2025` and an absolute `DeckFile` pointing
-to [Primite](../Tools/Executors/BE2025/AI_BE2025Primite.ydk) or
-[Sora](../Tools/Executors/BE2025/AI_BE2025Sora.ydk). The latter uses a
+For separate tests, use `Deck=Blue-Eyes_2025` and an absolute `DeckFile` pointing
+to [Primite](../Tools/Executors/Blue-Eyes_2025/AI_Blue-Eyes_2025Primite.ydk) or
+[Sora](../Tools/Executors/Blue-Eyes_2025/AI_Blue-Eyes_2025Sora.ydk). The latter uses a
 [different Extra Deck](https://note.com/sora0403/n/n5ec8a3fabe92).
 Only the stock list was scored here. The gain against TheCrimsonKing and
 drop against Swordsoul warrant further checks. Keep LV5.
@@ -440,7 +442,7 @@ cases regressed. Shuffled evaluation is still pending.
 
 | Registration | Before | Revised | Change in wins | vs CyberDragon | vs SacredBeast |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `BE2025` | 9–7 | 13–3 | +4 | 8–0 → 8–0 | 1–7 → 5–3 |
+| `Blue-Eyes_2025` | 9–7 | 13–3 | +4 | 8–0 → 8–0 | 1–7 → 5–3 |
 | `ChaosRitual` | 14–2 | 15–1 | +1 | 8–0 → 7–1 | 6–2 → 8–0 |
 | `DarkMagician` | 3–13 | 10–6 | +7 | 2–6 → 7–1 | 1–7 → 3–5 |
 | `Yummy` | 7–9 | 9–7 | +2 | 6–2 → 8–0 | 1–7 → 1–7 |
@@ -457,7 +459,7 @@ Dark Magician gained five wins against Cyber Dragon and two against Sacred Beast
 
 Use [Arena Challenge](../../Arena/README.md#experiments-and-results) with the same two opponent binaries and Standard card pool on both sides of the comparison. Freeze the original executable, decks and roster before changing a bot. Test each side against each opponent eight times, or twelve for Pumpking and Shaddoll2025. Map the baseline `Neko` to `Yummy`. Record wins, losses and disconnects separately, with half the launches in each seat. The bot that launches first can still choose to go second.
 
-The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`). The revised runtime prefixes were `5525c325e9` and `a952b9a95f` for BE2025, ChaosRitual and DarkMagician, `a952b9a95f` for Yummy and RaiseMoon, `2a4bb4ad42` for Odion and Elfnote, `d491b4f981` for Exosister, `940a0b7370` for Shaddoll2025 and `f76c71d5a5` for Pumpking. Some deck lists changed alongside the decisions. The shuffles were independent. Small samples against two opponents cannot isolate a single code change or establish overall playing strength.
+The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`). The revised runtime prefixes were `5525c325e9` and `a952b9a95f` for Blue-Eyes_2025, ChaosRitual and DarkMagician, `a952b9a95f` for Yummy and RaiseMoon, `2a4bb4ad42` for Odion and Elfnote, `d491b4f981` for Exosister, `940a0b7370` for Shaddoll2025 and `f76c71d5a5` for Pumpking. Some deck lists changed alongside the decisions. The shuffles were independent. Small samples against two opponents cannot isolate a single code change or establish overall playing strength.
 
 The first Exosister revision also scored 11–5. In the later sample the bot used ZEUS to clear four opposing cards in one duel and kept Magnifica against a lone threat in another. Both decisions led to wins.
 
@@ -1484,15 +1486,15 @@ are under `Artifacts/DestinyBoard/destiny-board-implementation-20261102/`.
 
 ## Blue-Eyes 2025
 
-`Deck=BE2025` selects the 40 Main / 15 Extra / 14 Side list. PR #4 moved Blue-Eyes Tyrant Dragon into the starting Extra Deck and one copy of Spirit with Eyes of Blue to the Side Deck. The current launcher lists it at `AI_LV5` after the [Solo review](#solo-level-review). [Deck](../Decks/AI_BE2025.ydk) · [Executor](../Game/AI/Decks/BE2025Executor.cs)
+`Deck=Blue-Eyes_2025` selects the 40 Main / 15 Extra / 14 Side list. PR #4 moved Blue-Eyes Tyrant Dragon into the starting Extra Deck and one copy of Spirit with Eyes of Blue to the Side Deck. The current launcher lists it at `AI_LV5` after the [Solo review](#solo-level-review). [Deck](../Decks/AI_Blue-Eyes_2025.ydk) · [Executor](../Game/AI/Decks/Blue-Eyes_2025Executor.cs)
 
 Spirit tributes itself for cost, so a full row at activation can still produce a legal summon. At resolution it chooses among the offered Blue-Eyes monsters. It can revive a Normal Blue-Eyes from the Graveyard to save a hand copy. For an Effect Monster such as Jet Dragon, summoning from the hand preserves its effects and ability to attack. Tyrant Dragon ranks the offered settable Traps and can prefer interruption when True Light is already on the field. [Spirit script](../../DeckWorkshop/Data/standard/scripts/c42097666.lua) · [Tyrant Dragon script](../../DeckWorkshop/Data/standard/scripts/c11443677.lua)
 
 ```powershell
-python WindBot/Tools/bot_tool.py check --suite be-2025 --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_BE2025.ydk --output Artifacts/BE2025/check
+python WindBot/Tools/bot_tool.py check --suite be-2025 --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Blue-Eyes_2025.ydk --output Artifacts/Blue-Eyes_2025/check
 ```
 
-The merged binary passed 6 of 11 focused cases. The repaired Debug and Release executors passed all 11. [BE2025 harness](../Tools/Executors/BE2025/BE2025Checks.cs)
+The merged binary passed 6 of 11 focused cases. The repaired Debug and Release executors passed all 11. [Blue-Eyes_2025 harness](../Tools/Executors/Blue-Eyes_2025/Blue-Eyes_2025Checks.cs)
 
 ## Shaddoll 2025 executor
 
@@ -1542,9 +1544,9 @@ set card returns to unknown. These are synthetic client-state tests.
 
 Using the same deck, Standard database and 85 original checks, the earlier PR revision `8282a5e6` passed 84 and the merged version (`31f3c5ee`) passed 58. The repaired executor and fixtures pass all 85 plus two new negative cases. The changes cover Schism's prompt, Granguignol's requirement for Cartesia plus a LIGHT or DARK monster, legal material setups and chain-end cleanup. The executor retains the newer material, battle and flip-control decisions.
 
-In a two-seat, fixed-order native comparison against the same frozen BE2025, the merged and repaired Shaddoll builds each went 2–0. A separate two-seat compatibility check with repaired BE2025 against frozen Shaddoll went 0–2. All six duels completed. The core RNG seed was unavailable.
+In a two-seat, fixed-order native comparison against the same frozen Blue-Eyes_2025, the merged and repaired Shaddoll builds each went 2–0. A separate two-seat compatibility check with repaired Blue-Eyes_2025 against frozen Shaddoll went 0–2. All six duels completed. The core RNG seed was unavailable.
 
-With **shuffling enabled**, both Shaddoll versions played 20 individual duels against the same frozen BE2025, ten in each room seat. The engine, scripts, database and both deck files had identical hashes across versions. All 40 duels completed without a retry.
+With **shuffling enabled**, both Shaddoll versions played 20 individual duels against the same frozen Blue-Eyes_2025, ten in each room seat. The engine, scripts, database and both deck files had identical hashes across versions. All 40 duels completed without a retry.
 
 | Shaddoll version | Room seat 0 | Room seat 1 | Total wins–losses |
 | --- | ---: | ---: | ---: |

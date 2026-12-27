@@ -36,6 +36,10 @@ RENAMED_DECKS = {
         "Agents",
         "add460da785112be773fa2a52516681b30b788248fdeaf873aa2dfc7237a8ace",
         ("7f103b39dde170a11ea3c1a8d3b7a9bc28a642fd0d03a6da001b3f79537c3111",)),
+    "BE2025": DeckRename(
+        "Blue-Eyes_2025",
+        "95c0dab69f38fb3a7fa18a10172008b9a4f2c8c9708cade96dcf22a40a341bce",
+        ("2e444a5633e69b3b846afd5f3a71d2bffb79ae3c3f531d4348c4522eb02124cc",)),
     "Chaos408": DeckRename(
         "Chaos",
         "bcd128e5cbf1946a441f069e45bb327533b09009509102f0364a3edec7a6ae5d",

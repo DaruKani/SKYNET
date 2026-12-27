@@ -79,6 +79,8 @@ class ServerChecks(unittest.TestCase):
         self.assertEqual(decks["RaiseMoon"]["format"], "standard")
         self.assertIn("Yummy", decks)
         self.assertNotIn("Neko", decks)
+        self.assertIn("Blue-Eyes_2025", decks)
+        self.assertNotIn("BE2025", decks)
         self.assertIn("Level VIII", decks)
         self.assertNotIn("Lucky", decks)
         self.assertNotIn("Test", decks)
@@ -142,6 +144,21 @@ class ServerChecks(unittest.TestCase):
             host.settimeout(0.25)
             with self.assertRaises(socket.timeout):
                 host.accept()
+
+    def test_renamed_decks(self):
+        for old, current in (("BE2025", "Blue-Eyes_2025"),):
+            ydk = self.runtime / "Decks" / f"AI_{current}.ydk"
+            main, side = ydk.read_text(encoding="utf-8-sig").split("!side")
+            cards = [int(line) for line in main.splitlines() if line.strip().isdigit()]
+            side_cards = [int(line) for line in side.splitlines() if line.strip().isdigit()]
+            payload = struct.pack("<" + "i" * (2 + len(cards) + len(side_cards)),
+                                  len(cards), len(side_cards), *cards, *side_cards)
+            for deck in (current, old):
+                with self.subTest(deck=deck), socket.create_server(("127.0.0.1", 0)) as host:
+                    host.settimeout(5)
+                    args = dict(name="Test", deck=deck, host="127.0.0.1", port=host.getsockname()[1], chat="false")
+                    self.request("/runbot?" + urlencode(args), 200)
+                    self.assert_deck_packet(host, payload)
 
     def test_launch_routes(self):
         with socket.create_server(("127.0.0.1", 0)) as host:

@@ -17,7 +17,7 @@ DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "Invok
 WITH_DECK = {"AncientGear", "ChaosRitual", "Chimera", "CubicVajra", "CyberDragonFusion", "DarkMagician", "DoomZ",
              "FireKing", "FlameSwordsman", "GemKnight", "Memento", "RaiseMoon", "Springans", "Tachyon",
              "TimeWizard", "Umi"}
-WITH_REPORT = {"BE2025", "Shaddoll2025"}
+WITH_REPORT = {"Blue-Eyes_2025", "Shaddoll2025"}
 
 
 def run_case(deck, compiler, build, database, output):

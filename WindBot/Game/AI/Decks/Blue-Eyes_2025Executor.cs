@@ -11,8 +11,8 @@ using YGOSharp.OCGWrapper.Enums;
 
 namespace WindBot.Game.AI.Decks
 {
-    [Deck("BE2025", "AI_BE2025")]
-    class BE2025Executor : DefaultExecutor
+    [Deck("Blue-Eyes_2025", "AI_Blue-Eyes_2025")]
+    class BlueEyes_2025Executor : DefaultExecutor
     {
         public class CardId
         {
@@ -144,7 +144,7 @@ namespace WindBot.Game.AI.Decks
         List<ClientCard> currentDestroyCardList = new List<ClientCard>();
         List<ClientCard> enemyPlaceThisTurn = new List<ClientCard>();
 
-        public BE2025Executor(GameAI ai, Duel duel)
+        public BlueEyes_2025Executor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
             if (ai.Game != null && ai.Game.Connection != null)
@@ -1154,7 +1154,7 @@ namespace WindBot.Game.AI.Decks
                     offers.Remove(0);
                     Position root = Capture();
                     if (_prediction != null && !AsExpected(_prediction, root))
-                        Logger.DebugWriteLine("BE2025: observed result changed, rebuilding from current offers.");
+                        Logger.DebugWriteLine("Blue-Eyes_2025: observed result changed, rebuilding from current offers.");
                     _prediction = null;
                     _source = null;
                     if (offers.Count == 0 || clock.ElapsedMilliseconds >= BudgetMilliseconds)
@@ -1287,7 +1287,7 @@ namespace WindBot.Game.AI.Decks
             _source = Card;
             _committed = step;
             _prediction = decision.After;
-            Logger.DebugWriteLine("BE2025: chose " + source + " target " + step.Pick + " next " +
+            Logger.DebugWriteLine("Blue-Eyes_2025: chose " + source + " target " + step.Pick + " next " +
                 step.Next + " cost " + step.Cost + " score " + decision.Score);
             return true;
         }
@@ -1449,7 +1449,7 @@ namespace WindBot.Game.AI.Decks
                 _recoveryTurn = 0;
                 ValidateBlueEyesList();
                 myTurnCount = 0;
-                Logger.DebugWriteLine("BE2025: validated stock " + _stock + ", Primite " + _variant + ", Sora " + _sora);
+                Logger.DebugWriteLine("Blue-Eyes_2025: validated stock " + _stock + ", Primite " + _variant + ", Sora " + _sora);
             }
             _lastTurn = Duel.Turn;
             _used.Clear();
@@ -1487,7 +1487,7 @@ namespace WindBot.Game.AI.Decks
             if (desc == Util.GetStringId(CardId.AmeNoMurakumoNoMitsurugi, 3))
             {
                 bool shouldDiscard = Bot.Hand.Count >= 2;
-                Logger.DebugWriteLine($"[MURAKUMO] BE2025 choose discard={shouldDiscard}, hand={Bot.Hand.Count}");
+                Logger.DebugWriteLine($"[MURAKUMO] Blue-Eyes_2025 choose discard={shouldDiscard}, hand={Bot.Hand.Count}");
                 return shouldDiscard;
             }
 

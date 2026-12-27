@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Blue-Eyes 2025** · Launch [`Blue-Eyes_2025`](WindBot/Guides/DeckReference.md#blue-eyes_2025) in WindBot. Existing `Deck=BE2025` commands still work.
 - **Arena** · Run Shaddoll matches in [Challenge mode](Arena/README.md#challenge-other-decks). The separate Shaddoll launcher has been retired.
 - **Arena** · [Set up a comparison](Arena/README.md#normal-windbot-setup), filter decks without losing selections and preview the match count. All four modes fit on mobile.
 - **Duel review** · Filtered exports include actual play order. [Results and history](Arena/README.md#experiments-and-results) flag missing scores per opponent.
@@ -16,7 +17,7 @@
 - **Local runs** · Find checks and receipts under `Artifacts/<Deck>/`, shared suites in `Artifacts/Batches/` and [SKYNET packages](SKYNET/README.md#build-and-run) in `Artifacts/SKYNET/`. Successful opening checks discard identical server copies of card data.
 - **Contributors** · Keep working prompts in `Handoff/` and [announce bot changes on completion](CONTRIBUTING.md#record-each-change). The expandable history below keeps earlier fixes and individual import links available.
 
-**[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [12 launch aliases](WindBot/AGENTS.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
+**[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [13 launch aliases](WindBot/AGENTS.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
 
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
