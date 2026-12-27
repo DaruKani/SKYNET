@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [b292a3c](https://github.com/IceYGO/windbot/commit/b292a3c01a792bd76d33cf5de73d12d0b1a1b3be) · Track Salamangreat restrictions and refine material selection.
 - [e44ee4e](https://github.com/IceYGO/windbot/commit/e44ee4eb2b475a446d905749c8c5be7ba2f85f5b) · Account for freed zones when summoning from the Extra Deck.
 - [6c17d36](https://github.com/IceYGO/windbot/commit/6c17d362cebbfc2af2ed332891f959738400c23d) · Compare current card names when choosing materials.
 - [29f3304](https://github.com/IceYGO/windbot/commit/29f33044ba8635926eaa5fc0e3959b305750d0b4) · Restore missing handlers and share Knightmare and Borreload plays.
