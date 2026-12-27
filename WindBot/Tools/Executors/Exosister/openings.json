@@ -1,0 +1,163 @@
+[
+  {
+    "spells": [
+      "Exosister Betrayal",
+      "Exosister Returnia"
+    ],
+    "name": "Martha into Mikailis and Karmael",
+    "hand": [
+      "Exosister Martha",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Exosister Martha", "MonsterZone"],
+      ["Exosister Elis", "MonsterZone"],
+      ["Exosister Mikailis", "MonsterZone"],
+      ["Exosister Betrayal", "Hand"],
+      ["Exosister Betrayal", "SpellZone"],
+      ["Exosister Stella", "MonsterZone"],
+      ["Exosister Sophia", "MonsterZone"],
+      ["Exosister Karmael", "MonsterZone"],
+      ["Exosisters Magnifica", "MonsterZone"]
+    ],
+    "board": [
+      "Exosisters Magnifica"
+    ]
+  },
+  {
+    "spells": [
+      "Exosister Betrayal",
+      "Exosister Returnia"
+    ],
+    "name": "Betrayal into Kaspitell and Mikailis",
+    "hand": [
+      "Exosister Betrayal",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Exosister Betrayal", "SpellZone"],
+      ["Exosister Martha", "Hand"],
+      ["Exosister Martha", "MonsterZone"],
+      ["Exosister Elis", "MonsterZone"],
+      ["Exosister Kaspitell", "MonsterZone"],
+      ["Exosister Stella", "Hand"],
+      ["Exosister Stella", "MonsterZone"],
+      ["Exosister Sophia", "MonsterZone"],
+      ["Exosister Mikailis", "MonsterZone"],
+      ["Exosister Returnia", "Hand"],
+      ["Exosisters Magnifica", "MonsterZone"]
+    ],
+    "board": [
+      "Exosisters Magnifica"
+    ]
+  },
+  {
+    "spells": [
+      "Exosister Betrayal",
+      "Exosister Returnia"
+    ],
+    "name": "Aratama finds Ichiki",
+    "hand": [
+      "Aratama",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Aratama", "MonsterZone"],
+      ["Ichiki Sayori-Hime", "Hand"],
+      ["Ichiki Sayori-Hime", "MonsterZone"],
+      ["Exosister Martha", "Hand"],
+      ["Exosister Mikailis", "MonsterZone"],
+      ["Exosister Betrayal", "Hand"],
+      ["Exosister Betrayal", "SpellZone"],
+      ["Exosister Martha", "MonsterZone"],
+      ["Exosister Elis", "MonsterZone"],
+      ["Exosister Stella", "MonsterZone"],
+      ["Exosister Sophia", "MonsterZone"],
+      ["Exosister Karmael", "MonsterZone"],
+      ["Exosister Kaspitell", "MonsterZone"],
+      ["Exosister Martha", "Hand"],
+      ["Exosisters Magnifica", "MonsterZone"]
+    ],
+    "board": [
+      "Exosisters Magnifica",
+      "Exosister Karmael"
+    ]
+  },
+  {
+    "spells": [
+      "Exosister Betrayal",
+      "Exosister Returnia"
+    ],
+    "name": "Martha and Ichiki keep Karmael",
+    "hand": [
+      "Exosister Martha",
+      "Ichiki Sayori-Hime",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Exosister Martha", "MonsterZone"],
+      ["Exosister Elis", "MonsterZone"],
+      ["Ichiki Sayori-Hime", "MonsterZone"],
+      ["Exosister Sophia", "Hand"],
+      ["Exosister Mikailis", "MonsterZone"],
+      ["Exosister Betrayal", "Hand"],
+      ["Exosister Betrayal", "SpellZone"],
+      ["Exosister Elis", "MonsterZone"],
+      ["Exosister Karmael", "MonsterZone"],
+      ["Exosister Stella", "MonsterZone"],
+      ["Exosister Sophia", "MonsterZone"],
+      ["Exosister Kaspitell", "MonsterZone"],
+      ["Exosister Martha", "Hand"],
+      ["Exosisters Magnifica", "MonsterZone"]
+    ],
+    "board": [
+      "Exosisters Magnifica",
+      "Exosister Karmael"
+    ]
+  },
+  {
+    "spells": [
+      "Exosister Betrayal",
+      "Exosister Returnia"
+    ],
+    "name": "Irene and Ichiki into Betrayal",
+    "hand": [
+      "Exosister Irene",
+      "Ichiki Sayori-Hime",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Exosister Irene", "MonsterZone"],
+      ["Ichiki Sayori-Hime", "MonsterZone"],
+      ["Exosister Martha", "Hand"],
+      ["Exosister Mikailis", "MonsterZone"],
+      ["Exosister Betrayal", "Hand"],
+      ["Exosister Betrayal", "SpellZone"],
+      ["Exosister Martha", "MonsterZone"],
+      ["Exosister Elis", "MonsterZone"],
+      ["Exosister Stella", "MonsterZone"],
+      ["Exosister Sophia", "MonsterZone"],
+      ["Exosister Karmael", "MonsterZone"],
+      ["Exosister Kaspitell", "MonsterZone"],
+      ["Exosister Martha", "Hand"],
+      ["Exosisters Magnifica", "MonsterZone"]
+    ],
+    "board": [
+      "Exosisters Magnifica",
+      "Exosister Karmael"
+    ]
+  }
+]

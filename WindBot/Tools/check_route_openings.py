@@ -66,7 +66,16 @@ def check_trace(log, case):
     for name, zone in case["moves"]:
         if (name, zone) not in moves:
             raise ValueError(f"Missing ordered move of {name} to {zone} on the opening turn")
-    snapshot = re.search(r"\*Bot Monster\*+\n(.*?)\*+Finish", after.partition("(Go to Standby)")[0], re.DOTALL)
+    next_draw = after.partition("(Go to Standby)")[0]
+    if case.get("spells"):
+        # Delayed Sets resolve after the first End Phase marker.
+        spells = re.search(r"\*Bot Spell\*+\n(.*?)\*+Bot Monster", next_draw, re.DOTALL)
+        if not spells:
+            raise ValueError("Next Draw Phase Spell/Trap snapshot missing")
+        missing = Counter(case["spells"]) - Counter(spells.group(1).strip().splitlines())
+        if missing:
+            raise ValueError(f"Missing Spells/Traps at next Draw Phase: {dict(missing)}")
+    snapshot = re.search(r"\*Bot Monster\*+\n(.*?)\*+Finish", next_draw, re.DOTALL)
     if not snapshot:
         raise ValueError("Next Draw Phase monster snapshot missing")
     board = [line.strip() for line in snapshot.group(1).splitlines() if line.strip()]

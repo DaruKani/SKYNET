@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Exosister** · Five checked openings reach Magnifica with Betrayal and Returnia. Three retain Karmael alongside it.
 - **Arena** · Regression can compare Yummy with Neko and other renamed WindBot decks across builds.
 - **WindBot tools** · [Audit a deck](WindBot/README.md#audit-executor-registrations-offline) for card-specific and inherited decisions, including alternate artwork.
 - **Solo** · New Mitsurugi, Lunalight and Rikka decks join Cubic and Cubic Vajra.

@@ -22,6 +22,9 @@ namespace WindBot.Game.AI.Decks
             public const int ExosisterMartha = 37343995;
             public const int Aratama = 16889337;
             public const int Sakitama = 67972302;
+            public const int Ichiki = 9627299;
+            public const int ExosisterBetrayal = 52335937;
+            public const int ExosisterKarmael = 77675029;
             // _CardId.MaxxC = 23434538;
             // _CardId.AshBlossom = 14558127;
 
@@ -80,7 +83,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.PotofExtravagance, PotofExtravaganceActivate);
 
             // field effect
-            AddExecutor(ExecutorType.Activate, CardId.Aratama);
+            AddExecutor(ExecutorType.Activate, CardId.Aratama, AratamaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Ichiki, IchikiEffect);
+            AddExecutor(ExecutorType.Activate, CardId.ExosisterKarmael, KarmaelEffect);
+            AddExecutor(ExecutorType.Activate, CardId.ExosisterBetrayal, BetrayalEffect);
             AddExecutor(ExecutorType.Activate, CardId.DonnerDaggerFurHire, DonnerDaggerFurHireActivate);
             AddExecutor(ExecutorType.Activate, CardId.ExosisterKaspitell,  ExosisterKaspitellActivate);
             AddExecutor(ExecutorType.Activate, CardId.ExosisterGibrine,    ExosisterGibrineActivate);
@@ -102,6 +108,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.ExosisterMikailis, ExosisterMikailisAdvancedSpSummonCheck);
             AddExecutor(ExecutorType.SpSummon, CardId.ExosisterKaspitell, ExosisterKaspitellAdvancedSpSummonCheck);
 
+            AddExecutor(ExecutorType.SpSummon, CardId.ExosisterMikailis, () => CanSearchBetrayal()
+                && ExosisterMikailisSpSummonCheck());
+            AddExecutor(ExecutorType.SpSummon, CardId.ExosisterKarmael, KarmaelSummon);
             AddExecutor(ExecutorType.SpSummon, CardId.ExosisterKaspitell, ExosisterKaspitellSpSummonCheck);
             AddExecutor(ExecutorType.SpSummon, CardId.ExosisterMikailis, ExosisterMikailisSpSummonCheck);
             AddExecutor(ExecutorType.SpSummon, CardId.TellarknightConstellarCaduceus, TellarknightConstellarCaduceusSpSummonCheck);
@@ -155,7 +164,7 @@ namespace WindBot.Game.AI.Decks
             {CardId.ExosisterIrene, CardId.ExosisterSophia}, {CardId.ExosisterSophia, CardId.ExosisterIrene},
             {CardId.ExosisterMartha, CardId.ExosisterElis}
         };
-        List<int> ExosisterSpellTrapList = new List<int>{CardId.ExosisterPax, CardId.ExosisterArment, CardId.ExosisterVadis, CardId.ExosisterReturnia};
+        List<int> ExosisterSpellTrapList = new List<int>{CardId.ExosisterBetrayal, CardId.ExosisterPax, CardId.ExosisterArment, CardId.ExosisterVadis, CardId.ExosisterReturnia};
 
         List<int> currentNegatingIdList = new List<int>();
         bool enemyMoveGrave = false;
@@ -163,6 +172,7 @@ namespace WindBot.Game.AI.Decks
         List<int> infiniteImpermanenceList = new List<int>();
 
         bool summoned = false;
+        bool karmaelSetPending;
         bool elisEffect1Activated = false;
         bool stellaEffect1Activated = false;
         bool irenaEffect1Activated = false;
@@ -727,6 +737,12 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
             }
+            // The delayed Set resolves in the End Phase, even if Karmael
+            // has since become material for Magnifica.
+            if (currentChain != null && currentChain.ActivatePlayer == 0 && !Duel.IsCurrentSolvingChainNegated()
+                && currentChain.IsActivateCode(CardId.ExosisterKarmael)
+                && currentChain.ActivateDescription != Util.GetStringId(CardId.ExosisterKarmael, 1))
+                karmaelSetPending = true;
             base.OnChainSolved(chainIndex);
         }
 
@@ -772,6 +788,7 @@ namespace WindBot.Game.AI.Decks
             currentNegatingIdList.Clear();
 
             summoned = false;
+            karmaelSetPending = false;
             elisEffect1Activated = false;
             stellaEffect1Activated = false;
             irenaEffect1Activated = false;
@@ -796,6 +813,24 @@ namespace WindBot.Game.AI.Decks
         /// </summary>
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
+            if (karmaelSetPending && Duel.Phase == DuelPhase.End && hint == HintMsg.Set && min == 1 && max == 1
+                && cards.Count > 0 && cards.All(c => c.Controller == 0 && c.HasSetcode(SetcodeExosister)))
+            {
+                int[] targets = { CardId.ExosisterReturnia, CardId.ExosisterVadis, CardId.ExosisterPax,
+                    CardId.ExosisterArment, CardId.ExosisterBetrayal };
+                ClientCard set = cards.OrderBy(c => Bot.HasInHandOrInSpellZone(c.Id))
+                    .ThenBy(c => Array.IndexOf(targets, c.Id) < 0 ? targets.Length : Array.IndexOf(targets, c.Id)).First();
+                karmaelSetPending = false;
+                return new List<ClientCard> { set };
+            }
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.ExosisterBetrayal))
+            {
+                if (hint == HintMsg.AddToHand && min == 2 && max == 2)
+                    return BetrayalPair(cards);
+                if (hint == HintMsg.Discard && min == 1 && max == 1 && cards.Count != 0)
+                    return new List<ClientCard> { cards.OrderBy(BetrayalCost).First() };
+            }
             bool beginTransformCheck = false;
             // transform for main monster
             if (hint == HintMsg.SpSummon && min == 1 && max == 1 && transformDestList.Count() > 0)
@@ -1474,6 +1509,94 @@ namespace WindBot.Game.AI.Decks
             return false;
         }
 
+        private bool AratamaEffect()
+        {
+            if (Duel.Phase == DuelPhase.End) return true;
+            if (CheckWhetherNegated() || !DefaultCheckWhetherBotCanSearch()) return false;
+            AI.SelectCard(Bot.HasInHand(CardId.Ichiki) ? CardId.Sakitama : CardId.Ichiki, CardId.Sakitama, CardId.Ichiki);
+            return true;
+        }
+
+        private bool IchikiEffect()
+        {
+            if (Duel.Phase == DuelPhase.End) return true;
+            if (Card.Location == CardLocation.Hand) return !CheckLessOperation(CardLocation.Extra);
+            if (CheckWhetherNegated() || !DefaultCheckWhetherBotCanSearch()) return false;
+            // An Aratama pair clears the field for Martha after the first Xyz.
+            bool wantMartha = !marthaEffect1Activated && !Bot.HasInHand(CardId.ExosisterMartha)
+                && Bot.HasInDeck(CardId.ExosisterElis);
+            AI.SelectCard(wantMartha ? CardId.ExosisterMartha : CardId.ExosisterSophia,
+                CardId.ExosisterStella, CardId.ExosisterElis);
+            return true;
+        }
+
+        private bool CanSearchBetrayal()
+        {
+            return !stellaEffect1Activated && !CheckLessOperation(CardLocation.Extra | CardLocation.Hand)
+                && (!summoned || Bot.HasInHand(CardId.ExosisterMartha) && !marthaEffect1Activated)
+                && Bot.Hand.Count > 0 && DefaultCheckWhetherBotCanSearch()
+                && !Bot.HasInHandOrInSpellZone(CardId.ExosisterBetrayal) && Bot.HasInDeck(CardId.ExosisterBetrayal)
+                && (Bot.HasInDeck(CardId.ExosisterStella) || Bot.HasInHand(CardId.ExosisterStella))
+                && Bot.HasInExtra(CardId.ExosisterKarmael);
+        }
+
+        private bool BetrayalEffect()
+        {
+            if (CheckWhetherNegated()) return false;
+            if (Card.Location != CardLocation.SpellZone || !Card.IsFaceup())
+                return DefaultCheckWhetherBotCanSearch();
+            if (ActivateDescription == Util.GetStringId(CardId.ExosisterBetrayal, 1))
+            {
+                if (CheckLessOperation(CardLocation.Extra)) return false;
+                // Elis mentions Stella. Use the extra Normal Summon before spending Elis.
+                AI.SelectCard(CardId.ExosisterElis, CardId.ExosisterIrene, CardId.ExosisterStella, CardId.ExosisterMartha);
+                AI.SelectNextCard(CardId.ExosisterStella, CardId.ExosisterSophia, CardId.ExosisterElis, CardId.ExosisterIrene);
+            }
+            return true;
+        }
+
+        private IList<ClientCard> BetrayalPair(IList<ClientCard> cards)
+        {
+            if (cards.Count < 2) return null;
+            bool needMartha = CheckMarthaActivatable() && !Bot.HasInHand(CardId.ExosisterMartha);
+            int[] targets = { needMartha ? CardId.ExosisterMartha : CardId.ExosisterStella,
+                CardId.ExosisterSophia, CardId.ExosisterStella, CardId.ExosisterElis, CardId.ExosisterIrene, CardId.ExosisterMartha };
+            // Take different names when possible. A second copy stays legal if the
+            // first search was interrupted or the deck has run out of partners.
+            var ordered = cards.OrderBy(c => Bot.HasInHand(c.Id))
+                .ThenBy(c => Array.IndexOf(targets, c.Id) < 0 ? targets.Length : Array.IndexOf(targets, c.Id)).ToList();
+            var pair = ordered.GroupBy(c => c.Id).Select(g => g.First()).Take(2).ToList();
+            return pair.Count == 2 ? pair : ordered.Take(2).ToList();
+        }
+
+        private int BetrayalCost(ClientCard card)
+        {
+            if (Bot.Hand.Count(c => c.Id == card.Id) > 1 || card.IsCode(CardId.ExosisterBetrayal)) return 0;
+            if (card.IsCode(CardId.ExosisterStella, CardId.ExosisterSophia)
+                || card.IsCode(CardId.ExosisterMartha) && !marthaEffect1Activated) return 4;
+            if (card.IsCode(CardId.ExosisterArment, CardId.Aratama, CardId.Sakitama, CardId.ExosisterIrene)) return 1;
+            return card.IsCode(CardId.ExosisterElis, CardId.ExosisterReturnia, CardId.ExosisterPax) ? 3 : 2;
+        }
+
+        private bool KarmaelSummon()
+        {
+            if (karmaelSetPending || CheckLessOperation(CardLocation.Extra)
+                || !Bot.HasInMonstersZone(CardId.ExosisterMikailis, faceUp: true)) return false;
+            List<ClientCard> materials = Bot.GetMonsters().Where(c => CheckAbleForXyz(c) && c.HasSetcode(SetcodeExosister))
+                .OrderBy(c => c.Attack).Take(2).ToList();
+            if (materials.Count < 2) return false;
+            AI.SelectMaterials(materials);
+            return true;
+        }
+
+        private bool KarmaelEffect()
+        {
+            if (CheckWhetherNegated()) return false;
+            if (ActivateDescription == Util.GetStringId(CardId.ExosisterKarmael, 1))
+                return Duel.LastChainPlayer == 1 && Duel.GetCurrentChainCard() != null;
+            return Bot.GetSpellCount() < 5;
+        }
+
         public bool ExosisterElisActivate()
         {
             if (ActivateDescription != Util.GetStringId(CardId.ExosisterElis, 0))
@@ -1713,6 +1836,7 @@ namespace WindBot.Game.AI.Decks
                 CardId.ExosisterPax,
                 CardId.ExosisterArment
             };
+            if (CanSearchBetrayal()) searchTarget.Insert(0, CardId.ExosisterBetrayal);
             List<int> firstSearchList = new List<int>();
             List<int> lastSearchList = new List<int>();
             foreach (int cardId in searchTarget)
@@ -2548,7 +2672,7 @@ namespace WindBot.Game.AI.Decks
 
         public bool AratamaSummonCheck()
         {
-            if (sakitamaEffect1Activated || CheckCalledbytheGrave(CardId.Aratama) > 0 || CheckCalledbytheGrave(CardId.Sakitama) > 0)
+            if (CheckCalledbytheGrave(CardId.Aratama) > 0)
             {
                 return false;
             }
@@ -2556,7 +2680,8 @@ namespace WindBot.Game.AI.Decks
             {
                 return false;
             }
-            if (Bot.HasInDeck(CardId.Sakitama))
+            if (Bot.HasInDeck(CardId.Ichiki) || Bot.HasInHand(CardId.Ichiki)
+                || !sakitamaEffect1Activated && Bot.HasInDeck(CardId.Sakitama) && CheckCalledbytheGrave(CardId.Sakitama) == 0)
             {
                 summoned = true;
                 return true;
@@ -2770,7 +2895,12 @@ namespace WindBot.Game.AI.Decks
                 searchStella = false;
             }
 
-            if (!searchMartha && !searchStella && !forMagnifica)
+            // With an extra pair, Kaspitell can supply a follow-up and remain
+            // available as material while Karmael keeps its interruption.
+            bool keepKarmael = Bot.HasInMonstersZone(CardId.ExosisterKarmael, faceUp: true)
+                && Bot.HasInMonstersZone(CardId.ExosisterMikailis, faceUp: true)
+                && DefaultCheckWhetherBotCanSearch();
+            if (!searchMartha && !searchStella && !forMagnifica && !keepKarmael)
             {
                 return false;
             }
@@ -2795,9 +2925,14 @@ namespace WindBot.Game.AI.Decks
 
             List<ClientCard> materialList = Bot.GetMonsters().Where(card => card.IsFaceup() && card.HasType(CardType.Xyz)
                 && card.Rank == 4 && card.HasSetcode(SetcodeExosister)).ToList();
-            materialList.Sort(CardContainer.CompareCardAttack);
-
-            AI.SelectMaterials(materialList);
+            if (materialList.Count < 2) return false;
+            if (materialList.Count == 2 && materialList.Any(c => c.Id == CardId.ExosisterKarmael)
+                && !summoned && !stellaEffect1Activated && Duel.MainPhase != null
+                && Duel.MainPhase.SummonableCards.Any(c => c.Id == CardId.ExosisterStella)
+                && Bot.HasInHand(CardId.ExosisterSophia) && Bot.HasInExtra(CardId.ExosisterKaspitell)
+                && !CheckLessOperation(CardLocation.Hand)) return false;
+            AI.SelectMaterials(materialList.OrderBy(c => c.Id == CardId.ExosisterKarmael && c.Overlays.Any())
+                .ThenBy(c => c.Attack).Take(2).ToList());
             return true;
         }
 
@@ -2868,6 +3003,7 @@ namespace WindBot.Game.AI.Decks
         public bool SpellSetCheck()
         {
             if (Duel.Phase == DuelPhase.Main1 && Bot.HasAttackingMonster() && Duel.Turn > 1) return false;
+            if (karmaelSetPending && Bot.SpellZone.Take(5).Count(c => c != null) >= 4) return false;
             List<int> onlyOneSetList = new List<int>{
                 CardId.ExosisterPax, CardId.ExosisterArment, CardId.ExosisterVadis, CardId.ExosisterReturnia
             };
