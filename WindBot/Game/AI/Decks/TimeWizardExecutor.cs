@@ -5,7 +5,7 @@ using YGOSharp.OCGWrapper.Enums;
 
 namespace WindBot.Game.AI.Decks
 {
-    [Deck("TimeWizard", "AI_TimeWizard")]
+    [Deck("TimeWizard", "AI_TimeWizard", "NotFinished")]
     public sealed class TimeWizardExecutor : RouteExecutor
     {
         public static class CardId

@@ -14,7 +14,9 @@ DECK_ATTRIBUTE = re.compile(
 )
 
 # Unfinished executors may still be launched by developers using an explicit Deck=.
-SOLO_EXCLUSIONS = {}
+SOLO_EXCLUSIONS = {
+    "TimeWizard": "The current list lacks a complete guide for its coin-toss and recovery branches.",
+}
 RUSH_START = "# Rush Support Start"
 RUSH_END = "# Rush Support End"
 

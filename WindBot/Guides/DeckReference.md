@@ -61,6 +61,17 @@ python WindBot/Tools/check_route_openings.py --bot-exe WindBot/bin/Debug/WindBot
 
 Omit the repeated `--deck` options to run all registered [opening fixtures](../Tools/Executors/). The Debug log supplies the observed hand, ordered movement milestones and cards required on the next opposing draw. Extra cards are allowed. Each report under `Artifacts/route-openings/` records the inputs and results. Different lines can share a hand or finish on the same board. A passing fixture establishes only its own milestones. Use [Arena matches](#existing-bot-comparisons-in-arena) for shuffled comparisons.
 
+### TimeWizard review hold
+
+`TimeWizard` is registered as `NotFinished` and withheld from Solo. The original
+YDK and tactical handlers remain available through an explicit `Deck=TimeWizard`
+launch. The [Knight opening](https://www.pojo.com/alligators-dragon-knight/)
+covers a setup with Panther. The [Sleepy Scapegoats line](https://yugioh-minor-labo.hatenablog.com/entry/course-time-dark-wizard)
+and [IMPH two-card routes](https://www.ygocombo.com/combo/1766/) need cards
+outside the current list, including Sleepy Scapegoats. Keep those variants
+separate. Revisit Solo after the current engine has detailed starter, coin
+outcome, interruption and recovery lines with native evidence.
+
 ## Existing bot comparisons in Arena
 
 **27 December 2026** · In the main comparison of ten existing bots, nine revisions won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.

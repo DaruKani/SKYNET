@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Withheld [TimeWizard](WindBot/Guides/DeckReference.md#timewizard-review-hold) from all eleven Solo menus until its current list has a complete combo guide. Its deck and explicit launch remain available.
+
 **[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [11 launch aliases](WindBot/README.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
 
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
