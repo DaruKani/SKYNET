@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Arena** · Preview the total matches before launching and see why a run cannot start, including when a bulk challenge has no eligible opponents.
 - **Arena** · Filter decks by display name or executor while retaining your selections across searches.
 - **Arena** · Setup warnings link to the relevant settings. All four experiment tabs and agent controls fit on narrow screens.
 - **Arena launchers** · Each Duel Log session and Shaddoll check now gets a fresh trace or receipt folder.

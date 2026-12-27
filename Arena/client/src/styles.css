@@ -674,6 +674,12 @@ input {
     padding: 0;
 }
 
+.launch-summary {
+    color: var(--arena-muted);
+    margin-right: auto;
+    font-size: 14px;
+}
+
 .launch-actions {
     display: flex;
     flex-wrap: wrap;

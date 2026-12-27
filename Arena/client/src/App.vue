@@ -24,7 +24,7 @@ import {
     NTooltip,
     useMessage,
 } from 'naive-ui';
-import { bulkSelection, filterDecks } from './deck-selection.mjs';
+import { bulkSelection, filterDecks, selectionSummary } from './deck-selection.mjs';
 import './deck-workshop.css';
 
 const SettingsModal = defineAsyncComponent(() => import('./SettingsModal.vue'));
@@ -223,6 +223,9 @@ const availableAiLevels = computed(() => [...new Set(
 const effectiveSelectedDeckSet = computed(() => allDecks.value
     ? bulkSelection(deckOptions.value, experimentKind.value === 'challenge' ? targetDeck.value || '' : '')
     : new Set(selectedDecks.value));
+const selection = computed(() => selectionSummary(
+    experimentKind.value, effectiveSelectedDeckSet.value.size, configuredGamesPerMatchup.value,
+));
 const displayedRun = computed(() => selectedRun.value);
 const historyPageCount = computed(() => Math.max(1, Math.ceil(
     historyTotal.value / historyPageSize,
@@ -305,25 +308,22 @@ const inspectorTitle = computed(() => (
         ? `${selectedSrvpro.value?.name || 'SRVPro'} Rooms (${inspectorRooms.value.length})`
         : `${inspectorKind.value === 'current' ? 'Candidate' : 'Baseline'} agent output`
 ));
-const canStart = computed(() => {
-    if (!selectedSrvpro.value || !configurationReady.value || activeRun.value) {
-        return false;
-    }
-    const selectedCount = effectiveSelectedDeckSet.value.size;
+const launchIssue = computed(() => {
+    if (!selectedSrvpro.value || !configurationReady.value) return 'Complete setup in Settings.';
     if (experimentKind.value === 'challenge') {
-        if (deckVariant.value && (!deckVariant.value.code || challenger.value?.mode === 'skynet'
-            || (remoteTarget.value && confirmedRemote.value !== remoteTarget.value))) return false;
-        return String(targetDeck.value || '').trim() !== ''
-            && (allDecks.value || selectedCount > 0)
-            && Number.isInteger(challengeGamesPerMatchup.value);
+        if (deckVariant.value) {
+            if (!deckVariant.value.code) return 'Reattach your Workshop list or use the default deck.';
+            if (challenger.value?.mode === 'skynet') return 'Select a WindBot challenger.';
+            if (remoteTarget.value && confirmedRemote.value !== remoteTarget.value) {
+                return 'Confirm sending your list to the remote host.';
+            }
+        }
+        if (!targetDeck.value?.trim()) return 'Choose a challenger deck.';
     }
-    if (experimentKind.value === 'ranking') {
-        return selectedCount >= 2;
+    if (!allDecks.value && selectedDecks.value.some(deck => !catalogDeckNames.value.has(deck))) {
+        return 'Some selected decks are unavailable. Clear the selection and choose again.';
     }
-    if (experimentKind.value === 'tag') {
-        return selectedCount >= 1;
-    }
-    return selectedCount > 0 && Number.isInteger(gamesPerMatchup.value);
+    return selection.value.issue;
 });
 const progress = computed(() => {
     const run = displayedRun.value;
@@ -848,6 +848,7 @@ async function prepareChallenge({ name, variant }) {
 }
 
 async function startRun() {
+    if (starting.value || activeRun.value || launchIssue.value) return;
     starting.value = true;
     try {
         const requestedDecks = allDecks.value ? [] : [...selectedDecks.value];
@@ -1615,6 +1616,9 @@ onBeforeUnmount(() => {
                                     </span>
                                 </div>
                                 <div class="launch-actions">
+                                    <span v-if="!activeRun" class="launch-summary" role="status">
+                                        {{ launchIssue || selection.summary }}
+                                    </span>
                                     <label
                                         v-if="!['ranking', 'tag'].includes(experimentKind)"
                                         class="field games-field"
@@ -1631,7 +1635,7 @@ onBeforeUnmount(() => {
                                     <n-button
                                         v-if="launchPanelState === 'ready'"
                                         type="primary"
-                                        :disabled="!canStart"
+                                        :disabled="!!launchIssue"
                                         :loading="starting"
                                         @click="startRun"
                                     >

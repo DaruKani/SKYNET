@@ -18,3 +18,17 @@ test('Deck search works on either name without changing the catalog or bulk choi
     assert.deepEqual([...bulkSelection(decks)], ['RDA', 'Toon']);
     assert.deepEqual([...bulkSelection(decks, ' RDA ')], ['Toon']);
 });
+
+test('Preview rejects empty bulk challenges, undersized rankings and invalid match counts', async () => {
+    const { bulkSelection, selectionSummary } = await selection;
+    const opponents = bulkSelection(decks.slice(0, 2), 'RDA');
+    assert.match(selectionSummary('challenge', opponents.size, 20).issue, /opponent/);
+    assert.match(selectionSummary('ranking', 1).issue, /two/);
+    for (const count of [0, null, 2.5, 10001]) {
+        assert.ok(selectionSummary('regression', 1, count).issue);
+    }
+    assert.equal(selectionSummary('challenge', 1, 1).summary, '1 match total');
+    assert.equal(selectionSummary('regression', 3, 20).summary, '60 matches total');
+    assert.match(selectionSummary('tag', 1).summary, /until stopped/);
+    assert.match(selectionSummary('ranking', 2).summary, /until stopped/);
+});
