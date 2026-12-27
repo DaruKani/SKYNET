@@ -1729,6 +1729,323 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void StockBattleFinish()
+    {
+        const int taia = 56495147, waboku = 12607053;
+        foreach (string scenario in new[] { "finish", "short", "prevented", "negated", "single",
+            "hidden", "defense", "not offered", "Hamon" })
+        {
+            Start();
+            NextTurn();
+            NextTurn();
+            duel.Phase = DuelPhase.BattleStep;
+            enemy.LifePoints = scenario == "short" ? 1201 : 1200;
+            var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+            bool two = scenario == "finish" || scenario == "short" || scenario == "prevented" || scenario == "negated";
+            if (two)
+                battle.AttackableCards.Add(Monster(Bets, 5));
+            var zeus = Monster(Zeus, 0);
+            zeus.ActionIndex[1] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(zeus);
+            var hard = Monster(two ? BlueEyes : Magician, 0, 1);
+            var soft = Monster(scenario == "hidden" ? 0 : taia, 1, 1);
+            if (scenario == "defense")
+                soft.Position = (int)CardPosition.FaceUpDefence;
+            if (scenario == "Hamon")
+                Monster(32491822, 2, 1).Position = (int)CardPosition.FaceUpDefence;
+            if (scenario == "prevented" || scenario == "negated")
+            {
+                Link(Card(waboku, CardLocation.SpellZone, 1), 0);
+                Finish(scenario == "negated");
+            }
+            var action = ai.OnSelectBattleCmd(battle);
+            if (scenario == "Hamon")
+            {
+                Check("Respect the attack restriction from Hamon", action.Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo);
+                continue;
+            }
+            int expected = scenario == "finish" || scenario == "negated" ? 1 : 0;
+            Check("Use the offered attacker for " + scenario,
+                action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == expected);
+            var legal = scenario == "not offered" ? new[] { hard } : new[] { hard, soft };
+            Check("Choose a legal target for " + scenario, Pick(HintMsg.AttackTarget, legal) ==
+                (scenario == "hidden" || scenario == "defense" || scenario == "not offered" ? hard : soft));
+        }
+
+        Start();
+        NextTurn();
+        NextTurn();
+        duel.Phase = DuelPhase.BattleStep;
+        enemy.LifePoints = 1200;
+        var attacker = Monster(Zeus, 0);
+        var stronger = Monster(Magician, 0, 1);
+        var weaker = Monster(taia, 1, 1);
+        ai.Attack(attacker, stronger);
+        Check("Recheck lethal at the target prompt", Pick(HintMsg.AttackTarget, stronger, weaker) == weaker);
+        ai.Attack(attacker, Monster(14558127, 2, 1));
+        Check("Replan a missing target from the legal menu", Pick(HintMsg.AttackTarget, stronger, weaker) == weaker);
+    }
+
+    private static void SaveBrightLights()
+    {
+        foreach (string scenario in new[] { "wipe", "response", "attachment", "occupied", "negated",
+            "pending", "no Bets", "intervening link" })
+        {
+            Start();
+            var zeus = Monster(Zeus, 0);
+            zeus.RawOverlays.AddRange(new[] { Armor, Photon });
+            Monster(BlueEyes, 0, 1);
+            Monster(Magician, 1, 1);
+            var trap = bot.SpellZone[0] = Card(Lights, CardLocation.SpellZone);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            if (scenario == "occupied")
+                Monster(Iris, 5);
+            if (scenario == "no Bets")
+            {
+                foreach (var card in bot.ExtraDeck.Where(c => c.Id == Bets).ToList())
+                    bot.ExtraDeck.Remove(card);
+            }
+            NextTurn();
+            if (scenario == "response")
+                Link(Card(Reborn, CardLocation.SpellZone, 1), 0);
+            if (scenario == "pending")
+                Link(Card(Lights, CardLocation.SpellZone), 0);
+            if (scenario == "attachment")
+                Link(zeus, 2);
+            else
+            {
+                if (scenario == "wipe" || scenario == "response")
+                    Check("Zeus is payable for " + scenario, Offer(zeus, 1));
+                Link(zeus, 1);
+                zeus.RawOverlays.RemoveRange(0, 2);
+            }
+            if (scenario == "negated")
+                duel.NegatedChainIndexList.Add(duel.CurrentChain.Count);
+            if (scenario == "intervening link")
+                Link(Card(Reborn, CardLocation.SpellZone), 0);
+            bool save = scenario == "wipe" || scenario == "response";
+            int index = ai.OnSelectChain(new[] { trap }, new[] { Desc(Lights, 0) }, new[] { false });
+            Check("Bright Lights response to " + scenario, index == (save ? 0 : -1));
+            if (!save)
+                continue;
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            Link(trap, 0, true);
+            Check("Select the offered protected Xyz", Pick(HintMsg.SpSummon, Extra(Jackpot), Extra(Bets)) == Extra(Bets));
+            Check("Reserve an available Extra Monster Zone", Executor.OnSelectPlace(Bets, 0, CardLocation.MonsterZone, 126) == 32);
+        }
+    }
+
+    private static void Configure(ClientCard c, Query query, int value)
+    {
+        using (var buffer = new MemoryStream())
+        using (var packet = new BinaryWriter(buffer))
+        using (var reader = new BinaryReader(buffer))
+        {
+            packet.Write((int)query);
+            packet.Write(value);
+            buffer.Position = 0;
+            c.Update(reader, duel);
+        }
+    }
+
+    private static void Ophion(string variant)
+    {
+        Start();
+        NextTurn();
+        NextTurn();
+        var carol = Monster(Carol, 0);
+        Configure(carol, Query.Attack, 700);
+        var trap = Card(Lights, CardLocation.SpellZone);
+        trap.Position = (int)CardPosition.FaceDown;
+        trap.Sequence = 2;
+        bot.SpellZone[2] = trap;
+        var enemyCard = Monster(variant == "another" ? 84013237 : 91279700, 2, 1);
+        if (variant != "empty")
+            enemyCard.RawOverlays.Add(77542832);
+        if (variant == "disabled")
+            Configure(enemyCard, Query.Status, 1);
+        if (variant == "weak")
+            Configure(enemyCard, Query.Attack, 2100);
+        if (variant == "defense")
+            enemyCard.Position = (int)CardPosition.FaceUpDefence;
+        if (variant == "two")
+            Monster(Lapi, 1);
+        if (variant == "other attacker")
+            Monster(77542832, 1, 1);
+        if (variant == "stronger")
+            Monster(BlueEyes, 1, 1);
+        if (variant == "no Iris")
+            bot.ExtraDeck.Remove(Extra(Iris));
+        if (variant == "no Photon")
+            bot.ExtraDeck.Remove(Extra(Photon));
+        NextTurn();
+        duel.Phase = DuelPhase.Draw;
+        if (variant == "standby")
+            duel.Phase = DuelPhase.Standby;
+        if (variant == "main")
+            duel.Phase = DuelPhase.Main1;
+        if (variant == "battle")
+            duel.Phase = DuelPhase.BattleStart;
+        if (variant == "late")
+            duel.Phase = DuelPhase.Main2;
+        if (variant == "effect")
+            Monster(79785958, 1, 1);
+        if (variant == "unknown")
+            Monster(0, 1, 1).Position = (int)CardPosition.FaceDownDefence;
+        if (variant == "three bodies")
+        {
+            Monster(77542832, 1, 1);
+            Monster(77542832, 0, 1);
+        }
+        if (variant == "rank")
+            typeof(WindBot.Game.AI.Decks.RaiseMoonExecutor).GetField("_rankSevenUntil",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(Executor, duel.Turn + 1);
+        if (variant == "search")
+            Link(Card(RunickTip, CardLocation.SpellZone, 1), 0);
+        int ix = ai.OnSelectChain(new[] { trap }, new[] { Desc(Lights, 0) }, new[] { false });
+        bool wait = variant == "live" || variant == "reversed" || variant == "unoffered" ||
+            variant == "standby" || variant == "main" || variant.StartsWith("deploy") ||
+            variant.StartsWith("hold");
+        Check("Bright Lights timing for " + variant, ix == (wait ? -1 : 0));
+        if (ix < 0)
+        {
+            if (variant.StartsWith("deploy"))
+            {
+                duel.Phase = DuelPhase.Main1;
+                Monster(variant == "deploy normal" ? 77542832 : 79785958, 1, 1);
+            }
+            else if (variant == "hold search")
+            {
+                duel.Phase = DuelPhase.Main1;
+                Link(Card(RunickTip, CardLocation.SpellZone, 1), 0);
+            }
+            else if (variant == "hold wipe")
+                Link(Card(18144506, CardLocation.SpellZone, 1), 0);
+            else
+                duel.Phase = DuelPhase.BattleStart;
+            ix = ai.OnSelectChain(new[] { trap }, new[] { Desc(Lights, 0) }, new[] { false });
+        }
+        if (ix != 0)
+            throw new InvalidOperationException("No Lights in " + variant);
+        trap.Position = (int)CardPosition.FaceUp;
+        Link(trap, 0, true);
+        var cards = bot.ExtraDeck.Where(c => c.Id == Bets || (c.Id == Jackpot && variant != "unoffered")).ToArray();
+        if (variant == "reversed")
+            Array.Reverse(cards);
+        var chosen = Pick(HintMsg.SpSummon, cards);
+        var pos = ai.OnSelectPosition(chosen.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+        int place = Executor.OnSelectPlace(chosen.Id, 0, CardLocation.MonsterZone, 126);
+        bool shield = variant == "live" || variant == "reversed" || variant == "other attacker" ||
+            variant == "main" || variant == "standby" || variant == "battle" || variant == "deploy normal";
+        Check("Bright Lights offered Xyz for " + variant, cards.Contains(chosen) &&
+            chosen.Id == (shield ? Jackpot : Bets) && pos == CardPosition.FaceUpDefence);
+        Check("Place the chosen Xyz for " + variant, place == (shield ? 2 : 32));
+        if (variant == "live")
+        {
+            Finish();
+            var boss = Monster(chosen.Id, place == 32 ? 5 : 1);
+            boss.Position = (int)pos;
+            boss.RawOverlays.Add(Lights);
+            bot.ExtraDeck.Remove(chosen);
+            bot.SpellZone[2] = null;
+            NextTurn();
+            Check("Preserved JACKPOT can become Irisfil", Summon(Iris));
+        }
+    }
+
+    private static void CheckOphion()
+    {
+        foreach (string k in new[] { "live", "reversed", "other attacker", "another", "empty",
+            "disabled", "defense", "weak", "stronger", "two", "no Iris", "no Photon",
+            "search", "rank", "unoffered", "standby", "main", "battle", "late", "effect", "unknown",
+            "three bodies", "deploy normal", "deploy effect", "hold search", "hold wipe" })
+            Ophion(k);
+    }
+
+    private static void PendingWipe()
+    {
+        foreach (string scenario in new[] { "open", "response", "interrupted", "their Lights", "negated", "attachment" })
+        {
+            Start();
+            var zeus = Monster(Zeus, 0);
+            zeus.RawOverlays.AddRange(new[] { Jackpot, Iris, Armor, Photon });
+            Monster(BlueEyes, 0, 1);
+            Monster(Magician, 1, 1);
+            var trap = bot.SpellZone[0] = Card(Lights, CardLocation.SpellZone);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            NextTurn();
+            if (scenario == "response")
+                Link(Card(Reborn, CardLocation.SpellZone, 1), 0);
+            if (scenario == "attachment")
+                Link(zeus, 2);
+            else
+            {
+                Check("First wipe offered for " + scenario, Offer(zeus, 1));
+                Link(zeus, 1);
+                zeus.RawOverlays.RemoveRange(0, 2);
+            }
+            int wipe = duel.CurrentChainInfo.Count;
+            if (scenario == "open" || scenario == "response" || scenario == "interrupted")
+                Check("Save Lights instead of wiping twice for " + scenario,
+                    ai.OnSelectChain(new[] { trap, zeus }, new[] { Desc(Lights, 0), Desc(Zeus, 1) },
+                        new[] { false, false }) == 0);
+            if (scenario == "their Lights")
+                Link(Card(Lights, CardLocation.SpellZone, 1), 0);
+            else
+            {
+                trap.Position = (int)CardPosition.FaceUpAttack;
+                Link(trap, 0);
+            }
+            if (scenario == "interrupted")
+                Link(Card(10045474, CardLocation.SpellZone, 1), 0);
+            if (scenario == "negated")
+                duel.NegatedChainIndexList.Add(wipe);
+            int next = ai.OnSelectChain(new[] { zeus }, new[] { Desc(Zeus, 1) }, new[] { false });
+            bool saveMaterials = scenario == "open" || scenario == "response";
+            Check("Second wipe after Lights for " + scenario, next == (saveMaterials ? -1 : 0));
+            if (!saveMaterials)
+                continue;
+            duel.SolvingChainIndex = duel.CurrentChainInfo.Count;
+            Check("Protected Xyz with the pending wipe for " + scenario,
+                Pick(HintMsg.SpSummon, Extra(Jackpot), Extra(Bets)) == Extra(Bets));
+            Finish();
+            Check("Keep another wipe for the next board for " + scenario, Offer(zeus, 1));
+        }
+    }
+
+    private static void OphionSearch()
+    {
+        foreach (int materials in new[] { 1, 2 })
+        {
+            Start();
+            NextTurn();
+            NextTurn();
+            var trap = bot.SpellZone[2] = Card(Lights, CardLocation.SpellZone);
+            trap.Sequence = 2;
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            var ophion = Monster(91279700, 2, 1);
+            for (int i = 0; i < materials; i++)
+                ophion.RawOverlays.Add(77542832);
+            Monster(Carol, 0);
+            NextTurn();
+            duel.Phase = DuelPhase.Draw;
+            Check("Hold Lights before the Ophion search " + materials,
+                ai.OnSelectChain(new[] { trap }, new[] { Desc(Lights, 0) }, new[] { false }) == -1);
+            duel.Phase = DuelPhase.Main1;
+            ophion.RawOverlays.RemoveAt(0);
+            Link(ophion, 0);
+            Check("Chain Lights after the Ophion search cost " + materials,
+                ai.OnSelectChain(new[] { trap }, new[] { Desc(Lights, 0) }, new[] { false }) == 0);
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            Link(trap, 0, true);
+            Check("Bets covers the lower search link " + materials,
+                Pick(HintMsg.SpSummon, Extra(Jackpot), Extra(Bets)) == Extra(Bets));
+            Check("Bets goes to the open extra zone " + materials,
+                Executor.OnSelectPlace(Bets, 0, CardLocation.MonsterZone, 126) == 32);
+        }
+    }
+
     private static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1767,6 +2084,11 @@ internal static class RaiseMoonChecks
         BeastBattleForecast();
         ProtectedReturns();
         TargetingWindows();
+        StockBattleFinish();
+        SaveBrightLights();
+        CheckOphion();
+        PendingWipe();
+        OphionSearch();
         Console.WriteLine("PASS {0} RaiseMoon checks", passed);
     }
 }

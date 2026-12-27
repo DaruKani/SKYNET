@@ -71,6 +71,7 @@ namespace WindBot.Game.AI.Decks
             public const int Infinity = 10443957; // Cyber Dragon Infinity
             public const int Herald = 79606837; // Herald of the Arc Light
             public const int Purulia = 84192580; // Mulcharmy Purulia
+            public const int Ophion = 91279700; // Evilswarm Ophion
             public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
             public const int VanitysFiend = 47084486; // Vanity's Fiend
             public const int VanitysEmptiness = 5851097; // Vanity's Emptiness
@@ -350,6 +351,7 @@ namespace WindBot.Game.AI.Decks
         private Move _pendingMove;
         private int _drawUses, _summons, _specials, _lastTurn;
         private bool _normalUsed, _modelReady, _wipe, _reservedTop;
+        private bool _stockMoon;
         private readonly HashSet<ClientCard> _cityUsed = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _betsDrawn = new HashSet<ClientCard>();
 
@@ -2268,6 +2270,28 @@ namespace WindBot.Game.AI.Decks
                 Enemy.LifePoints > Card.Attack && TotalAttack() - enemies[0].Attack >= Enemy.LifePoints);
         }
 
+        private bool SaveLightsFromZeus()
+        {
+            // The trap will be sent by our own wipe. Only Bets in an Extra
+            // Monster Zone can keep itself and the attached trap through it.
+            ChainInfo last = Duel.CurrentChainInfo.LastOrDefault();
+            return !OwnTurn && last != null && last.ActivatePlayer == 0 && last.IsActivateCode(CardId.Zeus) &&
+                last.ActivateDescription == Util.GetStringId(CardId.Zeus, 1) &&
+                !last.RelatedCard.IsDisabled() && !Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count);
+        }
+
+        private bool LightsSearch()
+        {
+            // Recognize the public ignition after the search cost, even
+            // without loose scripts. Restrict this to deploying Lights so
+            // a later search does not change Ash or Veiler priorities.
+            if (!_stockMoon || !OpponentLink || !Duel.GetCurrentChainCard().IsCode(CardId.Ophion))
+                return IsSearch();
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            return link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Ophion) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Ophion, 0);
+        }
+
         private bool BrightLightsEffect()
         {
             if (!Ready())
@@ -2283,11 +2307,17 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.SpellZone || (OwnTurn && SaveForOpponent && !Threatened()))
                 return false;
             bool emergency = Threatened();
-            bool search = IsSearch();
+            bool search = LightsSearch();
             bool handSummon = OpponentLink && ScriptHints.SummonsFromHand(Duel.GetCurrentChainCard().Id);
             bool bets = ExtraZoneOpen && !ProtectedBets && Bot.HasInExtra(CardId.NoMoreBets);
             bool jackpot = !HasJackpot && FreeZones > 0 && Bot.HasInExtra(CardId.Jackpot);
             if (!emergency && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.BrightLights)))
+                return false;
+            // With only Ophion committed, wait for the next body or battle.
+            // A search, hand summon or removal still gets its own response.
+            if (OpenChain && bets && jackpot && Enemy.GetMonsterCount() == 1 &&
+                (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby || Duel.Phase == DuelPhase.Main1) &&
+                ShieldAgainstOphion(Bot.ExtraDeck))
                 return false;
             // Bright Lights contributes itself as one attachment. A pair
             // in hand can complete the three-name LP finish without a draw.
@@ -2297,7 +2327,8 @@ namespace WindBot.Game.AI.Decks
                 _lightsSummons[Card] = ExpansionCardId.Showdown;
             else if (showdown && !bets && !jackpot && emergency)
                 _lightsSummons[Card] = ExpansionCardId.Showdown;
-            else if (bets && (emergency || search || (!OwnTurn && OpenChain && Enemy.GetFieldCount() > 0)))
+            else if (bets && (emergency || search || (!OwnTurn && OpenChain && Enemy.GetFieldCount() > 0) ||
+                (_stockMoon && SaveLightsFromZeus())))
                 _lightsSummons[Card] = CardId.NoMoreBets;
             else if (jackpot && (emergency || handSummon || (OpenChain && ProtectedBets && EnemyDeployed() &&
                 (Bot.HasInHand(CardId.Sharna) || Bot.HasInHand(CardId.Kulshe) || CanAttack))))
@@ -2549,12 +2580,19 @@ namespace WindBot.Game.AI.Decks
                 return true;
             if (!Card.HasXyzMaterial(2) || Enemy.GetFieldCount() == 0)
                 return false;
-            // Another wipe directly above our own spends two materials on
-            // the same board. A response above it can change that decision.
+            // Saving our set Lights above a pending wipe does not justify
+            // paying for that same board again. Recheck after a response.
+            int index = Duel.CurrentChainInfo.Count;
             ChainInfo last = Duel.CurrentChainInfo.LastOrDefault();
+            if (_stockMoon && index > 1 && last.ActivatePlayer == 0 && last.IsActivateCode(CardId.BrightLights) &&
+                last.ActivateDescription == Util.GetStringId(CardId.BrightLights, 0))
+            {
+                index--;
+                last = Duel.CurrentChainInfo[index - 1];
+            }
             if (last != null && last.ActivatePlayer == 0 && last.RelatedCard == Card &&
                 last.ActivateDescription == Util.GetStringId(CardId.Zeus, 1) &&
-                !Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count))
+                !Duel.NegatedChainIndexList.Contains(index))
                 return false;
             int losses = Bot.GetMonsters().Count(c => c != Card && !(c.IsCode(CardId.NoMoreBets) && ProtectedBets))
                 + Bot.GetSpellCount();
@@ -2696,6 +2734,28 @@ namespace WindBot.Game.AI.Decks
             return 1800 + Math.Max(0, c.Attack) + (c.IsExtraCard() ? 800 : 0);
         }
 
+        private bool ShieldAgainstOphion(IList<ClientCard> extra)
+        {
+            // A standalone Lights on their turn cannot trigger JACKPOT's
+            // Xyz Summon effect. Its attack restriction can protect our
+            // field until it can become Irisfil, even under Ophion.
+            if (!_stockMoon || OwnTurn || Duel.Phase == DuelPhase.Main2 || Duel.Phase == DuelPhase.End ||
+                RankSevenOnly || HasJackpot || FreeZones == 0 || !Bot.HasInExtra(CardId.Irisfil) ||
+                !Bot.HasInExtra(CardId.PhotonHowling) || LevelSevens().Count >= 2)
+                return false;
+            ClientCard bets = extra.FirstOrDefault(c => c.IsCode(CardId.NoMoreBets));
+            ClientCard jackpot = extra.FirstOrDefault(c => c.IsCode(CardId.Jackpot));
+            if (bets == null || bets.Data == null || jackpot == null || jackpot.Data == null)
+                return false;
+            ClientCard ophion = Enemy.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Ophion) &&
+                c.IsAttack() && !c.IsDisabled() && c.HasXyzMaterial(1) && c.Attack > bets.Data.Defense &&
+                c.Attack <= jackpot.Data.Defense);
+            // Another effect monster or a pair of bodies can change the
+            // attack or enable an overlay. Keep Bets and its draws then.
+            return ophion != null && Enemy.GetMonsterCount() <= 2 && Enemy.GetMonsters().All(c => c == ophion ||
+                c.IsFaceup() && c.HasType(CardType.Normal) && c.IsAttack() && c.Attack <= jackpot.Data.Defense);
+        }
+
         private ClientCard ChooseXyz(IEnumerable<ClientCard> cards, bool lights)
         {
             var extra = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Extra).ToList();
@@ -2711,6 +2771,9 @@ namespace WindBot.Game.AI.Decks
             if (!lights && !needBets && Enemy.LifePoints <= 3000 && Duel.Phase == DuelPhase.Main1 &&
                 LevelSevens().Concat(Bot.Hand).GroupBy(c => c.Id).Any(g => g.Count() >= 3 && g.Any(c => c.Location == CardLocation.MonsterZone)))
                 order.Add(ExpansionCardId.Showdown);
+            if (lights && canBets && needBets && Duel.SolvingChainIndex == 1 &&
+                Duel.CurrentChainInfo.Count == 1 && ShieldAgainstOphion(extra))
+                order.Add(CardId.Jackpot);
             if (canBets && needBets)
                 order.Add(CardId.NoMoreBets);
             if (!lights && Enemy.GetMonsterCount() >= 3)
@@ -3063,12 +3126,19 @@ namespace WindBot.Game.AI.Decks
             return DefaultMonsterRepos();
         }
 
-        private ClientCard ShowdownFinish(ClientCard attacker, IEnumerable<ClientCard> defenders)
+        private ClientCard BattleFinish(ClientCard attacker, IEnumerable<ClientCard> defenders)
         {
-            if (DamagePrevented)
+            bool showdown = attacker.IsCode(ExpansionCardId.Showdown);
+            if (DamagePrevented || (!showdown && (!_stockMoon || !OwnTurn || Enemy.LifePoints <= 0 ||
+                attacker.Controller != 0 || !attacker.IsFaceup() || !attacker.IsAttack())))
                 return null;
             foreach (ClientCard target in defenders.Where(c => c.IsFaceup() && c.IsAttack()).OrderBy(c => c.Attack))
             {
+                // A battle advantage such as indestructibility can inflate
+                // RealPower. Require enough actual attack for the damage too.
+                if (!showdown && (target.Controller != 1 || target.Attack < 0 ||
+                    attacker.Attack - target.Attack < Enemy.LifePoints))
+                    continue;
                 attacker.RealPower = attacker.GetAttackPower();
                 target.RealPower = target.GetDefensePower();
                 if (OnPreBattleBetween(attacker, target) && attacker.RealPower - target.RealPower >= Enemy.LifePoints)
@@ -3085,9 +3155,19 @@ namespace WindBot.Game.AI.Decks
             {
                 if (!DamagePrevented && defenders.Count == 0 && attacker.CanDirectAttack && attacker.Attack >= Enemy.LifePoints)
                     return AI.Attack(attacker, null);
-                ClientCard lethal = ShowdownFinish(attacker, defenders);
+                ClientCard lethal = BattleFinish(attacker, defenders);
                 if (lethal != null)
                     return AI.Attack(attacker, lethal);
+            }
+            // Prefer a single lethal hit over the usual small-body lead.
+            if (_stockMoon && defenders.Count > 0)
+            {
+                foreach (ClientCard attacker in attackers)
+                {
+                    ClientCard lethal = BattleFinish(attacker, defenders);
+                    if (lethal != null)
+                        return AI.Attack(attacker, lethal);
+                }
             }
             return base.OnBattle(attackers, defenders);
         }
@@ -3095,12 +3175,9 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker, ClientCard planned,
             IList<ClientCard> cards, bool cancelable)
         {
-            if (attacker.IsCode(ExpansionCardId.Showdown))
-            {
-                ClientCard lethal = ShowdownFinish(attacker, cards);
-                if (lethal != null)
-                    return new[] { lethal };
-            }
+            ClientCard lethal = BattleFinish(attacker, cards);
+            if (lethal != null)
+                return new[] { lethal };
             return base.OnSelectLegalAttackTarget(attacker, planned, cards, cancelable);
         }
 
@@ -3169,6 +3246,8 @@ namespace WindBot.Game.AI.Decks
                 _resonanceUntil = 0;
                 _spentBaronnes.Clear();
                 _modelReady = ValidateMoonList();
+                _stockMoon = _modelReady && !Bot.HasInExtra(ExpansionCardId.Showdown) &&
+                    !Bot.HasInDeck(ExpansionCardId.Twinkling) && !Bot.HasInHand(ExpansionCardId.Twinkling);
                 Logger.DebugWriteLine("RaiseMoon: validated main and extra " + _modelReady);
             }
             if (OwnTurn || _knownTop == 0)
