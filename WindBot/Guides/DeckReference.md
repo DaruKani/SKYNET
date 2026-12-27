@@ -6,6 +6,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 
 | Deck or topic | What you can check |
 | --- | --- |
+| [Existing bots in Arena](#existing-bot-comparisons-in-arena) | Before and after results by opponent for ten revised executors |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
 | [Toon](#toon) | FTK priority, Ultimate damage, Mind Scan and Link decisions |
 | [Mikanko](#mikanko-executor) | Ohime continuations, post-Storm and Cyber Slash scenarios |
@@ -18,6 +19,33 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | [Blue-Eyes 2025](#blue-eyes-2025) | Spirit revival targets, Tyrant Dragon trap selection and callback checks |
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
+
+## Existing bot comparisons in Arena
+
+**27 December 2026** · In the last tested revision of each of ten existing bots, nine won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.
+
+| Registration | Before | Revised | Change in wins | vs CyberDragon | vs SacredBeast |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `BE2025` | 9–7 | 13–3 | +4 | 8–0 → 8–0 | 1–7 → 5–3 |
+| `ChaosRitual` | 14–2 | 15–1 | +1 | 8–0 → 7–1 | 6–2 → 8–0 |
+| `DarkMagician` | 3–13 | 10–6 | +7 | 2–6 → 7–1 | 1–7 → 3–5 |
+| `Yummy` | 7–9 | 9–7 | +2 | 6–2 → 8–0 | 1–7 → 1–7 |
+| `Pumpking` | 12–12 | 14–10 | +2 | 10–2 → 10–2 | 2–10 → 4–8 |
+| `RaiseMoon` | 10–6 | 13–3 | +3 | 7–1 → 8–0 | 3–5 → 5–3 |
+| `Odion` | 12–4 | 13–3 | +1 | 8–0 → 7–1 | 4–4 → 6–2 |
+| `Exosister` | 8–8 | 11–5 | +3 | 6–2 → 7–1 | 2–6 → 4–4 |
+| `Shaddoll2025` | 13–11 | 11–13 | -2 | 12–0 → 10–2 | 1–11 → 1–11 |
+| `Elfnote` | 12–4 | 13–3 | +1 | 8–0 → 8–0 | 4–4 → 5–3 |
+
+Dark Magician gained five wins against Cyber Dragon and two against Sacred Beast. All four extra Blue-Eyes wins came against Sacred Beast. Yummy improved against Cyber Dragon but still won only one match against Sacred Beast. The two fewer Shaddoll wins came against Cyber Dragon. Its low-life Construct recovery was checked separately and never qualified in the final match sample.
+
+### Reading the comparison
+
+Use [Arena Challenge](../../Arena/README.md#experiments-and-results) with the same two opponent binaries and Standard card pool on both sides of the comparison. Freeze the original executable, decks and roster before changing a bot. Test each side against each opponent eight times, or twelve for Pumpking and Shaddoll2025. Map the baseline `Neko` to `Yummy`. Record wins, losses and disconnects separately, with half the launches in each seat. The bot that launches first can still choose to go second.
+
+The recorded opponents ran the baseline executable (SHA-256 prefix `0154688aa7`). The revised runtime prefixes were `5525c325e9` and `a952b9a95f` for BE2025, ChaosRitual and DarkMagician, `a952b9a95f` for Yummy and RaiseMoon, `2a4bb4ad42` for Odion, Exosister and Elfnote, `940a0b7370` for Shaddoll2025 and `f76c71d5a5` for Pumpking. Some deck lists changed alongside the decisions. The shuffles were independent. Small samples against two opponents cannot isolate a single code change or establish overall playing strength.
+
+Across 32 challenges, Arena settled all 528 matches without a timeout or disconnect. Completed duel traces independently confirmed 522 scores. Six matches relied on Arena for the final outcome because a trace ended early. The table excludes preliminary runs and superseded revisions. In the first equal-size pass, the aggregate went from 95 to 111 wins in 160 matches. The larger follow-ups replaced the Pumpking and Shaddoll comparisons above, after an interim 17–7 and 16–8 respectively.
 
 ## Toon
 

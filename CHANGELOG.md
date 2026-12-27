@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Arena** · [Compare ten existing bots](WindBot/Guides/DeckReference.md#existing-bot-comparisons-in-arena) across 176 matches per side, including the Shaddoll decline and the two opponent breakdowns.
 - **Shaddoll 2025** · Preserve live draw effects and recover through Construct when the usual life reserve would block a viable play.
 - **Pumpking** · Use Delta of Invitation to revive Eldlich against an active search lock when the token route is unavailable.
 - **Angelechy** · Keep Enlisted available for Hyperion and avoid losing the fifth piece needed for Verdict.
