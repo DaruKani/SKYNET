@@ -19,6 +19,7 @@ import {
 
 const props = defineProps({
     disabled: Boolean,
+    initialTab: { type: String, default: 'windbots' },
     record: { type: Object, default: null },
     saving: Boolean,
     show: Boolean,
@@ -166,7 +167,7 @@ function removeSrvpro(index) {
                 v-if="show"
                 type="line"
                 class="settings-tabs"
-                default-value="windbots"
+                :default-value="initialTab"
                 :pane-style="{ flex: '1', minHeight: '0', overflowY: 'auto', scrollbarGutter: 'stable', paddingLeft: 'var(--n-padding-left)', paddingRight: 'var(--n-padding-left)', paddingBottom: '22px' }"
             >
                 <n-tab-pane name="notifications" tab="Notifications">
@@ -175,8 +176,8 @@ function removeSrvpro(index) {
                             Notify on completion, interruption, or failure. Browser notifications need this page open. Webhooks are sent by the server.
                         </n-alert>
                         <n-form-item label="Notification mode">
-                            <n-radio-group v-model:value="draft.notifications.mode">
-                                <n-radio-button value="off">Close</n-radio-button>
+                            <n-radio-group v-model:value="draft.notifications.mode" class="settings-modes">
+                                <n-radio-button value="off">Off</n-radio-button>
                                 <n-radio-button value="frontend">Browser notifications</n-radio-button>
                                 <n-radio-button value="webhook">Webhook</n-radio-button>
                             </n-radio-group>
@@ -295,11 +296,9 @@ function removeSrvpro(index) {
                     <div class="windbot-settings">
                         <section v-for="name in ['current', 'old']" :key="name" class="windbot-instance">
                             <div class="instance-heading">
-                                <div>
-                                    <span>{{ name === 'current' ? 'CANDIDATE' : 'BASELINE' }}</span>
-                                    <h3>{{ windbotLabels[name] }}</h3>
-                                </div>
-                                <n-radio-group v-model:value="draft.windbots[name].mode" size="small">
+                                <h3>{{ windbotLabels[name] }}</h3>
+                                <n-radio-group v-model:value="draft.windbots[name].mode" class="settings-modes"
+                                    :aria-label="windbotLabels[name]" size="small">
                                     <n-radio-button value="skynet">SKYNET</n-radio-button>
                                     <n-radio-button value="local">Local WindBot</n-radio-button>
                                     <n-radio-button value="remote">Remote WindBot</n-radio-button>
@@ -521,8 +520,10 @@ function removeSrvpro(index) {
     margin-bottom: 12px;
 }
 
-.windbot-settings {
+.windbot-settings,
+.srvpro-settings {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 18px;
 }
 
@@ -534,13 +535,9 @@ function removeSrvpro(index) {
     background: #11151d;
 }
 
-.srvpro-settings {
-    display: grid;
-    gap: 18px;
-}
-
 .instance-heading {
     display: flex;
+    flex-wrap: wrap;
     gap: 20px;
     align-items: center;
     justify-content: space-between;
@@ -548,7 +545,7 @@ function removeSrvpro(index) {
 }
 
 .instance-heading span {
-    color: #52717b;
+    color: var(--arena-muted);
     font-family: 'DM Mono', monospace;
     font-size: 12px;
     letter-spacing: 0.12em;
@@ -623,19 +620,40 @@ function removeSrvpro(index) {
         align-items: stretch;
     }
 
-    .instance-heading span {
-        font-size: 12px;
+    .windbot-instance,
+    .srvpro-instance {
+        padding: 12px;
+    }
+
+    .settings-modes.n-radio-group {
+        display: grid;
+        width: 100%;
+        height: auto;
+        gap: 6px;
+    }
+
+    .settings-modes :deep(.n-radio-group__splitor) {
+        display: none;
+    }
+
+    .settings-modes :deep(.n-radio-button) {
+        text-align: center;
+        border-inline: 1px solid var(--n-button-border-color);
+        border-radius: 6px;
     }
 
     .settings-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .span-2 {
         grid-column: auto;
     }
 
-    .instance-heading {
+    .instance-heading,
+    .notification-test-row,
+    .profile-heading {
+        gap: 8px;
         align-items: flex-start;
         flex-direction: column;
     }

@@ -101,6 +101,7 @@ const stopping = ref(false);
 const refreshingDecks = ref(false);
 const liveConnected = ref(false);
 const settingsOpen = ref(false);
+const settingsTab = ref('windbots');
 const settingsRecord = ref(null);
 const savingSettings = ref(false);
 const inspectorOpen = ref(false);
@@ -158,17 +159,11 @@ const runKindLabels = {
     ranking: 'Ranking',
     tag: 'Tag smoke test',
 };
-const runKindIndexes = {
-    regression: '01',
-    challenge: '02',
-    tag: '03',
-    ranking: '04',
-};
 const runKindDescriptions = {
-    regression: 'Compare candidate and baseline policies on matching deck profiles for a fixed number of best-of-three matches.',
-    challenge: 'Challenge selected opponents in sequence with one deck. Each matchup ends after the requested number of best-of-three matches.',
-    tag: 'Form random tag teams until stopped. Room creation runs at half speed; this checks stability without scoring wins.',
-    ranking: 'Play best-of-three matches between random pairings from the selected decks until stopped.',
+    regression: 'Compare the candidate and baseline in best-of-three matches on each shared deck you select.',
+    challenge: 'Play one challenger against each selected candidate deck in best-of-three matches.',
+    tag: 'Test random WindBot teams at half speed until stopped. Arena counts launches only.',
+    ranking: 'Rank candidate decks in random best-of-three matches until stopped.',
 };
 
 const regressionDeckOptions = computed(() => (system.value?.configuration.decks || []).map((item) => ({
@@ -267,7 +262,9 @@ const selectedSrvpro = computed(() => (
 ));
 const selectedSrvproDisplay = computed(() => (
     selectedSrvpro.value
-        ? `${selectedSrvpro.value.name} · ${selectedSrvpro.value.host}:${selectedSrvpro.value.duelPort}`
+        ? selectedSrvpro.value.host
+            ? `${selectedSrvpro.value.name} · ${selectedSrvpro.value.host}:${selectedSrvpro.value.duelPort}`
+            : `${selectedSrvpro.value.name} · Not configured`
         : '—'
 ));
 const activeRun = computed(() => (
@@ -696,9 +693,10 @@ function shouldConfirmRunDeletion(run) {
         && !shortTerminalRun;
 }
 
-async function openSettings() {
+async function openSettings(tab = 'windbots') {
     try {
         settingsRecord.value = await api('/api/settings');
+        settingsTab.value = tab;
         settingsOpen.value = true;
     } catch (error) {
         message.error(error.message);
@@ -1409,7 +1407,7 @@ onBeforeUnmount(() => {
                         <path d="M20.6 15.7A9 9 0 0 1 8.3 3.4 9 9 0 1 0 20.6 15.7Z"></path>
                     </svg>
                 </div>
-                <n-button size="small" quaternary @click="openSettings">Settings</n-button>
+                <n-button size="small" quaternary @click="openSettings()">Settings</n-button>
             </div>
         </header>
 
@@ -1418,54 +1416,25 @@ onBeforeUnmount(() => {
             <DuelReview v-else-if="reviewOpen" @settings="openSettings" />
         </KeepAlive>
         <main v-show="arenaOpen">
-            <section class="hero">
-                <div class="hero-copy">
-                    <span class="eyebrow">DUEL EXPERIMENT LAB</span>
-                    <h1>Better decisions.<br><em>Measured in duels.</em></h1>
-                    <p>Compare policies, challenge opponents, and follow every result. Build evidence for a stronger SKYNET.</p>
+            <div class="dashboard-title">
+                <h1>Duel experiments</h1>
+                <div class="live-state" :class="{ connected: liveConnected }" role="status">
+                    <span class="live-dot"></span>
+                    {{ liveConnected ? 'Live updates' : 'Reconnecting…' }}
                 </div>
-                <div class="system-readout">
-                    <div>
-                        <div class="readout-heading">
-                            <span>SRVPRO</span>
-                        </div>
-                        <strong :title="selectedSrvpro ? selectedSrvproDisplay : undefined">
-                            {{ selectedSrvproDisplay }}
-                        </strong>
-                        <button class="readout-action" type="button" aria-label="View SRVPro rooms" @click="openInspector('srvpro')">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <circle cx="11" cy="11" r="6"></circle>
-                                <path d="m16 16 4 4"></path>
-                            </svg>
-                            View rooms
-                        </button>
-                    </div>
-                    <div>
-                        <div class="readout-heading">
-                            <span>CANDIDATE AGENT</span>
-                        </div>
-                        <strong>{{ formatWindBotEndpoint(system?.windbots.current) }}</strong>
-                        <button class="readout-action" type="button" @click="openInspector('current')">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <circle cx="11" cy="11" r="6"></circle>
-                                <path d="m16 16 4 4"></path>
-                            </svg>
-                            Candidate output
-                        </button>
-                    </div>
-                    <div>
-                        <div class="readout-heading">
-                            <span>BASELINE AGENT</span>
-                        </div>
-                        <strong>{{ formatWindBotEndpoint(system?.windbots.old) }}</strong>
-                        <button class="readout-action" type="button" @click="openInspector('old')">
-                            <svg viewBox="0 0 24 24" aria-hidden="true">
-                                <circle cx="11" cy="11" r="6"></circle>
-                                <path d="m16 16 4 4"></path>
-                            </svg>
-                            Baseline output
-                        </button>
-                    </div>
+            </div>
+            <section class="system-readout" aria-label="Server and agents">
+                <div>
+                    <span>Duel server</span>
+                    <strong>{{ selectedSrvproDisplay }}</strong>
+                    <button class="readout-action" type="button" :disabled="!selectedSrvpro?.host"
+                        aria-label="View SRVPro rooms" @click="openInspector('srvpro')">View rooms</button>
+                </div>
+                <div v-for="(label, key) in { current: 'Candidate', old: 'Baseline' }" :key="key">
+                    <span>{{ label }} agent</span>
+                    <strong>{{ formatWindBotEndpoint(system?.windbots[key]) }}</strong>
+                    <button class="readout-action" type="button" :disabled="!system"
+                        @click="openInspector(key)">{{ label }} output</button>
                 </div>
             </section>
 
@@ -1476,6 +1445,7 @@ onBeforeUnmount(() => {
                             <n-radio-group
                                 v-model:value="experimentKind"
                                 class="experiment-tabs"
+                                aria-label="Experiment type"
                                 name="experiment-kind"
                                 :disabled="!!activeRun"
                             >
@@ -1484,6 +1454,7 @@ onBeforeUnmount(() => {
                                 <n-radio-button value="tag">Tag smoke test</n-radio-button>
                                 <n-radio-button value="ranking">Ranking</n-radio-button>
                             </n-radio-group>
+                            <p class="mode-description">{{ runKindDescriptions[experimentKind] }}</p>
                             <n-alert
                                 v-if="system && !configurationReady"
                                 class="configuration-alert"
@@ -1494,27 +1465,13 @@ onBeforeUnmount(() => {
                                 <ul class="issue-list">
                                     <li v-for="issue in modeConfiguration.issues" :key="issue">{{ issue }}</li>
                                 </ul>
-                                <n-button size="small" type="primary" ghost @click="openSettings">Open settings</n-button>
+                                <n-space>
+                                    <n-button size="small" type="primary" ghost @click="openSettings('srvpro')">SRVPro settings</n-button>
+                                    <n-button size="small" type="primary" ghost @click="openSettings()">Agent settings</n-button>
+                                </n-space>
                             </n-alert>
-                            <div class="panel-heading">
-                                <div>
-                                    <span class="section-index">{{ runKindIndexes[experimentKind] }}</span>
-                                    <div>
-                                        <div class="results-title-line">
-                                            <h2>{{ runKindLabels[experimentKind] }}</h2>
-                                            <n-tag v-if="!activeRun" size="small">Ready</n-tag>
-                                            <n-tag
-                                                v-else-if="displayedRun?.id !== activeRun.id"
-                                                size="small"
-                                                type="warning"
-                                            >
-                                                History
-                                            </n-tag>
-                                        </div>
-                                        <p>{{ runKindDescriptions[experimentKind] }}</p>
-                                    </div>
-                                </div>
-                            </div>
+                            <n-button v-if="launchPanelState === 'terminal'" text type="primary"
+                                @click="selectRun(activeRun.id)">Return to active experiment</n-button>
 
                             <div class="launch-form">
                                 <label
@@ -1538,7 +1495,7 @@ onBeforeUnmount(() => {
                                             :options="targetDeckOptions"
                                             :render-label="(option) => option.displayLabel"
                                             clearable
-                                            placeholder="Choose a profile or enter a WindBot executor name"
+                                            placeholder="Deck or executor name"
                                         />
                                     </label>
                                     <div class="field challenger-version-field">
@@ -2030,9 +1987,6 @@ onBeforeUnmount(() => {
                             </div>
                         </article>
 
-                        <article v-else class="panel empty-panel">
-                            <n-empty description="No experiments yet. Configure your agents and start a comparison." />
-                        </article>
                     </div>
 
                     <aside class="side-column">
@@ -2117,7 +2071,7 @@ onBeforeUnmount(() => {
                                     Next
                                 </n-button>
                             </div>
-                            <n-empty v-if="!runs.length" size="small" description="No previous experiments" />
+                            <p v-if="!runs.length" class="history-empty">Your runs will appear here. Select a run to review results or reuse its setup.</p>
                         </article>
 
                         <article v-if="displayedRun" class="panel event-panel">
@@ -2147,28 +2101,16 @@ onBeforeUnmount(() => {
                             </div>
                         </article>
 
-                        <article class="future-panel">
-                            <span>EXTENSIBLE CORE</span>
-                            <strong>A repeatable path to improvement</strong>
-                            <p>Choose a deck, a policy, and an opponent. Save results before promoting a new model.</p>
-                        </article>
                     </aside>
                 </section>
             </n-spin>
         </main>
 
         <footer>
-            <span>SKYNET ARENA / MDPRO4 AI SYSTEMS</span>
-            <div class="footer-status">
-                <span>
-                    {{ hasActiveRuns ? `${activeRuns.length} active experiments` : 'Selected experiment' }}:
-                    {{ formatDate(displayedRun?.latestRankAt, true) }}
-                </span>
-                <div class="live-state" :class="{ connected: liveConnected }" role="status">
-                    <span class="live-dot"></span>
-                    {{ liveConnected ? 'Live updates connected' : 'Reconnecting' }}
-                </div>
-            </div>
+            <span>Skynet Arena · MDPro4</span>
+            <span v-if="arenaOpen && displayedRun?.latestRankAt">
+                Rankings updated {{ formatDate(displayedRun.latestRankAt, true) }}
+            </span>
         </footer>
 
         <n-modal
@@ -2226,6 +2168,7 @@ onBeforeUnmount(() => {
 
         <settings-modal
             v-model:show="settingsOpen"
+            :initial-tab="settingsTab"
             :disabled="hasActiveRuns"
             :record="settingsRecord"
             :saving="savingSettings"
