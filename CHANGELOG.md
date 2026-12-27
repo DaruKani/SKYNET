@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [29f3304](https://github.com/IceYGO/windbot/commit/29f33044ba8635926eaa5fc0e3959b305750d0b4) · Restore missing handlers and share Knightmare and Borreload plays.
 - [0c56a15](https://github.com/IceYGO/windbot/commit/0c56a15f3590af7f381d633ffde55ea89336ea11) · Avoid protected targets in shared removal and Lightsworn plays.
 - [88021f1](https://github.com/IceYGO/windbot/commit/88021f12a73a95d86f0135aa9695499a0c64b49d) · Replan attacks after a battle replay changes the defenders.
 - [a79e8cb](https://github.com/IceYGO/windbot/commit/a79e8cb2367b041491d79e86b03fd87f7bbdd9a3) · Share Forbidden Lance and Monster Reborn decisions.
