@@ -198,7 +198,8 @@ Files are relative to WindBot/ unless specified otherwise:
   Decks/${deckName}.ydk
 The UI downloads individual files; recreate these folders or copy each file to
 its listed path. Deck source and .ydk wildcards already include these paths.
-Keep analysis.txt and manifest.json with your authoring evidence outside source.
+Keep analysis.txt and manifest.json together in a fresh workspace folder
+such as Artifacts/${name}/starter-01/.
 
 1. Read WindBot/Guides/ExecutorAuthoring.md and the live TheCrimsonKingExecutor.
 2. Implement observations, pure model transitions, acceptance and every prompt.
@@ -208,7 +209,7 @@ Keep analysis.txt and manifest.json with your authoring evidence outside source.
      python WindBot/Tools/bot_tool.py doctor
      python WindBot/Tools/bot_tool.py build --configuration Debug
      python WindBot/Tools/bot_tool.py build --configuration Release
-     python WindBot/Tools/bot_tool.py check --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/${deckName}.ydk --registration ${name} --output Artifacts/${name}-runtime-check
+     python WindBot/Tools/bot_tool.py check --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/${deckName}.ydk --registration ${name} --output Artifacts/${name}/runtime-check
    Windows requires Visual Studio MSBuild and the .NET Framework 4.8 targeting
    pack; on Linux use python3 in place of python and the documented Mono toolchain.
    Read WindBot/README.md
@@ -223,8 +224,8 @@ Keep analysis.txt and manifest.json with your authoring evidence outside source.
    Configure Arena only after script-backed completion checks. Builds, model
    fixtures, actual duels and frozen Arena comparisons are separate evidence.
 
-Optional roster entry after implementation and validation (append manually to
-WindBot/BotWrapper/bot.conf; this export does not alter that file):
+After implementation and validation, follow the Solo sync guide in WindBot/README.md
+to add a playable bot to every language. Example English roster entry:
 !${name} (experimental)
 Name='${name}' Deck='${name}' Dialog=Universal.EN
 Experimental executor; select explicitly

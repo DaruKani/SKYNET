@@ -212,6 +212,8 @@ test('generated files have unique Test registrations, CRLF, reproducible provena
     assert.equal(source.replace(/\r\n/g, '').includes('\n'), false);
     assert.match(source, /class ExampleDeckPlannerBase<TState, TAction>/);
     assert.doesNotMatch(source, /RdaPlannerExecutorTemplate/);
+    const instructions = result.files.find((file) => file.name === 'README.txt').content;
+    assert.ok(instructions.includes('--output Artifacts/ExampleDeck/runtime-check'));
     const manifest = JSON.parse(result.files.find((file) => file.name === 'manifest.json').content);
     assert.equal(manifest.modelImplemented, false);
     assert.match(manifest.templateSha256, /^[a-f0-9]{64}$/);

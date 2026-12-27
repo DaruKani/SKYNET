@@ -2,17 +2,11 @@
 
 [Workspace](../README.md) · [Arena setup](../Arena/README.md#start) · [WindBot authoring](../WindBot/Guides/ExecutorAuthoring.md)
 
-Open a deck list, choose a card, and follow its effects into the Lua source that implements them. Workshop runs inside Arena and includes versioned local card databases and scripts.
-
-| Task | Standard | Rush |
-| --- | --- | --- |
-| Explore card text, effects, scripts and related cards | Yes | Yes |
-| Download a combined text and Lua report | Yes | Yes |
-| Generate a C# starter for normal WindBot | Yes | Research and reports only |
+Inspect a `.ydk` in Arena, follow card effects into the Lua scripts and download a text report. Both **Standard** and **Rush** work offline after setup. Standard also supports deck editing, opening-hand comparisons and C# starter generation. Playing a challenge needs a compatible duel host.
 
 ## Open the workshop
 
-On Windows with Node.js 24, double-click [Skynet Arena.cmd](<../Arena/Skynet Arena.cmd>). For a manual launch on Windows or Linux, run the following from the workspace root.
+With Node.js 24 on Windows, double-click [Skynet Arena.cmd](<../Arena/Skynet Arena.cmd>). For a manual launch on Windows or Linux, start in the **workspace root**.
 
 ```sh
 cd Arena
@@ -21,159 +15,82 @@ npm run build
 npm start
 ```
 
-Open [Deck Workshop on localhost](http://127.0.0.1:3000/#workshop). Deck analysis works without a running duel server.
+Open [Deck Workshop](http://127.0.0.1:3000/#workshop).
 
-1. **Load a list.** Select **Explore the RDA deck** to open The Crimson King example. For your own list, choose Standard or Rush, then drop, select or paste a `.ydk` and analyze it.
-2. **Trace one effect.** Pick a card in the library. In **Effect map**, select an effect or callback to open its numbered Lua source. Compare it with the printed text and database prompt strings in the inspector.
-3. **Explore or export.** **Lua references** shows literal card IDs. **Related cards** groups static relationships. **Text report** downloads the combined text and Lua for the whole deck.
+1. Choose **Explore the RDA deck** to load The Crimson King. For your own list, select Standard or Rush, drop or paste the `.ydk` and choose **Analyze deck**.
+2. Select a card. In **Effect map**, open an effect or callback to compare the numbered Lua with the printed text and database prompts.
+3. **Lua references** shows literal card IDs. **Related cards** shows up to 24 static matches, prioritizing deck members, named IDs and archetypes. **Text report** saves text and Lua for the whole deck.
 
-![The Crimson King example showing Power Vice Dragon, its effect callbacks and the card inspector](Images/rda-workshop.png)
+![Power Vice Dragon in the Crimson King deck, with Lua callbacks and card details](Images/rda-workshop.png)
 
-## Preferred Standard printings
-
-[The overframe map](overframes.json) pairs each base ID with a preferred
-printing. It comes from `MDPro4_Data/Data/CID_Data/Overframe_Art.json` at
-`2f7690a3f5417f5d2c90056e6f1ed33eb6a66ad7`. All 103 pairs point back to the
-base card in the bundled Standard database. Use the printing number in new or
-revised YDKs, keep executor comparisons on the underlying card, and keep the
-host's raw IDs in protocol messages. Never infer a printing by adding one to
-a number. Art availability depends on the client installation.
-
-When refreshing Standard data, load the new map's `id` values and verify each
-against `SELECT alias FROM datas WHERE id = ?`. An alternate art must meet
-WindBot's `NamedCard.IsAltartAlias` test. Resolve ambiguous variants explicitly.
+For Standard, [compare lists and opening hands](../Arena/README.md#compare-lists-and-opening-hands) or [prepare a challenge](../Arena/README.md#try-a-list-in-a-challenge). The original file stays unchanged.
 
 ## Integrate a Standard starter
 
-Enter a unique executor name and select **Generate starter**. Preview or download the source, deck, analysis, instructions and manifest. The generator leaves installation and compilation to you.
+Enter a unique executor name and select **Generate starter**. The [RDA template](../WindBot/Templates/RdaPlannerExecutor.cs.template) produces a `Test` registration with its model disabled. Finish the decisions and prompts before publishing the bot.
 
-| Export | Destination in this checkout |
+| Download | Destination |
 | --- | --- |
-| `<Name>Executor.cs` | `WindBot/Game/AI/Decks/`. The single file contains the card IDs, planner scaffold, model hooks and prompt callbacks. |
-| `.ydk` | `WindBot/Decks/`, using the filename shown in the export. |
-| Manifest, report and instructions | Keep these with your development records. Deck-specific fixtures and launchers belong in `WindBot/Tools/Executors/<deck>/`. |
+| `<Name>Executor.cs` | `WindBot/Game/AI/Decks/` |
+| `.ydk` | `WindBot/Decks/`, using the exported filename |
+| Manifest, report and instructions | `Artifacts/<Name>/<run>/` for the registered deck |
 
-The [WindBot project](../WindBot/WindBot.csproj) automatically includes files named `*Executor.cs` in that folder and packages deck lists from `Decks/`. A starter registers as `Test` with its model disabled. Implement its effects and prompts before making it available to normal play. [RDA template](../WindBot/Templates/RdaPlannerExecutor.cs.template) · [Registration and packaging](../WindBot/Guides/ExecutorAuthoring.md#register-and-package-the-whole-executor)
+The [WindBot project](../WindBot/WindBot.csproj) includes `*Executor.cs` and deck lists automatically. Keep reusable tests and launchers in `WindBot/Tools/Executors/<Name>/`. Follow [registration and packaging](../WindBot/Guides/ExecutorAuthoring.md#register-and-package-the-whole-executor), then [build and check](../WindBot/README.md#build-and-check-on-windows-or-linux) with your deck file, registration and a fresh output directory. That check covers SQLite, card IDs and registration. [Test the actual plays](../WindBot/Guides/ExecutorAuthoring.md#test-correctness-before-comparing-strength) with matching server scripts.
 
-Run these commands from the workspace root. The example checks the bundled RDA deck. For a generated starter, substitute its registration and deck file. Choose a new output directory for each run and use `python3` on Linux.
+## Limits and validation
 
-```sh
-python WindBot/Tools/bot_tool.py doctor --database DeckWorkshop/Data/standard/cards.cdb
-python WindBot/Tools/bot_tool.py build --configuration Release
-python WindBot/Tools/bot_tool.py check --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_TheCrimsonKing.ydk --registration TheCrimsonKing --output Artifacts/workshop-runtime-check
-```
+The analyzer reads Lua without executing it. Dynamic helpers, cloned effects, branches and prompt order can be incomplete. Related cards are leads to investigate. The analysis cannot verify combos, banlist legality or playing strength. Rush executor generation is disabled.
 
-A successful receipt verifies native SQLite, the deck's card IDs and the compiled registration. Test the actual plays against the host scripts. [Build prerequisites](../WindBot/README.md#build-and-check-on-windows-or-linux) · [Executor testing](../WindBot/Guides/ExecutorAuthoring.md#test-correctness-before-comparing-strength)
+Limit each deck to 32 KiB and 200 card copies. The analyzer reads up to 256 KiB per script and 4 MiB of Lua in total. Check the analysis notes for missing cards, ambiguous scripts, alias fallback and source limits.
 
 ## Included data and provenance
 
-| Snapshot | Cards | Lua files, including helpers | Original inputs |
+| Local snapshot | Cards | Lua files including helpers | Source files under `Data/` |
 | --- | ---: | ---: | --- |
-| Standard | 15,250 | 13,719 | `locales/en-US/cards.cdb`, `script.zip` |
-| Rush | 4,264 | 3,972 | `locales/en-US/rush_cards.cdb`, `rush_scripts.zip` |
+| `Data/standard/` | 15,250 | 13,719 | `locales/en-US/cards.cdb`, `script.zip` |
+| `Data/rush/` | 4,264 | 3,972 | `locales/en-US/rush_cards.cdb`, `rush_scripts.zip` |
 
-The inputs came from the explicitly selected
-`D:/Programs/GitHub/MDPro4_Data/Data` at [revision `2f7690a3`](https://github.com/ElderLich/MDPro4_Data/commit/2f7690a3f5417f5d2c90056e6f1ed33eb6a66ad7) on 2026-12-27. **Both CDBs and all extracted scripts are
-tracked in Git.** `Data/standard/cards.cdb` and `Data/rush/cards.cdb` are the local
-database paths. Edison is excluded. Archive licenses and metadata are retained;
-`script/` archive members appear under each snapshot's `scripts/` directory.
-The data remains subject to its original attribution and licenses.
+Both snapshots come from [MDPro4_Data at `2f7690a3`](https://github.com/ElderLich/MDPro4_Data/commit/2f7690a3f5417f5d2c90056e6f1ed33eb6a66ad7) on 2026-12-27. Each contains a tracked `cards.cdb`, extracted `scripts/` and original archive metadata and licenses. Edison is excluded. The [provenance receipt](data-provenance.json) records the source files, hashes and historical Deck Compiler references. Keep the original file bytes and attribution.
 
 ### Prepare Standard data for the duel host
 
-The Standard snapshot includes **Dark Necrofear, the Ruler of Demise**
-(`90249148`), Dark Lord Zorc (`73320394`) and Spirit Shield (`8324284`).
-[Bakura's Destiny Board](../WindBot/Guides/DeckReference.md#bakura--destiny-board)
-now uses the released Ruler. The old prerelease overlay has been retired.
-
-From the workspace root, choose a new output directory. Use `python3` on Linux.
+Run the remaining commands from the **workspace root** with Python 3.9 or later. Use `python3` on Linux. Choose a new output directory for each run.
 
 ```sh
-python DeckWorkshop/prepare_runtime.py --output Artifacts/bakura-data
+python DeckWorkshop/prepare_runtime.py --output Artifacts/DeckWorkshop/standard-01
 python -m unittest discover -s DeckWorkshop -p test_prepare_runtime.py -v
 ```
 
-The exporter creates `locales/en-US/cards.cdb`, `script.zip` and a hash receipt
-without changing an installed game. Point WindBot at this CDB and the duel host
-at the same CDB and script archive. SQLite backup and ZIP packaging can change
-file hashes. Compare database rows and archive member contents when checking
-the exported data against the snapshot.
+Point WindBot at the exported `locales/en-US/cards.cdb`. Give the host the same database and `script.zip`. The exporter writes `data-receipt.json` and leaves the installed game alone. SQLite backup and ZIP packaging can change file hashes, so compare rows and archive contents when checking an export.
 
 ### Verify or refresh the snapshots
 
-The original `Pull.py` and deck inputs in
-`D:/Modding/Private Workshop/Deck Compiler` informed the combined-report workflow.
-Their reference hashes are retained in `data-provenance.json`, but the legacy
-compiler is not bundled. The new report reads the selected CDB and matching Lua
-snapshot directly; it does not use the old machine-specific translation paths,
-generated report or duplicate/pre-release scripts.
-
-The [data provenance receipt](data-provenance.json) records source archive/database hashes and every imported
-file's hash. `.gitattributes` preserves their original bytes and line endings.
-Verify a checkout with:
+Verify the tracked files offline with the bundled receipt.
 
 ```sh
 python DeckWorkshop/import_data.py verify
 ```
 
-To review a future refresh, import into a new directory; the importer refuses
-to overwrite an existing snapshot:
+For a refresh, import the selected data into a separate directory for review.
 
-```powershell
-python DeckWorkshop/import_data.py import --data-root 'D:/YourGame/Data' --output Artifacts/workshop-refresh
+```sh
+python DeckWorkshop/import_data.py import --data-root 'D:/YourGame/Data' --output Artifacts/DeckWorkshop/refresh-01
+python DeckWorkshop/import_data.py verify --output Artifacts/DeckWorkshop/refresh-01
 ```
 
-Optional `--compiler-root` records reference hashes without copying that compiler.
-Compare the files and provenance before replacing the tracked snapshots. Preserve the historical
-`compilerReference` if its inputs are unavailable and record the clean Data checkout's
-commit in `sourceRevision` after confirming the source hashes. Restart
-Arena after refreshing data and rebuild the related indexes using the command below.
-Runtime lookup stays inside these workspace snapshots, never external game paths.
+Compare files and provenance before replacing snapshots. Record the verified source commit in `sourceRevision`. Keep `compilerReference` if the original inputs are unavailable, or use `--compiler-root` to refresh their hashes. Recheck [preferred printings](#preferred-standard-printings), [rebuild the indexes](#relatedcards-integration) and restart Arena.
+
+## Preferred Standard printings
+
+[overframes.json](overframes.json) maps 103 base IDs to preferred printings from `MDPro4_Data/Data/CID_Data/Overframe_Art.json` at the revision above. Prefer those IDs in new or revised decks. Compare the underlying card in the executor and preserve the host's raw ID in protocol messages. Never guess a printing by adding one to a card number.
+
+On refresh, verify that each printing returns its base ID from `SELECT alias FROM datas WHERE id = ?` in the Standard database and passes [NamedCard.IsAltartAlias](../WindBot/YGOSharp.OCGWrapper/NamedCard.cs). Art availability depends on the client installation.
 
 ## RelatedCards integration
 
-The supplied `MDPro_3/Tools/RelatedCards` parser is copied into `RelatedCards/`.
-Its source revision and hashes are in the [RelatedCards provenance receipt](RelatedCards/provenance.json); the parser
-is unchanged and the imported tests only adapt their Python import path.
-It recognizes named IDs, aliases, static archetype/type/race/level predicates,
-and supported Rush Maximum/Fusion/material/filter/alternate helpers.
-
-`Relations/standard.json.gz` and `Relations/rush.json.gz` are versioned indexes
-generated from the imported snapshots. They contain 14,077 and 3,983 indexed
-cards respectively, with 4,194,778 categorized edges in total. Edges can be
-inverse links or overlapping categories, not unique combos. The UI prioritizes
-deck members, then named-ID and archetype relationships, and shows at most 24
-related cards per selected card. These are research leads, not ranked deck edits.
+[The imported parser](RelatedCards/provenance.json) builds static indexes for Standard and Rush. Use the wrapper below to rebuild both tracked `Relations/*.json.gz` files after refreshing the snapshots. It supplies explicit paths and shared constants for Rush without executing Lua.
 
 ```sh
 python DeckWorkshop/build_relations.py
 python -m unittest discover -s DeckWorkshop/RelatedCards/tests -v
 ```
-
-The wrapper passes explicit snapshots and shared standard constants to the Rush
-parser, then produces deterministic compressed indexes. Use this wrapper rather
-than the imported builder's game-specific default CLI. No Lua is executed.
-
-## Limits and validation
-
-This is static source analysis, not a Lua interpreter or a duel simulator. Dynamic
-helpers, cloned effects, scopes, branches and prompt ordering can be incomplete.
-Prompt-string offsets are not printed effect-paragraph numbers. Missing cards,
-ambiguous scripts, alias fallback and source limits are surfaced. A `.ydk` is
-preserved without claiming banlist or format legality. Standard analysis also
-does not automatically establish a deck's strategy or competitive strength.
-
-Inputs are limited to 32 KiB and 200 total card copies. Individual scripts are
-limited to 256 KiB and combined Lua to 4 MiB per analysis. Function/effect/reference
-inventories are bounded. Rush supports analysis, relationships and reports;
-executor generation is disabled because this WindBot runtime has not been
-validated for Rush rules.
-
-The original 2026-11-02 Windows validation recorded byte verification of all 17,500 imported
-files; ten RelatedCards fixtures; Arena backend tests and production build;
-WindBot Debug/Release; two generated starters compiled together as C# 6;
-runtime SQLite/deck/registry checks; RDA 14/14, Voiceless 39/39 and Metalmorph
-31/31 offline checks. Browser checks cover the analysis, source graph and export
-flows. These are separate from real-duel outcomes: no duels or strength comparison
-were performed for this update. Linux commands and Mono launch paths are supplied,
-but local WSL could not start, so Linux execution remains unverified.
