@@ -9,6 +9,7 @@
 ### 27 December 2026
 
 <!-- newest first -->
+- **Solo** · The new opponents use familiar card names in the German, Spanish, Italian, Portuguese and both Chinese menus.
 - **Documentation** · The SQLite source notes render with their original line spacing.
 - **Shaddoll** · Check when to save the last Flip monster, when to summon Winda and when a negate has a live target.
 - **[PR #11](https://github.com/ElderLich/SKYNET/pull/11)** · Improve Shaddoll openings, Winda control and recovery.
