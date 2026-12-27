@@ -76,14 +76,21 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Princess, () => Grave(CardId.Selande) && LinkPair(CardId.Sheep, CardId.Evolved));
             AddExecutor(ExecutorType.SpSummon, CardId.Wolf, () => LinkPair(CardId.Princess, CardId.Selande));
             AddExecutor(ExecutorType.Activate, CardId.Misc, MiscEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Partner, () => Card.Location != CardLocation.Hand
-                || Hand(CardId.Daneen) || Grave(CardId.Selande) || Grave(CardId.Chairman) || !Field(CardId.Allos));
+            AddExecutor(ExecutorType.Activate, CardId.Partner, () => Ready() && (Card.Location != CardLocation.Hand
+                || Hand(CardId.Daneen) || Grave(CardId.Selande) || Grave(CardId.Chairman) || !Field(CardId.Allos)
+                || Duel.Phase == DuelPhase.Main2 && CanExtendDolkka()));
             AddExecutor(ExecutorType.Activate, CardId.Allos, AllosEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Dolkka, MakeDolkka);
             AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
             AddExecutor(ExecutorType.Activate, CardId.Report, () => Card.Location == CardLocation.Grave
                 ? DefaultCheckWhetherBotCanSearch() : Enemy.GetMonsterCount() > 0
                     && (Duel.Player == 0 || !Field(CardId.Velox) || DefaultOnBecomeTarget()));
+            // A Normal Summoned Daneen cannot search. Only commit it if its
+            // ignition effect can fuse with a second body, otherwise keep it
+            // in hand as Report's Dinosaur on the opponent's turn.
+            AddExecutor(ExecutorType.Summon, CardId.Daneen, () => Ready() &&
+                Bot.Hand.Concat(Bot.GetFaceupMonsters()).Any(c => c != Card &&
+                    c.IsCode(CardId.Daneen, CardId.Misc, CardId.Raptor, CardId.Squad, CardId.Chairman, CardId.Partner)));
             AddExecutor(ExecutorType.Summon, CardId.Squad);
             FinishRoutes();
         }
@@ -127,6 +134,12 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanExtendDolkka()
+        {
+            return Hand(CardId.Raptor) && !Field(CardId.Dolkka) && Bot.HasInExtra(CardId.Dolkka) &&
+                Bot.GetFaceupMonsters().Any(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur));
+        }
+
         private bool MakeDolkka()
         {
             List<ClientCard> dinosaurs = Bot.GetFaceupMonsters().Where(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur))
@@ -164,10 +177,19 @@ namespace WindBot.Game.AI.Decks
             return Prefer(cards, min, max, CardId.Evolved, CardId.Selande, CardId.Daneen, CardId.Raptor, CardId.Misc);
         }
 
+        private bool VeloxTarget(ClientCard c)
+        {
+            if (!CanTarget(c) || Util.IsChainTarget(c)) return false;
+            // Destroying a resolving one-shot Spell does not stop its effect.
+            return c.Location != CardLocation.SpellZone || c.IsFacedown() || !Duel.CurrentChain.Contains(c) ||
+                c.HasType(CardType.Continuous) || c.HasType(CardType.Field) || c.HasType(CardType.Equip) ||
+                c.HasType(CardType.Pendulum) || Util.IsChainTarget(Card);
+        }
+
         private bool VeloxEffect()
         {
             if (!Ready() || Bot.LifePoints <= 2000 ||
-                !Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => CanTarget(c) && !Util.IsChainTarget(c)))
+                !Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(VeloxTarget))
                 return false;
             pendingTarget = TargetPrompt.Destroy;
             return true;
@@ -187,8 +209,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool MakeMasquerena()
         {
-            if (!Field(CardId.Wolf) || !Bot.HasInExtra(CardId.LittleKnight) || !Field(CardId.Evolved) || Field(CardId.Princess))
+            if (Field(CardId.Masquerena) || !Bot.HasInExtra(CardId.LittleKnight) || Field(CardId.Princess))
                 return false;
+            if (!Field(CardId.Wolf))
+            {
+                // A stopped starter or a crowded Raptor line can leave three
+                // spare bodies but no Wolf. Preserve a partner for S:P.
+                return Util.IsTurn1OrMain2() && Field(CardId.Partner) && !Field(CardId.Sheep) &&
+                    Bot.GetFaceupMonsters().Count(c => c.HasType(CardType.Effect)) >= 3 &&
+                    (LinkPair(CardId.Partner, CardId.Daneen) || LinkPair(CardId.Partner, CardId.Selande));
+            }
+            if (!Field(CardId.Evolved)) return false;
             // Keep ALLOS and the set Report live. If the excavation found
             // another Dinosaur, use that body in place of Miscellaneousaurus.
             if (Field(CardId.Allos))
@@ -377,6 +408,13 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Misc) return Prefer(cards, min, max, hint == HintMsg.Remove ? CardId.Misc : CardId.Daneen);
             if (source == CardId.Sheep && hint == HintMsg.SpSummon)
                 return Prefer(cards, min, max, CardId.Misc, CardId.Raptor, CardId.Daneen, CardId.Squad, CardId.Selande);
+            // After a stopped Selande, Partner can bring out Oviraptor
+            // instead of a duplicate Selande and restart through Misc.
+            if (source == CardId.Partner && Field(CardId.Partner) &&
+                (CanExtendDolkka() || Field(CardId.Selande) && !Field(CardId.Evolved) && !Field(CardId.Allos) &&
+                    !Field(CardId.Daneen) && Searchable(CardId.Misc) && Bot.HasInDeck(CardId.Daneen)) &&
+                cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Raptor)))
+                return Prefer(cards, min, max, CardId.Raptor);
             if (source == CardId.Partner || source == CardId.Princess || source == CardId.Wolf)
                 return Prefer(cards, min, max, Hand(CardId.Partner) && source == CardId.Partner ? CardId.Partner : CardId.Selande, CardId.Daneen, CardId.Misc, CardId.Chairman);
             if (source == CardId.Allos && hint == HintMsg.SpSummon) return ReviveWithAllos(cards, min, max);

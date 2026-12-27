@@ -189,7 +189,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Elzette, () => Ready() && (Card.Location == CardLocation.Grave ||
                 Costs().Any() && (DefaultCheckWhetherBotCanSearch() || HasLevel(4, true) || HasLevel(6, true))));
             AddExecutor(ExecutorType.Activate, CardId.Rucia, RuciaEffect);
-            AddExecutor(ExecutorType.Summon, CardId.Rucia, () => HasLevel(2, false) || HasLevel(6, false));
+            // Rucia is a Spellcaster and can make Tales live on an empty field.
+            AddExecutor(ExecutorType.Summon, CardId.Rucia, () => HasLevel(2, false) || HasLevel(6, false) ||
+                Bot.GetMonsterCount() == 0 && Backrow(CardId.Tales) && !Used(CardId.Tales) &&
+                DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Summon, CardId.AzaminaElzette, CanNormalTwo);
             AddExecutor(ExecutorType.Summon, CardId.Elzette, CanNormalTwo);
             AddExecutor(ExecutorType.Summon, CardId.Astellar, CanNormalTwo);
@@ -199,9 +202,15 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Diabellze, () => Ready() &&
                 (Card.Location == CardLocation.MonsterZone || Costs().Any()));
             AddExecutor(ExecutorType.Activate, CardId.Spoils, SpoilsEffect);
+            // Clear a face-up search restriction before trying to draw or
+            // search. Silvera turns those monsters face-down without targeting.
+            AddExecutor(ExecutorType.SpSummon, CardId.Silvera, () => CanFlipSearchBlocker() &&
+                Synchro(6, CardId.Elzette, CardId.AzaminaElzette, CardId.Silvy, CardId.Astellar, CardId.Rucia));
             AddExecutor(ExecutorType.SpSummon, CardId.TriEdge, () => !Used(CardId.TriEdge) && !Field(CardId.TriEdge) &&
                 (HasLevel(4, true) && (Field(CardId.Diabell) || Used(CardId.Rciela) || CanReviveTuner() ||
-                Bot.GetFaceupMonsters().Count(c => c.IsTuner() && c.Level == 4) > 1)) &&
+                Bot.GetFaceupMonsters().Count(c => c.IsTuner() && c.Level == 4) > 1 ||
+                // A 2+4 pair still draws when Rciela cannot pay for a search.
+                !Costs().Any() && !CanFlip() && HasLevel(2, false) && DefaultCheckWhetherBotCanDraw())) &&
                 Synchro(6, CardId.Elzette, CardId.Rucia, CardId.AzaminaElzette, CardId.Silvy, CardId.Astellar));
             AddExecutor(ExecutorType.SpSummon, CardId.Silvera, () => !Field(CardId.Silvera) && CanFlip() &&
                 Synchro(6, CardId.Elzette, CardId.AzaminaElzette, CardId.Silvy, CardId.Astellar, CardId.Rucia));
@@ -262,6 +271,16 @@ namespace WindBot.Game.AI.Decks
             return 0;
         }
 
+        private bool LastingTarget(ClientCard target)
+        {
+            // Destroying an activated Normal or Quick-Play Spell does not
+            // negate it. Keep Vengeance's half-LP cost for a lasting target.
+            return target.Controller == 1 && target.IsOnField() &&
+                (target.Location != CardLocation.SpellZone || !target.IsFaceup() ||
+                !Duel.CurrentChain.Contains(target) ||
+                target.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum));
+        }
+
         private bool VengeanceEffect()
         {
             if (!Ready())
@@ -269,8 +288,8 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.MonsterZone)
                 return !Field(CardId.Vengeance) && (Grave(CardId.Curse) || Hand(CardId.Curse) || Bot.Graveyard.Any(c => c.IsTrap()) ||
                     !Hand(CardId.Woes) && !Hand(CardId.Morrian));
-            return EnemyBoard() && (Duel.Player == 0 || Respond() || Enemy.GetMonsterCount() > 0 ||
-                Duel.Phase == DuelPhase.End);
+            return (Duel.Player == 0 || Respond() || Enemy.GetMonsterCount() > 0 || Duel.Phase == DuelPhase.End) &&
+                Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(LastingTarget);
         }
 
         private bool QueenEffect()
@@ -278,7 +297,18 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (ActivateDescription == Util.GetStringId(CardId.Diabell, 1) || Respond())
-                return Respond() && Costs().Any() && (CanFlip() || !Field(CardId.Rciela) || Duel.ChainTargets.Contains(Card));
+            {
+                if (!Respond() || !Costs().Any())
+                    return false;
+                if (CanFlip() || Duel.ChainTargets.Contains(Card))
+                    return true;
+                // With no immediate Silvera target, keep the only Filia for
+                // Vengeance when Rciela would have no follow-up cost.
+                if (Duel.Player == 0 && Hand(CardId.Filia) && Searchable(CardId.Vengeance) &&
+                    Costs().Count() == 1 && !Hand(CardId.Vengeance) && !Grave(CardId.Vengeance))
+                    return false;
+                return !Field(CardId.Rciela);
+            }
             return Bot.Graveyard.Any(c => c.IsSpell() || c.IsTrap());
         }
 
@@ -366,11 +396,23 @@ namespace WindBot.Game.AI.Decks
             return CanSearch() && !Field(CardId.Witch);
         }
 
+        private bool CanFlipSearchBlocker()
+        {
+            return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
+                c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh));
+        }
+
+        private bool NeedElzetteForSilvera()
+        {
+            return HasLevel(4, true) && !HasLevel(2, false) && Hand(CardId.Elzette) &&
+                Bot.HasInExtra(CardId.Silvera) && CanFlipSearchBlocker();
+        }
+
         protected virtual bool SpoilsEffect()
         {
             return Ready() && (Card.Location == CardLocation.Grave ||
                 Duel.Player == 0 && Duel.CurrentChain.Count == 0 &&
-                (Hand(CardId.Diabellze) || Hand(CardId.Astellar) && Costs().Any(c => c != Card) ||
+                (NeedElzetteForSilvera() || Hand(CardId.Diabellze) || Hand(CardId.Astellar) && Costs().Any(c => c != Card) ||
                 Hand(CardId.Silvy) && !Used(CardId.Silvy) || Hand(CardId.Rucia) && HasLevel(2, false)));
         }
 
@@ -488,7 +530,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (hint == HintMsg.SynchroMaterial || hint == HintMsg.FusionMaterial)
                 return null;
-            if (hint == HintMsg.Destroy && (source == CardId.Baronne || source == CardId.Vengeance || source == CardId.Coral ||
+            if (source == CardId.Vengeance && hint == HintMsg.Destroy)
+                return Threat(cards.Where(LastingTarget).ToList(), min, max) ?? Threat(cards, min, max);
+            if (hint == HintMsg.Destroy && (source == CardId.Baronne || source == CardId.Coral ||
                 source == CardId.TriEdge) || source == CardId.Malong && hint == HintMsg.ReturnToHand ||
                 source == CardId.Morrian && hint == HintMsg.Faceup)
                 return Threat(cards, min, max);
@@ -546,6 +590,8 @@ namespace WindBot.Game.AI.Decks
                         : Prefer(cards, min, max, CardId.Silvy, CardId.Astellar, CardId.AzaminaElzette, CardId.Diabellze, CardId.Rucia);
                 if (source == CardId.Woes)
                     return ChooseWoes(cards, min, max);
+                if (source == CardId.Spoils && NeedElzetteForSilvera())
+                    return Prefer(cards, min, max, CardId.Elzette, CardId.Astellar, CardId.AzaminaElzette, CardId.Diabellze);
                 if (source == CardId.Spoils)
                     return Prefer(cards, min, max, CardId.Diabellze, CardId.Astellar, CardId.Silvy, CardId.Rucia, CardId.AzaminaElzette);
                 if (source == CardId.Diabell || source == CardId.Vengeance)

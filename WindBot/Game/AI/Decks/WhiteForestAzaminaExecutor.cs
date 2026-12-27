@@ -80,7 +80,7 @@ namespace WindBot.Game.AI.Decks
             // Fallback when no normal Forest route is available or the engine
             // was interrupted. Only spend unused starters after trying them.
             AddExecutor(ExecutorType.Activate, CardId.Wanted, () => Card.Location != CardLocation.Grave &&
-                Duel.CurrentChain.Count == 0 && Duel.Player == 0 && CanSearch());
+                Duel.CurrentChain.Count == 0 && Duel.Player == 0 && CanSearch() && !ReserveWanted());
             AddExecutor(ExecutorType.SpSummon, CardId.BlackWitch, SummonBlackWitch);
             AddExecutor(ExecutorType.Activate, CardId.AzaminaElzette, () => Ready() &&
                 Card.Location == CardLocation.MonsterZone && CanFuse());
@@ -122,6 +122,12 @@ namespace WindBot.Game.AI.Decks
 
         protected override bool SpoilsEffect()
         {
+            // Diabellze can send Spoils as her own summon cost. Its GY
+            // trigger then sets it again for an opponent-turn Fusion.
+            if (Duel.Player == 0 && Hand(CardId.Diabellze) && !Used(CardId.Diabellze) &&
+                Card.Location != CardLocation.Grave && !UsedGrave(CardId.Spoils) &&
+                !DefaultCheckWhetherBotWillBeBanished(Card))
+                return false;
             return base.SpoilsEffect() || Ready() && Card.Location != CardLocation.Grave &&
                 CanFuse() && (Duel.Player == 1 || Used(CardId.Rciela));
         }
@@ -151,7 +157,28 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanPayHallowed()
         {
-            return Backrow(CardId.Deception) || Backrow(CardId.Spoils) || Backrow(CardId.Wanted) || Backrow(CardId.Morrian) || Hand(CardId.Vengeance);
+            // The chosen Sinful Spoils must actually reach the GY. A
+            // monster-only redirect still permits the Spell/Trap payments.
+            return Costs().Any(c => c.IsCode(CardId.Deception, CardId.Spoils, CardId.Wanted, CardId.Morrian) &&
+                !DefaultCheckWhetherBotWillBeBanished(c)) ||
+                Bot.Hand.Any(c => c.IsCode(CardId.Vengeance) && !DefaultCheckWhetherBotWillBeBanished(c));
+        }
+
+        private bool ReserveWanted()
+        {
+            if (_darkLocked || Field(CardId.Ilia) || !Bot.HasInExtra(CardId.Ilia) || !CanPayHallowed())
+                return false;
+            if (Backrow(CardId.Hallowed))
+                return true;
+            if (UsedGrave(CardId.Hallowed) || !Grave(CardId.Hallowed))
+                return false;
+            // Do not spend WANTED in the free-chain window after Silvy's
+            // revival. Mu becomes Hallowed's GY target on the next Synchro.
+            return Grave(CardId.Mu) || Grave(CardId.Ilia) || Grave(CardId.Sol) ||
+                Field(CardId.Mu) && Bot.HasInExtra(CardId.Baronne) && !Field(CardId.Baronne) &&
+                (Field(CardId.Silvy) || Field(CardId.Rucia) ||
+                    Grave(CardId.Rciela) && (Grave(CardId.Silvy) && !UsedGrave(CardId.Silvy) ||
+                        Grave(CardId.Rucia) && !UsedGrave(CardId.Rucia)));
         }
 
         private bool HallowedEffect()
@@ -183,8 +210,9 @@ namespace WindBot.Game.AI.Decks
             // Spoils needed to make Ilia while Hallowed is resolving.
             if (Duel.CurrentChain.Count != 0)
                 return Duel.LastChainPlayer == 0 && Duel.GetCurrentChainCard() != null &&
-                    Duel.GetCurrentChainCard().IsCode(CardId.Hallowed) && DefaultCheckWhetherBotCanSearch();
-            return Duel.Player == 0 && Field(CardId.Diabell) && !Backrow(CardId.Deception) &&
+                    Duel.GetCurrentChainCard().IsCode(CardId.Hallowed) &&
+                    Duel.GetCurrentChainCard().Location != CardLocation.Grave && DefaultCheckWhetherBotCanSearch();
+            return Duel.Player == 0 && Field(CardId.Diabell) && !ReserveWanted() && !Backrow(CardId.Deception) &&
                 !Backrow(CardId.Hallowed) && !Field(CardId.Baronne) && DefaultCheckWhetherBotCanSearch();
         }
 
@@ -291,6 +319,8 @@ namespace WindBot.Game.AI.Decks
 
         protected override int CostRank(int source, ClientCard c)
         {
+            if (source == CardId.Diabellze && c.Id == CardId.Spoils && !UsedGrave(CardId.Spoils))
+                return -2;
             if (source == CardId.Diabellze && c.Id == CardId.Morrian)
                 return -1;
             if (source == CardId.Elzette && c.Id == CardId.Witch && Field(CardId.Witch) && Field(CardId.Baronne))
@@ -341,7 +371,8 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.SpSummon)
                     return SelectFusion(cards, min, max);
                 if (hint == HintMsg.ToGrave)
-                    return Prefer(cards, min, max, CardId.Deception, CardId.Wanted, CardId.Spoils, CardId.Vengeance, CardId.Morrian);
+                    return Prefer(cards.Where(c => c.Controller == 0 && !DefaultCheckWhetherBotWillBeBanished(c)).ToList(),
+                        min, max, CardId.Deception, CardId.Wanted, CardId.Spoils, CardId.Vengeance, CardId.Morrian);
             }
             if (source == CardId.Wanted && hint == HintMsg.ToDeck)
                 return Prefer(cards, min, max, CardId.Deception, CardId.Spoils, CardId.Morrian);
