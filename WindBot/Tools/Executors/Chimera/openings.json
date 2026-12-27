@@ -1,0 +1,133 @@
+[
+  {
+    "name": "Mirror Swordknight into King and Coatl",
+    "hand": ["Mirror Swordknight", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Maxx \"C\"", "Harpie's Feather Duster"],
+    "moves": [
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Big-Winged Berfomet", "MonsterZone"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Chimera the King of Phantom Beasts", "MonsterZone"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Cornfield Coatl", "Hand"],
+      ["Cornfield Coatl", "Grave"],
+      ["Chimera Fusion", "SpellZone"]
+    ],
+    "spells": ["Chimera Fusion"],
+    "board": ["Chimera the King of Phantom Beasts", "Big-Winged Berfomet"]
+  },
+  {
+    "name": "Cornfield Coatl into Mirror Swordknight",
+    "hand": ["Cornfield Coatl", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Maxx \"C\"", "Harpie's Feather Duster"],
+    "moves": [
+      ["Cornfield Coatl", "Grave"],
+      ["Mirror Swordknight", "Hand"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Big-Winged Berfomet", "MonsterZone"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Chimera the King of Phantom Beasts", "MonsterZone"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Chimera Fusion", "Hand"],
+      ["Chimera Fusion", "SpellZone"]
+    ],
+    "spells": ["Chimera Fusion"],
+    "board": ["Chimera the King of Phantom Beasts", "Big-Winged Berfomet"]
+  },
+  {
+    "name": "Coatl and Gazelle make Lars before the Wing search",
+    "hand": ["Cornfield Coatl", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Maxx \"C\"", "Gazelle the King of Mythical Claws"],
+    "moves": [
+      ["Cornfield Coatl", "Grave"],
+      ["Mirror Swordknight", "Hand"],
+      ["Gazelle the King of Mythical Claws", "MonsterZone"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Berfomet the Mythical King of Phantom Beasts", "MonsterZone"],
+      ["Master Tao the Chanter", "Grave"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Nightmare Apprentice", "MonsterZone"],
+      ["Evolzar Lars", "MonsterZone"],
+      ["Big-Winged Berfomet", "MonsterZone"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Chimera the King of Phantom Beasts", "MonsterZone"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Chimera Fusion", "SpellZone"]
+    ],
+    "spells": ["Chimera Fusion"],
+    "board": ["Chimera the King of Phantom Beasts", "Evolzar Lars", "Big-Winged Berfomet"]
+  },
+  {
+    "name": "Coatl and Chimera Fusion recover through Tao",
+    "hand": ["Cornfield Coatl", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Maxx \"C\"", "Chimera Fusion"],
+    "moves": [
+      ["Cornfield Coatl", "Grave"],
+      ["Gazelle the King of Mythical Claws", "Hand"],
+      ["Gazelle the King of Mythical Claws", "MonsterZone"],
+      ["Big-Winged Berfomet", "Hand"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Chimera the King of Phantom Beasts", "MonsterZone"],
+      ["Cornfield Coatl", "MonsterZone"],
+      ["Mirror Swordknight", "Hand"],
+      ["Chimera Fusion", "Hand"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Berfomet the Mythical King of Phantom Beasts", "MonsterZone"],
+      ["Master Tao the Chanter", "Grave"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Big-Winged Berfomet", "MonsterZone"],
+      ["Chimera Fusion", "Hand"],
+      ["Chimera Fusion", "SpellZone"]
+    ],
+    "spells": ["Chimera Fusion"],
+    "board": ["Cornfield Coatl", "Berfomet the Mythical King of Phantom Beasts", "Big-Winged Berfomet"]
+  },
+  {
+    "name": "Apprentice discards Chain and builds Lars before King",
+    "hand": ["Nightmare Apprentice", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Maxx \"C\"", "Edge Imp Chain"],
+    "moves": [
+      ["Edge Imp Chain", "Grave"],
+      ["Nightmare Apprentice", "MonsterZone"],
+      ["Frightfur Patchwork", "Hand"],
+      ["Frightfur Patchwork", "SpellZone"],
+      ["Polymerization", "Hand"],
+      ["Polymerization", "SpellZone"],
+      ["Berfomet the Mythical King of Phantom Beasts", "MonsterZone"],
+      ["Master Tao the Chanter", "Grave"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Evolzar Lars", "MonsterZone"],
+      ["Big-Winged Berfomet", "MonsterZone"],
+      ["Gazelle the King of Mythical Claws", "MonsterZone"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Chimera the King of Phantom Beasts", "MonsterZone"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Chimera Fusion", "SpellZone"]
+    ],
+    "spells": ["Chimera Fusion"],
+    "board": ["Big-Winged Berfomet", "Big-Winged Berfomet", "Evolzar Lars", "Chimera the King of Phantom Beasts"]
+  },
+  {
+    "name": "Gazelle and Chain keep King in the graveyard",
+    "hand": ["Gazelle the King of Mythical Claws", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Maxx \"C\"", "Edge Imp Chain"],
+    "moves": [
+      ["Gazelle the King of Mythical Claws", "MonsterZone"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Chimera the King of Phantom Beasts", "MonsterZone"],
+      ["Nightmare Apprentice", "Hand"],
+      ["Frightfur Patchwork", "SpellZone"],
+      ["Polymerization", "Hand"],
+      ["Edge Imp Chain", "Hand"],
+      ["Edge Imp Chain", "Grave"],
+      ["Nightmare Apprentice", "MonsterZone"],
+      ["Mirror Swordknight", "Hand"],
+      ["Polymerization", "SpellZone"],
+      ["Chimera the King of Phantom Beasts", "Grave"],
+      ["Berfomet the Mythical King of Phantom Beasts", "MonsterZone"],
+      ["Master Tao the Chanter", "Grave"],
+      ["Mirror Swordknight", "MonsterZone"],
+      ["Evolzar Lars", "MonsterZone"],
+      ["Big-Winged Berfomet", "MonsterZone"],
+      ["Chimera Fusion", "Hand"],
+      ["Chimera Fusion", "SpellZone"],
+      ["Chimera Fusion", "SpellZone"]
+    ],
+    "spells": ["Chimera Fusion", "Chimera Fusion", "Infinite Impermanence"],
+    "board": ["Evolzar Lars", "Big-Winged Berfomet"]
+  }
+]

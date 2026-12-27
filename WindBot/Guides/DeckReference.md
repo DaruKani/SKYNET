@@ -134,6 +134,7 @@ Individual matchups are small samples. Review actual play order in
 | DarkMagician | 16 → 17 | 8 → 4 | 3 → 2 | 5 → 8 |
 | GemKnight | 12 → 19 | 1 → 5 | 4 → 5 | 4 → 4 |
 | Pumpking | 18 → 20 | 5 → 11 | 4 → 5 | 4 → 10 |
+| Chimera | 19 → 20 | 5 → 2 | 6 → 5 | 9 → 13 |
 
 ### Yummy
 
@@ -346,6 +347,16 @@ The 46-win trial preceded one further correction. After Uni-Zombie's
 mill resolves, Varudras cannot contribute to a direct attack unless it
 is a Zombie. Samuel can take Attack Position to finish the duel. The
 negated-mill control leaves Varudras available.
+
+### Chimera
+
+The planner weighs Mirror, Gazelle and Patchwork routes, including
+the cost of keeping a Fusion for the opposing turn. Seventeen of 68
+reviewed lines passed with adaptations. Eleven played differently, 39
+used other cards and one source was blocked. The trial gained a single
+match overall and fell against Sacred Beast. Follow-up battle checks
+require King, Lars, Dragostapelia, Guardian Chimera and Illusion Beast
+to choose lethal damage in either legal target order.
 
 ## Existing bot comparisons in Arena
 

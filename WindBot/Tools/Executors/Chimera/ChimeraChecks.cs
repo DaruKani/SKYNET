@@ -433,6 +433,427 @@ internal static class ChimeraChecks
         Check(Pick(HintMsg.AddToHand, Card(Patchwork), Card(Patchwork)).Id == Patchwork, "Imp replaces itself with Patchwork");
     }
 
+    private static void Fresh(params int[] hand)
+    {
+        Start(hand);
+        _bot.LifePoints = _duel.Fields[1].LifePoints = 8000;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        foreach (var card in _bot.Hand)
+            card.Position = (int)CardPosition.FaceDownDefence;
+    }
+
+    private static ClientCard Deploy(int id, int slot, bool normal = false)
+    {
+        var card = _bot.Hand.FirstOrDefault(c => c.Id == id) ?? _bot.ExtraDeck.First(c => c.Id == id);
+        var origin = card.Location;
+        _bot.Hand.Remove(card);
+        _bot.ExtraDeck.Remove(card);
+        card.Sequence = slot;
+        card.LastLocation = origin;
+        card.Location = CardLocation.MonsterZone;
+        card.Position = (int)CardPosition.FaceUpAttack;
+        foreach (string field in new[] { "Type", "Level", "Attack", "Defense", "Race", "Attribute" })
+            typeof(ClientCard).GetProperty(field).SetValue(card, typeof(NamedCard).GetProperty(field).GetValue(card.Data));
+        if (id == King || id == Berfomet || id == IllusionBeast)
+            typeof(ClientCard).GetProperty("Alias").SetValue(card, FlyingBeast);
+        _bot.MonsterZone[slot] = card;
+        _ai.OnMove(card, 0, (int)origin, 0, (int)CardLocation.MonsterZone);
+        _duel.LastSummonedCards.Clear();
+        if (!normal) _ai.CleanSelectMaterials();
+        _duel.SummoningCards.Add(card);
+        _duel.LastSummonPlayer = 0;
+        if (normal) _ai.OnSummoning();
+        else _ai.OnSpSummoning();
+        _duel.LastSummonedCards.Add(card);
+        if (!normal)
+        {
+            card.IsSpecialSummoned = true;
+            _ai.OnSpSummoned();
+        }
+        _duel.SummoningCards.Clear();
+        return card;
+    }
+
+    private static void Send(ClientCard card)
+    {
+        var origin = card.Location;
+        if (origin == CardLocation.Hand) _bot.Hand.Remove(card);
+        if (origin == CardLocation.MonsterZone) _bot.MonsterZone[card.Sequence] = null;
+        if (origin == CardLocation.SpellZone) _bot.SpellZone[card.Sequence] = null;
+        card.LastLocation = origin;
+        card.Location = CardLocation.Grave;
+        card.Position = (int)CardPosition.FaceUpAttack;
+        _bot.Graveyard.Add(card);
+        _ai.OnMove(card, 0, (int)origin, 0, (int)CardLocation.Grave);
+    }
+
+    private static void Resolve(bool negated)
+    {
+        int index = _duel.CurrentChain.Count;
+        _duel.SolvingChainIndex = index;
+        if (negated) _duel.NegatedChainIndexList.Add(index);
+        _ai.OnChainSolved(index);
+        End();
+    }
+
+    private static bool Restriction(string field)
+    {
+        var flag = typeof(ChimeraExecutor).GetField(field,
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Check(flag != null && flag.FieldType == typeof(bool), "Find the " + field + " resolution flag");
+        return (bool)flag.GetValue(_ai.Executor);
+    }
+
+    private static void ResolutionLocks()
+    {
+        foreach (bool negated in new[] { true, false })
+        {
+            Fresh(Wing, Tao);
+            var wing = Deploy(Wing, 1);
+            Chain(wing);
+            Check(!Restriction("_fusionOnly"), "Wing has no restriction before resolution");
+            Resolve(negated);
+            Check(Restriction("_fusionOnly") != negated, "Wing Extra Deck lock follows resolved field effect");
+            var tao = _bot.Hand.Single();
+            Send(tao);
+            Chain(tao);
+            Resolve(negated);
+            Check(Restriction("_graveIllusions") != negated, "Tao grave revival lock follows resolution");
+            _duel.Turn++;
+            _ai.OnNewTurn();
+            Check(!Restriction("_fusionOnly") && !Restriction("_graveIllusions"), "Both summon locks expire next turn");
+        }
+        Fresh(Wing, Mirror);
+        var material = Deploy(Wing, 0);
+        Send(_bot.Hand.Single());
+        Send(material);
+        Chain(material, 1);
+        Resolve(false);
+        Check(!Restriction("_fusionOnly"), "Wing revival does not impose its search restriction");
+    }
+
+    private static void LarsAfterStoppedWing()
+    {
+        Fresh(Wing, Apprentice);
+        var wing = Deploy(Wing, 1);
+        Chain(wing);
+        Resolve(true);
+        var apprentice = Deploy(Apprentice, 2);
+        var king = Deploy(King, 3);
+        foreach (var spent in _bot.ExtraDeck.Where(c => c.Id == Berfomet).ToArray())
+            _bot.ExtraDeck.Remove(spent);
+        var menu = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(_bot.ExtraDeck.First(c => c.Id == Lars));
+        _duel.MainPhase = menu;
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon,
+            "Negated Wing search leaves the real Apprentice and King Rank 6 line legal");
+        var selected = _ai.OnSelectCard(new[] { king, apprentice }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(selected.Count == 2 && selected.Contains(king) && selected.Contains(apprentice),
+            "Use the two actually offered Level 6 monsters");
+    }
+
+    private static void ApprenticeCost()
+    {
+        Fresh(Apprentice, Imp, MaxxC, Ash, Imperm);
+        var apprentice = _bot.Hand[0];
+        var imp = _bot.Hand[1];
+        var menu = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(apprentice);
+        _duel.MainPhase = menu;
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SpSummon,
+            "Start Apprentice from an actual idle menu");
+        var offered = _bot.Hand.Skip(1).Reverse().ToArray();
+        Check(_duel.CurrentChain.Count == 0 && Pick(HintMsg.Discard, offered) == imp,
+            "Pay Imp outside a chain for the Apprentice summon procedure");
+        Send(imp);
+        Deploy(Apprentice, 2);
+        Chain(imp);
+        Resolve(true);
+        Check(_bot.Graveyard.Contains(imp) && !_bot.Hand.Any(c => c.Id == Patchwork),
+            "Interrupted Imp search cannot refund its discard");
+        Check(Restriction("_procedure"), "The Apprentice summon procedure stays spent after a stopped search");
+        _duel.Turn++;
+        _ai.OnNewTurn();
+        Check(!Restriction("_procedure"), "The Apprentice summon procedure resets on a fresh turn");
+    }
+
+    private static void MirrorDodge()
+    {
+        Fresh(Mirror, Gazelle, Fusion);
+        var mirror = Deploy(Mirror, 2, true);
+        var hostile = Card(Imperm, CardLocation.SpellZone, 1);
+        _duel.Fields[1].SpellZone[0] = hostile;
+        Chain(hostile);
+        _duel.ChainTargets.Add(mirror);
+        _duel.CurrentChainInfo.Last().Targets.Add(mirror);
+        var replies = new[] { _bot.Hand.Single(c => c.Id == Fusion), mirror };
+        int choice = _ai.OnSelectChain(replies, new[] { Fusion * 16, Mirror * 16 }, new[] { false, false });
+        Check(choice == 1, "Tribute targeted Mirror before consuming a held Fusion");
+        Send(mirror);
+        Chain(mirror);
+        Resolve(true);
+        Check(_bot.Graveyard.Contains(mirror) && _bot.Hand.Contains(replies[0]),
+            "A stopped Mirror tribute stays paid without spending the held Fusion");
+    }
+
+    private static void CoatlMove()
+    {
+        Fresh(Coatl, Coatl, Gazelle);
+        var coatl = _bot.Hand[0];
+        var duplicate = _bot.Hand[1];
+        Check(Accept(coatl), "Use Coatl as the first search");
+        Send(coatl);
+        Chain(coatl);
+        Resolve(true);
+        Check(Restriction("_coatlDiscarded"), "A negated Coatl search keeps the discard spent after movement");
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        Check(!Restriction("_coatlDiscarded") && Accept(duplicate), "A second Coatl may search on a fresh own turn");
+    }
+
+    private static void DrawPressure()
+    {
+        foreach (int tax in new[] { MaxxC, 42141493 })
+        {
+            Fresh(Wing, Mirror);
+            Chain(Card(tax, CardLocation.Hand, 1));
+            Resolve(false);
+            var wing = Deploy(Wing, 0);
+            Send(_bot.Hand.Single());
+            Send(wing);
+            Deploy(King, 2);
+            Check(Accept(wing, 1) == (tax == 42141493), "Compare Wing revival under draw effect " + tax);
+        }
+    }
+
+    private static void GuardianSplit(int count)
+    {
+        Fresh(Wing, Gazelle, Imp, Fusion);
+        _duel.Turn = 2;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var king = Deploy(King, 0);
+        var wing = Deploy(Wing, 1);
+        var fusion = _bot.Hand.Single(c => c.Id == Fusion);
+        _bot.Hand.Remove(fusion);
+        fusion.Location = CardLocation.SpellZone;
+        _bot.SpellZone[0] = fusion;
+        var enemy = _duel.Fields[1];
+        var first = enemy.MonsterZone[0] = Card(Apprentice, CardLocation.MonsterZone, 1);
+        var hidden = Card(0, CardLocation.SpellZone, 1);
+        hidden.Position = (int)CardPosition.FaceDownDefence;
+        if (count == 2) enemy.SpellZone[0] = hidden;
+        var transient = enemy.SpellZone[1] = Card(Imperm, CardLocation.SpellZone, 1);
+        Chain(transient);
+        _duel.ChainTargets.Add(king);
+        _duel.CurrentChainInfo.Last().Targets.Add(king);
+        Check(_ai.OnSelectChain(new[] { fusion }, new[] { Fusion * 16 }, new[] { false }) == 0,
+            "Use set Fusion against targeted removal with " + count + " permanent targets");
+        Chain(fusion);
+        _duel.SolvingChainIndex = 2;
+        Check(Pick(HintMsg.SpSummon, Card(King, CardLocation.Extra), Card(Guardian, CardLocation.Extra)).Id == Guardian,
+            "Choose Guardian with enough surviving destruction targets");
+        var materials = new[] { king, wing }.Concat(_bot.Hand).ToArray();
+        var chosen = _ai.OnSelectCard(materials, 3, 3, HintMsg.FusionMaterial, false);
+        Check(chosen.Count == 3 && chosen.Distinct().Count() == 3 && chosen.All(materials.Contains) &&
+            chosen.Count(c => c.Location == CardLocation.MonsterZone) == count,
+            "Match the field material count to surviving permanents, excluding the resolving trap");
+        End();
+        foreach (var card in chosen) Send(card);
+        Send(fusion);
+        enemy.SpellZone[1] = null;
+        var guardian = Deploy(Guardian, 3);
+        Chain(guardian);
+        _duel.SolvingChainIndex = 1;
+        var targets = count == 2 ? new[] { hidden, first } : new[] { first };
+        var destroyed = _ai.OnSelectCard(targets, count, count, HintMsg.Destroy, false);
+        Check(destroyed.Count == count && targets.All(destroyed.Contains), "Destroy exactly " + count + " actual offers");
+    }
+
+    private static void GuardianOne() { GuardianSplit(1); }
+    private static void GuardianTwo() { GuardianSplit(2); }
+    private static void RepeatBattle(bool negated)
+    {
+        Fresh(Poly, Mirror, Coatl);
+        _duel.Turn = 3;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var king = Deploy(King, 2);
+        var target = _duel.Fields[1].MonsterZone[0] = Card(91188343, CardLocation.MonsterZone, 1);
+        var spell = _bot.Hand[0];
+        Chain(spell);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Card(IllusionBeast, CardLocation.Extra)).Id == IllusionBeast,
+            "Take the actual Illusion Beast offer");
+        var offers = new[] { king, _bot.Hand[1], _bot.Hand[2] };
+        var materials = _ai.OnSelectCard(offers, 2, 3, HintMsg.FusionMaterial, false);
+        Check(materials.Count == 3 && offers.All(materials.Contains), "Use three actual materials for three monster attacks");
+        foreach (var card in materials) Send(card);
+        Send(spell);
+        var beast = Deploy(IllusionBeast, 1);
+        Resolve(false);
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            _duel.Phase = DuelPhase.BattleStep;
+            _ai.OnNewPhase();
+            var menu = new BattlePhase { CanEndPhase = true, CanMainPhaseTwo = true };
+            menu.AttackableCards.Add(beast);
+            var reply = _ai.OnSelectBattleCmd(menu);
+            Check(reply.Action == BattlePhaseAction.BattleAction.Attack &&
+                Pick(HintMsg.AttackTarget, target) == target, "Use a fresh legal attack offer against Earth " + (attempt + 1));
+            _bot.BattlingMonster = beast;
+            _duel.Fields[1].BattlingMonster = target;
+            _duel.Phase = DuelPhase.Damage;
+            _ai.OnNewPhase();
+            if (attempt == 0)
+            {
+                Check(Accept(beast), "Take the damage-step reduction on the current opponent");
+                Chain(beast);
+                Resolve(negated);
+                if (!negated)
+                {
+                    typeof(ClientCard).GetProperty("Attack").SetValue(target, 0);
+                    typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1);
+                }
+            }
+            beast.Attacked = true;
+            _bot.BattlingMonster = _duel.Fields[1].BattlingMonster = null;
+        }
+        Check(target.Attack == (negated ? 1000 : 0), "Read the actual ATK after the reduction resolves or is negated");
+        _duel.Phase = DuelPhase.BattleStep;
+        _ai.OnNewPhase();
+        var finalMenu = new BattlePhase { CanEndPhase = true, CanMainPhaseTwo = true };
+        Check(_ai.OnSelectBattleCmd(finalMenu).Action != BattlePhaseAction.BattleAction.Attack,
+            "Never infer an extra attack after the legal offers end");
+    }
+
+    private static void IllusionAttacks() { RepeatBattle(false); }
+    private static void NegatedReduction() { RepeatBattle(true); }
+
+    private static MainPhase ProbeMenu()
+    {
+        var menu = new MainPhase { CanEndPhase = true };
+        _duel.MainPhase = menu;
+        return menu;
+    }
+
+    private static void Offer(MainPhase menu, ClientCard card, int description)
+    {
+        menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+        menu.ActivableCards.Add(card);
+        menu.ActivableDescs.Add(description);
+    }
+
+    private static void DuplicateIllusions()
+    {
+        Fresh(Mirror, Mirror, Fusion);
+        _duel.Turn = 3;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var king = Deploy(King, 2);
+        _duel.Fields[1].MonsterZone[0] = Card(91188343, CardLocation.MonsterZone, 1);
+        var spell = _bot.Hand.Single(c => c.Id == Fusion);
+        var menu = ProbeMenu();
+        menu.CanBattlePhase = true;
+        Offer(menu, spell, Fusion * 16);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "See lethal through Earth with King and two physical copies of Mirror");
+        _bot.Hand.Remove(spell);
+        spell.Location = CardLocation.SpellZone;
+        _bot.SpellZone[0] = spell;
+        _ai.OnMove(spell, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        Chain(spell);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, Card(Berfomet, CardLocation.Extra),
+            Card(IllusionBeast, CardLocation.Extra)).Id == IllusionBeast,
+            "Prioritize the repeat attacker over the Berfomet alternative");
+        var offers = new[] { king, _bot.Hand[0], _bot.Hand[1] };
+        var chosen = _ai.OnSelectCard(offers, 2, 3, HintMsg.FusionMaterial, false);
+        Check(chosen.Count == 3 && offers.All(chosen.Contains),
+            "Count both physical Mirror copies as separate Illusion materials");
+    }
+
+    private static void PatchworkBeforeApprentice()
+    {
+        Fresh(Gazelle, Imp, Imperm, Ash, Patchwork, MaxxC, Apprentice, Fusion);
+        var gazelle = Deploy(Gazelle, 2, true);
+        Chain(gazelle);
+        Resolve(false);
+        var imp = _bot.Hand.First(c => c.Id == Imp);
+        Send(imp);
+        Send(gazelle);
+        var king = Deploy(King, 2);
+        Chain(king);
+        Resolve(false);
+        Chain(imp);
+        Resolve(false);
+        var trap = _bot.Hand[0];
+        var patch = _bot.Hand[2];
+        var apprentice = _bot.Hand[4];
+        var fusion = _bot.Hand[5];
+        var menu = ProbeMenu();
+        menu.SpecialSummonableCards.Add(apprentice);
+        menu.SpellSetableCards.Add(trap);
+        menu.SpellSetableCards.Add(patch);
+        menu.SpellSetableCards.Add(fusion);
+        Offer(menu, _bot.Hand[3], MaxxC * 16);
+        Offer(menu, patch, 0);
+        Offer(menu, fusion, Fusion * 16);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == patch,
+            "Use Patchwork before committing the Apprentice discard when a second Imp remains");
+    }
+
+    private static void Extensions()
+    {
+        int failures = 0;
+        foreach (var test in new Action[]
+        {
+            ResolutionLocks, LarsAfterStoppedWing, ApprenticeCost, MirrorDodge, CoatlMove,
+            DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
+            DuplicateIllusions, PatchworkBeforeApprentice
+        })
+        {
+            try { test(); }
+            catch (Exception ex)
+            {
+                Console.WriteLine("FAIL " + test.Method.Name + " " + ex);
+                failures++;
+            }
+        }
+        if (failures != 0) throw new Exception("Failed groups: " + failures);
+    }
+
+    private static void Finishers()
+    {
+        foreach (int id in new[] { King, Dragostapelia, Lars, Guardian, IllusionBeast })
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                Fresh();
+                _duel.Turn = 3;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+                var boss = Deploy(id, 1);
+                var strong = _duel.Fields[1].MonsterZone[0] = Card(14898066, CardLocation.MonsterZone, 1);
+                var weak = _duel.Fields[1].MonsterZone[1] = Card(91152256, CardLocation.MonsterZone, 1);
+                weak.Sequence = 1;
+                _duel.Fields[1].LifePoints = boss.Attack - weak.Attack;
+                _duel.Phase = DuelPhase.BattleStep;
+                _ai.OnNewPhase();
+                var battle = _duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+                battle.AttackableCards.Add(boss);
+                var action = _ai.OnSelectBattleCmd(battle);
+                var options = reverse ? new[] { weak, strong } : new[] { strong, weak };
+                var selected = _ai.OnSelectCard(options, 1, 1, HintMsg.AttackTarget, true);
+                Check(action.Action == BattlePhaseAction.BattleAction.Attack && selected.Single() == weak,
+                    "Take lethal through the weaker attacker with " + boss.Name);
+            }
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -444,11 +865,13 @@ internal static class ChimeraChecks
             King, Berfomet, Guardian, Apprentice, Tao, Abyss, Lars, MaxxC, Dragostapelia, IllusionBeast,
             Ash, Called, Imperm, Duster };
         Check(supported.SetEquals(_deck.Cards.Concat(_deck.ExtraCards).Select(c => Card(c.Id).Id)), "all 22 card identities match the model");
+        Extensions();
         MirrorLine();
         StarterAndRecovery();
         PureAndPatchwork();
         Interruptions();
         OpponentTurn();
+        Finishers();
         Bosses();
         Staples();
         Console.WriteLine("{0} synthetic Chimera checks passed.", _checks);

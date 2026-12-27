@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Made [Chimera](WindBot/Guides/DeckReference.md#chimera) weigh Fusion payments and preserve winning attacks across changes to the offered targets.
+
 - Added [Pumpking](WindBot/Guides/DeckReference.md#pumpking) planning for revival costs, Rank 6 choices and attack restrictions after Uni-Zombie resolves.
 
 - Let [Raise Moon](WindBot/Guides/DeckReference.md#raisemoon) plan a second City draw and conserve Zeus materials when the previous wipe is still pending. Added checks for draw locks, tight zones and chain responses.
