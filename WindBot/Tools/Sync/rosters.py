@@ -16,7 +16,7 @@ DECK_ATTRIBUTE = re.compile(
 # Unfinished executors may still be launched by developers using an explicit Deck=.
 SOLO_EXCLUSIONS = {
     "BES": "The Vic Viper and Gray Layer list lacks a full guide for its alternate starts and recovery.",
-    "TimeWizard": "The current list lacks a complete guide for its coin-toss and recovery branches.",
+    "DarkTimeWizard": "The current list lacks a complete guide for its coin-toss and recovery branches.",
 }
 RUSH_START = "# Rush Support Start"
 RUSH_END = "# Rush Support End"
@@ -29,7 +29,7 @@ class DeckRename:
     old_deck_hashes: tuple
 
 
-# SHA-256 of published UTF-8 text without a BOM and with LF endings.
+# SHA-256 of known pre-rename UTF-8 text without a BOM and with LF endings.
 # Only known originals may be retired. Both Sirokami deck header revisions shipped.
 RENAMED_DECKS = {
     "Agents1103": DeckRename(
@@ -81,6 +81,10 @@ RENAMED_DECKS = {
         "SixSamurai",
         "be8817f05c6751aaac6ca0f7a057c25e0001a65b0c6506dc43d635d6301a51c3",
         ("bfd91cdd98a4e8731624e7a2df3ab6013085d37feb7d6cfb407be3b401275c3d",)),
+    "TimeWizard": DeckRename(
+        "DarkTimeWizard",
+        "1fb078e43d0abe7753fb17228f1745bdafbc61e524732f81168aa4b3564952fa",
+        ("fdc2953515eb23352300e138bac8eafae064f3bfc292c54db3d556537711d056",)),
     "Zombie506": DeckRename(
         "ZombieSwarm",
         "df493c1a3ca3b4caeb561163155945a3c5b7812a19c211812fd012e30ba73622",

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from rosters import RENAMED_DECKS, plan_rosters, validate_rosters
+from rosters import RENAMED_DECKS, SOLO_EXCLUSIONS, plan_rosters, validate_rosters
 
 
 def entry(title, command, description, flags="AI_LV2 SUPPORT_MASTER_RULE_2020"):
@@ -23,7 +23,10 @@ class MaintainedRostersTests(unittest.TestCase):
         roster = validate_rosters(windbot)["en-US"]
         for old, new in pairs:
             with self.subTest(old=old):
-                self.assertIn("deck:" + new, roster.entries)
+                if new in SOLO_EXCLUSIONS:
+                    self.assertNotIn("deck:" + new, roster.entries)
+                else:
+                    self.assertIn("deck:" + new, roster.entries)
                 self.assertNotIn("deck:" + old, roster.entries)
                 for pattern in ("Game/AI/Decks/{}Executor.cs", "Decks/AI_{}.ydk"):
                     self.assertTrue((windbot / pattern.format(new)).is_file())

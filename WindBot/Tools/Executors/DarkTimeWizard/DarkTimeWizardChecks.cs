@@ -1,5 +1,5 @@
-// Compile with csc /langversion:6 /reference:WindBot.exe TimeWizardChecks.cs in an isolated
-// WindBot output directory. Run TimeWizardChecks.exe <standard/cards.cdb> <AI_TimeWizard.ydk>.
+// Compile with csc /langversion:6 /reference:WindBot.exe DarkDarkTimeWizardChecks.cs in an isolated
+// WindBot output directory. Run DarkDarkTimeWizardChecks.exe <standard/cards.cdb> <AI_DarkTimeWizard.ydk>.
 // Synthetic client offers only. No Lua execution, generated coin results or live games.
 using System;
 using System.Collections.Generic;
@@ -13,7 +13,7 @@ using WindBot.Game.AI.Decks;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 
-internal sealed class TimeWizardChecks
+internal sealed class DarkTimeWizardChecks
 {
     private const int Wizard = 71625222, Tomorrow = 26273196, Deployment = 6498706, Instant = 1845204;
     private const int Dark = 40235813, Exceed = 17242022, Rocket = 4040906, Panther = 77482666;
@@ -28,7 +28,7 @@ internal sealed class TimeWizardChecks
     private ClientField Bot { get { return _duel.Fields[0]; } }
     private ClientField Enemy { get { return _duel.Fields[1]; } }
 
-    private TimeWizardChecks()
+    private DarkTimeWizardChecks()
     {
         Bot.Init(MainDeck.Count, 0, 0);
         Bot.SetInitialDeck(MainDeck.Select(NamedCard.Get));
@@ -36,8 +36,8 @@ internal sealed class TimeWizardChecks
         Bot.LifePoints = Enemy.LifePoints = 8000;
         foreach (int id in Extra)
             Bot.ExtraDeck.Add(Card(id, CardLocation.Extra));
-        _ai = new GameAI(new GameClient(new WindBotInfo { Chat = false, Deck = "TimeWizard", Dialog = "default" }), _duel);
-        _ai.Executor = new TimeWizardExecutor(_ai, _duel);
+        _ai = new GameAI(new GameClient(new WindBotInfo { Chat = false, Deck = "DarkTimeWizard", Dialog = "default" }), _duel);
+        _ai.Executor = new DarkTimeWizardExecutor(_ai, _duel);
         _ai.OnNewTurn();
         _ai.OnNewPhase();
     }
@@ -451,16 +451,16 @@ internal sealed class TimeWizardChecks
         }
         Check(MainDeck.Count == 40 && MainDeck.Concat(Extra).All(id => NamedCard.Get(id) != null),
             "all deck printings resolve in Standard database");
-        new TimeWizardChecks().OriginalWizard();
-        new TimeWizardChecks().DeploymentLine();
-        new TimeWizardChecks().TomorrowRisk();
-        new TimeWizardChecks().DarkModes();
-        new TimeWizardChecks().RespondWithDark();
-        new TimeWizardChecks().FollowUp();
-        new TimeWizardChecks().GraverobberAndKnight();
-        new TimeWizardChecks().PreserveDark();
-        new TimeWizardChecks().TwoTraps();
-        new TimeWizardChecks().ExceedLine();
+        new DarkTimeWizardChecks().OriginalWizard();
+        new DarkTimeWizardChecks().DeploymentLine();
+        new DarkTimeWizardChecks().TomorrowRisk();
+        new DarkTimeWizardChecks().DarkModes();
+        new DarkTimeWizardChecks().RespondWithDark();
+        new DarkTimeWizardChecks().FollowUp();
+        new DarkTimeWizardChecks().GraverobberAndKnight();
+        new DarkTimeWizardChecks().PreserveDark();
+        new DarkTimeWizardChecks().TwoTraps();
+        new DarkTimeWizardChecks().ExceedLine();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

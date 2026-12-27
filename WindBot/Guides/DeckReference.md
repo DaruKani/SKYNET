@@ -28,7 +28,7 @@ The [YGO Tactics index](https://ygotac.com/combo_list/) supplies reference posit
 
 | Group | Registrations under review | Decision to inspect |
 | --- | --- | --- |
-| Tribute and battle | `Umi`, [`TimeWizard`](#timewizard-review-hold), `FlameSwordsman`, [`BES`](#bes-review-hold), `AncientGear`, `Tenpai` | Check reduced Levels, coin outcomes, equips and attack order. |
+| Tribute and battle | `Umi`, [`DarkTimeWizard`](#darktimewizard-review-hold), `FlameSwordsman`, [`BES`](#bes-review-hold), `AncientGear`, `Tenpai` | Check reduced Levels, coin outcomes, equips and attack order. |
 | Fusion | `Chimera`, `GemKnight`, `Invoked`, `Lunalight`, `CyberDragonFusion`, `Darklord` | Save the intended material or opposing-turn Fusion before extending. |
 | Synchro and Spell Zones | `Angelechy`, `WhiteForest`, `WhiteForestAzamina` | Check column and back-row space before moving a monster into a Spell Zone. |
 | Xyz and rank changes | `PhantomKnights`, `Tachyon`, `Springans`, `DoomZ` | Follow the detached or equipped card into its next location. |
@@ -100,11 +100,11 @@ covers one route. Keep `Deck=BES` available for explicit play and withhold the
 Solo entry until the supplied engine has step-by-step alternate starts,
 interruption responses and recovery lines.
 
-### TimeWizard review hold
+### DarkTimeWizard review hold
 
-`TimeWizard` is registered as `NotFinished` and withheld from Solo. The original
-YDK and tactical handlers remain available through an explicit `Deck=TimeWizard`
-launch. The [Knight opening](https://www.pojo.com/alligators-dragon-knight/)
+`DarkTimeWizard` is registered as `NotFinished` and withheld from Solo. The original
+YDK and tactical handlers remain available through an explicit `Deck=DarkTimeWizard`
+launch. The older `Deck=TimeWizard` command also works. The [Knight opening](https://www.pojo.com/alligators-dragon-knight/)
 covers a setup with Panther. The [Sleepy Scapegoats line](https://yugioh-minor-labo.hatenablog.com/entry/course-time-dark-wizard)
 and [IMPH two-card routes](https://www.ygocombo.com/combo/1766/) need cards
 outside the current list, including Sleepy Scapegoats. Keep those variants

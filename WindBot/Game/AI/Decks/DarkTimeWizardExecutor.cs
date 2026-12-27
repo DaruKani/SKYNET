@@ -5,8 +5,8 @@ using YGOSharp.OCGWrapper.Enums;
 
 namespace WindBot.Game.AI.Decks
 {
-    [Deck("TimeWizard", "AI_TimeWizard", "NotFinished")]
-    public sealed class TimeWizardExecutor : RouteExecutor
+    [Deck("DarkTimeWizard", "AI_DarkTimeWizard", "NotFinished")]
+    public sealed class DarkTimeWizardExecutor : RouteExecutor
     {
         public static class CardId
         {
@@ -43,7 +43,7 @@ namespace WindBot.Game.AI.Decks
         private bool _flipped;
         private bool _knightSearch;
 
-        public TimeWizardExecutor(GameAI ai, Duel duel) : base(ai, duel)
+        public DarkTimeWizardExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, () => Ready() && Enemy.GetSpellCount() > 0);
             AddExecutor(ExecutorType.Activate, CardId.Box, OpenBox);

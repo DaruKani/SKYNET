@@ -83,6 +83,8 @@ class ServerChecks(unittest.TestCase):
         self.assertNotIn("BE2025", decks)
         self.assertIn("Shaddol_2025", decks)
         self.assertNotIn("Shaddoll2025", decks)
+        self.assertNotIn("DarkTimeWizard", decks)
+        self.assertNotIn("TimeWizard", decks)
         self.assertIn("Level VIII", decks)
         self.assertNotIn("Lucky", decks)
         self.assertNotIn("Test", decks)
@@ -148,7 +150,12 @@ class ServerChecks(unittest.TestCase):
                 host.accept()
 
     def test_renamed_decks(self):
-        for old, current in (("BE2025", "Blue-Eyes_2025"), ("Shaddoll2025", "Shaddol_2025")):
+        aliases = (
+            ("BE2025", "Blue-Eyes_2025"),
+            ("Shaddoll2025", "Shaddol_2025"),
+            ("TimeWizard", "DarkTimeWizard"),
+        )
+        for old, current in aliases:
             ydk = self.runtime / "Decks" / f"AI_{current}.ydk"
             main, side = ydk.read_text(encoding="utf-8-sig").split("!side")
             cards = [int(line) for line in main.splitlines() if line.strip().isdigit()]

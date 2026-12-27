@@ -16,7 +16,7 @@ DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "Invok
                  "WhiteForest", "WhiteForestAzamina", "Yummy"}
 WITH_DECK = {"AncientGear", "ChaosRitual", "Chimera", "CubicVajra", "CyberDragonFusion", "DarkMagician", "DoomZ",
              "FireKing", "FlameSwordsman", "GemKnight", "Memento", "RaiseMoon", "Springans", "Tachyon",
-             "TimeWizard", "Umi"}
+             "DarkTimeWizard", "Umi"}
 WITH_REPORT = {"Blue-Eyes_2025", "Shaddol_2025"}
 
 
