@@ -235,6 +235,26 @@ internal static class RdaPlannerChecks
         });
     }
 
+    private static void AlternateArtworkChecks(Assembly assembly)
+    {
+        Type cardType = assembly.GetType("WindBot.Game.ClientCard", true);
+        object zone = Enum.Parse(assembly.GetType("YGOSharp.OCGWrapper.Enums.CardLocation", true), "MonsterZone");
+        object effect = Enum.Parse(ExecutorType.GetNestedType("RdaKey", Flags), "QuetzacoatlRevive");
+        MethodInfo model = ExecutorType.GetMethod("CardCode", Flags);
+        MethodInfo matches = ExecutorType.GetMethod("DescriptionMatches", Flags);
+        foreach (int printing in new[] { 29053656, 29053657 })
+        {
+            object card = Activator.CreateInstance(cardType, new object[] { printing, zone, 0, 1 });
+            Check("Quetzacoatl model and prompts for " + printing,
+                (int)Get(card, "RawId") == printing && (int)Get(card, "Id") == 29053656 &&
+                (int)model.Invoke(null, new[] { card }) == 29053657 &&
+                (bool)matches.Invoke(null, new object[] { effect, card, 29053656 * 16 }) &&
+                !(bool)matches.Invoke(null, new object[] { effect, card, 29053656 * 16 + 1 }) &&
+                (bool)matches.Invoke(null, new object[] { effect, card, -1 }),
+                0, "Both printings share the summon trigger. The quick negate is a separate offer.");
+        }
+    }
+
     private static void ReadDeck(string path)
     {
         MainDeck = new List<int>();
@@ -265,6 +285,7 @@ internal static class RdaPlannerChecks
             SearchType = ExecutorType.GetNestedType("SearchOptions", Flags);
             PlannerType = ExecutorType.GetNestedType("RdaPlanner", Flags);
             ReadDeck(args[2]);
+            AlternateArtworkChecks(assembly);
             Call("ApplyMode", 400, 1500, 2, 200, 600);
             // Warm type initialization separately from bounded queue assertions.
             Call("Plan", State(new int[0]), Search(0, CancellationToken.None), null);

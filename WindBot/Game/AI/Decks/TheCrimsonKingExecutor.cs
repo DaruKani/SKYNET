@@ -739,7 +739,8 @@ namespace WindBot.Game.AI.Decks
             // Nosso nova baniu (efeito resolvido): zera a contagem do que o oponente jogou. O nova pode voltar (Harmonia +
             // Storm-Bane, Red Zone) e o oponente pode continuar jogando; a contagem recomeça daqui (jogador, 2026-09-15).
             if (info.ActivatePlayer == 0 && !Duel.IsCurrentSolvingChainNegated()
-                && (info.IsActivateCode(CardId.RedHypernovaDragon) || info.IsActivateCode(CardId.RedSupernovaDragon)))
+                && (info.IsActivateCode(CardId.RedHypernovaDragon)
+                    || info.IsActivateCode(CardIdentity.GetNonAltartCode(CardId.RedSupernovaDragon))))
             {
                 _opponentSummonsSinceNova = 0;
                 _opponentExtraSummonsSinceNova = 0;
@@ -1559,15 +1560,16 @@ namespace WindBot.Game.AI.Decks
             return -1;
         }
 
-        private bool DescriptionMatches(RdaKey key, ClientCard card, int desc)
+        private static bool DescriptionMatches(RdaKey key, ClientCard card, int desc)
         {
             int expected = ExpectedDescriptionIndex(key);
             if (expected < 0 || desc <= 0)
                 return true;
             // Descrições de sistema (ex.: 221, gatilho genérico) não pertencem à carta: aceita.
-            if (desc / 16 != CardCode(card))
+            int scriptId = desc / 16;
+            if (scriptId != card.Id && scriptId != card.RawId && scriptId != CardCode(card))
                 return true;
-            return desc == Util.GetStringId(CardCode(card), expected);
+            return (desc & 15) == expected;
         }
 
         private bool MatchesAction(ClientCard card, int desc, PlanAction action)
@@ -3802,7 +3804,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         // PURPOSE: escolher as cartas guardadas no passo, em qualquer ordem.
-        //          Casa pelo CardId (IsCode, como os outros executors); o local só desempata
+        //          Casa pelo código do modelo, inclusive nas artes alternativas. O local só desempata
         //          (ex.: Lubellion no Deck x no GY, Crimson Gaia buscando do Deck x do GY).
         // TRUSTS: null = deixa a escolha padrão do framework (e registra os candidatos no log).
         private IList<ClientCard> SelectByPlan(IList<ClientCard> cards, int min, int max)
@@ -3850,7 +3852,7 @@ namespace WindBot.Game.AI.Decks
                 for (int p = 0; p < pending.Count; ++p)
                 {
                     RdaPick pick = pending[p];
-                    var sameId = cards.Where(card => card != null && !result.Contains(card) && card.IsCode(pick.Id)).ToList();
+                    var sameId = cards.Where(card => card != null && !result.Contains(card) && CardCode(card) == pick.Id).ToList();
                     ClientCard match = sameId.FirstOrDefault(card => card.Location == pick.Location) ?? sameId.FirstOrDefault();
                     if (match == null)
                         continue;

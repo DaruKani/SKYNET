@@ -9,6 +9,7 @@
 ### 27 December 2026
 
 <!-- newest first -->
+- **The Crimson King** · Both printings of Quetzacoatl now match the planned revival without confusing it with the negate.
 - **Shaddoll** · A missing database, deck or executable during evidence collection now fails the check.
 - **Rush** · Alternate Yamiruler keeps its Trap Hole protection, and different Monster Reborn printings count together.
 - **Witchcraft 2026** · The planner sees both alternate-art Link Monsters and can still turn I:P into the offered S:P.
