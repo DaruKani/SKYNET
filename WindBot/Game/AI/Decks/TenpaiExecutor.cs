@@ -42,6 +42,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool chundraRecruited;
         private bool transcendentRevived;
+        private ClientCard quickSynchroSource;
 
         public TenpaiExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -189,9 +190,11 @@ namespace WindBot.Game.AI.Decks
                 : ActivateDescription == Util.GetStringId(Card.Id, 2);
             if (!synchro)
             {
-                // With Bident and Paidra on the field, wait for their level 10 Synchro.
-                // Reviving just Chundra now would miss Paidra's fresh attack and Quick Effect.
-                if (Card.IsCode(CardId.Fadra) && OwnBattle() && Field(CardId.Bident) && ProtectedBy(CardId.Paidra) &&
+                // Save Fadra's single revival for Paidra after the level 10 summon.
+                // Spending it on Genroku first leaves no fresh non-Tuner for Trident.
+                bool climbing = Field(CardId.Bident) || ProtectedBy(CardId.Chundra) &&
+                    Bot.HasInExtra(CardId.Bident) && !DefaultCheckWhetherCardIdIsNegated(CardId.Bident);
+                if (Card.IsCode(CardId.Fadra) && OwnBattle() && climbing && ProtectedBy(CardId.Paidra) &&
                     !Field(CardId.Transcendent) && !Grave(CardId.Paidra) && Bot.HasInExtra(CardId.Transcendent))
                     return false;
                 if (ActivateDescription == Util.GetStringId(Card.Id, Card.IsCode(CardId.Chundra) ? 1 : 0))
@@ -246,6 +249,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            quickSynchroSource = null;
             if (player == 0 && card != null && card.IsCode(CardId.Transcendent) && card.Location == CardLocation.Grave)
                 transcendentRevived = true;
         }
@@ -259,9 +263,22 @@ namespace WindBot.Game.AI.Decks
                 chundraRecruited = true; // once per turn even if negated
         }
 
+        public override void OnSpSummoning()
+        {
+            quickSynchroSource = null;
+            base.OnSpSummoning();
+        }
+
+        public override void OnNewPhase()
+        {
+            quickSynchroSource = null;
+            base.OnNewPhase();
+        }
+
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            quickSynchroSource = null;
             chundraRecruited = false;
             if (Duel.Turn <= 1)
                 transcendentRevived = false;
@@ -344,6 +361,12 @@ namespace WindBot.Game.AI.Decks
             {
                 if (zone == CardLocation.Extra)
                 {
+                    // SynchroSummon at chain link 1 can request materials after ChainEnd.
+                    // Keep the initiating monster only until the summon starts.
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (Duel.SolvingChainIndex == 1 && link != null && link.ActivatePlayer == 0 &&
+                        hint == HintMsg.SpSummon && cards.Any(c => c.Controller == 0 && c.HasType(CardType.Synchro)))
+                        quickSynchroSource = link.RelatedCard;
                     if (Field(CardId.Bident))
                         return Prefer(cards, min, max, Field(CardId.Transcendent) ? CardId.Trident : CardId.Transcendent, CardId.Trident, CardId.Bident);
                     if (DefaultCheckWhetherCardIdIsNegated(CardId.Bident) && EnemyBoard())
@@ -360,6 +383,8 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (source == CardId.Chundra && zone == CardLocation.Deck)
                 {
+                    if (ProtectedBy(CardId.Paidra) && ProtectedBy(CardId.Fadra))
+                        return Prefer(cards, min, max, CardId.Genroku, CardId.Paidra, CardId.Fadra);
                     bool protect = !ProtectedBy(CardId.Fadra) && Bot.BattlingMonster != null &&
                         Enemy.BattlingMonster != null && Enemy.BattlingMonster.IsAttack() &&
                         Enemy.BattlingMonster.Attack >= Bot.BattlingMonster.Attack;
@@ -404,7 +429,13 @@ namespace WindBot.Game.AI.Decks
             IList<ClientCard> mandatoryCards, int sum, int min, int max)
         {
             ChainInfo link = RouteLink();
-            if (link == null || !link.IsActivateCode(CardId.Chundra, CardId.Paidra, CardId.Fadra))
+            if (link == null)
+            {
+                if (Duel.CurrentChain.Count != 0 || quickSynchroSource == null || !OwnBattle() ||
+                    !Bot.GetFaceupMonsters().Contains(quickSynchroSource))
+                    return null;
+            }
+            else if (!link.IsActivateCode(CardId.Chundra, CardId.Paidra, CardId.Fadra))
                 return null;
             return Prefer(cards, min, max, Field(CardId.Bident) ? CardId.Bident : CardId.Chundra, CardId.Paidra, CardId.Dora, CardId.Fadra, CardId.Chundra);
         }

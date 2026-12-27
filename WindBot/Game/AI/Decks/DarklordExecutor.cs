@@ -53,6 +53,7 @@ namespace WindBot.Game.AI.Decks
         private bool tokensUsed;
         private int fusionChoice;
         private bool morningstarSummon;
+        private bool ixchelDiscard;
 
         public DarklordExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -90,6 +91,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Dance, () => Ready() && !Field(CardId.Eveningstar) && CanFuse());
             AddExecutor(ExecutorType.Activate, CardId.Banishment, () => Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Kambi, KambiEffect);
+            // A drawn Nightshade still makes Colchica and revives as the
+            // second Fairy for Condemned. Kambi only recruits from the Deck.
+            AddExecutor(ExecutorType.Summon, CardId.Nightshade, () => !normalSpent &&
+                !Field(CardId.Condemned) && !Field(CardId.Eveningstar) && Bot.Hand.Count >= 2 &&
+                Bot.HasInExtra(CardId.Colchica) && Bot.HasInExtra(CardId.Condemned));
             AddExecutor(ExecutorType.SpSummon, CardId.Colchica, () => Field(CardId.Nightshade) && !Field(CardId.Colchica));
             AddExecutor(ExecutorType.Activate, CardId.Ixchel, DrawPair);
             AddExecutor(ExecutorType.Activate, CardId.Djehuty, RecoverCard);
@@ -106,6 +112,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             normalSpent = djehutyUsed = banishmentUsed = tokensUsed = morningstarSummon = false;
+            ixchelDiscard = false;
             fusionChoice = 0;
         }
 
@@ -113,6 +120,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainEnd();
             fusionChoice = 0;
+            ixchelDiscard = false;
         }
 
         public override void OnSummoning()
@@ -126,6 +134,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            ixchelDiscard = false;
             if (player != 0 || card == null)
                 return;
             if (card.IsCode(CardId.Banishment))
@@ -143,6 +152,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewPhase();
             morningstarSummon = false;
+            ixchelDiscard = false;
         }
 
         // If the normal summon remains after an interrupted Kambi line, Condemned can
@@ -177,6 +187,14 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max,
             int hint, bool cancelable)
         {
+            // Ixchel pays for the draw before its own chain link is visible.
+            if (ixchelDiscard && Duel.CurrentChain.Count == 0 && hint == HintMsg.Discard &&
+                min == 1 && max == 1 && cards.Count > 0 &&
+                cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand && DarklordCard(c)))
+            {
+                ixchelDiscard = false;
+                return new[] { cards.OrderBy(DiscardCost).First() };
+            }
             if (morningstarSummon && Duel.CurrentChain.Count == 0 && hint == HintMsg.Remove &&
                 cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
                 return cards.Distinct().OrderBy(c => c.IsCode(CardId.Kambi, CardId.Colchica, CardId.Nightshade) ? 0 :
@@ -237,6 +255,9 @@ namespace WindBot.Game.AI.Decks
 
         private int DiscardCost(ClientCard c)
         {
+            if (c.IsCode(CardId.Rebellion) && Field(CardId.Eveningstar) && Field(CardId.Herald) &&
+                !Bot.HasInSpellZone(CardId.Rebellion) && Bot.Hand.Count(h => h.IsCode(CardId.Rebellion)) == 1)
+                return 9;
             if (c.IsCode(CardId.Gulgolet))
                 return 0;
             if (c.IsCode(CardId.Morningstar, CardId.Superbia))
@@ -253,8 +274,28 @@ namespace WindBot.Game.AI.Decks
 
         private bool DrawPair()
         {
-            return Card.Location == CardLocation.Hand && Ready() && DefaultCheckWhetherBotCanDraw() &&
-                Bot.Deck.Count > 2 && Bot.Hand.Any(c => c != Card && DarklordCard(c) && DiscardCost(c) < 8);
+            if (Card.Location != CardLocation.Hand || !Ready() || !DefaultCheckWhetherBotCanDraw() ||
+                Bot.Deck.Count <= 2)
+                return false;
+            if (!Bot.Hand.Any(c => c != Card && DarklordCard(c) && DiscardCost(c) < 8))
+            {
+                // With no starter or Fusion pair, Ixchel can trade a stranded
+                // Dance for two draws and leave Dance available for copying.
+                if (!Hand(CardId.Dance) || Bot.GetMonsterCount() != 0 || CanFuse() ||
+                    Bot.Hand.Any(c => c.IsCode(CardId.Banishment, CardId.Kambi, CardId.Djehuty,
+                        CardId.Nightshade, CardId.Indulged, CardId.Ukoback)) ||
+                    (Hand(CardId.Contact) && CanRevive()))
+                    return false;
+            }
+
+            // Kambi's board needs a Fairy for Herald and a Darklord for the traps.
+            // Keep Ixchel and the recovered Gulgolet when the only other cost is Rebellion.
+            if (Field(CardId.Herald) && Field(CardId.Eveningstar) && Bot.HasInHandOrInSpellZone(CardId.Rebellion) &&
+                Bot.HasInHandOrInSpellZone(CardId.Sanctified) &&
+                Bot.Hand.Count(c => DarklordCard(c) && c.Data != null && c.Data.HasType(CardType.Monster)) <= 2)
+                return false;
+            ixchelDiscard = true;
+            return true;
         }
 
         private bool SummonNasten()
