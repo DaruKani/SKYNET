@@ -94,6 +94,8 @@ namespace WindBot.Game.AI.Decks
         private bool usedWurm, usedTraveler, usedChimera, normalSpent;
         private int summonCount;
         private ClientCard kaijuTarget;
+        private ChainInfo dawnCostLink;
+        private ClientCard firstDawnCost;
         private MainPhase prepared;
         private Plan choice;
         private Step expected;
@@ -275,6 +277,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += error => disconnected.Cancel();
+            // RouteExecutor normally tries hand traps first. Remove a live
+            // opposing Core before it can enable a contact Fusion instead.
+            Executors.Insert(0, new CardExecutor(ExecutorType.Activate, CardId.Rocket, StopContact));
+            Executors.Insert(1, new CardExecutor(ExecutorType.Activate, CardId.Infinity, StopContact));
             AddExecutor(ExecutorType.Activate, CardId.FinalStrike, SearchLimiter);
             AddExecutor(ExecutorType.Activate, CardId.Limiter, DoubleStrike);
             AddExecutor(ExecutorType.GoToBattlePhase, () => DirectLethal()
@@ -975,6 +981,8 @@ namespace WindBot.Game.AI.Decks
             choice = null;
             observedOffers = null;
             kaijuTarget = null;
+            dawnCostLink = null;
+            firstDawnCost = null;
         }
 
         public override void OnNewTurn()
@@ -1119,9 +1127,37 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Dawn can banish either one field monster or two from the GY.
+        // SelectSubGroup asks for one card at a time. Never reserve a second
+        // response outside the current link or assume the next offer's order.
+        private ClientCard DawnCost(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            ChainInfo link = RouteLink();
+            ClientCard first = link == dawnCostLink ? firstDawnCost : null;
+            dawnCostLink = null;
+            firstDawnCost = null;
+            if (link == null || Duel.SolvingChainIndex != 0 || link.ActivateId != CardId.Dawn ||
+                link.ActivateLocation != CardLocation.MonsterZone || link.RelatedCard != Duel.GetCurrentChainCard() ||
+                link.ActivateDescription != Util.GetStringId(CardId.Dawn, 1) ||
+                min != 1 || max != 1 || cancelable || (hint != HintMsg.Remove && (hint != 0 || first == null)))
+                return null;
+
+            var payments = cards.Where(c => c != null && c.Controller == 0 && c.IsFaceup() &&
+                c.HasAttribute(CardAttribute.Light) && c.HasRace(CardRace.Machine)).Distinct().ToList();
+            var grave = payments.Where(c => c.Location == CardLocation.Grave && c != first)
+                .OrderBy(c => c.IsCode(CardId.Core, CardId.Eternity)).ToList();
+            if (first != null) return grave.FirstOrDefault();
+            if (grave.Count < 2) return payments.FirstOrDefault(c => c.Location == CardLocation.MonsterZone);
+            dawnCostLink = link;
+            firstDawnCost = grave[0];
+            return firstDawnCost;
+        }
+
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max,
             int hint, bool cancelable)
         {
+            ClientCard cost = DawnCost(cards, min, max, hint, cancelable);
+            if (cost != null) return new List<ClientCard> { cost };
             if (kaijuTarget != null && hint == HintMsg.Remove && Duel.CurrentChain.Count == 0
                 && min <= 1 && max >= 1)
             {
@@ -1568,6 +1604,40 @@ namespace WindBot.Game.AI.Decks
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             return base.OnSelectPosition(cardId, positions);
+        }
+
+        // A friendly Cyber Dragon already enables Fortress. Protect at least
+        // two other Machines. Removing Core can still save them if a first
+        // contact Fusion consumes the friendly name.
+        private bool ExposedMachine(ClientCard card)
+        {
+            if (!card.HasRace(CardRace.Machine) || !card.HasType(CardType.Monster) ||
+                card.HasOriginalType(CardType.Pendulum | CardType.Token) ||
+                card.HasType(CardType.Pendulum | CardType.Token) ||
+                card.CurrentCode == CardId.Dragon || card.Id == CardId.Dragon)
+                return false;
+            return !card.IsCode(CardId.Core, CardId.Herz, CardId.Nachster, CardId.Wurm) ||
+                DefaultCheckWhetherCardIsNegated(card);
+        }
+
+        private bool StopContact()
+        {
+            if (Duel.Player != 1 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) ||
+                !Respond() || Card.Controller != 0 || !Bot.MonsterZone.Contains(Card) ||
+                !Card.IsFaceup() || Card.OverlayCount == 0 || !Ready() ||
+                ActivateDescription != (Card.Id == CardId.Rocket ? Util.GetStringId(CardId.Rocket, 1) : 0) ||
+                Enemy.GetMonsterCount() != 1)
+                return false;
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link == null || link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone ||
+                link.ActivateId != CardId.Core || link.ActivateDescription != Util.GetStringId(CardId.Core, 0))
+                return false;
+            ClientCard core = link.RelatedCard;
+            return core != null && core == Duel.GetCurrentChainCard() && core.Controller == 1 &&
+                Enemy.MonsterZone.Contains(core) && core.IsFaceup() && !DefaultCheckWhetherCardIsNegated(core) &&
+                (core.CurrentCode == CardId.Dragon || core.CurrentCode == CardId.Core) &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone) &&
+                Bot.GetFaceupMonsters().Count(ExposedMachine) >= 2;
         }
 
         private bool InfinityEffect()

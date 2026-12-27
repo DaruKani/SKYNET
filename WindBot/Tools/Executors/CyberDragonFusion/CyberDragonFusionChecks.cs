@@ -480,6 +480,188 @@ internal static class CyberDragonFusionChecks
         Check(Offer(false, true) == Action.ToEndPhase, "Retire the search lock on the following turn");
     }
 
+    private static void ContactMaterials()
+    {
+        Start(2, Id.AshBlossomJoyousSpring);
+        duel.Player = 1;
+        ClientCard infinity = Body(Id.Infinity, 0);
+        infinity.RawOverlays.Add(Id.Nova);
+        ClientCard core = Make(Id.Core, CardLocation.MonsterZone);
+        core.Controller = 1;
+        UpdateStats(core);
+        duel.Fields[1].MonsterZone[0] = core;
+        BeginLink(core, Id.Core * 16);
+        var offers = new[] { bot.Hand[0], infinity };
+        var effects = new[] { 0, 0 };
+        var optional = new[] { false, false };
+        Body(Id.Dragon, 1);
+        Check(ai.OnSelectChain(offers, effects, optional) == 0,
+            "Our own Cyber Dragon and Infinity can still make Fortress without Core");
+        Body(Id.Nachster, 1);
+        Check(ai.OnSelectChain(offers, effects, optional) == 0,
+            "A live Nachster can still supply the Dragon name");
+        Body(Id.Disablaster, 1);
+        Check(ai.OnSelectChain(offers, effects, optional) == 0,
+            "An on-field Pendulum cannot pay Fortress's graveyard cost");
+        Body(Id.Regulus, 1);
+        Check(ai.OnSelectChain(offers, effects, optional) == 1,
+            "Two ordinary Machine materials justify using Infinity on Core");
+        Body(Id.Nachster, 2);
+        Check(ai.OnSelectChain(offers, effects, optional) == 1,
+            "Two ordinary Machines remain exposed after another contact consumes Nachster");
+        bot.MonsterZone[2] = null;
+        ClientCard macro = Make(30241314, CardLocation.SpellZone); // Macro Cosmos
+        macro.Controller = 1;
+        duel.Fields[1].SpellZone[0] = macro;
+        Check(ai.OnSelectChain(offers, effects, optional) == 0,
+            "Preserve normal priority when Macro Cosmos redirects graveyard costs");
+        Disable(macro);
+        Check(ai.OnSelectChain(offers, effects, optional) == 1, "A disabled Macro Cosmos cannot stop Fortress");
+        FinishChain();
+    }
+
+    private static void DawnCost()
+    {
+        Start(2, Id.Dragon, Id.Nachster, Id.Core);
+        duel.Player = 1;
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard nachster = LeaveHand(Id.Nachster, CardLocation.Grave);
+        ClientCard core = LeaveHand(Id.Core, CardLocation.Grave);
+        ClientCard infinity = Body(Id.Infinity, 0);
+        infinity.RawOverlays.Add(Id.Nova);
+        ClientCard dawn = Body(Id.Dawn, 3);
+        ClientCard spell = Make(Id.Rev, CardLocation.SpellZone);
+        spell.Controller = 1;
+        duel.Fields[1].SpellZone[0] = spell;
+        BeginLink(spell);
+        int negate = Id.Dawn * 16 + 1;
+        Check(ai.OnSelectChain(new[] { dawn }, new[] { negate }, new[] { false }) == 0,
+            "Offer Dawn against the opposing Revsystem");
+        BeginLink(dawn, negate);
+        var group = new[] { infinity, dawn, dragon, nachster };
+        var first = ai.OnSelectCard(group, 1, 1, HintMsg.Remove, false);
+        Check(first.Count == 1 && (first[0] == dragon || first[0] == nachster),
+            "Start Dawn's two-card graveyard cost instead of banishing Infinity or Dawn");
+        ClientCard remaining = first[0] == dragon ? nachster : dragon;
+        var second = ai.OnSelectCard(new[] { remaining }, 1, 1, HintMsg.Remove, false);
+        Check(second.Count == 1 && second[0] == remaining, "Complete Dawn's payment from the fresh forward offer");
+        FinishChain();
+
+        BeginLink(spell);
+        BeginLink(dawn, negate);
+        first = ai.OnSelectCard(new[] { dawn, core, dragon, nachster }, 1, 1, HintMsg.Remove, false);
+        Check(first.Count == 1 && (first[0] == dragon || first[0] == nachster), "Keep Core available for a later recovery");
+        remaining = first[0] == dragon ? nachster : dragon;
+        second = ai.OnSelectCard(new[] { core, remaining }, 1, 1, HintMsg.Remove, false);
+        Check(second.Count == 1 && second[0] == remaining, "Preserve Core when the second payment order changes");
+        FinishChain();
+
+        BeginLink(spell);
+        BeginLink(dawn, negate);
+        first = ai.OnSelectCard(new[] { dragon, dawn }, 1, 1, HintMsg.Remove, false);
+        Check(first.Count == 1 && first[0] == dawn, "A single graveyard monster cannot pay Dawn's two-card cost");
+        FinishChain();
+        BeginLink(spell);
+        BeginLink(dawn, Id.Dawn * 16);
+        Check(ai.OnSelectCard(group, 1, 1, HintMsg.Remove, false).Single() == infinity,
+            "Dawn's recovery effect does not select a banish cost");
+        FinishChain();
+        BeginLink(spell);
+        BeginLink(dawn, negate);
+        duel.SolvingChainIndex = 2;
+        Check(ai.OnSelectCard(group, 1, 1, HintMsg.Remove, false).Single() == infinity,
+            "Do not apply the cost policy during resolution");
+        FinishChain();
+
+        BeginLink(spell);
+        BeginLink(dawn, negate);
+        Check(ai.OnSelectCard(group, 1, 1, HintMsg.Remove, false).Single().Location == CardLocation.Grave,
+            "Begin a graveyard payment before the chain is retired");
+        FinishChain();
+        BeginLink(spell);
+        BeginLink(dawn, negate);
+        Check(ai.OnSelectCard(group, 1, 1, 0, false).Single() == infinity,
+            "A new link cannot inherit an unfinished payment without a banish hint");
+        FinishChain();
+        ClientCard enemyDawn = Make(Id.Dawn, CardLocation.MonsterZone);
+        enemyDawn.Controller = 1;
+        BeginLink(enemyDawn, negate);
+        Check(ai.OnSelectCard(group, 1, 1, HintMsg.Remove, false).Single() == infinity,
+            "Never apply our payment preference to the opponent's link");
+        FinishChain();
+
+        Start(2, Id.Dragon, Id.Dragon);
+        duel.Player = 1;
+        ClientCard a = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard b = LeaveHand(Id.Dragon, CardLocation.Grave);
+        dawn = Body(Id.Dawn, 1);
+        BeginLink(spell);
+        BeginLink(dawn, negate);
+        first = ai.OnSelectCard(new[] { dawn, a, b }, 1, 1, HintMsg.Remove, false);
+        Check(first.Count == 1 && (first[0] == a || first[0] == b), "A pair of identical printings can pay Dawn's cost");
+        remaining = first[0] == a ? b : a;
+        second = ai.OnSelectCard(new[] { remaining }, 1, 1, HintMsg.Remove, false);
+        Check(second.Count == 1 && second[0] == remaining && first[0] != second[0],
+            "Pay with two distinct physical copies");
+        FinishChain();
+    }
+
+    private static void ContactChecks()
+    {
+        Start(2, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence);
+        duel.Player = 1;
+        ClientCard ash = bot.Hand[0];
+        ClientCard impermanence = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone);
+        ClientCard infinity = Body(Id.Infinity, 1);
+        infinity.RawOverlays.Add(Id.Nova);
+        ClientCard rocket = Body(Id.Rocket, 2);
+        rocket.RawOverlays.Add(Id.Gustav);
+        ClientCard core = Make(Id.Core, CardLocation.MonsterZone);
+        UpdateStats(core);
+        core.Controller = 1;
+        duel.Fields[1].MonsterZone[0] = core;
+        BeginLink(core, Id.Core * 16);
+        int negate = Id.Rocket * 16 + 1;
+        var both = new[] { ash, infinity, rocket };
+        var effects = new[] { 0, 0, negate };
+        var optional = new[] { false, false, false };
+        Check(ai.OnSelectChain(both, effects, optional) == 2,
+            "Destroy the lone Core with Rocket and keep Infinity's material");
+        Check(ai.OnSelectChain(new[] { ash, impermanence, infinity }, new[] { 0, 0, 0 }, optional) == 2,
+            "Destroy Core with Infinity ahead of Ash and Impermanence when Rocket is unavailable");
+        Check(ai.OnSelectChain(new[] { ash }, new[] { 0 }, new[] { false }) == 0,
+            "Use the offered search negate when neither destruction is offered");
+        duel.Player = 0;
+        Check(ai.OnSelectChain(both, effects, optional) == 0, "Keep Ash priority during our turn");
+        duel.Player = 1;
+        duel.Phase = DuelPhase.Main2;
+        Check(ai.OnSelectChain(both, effects, optional) == 2, "Prevent a contact Fusion in Main Phase 2");
+        duel.Phase = DuelPhase.Main1;
+        ClientCard second = Make(Id.Dragon, CardLocation.MonsterZone);
+        second.Controller = 1;
+        second.Sequence = 1;
+        duel.Fields[1].MonsterZone[1] = second;
+        Check(ai.OnSelectChain(both, effects, optional) == 0, "Another live Cyber Dragon can still enable Fortress");
+        duel.Fields[1].MonsterZone[1] = null;
+        bot.MonsterZone[2] = null;
+        Check(ai.OnSelectChain(new[] { ash, infinity }, new[] { 0, 0 }, new[] { false, false }) == 0,
+            "Keep the normal response priority with only one exposed Machine");
+        bot.MonsterZone[2] = rocket;
+        Disable(rocket);
+        Check(ai.OnSelectChain(both, effects, optional) == 1, "Use Infinity if Rocket is disabled");
+        infinity.RawOverlays.Clear();
+        Check(ai.OnSelectChain(both, effects, optional) == 0, "No live destruction if Infinity cannot pay");
+        infinity.RawOverlays.Add(Id.Nova);
+        Disable(core);
+        Check(ai.OnSelectChain(both, effects, optional) == 0, "Do not prioritize destruction for a disabled Core");
+        FinishChain();
+        ClientCard graveCore = Make(Id.Core, CardLocation.Grave);
+        graveCore.Controller = 1;
+        BeginLink(graveCore, Id.Core * 16 + 1);
+        Check(ai.OnSelectChain(both, effects, optional) == 0, "Do not confuse Core's grave effect with a field search");
+        FinishChain();
+    }
+
     private static void OpposingTurn()
     {
         Start(2);
@@ -866,6 +1048,9 @@ internal static class CyberDragonFusionChecks
         ConvexChecks();
         InterruptedSearch();
         OpposingTurn();
+        ContactChecks();
+        ContactMaterials();
+        DawnCost();
         BattleChecks();
         StarterChecks();
         FutureOrigin(false, false);
