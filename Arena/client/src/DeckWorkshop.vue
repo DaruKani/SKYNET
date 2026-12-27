@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { requestWorkshop as api } from './workshop-api.mjs';
+import DeckComparison from './DeckComparison.vue';
 import './deck-workshop.css';
 
 const emit = defineEmits(['challenge']);
@@ -14,6 +15,7 @@ const analyzing = ref(false);
 const generating = ref(false);
 const error = ref('');
 const result = ref(null);
+const draftPending = ref(false);
 const analyzedInput = ref(null);
 const selectedId = ref(null);
 const search = ref('');
@@ -200,14 +202,20 @@ function inspectReferenceSource(edge) {
     if (edge.line) showLine(edge.line);
 }
 
-async function analyze() {
+async function analyze(replacement) {
     const sequence = ++requestSequence;
-    const input = { format: format.value, ydk: ydk.value };
+    const applying = typeof replacement === 'string';
+    const input = { format: format.value, ydk: applying ? replacement : ydk.value };
     analyzing.value = true;
     error.value = '';
     try {
         const value = await api('/api/workshop/analyze', input);
         if (unmounted || sequence !== requestSequence) return;
+        if (applying) {
+            ydk.value = replacement;
+            loadedName.value = 'Workshop draft';
+        }
+        draftPending.value = false;
         result.value = value;
         analyzedInput.value = input;
         selectedId.value = value.cards[0]?.id || null;
@@ -316,7 +324,7 @@ onBeforeUnmount(() => { unmounted = true; requestSequence++; graphResizeObserver
             </div>
             <div class="dw-heading-aside">
                 <span class="dw-version">YDK → LUA → C#</span>
-                <button class="dw-button dw-button-subtle" :disabled="!status?.sample || analyzing" @click="loadSample">
+                <button class="dw-button dw-button-subtle" :disabled="!status?.sample || analyzing || draftPending" @click="loadSample">
                     <span aria-hidden="true">↗</span> Explore the RDA deck
                 </button>
             </div>
@@ -325,7 +333,8 @@ onBeforeUnmount(() => { unmounted = true; requestSequence++; graphResizeObserver
         <div v-if="statusError" class="dw-notice dw-error" role="alert">Workshop data could not be loaded: {{ statusError }}</div>
         <div v-if="error" class="dw-notice dw-error" role="alert">{{ error }}</div>
 
-        <section class="dw-input-panel" :class="{ compact: !inputExpanded && result }">
+        <div v-if="draftPending" class="dw-notice" role="status">Results show the last analyzed list. Apply or discard your draft in Tune your deck before replacing the input or launching a challenge.</div>
+        <section class="dw-input-panel" :inert="draftPending" :class="{ compact: !inputExpanded && result }">
             <div class="dw-panel-label">
                 <div><span class="dw-step">01</span><h2>Bring your deck</h2><span v-if="loadedName" class="dw-loaded-name">{{ loadedName }}</span></div>
                 <button v-if="result" class="dw-text-button" :aria-expanded="inputExpanded" @click="inputExpanded = !inputExpanded">{{ inputExpanded ? 'Collapse input −' : 'Edit deck +' }}</button>
@@ -356,10 +365,20 @@ onBeforeUnmount(() => { unmounted = true; requestSequence++; graphResizeObserver
                 <div><strong>{{ result.deck.side }}</strong><span>SIDE DECK</span></div>
                 <div class="dw-summary-coverage"><strong>{{ scriptCoverage }}<small>/ {{ cards.length }}</small></strong><span>CARDS WITH LUA</span></div>
                 <div><strong>{{ effectCount }}</strong><span>EFFECT DECLARATIONS</span></div>
-                <div class="dw-export-actions"><button class="dw-button dw-button-subtle" :disabled="stale" @click="downloadReport">↓ Text report</button><button class="dw-button dw-button-primary" :disabled="generating || stale || result.format === 'rush'" :title="result.format === 'rush' ? 'Rush card analysis is available; this WindBot scaffold targets Standard duels.' : 'Generate an editable C# starter'" @click="generate">{{ generating ? 'Generating…' : 'Generate starter' }} <span aria-hidden="true">↗</span></button></div>
+                <div class="dw-export-actions">
+                    <button class="dw-button dw-button-subtle" :disabled="stale || draftPending" @click="downloadReport">↓ Text report</button>
+                    <button class="dw-button dw-button-primary" :disabled="generating || stale || draftPending || result.format === 'rush'"
+                        :title="result.format === 'rush' ? 'Rush card analysis is available; this WindBot scaffold targets Standard duels.' : 'Generate an editable C# starter'"
+                        @click="generate">{{ generating ? 'Generating…' : 'Generate starter' }} <span aria-hidden="true">↗</span></button>
+                </div>
             </section>
             <div v-if="result.format === 'rush'" class="dw-notice">Rush collection · Card text and Lua analysis are available. The RDA starter targets the normal WindBot runtime; Rush bot generation is not enabled.</div>
             <details v-if="result.warnings?.length" class="dw-warnings"><summary>{{ result.warnings.length }} analysis {{ result.warnings.length === 1 ? 'note' : 'notes' }} <span>Review coverage and input limits</span></summary><ul><li v-for="warning in result.warnings" :key="warning">{{ warning }}</li></ul></details>
+
+            <DeckComparison v-if="result.format === 'standard'" :analysis="result" :name="deckName"
+                :disabled="!!stale || analyzing" :limit="status?.limits?.deckCards || 200"
+                @pending="draftPending = $event" @apply="analyze"
+                @download="download((deckName || 'deck') + '-draft.ydk', $event)" />
 
             <section v-if="result.challenge" class="dw-variant" aria-label="Test this list">
                 <div>
@@ -368,8 +387,8 @@ onBeforeUnmount(() => { unmounted = true; requestSequence++; graphResizeObserver
                     <p v-else>Choose a WindBot executor and opponents before launch. The original deck file stays unchanged.</p>
                 </div>
                 <template v-if="result.challenge.code">
-                    <button class="dw-button dw-button-subtle" :disabled="stale" @click="download((deckName || 'deck') + '.deckcode.txt', result.challenge.code)">↓ DeckCode</button>
-                    <button class="dw-button dw-button-primary" :disabled="stale || analyzing" @click="stageChallenge">Prepare challenge →</button>
+                    <button class="dw-button dw-button-subtle" :disabled="stale || draftPending" @click="download((deckName || 'deck') + '.deckcode.txt', result.challenge.code)">↓ DeckCode</button>
+                    <button class="dw-button dw-button-primary" :disabled="stale || draftPending || analyzing" @click="stageChallenge">Prepare challenge →</button>
                 </template>
             </section>
 

@@ -75,12 +75,16 @@ test('YDK parser rejects missing headers, invalid IDs and bounded input overflow
 
 test('Standard challenges encode physical IDs and bound both YDK sections and incoming DeckCodes', (t) => {
     const { workshop, workspaceRoot } = fixture(t);
+    fs.writeFileSync(path.join(workspaceRoot, 'DeckWorkshop', 'overframes.json'), '{"10001":10003,"10002":10001,"10003":10023}');
     const db = new Database(path.join(workspaceRoot, 'DeckWorkshop', 'Data', 'standard', 'cards.cdb'));
+    db.exec('INSERT INTO datas VALUES (10023, 10003, 33, 1800, 1000, 4, 1, 1)');
     db.exec('UPDATE datas SET type = 65 WHERE id = 10002');
     db.close();
     const main = '#main\n' + '10001\n'.repeat(39) + '10003\n';
     const ydk = main + '#extra\n10002\n!side\n10001\n';
-    const { code, ...receipt } = workshop.analyze({ format: 'standard', ydk }).challenge;
+    const result = workshop.analyze({ format: 'standard', ydk });
+    assert.deepEqual(result.overframes, { 10001: 10003 });
+    const { code, ...receipt } = result.challenge;
     const bytes = Buffer.from(code, 'base64');
     assert.deepEqual(workshop.inspectDeckCode(code), receipt);
     assert.deepEqual(receipt, {

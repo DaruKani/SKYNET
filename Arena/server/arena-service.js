@@ -585,6 +585,7 @@ class ArenaService {
                     input.targetDeck,
                     input.decks,
                     challengerVersion,
+                    variant,
                 );
                 normalizedTargetDeck = matchups[0].competitors[0].deck;
             } else if (kind === 'ranking') {

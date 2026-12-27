@@ -17,6 +17,7 @@ import {
     NRadioButton,
     NRadioGroup,
     NSelect,
+    NSpace,
     NSpin,
     NSwitch,
     NTag,
@@ -1555,9 +1556,14 @@ onBeforeUnmount(() => {
                                         @update:checked="confirmedRemote = $event ? remoteTarget : ''">
                                         Send my full card list to {{ remoteTarget }} in an HTTP request URL. Server logs may retain it.
                                     </n-checkbox>
-                                    <div v-if="!activeRun">
+                                    <n-space v-if="!activeRun">
+                                        <n-button v-if="deckVariant.code && challengerVersion === 'current'
+                                            && challenger?.mode !== 'skynet' && currentDeckOptions.some(item => item.value === targetDeck)"
+                                            text type="primary" @click="allDecks = false; selectedDecks = [targetDeck]">
+                                            Play against this executor’s default deck
+                                        </n-button>
                                         <n-button text type="primary" @click="deckVariant = null">Use default deck</n-button>
-                                    </div>
+                                    </n-space>
                                 </n-alert>
                                 <div class="field field-wide deck-picker">
                                     <div class="field-heading">

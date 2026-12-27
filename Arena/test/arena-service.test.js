@@ -1199,7 +1199,7 @@ test('Workshop lists require an acknowledged WindBot and only travel to the chal
     const { code, ...receipt } = workshop.analyze(workshop.status().sample).challenge;
     assert.ok(code);
     const input = {
-        decks: ['Beta'], kind: 'challenge', targetDeck: 'Alpha', targetDeckCode: code,
+        decks: ['Alpha', 'Beta'], kind: 'challenge', targetDeck: 'Alpha', targetDeckCode: code,
         remoteDeckTarget: 'current.lan:' + instance.port,
     };
     assert.throws(() => service.createRun({ ...input, kind: 'ranking' }), /WindBot challenge/);
@@ -1224,6 +1224,10 @@ test('Workshop lists require an acknowledged WindBot and only travel to the chal
     supported = true;
     await service.checkDeckCodeSupport(context);
     const [target, opponent] = context.matchups[0].competitors;
+    assert.equal(target.deck, opponent.deck);
+    assert.equal(target.rankName, 'V-' + receipt.sha256.slice(0, 6) + '-Alpha');
+    assert.equal(opponent.rankName, 'Alpha');
+    assert.equal(context.matchups[1].competitors[0].rankName, target.rankName);
     await service.addBot(context, target, 'M#123', 1);
     await service.addBot(context, opponent, 'M#123', 2);
     assert.equal(calls[2].url.searchParams.get('deckcode'), code);

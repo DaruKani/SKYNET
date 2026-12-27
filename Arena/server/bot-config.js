@@ -275,7 +275,7 @@ function buildRegressionMatchups(settings, requestedDecks) {
     return matchups;
 }
 
-function buildChallengeMatchups(settings, targetDeckInput, requestedDecks, challengerVersion = 'current') {
+function buildChallengeMatchups(settings, targetDeckInput, requestedDecks, challengerVersion = 'current', variant = null) {
     if (!['current', 'old'].includes(challengerVersion)) {
         throw new Error('Invalid challenger version');
     }
@@ -337,7 +337,8 @@ function buildChallengeMatchups(settings, targetDeckInput, requestedDecks, chall
                     targetBot,
                     'target',
                     1,
-                    targetInstance.mode === 'skynet' ? `T-${targetBot.label}` : targetBot.deck,
+                    variant ? 'V-' + variant.sha256.slice(0, 6) + '-' + targetBot.deck
+                        : targetInstance.mode === 'skynet' ? `T-${targetBot.label}` : targetBot.deck,
                 ),
                 makeCompetitor(
                     opponentInstance,

@@ -424,12 +424,20 @@ function createWorkshop(options = {}) {
                     ...relatedCards(relationshipIndex, entry.id, deckIds, nameLookup) };
             });
             const manifestPath = path.join(workspaceRoot, 'DeckWorkshop', 'data-provenance.json');
-            const result = { format, deck: parsed.deck, cards, graph: createGraph(cards), warnings, normalizedYdk: parsed.normalizedYdk,
+            const result = { format, deck: parsed.deck, sections: parsed.sections, cards, graph: createGraph(cards), warnings, normalizedYdk: parsed.normalizedYdk,
                 provenance: { database: `DeckWorkshop/Data/${format}/cards.cdb`, databaseSha256,
                     manifest: 'DeckWorkshop/data-provenance.json', manifestSha256: fileHash(manifestPath),
                     relatedIndexSha256: loadedRelationshipIndex ? fileHash(path.join(workspaceRoot, 'DeckWorkshop', 'Relations', `${format}.json.gz`)) : null,
                     relatedIndexUsed: Boolean(relationshipIndex), relatedSource: loadedRelationshipIndex?.source || null } };
             if (format === 'standard') {
+                // Match NamedCard.IsAltartAlias so a rule-name alias cannot change the card.
+                const mapFile = path.join(workspaceRoot, 'DeckWorkshop', 'overframes.json');
+                const preferences = fs.existsSync(mapFile) ? JSON.parse(fs.readFileSync(mapFile, 'utf8')) : {};
+                const alias = db.prepare('SELECT alias FROM datas WHERE id = ?');
+                result.overframes = Object.fromEntries(Object.entries(preferences)
+                    .filter(([base, print]) => Number.isInteger(print) && print > 0 && print !== 5405695
+                        && Number(base) > 0 && Math.abs(print - Number(base)) < 20
+                        && alias.get(print)?.alias === Number(base)));
                 try {
                     const code = encodeDeck(parsed.sections);
                     const receipt = inspectDeckCode(code, db);

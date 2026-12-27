@@ -42,7 +42,7 @@ works without building a bot or preparing a duel server. [Open the local Worksho
 
 | Bundled format | What you can do |
 | --- | --- |
-| Standard | Analyze a deck, export a report, and generate a starter executor, deck and provenance manifest. |
+| Standard | Analyze and tune a list, compare opening hands, export the YDK or report, and generate a starter executor with a provenance manifest. |
 | Rush | Analyze cards, scripts and deck relationships, and export a report. |
 
 The Standard starter uses the RDA template, registers as `Test`, and ships with
@@ -51,6 +51,31 @@ in Arena. The snapshot excludes Edison. If a request returns HTML where the
 Workshop expects JSON, restart the backend and use its own URL or the configured
 Vite proxy. [Workshop sources, refresh commands and generation limits](../DeckWorkshop/README.md)
 
+### Compare lists and opening hands
+
+1. Analyze a Standard deck or select **Explore the RDA deck**. Open **Tune your
+   deck** to keep this list as the baseline. The baseline and roles stay in the
+   current tab until you reload or switch to Rush.
+2. In **Main**, mark cards that can start a play as **Starter**. Mark cards
+   you would rather leave in the deck as **Avoid**. Choose five or six draws.
+   The panel compares the chance of at least one starter, at least one unwanted
+   card and a starter with no unwanted cards. Each chance uses exact sampling
+   without replacement. Extra and Side cards do not count toward draws.
+3. Use **+** and **−** to adjust copies, or search by name or ID in the
+   destination section. New copies prefer [verified Overframe printings](../DeckWorkshop/README.md#preferred-standard-printings).
+   Base and Overframe printings share a role. Removing a card uses the exact ID
+   in its row. **Changes only** shows gains and cuts by printing and section.
+4. Choose **Draft YDK** to save the card sections or **Apply and analyze** to
+   replace the input and refresh the scripts and challenge. Both omit custom
+   comments. The file you opened stays unchanged. To compare a second YDK,
+   apply or discard any pending edits, then use **Edit deck** and analyze it.
+   **Set analyzed list as baseline** starts the next comparison.
+
+For example, mark three copies of a starter in a 40-card Main Deck. With five
+draws the chance of seeing one is 33.76%. Replace one starter with a neutral
+card and the chance drops to 23.72%. This estimates access to the cards you
+selected. It does not check combos, interactions, deck legality or win rate.
+
 ### Try a list in a challenge
 
 Analyze a Standard YDK with 40–60 Main, up to 15 Extra and up to 15 Side cards.
@@ -58,6 +83,12 @@ Choose **Prepare challenge**, select a compatible WindBot executor and opponents
 then start the run. Only the target gets the override. Existing files are
 unchanged. A different list can break assumptions in a deck-specific executor.
 The host remains responsible for deck legality. SKYNET has no such override.
+
+For a direct comparison, use the candidate WindBot as challenger and select
+**Play against this executor’s default deck**. This selects the same executor
+as the only opponent. Check the game count before starting. The challenger
+uses the Workshop list and a separate ranking name. The opponent uses the
+executor's installed deck, which may differ from the baseline in your tab.
 
 WindBot must advertise `X-WindBot-DeckCode: 1` on `HEAD /bots.json`. A remote
 target needs explicit confirmation because the launch URL contains the list and

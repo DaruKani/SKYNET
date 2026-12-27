@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Deck Workshop** · Tune copies, measure opening-hand odds against a baseline and challenge the original list with the same executor.
 - **WindBot** · New deck planners share checks for offered materials, prompt bounds and visible threats.
 - **Card art** · Look up [103 preferred Overframe IDs](DeckWorkshop/README.md#preferred-standard-printings) by base card number.
 - **[Duel review](Arena/README.md#structured-duel-traces)** · Compare two recordings, inspect offered actions and export selected decisions locally. [WindBot 6702f8e](https://github.com/IceYGO/windbot/commit/6702f8e53de94c16cb3837b9812512ace9ad12da)
