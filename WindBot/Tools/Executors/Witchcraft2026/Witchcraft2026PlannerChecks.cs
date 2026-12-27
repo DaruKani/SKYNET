@@ -110,6 +110,12 @@ internal static class Witchcraft2026PlannerChecks
             new object[] { candidates, 1, 1, removeHint, false });
         Check("Maid removal prompt obeys planned expendable body, not Haine fallback",
             picked.Count == 1 && (int)Property(picked[0], "Id") == 95245544);
+        // Two identical IDs must not cause the bot to banish the untargeted copy.
+        object duplicate = card(95245544, "MonsterZone"); candidates.Add(duplicate);
+        Set(exchange, "DodgeTarget", duplicate);
+        picked = (IList)executor.GetMethod("OnSelectCard").Invoke(ex,
+            new object[] { candidates, 1, 1, removeHint, false });
+        Check("Maid dodge selects the exact threatened instance", picked.Count == 1 && ReferenceEquals(picked[0], duplicate));
         object copyState = Empty(); Add(copyState, 64756282, "Grave"); Add(copyState, 73664385, "Grave");
         Add(copyState, 6071005, "Deck");
         object copy = Actions(copyState).Cast<object>().First(a => Kind(a) == "GenniLacrima");
@@ -123,12 +129,12 @@ internal static class Witchcraft2026PlannerChecks
         Property(duel, "LastSummonPlayer", 0);
         executor.GetMethod("OnSummoning").Invoke(ex, null);
         Check("own summon spends own normal", (bool)Get(ex, "_normalUsed"));
-        Set(ex, "_extraLock", true); Set(ex, "_maxx", true);
+        Set(ex, "_extraLock", true); Set(ex, "_maxx", true); Set(ex, "_fuwalos", 2); Set(ex, "_givenDraws", 5);
         ((HashSet<string>)Get(ex, "_used")).Add("test");
         executor.GetMethod("OnNewTurn").Invoke(ex, null);
         Check("new turn clears usages, lock, Maxx C and prompt ownership",
             !(bool)Get(ex, "_extraLock") && !(bool)Get(ex, "_normalUsed") &&
-            !(bool)Get(ex, "_maxx") && Get(ex, "_accepted") == null &&
+            !(bool)Get(ex, "_maxx") && (int)Get(ex, "_fuwalos") == 0 && (int)Get(ex, "_givenDraws") == 0 && Get(ex, "_accepted") == null &&
             ((HashSet<string>)Get(ex, "_used")).Count == 0);
         int place = (int)executor.GetMethod("OnSelectPlace").Invoke(ex,
             new object[] { 69964858, 0, Enum.Parse(location, "MonsterZone"), 0x60 });
@@ -164,11 +170,61 @@ internal static class Witchcraft2026PlannerChecks
         Check("destroying activated quick-play has zero marginal value",
             (double)executor.GetMethod("RemovalValue", F).Invoke(ex, new[] { enemy, (object)true }) == 0);
         links.Clear();
+        foreach (int id in new[] { 97268402, 10045474 })
+        {
+            object interruption = card(id, id == 97268402 ? "Hand" : "SpellZone");
+            Property(interruption, "Controller", 1);
+            object hostile = link(interruption, 1, -1);
+            ((IList)Property(hostile, "Targets")).Add(haine);
+            links.Add(hostile);
+            Check("targeted disable is forecast " + id, contains(forecast(), "Disabled", haine));
+            object maid = card(7656689, "MonsterZone");
+            object response = link(maid, 0, 7656689 * 16 + 1);
+            ((IList)Property(response, "Targets")).Add(haine);
+            links.Add(response);
+            Check("Maid above targeted negate saves the activation " + id,
+                contains(forecast(), "Removed", haine) && !contains(forecast(), "Disabled", haine));
+            links.Clear();
+        }
         object fields = Property(duel, "Fields");
         object bot = ((Array)fields).GetValue(0), opponent = ((Array)fields).GetValue(1);
         bot.GetType().GetMethod("SetInitialDeck").Invoke(bot,
             new object[] { Array.CreateInstance(asm.GetType("YGOSharp.OCGWrapper.NamedCard"), 0) });
         Array monsters = (Array)Property(bot, "MonsterZone");
+        // Exercise the real response method, not just the forecast or selection callback.
+        object named = asm.GetType("YGOSharp.OCGWrapper.NamedCard").GetMethod("Get", new[] { typeof(int) })
+            .Invoke(null, new object[] { 21522601 });
+        Array oneCard = Array.CreateInstance(asm.GetType("YGOSharp.OCGWrapper.NamedCard"), 1);
+        oneCard.SetValue(named, 0);
+        bot.GetType().GetMethod("SetInitialDeck").Invoke(bot, new object[] { oneCard });
+        object dodgeMaid = card(7656689, "MonsterZone");
+        object terra = card(70686400, "MonsterZone");
+        monsters.SetValue(dodgeMaid, 0); monsters.SetValue(terra, 1);
+        Property(duel, "Player", 0);
+        Property(duel, "Phase", Enum.Parse(asm.GetType("YGOSharp.OCGWrapper.Enums.DuelPhase"), "Main1"));
+        Property(duel, "LastChainPlayer", 1);
+        object activateType = Enum.Parse(asm.GetType("WindBot.Game.AI.ExecutorType"), "Activate");
+        foreach (int id in new[] { 97268402, 10045474 })
+        {
+            links.Clear();
+            links.Add(link(terra, 0, 70686400 * 16 + 1));
+            object handtrap = card(id, id == 97268402 ? "Hand" : "SpellZone");
+            Property(handtrap, "Controller", 1);
+            object hostile = link(handtrap, 1, -1);
+            ((IList)Property(hostile, "Targets")).Add(terra);
+            links.Add(hostile);
+            executor.GetMethod("SetCard").Invoke(ex, new[] { activateType, dodgeMaid, (object)(7656689 * 16 + 1), -1 });
+            bool dodged = (bool)executor.GetMethod("TargetedDodgeAction", F).Invoke(ex, null);
+            object dodgeAction = Get(ex, "_accepted");
+            Check("own-turn Terracottan dodge chains to " + id,
+                dodged && dodgeAction != null && Kind(dodgeAction) == "MaidExchange" &&
+                ReferenceEquals(Get(dodgeAction, "DodgeTarget"), terra));
+            executor.GetMethod("OnNewTurn").Invoke(ex, null);
+        }
+        links.Clear();
+        bot.GetType().GetMethod("SetInitialDeck").Invoke(bot,
+            new object[] { Array.CreateInstance(asm.GetType("YGOSharp.OCGWrapper.NamedCard"), 0) });
+        monsters.SetValue(null, 1);
         monsters.SetValue(dragoon, 0); Property(dragoon, "Attack", 3000); Property(dragoon, "Type", 97);
         object vice = card(9603252, "MonsterZone"); Property(vice, "Type", 97); monsters.SetValue(vice, 1);
         object fieldCard = card(32353566, "SpellZone");
@@ -345,6 +401,37 @@ internal static class Witchcraft2026PlannerChecks
         after = Apply(s, negate);
         Check("Verre branch spends a real spell then unlocks Fusion", Count(after, 6958567, "Hand") == 0 &&
             ((IList)Get(after, "Restrictions")).Cast<object>().All(r => !(bool)Get(r, "Active")));
+        s = Empty();
+        Add(s, 21522601, "Board");
+        Add(s, 83289866, "Backrow");
+        Set(s, "OccupiedBackrow", 1);
+        ((HashSet<int>)Get(s, "FreshShields")).Add(21522601);
+        Restrict(s, 94977269, 1);
+        negate = Actions(s).Cast<object>().FirstOrDefault(a => Kind(a) == "NegateBoard");
+        Check("Verre can break a monster lock with only Bystreet", negate != null &&
+            Get(negate, "CostZone").ToString() == "Backrow");
+        if (negate != null)
+        {
+            after = Apply(s, negate);
+            var denied = S.DeclaringType.GetMethod("DeniedAction", F).Invoke(null, new[] { s, negate });
+            Check("paid Bystreet removes protection and frees backrow even if Verre is negated",
+                new[] { after, denied }.All(state => Count(state, 83289866, "Grave") == 1 &&
+                    Count(state, 83289866, "Backrow") == 0 && (int)Get(state, "OccupiedBackrow") == 0 &&
+                    ((HashSet<int>)Get(state, "FreshShields")).Count == 0 &&
+                    ((HashSet<string>)Get(state, "Used")).Contains("83289866:cost-or-recovery")));
+            Check("only resolved Verre lifts the lock, original board untouched",
+                !(bool)Get(((IList)Get(after, "Restrictions"))[0], "Active") &&
+                (bool)Get(((IList)Get(denied, "Restrictions"))[0], "Active") && Count(s, 83289866, "Backrow") == 1);
+        }
+        Set(Restrict(s, 61740673, 0), "SpellNegation", true);
+        Check("suppressed Bystreet cannot pay a modeled board negate",
+            !Actions(s).Cast<object>().Any(a => Kind(a) == "NegateBoard"));
+        Add(s, 83289866, "Hand");
+        var handCost = Actions(s).Cast<object>().Single(a => Kind(a) == "NegateBoard");
+        after = Apply(s, handCost);
+        Check("hand copy of Bystreet does not consume the field or its shared use",
+            Count(after, 83289866, "Backrow") == 1 && Count(after, 83289866, "Hand") == 0 &&
+            !((HashSet<string>)Get(after, "Used")).Contains("83289866:cost-or-recovery"));
         s = Empty(); Add(s, 73664385, "Hand"); Add(s, 84523092, "Hand"); Add(s, 70226289, "Hand");
         Add(s, 64756282, "Grave"); Add(s, 73664385, "Grave"); Add(s, 58139997, "Board");
         Add(s, 21522601, "Grave"); Set(s, "EnemyChain", true); Restrict(s, 19261966, 0);
@@ -502,6 +589,33 @@ internal static class Witchcraft2026PlannerChecks
             Check("Rilliona recruits three only through its separate trigger",
                 Count(recruited, 84523092, "Board") == 1 && Count(recruited, 58139997, "Board") == 1 &&
                 Count(recruited, 7656689, "Board") == 1 && (int)Get(recruited, "FutureSummons") == 1);
+            object tax = Empty(); Add(tax, 7656689, "Hand"); Add(tax, 95245544, "Board");
+            Add(tax, 21522601, "Deck"); Add(tax, 57916305, "Hand"); Set(tax, "Fuwalos", 1);
+            object handSummon = Actions(tax).Cast<object>().First(a => Kind(a) == "MaidSummon");
+            object afterHand = Apply(tax, handSummon);
+            Check("Fuwalos ignores a special summon from Hand", (int)Property(afterHand, "EnemyDraws") == 0);
+            object deckSummon = Actions(afterHand).Cast<object>().First(a => Kind(a) == "MaidExchange" &&
+                (int)Get(a, "Target") == 21522601 && ((int[])Get(a, "Materials"))[0] == 95245544);
+            object afterDeck = Apply(afterHand, deckSummon);
+            Check("Fuwalos taxes a Deck recruit", (int)Property(afterDeck, "EnemyDraws") == 1);
+            Set(afterDeck, "Maxx", true);
+            Check("Maxx C plus Fuwalos each count their applicable summons", (int)Property(afterDeck, "EnemyDraws") == 3);
+            object handGroup = Empty(); Add(handGroup, 33475154, "Board");
+            Add(handGroup, 84523092, "Hand"); Add(handGroup, 58139997, "Deck");
+            Set(handGroup, "Pending", 33475154); Set(handGroup, "Fuwalos", 1);
+            object freeGroup = Actions(handGroup).Cast<object>().First(a => Kind(a) == "RillieRecruit" &&
+                ((int[])Get(a, "Recruits")).Length == 1);
+            Check("Rilliona hand-only group is a no-draw alternative",
+                (int)Property(Apply(handGroup, freeGroup), "EnemyDraws") == 0);
+            object defend = Empty(); Add(defend, 7656689, "Board"); Add(defend, 95245544, "Board");
+            Add(defend, 21522601, "Deck"); Add(defend, 57916305, "Hand"); Set(defend, "Fuwalos", 1);
+            Check("Fuwalos does not force a pass when one recruit establishes a funded negate",
+                Steps(Plan(defend)).Count > 0);
+            object lockedTax = Empty(); Add(lockedTax, 7656689, "Board"); Add(lockedTax, 95245544, "Board");
+            Add(lockedTax, 21522601, "Deck");
+            object prohibition = Restrict(lockedTax, 42009836, 0); Set(prohibition, "NoSpecial", true);
+            Check("Fossil Dyna rejects modeled special summon routes",
+                !Actions(lockedTax).Cast<object>().Any(a => Kind(a) == "MaidExchange"));
             object maxx = Opening(32353566, 21522601, 6071005, 57916305, 22623509);
             Set(maxx, "Maxx", true);
             object stop = Run(maxx, "Maxx C");

@@ -6,7 +6,7 @@ param(
     [Parameter(Mandatory = $true)][string]$DataRoot,
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [string]$Deck = (Join-Path $PSScriptRoot '../../../Decks/AI_Witchcraft2026.ydk'),
-    [ValidateSet('Guide', 'FieldAccess', 'FieldlessLacrima', 'FieldlessMaid', 'FieldlessControl')][string]$Scenario = 'Guide',
+    [ValidateSet('Guide', 'FieldAccess', 'FieldlessLacrima', 'FieldlessMaid', 'FieldlessControl', 'Pittore')][string]$Scenario = 'Guide',
     [switch]$AllowVerifiedLethal,
     [string[]]$Opening = @('21522601', '6071005', '58139997', '57916305', '22623509')
 )
@@ -29,6 +29,9 @@ foreach ($line in Get-Content -LiteralPath $deckPath) {
     elseif ($line -match '^\d+$') { $main.Add($line) }
 }
 # Exact user-reported hand; reorder only, never add/remove identities.
+if ($Scenario -eq 'Pittore' -and !$PSBoundParameters.ContainsKey('Opening')) {
+    $opening = @('95245544', '84523092', '58139997', '6958567', '73664385')
+}
 if ($Opening.Count -ne 5) { throw 'Supply exactly five opening identities.' }
 foreach ($id in $opening) {
     if (-not $main.Remove($id)) { throw "Selected deck is missing opening card $id" }
@@ -36,6 +39,7 @@ foreach ($id in $opening) {
 # Keep the possible sixth draw from accidentally supplying Madame Verre to
 # the no-Madame fixture. This is another permutation, not a card-list change.
 $sixth = if ($Scenario -like 'Fieldless*') { '14558127' } else { '32236916' }
+if ($Scenario -eq 'Pittore') { $sixth = '57916305' }
 if ($main.Remove($sixth)) { $main.Insert(0, $sixth) }
 $fixture = Join-Path $outputPath 'reported-hand.ydk'
 [IO.File]::WriteAllLines($fixture, @('#fixed opening; original card multiset', '#main') +
@@ -58,7 +62,32 @@ for ($number = 1; $number -le 2; $number++) {
         if ($end -lt 0 -and $start -ge 0) { $end = $text.IndexOf('Duel finished', $start, [StringComparison]::Ordinal) }
         $turn = if ($start -ge 0 -and $end -gt $start) { $text.Substring($start, $end - $start) } else { '' }
         $checks += [ordered]@{ duel = $number; assertion = 'first own main completed'; passed = ($turn.Length -gt 0) }
-        if ($Scenario -eq 'FieldAccess') {
+        if ($Scenario -eq 'Pittore') {
+            # Session 110802. Verify execution without imposing the opponent's
+            # actual Maxx C, Purge and Belle sequence on a passive fixture.
+            $openingLog = $text.Substring(0, [Math]::Max(0, $start))
+            $checks += [ordered]@{ duel = $number; assertion = 'reported five cards observed in opening hand';
+                passed = ($openingLog -match 'Bot Hand\*+\s+[^\r\n]*Witchcrafter Pittore\s+[^\r\n]*Witchcrafter Haine\s+[^\r\n]*Witchcrafter Edel\s+[^\r\n]*Witchcrafter Celebration\s+[^\r\n]*Verre Magic - Lacrima of Light') }
+            if ($openingLog.Contains('(0 draw 1 card)')) {
+                $access = $turn.IndexOf('Witchcrafter Walpurgis from Hand move to SpellZone')
+                $normal = $turn.IndexOf('Witchcraft2026 action: Normal(')
+                $checks += [ordered]@{ duel = $number; assertion = 'sixth card Creation leads to Walpurgis before Normal';
+                    passed = ($openingLog.Contains('Witchcrafter Creation') -and
+                        $turn.Contains('Witchcrafter Creation from Hand move to SpellZone') -and
+                        $access -ge 0 -and $normal -gt $access) }
+            } else {
+                $checks += [ordered]@{ duel = $number; assertion = 'five cards without field access use Pittore';
+                    passed = ($turn.Contains('Witchcraft2026 action: Normal(95245544)') -and
+                        $turn.Contains('Witchcrafter Pittore from Hand move to MonsterZone')) }
+            }
+            $checks += [ordered]@{ duel = $number; assertion = 'Witchcrafter Fusion reaches the board';
+                passed = ($turn -match 'Witchcrafter (Vice-Madame|Pupils|Madame Rilliona) from Extra move to MonsterZone') }
+            $checks += [ordered]@{ duel = $number; assertion = 'every attempted Link matches observed materials';
+                passed = ([regex]::Matches($text, 'action: LinkSummon').Count -eq
+                    [regex]::Matches($text, 'reconcile: LinkSummon.*status=matched').Count) }
+            $checks += [ordered]@{ duel = $number; assertion = 'no unresolved selection or executor error';
+                passed = ($text -notmatch 'mode mismatch|Exception|Model spent absent card') }
+        } elseif ($Scenario -eq 'FieldAccess') {
             $access = $turn.IndexOf('Rainbow Bridge Bifrost from Hand move to SpellZone')
             $normal = $turn.IndexOf('from Hand move to MonsterZone')
             $checks += [ordered]@{ duel = $number; assertion = 'Bifrost resolves before normal commitment';

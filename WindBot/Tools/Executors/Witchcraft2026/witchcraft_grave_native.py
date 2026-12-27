@@ -69,11 +69,23 @@ check('revived Marka redirects leaving field to banishment',source:IsLocation(LO
 local source=add(64756282,0,LOCATION_GRAVE)
 local spell=add(6958567,0,LOCATION_GRAVE)
 local material=add(21744288,0,LOCATION_GRAVE)
+local spare=add(95245544,0,LOCATION_GRAVE)
 local fusion=add(9603252,0,LOCATION_EXTRA)
 ''', '''
 check('Genni copy pays Spell banish',spell:IsLocation(LOCATION_REMOVED))
-check('copied Celebration recycles banished Genni and GY material',source:IsLocation(LOCATION_DECK) and material:IsLocation(LOCATION_DECK) and fusion:IsLocation(LOCATION_MZONE))
+check('copied Celebration recycles banished Genni and GY material',source:IsLocation(LOCATION_DECK) and material:IsLocation(LOCATION_DECK) and fusion:IsLocation(LOCATION_MZONE) and spare:IsLocation(LOCATION_GRAVE))
 ''', [6958567, 9603252, 64756282, 21744288]),
+    'genni-celebration-short': (57916305, '''
+local source=add(57916305,0,LOCATION_HAND)
+local marka=add(6071005,0,LOCATION_DECK)
+local genni=add(64756282,0,LOCATION_GRAVE)
+add(6958567,0,LOCATION_GRAVE)
+add(21744288,0,LOCATION_GRAVE)
+add(9603252,0,LOCATION_EXTRA)
+''', '''
+check('Creation was available instead',marka:IsLocation(LOCATION_HAND))
+check('Genni still in grave with only one other material',genni:IsLocation(LOCATION_GRAVE))
+''', [6071005]),
     'genni-confusion': (64756282, '''
 local source=add(64756282,0,LOCATION_GRAVE)
 local spell=add(35098357,0,LOCATION_GRAVE)
@@ -130,6 +142,44 @@ for base, assertion in (
     SCENARIOS[base + '-negated'] = (source, setup + '\nadd(14558127,1,LOCATION_HAND)\n',
         "check('negated GY effect still pays banish cost',source:IsLocation(LOCATION_REMOVED))\n" + assertion, prefs)
 
+for boss, code in (('verre', 21522601), ('haine', 84523092)):
+    for mode, payment in (('bystreet', 83289866), ('hand', 57916305), ('walpurgis', 69748261)):
+        # A single legal cost, a mixed hand/field choice, and an own-turn Deck cost.
+        setup = f'''
+local source=add({code},0,LOCATION_MZONE)
+local target=add(21744288,1,LOCATION_MZONE)
+'''
+        if mode == 'walpurgis':
+            setup += '''
+local field=Debug.AddCard(32353566,0,0,LOCATION_SZONE,5,POS_FACEUP)
+local paid=add(69748261,0,LOCATION_DECK)
+'''
+            cost = 'field:IsLocation(LOCATION_SZONE) and paid:IsLocation(LOCATION_GRAVE)'
+        else:
+            setup += 'local street=add(83289866,0,LOCATION_SZONE)\n'
+            cost = 'street:IsLocation(LOCATION_GRAVE) and Duel.GetFlagEffect(0,83289866)>0'
+            if mode == 'hand':
+                setup += 'local paid=add(57916305,0,LOCATION_HAND)\n'
+                cost = 'paid:IsLocation(LOCATION_GRAVE) and street:IsLocation(LOCATION_SZONE) and Duel.GetFlagEffect(0,83289866)==0'
+        outcome = 'target:IsDisabled()' if boss == 'verre' else 'target:IsLocation(LOCATION_GRAVE)'
+        SCENARIOS[boss + '-' + mode] = (code, setup,
+            f"check('{boss} pays from {mode}',{cost})\ncheck('{boss} resolves',{outcome})\n",
+            [payment, 21744288])
+
+for case in ('georgius-equipped', 'georgius-bare'):
+    SCENARIOS[case] = (57916305, '''
+local lord=add(70522875,1,LOCATION_MZONE,true)
+local genni=add(64756282,0,LOCATION_GRAVE)
+add(73664385,0,LOCATION_GRAVE)
+local source=add(57916305,0,LOCATION_HAND)
+local marka=add(6071005,0,LOCATION_DECK)
+''' + ('''
+local luin=add(12496261,1,LOCATION_GRAVE,true)
+''' if case == 'georgius-equipped' else ''), '''
+check('Creation still searches under Georgius',marka:IsLocation(LOCATION_HAND))
+check('Genni remains in the GY',genni:IsLocation(LOCATION_GRAVE))
+''', [6071005])
+
 for spell_id in (57916305, 70226289, 35098357, 6958567, 56894757):
     SCENARIOS[str(spell_id) + '-recovery'] = (spell_id,
         'local source=add(' + str(spell_id) + ',0,LOCATION_GRAVE)\nlocal witch=add(59106048,0,LOCATION_MZONE)\n',
@@ -167,6 +217,23 @@ finish:SetOperation(function()
 end)
 Duel.RegisterEffect(finish,0)
 '''
+    if scenario == 'georgius-equipped':
+        lua += '''
+local equip=Effect.CreateEffect(lord)
+equip:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS)
+equip:SetCode(EVENT_ADJUST)
+equip:SetOperation(function(e)
+    e:Reset()
+    Duel.Equip(1,luin,lord)
+    local limit=Effect.CreateEffect(luin)
+    limit:SetType(EFFECT_TYPE_SINGLE)
+    limit:SetCode(EFFECT_EQUIP_LIMIT)
+    limit:SetValue(function(_,c) return c==lord end)
+    luin:RegisterEffect(limit)
+    check('Luin equipped to Georgius',luin:GetEquipTarget()==lord)
+end)
+Duel.RegisterEffect(equip,1)
+'''
     if scenario == 'luluwalilith':
         lua += '''
 local send=Effect.CreateEffect(source)
@@ -184,6 +251,10 @@ Duel.RegisterEffect(send,0)
                 pos += 1 + packet[pos] * 7
             count = packet[pos]; pos += 1
             if pos + count * 11 + 3 != len(packet): return None
+            if scenario.startswith('georgius-') or scenario == 'genni-celebration-short':
+                offered = [struct.unpack_from('<I', packet, pos + 11*i)[0] for i in range(count)]
+                if (64756282 in offered) != (scenario == 'georgius-bare'):
+                    return None
             for i in range(count):
                 card = struct.unpack_from('<I', packet, pos + 11*i)[0]
                 if card == source or scenario == 'marka' and card == 12580477:
@@ -219,7 +290,7 @@ Duel.RegisterEffect(send,0)
             if packet[2]: return -1
         return placement(packet) if code in (18, 143) else None
 
-    return main(lua, 3 if scenario == 'marka' else 2, respond, args)
+    return main(lua, 3 if scenario in ('marka', 'georgius-equipped') else 2, respond, args)
 
 if __name__ == '__main__':
     parser = probe_parser()
