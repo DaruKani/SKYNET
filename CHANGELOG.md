@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [8ccba1f](https://github.com/IceYGO/windbot/commit/8ccba1f34f49fd719becab61ec1251fa2b2adff7) · Allow a finishable selection to end before the first pick.
 - [84e33f8](https://github.com/IceYGO/windbot/commit/84e33f8db5072d9c4cfd12facf97da945643365d) · Separate Dragon Knight decisions from the older Magician bot.
 - [a3f0d72](https://github.com/IceYGO/windbot/commit/a3f0d726b96cffbf1ae43030a10912ff04baff36) · Bring the merged Dark Magician list to Dragon Knight.
 - [83134f5](https://github.com/IceYGO/windbot/commit/83134f5fd78de82b8a6a37ae4758b367fdd8450c) · Complete Ashtra’s Lilith package from the merged list.
