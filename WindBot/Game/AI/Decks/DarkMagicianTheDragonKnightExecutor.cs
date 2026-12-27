@@ -332,7 +332,10 @@ namespace WindBot.Game.AI.Decks
             if (damage <= 0)
                 return false;
 
-            int shield = Enemy.GetMonsters().Sum(card => card.GetDefensePower());
+            var defenders = Enemy.GetMonsters();
+            if (defenders.Any(card => !card.IsFaceup()))
+                return false;
+            int shield = defenders.Sum(card => card.GetDefensePower());
             return damage - shield >= Enemy.LifePoints;
         }
 
@@ -556,7 +559,7 @@ namespace WindBot.Game.AI.Decks
                     ?? PickEnemyCard();
                 if (target == null)
                     return false;
-                Trace("Circle: banish " + target.Id);
+                Trace("Circle: banish " + TraceId(target));
                 AI.SelectCard(target);
                 return true;
             }
@@ -636,7 +639,7 @@ namespace WindBot.Game.AI.Decks
             //   · 已经被无效过的（IsDisabled）— 再无效一次是浪费
             ClientCard target = Duel.LastSummonedCards
                 .Where(card => card != null
-                    && card.Controller == 1
+                    && card.Controller == 1 && card.IsFaceup()
                     && card.HasType(CardType.Effect)
                     && !card.IsDisabled())
                 .OrderByDescending(card => card.Attack)
@@ -655,18 +658,18 @@ namespace WindBot.Game.AI.Decks
         }
 
         /// <summary>
-        /// 对面魔陷区这个位置是不是永魂（盖着也算，选目标时用）。
+        /// 对面魔陷区这个位置是不是表侧表示的永魂。
         /// 龙骑士在场时它不怕效果破坏，只能靠「离场即③」的风险逼对面自己权衡。
         /// </summary>
         private bool IsEnemyEternalSoul(ClientCard card)
         {
-            return card != null && card.IsCode(CardId.EternalSoul);
+            return card != null && card.IsFaceup() && card.IsCode(CardId.EternalSoul);
         }
 
         /// <summary>是不是「永续 / 场地 / 装备」这类持续卡。</summary>
         private static bool IsOngoingSpellTrap(ClientCard card)
         {
-            return card != null
+            return card != null && card.IsFaceup()
                 && (card.HasType(CardType.Continuous) || card.HasType(CardType.Field) || card.HasType(CardType.Equip));
         }
 
@@ -706,14 +709,14 @@ namespace WindBot.Game.AI.Decks
             }
 
             // 优先持续卡（永续/场地/装备），其次盖着的，最后随便一张
-            ClientCard target = Enemy.SpellZone.FirstOrDefault(card => card != null && IsOngoingSpellTrap(card))
+            ClientCard target = Enemy.SpellZone.FirstOrDefault(IsOngoingSpellTrap)
                 ?? Enemy.SpellZone.FirstOrDefault(card => card != null && card.IsFacedown())
                 ?? Enemy.SpellZone.FirstOrDefault(card => card != null);
 
             if (target == null)
                 return false;
 
-            Trace("MST: destroy " + target.Id);
+            Trace("MST: destroy " + TraceId(target));
             AI.SelectCard(target);
             return true;
         }
@@ -902,7 +905,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
             // 对面永魂被龙骑士护着时，③炸不掉它 —— 留着等他们把永魂开起来那一下再连锁
-            if (Enemy.SpellZone.Any(card => IsEnemyEternalSoul(card) && card.IsFaceup())
+            if (Enemy.SpellZone.Any(IsEnemyEternalSoul)
                 && EnemyHasDragonKnight())
             {
                 Trace("Servant held: enemy soul protected by dragon knight");
@@ -1238,7 +1241,7 @@ namespace WindBot.Game.AI.Decks
             }
 
             // 2) 对面龙族堆积 → 帕拉丁
-            int dragons = Enemy.GetMonsters().Count(card => card != null && card.HasRace(CardRace.Dragon))
+            int dragons = Enemy.GetMonsters().Count(card => card.IsFaceup() && card.HasRace(CardRace.Dragon))
                 + Enemy.GetGraveyardMonsters().Count(card => card.HasRace(CardRace.Dragon))
                 + Bot.GetMonsters().Count(card => card != null && card.HasRace(CardRace.Dragon))
                 + Bot.GetGraveyardMonsters().Count(card => card.HasRace(CardRace.Dragon));
@@ -1382,7 +1385,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
             // 对面有需要访问码语者处理的大怪：直接出塞勒涅当跳板（指示物不够也出）
-            if (Enemy.GetMonsters().Any(card => card != null && card.Id != 0 && card.Attack >= 3001))
+            if (Enemy.GetMonsters().Any(card => card.IsFaceup() && card.Attack >= 3001))
             {
                 Trace("Selene: link3 for accesscode");
                 return AssignSeleneMaterials();
@@ -1410,7 +1413,7 @@ namespace WindBot.Game.AI.Decks
             foreach (ClientField field in new[] { Bot, Enemy })
             {
                 // 与塞勒涅脚本一致：通常盖放魔法不计数，场地区及装备中的魔法例外。
-                count += field.GetSpells().Count(card => card.IsSpell()
+                count += field.GetSpells().Count(card => (field == Bot || card.IsFaceup()) && card.IsSpell()
                     && (card.IsFaceup() || card.EquipTarget != null || card == field.GetFieldSpellCard()));
                 count += field.Graveyard.Count(card => card != null && card.IsSpell());
             }
@@ -1821,7 +1824,7 @@ namespace WindBot.Game.AI.Decks
             if (cardId == CardId.TheDarkMagicians)
             {
                 // 对面有 3000+ 的怪 → 守备避战破；否则攻击表示抢血
-                bool scary = Enemy.GetMonsters().Any(card => card != null && card.Id != 0 && card.Attack >= 3000);
+                bool scary = Enemy.GetMonsters().Any(card => card.IsFaceup() && card.Attack >= 3000);
                 if (scary && positions.Contains(CardPosition.FaceUpDefence))
                     return CardPosition.FaceUpDefence;
                 if (positions.Contains(CardPosition.FaceUpAttack))
@@ -1841,7 +1844,7 @@ namespace WindBot.Game.AI.Decks
                 && Duel.Player == 1
                 && (Duel.Phase == DuelPhase.Battle || Duel.Phase == DuelPhase.BattleStart)
                 && positions.Contains(CardPosition.FaceUpDefence)
-                && Enemy.GetMonsters().Any(card => card != null && card.Id != 0 && card.Attack >= 2500))
+                && Enemy.GetMonsters().Any(card => card.IsFaceup() && card.Attack >= 2500))
             {
                 Trace("Position: " + cardId + " defense (enemy >=2500 in battle phase)");
                 return CardPosition.FaceUpDefence;
@@ -1993,9 +1996,8 @@ namespace WindBot.Game.AI.Decks
         /// <summary>按处理中的连锁和提示区分幕帘的特召、检索，以及幻想的检索、放回手牌；其他选择交给预选队列或默认逻辑。</summary>
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
-            Trace("SelectCard hint=" + hint + " min=" + min + " max=" + max
-                + " offered=" + string.Join(",", cards.Where(card => card != null)
-                    .Select(card => card.Id.ToString()).ToArray()));
+            if (AI.Game.Debug)
+                Trace("SelectCard hint=" + hint + " min=" + min + " max=" + max + " offered=" + Ids(cards));
 
             ChainInfo solvingChain = Duel.GetCurrentSolvingChainInfo();
             if (solvingChain == null || solvingChain.ActivatePlayer != 0 || min > 1 || max < 1 || cards.Count == 0)
@@ -2087,7 +2089,7 @@ namespace WindBot.Game.AI.Decks
         private bool KaijuSummonGadarla()
         {
             ClientCard target = Enemy.GetMonsters()
-                .Where(card => card != null && card.Id != 0)
+                .Where(card => card.IsFaceup())
                 .OrderByDescending(card => card.Attack)
                 .FirstOrDefault();
             if (target == null)
@@ -2185,11 +2187,19 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private static string TraceId(ClientCard card)
+        {
+            if (card.Controller != 0 && (card.Location == CardLocation.Hand
+                || card.Location == CardLocation.Deck || !card.IsFaceup()))
+                return "?";
+            return card.Id.ToString();
+        }
+
         /// <summary>把卡列表压成 id 串，写日志用。</summary>
         private static string Ids(IEnumerable<ClientCard> cards)
         {
             return string.Join(",", cards.Where(card => card != null)
-                .Select(card => card.Id.ToString()).ToArray());
+                .Select(TraceId).ToArray());
         }
 
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
@@ -2233,14 +2243,9 @@ namespace WindBot.Game.AI.Decks
             _illusionSearchId = 0;
             PickLine();
 
-#if !DEBUG
             if (!AI.Game.Debug)
                 return;
-#endif
 
-            // 每回合开头记一次场面快照，复盘时能直接对上
-            // 同时把同样的内容打到 stdout：多桌并行时共用一个 trace 文件会串行，
-            // 但每个 bot 进程的 stdout 是独立的，可以按局归档做「先手/后手 × 胜负」统计。
             string snapshot = "TURN " + Duel.Turn + " player=" + Duel.Player
                 + " LP=" + Bot.LifePoints + "/" + Enemy.LifePoints
                 + " hand=[" + Ids(Bot.Hand) + "]"
