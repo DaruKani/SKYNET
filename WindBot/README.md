@@ -179,6 +179,26 @@ Keep [launch aliases](Game/AI/DecksManager.cs) and [sync migrations](Tools/Sync/
 
 Bakura's Destiny Board list uses unrestricted rules. The bundled Standard database and scripts now include Dark Necrofear, the Ruler of Demise (`90249148`). Use the same Standard snapshot on the bot and duel host. [Bakura setup](Guides/DeckReference.md#bakura--destiny-board)
 
+## Review WindBot updates
+
+The [import receipt](executor-provenance.json) maps **46 accepted revisions** to their individual SKYNET commits and explains **14 skips** from the [60-commit review](https://github.com/IceYGO/windbot/compare/dec0535...9be8d61). The review reached [9be8d61](https://github.com/IceYGO/windbot/commit/9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4) on 27 December 2026. [Cat Synchro](https://github.com/IceYGO/windbot/commit/b67791dc6907a015cca7894f624903e65035bb33) was the last executor addition. An earlier Ashtra description was reconciled after the release notes. Resume from the reviewed upstream tip, even if a local fix or an earlier port landed later.
+
+For the next review, use Git and PowerShell from the workspace root with a current read-only sibling checkout of [IceYGO/windbot](https://github.com/IceYGO/windbot). Compare its local `master` with the remote SHA before listing new changes.
+
+```powershell
+$sync = (Get-Content -Raw WindBot/executor-provenance.json | ConvertFrom-Json).windbot_sync
+git -C ../windbot ls-remote origin refs/heads/master
+git -C ../windbot rev-parse master
+git -C ../windbot log --reverse --oneline "$($sync.last_reviewed)..master"
+git log --first-parent --format="%h %s %(trailers:key=WindBot-Upstream,valueonly)" --grep="^WindBot-Upstream:"
+```
+
+1. Check each diff against local gameplay, traces, launch options and the [executor name map](#executor-names-across-imports). Leave `52f273f` out. Keep the local Voiceless Voice executor and deck intact, including in mixed updates.
+2. Port each accepted revision in its own commit with its original author, a descriptive body, a full `WindBot-Upstream:` trailer and a [changelog entry](../CONTRIBUTING.md#record-each-change). Commit local improvements separately.
+3. Build both configurations, run the affected checks and [preview the Solo sync](#sync-the-mdpro4-solo-bots). Record the range, source-to-local mappings, adaptations and skip reasons in a new `windbot_sync.reviews` entry. Update the tip fields only after accounting for the whole range.
+
+The Solo menus place Gravekeepers, Evilswarm and Graydle in the local anti-meta group. These are provisional menu choices. The original PR snapshots in the receipt describe the first imports. See [executor origins](Guides/DeckReference.md#executor-origins) for current names and deck sizes.
+
 ## BotWrapper
 
 `Bot.exe` integrates with the game's normal bot menu. Deploy `bot.conf` beside it, with `WindBot.exe`, its DLLs, configuration, decks and dialogs in a sibling `WindBot/` subdirectory. A solution build leaves the two executable outputs separate. [BotWrapper source](BotWrapper/) · [English roster](BotWrapper/bot.conf)

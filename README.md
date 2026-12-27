@@ -4,7 +4,7 @@ Write a bot for a favorite deck, train an experimental duel policy, or compare t
 
 | What do you want to do? | Start here |
 | --- | --- |
-| See what changed and which WindBot updates landed | [Project changelog](CHANGELOG.md) |
+| See what changed and which WindBot updates landed | [Project changelog](CHANGELOG.md) · [WindBot import history](WindBot/README.md#review-windbot-updates) |
 | Play against an existing bot | [Build WindBot and select a deck](WindBot/README.md#build-and-check-on-windows-or-linux) |
 | Write or improve a deck executor | [Submit an executor](CONTRIBUTING.md) · [Authoring guide](WindBot/Guides/ExecutorAuthoring.md) · [Copyable request](WindBot/Guides/ExecutorAuthoring.md#copyable-starter-prompt) · [C# starter template](WindBot/Templates/RdaPlannerExecutor.cs.template) |
 | Understand the cards in a `.ydk` file | [Explore Deck Workshop](DeckWorkshop/README.md) |

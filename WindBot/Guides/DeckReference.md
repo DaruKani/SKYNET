@@ -293,7 +293,7 @@ These imports use the English `Universal.EN` dialog. Dark Magician the Dragon Kn
 
 | Roster name | `Deck=` | Source |
 | --- | --- | --- |
-| Dark Magician the Dragon Knight | `DarkMagicianTheDragonKnight` | [PR #296](https://github.com/IceYGO/windbot/pull/296), pinned `12d5270` |
+| Dark Magician the Dragon Knight | `DarkMagicianTheDragonKnight` | [PR #296](https://github.com/IceYGO/windbot/pull/296), first imported at `12d5270`, reconciled at `a3f0d72` |
 | Raise Moon (development only) | `RaiseMoon` | [PR #297](https://github.com/IceYGO/windbot/pull/297), pinned `12a1d1b` |
 | Metalmorph | `Metalmorph` | Supplied personal source and deck |
 | Odion | `Odion` | Supplied personal source and deck |
@@ -310,7 +310,10 @@ mapped to released cards `76636978` and `27118421`, respectively, using the sele
 database and matching Lua scripts. Both `.ydk` files and their handlers use those IDs.
 
 The personal executors have a follow-up script and callback audit described below.
-Coverage is bounded; large untested branches remain. Sirokami's upstream combo gate is disabled in its submitted code.
+Coverage is limited to the recorded scenarios.
+
+**Dragon Knight on 27 December 2026.** The original 40/11 receipt describes the early PR. The merged deck has 40 Main and 15 Extra Deck cards. The executor now calls `PickLine` each turn. The [import history](../README.md#review-windbot-updates) includes subsequent corrections from `84e33f8`, `c11d08b`, `d0b214f` and `4440504`. Keep using `Deck=DarkMagicianTheDragonKnight` for this deck.
+
 RaiseMoon's optional lexical script helper accepts `SHENGYUE_SCRIPT_DIR` or a
 runtime-local `script/` directory, with bounded reads; it does not inspect an
 engine's private state or extract `script.zip`. Its guesses are not rule simulation.

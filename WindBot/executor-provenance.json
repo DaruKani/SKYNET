@@ -1,5 +1,102 @@
 {
   "schema_version": 1,
+  "windbot_sync": {
+    "source_repository": "https://github.com/IceYGO/windbot",
+    "branch": "master",
+    "last_reviewed": "9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4",
+    "latest_imported_upstream": "9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4",
+    "latest_imported_local": "39f58ff7823ec5bdc05df7b2e569b88126a3f449",
+    "last_executor_upstream": "b67791dc6907a015cca7894f624903e65035bb33",
+    "last_executor_local": "b2e80b3d48d4183a121b02ca4327b4a67a94e1f0",
+    "excluded_commits": [
+      "52f273f6e343ab4cd77d40d6354ba3cda6388384"
+    ],
+    "preserve_local_paths": [
+      "Game/AI/Decks/VoicelessExecutor.cs",
+      "Decks/AI_Voiceless.ydk"
+    ],
+    "name_map": "Tools/Sync/rosters.py#RENAMED_DECKS",
+    "reviews": [
+      {
+        "date": "2026-12-27",
+        "from_exclusive": "dec0535f8669dca01457a898890a968139711b19",
+        "through_inclusive": "9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4",
+        "upstream_to_skynet": {
+          "83134f5fd78de82b8a6a37ae4758b367fdd8450c": "9e2fb76133d9d701f65304df04224432d2438319",
+          "a3f0d726b96cffbf1ae43030a10912ff04baff36": "d3cef89c57039f3e227d406366762e4e68898e89",
+          "84e33f8db5072d9c4cfd12facf97da945643365d": "67671152a24d6043053fcfa872f7df87a08cfef1",
+          "8ccba1f34f49fd719becab61ec1251fa2b2adff7": "c17ec1d05faf745467f0efe72ca1f5769d6f4b9a",
+          "9a321ac73d767f1915ca93bd632cbb0b0a0dce86": "220f2d4d3d93127eb8abe86a9310ee2e07051223",
+          "0206175923e34c444f0798d90a3de2c07e801ed8": "a0414be25326a376ef323f06702c3ea21dae211c",
+          "5e952a200e64f95a2b465fc6d7fab282d4c53da2": "412e1ffbb3d063a874a449c0983f8a54da2bf97f",
+          "628c6b148f8e7853b912b51ec4f98d4981c2effe": "ea78f610a2f17ca81e1d5621af560534ac1157be",
+          "804a012fa976a4729ae9abbc7ea021b9a4af819f": "52e8d1ac8eb51684bde91082dfc6709e01fbb5b5",
+          "afba8fe1b90f10c01fd020c052d850351c3e31a5": "a52afc5e1b9a5cbf2892119f1aeef7363c6ff7c3",
+          "75c37c24cdb77f784d061405ac72901863c951a5": "9dff7569c3eb3a4e3e9926c26445b746f1d997ea",
+          "cf3983dfb90b5dd823df97de1e8ae00474276986": "8a2df5f3d180fa481329371a1df7013250b6442e",
+          "19fd9a3549bbfae040eca93926d3c196a4a421a7": "1191d4361cfa5a6b1af7d4f0e6384344577bd696",
+          "5d764a26e65860fdceddfa10fd6e481cb891e581": "b2fe93d73d3eda79026695526e61eec25b92d3a3",
+          "3a1084d22df4132210dc168d7bcf2efdb03c562b": "9388e236910a138c5b255f1fdba49afcc662f902",
+          "a79e8cb2367b041491d79e86b03fd87f7bbdd9a3": "7f671505c1b5da70ab27f596609cad745b67cc71",
+          "88021f12a73a95d86f0135aa9695499a0c64b49d": "ca557fe4ff0856d53f2420819852be8b2bfc15b3",
+          "0c56a15f3590af7f381d633ffde55ea89336ea11": "62a4277b0bed204bcec4b4d54b6121edf673d5e2",
+          "29f33044ba8635926eaa5fc0e3959b305750d0b4": "b7734c3128692a0c57244a4b34fde4fea55ea4f7",
+          "6c17d362cebbfc2af2ed332891f959738400c23d": "c474ba6f72f340b97f77fd170d93e99027e18a25",
+          "e44ee4eb2b475a446d905749c8c5be7ba2f85f5b": "4d06a1053918e179db9f259104da70501a813509",
+          "b292a3c01a792bd76d33cf5de73d12d0b1a1b3be": "45c07e0820d59baf8346982a7c16ecfd66362872",
+          "673e1d92dfefa78cea7544bb901c95d2728f0df1": "6a82909dd0523cabe19747e44f285371903090b1",
+          "8f850e2a0c3151fbc43f2b7f9ba6be8d4a898117": "69439ac7fb09c88e9ebb5cfa7bf5ad9a63a2e63e",
+          "a4a6a9b7d00e10ecd42ba03577a499e010e5fbf3": "9dd783f4c1e22bfa0430eb041467af1419d8955a",
+          "55cb8f4cb6de62bbb7be7307df16078c736f04be": "cb8378064a4bc2d44f94e46c57ef184849cffdae",
+          "082e259c40c1534fcda4c1bfafe3bd6dcd184422": "279a1119373ceb29049e9c348f1d12b4b0a98bf3",
+          "1f77b51eedb62b2d12340e64e8981fd93ded780f": "b26f85f90c46f11be16aeb2ce6ec31ef9a50c7a7",
+          "8c432e437f75056f543b9b447ece0e04d740279b": "d88a7a0a59c71e949a1bc05b149d47e2f11788dd",
+          "c11d08b55be99dcccd20a2e460c193c863f8571f": "79052825ce18f363a85529286b51791cb6d72ba4",
+          "36ef5769e84201c883a486563be809e009b4f276": "249f1a8fcd8a628ad3fe2cba0d18d2aa273b5072",
+          "1ce3cc8d8a591af8853db7c3ef2ce67dac5f97cd": "56fe6991f723f03b349a7ce2815825c31d852360",
+          "9975d77b4ae1ff087ad21f9032da5d0b6dfae7c2": "8dd1986f5860481c070fdcf5ce433a2e21e8da62",
+          "d3d71845ac1267b2dddccdf294d39b627e2c70dc": "a64e576da5eccbf07175efd8ccddf5afee6a31ac",
+          "e4a72feb89a2bee064c2d8f3443e6cbd7e84f18c": "f0a62fff5c7f3ecb1d8eaad562be32c104c0b835",
+          "f5723a35cf5cfc8ac9d216544c7ca059886a9ef6": "8297e8aa6ec7513e68fd4aa9972fc11cd895b758",
+          "d0b214fbc4768ef19696bda7ee0356b7abc83108": "a05a82e9c935df2d0062cec7d8cf56f84865ce86",
+          "770bebfdc988c2bc1f468010435b2c1607cb5aab": "3938fd963106f9a20921b3b695f24835486bb222",
+          "444050497e72df91b46ffc71a1144f19290faa46": "7dfb2e11f0de9eceebf3f1833d89da626b4e141d",
+          "46d7157b410fe1f837c8d9914cfe902b623c3c2a": "0d281cddb66aecc2ee678509514dc5ea771cf928",
+          "0fc60dcbd59bc0063e7b0038bce39b394b65fbab": "973d3070511fbca4e6facedec64242de4da41122",
+          "a7fdc98c5a3e8558505abad4eb250385a479d030": "f46ecc65f51d7688c6ef29f839a8c3c3253237a5",
+          "bbd328bf460e6828949896cc34cecce85b472724": "55d6be9d3cd3cf4139cf8319d0b4e140d13fa0a0",
+          "b67791dc6907a015cca7894f624903e65035bb33": "b2e80b3d48d4183a121b02ca4327b4a67a94e1f0",
+          "de58768030f5c4d895b645fd6ea240c09c2b8b45": "d4967cc7d19dda695360ee4c230b9e9d1e6dce40",
+          "9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4": "39f58ff7823ec5bdc05df7b2e569b88126a3f449"
+        },
+        "skipped": {
+          "52f273f6e343ab4cd77d40d6354ba3cda6388384": "Explicit exclusion. Keep local Blue-Eyes 2025 combo work, deck and field helpers.",
+          "543c6ae931d91bfdcf8564f8b358e8b7349f4f46": "Interim release notes include the excluded Blue-Eyes changes. Record the two supported decks separately.",
+          "cc13cf3f296009365d636c065d18aa3cc700c211": "Our Dragon Knight already routes snapshots through a debug-only logger. No additional stdout call.",
+          "daf11fe07e95da4542d84174d064c23d8832418c": "Implicit per-user configuration was reverted upstream in 0384512.",
+          "be31ca0d56582f41c1144804dc470664c8d3a6ff": "Keep the MDPro4 and Arena HTTP contract and loopback default. No upstream HTTP launcher or listing API.",
+          "038451277eb56495a089a7e56920f8821090905b": "Reverts daf11fe, which was never applied here.",
+          "6704e85425f7a6fad74635ec4f12ad9c3473b9a3": "Preserve explicitly selected Config files and repeatable Arena launches.",
+          "8b60596e60832ce6557ba89f3d820391134f33b8": "The upstream stream reader assumes a different resource resolver. Keep the existing Unity and standalone readers.",
+          "f1eb48ffeeee5a2e52df21cc8440996c139664cd": "Interim upstream release notes. Individual local entries describe the selected changes.",
+          "f4b11a57fb124a5384839d65f99fffbdb8c4fb49": "Keep explicit DeckFile paths and the existing deck loader. The Base64 DeckCode option depends on the upstream launcher.",
+          "cbf55b1d59f5188cde85a4b82faef21bf7af65c3": "Interim upstream release notes include features outside this workspace.",
+          "ad4852a18ae141abe1140648f2388f6c8113a579": "Mokey Mokey already has level 1. Retain the localized order and Dragon Knight tier.",
+          "b24dd309437cf43ae2f00c5fd82fc384194c87a4": "Interim Amazoness release note is covered by its own port.",
+          "6702f8e53de94c16cb3837b9812512ace9ad12da": "Keep opt-in masked traces, Arena analysis and local debug controls. Omit the alternate logger, cache and LogViewer."
+        },
+        "adaptations": [
+          "83134f5 and a3f0d72 reconcile earlier Ashtra and Sirokami snapshots. SirokamiDarkMagician is DarkMagicianTheDragonKnight here.",
+          "0206175 was reconciled after the release notes to identify Winter Raven in all eleven Ashtra entries. Keep the review cursor at the newest upstream revision.",
+          "5e952a2, 082e259, bbd328b and de58768 use MDPro4 menus, dialogs and language order. Gravekeepers, Evilswarm and Graydle use the local anti-meta group.",
+          "804a012 contributes the database open changes. Keep local configuration, BotWrapper, protocol and launch contracts.",
+          "e44ee4e, a4a6a9b and c11d08b omit the Voiceless changes. Preserve existing Blue-Eyes decisions when applying later independent edits.",
+          "1f77b51 and 4440504 adapt the upstream guidance to MDPro4. Shared printing identity lives in Game for the embedded client.",
+          "9be8d61 describes the supported features under local deck names. Original open-PR receipts below remain historical."
+        ]
+      }
+    ]
+  },
   "imports": [
     {
       "pull_request": "https://github.com/IceYGO/windbot/pull/296",

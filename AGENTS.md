@@ -50,6 +50,9 @@ External repositories are read-only references unless separately authorized.
 
 ## Validation and collaboration
 
+Use agents to help on each task. Give them independent checks or distinct edit
+scopes, then review the combined result before staging.
+
 Build classic C# projects with Visual Studio/MSBuild for .NET Framework 4.8.
 Keep C# 6 compatibility for legacy Mono. Use four spaces, Allman braces and
 UTF-8/CRLF for C#; avoid unrelated formatting. New C# source needs project inclusion.
@@ -79,7 +82,9 @@ merges. Follow [the changelog checks](CONTRIBUTING.md#record-each-change).
 Port each accepted WindBot source commit in its own local commit. Include its full
 `WindBot-Upstream:` SHA in the commit body and describe any local adaptations.
 Keep local follow-up improvements separate. Record skipped revisions and the
-last reviewed tip so a later import can resume safely.
+last reviewed tip in [the WindBot receipt](WindBot/executor-provenance.json).
+Follow [the import workflow](WindBot/README.md#review-windbot-updates) and
+preserve the listed exclusions during later ports.
 
 Preserve user changes and use explicit staged paths. The owner requests a commit
 with a clear title and descriptive body for each completed update and a push to
