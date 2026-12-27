@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Arena guides** · Start with [server setup](Arena/README.md#normal-windbot-setup) or [check a run for missing scores](Arena/API.md#list-runs).
 - **Deck Workshop** · Larger card IDs, prompt labels and Lua controls make the inspector easier to read.
 - **Arena** · Preview the total matches before launching and see why a run cannot start, including when a bulk challenge has no eligible opponents.
 - **Arena** · Filter decks by display name or executor while retaining your selections across searches.

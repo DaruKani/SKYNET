@@ -1,26 +1,25 @@
 # Skynet Arena
 
-Compare duel bots, run a deck against a roster, or inspect a `.ydk` before
-writing its executor. Arena serves a local browser dashboard and stores your
-settings, match scores and experiment history in SQLite.
+[Workspace](../README.md) · [WindBot](../WindBot/README.md) · [SKYNET](../SKYNET/README.md) · [Run API](API.md)
 
-| I want to… | Start here | What I need |
-| --- | --- | --- |
-| Explore cards, Lua and related cards | [Deck Workshop](#deck-workshop) | Node.js 24 and a deck |
-| Play a normal WindBot matchup | [Normal WindBot setup](#normal-windbot-setup) | Built WindBot, roster, matching card database and dedicated SRVPro |
-| Compare a frozen SKYNET policy or expert | [Configure a SKYNET comparison](#configure-a-skynet-comparison) | Built SKYNET, deck profiles and dedicated SRVPro |
-| Inspect decisions from a match | [Structured duel traces](#structured-duel-traces) | A local WindBot with trace support |
-| Run Shaddoll against Lightsworn | [Shaddoll one-click challenge](#shaddoll-2025-one-click-challenge) | Windows, Release WindBot and a prepared local server |
+Arena saves experiment history and settings on your machine. Choose the task
+you want to try after [starting the dashboard](#start).
+
+| Task | What you need |
+| --- | --- |
+| [Explore a deck](#deck-workshop) | A `.ydk` or the built-in RDA sample |
+| [Review decisions](#structured-duel-traces) | A local WindBot trace |
+| [Test WindBot](#normal-windbot-setup) or [compare SKYNET](#configure-a-skynet-comparison) | Built agents, matching card data and a dedicated [arena-srvpro server](#dedicated-local-server-windows) |
+| [Run Shaddoll against Lightsworn](#shaddoll-2025-one-click-challenge) | Windows, Release WindBot and a prepared server |
 
 ## Start
 
-On Windows, install Node.js 24 and double-click **[Skynet Arena.cmd](Skynet%20Arena.cmd)**.
-On first use it installs dependencies, builds the dashboard and opens the local
-console. Keep the console open and press **Ctrl+C** there to stop Arena. A
-second double-click reopens the default instance. [Open Arena](http://127.0.0.1:3000)
+Use Node.js 24. On Windows, double-click **[Skynet Arena.cmd](Skynet%20Arena.cmd)**.
+It installs missing dependencies, builds the dashboard and opens
+[localhost](http://127.0.0.1:3000). Keep the console open and use **Ctrl+C** to stop it.
 
-For a manual launch on Windows or Linux, open a terminal **in `Arena/`**.
-Install dependencies on first use and when the lockfile changes.
+For a manual launch on Windows or Linux, run these commands from `Arena/`.
+Repeat `npm ci` after changing Node versions or updating the lockfile.
 
 ```sh
 npm ci
@@ -28,72 +27,50 @@ npm run build
 npm start
 ```
 
-In Windows PowerShell, `.\Start-SkynetArena.ps1 -Build -Port 3137` starts the
-dashboard on another port. After an update, restart the Node server and reload
-the page. If Windows reports `EPERM` on `better_sqlite3.node`, stop Arena
-consoles using this checkout, rerun `npm ci`, then start again.
+To use another port in Windows PowerShell, run `.\Start-SkynetArena.ps1 -Build -Port 3137`.
+If Windows reports `EPERM` on `better_sqlite3.node`, close Arena consoles using
+this checkout, run `npm ci`, then restart. After an update, rebuild and restart
+the backend before refreshing the page.
 
 ## Deck Workshop
 
-Open **Deck Workshop** and import or paste a `.ydk`. Select a card to read its
-text and numbered Lua, follow its script links, or browse categorized
-RelatedCards relationships. Export the combined text and Lua report. This
-works without building a bot or preparing a duel server. [Open the local Workshop](http://127.0.0.1:3000/#workshop)
+Open [Deck Workshop](http://127.0.0.1:3000/#workshop). Import or paste a
+`.ydk`, or select **Explore the RDA deck**. Pick a card to inspect effects,
+Lua and related cards. Standard and Rush both support **Text report**.
+You can do this without a bot or server.
 
-| Bundled format | What you can do |
-| --- | --- |
-| Standard | Analyze and tune a list, compare opening hands, export the YDK or report, and generate a starter executor with a provenance manifest. |
-| Rush | Analyze cards, scripts and deck relationships, and export a report. |
-
-The Standard starter uses the RDA template, registers as `Test`, and ships with
-its model disabled. Implement its card effects and test it before comparing it
-in Arena. The snapshot excludes Edison. If a request returns HTML where the
-Workshop expects JSON, restart the backend and use its own URL or the configured
-Vite proxy. [Workshop sources, refresh commands and generation limits](../DeckWorkshop/README.md)
+Standard also supports tuning, challenges and **Generate starter**. The
+starter uses the RDA template, registers as `Test` and starts with its model
+disabled. [Implement and validate it](../DeckWorkshop/README.md#integrate-a-standard-starter)
+before comparing it. The snapshot excludes Edison.
 
 ### Compare lists and opening hands
 
-1. Analyze a Standard deck or select **Explore the RDA deck**. Open **Tune your
-   deck** to keep this list as the baseline. The baseline and roles stay in the
-   current tab until you reload or switch to Rush.
-2. In **Main**, mark cards that can start a play as **Starter**. Mark cards
-   you would rather leave in the deck as **Avoid**. Choose five or six draws.
-   The panel compares the chance of at least one starter, at least one unwanted
-   card and a starter with no unwanted cards. Each chance uses exact sampling
-   without replacement. Extra and Side cards do not count toward draws.
-3. Use **+** and **−** to adjust copies, or search by name or ID in the
-   destination section. New copies prefer [verified Overframe printings](../DeckWorkshop/README.md#preferred-standard-printings).
-   Base and Overframe printings share a role. Removing a card uses the exact ID
-   in its row. **Changes only** shows gains and cuts by printing and section.
-4. Choose **Draft YDK** to save the card sections or **Apply and analyze** to
-   replace the input and refresh the scripts and challenge. Both omit custom
-   comments. The file you opened stays unchanged. To compare a second YDK,
-   apply or discard any pending edits, then use **Edit deck** and analyze it.
-   **Set analyzed list as baseline** starts the next comparison.
-
-For example, mark three copies of a starter in a 40-card Main Deck. With five
-draws the chance of seeing one is 33.76%. Replace one starter with a neutral
-card and the chance drops to 23.72%. This estimates access to the cards you
-selected. It does not check combos, interactions, deck legality or win rate.
+1. Analyze a Standard deck and open **Tune your deck**. Arena keeps a baseline
+   and card roles in this tab until you reload or switch to Rush.
+2. In Main, mark useful opening cards as **Starter** and unwanted draws as
+   **Avoid**. Choose five or six draws to compare exact opening odds. The
+   calculation samples only the Main Deck and ignores combos and opponent plays.
+3. Adjust copies or search by name or ID. New copies prefer
+   [verified Overframe printings](../DeckWorkshop/README.md#preferred-standard-printings).
+   Printings share roles. **Changes only** shows gains and cuts by printing.
+4. Save **Draft YDK** or choose **Apply and analyze** to refresh the scripts and
+   challenge. Both omit custom comments and leave the original file alone.
+   To compare a second file, apply or discard edits, then use **Edit deck**.
+   **Set analyzed list as baseline** starts another comparison.
 
 ### Try a list in a challenge
 
-Analyze a Standard YDK with 40–60 Main, up to 15 Extra and up to 15 Side cards.
-Choose **Prepare challenge**, select a compatible WindBot executor and opponents,
-then start the run. Only the target gets the override. Existing files are
-unchanged. A different list can break assumptions in a deck-specific executor.
-The host remains responsible for deck legality. SKYNET has no such override.
+Analyze a Standard list with 40–60 Main, up to 15 Extra and up to 15 Side cards.
+Choose **Prepare challenge**, a compatible WindBot executor and opponents.
+Only the challenger plays this list. Check the host's deck rules and whether
+the executor supports the cards. SKYNET has no deck override.
 
-For a direct comparison, use the candidate WindBot as challenger and select
-**Play against this executor’s default deck**. This selects the same executor
-as the only opponent. Check the game count before starting. The challenger
-uses the Workshop list and a separate ranking name. The opponent uses the
-executor's installed deck, which may differ from the baseline in your tab.
-
-WindBot must advertise `X-WindBot-DeckCode: 1` on `HEAD /bots.json`. A remote
-target needs explicit confirmation because the launch URL contains the list and
-could appear in server logs. Arena records a digest and counts in the run
-configuration. Export the YDK or deck code separately to reproduce the experiment.
+**Play against this executor’s default deck** pairs the candidate with its
+installed list, which may differ from the Workshop baseline. WindBot needs
+`X-WindBot-DeckCode: 1` on `HEAD /bots.json`. Remote launches require confirmation
+because server logs can retain the URL containing your list. Arena stores only
+a digest and counts. Save the YDK or deck code if you want to repeat the run.
 
 ## Normal WindBot setup
 
@@ -114,85 +91,53 @@ configuration. Export the YDK or deck code separately to reproduce the experimen
 3. In **Settings → SRVPro**, select a dedicated server and enter its duel port,
    management port and administrative credentials. You can also
    [prepare a dedicated server on Windows](#dedicated-local-server-windows).
-4. Create a small **Regression** with a deck available to both participants.
-   **Match order & activity** shows accepted launches. Once the rankings come
-   in, open the matchup for wins and disconnects.
+4. Choose **Regression**, filter decks by name or executor, and select one.
+   Set a small match count. Check the total next to **Start Regression**.
+   **Match order & activity** shows launch order. Read
+   [results and missing scores](#experiments-and-results) after settlement.
 
-After a Regression or Challenge ends, check the status in Results or History.
-A warning counts missing scores in the final SRVPro rankings for each matchup.
-For example, 19 of 20 against one opponent leaves one missing score even if
-another matchup reports 21 of 20. Rerun the affected matchup separately and
-keep the earlier partial result out of the comparison. JSON exports preserve
-the run status and include `missingScores`. A zero count means the rankings
-covered the requested matches. Other modes and unfinished runs report `null`.
-
-Local WindBot mode launches the executable directly on Windows and uses Mono on
-Linux. The normal bot's guide lists the compiler, Mono and SQLite prerequisites
-and explains its roster and dialog sources.
-[WindBot build and runtime guide](../WindBot/README.md#build-and-check-on-windows-or-linux)
+Local WindBot launches directly on Windows and uses Mono on Linux.
+[WindBot build and runtime prerequisites](../WindBot/README.md#build-and-check-on-windows-or-linux)
 
 ### Remote roster discovery
 
-In **Settings → Agents**, choose Remote WindBot. Supply the server host and port,
-then enter its roster URL, for example `http://127.0.0.1:2399/bots.json` for a
-server on the Arena host. Save to load the list. **Refresh catalog** repeats the
-request after a bot upgrade. You can paste the JSON instead. The generated list
-identifies Standard and Rush registrations and includes each rated deck's Solo
-level when the server provides it. Unrated decks and older catalogs still work.
-After a roster update, rebuild and restart WindBot, then refresh the catalog
-or replace the pasted JSON. Use the original `bot.conf` for translated names
-and custom dialogs.
+Choose **Settings → Agents → Remote WindBot**. Enter the host, port and roster
+URL, such as `http://127.0.0.1:2399/bots.json` for a server on the Arena host.
+Save to fetch it. After upgrading WindBot, use **Refresh catalog** or replace
+the pasted JSON. Use `bot.conf` for translated names and custom dialogs.
 
 ### Structured duel traces
 
-In **Settings → Agents**, enable **Structured duel traces** for a **Local WindBot**,
-enter an absolute non-root directory and start an experiment. Each participant
-writes client-visible JSONL under `<root>/<experiment>/<room>/<participant>/`.
-The room and `matchOrder` identify the accepted match on the dashboard.
-`duelNumber` orders duels within a match and `recordedAt` gives the event's UTC
-time.
+Under **Settings → Agents → Local WindBot**, enable **Structured duel traces**,
+enter an absolute directory below a drive root and start a run. WindBot writes
+public observations under `<root>/<experiment>/<room>/<participant>/`.
 
-On Windows, **[Duel Log Arena.bat](Duel%20Log%20Arena.bat)** builds the
-workspace Release, starts or verifies a prepared server, and enables traces for
-agents already configured as Local WindBot. Select the local server reported by
-the launcher when creating the experiment. The default output is the workspace's
-`Artifacts/windbot-duel-traces/`. Example commands from `Arena/`:
+On Windows, **[Duel Log Arena.bat](Duel%20Log%20Arena.bat)** builds Release,
+starts or verifies a [prepared local server](#dedicated-local-server-windows)
+and enables tracing for local WindBot participants. Choose the reported server
+in Arena. Each launch defaults to a fresh `Artifacts/WindBot/traces-<timestamp>/`
+folder. To group one deck's evidence, run from `Arena/` in Command Prompt.
 
 ```bat
-"Duel Log Arena.bat" -TraceDirectory "D:\Arena-Traces"
-"Duel Log Arena.bat" -SkipWindBotBuild -SkipArenaBuild
+"Duel Log Arena.bat" -TraceDirectory "%CD%\..\Artifacts\TheCrimsonKing\review-01"
 ```
 
-Open **Duel review** (`#traces`) and select a local `.jsonl` or `.jsonl.gz`
-capture. Choose Standard or Rush to load the corresponding public name index.
-Filter the timeline by turn, prompt, source or card. Select a decision to see the
-observed board, offered choices and response. Use **Card usage** to find an
-opportunity the bot passed. Open a second capture to compare turns and LP.
-Each recording shows whether the local bot played first or second. The viewer
-reads `observation.global.isFirst` from decisions and selections. Missing or
-conflicting observations leave the order unknown. Launch position and the
-first visible prompt cannot establish who started. The filtered JSON export
-includes the same `isFirst` value as a boolean or `null`.
+Open [Duel review](http://127.0.0.1:3000/#traces) with one or two local
+`.jsonl` or `.jsonl.gz` files. Choose Standard or Rush to resolve card names.
+Filter by turn, prompt, source or card. **Card usage** finds opportunities
+the bot passed. Unknown play order means observations were missing or conflicted.
 
-The viewer reads `windbot-public-observation-v1` from your browser. Traces stay
-local. Each file is limited to 16 MiB including after decompression, 4,096 records
-and 1 MiB per row. All turns and prompts include coverage gaps. A snapshot
-shows the state before a response. Hidden cards remain masked. The JSON export
-summarizes the filtered decisions. It cannot reproduce a duel or train SKYNET.
-Upstream LogViewer archives use a different format.
-
-Run the analyzer from the repository root. It orders captures by start time and
-exports a summary and decision table.
-
-```powershell
-python WindBot/Tools/analyze_traces.py --traces D:/Arena-Traces --output D:/Arena-Traces/analysis.json --decisions-csv D:/Arena-Traces/decisions.csv
-```
+Files stay in your browser. Each capture is limited to 16 MiB after decompression,
+4,096 records and 1 MiB per row. The viewer expects `windbot-public-observation-v1`
+and marks gaps in prompt coverage. Hidden cards remain masked.
+[Trace format and analysis commands](../WindBot/Guides/ExecutorAuthoring.md#duel-traces)
 
 ### Shaddoll 2025 one-click challenge
 
 On Windows, double-click **[Shaddoll 2025 Arena.cmd](Shaddoll%202025%20Arena.cmd)**.
 It builds the workspace's normal WindBot Release, supplies the Standard database
 if the runtime needs one, and runs Shaddoll's runtime and focused checks.
+Receipts go to `Artifacts/Shaddoll2025/launcher-<timestamp>/` in the workspace.
 Select this Release runtime and its English catalog as Arena's candidate.
 The launcher verifies the dedicated server and starts one best-of-three match
 against Lightsworn. Keep the Arena console open until settlement. Results
@@ -269,37 +214,35 @@ includes queueing and the entire match.
 | Ranking | Repeatedly samples candidate deck pairs until stopped. |
 | Tag smoke test | WindBot-only tag duels. Counts track launches and per-deck appearances. |
 
-For two WindBot runtimes, Regression checks exact deck names first and then
-matches [known renames](../WindBot/Game/AI/DecksManager.cs) in either direction.
-For example, select **Yummy** on the candidate and Arena can launch **Neko** on
-the older baseline. Each runtime receives its own registered name. SKYNET
-profile IDs always require an exact match.
+Search filters the list only. Selections persist across searches. Level
+buttons and **All except LV1** use the whole Standard catalog. In Challenge,
+**All except LV1 and challenger** skips the challenger too. Regression checks
+exact WindBot names, then [known renames](../WindBot/Game/AI/DecksManager.cs).
+SKYNET profile IDs must match exactly.
 
-Standard runs exclude `AI_RD*` Rush profiles. Each dedicated SRVPro accepts one
-experiment at a time. Different instances can run in parallel. Regression,
-Challenge and Ranking use best-of-three `M#` rooms. API fields such as
-`gamesPerMatchup` count **matches** for these modes. The dashboard gets wins
-from cumulative SRVPro rankings and reports disconnects separately. A generic
-duel server or a standalone native smoke fixture lacks these management APIs.
-[Read-only results API](API.md)
+Select a run in **History** to review its scores or reuse
+its setup. Each SRVPro instance runs one experiment at a time. Regression,
+Challenge and Ranking count best-of-three matches from cumulative rankings.
+Disconnects are reported separately. A generic duel host lacks the management
+and ranking APIs Arena needs.
 
-<details>
-<summary>Recorded OldSchool comparisons</summary>
+A **missing score** means an opponent or deck fell short of the requested
+match count. Extra results elsewhere cannot offset it. Rerun that matchup
+and exclude the partial result. [JSON exports and the run API](API.md#run-fields)
+report `missingScores` for completed Regression and Challenge runs.
 
-| Run | Outcome |
-| --- | --- |
-| Four-match integration pilot | 2–2 |
-| Initial 20-match mirror on 2026-10-20 | General SKYNET 2–18 against the OldSchool expert |
-| Updated shared card behaviors, 20 matches per opponent | 18–2 against previous SKYNET and 9–11 against the OldSchool expert |
-
-The 20-match runs used shuffled decks without a fixed seed and recorded zero
-disconnects. Weights stayed frozen. These observations apply to the recorded
-decks, versions and match conditions. Use both seats, varied decks and larger
-held-out comparisons for strength evaluation. [Evaluation inputs and receipts](../SKYNET/Catalog/expert-baselines.json)
-
-</details>
+Freeze both builds and decks when comparing changes. Repeat under varied
+conditions before drawing conclusions about playing strength.
+[SKYNET evaluation inputs](../SKYNET/Catalog/expert-baselines.json)
 
 ## Dedicated local server (Windows)
+
+Skip this section if you already have a compatible dedicated server.
+The [Duel Log](#structured-duel-traces) and [Shaddoll](#shaddoll-2025-one-click-challenge)
+launchers expect a staged runtime in `Arena/Artifacts/arena-server-v2`.
+
+<details>
+<summary>Prepare a local server with Python 3.12+, Node.js 24 and explicit MDPro4 inputs</summary>
 
 Arena's explicit bootstrap uses pinned
 [arena-srvpro](https://github.com/mercury233/arena-srvpro) commit
@@ -314,10 +257,8 @@ The staged runtime includes the upstream source and AGPL-3.0 license.
 The bootstrap verifies the complete allowlisted runtime file set before patching
 only listener addresses, the native host name and its parent-process guard.
 
-Run the following from the `Arena/` directory, using Python 3.12 or newer,
-Node.js 24 and the reviewed Visual Studio 2022 C++ toolchain. These examples
-require explicitly supplied local inputs; they do not download dependencies or
-search neighboring directories.
+From `Arena/`, use the Visual Studio 2022 C++ toolchain. Supply local source
+and data paths. The `npm ci` step requires registry access or cached packages.
 
 1. Export exact MDPro4 server/core commits and reuse dependency sources from an
    explicit previous Windows build candidate. The core must match the selected
@@ -376,10 +317,10 @@ search neighboring directories.
    for the default four-bot process limit. Keep credentials and runtime files
    outside commits. The dashboard and duel supervisor are separate processes.
 
-New examples use `Arena/Artifacts/`. Previously staged workspace-root
-`Artifacts/` runtimes remain valid; pass their explicit paths when resuming them.
-The bootstrap's output boundary allows both ignored locations within this
-workspace. It never relocates or overwrites an existing staged runtime.
+</details>
+
+Existing workspace-root `Artifacts/` runtimes still work with explicit paths.
+The bootstrap leaves previously staged runtimes in place.
 
 The supervisor accepts authenticated Arena reboots, bounds its duration/restarts
 and log size, and uses a private Windows job to retire its process tree on exit

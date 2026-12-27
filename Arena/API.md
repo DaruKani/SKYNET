@@ -1,63 +1,34 @@
 # Skynet Arena read-only run API
 
-This document defines the read-only run-data API exposed by Skynet Arena. Its supported public scope is limited to:
+The public API is read-only. Use these three endpoints to inspect experiments.
+The console's other routes manage servers and agents and are internal.
 
-- Listing runs.
-- Listing active runs.
-- Reading the complete details of one run.
-
-Other `/api` paths are internal management interfaces for the Arena console. Even if accessible, they are outside this public API contract. External programs must not call the internal endpoints that create or stop runs, change settings or refresh configuration.
+| GET endpoint | Response |
+| --- | --- |
+| [`/api/runs`](#list-runs) | Paginated summaries and a total |
+| [`/api/runs/active`](#list-active-runs) | Full details of unfinished runs |
+| [`/api/runs/{id}`](#read-one-run) | One run with matchups, results and activity |
 
 ## Conventions
 
-The API uses the same origin as the Arena website. For example, if the website is:
+Use the [dashboard's origin](README.md#local-data-and-hosting). The server
+returns JSON with `Cache-Control: no-store` and UTC timestamps in ISO 8601.
+Ignore unknown fields and use status codes and IDs for automation. Display
+labels and error messages may change.
 
-```text
-https://arena.example.com/
-```
-
-then the API base URL is:
-
-```text
-https://arena.example.com/api
-```
-
-All ordinary responses are JSON. Timestamp fields use UTC in ISO 8601 format, such as `2026-08-13T08:30:00.000Z`. Responses include `Cache-Control: no-store`; clients must not rely on HTTP caching.
-
-The application currently does not require an API key. If its reverse proxy enforces login, Basic Auth or another access-control mechanism, API requests must provide the corresponding credentials. The local console defaults to a loopback listener; protect any externally reachable deployment with access controls.
-
-The server does not enable Cross-Origin Resource Sharing (CORS). Direct browser navigation, curl and server-side programs are unaffected. Browser scripts on another origin should use a same-origin reverse proxy.
-
-Clients should ignore unknown response fields to remain compatible with future additions. Human-readable messages are descriptive text, not stable machine identifiers. Persisted records may retain messages or labels from earlier versions.
+The console has no built-in authentication or cross-origin browser support.
+Protect shared deployments with an authenticated reverse proxy. Run snapshots
+can include local paths to executables, databases, decks and models.
 
 ## Quick start
 
-Read recent runs directly in a browser:
+With Arena running on its default port, open
+[the latest ten runs](http://127.0.0.1:3000/api/runs?limit=10&offset=0)
+or use curl. Replace the sample ID with a value from the list.
 
-```text
-https://arena.example.com/api/runs?limit=10&offset=0
-```
-
-Using curl:
-
-```bash
-curl "https://arena.example.com/api/runs?limit=10&offset=0"
-```
-
-Read one run:
-
-```bash
-curl "https://arena.example.com/api/runs/42cc5a41-3b25-46e5-b010-9cf47c9a61ea"
-```
-
-From a script hosted on the same origin as Arena:
-
-```js
-const response = await fetch('/api/runs?limit=10&offset=0');
-if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-}
-const { runs, total } = await response.json();
+```sh
+curl "http://127.0.0.1:3000/api/runs?limit=10&offset=0"
+curl "http://127.0.0.1:3000/api/runs/42cc5a41-3b25-46e5-b010-9cf47c9a61ea"
 ```
 
 ## List runs
@@ -73,54 +44,34 @@ Runs are ordered by creation time, newest first.
 | Parameter | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `limit` | integer | `30` | Number of records to return, from 1 to 100 |
-| `offset` | integer | `0` | Number of records to skip; must be at least 0 |
+| `offset` | integer | `0` | Number of records to skip, at least 0 |
 
 ### Example response
+
+This example shows selected fields from a completed regression with one missing score.
 
 ```json
 {
   "runs": [
     {
-      "config": {
-        "duelServer": "srvpro.lan:7911",
-        "selection": "selected",
-        "srvproId": "srvpro-1",
-        "srvproName": "SRVPro 1",
-        "targetDeck": null,
-        "windbots": {
-          "current": { "endpoint": "127.0.0.1:2399", "mode": "local" },
-          "old": { "endpoint": "windbot-old.lan:2398", "mode": "remote" }
-        }
-      },
-      "createdAt": "2026-08-13T08:30:00.000Z",
-      "deckName": "Dragon",
-      "error": null,
-      "finishedAt": "2026-08-13T09:10:00.000Z",
-      "gamesPerMatchup": 100,
       "id": "42cc5a41-3b25-46e5-b010-9cf47c9a61ea",
       "kind": "regression",
-      "latestRankAt": "2026-08-13T09:10:00.000Z",
-      "launchedGames": 100,
-      "matchupCount": 1,
-      "roomCount": 0,
-      "srvproId": "srvpro-1",
-      "startedAt": "2026-08-13T08:30:08.000Z",
       "status": "completed",
-      "stopReason": "Experiment completed",
-      "totalGames": 100
+      "deckName": "Dragon",
+      "matchupCount": 1,
+      "totalGames": 100,
+      "launchedGames": 100,
+      "missingScores": 1
     }
   ],
   "total": 1
 }
 ```
 
-Entries in `runs` are summaries. They do not include `matchups`, `observedGames` or `events`. Request an individual run for win/loss statistics. `total` is the total number of runs and is unaffected by `limit` or `offset`.
-
-`deckName` is only a list-summary field. The authoritative deck and pairing details are in the individual run's `matchups`.
-
-The `windbots` key remains for compatibility. Each configured instance can use `local` or `remote` WindBot mode, or native `skynet` mode. For `skynet`, the configuration snapshot has `endpoint: null` and a `skynet` object containing the explicit executable/database paths, version, process limit, timeout and profile configuration. Profiles identify their deck path, agent and optional model. These snapshots can contain local filesystem paths; apply the same access controls as the console.
-
-Native SKYNET uses one owned process per participant through `server/skynet-runtime.js`, with training disabled. Its console lifecycle markers diagnose completion; results still come from the dedicated arena-srvpro cumulative rankings. Neither these read-only APIs nor the native runtime eliminate the arena-srvpro requirement.
+`total` counts all runs before pagination. Summaries include `deckName` and
+`matchupCount`. Read the individual run for `matchups`, `observedGames` and
+`events`. A completed run can still lack scores. Check `missingScores` before
+comparing runs.
 
 ## List active runs
 
@@ -128,25 +79,15 @@ Native SKYNET uses one owned process per participant through `server/skynet-runt
 GET /api/runs/active
 ```
 
-Returns unfinished runs across all configured SRVPro instances, ordered by creation time, newest first. Different instances can run experiments concurrently, so `runs` may contain multiple entries.
-
-The response is `{ "runs": RunDetail[] }`. Each entry has the same complete structure as `run` in the individual-run endpoint.
-
-When no runs are active:
-
-```json
-{
-  "runs": []
-}
-```
-
-Active statuses:
+Returns `{ "runs": RunDetail[] }` newest first across all configured servers,
+or `{ "runs": [] }` when idle. Each entry has the same fields as an individual
+run. Separate servers may have simultaneous runs.
 
 | Status | Meaning |
 | --- | --- |
 | `preparing` | Preparing the environment |
 | `running` | Running matches, or tag duels for tag experiments |
-| `settling` | Scheduling has stopped; waiting for results to stabilize |
+| `settling` | Waiting for final results after scheduling stops |
 | `stopping` | Stopping the run |
 
 ## Read one run
@@ -155,112 +96,45 @@ Active statuses:
 GET /api/runs/{id}
 ```
 
-Successful response:
+Returns `{ "run": RunDetail }` on success or HTTP 404 for an unknown ID.
+For example, the following excerpt shows a completed matchup with 99 of
+100 requested matches scored.
 
 ```json
 {
   "run": {
-    "config": {
-      "duelServer": "srvpro.lan:7911",
-      "selection": "selected",
-      "srvproId": "srvpro-1",
-      "srvproName": "SRVPro 1",
-      "targetDeck": null,
-      "windbots": {
-        "current": { "endpoint": "127.0.0.1:2399", "mode": "local" },
-        "old": { "endpoint": "windbot-old.lan:2398", "mode": "remote" }
-      }
-    },
-    "createdAt": "2026-08-13T08:30:00.000Z",
-    "error": null,
-    "events": [
-      {
-        "at": "2026-08-13T08:30:00.000Z",
-        "id": 101,
-        "level": "info",
-        "message": "Experiment created with 1 deck",
-        "type": "created"
-      }
-    ],
-    "finishedAt": null,
-    "gamesPerMatchup": 100,
     "id": "42cc5a41-3b25-46e5-b010-9cf47c9a61ea",
-    "kind": "regression",
-    "latestRankAt": "2026-08-13T08:45:00.000Z",
-    "launchedGames": 40,
+    "status": "completed",
+    "observedGames": 99,
+    "missingScores": 1,
     "matchups": [
       {
-        "aiLevel": 4,
-        "competitors": [
-          {
-            "botLabel": "Dragon",
-            "combo": 3,
-            "deck": "Dragon",
-            "dialog": null,
-            "endpointHost": "127.0.0.1",
-            "endpointPort": 2399,
-            "executionMode": "local",
-            "flee": 1,
-            "games": 37,
-            "id": 201,
-            "lose": 15,
-            "rankName": "Current-Dragon",
-            "slot": 1,
-            "source": "current",
-            "win": 22
-          },
-          {
-            "botLabel": "Legacy Dragon",
-            "combo": 2,
-            "deck": "Dragon",
-            "dialog": null,
-            "endpointHost": "windbot-old.lan",
-            "endpointPort": 2398,
-            "executionMode": "remote",
-            "flee": 0,
-            "games": 37,
-            "id": 202,
-            "lose": 22,
-            "rankName": "Previous-Dragon",
-            "slot": 2,
-            "source": "old",
-            "win": 15
-          }
-        ],
-        "currentWinRate": 0.5945945945945946,
-        "id": 301,
         "label": "Dragon",
-        "launchedGames": 40,
-        "observedGames": 37,
-        "targetGames": 100
+        "targetGames": 100,
+        "observedGames": 99,
+        "currentWinRate": 0.5555555555555556,
+        "competitors": [
+          { "slot": 1, "source": "current", "win": 55, "lose": 44, "flee": 0 },
+          { "slot": 2, "source": "old", "win": 44, "lose": 55, "flee": 0 }
+        ]
       }
-    ],
-    "observedGames": 37,
-    "roomCount": 3,
-    "srvproId": "srvpro-1",
-    "startedAt": "2026-08-13T08:30:08.000Z",
-    "status": "running",
-    "stopReason": null,
-    "totalGames": 100
+    ]
   }
-}
-```
-
-If the run does not exist, the endpoint returns HTTP `404`:
-
-```json
-{
-  "error": "Run not found"
 }
 ```
 
 ### Run fields
 
-Regression, Challenge and Ranking create `M#` best-of-three match rooms. Their counts and win rates describe matches, not individual duels within a match. Tag creates `T#` rooms and counts launched tag duels without scoring outcomes. Historical field names such as `gamesPerMatchup` and `observedGames` remain unchanged for compatibility.
+Regression, Challenge and Ranking count best-of-three matches in `M#` rooms.
+Tag counts launches in `T#` rooms and has no win rates. Scores come from
+the dedicated server's cumulative rankings. `config.windbots` stores the
+`current` and `old` runtime snapshots. Local and remote WindBot have HTTP
+endpoints. Native SKYNET uses `endpoint: null` with its frozen profile settings.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `id` | string | Run UUID |
+| `note` | string | User note, empty by default |
 | `kind` | string | `regression`, `challenge`, `ranking` or compatible WindBot `tag` experiment |
 | `status` | string | Current run status |
 | `srvproId` | string | ID of the selected SRVPro instance |
@@ -268,7 +142,8 @@ Regression, Challenge and Ranking create `M#` best-of-three match rooms. Their c
 | `gamesPerMatchup` | integer | Planned matches per deck or opponent; 0 for ranking/tag experiments |
 | `totalGames` | integer | Planned total matches; 0 for open-ended ranking/tag experiments |
 | `launchedGames` | integer | Number of scheduled matches, or tag duels for tag experiments |
-| `observedGames` | integer | Number of matches confirmed from cumulative rankings; tag duels are not scored |
+| `observedGames` | integer | Matches confirmed from cumulative rankings. Tag duels have no scores. |
+| `missingScores` | integer \| null | Sum of score shortfalls per matchup in completed regressions and challenges. Other runs return `null`. |
 | `roomCount` | integer | Most recently queried SRVPro room count |
 | `createdAt` | string | Creation time |
 | `startedAt` | string \| null | Start time |
@@ -278,15 +153,15 @@ Regression, Challenge and Ranking create `M#` best-of-three match rooms. Their c
 | `error` | string \| null | Failure details |
 | `matchups` | array | Deck or pairing statistics |
 | `events` | array | Up to 30 recent activity events and 70 recent match launches, in chronological order |
-| `challengeTargetFlee` | integer | Challenge runs only: cumulative anomaly count for the challenger |
+| `challengeTargetFlee` | integer | Cumulative disconnects for the challenger in Challenge runs |
 
-Terminal statuses:
+These statuses end a run.
 
 | Status | Meaning |
 | --- | --- |
 | `completed` | Completed normally |
 | `stopped` | Stopped by the user |
-| `failed` | Execution failed; see `error` |
+| `failed` | See `error` for the cause |
 | `interrupted` | Interrupted, for example by an Arena process restart |
 
 ### Matchup fields
@@ -296,10 +171,10 @@ Terminal statuses:
 | `id` | integer | Matchup record ID |
 | `label` | string | Display name of the deck or opponent |
 | `aiLevel` | integer \| null | AI level, or `null` when unavailable |
-| `targetGames` | integer | Planned matches; 0 for open-ended ranking/tag experiments |
+| `targetGames` | integer | Planned matches, 0 for open-ended ranking/tag experiments |
 | `launchedGames` | integer | Number of scheduled matches, or tag-duel appearances for this deck in tag experiments |
-| `observedGames` | integer | Number of confirmed win/loss matches; tag duels are not scored |
-| `currentWinRate` | number | First participant's win rate, from 0 to 1, not a percentage |
+| `observedGames` | integer | Confirmed matches with a win or loss |
+| `currentWinRate` | number | First participant's win rate as a fraction from 0 to 1 |
 | `competitors` | array | Participant statistics |
 
 The denominator of `currentWinRate` includes only wins by the two sides, excluding `flee`. For example, `0.5946` means approximately `59.46%`. The field is `0` when there are no decided matches.
@@ -314,7 +189,7 @@ The denominator of `currentWinRate` includes only wins by the two sides, excludi
 | `deck` | string | WindBot deck name or SKYNET profile ID |
 | `botLabel` | string | Bot display name |
 | `rankName` | string | Name used in the SRVPro rankings |
-| `dialog` | string \| null | WindBot dialogue resource; `null` for native SKYNET |
+| `dialog` | string \| null | WindBot dialogue resource, `null` for native SKYNET |
 | `executionMode` | string | `local`, `remote` or `skynet` |
 | `endpointHost` | string | WindBot host, or compatibility metadata for native SKYNET |
 | `endpointPort` | integer | WindBot port, or compatibility metadata for native SKYNET |
@@ -324,26 +199,22 @@ The denominator of `currentWinRate` includes only wins by the two sides, excludi
 | `combo` | integer | Combo statistic returned by SRVPro |
 | `games` | integer | `win + lose` |
 
-For `executionMode: "skynet"`, `endpointHost` and `endpointPort` do not identify a callable WindBot HTTP endpoint. Native clients are launched by Arena with explicit local paths and connect directly to the selected duel server. The run configuration snapshot describes that runtime.
-
-In regression runs, `slot = 1` is the current version and `slot = 2` the previous version. In challenge runs, the first side is the challenger and the second is its opponent. Each `matchup` in a ranking run usually contains one participant. Native SKYNET tag experiments are currently disabled; retained WindBot tag behavior does not establish SKYNET tag support.
+Regression lists candidate first and baseline second. Challenge lists the
+challenger first and its opponent second. Ranking normally has one participant
+per matchup. Tag is limited to WindBot.
 
 ## Error responses
 
-Errors use a consistent JSON envelope:
+Check the HTTP status before interpreting the JSON. An unknown ID returns HTTP 404.
 
 ```json
 {
-  "error": "Error description"
+  "error": "Test run not found"
 }
 ```
-
-Common status codes for public read endpoints:
 
 | Status code | Meaning |
 | --- | --- |
 | `200` | Query succeeded |
 | `404` | Requested run does not exist |
 | `500` | Internal Arena error |
-
-Check the HTTP status before interpreting the response. Successful JSON parsing alone does not mean the request succeeded.
