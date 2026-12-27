@@ -13,42 +13,51 @@ namespace WindBot.Game.AI.Decks
     {
         public static class CardId
         {
-            public const int ReeshaddollWendi = 51023024;
-            public const int TohushaddollGrysta = 95072744;
-            public const int ShaddollBeast = 3717252;
-            public const int ShaddollDragon = 77723643;
-            public const int ShaddollSquamata = 30328508;
-            public const int BlazingCartesia = 95515789;
-            public const int MulcharmyPurulia = 84192580;
-            public const int MulcharmyFuwalos = 42141493;
-            public const int ShaddollHedgehog = 4939890;
-            public const int NaelshaddollAriel = 97518132;
-            public const int DrollLockBird = 94145021;
-            public const int EffectVeiler = 97268402;
-            public const int VoidUnleashing = 61345801;
-            public const int ElShaddollFusion = 6417578;
-            public const int FusionDeployment = 6498706;
-            public const int LevShaddollFusion = 34950192;
-            public const int ShaddollFusion = 44394295;
-            public const int ShaddollSchism = 21011044;
-            public const int DracotailFaimena = 1498449;
-            public const int TearlamentsScheiren = 572850;
-            public const int MaxxC = 23434538;
-            public const int ReshShaddollIncarnation = 23912837;
-            public const int ArmageddonKnight = 28985331;
-            public const int AshBlossomJoyousSpring = 14558127;
+            // Monsters
+            public const int ArmageddonKnight = 28985331; // Armageddon Knight
+            public const int ShaddollBeast = 3717252; // Shaddoll Beast
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int TohushaddollGrysta = 95072744; // Tohushaddoll Grysta
+            public const int DracotailFaimena = 1498449; // Dracotail Faimena
+            public const int ShaddollDragon = 77723643; // Shaddoll Dragon
+            public const int ShaddollSquamata = 30328508; // Shaddoll Squamata
+            public const int TearlamentsScheiren = 572850; // Tearlaments Scheiren
+            public const int BlazingCartesia = 95515789; // Blazing Cartesia, the Virtuous
+            public const int NaelshaddollAriel = 97518132; // Naelshaddoll Ariel
+            public const int MulcharmyPurulia = 84192580; // Mulcharmy Purulia
+            public const int MulcharmyFuwalos = 42141493; // Mulcharmy Fuwalos
+            public const int ReeshaddollWendi = 51023024; // Reeshaddoll Wendi
+            public const int ShaddollHedgehog = 4939890; // Shaddoll Hedgehog
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
+            public const int EffectVeiler = 97268402; // Effect Veiler
 
-            public const int ElShaddollMeshachrer = 32467459;
-            public const int ElShaddollShekhinaga = 74822425;
-            public const int ElShaddollAnoyatyllis = 19261966;
-            public const int ElShaddollConstruct = 20366274;
-            public const int GranguignolDuskDragon = 24915933;
-            public const int ElShaddollApkallone = 50907446;
-            public const int LunalightPerfumeDancer = 81196066;
-            public const int ReeshaddollWendikuruhu = 8852158;
-            public const int ElShaddollWinda = 94977269;
-            public const int InfernoidEvil = 97051536;
-            public const int ShaddollConstruct = 86938484;
+            // Spell Cards
+            public const int VoidUnleashing = 61345801; // Void Unleashing
+            public const int ElShaddollFusion = 6417578; // El Shaddoll Fusion
+            public const int FusionDeployment = 6498706; // Fusion Deployment
+            public const int LevShaddollFusion = 34950192; // Lev Shaddoll Fusion
+            public const int ShaddollFusion = 44394295; // Shaddoll Fusion
+
+            // Trap Cards
+            public const int ReshShaddollIncarnation = 23912837; // Resh Shaddoll Incarnation
+            public const int ShaddollSchism = 21011044; // Shaddoll Schism
+
+            // Extra Deck
+            public const int ElShaddollMeshachrer = 32467459; // El Shaddoll Meshachrer
+            public const int ElShaddollShekhinaga = 74822425; // El Shaddoll Shekhinaga
+            public const int ElShaddollAnoyatyllis = 19261966; // El Shaddoll Anoyatyllis
+            public const int ElShaddollConstruct = 20366274; // El Shaddoll Construct
+            public const int GranguignolDuskDragon = 24915933; // Granguignol the Dusk Dragon
+            public const int ElShaddollApkallone = 50907446; // El Shaddoll Apkallone
+            public const int LunalightPerfumeDancer = 81196066; // Lunalight Perfume Dancer
+            public const int ReeshaddollWendikuruhu = 8852158; // Reeshaddoll Wendikuruhu
+            public const int ElShaddollWinda = 94977269; // El Shaddoll Winda
+            public const int InfernoidEvil = 97051536; // Infernoid Evil
+
+            // Side Deck
+            public const int ElShaddollGrysta = 48424886; // El Shaddoll Grysta
+            public const int ShaddollConstruct = 86938484; // Shaddoll Construct
         }
 
         private const int ShaddollSetcode = 0x9d;

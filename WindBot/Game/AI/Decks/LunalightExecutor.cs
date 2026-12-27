@@ -11,29 +11,38 @@ namespace WindBot.Game.AI.Decks
     {
         public static class CardId
         {
-            public const int GoldLeo = 8379983;
-            public const int Marten = 50546208;
-            public const int Hound = 35763582;
-            public const int Chick = 35618217;
-            public const int Sheep = 11317977;
-            public const int Tiger = 83190280;
-            public const int Wolf = 47705572;
-            public const int Bird = 14152693;
-            public const int Nibiru = 27204311;
-            public const int Tenki = 57103969;
-            public const int Burial = 81439173;
-            public const int Masquerade = 2344618;
-            public const int Perfume = 48444114;
-            public const int Poly = 24094653;
-            public const int Fusion = 87931906;
+            // Monsters
+            public const int GoldLeo = 8379983; // Lunalight Gold Leo
+            public const int Chick = 35618217; // Lunalight Kaleido Chick
+            public const int Sheep = 11317977; // Lunalight Black Sheep
+            public const int Hound = 35763582; // Lunalight Silver Hound
+            public const int Marten = 50546208; // Lunalight Yellow Marten
+            public const int Tiger = 83190280; // Lunalight Tiger
+            public const int Wolf = 47705572; // Lunalight Wolf
+            public const int Bird = 14152693; // Lunalight Emerald Bird
+            public const int Nibiru = 27204311; // Nibiru, the Primal Being
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
 
-            public const int Dancer = 81196066;
-            public const int Cat = 51777272;
-            public const int Panther = 97165977;
-            public const int LeoDancer = 24550676;
-            public const int Liger = 54701958;
-            public const int Sabre = 88753594;
-            public const int Granite = 32530043;
+            // Spell Cards
+            public const int Masquerade = 2344618; // Lunalight Masquerade
+            public const int Burial = 81439173; // Foolish Burial
+            public const int Tenki = 57103969; // Fire Formation - Tenki
+            public const int Poly = 24094653; // Polymerization
+            public const int Perfume = 48444114; // Luna Light Perfume
+            public const int Fusion = 87931906; // Lunalight Fusion
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int Liger = 54701958; // Lunalight Liger Dancer
+            public const int Dancer = 81196066; // Lunalight Perfume Dancer
+            public const int LeoDancer = 24550676; // Lunalight Leo Dancer
+            public const int Sabre = 88753594; // Lunalight Sabre Dancer
+            public const int Cat = 51777272; // Lunalight Cat Dancer
+            public const int Panther = 97165977; // Lunalight Panther Dancer
+            public const int Granite = 32530043; // Gallant Granite
         }
 
         // Re-evaluate the short route on each offer. Keep only facts the field does

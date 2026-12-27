@@ -10,15 +10,44 @@ namespace WindBot.Game.AI.Decks
     [Deck("Angelechy", "AI_Angelechy")]
     public sealed class AngelechyExecutor : RouteExecutor
     {
-        private const int Problem = 17782288, Opposition = 86457955, Score = 13068112;
-        private const int Endgame = 12845564, E4 = 80565021, Verdict = 48340269;
-        private const int Disturbance = 54171327, Brilliant = 59062857;
-        private const int Enlisted = 81797573, Seneschal = 86673403, Destrier = 55393975;
-        private const int Castellan = 50284408, Bastion = 28904860, Shatranga = 42410161;
-        private const int Hyperion = 63101468, ChaosAngel = 22850702, Kusanagi = 31114334;
-        private const int Legatia = 15982593, AssaultDragon = 73218989;
-        private const int Goods = 35726888, Terraforming = 73628505;
-        private const int Impulse = 40366667, Purge = 97045737;
+        public static class CardId
+        {
+            // Monsters
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int GhostOgreSnowRabbit = 59438930; // Ghost Ogre & Snow Rabbit
+            public const int EffectVeiler = 97268402; // Effect Veiler
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
+            public const int MulcharmyFuwalos = 42141493; // Mulcharmy Fuwalos
+
+            // Spell Cards
+            public const int Problem = 17782288; // Angelechy Problem
+            public const int Opposition = 86457955; // Angelechy Opposition
+            public const int Score = 13068112; // Angelechy Strategy Score
+            public const int Goods = 35726888; // Foolish Burial Goods
+            public const int Terraforming = 73628505; // Terraforming
+            public const int Brilliant = 59062857; // Angelechy Brilliant Move
+            public const int Endgame = 12845564; // Angelechy Endgame Problem
+
+            // Trap Cards
+            public const int E4 = 80565021; // Angelechy Opening to e4
+            public const int Disturbance = 54171327; // Angelechy Disturbance
+            public const int Verdict = 48340269; // Angelechy Verdict
+            public const int Purge = 97045737; // Dominus Purge (Overframe 97045738)
+            public const int Impulse = 40366667; // Dominus Impulse (Overframe 40366668)
+
+            // Extra Deck
+            public const int Hyperion = 63101468; // Masterflare Hyperion
+            public const int AssaultDragon = 73218989; // Black-Winged Assault Dragon
+            public const int Castellan = 50284408; // Angelechy Castellan
+            public const int Bastion = 28904860; // Angelechy Bastion
+            public const int Shatranga = 42410161; // Angelechy Shatranga
+            public const int Destrier = 55393975; // Angelechy Destrier
+            public const int Enlisted = 81797573; // Angelechy Enlisted
+            public const int Seneschal = 86673403; // Angelechy Seneschal
+            public const int ChaosAngel = 22850702; // Chaos Angel (Overframe 22850703)
+            public const int Kusanagi = 31114334; // Assault Blackwing - Kusanagi the Gathering Storm
+            public const int Legatia = 15982593; // Centur-Ion Legatia
+        }
 
         private readonly HashSet<int> _started = new HashSet<int>();
 
@@ -27,61 +56,61 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, _CardId.MulcharmyFuwalos, () => Duel.Player == 1 && Ready());
             AddExecutor(ExecutorType.Activate, _CardId.GhostOgreAndSnowRabbit, DefaultGhostOgreAndSnowRabbit);
             AddExecutor(ExecutorType.Activate, _CardId.LockBird, () => Duel.Player == 1 && Ready());
-            AddExecutor(ExecutorType.Activate, Purge, () => Respond() && Ready());
+            AddExecutor(ExecutorType.Activate, CardId.Purge, () => Respond() && Ready());
             // Impulse from hand locks out our LIGHT monster effects for the duel.
-            AddExecutor(ExecutorType.Activate, Hyperion, () => Ready() && Respond() && HasThreat());
-            AddExecutor(ExecutorType.Activate, Impulse, () => Respond() && Ready()
-                && (Card.Location == CardLocation.SpellZone || Placed(Castellan) && Pieces() >= 3 && !Body(Hyperion)));
-            AddExecutor(ExecutorType.Activate, E4, () => Ready() && (Duel.Player == 1 || Card.Location != CardLocation.Hand));
-            AddExecutor(ExecutorType.Activate, Verdict, UseVerdict);
-            AddExecutor(ExecutorType.Activate, Disturbance, Disturb);
-            AddExecutor(ExecutorType.Activate, Endgame, UseEndgame);
+            AddExecutor(ExecutorType.Activate, CardId.Hyperion, () => Ready() && Respond() && HasThreat());
+            AddExecutor(ExecutorType.Activate, CardId.Impulse, () => Respond() && Ready()
+                && (Card.Location == CardLocation.SpellZone || Placed(CardId.Castellan) && Pieces() >= 3 && !Body(CardId.Hyperion)));
+            AddExecutor(ExecutorType.Activate, CardId.E4, () => Ready() && (Duel.Player == 1 || Card.Location != CardLocation.Hand));
+            AddExecutor(ExecutorType.Activate, CardId.Verdict, UseVerdict);
+            AddExecutor(ExecutorType.Activate, CardId.Disturbance, Disturb);
+            AddExecutor(ExecutorType.Activate, CardId.Endgame, UseEndgame);
 
-            AddExecutor(ExecutorType.Activate, Destrier, PieceEffect);
-            AddExecutor(ExecutorType.Activate, Castellan, PieceEffect);
-            AddExecutor(ExecutorType.Activate, Bastion, PieceEffect);
-            AddExecutor(ExecutorType.Activate, Shatranga, PieceEffect);
-            AddExecutor(ExecutorType.Activate, ChaosAngel, () => Ready() && EnemyBoard());
-            AddExecutor(ExecutorType.Activate, Legatia, () => Ready() && Bot.Deck.Count > 0 && DefaultCheckWhetherBotCanDraw());
-            AddExecutor(ExecutorType.Activate, AssaultDragon, () => Enemy.GetMonsterCount() > Bot.GetMonsterCount() + 1
+            AddExecutor(ExecutorType.Activate, CardId.Destrier, PieceEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Castellan, PieceEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Bastion, PieceEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Shatranga, PieceEffect);
+            AddExecutor(ExecutorType.Activate, CardId.ChaosAngel, () => Ready() && EnemyBoard());
+            AddExecutor(ExecutorType.Activate, CardId.Legatia, () => Ready() && Bot.Deck.Count > 0 && DefaultCheckWhetherBotCanDraw());
+            AddExecutor(ExecutorType.Activate, CardId.AssaultDragon, () => Enemy.GetMonsterCount() > Bot.GetMonsterCount() + 1
                 && Pieces() < 2);
 
-            AddExecutor(ExecutorType.Activate, Goods, () => Ready() && CanSendSpell()
-                && (Searchable(Disturbance) || (!Grave(Verdict) && Bot.HasInDeck(Verdict) && Field(Problem))));
-            AddExecutor(ExecutorType.Activate, Problem, UseProblem);
-            AddExecutor(ExecutorType.Activate, Score, () => Card.Location != CardLocation.Grave
+            AddExecutor(ExecutorType.Activate, CardId.Goods, () => Ready() && CanSendSpell()
+                && (Searchable(CardId.Disturbance) || (!Grave(CardId.Verdict) && Bot.HasInDeck(CardId.Verdict) && Field(CardId.Problem))));
+            AddExecutor(ExecutorType.Activate, CardId.Problem, UseProblem);
+            AddExecutor(ExecutorType.Activate, CardId.Score, () => Card.Location != CardLocation.Grave
                 && Ready() && DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Activate, Opposition, () => Card.Location != CardLocation.Grave
-                && Ready() && Bot.HasInExtra(Seneschal));
+            AddExecutor(ExecutorType.Activate, CardId.Opposition, () => Card.Location != CardLocation.Grave
+                && Ready() && Bot.HasInExtra(CardId.Seneschal));
 
-            AddExecutor(ExecutorType.SpSummon, Kusanagi, () => Duel.Turn > 1 && Enemy.GetMonsterCount() > 0 && MakeWith(Destrier));
-            AddExecutor(ExecutorType.SpSummon, ChaosAngel, () => HasThreat() && MakeWith(Bastion));
-            AddExecutor(ExecutorType.SpSummon, Hyperion, () => MakeWith(Bastion));
-            AddExecutor(ExecutorType.SpSummon, Legatia, () => MakeWith(Shatranga));
-            AddExecutor(ExecutorType.SpSummon, AssaultDragon, () => MakeWith(Bastion));
-            AddExecutor(ExecutorType.Activate, Enlisted, () => Ready() && Enemy.GetMonsters().Any(c =>
-                (!c.IsFaceup() || !c.IsCode(Seneschal)) && Math.Abs(Column(c) - Column(Card)) == 1));
-            AddExecutor(ExecutorType.Activate, Score, () => Card.Location == CardLocation.Grave && Ready() && BreakBoard());
-            AddExecutor(ExecutorType.Activate, Brilliant, () => Ready() && BreakBoard()
-                && (Card.Location != CardLocation.Grave || Hand(Disturbance) || Field(Problem)));
-            AddExecutor(ExecutorType.Activate, Opposition, () => Card.Location == CardLocation.Grave
-                && (Grave(Castellan) || Grave(Seneschal) || Grave(Bastion) || Grave(Enlisted)));
+            AddExecutor(ExecutorType.SpSummon, CardId.Kusanagi, () => Duel.Turn > 1 && Enemy.GetMonsterCount() > 0 && MakeWith(CardId.Destrier));
+            AddExecutor(ExecutorType.SpSummon, CardId.ChaosAngel, () => HasThreat() && MakeWith(CardId.Bastion));
+            AddExecutor(ExecutorType.SpSummon, CardId.Hyperion, () => MakeWith(CardId.Bastion));
+            AddExecutor(ExecutorType.SpSummon, CardId.Legatia, () => MakeWith(CardId.Shatranga));
+            AddExecutor(ExecutorType.SpSummon, CardId.AssaultDragon, () => MakeWith(CardId.Bastion));
+            AddExecutor(ExecutorType.Activate, CardId.Enlisted, () => Ready() && Enemy.GetMonsters().Any(c =>
+                (!c.IsFaceup() || !c.IsCode(CardId.Seneschal)) && Math.Abs(Column(c) - Column(Card)) == 1));
+            AddExecutor(ExecutorType.Activate, CardId.Score, () => Card.Location == CardLocation.Grave && Ready() && BreakBoard());
+            AddExecutor(ExecutorType.Activate, CardId.Brilliant, () => Ready() && BreakBoard()
+                && (Card.Location != CardLocation.Grave || Hand(CardId.Disturbance) || Field(CardId.Problem)));
+            AddExecutor(ExecutorType.Activate, CardId.Opposition, () => Card.Location == CardLocation.Grave
+                && (Grave(CardId.Castellan) || Grave(CardId.Seneschal) || Grave(CardId.Bastion) || Grave(CardId.Enlisted)));
 
             // Four Continuous Spells leave one trap slot. The solo Opposition
             // line needs a second free slot to resolve e4 during the Draw Phase.
-            AddExecutor(ExecutorType.SpellSet, Verdict, () => Pieces() > 0 && !Bot.HasInSpellZone(Verdict)
+            AddExecutor(ExecutorType.SpellSet, CardId.Verdict, () => Pieces() > 0 && !Bot.HasInSpellZone(CardId.Verdict)
                 && Bot.GetSpellCountWithoutField() < 5);
-            AddExecutor(ExecutorType.SpellSet, E4, () => Bot.GetSpellCountWithoutField() <= 3 && DefaultSpellSet());
-            AddExecutor(ExecutorType.SpellSet, Impulse, SpareSlot);
-            AddExecutor(ExecutorType.SpellSet, Purge, SpareSlot);
-            AddExecutor(ExecutorType.SpellSet, Disturbance, SpareSlot);
+            AddExecutor(ExecutorType.SpellSet, CardId.E4, () => Bot.GetSpellCountWithoutField() <= 3 && DefaultSpellSet());
+            AddExecutor(ExecutorType.SpellSet, CardId.Impulse, SpareSlot);
+            AddExecutor(ExecutorType.SpellSet, CardId.Purge, SpareSlot);
+            AddExecutor(ExecutorType.SpellSet, CardId.Disturbance, SpareSlot);
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
         }
 
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
-            if (player == 0 && card != null && card.IsCode(Score, Opposition)
+            if (player == 0 && card != null && card.IsCode(CardId.Score, CardId.Opposition)
                 && card.Location != CardLocation.Grave && card.Location != CardLocation.Removed)
                 _started.Add(card.Id);
         }
@@ -94,7 +123,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool SpareSlot()
         {
-            return !Bot.HasInSpellZone(E4) && Bot.GetSpellCountWithoutField() < 4 && DefaultSpellSet();
+            return !Bot.HasInSpellZone(CardId.E4) && Bot.GetSpellCountWithoutField() < 4 && DefaultSpellSet();
         }
 
         private bool CanSendSpell()
@@ -104,7 +133,7 @@ namespace WindBot.Game.AI.Decks
 
         private static bool Piece(ClientCard c)
         {
-            return c.IsFaceup() && c.IsCode(Enlisted, Seneschal, Bastion, Shatranga, Destrier, Castellan);
+            return c.IsFaceup() && c.IsCode(CardId.Enlisted, CardId.Seneschal, CardId.Bastion, CardId.Shatranga, CardId.Destrier, CardId.Castellan);
         }
 
         private int Pieces()
@@ -124,13 +153,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool HasThreat()
         {
-            return Enemy.GetMonsters().Any(c => !c.IsFaceup() || !c.IsCode(Seneschal)) || Enemy.GetSpellCount() > 0;
+            return Enemy.GetMonsters().Any(c => !c.IsFaceup() || !c.IsCode(CardId.Seneschal)) || Enemy.GetSpellCount() > 0;
         }
 
         private bool MakeWith(int partner)
         {
             List<ClientCard> bodies = Bot.GetFaceupMonsters();
-            ClientCard tuner = bodies.FirstOrDefault(c => c.IsCode(Enlisted) && c.HasType(CardType.Tuner));
+            ClientCard tuner = bodies.FirstOrDefault(c => c.IsCode(CardId.Enlisted) && c.HasType(CardType.Tuner));
             ClientCard other = bodies.FirstOrDefault(c => c.IsCode(partner));
             if (tuner == null || other == null || tuner.Level + other.Level != Card.Data.Level)
                 return false;
@@ -142,28 +171,28 @@ namespace WindBot.Game.AI.Decks
         // actual search. An attempted Score cannot search again after Ash.
         private int MissingStarter()
         {
-            if (!Hand(Opposition) && !_started.Contains(Opposition) && Bot.HasInExtra(Seneschal))
-                return Opposition;
-            if (!Field(Problem) && !Hand(Problem) && !Body(Enlisted) && !Placed(Castellan)
+            if (!Hand(CardId.Opposition) && !_started.Contains(CardId.Opposition) && Bot.HasInExtra(CardId.Seneschal))
+                return CardId.Opposition;
+            if (!Field(CardId.Problem) && !Hand(CardId.Problem) && !Body(CardId.Enlisted) && !Placed(CardId.Castellan)
                 && Bot.Hand.Any(c => c.IsSpell() || c.IsTrap()))
-                return Problem;
-            if (!Hand(Endgame) && !Field(Endgame) && (Pieces() >= 2 || Field(Problem)))
-                return Endgame;
-            return !Hand(Verdict) && !Bot.HasInSpellZone(Verdict) ? Verdict : E4;
+                return CardId.Problem;
+            if (!Hand(CardId.Endgame) && !Field(CardId.Endgame) && (Pieces() >= 2 || Field(CardId.Problem)))
+                return CardId.Endgame;
+            return !Hand(CardId.Verdict) && !Bot.HasInSpellZone(CardId.Verdict) ? CardId.Verdict : CardId.E4;
         }
 
         private int Placement(int source)
         {
-            if (source == E4)
-                return !Placed(Castellan) ? Castellan : Destrier;
-            if (source == Verdict)
-                return !Placed(Bastion) ? Bastion : Destrier;
-            if (source == Opposition && !Body(Enlisted) && !Placed(Destrier)
-                && !Bot.Hand.Any(c => c.IsSpell() || c.IsTrap()) && !Field(Problem))
-                return Bastion;
-            if (!Placed(Destrier) && !Placed(Castellan) && DefaultCheckWhetherBotCanSearch())
-                return Destrier;
-            return !Placed(Castellan) ? Castellan : Bastion;
+            if (source == CardId.E4)
+                return !Placed(CardId.Castellan) ? CardId.Castellan : CardId.Destrier;
+            if (source == CardId.Verdict)
+                return !Placed(CardId.Bastion) ? CardId.Bastion : CardId.Destrier;
+            if (source == CardId.Opposition && !Body(CardId.Enlisted) && !Placed(CardId.Destrier)
+                && !Bot.Hand.Any(c => c.IsSpell() || c.IsTrap()) && !Field(CardId.Problem))
+                return CardId.Bastion;
+            if (!Placed(CardId.Destrier) && !Placed(CardId.Castellan) && DefaultCheckWhetherBotCanSearch())
+                return CardId.Destrier;
+            return !Placed(CardId.Castellan) ? CardId.Castellan : CardId.Bastion;
         }
 
         private bool UseProblem()
@@ -171,11 +200,11 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
-                return !Field(Problem) && !Field(Endgame)
+                return !Field(CardId.Problem) && !Field(CardId.Endgame)
                     && Bot.Hand.Any(c => c != Card && (c.IsSpell() || c.IsTrap()));
-            if (ActivateDescription == Util.GetStringId(Problem, 0))
+            if (ActivateDescription == Util.GetStringId(CardId.Problem, 0))
                 return Pieces() > 0;
-            return Bot.HasInExtra(Enlisted) && !Body(Enlisted)
+            return Bot.HasInExtra(CardId.Enlisted) && !Body(CardId.Enlisted)
                 && Bot.Hand.Any(c => c.IsSpell() || c.IsTrap());
         }
 
@@ -184,9 +213,9 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
-                return !Field(Endgame) && !Field(Problem) && Pieces() > 0;
-            return ActivateDescription == Util.GetStringId(Endgame, 4)
-                || ActivateDescription == Util.GetStringId(Endgame, 5)
+                return !Field(CardId.Endgame) && !Field(CardId.Problem) && Pieces() > 0;
+            return ActivateDescription == Util.GetStringId(CardId.Endgame, 4)
+                || ActivateDescription == Util.GetStringId(CardId.Endgame, 5)
                 || (Duel.Player == 1 && Duel.Phase == DuelPhase.Standby
                     && Bot.Deck.Count > 0 && DefaultCheckWhetherBotCanDraw());
         }
@@ -197,8 +226,8 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Grave)
                 return DefaultCheckWhetherBotCanSearch() && Duel.CurrentChain.Count == 0
-                    && (Duel.Player == 0 || !Hand(E4));
-            return Respond() && Body(Enlisted) && Enemy.GetFaceupMonsters().Count > 0;
+                    && (Duel.Player == 0 || !Hand(CardId.E4));
+            return Respond() && Body(CardId.Enlisted) && Enemy.GetFaceupMonsters().Count > 0;
         }
 
         private bool UseVerdict()
@@ -209,14 +238,14 @@ namespace WindBot.Game.AI.Decks
             {
                 if (Duel.CurrentChain.Count > 0)
                     return false;
-                if (Placed(Bastion))
-                    return Body(Destrier) && !Placed(Destrier) && Placed(Castellan);
-                if (!Placed(Castellan) && Hand(Opposition) && !_started.Contains(Opposition))
+                if (Placed(CardId.Bastion))
+                    return Body(CardId.Destrier) && !Placed(CardId.Destrier) && Placed(CardId.Castellan);
+                if (!Placed(CardId.Castellan) && Hand(CardId.Opposition) && !_started.Contains(CardId.Opposition))
                     return false;
                 // Wait for the second half of Opposition + Problem before
                 // sending Problem. On the first e4, free the EMZ instead.
-                return (Field(Problem) && (Body(Enlisted) || Body(Destrier) || Placed(Castellan)))
-                    || Hand(Disturbance) || (Placed(Castellan) && Hand(Brilliant));
+                return (Field(CardId.Problem) && (Body(CardId.Enlisted) || Body(CardId.Destrier) || Placed(CardId.Castellan)))
+                    || Hand(CardId.Disturbance) || (Placed(CardId.Castellan) && Hand(CardId.Brilliant));
             }
             if (!HasThreat())
                 return false;
@@ -231,7 +260,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool BreakBoard()
         {
-            return Duel.Player == 0 && HasThreat() && Pieces() > 0 && !Bot.HasInSpellZone(Verdict);
+            return Duel.Player == 0 && HasThreat() && Pieces() > 0 && !Bot.HasInSpellZone(CardId.Verdict);
         }
 
         private static int Column(ClientCard card)
@@ -246,16 +275,16 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.SpellZone)
             {
-                if (Card.IsCode(Shatranga) && (Grave(Verdict) || Grave(E4) || Grave(Disturbance)))
+                if (Card.IsCode(CardId.Shatranga) && (Grave(CardId.Verdict) || Grave(CardId.E4) || Grave(CardId.Disturbance)))
                     return true;
-                if (Card.IsCode(Destrier, Shatranga))
+                if (Card.IsCode(CardId.Destrier, CardId.Shatranga))
                     return DefaultCheckWhetherBotCanSearch();
-                return (Card.IsCode(Castellan) && CanSendSpell()) || (Card.IsCode(Bastion) && !Placed(Shatranga));
+                return (Card.IsCode(CardId.Castellan) && CanSendSpell()) || (Card.IsCode(CardId.Bastion) && !Placed(CardId.Shatranga));
             }
-            if (Card.IsCode(Bastion))
+            if (Card.IsCode(CardId.Bastion))
                 return Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => (c.Location == CardLocation.MonsterZone
                     || c.Sequence < 5) && Column(c) == Column(Card));
-            if (Card.IsCode(Destrier))
+            if (Card.IsCode(CardId.Destrier))
                 return Enemy.GetMonsters().Any(c => Column(c) != Column(Card));
             return EnemyBoard();
         }
@@ -264,7 +293,7 @@ namespace WindBot.Game.AI.Decks
         // of the resolving chain need not be the player choosing a Fairy.
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(Seneschal, 3))
+            if (desc == Util.GetStringId(CardId.Seneschal, 3))
                 return !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
                     && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC);
             return base.OnSelectYesNo(desc);
@@ -272,7 +301,7 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            if ((cardId == Seneschal || cardId == Enlisted) && positions.Contains(CardPosition.FaceUpDefence))
+            if ((cardId == CardId.Seneschal || cardId == CardId.Enlisted) && positions.Contains(CardPosition.FaceUpDefence))
                 return CardPosition.FaceUpDefence;
             return base.OnSelectPosition(cardId, positions);
         }
@@ -282,10 +311,10 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link != null && hint == HintMsg.SpSummon && cards.All(c => c.Location == CardLocation.Extra))
             {
-                if (link.IsActivateCode(Seneschal))
-                    return Prefer(cards, min, max, Bastion, Shatranga, Destrier);
-                if (link.IsActivateCode(Enlisted))
-                    return Prefer(cards, min, max, Shatranga, Destrier, Bastion);
+                if (link.IsActivateCode(CardId.Seneschal))
+                    return Prefer(cards, min, max, CardId.Bastion, CardId.Shatranga, CardId.Destrier);
+                if (link.IsActivateCode(CardId.Enlisted))
+                    return Prefer(cards, min, max, CardId.Shatranga, CardId.Destrier, CardId.Bastion);
             }
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
@@ -295,49 +324,49 @@ namespace WindBot.Game.AI.Decks
         {
             if (hint == HintMsg.Remove || hint == HintMsg.Disable || hint == HintMsg.Destroy)
             {
-                if (source == Hyperion && cards.All(c => c.Location == CardLocation.Grave || c.Location == CardLocation.Hand))
-                    return Prefer(cards, min, max, Enlisted, Bastion, Destrier);
-                if (source == Verdict && Duel.SolvingChainIndex >= 2 && min <= 1 && max >= 1)
+                if (source == CardId.Hyperion && cards.All(c => c.Location == CardLocation.Grave || c.Location == CardLocation.Hand))
+                    return Prefer(cards, min, max, CardId.Enlisted, CardId.Bastion, CardId.Destrier);
+                if (source == CardId.Verdict && Duel.SolvingChainIndex >= 2 && min <= 1 && max >= 1)
                 {
                     ChainInfo prior = Duel.CurrentChainInfo[Duel.SolvingChainIndex - 2];
                     if (prior.ActivatePlayer == 1 && cards.Contains(prior.RelatedCard))
                         return new[] { prior.RelatedCard };
                 }
-                if (source == Destrier || source == Bastion || source == Shatranga || source == Castellan
-                    || source == Enlisted || source == ChaosAngel || source == Hyperion || source == Verdict || source == Legatia)
+                if (source == CardId.Destrier || source == CardId.Bastion || source == CardId.Shatranga || source == CardId.Castellan
+                    || source == CardId.Enlisted || source == CardId.ChaosAngel || source == CardId.Hyperion || source == CardId.Verdict || source == CardId.Legatia)
                 {
                     // The gifted Seneschal supplies Verdict's fifth piece.
-                    var others = cards.Where(c => c.Controller == 1 && (!c.IsFaceup() || !c.IsCode(Seneschal))).ToList();
+                    var others = cards.Where(c => c.Controller == 1 && (!c.IsFaceup() || !c.IsCode(CardId.Seneschal))).ToList();
                     return Threat(others, min, max) ?? Threat(cards, min, max);
                 }
             }
             if (hint == HintMsg.AddToHand)
             {
-                if (source == Terraforming)
-                    return Prefer(cards, min, max, Hand(Problem) || Field(Problem) ? Endgame : Problem, Problem);
-                if (source == Score || source == Disturbance)
-                    return Prefer(cards, min, max, MissingStarter(), Verdict, Endgame, Problem, E4, Opposition);
-                if (source == Destrier)
+                if (source == CardId.Terraforming)
+                    return Prefer(cards, min, max, Hand(CardId.Problem) || Field(CardId.Problem) ? CardId.Endgame : CardId.Problem, CardId.Problem);
+                if (source == CardId.Score || source == CardId.Disturbance)
+                    return Prefer(cards, min, max, MissingStarter(), CardId.Verdict, CardId.Endgame, CardId.Problem, CardId.E4, CardId.Opposition);
+                if (source == CardId.Destrier)
                 {
-                    int first = !_started.Contains(Score) && !Hand(Score) ? Score : MissingStarter();
-                    return Prefer(cards, min, max, first, MissingStarter(), Endgame, Brilliant);
+                    int first = !_started.Contains(CardId.Score) && !Hand(CardId.Score) ? CardId.Score : MissingStarter();
+                    return Prefer(cards, min, max, first, MissingStarter(), CardId.Endgame, CardId.Brilliant);
                 }
-                if (source == Shatranga)
+                if (source == CardId.Shatranga)
                 {
                     if (!DefaultCheckWhetherBotCanSearch())
                         return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(),
-                            min, max, Verdict, E4, Disturbance);
-                    bool opening = !Hand(E4) && !Body(Enlisted) && !Field(Endgame)
-                        && (!Placed(Castellan) || (Duel.Player == 1 && Duel.Turn == 1));
-                    return Prefer(cards, min, max, opening ? E4 : Verdict, Verdict, E4, Disturbance);
+                            min, max, CardId.Verdict, CardId.E4, CardId.Disturbance);
+                    bool opening = !Hand(CardId.E4) && !Body(CardId.Enlisted) && !Field(CardId.Endgame)
+                        && (!Placed(CardId.Castellan) || (Duel.Player == 1 && Duel.Turn == 1));
+                    return Prefer(cards, min, max, opening ? CardId.E4 : CardId.Verdict, CardId.Verdict, CardId.E4, CardId.Disturbance);
                 }
             }
-            if (source == Opposition)
+            if (source == CardId.Opposition)
             {
                 if (hint == HintMsg.Select)
-                    return Prefer(cards, min, max, Seneschal, Placement(source), Bastion, Castellan, Destrier);
+                    return Prefer(cards, min, max, CardId.Seneschal, Placement(source), CardId.Bastion, CardId.Castellan, CardId.Destrier);
                 if (hint == HintMsg.SpSummon)
-                    return Prefer(cards, min, max, Seneschal);
+                    return Prefer(cards, min, max, CardId.Seneschal);
                 if (hint == HintMsg.ToDeck)
                 {
                     List<ClientCard> recover = cards.Where(c => c.Controller == 0 && (c.IsMonster() || c.Location == CardLocation.Removed))
@@ -346,55 +375,55 @@ namespace WindBot.Game.AI.Decks
                         return recover;
                 }
             }
-            if (source == Problem && cards.All(c => c.Location == CardLocation.Hand))
-                return Prefer(cards, min, max, Disturbance, Verdict, Impulse, Purge, Brilliant, Goods, E4, Score, Problem, Opposition);
+            if (source == CardId.Problem && cards.All(c => c.Location == CardLocation.Hand))
+                return Prefer(cards, min, max, CardId.Disturbance, CardId.Verdict, CardId.Impulse, CardId.Purge, CardId.Brilliant, CardId.Goods, CardId.E4, CardId.Score, CardId.Problem, CardId.Opposition);
             if (hint == HintMsg.ToGrave)
             {
-                if (source == Goods)
-                    return Prefer(cards, min, max, DefaultCheckWhetherBotCanSearch() ? Disturbance : Verdict, Verdict, Brilliant);
-                if (source == Castellan)
-                    return Prefer(cards, min, max, Grave(Verdict) && DefaultCheckWhetherBotCanSearch()
-                        ? Disturbance : Verdict, Verdict, Disturbance, Brilliant);
-                if (source == Verdict || source == Brilliant)
+                if (source == CardId.Goods)
+                    return Prefer(cards, min, max, DefaultCheckWhetherBotCanSearch() ? CardId.Disturbance : CardId.Verdict, CardId.Verdict, CardId.Brilliant);
+                if (source == CardId.Castellan)
+                    return Prefer(cards, min, max, Grave(CardId.Verdict) && DefaultCheckWhetherBotCanSearch()
+                        ? CardId.Disturbance : CardId.Verdict, CardId.Verdict, CardId.Disturbance, CardId.Brilliant);
+                if (source == CardId.Verdict || source == CardId.Brilliant)
                 {
-                    if (Body(Destrier) && Duel.Player == 1)
+                    if (Body(CardId.Destrier) && Duel.Player == 1)
                     {
-                        ClientCard body = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(Destrier)
+                        ClientCard body = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(CardId.Destrier)
                             && c.Location == CardLocation.MonsterZone);
                         if (body != null && min <= 1 && max >= 1)
                             return new[] { body };
                     }
-                    return Prefer(cards, min, max, Problem, Disturbance, Brilliant, Score, E4);
+                    return Prefer(cards, min, max, CardId.Problem, CardId.Disturbance, CardId.Brilliant, CardId.Score, CardId.E4);
                 }
             }
-            if (hint == HintMsg.ToDeck && (source == Score || source == Brilliant || source == Problem))
-                return Prefer(cards, min, max, Enemy.GetMonsterCount() > 0 ? Shatranga : Bastion, Destrier, Shatranga, Bastion);
+            if (hint == HintMsg.ToDeck && (source == CardId.Score || source == CardId.Brilliant || source == CardId.Problem))
+                return Prefer(cards, min, max, Enemy.GetMonsterCount() > 0 ? CardId.Shatranga : CardId.Bastion, CardId.Destrier, CardId.Shatranga, CardId.Bastion);
             if (hint == HintMsg.ToField)
             {
-                if (source == E4 && cards.Any(c => c.IsCode(Problem, Endgame)))
-                    return Prefer(cards, min, max, Pieces() >= 2 ? Endgame : Problem, Problem, Endgame);
-                if (source == Bastion)
-                    return Prefer(cards, min, max, Shatranga);
-                if (source == Problem || source == Verdict || source == E4)
-                    return Prefer(cards, min, max, Placement(source), Destrier, Castellan, Bastion, Shatranga);
+                if (source == CardId.E4 && cards.Any(c => c.IsCode(CardId.Problem, CardId.Endgame)))
+                    return Prefer(cards, min, max, Pieces() >= 2 ? CardId.Endgame : CardId.Problem, CardId.Problem, CardId.Endgame);
+                if (source == CardId.Bastion)
+                    return Prefer(cards, min, max, CardId.Shatranga);
+                if (source == CardId.Problem || source == CardId.Verdict || source == CardId.E4)
+                    return Prefer(cards, min, max, Placement(source), CardId.Destrier, CardId.Castellan, CardId.Bastion, CardId.Shatranga);
             }
             if (hint == HintMsg.SpSummon)
             {
-                if (source == E4)
-                    return Prefer(cards, min, max, Placed(Castellan) ? Enlisted : Destrier, Enlisted, Destrier);
-                if (source == Problem)
-                    return Prefer(cards, min, max, Enlisted);
-                if (source == Endgame || source == Brilliant)
-                    return Prefer(cards, min, max, Shatranga, Destrier, Enlisted, Bastion);
+                if (source == CardId.E4)
+                    return Prefer(cards, min, max, Placed(CardId.Castellan) ? CardId.Enlisted : CardId.Destrier, CardId.Enlisted, CardId.Destrier);
+                if (source == CardId.Problem)
+                    return Prefer(cards, min, max, CardId.Enlisted);
+                if (source == CardId.Endgame || source == CardId.Brilliant)
+                    return Prefer(cards, min, max, CardId.Shatranga, CardId.Destrier, CardId.Enlisted, CardId.Bastion);
             }
-            if (source == Disturbance && hint == HintMsg.Control)
-                return Prefer(cards, min, max, Enlisted, Bastion);
+            if (source == CardId.Disturbance && hint == HintMsg.Control)
+                return Prefer(cards, min, max, CardId.Enlisted, CardId.Bastion);
             return null;
         }
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
-            if (player == 1 && location == CardLocation.MonsterZone && Field(Endgame))
+            if (player == 1 && location == CardLocation.MonsterZone && Field(CardId.Endgame))
             {
                 // Endgame lets us place opposing summons in a column a live
                 // piece can banish on our next turn.
@@ -403,24 +432,24 @@ namespace WindBot.Game.AI.Decks
                     for (int seq = 0; seq < 5; seq++)
                     {
                         int distance = Math.Abs(Column(piece) - (4 - seq));
-                        if ((available & (1 << seq)) != 0 && ((piece.IsCode(Bastion) && distance == 0)
-                            || (piece.IsCode(Castellan, Enlisted) && distance == 1)))
+                        if ((available & (1 << seq)) != 0 && ((piece.IsCode(CardId.Bastion) && distance == 0)
+                            || (piece.IsCode(CardId.Castellan, CardId.Enlisted) && distance == 1)))
                             return 1 << seq;
                     }
                 }
             }
             if (location == CardLocation.MonsterZone && player == 0)
             {
-                if (cardId == Hyperion && (available & Zones.ExtraMonsterZones) != 0)
+                if (cardId == CardId.Hyperion && (available & Zones.ExtraMonsterZones) != 0)
                     return (available & Zones.z5) != 0 ? Zones.z5 : Zones.z6;
                 foreach (ClientCard target in Enemy.GetMonsters().OrderByDescending(c => c.IsFaceup() ? c.Attack : 0))
                 {
                     for (int seq = 0; seq < 5; seq++)
                     {
                         int distance = Math.Abs(seq - Column(target));
-                        if ((available & (1 << seq)) != 0 && ((cardId == Bastion && distance == 0)
-                            || (cardId == Destrier && distance > 0)
-                            || ((cardId == Castellan || cardId == Enlisted) && distance == 1)))
+                        if ((available & (1 << seq)) != 0 && ((cardId == CardId.Bastion && distance == 0)
+                            || (cardId == CardId.Destrier && distance > 0)
+                            || ((cardId == CardId.Castellan || cardId == CardId.Enlisted) && distance == 1)))
                             return 1 << seq;
                     }
                 }

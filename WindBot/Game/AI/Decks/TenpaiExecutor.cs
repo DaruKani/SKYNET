@@ -8,18 +8,38 @@ namespace WindBot.Game.AI.Decks
     [Deck("Tenpai", "AI_Tenpai")]
     public class TenpaiExecutor : RouteExecutor
     {
-        private const int Paidra = 39931513;
-        private const int Chundra = 91810826;
-        private const int Fadra = 65326118;
-        private const int Genroku = 23657016;
-        private const int Dora = 11590299;
-        private const int Summoning = 30336082;
-        private const int Kaimen = 66730191;
-        private const int Bident = 82570174;
-        private const int Transcendent = 18969888;
-        private const int Trident = 39402797;
-        private const int Kuibelt = 87837090;
-        private const int Meteorburst = 80696379;
+        public static class CardId
+        {
+            // Monsters
+            public const int Paidra = 39931513; // Tenpai Dragon Paidra
+            public const int Chundra = 91810826; // Tenpai Dragon Chundra
+            public const int Fadra = 65326118; // Tenpai Dragon Fadra
+            public const int Genroku = 23657016; // Tenpai Dragon Genroku
+            public const int Dora = 11590299; // Dora Dora
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int EffectVeiler = 97268402; // Effect Veiler
+
+            // Spell Cards
+            public const int Summoning = 30336082; // Sangen Summoning
+            public const int Kaimen = 66730191; // Sangen Kaimen
+            public const int Terraforming = 73628505; // Terraforming
+            public const int LightningStorm = 14532163; // Lightning Storm
+            public const int Raigeki = 12580477; // Raigeki
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int Bident = 82570174; // Sangenpai Bident Dragion
+            public const int Transcendent = 18969888; // Sangenpai Transcendent Dragion
+            public const int Trident = 39402797; // Trident Dragion
+            public const int Kuibelt = 87837090; // Kuibelt the Blade Dragon
+            public const int Meteorburst = 80696379; // Odd-Eyes Meteorburst Dragon
+        }
+
         private bool chundraRecruited;
         private bool transcendentRevived;
 
@@ -27,46 +47,46 @@ namespace WindBot.Game.AI.Decks
         {
             AddExecutor(ExecutorType.Activate, _CardId.LightningStorm, EnemyBoard);
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, () => Enemy.GetSpellCount() > 0);
-            AddExecutor(ExecutorType.Activate, Summoning, FieldSpell);
-            AddExecutor(ExecutorType.Activate, Dora, DoraEffect);
-            AddExecutor(ExecutorType.Activate, Genroku, GenrokuEffect);
-            AddExecutor(ExecutorType.Activate, Kaimen, OpenGate);
-            AddExecutor(ExecutorType.Activate, Bident, DragionEffect);
-            AddExecutor(ExecutorType.Activate, Transcendent, DragionEffect);
-            AddExecutor(ExecutorType.Activate, Trident, () => Ready() &&
+            AddExecutor(ExecutorType.Activate, CardId.Summoning, FieldSpell);
+            AddExecutor(ExecutorType.Activate, CardId.Dora, DoraEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Genroku, GenrokuEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Kaimen, OpenGate);
+            AddExecutor(ExecutorType.Activate, CardId.Bident, DragionEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Transcendent, DragionEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Trident, () => Ready() &&
                 (OwnBattle() || Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase) &&
                 Bot.GetMonsters().Concat(Bot.GetSpells()).Any(Fuel));
-            AddExecutor(ExecutorType.Activate, Kuibelt, () => Ready() &&
+            AddExecutor(ExecutorType.Activate, CardId.Kuibelt, () => Ready() &&
                 (Card.Location == CardLocation.MonsterZone ? EnemyBoard() : Enemy.GetFaceupMonsters().Count > 0));
 
             // Let the tuner start the level 7 summon, leaving Paidra's quick effect for level 10.
-            AddExecutor(ExecutorType.Activate, Chundra, DragonEffect);
-            AddExecutor(ExecutorType.Activate, Paidra, DragonEffect);
-            AddExecutor(ExecutorType.Activate, Fadra, DragonEffect);
-            AddExecutor(ExecutorType.Summon, Paidra, () => !Field(Paidra));
-            AddExecutor(ExecutorType.Summon, Dora, () => DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Summon, Fadra, () => Grave(Chundra) || Grave(Paidra));
-            AddExecutor(ExecutorType.Summon, Genroku);
-            AddExecutor(ExecutorType.Summon, Chundra, () => !Field(Chundra));
-            AddExecutor(ExecutorType.Summon, Fadra);
-            AddExecutor(ExecutorType.Summon, Dora);
-            AddExecutor(ExecutorType.SpSummon, Kuibelt, BreakWall);
-            AddExecutor(ExecutorType.SpSummon, Bident, MainBident);
-            AddExecutor(ExecutorType.SpSummon, Transcendent, () => !Field(Transcendent) &&
-                Field(Bident) && Synchro(10, Bident, Paidra, Dora, Fadra));
-            AddExecutor(ExecutorType.SpSummon, Trident, () => Duel.MainPhase.CanBattlePhase && Field(Bident) &&
-                (Field(Transcendent) || !Bot.HasInExtra(Transcendent)) && Bot.GetSpells().Any(Fuel) &&
-                Synchro(10, Bident, Dora, Paidra, Fadra));
+            AddExecutor(ExecutorType.Activate, CardId.Chundra, DragonEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Paidra, DragonEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Fadra, DragonEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Paidra, () => !Field(CardId.Paidra));
+            AddExecutor(ExecutorType.Summon, CardId.Dora, () => DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Summon, CardId.Fadra, () => Grave(CardId.Chundra) || Grave(CardId.Paidra));
+            AddExecutor(ExecutorType.Summon, CardId.Genroku);
+            AddExecutor(ExecutorType.Summon, CardId.Chundra, () => !Field(CardId.Chundra));
+            AddExecutor(ExecutorType.Summon, CardId.Fadra);
+            AddExecutor(ExecutorType.Summon, CardId.Dora);
+            AddExecutor(ExecutorType.SpSummon, CardId.Kuibelt, BreakWall);
+            AddExecutor(ExecutorType.SpSummon, CardId.Bident, MainBident);
+            AddExecutor(ExecutorType.SpSummon, CardId.Transcendent, () => !Field(CardId.Transcendent) &&
+                Field(CardId.Bident) && Synchro(10, CardId.Bident, CardId.Paidra, CardId.Dora, CardId.Fadra));
+            AddExecutor(ExecutorType.SpSummon, CardId.Trident, () => Duel.MainPhase.CanBattlePhase && Field(CardId.Bident) &&
+                (Field(CardId.Transcendent) || !Bot.HasInExtra(CardId.Transcendent)) && Bot.GetSpells().Any(Fuel) &&
+                Synchro(10, CardId.Bident, CardId.Dora, CardId.Paidra, CardId.Fadra));
             // Meteorburst provides the passive battle lock. This deck has no Pendulum Scales.
-            AddExecutor(ExecutorType.SpSummon, Meteorburst, () => Duel.MainPhase.CanBattlePhase &&
-                (!Bot.HasInExtra(Bident) || DefaultCheckWhetherCardIdIsNegated(Bident) ||
-                    (!ProtectedBy(Chundra) && !Field(Dora) && Enemy.GetFaceupMonsters().Any(c => c.IsMonsterDangerous()))) &&
-                !Field(Transcendent) && !Field(Meteorburst) && Synchro(7, Dora, Chundra, Paidra));
+            AddExecutor(ExecutorType.SpSummon, CardId.Meteorburst, () => Duel.MainPhase.CanBattlePhase &&
+                (!Bot.HasInExtra(CardId.Bident) || DefaultCheckWhetherCardIdIsNegated(CardId.Bident) ||
+                    (!ProtectedBy(CardId.Chundra) && !Field(CardId.Dora) && Enemy.GetFaceupMonsters().Any(c => c.IsMonsterDangerous()))) &&
+                !Field(CardId.Transcendent) && !Field(CardId.Meteorburst) && Synchro(7, CardId.Dora, CardId.Chundra, CardId.Paidra));
             AddExecutor(ExecutorType.Repos, () => Card.IsDefense() && Duel.MainPhase.CanBattlePhase &&
-                Card.IsCode(Paidra, Chundra, Fadra, Genroku, Dora, Bident, Transcendent, Trident));
+                Card.IsCode(CardId.Paidra, CardId.Chundra, CardId.Fadra, CardId.Genroku, CardId.Dora, CardId.Bident, CardId.Transcendent, CardId.Trident));
             // A set Kaimen cannot be used this Battle Phase. Keep it and Called by the Grave live.
-            AddExecutor(ExecutorType.GoToBattlePhase, () => Bot.HasAttackingMonster() || Hand(Kaimen));
-            AddExecutor(ExecutorType.SpellSet, () => !Card.IsCode(Kaimen) && DefaultSpellSet());
+            AddExecutor(ExecutorType.GoToBattlePhase, () => Bot.HasAttackingMonster() || Hand(CardId.Kaimen));
+            AddExecutor(ExecutorType.SpellSet, () => !Card.IsCode(CardId.Kaimen) && DefaultSpellSet());
         }
 
         public override bool OnSelectHand()
@@ -91,7 +111,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave || Card.Location == CardLocation.Removed)
                 return OwnBattle();
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
-                return !Field(Summoning);
+                return !Field(CardId.Summoning);
             return DefaultCheckWhetherBotCanSearch() && Bot.Hand.Count > 0;
         }
 
@@ -99,8 +119,8 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready())
                 return false;
-            if (ActivateDescription == Util.GetStringId(Dora, 1))
-                return Bot.Deck.Count > 2 && !Field(Chundra);
+            if (ActivateDescription == Util.GetStringId(CardId.Dora, 1))
+                return Bot.Deck.Count > 2 && !Field(CardId.Chundra);
             return DefaultCheckWhetherBotCanSearch();
         }
 
@@ -116,7 +136,7 @@ namespace WindBot.Game.AI.Decks
                 return Respond() && Duel.ChainTargets.Contains(Card);
             // Genroku alone can contribute an attack declaration before it tags out.
             if (Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase &&
-                !Field(Dora) && Enemy.GetMonsterCount() == 0)
+                !Field(CardId.Dora) && Enemy.GetMonsterCount() == 0)
                 return false;
             return !OwnBattle() || Card.Attacked || Enemy.GetMonsterCount() != 0;
         }
@@ -125,7 +145,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready() || Duel.Player != 0 || Duel.CurrentChain.Count != 0)
                 return false;
-            bool canSummon = Bot.Hand.Any(c => c.IsCode(Paidra, Chundra, Fadra, Genroku, Dora));
+            bool canSummon = Bot.Hand.Any(c => c.IsCode(CardId.Paidra, CardId.Chundra, CardId.Fadra, CardId.Genroku, CardId.Dora));
             if (!DefaultCheckWhetherBotCanSearch() && !canSummon)
                 return false;
             if (OwnBattle())
@@ -134,27 +154,27 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Phase != DuelPhase.Main1 || Bot.GetMonsterCount() > 0)
                 return false;
             return (!Duel.MainPhase.CanBattlePhase || Bot.Hand.Count > 1) &&
-                !Bot.Hand.Any(c => c.IsCode(Paidra, Genroku, Dora, Chundra));
+                !Bot.Hand.Any(c => c.IsCode(CardId.Paidra, CardId.Genroku, CardId.Dora, CardId.Chundra));
         }
 
         private bool BreakWall()
         {
-            if (!EnemyBoard() || Field(Bident) || Field(Transcendent))
+            if (!EnemyBoard() || Field(CardId.Bident) || Field(CardId.Transcendent))
                 return false;
             bool stalled = Enemy.GetFaceupMonsters().Any(c => c.GetDefensePower() >= 3000 &&
                 !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
-            return (stalled && Hand(Kaimen) || !Bot.HasInExtra(Bident) ||
-                DefaultCheckWhetherCardIdIsNegated(Bident)) && Synchro(7, Dora, Chundra, Paidra);
+            return (stalled && Hand(CardId.Kaimen) || !Bot.HasInExtra(CardId.Bident) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Bident)) && Synchro(7, CardId.Dora, CardId.Chundra, CardId.Paidra);
         }
 
         private bool MainBident()
         {
-            if (Field(Bident) || Field(Transcendent) || DefaultCheckWhetherCardIdIsNegated(Bident))
+            if (Field(CardId.Bident) || Field(CardId.Transcendent) || DefaultCheckWhetherCardIdIsNegated(CardId.Bident))
                 return false;
             // Dora + Chundra with Paidra left over can establish the battle lock before attacking.
             // Otherwise use the damage-step recruit before converting attackers if possible.
-            return (!Duel.MainPhase.CanBattlePhase || Field(Dora) || !ProtectedBy(Chundra)) &&
-                Synchro(7, Dora, Chundra, Paidra, Fadra);
+            return (!Duel.MainPhase.CanBattlePhase || Field(CardId.Dora) || !ProtectedBy(CardId.Chundra)) &&
+                Synchro(7, CardId.Dora, CardId.Chundra, CardId.Paidra, CardId.Fadra);
         }
 
         private bool DragonEffect()
@@ -162,31 +182,31 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Hand)
-                return Card.IsCode(Chundra) && !Field(Chundra);
+                return Card.IsCode(CardId.Chundra) && !Field(CardId.Chundra);
             // Paidra's script uses the generic Synchro description from Formula Synchron.
-            bool synchro = Card.IsCode(Paidra)
-                ? ActivateDescription == Util.GetStringId(50091196, 1) || ActivateDescription == Util.GetStringId(Paidra, 1)
+            bool synchro = Card.IsCode(CardId.Paidra)
+                ? ActivateDescription == Util.GetStringId(50091196, 1) || ActivateDescription == Util.GetStringId(CardId.Paidra, 1)
                 : ActivateDescription == Util.GetStringId(Card.Id, 2);
             if (!synchro)
             {
                 // With Bident and Paidra on the field, wait for their level 10 Synchro.
                 // Reviving just Chundra now would miss Paidra's fresh attack and Quick Effect.
-                if (Card.IsCode(Fadra) && OwnBattle() && Field(Bident) && ProtectedBy(Paidra) &&
-                    !Field(Transcendent) && !Grave(Paidra) && Bot.HasInExtra(Transcendent))
+                if (Card.IsCode(CardId.Fadra) && OwnBattle() && Field(CardId.Bident) && ProtectedBy(CardId.Paidra) &&
+                    !Field(CardId.Transcendent) && !Grave(CardId.Paidra) && Bot.HasInExtra(CardId.Transcendent))
                     return false;
-                if (ActivateDescription == Util.GetStringId(Card.Id, Card.IsCode(Chundra) ? 1 : 0))
+                if (ActivateDescription == Util.GetStringId(Card.Id, Card.IsCode(CardId.Chundra) ? 1 : 0))
                     return true;
                 if (ActivateDescription != -1 && ActivateDescription != 0)
                     return false;
-                return AI.SelectingEffectYn || !Card.IsCode(Chundra) && Duel.LastSummonedCards.Contains(Card) ||
-                    !Card.IsCode(Paidra) && (Duel.Phase == DuelPhase.Damage || Duel.Phase == DuelPhase.DamageCal);
+                return AI.SelectingEffectYn || !Card.IsCode(CardId.Chundra) && Duel.LastSummonedCards.Contains(Card) ||
+                    !Card.IsCode(CardId.Paidra) && (Duel.Phase == DuelPhase.Damage || Duel.Phase == DuelPhase.DamageCal);
             }
 
             if (Duel.CurrentChain.Count != 0)
                 return Respond() && Duel.ChainTargets.Contains(Card);
             if (Duel.Player == 1)
-                return !Field(Transcendent) && Enemy.BattlingMonster != null;
-            if (Card.IsCode(Chundra) && Field(Bident) && (ProtectedBy(Paidra) || ProtectedBy(Fadra)))
+                return !Field(CardId.Transcendent) && Enemy.BattlingMonster != null;
+            if (Card.IsCode(CardId.Chundra) && Field(CardId.Bident) && (ProtectedBy(CardId.Paidra) || ProtectedBy(CardId.Fadra)))
                 return false;
 
             // Re-evaluate the live attack offer each time. Do not interrupt a battle in progress.
@@ -215,18 +235,18 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (!Enemy.GetFaceupMonsters().Any(c => !c.IsMonsterHasPreventActivationEffectInBattle()))
                 return false;
-            if (ProtectedBy(Fadra) && ProtectedBy(Paidra))
+            if (ProtectedBy(CardId.Fadra) && ProtectedBy(CardId.Paidra))
                 return true;
             // Chundra can summon the missing battle protection at the start of the Damage Step.
-            return ProtectedBy(Chundra) && !chundraRecruited && Bot.HasInDeck(Fadra) &&
-                (ProtectedBy(Paidra) || Enemy.GetFaceupMonsters().Any(c => c.IsDefense() ||
+            return ProtectedBy(CardId.Chundra) && !chundraRecruited && Bot.HasInDeck(CardId.Fadra) &&
+                (ProtectedBy(CardId.Paidra) || Enemy.GetFaceupMonsters().Any(c => c.IsDefense() ||
                     c.Attack - attacker.Attack < Bot.LifePoints));
         }
 
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
-            if (player == 0 && card != null && card.IsCode(Transcendent) && card.Location == CardLocation.Grave)
+            if (player == 0 && card != null && card.IsCode(CardId.Transcendent) && card.Location == CardLocation.Grave)
                 transcendentRevived = true;
         }
 
@@ -234,8 +254,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(Chundra) &&
-                link.ActivateDescription == Util.GetStringId(Chundra, 1))
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Chundra) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Chundra, 1))
                 chundraRecruited = true; // once per turn even if negated
         }
 
@@ -253,7 +273,7 @@ namespace WindBot.Game.AI.Decks
             if (normal != null || !CanFightUp(attacker))
                 return normal;
             ClientCard target = defenders.Where(c => c.IsFaceup() && !c.IsMonsterHasPreventActivationEffectInBattle())
-                .Where(c => ProtectedBy(Paidra) || c.IsDefense() || c.Attack - attacker.Attack < Bot.LifePoints)
+                .Where(c => ProtectedBy(CardId.Paidra) || c.IsDefense() || c.Attack - attacker.Attack < Bot.LifePoints)
                 .OrderBy(c => c.IsDefense() ? 0 : c.Attack).FirstOrDefault();
             return target == null ? null : AI.Attack(attacker, target);
         }
@@ -264,7 +284,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Grave)
                 return Duel.CurrentChain.Count == 0 && (OwnBattle() || EnemyBoard());
-            if (Card.IsCode(Transcendent))
+            if (Card.IsCode(CardId.Transcendent))
                 return Duel.Player == 0 && (Enemy.GetMonsters().Any(c => c.IsDefense()) ||
                     Bot.GetMonsters().Any(c => c.IsDefense()));
             return true;
@@ -274,42 +294,42 @@ namespace WindBot.Game.AI.Decks
         {
             if (c.Controller != 0)
                 return false;
-            if (c.IsCode(Summoning))
-                return OwnBattle() || Hand(Summoning) || DefaultCheckWhetherCardIdIsNegated(Summoning);
-            if (c.IsCode(Transcendent) && transcendentRevived)
+            if (c.IsCode(CardId.Summoning))
+                return OwnBattle() || Hand(CardId.Summoning) || DefaultCheckWhetherCardIdIsNegated(CardId.Summoning);
+            if (c.IsCode(CardId.Transcendent) && transcendentRevived)
                 return false;
             return c.Location == CardLocation.MonsterZone &&
-                c.IsCode(Paidra, Fadra, Dora, Genroku, Chundra, Transcendent) && (c.Attacked || !c.IsAttack());
+                c.IsCode(CardId.Paidra, CardId.Fadra, CardId.Dora, CardId.Genroku, CardId.Chundra, CardId.Transcendent) && (c.Attacked || !c.IsAttack());
         }
 
         private int[] StarterOrder(bool summon)
         {
-            if (!Field(Paidra) && !Field(Chundra))
+            if (!Field(CardId.Paidra) && !Field(CardId.Chundra))
             {
-                if (OwnBattle() && !Field(Genroku) && !Hand(Paidra))
-                    return new[] { Chundra, Paidra, Genroku, Fadra };
-                if (!summon && Hand(Paidra) && !Hand(Chundra))
-                    return new[] { Chundra, Genroku, Fadra, Paidra };
-                return new[] { Paidra, Chundra, Genroku, Fadra };
+                if (OwnBattle() && !Field(CardId.Genroku) && !Hand(CardId.Paidra))
+                    return new[] { CardId.Chundra, CardId.Paidra, CardId.Genroku, CardId.Fadra };
+                if (!summon && Hand(CardId.Paidra) && !Hand(CardId.Chundra))
+                    return new[] { CardId.Chundra, CardId.Genroku, CardId.Fadra, CardId.Paidra };
+                return new[] { CardId.Paidra, CardId.Chundra, CardId.Genroku, CardId.Fadra };
             }
-            if (!Field(Chundra) && (summon || !Hand(Chundra)))
-                return new[] { Chundra, Genroku, Fadra, Paidra };
-            if (!Field(Paidra) && (summon || !Hand(Paidra)))
-                return new[] { Paidra, Genroku, Fadra, Chundra };
+            if (!Field(CardId.Chundra) && (summon || !Hand(CardId.Chundra)))
+                return new[] { CardId.Chundra, CardId.Genroku, CardId.Fadra, CardId.Paidra };
+            if (!Field(CardId.Paidra) && (summon || !Hand(CardId.Paidra)))
+                return new[] { CardId.Paidra, CardId.Genroku, CardId.Fadra, CardId.Chundra };
             if (!summon && !OwnBattle())
-                return new[] { Genroku, Fadra, Paidra, Chundra };
-            return new[] { Fadra, Genroku, Paidra, Chundra };
+                return new[] { CardId.Genroku, CardId.Fadra, CardId.Paidra, CardId.Chundra };
+            return new[] { CardId.Fadra, CardId.Genroku, CardId.Paidra, CardId.Chundra };
         }
 
         private int DiscardCost(ClientCard c)
         {
-            if (Bot.Hand.Count(h => h.Id == c.Id) > 1 || c.IsCode(Summoning, 73628505))
+            if (Bot.Hand.Count(h => h.Id == c.Id) > 1 || c.IsCode(CardId.Summoning, CardId.Terraforming))
                 return 0;
-            if (c.IsCode(_CardId.LightningStorm, _CardId.Raigeki, _CardId.HarpiesFeatherDuster, Dora))
+            if (c.IsCode(_CardId.LightningStorm, _CardId.Raigeki, _CardId.HarpiesFeatherDuster, CardId.Dora))
                 return 1;
-            if (c.IsCode(Fadra) || Field(c.Id))
+            if (c.IsCode(CardId.Fadra) || Field(c.Id))
                 return 2;
-            if (c.IsCode(Paidra, Chundra, Genroku, Kaimen))
+            if (c.IsCode(CardId.Paidra, CardId.Chundra, CardId.Genroku, CardId.Kaimen))
                 return 5;
             return 3;
         }
@@ -320,61 +340,61 @@ namespace WindBot.Game.AI.Decks
             if (cards.Count == 0 || max < 1)
                 return null;
             CardLocation zone = cards[0].Location;
-            if (source == Paidra || source == Chundra || source == Fadra)
+            if (source == CardId.Paidra || source == CardId.Chundra || source == CardId.Fadra)
             {
                 if (zone == CardLocation.Extra)
                 {
-                    if (Field(Bident))
-                        return Prefer(cards, min, max, Field(Transcendent) ? Trident : Transcendent, Trident, Bident);
-                    if (DefaultCheckWhetherCardIdIsNegated(Bident) && EnemyBoard())
-                        return Prefer(cards, min, max, Kuibelt, Meteorburst, Bident);
-                    return Prefer(cards, min, max, Bident, Transcendent, Trident, Kuibelt, Meteorburst);
+                    if (Field(CardId.Bident))
+                        return Prefer(cards, min, max, Field(CardId.Transcendent) ? CardId.Trident : CardId.Transcendent, CardId.Trident, CardId.Bident);
+                    if (DefaultCheckWhetherCardIdIsNegated(CardId.Bident) && EnemyBoard())
+                        return Prefer(cards, min, max, CardId.Kuibelt, CardId.Meteorburst, CardId.Bident);
+                    return Prefer(cards, min, max, CardId.Bident, CardId.Transcendent, CardId.Trident, CardId.Kuibelt, CardId.Meteorburst);
                 }
                 if (zone == CardLocation.MonsterZone && hint == HintMsg.SynchroMaterial)
                     return OnSelectSynchroMaterial(cards, new List<ClientCard>(), 0, min, max);
-                if (source == Paidra && zone == CardLocation.Deck)
+                if (source == CardId.Paidra && zone == CardLocation.Deck)
                 {
-                    bool fieldFirst = Duel.Phase == DuelPhase.Main1 && !Field(Summoning) &&
-                        !Hand(Summoning) && Bot.Hand.Count > 0;
-                    return Prefer(cards, min, max, fieldFirst ? Summoning : Kaimen, Summoning, Kaimen);
+                    bool fieldFirst = Duel.Phase == DuelPhase.Main1 && !Field(CardId.Summoning) &&
+                        !Hand(CardId.Summoning) && Bot.Hand.Count > 0;
+                    return Prefer(cards, min, max, fieldFirst ? CardId.Summoning : CardId.Kaimen, CardId.Summoning, CardId.Kaimen);
                 }
-                if (source == Chundra && zone == CardLocation.Deck)
+                if (source == CardId.Chundra && zone == CardLocation.Deck)
                 {
-                    bool protect = !ProtectedBy(Fadra) && Bot.BattlingMonster != null &&
+                    bool protect = !ProtectedBy(CardId.Fadra) && Bot.BattlingMonster != null &&
                         Enemy.BattlingMonster != null && Enemy.BattlingMonster.IsAttack() &&
                         Enemy.BattlingMonster.Attack >= Bot.BattlingMonster.Attack;
-                    return Prefer(cards, min, max, Field(Paidra) || protect ? Fadra : Paidra, Paidra, Fadra, Genroku);
+                    return Prefer(cards, min, max, Field(CardId.Paidra) || protect ? CardId.Fadra : CardId.Paidra, CardId.Paidra, CardId.Fadra, CardId.Genroku);
                 }
-                if (source == Fadra && zone == CardLocation.Grave)
-                    return Prefer(cards, min, max, Field(Bident) || Field(Transcendent) || Field(Chundra) ?
-                        Paidra : Chundra, Paidra, Chundra, Genroku, Dora);
+                if (source == CardId.Fadra && zone == CardLocation.Grave)
+                    return Prefer(cards, min, max, Field(CardId.Bident) || Field(CardId.Transcendent) || Field(CardId.Chundra) ?
+                        CardId.Paidra : CardId.Chundra, CardId.Paidra, CardId.Chundra, CardId.Genroku, CardId.Dora);
             }
-            if (source == 73628505) // Terraforming
-                return Prefer(cards, min, max, Summoning);
-            if (source == Summoning)
+            if (source == CardId.Terraforming) // Terraforming
+                return Prefer(cards, min, max, CardId.Summoning);
+            if (source == CardId.Summoning)
             {
                 if (zone == CardLocation.Hand)
                     return cards.Distinct().OrderBy(DiscardCost).Take(Math.Max(min, 1)).ToList();
                 if (zone == CardLocation.MonsterZone)
-                    return Prefer(cards, min, max, Trident, Transcendent, Bident, Kuibelt, Meteorburst);
+                    return Prefer(cards, min, max, CardId.Trident, CardId.Transcendent, CardId.Bident, CardId.Kuibelt, CardId.Meteorburst);
                 if (zone == CardLocation.Deck)
                     return Prefer(cards, min, max, StarterOrder(false));
             }
-            if (source == Dora)
-                return Prefer(cards, min, max, Genroku, Chundra, Paidra, Fadra);
-            if (source == Genroku && !Field(Paidra) && !Field(Chundra))
-                return Prefer(cards, min, max, Paidra, Chundra, Fadra);
-            if (source == Kaimen || source == Genroku)
-                return Prefer(cards, min, max, StarterOrder(zone == CardLocation.Hand || source == Genroku));
-            if (source == Bident && zone == CardLocation.Grave)
-                return Prefer(cards, min, max, Field(Paidra) && !Field(Chundra) ? Chundra : Paidra,
-                    Fadra, Paidra, Chundra, Dora);
-            if (source == Bident || source == Transcendent || source == Kuibelt)
+            if (source == CardId.Dora)
+                return Prefer(cards, min, max, CardId.Genroku, CardId.Chundra, CardId.Paidra, CardId.Fadra);
+            if (source == CardId.Genroku && !Field(CardId.Paidra) && !Field(CardId.Chundra))
+                return Prefer(cards, min, max, CardId.Paidra, CardId.Chundra, CardId.Fadra);
+            if (source == CardId.Kaimen || source == CardId.Genroku)
+                return Prefer(cards, min, max, StarterOrder(zone == CardLocation.Hand || source == CardId.Genroku));
+            if (source == CardId.Bident && zone == CardLocation.Grave)
+                return Prefer(cards, min, max, Field(CardId.Paidra) && !Field(CardId.Chundra) ? CardId.Chundra : CardId.Paidra,
+                    CardId.Fadra, CardId.Paidra, CardId.Chundra, CardId.Dora);
+            if (source == CardId.Bident || source == CardId.Transcendent || source == CardId.Kuibelt)
                 return Threat(cards, min, max);
-            if (source == Trident)
+            if (source == CardId.Trident)
             {
-                List<ClientCard> targets = cards.Where(Fuel).Distinct().OrderByDescending(c => c.IsCode(Summoning))
-                    .ThenByDescending(c => c.IsCode(Transcendent)).Take(max).ToList();
+                List<ClientCard> targets = cards.Where(Fuel).Distinct().OrderByDescending(c => c.IsCode(CardId.Summoning))
+                    .ThenByDescending(c => c.IsCode(CardId.Transcendent)).Take(max).ToList();
                 return targets.Count >= min && targets.Count > 0 ? targets : null;
             }
             return null;
@@ -384,15 +404,15 @@ namespace WindBot.Game.AI.Decks
             IList<ClientCard> mandatoryCards, int sum, int min, int max)
         {
             ChainInfo link = RouteLink();
-            if (link == null || !link.IsActivateCode(Chundra, Paidra, Fadra))
+            if (link == null || !link.IsActivateCode(CardId.Chundra, CardId.Paidra, CardId.Fadra))
                 return null;
-            return Prefer(cards, min, max, Field(Bident) ? Bident : Chundra, Paidra, Dora, Fadra, Chundra);
+            return Prefer(cards, min, max, Field(CardId.Bident) ? CardId.Bident : CardId.Chundra, CardId.Paidra, CardId.Dora, CardId.Fadra, CardId.Chundra);
         }
 
         public override int OnSelectOption(IList<int> options)
         {
             ChainInfo link = RouteLink();
-            if (link != null && link.IsActivateCode(Paidra))
+            if (link != null && link.IsActivateCode(CardId.Paidra))
             {
                 int choice = options.IndexOf(DefaultCheckWhetherBotCanSearch() ? 1190 : 1153);
                 if (choice >= 0)
@@ -407,15 +427,15 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(Kaimen, 1))
+            if (desc == Util.GetStringId(CardId.Kaimen, 1))
                 return DefaultCheckWhetherBotCanSearch();
-            if (desc == Util.GetStringId(Kaimen, 2))
+            if (desc == Util.GetStringId(CardId.Kaimen, 2))
                 return OwnBattle();
-            if (desc == Util.GetStringId(Genroku, 2))
-                return !Field(Chundra) && (Field(Paidra) || Field(Dora) || Field(Fadra));
-            if (desc == Util.GetStringId(Bident, 2))
+            if (desc == Util.GetStringId(CardId.Genroku, 2))
+                return !Field(CardId.Chundra) && (Field(CardId.Paidra) || Field(CardId.Dora) || Field(CardId.Fadra));
+            if (desc == Util.GetStringId(CardId.Bident, 2))
                 return Enemy.GetSpellCount() > 0;
-            if (desc == Util.GetStringId(Transcendent, 3))
+            if (desc == Util.GetStringId(CardId.Transcendent, 3))
                 return EnemyBoard();
             return base.OnSelectYesNo(desc);
         }

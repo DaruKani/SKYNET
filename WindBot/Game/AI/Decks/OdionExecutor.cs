@@ -12,59 +12,73 @@ namespace WindBot.Game.AI.Decks
     [Deck("Odion", "AI_Odion")]
     public class OdionExecutor : DefaultExecutor
     {
+        public class CardId
+        {
+            // Monsters
+            public const int NibiruThePrimalBeing = 27204311; // Nibiru, the Primal Being
+            public const int AnubisTheLastJudge = 60411677; // Anubis the Last Judge
+            public const int TheWingedDragonOfRaSphereMode = 10000080; // The Winged Dragon of Ra - Sphere Mode
+            public const int MercilessScorpionOfSerket = 34926568; // Merciless Scorpion of Serket
+            public const int ContactC = 87170768; // Contact "C"
+            public const int RetaliatingC = 46502744; // Retaliating "C"
+            public const int TheManWithTheMark = 97522863; // The Man with the Mark
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
+
+            // Spell Cards
+            public const int LightningStorm = 14532163; // Lightning Storm
+            public const int TreasuresOfTheKings = 69299029; // Treasures of the Kings
+            public const int TempleOfTheKings = 29762407; // Temple of the Kings
+            public const int DefenseOfTheTemple = 96687733; // Defense of the Temple
+            public const int SuperPolymerization = 48130397; // Super Polymerization (Overframe 48130398)
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int StatueOfAnguishPattern = 23626223; // Statue of Anguish Pattern
+            public const int ApophisTheSwampDeity = 85888377; // Apophis the Swamp Deity
+            public const int AngelStatueAzurune = 44822037; // Angel Statue - Azurune
+            public const int ApophisTheSerpent = 95561146; // Apophis the Serpent
+            public const int EvenlyMatched = 15693423; // Evenly Matched
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+            public const int DominusPurge = 97045737; // Dominus Purge (Overframe 97045738)
+            public const int VerdictOfAnubis = 59576447; // Verdict of Anubis
+
+            // Extra Deck
+            public const int PredaplantTriphyoverutum = 79864860; // Predaplant Triphyoverutum
+            public const int StarvingVenomFusionDragon = 41209827; // Starving Venom Fusion Dragon
+            public const int StarvingVenomFusionDragonOfTheFourHeavenlyDragons = 27118421; // Starving Venom Fusion Dragon, Four Heavenly Dragons (Overframe 27118422)
+            public const int DivineScorpionBeastOfSerket = 23804920; // Divine Scorpion Beast of Serket
+            public const int DivineSerpentApophis = 97800311; // Divine Serpent Apophis
+            public const int GaruraWingsOfResonantLife = 11765832; // Garura, Wings of Resonant Life
+            public const int MudragonOfTheSwamp = 54757758; // Mudragon of the Swamp
+            public const int DivineArsenalAAZEUSSkyThunder = 90448279; // Divine Arsenal AA-ZEUS - Sky Thunder
+            public const int SuperStarslayerTYPHONSkyCrisis = 93039339; // Super Starslayer TY-PHON - Sky Crisis
+            public const int SPLittleKnight = 29301450; // S:P Little Knight
+            public const int SilhouhatteRabbit = 1528054; // Silhouhatte Rabbit
+            public const int LinkSpider = 98978921; // Link Spider
+
+            // Side Deck
+            public const int TheWingedDragonOfRaImmortalPhoenix = 10000090; // The Winged Dragon of Ra - Immortal Phoenix
+            public const int LordOfTheHeavenlyPrison = 9822220; // Lord of the Heavenly Prison
+            public const int TheWingedDragonOfRa = 10000010; // The Winged Dragon of Ra
+            public const int MysticalBeastOfSerket = 89194033; // Mystical Beast of Serket
+            public const int TheEndOfAnubis = 65403020; // The End of Anubis
+            public const int GallantGranite = 32530043; // Gallant Granite
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster (art 18144508)
+            public const int UltimateSlayer = 2263869; // Ultimate Slayer
+            public const int SuddenThunderSwamp = 23611122; // Sudden Thunder Swamp
+
+            // Other card references
+            public const int PrimalBeingToken = 27204312; // Primal Being Token
+        }
+
         // Archetypes (setcodes)
         // Apophis: 0x1c8
         // Serket:  0x1c7
         private const int SetcodeApophis = 0x1c8;
         private const int SetcodeSerket = 0x1c7;
 
-        public class CardId
-        {
-            // Monsters
-            public const int NibiruThePrimalBeing = 27204311;
-            public const int PrimalBeingToken = 27204312;
-            public const int AnubisTheLastJudge = 60411677;
-            public const int TheWingedDragonOfRaSphereMode = 10000080;
-            public const int MercilessScorpionOfSerket = 34926568;
-            public const int RetaliatingC = 46502744;
-            public const int ContactC = 87170768;
-            public const int TheManWithTheMark = 97522863;
-            public const int AshBlossomJoyousSpring = 14558127;
-            public const int MaxxC = 23434538;
-            public const int DrollLockBird = 94145021;
-
-            // Spell Cards
-            public const int LightningStorm = 14532163;
-            public const int TreasuresOfTheKings = 69299029;
-            public const int TempleOfTheKings = 29762407;
-            public const int DefenseOfTheTemple = 96687733;
-            public const int SuperPolymerization = 48130397;
-            public const int CalledByTheGrave = 24224830;
-
-            // Trap Cards
-            public const int StatueOfAnguishPattern = 23626223;
-            public const int ApophisTheSwampDeity = 85888377;
-            public const int AngelStatueAzurune = 44822037;
-            public const int ApophisTheSerpent = 95561146;
-            public const int EvenlyMatched = 15693423;
-            public const int InfiniteImpermanence = 10045474;
-            public const int DominusPurge = 97045737;
-            public const int VerdictOfAnubis = 59576447;
-
-            // Extra Deck Monsters
-            public const int PredaplantTriphyoverutum = 79864860;
-            public const int StarvingVenomFusionDragon = 41209827;
-            public const int StarvingVenomFusionDragonOfTheFourHeavenlyDragons = 27118421;
-            public const int DivineScorpionBeastOfSerket = 23804920;
-            public const int DivineSerpentApophis = 97800311;
-            public const int GaruraWingsOfResonantLife = 11765832;
-            public const int MudragonOfTheSwamp = 54757758;
-            public const int DivineArsenalAAZEUSSkyThunder = 90448279;
-            public const int SuperStarslayerTYPHONSkyCrisis = 93039339;
-            public const int LinkSpider = 98978921;
-            public const int SPLittleKnight = 29301450;
-            public const int SilhouhatteRabbit = 1528054;
-        }
 
         // ============================================================
         // Deck count parity (gold baseline)

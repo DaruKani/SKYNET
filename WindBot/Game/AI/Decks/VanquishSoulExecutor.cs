@@ -7,62 +7,79 @@ namespace WindBot.Game.AI.Decks
     [Deck("VanquishSoul", "AI_VanquishSoul")]
     public class VanquishSoulExecutor : RouteExecutor
     {
-        private const int Crow = 24508238;
-        private const int Razen = 29302858;
-        private const int Mad = 29280200;
-        private const int Sue = 93156774;
-        private const int Jiao = 9091064;
-        private const int Borger = 92895501;
-        private const int Caesar = 91073013;
-        private const int Pantera = 66401502;
-        private const int Start = 35550352;
-        private const int Stake = 54562327;
-        private const int Snow = 60883493;
-        private const int Continue = 27345070;
-        private const int Rock = 28168628;
-        private const int Rocks = 77894049;
-        private const int Castel = 82633039;
-        private const int Exciton = 46772449;
-        private const int Utopia = 84013237;
-        private const int Lightning = 56832966;
-        private const int Dweller = 21044178;
+        public static class CardId
+        {
+            // Monsters
+            public const int Razen = 29302858; // Vanquish Soul Razen
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int Mad = 29280200; // Vanquish Soul Dr. Mad Love
+            public const int Sue = 93156774; // Vanquish Soul Hollie Sue
+            public const int Jiao = 9091064; // Vanquish Soul Jiaolong
+            public const int Borger = 92895501; // Vanquish Soul Heavy Borger
+            public const int Caesar = 91073013; // Vanquish Soul Caesar Valius
+            public const int Pantera = 66401502; // Vanquish Soul Pantera
+            public const int Crow = 24508238; // D.D. Crow
 
-        private static readonly int[] Starters = { Razen, Mad, Pantera };
+            // Spell Cards
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int Start = 35550352; // Vanquish Soul, Start!
+            public const int Stake = 54562327; // Stake your Soul!
+            public const int Continue = 27345070; // Vanquish Soul - Continue?
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int Raigeki = 12580477; // Raigeki
+            public const int Terraforming = 73628505; // Terraforming
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+            public const int Snow = 60883493; // Vanquish Soul Snow Devil
+
+            // Extra Deck
+            public const int Rock = 28168628; // Rock of the Vanquisher
+            public const int Rocks = 77894049; // Vanquish Soul Rocks
+            public const int Castel = 82633039; // Castel, the Skyblaster Musketeer
+            public const int Exciton = 46772449; // Evilswarm Exciton Knight
+            public const int Utopia = 84013237; // Number 39: Utopia
+            public const int Lightning = 56832966; // Number S39: Utopia the Lightning
+            public const int Dweller = 21044178; // Abyss Dweller
+        }
+
+        private static readonly int[] Starters = { CardId.Razen, CardId.Mad, CardId.Pantera };
 
         public VanquishSoulExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, Crow, CrowEffect);
-            AddExecutor(ExecutorType.Activate, Razen, RazenEffect);
-            AddExecutor(ExecutorType.Activate, Mad, MadEffect);
-            AddExecutor(ExecutorType.Activate, Jiao, JiaoEffect);
-            AddExecutor(ExecutorType.Activate, Sue, SueEffect);
-            AddExecutor(ExecutorType.Activate, Caesar, CaesarEffect);
-            AddExecutor(ExecutorType.Activate, Borger, BorgerEffect);
-            AddExecutor(ExecutorType.Activate, Rock, RockEffect);
-            AddExecutor(ExecutorType.Activate, Snow, SnowEffect);
-            AddExecutor(ExecutorType.Activate, Start, StartEffect);
-            AddExecutor(ExecutorType.Activate, Stake, () => !Field(Razen) || !Field(Mad));
-            AddExecutor(ExecutorType.Activate, Continue, () => Bot.LifePoints > 500 && !Respond());
-            AddExecutor(ExecutorType.Activate, Pantera, () => Card.Location == CardLocation.Hand
-                || (Hand(Jiao) && Duel.Player == 0) || Enemy.BattlingMonster != null);
-            AddExecutor(ExecutorType.Summon, Mad, () => Field(Jiao) && !Field(Mad) && !Field(Start));
-            AddExecutor(ExecutorType.Summon, Razen, () => !Field(Razen));
-            AddExecutor(ExecutorType.Summon, Mad, () => !Field(Mad));
-            AddExecutor(ExecutorType.Summon, Pantera);
-            AddExecutor(ExecutorType.SpSummon, Rock, LinkStarter);
-            AddExecutor(ExecutorType.Activate, Rocks, () => Ready() && EnemyBoard());
-            AddExecutor(ExecutorType.SpSummon, Rocks, () => Duel.Phase == DuelPhase.Main2 && !Field(Rocks)
-                && Bot.GetFaceupMonsters().Any(c => c.IsCode(Rock, Pantera)));
-            AddExecutor(ExecutorType.Activate, Castel, DefaultCastelTheSkyblasterMusketeerEffect);
-            AddExecutor(ExecutorType.SpSummon, Castel, () => DefaultCastelTheSkyblasterMusketeerSummon() && Pair(4, Mad, Pantera));
-            AddExecutor(ExecutorType.SpSummon, Exciton, () => DefaultEvilswarmExcitonKnightSummon() && Pair(4));
-            AddExecutor(ExecutorType.Activate, Exciton, DefaultEvilswarmExcitonKnightEffect);
-            AddExecutor(ExecutorType.SpSummon, Utopia, () => DefaultNumberS39UtopiaTheLightningSummon() && Pair(4));
-            AddExecutor(ExecutorType.SpSummon, Lightning);
-            AddExecutor(ExecutorType.Activate, Lightning, DefaultNumberS39UtopiaTheLightningEffect);
-            AddExecutor(ExecutorType.SpSummon, Dweller, () => Util.IsTurn1OrMain2() && !Field(Dweller) && Pair(4, Mad, Pantera));
-            AddExecutor(ExecutorType.Activate, Dweller, () => Duel.Player == 1 && Duel.LastChainPlayer != 0);
+            AddExecutor(ExecutorType.Activate, CardId.Crow, CrowEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Razen, RazenEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Mad, MadEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Jiao, JiaoEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Sue, SueEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Caesar, CaesarEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Borger, BorgerEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Rock, RockEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Snow, SnowEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Start, StartEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Stake, () => !Field(CardId.Razen) || !Field(CardId.Mad));
+            AddExecutor(ExecutorType.Activate, CardId.Continue, () => Bot.LifePoints > 500 && !Respond());
+            AddExecutor(ExecutorType.Activate, CardId.Pantera, () => Card.Location == CardLocation.Hand
+                || (Hand(CardId.Jiao) && Duel.Player == 0) || Enemy.BattlingMonster != null);
+            AddExecutor(ExecutorType.Summon, CardId.Mad, () => Field(CardId.Jiao) && !Field(CardId.Mad) && !Field(CardId.Start));
+            AddExecutor(ExecutorType.Summon, CardId.Razen, () => !Field(CardId.Razen));
+            AddExecutor(ExecutorType.Summon, CardId.Mad, () => !Field(CardId.Mad));
+            AddExecutor(ExecutorType.Summon, CardId.Pantera);
+            AddExecutor(ExecutorType.SpSummon, CardId.Rock, LinkStarter);
+            AddExecutor(ExecutorType.Activate, CardId.Rocks, () => Ready() && EnemyBoard());
+            AddExecutor(ExecutorType.SpSummon, CardId.Rocks, () => Duel.Phase == DuelPhase.Main2 && !Field(CardId.Rocks)
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Rock, CardId.Pantera)));
+            AddExecutor(ExecutorType.Activate, CardId.Castel, DefaultCastelTheSkyblasterMusketeerEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Castel, () => DefaultCastelTheSkyblasterMusketeerSummon() && Pair(4, CardId.Mad, CardId.Pantera));
+            AddExecutor(ExecutorType.SpSummon, CardId.Exciton, () => DefaultEvilswarmExcitonKnightSummon() && Pair(4));
+            AddExecutor(ExecutorType.Activate, CardId.Exciton, DefaultEvilswarmExcitonKnightEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Utopia, () => DefaultNumberS39UtopiaTheLightningSummon() && Pair(4));
+            AddExecutor(ExecutorType.SpSummon, CardId.Lightning);
+            AddExecutor(ExecutorType.Activate, CardId.Lightning, DefaultNumberS39UtopiaTheLightningEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Dweller, () => Util.IsTurn1OrMain2() && !Field(CardId.Dweller) && Pair(4, CardId.Mad, CardId.Pantera));
+            AddExecutor(ExecutorType.Activate, CardId.Dweller, () => Duel.Player == 1 && Duel.LastChainPlayer != 0);
             FinishRoutes();
         }
 
@@ -93,7 +110,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (AI.SelectingEffectYn || Offset(0)) return DefaultCheckWhetherBotCanSearch();
-            if (Offset(1)) return Hand(Jiao) || DefaultOnBecomeTarget();
+            if (Offset(1)) return Hand(CardId.Jiao) || DefaultOnBecomeTarget();
             return Offset(2) && Card.Sequence >= 0 && Card.Sequence < 5
                 && Enemy.MonsterZone[4 - Card.Sequence] != null;
         }
@@ -104,7 +121,7 @@ namespace WindBot.Game.AI.Decks
             if (AI.SelectingEffectYn || Offset(0)) return DefaultCheckWhetherBotCanSearch();
             if (Offset(2)) return Enemy.GetFaceupMonsters().Any(c => !c.HasType(CardType.Link)
                 && !Bot.GetFaceupMonsters().Any(own => !own.HasType(CardType.Link) && own.Defense < c.Defense));
-            return Offset(1) && (Enemy.BattlingMonster != null || Hand(Jiao));
+            return Offset(1) && (Enemy.BattlingMonster != null || Hand(CardId.Jiao));
         }
 
         private bool JiaoEffect()
@@ -119,14 +136,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand) return true;
-            if (Offset(2)) return !Field(Mad) || !Field(Razen);
+            if (Offset(2)) return !Field(CardId.Mad) || !Field(CardId.Razen);
             return Offset(1) && Enemy.GetFaceupMonsters().Any() && (Duel.Player == 0 || Respond());
         }
 
         private bool TagOut()
         {
-            return Respond() || (Duel.Player == 0 && Field(Rock)
-                && (Field(Pantera) || Field(Mad) || Field(Razen)));
+            return Respond() || (Duel.Player == 0 && Field(CardId.Rock)
+                && (Field(CardId.Pantera) || Field(CardId.Mad) || Field(CardId.Razen)));
         }
 
         private bool CaesarEffect()
@@ -145,17 +162,17 @@ namespace WindBot.Game.AI.Decks
         private bool RockEffect()
         {
             if (!Ready()) return false;
-            if (Hand(Razen) && Grave(Mad) && !Field(Razen) && !Hand(Sue)) return Offset(0);
-            if (Offset(1)) return Grave(Razen) || Grave(Mad) || Grave(Sue);
-            return Offset(0) && (!Grave(Razen) && !Grave(Mad) || Duel.Player == 1);
+            if (Hand(CardId.Razen) && Grave(CardId.Mad) && !Field(CardId.Razen) && !Hand(CardId.Sue)) return Offset(0);
+            if (Offset(1)) return Grave(CardId.Razen) || Grave(CardId.Mad) || Grave(CardId.Sue);
+            return Offset(0) && (!Grave(CardId.Razen) && !Grave(CardId.Mad) || Duel.Player == 1);
         }
 
         private bool LinkStarter()
         {
-            if (Field(Rock)) return false;
+            if (Field(CardId.Rock)) return false;
             ClientCard starter = Bot.GetFaceupMonsters().Where(c => Starters.Contains(c.Id))
-                .OrderByDescending(c => c.Id == Razen).FirstOrDefault();
-            if (starter == null || (!Hand(Sue) && !Field(Jiao) && !Hand(Borger)
+                .OrderByDescending(c => c.Id == CardId.Razen).FirstOrDefault();
+            if (starter == null || (!Hand(CardId.Sue) && !Field(CardId.Jiao) && !Hand(CardId.Borger)
                 && !Util.IsTurn1OrMain2() && !starter.IsDisabled())) return false;
             AI.SelectMaterials(starter);
             return true;
@@ -163,9 +180,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool StartEffect()
         {
-            if (Card.Location == CardLocation.Hand) return !Field(Start);
-            if (Offset(0) && Field(Jiao) && Field(Mad))
-                AI.SelectCard(Jiao); // A FIRE target leaves the DARK Borger eligible.
+            if (Card.Location == CardLocation.Hand) return !Field(CardId.Start);
+            if (Offset(0) && Field(CardId.Jiao) && Field(CardId.Mad))
+                AI.SelectCard(CardId.Jiao); // A FIRE target leaves the DARK Borger eligible.
             return true;
         }
 
@@ -179,54 +196,54 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(Snow, 2)) return Enemy.GetMonsterCount() > 0;
+            if (desc == Util.GetStringId(CardId.Snow, 2)) return Enemy.GetMonsterCount() > 0;
             return base.OnSelectYesNo(desc);
         }
 
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
-            if (source == Stake && hint == HintMsg.Confirm)
-                return Prefer(cards, min, max, _CardId.AshBlossom, Crow, Jiao, Borger, Mad, Razen);
-            if (source == Razen && hint == HintMsg.AddToHand)
+            if (source == CardId.Stake && hint == HintMsg.Confirm)
+                return Prefer(cards, min, max, _CardId.AshBlossom, CardId.Crow, CardId.Jiao, CardId.Borger, CardId.Mad, CardId.Razen);
+            if (source == CardId.Razen && hint == HintMsg.AddToHand)
             {
-                if (Field(Start) && Field(Rock) && !Hand(Borger)) return Prefer(cards, min, max, Borger, Jiao, Caesar);
-                bool twoFires = RevealCount(CardAttribute.Fire) > 0 && !Field(Jiao) && !Hand(Jiao);
-                return Prefer(cards, min, max, twoFires ? Jiao : !Hand(Sue) && !Field(Sue) ? Sue : Borger,
-                    Mad, Caesar, Pantera);
+                if (Field(CardId.Start) && Field(CardId.Rock) && !Hand(CardId.Borger)) return Prefer(cards, min, max, CardId.Borger, CardId.Jiao, CardId.Caesar);
+                bool twoFires = RevealCount(CardAttribute.Fire) > 0 && !Field(CardId.Jiao) && !Hand(CardId.Jiao);
+                return Prefer(cards, min, max, twoFires ? CardId.Jiao : !Hand(CardId.Sue) && !Field(CardId.Sue) ? CardId.Sue : CardId.Borger,
+                    CardId.Mad, CardId.Caesar, CardId.Pantera);
             }
-            if (source == Jiao && hint == HintMsg.AddToHand && Field(Borger) && !Field(Sue) && !Hand(Sue))
-                return Prefer(cards, min, max, Sue, Caesar, Mad);
-            if (source == Jiao && hint == HintMsg.AddToHand && Grave(Stake) && !Field(Start) && !Hand(Mad))
-                return Prefer(cards, min, max, Mad, Start);
-            if ((source == Mad || source == Jiao) && hint == HintMsg.AddToHand)
-                return Prefer(cards, min, max, !Field(Start) && !Hand(Start) ? Start : source == Mad ? Snow : Borger,
-                    Sue, Caesar, Snow, Continue);
-            if (source == Start)
+            if (source == CardId.Jiao && hint == HintMsg.AddToHand && Field(CardId.Borger) && !Field(CardId.Sue) && !Hand(CardId.Sue))
+                return Prefer(cards, min, max, CardId.Sue, CardId.Caesar, CardId.Mad);
+            if (source == CardId.Jiao && hint == HintMsg.AddToHand && Grave(CardId.Stake) && !Field(CardId.Start) && !Hand(CardId.Mad))
+                return Prefer(cards, min, max, CardId.Mad, CardId.Start);
+            if ((source == CardId.Mad || source == CardId.Jiao) && hint == HintMsg.AddToHand)
+                return Prefer(cards, min, max, !Field(CardId.Start) && !Hand(CardId.Start) ? CardId.Start : source == CardId.Mad ? CardId.Snow : CardId.Borger,
+                    CardId.Sue, CardId.Caesar, CardId.Snow, CardId.Continue);
+            if (source == CardId.Start)
             {
-                if (hint == HintMsg.Set) return Prefer(cards, min, max, Snow);
-                if (hint == HintMsg.Target) return Prefer(cards, min, max, Jiao, Razen, Mad, Sue);
+                if (hint == HintMsg.Set) return Prefer(cards, min, max, CardId.Snow);
+                if (hint == HintMsg.Target) return Prefer(cards, min, max, CardId.Jiao, CardId.Razen, CardId.Mad, CardId.Sue);
                 if (hint == HintMsg.AddToHand)
                 {
-                    if (Field(Mad) && Field(Jiao) && !Hand(Borger))
-                        return Prefer(cards, min, max, Borger, Sue, Caesar);
-                    if (Field(Mad) && !Field(Razen) && RevealCount(CardAttribute.Fire) == 0)
-                        return Prefer(cards, min, max, Razen, Sue, Jiao);
-                    return Prefer(cards, min, max, !Hand(Sue) && !Field(Sue) ? Sue : Caesar, Borger, Razen, Jiao);
+                    if (Field(CardId.Mad) && Field(CardId.Jiao) && !Hand(CardId.Borger))
+                        return Prefer(cards, min, max, CardId.Borger, CardId.Sue, CardId.Caesar);
+                    if (Field(CardId.Mad) && !Field(CardId.Razen) && RevealCount(CardAttribute.Fire) == 0)
+                        return Prefer(cards, min, max, CardId.Razen, CardId.Sue, CardId.Jiao);
+                    return Prefer(cards, min, max, !Hand(CardId.Sue) && !Field(CardId.Sue) ? CardId.Sue : CardId.Caesar, CardId.Borger, CardId.Razen, CardId.Jiao);
                 }
             }
-            if (source == Sue && hint == HintMsg.SpSummon && Field(Rock) && Field(Mad) && Field(Start))
-                return Prefer(cards, min, max, Borger, Razen, Caesar);
-            if (source == Stake && hint == HintMsg.SpSummon)
-                return Prefer(cards, min, max, Razen, Mad, Pantera, Sue);
-            if (hint == HintMsg.SpSummon && (source == Sue || source == Rock || source == Snow))
-                return Prefer(cards, min, max, !Field(Mad) && !Field(Start) && source == Sue ? Mad : Razen,
-                    Mad, Sue, Caesar, Borger, Jiao);
-            if (source == Rock || source == Continue || ((source == Caesar || source == Borger) && hint == HintMsg.ReturnToHand))
-                return Prefer(cards, min, max, Razen, Mad, Pantera, Sue, Jiao);
-            if ((source == Caesar && hint == HintMsg.Destroy) || (source == Sue && hint == HintMsg.Control)
-                || (source == Rocks && hint == HintMsg.Destroy) || (source == Jiao && hint == HintMsg.PosChange)
-                || (source == Mad && (hint == HintMsg.Faceup || hint == HintMsg.ReturnToHand)))
+            if (source == CardId.Sue && hint == HintMsg.SpSummon && Field(CardId.Rock) && Field(CardId.Mad) && Field(CardId.Start))
+                return Prefer(cards, min, max, CardId.Borger, CardId.Razen, CardId.Caesar);
+            if (source == CardId.Stake && hint == HintMsg.SpSummon)
+                return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue);
+            if (hint == HintMsg.SpSummon && (source == CardId.Sue || source == CardId.Rock || source == CardId.Snow))
+                return Prefer(cards, min, max, !Field(CardId.Mad) && !Field(CardId.Start) && source == CardId.Sue ? CardId.Mad : CardId.Razen,
+                    CardId.Mad, CardId.Sue, CardId.Caesar, CardId.Borger, CardId.Jiao);
+            if (source == CardId.Rock || source == CardId.Continue || ((source == CardId.Caesar || source == CardId.Borger) && hint == HintMsg.ReturnToHand))
+                return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue, CardId.Jiao);
+            if ((source == CardId.Caesar && hint == HintMsg.Destroy) || (source == CardId.Sue && hint == HintMsg.Control)
+                || (source == CardId.Rocks && hint == HintMsg.Destroy) || (source == CardId.Jiao && hint == HintMsg.PosChange)
+                || (source == CardId.Mad && (hint == HintMsg.Faceup || hint == HintMsg.ReturnToHand)))
                 return Threat(cards, min, max);
             return null;
         }

@@ -7,26 +7,42 @@ namespace WindBot.Game.AI.Decks
     [Deck("GMX", "AI_GMX")]
     public class GMXExecutor : RouteExecutor
     {
-        private const int Selande = 20049870;
-        private const int Daneen = 29927283;
-        private const int Squad = 39706423;
-        private const int Partner = 2618725;
-        private const int Chairman = 56034579;
-        private const int Applied = 18795635;
-        private const int Report = 38984832;
-        private const int Misc = 38572779;
-        private const int Raptor = 44335251;
-        private const int Dig = 47325505;
-        private const int Evolved = 1595137;
-        private const int Allos = 56311997;
-        private const int Velox = 82706696;
-        private const int Comprex = 75191028;
-        private const int Sheep = 50277355;
-        private const int Princess = 2772337;
-        private const int Wolf = 87871125;
-        private const int Dolkka = 42752141;
-        private const int Masquerena = 65741786;
-        private const int LittleKnight = 29301450;
+        public static class CardId
+        {
+            // Monsters
+            public const int Selande = 20049870; // GMX Researcher Selande
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int EffectVeiler = 97268402; // Effect Veiler
+            public const int Daneen = 29927283; // Returned Dino Daneen
+            public const int Squad = 39706423; // GMX Suppression Squad
+            public const int Partner = 2618725; // GMX Partner Selandea
+            public const int Chairman = 56034579; // GMX Chairman Kimridge
+            public const int Misc = 38572779; // Miscellaneousaurus
+            public const int Raptor = 44335251; // Souleating Oviraptor
+
+            // Spell Cards
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int Applied = 18795635; // GMX Applied Experiment #55
+            public const int Report = 38984832; // GMX 55th Experiment Report
+            public const int Dig = 47325505; // Fossil Dig
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int Raigeki = 12580477; // Raigeki
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int Evolved = 1595137; // Evolved Daneen
+            public const int Allos = 56311997; // GMX - ALLOS
+            public const int Velox = 82706696; // GMX - VELOX
+            public const int Comprex = 75191028; // GMX - COMPREX
+            public const int Sheep = 50277355; // Cross-Sheep
+            public const int Princess = 2772337; // Promethean Princess, Bestower of Flames
+            public const int Wolf = 87871125; // Salamangreat Sunlight Wolf
+            public const int Dolkka = 42752141; // Evolzar Dolkka
+            public const int Masquerena = 65741786; // I:P Masquerena
+            public const int LittleKnight = 29301450; // S:P Little Knight
+        }
 
         private enum TargetPrompt { None, Squad, Allos, Destroy, Banish, Protect, Opponent }
         private TargetPrompt pendingTarget;
@@ -35,47 +51,47 @@ namespace WindBot.Game.AI.Decks
         public GMXExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, Dolkka, () => Ready() && Respond());
-            AddExecutor(ExecutorType.Activate, LittleKnight, LittleKnightEffect);
-            AddExecutor(ExecutorType.Activate, Masquerena, MasquerenaEffect);
-            AddExecutor(ExecutorType.Activate, Velox, VeloxEffect);
-            AddExecutor(ExecutorType.Activate, Comprex, () => Enemy.GetMonsterCount() >= Bot.GetMonsterCount());
-            AddExecutor(ExecutorType.Activate, Selande, SelandeEffect);
-            AddExecutor(ExecutorType.Activate, Evolved, Ready);
-            AddExecutor(ExecutorType.Activate, Sheep, Ready);
-            AddExecutor(ExecutorType.Activate, Wolf, Ready);
-            AddExecutor(ExecutorType.Activate, Princess, PrincessEffect);
-            AddExecutor(ExecutorType.Summon, Selande);
-            AddExecutor(ExecutorType.Activate, Squad, SquadEffect);
-            AddExecutor(ExecutorType.Activate, Daneen, Ready);
-            AddExecutor(ExecutorType.Activate, Dig, () => !Hand(Raptor) && !Field(Selande) && Searchable(Raptor));
-            AddExecutor(ExecutorType.Summon, Raptor);
-            AddExecutor(ExecutorType.Activate, Raptor, () => Ready() && (AI.SelectingEffectYn
-                || ActivateDescription == Util.GetStringId(Raptor, 0)));
-            AddExecutor(ExecutorType.Activate, Chairman, () => Card.Location == CardLocation.Hand
-                ? !Hand(Applied) && CanExcavate() && DefaultCheckWhetherBotCanSearch() : Ready());
-            AddExecutor(ExecutorType.SpSummon, Sheep, () => Hand(Applied) && CanExcavate()
-                && !Field(Sheep) && LinkPair(Selande, Evolved));
-            AddExecutor(ExecutorType.Activate, Applied, CanExcavate);
-            AddExecutor(ExecutorType.SpSummon, Princess, () => Grave(Selande) && LinkPair(Sheep, Evolved));
-            AddExecutor(ExecutorType.SpSummon, Wolf, () => LinkPair(Princess, Selande));
-            AddExecutor(ExecutorType.Activate, Misc, MiscEffect);
-            AddExecutor(ExecutorType.Activate, Partner, () => Card.Location != CardLocation.Hand
-                || Hand(Daneen) || Grave(Selande) || Grave(Chairman) || !Field(Allos));
-            AddExecutor(ExecutorType.Activate, Allos, AllosEffect);
-            AddExecutor(ExecutorType.SpSummon, Dolkka, MakeDolkka);
-            AddExecutor(ExecutorType.SpSummon, Masquerena, MakeMasquerena);
-            AddExecutor(ExecutorType.Activate, Report, () => Card.Location == CardLocation.Grave
+            AddExecutor(ExecutorType.Activate, CardId.Dolkka, () => Ready() && Respond());
+            AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Velox, VeloxEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Comprex, () => Enemy.GetMonsterCount() >= Bot.GetMonsterCount());
+            AddExecutor(ExecutorType.Activate, CardId.Selande, SelandeEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Evolved, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Sheep, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Wolf, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Princess, PrincessEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Selande);
+            AddExecutor(ExecutorType.Activate, CardId.Squad, SquadEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Daneen, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Dig, () => !Hand(CardId.Raptor) && !Field(CardId.Selande) && Searchable(CardId.Raptor));
+            AddExecutor(ExecutorType.Summon, CardId.Raptor);
+            AddExecutor(ExecutorType.Activate, CardId.Raptor, () => Ready() && (AI.SelectingEffectYn
+                || ActivateDescription == Util.GetStringId(CardId.Raptor, 0)));
+            AddExecutor(ExecutorType.Activate, CardId.Chairman, () => Card.Location == CardLocation.Hand
+                ? !Hand(CardId.Applied) && CanExcavate() && DefaultCheckWhetherBotCanSearch() : Ready());
+            AddExecutor(ExecutorType.SpSummon, CardId.Sheep, () => Hand(CardId.Applied) && CanExcavate()
+                && !Field(CardId.Sheep) && LinkPair(CardId.Selande, CardId.Evolved));
+            AddExecutor(ExecutorType.Activate, CardId.Applied, CanExcavate);
+            AddExecutor(ExecutorType.SpSummon, CardId.Princess, () => Grave(CardId.Selande) && LinkPair(CardId.Sheep, CardId.Evolved));
+            AddExecutor(ExecutorType.SpSummon, CardId.Wolf, () => LinkPair(CardId.Princess, CardId.Selande));
+            AddExecutor(ExecutorType.Activate, CardId.Misc, MiscEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Partner, () => Card.Location != CardLocation.Hand
+                || Hand(CardId.Daneen) || Grave(CardId.Selande) || Grave(CardId.Chairman) || !Field(CardId.Allos));
+            AddExecutor(ExecutorType.Activate, CardId.Allos, AllosEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Dolkka, MakeDolkka);
+            AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
+            AddExecutor(ExecutorType.Activate, CardId.Report, () => Card.Location == CardLocation.Grave
                 ? DefaultCheckWhetherBotCanSearch() : Enemy.GetMonsterCount() > 0
-                    && (Duel.Player == 0 || !Field(Velox) || DefaultOnBecomeTarget()));
-            AddExecutor(ExecutorType.Summon, Squad);
+                    && (Duel.Player == 0 || !Field(CardId.Velox) || DefaultOnBecomeTarget()));
+            AddExecutor(ExecutorType.Summon, CardId.Squad);
             FinishRoutes();
         }
 
         private bool SelandeEffect()
         {
             if (!Ready()) return false;
-            if (AI.SelectingEffectYn || ActivateDescription != Util.GetStringId(Selande, 2)) return true;
+            if (AI.SelectingEffectYn || ActivateDescription != Util.GetStringId(CardId.Selande, 2)) return true;
             return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled()) && (Duel.Player == 0 || Respond());
         }
 
@@ -84,12 +100,12 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand)
             {
-                bool starter = Bot.GetMonsterCount() == 0 && !Hand(Selande) && Searchable(Selande) && Bot.HasInDeck(Squad);
-                return Respond() || (Duel.Player == 0 && !Field(Daneen) && Live(Daneen)
-                    && (starter || Field(Raptor) || Field(Squad) || Hand(Squad)));
+                bool starter = Bot.GetMonsterCount() == 0 && !Hand(CardId.Selande) && Searchable(CardId.Selande) && Bot.HasInDeck(CardId.Squad);
+                return Respond() || (Duel.Player == 0 && !Field(CardId.Daneen) && Live(CardId.Daneen)
+                    && (starter || Field(CardId.Raptor) || Field(CardId.Squad) || Hand(CardId.Squad)));
             }
             // Keep Evolved available to revive when VELOX excavates on the next turn.
-            if (Field(Daneen) || Field(Masquerena) || (Field(Wolf) && Field(Allos)) || !Bot.HasInDeck(Daneen))
+            if (Field(CardId.Daneen) || Field(CardId.Masquerena) || (Field(CardId.Wolf) && Field(CardId.Allos)) || !Bot.HasInDeck(CardId.Daneen))
                 return false;
             AI.SelectNumber(1);
             return true;
@@ -98,8 +114,8 @@ namespace WindBot.Game.AI.Decks
         private bool CanExcavate()
         {
             // The core reveals the materials. Leave a buffer against a long excavation.
-            return Bot.LifePoints > 3200 && (Bot.HasInDeck(Daneen) || Bot.HasInDeck(Raptor) || Bot.HasInDeck(Misc))
-                && (Bot.HasInDeck(Selande) || Bot.HasInDeck(Squad) || Bot.HasInDeck(Partner) || Bot.HasInDeck(Chairman));
+            return Bot.LifePoints > 3200 && (Bot.HasInDeck(CardId.Daneen) || Bot.HasInDeck(CardId.Raptor) || Bot.HasInDeck(CardId.Misc))
+                && (Bot.HasInDeck(CardId.Selande) || Bot.HasInDeck(CardId.Squad) || Bot.HasInDeck(CardId.Partner) || Bot.HasInDeck(CardId.Chairman));
         }
 
         private bool LinkPair(int first, int second)
@@ -115,7 +131,7 @@ namespace WindBot.Game.AI.Decks
         {
             List<ClientCard> dinosaurs = Bot.GetFaceupMonsters().Where(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur))
                 .OrderBy(c => c.Attack).Take(2).ToList();
-            if (dinosaurs.Count != 2 || Field(Dolkka)) return false;
+            if (dinosaurs.Count != 2 || Field(CardId.Dolkka)) return false;
             AI.SelectMaterials(dinosaurs);
             return true;
         }
@@ -131,21 +147,21 @@ namespace WindBot.Game.AI.Decks
         private bool AllosEffect()
         {
             if (!Ready()) return false;
-            if (ActivateDescription == Util.GetStringId(Allos, 2) ||
-                (AI.SelectingEffectYn && ActivateDescription != Util.GetStringId(Allos, 1)))
+            if (ActivateDescription == Util.GetStringId(CardId.Allos, 2) ||
+                (AI.SelectingEffectYn && ActivateDescription != Util.GetStringId(CardId.Allos, 1)))
                 return true;
-            if (!Util.IsTurn1OrMain2() && !Grave(Evolved)) return false;
+            if (!Util.IsTurn1OrMain2() && !Grave(CardId.Evolved)) return false;
             pendingTarget = TargetPrompt.Allos;
             return true;
         }
 
         private IList<ClientCard> ReviveWithAllos(IList<ClientCard> cards, int min, int max)
         {
-            if (Field(Wolf) && Bot.HasInExtra(Dolkka) && !Field(Dolkka) &&
+            if (Field(CardId.Wolf) && Bot.HasInExtra(CardId.Dolkka) && !Field(CardId.Dolkka) &&
                 Bot.GetFaceupMonsters().Any(c => c.Level == 4 && c.HasRace(CardRace.Dinosaur)) &&
-                cards.Any(c => c.IsCode(Misc) && c.Location == CardLocation.Removed))
-                return Prefer(cards, min, max, Misc);
-            return Prefer(cards, min, max, Evolved, Selande, Daneen, Raptor, Misc);
+                cards.Any(c => c.IsCode(CardId.Misc) && c.Location == CardLocation.Removed))
+                return Prefer(cards, min, max, CardId.Misc);
+            return Prefer(cards, min, max, CardId.Evolved, CardId.Selande, CardId.Daneen, CardId.Raptor, CardId.Misc);
         }
 
         private bool VeloxEffect()
@@ -160,10 +176,10 @@ namespace WindBot.Game.AI.Decks
         private bool PrincessEffect()
         {
             if (!Ready()) return false;
-            if (Card.Location != CardLocation.Grave) return Grave(Selande);
+            if (Card.Location != CardLocation.Grave) return Grave(CardId.Selande);
             // Once Princess returns, only FIRE monsters can be Special Summoned.
-            if (Bot.HasInMonstersZone(Masquerena, notDisabled: true, faceUp: true) && Bot.HasInExtra(LittleKnight) ||
-                Bot.HasInSpellZone(Report) && Bot.HasInExtra(Velox) &&
+            if (Bot.HasInMonstersZone(CardId.Masquerena, notDisabled: true, faceUp: true) && Bot.HasInExtra(CardId.LittleKnight) ||
+                Bot.HasInSpellZone(CardId.Report) && Bot.HasInExtra(CardId.Velox) &&
                 Bot.GetFaceupMonsters().Concat(Bot.Hand).Any(c => c.HasRace(CardRace.Dinosaur)))
                 return false;
             return Enemy.GetMonsterCount() > 0 && Bot.GetFaceupMonsters().Any(c => c.HasAttribute(CardAttribute.Fire));
@@ -171,22 +187,22 @@ namespace WindBot.Game.AI.Decks
 
         private bool MakeMasquerena()
         {
-            if (!Field(Wolf) || !Bot.HasInExtra(LittleKnight) || !Field(Evolved) || Field(Princess))
+            if (!Field(CardId.Wolf) || !Bot.HasInExtra(CardId.LittleKnight) || !Field(CardId.Evolved) || Field(CardId.Princess))
                 return false;
             // Keep ALLOS and the set Report live. If the excavation found
             // another Dinosaur, use that body in place of Miscellaneousaurus.
-            if (Field(Allos))
+            if (Field(CardId.Allos))
             {
-                foreach (int id in new[] { Misc, Raptor, Daneen, Squad, Selande, Chairman, Partner })
-                    if (LinkPair(Evolved, id)) return true;
+                foreach (int id in new[] { CardId.Misc, CardId.Raptor, CardId.Daneen, CardId.Squad, CardId.Selande, CardId.Chairman, CardId.Partner })
+                    if (LinkPair(CardId.Evolved, id)) return true;
             }
-            return Field(Dolkka) && LinkPair(Evolved, Allos);
+            return Field(CardId.Dolkka) && LinkPair(CardId.Evolved, CardId.Allos);
         }
 
         private bool MasquerenaEffect()
         {
             if (!Ready() || Duel.Player != 1 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) ||
-                !Bot.HasInExtra(LittleKnight) || Duel.LastChainPlayer == 0 || Field(Princess))
+                !Bot.HasInExtra(CardId.LittleKnight) || Duel.LastChainPlayer == 0 || Field(CardId.Princess))
                 return false;
             if (!Bot.GetFaceupMonsters().Any(c => c != Card && c.HasType(CardType.Effect)))
                 return false;
@@ -202,7 +218,7 @@ namespace WindBot.Game.AI.Decks
         private bool LittleKnightEffect()
         {
             if (!Ready()) return false;
-            if (ActivateDescription == Util.GetStringId(LittleKnight, 1) ||
+            if (ActivateDescription == Util.GetStringId(CardId.LittleKnight, 1) ||
                 (ActivateDescription == -1 && Respond()))
             {
                 if (!Respond() || !Enemy.GetFaceupMonsters().Any(CanTarget)) return false;
@@ -223,14 +239,14 @@ namespace WindBot.Game.AI.Decks
             {
                 // Cross-Sheep needs a Fusion in a diagonal zone. Leave the
                 // straight path below the Extra Monster Zone for Wolf later.
-                var link = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(Sheep, Wolf));
+                var link = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Sheep, CardId.Wolf));
                 if (link != null)
                 {
                     int linked = available & link.GetLinkedZones() & Zones.MainMonsterZones;
-                    if (linked != 0 && (link.IsCode(Wolf) || cardId == Allos || cardId == Velox))
+                    if (linked != 0 && (link.IsCode(CardId.Wolf) || cardId == CardId.Allos || cardId == CardId.Velox))
                         return linked;
                     int outer = available & (Zones.z0 | Zones.z2 | Zones.z4);
-                    if (outer != 0 && link.IsCode(Sheep)) return outer;
+                    if (outer != 0 && link.IsCode(CardId.Sheep)) return outer;
                 }
             }
             return base.OnSelectPlace(cardId, player, location, available);
@@ -267,9 +283,9 @@ namespace WindBot.Game.AI.Decks
                         c.IsFaceup() && c.HasType(CardType.Effect)).Distinct()
                         .OrderByDescending(c => c == pendingMasquerena)
                         .ThenByDescending(c => Util.IsChainTarget(c))
-                        .ThenByDescending(c => c.IsCode(Evolved, Squad, Selande, Daneen, Misc, Raptor, Chairman, Partner))
-                        .ThenByDescending(c => c.IsCode(Wolf))
-                        .ThenBy(c => c.IsCode(Dolkka) && c.HasXyzMaterial())
+                        .ThenByDescending(c => c.IsCode(CardId.Evolved, CardId.Squad, CardId.Selande, CardId.Daneen, CardId.Misc, CardId.Raptor, CardId.Chairman, CardId.Partner))
+                        .ThenByDescending(c => c.IsCode(CardId.Wolf))
+                        .ThenBy(c => c.IsCode(CardId.Dolkka) && c.HasXyzMaterial())
                         .ThenBy(c => c.Attack).Take(System.Math.Max(1, min)).ToList();
                     if (materials.Count >= min && materials.Count > 0) return materials;
                 }
@@ -282,7 +298,7 @@ namespace WindBot.Game.AI.Decks
                 var stage = pendingTarget;
                 pendingTarget = TargetPrompt.None;
                 if (stage == TargetPrompt.Squad && hint == HintMsg.Target)
-                    return Prefer(cards, min, max, Squad);
+                    return Prefer(cards, min, max, CardId.Squad);
                 if (stage == TargetPrompt.Allos && hint == HintMsg.SpSummon)
                     return ReviveWithAllos(cards, min, max);
                 if (stage == TargetPrompt.Destroy && hint == HintMsg.Destroy)
@@ -296,7 +312,7 @@ namespace WindBot.Game.AI.Decks
                     {
                         ClientCard ally = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone &&
                             c.IsFaceup()).OrderByDescending(c => Util.IsChainTarget(c))
-                            .ThenByDescending(c => c.IsCode(LittleKnight)).FirstOrDefault();
+                            .ThenByDescending(c => c.IsCode(CardId.LittleKnight)).FirstOrDefault();
                         if (ally != null)
                         {
                             pendingTarget = TargetPrompt.Opponent;
@@ -320,50 +336,50 @@ namespace WindBot.Game.AI.Decks
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
-            if (source == Masquerena && hint == HintMsg.SpSummon)
+            if (source == CardId.Masquerena && hint == HintMsg.SpSummon)
             {
-                var summon = Prefer(cards, min, max, LittleKnight);
+                var summon = Prefer(cards, min, max, CardId.LittleKnight);
                 if (summon != null) pendingMasquerena = RouteLink().RelatedCard;
                 return summon;
             }
-            if (source == Selande)
+            if (source == CardId.Selande)
             {
                 if (hint == HintMsg.Disable) return Threat(cards, min, max);
                 if (hint == HintMsg.SpSummon)
-                    return Prefer(cards, min, max, Field(Daneen) ? Squad : Daneen, Chairman, Squad);
-                return Prefer(cards, min, max, Report, Applied);
+                    return Prefer(cards, min, max, Field(CardId.Daneen) ? CardId.Squad : CardId.Daneen, CardId.Chairman, CardId.Squad);
+                return Prefer(cards, min, max, CardId.Report, CardId.Applied);
             }
-            if (source == Daneen && hint == HintMsg.AddToHand)
+            if (source == CardId.Daneen && hint == HintMsg.AddToHand)
             {
-                if (Field(Daneen) && Bot.GetMonsterCount() == 1 && !Hand(Selande) &&
-                    Bot.Banished.Any(c => c.IsCode(Misc)))
-                    return Prefer(cards, min, max, Selande, Squad, Partner);
-                return Prefer(cards, min, max, Hand(Squad) || Field(Squad) ? Partner : Squad, Chairman);
+                if (Field(CardId.Daneen) && Bot.GetMonsterCount() == 1 && !Hand(CardId.Selande) &&
+                    Bot.Banished.Any(c => c.IsCode(CardId.Misc)))
+                    return Prefer(cards, min, max, CardId.Selande, CardId.Squad, CardId.Partner);
+                return Prefer(cards, min, max, Hand(CardId.Squad) || Field(CardId.Squad) ? CardId.Partner : CardId.Squad, CardId.Chairman);
             }
-            if (source == Evolved)
-                return Prefer(cards, min, max, Hand(Applied) ? Report : Applied, Report, Partner);
-            if (source == Squad) return Prefer(cards, min, max, Squad);
-            if (source == Applied || source == Report || source == Daneen)
+            if (source == CardId.Evolved)
+                return Prefer(cards, min, max, Hand(CardId.Applied) ? CardId.Report : CardId.Applied, CardId.Report, CardId.Partner);
+            if (source == CardId.Squad) return Prefer(cards, min, max, CardId.Squad);
+            if (source == CardId.Applied || source == CardId.Report || source == CardId.Daneen)
             {
                 if (hint == HintMsg.SpSummon)
-                    return Prefer(cards, min, max, source == Daneen ? Evolved : source == Report || Field(Allos)
-                        ? Velox : Allos, Allos, Velox, Comprex);
-                if (source == Applied && hint == HintMsg.FusionMaterial)
-                    return Prefer(cards, min, max, Misc, Selande, Raptor, Daneen, Squad, Chairman, Partner);
-                if (source == Report && hint == HintMsg.FusionMaterial)
-                    return Prefer(cards, min, max, Squad, Chairman, Partner, Daneen, Evolved, Raptor, Misc, Allos, Selande);
-                return Prefer(cards, min, max, Daneen, Squad, Misc, Raptor, Chairman, Partner, Selande);
+                    return Prefer(cards, min, max, source == CardId.Daneen ? CardId.Evolved : source == CardId.Report || Field(CardId.Allos)
+                        ? CardId.Velox : CardId.Allos, CardId.Allos, CardId.Velox, CardId.Comprex);
+                if (source == CardId.Applied && hint == HintMsg.FusionMaterial)
+                    return Prefer(cards, min, max, CardId.Misc, CardId.Selande, CardId.Raptor, CardId.Daneen, CardId.Squad, CardId.Chairman, CardId.Partner);
+                if (source == CardId.Report && hint == HintMsg.FusionMaterial)
+                    return Prefer(cards, min, max, CardId.Squad, CardId.Chairman, CardId.Partner, CardId.Daneen, CardId.Evolved, CardId.Raptor, CardId.Misc, CardId.Allos, CardId.Selande);
+                return Prefer(cards, min, max, CardId.Daneen, CardId.Squad, CardId.Misc, CardId.Raptor, CardId.Chairman, CardId.Partner, CardId.Selande);
             }
             if (hint == HintMsg.Destroy || hint == HintMsg.Disable)
-                return Threat(cards, min, max) ?? Prefer(cards, min, max, Wolf, Selande, Evolved);
-            if (source == Dig) return Prefer(cards, min, max, Raptor, Misc, Daneen);
-            if (source == Raptor) return Prefer(cards, min, max, Misc, Daneen);
-            if (source == Misc) return Prefer(cards, min, max, hint == HintMsg.Remove ? Misc : Daneen);
-            if (source == Sheep && hint == HintMsg.SpSummon)
-                return Prefer(cards, min, max, Misc, Raptor, Daneen, Squad, Selande);
-            if (source == Partner || source == Princess || source == Wolf)
-                return Prefer(cards, min, max, Hand(Partner) && source == Partner ? Partner : Selande, Daneen, Misc, Chairman);
-            if (source == Allos && hint == HintMsg.SpSummon) return ReviveWithAllos(cards, min, max);
+                return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Wolf, CardId.Selande, CardId.Evolved);
+            if (source == CardId.Dig) return Prefer(cards, min, max, CardId.Raptor, CardId.Misc, CardId.Daneen);
+            if (source == CardId.Raptor) return Prefer(cards, min, max, CardId.Misc, CardId.Daneen);
+            if (source == CardId.Misc) return Prefer(cards, min, max, hint == HintMsg.Remove ? CardId.Misc : CardId.Daneen);
+            if (source == CardId.Sheep && hint == HintMsg.SpSummon)
+                return Prefer(cards, min, max, CardId.Misc, CardId.Raptor, CardId.Daneen, CardId.Squad, CardId.Selande);
+            if (source == CardId.Partner || source == CardId.Princess || source == CardId.Wolf)
+                return Prefer(cards, min, max, Hand(CardId.Partner) && source == CardId.Partner ? CardId.Partner : CardId.Selande, CardId.Daneen, CardId.Misc, CardId.Chairman);
+            if (source == CardId.Allos && hint == HintMsg.SpSummon) return ReviveWithAllos(cards, min, max);
             return null;
         }
     }

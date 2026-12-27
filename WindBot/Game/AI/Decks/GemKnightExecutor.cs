@@ -7,27 +7,52 @@ namespace WindBot.Game.AI.Decks
     [Deck("GemKnight", "AI_GemKnight")]
     public class GemKnightExecutor : FiendsmithRouteExecutor
     {
-        private const int Armadillo = 27004302;
-        private const int Garnet = 91731841;
-        private const int Hollow = 88225269;
-        private const int Fusion = 1264319;
-        private const int Dispersion = 24220368;
-        private const int Nepyrim = 51831560;
-        private const int Quartz = 35622739;
-        private const int Lazuli = 81846636;
-        private const int Brilliant = 7394770;
-        private const int Phantom = 24484270;
-        private const int Seraphinite = 3113836;
-        private const int Rose = 55610199;
-        private const int Zirconia = 8692301;
-        private const int Master = 39512984;
-        private const int Masquerena = 65741786;
-        private const int LittleKnight = 29301450;
-        private const int Shadow = 4731783;
-        private const int Sprind = 72329844;
-        private const int Crystal = 79531196;
-        private const int Tract = 98567237;
-        private const int Lurrie = 97651498;
+        public static class CardId
+        {
+            // Monsters
+            public const int Armadillo = 27004302; // Gem-Armadillo
+            public const int Garnet = 91731841; // Gem-Knight Garnet
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int Hollow = 88225269; // Gem-Knight Hollowcore
+            public const int Nepyrim = 51831560; // Gem-Knight Nepyrim
+            public const int Quartz = 35622739; // Gem-Knight Quartz
+            public const int Lurrie = 97651498; // Fabled Lurrie
+            public const int Crystal = 79531196; // Crystal Rose
+            public const int Lazuli = 81846636; // Gem-Knight Lazuli
+            public const int LacrimaTheCrimsonTears = 28803166; // Lacrima the Crimson Tears
+            public const int FiendsmithEngraver = 60764609; // Fiendsmith Engraver
+            public const int EffectVeiler = 97268402; // Effect Veiler
+            public const int MaxxC = 23434538; // Maxx "C"
+
+            // Spell Cards
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int Fusion = 1264319; // Gem-Knight Fusion
+            public const int Dispersion = 24220368; // Gem-Knight Dispersion
+            public const int Tract = 98567237; // Fiendsmith's Tract
+            public const int Brilliant = 7394770; // Brilliant Fusion
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int Raigeki = 12580477; // Raigeki
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int Phantom = 24484270; // Gem-Knight Phantom Quartz
+            public const int Masquerena = 65741786; // I:P Masquerena
+            public const int Seraphinite = 3113836; // Gem-Knight Seraphinite
+            public const int Rose = 55610199; // Gem-Knight Lady Rose Diamond
+            public const int Shadow = 4731783; // A Bao A Qu, the Lightless Shadow
+            public const int Zirconia = 8692301; // Gem-Knight Zirconia
+            public const int LittleKnight = 29301450; // S:P Little Knight
+            public const int Master = 39512984; // Gem-Knight Master Diamond
+            public const int Sprind = 72329844; // Spright Sprind
+            public const int MoonOfTheClosedHeaven = 71818935; // Moon of the Closed Heaven
+            public const int FiendsmithsRequiem = 2463794; // Fiendsmith's Requiem
+            public const int FiendsmithsSequence = 49867899; // Fiendsmith's Sequence
+            public const int FiendsmithsLacrima = 46640168; // Fiendsmith's Lacrima
+            public const int DDDWaveHighKingCaesar = 79559912; // D/D/D Wave High King Caesar
+        }
+
         private bool _dispersionSearch;
         private ChainInfo _fusion;
         private int _firstMaterial;
@@ -35,48 +60,48 @@ namespace WindBot.Game.AI.Decks
         public GemKnightExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, Masquerena, MasquerenaEffect);
-            AddExecutor(ExecutorType.Activate, LittleKnight, () => Ready() &&
-                (ActivateDescription == Util.GetStringId(LittleKnight, 1)
+            AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.LittleKnight, () => Ready() &&
+                (ActivateDescription == Util.GetStringId(CardId.LittleKnight, 1)
                     ? Respond() && Enemy.GetFaceupMonsters().Count > 0
                     : EnemyBoard() || Enemy.Graveyard.Count > 0));
-            AddExecutor(ExecutorType.Activate, Shadow, ShadowEffect);
-            AddExecutor(ExecutorType.Activate, Tract, () => Card.Location != CardLocation.Grave
-                && Ready() && Searchable(Lurrie));
-            AddExecutor(ExecutorType.Activate, Lurrie, () => Ready() && Card.Location == CardLocation.Grave);
-            AddExecutor(ExecutorType.SpSummon, Requiem, () => Live(Crimson) && Spend(Lurrie));
+            AddExecutor(ExecutorType.Activate, CardId.Shadow, ShadowEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Tract, () => Card.Location != CardLocation.Grave
+                && Ready() && Searchable(CardId.Lurrie));
+            AddExecutor(ExecutorType.Activate, CardId.Lurrie, () => Ready() && Card.Location == CardLocation.Grave);
+            AddExecutor(ExecutorType.SpSummon, Requiem, () => Live(Crimson) && Spend(CardId.Lurrie));
             AddExecutor(ExecutorType.Activate, Engraver, EngraverExtension);
             AddExecutor(ExecutorType.SpSummon, Sequence, () => !Field(Sequence) && Field(Engraver) &&
-                (Field(Nepyrim) && Spend(Engraver, Seraphinite) || Spend(Engraver, Crimson)));
-            AddExecutor(ExecutorType.SpSummon, Sprind, () => Bot.HasInDeck(Crystal) && Grave(Tract)
+                (Field(CardId.Nepyrim) && Spend(Engraver, CardId.Seraphinite) || Spend(Engraver, Crimson)));
+            AddExecutor(ExecutorType.SpSummon, CardId.Sprind, () => Bot.HasInDeck(CardId.Crystal) && Grave(CardId.Tract)
                 && Spend(Sequence, Lacrima));
-            AddExecutor(ExecutorType.Activate, Sprind, () => Ready() && Bot.HasInDeck(Crystal));
-            AddExecutor(ExecutorType.Activate, Crystal, () => Ready() && (Card.Location == CardLocation.Grave
-                ? Grave(Lacrima) : Bot.HasInDeck(Nepyrim, Hollow)));
-            AddExecutor(ExecutorType.Activate, Hollow, HollowEffect);
-            AddExecutor(ExecutorType.Activate, Rose, () => Ready() && Respond() && EnemyBoard());
-            AddExecutor(ExecutorType.Activate, Armadillo, () => Ready() && DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Activate, Nepyrim, NepyrimEffect);
-            AddExecutor(ExecutorType.Activate, Quartz, () => Card.Location != CardLocation.Hand
-                || !Field(Brilliant) && !Hand(Brilliant) && !Field(Moon) && !Field(Sequence));
-            AddExecutor(ExecutorType.Activate, Lazuli, () => Ready() && Grave(Garnet));
-            AddExecutor(ExecutorType.Summon, Armadillo);
-            AddExecutor(ExecutorType.Summon, Nepyrim, () => !Field(Brilliant) || !Field(Rose) || Field(Caesar));
-            AddExecutor(ExecutorType.Summon, Quartz, () => Field(Nepyrim) && Field(Phantom) && Field(Seraphinite));
-            AddExecutor(ExecutorType.SpSummon, Phantom, MakePhantom);
-            AddExecutor(ExecutorType.Activate, Phantom, PhantomEffect);
-            AddExecutor(ExecutorType.Activate, Dispersion, Ready);
-            AddExecutor(ExecutorType.Activate, Brilliant, () => Ready() && (Card.IsFacedown() || Card.Location == CardLocation.Hand
-                || (Hand(Fusion) && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && !Field(Shadow))));
-            AddExecutor(ExecutorType.SpSummon, Moon, () => Field(Phantom) && Live(Crimson) && !Field(Moon) && !Field(Sprind)
-                && (Spend(Armadillo, Nepyrim) || Spend(Armadillo, Lazuli) || Spend(Armadillo, Seraphinite)
-                    || Spend(Quartz, Nepyrim)));
-            AddExecutor(ExecutorType.SpSummon, Masquerena, MakeMasquerena);
-            AddExecutor(ExecutorType.SpSummon, Shadow, () => Field(Rose) && (Field(Caesar) && Spend(Sequence, Phantom)
-                || Field(Sprind) && (Spend(Phantom, Crimson, Crystal) || Spend(Phantom, Crimson, Nepyrim))));
-            AddFiendsmithRoutes(Seraphinite, Nepyrim, Armadillo);
-            AddExecutor(ExecutorType.Activate, Fusion, FusionEffect);
-            AddExecutor(ExecutorType.Summon, Garnet);
+            AddExecutor(ExecutorType.Activate, CardId.Sprind, () => Ready() && Bot.HasInDeck(CardId.Crystal));
+            AddExecutor(ExecutorType.Activate, CardId.Crystal, () => Ready() && (Card.Location == CardLocation.Grave
+                ? Grave(Lacrima) : Bot.HasInDeck(CardId.Nepyrim, CardId.Hollow)));
+            AddExecutor(ExecutorType.Activate, CardId.Hollow, HollowEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Rose, () => Ready() && Respond() && EnemyBoard());
+            AddExecutor(ExecutorType.Activate, CardId.Armadillo, () => Ready() && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Nepyrim, NepyrimEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Quartz, () => Card.Location != CardLocation.Hand
+                || !Field(CardId.Brilliant) && !Hand(CardId.Brilliant) && !Field(Moon) && !Field(Sequence));
+            AddExecutor(ExecutorType.Activate, CardId.Lazuli, () => Ready() && Grave(CardId.Garnet));
+            AddExecutor(ExecutorType.Summon, CardId.Armadillo);
+            AddExecutor(ExecutorType.Summon, CardId.Nepyrim, () => !Field(CardId.Brilliant) || !Field(CardId.Rose) || Field(Caesar));
+            AddExecutor(ExecutorType.Summon, CardId.Quartz, () => Field(CardId.Nepyrim) && Field(CardId.Phantom) && Field(CardId.Seraphinite));
+            AddExecutor(ExecutorType.SpSummon, CardId.Phantom, MakePhantom);
+            AddExecutor(ExecutorType.Activate, CardId.Phantom, PhantomEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Dispersion, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Brilliant, () => Ready() && (Card.IsFacedown() || Card.Location == CardLocation.Hand
+                || (Hand(CardId.Fusion) && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && !Field(CardId.Shadow))));
+            AddExecutor(ExecutorType.SpSummon, Moon, () => Field(CardId.Phantom) && Live(Crimson) && !Field(Moon) && !Field(CardId.Sprind)
+                && (Spend(CardId.Armadillo, CardId.Nepyrim) || Spend(CardId.Armadillo, CardId.Lazuli) || Spend(CardId.Armadillo, CardId.Seraphinite)
+                    || Spend(CardId.Quartz, CardId.Nepyrim)));
+            AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
+            AddExecutor(ExecutorType.SpSummon, CardId.Shadow, () => Field(CardId.Rose) && (Field(Caesar) && Spend(Sequence, CardId.Phantom)
+                || Field(CardId.Sprind) && (Spend(CardId.Phantom, Crimson, CardId.Crystal) || Spend(CardId.Phantom, Crimson, CardId.Nepyrim))));
+            AddFiendsmithRoutes(CardId.Seraphinite, CardId.Nepyrim, CardId.Armadillo);
+            AddExecutor(ExecutorType.Activate, CardId.Fusion, FusionEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Garnet);
             FinishRoutes();
         }
 
@@ -97,12 +122,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (player == 0 && location == CardLocation.MonsterZone)
             {
-                var phantom = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(Phantom, Sprind));
+                var phantom = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Phantom, CardId.Sprind));
                 if (phantom != null)
                 {
                     int linked = phantom.GetLinkedZones() & Zones.MainMonsterZones;
                     int free = available & Zones.MainMonsterZones;
-                    int preferred = (cardId == Armadillo && !Field(Sprind)) || cardId == Nepyrim || cardId == Engraver
+                    int preferred = (cardId == CardId.Armadillo && !Field(CardId.Sprind)) || cardId == CardId.Nepyrim || cardId == Engraver
                         ? free & linked : free & ~linked;
                     if (preferred != 0) return preferred;
                 }
@@ -112,16 +137,16 @@ namespace WindBot.Game.AI.Decks
 
         private bool MasquerenaEffect()
         {
-            if (!Ready() || Duel.Player != 1 || !EnemyBoard() || !Bot.HasInExtra(LittleKnight)) return false;
-            return Field(Sequence) || Field(Nepyrim) || Field(Hollow) || Field(Crystal);
+            if (!Ready() || Duel.Player != 1 || !EnemyBoard() || !Bot.HasInExtra(CardId.LittleKnight)) return false;
+            return Field(Sequence) || Field(CardId.Nepyrim) || Field(CardId.Hollow) || Field(CardId.Crystal);
         }
 
         public override IList<ClientCard> OnSelectLinkMaterial(IList<ClientCard> cards, int min, int max)
         {
             // I:P performs its Link Summon after the chain ends. Preserve the
             // two disruptions by using the monster that Shadow brought back.
-            if (Duel.Player == 1 && Field(Masquerena))
-                return Prefer(cards, min, max, Sequence, Crystal, Hollow, Nepyrim, Masquerena);
+            if (Duel.Player == 1 && Field(CardId.Masquerena))
+                return Prefer(cards, min, max, Sequence, CardId.Crystal, CardId.Hollow, CardId.Nepyrim, CardId.Masquerena);
             return base.OnSelectLinkMaterial(cards, min, max);
         }
 
@@ -129,21 +154,21 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand)
-                return !Field(Sequence) && !Hand(Tract) && !Hand(Armadillo) && !Hand(Nepyrim) && !Hand(Dispersion)
-                    && Searchable(Tract) && Bot.HasInDeck(Lurrie);
+                return !Field(Sequence) && !Hand(CardId.Tract) && !Hand(CardId.Armadillo) && !Hand(CardId.Nepyrim) && !Hand(CardId.Dispersion)
+                    && Searchable(CardId.Tract) && Bot.HasInDeck(CardId.Lurrie);
             if (Card.Location != CardLocation.Grave || Field(Engraver) || !Field(Crimson)) return false;
-            if (!Grave(Moon) && !Grave(Lurrie)) return false;
-            AI.SelectCard(Moon, Lurrie);
+            if (!Grave(Moon) && !Grave(CardId.Lurrie)) return false;
+            AI.SelectCard(Moon, CardId.Lurrie);
             return true;
         }
 
         private bool MakeMasquerena()
         {
-            if (Field(Sequence) && Field(Phantom) && Field(Rose) && !Field(Caesar))
-                return Spend(Crimson, Nepyrim) || Spend(Nepyrim, Nepyrim);
-            if (Field(Caesar) || (Field(Sprind) && !Field(Phantom) && Field(Rose)))
-                return Spend(Seraphinite, Nepyrim) || Spend(Seraphinite, Hollow) || Spend(Armadillo, Nepyrim)
-                    || Spend(Nepyrim, Nepyrim);
+            if (Field(Sequence) && Field(CardId.Phantom) && Field(CardId.Rose) && !Field(Caesar))
+                return Spend(Crimson, CardId.Nepyrim) || Spend(CardId.Nepyrim, CardId.Nepyrim);
+            if (Field(Caesar) || (Field(CardId.Sprind) && !Field(CardId.Phantom) && Field(CardId.Rose)))
+                return Spend(CardId.Seraphinite, CardId.Nepyrim) || Spend(CardId.Seraphinite, CardId.Hollow) || Spend(CardId.Armadillo, CardId.Nepyrim)
+                    || Spend(CardId.Nepyrim, CardId.Nepyrim);
             return false;
         }
 
@@ -153,68 +178,68 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Phase == DuelPhase.Standby)
                 return Bot.Deck.Count > Bot.Graveyard.Where(c => c.IsMonster()).Select(c => c.Race).Distinct().Count();
             if (Duel.Player == 1) return EnemyBoard() && Duel.LastChainPlayer != 0 && Bot.Hand.Count > 0;
-            return Duel.CurrentChain.Count == 0 && Hand(Fusion) &&
-                ((Field(Masquerena) && Grave(Sequence)) || Grave(Nepyrim) || Grave(Crystal) || Grave(Hollow));
+            return Duel.CurrentChain.Count == 0 && Hand(CardId.Fusion) &&
+                ((Field(CardId.Masquerena) && Grave(Sequence)) || Grave(CardId.Nepyrim) || Grave(CardId.Crystal) || Grave(CardId.Hollow));
         }
 
         private bool HollowEffect()
         {
             if (Card.Location == CardLocation.Grave) return Respond();
-            if (Card.Location != CardLocation.Hand || Field(Hollow)) return false;
-            AI.SelectCard(!Grave(Fusion) ? Fusion : Garnet, Garnet, Fusion);
+            if (Card.Location != CardLocation.Hand || Field(CardId.Hollow)) return false;
+            AI.SelectCard(!Grave(CardId.Fusion) ? CardId.Fusion : CardId.Garnet, CardId.Garnet, CardId.Fusion);
             return true;
         }
 
         private bool NepyrimEffect()
         {
             if (Card.Location == CardLocation.Grave)
-                return Bot.Hand.Any(c => !c.IsCode(Dispersion, Armadillo));
-            if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(Nepyrim, 0))
+                return Bot.Hand.Any(c => !c.IsCode(CardId.Dispersion, CardId.Armadillo));
+            if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Nepyrim, 0))
                 return Ready() && DefaultCheckWhetherBotCanSearch();
-            return Ready() && (Hand(Armadillo) || Hand(Nepyrim) && Field(Armadillo) || Hand(Garnet) && !Hand(Dispersion) && !Field(Phantom));
+            return Ready() && (Hand(CardId.Armadillo) || Hand(CardId.Nepyrim) && Field(CardId.Armadillo) || Hand(CardId.Garnet) && !Hand(CardId.Dispersion) && !Field(CardId.Phantom));
         }
 
         private bool MakePhantom()
         {
-            if (Field(Phantom)) return false;
-            if (!Hand(Garnet) && Spend(Hollow, Nepyrim)) return true;
-            return Spend(Hollow, Armadillo) || Spend(Hollow, Nepyrim) || Spend(Armadillo, Nepyrim)
-                || Spend(Garnet, Hollow) || Spend(Quartz, Nepyrim) || Spend(Garnet, Nepyrim);
+            if (Field(CardId.Phantom)) return false;
+            if (!Hand(CardId.Garnet) && Spend(CardId.Hollow, CardId.Nepyrim)) return true;
+            return Spend(CardId.Hollow, CardId.Armadillo) || Spend(CardId.Hollow, CardId.Nepyrim) || Spend(CardId.Armadillo, CardId.Nepyrim)
+                || Spend(CardId.Garnet, CardId.Hollow) || Spend(CardId.Quartz, CardId.Nepyrim) || Spend(CardId.Garnet, CardId.Nepyrim);
         }
 
         private bool PhantomEffect()
         {
             if (!Ready()) return false;
-            if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(Phantom, 0))
+            if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Phantom, 0))
                 return DefaultCheckWhetherBotCanSearch();
-            if (Field(Sprind) && Field(Rose)) return false;
-            if (Field(Nepyrim) && Field(Quartz)) return false;
-            if (Field(Rose) && !Field(Caesar)) return false;
-            return Bot.LifePoints > 1000 && !(Hand(Dispersion) && Grave(Fusion));
+            if (Field(CardId.Sprind) && Field(CardId.Rose)) return false;
+            if (Field(CardId.Nepyrim) && Field(CardId.Quartz)) return false;
+            if (Field(CardId.Rose) && !Field(Caesar)) return false;
+            return Bot.LifePoints > 1000 && !(Hand(CardId.Dispersion) && Grave(CardId.Fusion));
         }
 
         private bool FusionEffect()
         {
             if (Card.Location != CardLocation.Grave)
-                return !Field(Shadow) && !Field(Caesar) && !Field(Masquerena) && !Field(Sprind) &&
-                    (Bot.Hand.Count(c => c.IsCode(Garnet, Hollow, Nepyrim, Quartz, Lazuli)) >= 2 || !Field(Phantom));
-            if (Grave(Phantom) && !Hand(Fusion))
+                return !Field(CardId.Shadow) && !Field(Caesar) && !Field(CardId.Masquerena) && !Field(CardId.Sprind) &&
+                    (Bot.Hand.Count(c => c.IsCode(CardId.Garnet, CardId.Hollow, CardId.Nepyrim, CardId.Quartz, CardId.Lazuli)) >= 2 || !Field(CardId.Phantom));
+            if (Grave(CardId.Phantom) && !Hand(CardId.Fusion))
             {
-                AI.SelectCard(Phantom);
+                AI.SelectCard(CardId.Phantom);
                 return true;
             }
-            if (Hand(Dispersion) || Hand(Fusion) || (!Grave(Garnet) && !Grave(Nepyrim) && !Grave(Quartz)
-                && !(Field(Masquerena) && Grave(Seraphinite)))) return false;
-            AI.SelectCard(Garnet, Nepyrim, Quartz, Seraphinite, Lazuli);
+            if (Hand(CardId.Dispersion) || Hand(CardId.Fusion) || (!Grave(CardId.Garnet) && !Grave(CardId.Nepyrim) && !Grave(CardId.Quartz)
+                && !(Field(CardId.Masquerena) && Grave(CardId.Seraphinite)))) return false;
+            AI.SelectCard(CardId.Garnet, CardId.Nepyrim, CardId.Quartz, CardId.Seraphinite, CardId.Lazuli);
             return true;
         }
 
         public override int OnSelectOption(IList<int> options)
         {
-            bool revive = Duel.Player == 0 || (Field(Masquerena) && Grave(Sequence) && Bot.HasInExtra(LittleKnight));
-            int mode = options.IndexOf(Util.GetStringId(Shadow, revive ? 3 : 2));
+            bool revive = Duel.Player == 0 || (Field(CardId.Masquerena) && Grave(Sequence) && Bot.HasInExtra(CardId.LittleKnight));
+            int mode = options.IndexOf(Util.GetStringId(CardId.Shadow, revive ? 3 : 2));
             if (mode >= 0) return mode;
-            int option = Util.GetStringId(Dispersion, Grave(Fusion) ? 1 : 2);
+            int option = Util.GetStringId(CardId.Dispersion, Grave(CardId.Fusion) ? 1 : 2);
             if (options.Contains(option)) return options.IndexOf(option);
             return base.OnSelectOption(options);
         }
@@ -222,56 +247,56 @@ namespace WindBot.Game.AI.Decks
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
-            if (source == Masquerena && hint == HintMsg.SpSummon)
-                return Prefer(cards, min, max, LittleKnight);
-            if (source == Brilliant && cards.All(c => c.Location == CardLocation.Hand) && hint != HintMsg.FusionMaterial)
-                return Prefer(cards, min, max, Fusion);
-            if (source == Shadow)
+            if (source == CardId.Masquerena && hint == HintMsg.SpSummon)
+                return Prefer(cards, min, max, CardId.LittleKnight);
+            if (source == CardId.Brilliant && cards.All(c => c.Location == CardLocation.Hand) && hint != HintMsg.FusionMaterial)
+                return Prefer(cards, min, max, CardId.Fusion);
+            if (source == CardId.Shadow)
             {
                 if (hint == HintMsg.Destroy) return Threat(cards, min, max);
                 if (hint == HintMsg.SpSummon)
-                    return Field(Masquerena) ? Prefer(cards, min, max, Sequence, Crystal, Hollow, Nepyrim)
-                        : Prefer(cards, min, max, Crystal, Nepyrim, Hollow, Crimson, Engraver);
-                if (hint == HintMsg.ToDeck) return Prefer(cards, min, max, Garnet, Lurrie, Crystal, Quartz, Lazuli, Fusion);
-                if (cards.All(c => c.Location == CardLocation.Hand)) return Prefer(cards, min, max, Fusion, Garnet, Lazuli);
+                    return Field(CardId.Masquerena) ? Prefer(cards, min, max, Sequence, CardId.Crystal, CardId.Hollow, CardId.Nepyrim)
+                        : Prefer(cards, min, max, CardId.Crystal, CardId.Nepyrim, CardId.Hollow, Crimson, Engraver);
+                if (hint == HintMsg.ToDeck) return Prefer(cards, min, max, CardId.Garnet, CardId.Lurrie, CardId.Crystal, CardId.Quartz, CardId.Lazuli, CardId.Fusion);
+                if (cards.All(c => c.Location == CardLocation.Hand)) return Prefer(cards, min, max, CardId.Fusion, CardId.Garnet, CardId.Lazuli);
             }
-            if (source == LittleKnight && hint == HintMsg.Remove)
-                return Threat(cards, min, max) ?? Prefer(cards, min, max, LittleKnight);
-            if (source == Tract) return Prefer(cards, min, max, Lurrie);
-            if (source == Engraver && hint == HintMsg.AddToHand) return Prefer(cards, min, max, Tract);
-            if (source == Sprind && hint == HintMsg.ToGrave) return Prefer(cards, min, max, Crystal);
-            if (source == Crystal && hint == HintMsg.Remove) return Prefer(cards, min, max, Lacrima);
-            if (source == Crystal && hint == HintMsg.ToGrave)
-                return Field(Phantom) || Grave(Phantom) || Field(Rose) ? Prefer(cards, min, max, Hollow, Nepyrim)
-                    : Prefer(cards, min, max, Nepyrim, Hollow);
-            if (source == Sequence && hint == HintMsg.FusionMaterial && Grave(Tract))
-                return Prefer(cards, min, max, Engraver, Requiem, Lurrie, Crimson);
-            if (source == Quartz && hint == HintMsg.AddToHand)
-                return !Field(Rose) && !_dispersionSearch ? Prefer(cards, min, max, Hollow, Nepyrim, Lazuli)
-                    : Prefer(cards, min, max, Nepyrim, Hollow, Lazuli);
-            if (source == Armadillo)
-                return Prefer(cards, min, max, Hand(Hollow) || Field(Hollow) || Grave(Fusion) ? Nepyrim : Hollow,
-                    Quartz, Garnet);
-            if (source == Nepyrim && hint == HintMsg.ToGrave)
-                return Prefer(cards, min, max, Hollow, Garnet, Lazuli, Fusion, _CardId.HarpiesFeatherDuster,
+            if (source == CardId.LittleKnight && hint == HintMsg.Remove)
+                return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.LittleKnight);
+            if (source == CardId.Tract) return Prefer(cards, min, max, CardId.Lurrie);
+            if (source == Engraver && hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Tract);
+            if (source == CardId.Sprind && hint == HintMsg.ToGrave) return Prefer(cards, min, max, CardId.Crystal);
+            if (source == CardId.Crystal && hint == HintMsg.Remove) return Prefer(cards, min, max, Lacrima);
+            if (source == CardId.Crystal && hint == HintMsg.ToGrave)
+                return Field(CardId.Phantom) || Grave(CardId.Phantom) || Field(CardId.Rose) ? Prefer(cards, min, max, CardId.Hollow, CardId.Nepyrim)
+                    : Prefer(cards, min, max, CardId.Nepyrim, CardId.Hollow);
+            if (source == Sequence && hint == HintMsg.FusionMaterial && Grave(CardId.Tract))
+                return Prefer(cards, min, max, Engraver, Requiem, CardId.Lurrie, Crimson);
+            if (source == CardId.Quartz && hint == HintMsg.AddToHand)
+                return !Field(CardId.Rose) && !_dispersionSearch ? Prefer(cards, min, max, CardId.Hollow, CardId.Nepyrim, CardId.Lazuli)
+                    : Prefer(cards, min, max, CardId.Nepyrim, CardId.Hollow, CardId.Lazuli);
+            if (source == CardId.Armadillo)
+                return Prefer(cards, min, max, Hand(CardId.Hollow) || Field(CardId.Hollow) || Grave(CardId.Fusion) ? CardId.Nepyrim : CardId.Hollow,
+                    CardId.Quartz, CardId.Garnet);
+            if (source == CardId.Nepyrim && hint == HintMsg.ToGrave)
+                return Prefer(cards, min, max, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion, _CardId.HarpiesFeatherDuster,
                     _CardId.EffectVeiler, _CardId.AshBlossom);
-            if (source == Nepyrim && hint == HintMsg.Summon)
-                return Prefer(cards, min, max, Armadillo, Nepyrim, Quartz, Garnet);
-            if (source == Nepyrim && hint == HintMsg.AddToHand && _dispersionSearch && Field(Phantom))
-                return Prefer(cards, min, max, Quartz, Hollow, Fusion);
-            if ((source == Nepyrim || source == Phantom) && hint == HintMsg.AddToHand)
-                return Prefer(cards, min, max, Hand(Dispersion) ? Hollow : Dispersion, Fusion, Nepyrim);
-            if (source == Dispersion && hint == HintMsg.AddToHand)
+            if (source == CardId.Nepyrim && hint == HintMsg.Summon)
+                return Prefer(cards, min, max, CardId.Armadillo, CardId.Nepyrim, CardId.Quartz, CardId.Garnet);
+            if (source == CardId.Nepyrim && hint == HintMsg.AddToHand && _dispersionSearch && Field(CardId.Phantom))
+                return Prefer(cards, min, max, CardId.Quartz, CardId.Hollow, CardId.Fusion);
+            if ((source == CardId.Nepyrim || source == CardId.Phantom) && hint == HintMsg.AddToHand)
+                return Prefer(cards, min, max, Hand(CardId.Dispersion) ? CardId.Hollow : CardId.Dispersion, CardId.Fusion, CardId.Nepyrim);
+            if (source == CardId.Dispersion && hint == HintMsg.AddToHand)
             {
                 _dispersionSearch = true;
-                return Prefer(cards, min, max, Field(Armadillo) && !Hand(Hollow) ? Hollow : Armadillo, Nepyrim);
+                return Prefer(cards, min, max, Field(CardId.Armadillo) && !Hand(CardId.Hollow) ? CardId.Hollow : CardId.Armadillo, CardId.Nepyrim);
             }
-            if (source == Dispersion || source == Fusion || source == Brilliant || source == Phantom)
+            if (source == CardId.Dispersion || source == CardId.Fusion || source == CardId.Brilliant || source == CardId.Phantom)
             {
                 if (hint == HintMsg.SpSummon)
-                    return Prefer(cards, min, max, !Field(Sprind) && ((source == Dispersion || source == Brilliant) && !Field(Seraphinite)
-                        || source == Phantom && Field(Rose))
-                        ? Seraphinite : Rose, Master, Zirconia, Seraphinite);
+                    return Prefer(cards, min, max, !Field(CardId.Sprind) && ((source == CardId.Dispersion || source == CardId.Brilliant) && !Field(CardId.Seraphinite)
+                        || source == CardId.Phantom && Field(CardId.Rose))
+                        ? CardId.Seraphinite : CardId.Rose, CardId.Master, CardId.Zirconia, CardId.Seraphinite);
                 if (hint == HintMsg.FusionMaterial)
                 {
                     ChainInfo link = RouteLink();
@@ -280,16 +305,16 @@ namespace WindBot.Game.AI.Decks
                         _fusion = link;
                         _firstMaterial = 0;
                     }
-                    var pick = _firstMaterial == Nepyrim
-                        ? Prefer(cards, min, max, source == Brilliant || (source == Dispersion && _dispersionSearch &&
-                            !Field(Armadillo) && !Hand(Garnet)) ? Hollow : Quartz,
-                            Quartz, Hollow, Lazuli, Garnet, Nepyrim)
-                        : Prefer(cards, min, max, Nepyrim, Quartz, Lazuli, Garnet, Hollow, Armadillo);
+                    var pick = _firstMaterial == CardId.Nepyrim
+                        ? Prefer(cards, min, max, source == CardId.Brilliant || (source == CardId.Dispersion && _dispersionSearch &&
+                            !Field(CardId.Armadillo) && !Hand(CardId.Garnet)) ? CardId.Hollow : CardId.Quartz,
+                            CardId.Quartz, CardId.Hollow, CardId.Lazuli, CardId.Garnet, CardId.Nepyrim)
+                        : Prefer(cards, min, max, CardId.Nepyrim, CardId.Quartz, CardId.Lazuli, CardId.Garnet, CardId.Hollow, CardId.Armadillo);
                     if (pick != null && pick.Count > 0) _firstMaterial = pick[0].Id;
                     return pick;
                 }
             }
-            if (source == Rose && hint == HintMsg.Destroy) return Threat(cards, min, max);
+            if (source == CardId.Rose && hint == HintMsg.Destroy) return Threat(cards, min, max);
             return base.SelectRoute(source, cards, min, max, hint, cancelable);
         }
     }

@@ -12,84 +12,81 @@ namespace WindBot.Game.AI.Decks
     {
         public class CardId
         {
-            public const int DarkMagician = 46986414;
-            public const int PharaohsServant = 88570003;
-            public const int DarkMagicalCurtain = 41350417;
-            public const int GazeOfTimaeus = 22283204;
-            public const int SoulServant = 23020408;
-            public const int DarkMagicianOfDestruction = 59400890;
-            public const int Masquerena = 65741786;
-            public const int LittleKnight = 29301450;
-            public const int RedEyesDarkDragoon = 37818794;
-            public const int GrinderGolem = 75732622;
-            public const int MagicianOfLllusion = 35191415;
-            public const int ApprenticeLllusionMagician = 30603688;
-            public const int WindwitchGlassBell = 71007216;
-            public const int MagiciansRod = 7084129;
-            public const int WindwitchIceBell = 43722862;
-            public const int AshBlossom = 14558127;
-            public const int SpellbookMagicianOfProphecy = 14824019;
-            public const int MaxxC = 23434538;
-            public const int WindwitchSnowBell = 70117860;
+            // Monsters
+            public const int DarkMagician = 46986414; // Dark Magician
+            public const int ApprenticeLllusionMagician = 30603688; // Apprentice Illusion Magician
+            public const int WindwitchGlassBell = 71007216; // Windwitch - Glass Bell
+            public const int PharaohsServant = 88570003; // Dark Magician, the Pharaoh's Servant (Overframe 88570004)
+            public const int MagiciansRod = 7084129; // Magician's Rod
+            public const int WindwitchIceBell = 43722862; // Windwitch - Ice Bell
+            public const int AshBlossom = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int WindwitchSnowBell = 70117860; // Windwitch - Snow Bell
 
-            public const int TheEyeOfTimaeus = 1784686;
-            public const int DarkMagicAttack = 2314238;
-            public const int SpellbookOfKnowledge = 23314220;
-            public const int UpstartGoblin = 70368879;
-            public const int SpellbookOfSecrets = 89739383;
-            public const int DarkMagicInheritance = 41735184;
-            public const int LllusionMagic = 73616671;
-            //public const int Scapegoat = 73915051;
-            public const int DarkMagicalCircle = 47222536;
-            public const int WonderWand = 67775894;
-            public const int MagicianNavigation = 7922915;
-            public const int EternalSoul = 48680970;
-            public const int SolemnStrike = 40605147;
+            // Spell Cards
+            public const int DarkMagicalCurtain = 41350417; // Dark Magical Curtain (Overframe 41350418)
+            public const int GazeOfTimaeus = 22283204; // The Gaze of Timaeus
+            public const int SoulServant = 23020408; // Soul Servant
+            public const int DarkMagicAttack = 2314238; // Dark Magic Attack
+            public const int UpstartGoblin = 70368879; // Upstart Goblin
+            public const int LllusionMagic = 73616671; // Illusion Magic
+            public const int DarkMagicalCircle = 47222536; // Dark Magical Circle
 
-            public const int DarkMagicianTheDragonKnight = 41721210;
-            public const int CrystalWingSynchroDragon = 50954680;
-            public const int OddEyesWingDragon = 58074177;
-            public const int ClearWingFastDragon = 90036274;
-            public const int WindwitchWinterBell = 14577226;
-            public const int OddEyesAbsoluteDragon = 16691074;
-            public const int Dracossack = 22110647;
-            public const int BigEye = 80117527;
-            public const int TroymarePhoenix = 2857636;
-            public const int TroymareCerberus = 75452921;
-            public const int ApprenticeWitchling = 71384012;
-            public const int VentriloauistsClaraAndLucika = 1482001;
-            /*public const int EbonLllusionMagician = 96471335;
-            public const int BorreloadDragon = 31833038;
-            public const int SaryujaSkullDread = 74997493;
-            public const int Hidaruma = 64514892;
-            public const int AkashicMagician = 28776350;
-            public const int SecurityDragon = 99111753;
-            public const int LinkSpider = 98978921;
-            public const int Linkuriboh = 41999284;*/
+            // Trap Cards
+            public const int MagicianNavigation = 7922915; // Magician Navigation
+            public const int EternalSoul = 48680970; // Eternal Soul
+            public const int SolemnStrike = 40605147; // Solemn Strike
 
-            public const int HarpiesFeatherDuster = 18144506;
-            public const int ElShaddollWinda = 94977269;
-            public const int DarkHole = 53129443;
-            public const int Ultimate = 86221741;
-            public const int LockBird = 94145021;
-            public const int Ghost = 59438930;
-            public const int GiantRex = 80280944;
-            public const int UltimateConductorTytanno = 18940556;
-            public const int SummonSorceress = 61665245;
-            public const int CrystronNeedlefiber = 50588353;
-            public const int FirewallDragon = 5043010;
-            public const int JackKnightOfTheLavenderDust = 28692962;
-            public const int JackKnightOfTheCobaltDepths = 92204263;
-            public const int JackKnightOfTheCrimsonLotus = 56809158;
-            public const int JackKnightOfTheGoldenBlossom = 29415459;
-            public const int JackKnightOfTheVerdantGale = 66022706;
-            public const int JackKnightOfTheAmberShade = 93020401;
-            public const int JackKnightOfTheAzureSky = 20537097;
-            public const int MekkKnightMorningStar = 72006609;
-            public const int JackKnightOfTheWorldScar = 38502358;
-            public const int WhisperOfTheWorldLegacy = 62530723;
-            public const int TrueDepthsOfTheWorldLegacy = 98935722;
-            public const int KeyToTheWorldLegacy = 2930675;
+            // Extra Deck
+            public const int DarkMagicianOfDestruction = 59400890; // Dark Magician of Destruction
+            public const int RedEyesDarkDragoon = 37818794; // Red-Eyes Dark Dragoon (Overframe 37818795)
+            public const int DarkMagicianTheDragonKnight = 41721210; // Dark Magician the Dragon Knight
+            public const int CrystalWingSynchroDragon = 50954680; // Crystal Wing Synchro Dragon
+            public const int OddEyesWingDragon = 58074177; // Odd-Eyes Wing Dragon
+            public const int ClearWingFastDragon = 90036274; // Clear Wing Fast Dragon
+            public const int WindwitchWinterBell = 14577226; // Windwitch - Winter Bell
+            public const int OddEyesAbsoluteDragon = 16691074; // Odd-Eyes Absolute Dragon
+            public const int Dracossack = 22110647; // Mecha Phantom Beast Dracossack
+            public const int BigEye = 80117527; // Number 11: Big Eye
+            public const int ApprenticeWitchling = 71384012; // Wee Witch's Apprentice
+            public const int VentriloauistsClaraAndLucika = 1482001; // Clara & Rushka, the Ventriloduo
+            public const int Masquerena = 65741786; // I:P Masquerena
+            public const int LittleKnight = 29301450; // S:P Little Knight
+
+            // Other card references
+            public const int GrinderGolem = 75732622; // Grinder Golem
+            public const int MagicianOfLllusion = 35191415; // Magician of Dark Illusion
+            public const int SpellbookMagicianOfProphecy = 14824019; // Spellbook Magician of Prophecy
+            public const int TheEyeOfTimaeus = 1784686; // The Eye of Timaeus
+            public const int SpellbookOfKnowledge = 23314220; // Spellbook of Knowledge
+            public const int SpellbookOfSecrets = 89739383; // Spellbook of Secrets
+            public const int DarkMagicInheritance = 41735184; // Dark Magic Inheritance
+            public const int WonderWand = 67775894; // Wonder Wand
+            public const int TroymarePhoenix = 2857636; // Knightmare Phoenix
+            public const int TroymareCerberus = 75452921; // Knightmare Cerberus
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int ElShaddollWinda = 94977269; // El Shaddoll Winda
+            public const int DarkHole = 53129443; // Dark Hole
+            public const int Ultimate = 86221741; // Raidraptor - Ultimate Falcon
+            public const int LockBird = 94145021; // Droll & Lock Bird
+            public const int Ghost = 59438930; // Ghost Ogre & Snow Rabbit
+            public const int GiantRex = 80280944; // Giant Rex
+            public const int UltimateConductorTytanno = 18940556; // Ultimate Conductor Tyranno
+            public const int SummonSorceress = 61665245; // Summon Sorceress
+            public const int CrystronNeedlefiber = 50588353; // Crystron Halqifibrax
+            public const int FirewallDragon = 5043010; // Firewall Dragon
+            public const int JackKnightOfTheLavenderDust = 28692962; // Mekk-Knight Purple Nightfall
+            public const int JackKnightOfTheCobaltDepths = 92204263; // Mekk-Knight Indigo Eclipse
+            public const int JackKnightOfTheCrimsonLotus = 56809158; // Mekk-Knight Red Moon
+            public const int JackKnightOfTheGoldenBlossom = 29415459; // Mekk-Knight Yellow Star
+            public const int JackKnightOfTheVerdantGale = 66022706; // Mekk-Knight Green Horizon
+            public const int JackKnightOfTheAmberShade = 93020401; // Mekk-Knight Orange Sunset
+            public const int JackKnightOfTheAzureSky = 20537097; // Mekk-Knight Blue Sky
+            public const int MekkKnightMorningStar = 72006609; // Mekk-Knight of the Morning Star
+            public const int JackKnightOfTheWorldScar = 38502358; // Mekk-Knight Spectrum Supreme
+            public const int WhisperOfTheWorldLegacy = 62530723; // World Legacy Whispers
+            public const int TrueDepthsOfTheWorldLegacy = 98935722; // World Legacy's Secret
+            public const int KeyToTheWorldLegacy = 2930675; // World Legacy Key
         }
 
         public DarkMagicianExecutor(GameAI ai, Duel duel)

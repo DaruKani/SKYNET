@@ -8,19 +8,35 @@ namespace WindBot.Game.AI.Decks
     [Deck("FlameSwordsman", "AI_FlameSwordsman")]
     public sealed class FlameSwordsmanExecutor : RouteExecutor
     {
-        private const int Fighter = 1047075;       // Fighting Flame Swordsman
-        private const int DarkFlare = 94979322;
-        private const int Salamandra = 37531679;  // Salamandra, the Flying Flame Dragon
-        private const int Sword = 35697544;        // Fighting Flame Sword
-        private const int Realm = 73714736;        // Flame Swordsrealm
-        private const int Fusion = 9102835;        // Salamandra Fusion
-        private const int Chain = 62091148;        // Salamandra with Chain
-        private const int Durendal = 37478723;
-        private const int Reinforcement = 32807846;
-        private const int Storm = 14532163;
-        private const int Flame = 45231177;        // Flame Swordsman
-        private const int Dragon = 36319131;       // Fighting Flame Dragon
-        private const int Ultimate = 324483;
+        public static class CardId
+        {
+            // Monsters
+            public const int Fighter = 1047075; // Fighting Flame Swordsman
+            public const int DarkFlare = 94979322; // Dark Flare Swordsman
+            public const int Salamandra = 37531679; // Salamandra, the Flying Flame Dragon
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int EffectVeiler = 97268402; // Effect Veiler
+
+            // Spell Cards
+            public const int Sword = 35697544; // Fighting Flame Sword
+            public const int Realm = 73714736; // Flame Swordsrealm
+            public const int Durendal = 37478723; // "Infernoble Arms - Durendal"
+            public const int Storm = 14532163; // Lightning Storm
+            public const int Fusion = 9102835; // Salamandra Fusion
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int Reinforcement = 32807846; // Reinforcement of the Army
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+            public const int Chain = 62091148; // Salamandra with Chain
+
+            // Extra Deck
+            public const int Flame = 45231177; // Flame Swordsman
+            public const int Dragon = 36319131; // Fighting Flame Dragon
+            public const int Ultimate = 324483; // Ultimate Flame Swordsman
+        }
 
         private bool _normalSpent;
         private bool _fighterSearchSpent;
@@ -33,24 +49,24 @@ namespace WindBot.Game.AI.Decks
 
         public FlameSwordsmanExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, Sword, SwordResponse);
-            AddExecutor(ExecutorType.Activate, Storm, LightningStorm);
+            AddExecutor(ExecutorType.Activate, CardId.Sword, SwordResponse);
+            AddExecutor(ExecutorType.Activate, CardId.Storm, LightningStorm);
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, () => Ready() && Enemy.GetSpellCount() > 0);
-            AddExecutor(ExecutorType.Activate, Reinforcement, NeedStarter);
-            AddExecutor(ExecutorType.Activate, Durendal, UseDurendal);
-            AddExecutor(ExecutorType.Activate, Realm, OpenRealm);
-            AddExecutor(ExecutorType.Summon, Fighter, () => !Field(Fighter) || Field(Ultimate));
-            AddExecutor(ExecutorType.Activate, DarkFlare, UseDarkFlare);
-            AddExecutor(ExecutorType.Activate, Fighter, UseFighter);
-            AddExecutor(ExecutorType.Activate, Salamandra, SearchFusion);
-            AddExecutor(ExecutorType.Activate, Sword, SwordSearch);
-            AddExecutor(ExecutorType.Activate, Salamandra, PrepareSalamandra);
-            AddExecutor(ExecutorType.Activate, Realm, UseRealm);
-            AddExecutor(ExecutorType.Activate, Fusion, UseFusion);
-            AddExecutor(ExecutorType.Activate, Chain, UseChain);
-            AddExecutor(ExecutorType.Activate, Dragon, EquipDragon);
-            AddExecutor(ExecutorType.Activate, Salamandra, EquipSalamandra);
-            AddExecutor(ExecutorType.Activate, Ultimate, UseUltimate);
+            AddExecutor(ExecutorType.Activate, CardId.Reinforcement, NeedStarter);
+            AddExecutor(ExecutorType.Activate, CardId.Durendal, UseDurendal);
+            AddExecutor(ExecutorType.Activate, CardId.Realm, OpenRealm);
+            AddExecutor(ExecutorType.Summon, CardId.Fighter, () => !Field(CardId.Fighter) || Field(CardId.Ultimate));
+            AddExecutor(ExecutorType.Activate, CardId.DarkFlare, UseDarkFlare);
+            AddExecutor(ExecutorType.Activate, CardId.Fighter, UseFighter);
+            AddExecutor(ExecutorType.Activate, CardId.Salamandra, SearchFusion);
+            AddExecutor(ExecutorType.Activate, CardId.Sword, SwordSearch);
+            AddExecutor(ExecutorType.Activate, CardId.Salamandra, PrepareSalamandra);
+            AddExecutor(ExecutorType.Activate, CardId.Realm, UseRealm);
+            AddExecutor(ExecutorType.Activate, CardId.Fusion, UseFusion);
+            AddExecutor(ExecutorType.Activate, CardId.Chain, UseChain);
+            AddExecutor(ExecutorType.Activate, CardId.Dragon, EquipDragon);
+            AddExecutor(ExecutorType.Activate, CardId.Salamandra, EquipSalamandra);
+            AddExecutor(ExecutorType.Activate, CardId.Ultimate, UseUltimate);
             AddExecutor(ExecutorType.Repos, Reposition);
             AddExecutor(ExecutorType.SpellSet, SetSupport);
         }
@@ -84,29 +100,29 @@ namespace WindBot.Game.AI.Decks
                 int desc = link.ActivateDescription;
                 switch (link.ActivateId)
                 {
-                    case Fighter:
+                    case CardId.Fighter:
                         if (link.ActivateLocation == CardLocation.Grave)
                             _fighterSendSpent = true;
                         else
                             _fighterSearchSpent = true;
                         break;
-                    case Salamandra:
-                        if (desc == Util.GetStringId(Salamandra, 1))
+                    case CardId.Salamandra:
+                        if (desc == Util.GetStringId(CardId.Salamandra, 1))
                             _salamandraSearchSpent = true;
                         break;
-                    case Durendal:
-                        if (desc == Util.GetStringId(Durendal, 0) || desc == Util.GetStringId(Durendal, 1))
+                    case CardId.Durendal:
+                        if (desc == Util.GetStringId(CardId.Durendal, 0) || desc == Util.GetStringId(CardId.Durendal, 1))
                             _durendalSpent = true;
                         break;
-                    case Fusion:
-                        if (desc == Util.GetStringId(Fusion, 0))
+                    case CardId.Fusion:
+                        if (desc == Util.GetStringId(CardId.Fusion, 0))
                             _fusionSpent = true;
                         break;
-                    case Ultimate:
-                        if (desc == Util.GetStringId(Ultimate, 1))
+                    case CardId.Ultimate:
+                        if (desc == Util.GetStringId(CardId.Ultimate, 1))
                             _doubleSpent = true;
                         break;
-                    case DarkFlare:
+                    case CardId.DarkFlare:
                         if (link.ActivateLocation == CardLocation.Hand)
                             _darkFlareSpent = true;
                         break;
@@ -130,42 +146,42 @@ namespace WindBot.Game.AI.Decks
 
             internal Line(FlameSwordsmanExecutor deck)
             {
-                HaveRealm = deck.Hand(Realm) || deck.Field(Realm);
-                HaveFusion = deck.Hand(Fusion) || deck.Bot.HasInSpellZone(Fusion);
-                HaveDragon = deck.Grave(Dragon) || deck.Field(Dragon);
+                HaveRealm = deck.Hand(CardId.Realm) || deck.Field(CardId.Realm);
+                HaveFusion = deck.Hand(CardId.Fusion) || deck.Bot.HasInSpellZone(CardId.Fusion);
+                HaveDragon = deck.Grave(CardId.Dragon) || deck.Field(CardId.Dragon);
                 // The equip and Fighter can trigger together. A negated search
                 // on a higher link has already consumed Salamandra's use.
-                CanFindFusion = !deck._salamandraSearchSpent && deck.Searchable(Fusion)
+                CanFindFusion = !deck._salamandraSearchSpent && deck.Searchable(CardId.Fusion)
                     && !deck.Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
-                        && link.IsActivateCode(Salamandra) && link.ActivateDescription == deck.Util.GetStringId(Salamandra, 1));
-                CanAddAttacker = !deck._darkFlareSpent && !deck.Hand(DarkFlare)
-                    && deck.Bot.HasInExtra(Dragon) && deck.Searchable(DarkFlare);
-                BaseReady = deck.Field(Flame);
-                BossReady = deck.Field(Ultimate);
-                NeedFighter = !BaseReady && !BossReady && !deck.Field(Fighter)
-                    && !(deck.Hand(Fighter) && !deck._normalSpent);
+                        && link.IsActivateCode(CardId.Salamandra) && link.ActivateDescription == deck.Util.GetStringId(CardId.Salamandra, 1));
+                CanAddAttacker = !deck._darkFlareSpent && !deck.Hand(CardId.DarkFlare)
+                    && deck.Bot.HasInExtra(CardId.Dragon) && deck.Searchable(CardId.DarkFlare);
+                BaseReady = deck.Field(CardId.Flame);
+                BossReady = deck.Field(CardId.Ultimate);
+                NeedFighter = !BaseReady && !BossReady && !deck.Field(CardId.Fighter)
+                    && !(deck.Hand(CardId.Fighter) && !deck._normalSpent);
             }
 
             internal int[] FighterSearch()
             {
                 if (!HaveRealm && !BaseReady)
-                    return new[] { Realm, Sword, Fusion, Chain };
-                return HaveFusion ? new[] { Sword, Chain, Fusion, Realm } : new[] { Fusion, Sword, Realm, Chain };
+                    return new[] { CardId.Realm, CardId.Sword, CardId.Fusion, CardId.Chain };
+                return HaveFusion ? new[] { CardId.Sword, CardId.Chain, CardId.Fusion, CardId.Realm } : new[] { CardId.Fusion, CardId.Sword, CardId.Realm, CardId.Chain };
             }
 
             internal int[] SendTargets()
             {
                 // A spare Fusion means the mill can buy the second attack.
                 if (!HaveDragon && (HaveFusion || !CanFindFusion))
-                    return new[] { Dragon, Salamandra };
-                return new[] { Salamandra, Dragon };
+                    return new[] { CardId.Dragon, CardId.Salamandra };
+                return new[] { CardId.Salamandra, CardId.Dragon };
             }
         }
 
         private bool NeedStarter()
         {
-            return Ready() && !_normalSpent && !Hand(Fighter) && !Field(Fighter)
-                && !Field(Ultimate) && Searchable(Fighter);
+            return Ready() && !_normalSpent && !Hand(CardId.Fighter) && !Field(CardId.Fighter)
+                && !Field(CardId.Ultimate) && Searchable(CardId.Fighter);
         }
 
         private bool UseDurendal()
@@ -173,12 +189,12 @@ namespace WindBot.Game.AI.Decks
             if (_durendalSpent || !Ready())
                 return false;
             if (Card.Location == CardLocation.Grave)
-                return Grave(Fighter) || Grave(Flame);
+                return Grave(CardId.Fighter) || Grave(CardId.Flame);
             if (!NeedStarter())
                 return false;
             if (Card.Location == CardLocation.SpellZone && Card.IsFaceup())
                 return Card.EquipTarget != null;
-            return !Field(Durendal);
+            return !Field(CardId.Durendal);
         }
 
         private bool UseDarkFlare()
@@ -189,14 +205,14 @@ namespace WindBot.Game.AI.Decks
             {
                 if (enemyResolvedEffectIdList.Contains(_CardId.MaxxC) && !new Line(this).NeedFighter)
                     return false;
-                return !_darkFlareSpent && Bot.HasInExtra(Dragon)
-                    && (!Field(Ultimate) || !Field(Dragon) || Duel.MainPhase.CanBattlePhase);
+                return !_darkFlareSpent && Bot.HasInExtra(CardId.Dragon)
+                    && (!Field(CardId.Ultimate) || !Field(CardId.Dragon) || Duel.MainPhase.CanBattlePhase);
             }
-            if (Card.Location != CardLocation.MonsterZone || !Bot.HasInDeck(Fighter))
+            if (Card.Location != CardLocation.MonsterZone || !Bot.HasInDeck(CardId.Fighter))
                 return false;
             if (Respond() && Duel.CurrentChainInfo.LastOrDefault()?.Targets.Contains(Card) == true)
                 return true;
-            return !_fighterSearchSpent && !Field(Fighter)
+            return !_fighterSearchSpent && !Field(CardId.Fighter)
                 && (Duel.Player == 0 ? new Line(this).NeedFighter : Duel.Phase == DuelPhase.End);
         }
 
@@ -205,7 +221,7 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Grave)
-                return !_fighterSendSpent && (Bot.HasInDeck(Salamandra) || Bot.HasInExtra(Dragon))
+                return !_fighterSendSpent && (Bot.HasInDeck(CardId.Salamandra) || Bot.HasInExtra(CardId.Dragon))
                     && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck);
             return Card.Location == CardLocation.MonsterZone && !_fighterSearchSpent
                 && DefaultCheckWhetherBotCanSearch();
@@ -216,7 +232,7 @@ namespace WindBot.Game.AI.Decks
             // A legacy -1 trigger confirmation in the GY is distinct from
             // Salamandra's ignition effect in an idle main phase.
             return Ready() && Card.Location == CardLocation.Grave && !_salamandraSearchSpent
-                && (ActivateDescription == Util.GetStringId(Salamandra, 1)
+                && (ActivateDescription == Util.GetStringId(CardId.Salamandra, 1)
                     || (ActivateDescription == -1 && AI.SelectingEffectYn))
                 && DefaultCheckWhetherBotCanSearch();
         }
@@ -225,9 +241,9 @@ namespace WindBot.Game.AI.Decks
         {
             // Realm sends Fighter as cost. Its equip loses its target and can
             // search Fusion, leaving Fighter's send free for Fighting Flame Dragon.
-            if (Card.Location != CardLocation.Hand || !Ready() || !Field(Fighter)
-                || _fighterSendSpent || _fusionSpent || !Bot.HasInExtra(Dragon)
-                || !Duel.MainPhase.ActivableCards.Any(c => c.IsCode(Realm)
+            if (Card.Location != CardLocation.Hand || !Ready() || !Field(CardId.Fighter)
+                || _fighterSendSpent || _fusionSpent || !Bot.HasInExtra(CardId.Dragon)
+                || !Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.Realm)
                     && c.Location == CardLocation.SpellZone && c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c)))
                 return false;
             Line line = new Line(this);
@@ -239,16 +255,16 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready())
                 return false;
-            if (ActivateDescription == Util.GetStringId(Sword, 2))
+            if (ActivateDescription == Util.GetStringId(CardId.Sword, 2))
                 return Respond();
-            return ActivateDescription == Util.GetStringId(Sword, 1) && EnemyBoard();
+            return ActivateDescription == Util.GetStringId(CardId.Sword, 1) && EnemyBoard();
         }
 
         private bool SwordSearch()
         {
             if (!Ready() || Duel.Player != 0 || Duel.CurrentChain.Count != 0
                 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
-                || ActivateDescription != Util.GetStringId(Sword, 0) || !DefaultCheckWhetherBotCanSearch())
+                || ActivateDescription != Util.GetStringId(CardId.Sword, 0) || !DefaultCheckWhetherBotCanSearch())
                 return false;
             Line line = new Line(this);
             return (line.NeedFighter && (!_normalSpent || line.CanAddAttacker))
@@ -263,28 +279,28 @@ namespace WindBot.Game.AI.Decks
             // With no pieces, the Standard extender buys both a second swing
             // and the starter. Under Maxx "C" take the shorter normal-summon line.
             if (line.NeedFighter && line.CanAddAttacker && !line.HaveRealm && !line.HaveFusion
-                && !line.HaveDragon && Bot.HasInDeck(Fighter) && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC))
-                return new[] { DarkFlare, Fighter, Realm, Fusion, Salamandra };
+                && !line.HaveDragon && Bot.HasInDeck(CardId.Fighter) && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC))
+                return new[] { CardId.DarkFlare, CardId.Fighter, CardId.Realm, CardId.Fusion, CardId.Salamandra };
             if (line.NeedFighter && !_normalSpent)
-                return new[] { Fighter, DarkFlare, Realm, Fusion, Salamandra };
+                return new[] { CardId.Fighter, CardId.DarkFlare, CardId.Realm, CardId.Fusion, CardId.Salamandra };
             if (line.NeedFighter || line.BossReady)
-                return new[] { DarkFlare, Fighter, Realm, Fusion, Salamandra };
+                return new[] { CardId.DarkFlare, CardId.Fighter, CardId.Realm, CardId.Fusion, CardId.Salamandra };
             if (!line.HaveRealm && !line.BaseReady)
-                return new[] { Realm, Fusion, DarkFlare, Fighter };
-            return new[] { Fusion, DarkFlare, Salamandra, Realm };
+                return new[] { CardId.Realm, CardId.Fusion, CardId.DarkFlare, CardId.Fighter };
+            return new[] { CardId.Fusion, CardId.DarkFlare, CardId.Salamandra, CardId.Realm };
         }
 
         private bool OpenRealm()
         {
             if (!Ready() || (Card.Location == CardLocation.SpellZone && Card.IsFaceup()))
                 return false;
-            if (!Field(Realm))
+            if (!Field(CardId.Realm))
                 return true;
             // Each copy can summon once. Retry an interrupted line without
             // filling the last two zones needed for Fusion and the Dragon.
-            return !Field(Flame) && !Field(Ultimate) && Bot.GetSpellCountWithoutField() <= 2
-                && (Hand(Fighter) || Hand(Salamandra) || Field(Fighter)) && Bot.HasInExtra(Flame)
-                && !Duel.MainPhase.ActivableCards.Any(c => c.IsCode(Realm) && c.Location == CardLocation.SpellZone
+            return !Field(CardId.Flame) && !Field(CardId.Ultimate) && Bot.GetSpellCountWithoutField() <= 2
+                && (Hand(CardId.Fighter) || Hand(CardId.Salamandra) || Field(CardId.Fighter)) && Bot.HasInExtra(CardId.Flame)
+                && !Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.Realm) && c.Location == CardLocation.SpellZone
                     && c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c));
         }
 
@@ -292,14 +308,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready() || Card.Location != CardLocation.SpellZone || !Card.IsFaceup())
                 return false;
-            if (ActivateDescription == Util.GetStringId(Realm, 1)
+            if (ActivateDescription == Util.GetStringId(CardId.Realm, 1)
                 || (ActivateDescription == -1 && Bot.BattlingMonster != null))
             {
                 ClientCard battle = Bot.BattlingMonster;
                 return battle != null && battle.IsAttack() && Bot.GetFaceupMonsters().Any(IsDonor)
-                    && (battle.IsCode(Ultimate) || Duel.Player == 1 || !Field(Ultimate));
+                    && (battle.IsCode(CardId.Ultimate) || Duel.Player == 1 || !Field(CardId.Ultimate));
             }
-            if (Field(Flame) || Field(Ultimate) || !Bot.HasInExtra(Flame))
+            if (Field(CardId.Flame) || Field(CardId.Ultimate) || !Bot.HasInExtra(CardId.Flame))
                 return false;
             return RealmCost(Bot.Hand.Concat(Bot.GetFaceupMonsters())) != null;
         }
@@ -307,7 +323,7 @@ namespace WindBot.Game.AI.Decks
         private bool IsDonor(ClientCard c)
         {
             return c.Controller == 0 && c.Location == CardLocation.MonsterZone
-                && c != Bot.BattlingMonster && !c.IsCode(Ultimate) && c.IsFaceup()
+                && c != Bot.BattlingMonster && !c.IsCode(CardId.Ultimate) && c.IsFaceup()
                 && c.Attack >= 1000 && c.HasRace(CardRace.Warrior);
         }
 
@@ -315,17 +331,17 @@ namespace WindBot.Game.AI.Decks
         {
             var pool = cards.Where(c => c.Controller == 0 && c.IsMonster() &&
                 (c.Location == CardLocation.Hand || (c.Location == CardLocation.MonsterZone && c.IsFaceup()))).ToList();
-            var fighter = pool.Where(c => c.IsCode(Fighter))
-                .OrderByDescending(c => c.EquipCards.Any(e => e.IsCode(Salamandra)))
+            var fighter = pool.Where(c => c.IsCode(CardId.Fighter))
+                .OrderByDescending(c => c.EquipCards.Any(e => e.IsCode(CardId.Salamandra)))
                 .ThenByDescending(c => c.Location == CardLocation.MonsterZone).FirstOrDefault();
-            var salamandra = pool.FirstOrDefault(c => c.IsCode(Salamandra));
+            var salamandra = pool.FirstOrDefault(c => c.IsCode(CardId.Salamandra));
             if (fighter != null && (!_fighterSendSpent || salamandra == null))
                 return fighter;
             if (salamandra != null)
                 return salamandra;
-            if (!Hand(Fusion) && Bot.GetMonsterCount() > 0)
+            if (!Hand(CardId.Fusion) && Bot.GetMonsterCount() > 0)
                 return null;
-            return pool.Where(c => c.Location == CardLocation.Hand && !c.IsCode(DarkFlare))
+            return pool.Where(c => c.Location == CardLocation.Hand && !c.IsCode(CardId.DarkFlare))
                 .OrderByDescending(c => Bot.Hand.Count(other => other.IsCode(c.Id)))
                 .ThenBy(c => c.IsCode(_CardId.AshBlossom) ? 1 : 0).FirstOrDefault();
         }
@@ -335,33 +351,33 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location != CardLocation.SpellZone || Card.IsFacedown())
-                return Field(Flame) || Field(Ultimate);
+                return Field(CardId.Flame) || Field(CardId.Ultimate);
             if (AI.SelectingEffectYn && ActivateDescription == 96)
                 return Card.EquipTarget != null && Card.EquipTarget.Controller == 0;
             return !_fusionSpent && Card.EquipTarget != null && Card.EquipTarget.Controller == 0
-                && Card.EquipTarget.IsCode(Flame) && Bot.HasInExtra(Ultimate)
+                && Card.EquipTarget.IsCode(CardId.Flame) && Bot.HasInExtra(CardId.Ultimate)
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone);
         }
 
         private bool CanEquipNow()
         {
-            if (Field(Ultimate))
+            if (Field(CardId.Ultimate))
                 return true;
-            if (!Field(Flame) || Duel.CurrentChain.Count != 0)
+            if (!Field(CardId.Flame) || Duel.CurrentChain.Count != 0)
                 return false;
             // Do not put an equip on the base Fusion while we can upgrade it.
-            return _fusionSpent || !Bot.HasInExtra(Ultimate)
-                || (!Hand(Fusion) && !Field(Fusion) && Duel.SummoningCards.Count == 0);
+            return _fusionSpent || !Bot.HasInExtra(CardId.Ultimate)
+                || (!Hand(CardId.Fusion) && !Field(CardId.Fusion) && Duel.SummoningCards.Count == 0);
         }
 
         private bool EquipDragon()
         {
-            return Ready() && CanEquipNow() && (Field(Ultimate) || Duel.Phase >= DuelPhase.BattleStart);
+            return Ready() && CanEquipNow() && (Field(CardId.Ultimate) || Duel.Phase >= DuelPhase.BattleStart);
         }
 
         private bool EquipSalamandra()
         {
-            return Ready() && ActivateDescription != Util.GetStringId(Salamandra, 1)
+            return Ready() && ActivateDescription != Util.GetStringId(CardId.Salamandra, 1)
                 && !(ActivateDescription == -1 && AI.SelectingEffectYn && Card.Location == CardLocation.Grave)
                 && CanEquipNow();
         }
@@ -378,7 +394,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Grave)
             {
-                return !Field(Ultimate) && Grave(Flame) && Grave(Dragon) && Bot.HasInExtra(Ultimate)
+                return !Field(CardId.Ultimate) && Grave(CardId.Flame) && Grave(CardId.Dragon) && Bot.HasInExtra(CardId.Ultimate)
                     && ((Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1)
                         || (Duel.Player == 1 && Enemy.GetMonsterCount() > 0 && Duel.Phase >= DuelPhase.BattleStart
                             && Duel.Phase <= DuelPhase.Battle));
@@ -397,7 +413,7 @@ namespace WindBot.Game.AI.Decks
                 return true;
             // Durendal can temporarily equip an opposing monster, search,
             // then destroy itself and release the face-up restriction on Storm.
-            if (!_durendalSpent && NeedStarter() && Duel.MainPhase.ActivableCards.Any(c => c.IsCode(Durendal))
+            if (!_durendalSpent && NeedStarter() && Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.Durendal))
                 && !Enemy.GetFaceupMonsters().Any(c => c.IsDefense()))
                 return false;
             return Enemy.GetFaceupMonsters().Any(c => c.IsAttack());
@@ -406,10 +422,10 @@ namespace WindBot.Game.AI.Decks
         public override int OnSelectOption(IList<int> options)
         {
             ChainInfo link = RouteLink();
-            if (link != null && link.IsActivateCode(Storm))
+            if (link != null && link.IsActivateCode(CardId.Storm))
             {
-                int monsters = options.IndexOf(Util.GetStringId(Storm, 0));
-                int spells = options.IndexOf(Util.GetStringId(Storm, 1));
+                int monsters = options.IndexOf(Util.GetStringId(CardId.Storm, 0));
+                int spells = options.IndexOf(Util.GetStringId(CardId.Storm, 1));
                 if (spells >= 0 && (monsters < 0 || Enemy.GetSpellCount() > 0))
                     return spells;
                 if (monsters >= 0)
@@ -421,8 +437,8 @@ namespace WindBot.Game.AI.Decks
         public override bool OnSelectYesNo(int desc)
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(Chain)
-                && desc == Util.GetStringId(Chain, 2))
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Chain)
+                && desc == Util.GetStringId(CardId.Chain, 2))
                 return Enemy.GetMonsters().Any(CanTurnDown);
             return base.OnSelectYesNo(desc);
         }
@@ -433,7 +449,7 @@ namespace WindBot.Game.AI.Decks
             int min, int max, int hint, bool cancelable)
         {
             bool resolving = Duel.GetCurrentSolvingChainInfo() != null;
-            if (resolving && source == Chain && hint == HintMsg.FusionMaterial)
+            if (resolving && source == CardId.Chain && hint == HintMsg.FusionMaterial)
                 return RecoveryMaterials(cards, min, max);
             if (min > 1 || max < 1)
                 return null;
@@ -443,27 +459,27 @@ namespace WindBot.Game.AI.Decks
                 var deck = cards.Where(c => c.Location == CardLocation.Deck).ToList();
                 switch (source)
                 {
-                    case Fighter:
+                    case CardId.Fighter:
                         return Prefer(deck, min, max, new Line(this).FighterSearch());
-                    case Salamandra:
-                        return Hand(Fusion) || Field(Fusion) ? Prefer(deck, min, max, Chain, Fusion)
-                            : Prefer(deck, min, max, Fusion, Chain);
-                    case Sword:
+                    case CardId.Salamandra:
+                        return Hand(CardId.Fusion) || Field(CardId.Fusion) ? Prefer(deck, min, max, CardId.Chain, CardId.Fusion)
+                            : Prefer(deck, min, max, CardId.Fusion, CardId.Chain);
+                    case CardId.Sword:
                         return Prefer(deck, min, max, SwordTargets());
-                    case Durendal:
-                    case Reinforcement:
-                        return Prefer(deck, min, max, Fighter);
+                    case CardId.Durendal:
+                    case CardId.Reinforcement:
+                        return Prefer(deck, min, max, CardId.Fighter);
                 }
             }
 
             if (hint == HintMsg.ToGrave)
             {
-                if (source == Fighter && resolving)
+                if (source == CardId.Fighter && resolving)
                     return Prefer(cards.Where(c => c.Location == CardLocation.Deck || c.Location == CardLocation.Extra).ToList(),
                         min, max, new Line(this).SendTargets());
-                if (source == DarkFlare && !resolving)
-                    return Prefer(cards.Where(c => c.Location == CardLocation.Extra).ToList(), min, max, Dragon, Flame);
-                if (source == Realm && !resolving)
+                if (source == CardId.DarkFlare && !resolving)
+                    return Prefer(cards.Where(c => c.Location == CardLocation.Extra).ToList(), min, max, CardId.Dragon, CardId.Flame);
+                if (source == CardId.Realm && !resolving)
                 {
                     ClientCard cost = RealmCost(cards);
                     return cost == null ? null : new[] { cost };
@@ -472,44 +488,44 @@ namespace WindBot.Game.AI.Decks
 
             if (hint == HintMsg.SpSummon)
             {
-                if (source == DarkFlare && resolving)
-                    return Prefer(cards.Where(c => c.Location == CardLocation.Deck).ToList(), min, max, Fighter, Salamandra);
-                if (source == Durendal && !resolving)
-                    return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, Fighter, Flame);
-                if (resolving && (source == Realm || source == Fusion || source == Chain))
+                if (source == CardId.DarkFlare && resolving)
+                    return Prefer(cards.Where(c => c.Location == CardLocation.Deck).ToList(), min, max, CardId.Fighter, CardId.Salamandra);
+                if (source == CardId.Durendal && !resolving)
+                    return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, CardId.Fighter, CardId.Flame);
+                if (resolving && (source == CardId.Realm || source == CardId.Fusion || source == CardId.Chain))
                     return Prefer(cards.Where(c => c.Location == CardLocation.Extra).ToList(),
-                        min, max, source == Realm ? Flame : Ultimate, Flame, Dragon);
+                        min, max, source == CardId.Realm ? CardId.Flame : CardId.Ultimate, CardId.Flame, CardId.Dragon);
             }
 
             var monsters = cards.Where(c => c.Location == CardLocation.MonsterZone).ToList();
             if (hint == HintMsg.Equip && !resolving)
             {
-                if (source == Durendal)
-                    return Prefer(monsters, min, max, Fighter, DarkFlare, Flame, Ultimate) ?? Threat(monsters, min, max);
-                if (source == Fusion && !_fusionSpent && !Field(Ultimate))
-                    return Prefer(monsters, min, max, Flame);
-                if (source == Salamandra && !Field(Ultimate) && !Field(Flame))
-                    return Prefer(monsters, min, max, Fighter);
-                if (source == Fusion || source == Chain || source == Dragon || source == Salamandra)
-                    return Prefer(monsters, min, max, Ultimate, Flame, DarkFlare, Fighter);
+                if (source == CardId.Durendal)
+                    return Prefer(monsters, min, max, CardId.Fighter, CardId.DarkFlare, CardId.Flame, CardId.Ultimate) ?? Threat(monsters, min, max);
+                if (source == CardId.Fusion && !_fusionSpent && !Field(CardId.Ultimate))
+                    return Prefer(monsters, min, max, CardId.Flame);
+                if (source == CardId.Salamandra && !Field(CardId.Ultimate) && !Field(CardId.Flame))
+                    return Prefer(monsters, min, max, CardId.Fighter);
+                if (source == CardId.Fusion || source == CardId.Chain || source == CardId.Dragon || source == CardId.Salamandra)
+                    return Prefer(monsters, min, max, CardId.Ultimate, CardId.Flame, CardId.DarkFlare, CardId.Fighter);
             }
             if (hint == HintMsg.Faceup)
             {
-                if (source == Chain && resolving)
+                if (source == CardId.Chain && resolving)
                     return Threat(monsters, min, max);
-                if (source == Realm && !resolving)
+                if (source == CardId.Realm && !resolving)
                 {
                     ClientCard donor = monsters.Where(IsDonor).OrderByDescending(c => c.Attacked)
                         .ThenBy(c => c.Attack).FirstOrDefault();
                     return donor == null ? null : new[] { donor };
                 }
             }
-            if (!resolving && hint == HintMsg.Destroy && (source == Ultimate || source == Sword))
+            if (!resolving && hint == HintMsg.Destroy && (source == CardId.Ultimate || source == CardId.Sword))
             {
                 var enemies = cards.Where(c => c.Controller == 1 && c.IsOnField()
-                    && (source == Sword || c.Location == CardLocation.MonsterZone));
+                    && (source == CardId.Sword || c.Location == CardLocation.MonsterZone));
                 ClientCard target = enemies.OrderByDescending(c => c.IsFacedown() || (!c.IsShouldNotBeTarget()
-                        && !(source == Ultimate ? c.IsShouldNotBeMonsterTarget() : c.IsShouldNotBeSpellTrapTarget())))
+                        && !(source == CardId.Ultimate ? c.IsShouldNotBeMonsterTarget() : c.IsShouldNotBeSpellTrapTarget())))
                     .ThenByDescending(c => c.IsFaceup() && (c.IsFloodgate() || c.IsMonsterDangerous()))
                     .ThenByDescending(c => c.Location == CardLocation.MonsterZone)
                     .ThenByDescending(c => c.IsFaceup() ? c.GetDefensePower() : 0).FirstOrDefault();
@@ -522,7 +538,7 @@ namespace WindBot.Game.AI.Decks
         {
             // The trap shuffles back both named materials. Prefer the actual GY
             // copies, even if a second copy remains in play.
-            var group = cards.Where(c => c.Controller == 0 && (c.CurrentCode == Flame || c.CurrentCode == Dragon))
+            var group = cards.Where(c => c.Controller == 0 && (c.CurrentCode == CardId.Flame || c.CurrentCode == CardId.Dragon))
                 .OrderByDescending(c => c.Location == CardLocation.Grave)
                 .GroupBy(c => c.CurrentCode).Select(g => g.First()).Take(Math.Min(2, max)).ToList();
             return group.Count >= Math.Max(1, min) ? group : null;
@@ -532,10 +548,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready())
                 return false;
-            if (ActivateDescription == Util.GetStringId(Ultimate, 1)
+            if (ActivateDescription == Util.GetStringId(CardId.Ultimate, 1)
                 || (ActivateDescription == -1 && AI.SelectingEffectYn && Bot.BattlingMonster == Card))
                 return !_doubleSpent && ShouldDouble(Card);
-            if (ActivateDescription != Util.GetStringId(Ultimate, 0)
+            if (ActivateDescription != Util.GetStringId(CardId.Ultimate, 0)
                 && !(ActivateDescription == -1 && Bot.BattlingMonster == null))
                 return false;
             if (Duel.LastChainPlayer == 0 && Duel.CurrentChain.Count > 0)
@@ -551,13 +567,13 @@ namespace WindBot.Game.AI.Decks
             int opposing = other != null && other.IsFaceup() ? other.GetDefensePower() : 0;
             if (other != null && opposing >= attacker.Attack)
                 return true;
-            if (attacker.EquipCards.Any(c => c.IsCode(Fusion) && !c.IsDisabled()))
+            if (attacker.EquipCards.Any(c => c.IsCode(CardId.Fusion) && !c.IsDisabled()))
                 return true;
             // Doubling destroys Ultimate in the End Phase. Spend it to deal
             // lethal, counting the second swing only with the Dragon equipped.
             int first = other != null && other.IsDefense() ? 0 : 2 * attacker.Attack - opposing;
             int second = 0;
-            if (Duel.Player == 0 && attacker.EquipCards.Any(c => c.IsCode(Dragon) && !c.IsDisabled()))
+            if (Duel.Player == 0 && attacker.EquipCards.Any(c => c.IsCode(CardId.Dragon) && !c.IsDisabled()))
             {
                 var remaining = Enemy.GetMonsters().Where(c => c != other).ToList();
                 second = remaining.Count == 0 ? 2 * attacker.Attack :
@@ -571,7 +587,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!base.OnPreBattleBetween(attacker, defender))
                 return false;
-            if (attacker.IsCode(Ultimate) && !_doubleSpent && !DefaultCheckWhetherCardIsNegated(attacker)
+            if (attacker.IsCode(CardId.Ultimate) && !_doubleSpent && !DefaultCheckWhetherCardIsNegated(attacker)
                 && !defender.IsMonsterHasPreventActivationEffectInBattle())
                 attacker.RealPower = Math.Max(attacker.RealPower, 2 * attacker.Attack);
             return true;
@@ -579,7 +595,7 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            if ((cardId == Ultimate || cardId == Flame || cardId == Fighter || cardId == DarkFlare)
+            if ((cardId == CardId.Ultimate || cardId == CardId.Flame || cardId == CardId.Fighter || cardId == CardId.DarkFlare)
                 && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
             return base.OnSelectPosition(cardId, positions);
@@ -587,7 +603,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool Reposition()
         {
-            if (Card.IsCode(Ultimate) && Ready() && !_doubleSpent && Duel.MainPhase.CanBattlePhase)
+            if (Card.IsCode(CardId.Ultimate) && Ready() && !_doubleSpent && Duel.MainPhase.CanBattlePhase)
                 return Card.IsDefense();
             return DefaultMonsterRepos();
         }
@@ -597,7 +613,7 @@ namespace WindBot.Game.AI.Decks
             // Retain Quick-Plays for attack declaration and targeted disruption.
             if (Card.HasType(CardType.QuickPlay) && Duel.MainPhase.CanBattlePhase && Bot.HasAttackingMonster())
                 return false;
-            if (Field(Ultimate) && (Card.IsTrap() || Card.HasType(CardType.QuickPlay)))
+            if (Field(CardId.Ultimate) && (Card.IsTrap() || Card.HasType(CardType.QuickPlay)))
                 return Bot.GetSpellCountWithoutField() < 5;
             return DefaultSpellSet();
         }

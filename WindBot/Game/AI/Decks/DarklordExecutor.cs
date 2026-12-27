@@ -8,27 +8,43 @@ namespace WindBot.Game.AI.Decks
     [Deck("Darklord", "AI_Darklord")]
     public class DarklordExecutor : RouteExecutor
     {
-        private const int Djehuty = 10426067;
-        private const int Gulgolet = 84031359;
-        private const int Token = 84031360;
-        private const int Kambi = 12500059;
-        private const int Nightshade = 86825114;
-        private const int Colchica = 298846;
-        private const int Indulged = 82773292;
-        private const int Ixchel = 52840267;
-        private const int Nasten = 25339070;
-        private const int Morningstar = 25451652;
-        private const int Superbia = 11260714;
-        private const int Ukoback = 92807548;
-        private const int Contact = 14517422;
-        private const int Banishment = 87112784;
-        private const int Dance = 99941223;
-        private const int Sanctified = 48152161;
-        private const int Rebellion = 50501121;
-        private const int Eveningstar = 10136446;
-        private const int First = 4167084;
-        private const int Herald = 46935289;
-        private const int Condemned = 35306215;
+        public static class CardId
+        {
+            // Monsters
+            public const int Djehuty = 10426067; // Darklord Djehuty
+            public const int Gulgolet = 84031359; // Darklord Gulgolet
+            public const int Kambi = 12500059; // Dawn Angel Kambi
+            public const int Nightshade = 86825114; // Trickstar Nightshade
+            public const int Indulged = 82773292; // Indulged Darklord
+            public const int Nasten = 25339070; // Darklord Nasten
+            public const int Ixchel = 52840267; // Darklord Ixchel
+            public const int Morningstar = 25451652; // Darklord Morningstar
+            public const int Superbia = 11260714; // Darklord Superbia
+            public const int Ukoback = 92807548; // Darklord Ukoback
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+
+            // Spell Cards
+            public const int Banishment = 87112784; // Banishment of the Darklords
+            public const int Contact = 14517422; // Darklord Contact
+            public const int Dance = 99941223; // Darklord Dance
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int Sanctified = 48152161; // The Sanctified Darklord
+            public const int Rebellion = 50501121; // Darklord Rebellion
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int Eveningstar = 10136446; // Darklord Eveningstar
+            public const int First = 4167084; // The First Darklord
+            public const int Herald = 46935289; // Herald of Mirage Lights
+            public const int Condemned = 35306215; // Condemned Darklord
+            public const int Colchica = 298846; // Trickstar Colchica
+
+            // Other card references
+            public const int Token = 84031360; // Darklord Token
+        }
 
         // A paid cost or attempted summon can matter even if the corresponding effect is stopped.
         private bool normalSpent;
@@ -41,48 +57,48 @@ namespace WindBot.Game.AI.Decks
         public DarklordExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             // Herald's other trigger retrieves Ritual cards, which are absent from this build.
-            AddExecutor(ExecutorType.Activate, Herald, () => Ready() && Respond() &&
+            AddExecutor(ExecutorType.Activate, CardId.Herald, () => Ready() && Respond() &&
                 Card.Location == CardLocation.MonsterZone);
-            AddExecutor(ExecutorType.Activate, Sanctified, () => Ready() && Respond() &&
+            AddExecutor(ExecutorType.Activate, CardId.Sanctified, () => Ready() && Respond() &&
                 MonsterEffect(Duel.CurrentChainInfo.LastOrDefault()) && HasTrapCost());
-            AddExecutor(ExecutorType.Activate, First, FirstEffect);
-            AddExecutor(ExecutorType.Activate, Morningstar, () => Ready() &&
-                (ActivateDescription == Util.GetStringId(Morningstar, 1)
+            AddExecutor(ExecutorType.Activate, CardId.First, FirstEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Morningstar, () => Ready() &&
+                (ActivateDescription == Util.GetStringId(CardId.Morningstar, 1)
                     ? Bot.Deck.Count > Bot.GetMonsterCount() + Enemy.GetMonsterCount() + 2
                     : Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Effect))));
-            AddExecutor(ExecutorType.Activate, Eveningstar, EveningstarEffect);
-            AddExecutor(ExecutorType.Activate, Rebellion, () => Ready() && HasTrapCost() && EnemyBoard() &&
+            AddExecutor(ExecutorType.Activate, CardId.Eveningstar, EveningstarEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Rebellion, () => Ready() && HasTrapCost() && EnemyBoard() &&
                 (Respond() || Enemy.BattlingMonster != null || Duel.Player == 0 && Duel.CurrentChain.Count == 0));
 
-            AddExecutor(ExecutorType.Activate, Djehuty, () => Ready() && Card.Location == CardLocation.MonsterZone);
-            AddExecutor(ExecutorType.Activate, Gulgolet, () => Ready() &&
+            AddExecutor(ExecutorType.Activate, CardId.Djehuty, () => Ready() && Card.Location == CardLocation.MonsterZone);
+            AddExecutor(ExecutorType.Activate, CardId.Gulgolet, () => Ready() &&
                 (Card.Location == CardLocation.MonsterZone || DefaultCheckWhetherBotCanSearch()));
-            AddExecutor(ExecutorType.Activate, Indulged, () => Ready() && DefaultCheckWhetherBotCanSearch() &&
-                Live(Nasten) && (Bot.HasInDeck(Gulgolet) || Bot.HasInDeck(Ixchel)));
-            AddExecutor(ExecutorType.Activate, Ukoback, Ready);
-            AddExecutor(ExecutorType.Activate, Superbia, Ready);
-            AddExecutor(ExecutorType.Activate, Nightshade, () => Ready() && Card.Location == CardLocation.Grave);
-            AddExecutor(ExecutorType.Activate, Colchica, () => Ready() && Card.Location == CardLocation.Grave);
-            AddExecutor(ExecutorType.Activate, Condemned, () => Ready() &&
+            AddExecutor(ExecutorType.Activate, CardId.Indulged, () => Ready() && DefaultCheckWhetherBotCanSearch() &&
+                Live(CardId.Nasten) && (Bot.HasInDeck(CardId.Gulgolet) || Bot.HasInDeck(CardId.Ixchel)));
+            AddExecutor(ExecutorType.Activate, CardId.Ukoback, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Superbia, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Nightshade, () => Ready() && Card.Location == CardLocation.Grave);
+            AddExecutor(ExecutorType.Activate, CardId.Colchica, () => Ready() && Card.Location == CardLocation.Grave);
+            AddExecutor(ExecutorType.Activate, CardId.Condemned, () => Ready() &&
                 (Duel.Phase == DuelPhase.End || Bot.Hand.Any(c => DiscardCost(c) < 8)));
-            AddExecutor(ExecutorType.Activate, Ixchel, () => Card.Location == CardLocation.MonsterZone && CopyEffect());
-            AddExecutor(ExecutorType.Activate, Nasten, () => Card.Location == CardLocation.MonsterZone && CopyEffect());
+            AddExecutor(ExecutorType.Activate, CardId.Ixchel, () => Card.Location == CardLocation.MonsterZone && CopyEffect());
+            AddExecutor(ExecutorType.Activate, CardId.Nasten, () => Card.Location == CardLocation.MonsterZone && CopyEffect());
 
-            AddExecutor(ExecutorType.Summon, Djehuty);
-            AddExecutor(ExecutorType.SpSummon, Herald, HeraldLink);
-            AddExecutor(ExecutorType.SpSummon, Condemned, CondemnedLink);
-            AddExecutor(ExecutorType.Activate, Dance, () => Ready() && !Field(Eveningstar) && CanFuse());
-            AddExecutor(ExecutorType.Activate, Banishment, () => Ready() && DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Activate, Kambi, KambiEffect);
-            AddExecutor(ExecutorType.SpSummon, Colchica, () => Field(Nightshade) && !Field(Colchica));
-            AddExecutor(ExecutorType.Activate, Ixchel, DrawPair);
-            AddExecutor(ExecutorType.Activate, Djehuty, RecoverCard);
-            AddExecutor(ExecutorType.Activate, Contact, () => Ready() && CanRevive());
-            AddExecutor(ExecutorType.Summon, Morningstar, TributeMorningstar);
-            AddExecutor(ExecutorType.Summon, Ukoback);
-            AddExecutor(ExecutorType.Summon, Indulged, () => Hand(Dance) || Hand(Ixchel) || Field(Condemned));
-            AddExecutor(ExecutorType.Activate, Nasten, SummonNasten);
-            AddExecutor(ExecutorType.Activate, Dance, () => Ready() && CanFuse() && WantFirst());
+            AddExecutor(ExecutorType.Summon, CardId.Djehuty);
+            AddExecutor(ExecutorType.SpSummon, CardId.Herald, HeraldLink);
+            AddExecutor(ExecutorType.SpSummon, CardId.Condemned, CondemnedLink);
+            AddExecutor(ExecutorType.Activate, CardId.Dance, () => Ready() && !Field(CardId.Eveningstar) && CanFuse());
+            AddExecutor(ExecutorType.Activate, CardId.Banishment, () => Ready() && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Kambi, KambiEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Colchica, () => Field(CardId.Nightshade) && !Field(CardId.Colchica));
+            AddExecutor(ExecutorType.Activate, CardId.Ixchel, DrawPair);
+            AddExecutor(ExecutorType.Activate, CardId.Djehuty, RecoverCard);
+            AddExecutor(ExecutorType.Activate, CardId.Contact, () => Ready() && CanRevive());
+            AddExecutor(ExecutorType.Summon, CardId.Morningstar, TributeMorningstar);
+            AddExecutor(ExecutorType.Summon, CardId.Ukoback);
+            AddExecutor(ExecutorType.Summon, CardId.Indulged, () => Hand(CardId.Dance) || Hand(CardId.Ixchel) || Field(CardId.Condemned));
+            AddExecutor(ExecutorType.Activate, CardId.Nasten, SummonNasten);
+            AddExecutor(ExecutorType.Activate, CardId.Dance, () => Ready() && CanFuse() && WantFirst());
             FinishRoutes();
         }
 
@@ -112,13 +128,13 @@ namespace WindBot.Game.AI.Decks
             base.OnChaining(player, card);
             if (player != 0 || card == null)
                 return;
-            if (card.IsCode(Banishment))
+            if (card.IsCode(CardId.Banishment))
                 banishmentUsed = true;
             if (card.Location == CardLocation.MonsterZone)
             {
-                if (card.IsCode(Djehuty))
+                if (card.IsCode(CardId.Djehuty))
                     djehutyUsed = true;
-                if (card.IsCode(Gulgolet))
+                if (card.IsCode(CardId.Gulgolet))
                     tokensUsed = true;
             }
         }
@@ -134,12 +150,12 @@ namespace WindBot.Game.AI.Decks
         private bool TributeMorningstar()
         {
             if (normalSpent || !Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Effect)) ||
-                (Grave(Dance) && Field(Eveningstar)))
+                (Grave(CardId.Dance) && Field(CardId.Eveningstar)))
                 return false;
-            bool alternative = Bot.HasInMonstersZone(Condemned, notDisabled: true, faceUp: true) &&
+            bool alternative = Bot.HasInMonstersZone(CardId.Condemned, notDisabled: true, faceUp: true) &&
                 Bot.Graveyard.Count(c => c.Data != null && c.Data.HasType(CardType.Monster)) >= 2 &&
                 !resolvedEffectIdList.Contains(_CardId.ArtifactLancea);
-            if (!alternative && Bot.GetFaceupMonsters().Count(c => c.IsCode(Token, Djehuty, Ukoback, Gulgolet)) < 2)
+            if (!alternative && Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.Token, CardId.Djehuty, CardId.Ukoback, CardId.Gulgolet)) < 2)
                 return false;
             morningstarSummon = true;
             return true;
@@ -151,7 +167,7 @@ namespace WindBot.Game.AI.Decks
             if (morningstarSummon)
             {
                 List<ClientCard> offered = cards.Where(c => c.Controller == 0).Distinct()
-                    .OrderBy(c => c.IsCode(Token, Gulgolet) ? 0 : c.IsCode(Eveningstar, First, Herald) ? 2 : 1)
+                    .OrderBy(c => c.IsCode(CardId.Token, CardId.Gulgolet) ? 0 : c.IsCode(CardId.Eveningstar, CardId.First, CardId.Herald) ? 2 : 1)
                     .ThenBy(c => c.Attack).ToList();
                 return AI.FindTributeSelection(offered, min, max);
             }
@@ -163,17 +179,17 @@ namespace WindBot.Game.AI.Decks
         {
             if (morningstarSummon && Duel.CurrentChain.Count == 0 && hint == HintMsg.Remove &&
                 cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave))
-                return cards.Distinct().OrderBy(c => c.IsCode(Kambi, Colchica, Nightshade) ? 0 :
-                    c.IsCode(Gulgolet, Djehuty, Superbia) ? 2 : 1).Take(min).ToList();
+                return cards.Distinct().OrderBy(c => c.IsCode(CardId.Kambi, CardId.Colchica, CardId.Nightshade) ? 0 :
+                    c.IsCode(CardId.Gulgolet, CardId.Djehuty, CardId.Superbia) ? 2 : 1).Take(min).ToList();
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
         private bool KambiEffect()
         {
-            if (!Ready() || !Bot.HasInDeck(Nightshade) || Field(Condemned) || Field(Eveningstar))
+            if (!Ready() || !Bot.HasInDeck(CardId.Nightshade) || Field(CardId.Condemned) || Field(CardId.Eveningstar))
                 return false;
             if (Card.Location == CardLocation.Hand)
-                return !Hand(Djehuty) && Bot.Hand.Count >= 2 && !Field(Kambi);
+                return !Hand(CardId.Djehuty) && Bot.Hand.Count >= 2 && !Field(CardId.Kambi);
             if (Card.Level != 1)
                 return false;
             AI.SelectNumber(1); // Tribute only Kambi. Nightshade is the level 1 target.
@@ -187,7 +203,7 @@ namespace WindBot.Game.AI.Decks
             ClientCard b = monsters.FirstOrDefault(c => c.IsCode(second));
             if (a == null || b == null || !a.HasRace(CardRace.Fairy) || !b.HasRace(CardRace.Fairy))
                 return false;
-            if (Card.IsCode(Herald) && a.Attribute != b.Attribute)
+            if (Card.IsCode(CardId.Herald) && a.Attribute != b.Attribute)
                 return false;
             AI.SelectMaterials(new List<ClientCard> { a, b });
             return true;
@@ -195,17 +211,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool HeraldLink()
         {
-            if (Field(Herald))
+            if (Field(CardId.Herald))
                 return false;
-            return Link(Djehuty, Gulgolet) || Link(Condemned, Indulged) || Link(Ukoback, Gulgolet);
+            return Link(CardId.Djehuty, CardId.Gulgolet) || Link(CardId.Condemned, CardId.Indulged) || Link(CardId.Ukoback, CardId.Gulgolet);
         }
 
         private bool CondemnedLink()
         {
-            if (Field(Condemned) || Field(Eveningstar) || Bot.Hand.Count == 0)
+            if (Field(CardId.Condemned) || Field(CardId.Eveningstar) || Bot.Hand.Count == 0)
                 return false;
-            return Link(Colchica, Nightshade) || Link(Djehuty, Indulged) ||
-                Link(Djehuty, Gulgolet) || Link(Djehuty, Ukoback);
+            return Link(CardId.Colchica, CardId.Nightshade) || Link(CardId.Djehuty, CardId.Indulged) ||
+                Link(CardId.Djehuty, CardId.Gulgolet) || Link(CardId.Djehuty, CardId.Ukoback);
         }
 
         private static bool DarklordCard(ClientCard c)
@@ -216,23 +232,23 @@ namespace WindBot.Game.AI.Decks
         private bool HasTrapCost()
         {
             return Bot.Hand.Any(c => DarklordCard(c) && c.Data != null && c.Data.HasType(CardType.Monster)) ||
-                Bot.GetFaceupMonsters().Any(c => DarklordCard(c) && !c.IsCode(Eveningstar, First, Token));
+                Bot.GetFaceupMonsters().Any(c => DarklordCard(c) && !c.IsCode(CardId.Eveningstar, CardId.First, CardId.Token));
         }
 
         private int DiscardCost(ClientCard c)
         {
-            if (c.IsCode(Gulgolet))
+            if (c.IsCode(CardId.Gulgolet))
                 return 0;
-            if (c.IsCode(Morningstar, Superbia))
+            if (c.IsCode(CardId.Morningstar, CardId.Superbia))
                 return 1;
-            if (Bot.Hand.Count(h => h.Id == c.Id) > 1 || c.IsCode(Nightshade, Kambi))
+            if (Bot.Hand.Count(h => h.Id == c.Id) > 1 || c.IsCode(CardId.Nightshade, CardId.Kambi))
                 return 2;
-            if (c.IsCode(Djehuty) && !normalSpent || c.IsCode(Dance) && !Field(Eveningstar) ||
-                c.IsCode(Banishment) && !banishmentUsed)
+            if (c.IsCode(CardId.Djehuty) && !normalSpent || c.IsCode(CardId.Dance) && !Field(CardId.Eveningstar) ||
+                c.IsCode(CardId.Banishment) && !banishmentUsed)
                 return 9;
-            if (c.IsCode(Contact) && Grave(Djehuty) && Field(Condemned))
+            if (c.IsCode(CardId.Contact) && Grave(CardId.Djehuty) && Field(CardId.Condemned))
                 return 2;
-            return c.IsCode(Sanctified, Rebellion, Nasten, Indulged) ? 3 : 5;
+            return c.IsCode(CardId.Sanctified, CardId.Rebellion, CardId.Nasten, CardId.Indulged) ? 3 : 5;
         }
 
         private bool DrawPair()
@@ -243,17 +259,17 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonNasten()
         {
-            return Card.Location == CardLocation.Hand && Ready() && !Field(Eveningstar) &&
+            return Card.Location == CardLocation.Hand && Ready() && !Field(CardId.Eveningstar) &&
                 Bot.Hand.Count(c => c != Card && DarklordCard(c) && DiscardCost(c) < 8) >= 2 &&
-                (Hand(Gulgolet) || Hand(Contact) || Hand(Dance) || Grave(Dance) || Grave(Banishment));
+                (Hand(CardId.Gulgolet) || Hand(CardId.Contact) || Hand(CardId.Dance) || Grave(CardId.Dance) || Grave(CardId.Banishment));
         }
 
         private bool RecoverCard()
         {
             // Keep Dance in the GY for the opposing turn. Recovery from the GY works under Droll.
             return Ready() && Card.Location == CardLocation.Grave &&
-                Bot.Graveyard.Any(c => c != Card && c.IsCode(Gulgolet, Contact, Ixchel, Sanctified,
-                    Rebellion, Banishment, Nasten, Indulged));
+                Bot.Graveyard.Any(c => c != Card && c.IsCode(CardId.Gulgolet, CardId.Contact, CardId.Ixchel, CardId.Sanctified,
+                    CardId.Rebellion, CardId.Banishment, CardId.Nasten, CardId.Indulged));
         }
 
         private static bool MonsterEffect(ChainInfo link)
@@ -268,18 +284,18 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready())
                 return false;
-            if (ActivateDescription == Util.GetStringId(First, 0) ||
+            if (ActivateDescription == Util.GetStringId(CardId.First, 0) ||
                 ActivateDescription <= 0 && (AI.SelectingEffectYn || Duel.LastSummonedCards.Contains(Card)))
                 return EnemyBoard();
             return Bot.LifePoints > 1000 && Duel.CurrentChain.Count == 0 &&
-                (CanRevive() || Hand(Djehuty) || Hand(Gulgolet) || Hand(Ixchel));
+                (CanRevive() || Hand(CardId.Djehuty) || Hand(CardId.Gulgolet) || Hand(CardId.Ixchel));
         }
 
         private bool EveningstarEffect()
         {
             if (!Ready())
                 return false;
-            if (ActivateDescription == Util.GetStringId(Eveningstar, 0) ||
+            if (ActivateDescription == Util.GetStringId(CardId.Eveningstar, 0) ||
                 ActivateDescription <= 0 && (AI.SelectingEffectYn || Duel.LastSummonedCards.Contains(Card)))
                 return true;
             return CopyEffect();
@@ -287,9 +303,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanRevive()
         {
-            return Grave(Ixchel) || Grave(Nasten) || Grave(Superbia) || Grave(Eveningstar) || Grave(First) ||
-                Grave(Djehuty) && !djehutyUsed || Grave(Gulgolet) && !tokensUsed ||
-                Grave(Indulged) && Field(Condemned) && !Field(Herald);
+            return Grave(CardId.Ixchel) || Grave(CardId.Nasten) || Grave(CardId.Superbia) || Grave(CardId.Eveningstar) || Grave(CardId.First) ||
+                Grave(CardId.Djehuty) && !djehutyUsed || Grave(CardId.Gulgolet) && !tokensUsed ||
+                Grave(CardId.Indulged) && Field(CardId.Condemned) && !Field(CardId.Herald);
         }
 
         private bool CanFuse()
@@ -303,17 +319,17 @@ namespace WindBot.Game.AI.Decks
             // evaluating whether a copied Dance is worth its LP and a once-per-turn effect.
             List<ClientCard> fairies = Bot.Hand.Concat(Bot.Graveyard).Concat(Bot.GetFaceupMonsters())
                 .Concat(Enemy.GetFaceupMonsters().Where(DarklordCard))
-                .Where(c => !c.IsCode(Eveningstar, First) && DarklordCard(c) && c.Data != null &&
+                .Where(c => !c.IsCode(CardId.Eveningstar, CardId.First) && DarklordCard(c) && c.Data != null &&
                     c.Data.HasType(CardType.Monster)).ToList();
-            return Bot.HasInExtra(Eveningstar) && fairies.Count(c => c.IsCode(Token) ||
+            return Bot.HasInExtra(CardId.Eveningstar) && fairies.Count(c => c.IsCode(CardId.Token) ||
                 (c.Location == CardLocation.MonsterZone ? c.Level : c.Data.Level) >= 6) >= 2 ||
-                Bot.HasInExtra(First) && fairies.Count >= 3;
+                Bot.HasInExtra(CardId.First) && fairies.Count >= 3;
         }
 
         private bool WantFirst()
         {
-            return Field(Eveningstar) || Duel.Player == 1 ||
-                EnemyBoard() && (Hand(Morningstar) || Grave(Morningstar));
+            return Field(CardId.Eveningstar) || Duel.Player == 1 ||
+                EnemyBoard() && (Hand(CardId.Morningstar) || Grave(CardId.Morningstar));
         }
 
         // Re-evaluate the legal GY effects before paying and again from the offered target list.
@@ -321,18 +337,18 @@ namespace WindBot.Game.AI.Decks
         private IEnumerable<int> CopyOrder(ChainInfo preceding)
         {
             if (MonsterEffect(preceding))
-                yield return Sanctified;
+                yield return CardId.Sanctified;
             if (CanFuse() && (Duel.Player == 1 && (Enemy.GetMonsterCount() > 0 || Enemy.GetSpellCount() >= 2) ||
-                Duel.Player == 0 && (!Field(Eveningstar) || EnemyBoard() && (Hand(Morningstar) || Grave(Morningstar)))))
-                yield return Dance;
+                Duel.Player == 0 && (!Field(CardId.Eveningstar) || EnemyBoard() && (Hand(CardId.Morningstar) || Grave(CardId.Morningstar)))))
+                yield return CardId.Dance;
             if (EnemyBoard() && (Duel.Player == 0 || preceding != null || Enemy.BattlingMonster != null))
-                yield return Rebellion;
+                yield return CardId.Rebellion;
             if (Duel.Player == 0 && preceding == null)
             {
                 if (DefaultCheckWhetherBotCanSearch())
-                    yield return Banishment;
+                    yield return CardId.Banishment;
                 if (CanRevive())
-                    yield return Contact;
+                    yield return CardId.Contact;
             }
         }
 
@@ -346,40 +362,40 @@ namespace WindBot.Game.AI.Decks
 
         private int[] SearchOrder(int source)
         {
-            if (source == Gulgolet && !Field(Eveningstar) && !Hand(Dance))
-                return new[] { Dance, Banishment, Contact, Ixchel };
-            if (!normalSpent && !Hand(Djehuty) && !Field(Djehuty) && Duel.Player == 0)
-                return new[] { Djehuty, Ixchel, Gulgolet, Indulged };
-            if (source == Condemned)
-                return new[] { Hand(Ixchel) ? Morningstar : Ixchel, Gulgolet, Superbia };
-            if (!Field(Eveningstar) && !Hand(Dance) && CanFuse())
-                return new[] { Dance, Contact, Ixchel };
-            if (!Field(Eveningstar) && (Grave(Gulgolet) || Grave(Superbia)) && !Hand(Contact))
-                return new[] { Contact, Dance, Ixchel };
+            if (source == CardId.Gulgolet && !Field(CardId.Eveningstar) && !Hand(CardId.Dance))
+                return new[] { CardId.Dance, CardId.Banishment, CardId.Contact, CardId.Ixchel };
+            if (!normalSpent && !Hand(CardId.Djehuty) && !Field(CardId.Djehuty) && Duel.Player == 0)
+                return new[] { CardId.Djehuty, CardId.Ixchel, CardId.Gulgolet, CardId.Indulged };
+            if (source == CardId.Condemned)
+                return new[] { Hand(CardId.Ixchel) ? CardId.Morningstar : CardId.Ixchel, CardId.Gulgolet, CardId.Superbia };
+            if (!Field(CardId.Eveningstar) && !Hand(CardId.Dance) && CanFuse())
+                return new[] { CardId.Dance, CardId.Contact, CardId.Ixchel };
+            if (!Field(CardId.Eveningstar) && (Grave(CardId.Gulgolet) || Grave(CardId.Superbia)) && !Hand(CardId.Contact))
+                return new[] { CardId.Contact, CardId.Dance, CardId.Ixchel };
             if (Duel.Player == 1)
-                return new[] { !Grave(Morningstar) && !Hand(Morningstar) ? Morningstar : Ixchel,
-                    Djehuty, Ixchel, Indulged };
-            if (!Hand(Ixchel) && !Grave(Ixchel) && !Field(Ixchel))
-                return new[] { Ixchel, Morningstar, Contact };
-            if (Grave(Indulged) && Field(Condemned))
-                return new[] { Bot.HasInSpellZone(Contact) || Hand(Contact) ? Gulgolet : Contact,
-                    Morningstar, Gulgolet, Ixchel };
-            if (Field(Condemned) && Field(Herald) && !Hand(Rebellion))
-                return new[] { Rebellion, Morningstar, Contact };
-            return new[] { Grave(Morningstar) || Hand(Morningstar) ? Gulgolet : Morningstar,
-                Contact, Ixchel, Djehuty, Rebellion };
+                return new[] { !Grave(CardId.Morningstar) && !Hand(CardId.Morningstar) ? CardId.Morningstar : CardId.Ixchel,
+                    CardId.Djehuty, CardId.Ixchel, CardId.Indulged };
+            if (!Hand(CardId.Ixchel) && !Grave(CardId.Ixchel) && !Field(CardId.Ixchel))
+                return new[] { CardId.Ixchel, CardId.Morningstar, CardId.Contact };
+            if (Grave(CardId.Indulged) && Field(CardId.Condemned))
+                return new[] { Bot.HasInSpellZone(CardId.Contact) || Hand(CardId.Contact) ? CardId.Gulgolet : CardId.Contact,
+                    CardId.Morningstar, CardId.Gulgolet, CardId.Ixchel };
+            if (Field(CardId.Condemned) && Field(CardId.Herald) && !Hand(CardId.Rebellion))
+                return new[] { CardId.Rebellion, CardId.Morningstar, CardId.Contact };
+            return new[] { Grave(CardId.Morningstar) || Hand(CardId.Morningstar) ? CardId.Gulgolet : CardId.Morningstar,
+                CardId.Contact, CardId.Ixchel, CardId.Djehuty, CardId.Rebellion };
         }
 
         private IList<ClientCard> SelectSet(IList<ClientCard> cards, int min, int max)
         {
-            int spell = banishmentUsed || Hand(Banishment) || !DefaultCheckWhetherBotCanSearch()
-                ? Contact : Banishment;
-            int trap = Hand(Sanctified) || Bot.HasInSpellZone(Sanctified) ? Rebellion : Sanctified;
+            int spell = banishmentUsed || Hand(CardId.Banishment) || !DefaultCheckWhetherBotCanSearch()
+                ? CardId.Contact : CardId.Banishment;
+            int trap = Hand(CardId.Sanctified) || Bot.HasInSpellZone(CardId.Sanctified) ? CardId.Rebellion : CardId.Sanctified;
             // SelectSubGroup usually asks for one card at a time, sometimes from several copies.
-            var spells = cards.Where(c => c.IsCode(Banishment, Dance, Contact)).ToList();
-            var traps = cards.Where(c => c.IsCode(Sanctified, Rebellion)).ToList();
-            var spellPick = Prefer(spells, 1, 1, spell, Contact, Banishment, Dance);
-            var trapPick = Prefer(traps, 1, 1, trap, Sanctified, Rebellion);
+            var spells = cards.Where(c => c.IsCode(CardId.Banishment, CardId.Dance, CardId.Contact)).ToList();
+            var traps = cards.Where(c => c.IsCode(CardId.Sanctified, CardId.Rebellion)).ToList();
+            var spellPick = Prefer(spells, 1, 1, spell, CardId.Contact, CardId.Banishment, CardId.Dance);
+            var trapPick = Prefer(traps, 1, 1, trap, CardId.Sanctified, CardId.Rebellion);
             if (min == 2 && max >= 2 && spellPick != null && trapPick != null)
                 return new List<ClientCard> { spellPick[0], trapPick[0] };
             return min > 1 ? null : spellPick ?? trapPick;
@@ -389,16 +405,16 @@ namespace WindBot.Game.AI.Decks
         {
             if (c.Controller == 1)
                 return c.IsFaceup() ? 0 : 100;
-            if (fusionChoice == First && c.CurrentCode == Morningstar)
+            if (fusionChoice == CardId.First && c.CurrentCode == CardId.Morningstar)
                 return -1;
-            if (c.IsCode(Token))
+            if (c.IsCode(CardId.Token))
                 return 1;
-            if (c.IsCode(Eveningstar, First))
+            if (c.IsCode(CardId.Eveningstar, CardId.First))
                 return 10;
-            if (c.IsCode(Morningstar))
+            if (c.IsCode(CardId.Morningstar))
                 return 8;
             if (c.Location == CardLocation.Grave)
-                return c.IsCode(Djehuty, Gulgolet) ? 3 : 2;
+                return c.IsCode(CardId.Djehuty, CardId.Gulgolet) ? 3 : 2;
             if (c.Location == CardLocation.Hand)
                 return 5;
             return 7;
@@ -406,7 +422,7 @@ namespace WindBot.Game.AI.Decks
 
         private IList<ClientCard> ChooseFusion(IList<ClientCard> cards, int min, int max)
         {
-            IList<ClientCard> result = Prefer(cards, min, max, WantFirst() ? First : Eveningstar, Eveningstar, First);
+            IList<ClientCard> result = Prefer(cards, min, max, WantFirst() ? CardId.First : CardId.Eveningstar, CardId.Eveningstar, CardId.First);
             if (result != null && result.Count == 1)
                 fusionChoice = result[0].Id;
             return result;
@@ -414,11 +430,11 @@ namespace WindBot.Game.AI.Decks
 
         private IList<ClientCard> Revive(IList<ClientCard> cards, int min, int max)
         {
-            if (!djehutyUsed && !Field(Eveningstar))
-                return Prefer(cards, min, max, Djehuty, Gulgolet, Superbia, Ixchel, Nasten);
-            if (Field(Condemned) && Grave(Indulged) && !Field(Herald))
-                return Prefer(cards, min, max, Field(Ixchel) ? Indulged : Ixchel, Indulged, Superbia);
-            return Prefer(cards, min, max, First, Eveningstar, Superbia, Ixchel, Nasten, Gulgolet, Djehuty);
+            if (!djehutyUsed && !Field(CardId.Eveningstar))
+                return Prefer(cards, min, max, CardId.Djehuty, CardId.Gulgolet, CardId.Superbia, CardId.Ixchel, CardId.Nasten);
+            if (Field(CardId.Condemned) && Grave(CardId.Indulged) && !Field(CardId.Herald))
+                return Prefer(cards, min, max, Field(CardId.Ixchel) ? CardId.Indulged : CardId.Ixchel, CardId.Indulged, CardId.Superbia);
+            return Prefer(cards, min, max, CardId.First, CardId.Eveningstar, CardId.Superbia, CardId.Ixchel, CardId.Nasten, CardId.Gulgolet, CardId.Djehuty);
         }
 
         private IList<ClientCard> TrapTarget(IList<ClientCard> cards, int min, int max, int hint)
@@ -438,46 +454,46 @@ namespace WindBot.Game.AI.Decks
             if (cards.Count == 0 || max < 1)
                 return null;
             CardLocation zone = cards[0].Location;
-            if (source == Morningstar && hint == HintMsg.SpSummon)
+            if (source == CardId.Morningstar && hint == HintMsg.SpSummon)
             {
-                int[] order = { Djehuty, Gulgolet, Ixchel, Nasten, Superbia, Ukoback, Indulged };
+                int[] order = { CardId.Djehuty, CardId.Gulgolet, CardId.Ixchel, CardId.Nasten, CardId.Superbia, CardId.Ukoback, CardId.Indulged };
                 var picks = cards.Where(c => c.Controller == 0).GroupBy(c => c.Id)
                     .Select(g => g.OrderByDescending(c => c.Location == CardLocation.Deck).First())
                     .OrderBy(c => Array.IndexOf(order, c.Id)).Take(max).ToList();
                 return picks.Count >= min ? picks : null;
             }
-            if (source == Colchica)
+            if (source == CardId.Colchica)
                 return cards.Where(c => c.Controller == 0 || c.IsFaceup()).Distinct()
                     .OrderByDescending(c => c.BaseAttack > 0 ? c.BaseAttack : c.Data?.Attack ?? 0)
                     .Take(Math.Max(1, min)).ToList();
-            if (source == Kambi && zone == CardLocation.Deck)
-                return Prefer(cards, min, max, Nightshade);
-            if (source == Djehuty && zone == CardLocation.Deck)
+            if (source == CardId.Kambi && zone == CardLocation.Deck)
+                return Prefer(cards, min, max, CardId.Nightshade);
+            if (source == CardId.Djehuty && zone == CardLocation.Deck)
             {
-                bool indulge = banishmentUsed && Live(Nasten) && Bot.HasInDeck(Gulgolet) &&
-                    DefaultCheckWhetherBotCanSearch() && !Field(Condemned);
-                return Prefer(cards, min, max, indulge ? Indulged : Gulgolet, Gulgolet, Ukoback, Indulged, Ixchel);
+                bool indulge = banishmentUsed && Live(CardId.Nasten) && Bot.HasInDeck(CardId.Gulgolet) &&
+                    DefaultCheckWhetherBotCanSearch() && !Field(CardId.Condemned);
+                return Prefer(cards, min, max, indulge ? CardId.Indulged : CardId.Gulgolet, CardId.Gulgolet, CardId.Ukoback, CardId.Indulged, CardId.Ixchel);
             }
-            if (source == Djehuty && zone == CardLocation.Grave)
-                return Prefer(cards, min, max, Grave(Indulged) && Grave(Ixchel) && !Bot.HasInSpellZone(Contact) ?
-                    Contact : Gulgolet, Gulgolet, Contact, Sanctified, Rebellion, Ixchel, Banishment);
-            if (source == Indulged)
+            if (source == CardId.Djehuty && zone == CardLocation.Grave)
+                return Prefer(cards, min, max, Grave(CardId.Indulged) && Grave(CardId.Ixchel) && !Bot.HasInSpellZone(CardId.Contact) ?
+                    CardId.Contact : CardId.Gulgolet, CardId.Gulgolet, CardId.Contact, CardId.Sanctified, CardId.Rebellion, CardId.Ixchel, CardId.Banishment);
+            if (source == CardId.Indulged)
             {
                 if (hint == HintMsg.SpSummon)
-                    return Prefer(cards, min, max, Nasten, Superbia);
-                var pair = cards.Where(c => c.Controller == 0 && (c.Location == CardLocation.Deck || c.IsCode(Nasten)))
+                    return Prefer(cards, min, max, CardId.Nasten, CardId.Superbia);
+                var pair = cards.Where(c => c.Controller == 0 && (c.Location == CardLocation.Deck || c.IsCode(CardId.Nasten)))
                     .GroupBy(c => c.Id).Select(g => g.First()).ToList();
-                return Prefer(pair, min, max, Nasten, Gulgolet, Ixchel, Superbia);
+                return Prefer(pair, min, max, CardId.Nasten, CardId.Gulgolet, CardId.Ixchel, CardId.Superbia);
             }
-            if (source == Ukoback)
-                return Prefer(cards, min, max, !Grave(Gulgolet) ? Gulgolet : Morningstar, Dance, Contact, Superbia);
-            if (source == Herald || (source == Sanctified || source == Rebellion) && hint == HintMsg.ToGrave)
-                return cards.Distinct().OrderBy(c => c.IsCode(Gulgolet) ? 0 :
-                    c.Location == CardLocation.Hand ? 1 : c.IsCode(First, Eveningstar) ? 9 : 4)
+            if (source == CardId.Ukoback)
+                return Prefer(cards, min, max, !Grave(CardId.Gulgolet) ? CardId.Gulgolet : CardId.Morningstar, CardId.Dance, CardId.Contact, CardId.Superbia);
+            if (source == CardId.Herald || (source == CardId.Sanctified || source == CardId.Rebellion) && hint == HintMsg.ToGrave)
+                return cards.Distinct().OrderBy(c => c.IsCode(CardId.Gulgolet) ? 0 :
+                    c.Location == CardLocation.Hand ? 1 : c.IsCode(CardId.First, CardId.Eveningstar) ? 9 : 4)
                     .ThenBy(DiscardCost).Take(Math.Max(1, min)).ToList();
 
-            bool copying = source == Eveningstar || source == Ixchel || source == Nasten;
-            if ((source == Condemned || source == Ixchel || source == Nasten) && zone == CardLocation.Hand &&
+            bool copying = source == CardId.Eveningstar || source == CardId.Ixchel || source == CardId.Nasten;
+            if ((source == CardId.Condemned || source == CardId.Ixchel || source == CardId.Nasten) && zone == CardLocation.Hand &&
                 Duel.GetCurrentSolvingChainInfo() == null)
                 return cards.Distinct().OrderBy(DiscardCost).Take(Math.Max(1, min)).ToList();
             if (copying && hint == HintMsg.Target && zone == CardLocation.Grave)
@@ -485,23 +501,23 @@ namespace WindBot.Game.AI.Decks
                 ChainInfo preceding = Duel.CurrentChainInfo.Reverse().Skip(1).FirstOrDefault();
                 return Prefer(cards, min, max, CopyOrder(preceding).ToArray());
             }
-            if (source == Eveningstar && hint == HintMsg.Set)
+            if (source == CardId.Eveningstar && hint == HintMsg.Set)
                 return SelectSet(cards, min, max);
-            if (source == Dance || copying)
+            if (source == CardId.Dance || copying)
             {
                 if (zone == CardLocation.Extra)
                     return ChooseFusion(cards, min, max);
                 if (hint == HintMsg.FusionMaterial)
                     return cards.Distinct().OrderBy(MaterialCost).Take(Math.Max(1, min)).ToList();
             }
-            if ((source == Sanctified || source == Rebellion || copying) &&
+            if ((source == CardId.Sanctified || source == CardId.Rebellion || copying) &&
                 (hint == HintMsg.Disable || hint == HintMsg.Destroy))
                 return TrapTarget(cards, min, max, hint);
-            if (source == First || source == Superbia || source == Contact ||
+            if (source == CardId.First || source == CardId.Superbia || source == CardId.Contact ||
                 copying && hint == HintMsg.SpSummon && zone == CardLocation.Grave)
                 return Revive(cards, min, max);
-            if (zone == CardLocation.Deck && (source == Banishment || source == Gulgolet ||
-                source == Condemned || copying && hint == HintMsg.AddToHand))
+            if (zone == CardLocation.Deck && (source == CardId.Banishment || source == CardId.Gulgolet ||
+                source == CardId.Condemned || copying && hint == HintMsg.AddToHand))
                 return Prefer(cards, min, max, SearchOrder(source));
             return null;
         }
@@ -510,12 +526,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (morningstarSummon && Duel.CurrentChain.Count == 0)
             {
-                int alternative = options.IndexOf(Util.GetStringId(Condemned, 0));
+                int alternative = options.IndexOf(Util.GetStringId(CardId.Condemned, 0));
                 if (alternative >= 0)
                     return alternative;
             }
             ChainInfo link = RouteLink();
-            if (link != null && link.IsActivateCode(Condemned))
+            if (link != null && link.IsActivateCode(CardId.Condemned))
             {
                 int choice = options.IndexOf(DefaultCheckWhetherBotCanSearch() ? 1190 : 1191);
                 if (choice >= 0)
@@ -526,9 +542,9 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            if ((cardId == First || cardId == Eveningstar) && positions.Contains(CardPosition.FaceUpAttack))
+            if ((cardId == CardId.First || cardId == CardId.Eveningstar) && positions.Contains(CardPosition.FaceUpAttack))
                 return CardPosition.FaceUpAttack;
-            if ((cardId == Token || cardId == Nightshade || cardId == Kambi) &&
+            if ((cardId == CardId.Token || cardId == CardId.Nightshade || cardId == CardId.Kambi) &&
                 positions.Contains(CardPosition.FaceUpDefence))
                 return CardPosition.FaceUpDefence;
             return base.OnSelectPosition(cardId, positions);

@@ -12,39 +12,46 @@ namespace WindBot.Game.AI.Decks
     {
         public class CardId
         {
-            public const int Sharna = 74212164;
-            public const int Kulshe = 10611873;
-            public const int Cielo = 75934716;
-            public const int Carol = 11333460;
-            public const int Lapi = 47828069;
-            public const int Squeeze = 47605577;
-            public const int Stars = 46983930;
-            public const int City = 72978038;
-            public const int BrightLights = 9362643;
-            public const int NoMoreBets = 73090586;
-            public const int Jackpot = 9484285;
+            // Monsters
+            public const int Nibiru = 27204311; // Nibiru, the Primal Being
+            public const int Sharna = 74212164; // Sharna, the Blade of Raise Moon
+            public const int Kulshe = 10611873; // Kulshe, the Beacon of Raise Moon
+            public const int Cielo = 75934716; // Cielo, the Veil of Raise Moon
+            public const int Carol = 11333460; // Carol, the Elegance of Raise Moon
+            public const int Lapi = 47828069; // Lapi, the Wings of Raise Moon
+            public const int Squeeze = 47605577; // Squeeze, the New Moon of Raise Moon
+            public const int AshBlossom = 14558127; // Ash Blossom & Joyous Spring
+            public const int GhostOgre = 59438930; // Ghost Ogre & Snow Rabbit
+            public const int Veiler = 97268402; // Effect Veiler
+            public const int WhitePhantomBeast = 30397786; // Blue-Eyes White Dragon, the White Phantom Beast (Overframe 30397787)
 
-            public const int WhitePhantomBeast = 30397786;
-            public const int SacredSwordOfSevenStars = 45725480;
-            public const int PotOfDesires = 35261759;
-            public const int FoolishBurialGoods = 35726888;
-            public const int FallenVirtuous = 30271097;
-            public const int Albion = 87746184;
-            public const int Ecclesia = 78397661;
-            public const int Nibiru = 27204311;
-            public const int AshBlossom = 14558127;
-            public const int GhostOgre = 59438930;
-            public const int Veiler = 97268402;
-            public const int Purulia = 84192580;
-            public const int MaxxC = 23434538;
+            // Spell Cards
+            public const int PotOfDesires = 35261759; // Pot of Desires
+            public const int SacredSwordOfSevenStars = 45725480; // Sacred Sword of Seven Stars
+            public const int FoolishBurialGoods = 35726888; // Foolish Burial Goods
+            public const int Stars = 46983930; // Stars of Raise Moon
+            public const int FallenVirtuous = 30271097; // The Fallen & The Virtuous
+            public const int City = 72978038; // Raise Moon - The City that Never Sleeps
 
-            public const int AriseHeart = 48626373;
-            public const int Ptolemy = 6195332;
-            public const int Gradielle = 92015800;
-            public const int Irisfil = 64626565;
-            public const int PhotonHowling = 28331069;
-            public const int FullArmor = 39030163;
-            public const int Zeus = 90448279;
+            // Trap Cards
+            public const int BrightLights = 9362643; // The Bright Lights of Raise Moon
+
+            // Extra Deck
+            public const int Albion = 87746184; // Albion the Branded Dragon
+            public const int Ecclesia = 78397661; // Ecclesia and the Dark Dragon
+            public const int Zeus = 90448279; // Divine Arsenal AA-ZEUS - Sky Thunder
+            public const int PhotonHowling = 28331069; // Neo Galaxy-Eyes Photon Dragon - Photon Howling (Overframe 28331070)
+            public const int FullArmor = 39030163; // Galaxy-Eyes Full Armor Photon Dragon
+            public const int Irisfil = 64626565; // Dark Ceruvim Irisfil
+            public const int AriseHeart = 48626373; // Kashtira Arise-Heart
+            public const int Ptolemy = 6195332; // Exstellarknight Constellar Ptolemy Ω7
+            public const int Gradielle = 92015800; // Number 76: Harmonizer Gradielle
+            public const int NoMoreBets = 73090586; // Cielo, the Night Sky of Raise Moon - No More Bets!
+            public const int Jackpot = 9484285; // Squeeze, the Full Moon of Raise Moon - JACKPOT!
+
+            // Other card references
+            public const int Purulia = 84192580; // Mulcharmy Purulia
+            public const int MaxxC = 23434538; // Maxx "C"
         }
 
         private static readonly int[] MoonMonsters =

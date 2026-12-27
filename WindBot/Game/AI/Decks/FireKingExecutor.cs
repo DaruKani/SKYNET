@@ -11,28 +11,39 @@ namespace WindBot.Game.AI.Decks
     {
         public static class CardId
         {
-            public const int Ponix = 90681088;
-            public const int Ulcanix = 44455560;
-            public const int Sacred = 66431519;
-            public const int HighGarunix = 23015896;
-            public const int Kirin = 2526224;
-            public const int Arvata = 18621798;
-            public const int Rangbali = 38910263;
-            public const int Barong = 69000994;
-            public const int Sanctuary = 65305978;
-            public const int Island = 57554544;
-            public const int SkyBurn = 91703676;
-            public const int Circle = 59388357;
-            public const int OneForOne = 2295440;
-            public const int Onslaught = 22993208;
-            public const int Poplar = 90241276;
-            public const int Original = 89023486;
-            public const int Eternity = 64182380;
-            public const int Wolf = 87871125;
-            public const int Linkuriboh = 41999284;
-            public const int Princess = 2772337;
-            public const int Amblowhale = 20665527;
-            public const int Heatsoul = 61245672;
+            // Monsters
+            public const int Ponix = 90681088; // Legendary Fire King Ponix
+            public const int Ulcanix = 44455560; // Fire King Courtier Ulcanix
+            public const int Sacred = 66431519; // Sacred Fire King Garunix
+            public const int HighGarunix = 23015896; // Fire King High Avatar Garunix
+            public const int Kirin = 2526224; // Fire King High Avatar Kirin
+            public const int Arvata = 18621798; // Fire King Avatar Arvata
+            public const int Rangbali = 38910263; // Fire King Avatar Rangbali
+            public const int Barong = 69000994; // Fire King Avatar Barong
+            public const int Poplar = 90241276; // Snake-Eyes Poplar
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+
+            // Spell Cards
+            public const int Sanctuary = 65305978; // Fire King Sanctuary
+            public const int Island = 57554544; // Fire King Island
+            public const int SkyBurn = 91703676; // Fire King Sky Burn
+            public const int Original = 89023486; // Original Sinful Spoils - Snake-Eye
+            public const int Circle = 59388357; // Circle of the Fire Kings
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int OneForOne = 2295440; // One for One
+            public const int Onslaught = 22993208; // Onslaught of the Fire Kings
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int Eternity = 64182380; // Garunix Eternity, Hyang of the Fire Kings
+            public const int Wolf = 87871125; // Salamangreat Sunlight Wolf
+            public const int Heatsoul = 61245672; // Decode Talker Heatsoul
+            public const int Linkuriboh = 41999284; // Linkuriboh
+            public const int Princess = 2772337; // Promethean Princess, Bestower of Flames
+            public const int Amblowhale = 20665527; // Amphibious Swarmship Amblowhale
         }
 
         // A use includes a negated activation. Never infer that its search, destruction

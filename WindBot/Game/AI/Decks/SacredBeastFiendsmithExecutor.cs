@@ -7,76 +7,99 @@ namespace WindBot.Game.AI.Decks
     [Deck("SacredBeastFiendsmith", "AI_SacredBeastFiendsmith")]
     public class SacredBeastFiendsmithExecutor : FiendsmithRouteExecutor
     {
-        private const int Released = 38776201;
-        private const int Raviel = 96345184;
-        private const int Summoner = 22734799;
-        private const int Martyr = 59138498;
-        private const int Hamon = 50251045;
-        private const int Uria = 23856331;
-        private const int Thunderclap = 1259915;
-        private const int Paradise = 65861210;
-        private const int Assault = 50147815;
-        private const int Varudras = 70636044;
-        private const int Chaos = 7894706;
-        private const int Colossus = 15291624;
-        private const int Gustav = 56910167;
-        private const int Reprodocus = 34989413;
-        private const int Quartet = 27519978;
-        private const int Chorozo = 66532962;
-        private const int Baronne = 84815190;
+        public static class CardId
+        {
+            // Monsters
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int EffectVeiler = 97268402; // Effect Veiler
+            public const int Raviel = 96345184; // Infinity of the Sacred Beasts - Raviel, Lord of Phantasms
+            public const int Summoner = 22734799; // Summoner of the Sacred Beasts
+            public const int Martyr = 59138498; // Martyr of the Sacred Beasts
+            public const int Hamon = 50251045; // Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder
+            public const int Uria = 23856331; // Inferno of the Sacred Beasts - Uria, Lord of Searing Flames
+            public const int FiendsmithEngraver = 60764609; // Fiendsmith Engraver
+            public const int LacrimaTheCrimsonTears = 28803166; // Lacrima the Crimson Tears
 
-        private static readonly int[] Beasts = { Raviel, Hamon, Uria };
+            // Spell Cards
+            public const int Released = 38776201; // Sacred Beasts Released
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int Thunderclap = 1259915; // Sacred Beasts Thunderclap
+            public const int Paradise = 65861210; // Fallen Paradise of the Sacred Beasts
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int Raigeki = 12580477; // Raigeki
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+            public const int Assault = 50147815; // Sacred Beasts Combined Assault
+
+            // Extra Deck
+            public const int Varudras = 70636044; // Varudras, the Final Bringer of the End Times
+            public const int Chaos = 7894706; // The Chaotic Phantasmal Sacred Beasts (Overframe 7894707)
+            public const int Colossus = 15291624; // Thunder Dragon Colossus
+            public const int Gustav = 56910167; // Superdreadnought Rail Cannon Gustav Max
+            public const int MoonOfTheClosedHeaven = 71818935; // Moon of the Closed Heaven
+            public const int Reprodocus = 34989413; // Reprodocus
+            public const int FiendsmithsRequiem = 2463794; // Fiendsmith's Requiem
+            public const int Quartet = 27519978; // Charmer Quartet in Bloom
+            public const int FiendsmithsSequence = 49867899; // Fiendsmith's Sequence
+            public const int Chorozo = 66532962; // Magistus Chorozo
+            public const int FiendsmithsLacrima = 46640168; // Fiendsmith's Lacrima
+            public const int Baronne = 84815190; // Baronne de Fleur
+            public const int DDDWaveHighKingCaesar = 79559912; // D/D/D Wave High King Caesar
+        }
+
+        private static readonly int[] Beasts = { CardId.Raviel, CardId.Hamon, CardId.Uria };
 
         public SacredBeastFiendsmithExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, Varudras, () => Respond() || EnemyBoard() && Duel.Player == 0);
-            AddExecutor(ExecutorType.Activate, Chaos, () => Ready() && Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled())
+            AddExecutor(ExecutorType.Activate, CardId.Varudras, () => Respond() || EnemyBoard() && Duel.Player == 0);
+            AddExecutor(ExecutorType.Activate, CardId.Chaos, () => Ready() && Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled())
                 && (Duel.Player == 0 || Respond() || Enemy.BattlingMonster != null));
-            AddExecutor(ExecutorType.Activate, Colossus);
-            AddExecutor(ExecutorType.Activate, Gustav);
-            AddExecutor(ExecutorType.Activate, Released, DefaultCheckWhetherBotCanSearch);
-            AddExecutor(ExecutorType.Activate, Hamon, () => Card.Location != CardLocation.Hand
-                || !Hand(Released) && !Grave(Released) && Searchable(Released));
-            AddExecutor(ExecutorType.Activate, Raviel, () => Card.Location == CardLocation.Hand
-                ? DefaultCheckWhetherBotCanSearch() && (!Hand(Uria) || !Hand(Summoner))
-                : Ready() && Enemy.GetMonsterCount() >= 2 && Bot.GetFaceupMonsters().Count(c => c.Id == Martyr) >= 2);
-            AddExecutor(ExecutorType.Activate, Summoner, SummonerEffect);
-            AddExecutor(ExecutorType.Summon, Martyr);
-            AddExecutor(ExecutorType.Activate, Martyr, Ready);
-            AddExecutor(ExecutorType.Activate, Thunderclap, () => Card.Location != CardLocation.Hand || !Field(Thunderclap));
-            AddExecutor(ExecutorType.Activate, Uria, UriaEffect);
-            AddExecutor(ExecutorType.Activate, Paradise, ParadiseEffect);
-            AddExecutor(ExecutorType.SpSummon, Chaos, () => Enemy.GetMonsterCount() >= 2 || Util.IsTurn1OrMain2());
-            AddExecutor(ExecutorType.SpSummon, Gustav, () => Enemy.LifePoints <= 2000 && Pair(10, Uria, Hamon, Raviel));
-            AddExecutor(ExecutorType.SpSummon, Varudras, () => !Field(Varudras)
-                && (Util.IsTurn1OrMain2() || Field(Uria)) && Pair(10, Uria, Hamon, Raviel));
-            AddExecutor(ExecutorType.SpSummon, Reprodocus, LinkMartyrs);
-            AddExecutor(ExecutorType.Activate, Reprodocus, LightConversion);
-            AddExecutor(ExecutorType.SpSummon, Requiem, () => Field(Reprodocus) && Live(Crimson)
-                && Bot.GetFaceupMonsters().Any(c => c.Id == Martyr && c.HasAttribute(CardAttribute.Light))
-                && Spend(Martyr));
-            AddExecutor(ExecutorType.SpSummon, Quartet, () => Field(Lacrima) && Field(Engraver)
-                && Grave(Summoner) && Spend(Reprodocus, Sequence));
-            AddExecutor(ExecutorType.Activate, Quartet, RevivePair);
-            AddExecutor(ExecutorType.SpSummon, Chorozo, () => Spend(Quartet, Sequence));
-            AddExecutor(ExecutorType.Activate, Chorozo, () => Duel.Player == 1 && Enemy.BattlingMonster != null);
-            AddExecutor(ExecutorType.SpSummon, Baronne, () => Spend(Chorozo, Engraver));
-            AddExecutor(ExecutorType.Activate, Baronne, BaronneEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Colossus);
+            AddExecutor(ExecutorType.Activate, CardId.Gustav);
+            AddExecutor(ExecutorType.Activate, CardId.Released, DefaultCheckWhetherBotCanSearch);
+            AddExecutor(ExecutorType.Activate, CardId.Hamon, () => Card.Location != CardLocation.Hand
+                || !Hand(CardId.Released) && !Grave(CardId.Released) && Searchable(CardId.Released));
+            AddExecutor(ExecutorType.Activate, CardId.Raviel, () => Card.Location == CardLocation.Hand
+                ? DefaultCheckWhetherBotCanSearch() && (!Hand(CardId.Uria) || !Hand(CardId.Summoner))
+                : Ready() && Enemy.GetMonsterCount() >= 2 && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Martyr) >= 2);
+            AddExecutor(ExecutorType.Activate, CardId.Summoner, SummonerEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Martyr);
+            AddExecutor(ExecutorType.Activate, CardId.Martyr, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Thunderclap, () => Card.Location != CardLocation.Hand || !Field(CardId.Thunderclap));
+            AddExecutor(ExecutorType.Activate, CardId.Uria, UriaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Paradise, ParadiseEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Chaos, () => Enemy.GetMonsterCount() >= 2 || Util.IsTurn1OrMain2());
+            AddExecutor(ExecutorType.SpSummon, CardId.Gustav, () => Enemy.LifePoints <= 2000 && Pair(10, CardId.Uria, CardId.Hamon, CardId.Raviel));
+            AddExecutor(ExecutorType.SpSummon, CardId.Varudras, () => !Field(CardId.Varudras)
+                && (Util.IsTurn1OrMain2() || Field(CardId.Uria)) && Pair(10, CardId.Uria, CardId.Hamon, CardId.Raviel));
+            AddExecutor(ExecutorType.SpSummon, CardId.Reprodocus, LinkMartyrs);
+            AddExecutor(ExecutorType.Activate, CardId.Reprodocus, LightConversion);
+            AddExecutor(ExecutorType.SpSummon, Requiem, () => Field(CardId.Reprodocus) && Live(Crimson)
+                && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Martyr && c.HasAttribute(CardAttribute.Light))
+                && Spend(CardId.Martyr));
+            AddExecutor(ExecutorType.SpSummon, CardId.Quartet, () => Field(Lacrima) && Field(Engraver)
+                && Grave(CardId.Summoner) && Spend(CardId.Reprodocus, Sequence));
+            AddExecutor(ExecutorType.Activate, CardId.Quartet, RevivePair);
+            AddExecutor(ExecutorType.SpSummon, CardId.Chorozo, () => Spend(CardId.Quartet, Sequence));
+            AddExecutor(ExecutorType.Activate, CardId.Chorozo, () => Duel.Player == 1 && Enemy.BattlingMonster != null);
+            AddExecutor(ExecutorType.SpSummon, CardId.Baronne, () => Spend(CardId.Chorozo, Engraver));
+            AddExecutor(ExecutorType.Activate, CardId.Baronne, BaronneEffect);
             // With only two Martyrs, Moon can still start the Fiendsmith line.
             AddExecutor(ExecutorType.SpSummon, Moon, () => !Field(Moon) && !Field(Caesar)
-                && Live(Crimson) && Spend(Martyr, Martyr));
-            AddFiendsmithRoutes(Martyr, Summoner);
-            AddExecutor(ExecutorType.SpSummon, Colossus, () => Field(Summoner) && Spend(Summoner));
-            AddExecutor(ExecutorType.Activate, Assault, () => Card.Location == CardLocation.Grave
+                && Live(Crimson) && Spend(CardId.Martyr, CardId.Martyr));
+            AddFiendsmithRoutes(CardId.Martyr, CardId.Summoner);
+            AddExecutor(ExecutorType.SpSummon, CardId.Colossus, () => Field(CardId.Summoner) && Spend(CardId.Summoner));
+            AddExecutor(ExecutorType.Activate, CardId.Assault, () => Card.Location == CardLocation.Grave
                 || Enemy.GetFaceupMonsters().Any() && (Duel.Player == 0 || Respond() || Duel.Phase >= DuelPhase.BattleStart));
             FinishRoutes();
         }
 
         private bool LinkMartyrs()
         {
-            if (Field(Reprodocus) || !Live(Crimson) || !Field(Summoner)) return false;
-            var martyrs = Bot.GetFaceupMonsters().Where(c => c.Id == Martyr).ToList();
+            if (Field(CardId.Reprodocus) || !Live(Crimson) || !Field(CardId.Summoner)) return false;
+            var martyrs = Bot.GetFaceupMonsters().Where(c => c.Id == CardId.Martyr).ToList();
             if (martyrs.Count != 3) return false;
             // Keep the Fiend directly under the Extra Monster Zone we will use.
             ClientCard keep = martyrs.FirstOrDefault(c => c.Sequence == 1 && Enemy.MonsterZone[6] == null
@@ -90,11 +113,11 @@ namespace WindBot.Game.AI.Decks
         {
             if (player == 0 && location == CardLocation.MonsterZone)
             {
-                if (cardId == Martyr) return available & (Zones.z1 | Zones.z3);
-                if (cardId == Reprodocus)
+                if (cardId == CardId.Martyr) return available & (Zones.z1 | Zones.z3);
+                if (cardId == CardId.Reprodocus)
                 {
-                    if (Bot.MonsterZone[1] != null && Bot.MonsterZone[1].Id == Martyr) return Zones.z5 & available;
-                    if (Bot.MonsterZone[3] != null && Bot.MonsterZone[3].Id == Martyr) return Zones.z6 & available;
+                    if (Bot.MonsterZone[1] != null && Bot.MonsterZone[1].Id == CardId.Martyr) return Zones.z5 & available;
+                    if (Bot.MonsterZone[3] != null && Bot.MonsterZone[3].Id == CardId.Martyr) return Zones.z6 & available;
                 }
             }
             return base.OnSelectPlace(cardId, player, location, available);
@@ -102,25 +125,25 @@ namespace WindBot.Game.AI.Decks
 
         private bool LightConversion()
         {
-            if (!Ready() || ActivateDescription != Util.GetStringId(Reprodocus, 1)) return false;
+            if (!Ready() || ActivateDescription != Util.GetStringId(CardId.Reprodocus, 1)) return false;
             int linked = Card.Sequence == 5 ? 1 : Card.Sequence == 6 ? 3 : -1;
-            if (linked < 0 || Bot.MonsterZone[linked] == null || Bot.MonsterZone[linked].Id != Martyr) return false;
+            if (linked < 0 || Bot.MonsterZone[linked] == null || Bot.MonsterZone[linked].Id != CardId.Martyr) return false;
             AI.SelectAttribute(CardAttribute.Light);
             return true;
         }
 
         private bool RevivePair()
         {
-            if (!Ready() || !Grave(Sequence) || !Grave(Summoner)) return false;
-            AI.SelectCard(Sequence, Summoner);
+            if (!Ready() || !Grave(Sequence) || !Grave(CardId.Summoner)) return false;
+            AI.SelectCard(Sequence, CardId.Summoner);
             return true;
         }
 
         private bool BaronneEffect()
         {
             if (!Ready()) return false;
-            if (ActivateDescription == Util.GetStringId(Baronne, 1)) return Respond();
-            if (ActivateDescription != Util.GetStringId(Baronne, 0)) return false;
+            if (ActivateDescription == Util.GetStringId(CardId.Baronne, 1)) return Respond();
+            if (ActivateDescription != Util.GetStringId(CardId.Baronne, 0)) return false;
             ClientCard target = Util.GetBestEnemyCard();
             if (target == null) return false;
             AI.SelectCard(target);
@@ -129,14 +152,14 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonerEffect()
         {
-            if (Card.Location == CardLocation.Hand) return Beasts.Any(Hand) || Hand(Martyr) && !Field(Martyr);
-            if (Card.Location == CardLocation.Grave) return Beasts.Any(Grave) || !Field(Martyr) && Grave(Martyr);
+            if (Card.Location == CardLocation.Hand) return Beasts.Any(Hand) || Hand(CardId.Martyr) && !Field(CardId.Martyr);
+            if (Card.Location == CardLocation.Grave) return Beasts.Any(Grave) || !Field(CardId.Martyr) && Grave(CardId.Martyr);
             // The fourth main zone must stay free until Quartet revives both targets.
             if (!Ready() || !Beasts.Any(Hand) && !Beasts.Any(Grave)) return false;
-            if (Hand(Uria) && !Hand(Assault) && Field(Caesar) && Searchable(Assault)) return false;
-            if (!Field(Caesar) && (Field(Lacrima) || Field(Baronne) || Field(Reprodocus) || Field(Sequence) || Field(Quartet) || Field(Chorozo)
-                || Field(Moon) || Bot.GetFaceupMonsters().Count(c => c.Id == Martyr) >= 2)) return false;
-            ClientCard cost = Bot.Hand.Where(c => c.Id != Assault).OrderBy(DiscardRank).FirstOrDefault();
+            if (Hand(CardId.Uria) && !Hand(CardId.Assault) && Field(Caesar) && Searchable(CardId.Assault)) return false;
+            if (!Field(Caesar) && (Field(Lacrima) || Field(CardId.Baronne) || Field(CardId.Reprodocus) || Field(Sequence) || Field(CardId.Quartet) || Field(CardId.Chorozo)
+                || Field(Moon) || Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Martyr) >= 2)) return false;
+            ClientCard cost = Bot.Hand.Where(c => c.Id != CardId.Assault).OrderBy(DiscardRank).FirstOrDefault();
             if (cost == null) return false;
             AI.SelectCard(cost);
             return true;
@@ -145,9 +168,9 @@ namespace WindBot.Game.AI.Decks
         private bool UriaEffect()
         {
             if (Card.Location == CardLocation.Hand)
-                return Searchable(Assault) && (Grave(Summoner) && !Field(Reprodocus) && !Field(Quartet)
-                    || Field(Summoner) && Field(Caesar)
-                    || Hand(Summoner) && !Hand(Raviel));
+                return Searchable(CardId.Assault) && (Grave(CardId.Summoner) && !Field(CardId.Reprodocus) && !Field(CardId.Quartet)
+                    || Field(CardId.Summoner) && Field(Caesar)
+                    || Hand(CardId.Summoner) && !Hand(CardId.Raviel));
             ClientCard target = Util.GetBestEnemySpell();
             if (target == null || !Ready()) return false;
             AI.SelectCard(target);
@@ -156,55 +179,55 @@ namespace WindBot.Game.AI.Decks
 
         private bool ParadiseEffect()
         {
-            if (Card.Location == CardLocation.Hand || !Card.IsFaceup()) return !Field(Paradise);
-            if (ActivateDescription == Util.GetStringId(Paradise, 1)) return DefaultCheckWhetherBotCanDraw();
+            if (Card.Location == CardLocation.Hand || !Card.IsFaceup()) return !Field(CardId.Paradise);
+            if (ActivateDescription == Util.GetStringId(CardId.Paradise, 1)) return DefaultCheckWhetherBotCanDraw();
             // The second Paradise conversion trades the returned Link bodies for
             // Raviel when the trap is already covered or the Synchro line is unavailable.
-            if (Field(Quartet) && Field(Sequence) && Field(Engraver) && Field(Lacrima)
-                && Bot.HasInDeck(Raviel) && (Hand(Assault) && Hand(Uria) || !Bot.HasInExtra(Chorozo) || !Bot.HasInExtra(Baronne)))
+            if (Field(CardId.Quartet) && Field(Sequence) && Field(Engraver) && Field(Lacrima)
+                && Bot.HasInDeck(CardId.Raviel) && (Hand(CardId.Assault) && Hand(CardId.Uria) || !Bot.HasInExtra(CardId.Chorozo) || !Bot.HasInExtra(CardId.Baronne)))
                 return true;
-            return Bot.GetMonsterCount() < 5 && Bot.GetSpells().Count(c => c.IsFaceup() && c.Id == Thunderclap) == 3;
+            return Bot.GetMonsterCount() < 5 && Bot.GetSpells().Count(c => c.IsFaceup() && c.Id == CardId.Thunderclap) == 3;
         }
 
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(Varudras, 3)) return EnemyBoard();
+            if (desc == Util.GetStringId(CardId.Varudras, 3)) return EnemyBoard();
             return base.OnSelectYesNo(desc);
         }
 
         private static int DiscardRank(ClientCard card)
         {
-            if (card.IsCode(Thunderclap, Engraver, Released)) return 0;
-            if (card.IsCode(Martyr, Summoner, Raviel, Uria)) return 3;
-            if (card.IsCode(Paradise, Hamon, Assault)) return 2;
+            if (card.IsCode(CardId.Thunderclap, Engraver, CardId.Released)) return 0;
+            if (card.IsCode(CardId.Martyr, CardId.Summoner, CardId.Raviel, CardId.Uria)) return 3;
+            if (card.IsCode(CardId.Paradise, CardId.Hamon, CardId.Assault)) return 2;
             return 1;
         }
 
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
-            if (source == Released && hint == HintMsg.AddToHand && cards.Any(c => c.Location == CardLocation.Deck))
-                return Prefer(cards, min, max, Hand(Raviel) ? Uria : Raviel, Hand(Summoner) ? Hamon : Summoner, Martyr, Uria, Hamon);
-            if (source == Raviel && hint == HintMsg.AddToHand && cards.Any(c => c.Location == CardLocation.Deck))
-                return Prefer(cards, min, max, !Hand(Released) && !Grave(Released) && !Hand(Hamon) ? Hamon
-                    : !Hand(Summoner) ? Summoner : !Hand(Martyr) ? Martyr : Uria, Hamon);
-            if (source == Hamon && hint == HintMsg.AddToHand && cards.Any(c => c.Location == CardLocation.Deck)) return Prefer(cards, min, max, Released, Paradise);
-            if (source == Martyr && hint == HintMsg.ToField)
-                return Prefer(cards, min, max, Field(Thunderclap) ? Paradise : Thunderclap, Paradise);
-            if (source == Paradise)
+            if (source == CardId.Released && hint == HintMsg.AddToHand && cards.Any(c => c.Location == CardLocation.Deck))
+                return Prefer(cards, min, max, Hand(CardId.Raviel) ? CardId.Uria : CardId.Raviel, Hand(CardId.Summoner) ? CardId.Hamon : CardId.Summoner, CardId.Martyr, CardId.Uria, CardId.Hamon);
+            if (source == CardId.Raviel && hint == HintMsg.AddToHand && cards.Any(c => c.Location == CardLocation.Deck))
+                return Prefer(cards, min, max, !Hand(CardId.Released) && !Grave(CardId.Released) && !Hand(CardId.Hamon) ? CardId.Hamon
+                    : !Hand(CardId.Summoner) ? CardId.Summoner : !Hand(CardId.Martyr) ? CardId.Martyr : CardId.Uria, CardId.Hamon);
+            if (source == CardId.Hamon && hint == HintMsg.AddToHand && cards.Any(c => c.Location == CardLocation.Deck)) return Prefer(cards, min, max, CardId.Released, CardId.Paradise);
+            if (source == CardId.Martyr && hint == HintMsg.ToField)
+                return Prefer(cards, min, max, Field(CardId.Thunderclap) ? CardId.Paradise : CardId.Thunderclap, CardId.Paradise);
+            if (source == CardId.Paradise)
             {
-                if (hint == HintMsg.ToGrave) return Prefer(cards, min, max, Thunderclap, Quartet, Engraver, Sequence);
-                if (hint == HintMsg.SpSummon && Field(Summoner) && Field(Lacrima)) return Prefer(cards, min, max, Raviel);
-                if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, !Field(Martyr) ? Martyr : Summoner, Hamon, Raviel);
+                if (hint == HintMsg.ToGrave) return Prefer(cards, min, max, CardId.Thunderclap, CardId.Quartet, Engraver, Sequence);
+                if (hint == HintMsg.SpSummon && Field(CardId.Summoner) && Field(Lacrima)) return Prefer(cards, min, max, CardId.Raviel);
+                if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, !Field(CardId.Martyr) ? CardId.Martyr : CardId.Summoner, CardId.Hamon, CardId.Raviel);
             }
-            if ((source == Summoner || source == Assault) && hint == HintMsg.SpSummon)
-                return Prefer(cards, min, max, Field(Caesar) && Grave(Uria) ? Uria : Raviel, Hamon, Uria, Martyr, Chaos);
-            if ((source == Released || source == Uria || source == Summoner || source == Raviel || source == Hamon)
+            if ((source == CardId.Summoner || source == CardId.Assault) && hint == HintMsg.SpSummon)
+                return Prefer(cards, min, max, Field(Caesar) && Grave(CardId.Uria) ? CardId.Uria : CardId.Raviel, CardId.Hamon, CardId.Uria, CardId.Martyr, CardId.Chaos);
+            if ((source == CardId.Released || source == CardId.Uria || source == CardId.Summoner || source == CardId.Raviel || source == CardId.Hamon)
                 && cards.Count > 0 && cards.All(c => c.Location == CardLocation.Hand) && hint != HintMsg.SpSummon)
             {
-                if (source == Summoner) return Prefer(cards, min, max, Summoner);
-                if (source == Uria) return Prefer(cards, min, max, Uria);
-                if (source == Hamon) return Prefer(cards, min, max, Hamon);
+                if (source == CardId.Summoner) return Prefer(cards, min, max, CardId.Summoner);
+                if (source == CardId.Uria) return Prefer(cards, min, max, CardId.Uria);
+                if (source == CardId.Hamon) return Prefer(cards, min, max, CardId.Hamon);
                 if (max > 0 && min <= max && min <= cards.Count)
                     return cards.OrderBy(DiscardRank).Take(min > 0 ? min : 1).ToList();
             }

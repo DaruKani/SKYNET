@@ -25,6 +25,13 @@ executors remain supported and do not need wholesale rewrites for narrow fixes.
 - Use the server's offered cards and response indices. Respect selection bounds,
   cancellation, chain activation/resolution context, and per-duel reset events.
 - For Standard decks being added or revised, prefer [Overframe printings](../DeckWorkshop/README.md#preferred-standard-printings) in the YDK when available. Compare the effective card identity in decisions.
+- For new or revised Standard executors, group the complete YDK in a nested
+  `CardId` class. Declare one `public const int` per identity with the English
+  card name beside it. Separate Monsters, Spell Cards, Trap Cards, Extra Deck
+  and Side Deck with blank lines. Omit empty sections. Put tokens and other
+  references last. From the workspace root, run `python WindBot/Tools/check_card_ids.py Yummy`
+  with the changed registrations in place of `Yummy`. Check actual decisions
+  separately with the [registration audit](README.md#audit-executor-registrations-offline).
 - For Rush decks, use English card identifiers from the matching card ID in
   `DeckWorkshop/Data/rush/cards.cdb` and write comments in English. Alternate
   printings can delegate to the original card in their Rush Lua script. Keep

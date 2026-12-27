@@ -14,48 +14,56 @@ namespace WindBot.Game.AI.Decks
     {
         public class CardId
         {
-            public const int TheWorldsGreatestGallantThief = 24203749;
-            public const int BlackSkullDragonTheArchfiendDragonOfUnity = 97818130;
-            public const int BlackChaos = 98684220;
-            public const int FydraulisHarmonia = 70088809;
-            public const int SkullArchfiendOfChaos = 24088928;
-            public const int FallenOfTheWhiteDragon = 73819701;
-            public const int IncredibleEcclesiaTheVirtuous = 55273560;
-            public const int CelticMystic = 50073633;
-            public const int MulcharmyPurulia = 84192580;
-            public const int AshBlossomJoyousSpring = 14558127;
-            public const int MaxxC = 23434538;
-            public const int Griffoh = 97462632;
-            public const int DrollLockBird = 94145021;
-            public const int BlackLusterSoldierSoldierOfLightAndDarkness = 70405001;
-            public const int MagicianOfDarkChaosBlackChaos = 44001993;
-            public const int SpatialTrunade = 2729965;
-            public const int RaggedRecordsOfRites = 24461358;
-            public const int CrimsonCall = 99398682;
-            public const int LightAndDarknessRitual = 33599853;
-            public const int TheFallenTheVirtuous = 30271097;
-            public const int SpellShatteringSword = 77456448;
-            public const int MindShuffle = 24749710;
-            public const int BlackRoseDragon = 73580471;
-            public const int HarpiesFeatherDuster = 18144506;
-            public const int Raigeki = 12580477;
-            public const int LightningStorm = 14532163;
+            // Monsters
+            public const int TheWorldsGreatestGallantThief = 24203749; // The Great Gallant Bandit (Overframe 24203750)
+            public const int BlackSkullDragonTheArchfiendDragonOfUnity = 97818130; // Black Skull Dragon, the Archfiend of Unity
+            public const int BlackChaos = 98684220; // Black Chaos
+            public const int FydraulisHarmonia = 70088809; // Fydraulis Harmonia
+            public const int SkullArchfiendOfChaos = 24088928; // Skull Archfiend of Chaos
+            public const int FallenOfTheWhiteDragon = 73819701; // Fallen of the White Dragon
+            public const int IncredibleEcclesiaTheVirtuous = 55273560; // Incredible Ecclesia, the Virtuous
+            public const int CelticMystic = 50073633; // Celtic Mystic
+            public const int MulcharmyPurulia = 84192580; // Mulcharmy Purulia
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int Griffoh = 97462632; // Griffoh
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
+            public const int BlackLusterSoldierSoldierOfLightAndDarkness = 70405001; // Black Luster Soldier - Soldier of Light and Darkness (Overframe 70405002)
+            public const int MagicianOfDarkChaosBlackChaos = 44001993; // Magician of Dark Chaos - Black Chaos (Overframe 44001994)
 
-            public const int AlbaLenatusTheAbyssDragon = 3410461;
-            public const int TitanikladTheAshDragon = 41373230;
-            public const int AlbionTheBrandedDragon = 87746184;
-            public const int RedNovaDragonBurningSoul = 65541655;
-            public const int PsychicEndPunisher = 60465049;
-            public const int ChaosAngel = 22850702;
-            public const int FiendsmithsRequiem = 2463794;
-            public const int TheCrimsonKing = 67809530;
-            public const int RedDragonArchfiend = 70902743;
-            public const int EnigmasterPackbit = 72444406;
-            public const int EcclesiaAndTheDarkDragon = 78397661;
-            public const int StardustDragonVictimSanctuary = 76636978;
-            public const int WindPegasusIgnister = 98506199;
-            public const int GoldenCloudBeastMalong = 93125329;
-            public const int HeraldOfTheArcLight = 79606837;
+            // Spell Cards
+            public const int SpatialTrunade = 2729965; // Hey, Space Trunade!
+            public const int RaggedRecordsOfRites = 24461358; // Ragged Records of Rites
+            public const int CrimsonCall = 99398682; // Crimson Call
+            public const int LightAndDarknessRitual = 33599853; // Light and Darkness Ritual
+            public const int TheFallenTheVirtuous = 30271097; // The Fallen & The Virtuous
+            public const int SpellShatteringSword = 77456448; // Spell Shattering Sword
+
+            // Trap Cards
+            public const int MindShuffle = 24749710; // Mind Shuffle
+
+            // Extra Deck
+            public const int AlbaLenatusTheAbyssDragon = 3410461; // Alba-Lenatus the Abyss Dragon
+            public const int TitanikladTheAshDragon = 41373230; // Titaniklad the Ash Dragon
+            public const int AlbionTheBrandedDragon = 87746184; // Albion the Branded Dragon
+            public const int RedNovaDragonBurningSoul = 65541655; // Red Nova Dragon - Burning Soul (Overframe 65541656)
+            public const int PsychicEndPunisher = 60465049; // Psychic End Punisher
+            public const int ChaosAngel = 22850702; // Chaos Angel (Overframe 22850703)
+            public const int TheCrimsonKing = 67809530; // The Crimson King
+            public const int RedDragonArchfiend = 70902743; // Red Dragon Archfiend
+            public const int EnigmasterPackbit = 72444406; // Enigmaster Packbit
+            public const int EcclesiaAndTheDarkDragon = 78397661; // Ecclesia and the Dark Dragon
+            public const int StardustDragonVictimSanctuary = 76636978; // Stardust Dragon - Victim Sanctuary (Overframe 76636979)
+            public const int WindPegasusIgnister = 98506199; // Wind Pegasus @Ignister
+            public const int GoldenCloudBeastMalong = 93125329; // Golden Cloud Beast - Malong
+            public const int HeraldOfTheArcLight = 79606837; // Herald of the Arc Light
+
+            // Other card references
+            public const int BlackRoseDragon = 73580471; // Black Rose Dragon
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int Raigeki = 12580477; // Raigeki
+            public const int LightningStorm = 14532163; // Lightning Storm
+            public const int FiendsmithsRequiem = 2463794; // Fiendsmith's Requiem
         }
 
         private bool _selectingGallantThiefTributes;

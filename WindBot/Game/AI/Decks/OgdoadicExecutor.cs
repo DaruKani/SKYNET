@@ -10,15 +10,49 @@ namespace WindBot.Game.AI.Decks
     [Deck("Ogdoadic", "AI_Ogdoadic", "Normal")]
     public class OgdoadicExecutor : RouteExecutor
     {
-        private const int Nunu = 36010310, Nauya = 62405028, Zohah = 35998832, Keurse = 62383431;
-        private const int Aron = 34172284, NightSword = 20295753, SnakeRain = 17189677;
-        private const int Lily = 24050692, Daybreak = 78789356, Token = 78789357;
-        private const int Habakiri = 13332685, Murakumo = 19899073, Futsu = 55397172;
-        private const int Saji = 18176525, Aramasa = 40543231, Kusanagi = 82782870;
-        private const int Prayers = 45171524, Ritual = 81560239, Purification = 17954937;
-        private const int King = 11398059, Spider = 98978921, Lizardose = 9763474;
-        private const int Unicorn = 38342335, Bao = 4731783, Masquerena = 65741786, Knight = 29301450;
-        private const int Echidna = 8602351, PrimalToken = 27204312;
+        public static class CardId
+        {
+            // Monsters
+            public const int Nunu = 36010310; // Nunu, the Ogdoadic Remnant
+            public const int Nauya = 62405028; // Nauya, the Ogdoadic Remnant
+            public const int Zohah = 35998832; // Zohah, the Ogdoadic Boundless
+            public const int Keurse = 62383431; // Keurse, the Ogdoadic Light
+            public const int Aron = 34172284; // Aron, the Ogdoadic King
+            public const int NightSword = 20295753; // Night Sword Serpent
+            public const int Habakiri = 13332685; // Ame no Habakiri no Mitsurugi
+            public const int Murakumo = 19899073; // Ame no Murakumo no Mitsurugi
+            public const int Futsu = 55397172; // Futsu no Mitama no Mitsurugi
+            public const int Aramasa = 40543231; // Mitsurugi no Mikoto, Aramasa
+            public const int Saji = 18176525; // Mitsurugi no Mikoto, Saji
+            public const int Kusanagi = 82782870; // Mitsurugi no Mikoto, Kusanagi
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+
+            // Spell Cards
+            public const int SnakeRain = 17189677; // Snake Rain
+            public const int Lily = 24050692; // Ogdoadic Water Lily
+            public const int Daybreak = 78789356; // Ogdoadic Daybreak
+            public const int Prayers = 45171524; // Mitsurugi Prayers
+            public const int Ritual = 81560239; // Mitsurugi Ritual
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int Purification = 17954937; // Mitsurugi Great Purification
+
+            // Extra Deck
+            public const int King = 11398059; // King of the Feral Imps
+            public const int Spider = 98978921; // Link Spider
+            public const int Lizardose = 9763474; // Haggard Lizardose
+            public const int Unicorn = 38342335; // Knightmare Unicorn
+            public const int Bao = 4731783; // A Bao A Qu, the Lightless Shadow
+            public const int Masquerena = 65741786; // I:P Masquerena
+            public const int Echidna = 8602351; // Reptilianne Echidna
+            public const int Knight = 29301450; // S:P Little Knight
+
+            // Other card references
+            public const int Token = 78789357; // Ogdoadic Token
+            public const int PrimalToken = 27204312; // Primal Being Token
+        }
 
         private int _pending;
         private CardLocation _pendingLocation;
@@ -28,78 +62,78 @@ namespace WindBot.Game.AI.Decks
         public OgdoadicExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             // Reserve the trap's grave effect until a useful revival and tribute coexist.
-            Offer(Purification, UsePurification);
-            Offer(Murakumo, UseMurakumo);
-            Offer(Futsu, () => Card.Location == CardLocation.MonsterZone || CanSearch());
-            Offer(Aron, () => Card.Location == CardLocation.MonsterZone &&
-                (ActivateDescription != Util.GetStringId(Aron, 2) || CanSearch() || Bot.Graveyard.Count > 0));
-            Offer(Knight, UseKnight);
-            Offer(Masquerena, () => Duel.Player == 1 && EnemyBoard()
-                && (Bot.HasInExtra(Knight) && Bot.GetFaceupMonsters().Any(c => c != Card && c.HasType(CardType.Effect))
-                    || Bot.HasInExtra(Unicorn) && Bot.Hand.Count > 0 && Bot.GetMonsterCount() >= 2));
-            Offer(Unicorn, () => EnemyBoard() && Bot.Hand.Count > 0);
-            Offer(Bao, UseBao);
+            Offer(CardId.Purification, UsePurification);
+            Offer(CardId.Murakumo, UseMurakumo);
+            Offer(CardId.Futsu, () => Card.Location == CardLocation.MonsterZone || CanSearch());
+            Offer(CardId.Aron, () => Card.Location == CardLocation.MonsterZone &&
+                (ActivateDescription != Util.GetStringId(CardId.Aron, 2) || CanSearch() || Bot.Graveyard.Count > 0));
+            Offer(CardId.Knight, UseKnight);
+            Offer(CardId.Masquerena, () => Duel.Player == 1 && EnemyBoard()
+                && (Bot.HasInExtra(CardId.Knight) && Bot.GetFaceupMonsters().Any(c => c != Card && c.HasType(CardType.Effect))
+                    || Bot.HasInExtra(CardId.Unicorn) && Bot.Hand.Count > 0 && Bot.GetMonsterCount() >= 2));
+            Offer(CardId.Unicorn, () => EnemyBoard() && Bot.Hand.Count > 0);
+            Offer(CardId.Bao, UseBao);
 
             // Put recycling and the two independent tribute searches before Night Sword.
-            Offer(Kusanagi, () => ActivateDescription == 96 || Bot.Graveyard.Count + Bot.Banished.Count > 0);
-            Offer(Habakiri, () => Card.Location != CardLocation.Hand && CanSearch());
-            Offer(Saji, () => ActivateDescription == 96 || CanSearch());
-            Offer(Aramasa, () => ActivateDescription == 96 || CanSearch());
-            Offer(Keurse, () => Card.Location == CardLocation.MonsterZone);
-            Offer(Nauya, () => Card.Location == CardLocation.MonsterZone && CanSearch());
-            Offer(NightSword, () => !LimitSummons());
-            Offer(King, CanSearch);
-            Offer(Echidna, () => ActivateDescription == Util.GetStringId(Echidna, 1)
+            Offer(CardId.Kusanagi, () => ActivateDescription == 96 || Bot.Graveyard.Count + Bot.Banished.Count > 0);
+            Offer(CardId.Habakiri, () => Card.Location != CardLocation.Hand && CanSearch());
+            Offer(CardId.Saji, () => ActivateDescription == 96 || CanSearch());
+            Offer(CardId.Aramasa, () => ActivateDescription == 96 || CanSearch());
+            Offer(CardId.Keurse, () => Card.Location == CardLocation.MonsterZone);
+            Offer(CardId.Nauya, () => Card.Location == CardLocation.MonsterZone && CanSearch());
+            Offer(CardId.NightSword, () => !LimitSummons());
+            Offer(CardId.King, CanSearch);
+            Offer(CardId.Echidna, () => ActivateDescription == Util.GetStringId(CardId.Echidna, 1)
                 ? CanSearch() && Enemy.GetFaceupMonsters().Any(c => c.Attack == 0)
                 : Enemy.GetFaceupMonsters().Any(c => c.Attack > 0) || CanSearch());
-            Offer(Lizardose, () => DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 1
-                && Bot.Graveyard.Any(c => c.IsCode(Nunu, Zohah, NightSword, Nauya, Saji, Aramasa, Kusanagi, Keurse)));
+            Offer(CardId.Lizardose, () => DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 1
+                && Bot.Graveyard.Any(c => c.IsCode(CardId.Nunu, CardId.Zohah, CardId.NightSword, CardId.Nauya, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.Keurse)));
 
             // Lead with Nunu. Even if the send is negated, Nunu itself is in the GY.
-            Offer(Nunu, () => Card.Location == CardLocation.Hand && CanMill() && !LimitSummons()
-                && Bot.HasInDeck(Zohah, Nauya, Aramasa));
-            Offer(SnakeRain, () => CanMill() && !LimitSummons() && Bot.Hand.Any(c => c != Card)
-                && (!Grave(Keurse) || !Grave(Nauya)) && !Field(Keurse) && !Field(Futsu));
-            Offer(Nauya, MillLight);
-            Offer(Zohah, UseZohah);
-            Offer(Nunu, () => Card.Location == CardLocation.Grave && !LimitSummons()
-                && (LevelFours() == 1 || CanNormalFour() || Grave(Keurse) || Hand(Daybreak)));
-            AddExecutor(ExecutorType.SpSummon, King, () => CanSearch() && !LimitSummons()
-                && Pair(4, Nunu, NightSword, Zohah, Nauya, Saji, Aramasa, Kusanagi));
-            Offer(Keurse, ReviveKeurse);
-            Offer(Daybreak, UseTokens);
-            AddExecutor(ExecutorType.SpSummon, Spider, () => !Field(Spider) && Tokens() >= 2 && !Field(Lizardose)
-                && !Field(Unicorn) && Link(1, Spider, Token));
-            AddExecutor(ExecutorType.SpSummon, Lizardose, () => Link(2, Lizardose, Spider, Token));
-            AddExecutor(ExecutorType.SpSummon, Unicorn, () => Link(3, Unicorn, Lizardose, Token));
-            AddExecutor(ExecutorType.SpSummon, Bao, () => Link(4, Bao, Unicorn, Token)
-                || Tokens() == 0 && Link(4, Bao, Unicorn, King));
-            Offer(Daybreak, () => Card.Location == CardLocation.Grave && CanMill()
-                && (NeedSerpent() || Field(Futsu) || Field(Murakumo)));
-            AddExecutor(ExecutorType.SpSummon, Echidna, MakeEchidna);
+            Offer(CardId.Nunu, () => Card.Location == CardLocation.Hand && CanMill() && !LimitSummons()
+                && Bot.HasInDeck(CardId.Zohah, CardId.Nauya, CardId.Aramasa));
+            Offer(CardId.SnakeRain, () => CanMill() && !LimitSummons() && Bot.Hand.Any(c => c != Card)
+                && (!Grave(CardId.Keurse) || !Grave(CardId.Nauya)) && !Field(CardId.Keurse) && !Field(CardId.Futsu));
+            Offer(CardId.Nauya, MillLight);
+            Offer(CardId.Zohah, UseZohah);
+            Offer(CardId.Nunu, () => Card.Location == CardLocation.Grave && !LimitSummons()
+                && (LevelFours() == 1 || CanNormalFour() || Grave(CardId.Keurse) || Hand(CardId.Daybreak)));
+            AddExecutor(ExecutorType.SpSummon, CardId.King, () => CanSearch() && !LimitSummons()
+                && Pair(4, CardId.Nunu, CardId.NightSword, CardId.Zohah, CardId.Nauya, CardId.Saji, CardId.Aramasa, CardId.Kusanagi));
+            Offer(CardId.Keurse, ReviveKeurse);
+            Offer(CardId.Daybreak, UseTokens);
+            AddExecutor(ExecutorType.SpSummon, CardId.Spider, () => !Field(CardId.Spider) && Tokens() >= 2 && !Field(CardId.Lizardose)
+                && !Field(CardId.Unicorn) && Link(1, CardId.Spider, CardId.Token));
+            AddExecutor(ExecutorType.SpSummon, CardId.Lizardose, () => Link(2, CardId.Lizardose, CardId.Spider, CardId.Token));
+            AddExecutor(ExecutorType.SpSummon, CardId.Unicorn, () => Link(3, CardId.Unicorn, CardId.Lizardose, CardId.Token));
+            AddExecutor(ExecutorType.SpSummon, CardId.Bao, () => Link(4, CardId.Bao, CardId.Unicorn, CardId.Token)
+                || Tokens() == 0 && Link(4, CardId.Bao, CardId.Unicorn, CardId.King));
+            Offer(CardId.Daybreak, () => Card.Location == CardLocation.Grave && CanMill()
+                && (NeedSerpent() || Field(CardId.Futsu) || Field(CardId.Murakumo)));
+            AddExecutor(ExecutorType.SpSummon, CardId.Echidna, MakeEchidna);
 
             // A lone Nauya gets Water Lily instead of spending its hand effect.
-            AddExecutor(ExecutorType.Summon, Nauya, () => !Used(Nauya, CardLocation.MonsterZone) || LevelFours() == 1);
-            AddExecutor(ExecutorType.Summon, Zohah, () => LevelFours() == 1 || Grave(Keurse) || Hand(Lily));
-            Offer(Lily, () => CanMill() && !LimitSummons());
+            AddExecutor(ExecutorType.Summon, CardId.Nauya, () => !Used(CardId.Nauya, CardLocation.MonsterZone) || LevelFours() == 1);
+            AddExecutor(ExecutorType.Summon, CardId.Zohah, () => LevelFours() == 1 || Grave(CardId.Keurse) || Hand(CardId.Lily));
+            Offer(CardId.Lily, () => CanMill() && !LimitSummons());
             // A drawn Saji cannot be summoned by Habakiri. Secure Prayers first.
-            AddExecutor(ExecutorType.Summon, Saji, () => Hand(Habakiri) && !Hand(Prayers)
-                && !_habakiriUsed && !Bot.HasInDeck(Saji) && Searchable(Prayers));
-            Offer(Habakiri, () => Card.Location == CardLocation.Hand && !_habakiriUsed
-                && Bot.HasInDeck(Saji, Aramasa, Kusanagi));
-            Offer(Prayers, UsePrayers);
+            AddExecutor(ExecutorType.Summon, CardId.Saji, () => Hand(CardId.Habakiri) && !Hand(CardId.Prayers)
+                && !_habakiriUsed && !Bot.HasInDeck(CardId.Saji) && Searchable(CardId.Prayers));
+            Offer(CardId.Habakiri, () => Card.Location == CardLocation.Hand && !_habakiriUsed
+                && Bot.HasInDeck(CardId.Saji, CardId.Aramasa, CardId.Kusanagi));
+            Offer(CardId.Prayers, UsePrayers);
             // Leave room for both ritual monsters to return after Aron's tribute.
-            AddExecutor(ExecutorType.SpSummon, Masquerena, () => Field(Murakumo)
-                && Bot.GetMonstersInMainZone().Count >= 4 && (Hand(Aron) || Grave(Aron)) && MakeMasquerena());
-            Offer(Ritual, () => !LimitSummons() || !Field(Murakumo));
-            Offer(Aron, ReviveAron);
-            AddExecutor(ExecutorType.Summon, Aramasa, () => CanSearch() || LevelFours() == 1);
-            AddExecutor(ExecutorType.Summon, Saji, () => CanSearch() || LevelFours() == 1);
-            AddExecutor(ExecutorType.Summon, Kusanagi, () => Grave(Ritual) || Grave(Prayers) || LevelFours() == 1 || Grave(Keurse));
-            AddExecutor(ExecutorType.Summon, NightSword, NormalExtender);
-            AddExecutor(ExecutorType.Summon, Nunu, NormalExtender);
-            AddExecutor(ExecutorType.SpSummon, Masquerena, MakeMasquerena);
-            AddExecutor(ExecutorType.SpSummon, Knight, BreakBoard);
+            AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, () => Field(CardId.Murakumo)
+                && Bot.GetMonstersInMainZone().Count >= 4 && (Hand(CardId.Aron) || Grave(CardId.Aron)) && MakeMasquerena());
+            Offer(CardId.Ritual, () => !LimitSummons() || !Field(CardId.Murakumo));
+            Offer(CardId.Aron, ReviveAron);
+            AddExecutor(ExecutorType.Summon, CardId.Aramasa, () => CanSearch() || LevelFours() == 1);
+            AddExecutor(ExecutorType.Summon, CardId.Saji, () => CanSearch() || LevelFours() == 1);
+            AddExecutor(ExecutorType.Summon, CardId.Kusanagi, () => Grave(CardId.Ritual) || Grave(CardId.Prayers) || LevelFours() == 1 || Grave(CardId.Keurse));
+            AddExecutor(ExecutorType.Summon, CardId.NightSword, NormalExtender);
+            AddExecutor(ExecutorType.Summon, CardId.Nunu, NormalExtender);
+            AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
+            AddExecutor(ExecutorType.SpSummon, CardId.Knight, BreakBoard);
             FinishRoutes();
         }
 
@@ -110,7 +144,7 @@ namespace WindBot.Game.AI.Decks
             {
                 if (!Ready() || !useful()) return false;
                 // The Mikoto destruction replacements don't start a chain.
-                if (ActivateDescription == 96 && Card.IsCode(Saji, Kusanagi, Aramasa)) return true;
+                if (ActivateDescription == 96 && Card.IsCode(CardId.Saji, CardId.Kusanagi, CardId.Aramasa)) return true;
                 _pending = id;
                 _pendingLocation = Card.Location;
                 return true;
@@ -123,7 +157,7 @@ namespace WindBot.Game.AI.Decks
             if (player == 0 && card != null)
             {
                 CardLocation origin = _pending == card.Id ? _pendingLocation : card.Location;
-                if (card.IsCode(Habakiri) && origin == CardLocation.Hand) _habakiriUsed = true;
+                if (card.IsCode(CardId.Habakiri) && origin == CardLocation.Hand) _habakiriUsed = true;
                 CardLocation prior;
                 _attempts.TryGetValue(card.Id, out prior);
                 _attempts[card.Id] = prior | origin;
@@ -170,40 +204,40 @@ namespace WindBot.Game.AI.Decks
         private bool CanSearch() { return DefaultCheckWhetherBotCanSearch(); }
         private bool CanMill() { return !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck); }
         private bool LimitSummons() { return Duel.Player == 0 && enemyResolvedEffectIdList.Contains(_CardId.MaxxC); }
-        private int Tokens() { return Bot.GetFaceupMonsters().Count(c => c.IsCode(Token)); }
+        private int Tokens() { return Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.Token)); }
         private int LevelFours() { return Bot.GetFaceupMonsters().Count(c => c.Level == 4 && !c.HasType(CardType.Token)); }
         private bool CanNormalFour()
         {
-            return !_normalUsed && Bot.Hand.Any(c => c.IsCode(Zohah, Nauya, Aramasa, Saji, Kusanagi, NightSword, Nunu));
+            return !_normalUsed && Bot.Hand.Any(c => c.IsCode(CardId.Zohah, CardId.Nauya, CardId.Aramasa, CardId.Saji, CardId.Kusanagi, CardId.NightSword, CardId.Nunu));
         }
 
         private bool NormalExtender()
         {
-            return LevelFours() == 1 || Grave(Keurse) && Grave(Nauya) || Hand(Lily);
+            return LevelFours() == 1 || Grave(CardId.Keurse) && Grave(CardId.Nauya) || Hand(CardId.Lily);
         }
 
         private bool MillLight()
         {
             if (Card.Location != CardLocation.Hand || !CanMill() || LimitSummons()) return false;
-            bool tribute = Bot.GetFaceupMonsters().Any(c => c.IsCode(King, Token, Zohah, Saji, NightSword, Aramasa))
-                || Grave(Nunu) || !_normalUsed && Bot.Hand.Any(c => c != Card && c.IsCode(Saji, Zohah, Aramasa, NightSword, Kusanagi));
-            return tribute && !Grave(Nauya) && (Grave(Keurse) || Bot.HasInDeck(Keurse));
+            bool tribute = Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.King, CardId.Token, CardId.Zohah, CardId.Saji, CardId.NightSword, CardId.Aramasa))
+                || Grave(CardId.Nunu) || !_normalUsed && Bot.Hand.Any(c => c != Card && c.IsCode(CardId.Saji, CardId.Zohah, CardId.Aramasa, CardId.NightSword, CardId.Kusanagi));
+            return tribute && !Grave(CardId.Nauya) && (Grave(CardId.Keurse) || Bot.HasInDeck(CardId.Keurse));
         }
 
         private bool UseZohah()
         {
-            if (ActivateDescription == Util.GetStringId(Zohah, 0) || Card.Location == CardLocation.MonsterZone)
-                return CanSearch() && (Field(Aron) || !Hand(Nauya) && !Grave(Nauya));
+            if (ActivateDescription == Util.GetStringId(CardId.Zohah, 0) || Card.Location == CardLocation.MonsterZone)
+                return CanSearch() && (Field(CardId.Aron) || !Hand(CardId.Nauya) && !Grave(CardId.Nauya));
             return Card.Location == CardLocation.Grave && !_normalUsed && !LimitSummons()
-                && Bot.Hand.Any(c => DiscardCost(c) < 5 || c.IsCode(Murakumo, Futsu))
-                && (!CanNormalFour() || Hand(Keurse)) && (Grave(Nunu) || LevelFours() == 1 || Grave(Keurse));
+                && Bot.Hand.Any(c => DiscardCost(c) < 5 || c.IsCode(CardId.Murakumo, CardId.Futsu))
+                && (!CanNormalFour() || Hand(CardId.Keurse)) && (Grave(CardId.Nunu) || LevelFours() == 1 || Grave(CardId.Keurse));
         }
 
         private bool ReviveKeurse()
         {
             return Card.Location == CardLocation.Grave && !LimitSummons()
-                && (Grave(Nauya) || Hand(Daybreak) || Grave(Zohah))
-                && Bot.GetFaceupMonsters().Any(c => c.IsCode(King, Saji, Aramasa, Token, Nunu, Zohah, NightSword, Kusanagi));
+                && (Grave(CardId.Nauya) || Hand(CardId.Daybreak) || Grave(CardId.Zohah))
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.King, CardId.Saji, CardId.Aramasa, CardId.Token, CardId.Nunu, CardId.Zohah, CardId.NightSword, CardId.Kusanagi));
         }
 
         private bool UseTokens()
@@ -212,25 +246,25 @@ namespace WindBot.Game.AI.Decks
             bool nibiru = Respond() && Duel.GetCurrentChainCard().IsCode(_CardId.NibiruThePrimalBeing);
             return Card.Location != CardLocation.Grave && Duel.Player == 0 && (Duel.CurrentChain.Count == 0 || nibiru)
                 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
-                && !LimitSummons() && (Field(Keurse) || Field(Aron) && !Field(Futsu)
-                    || Field(Murakumo) && !Used(Murakumo, CardLocation.Grave) && !Hand(Ritual) && CanSearch());
+                && !LimitSummons() && (Field(CardId.Keurse) || Field(CardId.Aron) && !Field(CardId.Futsu)
+                    || Field(CardId.Murakumo) && !Used(CardId.Murakumo, CardLocation.Grave) && !Hand(CardId.Ritual) && CanSearch());
         }
 
         private bool NeedSerpent()
         {
-            return LevelFours() == 1 && Field(Unicorn) && Tokens() == 0
-                || !Hand(Habakiri) && !_habakiriUsed && (LevelFours() == 1 || Field(PrimalToken));
+            return LevelFours() == 1 && Field(CardId.Unicorn) && Tokens() == 0
+                || !Hand(CardId.Habakiri) && !_habakiriUsed && (LevelFours() == 1 || Field(CardId.PrimalToken));
         }
 
         private bool MakeEchidna()
         {
             // Searching locks the Extra Deck to Reptiles. Use this bridge only
             // after losing the field or a King search, outside the token ladder.
-            if (Field(Echidna) || _habakiriUsed || Hand(Habakiri) || !Searchable(Habakiri)
+            if (Field(CardId.Echidna) || _habakiriUsed || Hand(CardId.Habakiri) || !Searchable(CardId.Habakiri)
                 || LimitSummons() || Enemy.GetFaceupMonsters().Count == 0 || Tokens() > 0) return false;
             List<ClientCard> group = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 2, 2, 2,
-                c => c.IsCode(PrimalToken, NightSword, Nunu, Nauya, Zohah, Saji, Aramasa, Kusanagi, King))
-                .FirstOrDefault(g => g.Any(c => c.HasRace(CardRace.Reptile)) && g.Any(c => c.IsCode(PrimalToken, King)));
+                c => c.IsCode(CardId.PrimalToken, CardId.NightSword, CardId.Nunu, CardId.Nauya, CardId.Zohah, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.King))
+                .FirstOrDefault(g => g.Any(c => c.HasRace(CardRace.Reptile)) && g.Any(c => c.IsCode(CardId.PrimalToken, CardId.King)));
             if (group == null) return false;
             AI.SelectMaterials(group, HintMsg.LinkMaterial);
             return true;
@@ -240,12 +274,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (Duel.Player == 1)
                 return Enemy.GetMonsterCount() > 0 && (CanReviveRitual()
-                    || Field(Murakumo) && CanSearch() && !Used(Murakumo, CardLocation.Grave));
+                    || Field(CardId.Murakumo) && CanSearch() && !Used(CardId.Murakumo, CardLocation.Grave));
             if (Duel.CurrentChain.Count != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
                 return false;
-            if (Hand(Habakiri) && !_habakiriUsed) return false;
-            return CanSearch() && Bot.HasInDeck(Habakiri, Murakumo, Aramasa, Saji, Futsu, Kusanagi)
-                && (!_habakiriUsed || Hand(Habakiri) || !Field(Murakumo)) || CanReviveRitual();
+            if (Hand(CardId.Habakiri) && !_habakiriUsed) return false;
+            return CanSearch() && Bot.HasInDeck(CardId.Habakiri, CardId.Murakumo, CardId.Aramasa, CardId.Saji, CardId.Futsu, CardId.Kusanagi)
+                && (!_habakiriUsed || Hand(CardId.Habakiri) || !Field(CardId.Murakumo)) || CanReviveRitual();
         }
 
         private bool CanReviveRitual()
@@ -256,36 +290,36 @@ namespace WindBot.Game.AI.Decks
 
         private bool UsefulRitualInGrave()
         {
-            return Bot.Graveyard.Any(c => c.IsCanRevive() && (c.IsCode(Futsu)
-                || c.IsCode(Murakumo) && Enemy.GetMonsterCount() > 0));
+            return Bot.Graveyard.Any(c => c.IsCanRevive() && (c.IsCode(CardId.Futsu)
+                || c.IsCode(CardId.Murakumo) && Enemy.GetMonsterCount() > 0));
         }
 
         private bool UsePurification()
         {
             if (Card.Location != CardLocation.Grave) return Respond();
-            return Bot.GetFaceupMonsters().Any(c => c.IsCode(King, Token, Saji, Aramasa, Zohah, NightSword))
-                && (UsefulRitualInGrave() || Grave(Aron) && Duel.Player == 1);
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.King, CardId.Token, CardId.Saji, CardId.Aramasa, CardId.Zohah, CardId.NightSword))
+                && (UsefulRitualInGrave() || Grave(CardId.Aron) && Duel.Player == 1);
         }
 
         private bool UseMurakumo()
         {
             if (Card.Location != CardLocation.MonsterZone) return CanSearch();
-            if (ActivateDescription == Util.GetStringId(Murakumo, 1)) return Respond();
+            if (ActivateDescription == Util.GetStringId(CardId.Murakumo, 1)) return Respond();
             return Enemy.GetMonsterCount() > 0 || ActivateDescription == -1 && Respond();
         }
 
         private bool ReviveAron()
         {
             if (Card.Location != CardLocation.Grave || LimitSummons()) return false;
-            int reusable = Bot.GetFaceupMonsters().Count(c => c.IsCode(Murakumo, Futsu)
+            int reusable = Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.Murakumo, CardId.Futsu)
                 && !Used(c.Id, CardLocation.Grave) && CanSearch());
-            int spare = Bot.GetFaceupMonsters().Count(c => c.IsCode(King, Token, Saji, Kusanagi, Aramasa, Zohah, NightSword));
-            return reusable + spare >= 2 && (reusable > 0 || !Field(Murakumo) && !Field(Futsu));
+            int spare = Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.King, CardId.Token, CardId.Saji, CardId.Kusanagi, CardId.Aramasa, CardId.Zohah, CardId.NightSword));
+            return reusable + spare >= 2 && (reusable > 0 || !Field(CardId.Murakumo) && !Field(CardId.Futsu));
         }
 
         private bool UseKnight()
         {
-            if (ActivateDescription == Util.GetStringId(Knight, 1) || ActivateDescription == -1 && Respond())
+            if (ActivateDescription == Util.GetStringId(CardId.Knight, 1) || ActivateDescription == -1 && Respond())
                 return Respond() && Enemy.GetFaceupMonsters().Count > 0;
             return Enemy.GetMonsterCount() > 0 || (Duel.Player == 1 || Duel.Phase == DuelPhase.Main2)
                 && (Enemy.GetSpellCount() > 0 || Enemy.Graveyard.Count > 0);
@@ -293,8 +327,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool NeedsLevelFour()
         {
-            return LevelFours() == 1 && Bot.HasInExtra(King) && CanSearch()
-                && Bot.Graveyard.Any(c => c.IsCode(Nunu, Zohah, Nauya, Saji, Aramasa, Kusanagi));
+            return LevelFours() == 1 && Bot.HasInExtra(CardId.King) && CanSearch()
+                && Bot.Graveyard.Any(c => c.IsCode(CardId.Nunu, CardId.Zohah, CardId.Nauya, CardId.Saji, CardId.Aramasa, CardId.Kusanagi));
         }
 
         private bool UseBao()
@@ -318,9 +352,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool MakeMasquerena()
         {
-            if (Field(Masquerena) || !Bot.HasInExtra(Knight) || LimitSummons()) return false;
+            if (Field(CardId.Masquerena) || !Bot.HasInExtra(CardId.Knight) || LimitSummons()) return false;
             List<ClientCard> group = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 2, 2, 2,
-                c => c.IsCode(King, Token, NightSword, Zohah, Nunu, Nauya, Saji, Kusanagi, Aramasa, Keurse, Aron))
+                c => c.IsCode(CardId.King, CardId.Token, CardId.NightSword, CardId.Zohah, CardId.Nunu, CardId.Nauya, CardId.Saji, CardId.Kusanagi, CardId.Aramasa, CardId.Keurse, CardId.Aron))
                 .Where(g => Bot.GetFaceupMonsters().Any(c => !g.Contains(c) && c.HasType(CardType.Effect)))
                 .OrderBy(g => g.Sum(c => c.Attack)).FirstOrDefault();
             if (group == null) return false;
@@ -330,11 +364,11 @@ namespace WindBot.Game.AI.Decks
 
         private bool BreakBoard()
         {
-            if (Field(Knight) || !EnemyBoard() || LimitSummons()
+            if (Field(CardId.Knight) || !EnemyBoard() || LimitSummons()
                 || Enemy.GetMonsterCount() == 0 && Duel.Phase != DuelPhase.Main2) return false;
             List<ClientCard> group = Util.GetLinkMaterials(Bot.GetFaceupMonsters(), 2, 2, 2,
-                c => c.HasType(CardType.Effect) && c.IsCode(King, Saji, Aramasa, NightSword, Zohah, Nunu, Nauya, Lizardose))
-                .FirstOrDefault(g => g.Any(c => c.IsCode(King, Lizardose)));
+                c => c.HasType(CardType.Effect) && c.IsCode(CardId.King, CardId.Saji, CardId.Aramasa, CardId.NightSword, CardId.Zohah, CardId.Nunu, CardId.Nauya, CardId.Lizardose))
+                .FirstOrDefault(g => g.Any(c => c.IsCode(CardId.King, CardId.Lizardose)));
             if (group == null) return false;
             AI.SelectMaterials(group, HintMsg.LinkMaterial);
             return true;
@@ -356,102 +390,102 @@ namespace WindBot.Game.AI.Decks
             if (min == 0 && cancelable && (hint == HintMsg.Release || hint == HintMsg.LinkMaterial))
                 return new List<ClientCard>();
 
-            if ((source == SnakeRain || source == Zohah || source == Unicorn || source == Bao)
+            if ((source == CardId.SnakeRain || source == CardId.Zohah || source == CardId.Unicorn || source == CardId.Bao)
                 && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand))
                 return cards.Distinct().OrderBy(DiscardCost).Take(min).ToList();
 
             switch (source)
             {
-                case Nunu:
+                case CardId.Nunu:
                     if (hint == HintMsg.ToGrave)
-                        return Prefer(cards, min, max, Grave(Zohah) || Hand(Zohah) ? Nauya : Zohah, Nauya, Zohah, Saji);
+                        return Prefer(cards, min, max, Grave(CardId.Zohah) || Hand(CardId.Zohah) ? CardId.Nauya : CardId.Zohah, CardId.Nauya, CardId.Zohah, CardId.Saji);
                     break;
-                case Zohah:
-                    if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, Nauya, Nunu, Keurse, Aron);
+                case CardId.Zohah:
+                    if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Nauya, CardId.Nunu, CardId.Keurse, CardId.Aron);
                     break;
-                case Nauya:
+                case CardId.Nauya:
                     if (hint == HintMsg.ToGrave)
-                        return Prefer(cards, min, max, Grave(Keurse) ? Nunu : Keurse, Nunu, Aron);
+                        return Prefer(cards, min, max, Grave(CardId.Keurse) ? CardId.Nunu : CardId.Keurse, CardId.Nunu, CardId.Aron);
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, Field(Keurse) && !Hand(Daybreak) || Hand(Lily) ? Daybreak : Lily, Lily, Daybreak);
+                        return Prefer(cards, min, max, Field(CardId.Keurse) && !Hand(CardId.Daybreak) || Hand(CardId.Lily) ? CardId.Daybreak : CardId.Lily, CardId.Lily, CardId.Daybreak);
                     break;
-                case SnakeRain:
+                case CardId.SnakeRain:
                     if (hint == HintMsg.ToGrave) return SnakeRainTargets(cards, min, max);
                     break;
-                case Lily:
+                case CardId.Lily:
                     if (hint == HintMsg.ToGrave)
                     {
                         // The newly sent name counts toward the five-name revival threshold.
                         if (Bot.Graveyard.Where(c => c.HasRace(CardRace.Reptile)).Select(c => c.CurrentCode).Distinct().Count() == 4)
                         {
                             IList<ClientCard> fifth = Prefer(cards.Where(c => !Grave(c.Id)).ToList(), min, max,
-                                NightSword, Aramasa, Saji, Keurse, Aron, Nunu, Nauya, Zohah, Kusanagi);
+                                CardId.NightSword, CardId.Aramasa, CardId.Saji, CardId.Keurse, CardId.Aron, CardId.Nunu, CardId.Nauya, CardId.Zohah, CardId.Kusanagi);
                             if (fifth != null) return fifth;
                         }
-                        if (Grave(Nauya) && !Grave(Keurse) && !Field(Keurse) && Bot.GetMonsterCount() > 0)
-                            return Prefer(cards, min, max, Keurse, NightSword, Nunu);
-                        if (!Grave(Nunu) && !Used(Nunu, CardLocation.Grave)
-                            && (Bot.GetMonsterCount() == 0 || Field(Nauya) || Field(Keurse) || Field(Zohah)))
-                            return Prefer(cards, min, max, Nunu, NightSword, Nauya);
-                        return Prefer(cards, min, max, NightSword, Aramasa, Saji, Aron, Nauya);
+                        if (Grave(CardId.Nauya) && !Grave(CardId.Keurse) && !Field(CardId.Keurse) && Bot.GetMonsterCount() > 0)
+                            return Prefer(cards, min, max, CardId.Keurse, CardId.NightSword, CardId.Nunu);
+                        if (!Grave(CardId.Nunu) && !Used(CardId.Nunu, CardLocation.Grave)
+                            && (Bot.GetMonsterCount() == 0 || Field(CardId.Nauya) || Field(CardId.Keurse) || Field(CardId.Zohah)))
+                            return Prefer(cards, min, max, CardId.Nunu, CardId.NightSword, CardId.Nauya);
+                        return Prefer(cards, min, max, CardId.NightSword, CardId.Aramasa, CardId.Saji, CardId.Aron, CardId.Nauya);
                     }
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Murakumo, Futsu, !_habakiriUsed ? Aramasa : Saji,
-                            Keurse, Nauya, Aron, Nunu, Zohah);
+                        return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, !_habakiriUsed ? CardId.Aramasa : CardId.Saji,
+                            CardId.Keurse, CardId.Nauya, CardId.Aron, CardId.Nunu, CardId.Zohah);
                     break;
-                case King:
-                    if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, KingSearch(), Aron, Aramasa, Nauya, Nunu, Habakiri);
+                case CardId.King:
+                    if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, KingSearch(), CardId.Aron, CardId.Aramasa, CardId.Nauya, CardId.Nunu, CardId.Habakiri);
                     if (cards.All(c => c.Location == CardLocation.Overlay))
-                        return Prefer(cards, min, max, Nunu, NightSword, Zohah, Nauya);
+                        return Prefer(cards, min, max, CardId.Nunu, CardId.NightSword, CardId.Zohah, CardId.Nauya);
                     break;
-                case Keurse:
-                    if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Nauya, Zohah, Nunu);
-                    return Prefer(cards, min, max, King, Token, Saji, Aramasa, Nunu, NightSword, Zohah, Kusanagi);
-                case Daybreak:
-                    if (hint == HintMsg.ToDeck) return Prefer(cards, min, max, NightSword, Kusanagi, Nunu, Zohah, Saji, Nauya);
+                case CardId.Keurse:
+                    if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Nauya, CardId.Zohah, CardId.Nunu);
+                    return Prefer(cards, min, max, CardId.King, CardId.Token, CardId.Saji, CardId.Aramasa, CardId.Nunu, CardId.NightSword, CardId.Zohah, CardId.Kusanagi);
+                case CardId.Daybreak:
+                    if (hint == HintMsg.ToDeck) return Prefer(cards, min, max, CardId.NightSword, CardId.Kusanagi, CardId.Nunu, CardId.Zohah, CardId.Saji, CardId.Nauya);
                     if (hint == HintMsg.ToGrave)
                     {
-                        if (Field(Unicorn) && Field(Nauya) && !Used(Nunu, CardLocation.Grave))
-                            return Prefer(cards, min, max, Nunu, NightSword, Aron);
-                        return Prefer(cards, min, max, NeedSerpent() ? NightSword : Aron, Aron, NightSword, Nunu, Saji);
+                        if (Field(CardId.Unicorn) && Field(CardId.Nauya) && !Used(CardId.Nunu, CardLocation.Grave))
+                            return Prefer(cards, min, max, CardId.Nunu, CardId.NightSword, CardId.Aron);
+                        return Prefer(cards, min, max, NeedSerpent() ? CardId.NightSword : CardId.Aron, CardId.Aron, CardId.NightSword, CardId.Nunu, CardId.Saji);
                     }
-                    return Prefer(cards, min, max, Keurse, Aron, Murakumo, NightSword, Nunu);
-                case Aron:
+                    return Prefer(cards, min, max, CardId.Keurse, CardId.Aron, CardId.Murakumo, CardId.NightSword, CardId.Nunu);
+                case CardId.Aron:
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, _habakiriUsed ? Nauya : Habakiri, Nunu, Saji, Aramasa);
-                    return Prefer(cards, min, max, !Used(Futsu, CardLocation.Grave) ? Futsu : Zohah,
-                        !Used(Murakumo, CardLocation.Grave) ? Murakumo : Zohah, Zohah, Token, King, Saji, Aramasa, NightSword);
-                case Echidna:
+                        return Prefer(cards, min, max, _habakiriUsed ? CardId.Nauya : CardId.Habakiri, CardId.Nunu, CardId.Saji, CardId.Aramasa);
+                    return Prefer(cards, min, max, !Used(CardId.Futsu, CardLocation.Grave) ? CardId.Futsu : CardId.Zohah,
+                        !Used(CardId.Murakumo, CardLocation.Grave) ? CardId.Murakumo : CardId.Zohah, CardId.Zohah, CardId.Token, CardId.King, CardId.Saji, CardId.Aramasa, CardId.NightSword);
+                case CardId.Echidna:
                     if (hint == HintMsg.Faceup) return Threat(cards, min, max);
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, Habakiri, Aron, Murakumo, Nauya, Aramasa, Saji);
+                        return Prefer(cards, min, max, CardId.Habakiri, CardId.Aron, CardId.Murakumo, CardId.Nauya, CardId.Aramasa, CardId.Saji);
                     break;
-                case Lizardose:
+                case CardId.Lizardose:
                     if (hint == HintMsg.Remove)
                         return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max,
-                            Nunu, Zohah, NightSword, Saji, Aramasa, Kusanagi, Nauya, Keurse);
+                            CardId.Nunu, CardId.Zohah, CardId.NightSword, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.Nauya, CardId.Keurse);
                     if (hint == HintMsg.Target)
-                        return Threat(cards, min, max) ?? Prefer(cards, min, max, Token, Nauya, Lizardose);
+                        return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Token, CardId.Nauya, CardId.Lizardose);
                     break;
-                case Unicorn:
+                case CardId.Unicorn:
                     if (hint == HintMsg.ToDeck) return Threat(cards, min, max);
                     break;
-                case Bao:
+                case CardId.Bao:
                     if (hint == HintMsg.Destroy) return Threat(cards, min, max);
                     if (hint == HintMsg.SpSummon)
                     {
                         if (Duel.Player == 0 && NeedsLevelFour())
-                            return Prefer(cards, min, max, Nunu, Zohah, Nauya, Aramasa, Saji, Kusanagi);
-                        return Prefer(cards, min, max, Murakumo, Futsu, Aron, Keurse, Saji, Aramasa, Kusanagi);
+                            return Prefer(cards, min, max, CardId.Nunu, CardId.Zohah, CardId.Nauya, CardId.Aramasa, CardId.Saji, CardId.Kusanagi);
+                        return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, CardId.Aron, CardId.Keurse, CardId.Saji, CardId.Aramasa, CardId.Kusanagi);
                     }
                     break;
-                case Masquerena:
-                    if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Knight, Unicorn);
+                case CardId.Masquerena:
+                    if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Knight, CardId.Unicorn);
                     if (hint == HintMsg.LinkMaterial)
-                        return Prefer(cards, min, max, Masquerena, King, Zohah, Saji, Aramasa, NightSword,
-                            Nunu, Nauya, Keurse, Aron, Futsu, Murakumo, Bao);
+                        return Prefer(cards, min, max, CardId.Masquerena, CardId.King, CardId.Zohah, CardId.Saji, CardId.Aramasa, CardId.NightSword,
+                            CardId.Nunu, CardId.Nauya, CardId.Keurse, CardId.Aron, CardId.Futsu, CardId.Murakumo, CardId.Bao);
                     break;
-                case Knight:
+                case CardId.Knight:
                     if (hint == HintMsg.Remove)
                     {
                         if (min == 1 && cards.All(c => c.Controller == 0))
@@ -459,72 +493,72 @@ namespace WindBot.Game.AI.Decks
                             ClientCard threatened = cards.FirstOrDefault(c => Duel.ChainTargets.Contains(c));
                             if (threatened != null) return new[] { threatened };
                         }
-                        return Threat(cards, min, max) ?? Prefer(cards, min, max, Knight, King, Aramasa, Saji);
+                        return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Knight, CardId.King, CardId.Aramasa, CardId.Saji);
                     }
                     break;
-                case Habakiri:
+                case CardId.Habakiri:
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Saji, Aramasa, Kusanagi);
+                        return Prefer(cards, min, max, CardId.Saji, CardId.Aramasa, CardId.Kusanagi);
                     if (hint == HintMsg.Release)
-                        return Prefer(cards, min, max, Saji, Token, King, Aramasa, Kusanagi);
+                        return Prefer(cards, min, max, CardId.Saji, CardId.Token, CardId.King, CardId.Aramasa, CardId.Kusanagi);
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, !Hand(Ritual) ? Ritual : !Hand(Murakumo) ? Murakumo : Purification,
-                            Prayers, Ritual, Purification, Futsu);
+                        return Prefer(cards, min, max, !Hand(CardId.Ritual) ? CardId.Ritual : !Hand(CardId.Murakumo) ? CardId.Murakumo : CardId.Purification,
+                            CardId.Prayers, CardId.Ritual, CardId.Purification, CardId.Futsu);
                     break;
-                case Saji:
+                case CardId.Saji:
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, !Hand(Prayers) && !PrayersUsed() ? Prayers : !Hand(Ritual)
-                            ? Ritual : Purification, Prayers, Ritual, Purification);
+                        return Prefer(cards, min, max, !Hand(CardId.Prayers) && !PrayersUsed() ? CardId.Prayers : !Hand(CardId.Ritual)
+                            ? CardId.Ritual : CardId.Purification, CardId.Prayers, CardId.Ritual, CardId.Purification);
                     break;
-                case Aramasa:
+                case CardId.Aramasa:
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, !_habakiriUsed && !Hand(Habakiri) ? Habakiri :
-                            !Hand(Murakumo) && !Field(Murakumo) ? Murakumo : Futsu, Murakumo, Saji, Kusanagi);
+                        return Prefer(cards, min, max, !_habakiriUsed && !Hand(CardId.Habakiri) ? CardId.Habakiri :
+                            !Hand(CardId.Murakumo) && !Field(CardId.Murakumo) ? CardId.Murakumo : CardId.Futsu, CardId.Murakumo, CardId.Saji, CardId.Kusanagi);
                     break;
-                case Kusanagi:
-                    if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, Ritual, Prayers, Purification, Murakumo, Futsu);
+                case CardId.Kusanagi:
+                    if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Ritual, CardId.Prayers, CardId.Purification, CardId.Murakumo, CardId.Futsu);
                     break;
-                case Prayers:
+                case CardId.Prayers:
                     if (hint == HintMsg.Release)
                     {
                         _prayersTribute = true;
-                        return Prefer(cards, min, max, Duel.Player == 1 ? Murakumo : Habakiri, Keurse,
-                            Aron, NightSword, Nunu, Zohah, Kusanagi, Token, Murakumo, Futsu, Aramasa, Saji);
+                        return Prefer(cards, min, max, Duel.Player == 1 ? CardId.Murakumo : CardId.Habakiri, CardId.Keurse,
+                            CardId.Aron, CardId.NightSword, CardId.Nunu, CardId.Zohah, CardId.Kusanagi, CardId.Token, CardId.Murakumo, CardId.Futsu, CardId.Aramasa, CardId.Saji);
                     }
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, PrayersSearch(), Murakumo, Aramasa, Saji, Futsu);
+                        return Prefer(cards, min, max, PrayersSearch(), CardId.Murakumo, CardId.Aramasa, CardId.Saji, CardId.Futsu);
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Murakumo, Futsu, Aramasa, Saji, Kusanagi);
+                        return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, CardId.Aramasa, CardId.Saji, CardId.Kusanagi);
                     break;
-                case Ritual:
+                case CardId.Ritual:
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Field(Murakumo) || Grave(Murakumo) ? Futsu : Murakumo,
-                            Murakumo, Futsu, Habakiri);
+                        return Prefer(cards, min, max, Field(CardId.Murakumo) || Grave(CardId.Murakumo) ? CardId.Futsu : CardId.Murakumo,
+                            CardId.Murakumo, CardId.Futsu, CardId.Habakiri);
                     if (hint == HintMsg.Release)
                     {
                         // SelectSubGroup asks one material at a time. Only the hand-summon
                         // mode offers deck tributes. Kusanagi recovers the spell for mode two.
                         if (cards.Any(c => c.Location == CardLocation.Deck))
                         {
-                            bool sajiLive = CanSearch() && !Used(Saji, CardLocation.MonsterZone | CardLocation.Grave);
-                            return Prefer(cards, min, max, Kusanagi, sajiLive ? Saji : NightSword, NightSword,
-                                Saji, Nunu, Aramasa, Nauya, Aron);
+                            bool sajiLive = CanSearch() && !Used(CardId.Saji, CardLocation.MonsterZone | CardLocation.Grave);
+                            return Prefer(cards, min, max, CardId.Kusanagi, sajiLive ? CardId.Saji : CardId.NightSword, CardId.NightSword,
+                                CardId.Saji, CardId.Nunu, CardId.Aramasa, CardId.Nauya, CardId.Aron);
                         }
-                        return Prefer(cards, min, max, Aron, Murakumo, Habakiri, Keurse, Futsu, Saji, Kusanagi, Aramasa, NightSword);
+                        return Prefer(cards, min, max, CardId.Aron, CardId.Murakumo, CardId.Habakiri, CardId.Keurse, CardId.Futsu, CardId.Saji, CardId.Kusanagi, CardId.Aramasa, CardId.NightSword);
                     }
                     break;
-                case Futsu:
-                case Murakumo:
+                case CardId.Futsu:
+                case CardId.Murakumo:
                     if (hint == HintMsg.AddToHand)
-                        return Prefer(cards, min, max, !Hand(Prayers) && !Bot.HasInSpellZone(Prayers) ? Prayers :
-                            Purification, Purification, Ritual, Prayers, Saji);
+                        return Prefer(cards, min, max, !Hand(CardId.Prayers) && !Bot.HasInSpellZone(CardId.Prayers) ? CardId.Prayers :
+                            CardId.Purification, CardId.Purification, CardId.Ritual, CardId.Prayers, CardId.Saji);
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Murakumo, Aron, Saji, Aramasa, Kusanagi, Keurse, Nauya);
+                        return Prefer(cards, min, max, CardId.Murakumo, CardId.Aron, CardId.Saji, CardId.Aramasa, CardId.Kusanagi, CardId.Keurse, CardId.Nauya);
                     break;
-                case Purification:
-                    if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Murakumo, Futsu, Aron, Keurse, Saji);
+                case CardId.Purification:
+                    if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Murakumo, CardId.Futsu, CardId.Aron, CardId.Keurse, CardId.Saji);
                     if (cards.All(c => c.Location == CardLocation.MonsterZone))
-                        return Prefer(cards, min, max, Token, King, Saji, Aramasa, NightSword, Murakumo, Futsu, Habakiri, Keurse, Aron);
+                        return Prefer(cards, min, max, CardId.Token, CardId.King, CardId.Saji, CardId.Aramasa, CardId.NightSword, CardId.Murakumo, CardId.Futsu, CardId.Habakiri, CardId.Keurse, CardId.Aron);
                     break;
             }
             return null;
@@ -532,37 +566,37 @@ namespace WindBot.Game.AI.Decks
 
         private int KingSearch()
         {
-            if (!Used(Nauya, CardLocation.MonsterZone) && !Used(Nauya, CardLocation.Hand)
-                && !Hand(Nauya) && !Grave(Nauya) && !Grave(Keurse) && Bot.HasInDeck(Keurse) && Bot.HasInDeck(Nauya))
-                return Nauya;
-            if (!_habakiriUsed && !Hand(Habakiri)) return Habakiri;
-            if (!_normalUsed && Grave(Ritual) && !Hand(Ritual) && !Hand(Kusanagi)
-                && !Used(Kusanagi, CardLocation.Grave | CardLocation.MonsterZone) && Bot.HasInDeck(Kusanagi)) return Kusanagi;
-            if (!Hand(Aron) && !Grave(Aron) && !Field(Aron)) return Aron;
-            return !Hand(Murakumo) && !Field(Murakumo) ? Murakumo : Aramasa;
+            if (!Used(CardId.Nauya, CardLocation.MonsterZone) && !Used(CardId.Nauya, CardLocation.Hand)
+                && !Hand(CardId.Nauya) && !Grave(CardId.Nauya) && !Grave(CardId.Keurse) && Bot.HasInDeck(CardId.Keurse) && Bot.HasInDeck(CardId.Nauya))
+                return CardId.Nauya;
+            if (!_habakiriUsed && !Hand(CardId.Habakiri)) return CardId.Habakiri;
+            if (!_normalUsed && Grave(CardId.Ritual) && !Hand(CardId.Ritual) && !Hand(CardId.Kusanagi)
+                && !Used(CardId.Kusanagi, CardLocation.Grave | CardLocation.MonsterZone) && Bot.HasInDeck(CardId.Kusanagi)) return CardId.Kusanagi;
+            if (!Hand(CardId.Aron) && !Grave(CardId.Aron) && !Field(CardId.Aron)) return CardId.Aron;
+            return !Hand(CardId.Murakumo) && !Field(CardId.Murakumo) ? CardId.Murakumo : CardId.Aramasa;
         }
 
         private bool PrayersUsed()
         {
-            return Used(Prayers, CardLocation.Hand) || Used(Prayers, CardLocation.SpellZone);
+            return Used(CardId.Prayers, CardLocation.Hand) || Used(CardId.Prayers, CardLocation.SpellZone);
         }
 
         private int PrayersSearch()
         {
-            if (_prayersTribute && Field(Saji) && !_habakiriUsed && !Hand(Habakiri)) return Aramasa;
-            if (!_habakiriUsed && !Hand(Habakiri)) return Habakiri;
-            if (!LimitSummons() && Bot.LifePoints > 800 && !Hand(Aramasa) && !Field(Aramasa)
-                && !Used(Aramasa, CardLocation.MonsterZone) && !Used(Aramasa, CardLocation.Grave)) return Aramasa;
-            return Hand(Murakumo) || Field(Murakumo) ? Futsu : Murakumo;
+            if (_prayersTribute && Field(CardId.Saji) && !_habakiriUsed && !Hand(CardId.Habakiri)) return CardId.Aramasa;
+            if (!_habakiriUsed && !Hand(CardId.Habakiri)) return CardId.Habakiri;
+            if (!LimitSummons() && Bot.LifePoints > 800 && !Hand(CardId.Aramasa) && !Field(CardId.Aramasa)
+                && !Used(CardId.Aramasa, CardLocation.MonsterZone) && !Used(CardId.Aramasa, CardLocation.Grave)) return CardId.Aramasa;
+            return Hand(CardId.Murakumo) || Field(CardId.Murakumo) ? CardId.Futsu : CardId.Murakumo;
         }
 
         private int DiscardCost(ClientCard card)
         {
-            if (card.IsCode(Keurse, Aron)) return 0;
-            if (Bot.Hand.Count(c => c.IsCode(card.Id)) > 1 || card.IsCode(Habakiri) && _habakiriUsed && !Hand(Prayers)) return 1;
-            if (card.IsCode(NightSword, Purification, Zohah)) return 2;
-            if (card.IsCode(Habakiri, Ritual, Prayers, Murakumo, Futsu)) return 5;
-            if (card.IsCode(Nunu, Nauya, Lily, Daybreak, Aramasa, Saji, _CardId.CalledByTheGrave)) return 4;
+            if (card.IsCode(CardId.Keurse, CardId.Aron)) return 0;
+            if (Bot.Hand.Count(c => c.IsCode(card.Id)) > 1 || card.IsCode(CardId.Habakiri) && _habakiriUsed && !Hand(CardId.Prayers)) return 1;
+            if (card.IsCode(CardId.NightSword, CardId.Purification, CardId.Zohah)) return 2;
+            if (card.IsCode(CardId.Habakiri, CardId.Ritual, CardId.Prayers, CardId.Murakumo, CardId.Futsu)) return 5;
+            if (card.IsCode(CardId.Nunu, CardId.Nauya, CardId.Lily, CardId.Daybreak, CardId.Aramasa, CardId.Saji, _CardId.CalledByTheGrave)) return 4;
             return 3;
         }
 
@@ -570,8 +604,8 @@ namespace WindBot.Game.AI.Decks
         {
             // The first push is Nunu + Zohah. Sending Nauya and Keurse together
             // leaves the second push available even if King is negated.
-            int[] priority = { Nunu, Nauya, Keurse, !EnemyBoard() && !CanNormalFour() && !_normalUsed && Bot.Hand.Count > 0 ?
-                Zohah : NightSword, NightSword, Zohah, Aron, Saji, Aramasa };
+            int[] priority = { CardId.Nunu, CardId.Nauya, CardId.Keurse, !EnemyBoard() && !CanNormalFour() && !_normalUsed && Bot.Hand.Count > 0 ?
+                CardId.Zohah : CardId.NightSword, CardId.NightSword, CardId.Zohah, CardId.Aron, CardId.Saji, CardId.Aramasa };
             List<ClientCard> own = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck).Distinct().ToList();
             if (own.Count < min || min > max) return null;
             var picks = new List<ClientCard>();
@@ -586,22 +620,22 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(Prayers, 1))
-                return Hand(Habakiri) && _habakiriUsed || Duel.Player == 1 && Field(Murakumo) && CanSearch()
-                    || Duel.Player == 0 && Field(Saji) && !_habakiriUsed && Bot.LifePoints > 800 && !LimitSummons()
-                        && Searchable(Aramasa) && Bot.Hand.Any(c => c.IsCode(Keurse, Aron, NightSword, Nunu, Zohah, Kusanagi));
+            if (desc == Util.GetStringId(CardId.Prayers, 1))
+                return Hand(CardId.Habakiri) && _habakiriUsed || Duel.Player == 1 && Field(CardId.Murakumo) && CanSearch()
+                    || Duel.Player == 0 && Field(CardId.Saji) && !_habakiriUsed && Bot.LifePoints > 800 && !LimitSummons()
+                        && Searchable(CardId.Aramasa) && Bot.Hand.Any(c => c.IsCode(CardId.Keurse, CardId.Aron, CardId.NightSword, CardId.Nunu, CardId.Zohah, CardId.Kusanagi));
             // Without a tribute the search and revival are mutually exclusive.
-            if (desc == Util.GetStringId(Prayers, 2))
+            if (desc == Util.GetStringId(CardId.Prayers, 2))
                 return Bot.LifePoints <= 800 || CanSearch() && (_prayersTribute || !CanReviveRitual());
-            if (desc == Util.GetStringId(Prayers, 3) || desc == Util.GetStringId(Prayers, 4))
-                return Bot.LifePoints > 800 && !LimitSummons() && (Hand(Aramasa) || Hand(Saji) || Hand(Kusanagi)
-                    || Grave(Aramasa) || Grave(Saji) || Grave(Kusanagi) || Grave(Murakumo) || Grave(Futsu));
-            if (desc == Util.GetStringId(Daybreak, 2)) return CanMill();
-            if (desc == Util.GetStringId(Lily, 0) || desc == Util.GetStringId(Murakumo, 4)
-                || desc == Util.GetStringId(Futsu, 2) || desc == Util.GetStringId(Habakiri, 3)) return !LimitSummons();
-            if (desc == Util.GetStringId(Unicorn, 1)) return DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 1;
+            if (desc == Util.GetStringId(CardId.Prayers, 3) || desc == Util.GetStringId(CardId.Prayers, 4))
+                return Bot.LifePoints > 800 && !LimitSummons() && (Hand(CardId.Aramasa) || Hand(CardId.Saji) || Hand(CardId.Kusanagi)
+                    || Grave(CardId.Aramasa) || Grave(CardId.Saji) || Grave(CardId.Kusanagi) || Grave(CardId.Murakumo) || Grave(CardId.Futsu));
+            if (desc == Util.GetStringId(CardId.Daybreak, 2)) return CanMill();
+            if (desc == Util.GetStringId(CardId.Lily, 0) || desc == Util.GetStringId(CardId.Murakumo, 4)
+                || desc == Util.GetStringId(CardId.Futsu, 2) || desc == Util.GetStringId(CardId.Habakiri, 3)) return !LimitSummons();
+            if (desc == Util.GetStringId(CardId.Unicorn, 1)) return DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > 1;
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (desc == 210 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(Daybreak))
+            if (desc == 210 && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Daybreak))
                 return !LimitSummons() && !Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 1
                     && c.IsActivateCode(_CardId.NibiruThePrimalBeing));
             return base.OnSelectYesNo(desc);
@@ -609,11 +643,11 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectOption(IList<int> options)
         {
-            int ritual = Util.GetStringId(Ritual, Field(Murakumo) && Bot.HasInDeck(Futsu) ? 1 : 2);
+            int ritual = Util.GetStringId(CardId.Ritual, Field(CardId.Murakumo) && Bot.HasInDeck(CardId.Futsu) ? 1 : 2);
             if (options.Contains(ritual)) return options.IndexOf(ritual);
             bool revive = Duel.Player == 0 && NeedsLevelFour() || UsefulRitualInGrave()
                 && (Enemy.GetMonsterCount() >= 2 || !EnemyBoard());
-            int bao = Util.GetStringId(Bao, revive ? 3 : 2);
+            int bao = Util.GetStringId(CardId.Bao, revive ? 3 : 2);
             if (options.Contains(bao)) return options.IndexOf(bao);
             return base.OnSelectOption(options);
         }
@@ -621,7 +655,7 @@ namespace WindBot.Game.AI.Decks
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
             // Keep the Extra Monster Zone free for the Spider -> Lizardose ladder.
-            if (cardId == King && player == 0 && location == CardLocation.MonsterZone)
+            if (cardId == CardId.King && player == 0 && location == CardLocation.MonsterZone)
             {
                 foreach (int zone in new[] { 4, 1, 16, 2, 8 })
                     if ((available & zone) != 0) return zone;

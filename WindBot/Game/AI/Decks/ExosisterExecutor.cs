@@ -15,47 +15,55 @@ namespace WindBot.Game.AI.Decks
     {
         public class CardId
         {
-            public const int ExosisterElis = 16474916;
-            public const int ExosisterStella = 43863925;
-            public const int ExosisterIrene = 79858629;
-            public const int ExosisterSophia = 5352328;
-            public const int ExosisterMartha = 37343995;
-            public const int Aratama = 16889337;
-            public const int Sakitama = 67972302;
-            public const int Ichiki = 9627299;
-            public const int ExosisterBetrayal = 52335937;
-            public const int ExosisterKarmael = 77675029;
-            // _CardId.MaxxC = 23434538;
-            // _CardId.AshBlossom = 14558127;
+            // Monsters
+            public const int ExosisterMartha = 37343995; // Exosister Martha
+            public const int Aratama = 16889337; // Aratama
+            public const int ExosisterElis = 16474916; // Exosister Elis
+            public const int Sakitama = 67972302; // Sakitama
+            public const int Ichiki = 9627299; // Ichiki Sayori-Hime
+            public const int ExosisterIrene = 79858629; // Exosister Irene
+            public const int ExosisterStella = 43863925; // Exosister Stella
+            public const int ExosisterSophia = 5352328; // Exosister Sophia
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
 
-            public const int ExosisterPax = 77913594;
-            public const int ExosisterArment = 4408198;
-            public const int PotofExtravagance = 84211599;
-            // _CardId.CalledByTheGrave = 24224830;
+            // Spell Cards
+            public const int PotofExtravagance = 84211599; // Pot of Prosperity
+            public const int ExosisterBetrayal = 52335937; // Exosister Betrayal
+            public const int ExosisterArment = 4408198; // Exosister Arment
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int ExosisterPax = 77913594; // Exosister Pax
 
-            public const int ExosisterVadis = 77891946;
-            public const int ExosisterReturnia = 197042;
-            // _CardId.InfiniteImpermanence = 10045474;
-            
-            public const int ExosisterMikailis = 42741437;
-            public const int ExosisterKaspitell = 78135071;
-            public const int ExosisterGibrine = 5530780;
-            public const int ExosisterAsophiel = 41524885;
-            public const int ExosistersMagnifica = 59242457;
-            public const int TellarknightConstellarCaduceus = 58858807;
-            public const int StellarknightConstellarDiamond = 9272381;
-            public const int DivineArsenalAAZEUS_SkyThunder = 90448279;
-            public const int DonnerDaggerFurHire = 8728498;
-            // _CardId.EvilswarmExcitonKnight = 46772449;
+            // Trap Cards
+            public const int ExosisterReturnia = 197042; // Exosister Returnia
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+            public const int ExosisterVadis = 77891946; // Exosister Vadis
 
-            public const int NaturalExterio = 99916754;
-            public const int NaturalBeast = 33198837;
-            public const int ImperialOrder = 61740673;
-            public const int SwordsmanLV7 = 37267041;
-            public const int RoyalDecree = 51452091;
-            public const int Number41BagooskatheTerriblyTiredTapir = 90590303;
-            public const int InspectorBoarder = 15397015;
-            public const int DimensionShifter = 91800273;
+            // Extra Deck
+            public const int DivineArsenalAAZEUS_SkyThunder = 90448279; // Divine Arsenal AA-ZEUS - Sky Thunder
+            public const int ExosistersMagnifica = 59242457; // Exosisters Magnifica
+            public const int StellarknightConstellarDiamond = 9272381; // Stellarknight Constellar Diamond
+            public const int ExosisterMikailis = 42741437; // Exosister Mikailis
+            public const int ExosisterKaspitell = 78135071; // Exosister Kaspitell
+            public const int ExosisterAsophiel = 41524885; // Exosister Asophiel
+            public const int ExosisterKarmael = 77675029; // Exosister Karmael
+            public const int EvilswarmExcitonKnight = 46772449; // Evilswarm Exciton Knight
+            public const int ExosisterGibrine = 5530780; // Exosister Gibrine
+            public const int TellarknightConstellarCaduceus = 58858807; // Tellarknight Constellar Caduceus
+            public const int DonnerDaggerFurHire = 8728498; // Donner, Dagger Fur Hire
+
+            // Side Deck
+            public const int RillionaTheWondrousMagistusWitchWardrobe = 74689476; // Rilliona, the Wondrous Magistus Witch Wardrobe
+
+            // Other card references
+            public const int NaturalExterio = 99916754; // Naturia Exterio
+            public const int NaturalBeast = 33198837; // Naturia Beast
+            public const int ImperialOrder = 61740673; // Imperial Order
+            public const int SwordsmanLV7 = 37267041; // Silent Swordsman LV7
+            public const int RoyalDecree = 51452091; // Royal Decree
+            public const int Number41BagooskatheTerriblyTiredTapir = 90590303; // Number 41: Bagooska the Terribly Tired Tapir
+            public const int InspectorBoarder = 15397015; // Inspector Boarder
+            public const int DimensionShifter = 91800273; // Dimension Shifter
         }
 
         public ExosisterExecutor(GameAI ai, Duel duel)

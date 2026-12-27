@@ -14,35 +14,47 @@ namespace WindBot.Game.AI.Decks
     {
         public class CardId
         {
-            public const int MixedHellGod = 70488851;
-            public const int GreatRighteousThief = 24203749;
-            public const int WhitePendulum = 10266279;
-            public const int ElvenotesRed = 13597785;
-            public const int ElvenotesBlue = 59581480;
-            public const int ElvenotesYellow = 85976588;
-            public const int ElvenotesWind = 56651978;
-            public const int MediusTheInnocent = 97556336;
-            public const int JailChicken = 12375297;
-            public const int JailGodGate = 25661743;
-            public const int InnocentArt = 37279096;
-            public const int GreenField = 64491754;
-            public const int RedField = 24092792;
+            // Monsters
+            public const int MixedHellGod = 70488851; // Vidolium the Unstable Power Patron of Unity
+            public const int GreatRighteousThief = 24203749; // The Great Gallant Bandit (Overframe 24203750)
+            public const int WhitePendulum = 10266279; // Junoldo the Shadespirit Power Patron
+            public const int ElvenotesRed = 13597785; // Elfnote Lucina
+            public const int ElvenotesBlue = 59581480; // Elfnote Tinia
+            public const int ElvenotesYellow = 85976588; // Elfnote Fortuna
+            public const int ElvenotesWind = 56651978; // Elfnote Regina
+            public const int MediusTheInnocent = 97556336; // Medius the Pure
+            public const int MulcharmyFuwalos = 42141493; // Mulcharmy Fuwalos
+            public const int MulcharmyPurulia = 84192580; // Mulcharmy Purulia
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int JailChicken = 12375297; // Elfnote Power Patron
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
+            public const int EffectVeiler = 97268402; // Effect Veiler
 
-            public const int ChaosAngel = 22850702;
-            public const int White10 = 5559570;
-            public const int BaronneDeFleur = 84815190;
-            public const int AssaultBlackwing = 31114334;
-            public const int ThousandSpearDragon = 65424481;
-            public const int AncientFishDragon = 87188910;
-            public const int CrystalWing = 50954680;
-            public const int PSYFramelordOmega = 74586817;
-            public const int AccelSynchroStardust = 30983281;
-            public const int StardustDragon = 44508094;
-            public const int HelldiveBomber = 66122213;
-            public const int BlackRoseDragon = 73580471;
-            public const int FormulaAthleteLightning = 33158448;
-            public const int White7 = 42302563;
-            public const int SuperLibrarian = 90953320;
+            // Spell Cards
+            public const int JailGodGate = 25661743; // Prohibited Power Patron Portal - Terminus
+            public const int InnocentArt = 37279096; // Ars Magna "Citrinitas"
+            public const int GreenField = 64491754; // Elfnotes: Welcome Home
+
+            // Trap Cards
+            public const int RedField = 24092792; // Elfnotes: Rhapsodia of Madness
+
+            // Extra Deck
+            public const int ChaosAngel = 22850702; // Chaos Angel (Overframe 22850703)
+            public const int White10 = 5559570; // Elfnote June Pride
+            public const int BaronneDeFleur = 84815190; // Baronne de Fleur
+            public const int AssaultBlackwing = 31114334; // Assault Blackwing - Kusanagi the Gathering Storm
+            public const int ThousandSpearDragon = 65424481; // Ekhajar, Descendant Dragon of the Ice Barrier (Overframe 65424482)
+            public const int AncientFishDragon = 87188910; // Ravenous Crocodragon Archethys
+            public const int CrystalWing = 50954680; // Crystal Wing Synchro Dragon
+            public const int PSYFramelordOmega = 74586817; // PSY-Framelord Omega
+            public const int AccelSynchroStardust = 30983281; // Accel Synchro Stardust Dragon
+            public const int StardustDragon = 44508094; // Stardust Dragon
+            public const int HelldiveBomber = 66122213; // Infernal Strike Fighter
+            public const int BlackRoseDragon = 73580471; // Black Rose Dragon
+            public const int FormulaAthleteLightning = 33158448; // F.A. Dawn Dragster
+            public const int White7 = 42302563; // Elfnote Seraphim Strelitzia
+            public const int SuperLibrarian = 90953320; // T.G. Hyper Librarian
         }
 
         public ElfnoteExecutor(GameAI ai, Duel duel)

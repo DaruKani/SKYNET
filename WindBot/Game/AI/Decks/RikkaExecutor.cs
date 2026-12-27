@@ -8,22 +8,38 @@ namespace WindBot.Game.AI.Decks
     [Deck("Rikka", "AI_Rikka")]
     public sealed class RikkaExecutor : RouteExecutor
     {
-        private const int Petal = 71734607;
-        private const int BlackPrincess = 78646298;
-        private const int Princess = 132308;
-        private const int Mudan = 71002019;
-        private const int Primrose = 42651293;
-        private const int Hellebore = 60880471;
-        private const int Snowdrop = 33491462;
-        private const int Waters = 81611932;
-        private const int Glamour = 69164989;
-        private const int Konkon = 76869711;
-        private const int Sheet = 68941332;
-        private const int Strenna = 3828844;
-        private const int SacredStrenna = 20477370;
-        private const int Hyperyton = 9349094;
-        private const int Teardrop = 33779875;
-        private const int SacredTeardrop = 94078362;
+        public static class CardId
+        {
+            // Monsters
+            public const int Petal = 71734607; // Rikka Petal
+            public const int BlackPrincess = 78646298; // Rikka Black Princess
+            public const int Mudan = 71002019; // Mudan the Rikka Fairy
+            public const int Primrose = 42651293; // Primrose the Rikka Fairy Duo
+            public const int Princess = 132308; // Rikka Princess
+            public const int Hellebore = 60880471; // Hellebore the Rikka Fairy
+            public const int Snowdrop = 33491462; // Snowdrop the Rikka Fairy
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int EffectVeiler = 97268402; // Effect Veiler
+
+            // Spell Cards
+            public const int Waters = 81611932; // Rikka Moonlit Waters
+            public const int Glamour = 69164989; // Rikka Glamour
+            public const int Konkon = 76869711; // Rikka Konkon
+            public const int Terraforming = 73628505; // Terraforming
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int Sheet = 68941332; // Rikka Sheet
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int SacredStrenna = 20477370; // Rikka Sacred Queen Strenna
+            public const int Strenna = 3828844; // Rikka Queen Strenna
+            public const int Teardrop = 33779875; // Teardrop the Rikka Queen
+            public const int SacredTeardrop = 94078362; // Teardrop the Rikka Sacred Queen
+            public const int Hyperyton = 9349094; // Sacred Tree Beast, Hyperyton
+        }
 
         private bool _usedBlackPrincess;
         private bool _usedKonkonTribute;
@@ -34,44 +50,44 @@ namespace WindBot.Game.AI.Decks
 
         public RikkaExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, Hyperyton, () => Ready() &&
+            AddExecutor(ExecutorType.Activate, CardId.Hyperyton, () => Ready() &&
                 (Duel.Player == 1 ? Respond() : Duel.LastChainPlayer == 0 && Duel.GetCurrentChainCard() != null));
-            AddExecutor(ExecutorType.Activate, Hellebore, () => Card.Location != CardLocation.Grave && Ready() && Respond());
-            AddExecutor(ExecutorType.Activate, Princess, () => Ready() && Respond());
-            AddExecutor(ExecutorType.Activate, Teardrop, () => Ready() && (Effect(Teardrop, 1)
+            AddExecutor(ExecutorType.Activate, CardId.Hellebore, () => Card.Location != CardLocation.Grave && Ready() && Respond());
+            AddExecutor(ExecutorType.Activate, CardId.Princess, () => Ready() && Respond());
+            AddExecutor(ExecutorType.Activate, CardId.Teardrop, () => Ready() && (Effect(CardId.Teardrop, 1)
                 || (Enemy.GetMonsterCount() > 0 && (Duel.Player == 0 || !Respond() || Util.IsChainTarget(Card)))));
-            AddExecutor(ExecutorType.Activate, SacredTeardrop, () => Ready() &&
-                (Effect(SacredTeardrop, 1) || Enemy.GetSpellCount() > 0));
-            AddExecutor(ExecutorType.Activate, Sheet, UseSheet);
+            AddExecutor(ExecutorType.Activate, CardId.SacredTeardrop, () => Ready() &&
+                (Effect(CardId.SacredTeardrop, 1) || Enemy.GetSpellCount() > 0));
+            AddExecutor(ExecutorType.Activate, CardId.Sheet, UseSheet);
 
             // Declare Strenna first. Its tribute trigger can share the chain with
             // Sacred Strenna's trap Set and a newly searched Primrose.
-            AddExecutor(ExecutorType.Activate, Strenna, () => Ready() &&
+            AddExecutor(ExecutorType.Activate, CardId.Strenna, () => Ready() &&
                 (Card.Location != CardLocation.MonsterZone || Card.OverlayCount > 1));
-            AddExecutor(ExecutorType.Activate, SacredStrenna, Ready);
-            AddExecutor(ExecutorType.Activate, Mudan, () => Card.Location == CardLocation.MonsterZone
+            AddExecutor(ExecutorType.Activate, CardId.SacredStrenna, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Mudan, () => Card.Location == CardLocation.MonsterZone
                 && Ready() && DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Activate, Primrose, UsePrimrose);
-            AddExecutor(ExecutorType.Summon, Petal, () => !Field(Petal));
-            AddExecutor(ExecutorType.Activate, Petal, Ready);
-            AddExecutor(ExecutorType.Activate, BlackPrincess, UseBlackPrincess);
-            AddExecutor(ExecutorType.SpSummon, SacredStrenna, () => PlantPair(6, BlackPrincess, Mudan, Hellebore, Primrose));
-            AddExecutor(ExecutorType.Activate, Hellebore, () => Ready() && Card.Location == CardLocation.Grave
-                && (LoadedStrenna() || (Field(SacredStrenna) && Field(Primrose)) || CanTakeEnemy()));
-            AddExecutor(ExecutorType.Activate, Mudan, () => Card.Location == CardLocation.Hand && Ready()
-                && (LoadedStrenna() || Field(Petal) || Field(Princess) || CanTakeEnemy()
-                    || (Field(BlackPrincess) && !Field(SacredStrenna))));
-            AddExecutor(ExecutorType.Activate, Konkon, () => Ready() &&
-                (Card.Location == CardLocation.SpellZone && Card.IsFaceup() || !Field(Konkon)));
-            AddExecutor(ExecutorType.Activate, Waters, () => Ready() && DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Activate, Glamour, UseGlamour);
-            AddExecutor(ExecutorType.Activate, Snowdrop, UseSnowdrop);
-            AddExecutor(ExecutorType.SpSummon, Teardrop, () => PlantPair(8, Hellebore, BlackPrincess, Snowdrop, Primrose));
-            AddExecutor(ExecutorType.SpSummon, SacredTeardrop, RankUp);
-            AddExecutor(ExecutorType.Activate, Princess, () => Ready() && Card.Location == CardLocation.Hand
-                && Duel.GetCurrentChainCard() == null && (Hand(Mudan) || Hand(Snowdrop) || Field(Princess) || !Bot.GetFaceupMonsters().Any()));
-            AddExecutor(ExecutorType.Summon, Princess, () => Field(Princess) || Hand(Mudan) || Hand(Snowdrop));
-            AddExecutor(ExecutorType.SpSummon, Strenna, () => PlantPair(4, Princess, Snowdrop));
+            AddExecutor(ExecutorType.Activate, CardId.Primrose, UsePrimrose);
+            AddExecutor(ExecutorType.Summon, CardId.Petal, () => !Field(CardId.Petal));
+            AddExecutor(ExecutorType.Activate, CardId.Petal, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.BlackPrincess, UseBlackPrincess);
+            AddExecutor(ExecutorType.SpSummon, CardId.SacredStrenna, () => PlantPair(6, CardId.BlackPrincess, CardId.Mudan, CardId.Hellebore, CardId.Primrose));
+            AddExecutor(ExecutorType.Activate, CardId.Hellebore, () => Ready() && Card.Location == CardLocation.Grave
+                && (LoadedStrenna() || (Field(CardId.SacredStrenna) && Field(CardId.Primrose)) || CanTakeEnemy()));
+            AddExecutor(ExecutorType.Activate, CardId.Mudan, () => Card.Location == CardLocation.Hand && Ready()
+                && (LoadedStrenna() || Field(CardId.Petal) || Field(CardId.Princess) || CanTakeEnemy()
+                    || (Field(CardId.BlackPrincess) && !Field(CardId.SacredStrenna))));
+            AddExecutor(ExecutorType.Activate, CardId.Konkon, () => Ready() &&
+                (Card.Location == CardLocation.SpellZone && Card.IsFaceup() || !Field(CardId.Konkon)));
+            AddExecutor(ExecutorType.Activate, CardId.Waters, () => Ready() && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Glamour, UseGlamour);
+            AddExecutor(ExecutorType.Activate, CardId.Snowdrop, UseSnowdrop);
+            AddExecutor(ExecutorType.SpSummon, CardId.Teardrop, () => PlantPair(8, CardId.Hellebore, CardId.BlackPrincess, CardId.Snowdrop, CardId.Primrose));
+            AddExecutor(ExecutorType.SpSummon, CardId.SacredTeardrop, RankUp);
+            AddExecutor(ExecutorType.Activate, CardId.Princess, () => Ready() && Card.Location == CardLocation.Hand
+                && Duel.GetCurrentChainCard() == null && (Hand(CardId.Mudan) || Hand(CardId.Snowdrop) || Field(CardId.Princess) || !Bot.GetFaceupMonsters().Any()));
+            AddExecutor(ExecutorType.Summon, CardId.Princess, () => Field(CardId.Princess) || Hand(CardId.Mudan) || Hand(CardId.Snowdrop));
+            AddExecutor(ExecutorType.SpSummon, CardId.Strenna, () => PlantPair(4, CardId.Princess, CardId.Snowdrop));
             FinishRoutes();
         }
 
@@ -82,12 +98,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool LoadedStrenna()
         {
-            return Bot.GetFaceupMonsters().Any(c => c.IsCode(Strenna) && c.OverlayCount > 0);
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Strenna) && c.OverlayCount > 0);
         }
 
         private bool CanTakeEnemy()
         {
-            return !_usedKonkonTribute && Bot.HasInSpellZone(Konkon, notDisabled: true, faceUp: true)
+            return !_usedKonkonTribute && Bot.HasInSpellZone(CardId.Konkon, notDisabled: true, faceUp: true)
                 && Enemy.GetFaceupMonsters().Any();
         }
 
@@ -96,9 +112,9 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location != CardLocation.MonsterZone)
-                return !Field(BlackPrincess) || Field(Mudan) || Field(Petal);
-            return !Field(Mudan) && (Field(Petal) || Field(Princess) || CanTakeEnemy()
-                || Bot.HasInDeck(Petal) || Bot.HasInDeck(Mudan));
+                return !Field(CardId.BlackPrincess) || Field(CardId.Mudan) || Field(CardId.Petal);
+            return !Field(CardId.Mudan) && (Field(CardId.Petal) || Field(CardId.Princess) || CanTakeEnemy()
+                || Bot.HasInDeck(CardId.Petal) || Bot.HasInDeck(CardId.Mudan));
         }
 
         private bool UseGlamour()
@@ -106,17 +122,17 @@ namespace WindBot.Game.AI.Decks
             if (!Ready() || !DefaultCheckWhetherBotCanSearch())
                 return false;
             bool tribute = LoadedStrenna() || CanTakeEnemy()
-                || (Field(Mudan) && !Field(SacredStrenna) && !Field(BlackPrincess));
-            return ActivateDescription == -1 || Effect(Glamour, tribute ? 1 : 0);
+                || (Field(CardId.Mudan) && !Field(CardId.SacredStrenna) && !Field(CardId.BlackPrincess));
+            return ActivateDescription == -1 || Effect(CardId.Glamour, tribute ? 1 : 0);
         }
 
         private bool UseSheet()
         {
             if (!Ready() || !Enemy.GetFaceupMonsters().Any() || (Duel.Player == 1 && Duel.LastChainPlayer == 0 && Duel.CurrentChain.Count > 0))
                 return false;
-            bool tribute = LoadedStrenna() || Field(Petal) || Field(Princess)
+            bool tribute = LoadedStrenna() || Field(CardId.Petal) || Field(CardId.Princess)
                 || (CanTakeEnemy() && Enemy.GetFaceupMonsters().Count > 1);
-            return ActivateDescription == -1 || Effect(Sheet, tribute ? 1 : 0);
+            return ActivateDescription == -1 || Effect(CardId.Sheet, tribute ? 1 : 0);
         }
 
         // Match existing levels before changing them. For the Waters opener,
@@ -124,11 +140,11 @@ namespace WindBot.Game.AI.Decks
         private ClientCard LevelTarget()
         {
             var plants = Bot.GetFaceupMonsters().Where(c => c.HasRace(CardRace.Plant) && c.Level > 0).ToList();
-            var six = plants.Where(c => c.Level == 6).OrderByDescending(c => c.IsCode(BlackPrincess)).ToList();
-            var eight = plants.Where(c => c.Level == 8).OrderByDescending(c => c.IsCode(Hellebore)).ToList();
+            var six = plants.Where(c => c.Level == 6).OrderByDescending(c => c.IsCode(CardId.BlackPrincess)).ToList();
+            var eight = plants.Where(c => c.Level == 8).OrderByDescending(c => c.IsCode(CardId.Hellebore)).ToList();
             if (six.Count != 1 || eight.Count == 0)
                 return null;
-            return !Field(SacredStrenna) && !Field(Hyperyton) && Bot.HasInExtra(SacredStrenna)
+            return !Field(CardId.SacredStrenna) && !Field(CardId.Hyperyton) && Bot.HasInExtra(CardId.SacredStrenna)
                 ? eight.First() : six.First();
         }
 
@@ -136,11 +152,11 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready())
                 return false;
-            if (Effect(Primrose, 2))
-                return Field(Teardrop) && Bot.HasInExtra(SacredTeardrop) &&
+            if (Effect(CardId.Primrose, 2))
+                return Field(CardId.Teardrop) && Bot.HasInExtra(CardId.SacredTeardrop) &&
                     (_usedTeardrop || (Enemy.GetSpellCount() > 0 && Enemy.GetMonsterCount() == 0));
             if (Card.Location == CardLocation.Hand)
-                return Duel.Player == 0 || Effect(Primrose, 0);
+                return Duel.Player == 0 || Effect(CardId.Primrose, 0);
             return Duel.Player == 0 && LevelTarget() != null;
         }
 
@@ -149,7 +165,7 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Hand)
-                return (Field(Petal) || LoadedStrenna() || CanTakeEnemy() || Field(Princess))
+                return (Field(CardId.Petal) || LoadedStrenna() || CanTakeEnemy() || Field(CardId.Princess))
                     && Bot.Hand.Any(c => c != Card && c.HasRace(CardRace.Plant));
             return Bot.GetFaceupMonsters().Any(c => c.HasRace(CardRace.Plant)
                 && c.Level > 0 && c.Level != 8);
@@ -169,7 +185,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool RankUp()
         {
-            ClientCard queen = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(Teardrop));
+            ClientCard queen = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Teardrop));
             if (queen == null || Enemy.GetSpellCount() == 0 || (Enemy.GetMonsterCount() > 0 && !_usedTeardrop))
                 return false;
             AI.SelectMaterials(new List<ClientCard> { queen });
@@ -178,31 +194,31 @@ namespace WindBot.Game.AI.Decks
 
         private int PetalSearch()
         {
-            if (!_usedBlackPrincess && !Field(BlackPrincess) && !Hand(BlackPrincess)
-                && !Grave(BlackPrincess) && !Field(Primrose))
-                return BlackPrincess;
-            if (Field(Primrose) && Hand(Snowdrop))
-                return Princess;
-            if (!Field(BlackPrincess) && !Hand(Mudan) && !Field(Mudan))
-                return Mudan;
-            if (Hand(Mudan) && !Hand(Primrose))
-                return Primrose;
-            return Princess;
+            if (!_usedBlackPrincess && !Field(CardId.BlackPrincess) && !Hand(CardId.BlackPrincess)
+                && !Grave(CardId.BlackPrincess) && !Field(CardId.Primrose))
+                return CardId.BlackPrincess;
+            if (Field(CardId.Primrose) && Hand(CardId.Snowdrop))
+                return CardId.Princess;
+            if (!Field(CardId.BlackPrincess) && !Hand(CardId.Mudan) && !Field(CardId.Mudan))
+                return CardId.Mudan;
+            if (Hand(CardId.Mudan) && !Hand(CardId.Primrose))
+                return CardId.Primrose;
+            return CardId.Princess;
         }
 
         private IList<ClientCard> Tribute(IList<ClientCard> cards, int min, int max, int source)
         {
-            if (LoadedStrenna() && cards.Any(c => c.Controller == 0 && c.IsCode(Strenna)))
-                return Prefer(cards, min, max, Strenna);
+            if (LoadedStrenna() && cards.Any(c => c.Controller == 0 && c.IsCode(CardId.Strenna)))
+                return Prefer(cards, min, max, CardId.Strenna);
             var opponent = Threat(cards, min, max);
             if (opponent != null)
             {
                 _usedKonkonTribute = true;
                 return opponent;
             }
-            if (source == Hellebore)
-                return Prefer(cards, min, max, SacredStrenna, Petal, Princess);
-            return Prefer(cards, min, max, Petal, Princess, Hellebore, BlackPrincess, Mudan, SacredStrenna, Primrose);
+            if (source == CardId.Hellebore)
+                return Prefer(cards, min, max, CardId.SacredStrenna, CardId.Petal, CardId.Princess);
+            return Prefer(cards, min, max, CardId.Petal, CardId.Princess, CardId.Hellebore, CardId.BlackPrincess, CardId.Mudan, CardId.SacredStrenna, CardId.Primrose);
         }
 
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards, int min, int max,
@@ -210,55 +226,55 @@ namespace WindBot.Game.AI.Decks
         {
             if (max < 1 || cards.Count == 0)
                 return null;
-            if (hint == HintMsg.Release || ((source == BlackPrincess || source == Hellebore)
+            if (hint == HintMsg.Release || ((source == CardId.BlackPrincess || source == CardId.Hellebore)
                 && cards.Any(c => c.Location == CardLocation.MonsterZone)))
             {
-                if (source == Teardrop || source == SacredTeardrop)
+                if (source == CardId.Teardrop || source == CardId.SacredTeardrop)
                     return Threat(cards, min, max);
-                if (source == BlackPrincess || source == Waters || source == Glamour || source == Mudan
-                    || source == Princess || source == Hellebore || source == Snowdrop || source == Sheet)
+                if (source == CardId.BlackPrincess || source == CardId.Waters || source == CardId.Glamour || source == CardId.Mudan
+                    || source == CardId.Princess || source == CardId.Hellebore || source == CardId.Snowdrop || source == CardId.Sheet)
                     return Tribute(cards, min, max, source);
             }
             switch (source)
             {
-                case Petal:
-                    var choice = Prefer(cards, min, max, PetalSearch(), BlackPrincess, Mudan, Primrose, Princess);
+                case CardId.Petal:
+                    var choice = Prefer(cards, min, max, PetalSearch(), CardId.BlackPrincess, CardId.Mudan, CardId.Primrose, CardId.Princess);
                     _petalChoice = choice == null ? 0 : choice[0].Id;
                     return choice;
-                case BlackPrincess:
-                    return Prefer(cards, min, max, Field(BlackPrincess) ? Mudan : Petal, Mudan, Primrose, Princess);
-                case Mudan:
-                    return Prefer(cards, min, max, !Field(Konkon) && !Hand(Konkon) ? Konkon : 0,
-                        !_usedWaters && !Hand(Waters) ? Waters : 0, !_usedGlamour ? Glamour : 0, Sheet);
-                case SacredStrenna:
+                case CardId.BlackPrincess:
+                    return Prefer(cards, min, max, Field(CardId.BlackPrincess) ? CardId.Mudan : CardId.Petal, CardId.Mudan, CardId.Primrose, CardId.Princess);
+                case CardId.Mudan:
+                    return Prefer(cards, min, max, !Field(CardId.Konkon) && !Hand(CardId.Konkon) ? CardId.Konkon : 0,
+                        !_usedWaters && !Hand(CardId.Waters) ? CardId.Waters : 0, !_usedGlamour ? CardId.Glamour : 0, CardId.Sheet);
+                case CardId.SacredStrenna:
                     if (hint == HintMsg.Set)
-                        return Prefer(cards, min, max, Sheet);
+                        return Prefer(cards, min, max, CardId.Sheet);
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Field(Hyperyton) ? Teardrop : Strenna, Hyperyton, Teardrop);
+                        return Prefer(cards, min, max, Field(CardId.Hyperyton) ? CardId.Teardrop : CardId.Strenna, CardId.Hyperyton, CardId.Teardrop);
                     if (hint == HintMsg.XyzMaterial)
-                        return Prefer(cards, min, max, Princess, Hellebore, Petal);
+                        return Prefer(cards, min, max, CardId.Princess, CardId.Hellebore, CardId.Petal);
                     break;
-                case Strenna:
+                case CardId.Strenna:
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Hyperyton, Teardrop, SacredTeardrop);
-                    return Prefer(cards, min, max, Mudan, Princess, Petal, BlackPrincess);
-                case Konkon:
-                    return Prefer(cards, min, max, !_usedWaters && !Hand(Waters) ? Waters : 0,
-                        !_usedGlamour && !Hand(Glamour) ? Glamour : 0, Sheet);
-                case Waters:
-                    if (Field(SacredStrenna) || Field(Hyperyton) || Grave(Mudan) || Hand(Mudan))
-                        return Prefer(cards, min, max, Primrose, Hellebore, Snowdrop, Mudan, BlackPrincess);
-                    return Prefer(cards, min, max, Mudan, BlackPrincess, Primrose, Hellebore);
-                case Glamour:
-                    if (!Field(SacredStrenna) && !Field(Hyperyton) && !Grave(Mudan) && !Field(Petal) && !Hand(Petal))
-                        return Prefer(cards, min, max, Petal, BlackPrincess, Primrose);
-                    return Prefer(cards, min, max, Primrose, Field(SacredStrenna) ? Hellebore : Snowdrop, Hellebore, Princess);
-                case Primrose:
+                        return Prefer(cards, min, max, CardId.Hyperyton, CardId.Teardrop, CardId.SacredTeardrop);
+                    return Prefer(cards, min, max, CardId.Mudan, CardId.Princess, CardId.Petal, CardId.BlackPrincess);
+                case CardId.Konkon:
+                    return Prefer(cards, min, max, !_usedWaters && !Hand(CardId.Waters) ? CardId.Waters : 0,
+                        !_usedGlamour && !Hand(CardId.Glamour) ? CardId.Glamour : 0, CardId.Sheet);
+                case CardId.Waters:
+                    if (Field(CardId.SacredStrenna) || Field(CardId.Hyperyton) || Grave(CardId.Mudan) || Hand(CardId.Mudan))
+                        return Prefer(cards, min, max, CardId.Primrose, CardId.Hellebore, CardId.Snowdrop, CardId.Mudan, CardId.BlackPrincess);
+                    return Prefer(cards, min, max, CardId.Mudan, CardId.BlackPrincess, CardId.Primrose, CardId.Hellebore);
+                case CardId.Glamour:
+                    if (!Field(CardId.SacredStrenna) && !Field(CardId.Hyperyton) && !Grave(CardId.Mudan) && !Field(CardId.Petal) && !Hand(CardId.Petal))
+                        return Prefer(cards, min, max, CardId.Petal, CardId.BlackPrincess, CardId.Primrose);
+                    return Prefer(cards, min, max, CardId.Primrose, Field(CardId.SacredStrenna) ? CardId.Hellebore : CardId.Snowdrop, CardId.Hellebore, CardId.Princess);
+                case CardId.Primrose:
                     if (hint == HintMsg.SpSummon && cards.Any(c => c.Location == CardLocation.Extra))
-                        return Prefer(cards, min, max, SacredTeardrop, Teardrop, SacredStrenna);
+                        return Prefer(cards, min, max, CardId.SacredTeardrop, CardId.Teardrop, CardId.SacredStrenna);
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, Field(Mudan) ? Hellebore : Hand(Snowdrop) && !Field(Hyperyton)
-                            && !Field(SacredStrenna) ? Petal : BlackPrincess, Mudan, Hellebore, Snowdrop);
+                        return Prefer(cards, min, max, Field(CardId.Mudan) ? CardId.Hellebore : Hand(CardId.Snowdrop) && !Field(CardId.Hyperyton)
+                            && !Field(CardId.SacredStrenna) ? CardId.Petal : CardId.BlackPrincess, CardId.Mudan, CardId.Hellebore, CardId.Snowdrop);
                     if (hint == HintMsg.Faceup && min <= 1)
                     {
                         ClientCard target = LevelTarget();
@@ -266,21 +282,21 @@ namespace WindBot.Game.AI.Decks
                             return new List<ClientCard> { target };
                     }
                     break;
-                case Snowdrop:
-                    return Prefer(cards, min, max, Field(Primrose) && Grave(Mudan) ? Princess : Snowdrop,
-                        Mudan, Hellebore, Primrose, Princess);
-                case Hyperyton:
-                    return Prefer(cards, min, max, Mudan, BlackPrincess, Waters, Glamour, Sheet, Strenna);
-                case SacredTeardrop:
+                case CardId.Snowdrop:
+                    return Prefer(cards, min, max, Field(CardId.Primrose) && Grave(CardId.Mudan) ? CardId.Princess : CardId.Snowdrop,
+                        CardId.Mudan, CardId.Hellebore, CardId.Primrose, CardId.Princess);
+                case CardId.Hyperyton:
+                    return Prefer(cards, min, max, CardId.Mudan, CardId.BlackPrincess, CardId.Waters, CardId.Glamour, CardId.Sheet, CardId.Strenna);
+                case CardId.SacredTeardrop:
                     if (hint == HintMsg.ToGrave)
                         return Threat(cards, min, max);
                     if (hint == HintMsg.XyzMaterial && cards.Any(c => c.Controller == 1))
                         return Threat(cards.OrderByDescending(c => c.IsSpell() || c.IsTrap()).ToList(), min, max);
                     if (hint == HintMsg.RemoveXyz)
                         return Prefer(cards, Math.Max(min, Math.Min(cards.Count, Math.Min(max, Enemy.GetSpellCount()))),
-                            max, Hellebore, BlackPrincess, Teardrop);
-                    return Prefer(cards, min, max, Hyperyton, SacredTeardrop);
-                case Sheet:
+                            max, CardId.Hellebore, CardId.BlackPrincess, CardId.Teardrop);
+                    return Prefer(cards, min, max, CardId.Hyperyton, CardId.SacredTeardrop);
+                case CardId.Sheet:
                     return Threat(cards, min, max);
             }
             return null;
@@ -289,16 +305,16 @@ namespace WindBot.Game.AI.Decks
         public override int OnSelectOption(IList<int> options)
         {
             ChainInfo link = RouteLink();
-            if (link != null && link.IsActivateCode(Petal))
+            if (link != null && link.IsActivateCode(CardId.Petal))
             {
-                int index = options.IndexOf(_petalChoice == BlackPrincess || !DefaultCheckWhetherBotCanSearch() ? 1191 : 1190);
+                int index = options.IndexOf(_petalChoice == CardId.BlackPrincess || !DefaultCheckWhetherBotCanSearch() ? 1191 : 1190);
                 if (index >= 0)
                     return index;
             }
-            if (link != null && link.IsActivateCode(Primrose))
+            if (link != null && link.IsActivateCode(CardId.Primrose))
             {
                 ClientCard target = link.Targets.FirstOrDefault() ?? LevelTarget();
-                int index = options.IndexOf(Util.GetStringId(Primrose, target != null && target.Level == 8 ? 4 : 3));
+                int index = options.IndexOf(Util.GetStringId(CardId.Primrose, target != null && target.Level == 8 ? 4 : 3));
                 if (index >= 0)
                     return index;
             }
@@ -307,12 +323,12 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(SacredStrenna, 2) || desc == Util.GetStringId(Strenna, 2)
-                || desc == Util.GetStringId(SacredTeardrop, 2))
+            if (desc == Util.GetStringId(CardId.SacredStrenna, 2) || desc == Util.GetStringId(CardId.Strenna, 2)
+                || desc == Util.GetStringId(CardId.SacredTeardrop, 2))
                 return true;
-            if (desc == Util.GetStringId(Waters, 1))
-                return LoadedStrenna() || CanTakeEnemy() || Field(Mudan) || Field(Petal);
-            if (desc == Util.GetStringId(SacredTeardrop, 3))
+            if (desc == Util.GetStringId(CardId.Waters, 1))
+                return LoadedStrenna() || CanTakeEnemy() || Field(CardId.Mudan) || Field(CardId.Petal);
+            if (desc == Util.GetStringId(CardId.SacredTeardrop, 3))
                 return Enemy.GetMonsterCount() > 0;
             return base.OnSelectYesNo(desc);
         }
@@ -322,16 +338,16 @@ namespace WindBot.Game.AI.Decks
             base.OnChaining(player, card);
             if (player != 0 || card == null)
                 return;
-            _usedBlackPrincess |= card.IsCode(BlackPrincess);
-            _usedWaters |= card.IsCode(Waters);
-            _usedGlamour |= card.IsCode(Glamour);
+            _usedBlackPrincess |= card.IsCode(CardId.BlackPrincess);
+            _usedWaters |= card.IsCode(CardId.Waters);
+            _usedGlamour |= card.IsCode(CardId.Glamour);
         }
 
         public override void OnChainSolved(int chainIndex)
         {
             var link = Duel.GetCurrentSolvingChainInfo();
-            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(Teardrop)
-                && link.ActivateDescription == Util.GetStringId(Teardrop, 0))
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Teardrop)
+                && link.ActivateDescription == Util.GetStringId(CardId.Teardrop, 0))
                 _usedTeardrop = true;
             base.OnChainSolved(chainIndex);
         }

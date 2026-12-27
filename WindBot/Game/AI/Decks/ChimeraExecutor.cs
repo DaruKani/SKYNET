@@ -10,24 +10,41 @@ namespace WindBot.Game.AI.Decks
     [Deck("Chimera", "AI_Chimera", "Normal")]
     public class ChimeraExecutor : RouteExecutor
     {
-        private const int Mirror = 28954097;
-        private const int Gazelle = 23076639;
-        private const int Wing = 55461744;
-        private const int Coatl = 92565383;
-        private const int Apprentice = 58143852;
-        private const int Tao = 34541543;
-        private const int Abyss = 84478195;
-        private const int Imp = 61173621;
-        private const int Fusion = 63136489;
-        private const int Patchwork = 34773082;
-        private const int Poly = 24094653;
-        private const int King = 1769875;
-        private const int Berfomet = 69601012;
-        private const int Guardian = 11321089;
-        private const int Lars = 35103106;
-        private const int IllusionBeast = 38264974;
-        private const int Dragostapelia = 69946549;
-        private const int FlyingBeast = 4796100;
+        public static class CardId
+        {
+            // Monsters
+            public const int Mirror = 28954097; // Mirror Swordknight
+            public const int Gazelle = 23076639; // Gazelle the King of Mythical Claws
+            public const int Wing = 55461744; // Big-Winged Berfomet
+            public const int Coatl = 92565383; // Cornfield Coatl
+            public const int Apprentice = 58143852; // Nightmare Apprentice
+            public const int Tao = 34541543; // Master Tao the Chanter
+            public const int Abyss = 84478195; // Barrier Statue of the Abyss
+            public const int Imp = 61173621; // Edge Imp Chain
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+
+            // Spell Cards
+            public const int Fusion = 63136489; // Chimera Fusion
+            public const int Patchwork = 34773082; // Frightfur Patchwork
+            public const int Poly = 24094653; // Polymerization
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int HarpiesFeatherDuster = 18144506; // Harpie's Feather Duster
+
+            // Trap Cards
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int King = 1769875; // Chimera the King of Phantom Beasts
+            public const int Berfomet = 69601012; // Berfomet the Mythical King of Phantom Beasts
+            public const int Guardian = 11321089; // Guardian Chimera
+            public const int Lars = 35103106; // Evolzar Lars
+            public const int IllusionBeast = 38264974; // Chimera the Illusion Beast
+            public const int Dragostapelia = 69946549; // Predaplant Dragostapelia
+
+            // Other card references
+            public const int FlyingBeast = 4796100; // Chimera the Flying Mythical Beast
+        }
 
         // Activation observations guide subsequent searches. Actual resources and
         // the available summons are always read again, even after a negated link.
@@ -38,46 +55,46 @@ namespace WindBot.Game.AI.Decks
 
         public ChimeraExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, Coatl, () => Card.Location != CardLocation.Hand && Respond() && Ready());
-            AddExecutor(ExecutorType.Activate, Mirror, MirrorNegate);
-            AddExecutor(ExecutorType.Activate, Dragostapelia, () => NegateOnField(true));
-            AddExecutor(ExecutorType.Activate, Lars, () => NegateOnField(false));
+            AddExecutor(ExecutorType.Activate, CardId.Coatl, () => Card.Location != CardLocation.Hand && Respond() && Ready());
+            AddExecutor(ExecutorType.Activate, CardId.Mirror, MirrorNegate);
+            AddExecutor(ExecutorType.Activate, CardId.Dragostapelia, () => NegateOnField(true));
+            AddExecutor(ExecutorType.Activate, CardId.Lars, () => NegateOnField(false));
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, () => Ready() && Enemy.GetSpellCount() == 1
-                && (Hand(Gazelle) || Hand(Mirror) || !DefaultCheckWhetherBotCanSearch()));
+                && (Hand(CardId.Gazelle) || Hand(CardId.Mirror) || !DefaultCheckWhetherBotCanSearch()));
 
             // Chain order for King is Gazelle, Wing/Imp, then King. Berfomet
             // instead starts the chain before Gazelle on the Tao line.
-            AddExecutor(ExecutorType.Activate, Berfomet, () => Card.Location == CardLocation.MonsterZone && Ready()
+            AddExecutor(ExecutorType.Activate, CardId.Berfomet, () => Card.Location == CardLocation.MonsterZone && Ready()
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck));
-            AddExecutor(ExecutorType.Activate, Gazelle, CanSearch);
-            AddExecutor(ExecutorType.Activate, Wing, WingEffect);
-            AddExecutor(ExecutorType.Activate, Imp, CanSearch);
-            AddExecutor(ExecutorType.Activate, King, () => Card.Location == CardLocation.MonsterZone && Ready());
-            AddExecutor(ExecutorType.Activate, Guardian, () => Ready() && EnemyBoard() && DefaultCheckWhetherBotCanDraw());
-            AddExecutor(ExecutorType.Activate, IllusionBeast, Ready);
-            AddExecutor(ExecutorType.Activate, Tao, () => Ready() && !UnderMaxxC());
-            AddExecutor(ExecutorType.Activate, Apprentice, CanSearch);
-            AddExecutor(ExecutorType.Activate, Fusion, () => Card.Location == CardLocation.Grave && Ready());
-            AddExecutor(ExecutorType.Activate, Coatl, () => Card.Location == CardLocation.Hand && CanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Gazelle, CanSearch);
+            AddExecutor(ExecutorType.Activate, CardId.Wing, WingEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Imp, CanSearch);
+            AddExecutor(ExecutorType.Activate, CardId.King, () => Card.Location == CardLocation.MonsterZone && Ready());
+            AddExecutor(ExecutorType.Activate, CardId.Guardian, () => Ready() && EnemyBoard() && DefaultCheckWhetherBotCanDraw());
+            AddExecutor(ExecutorType.Activate, CardId.IllusionBeast, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Tao, () => Ready() && !UnderMaxxC());
+            AddExecutor(ExecutorType.Activate, CardId.Apprentice, CanSearch);
+            AddExecutor(ExecutorType.Activate, CardId.Fusion, () => Card.Location == CardLocation.Grave && Ready());
+            AddExecutor(ExecutorType.Activate, CardId.Coatl, () => Card.Location == CardLocation.Hand && CanSearch());
 
-            AddExecutor(ExecutorType.Summon, Gazelle, () => !Hand(Mirror) || !UnderMaxxC() && CanSearch());
-            AddExecutor(ExecutorType.Summon, Mirror);
-            AddExecutor(ExecutorType.Activate, Patchwork, CanSearch);
-            AddExecutor(ExecutorType.SpSummon, Apprentice, SummonApprentice);
-            AddExecutor(ExecutorType.SpSummon, Lars, SummonLars);
-            AddExecutor(ExecutorType.Activate, Mirror, TributeMirror);
-            AddExecutor(ExecutorType.Activate, King, ReviveFromGrave);
-            AddExecutor(ExecutorType.Activate, Berfomet, () => Card.Location == CardLocation.Grave
+            AddExecutor(ExecutorType.Summon, CardId.Gazelle, () => !Hand(CardId.Mirror) || !UnderMaxxC() && CanSearch());
+            AddExecutor(ExecutorType.Summon, CardId.Mirror);
+            AddExecutor(ExecutorType.Activate, CardId.Patchwork, CanSearch);
+            AddExecutor(ExecutorType.SpSummon, CardId.Apprentice, SummonApprentice);
+            AddExecutor(ExecutorType.SpSummon, CardId.Lars, SummonLars);
+            AddExecutor(ExecutorType.Activate, CardId.Mirror, TributeMirror);
+            AddExecutor(ExecutorType.Activate, CardId.King, ReviveFromGrave);
+            AddExecutor(ExecutorType.Activate, CardId.Berfomet, () => Card.Location == CardLocation.Grave
                 && Duel.Player == 1 && Ready() && !Duel.CurrentChain.Any());
-            AddExecutor(ExecutorType.Activate, Fusion, Fuse);
-            AddExecutor(ExecutorType.Activate, Poly, Fuse);
+            AddExecutor(ExecutorType.Activate, CardId.Fusion, Fuse);
+            AddExecutor(ExecutorType.Activate, CardId.Poly, Fuse);
 
-            AddExecutor(ExecutorType.Summon, Wing, TributeForWing);
-            AddExecutor(ExecutorType.Summon, Abyss, () => !Field(Abyss) && !Hand(Fusion));
-            AddExecutor(ExecutorType.Summon, Imp, () => !Hand(Fusion) && !Hand(Poly));
-            AddExecutor(ExecutorType.MonsterSet, Tao);
-            AddExecutor(ExecutorType.MonsterSet, Coatl);
-            AddExecutor(ExecutorType.SpellSet, Fusion, () => Bot.GetSpellCountWithoutField() < 5);
+            AddExecutor(ExecutorType.Summon, CardId.Wing, TributeForWing);
+            AddExecutor(ExecutorType.Summon, CardId.Abyss, () => !Field(CardId.Abyss) && !Hand(CardId.Fusion));
+            AddExecutor(ExecutorType.Summon, CardId.Imp, () => !Hand(CardId.Fusion) && !Hand(CardId.Poly));
+            AddExecutor(ExecutorType.MonsterSet, CardId.Tao);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Coatl);
+            AddExecutor(ExecutorType.SpellSet, CardId.Fusion, () => Bot.GetSpellCountWithoutField() < 5);
             FinishRoutes();
         }
 
@@ -88,7 +105,7 @@ namespace WindBot.Game.AI.Decks
                 return;
             if (card.Location == CardLocation.MonsterZone)
                 _fieldEffects.Add(card.Id);
-            if (card.IsCode(Coatl) && card.Location == CardLocation.Hand)
+            if (card.IsCode(CardId.Coatl) && card.Location == CardLocation.Hand)
                 _coatlDiscarded = true;
         }
 
@@ -130,7 +147,7 @@ namespace WindBot.Game.AI.Decks
             ChainInfo enemy = Duel.CurrentChainInfo.LastOrDefault();
             return Respond() && Ready() && enemy != null && enemy.ActivateLocation == CardLocation.MonsterZone
                 && (Card.Location == CardLocation.Grave
-                || ActivateDescription == Util.GetStringId(Mirror, 1));
+                || ActivateDescription == Util.GetStringId(CardId.Mirror, 1));
         }
 
         private bool NegateOnField(bool monstersOnly)
@@ -145,29 +162,29 @@ namespace WindBot.Game.AI.Decks
         private bool TributeMirror()
         {
             if (Card.Location != CardLocation.MonsterZone || !Ready()
-                || ActivateDescription == Util.GetStringId(Mirror, 1))
+                || ActivateDescription == Util.GetStringId(CardId.Mirror, 1))
                 return false;
             if (Duel.CurrentChain.Count != 0)
                 return Respond() && Duel.ChainTargets.Contains(Card);
             if (Duel.Player == 1)
-                return Bot.HasInDeck(Wing, Gazelle, Coatl);
-            if (!DefaultCheckWhetherBotCanSearch() && !Hand(Fusion) && !Hand(Poly))
+                return Bot.HasInDeck(CardId.Wing, CardId.Gazelle, CardId.Coatl);
+            if (!DefaultCheckWhetherBotCanSearch() && !Hand(CardId.Fusion) && !Hand(CardId.Poly))
                 return false;
             // A free-chain prompt can precede the idle menu for Apprentice or Lars.
-            if (CurrentTiming != -1 && Field(Berfomet) && !UnderMaxxC()
-                && (Field(Apprentice) || Hand(Apprentice)) && Bot.HasInExtra(Lars))
+            if (CurrentTiming != -1 && Field(CardId.Berfomet) && !UnderMaxxC()
+                && (Field(CardId.Apprentice) || Hand(CardId.Apprentice)) && Bot.HasInExtra(CardId.Lars))
                 return false;
-            return !UnderMaxxC() || !Field(King) && !Field(Berfomet);
+            return !UnderMaxxC() || !Field(CardId.King) && !Field(CardId.Berfomet);
         }
 
         private bool TributeForWing()
         {
             // After a stopped Apprentice, trade the lone spent body for a new
             // search. There is only one possible tribute and no queued choice.
-            if (!CanSearch() || _fieldEffects.Contains(Wing) || Bot.GetMonsterCount() != 1
-                || !Live(Gazelle) || !(Live(Fusion) || Hand(Poly)))
+            if (!CanSearch() || _fieldEffects.Contains(CardId.Wing) || Bot.GetMonsterCount() != 1
+                || !Live(CardId.Gazelle) || !(Live(CardId.Fusion) || Hand(CardId.Poly)))
                 return false;
-            return Bot.GetFaceupMonsters().Any(c => c.IsCode(Apprentice, Imp, Tao, Coatl));
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Apprentice, CardId.Imp, CardId.Tao, CardId.Coatl));
         }
 
         private bool ReviveFromGrave()
@@ -178,24 +195,24 @@ namespace WindBot.Game.AI.Decks
                 return Respond() && Duel.ChainTargets.Contains(Card);
             // Leave King available until Berfomet sends the Statue. Mirror is
             // LIGHT, so use its tag-out before imposing the DARK summon lock.
-            if (Grave(Abyss))
+            if (Grave(CardId.Abyss))
                 return true;
-            if (Field(Wing) && Hand(Gazelle) && Bot.HasInSpellZone(Fusion)
-                && !_fieldEffects.Contains(Berfomet) && Bot.HasInDeck(Abyss) && Bot.HasInExtra(Berfomet))
+            if (Field(CardId.Wing) && Hand(CardId.Gazelle) && Bot.HasInSpellZone(CardId.Fusion)
+                && !_fieldEffects.Contains(CardId.Berfomet) && Bot.HasInDeck(CardId.Abyss) && Bot.HasInExtra(CardId.Berfomet))
                 return false;
-            return Grave(Mirror) || Grave(Wing) || Grave(Gazelle) || Grave(Berfomet)
-                || Grave(Apprentice) || Enemy.HasAttackingMonster();
+            return Grave(CardId.Mirror) || Grave(CardId.Wing) || Grave(CardId.Gazelle) || Grave(CardId.Berfomet)
+                || Grave(CardId.Apprentice) || Enemy.HasAttackingMonster();
         }
 
         private bool SummonApprentice()
         {
             if (UnderMaxxC() || Card.Location != CardLocation.Hand)
                 return false;
-            if (Field(King) && (Field(Mirror) || !Hand(Poly)) && !EnemyBoard())
+            if (Field(CardId.King) && (Field(CardId.Mirror) || !Hand(CardId.Poly)) && !EnemyBoard())
                 return false;
-            if (!DefaultCheckWhetherBotCanSearch() && !Field(Berfomet) && !Hand(Fusion) && !Hand(Poly))
+            if (!DefaultCheckWhetherBotCanSearch() && !Field(CardId.Berfomet) && !Hand(CardId.Fusion) && !Hand(CardId.Poly))
                 return false;
-            if (Field(Gazelle) && (Hand(Imp) || Hand(Wing)) && (Hand(Fusion) || Hand(Poly)))
+            if (Field(CardId.Gazelle) && (Hand(CardId.Imp) || Hand(CardId.Wing)) && (Hand(CardId.Fusion) || Hand(CardId.Poly)))
                 return false;
             ClientCard discard = Bot.Hand.Where(c => c != Card)
                 .OrderBy(DiscardRank).FirstOrDefault();
@@ -208,27 +225,27 @@ namespace WindBot.Game.AI.Decks
 
         private int DiscardRank(ClientCard card)
         {
-            if (card.IsCode(Patchwork, Abyss))
+            if (card.IsCode(CardId.Patchwork, CardId.Abyss))
                 return 0;
-            if (card.IsCode(Imp) && (!Field(Gazelle) || !Hand(Poly) && !Hand(Fusion)))
+            if (card.IsCode(CardId.Imp) && (!Field(CardId.Gazelle) || !Hand(CardId.Poly) && !Hand(CardId.Fusion)))
                 return 1;
             if (Bot.Hand.Count(c => c.IsCode(card.Id)) > 1)
                 return 2;
-            if (card.IsCode(Tao) && Grave(Mirror))
+            if (card.IsCode(CardId.Tao) && Grave(CardId.Mirror))
                 return 3;
-            if (card.IsCode(Fusion, Mirror, Gazelle) || card.IsCode(Poly) && Field(King))
+            if (card.IsCode(CardId.Fusion, CardId.Mirror, CardId.Gazelle) || card.IsCode(CardId.Poly) && Field(CardId.King))
                 return 100;
-            if (card.IsCode(Wing, Coatl, Poly))
+            if (card.IsCode(CardId.Wing, CardId.Coatl, CardId.Poly))
                 return 6;
             return 5;
         }
 
         private bool SummonLars()
         {
-            if (UnderMaxxC() || !Field(Apprentice) || !Field(Berfomet))
+            if (UnderMaxxC() || !Field(CardId.Apprentice) || !Field(CardId.Berfomet))
                 return false;
             List<ClientCard> pair = Util.GetXyzMaterials(Bot.GetFaceupMonsters(), 6, 2)
-                .FirstOrDefault(p => p.Any(c => c.IsCode(Apprentice)) && p.Any(c => c.IsCode(Berfomet)));
+                .FirstOrDefault(p => p.Any(c => c.IsCode(CardId.Apprentice)) && p.Any(c => c.IsCode(CardId.Berfomet)));
             if (pair == null)
                 return false;
             AI.SelectMaterials(pair);
@@ -280,14 +297,14 @@ namespace WindBot.Game.AI.Decks
         private FusionLine PredictFusion(int spell, IList<ClientCard> extra)
         {
             List<ClientCard> pool = Bot.GetFaceupMonsters().Concat(Bot.Hand.Where(c => c.IsMonster())).ToList();
-            bool locked = Field(Abyss) && Bot.HasInMonstersZone(Abyss, notDisabled: true, faceUp: true);
+            bool locked = Field(CardId.Abyss) && Bot.HasInMonstersZone(CardId.Abyss, notDisabled: true, faceUp: true);
             HashSet<int> results = new HashSet<int>(extra.Where(c => c != null && c.Controller == 0
                 && (!locked || Dark(c))).Select(c => c.Id));
             foreach (FusionLine line in Routes(pool, spell))
             {
                 if (!results.Contains(line.Result) || line.Materials.Any(c => c == null))
                     continue;
-                if (spell == Fusion && !line.Materials.Any(c => Race(c, CardRace.Beast | CardRace.Fiend)))
+                if (spell == CardId.Fusion && !line.Materials.Any(c => Race(c, CardRace.Beast | CardRace.Fiend)))
                     continue;
                 return line;
             }
@@ -296,58 +313,58 @@ namespace WindBot.Game.AI.Decks
 
         private IEnumerable<FusionLine> Routes(List<ClientCard> pool, int spell)
         {
-            ClientCard gazelle = pool.FirstOrDefault(c => c.IsCode(Gazelle) && Race(c, CardRace.Beast));
-            ClientCard wing = pool.FirstOrDefault(c => c.IsCode(Wing) && Race(c, CardRace.Fiend));
-            ClientCard imp = pool.FirstOrDefault(c => c.IsCode(Imp) && Race(c, CardRace.Fiend));
-            ClientCard mirror = pool.FirstOrDefault(c => c.IsCode(Mirror) && Race(c, CardRace.Illusion));
-            ClientCard king = pool.FirstOrDefault(c => c.IsCode(King) && Race(c, CardRace.Beast));
-            ClientCard chimera = pool.FirstOrDefault(c => c.CurrentCode == FlyingBeast && !c.IsCode(IllusionBeast));
+            ClientCard gazelle = pool.FirstOrDefault(c => c.IsCode(CardId.Gazelle) && Race(c, CardRace.Beast));
+            ClientCard wing = pool.FirstOrDefault(c => c.IsCode(CardId.Wing) && Race(c, CardRace.Fiend));
+            ClientCard imp = pool.FirstOrDefault(c => c.IsCode(CardId.Imp) && Race(c, CardRace.Fiend));
+            ClientCard mirror = pool.FirstOrDefault(c => c.IsCode(CardId.Mirror) && Race(c, CardRace.Illusion));
+            ClientCard king = pool.FirstOrDefault(c => c.IsCode(CardId.King) && Race(c, CardRace.Beast));
+            ClientCard chimera = pool.FirstOrDefault(c => c.CurrentCode == CardId.FlyingBeast && !c.IsCode(CardId.IllusionBeast));
             ClientCard illusion = pool.FirstOrDefault(c => c != chimera && Race(c, CardRace.Illusion));
-            bool canSend = !_fieldEffects.Contains(Berfomet)
+            bool canSend = !_fieldEffects.Contains(CardId.Berfomet)
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck);
-            bool canRip = !_fieldEffects.Contains(King);
+            bool canRip = !_fieldEffects.Contains(CardId.King);
             int enemyCards = Enemy.GetMonsterCount() + Enemy.GetSpellCount();
 
-            if (Duel.Player == 1 && canSend && Grave(King) && !Grave(Abyss) && Bot.HasInDeck(Abyss))
-                yield return new FusionLine(Berfomet, wing, gazelle);
+            if (Duel.Player == 1 && canSend && Grave(CardId.King) && !Grave(CardId.Abyss) && Bot.HasInDeck(CardId.Abyss))
+                yield return new FusionLine(CardId.Berfomet, wing, gazelle);
 
-            if (Duel.Player == 0 && !Field(King) && !Field(Berfomet) && canRip)
+            if (Duel.Player == 0 && !Field(CardId.King) && !Field(CardId.Berfomet) && canRip)
             {
                 if (wing != null && wing.Location == CardLocation.MonsterZone)
-                    yield return new FusionLine(King, wing, gazelle);
-                if (UnderMaxxC() && canSend && !Grave(Mirror))
-                    yield return new FusionLine(Berfomet, gazelle, mirror ?? imp ?? wing ?? illusion);
-                yield return new FusionLine(King, gazelle, imp);
-                if (canSend && !UnderMaxxC() && Bot.HasInDeck(Tao))
-                    yield return new FusionLine(Berfomet, gazelle, mirror);
-                yield return new FusionLine(King, gazelle, wing);
-                yield return new FusionLine(King, gazelle, pool.FirstOrDefault(c => c.IsCode(Abyss)
+                    yield return new FusionLine(CardId.King, wing, gazelle);
+                if (UnderMaxxC() && canSend && !Grave(CardId.Mirror))
+                    yield return new FusionLine(CardId.Berfomet, gazelle, mirror ?? imp ?? wing ?? illusion);
+                yield return new FusionLine(CardId.King, gazelle, imp);
+                if (canSend && !UnderMaxxC() && Bot.HasInDeck(CardId.Tao))
+                    yield return new FusionLine(CardId.Berfomet, gazelle, mirror);
+                yield return new FusionLine(CardId.King, gazelle, wing);
+                yield return new FusionLine(CardId.King, gazelle, pool.FirstOrDefault(c => c.IsCode(CardId.Abyss)
                     && c.Location == CardLocation.Hand && Race(c, CardRace.Fiend)));
             }
 
             if (Duel.Player == 0 && !UnderMaxxC())
             {
                 // Patchwork line. Spend Poly here and retain the recovered quick-play.
-                if (spell == Poly && canSend && !Field(Mirror) && Bot.HasInDeck(Tao))
-                    yield return new FusionLine(Berfomet, king, mirror);
-                if (canRip && !Field(King))
-                    yield return new FusionLine(King, wing, gazelle);
-                if (!Field(King) && canSend && !Field(Berfomet))
+                if (spell == CardId.Poly && canSend && !Field(CardId.Mirror) && Bot.HasInDeck(CardId.Tao))
+                    yield return new FusionLine(CardId.Berfomet, king, mirror);
+                if (canRip && !Field(CardId.King))
+                    yield return new FusionLine(CardId.King, wing, gazelle);
+                if (!Field(CardId.King) && canSend && !Field(CardId.Berfomet))
                 {
-                    yield return new FusionLine(Berfomet, gazelle, illusion);
-                    yield return new FusionLine(Berfomet, wing ?? imp, mirror ?? illusion);
+                    yield return new FusionLine(CardId.Berfomet, gazelle, illusion);
+                    yield return new FusionLine(CardId.Berfomet, wing ?? imp, mirror ?? illusion);
                 }
-                if (Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && !Field(IllusionBeast)
+                if (Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && !Field(CardId.IllusionBeast)
                     && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack < 3100))
                 {
                     ClientCard[] attackers = pool.Where(c => c != chimera && Race(c, CardRace.Illusion))
                         .OrderByDescending(c => c.Location == CardLocation.Hand).Take(3).ToArray();
                     if (attackers.Length > 0)
-                        yield return new FusionLine(IllusionBeast, new[] { chimera }.Concat(attackers).ToArray());
+                        yield return new FusionLine(CardId.IllusionBeast, new[] { chimera }.Concat(attackers).ToArray());
                 }
             }
 
-            if (enemyCards > 0 && !_fieldEffects.Contains(Guardian) && !UnderMaxxC()
+            if (enemyCards > 0 && !_fieldEffects.Contains(CardId.Guardian) && !UnderMaxxC()
                 && DefaultCheckWhetherBotCanDraw())
             {
                 // Do not count a resolving Normal/Quick-Play spell as a second
@@ -362,14 +379,14 @@ namespace WindBot.Game.AI.Decks
                     foreach (FusionLine line in GuardianLines(pool, 1, spell))
                         yield return line;
             }
-            if (Duel.Player == 1 && canRip && !Field(King) && !Field(Berfomet))
-                yield return new FusionLine(King, wing ?? imp, gazelle);
-            if (enemyCards > 0 && !Field(Dragostapelia) && !UnderMaxxC()
+            if (Duel.Player == 1 && canRip && !Field(CardId.King) && !Field(CardId.Berfomet))
+                yield return new FusionLine(CardId.King, wing ?? imp, gazelle);
+            if (enemyCards > 0 && !Field(CardId.Dragostapelia) && !UnderMaxxC()
                 && (Duel.Player == 1 || Duel.Phase == DuelPhase.Main2))
             {
-                ClientCard fusion = pool.FirstOrDefault(c => c.IsCode(King, Berfomet) && c.HasType(CardType.Fusion));
-                ClientCard dark = pool.FirstOrDefault(c => c != fusion && Dark(c) && c.IsCode(Wing, Imp, Apprentice));
-                yield return new FusionLine(Dragostapelia, fusion, dark);
+                ClientCard fusion = pool.FirstOrDefault(c => c.IsCode(CardId.King, CardId.Berfomet) && c.HasType(CardType.Fusion));
+                ClientCard dark = pool.FirstOrDefault(c => c != fusion && Dark(c) && c.IsCode(CardId.Wing, CardId.Imp, CardId.Apprentice));
+                yield return new FusionLine(CardId.Dragostapelia, fusion, dark);
             }
         }
 
@@ -378,10 +395,10 @@ namespace WindBot.Game.AI.Decks
             // Restrict the choices to the current field and one copy per hand
             // name. Guardian requires three different *current* names.
             List<ClientCard> field = pool.Where(c => c.Location == CardLocation.MonsterZone
-                && !c.IsCode(Abyss, Lars, Guardian, Dragostapelia, IllusionBeast))
-                .OrderByDescending(c => c.IsCode(Wing, Gazelle)).ToList();
+                && !c.IsCode(CardId.Abyss, CardId.Lars, CardId.Guardian, CardId.Dragostapelia, CardId.IllusionBeast))
+                .OrderByDescending(c => c.IsCode(CardId.Wing, CardId.Gazelle)).ToList();
             List<ClientCard> hand = pool.Where(c => c.Location == CardLocation.Hand)
-                .OrderByDescending(c => c.IsCode(Gazelle, Wing, Imp))
+                .OrderByDescending(c => c.IsCode(CardId.Gazelle, CardId.Wing, CardId.Imp))
                 .GroupBy(c => c.CurrentCode).Select(g => g.First()).ToList();
             List<ClientCard> pair = onField == 2 ? field : hand;
             foreach (ClientCard first in onField == 2 ? hand : field)
@@ -391,10 +408,10 @@ namespace WindBot.Game.AI.Decks
                     if (pair[i].CurrentCode == first.CurrentCode)
                         continue;
                     ClientCard third = pair.Skip(i + 1).FirstOrDefault(c => c.CurrentCode != first.CurrentCode
-                        && c.CurrentCode != pair[i].CurrentCode && (spell == Poly || Race(first, CardRace.Beast | CardRace.Fiend)
+                        && c.CurrentCode != pair[i].CurrentCode && (spell == CardId.Poly || Race(first, CardRace.Beast | CardRace.Fiend)
                             || Race(pair[i], CardRace.Beast | CardRace.Fiend) || Race(c, CardRace.Beast | CardRace.Fiend)));
                     if (third != null)
-                        yield return new FusionLine(Guardian, first, pair[i], third);
+                        yield return new FusionLine(CardId.Guardian, first, pair[i], third);
                 }
             }
         }
@@ -410,14 +427,14 @@ namespace WindBot.Game.AI.Decks
             {
                 if (hint == HintMsg.SpSummon && cards.All(c => c.Location == CardLocation.Grave))
                 {
-                    if (source == Tao || source == Wing)
-                        return Prefer(cards, min, max, Mirror, Apprentice, Coatl, IllusionBeast);
-                    if (source == King)
-                        return Prefer(cards, min, max, Abyss, Mirror, Berfomet, Wing, Apprentice, Gazelle);
+                    if (source == CardId.Tao || source == CardId.Wing)
+                        return Prefer(cards, min, max, CardId.Mirror, CardId.Apprentice, CardId.Coatl, CardId.IllusionBeast);
+                    if (source == CardId.King)
+                        return Prefer(cards, min, max, CardId.Abyss, CardId.Mirror, CardId.Berfomet, CardId.Wing, CardId.Apprentice, CardId.Gazelle);
                 }
-                if (source == Berfomet && hint == HintMsg.SpSummon && cards.All(c => c.Location == CardLocation.Removed))
-                    return Prefer(cards, min, max, King, Mirror, Coatl, Apprentice, Gazelle);
-                if (source == Lars && hint == HintMsg.Disable || source == Dragostapelia && hint == HintMsg.Faceup)
+                if (source == CardId.Berfomet && hint == HintMsg.SpSummon && cards.All(c => c.Location == CardLocation.Removed))
+                    return Prefer(cards, min, max, CardId.King, CardId.Mirror, CardId.Coatl, CardId.Apprentice, CardId.Gazelle);
+                if (source == CardId.Lars && hint == HintMsg.Disable || source == CardId.Dragostapelia && hint == HintMsg.Faceup)
                 {
                     ChainInfo previous = Duel.CurrentChainInfo.Reverse().Skip(1).FirstOrDefault();
                     if (previous != null && previous.ActivatePlayer == 1 && cards.Contains(previous.RelatedCard) && min <= 1)
@@ -427,73 +444,73 @@ namespace WindBot.Game.AI.Decks
                 return null;
             }
 
-            if (source == Fusion || source == Poly)
+            if (source == CardId.Fusion || source == CardId.Poly)
                 return FusionPrompt(link, cards, min, max, hint, cancelable);
-            if (source == Guardian && hint == HintMsg.Destroy)
+            if (source == CardId.Guardian && hint == HintMsg.Destroy)
                 return Threat(cards, min, max);
             if (!cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck))
                 return null;
-            if (source == Mirror && hint == HintMsg.SpSummon)
+            if (source == CardId.Mirror && hint == HintMsg.SpSummon)
             {
-                if (!Hand(Gazelle) && (Hand(Wing) || Hand(Imp)) && (Hand(Fusion) || Hand(Poly))
-                    && (_fieldEffects.Contains(Wing) || !DefaultCheckWhetherBotCanSearch()))
-                    return Prefer(cards, min, max, Gazelle, Wing, Coatl);
-                return Prefer(cards, min, max, Wing, Gazelle, Coatl);
+                if (!Hand(CardId.Gazelle) && (Hand(CardId.Wing) || Hand(CardId.Imp)) && (Hand(CardId.Fusion) || Hand(CardId.Poly))
+                    && (_fieldEffects.Contains(CardId.Wing) || !DefaultCheckWhetherBotCanSearch()))
+                    return Prefer(cards, min, max, CardId.Gazelle, CardId.Wing, CardId.Coatl);
+                return Prefer(cards, min, max, CardId.Wing, CardId.Gazelle, CardId.Coatl);
             }
-            if (source == Berfomet && hint == HintMsg.ToGrave)
+            if (source == CardId.Berfomet && hint == HintMsg.ToGrave)
             {
-                if (Duel.Player == 1 && Grave(King) && !Grave(Abyss))
-                    return Prefer(cards, min, max, Abyss, Mirror, Coatl);
-                if (Grave(Mirror) && !UnderMaxxC() && !Field(Mirror) && Duel.Player == 0)
-                    return Prefer(cards, min, max, Tao, Coatl, Abyss);
-                return Grave(Mirror) ? Prefer(cards, min, max, Coatl, Abyss, Tao)
-                    : Prefer(cards, min, max, Mirror, Coatl, Abyss);
+                if (Duel.Player == 1 && Grave(CardId.King) && !Grave(CardId.Abyss))
+                    return Prefer(cards, min, max, CardId.Abyss, CardId.Mirror, CardId.Coatl);
+                if (Grave(CardId.Mirror) && !UnderMaxxC() && !Field(CardId.Mirror) && Duel.Player == 0)
+                    return Prefer(cards, min, max, CardId.Tao, CardId.Coatl, CardId.Abyss);
+                return Grave(CardId.Mirror) ? Prefer(cards, min, max, CardId.Coatl, CardId.Abyss, CardId.Tao)
+                    : Prefer(cards, min, max, CardId.Mirror, CardId.Coatl, CardId.Abyss);
             }
             if (hint != HintMsg.AddToHand)
                 return null;
             switch (source)
             {
-                case Wing:
+                case CardId.Wing:
                     // SelectSubGroup may offer 1..2 together or repeat with
                     // min=0 after one pick. Always take both different names.
-                    List<ClientCard> pair = cards.Where(c => c.IsCode(Gazelle, Fusion))
+                    List<ClientCard> pair = cards.Where(c => c.IsCode(CardId.Gazelle, CardId.Fusion))
                         .GroupBy(c => c.Id).Select(g => g.First())
-                        .OrderByDescending(c => c.IsCode(Hand(Fusion) ? Gazelle : Fusion)).Take(max).ToList();
+                        .OrderByDescending(c => c.IsCode(Hand(CardId.Fusion) ? CardId.Gazelle : CardId.Fusion)).Take(max).ToList();
                     return pair.Count > 0 && pair.Count >= min ? pair : null;
-                case Gazelle:
+                case CardId.Gazelle:
                     if (link.ActivateLocation != CardLocation.Grave)
-                        return Hand(Fusion) && !Hand(Wing) ? Prefer(cards, min, max, Wing, Fusion)
-                            : Prefer(cards, min, max, Fusion, Wing);
+                        return Hand(CardId.Fusion) && !Hand(CardId.Wing) ? Prefer(cards, min, max, CardId.Wing, CardId.Fusion)
+                            : Prefer(cards, min, max, CardId.Fusion, CardId.Wing);
                     if (Duel.Player == 1)
-                        return Prefer(cards, min, max, Mirror, Apprentice, Coatl);
-                    if (!UnderMaxxC() && !_fieldEffects.Contains(Apprentice) && !Hand(Apprentice)
-                        && (Field(Berfomet) || Field(King) && !Field(Mirror) && (Hand(Poly) || Hand(Patchwork))))
-                        return Prefer(cards, min, max, Apprentice, Coatl, Mirror);
+                        return Prefer(cards, min, max, CardId.Mirror, CardId.Apprentice, CardId.Coatl);
+                    if (!UnderMaxxC() && !_fieldEffects.Contains(CardId.Apprentice) && !Hand(CardId.Apprentice)
+                        && (Field(CardId.Berfomet) || Field(CardId.King) && !Field(CardId.Mirror) && (Hand(CardId.Poly) || Hand(CardId.Patchwork))))
+                        return Prefer(cards, min, max, CardId.Apprentice, CardId.Coatl, CardId.Mirror);
                     return IllusionSearch(cards, min, max);
-                case Apprentice:
+                case CardId.Apprentice:
                     return IllusionSearch(cards, min, max);
-                case Coatl:
-                    if (UnderMaxxC() && (Field(King) || Field(Berfomet)))
-                        return Prefer(cards, min, max, Gazelle, Mirror, Wing);
-                    if (!Hand(Gazelle) && !Field(Gazelle) && !Field(King) && !Field(Berfomet)
-                        && (Hand(Mirror) || Hand(Imp) || Hand(Patchwork)))
-                        return Prefer(cards, min, max, Gazelle, Mirror, Wing);
-                    if (Field(Gazelle) && !Hand(Fusion) && Hand(Poly) && !Hand(Imp))
-                        return Prefer(cards, min, max, Wing, Mirror, Gazelle);
-                    return Prefer(cards, min, max, Mirror, Gazelle, Wing);
-                case Patchwork:
-                    return Prefer(cards, min, max, Poly, Imp);
-                case Imp:
-                    return Prefer(cards, min, max, Patchwork, Imp);
+                case CardId.Coatl:
+                    if (UnderMaxxC() && (Field(CardId.King) || Field(CardId.Berfomet)))
+                        return Prefer(cards, min, max, CardId.Gazelle, CardId.Mirror, CardId.Wing);
+                    if (!Hand(CardId.Gazelle) && !Field(CardId.Gazelle) && !Field(CardId.King) && !Field(CardId.Berfomet)
+                        && (Hand(CardId.Mirror) || Hand(CardId.Imp) || Hand(CardId.Patchwork)))
+                        return Prefer(cards, min, max, CardId.Gazelle, CardId.Mirror, CardId.Wing);
+                    if (Field(CardId.Gazelle) && !Hand(CardId.Fusion) && Hand(CardId.Poly) && !Hand(CardId.Imp))
+                        return Prefer(cards, min, max, CardId.Wing, CardId.Mirror, CardId.Gazelle);
+                    return Prefer(cards, min, max, CardId.Mirror, CardId.Gazelle, CardId.Wing);
+                case CardId.Patchwork:
+                    return Prefer(cards, min, max, CardId.Poly, CardId.Imp);
+                case CardId.Imp:
+                    return Prefer(cards, min, max, CardId.Patchwork, CardId.Imp);
             }
             return null;
         }
 
         private IList<ClientCard> IllusionSearch(IList<ClientCard> cards, int min, int max)
         {
-            if (!_coatlDiscarded && !Hand(Coatl) && !Grave(Coatl))
-                return Prefer(cards, min, max, Coatl, Mirror, Apprentice);
-            return Prefer(cards, min, max, Mirror, Apprentice, Coatl);
+            if (!_coatlDiscarded && !Hand(CardId.Coatl) && !Grave(CardId.Coatl))
+                return Prefer(cards, min, max, CardId.Coatl, CardId.Mirror, CardId.Apprentice);
+            return Prefer(cards, min, max, CardId.Mirror, CardId.Apprentice, CardId.Coatl);
         }
 
         private IList<ClientCard> FusionPrompt(ChainInfo link, IList<ClientCard> cards,
@@ -508,7 +525,7 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, line.Result);
                 // The original pair was interrupted. Only rank actual legal
                 // alternatives and let the core constrain the remaining picks.
-                return Prefer(cards, min, max, King, Berfomet, Guardian, Dragostapelia, IllusionBeast);
+                return Prefer(cards, min, max, CardId.King, CardId.Berfomet, CardId.Guardian, CardId.Dragostapelia, CardId.IllusionBeast);
             }
             if (hint != HintMsg.FusionMaterial || _materialLink != link || _materials == null)
                 return null;
@@ -524,9 +541,9 @@ namespace WindBot.Game.AI.Decks
         public override int OnSelectOption(IList<int> options)
         {
             ChainInfo link = RouteLink();
-            if (link != null && link.IsActivateCode(Fusion) && link.ActivateLocation == CardLocation.Grave)
+            if (link != null && link.IsActivateCode(CardId.Fusion) && link.ActivateLocation == CardLocation.Grave)
             {
-                int recover = options.IndexOf(Util.GetStringId(Fusion, 2));
+                int recover = options.IndexOf(Util.GetStringId(CardId.Fusion, 2));
                 if (recover >= 0)
                     return recover;
             }
@@ -535,7 +552,7 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            if ((cardId == Wing || cardId == Abyss || Duel.Player == 1 && cardId == Mirror)
+            if ((cardId == CardId.Wing || cardId == CardId.Abyss || Duel.Player == 1 && cardId == CardId.Mirror)
                 && positions.Contains(CardPosition.FaceUpDefence))
                 return CardPosition.FaceUpDefence;
             return base.OnSelectPosition(cardId, positions);
@@ -543,13 +560,13 @@ namespace WindBot.Game.AI.Decks
 
         public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
-            return attackers.FirstOrDefault(c => c.IsCode(IllusionBeast) && !c.IsDisabled())
+            return attackers.FirstOrDefault(c => c.IsCode(CardId.IllusionBeast) && !c.IsDisabled())
                 ?? base.OnSelectAttacker(attackers, defenders);
         }
 
         public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
         {
-            if (attacker.IsCode(IllusionBeast) && !attacker.IsDisabled())
+            if (attacker.IsCode(CardId.IllusionBeast) && !attacker.IsDisabled())
             {
                 // The first hit leaves the target at 0 ATK for the repeat attacks.
                 return base.OnSelectAttackTarget(attacker, defenders.OrderByDescending(c => c.IsAttack())

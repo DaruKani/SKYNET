@@ -14,68 +14,80 @@ namespace WindBot.Game.AI.Decks
     {
         public class CardId
         {
-            // Main Deck
-            public const int BlueEyesWhiteDragon = 89631139;
-            public const int DeepEyes = 67886895;
-            public const int BlueEyesJetDragon = 30576089;
-            public const int MulcharmyFuwalos = 42141493;
-            public const int KaibamanTheLegend = 67768675;
-            public const int MaidenOfWhite = 17947697;
-            public const int SageWithEyesOfBlue = 8240199;
-            public const int EffectVeiler = 97268402;
-            public const int BlueEyesChaosMAXDragon = 55410871;
-            public const int MausoleumOfWhite = 24382602;
-            public const int Wishes = 80326401;
-            public const int RoarOfTheBlueEyedDragons = 17725109;
-            public const int UltimateFusion = 71143015;
-            public const int SynchroRumble = 88901994;
-            public const int MajestyOfTheWhiteDragons = 43219114;
-            public const int TrueLight = 62089826;
-            public const int Gogo = 93437091;
+            // Monsters
+            public const int BlueEyesWhiteDragon = 89631139; // Blue-Eyes White Dragon
+            public const int DeepEyes = 67886895; // Deep-Eyes White Dragon, the Blue Abyss (Overframe 67886896)
+            public const int BlueEyesJetDragon = 30576089; // Blue-Eyes Jet Dragon
+            public const int MulcharmyFuwalos = 42141493; // Mulcharmy Fuwalos
+            public const int AshBlossomJoyousSpring = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+            public const int KaibamanTheLegend = 67768675; // Kaibaman the Legend
+            public const int DrollLockBird = 94145021; // Droll & Lock Bird
+            public const int MaidenOfWhite = 17947697; // Maiden of White
+            public const int SageWithEyesOfBlue = 8240199; // Sage with Eyes of Blue
+            public const int EffectVeiler = 97268402; // Effect Veiler
+            public const int BlueEyesChaosMAXDragon = 55410871; // Blue-Eyes Chaos MAX Dragon
 
-            // Optional Primite package
-            public const int PrimiteDragonEtherBeryl = 63198739;
-            public const int PrimiteLordlyLode = 56506740;
-            public const int PrimiteDrillbeam = 29095457;
+            // Spell Cards
+            public const int MausoleumOfWhite = 24382602; // Mausoleum of White
+            public const int Wishes = 80326401; // Wishes for Eyes of Blue
+            public const int RoarOfTheBlueEyedDragons = 17725109; // Roar of the Blue-Eyed Dragons
+            public const int UltimateFusion = 71143015; // Ultimate Fusion
+            public const int SynchroRumble = 88901994; // Synchro Rumble
+            public const int CalledByTheGrave = 24224830; // Called by the Grave
+            public const int CrossoutDesignator = 65681983; // Crossout Designator
+            public const int Gogo = 93437091; // Bingo Machine, Go!!!
+
+            // Trap Cards
+            public const int MajestyOfTheWhiteDragons = 43219114; // Majesty of the White Dragons
+            public const int TrueLight = 62089826; // True Light
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
 
             // Extra Deck
-            public const int BlueEyesUltimateDragon = 23995346;
-            public const int DragonMasterMagia = 12381100;
-            public const int NeoBlueEyesUltimateDragon = 56532353;
-            public const int StardustSifrDivineDragon = 26268488;
-            public const int BlueEyesUltimateSpiritDragon = 89604813;
-            public const int CrimsonDragon = 63436931;
-            public const int ChaosAngel = 22850702;
-            public const int BaronneDeFleur = 84815190;
-            public const int BlueEyesSpiritDragon = 59822133;
-            public const int SpiritWithEyesOfBlue = 42097666;
-            public const int LightstromDragon = 10515412;
-            public const int CosmicBlazar = 21123811;
-            public const int BlueEyesTyrantDragon = 11443677;
+            public const int BlueEyesUltimateDragon = 23995346; // Blue-Eyes Ultimate Dragon
+            public const int DragonMasterMagia = 12381100; // Dragon Master Magia (Overframe 12381101)
+            public const int NeoBlueEyesUltimateDragon = 56532353; // Neo Blue-Eyes Ultimate Dragon
+            public const int BlueEyesTyrantDragon = 11443677; // Blue-Eyes Tyrant Dragon
+            public const int CosmicBlazar = 21123811; // Cosmic Blazar Dragon
+            public const int StardustSifrDivineDragon = 26268488; // Stardust Sifr Divine Dragon
+            public const int BlueEyesUltimateSpiritDragon = 89604813; // Blue-Eyes Ultimate Spirit Dragon
+            public const int CrimsonDragon = 63436931; // Crimson Dragon
+            public const int BlueEyesSpiritDragon = 59822133; // Blue-Eyes Spirit Dragon
+            public const int SpiritWithEyesOfBlue = 42097666; // Spirit with Eyes of Blue
 
-            //Black list
-            public const int Lancea = 34267821;
-            public const int NaturalExterio = 99916754;
-            public const int NaturalBeast = 33198837;
-            public const int ImperialOrder = 61740673;
-            public const int SwordsmanLV7 = 37267041;
-            public const int RoyalDecree = 51452091;
-            public const int Number41BagooskatheTerriblyTiredTapir = 90590303;
-            public const int InspectorBoarder = 15397015;
-            public const int SkillDrain = 82732705;
-            public const int DivineArsenalAAZEUS_SkyThunder = 90448279;
-            public const int DimensionShifter = 91800273;
-            public const int MacroCosmos = 30241314;
-            public const int DimensionalFissure = 81674782;
-            public const int BanisheroftheRadiance = 94853057;
-            public const int BanisheroftheLight = 61528025;
-            public const int KashtiraAriseHeart = 48626373;
-            public const int GhostMournerMoonlitChill = 52038441;
-            public const int NibiruThePrimalBeing = 27204311;
-            public const int AmeNoMurakumoNoMitsurugi = 19899073;
+            // Side Deck
+            public const int NeoKaiserSeaHorse = 54332792; // Neo Kaiser Sea Horse
+            public const int PrimiteDragonEtherBeryl = 63198739; // Primite Dragon Ether Beryl
+            public const int AncientFairyLifeDragon = 43321985; // Ancient Fairy Life Dragon
+            public const int LightstromDragon = 10515412; // Lightstorm Dragon
+            public const int IndigoEyesSilverDragon = 16699558; // Indigo-Eyes Silver Dragon
+            public const int HieraticSealOfTheHeavenlySpheres = 24361622; // Hieratic Seal of the Heavenly Spheres
+            public const int PrimiteLordlyLode = 56506740; // Primite Lordly Lode
+            public const int PrimiteDrillbeam = 29095457; // Primite Drillbeam
 
+            // Other card references
+            public const int ChaosAngel = 22850702; // Chaos Angel
+            public const int BaronneDeFleur = 84815190; // Baronne de Fleur
+            public const int Lancea = 34267821; // Artifact Lancea
+            public const int NaturalExterio = 99916754; // Naturia Exterio
+            public const int NaturalBeast = 33198837; // Naturia Beast
+            public const int ImperialOrder = 61740673; // Imperial Order
+            public const int SwordsmanLV7 = 37267041; // Silent Swordsman LV7
+            public const int RoyalDecree = 51452091; // Royal Decree
+            public const int Number41BagooskatheTerriblyTiredTapir = 90590303; // Number 41: Bagooska the Terribly Tired Tapir
+            public const int InspectorBoarder = 15397015; // Inspector Boarder
+            public const int SkillDrain = 82732705; // Skill Drain
+            public const int DivineArsenalAAZEUS_SkyThunder = 90448279; // Divine Arsenal AA-ZEUS - Sky Thunder
+            public const int DimensionShifter = 91800273; // Dimension Shifter
+            public const int MacroCosmos = 30241314; // Macro Cosmos
+            public const int DimensionalFissure = 81674782; // Dimensional Fissure
+            public const int BanisheroftheRadiance = 94853057; // Banisher of the Radiance
+            public const int BanisheroftheLight = 61528025; // Banisher of the Light
+            public const int KashtiraAriseHeart = 48626373; // Kashtira Arise-Heart
+            public const int GhostMournerMoonlitChill = 52038441; // Ghost Mourner & Moonlit Chill
+            public const int NibiruThePrimalBeing = 27204311; // Nibiru, the Primal Being
+            public const int AmeNoMurakumoNoMitsurugi = 19899073; // Ame no Murakumo no Mitsurugi
         }
-
 
         private static readonly int[] PreferDiscard =
         {

@@ -14,59 +14,57 @@ namespace WindBot.Game.AI.Decks
     {
         public class CardId
         {
+            // Monsters
+            public const int PumpkingTheKingOfGraveGhosts = 81684048; // Pumpking the King of Grave Ghosts
+            public const int EldlichTheGoldenLord = 95440946; // Eldlich the Golden Lord
+            public const int DoomkingBalerdroch = 39185163; // Doomking Balerdroch
+            public const int ArmyOfTheHaunted = 18078153; // Army of the Haunted
+            public const int GreatMammothOfTheNetherworld = 80461466; // Great Mammoth of the Netherworld
+            public const int ChangshiTheSpiridao = 76352503; // Changshi the Spiridao
+            public const int VampireGrace = 40607210; // Vampire Grace
+            public const int OfficiatingReverie = 49828011; // Officiating Reverie
+            public const int StareOfTheSnakeHair = 54077752; // Stare of the Snake Hair
+            public const int UniZombie = 49959355; // Uni-Zombie
+            public const int Hublot = 29081251; // Hubrow, Founder of the Ominous Observers
+            public const int Mezuki = 92826944; // Mezuki
+            public const int GlowUpBloom = 92964816; // Glow-Up Bloom
+            public const int GhostBelle = 73642296; // Ghost Belle & Haunted Mansion
+            public const int AshBlossom = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
 
-            public const int EldlichTheGoldenLord = 95440946;
-            public const int DoomkingBalerdroch = 39185163;
-            public const int ArmyOfTheHaunted = 18078153;
-            public const int GreatMammothOfTheNetherworld = 80461466;
-            public const int ChangshiTheSpiridao = 76352503;
-            public const int OfficiatingReverie = 49828011;
-            public const int PumpkingTheKingOfGraveGhosts = 81684048;
-            public const int StareOfTheSnakeHair = 54077752;
+            // Spell Cards
+            public const int FoolishBurial = 81439173; // Foolish Burial
+            public const int Terraforming = 73628505; // Terraforming
+            public const int EctoplasmicFortification = 16734927; // Ectoplasmic Fortification
+            public const int CallOfTheForgotten = 80749819; // Call of the Forgotten
+            public const int DeltaOfInvitation = 3129133; // Delta of Invitation
+            public const int VortexOfTime = 42138622; // Vortex of Time
 
-            public const int UniZombie = 49959355;
-            public const int GlowUpBloom = 92964816;
-            public const int Linkuriboh = 41999284;
-            public const int CallOfTheForgotten = 80749819;
-            public const int Hublot = 29081251;
+            // Trap Cards
+            public const int CallOfTheHaunted = 97077563; // Call of the Haunted
+            public const int InfiniteImpermanence = 10045474; // Infinite Impermanence
+            public const int DominusImpulse = 40366667; // Dominus Impulse (Overframe 40366668)
 
-            public const int Mezuki = 92826944;
-            public const int VampireGrace = 40607210;
+            // Extra Deck
+            public const int EldlichTheMadGoldenLord = 74889525; // Eldlich the Mad Golden Lord
+            public const int FallenAngelOfTheGoldenLand = 43143567; // Fallen Angel of the Golden Land
+            public const int Varudras = 70636044; // Varudras, the Final Bringer of the End Times
+            public const int TheUndyingLegion = 43355214; // The Undying Legion
+            public const int DhampirVampireSheridan = 32302078; // Dhampir Vampire Sheridan
+            public const int EvolzarLars = 35103106; // Evolzar Lars
+            public const int WollowFounderOfTheDrudgeDragons = 45935145; // Wollow, Founder of the Drudge Dragons
+            public const int PumpkingTheGreatGhostKing = 17856505; // Pumpking the Great Ghost King
+            public const int OfficiatorOfDoomSamuel = 76213610; // Officiator of Doom Samuel
+            public const int Linkuriboh = 41999284; // Linkuriboh
+            public const int FlyingMary = 95784714; // Flying Mary, the Wandering Ghost Ship
 
-
-            public const int GhostBelle = 73642296;
-            public const int AshBlossom = 14558127;
-            public const int MaxxC = 23434538;
-
-
-            public const int FoolishBurial = 81439173;
-            public const int Terraforming = 73628505;
-            public const int EctoplasmicFortification = 16734927;
-            public const int DeltaOfInvitation = 3129133;
-            public const int VortexOfTime = 42138622;
-            public const int CallOfTheHaunted = 97077563;
-            public const int InfiniteImpermanence = 10045474;
-            public const int DominusImpulse = 40366667;
-            public const int UpstartGoblin = 70368879;
-
-
-            public const int EldlichTheMadGoldenLord = 74889525;
-            public const int FallenAngelOfTheGoldenLand = 43143567;
-            public const int Varudras = 70636044;
-            public const int TheUndyingLegion = 43355214;
-            public const int DhampirVampireSheridan = 32302078;
-            public const int EvolzarLars = 35103106;
-            public const int WollowFounderOfTheDrudgeDragons = 45935145;
-            public const int PumpkingTheGreatGhostKing = 17856505;
-            public const int OfficiatorOfDoomSamuel = 76213610;
-            public const int VampireSucker = 37129797;
-            public const int FlyingMary = 95784714;
-            public const int GravityController = 23656668;
-
-
-            public const int CrystalWingSynchroDragon = 50954680;
-            public const int DarkMagician = 46986414;
-            public const int EternalSoul = 48680970;
+            // Other card references
+            public const int UpstartGoblin = 70368879; // Upstart Goblin
+            public const int VampireSucker = 37129797; // Vampire Sucker
+            public const int GravityController = 23656668; // Gravity Controller
+            public const int CrystalWingSynchroDragon = 50954680; // Crystal Wing Synchro Dragon
+            public const int DarkMagician = 46986414; // Dark Magician
+            public const int EternalSoul = 48680970; // Eternal Soul
         }
 
         private readonly HashSet<int> activatedThisTurn = new HashSet<int>();
