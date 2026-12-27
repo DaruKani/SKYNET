@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Updated [SacredBeastFiendsmith](WindBot/Guides/DeckReference.md#sacredbeastfiendsmith) to preserve an in-hand copy when Combined Assault can revive the same Beast, with checks for both offer orders and live protection.
+
 - Taught [RaiseMoon](WindBot/Guides/DeckReference.md#raisemoon) to choose Twinkling effects, plan Showdown attachments and distinguish LP loss from battle damage. An optional 40/15 list and eleven ordered scenarios keep the Standard list available.
 
 - Flagged missing SRVPro scores in [Arena](Arena/README.md#normal-windbot-setup) results, history and exports. A surplus against one opponent can no longer hide a short series against another.

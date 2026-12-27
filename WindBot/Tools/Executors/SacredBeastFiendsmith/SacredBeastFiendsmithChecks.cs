@@ -697,6 +697,136 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
+    private static Fixture DefensiveResponse(int turn, bool opponent = true)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = turn;
+        f.Duel.Player = opponent ? 1 : 0;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        return f;
+    }
+
+    private static void ResolveAssault(Fixture f, ClientCard[] offers, int wanted, string reason)
+    {
+        var trap = f.Add(C.Assault, CardLocation.SpellZone);
+        f.Link(trap, C.Assault * 16, true);
+        var selected = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(selected == offers[wanted], reason + " (selected index " + Array.IndexOf(offers, selected) + ")");
+    }
+
+    private static void ExposedMartyr()
+    {
+        var f = DefensiveResponse(3);
+        f.Add(C.Martyr, CardLocation.MonsterZone);
+        f.Add(C.Varudras, CardLocation.MonsterZone, 1);
+        f.Enemy.MonsterZone[0] = Card(55273560, CardLocation.MonsterZone, 1);
+        ResolveAssault(f, new[] {
+            f.Add(C.Raviel, CardLocation.Grave), f.Add(C.Uria, CardLocation.Grave),
+            f.Add(C.Uria, CardLocation.Grave), f.Add(C.Hamon, CardLocation.Grave)
+        }, 3, "Protect Martyr and empty Varudras when only one tribute is live");
+    }
+
+    private static void OpposingReleased()
+    {
+        var f = DefensiveResponse(2);
+        f.Add(C.Martyr, CardLocation.MonsterZone);
+        var kaiju = Card(48770333, CardLocation.MonsterZone, 0);
+        kaiju.Sequence = 1;
+        f.Bot.MonsterZone[1] = kaiju;
+        var spell = Card(C.Released, CardLocation.SpellZone, 1);
+        f.Enemy.SpellZone[0] = spell;
+        f.Link(spell, 0, false);
+        ResolveAssault(f, new[] {
+            f.Hand(C.Raviel), f.Add(C.Hamon, CardLocation.Grave), f.Add(C.Uria, CardLocation.Grave),
+            f.Add(C.Uria, CardLocation.Grave), f.Add(C.Summoner, CardLocation.Grave),
+            f.Add(C.Summoner, CardLocation.Grave), f.Add(C.Raviel, CardLocation.Grave)
+        }, 1, "Kaiju cannot supply the second tribute and Released will leave");
+    }
+
+    private static void OpposingHeavyPolymerization()
+    {
+        var f = DefensiveResponse(3);
+        f.Add(C.Varudras, CardLocation.MonsterZone);
+        f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+        var spell = Card(58570206, CardLocation.SpellZone, 1);
+        f.Enemy.SpellZone[0] = spell;
+        f.Link(spell, 0, false);
+        ResolveAssault(f, new[] {
+            f.Hand(C.Uria), f.Add(C.Uria, CardLocation.Grave), f.Add(C.Raviel, CardLocation.Grave),
+            f.Add(C.Summoner, CardLocation.Grave), f.Add(C.Martyr, CardLocation.Grave),
+            f.Add(C.Martyr, CardLocation.Grave), f.Add(C.Hamon, CardLocation.Grave)
+        }, 6, "Martyrs in grave cannot pay for Raviel and Heavy Polymerization will leave");
+    }
+
+    private static ClientCard[] ThreeBeasts(Fixture f)
+    {
+        return new[] { f.Add(C.Raviel, CardLocation.Grave), f.Add(C.Hamon, CardLocation.Grave),
+            f.Add(C.Uria, CardLocation.Grave) };
+    }
+
+    private static void AssaultControls()
+    {
+        var f = DefensiveResponse(2);
+        f.Add(C.Martyr, CardLocation.MonsterZone);
+        f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+        ResolveAssault(f, ThreeBeasts(f), 0, "Keep Raviel with two live tributes");
+        f = DefensiveResponse(2);
+        f.Enemy.SpellZone[5] = Card(57554544, CardLocation.SpellZone, 1);
+        ResolveAssault(f, ThreeBeasts(f), 2, "Remove an established opposing Field Spell with Uria");
+        f = DefensiveResponse(2);
+        f.Add(C.Raviel, CardLocation.MonsterZone);
+        f.Add(C.Uria, CardLocation.MonsterZone, 1);
+        ResolveAssault(f, ThreeBeasts(f), 1, "Complete the three-beast formation with Hamon");
+        f = DefensiveResponse(3, false);
+        ResolveAssault(f, ThreeBeasts(f), 0, "Keep the own-turn Raviel line");
+        f = DefensiveResponse(2);
+        var summoner = f.Add(C.Summoner, CardLocation.MonsterZone);
+        f.Link(summoner, C.Summoner * 16, true);
+        var offers = ThreeBeasts(f);
+        Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == offers[0],
+            "Keep Summoner's independent selection");
+        f = DefensiveResponse(2);
+        ResolveAssault(f, new[] { f.Add(C.Uria, CardLocation.Grave), f.Add(C.Raviel, CardLocation.Grave) },
+            1, "Respect a missing Hamon offer");
+    }
+
+    private static void HandRavielFirst()
+    {
+        var f = DefensiveResponse(2);
+        ResolveAssault(f, new[] {
+            f.Hand(C.Raviel), f.Add(C.Raviel, CardLocation.Grave), f.Add(C.Uria, CardLocation.Grave)
+        }, 1, "Revive the grave copy of Raviel before spending the hand copy");
+    }
+
+    private static void GraveRavielFirst()
+    {
+        var f = DefensiveResponse(2);
+        ResolveAssault(f, new[] {
+            f.Add(C.Uria, CardLocation.Grave), f.Add(C.Raviel, CardLocation.Grave), f.Hand(C.Raviel)
+        }, 1, "Keep the grave copy of Raviel first even if the offer is reversed");
+    }
+
+    private static void HandOnlyRaviel()
+    {
+        var f = DefensiveResponse(2);
+        ResolveAssault(f, new[] { f.Add(C.Uria, CardLocation.Grave), f.Hand(C.Raviel) },
+            1, "Keep the Raviel preference when only one copy in hand is offered");
+    }
+
+    private static void PendingTribute()
+    {
+        foreach (bool negated in new[] { false, true })
+        {
+            var f = DefensiveResponse(2);
+            f.Add(C.Martyr, CardLocation.MonsterZone);
+            var summoner = f.Add(C.Summoner, CardLocation.Removed);
+            f.Link(summoner, C.Summoner * 16 + 1, false);
+            if (negated) f.Duel.NegatedChainIndexList.Add(1);
+            ResolveAssault(f, ThreeBeasts(f), negated ? 1 : 0, "Count a pending Summoner only while live");
+        }
+    }
+
     private static void ExactOffer()
     {
         var f = new Fixture();
@@ -721,7 +851,9 @@ internal static class SacredBeastFiendsmithChecks
             PreserveCrimson, PaidSummoner, NegatedCardOrEffect, ExactOffer,
               HamonEmergency, RavielCost, GraveAssault, ColossusTribute,
               HamonBattleDamage, IslandEffects, NegatedIslandWithAttacker, TrackedIsland,
-              LethalBattle, RemoveBlocker, ActualReplay, EmptyMaterial
+              LethalBattle, RemoveBlocker, ActualReplay, EmptyMaterial,
+              ExposedMartyr, OpposingReleased, OpposingHeavyPolymerization, AssaultControls, PendingTribute,
+              HandRavielFirst, GraveRavielFirst, HandOnlyRaviel
         })
         {
             try { test(); }

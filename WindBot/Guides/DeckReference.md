@@ -125,7 +125,7 @@ Individual matchups are small samples. Review actual play order in
 | RaiseMoon | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
 | Shaddoll2025 | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
 | CyberDragonFusion | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
-| SacredBeastFiendsmith | 18 → 20 | 7 → 10 | 3 → 9 | 8 → 12 |
+| SacredBeastFiendsmith | 18 → 20 | 7 → 7 | 3 → 12 | 8 → 12 |
 | WhiteForest | 20 → 20 | 2 → 6 | 9 → 6 | 9 → 14 |
 | WhiteForestAzamina | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
 | VanquishSoul | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
@@ -227,9 +227,12 @@ battle, Varudras keeps a weak attack target for lethal and can destroy a
 stronger blocker. The [dispatcher checks](../Tools/Executors/SacredBeastFiendsmith/)
 also exercise Hamon protection and attack replays. The review counted
 16 adapted branches, three different results, seven list conflicts and
-one untested branch. The revision won 51 matches against the four frozen
-opponents. An earlier build won 55 but missed the battle decisions above.
-Keep the existing Solo level.
+one untested branch. On the opposing turn Combined Assault now preserves
+a duplicate in hand when it can revive the same monster. Hamon can protect
+the field while Uria can answer an exposed permanent. The latest build and
+its immediate integrated predecessor each won 51 matches. It won three more
+against TheCrimsonKing and three fewer against SacredBeast. An earlier
+build won 55 but missed the battle decisions above. Keep the existing Solo level.
 
 ### WhiteForest
 

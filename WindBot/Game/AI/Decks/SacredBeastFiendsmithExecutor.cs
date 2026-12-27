@@ -1560,6 +1560,49 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Combined Assault revives in Defense Position. A newly summoned
+        // Raviel cannot release itself, and an empty Rank 10 supplies no
+        // tribute. Martyr and Summoner cannot use their ignition effects
+        // on this turn. Count only live bodies or an actual pending summon.
+        private ClientCard DefensiveAssault(IList<ClientCard> cards)
+        {
+            var offered = cards.Where(c => c.Controller == 0 &&
+                (c.Location == CardLocation.Hand || c.Location == CardLocation.Grave))
+                .OrderByDescending(c => c.Location == CardLocation.Grave).ToList();
+            var hamon = offered.FirstOrDefault(c => c.Id == CardId.Hamon);
+            if (hamon == null || DefaultCheckWhetherCardIdIsNegated(CardId.Hamon)) return null;
+            int tributes = Bot.GetFaceupMonsters().Count(c => Sacred(c.Id));
+            for (int i = 0; i + 1 < Duel.SolvingChainIndex && i < Duel.CurrentChainInfo.Count; i++)
+            {
+                ChainInfo next = Duel.CurrentChainInfo[i];
+                if (next.ActivatePlayer != 0 || Duel.NegatedChainIndexList.Contains(i + 1)) continue;
+                if (next.ActivateId == CardId.Summoner ||
+                    next.ActivateId == CardId.Martyr && next.ActivateDescription == Util.GetStringId(CardId.Martyr, 1))
+                    tributes++;
+            }
+            if (tributes >= 2) return null;
+            // Keep Uria's immediate removal only for a public permanent
+            // that will still exist after the chain. An unknown set card
+            // or a normal spell about to leave does not outweigh Hamon.
+            var uria = offered.FirstOrDefault(c => c.Id == CardId.Uria);
+            if (uria != null && !DefaultCheckWhetherCardIdIsNegated(CardId.Uria) &&
+                Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                    (c.HasType(CardType.Field) || c.HasType(CardType.Continuous) || c.HasType(CardType.Equip)) &&
+                    !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())) return uria;
+            return hamon;
+        }
+
+        private IList<ClientCard> PreserveAssaultHand(IList<ClientCard> offered, IList<ClientCard> chosen)
+        {
+            // The chosen Beast still wins. Reviving an offered grave copy
+            // keeps its namesake in hand for a later discard or summon.
+            if (Duel.Player != 1 || chosen == null || chosen.Count != 1 ||
+                chosen[0].Location != CardLocation.Hand) return chosen;
+            var revive = offered.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave &&
+                c.Id == chosen[0].Id);
+            return revive == null ? chosen : new List<ClientCard> { revive };
+        }
+
         private bool CombinedAssault()
         {
             if (Card.Location == CardLocation.Grave)
@@ -1814,9 +1857,18 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Assault && hint == HintMsg.SpSummon &&
                 Field(CardId.Raviel) && Field(CardId.Uria))
-                return Prefer(cards, min, max, CardId.Hamon, CardId.Uria, CardId.Raviel, CardId.Martyr);
+                return PreserveAssaultHand(cards, Prefer(cards, min, max, CardId.Hamon, CardId.Uria, CardId.Raviel, CardId.Martyr));
+            if (source == CardId.Assault && Duel.Player == 1 && hint == HintMsg.SpSummon && min == 1 && max == 1)
+            {
+                ClientCard choice = DefensiveAssault(cards);
+                if (choice != null) return new List<ClientCard> { choice };
+            }
             if ((source == CardId.Summoner || source == CardId.Assault) && hint == HintMsg.SpSummon)
-                return Prefer(cards, min, max, Field(Caesar) && Grave(CardId.Uria) ? CardId.Uria : CardId.Raviel, CardId.Hamon, CardId.Uria, CardId.Martyr, CardId.Chaos);
+            {
+                var preferred = Prefer(cards, min, max, Field(Caesar) && Grave(CardId.Uria) ? CardId.Uria : CardId.Raviel,
+                    CardId.Hamon, CardId.Uria, CardId.Martyr, CardId.Chaos);
+                return source == CardId.Assault ? PreserveAssaultHand(cards, preferred) : preferred;
+            }
             if ((source == CardId.Released || source == CardId.Uria || source == CardId.Summoner || source == CardId.Raviel || source == CardId.Hamon)
                 && cards.Count > 0 && cards.All(c => c.Location == CardLocation.Hand) && hint != HintMsg.SpSummon)
             {
