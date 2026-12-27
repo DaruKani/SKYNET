@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from rosters import RENAMED_DECKS, plan_rosters, validate_rosters
 
@@ -115,16 +116,17 @@ class RosterSyncTests(unittest.TestCase):
         rosters = validate_rosters(self.root)
         self.assertEqual({"random:AI_LV1", "deck:Bakura", "custom:Bakura"}, set(rosters["fr-FR"].entries))
 
+    @patch.dict("rosters.SOLO_EXCLUSIONS", {"Unfinished": "Test fixture"})
     def test_exclusion_removes_stale_entries_and_requires_hidden_registration(self):
-        extra = self.root / "Game/AI/Decks/RaiseMoonExecutor.cs"
-        extra.write_text('[Deck("RaiseMoon", "AI_RaiseMoon")]', encoding="utf-8")
+        extra = self.root / "Game/AI/Decks/UnfinishedExecutor.cs"
+        extra.write_text('[Deck("Unfinished", "AI_Unfinished")]', encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "excluded executor must be registered as NotFinished"):
             validate_rosters(self.root)
-        extra.write_text('[Deck("RaiseMoon", "AI_RaiseMoon", "NotFinished")]', encoding="utf-8")
+        extra.write_text('[Deck("Unfinished", "AI_Unfinished", "NotFinished")]', encoding="utf-8")
         target = self.game / "locales/fr-FR/bot.conf"
-        stale = entry("Old", "Deck=RaiseMoon", "Old") + entry("Custom", "Deck=RaiseMoon", "Old", "SELECT_DECKFILE")
+        stale = entry("Old", "Deck=Unfinished", "Old") + entry("Custom", "Deck=Unfinished", "Old", "SELECT_DECKFILE")
         target.write_bytes(self.french.read_bytes() + stale.encode())
-        self.assertNotIn(b"RaiseMoon", plan_rosters(self.root, [self.game])[target])
+        self.assertNotIn(b"Unfinished", plan_rosters(self.root, [self.game])[target])
 
     def test_rush_is_last_even_when_an_installed_roster_appended_extra_bots(self):
         rd = entry("Rush", "Deck=Rush Dialog=Dialog.EN", "Rush deck", "AI_RD1")

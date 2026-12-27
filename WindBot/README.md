@@ -193,7 +193,7 @@ For checkouts elsewhere, pass `--game-root "D:/path/to/MDPro4" --data-root "D:/p
 
 Use the same menu order in every language. Put Standard entries before `# Rush Support Start` and Rush entries inside the final block ending at `# Rush Support End`. Give each fixed deck a difficulty or specialty group. The sync checks these rules and keeps installation-specific bots in the corresponding section.
 
-To withhold an unfinished bot, register it as `NotFinished`, add its ID and reason to `SOLO_EXCLUSIONS`, and remove its entries from every roster. Sync removes previously published entries for those IDs. Raise Moon is currently withheld and remains available to developers through `Deck=RaiseMoon`. [Solo roster exclusions](Tools/Sync/rosters.py)
+To withhold an unfinished bot, register it as `NotFinished`, add its ID and reason to `SOLO_EXCLUSIONS`, and remove its entries from every roster. Sync removes previously published entries for those IDs. Raise Moon is a playable Standard deck after its draw, response and Xyz review. [Solo roster exclusions](Tools/Sync/rosters.py)
 
 ### Executor names across imports
 

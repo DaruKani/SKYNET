@@ -1,0 +1,798 @@
+using System;
+using System.IO;
+using System.Linq;
+using WindBot;
+using WindBot.Game;
+using WindBot.Game.AI;
+using YGOSharp.OCGWrapper;
+using YGOSharp.OCGWrapper.Enums;
+
+// Run against WindBot.exe from its output directory, passing the Standard CDB and AI_RaiseMoon.ydk.
+internal static class RaiseMoonChecks
+{
+    private const int Cielo = 75934716, Carol = 11333460, Sharna = 74212164, Kulshe = 10611873;
+    private const int Lapi = 47828069, Stars = 46983930, Lights = 9362643, City = 72978038;
+    private const int Bets = 73090586, Jackpot = 9484285, Sword = 45725480, Desires = 35261759;
+    private const int Beast = 30397786, Droll = 94145021, MaxxC = 23434538, Purulia = 84192580;
+    private const int NoMoreBets = Bets, Fallen = 30271097, Albion = 87746184, Ecclesia = 78397661;
+    private const int Arise = 48626373, Ptolemy = 6195332, Number76 = 92015800, Iris = 64626565;
+    private const int Photon = 28331069, Armor = 39030163, Zeus = 90448279;
+    private const int BlueEyes = 89631139, Magician = 46986414, Reborn = 83764718, RunickTip = 31562086;
+    private static int passed;
+    private static Deck deck;
+    private static Duel duel;
+    private static GameAI ai;
+    private static ClientField bot, enemy;
+    private static Executor Executor { get { return ai.Executor; } }
+
+    private static void Check(string name, bool ok)
+    {
+        if (!ok)
+            throw new InvalidOperationException(name);
+        Console.WriteLine("PASS " + name);
+        ++passed;
+    }
+
+    private static ClientCard Card(int id, CardLocation where, int player = 0)
+    {
+        var card = new ClientCard(id, where, 0, (int)CardPosition.FaceUpAttack) { Controller = player };
+        if (id == 0)
+        {
+            card.Position = (int)CardPosition.FaceDownDefence;
+            return card;
+        }
+        var data = card.Data;
+        bool xyz = data.HasType(CardType.Xyz);
+        using (var buffer = new MemoryStream())
+        using (var packet = new BinaryWriter(buffer))
+        using (var reader = new BinaryReader(buffer))
+        {
+            packet.Write((int)(Query.Type | Query.Level | Query.Rank | Query.Attribute | Query.Race |
+                Query.Attack | Query.Defence));
+            packet.Write(data.Type);
+            packet.Write(xyz ? 0 : data.Level);
+            packet.Write(xyz ? data.Level : 0);
+            packet.Write(data.Attribute);
+            packet.Write(data.Race);
+            packet.Write(data.Attack);
+            packet.Write(data.Defense);
+            buffer.Position = 0;
+            card.Update(reader, duel);
+        }
+        return card;
+    }
+
+    private static void Start()
+    {
+        duel = new Duel { Turn = 1, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
+        bot = duel.Fields[0];
+        enemy = duel.Fields[1];
+        bot.Init(deck.Cards.Count, 0, 0);
+        bot.SetInitialDeck(deck.Cards);
+        enemy.Init(40, 0, 1);
+        bot.LifePoints = enemy.LifePoints = 8000;
+        foreach (NamedCard card in deck.ExtraCards)
+            bot.ExtraDeck.Add(Card(card.Id, CardLocation.Extra));
+        ai = new GameAI(new GameClient(new WindBotInfo { Deck = "RaiseMoon", Dialog = "default" }), duel);
+        ai.Executor = DecksManager.Instantiate(ai, duel);
+        Executor.OnNewTurn();
+    }
+
+    private static void NextTurn()
+    {
+        duel.Turn++;
+        duel.Player = 1 - duel.Player;
+        duel.Phase = DuelPhase.Main1;
+        Executor.OnNewTurn();
+    }
+
+    private static ClientCard Monster(int id, int index, int player = 0)
+    {
+        var card = Card(id, CardLocation.MonsterZone, player);
+        card.Sequence = index;
+        duel.Fields[player].MonsterZone[index] = card;
+        return card;
+    }
+
+    private static ClientCard Extra(int id)
+    {
+        return bot.ExtraDeck.First(c => c.IsCode(id));
+    }
+
+    private static ClientCard Dump(int id)
+    {
+        var card = Extra(id);
+        bot.ExtraDeck.Remove(card);
+        card.Location = CardLocation.Grave;
+        bot.Graveyard.Add(card);
+        Executor.OnMove(card, 0, (int)CardLocation.Extra, 0, (int)CardLocation.Grave);
+        return card;
+    }
+
+    private static int Desc(int id, int offset)
+    {
+        return Executor.Util.GetStringId(id, offset);
+    }
+
+    private static void Link(ClientCard card, int offset, bool resolve = false)
+    {
+        Executor.OnChaining(card.Controller, card);
+        duel.CurrentChain.Add(card);
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, Desc(card.Id, offset)));
+        duel.LastChainPlayer = card.Controller;
+        duel.LastChainLocation = card.Location;
+        duel.SolvingChainIndex = resolve ? duel.CurrentChain.Count : 0;
+    }
+
+    private static void Finish(bool negateLast = false, int remaining = 0)
+    {
+        int n = remaining == 0 ? duel.CurrentChainInfo.Count : remaining;
+        if (negateLast)
+            duel.NegatedChainIndexList.Add(n);
+        for (int i = n; i > 0; --i)
+        {
+            duel.SolvingChainIndex = i;
+            Executor.OnChainSolved(i);
+        }
+        duel.CurrentChain.Clear();
+        duel.CurrentChainInfo.Clear();
+        duel.NegatedChainIndexList.Clear();
+        duel.ChainTargets.Clear();
+        duel.SolvingChainIndex = 0;
+        duel.LastChainPlayer = -1;
+        duel.LastChainLocation = 0;
+        ai.OnChainEnd();
+    }
+
+    private static bool Offer(ClientCard card, int offset = 0, ExecutorType type = ExecutorType.Activate)
+    {
+        Executor.SetCard(type, card, Desc(card.Id, offset));
+        return Executor.Executors.Any(e => e.Type == type &&
+            (e.CardId == card.Id || (e.CardId == -1 && type == ExecutorType.SpellSet)) &&
+            (e.Func == null || e.Func()));
+    }
+
+    private static bool Summon(int id)
+    {
+        return Offer(Extra(id), 0, ExecutorType.SpSummon);
+    }
+
+    private static ClientCard Pick(int hint, params ClientCard[] cards)
+    {
+        return ai.OnSelectCard(cards, 1, 1, hint, false).Single();
+    }
+
+    private static void DrawWindows()
+    {
+        foreach (int id in new[] { Droll, MaxxC, Purulia })
+        {
+            Start();
+            var pot = Card(Desires, CardLocation.Hand);
+            var interruption = Card(id, CardLocation.Hand, 1);
+            Link(interruption, 0, false);
+            Finish(true);
+            Check("Negated disruption keeps draw line " + id, Offer(pot));
+            Link(interruption, 0, true);
+            Finish(false);
+            Check("Resolved disruption holds Desires " + id, !Offer(pot));
+            if (id == Droll)
+                Check("Droll stops Stars", !Offer(Card(Stars, CardLocation.Hand)));
+            ++duel.Turn;
+            Executor.OnNewTurn();
+            Check("Draw engine resets " + id, Offer(pot));
+        }
+    }
+
+    private static void Stacking()
+    {
+        Start();
+        var pot = Card(Desires, CardLocation.Hand);
+        var stars = Card(Stars, CardLocation.Hand);
+        var lapi = Card(Lapi, CardLocation.Deck);
+        var cielo = Card(Cielo, CardLocation.Deck);
+        var lights = Card(Lights, CardLocation.Deck);
+        Check("Stars accepts live opener", Offer(stars));
+        Link(stars, 0, false);
+        Finish(true);
+        Check("Negated Stars leaves no known top", Offer(pot));
+        Link(stars, 0, true);
+        Check("First Stars stacks Cielo", Pick(Desc(Stars, 2), lapi, cielo) == cielo);
+        Finish(false);
+        Check("Do not banish a prepared top", !Offer(pot));
+        bot.MonsterZone[5] = Card(Bets, CardLocation.MonsterZone);
+        Link(stars, 0, true);
+        Check("With a boss ready stack Bright Lights", Pick(Desc(Stars, 2), lapi, lights) == lights);
+        Finish(false);
+        enemy.MonsterZone[0] = Card(89631139, CardLocation.MonsterZone, 1);
+        Link(stars, 0, true);
+        Check("Monster removal on demand", Pick(Desc(Stars, 2), lapi, Card(Sharna, CardLocation.Deck)).Id == Sharna);
+        Finish(false);
+        enemy.SpellZone[0] = Card(62089826, CardLocation.SpellZone, 1);
+        Link(stars, 0, true);
+        Check("Spell removal on demand", Pick(Desc(Stars, 2), lapi, Card(Kulshe, CardLocation.Deck)).Id == Kulshe);
+        Finish(false);
+        Check("Stars chooses the one-sided draw by its offered index",
+            ai.OnSelectOption(new[] { Desc(Stars, 4), Desc(Stars, 3) }) == 0);
+        Start();
+        var city = Card(City, CardLocation.SpellZone);
+        var trap = Card(14558127, CardLocation.Hand);
+        var wing = Card(Lapi, CardLocation.Hand);
+        bot.Hand.Add(trap);
+        bot.Hand.Add(wing);
+        bot.SpellZone[0] = city;
+        Check("City accepts the hand loop", Offer(city));
+        Link(city, 0, true);
+        Check("City returns the summonable Lapi", Pick(HintMsg.ToDeck, trap, wing) == wing);
+        Check("City chooses top even when second", ai.OnSelectOption(new[] { Desc(City, 5), Desc(City, 4) }) == 1);
+        Finish(false);
+        var burial = Card(35726888, CardLocation.Hand);
+        Check("Burial accepted", Offer(burial));
+        Link(burial, 0, true);
+        Check("Burial sends Bright Lights", Pick(HintMsg.ToGrave, Card(Stars, CardLocation.Deck), lights) == lights);
+        Finish(false);
+    }
+
+    private static void PositionsAndCosts()
+    {
+        Start();
+        var carol = Card(Carol, CardLocation.Hand);
+        Check("Normal Carol", Offer(carol, 0, ExecutorType.Summon));
+        Check("Use the no-tribute procedure", ai.OnSelectOption(new[] { 0, Desc(Carol, 1) }) == 1);
+        Check("Cancel a tribute offer", Executor.OnSelectTribute(new[] { carol }, 1, 1, HintMsg.Release, true).Count == 0);
+        Check("Do not retry a refused summon", !Offer(carol, 0, ExecutorType.Summon));
+        Check("The rejection arms no further option", Executor.OnSelectOption(new[] { 0, Desc(Carol, 1) }) == -1);
+        bot.MonsterZone[0] = Card(Carol, CardLocation.MonsterZone);
+        bot.MonsterZone[1] = Card(Sharna, CardLocation.MonsterZone);
+        var bets = Card(Bets, CardLocation.Extra);
+        bot.MonsterZone[5] = Card(Jackpot, CardLocation.MonsterZone);
+        Check("Occupied Extra Monster Zone blocks No More Bets", !Offer(bets, 0, ExecutorType.SpSummon));
+        bot.MonsterZone[5] = null;
+        Check("Two Level 7s make No More Bets", Offer(bets, 0, ExecutorType.SpSummon));
+        Check("Use the offered Extra Monster Zone",
+            Executor.OnSelectPlace(Bets, 0, CardLocation.MonsterZone, 65) == 64);
+        Start();
+        var sword = Card(Sword, CardLocation.Hand);
+        bot.Hand.Add(Card(Carol, CardLocation.Hand));
+        Check("Keep the only Carol", !Offer(sword) && !ai.HaveSelectedCards());
+        bot.Hand.Add(Card(Sharna, CardLocation.Hand));
+        bot.Hand.Add(Card(Sharna, CardLocation.Hand));
+        Check("Draw from duplicate", Offer(sword));
+        Check("Pay with duplicate Sharna", Pick(HintMsg.Remove, bot.Hand.ToArray()).Id == Sharna);
+        Start();
+        var beast = Card(30397787, CardLocation.Hand);
+        Check("Alternate printing summons", beast.Id == Beast && Offer(beast));
+        beast = Card(Beast, CardLocation.MonsterZone);
+        bot.MonsterZone[0] = beast;
+        Check("Decline empty wipe", !Offer(beast, 1, ExecutorType.Activate));
+        var target = Card(8240199, CardLocation.MonsterZone, 1);
+        enemy.MonsterZone[0] = target;
+        Check("Clear a blocker", Offer(beast, 1, ExecutorType.Activate));
+        bot.Hand.Add(Card(Carol, CardLocation.Hand));
+        bot.Hand.Add(Card(Lights, CardLocation.Hand));
+        Check("Do not discard without a target", !Offer(beast, 2, ExecutorType.Activate));
+        Link(Card(10045474, CardLocation.SpellZone, 1), 0, false);
+        duel.ChainTargets.Add(beast);
+        Check("Protect a targeted Beast", Offer(beast, 2, ExecutorType.Activate));
+        Check("Discard the trap for its grave effect", Pick(HintMsg.Discard, bot.Hand.ToArray()).Id == Lights);
+    }
+
+    private static void DrawModesAndBosses()
+    {
+        const int squeeze = 47605577;
+        Start();
+        var copy = Card(squeeze, CardLocation.Hand);
+        Check("Use Squeeze for the opening draw", Offer(copy));
+        Check("Immediate draw can be offered first",
+            ai.OnSelectOption(new[] { Desc(squeeze, 2), Desc(squeeze, 1) }) == 0);
+        Link(copy, 0, true);
+        Finish(false);
+        Check("Keep another copy for their turn", !Offer(Card(squeeze, CardLocation.Hand)));
+        Check("City returns when not controlling No More Bets",
+            ai.OnSelectOption(new[] { Desc(City, 2), Desc(City, 1) }) == 1);
+        var boss = Card(Bets, CardLocation.MonsterZone);
+        bot.MonsterZone[5] = boss;
+        Check("City prefers the free draw",
+            ai.OnSelectOption(new[] { Desc(City, 2), Desc(City, 1) }) == 0);
+        Check("No More Bets lacks material", !Offer(boss, 2, ExecutorType.Activate));
+        boss.RawOverlays.Add(Lights);
+        Check("Draw with the material", Offer(boss, 2, ExecutorType.Activate));
+        Link(Card(8240199, CardLocation.MonsterZone, 1), 0, false);
+        Check("Keep draw triggers outside a chain", !Offer(boss, 2, ExecutorType.Activate));
+        Check("Replace a search on resolution", ai.OnSelectEffectYn(boss, Desc(Bets, 1)));
+        Finish(false);
+        Start();
+        duel.Player = 1;
+        duel.Turn = 2;
+        Executor.OnNewTurn();
+        var light = Card(Lights, CardLocation.SpellZone);
+        bot.SpellZone[0] = light;
+        var threat = Card(89631139, CardLocation.MonsterZone, 1);
+        enemy.MonsterZone[0] = threat;
+        var facedown = new ClientCard(0, CardLocation.MonsterZone, 1, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        enemy.MonsterZone[1] = facedown;
+        Check("Bright Lights answers deployment", Offer(light));
+        Link(light, 0, true);
+        var jackpot = Card(Jackpot, CardLocation.Extra);
+        var bets = Card(Bets, CardLocation.Extra);
+        Check("Summon No More Bets to the open extra zone", Pick(HintMsg.SpSummon, jackpot, bets) == bets);
+        Finish(false);
+        Link(light, 0, true);
+        bot.MonsterZone[5] = boss;
+        Check("Occupied extra zone leaves Jackpot as backup", Pick(HintMsg.SpSummon, jackpot, bets) == jackpot);
+        Finish(false);
+        var removal = Card(Sharna, CardLocation.MonsterZone);
+        Check("Sharna activates", Offer(removal, 1, ExecutorType.Activate));
+        Link(removal, 1, false);
+        Check("Sharna targets a visible threat", Pick(HintMsg.ToDeck, facedown, threat) == threat);
+        Finish(false);
+        Start();
+        duel.Player = 1;
+        var fullMoon = Card(Jackpot, CardLocation.MonsterZone);
+        bot.MonsterZone[0] = fullMoon;
+        enemy.MonsterZone[0] = threat;
+        enemy.MonsterZone[1] = facedown;
+        Check("Jackpot without material holds", !Offer(fullMoon, 1, ExecutorType.Activate));
+        fullMoon.RawOverlays.AddRange(new[] { Sharna, Kulshe });
+        Check("Jackpot responds to a hand summon", Offer(fullMoon, 1, ExecutorType.Activate));
+        Link(fullMoon, 1, false);
+        var materials = new[] { Card(Sharna, CardLocation.Overlay), Card(Kulshe, CardLocation.Overlay) };
+        Check("Use two offered materials against two cards",
+            ai.OnSelectCard(materials, 1, 2, HintMsg.ToGrave, false).Count == 2);
+        duel.SolvingChainIndex = 1;
+        Check("Keep the exact mandatory return count",
+            ai.OnSelectCard(new[] { facedown, threat }, 2, 2, HintMsg.ToDeck, false).Count == 2);
+        Finish(false);
+        var omega = Card(6195332, CardLocation.MonsterZone);
+        bot.MonsterZone[0] = omega;
+        omega.RawOverlays.AddRange(new[] { Sharna, Kulshe });
+        Check("Ptolemy can return two monsters", Offer(omega, 1, ExecutorType.Activate));
+        Link(omega, 1, false);
+        Check("Ptolemy pays the offered overlay count",
+            ai.OnSelectCard(materials, 1, 2, HintMsg.ToGrave, false).Count == 2);
+        Check("Ptolemy retains the priority target if only one is required",
+            Pick(HintMsg.ToDeck, facedown, threat) == threat);
+        Finish(false);
+    }
+
+    private static void AttachBanishments()
+    {
+        Start();
+        var arise = Card(48626373, CardLocation.MonsterZone);
+        bot.MonsterZone[2] = arise;
+        // The four attachment prompts from the masked Arena observation all
+        // offered multiple Level 7s banished face-down by Pot of Desires.
+        foreach (int latest in new[] { Stars, Kulshe, Carol, Stars })
+        {
+            Link(arise, 1, true);
+            var choices = new[] { latest, Lights, Cielo, Sword, 30271097, Stars, 47605577,
+                Kulshe, Lapi, Carol, 47605577, Lapi }.Select(id => Card(id, CardLocation.Removed)).ToList();
+            foreach (var hidden in choices.Skip(2))
+                hidden.Position = (int)CardPosition.FaceDownDefence;
+            var unknown = new ClientCard(0, CardLocation.Removed, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            choices.Add(unknown);
+            var result = Executor.OnSelectXyzMaterial(choices, 1, 1);
+            Check("Arise-Heart attaches exactly one offered card " + latest,
+                result.Count == 1 && choices.Contains(result[0]) && result[0].IsFacedown() && result[0].Controller == 0);
+            Check("Arise-Heart avoids fallback through GameAI " + latest,
+                Pick(HintMsg.XyzMaterial, choices.ToArray()) == result[0]);
+            Finish(false);
+        }
+        var bodies = new[] { Card(Carol, CardLocation.MonsterZone), Card(Lapi, CardLocation.MonsterZone),
+            Card(Cielo, CardLocation.MonsterZone) };
+        Check("A single material offer stays single", Executor.OnSelectXyzMaterial(bodies, 1, 1).Count == 1);
+        Check("Normal Rank 7 still takes two", Executor.OnSelectXyzMaterial(bodies, 2, 99).Count == 2);
+    }
+
+    private static void DrawRestrictions()
+    {
+        // c11333460 and c47828069 install the LIGHT Xyz restriction in drop,
+        // after drawing. Neither the hand trigger nor the draw cost applies it.
+        foreach (int id in new[] { Carol, Lapi })
+        {
+            int offset = id == Carol ? 2 : 1;
+            Start();
+            var hand = Card(id, CardLocation.Hand);
+            Check("Hand summon offered " + id, Offer(hand));
+            Link(hand, 0);
+            Finish();
+            Monster(id, 0);
+            Monster(Sharna, 1);
+            Monster(Kulshe, 2);
+            Check("Summoning alone leaves Arise-Heart available " + id, Summon(Arise));
+
+            foreach (bool negate in new[] { true, false })
+            {
+                Start();
+                var draw = Monster(id, 0);
+                Monster(Sharna, 1);
+                Monster(Kulshe, 2);
+                Check("Draw offer " + id + " negate=" + negate, Offer(draw, offset));
+                Link(draw, offset);
+                Finish(negate);
+                Check("Only a resolved draw locks DARK Xyz " + id + " negate=" + negate,
+                    Summon(Arise) == negate);
+                if (!negate)
+                {
+                    Check("LIGHT Rank 7 remains available " + id, !ai.HaveSelectedCards() && Summon(NoMoreBets));
+                    ai.CleanSelectMaterials();
+                    NextTurn();
+                    NextTurn();
+                    Check("Draw restriction expires " + id, Summon(Arise));
+                }
+            }
+        }
+    }
+
+    private static void OpponentXyz()
+    {
+        // Lapi's third effect offers a LIGHT Rank 7 on the opponent's turn.
+        // Re-evaluate the actual summon list when the lower link resolves.
+        Start();
+        NextTurn();
+        var lapi = Monster(Lapi, 0);
+        Monster(Sharna, 1);
+        Check("Lapi still draws on the opponent turn", Offer(lapi, 1));
+        Link(lapi, 1);
+        Finish();
+        Check("Lapi holds acceleration on an empty field", !Offer(lapi, 2));
+        Monster(BlueEyes, 0, 1);
+        Monster(Magician, 1, 1);
+        Check("Lapi responds to deployment", Offer(lapi, 2));
+        Link(lapi, 2);
+        duel.SolvingChainIndex = 1;
+        Check("Take Jackpot for two opposing monsters",
+            Pick(HintMsg.SpSummon, Extra(Number76), Extra(NoMoreBets), Extra(Jackpot)) == Extra(Jackpot));
+        Finish();
+
+        Start();
+        NextTurn();
+        lapi = Monster(Lapi, 0);
+        Monster(Sharna, 1);
+        Monster(Kulshe, 2);
+        Monster(BlueEyes, 0, 1);
+        Monster(Magician, 1, 1);
+        Monster(Carol, 2, 1);
+        Check("Three bodies permit Lapi's Ptolemy play", Offer(lapi, 2));
+        Link(lapi, 2);
+        Link(Card(RunickTip, CardLocation.SpellZone, 1), 0);
+        duel.SolvingChainIndex = 2;
+        Executor.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        Check("Lapi chooses Ptolemy once the higher search link has resolved",
+            Pick(HintMsg.SpSummon, Extra(Jackpot), Extra(NoMoreBets), Extra(Ptolemy)) == Extra(Ptolemy));
+        Finish(remaining: 1);
+
+        Start();
+        NextTurn();
+        lapi = Monster(Lapi, 0);
+        Monster(Sharna, 1);
+        Link(Card(RunickTip, CardLocation.SpellZone, 1), 0);
+        Check("Lapi responds to a pending search", Offer(lapi, 2));
+        Link(lapi, 2);
+        duel.SolvingChainIndex = 2;
+        Check("No More Bets can replace a pending lower search link",
+            Pick(HintMsg.SpSummon, Extra(Jackpot), Extra(NoMoreBets)) == Extra(NoMoreBets));
+        Finish();
+
+        Start();
+        NextTurn();
+        lapi = Monster(Lapi, 0);
+        Monster(Sharna, 1);
+        Monster(BlueEyes, 0, 1);
+        Monster(Magician, 1, 1);
+        foreach (int id in new[] { BlueEyes, Magician, Carol, Kulshe })
+            enemy.Graveyard.Add(Card(id, CardLocation.Grave, 1));
+        Check("Lapi can accelerate into graveyard interaction", Offer(lapi, 2));
+        Link(lapi, 2);
+        duel.SolvingChainIndex = 1;
+        Check("Four graveyard monsters favor Number 76",
+            Pick(HintMsg.SpSummon, Extra(Jackpot), Extra(Number76)) == Extra(Number76));
+        Finish();
+        var number = Monster(Number76, 0);
+        bot.MonsterZone[1] = null;
+        number.RawOverlays.AddRange(new[] { Lapi, Sharna });
+        var revived = enemy.Graveyard[1];
+        Link(Card(Reborn, CardLocation.SpellZone, 1), 0);
+        duel.ChainTargets.Add(revived);
+        Check("Number 76 answers Monster Reborn", Offer(number));
+        Link(number, 0);
+        Check("Attach the targeted card before detaching at resolution",
+            Pick(HintMsg.XyzMaterial, enemy.Graveyard.ToArray()) == revived);
+        Finish();
+    }
+    private static void CostAndTarget()
+    {
+        Start();
+        NextTurn();
+        var arise = Monster(Arise, 0);
+        var weak = Monster(Sharna, 0, 1);
+        var threat = Monster(BlueEyes, 1, 1);
+        arise.RawOverlays.AddRange(new[] { Carol, Lapi });
+        Check("Arise-Heart cannot pay with two materials", !Offer(arise, 2));
+        arise.RawOverlays.AddRange(new[] { Sharna, Kulshe });
+        Check("Arise-Heart can answer a threat", Offer(arise, 2));
+        Link(arise, 2);
+        var overlays = arise.RawOverlays.Select(id => Card(id, CardLocation.Overlay)).ToArray();
+        var paid = ai.OnSelectCard(overlays, 3, 3, HintMsg.RemoveXyz, false);
+        Check("Detach three distinct materials", paid.Distinct().Count() == 3 && paid.All(overlays.Contains));
+        foreach (var cost in paid)
+            arise.RawOverlays.Remove(cost.Id);
+        Check("Arise-Heart keeps its target through the detach cost",
+            Pick(HintMsg.Remove, arise, weak, threat) == threat);
+        Finish(true);
+        var unrelated = Executor.OnSelectCard(new[] { arise, weak, threat }, 1, 1, HintMsg.Remove, false);
+        Check("Negated Arise-Heart releases its target", unrelated == null);
+    }
+
+    private static void PhotonLine()
+    {
+        Start();
+        Check("Skip the Photon climb on turn one", !Summon(Iris) && !Summon(Photon));
+        NextTurn();
+        NextTurn();
+        var fresh = Monster(Jackpot, 0);
+        fresh.RawOverlays.AddRange(new[] { Carol, Kulshe });
+        var other = Monster(Number76, 1);
+        other.RawOverlays.Add(Sharna);
+        Check("Fresh Jackpot enables Iris", Summon(Iris));
+        Check("Preserve Number 76 as a separate interaction",
+            Pick(HintMsg.XyzMaterial, other, fresh) == fresh);
+        ai.CleanSelectMaterials();
+        var iris = Monster(Iris, 0);
+        Check("Use the Xyz battle boost", Offer(iris, 1));
+        Link(iris, 1);
+        Finish();
+        Check("Photon printing uses canonical ID", Extra(Photon).IsCode(Photon) && Summon(Photon));
+        Check("Photon uses Iris", Pick(HintMsg.XyzMaterial, iris) == iris);
+        ai.CleanSelectMaterials();
+        var photon = Monster(Photon, 0);
+        photon.RawOverlays.AddRange(new[] { Iris, Jackpot, Carol, Kulshe });
+        Check("No Full Armor without a worthwhile target", !Summon(Armor));
+        duel.Phase = DuelPhase.Main2;
+        var city = Card(City, CardLocation.SpellZone, 1);
+        enemy.SpellZone[0] = city;
+        var weak = Monster(Sharna, 0, 1);
+        Check("Use Full Armor after battling", Summon(Armor));
+        Check("Full Armor overlays Photon", Pick(HintMsg.XyzMaterial, photon) == photon);
+        ai.CleanSelectMaterials();
+        var armor = Monster(Armor, 0);
+        armor.RawOverlays.Add(Photon);
+        armor.RawOverlays.AddRange(photon.RawOverlays);
+        Check("Save Full Armor removal before ZEUS", !Summon(Zeus));
+        Check("Ignore Full Armor equip mode", !Offer(armor, 1));
+        Check("Full Armor removal is live", Offer(armor, 2));
+        Link(armor, 2);
+        var costs = armor.RawOverlays.Select(id => Card(id, CardLocation.Overlay)).ToArray();
+        var paid = Pick(HintMsg.RemoveXyz, costs);
+        armor.RawOverlays.Remove(paid.Id);
+        Check("Full Armor still targets the continuous spell after its cost",
+            Pick(HintMsg.Destroy, weak, city) == city);
+        Finish();
+        enemy.SpellZone[0] = null;
+        Check("Post-battle ZEUS is available after removal", Summon(Zeus));
+        Check("ZEUS uses the material-rich base", Pick(HintMsg.XyzMaterial, other, armor) == armor);
+    }
+
+    private static void ZeusRecovery()
+    {
+        // c90448279 distinguishes the free destruction trigger (2) from the
+        // two-material board wipe (1). The attach prompt occurs on resolution.
+        Start();
+        NextTurn();
+        var zeus = Monster(Zeus, 0);
+        Check("An empty ZEUS accepts its replacement material trigger", Offer(zeus, 2));
+        Link(zeus, 2);
+        duel.SolvingChainIndex = 1;
+        var options = new[] { Card(Carol, CardLocation.Hand), Card(Lights, CardLocation.Deck), Extra(Jackpot) };
+        var chosen = Pick(HintMsg.XyzMaterial, options);
+        Check("ZEUS attaches exactly one offered card", options.Contains(chosen));
+        Finish();
+        zeus.RawOverlays.Add(chosen.Id);
+        Monster(Sharna, 0, 1);
+        Check("ZEUS cannot spend a single material", !Offer(zeus, 1));
+        zeus.RawOverlays.Add(Armor);
+        Check("Do not wipe one ordinary monster", !Offer(zeus, 1));
+        Monster(Magician, 1, 1);
+        Monster(BlueEyes, 2, 1);
+        Check("ZEUS answers opposing deployment", Offer(zeus, 1));
+        Link(zeus, 1);
+        zeus.RawOverlays.Clear();
+        Check("Do not chain a second wipe without materials", !Offer(zeus, 1));
+        Finish(true);
+        Check("Negation does not refund the cost", !Offer(zeus, 1));
+    }
+
+    private static void FallenLine()
+    {
+        Start();
+        var fallen = Card(Fallen, CardLocation.Hand);
+        bot.Hand.Add(fallen);
+        Check("Set Fallen for the opponent turn", Offer(fallen, 0, ExecutorType.SpellSet));
+        bot.Hand.Remove(fallen);
+        fallen.Location = CardLocation.SpellZone;
+        fallen.Position = (int)CardPosition.FaceDownDefence;
+        bot.SpellZone[0] = fallen;
+        NextTurn();
+        Check("No premature Fallen activation", !Offer(fallen));
+        var city = Card(City, CardLocation.SpellZone, 1);
+        enemy.SpellZone[0] = city;
+        Link(city, 0);
+        Check("Fallen responds to a continuous spell", Offer(fallen));
+        fallen.Position = (int)CardPosition.FaceUpAttack;
+        Link(fallen, 0);
+        Check("Send Albion first", Pick(HintMsg.ToGrave, Extra(Ecclesia), Extra(Albion)) == Extra(Albion));
+        var albion = Dump(Albion);
+        var other = Monster(BlueEyes, 0, 1);
+        Check("Destroy the activating permanent", Pick(HintMsg.Destroy, other, city) == city);
+        Finish(true);
+        bot.SpellZone[0] = null;
+        fallen.Location = CardLocation.Grave;
+        bot.Graveyard.Add(fallen);
+        Check("Albion cannot set before End Phase", !Offer(albion, 1));
+        duel.Phase = DuelPhase.End;
+        Check("Albion remains available after Fallen was negated", Offer(albion, 1));
+        Link(albion, 1);
+        duel.SolvingChainIndex = 1;
+        var second = Card(Fallen, CardLocation.Deck);
+        Check("Albion finds Fallen", Pick(HintMsg.OperateCard, second) == second);
+        Check("Albion selects set by the offered index", ai.OnSelectOption(new[] { 1153, 1190 }) == 0);
+        Finish();
+        NextTurn();
+        second.Location = CardLocation.SpellZone;
+        second.Position = (int)CardPosition.FaceDownDefence;
+        bot.SpellZone[0] = second;
+        var jackpot = Monster(Jackpot, 0);
+        Link(jackpot, 1);
+        Link(Card(10045474, CardLocation.SpellZone, 1), 0);
+        Check("Do not sacrifice a boss without a target", !Offer(second));
+        duel.ChainTargets.Add(jackpot);
+        Check("Dodge targeted negation on an active Jackpot", Offer(second));
+        second.Position = (int)CardPosition.FaceUpAttack;
+        Link(second, 0);
+        Check("The remaining cost is Ecclesia", Pick(HintMsg.ToGrave, Extra(Ecclesia)) == Extra(Ecclesia));
+        var ecclesia = Dump(Ecclesia);
+        Check("Remove the targeted boss", Pick(HintMsg.Destroy, other, jackpot) == jackpot);
+        Finish();
+        bot.MonsterZone[0] = null;
+        bot.SpellZone[0] = null;
+        Check("Ecclesia can recycle a previous-turn Albion", Offer(ecclesia, 1));
+        Link(ecclesia, 1);
+        Check("Ecclesia targets the Fusion first", Pick(HintMsg.ToDeck, albion) == albion);
+        Check("Ecclesia also selects the opposing threat", Pick(HintMsg.ToDeck, city, other) == other);
+        Finish();
+    }
+
+    private static void GraveRecovery()
+    {
+        Start();
+        var fallen = Card(Fallen, CardLocation.Hand);
+        var wing = Card(Lapi, CardLocation.Grave);
+        bot.Graveyard.Add(wing);
+        var blue = Card(BlueEyes, CardLocation.Grave, 1);
+        enemy.Graveyard.Add(blue);
+        Monster(Sharna, 0, 1);
+        Check("No revival without Ecclesia", !Offer(fallen));
+        Dump(Ecclesia);
+        Check("Fallen can revive with Ecclesia in the graveyard", Offer(fallen));
+        Link(fallen, 0);
+        Check("Fallen revival is selected even if listed first",
+            ai.OnSelectOption(new[] { Desc(Fallen, 2), Desc(Fallen, 1) }) == 0);
+        Check("Revive the stronger opposing body", Pick(HintMsg.SpSummon, wing, blue) == blue);
+        Finish();
+
+        Start();
+        var ecclesia = Dump(Ecclesia);
+        NextTurn();
+        NextTurn();
+        var albion = Dump(Albion);
+        Monster(BlueEyes, 0, 1);
+        Check("Keep the freshly sent Albion for End Phase", !Offer(ecclesia, 1));
+        duel.Phase = DuelPhase.End;
+        Check("Albion can attempt to set", Offer(albion, 1));
+        Link(albion, 1);
+        Finish(true);
+        var prompt = new[] { Card(Stars, CardLocation.Deck), Card(Fallen, CardLocation.Deck) };
+        Check("Negated Albion cannot take a later prompt",
+            Executor.OnSelectCard(prompt, 1, 1, HintMsg.OperateCard, false) == null);
+        NextTurn();
+        Check("Ecclesia waits for our Main Phase", !Offer(ecclesia, 1));
+        NextTurn();
+        bot.Graveyard.Remove(albion);
+        albion.Location = CardLocation.Removed;
+        bot.Banished.Add(albion);
+        Check("Ecclesia also recovers a face-up banished Albion", Offer(ecclesia, 1));
+        Link(ecclesia, 1);
+        Check("Take the offered banished Fusion", Pick(HintMsg.ToDeck, albion) == albion);
+        Finish(true);
+
+        Start();
+        NextTurn();
+        Dump(Albion);
+        Dump(Ecclesia);
+        var city = Card(City, CardLocation.SpellZone, 1);
+        enemy.SpellZone[0] = city;
+        Link(city, 0);
+        var set = Card(Fallen, CardLocation.SpellZone);
+        Check("No destruction without an Extra Deck cost", !Offer(set) && !ai.HaveSelectedCards());
+        Finish();
+    }
+
+    private static void MatchDecisions()
+    {
+        Start();
+        NextTurn();
+        NextTurn();
+        Monster(Sharna, 0);
+        Monster(Kulshe, 1);
+        Monster(7894706, 0, 1);
+        Check("A live multi-negate favors protected Bets", Summon(Bets));
+        ai.CleanSelectMaterials();
+        var copy = Card(Fallen, CardLocation.Hand);
+        bot.Hand.Add(copy);
+        Check("With Fallen available choose an exposed removal line instead", !Summon(Bets) && Summon(Jackpot));
+
+        Start();
+        NextTurn();
+        var boss = Monster(Jackpot, 0);
+        boss.RawOverlays.Add(Lights);
+        var sharna = Monster(Sharna, 1);
+        var first = Monster(BlueEyes, 0, 1);
+        Link(sharna, 1);
+        duel.CurrentChainInfo[0].Targets.Add(first);
+        Check("Reserve the only opposing card for Sharna", !Offer(boss, 1));
+        var second = Monster(Magician, 1, 1);
+        Check("Another opponent card makes Jackpot valuable", Offer(boss, 1));
+        Link(boss, 1, true);
+        Check("Leave Sharna's target for its own link", Pick(HintMsg.ToDeck, first, second) == second);
+        Finish();
+
+        Start();
+        NextTurn();
+        var trap = Card(Lights, CardLocation.SpellZone);
+        var spare = Card(Lights, CardLocation.SpellZone);
+        bot.SpellZone[0] = trap;
+        bot.SpellZone[1] = spare;
+        Link(Card(7044562, CardLocation.SpellZone, 1), 0);
+        Check("First Lights intercepts a search", Offer(trap));
+        Link(trap, 0);
+        Check("Do not spend a second copy for the same search", !Offer(spare));
+        Finish();
+
+        Start();
+        var cielo = Monster(Cielo, 0);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(cielo, 1, null);
+        var sword = Card(Sword, CardLocation.Hand);
+        bot.Hand.Add(sword);
+        Check("Use a stranded disabled Cielo for Sword", Offer(sword));
+        Check("Pay with Cielo", Pick(HintMsg.Remove, cielo) == cielo);
+        Start();
+        bot.Hand.Add(Card(City, CardLocation.Hand));
+        bot.Hand.Add(Card(Cielo, CardLocation.Hand));
+        Check("Keep City to redraw Cielo", !Offer(bot.Hand.Last(), 1));
+    }
+
+    private static void Main(string[] args)
+    {
+        Config.Load(new string[0]);
+        NamedCardsManager.Init(args[0]);
+        DecksManager.Init();
+        deck = Deck.Load(args[1]);
+        Start();
+        Check("RaiseMoon registered with 40 and 15", Executor.Deck == "AI_RaiseMoon" &&
+            deck.Cards.Count == 40 && deck.ExtraCards.Count == 15 && bot.HasInDeck(Beast));
+        DrawWindows();
+        Stacking();
+        PositionsAndCosts();
+        DrawModesAndBosses();
+        AttachBanishments();
+        DrawRestrictions();
+        OpponentXyz();
+        CostAndTarget();
+        PhotonLine();
+        ZeusRecovery();
+        FallenLine();
+        GraveRecovery();
+        MatchDecisions();
+        Console.WriteLine("PASS {0} RaiseMoon checks", passed);
+    }
+}

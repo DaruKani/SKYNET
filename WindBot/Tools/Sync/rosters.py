@@ -14,7 +14,7 @@ DECK_ATTRIBUTE = re.compile(
 )
 
 # Unfinished executors may still be launched by developers using an explicit Deck=.
-SOLO_EXCLUSIONS = {"RaiseMoon": "Unfinished executor"}
+SOLO_EXCLUSIONS = {}
 RUSH_START = "# Rush Support Start"
 RUSH_END = "# Rush Support End"
 

@@ -74,7 +74,9 @@ class ServerChecks(unittest.TestCase):
         self.assertEqual(decks["Mituzi"]["format"], "rush")
         self.assertEqual(decks["Agents"]["format"], "standard")
         self.assertNotIn("Agents1103", decks)
-        self.assertNotIn("RaiseMoon", decks)
+        self.assertEqual(decks["RaiseMoon"]["format"], "standard")
+        self.assertIn("Yummy", decks)
+        self.assertNotIn("Neko", decks)
 
     def assert_deck_packet(self, host, payload):
         with host.accept()[0] as client:
