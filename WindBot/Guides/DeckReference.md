@@ -338,12 +338,24 @@ Pharaoh’s Servant attacks, Gaze can create a second attack with Dragoon.
 The [dispatcher checks](../Tools/Executors/DarkMagician/) cover cases
 where a summon lock, damage prevention or the field rules out that play.
 
+When Apprentice Illusion Magician can discard Dark Magician for Gaze,
+the bot considers that line before Glass Bell restricts summons to WIND.
+If the server offers the summon of Dark Magician of Destruction, the bot
+can also banish its own face-down Apprentice to recover a search. It keeps
+the defender when Colossus blocks that search. Against Red Dragon
+Archfiend's Chains, Gaze can move the targeted Pharaoh's Servant out of
+the way and preserve Dragoon's negate.
+
 For the other engine, pass `Deck=DarkMagician` with `DeckFile` set to the
 absolute path of the [Azamina list](../Tools/Executors/DarkMagician/AI_DarkMagicianAzamina.ydk).
-The stock list retains Windwitch. The broader guide checks belong to
-an earlier build. The current targeted cases reproduced both recoveries
-in native duels. The stock run finished one win below the original,
-including four fewer wins against Sacred Beast. Keep the current level.
+The stock list retains Windwitch. The Azamina planner checks Necrovalley
+before counting on Charmer Quartet to revive two monsters. Native duels
+confirmed both revival pairs without Necrovalley. The active and disabled
+Necrovalley cases for Quartet use simulated prompts.
+
+In a separate comparison against `dccbcfac`, the revised stock bot won
+33 of 80 matches, up from 29. Against Sacred Beast it won 2 of 20,
+down from 4. The small samples leave the Solo level unchanged.
 
 ### GemKnight
 

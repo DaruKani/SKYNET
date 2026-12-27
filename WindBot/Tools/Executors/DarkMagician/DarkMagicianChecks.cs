@@ -9,7 +9,7 @@ using YGOSharp.OCGWrapper.Enums;
 using Id = WindBot.Game.AI.Decks.DarkMagicianExecutor.CardId;
 using Action = WindBot.Game.MainPhaseAction.MainAction;
 
-// Synthetic legal offers for the two basic Tactics openings. This fixture supplies
+// Synthetic dispatcher checks for openings and recovery. This fixture supplies
 // intermediate observations explicitly and does not simulate Lua or an opponent.
 internal sealed class DarkMagicianChecks
 {
@@ -1087,6 +1087,1198 @@ internal sealed class DarkMagicianChecks
         }
     }
 
+    // Populate the values supplied by the field update, including the current
+    // level, race and attribute used to decide whether Destruction is available.
+    private ClientCard FieldMonster(ClientCard card, int zone)
+    {
+        bot.Hand.Remove(card);
+        bot.MonsterZone[zone] = card;
+        card.Location = CardLocation.MonsterZone;
+        card.Sequence = zone;
+        typeof(ClientCard).GetProperty("Level").SetValue(card, card.Data.Level, null);
+        typeof(ClientCard).GetProperty("Attribute").SetValue(card, card.Data.Attribute, null);
+        typeof(ClientCard).GetProperty("Race").SetValue(card, card.Data.Race, null);
+        return card;
+    }
+
+    private static void CurtainUnderDrawEffects(Deck deck)
+    {
+        const int fuwalos = 42141493;
+        const int purulia = 84192580;
+        foreach (int tax in new[] { fuwalos, purulia, Id.MaxxC })
+        foreach (bool negated in new[] { true, false })
+        {
+            var test = Hand(deck, 41350418, Id.DarkMagician, Id.SolemnStrike, Id.SolemnStrike, Id.DarkMagician);
+            var curtain = test.bot.Hand[0];
+            var held = test.bot.Hand[1];
+            var fromDeck = Card(Id.DarkMagician);
+            string label = "Curtain source under " + tax + ", negated " + negated;
+            test.Chain(Card(tax, CardLocation.Hand, 1));
+            test.Finish(negated);
+            test.bot.Hand.Remove(curtain);
+            curtain.Location = CardLocation.SpellZone;
+            test.Chain(curtain);
+            test.duel.SolvingChainIndex = 1;
+            var expected = tax == fuwalos && !negated ? held : fromDeck;
+            Check(test.ai.OnSelectYesNo(curtain.Id * 16 + 1), label + " accepts a summon");
+            Check(test.Select(HintMsg.SpSummon, held, fromDeck) == expected, label);
+            test.FieldMonster(expected, 0);
+            test.Finish();
+            if (expected != held)
+                continue;
+            test.duel.Turn++;
+            test.duel.Player = 1;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            // The other player's Curtain also offers this client a summon.
+            test.Chain(Card(41350418, CardLocation.SpellZone, 1));
+            test.duel.SolvingChainIndex = 1;
+            var fresh = Card(Id.DarkMagician);
+            var heldAgain = test.bot.Hand.First(c => c.IsCode(Id.DarkMagician));
+            Check(test.Select(HintMsg.SpSummon, heldAgain, fresh) == fresh,
+                label + " draw effect expires next turn");
+            test.Finish();
+        }
+    }
+
+    private static void ShortFusion(Deck deck)
+    {
+        foreach (int tax in new[] { Id.MaxxC, 42141493 })
+        foreach (bool negated in new[] { true, false })
+        foreach (int life in new[] { 1500, 1501 })
+        {
+            // Rod has been Normal Summoned and Curtain supplied the vanilla
+            // and Gaze. Reconstruct the observed resources before the next idle.
+            var test = Hand(deck, Id.MagiciansRod, 41350418, Id.GazeOfTimaeus,
+                Id.DarkMagician, Id.WindwitchIceBell, Id.SolemnStrike, Id.SolemnStrike);
+            var rod = test.bot.Hand[0];
+            var curtain = test.bot.Hand[1];
+            var gaze = test.bot.Hand[2];
+            var vanilla = test.bot.Hand[3];
+            test.bot.LifePoints = life;
+            string label = "Rod and Curtain under " + tax + ", negated " + negated + ", LP " + life;
+            test.Chain(Card(tax, CardLocation.Hand, 1));
+            test.Finish(negated);
+            test.duel.LastSummonPlayer = 0;
+            test.ai.OnSummoning();
+            test.FieldMonster(rod, 0);
+            test.bot.Hand.Remove(curtain);
+            curtain.Location = CardLocation.SpellZone;
+            test.Chain(curtain);
+            test.duel.SolvingChainIndex = 1;
+            test.FieldMonster(vanilla, 1);
+            test.duel.SummoningCards.Add(vanilla);
+            test.ai.OnSpSummoned();
+            test.duel.SummoningCards.Clear();
+            test.Finish();
+            curtain.Location = CardLocation.Grave;
+            test.bot.Graveyard.Add(curtain);
+            var main = test.Offered(null, gaze);
+            main.SpellSetableCards.Add(test.bot.Hand.First(c => c.Id == Id.SolemnStrike));
+            gaze.ActionIndex[(int)Action.SetSpell] = 1;
+            main.SpellSetableCards.Add(gaze);
+            var destruction = test.Extra(Id.DarkMagicianOfDestruction);
+            destruction.ActionIndex[(int)Action.SpSummon] = 1;
+            main.SpecialSummonableCards.Add(test.Extra(Id.Masquerena));
+            main.SpecialSummonableCards.Add(destruction);
+            if (negated)
+            {
+                test.Planned(main, Action.SpSummon, 1, label + " full route");
+                Check(test.Select(HintMsg.Remove, vanilla) == vanilla, label + " banish the available vanilla");
+            }
+            else if (tax == Id.MaxxC && life > 1500)
+            {
+                test.Planned(main, Action.SetSpell, 1, label + " reserve Gaze with Strike protection");
+                Check(!test.ai.HaveSelectedCards(), label + " setting Gaze needs no material");
+            }
+            else
+            {
+                test.Planned(main, Action.Activate, 0, label + " immediate Gaze");
+                test.Chain(gaze);
+                Check(test.Select(HintMsg.ToDeck, vanilla) == vanilla, label + " use the vanilla");
+                test.duel.SolvingChainIndex = 1;
+                var dragoon = test.Extra(Id.RedEyesDarkDragoon);
+                Check(test.Select(HintMsg.SpSummon, test.Extra(Id.DarkMagicianTheDragonKnight), dragoon) == dragoon,
+                    label + " single extra summon gives a live negate");
+                test.Finish();
+            }
+        }
+    }
+
+    private static void NavigationDefense(Deck deck)
+    {
+        foreach (bool stopped in new[] { false, true })
+        {
+            var test = Hand(deck, Id.DarkMagician, Id.EternalSoul, Id.MagicianNavigation);
+            var soul = test.bot.Hand[1];
+            var nav = test.bot.Hand[2];
+            test.bot.Hand.Remove(soul);
+            test.bot.Hand.Remove(nav);
+            test.bot.SpellZone[0] = soul;
+            test.bot.SpellZone[1] = nav;
+            soul.Location = nav.Location = CardLocation.SpellZone;
+            soul.Position = nav.Position = (int)CardPosition.FaceDownDefence;
+            test.duel.Turn = 4;
+            test.duel.Player = 1;
+            test.duel.Phase = DuelPhase.BattleStart;
+            test.duel.Fields[1].MonsterZone[0] = PublicMonster(Id.MagiciansRod, 1, 1600);
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            Check(test.ai.OnSelectChain(new[] { soul, nav }, new[] { 0, 0 }, new[] { false, false }) == 1,
+                "Navigation can defend while Eternal Soul remains hidden");
+            test.Chain(nav);
+            if (stopped)
+            {
+                test.Chain(Card(Id.AshBlossom, CardLocation.Hand, 1));
+                test.duel.SolvingChainIndex = 2;
+                test.ai.OnChainSolved(2);
+                test.Finish(true);
+                test.bot.SpellZone[1] = null;
+                Check(test.ai.OnSelectEffectYn(soul, 0), "Eternal Soul still defends when Ash stops Navigation");
+                continue;
+            }
+            test.duel.SolvingChainIndex = 1;
+            var dm = test.FieldMonster(test.Select(HintMsg.SpSummon, test.bot.Hand[0]), 0);
+            var apprentice = Card(Id.ApprenticeLllusionMagician);
+            Check(test.Select(HintMsg.SpSummon, Card(Id.MagiciansRod), apprentice) == apprentice,
+                "Navigation summons Apprentice to rebuild the hand");
+            test.FieldMonster(apprentice, 1);
+            test.Finish();
+            test.bot.SpellZone[1] = null;
+            Check(test.ai.OnSelectEffectYn(apprentice, apprentice.Id * 16), "Take the Apprentice search");
+            test.Chain(apprentice);
+            test.duel.SolvingChainIndex = 1;
+            var spare = test.Select(HintMsg.AddToHand, Card(Id.DarkMagician));
+            spare.Location = CardLocation.Hand;
+            test.bot.Hand.Add(spare);
+            test.Finish();
+            Check(!test.ai.OnSelectEffectYn(soul, 0) && !test.ai.HaveSelectedCards(),
+                "Keep Eternal Soul hidden against an attacker already covered by Navigation");
+            test.duel.Phase = DuelPhase.End;
+            test.ai.OnNewPhase();
+            Check(!test.ai.OnSelectEffectYn(soul, 0), "Keep Soul hidden until it has a job");
+            test.duel.Turn++;
+            test.duel.Player = 0;
+            test.duel.Phase = DuelPhase.Main1;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            test.Chain(Card(14087893, CardLocation.SpellZone, 1)); // Book of Moon
+            test.duel.ChainTargets.Add(dm);
+            Check(test.ai.OnSelectEffectYn(soul, 0),
+                "A later effect targeting the Dark Magician justifies protection");
+        }
+    }
+
+    private static void RankSevenPressure(Deck deck)
+    {
+        foreach (int power in new[] { 3000, 4600 })
+        {
+            var test = Hand(deck, Id.DarkMagician, Id.DarkMagician, Id.ApprenticeLllusionMagician);
+            var first = test.FieldMonster(test.bot.Hand[0], 0);
+            var second = test.FieldMonster(test.bot.Hand[0], 1);
+            var target = test.duel.Fields[1].MonsterZone[0] = PublicMonster(89631139, 1, power);
+            test.duel.Turn = 6;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            var eye = test.Extra(Id.BigEye);
+            var main = test.Offered(null);
+            main.CanBattlePhase = true;
+            main.SpecialSummonableCards.Add(eye);
+            var action = test.ai.OnSelectIdleCmd(main);
+            if (power == 3000)
+            {
+                Check(action.Action == Action.ToBattlePhase && !test.ai.HaveSelectedCards(),
+                    "Keep two attackers when Apprentice wins combat");
+                continue;
+            }
+            Check(action.Action == Action.SpSummon, "Use Big Eye when even an Apprentice boost falls short");
+            var pair = test.ai.OnSelectCard(new[] { first, second }, 2, 2, HintMsg.XyzMaterial, false);
+            Check(pair.Contains(first) && pair.Contains(second), "Two distinct offered level sevens");
+            test.ai.CleanSelectMaterials();
+            test.bot.MonsterZone[1] = null;
+            test.bot.ExtraDeck.Remove(eye);
+            test.FieldMonster(eye, 0);
+            eye.RawOverlays.Add(first.RawId);
+            eye.RawOverlays.Add(second.RawId);
+            Check(test.ai.OnSelectEffectYn(eye, eye.Id * 16), "Take the boosted attacker");
+            var cost = Card(Id.DarkMagician, CardLocation.Overlay);
+            Check(test.Select(HintMsg.RemoveXyz, cost) == cost && test.Select(HintMsg.Control, target) == target,
+                "Detach one material and select the offered monster");
+        }
+    }
+
+    private static void GraveyardLock(Deck deck)
+    {
+        const int valley = 47355498;
+        foreach (bool disabled in new[] { false, true })
+        {
+            var test = Hand(deck, Id.GazeOfTimaeus, Id.DarkMagician, Id.DarkMagician, Id.AshBlossom);
+            var gaze = test.bot.Hand[0];
+            var grave = test.bot.Hand[1];
+            var field = test.bot.Hand[2];
+            test.bot.Hand.Remove(grave);
+            test.bot.Graveyard.Add(grave);
+            grave.Location = CardLocation.Grave;
+            var lockCard = test.duel.Fields[1].SpellZone[5] = Card(valley, CardLocation.SpellZone, 1);
+            lockCard.Sequence = 5;
+            if (disabled)
+                typeof(ClientCard).GetProperty("Disabled").SetValue(lockCard, 1, null);
+            test.duel.Turn = 5;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            if (!disabled)
+            {
+                Check(test.ai.OnSelectIdleCmd(test.Offered(null, gaze)).Action == Action.ToEndPhase
+                    && test.Prediction() == null && !test.ai.HaveSelectedCards(),
+                    "No Gaze into a graveyard locked by Necrovalley");
+            }
+            test.FieldMonster(field, 0);
+            test.Planned(test.Offered(null, gaze), Action.Activate, 0, "A field name keeps Gaze live");
+            test.Chain(gaze);
+            Check(test.Select(HintMsg.ToDeck, grave, field) == (disabled ? grave : field),
+                "Use the field name only while Necrovalley is active");
+            test.Finish();
+
+            var recovery = Hand(deck, Id.MagiciansRod, Id.DarkMagician, Id.WindwitchGlassBell);
+            var rod = recovery.bot.Hand[0];
+            var dm = recovery.bot.Hand[1];
+            var glass = recovery.FieldMonster(recovery.bot.Hand[2], 0);
+            recovery.bot.Hand.Clear();
+            rod.Location = dm.Location = CardLocation.Grave;
+            recovery.bot.Graveyard.Add(rod);
+            recovery.bot.Graveyard.Add(dm);
+            recovery.duel.Fields[1].SpellZone[5] = lockCard;
+            recovery.duel.Turn = 6;
+            recovery.duel.Player = 1;
+            recovery.duel.Phase = DuelPhase.End;
+            recovery.ai.OnNewTurn();
+            recovery.ai.OnNewPhase();
+            Check(recovery.ai.OnSelectEffectYn(rod, rod.Id * 16 + 1) == disabled,
+                "Pay a tribute only when Rod can leave the graveyard");
+            if (disabled)
+                Check(recovery.Select(HintMsg.Release, glass) == glass,
+                    "Tribute the spare Spellcaster when Rod can return");
+            Check(!recovery.ai.HaveSelectedCards(), "No stale tribute selection");
+            recovery.duel.Turn++;
+            recovery.duel.Player = 0;
+            recovery.duel.Phase = DuelPhase.Main1;
+            recovery.ai.OnNewTurn();
+            recovery.ai.OnNewPhase();
+            var soul = recovery.bot.SpellZone[0] = Card(Id.EternalSoul, CardLocation.SpellZone);
+            Check(recovery.ai.OnSelectEffectYn(soul, 0) == disabled,
+                "Do not choose an impossible graveyard revival under Necrovalley");
+        }
+    }
+
+    private static void KeepPermanentAttacker(Deck deck)
+    {
+        // Two 1000 ATK Normals leave 2100 damage before fusion and 2600 after.
+        foreach (int life in new[] { 2100, 2601, 2400 })
+        {
+            var pair = Hand(deck, 88570004, Id.GazeOfTimaeus, Id.SolemnStrike);
+            var pharaoh = pair.FieldMonster(pair.bot.Hand[0], 0);
+            typeof(ClientCard).GetProperty("Alias").SetValue(pharaoh, Id.DarkMagician, null);
+            var knight = pair.Extra(Id.LittleKnight);
+            pair.bot.ExtraDeck.Remove(knight);
+            pair.FieldMonster(knight, 5);
+            var response = pair.Backrow(Id.GazeOfTimaeus, 0);
+            var opponent = pair.duel.Fields[1];
+            opponent.LifePoints = life;
+            opponent.MonsterZone[0] = PublicMonster(8058240, 1, 1000); // Binding Chain
+            opponent.MonsterZone[1] = PublicMonster(15303296, 1, 1000); // Ryu-Kishin
+            opponent.MonsterZone[1].Sequence = 1;
+            pair.duel.Turn = 5;
+            pair.ai.OnNewTurn();
+            pair.ai.OnNewPhase();
+            var idle = pair.Offered(null, response);
+            idle.CanBattlePhase = true;
+            Check(pair.ai.OnSelectIdleCmd(idle).Action == (life == 2400 ? Action.Activate : Action.ToBattlePhase),
+                "Spend Gaze only when it creates lethal through both Normals at " + life);
+        }
+
+        var hidden = Hand(deck, 88570004, Id.GazeOfTimaeus, Id.SolemnStrike);
+        var onlyName = hidden.FieldMonster(hidden.bot.Hand[0], 0);
+        typeof(ClientCard).GetProperty("Alias").SetValue(onlyName, Id.DarkMagician, null);
+        var setGaze = hidden.Backrow(Id.GazeOfTimaeus, 0);
+        hidden.duel.Turn = 4;
+        hidden.duel.Player = 1;
+        hidden.ai.OnNewTurn();
+        hidden.ai.OnNewPhase();
+        for (int i = 0; i < 2; i++)
+        {
+            var unknown = Card(0, CardLocation.MonsterZone, 1);
+            unknown.Position = (int)CardPosition.FaceDownDefence;
+            unknown.Sequence = i;
+            hidden.duel.Fields[1].MonsterZone[i] = unknown;
+        }
+        Check(hidden.ai.OnSelectChain(new[] { setGaze }, new[] { setGaze.Id * 16 }, new[] { false }) == 0,
+            "Two unknown defenders do not establish that all attackers are weaker Normals");
+
+        var test = Hand(deck, 88570004, Id.GazeOfTimaeus, Id.SolemnStrike);
+        var servant = test.FieldMonster(test.bot.Hand[0], 0);
+        typeof(ClientCard).GetProperty("Alias").SetValue(servant, Id.DarkMagician, null);
+        var sp = test.Extra(Id.LittleKnight);
+        test.bot.ExtraDeck.Remove(sp);
+        test.FieldMonster(sp, 5);
+        var gaze = test.bot.SpellZone[0] = test.bot.Hand[0];
+        test.bot.Hand.Remove(gaze);
+        gaze.Location = CardLocation.SpellZone;
+        gaze.Position = (int)CardPosition.FaceDownDefence;
+        var enemy = test.duel.Fields[1];
+        enemy.LifePoints = 3900;
+        enemy.MonsterZone[0] = PublicMonster(69247929, 1, 2000); // Gene-Warped Warwolf
+        test.duel.Turn = 4;
+        test.duel.Player = 1;
+        test.ai.OnNewTurn();
+        foreach (DuelPhase phase in new[] { DuelPhase.Main1, DuelPhase.BattleStart, DuelPhase.End })
+        {
+            test.duel.Phase = phase;
+            test.ai.OnNewPhase();
+            Check(test.ai.OnSelectChain(new[] { gaze }, new[] { gaze.Id * 16 }, new[] { false }) == -1,
+                "Keep Pharaoh against a weaker monster during " + phase);
+        }
+        test.duel.Turn++;
+        test.duel.Player = 0;
+        test.duel.Phase = DuelPhase.Main1;
+        test.ai.OnNewTurn();
+        test.ai.OnNewPhase();
+        var main = test.Offered(null, gaze);
+        main.CanBattlePhase = true;
+        Check(test.ai.OnSelectIdleCmd(main).Action == Action.ToBattlePhase,
+            "Keep Pharaoh instead of spending Gaze before a safe attack");
+        // At 2600 the extra 500 ATK from Gaze changes the result.
+        enemy.LifePoints = 2600;
+        main = test.Offered(null, gaze);
+        main.CanBattlePhase = true;
+        Check(test.ai.OnSelectIdleCmd(main).Action == Action.Activate,
+            "At exact lethal take the larger attacker");
+        test.duel.Turn++;
+        test.duel.Player = 1;
+        test.duel.Phase = DuelPhase.Main1;
+        enemy.MonsterZone[0] = Card(0, CardLocation.MonsterZone, 1);
+        enemy.MonsterZone[0].Position = (int)CardPosition.FaceDownDefence;
+        test.ai.OnNewTurn();
+        test.ai.OnNewPhase();
+        Check(test.ai.OnSelectChain(new[] { gaze }, new[] { gaze.Id * 16 }, new[] { false }) == -1,
+            "Keep Pharaoh against one unknown face-down monster");
+        test.duel.Phase = DuelPhase.BattleStart;
+        enemy.MonsterZone[0] = PublicMonster(6631034, 1, 2600); // Frostosaurus
+        test.ai.OnNewPhase();
+        Check(test.ai.OnSelectChain(new[] { gaze }, new[] { gaze.Id * 16 }, new[] { false }) == 0,
+            "Fuse in time to defend against a stronger monster");
+        test.Chain(gaze);
+        Check(test.Select(HintMsg.ToDeck, servant) == servant, "Use only the threatened Pharaoh");
+        test.Finish();
+    }
+
+    private static void InterruptedDraw(Deck deck)
+    {
+        foreach (bool removeTarget in new[] { false, true })
+        {
+            var test = Hand(deck, Id.SoulServant, Id.DarkMagician, Id.GazeOfTimaeus, Id.AshBlossom);
+            var soul = test.bot.Hand[0];
+            var dm = test.bot.Hand[1];
+            var gaze = test.bot.Hand[2];
+            test.bot.Hand.Remove(soul);
+            test.bot.Hand.Remove(dm);
+            soul.Location = dm.Location = CardLocation.Grave;
+            test.bot.Graveyard.Add(soul);
+            test.bot.Graveyard.Add(dm);
+            test.duel.Turn = 5;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            test.Planned(test.Offered(null, soul, gaze), Action.Activate, 0,
+                "Use the graveyard draw before Gaze shuffles away the only name");
+            test.Chain(soul, 1);
+            test.bot.Graveyard.Remove(soul);
+            soul.Location = CardLocation.Removed;
+            test.bot.Banished.Add(soul);
+            test.ai.OnMove(soul, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+            test.Chain(Card(removeTarget ? 24508238 : Id.AshBlossom, CardLocation.Hand, 1)); // D.D. Crow or Ash
+            test.duel.SolvingChainIndex = 2;
+            if (removeTarget)
+            {
+                test.bot.Graveyard.Remove(dm);
+                dm.Location = CardLocation.Removed;
+                test.bot.Banished.Add(dm);
+                test.ai.OnMove(dm, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+            }
+            test.ai.OnChainSolved(2);
+            test.Finish(!removeTarget);
+            Check(test.Prediction() == null && !test.ai.HaveSelectedCards() && test.bot.Hand.Count == 2,
+                "The paid cost stays banished and a stopped draw adds nothing");
+            if (removeTarget)
+            {
+                Check(!test.ai.OnSelectEffectYn(gaze, gaze.Id * 16),
+                    "A lost graveyard name cannot support a follow-up fusion");
+                continue;
+            }
+            test.Planned(test.Offered(null, gaze), Action.Activate, 0,
+                "After Ash use the surviving graveyard name");
+            test.Chain(gaze);
+            Check(test.Select(HintMsg.ToDeck, dm) == dm && test.bot.Banished.Contains(soul),
+                "Use the surviving target without restoring the paid cost");
+        }
+    }
+
+    private static void InterruptionWindows(Deck deck)
+    {
+        var test = Hand(deck, Id.MagiciansRod, 41350418, Id.SolemnStrike, Id.SolemnStrike, Id.WindwitchIceBell);
+        var rod = test.bot.Hand[0];
+        var curtain = test.bot.Hand[1];
+        test.Planned(test.Offered(rod, curtain), Action.Summon, 0, "Rod before hard-drawn Curtain");
+        test.duel.LastSummonPlayer = 0;
+        test.ai.OnSummoning();
+        test.FieldMonster(rod, 0);
+        test.Chain(rod);
+        test.Chain(Card(10045474, CardLocation.SpellZone, 1)); // Infinite Impermanence
+        test.duel.SolvingChainIndex = 2;
+        test.ai.OnHintZone(1, 0x800);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(rod, 1, null);
+        test.ai.OnChainSolved(2);
+        test.Finish(true);
+        test.Planned(test.Offered(null, curtain), Action.Activate, 0, "Use Curtain after Impermanence");
+        Check(test.ai.OnSelectPlace(curtain.RawId, 1, 0x300u) == 0x100u,
+            "Avoid the mirrored negated column");
+        test.duel.Turn++;
+        test.duel.Player = 1;
+        test.ai.OnNewTurn();
+        Check(test.ai.OnSelectPlace(Id.GazeOfTimaeus, 1, 0x300u) == 0x200u,
+            "The column restriction expires next turn");
+
+        var fifth = Hand(deck, Id.AshBlossom, Id.SoulServant);
+        var dragoon = fifth.Extra(Id.RedEyesDarkDragoon);
+        fifth.bot.ExtraDeck.Remove(dragoon);
+        fifth.FieldMonster(dragoon, 0);
+        var nibiru = Card(27204311, CardLocation.Hand, 1);
+        fifth.Chain(nibiru);
+        Check(fifth.ai.OnSelectChain(new[] { dragoon }, new[] { dragoon.Id * 16 + 1 }, new[] { false }) == 0,
+            "A live Dragoon answers Nibiru");
+        fifth.Chain(dragoon, 1);
+        var discard = fifth.Select(HintMsg.Discard, fifth.bot.Hand[0], fifth.bot.Hand[1]);
+        Check(discard.Id == Id.SoulServant, "Preserve Ash and pay with Soul Servant");
+        fifth.bot.Hand.Remove(discard);
+        discard.Location = CardLocation.Grave;
+        fifth.bot.Graveyard.Add(discard);
+        fifth.duel.SolvingChainIndex = 2;
+        fifth.ai.OnChainSolved(2);
+        fifth.Finish(true);
+        Check(!fifth.ai.HaveSelectedCards() && fifth.bot.Graveyard.Contains(discard),
+            "No discard preference survives the Nibiru chain");
+    }
+
+    private static void SoulSearch(Deck deck)
+    {
+        foreach (string condition in new[] { "ready", "Droll", "no backrow", "no target" })
+        {
+            var test = Hand(deck, Id.EternalSoul);
+            var soul = test.bot.SpellZone[0] = test.bot.Hand[0];
+            test.bot.Hand.Remove(soul);
+            soul.Location = CardLocation.SpellZone;
+            soul.Position = (int)CardPosition.FaceDownDefence;
+            test.duel.Turn = 2;
+            test.duel.Player = 1;
+            test.duel.Phase = DuelPhase.End;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            if (condition != "no backrow")
+                for (int i = 0; i < 2; i++)
+                {
+                    var set = test.duel.Fields[1].SpellZone[i] = Card(0, CardLocation.SpellZone, 1);
+                    set.Position = (int)CardPosition.FaceDownDefence;
+                }
+            if (condition == "Droll")
+            {
+                test.Chain(Card(Id.LockBird, CardLocation.Hand, 1));
+                test.Finish();
+            }
+            if (condition == "no target")
+                test.bot.SetInitialDeck(deck.Cards.Where(c => c.Id != Id.DarkMagicAttack));
+            int response = test.ai.OnSelectChain(new[] { soul }, new[] { 0 }, new[] { false });
+            Check(response == (condition == "ready" ? 0 : -1), "Opposing End Phase Soul search, " + condition);
+            if (condition != "ready")
+                continue;
+            soul.Position = (int)CardPosition.FaceUpAttack;
+            test.Chain(soul);
+            test.Finish();
+            Check(test.ai.OnSelectEffectYn(soul, 0), "Use the face-up effect after flipping Soul");
+            test.Chain(soul);
+            Check(test.ai.OnSelectOption(new[] { soul.Id * 16 + 2 }) == 0, "Take the offered search mode");
+            test.duel.SolvingChainIndex = 1;
+            var attack = Card(Id.DarkMagicAttack);
+            Check(test.Select(HintMsg.AddToHand, attack) == attack, "Find Dark Magic Attack for the next turn");
+            test.Finish();
+        }
+    }
+
+    private static void EmergencyDefense(Deck deck)
+    {
+        foreach (int life in new[] { 600, 5000, 5001 })
+        foreach (bool ash in new[] { false, true })
+        {
+            var test = ash
+                ? Hand(deck, Id.DarkMagician, Id.WindwitchSnowBell, Id.GazeOfTimaeus, Id.AshBlossom)
+                : Hand(deck, Id.DarkMagician, Id.WindwitchSnowBell, Id.GazeOfTimaeus);
+            test.duel.Turn = 5;
+            test.bot.LifePoints = life;
+            var enemy = test.duel.Fields[1];
+            enemy.LifePoints = 9000;
+            enemy.MonsterZone[1] = PublicMonster(10443957, 1, 2300);
+            enemy.MonsterZone[2] = PublicMonster(10443957, 1, 2700);
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            var main = test.Offered(null);
+            main.CanBattlePhase = true;
+            if (ash)
+                main.MonsterSetableCards.Add(test.bot.Hand[3]);
+            var snow = test.bot.Hand[1];
+            snow.ActionIndex[(int)Action.SetMonster] = main.MonsterSetableCards.Count;
+            main.SummonableCards.Add(snow);
+            main.MonsterSetableCards.Add(snow);
+            main.SpellSetableCards.Add(test.bot.Hand[2]);
+            var response = test.ai.OnSelectIdleCmd(main);
+            string label = "Two public attackers, " + life + " LP, spare Ash " + ash;
+            if (life <= 5000)
+                Check(response.Action == Action.SetMonster && response.Index == (ash ? 1 : 0),
+                    label + " set Snow Bell before passing");
+            else
+                Check(response.Action != Action.SetMonster, label + " avoid a speculative set");
+            Check(!test.ai.HaveSelectedCards(), label + " no queued selection");
+        }
+    }
+
+    private void ToGrave(ClientCard card)
+    {
+        bot.Hand.Remove(card);
+        bot.ExtraDeck.Remove(card);
+        card.LastLocation = card.Location;
+        card.Location = CardLocation.Grave;
+        bot.Graveyard.Add(card);
+        ai.OnMove(card, 0, (int)card.LastLocation, 0, (int)CardLocation.Grave);
+    }
+
+    private static void ExhaustedWindwitch(Deck deck)
+    {
+        var test = Hand(deck, Id.DarkMagicAttack, Id.WindwitchIceBell, Id.WindwitchGlassBell,
+            Id.WindwitchIceBell, Id.WindwitchSnowBell, Id.AshBlossom, Id.SoulServant, Id.DarkMagicalCircle,
+            Id.EternalSoul, Id.WindwitchGlassBell, Id.UpstartGoblin);
+        foreach (var used in test.bot.Hand.Skip(2).ToList())
+            test.ToGrave(used);
+        test.ToGrave(test.Extra(Id.WindwitchWinterBell));
+        test.ToGrave(test.Extra(Id.CrystalWingSynchroDragon));
+        test.duel.Turn = 5;
+        test.bot.LifePoints = 5300;
+        test.duel.Fields[1].LifePoints = 4000;
+        test.duel.Fields[1].MonsterZone[0] = PublicMonster(10443957, 1, 2500);
+        test.ai.OnNewTurn();
+        test.ai.OnNewPhase();
+        var ice = test.bot.Hand[1];
+        var main = test.Offered(ice, ice);
+        main.CanBattlePhase = true;
+        main.MonsterSetableCards.Add(ice);
+        main.SpellSetableCards.Add(test.bot.Hand[0]);
+        Check(!test.bot.HasInDeck(Id.WindwitchIceBell, Id.WindwitchGlassBell, Id.WindwitchSnowBell),
+            "No remaining recruit after the Windwitch line was spent");
+        Check(test.ai.OnSelectIdleCmd(main).Action == Action.SetMonster,
+            "Set the exhausted Ice Bell as a blocker against Infinity");
+    }
+
+    private static void PlayThroughMaxx(Deck deck)
+    {
+        var locked = Hand(deck, Id.LllusionMagic, Id.MagiciansRod, Id.WindwitchIceBell,
+            Id.GazeOfTimaeus, Id.MagicianNavigation, Id.UpstartGoblin);
+        locked.ToGrave(locked.bot.Hand[5]);
+        locked.duel.Turn = 2;
+        var enemy = locked.duel.Fields[1];
+        enemy.MonsterZone[0] = PublicMonster(15291624, 1, 2600); // Thunder Dragon Colossus
+        enemy.MonsterZone[2] = PublicMonster(7894706, 1, 5000);
+        enemy.MonsterZone[6] = PublicMonster(Id.LittleKnight, 1, 1600);
+        for (int i = 3; i <= 4; i++)
+        {
+            var martyr = enemy.MonsterZone[i] = Card(59138498, CardLocation.MonsterZone, 1);
+            martyr.Position = (int)CardPosition.FaceUpDefence;
+        }
+        for (int i = 0; i < 3; i++)
+            enemy.SpellZone[i] = Card(86132414, CardLocation.SpellZone, 1);
+        enemy.SpellZone[5] = Card(65861210, CardLocation.SpellZone, 1);
+        locked.ai.OnNewTurn();
+        locked.ai.OnNewPhase();
+        locked.Chain(Card(Id.MaxxC, CardLocation.Hand, 1));
+        locked.Finish();
+        var rod = locked.bot.Hand[1];
+        var ice = locked.bot.Hand[2];
+        var main = locked.Offered(rod, ice);
+        main.CanBattlePhase = true;
+        main.SummonableCards.Add(ice);
+        main.MonsterSetableCards.Add(rod);
+        main.MonsterSetableCards.Add(ice);
+        foreach (var card in locked.bot.Hand.Where(c => c.IsSpell() || c.IsTrap()))
+            main.SpellSetableCards.Add(card);
+        locked.Planned(main, Action.Activate, 0, "Take Ice against a lethal board even when Colossus blocks Rod");
+        locked.Chain(ice);
+        locked.duel.SolvingChainIndex = 1;
+        locked.FieldMonster(ice, 0);
+        Check(locked.ai.OnSelectYesNo(ice.Id * 16 + 1), "Accept the optional summon");
+        var glass = Card(Id.WindwitchGlassBell);
+        Check(locked.Select(HintMsg.SpSummon, Card(Id.WindwitchSnowBell), glass) == glass,
+            "Recruit Glass for the level seven line");
+        locked.FieldMonster(glass, 1);
+        locked.Finish();
+        Check(!locked.ai.OnSelectEffectYn(glass, glass.Id * 16), "Do not search through Colossus");
+        main = locked.Offered(rod);
+        main.CanBattlePhase = true;
+        main.SpecialSummonableCards.Add(locked.Extra(Id.ClearWingFastDragon));
+        locked.Planned(main, Action.SpSummon, 0, "Finish with Clear Wing Fast Dragon without a Snow Bell");
+
+        var interrupted = Hand(deck, Id.MagicianNavigation, Id.MagicianNavigation, Id.WindwitchIceBell,
+            Id.ApprenticeLllusionMagician, Id.AshBlossom, Id.MagiciansRod);
+        interrupted.ToGrave(interrupted.bot.Hand[5]);
+        interrupted.ToGrave(interrupted.bot.Hand[4]);
+        interrupted.duel.Turn = 3;
+        interrupted.bot.LifePoints = 1000;
+        enemy = interrupted.duel.Fields[1];
+        var baronne = enemy.MonsterZone[0] = PublicMonster(84815190, 1, 3000);
+        enemy.MonsterZone[1] = PublicMonster(69248256, 1, 2800);
+        interrupted.ai.OnNewTurn();
+        interrupted.ai.OnNewPhase();
+        interrupted.Chain(Card(Id.MaxxC, CardLocation.Hand, 1));
+        interrupted.Finish();
+        var first = interrupted.bot.Hand[0];
+        var second = interrupted.bot.Hand[1];
+        ice = interrupted.bot.Hand[2];
+        var apprentice = interrupted.bot.Hand[3];
+        main = interrupted.Offered(ice, ice);
+        main.CanBattlePhase = true;
+        main.SpecialSummonableCards.Add(apprentice);
+        main.MonsterSetableCards.Add(ice);
+        main.SpellSetableCards.Add(first);
+        main.SpellSetableCards.Add(second);
+        interrupted.Planned(main, Action.Activate, 0, "At 1000 LP try Ice before spending Apprentice");
+        interrupted.Chain(ice);
+        interrupted.Chain(baronne, 1);
+        interrupted.duel.SolvingChainIndex = 2;
+        interrupted.ToGrave(ice);
+        interrupted.ai.OnChainSolved(2);
+        interrupted.Finish(true);
+        main = interrupted.Offered(null);
+        main.CanBattlePhase = true;
+        main.SpecialSummonableCards.Add(apprentice);
+        main.SpellSetableCards.Add(first);
+        main.SpellSetableCards.Add(second);
+        interrupted.Planned(main, Action.SpSummon, 0, "After Baronne, Apprentice can rebuild a defense");
+        var cost = interrupted.Select(HintMsg.Discard, first, second);
+        interrupted.ToGrave(cost);
+        var position = interrupted.ai.OnSelectPosition(apprentice.Id,
+            new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+        Check(position == CardPosition.FaceUpDefence, "Defend against both larger attackers");
+        interrupted.FieldMonster(apprentice, 0);
+        apprentice.Position = (int)position;
+        Check(interrupted.ai.OnSelectEffectYn(apprentice, apprentice.Id * 16), "Search a vanilla for Navigation");
+        interrupted.Chain(apprentice);
+        interrupted.duel.SolvingChainIndex = 1;
+        var dm = interrupted.Select(HintMsg.AddToHand, Card(Id.DarkMagician));
+        dm.Location = CardLocation.Hand;
+        interrupted.bot.Hand.Add(dm);
+        interrupted.Finish();
+        main = interrupted.Offered(null);
+        main.SpellSetableCards.Add(cost == first ? second : first);
+        Check(interrupted.ai.OnSelectIdleCmd(main).Action == Action.SetSpell,
+            "Set the remaining Navigation to defend on the next turn");
+    }
+
+    private static void PreserveResponses(Deck deck)
+    {
+        foreach (bool drawGaze in new[] { false, true })
+        {
+            var test = Hand(deck, 41350418, Id.DarkMagician, Id.GazeOfTimaeus, Id.MagiciansRod,
+                Id.WindwitchIceBell, Id.SolemnStrike, Id.SolemnStrike,
+                drawGaze ? Id.GazeOfTimaeus : Id.SoulServant);
+            var curtain = test.bot.Hand[0];
+            var dm = test.bot.Hand[1];
+            var reserve = test.bot.Hand[2];
+            var rod = test.bot.Hand[3];
+            var spell = test.bot.Hand[7];
+            test.Chain(Card(Id.MaxxC, CardLocation.Hand, 1));
+            test.Finish();
+            test.Chain(curtain);
+            test.FieldMonster(dm, 0);
+            test.Finish();
+            test.ToGrave(curtain);
+            test.bot.Hand.Remove(reserve);
+            reserve.Location = CardLocation.SpellZone;
+            reserve.Position = (int)CardPosition.FaceDownDefence;
+            test.bot.SpellZone[0] = reserve;
+            test.duel.LastSummonPlayer = 0;
+            test.ai.OnSummoning();
+            test.FieldMonster(rod, 1);
+            var main = test.Offered(null, spell);
+            main.SpecialSummonableCards.Add(test.Extra(Id.DarkMagicianOfDestruction));
+            main.SpecialSummonableCards.Add(test.Extra(Id.Masquerena));
+            main.SpellSetableCards.Add(test.bot.Hand[1]);
+            if (drawGaze)
+            {
+                Check(test.ai.OnSelectIdleCmd(main).Action == Action.SetSpell && !test.ai.HaveSelectedCards(),
+                    "A second Gaze in hand does not undo the protected stop");
+                continue;
+            }
+            test.Planned(main, Action.Activate, 0, "Stack the follow-up with Gaze already set");
+            test.Chain(spell);
+            test.duel.SolvingChainIndex = 1;
+            var fresh = Card(41350418);
+            Check(test.Select(spell.Id * 16 + 2, Card(Id.GazeOfTimaeus), Card(88570004), fresh) == fresh,
+                "Prepare next turn's Curtain instead of another Gaze");
+            test.Finish();
+        }
+
+        foreach (bool live in new[] { false, true })
+        {
+            var test = Hand(deck, Id.SolemnStrike, Id.SolemnStrike);
+            var set = test.bot.SpellZone[0] = test.bot.Hand[0];
+            test.bot.Hand.Remove(set);
+            set.Location = CardLocation.SpellZone;
+            set.Position = (int)CardPosition.FaceDownDefence;
+            if (live)
+            {
+                var dragoon = test.Extra(Id.RedEyesDarkDragoon);
+                test.bot.ExtraDeck.Remove(dragoon);
+                test.FieldMonster(dragoon, 0);
+            }
+            var main = test.Offered(null);
+            main.SpellSetableCards.Add(test.bot.Hand[0]);
+            Check(test.ai.OnSelectIdleCmd(main).Action == (live ? Action.ToEndPhase : Action.SetSpell),
+                "Keep a final Strike as discard only for a live Dragoon");
+        }
+    }
+
+
+    private ClientCard Backrow(int id, int zone, bool active = false)
+    {
+        var card = bot.Hand.First(c => c.IsCode(id));
+        bot.Hand.Remove(card);
+        bot.SpellZone[zone] = card;
+        card.Sequence = zone;
+        card.Location = CardLocation.SpellZone;
+        card.Position = (int)(active ? CardPosition.FaceUpAttack : CardPosition.FaceDownDefence);
+        return card;
+    }
+
+    private static void ApprenticeRecovery(Deck deck)
+    {
+        // T7. Setting Navigation now would strand the only discard.
+        var test = Hand(deck, Id.ApprenticeLllusionMagician, Id.MagicianNavigation,
+            Id.LllusionMagic, Id.DarkMagicalCircle, Id.EternalSoul);
+        var apprentice = test.bot.Hand[0];
+        var nav = test.bot.Hand[1];
+        test.Backrow(Id.LllusionMagic, 0);
+        test.Backrow(Id.DarkMagicalCircle, 1, true);
+        var soul = test.Backrow(Id.EternalSoul, 3);
+        test.bot.LifePoints = 7600;
+        var enemy = test.duel.Fields[1];
+        enemy.LifePoints = 4000;
+        enemy.MonsterZone[0] = PublicMonster(23893227, 1, 400); // Cyber Dragon Core
+        test.duel.Turn = 7;
+        test.ai.OnNewTurn();
+        test.ai.OnNewPhase();
+        var main = test.Offered(null, soul);
+        main.ActivableDescs[0] = 0;
+        main.CanBattlePhase = true;
+        main.SpecialSummonableCards.Add(apprentice);
+        main.SpellSetableCards.Add(nav);
+        Check(test.ai.OnSelectIdleCmd(main).Action == Action.SpSummon,
+            "Recover with Apprentice before setting the only discard");
+        Check(test.Select(HintMsg.Discard, nav) == nav, "Pay with the spare Navigation");
+        test.ToGrave(nav);
+        Check(test.ai.OnSelectPosition(apprentice.Id, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence })
+            == CardPosition.FaceUpAttack, "Attack with Apprentice into the weaker Core");
+        test.FieldMonster(apprentice, 0);
+        Check(test.ai.OnSelectEffectYn(apprentice, apprentice.Id * 16), "Search the name for Eternal Soul");
+        test.Chain(apprentice);
+        test.duel.SolvingChainIndex = 1;
+        var dm = test.Select(HintMsg.AddToHand, Card(Id.DarkMagician));
+        dm.Location = CardLocation.Hand;
+        test.bot.Hand.Add(dm);
+        test.Finish();
+        main = test.Offered(null, soul);
+        main.ActivableDescs[0] = 0;
+        main.CanBattlePhase = true;
+        Check(test.ai.OnSelectIdleCmd(main).Action == Action.Activate, "Use Eternal Soul before battle");
+        test.Chain(soul);
+        test.duel.SolvingChainIndex = 1;
+        Check(test.Select(HintMsg.SpSummon, dm) == dm, "The searched name delivers the second attacker");
+        test.Finish();
+    }
+
+    private static void ApprenticeUnderMaxx(Deck deck)
+    {
+        var test = Hand(deck, Id.ApprenticeLllusionMagician, Id.MagicianNavigation, Id.DarkMagicAttack,
+            Id.WindwitchIceBell, Id.GazeOfTimaeus);
+        var apprentice = test.bot.Hand[0];
+        var nav = test.bot.Hand[1];
+        var attack = test.bot.Hand[2];
+        var ice = test.bot.Hand[3];
+        var gaze = test.bot.Hand[4];
+        test.Chain(Card(Id.MaxxC, CardLocation.Hand, 1));
+        test.Finish();
+        var main = test.Offered(ice, ice);
+        main.SpecialSummonableCards.Add(apprentice);
+        main.MonsterSetableCards.Add(ice);
+        main.SpellSetableCards.Add(nav);
+        main.SpellSetableCards.Add(attack);
+        main.SpellSetableCards.Add(gaze);
+        Check(test.ai.OnSelectIdleCmd(main).Action == Action.SpSummon,
+            "Under Maxx use one Apprentice to make Navigation live");
+        Check(test.Select(HintMsg.Discard, nav, gaze, ice, attack) == attack,
+            "Pay Dark Magic Attack and preserve both responses");
+        test.ToGrave(attack);
+        test.FieldMonster(apprentice, 0);
+        Check(test.ai.OnSelectEffectYn(apprentice, apprentice.Id * 16), "Secure the Navigation name");
+        test.Chain(apprentice);
+        test.duel.SolvingChainIndex = 1;
+        var dm = test.Select(HintMsg.AddToHand, Card(Id.DarkMagician));
+        dm.Location = CardLocation.Hand;
+        test.bot.Hand.Add(dm);
+        test.Finish();
+        main = test.Offered(ice);
+        main.MonsterSetableCards.Add(ice);
+        main.SpellSetableCards.Add(nav);
+        main.SpellSetableCards.Add(gaze);
+        Check(test.ai.OnSelectIdleCmd(main).Action == Action.SetSpell,
+            "After the search set a response instead of taking another taxed summon");
+    }
+
+    private static void ReserveSecondDiscard(Deck deck)
+    {
+        foreach (string state in new[] { "hold", "spare", "no Gaze", "no Dragoon" })
+        {
+            var test = Hand(deck, Id.LllusionMagic, Id.WindwitchIceBell, 88570004, Id.GazeOfTimaeus, Id.EternalSoul);
+            var illusion = test.bot.Hand[0];
+            var ice = test.bot.Hand[1];
+            var servant = test.FieldMonster(test.bot.Hand[2], 0);
+            typeof(ClientCard).GetProperty("Alias").SetValue(servant, Id.DarkMagician, null);
+            var dragoon = test.Extra(Id.RedEyesDarkDragoon);
+            test.bot.ExtraDeck.Remove(dragoon);
+            test.FieldMonster(dragoon, 1);
+            test.Backrow(Id.EternalSoul, 2);
+            if (state == "no Gaze")
+                test.ToGrave(test.bot.Hand.First(c => c.IsCode(Id.GazeOfTimaeus)));
+            else
+                test.Backrow(Id.GazeOfTimaeus, 0);
+            if (state == "no Dragoon")
+                test.bot.ExtraDeck.Remove(test.Extra(Id.RedEyesDarkDragoon));
+            if (state == "spare")
+                test.bot.Hand.Add(Card(Id.WindwitchGlassBell, CardLocation.Hand));
+            var main = test.Offered(ice, illusion);
+            main.ActivableDescs[0] = 0;
+            main.MonsterSetableCards.Add(ice);
+            main.SpellSetableCards.Add(illusion);
+            Check(test.ai.OnSelectIdleCmd(main).Action == (state == "hold" ? Action.ToEndPhase : Action.SetSpell),
+                "Keep two discards when both Dragoons can answer, " + state);
+        }
+    }
+
+    private static void ExposedServant(Deck deck)
+    {
+        foreach (string state in new[] { "targeted", "safe", "starter" })
+        {
+            var test = Hand(deck, Id.SoulServant, state == "starter" ? Id.MagiciansRod : Id.WindwitchIceBell);
+            var soul = test.Backrow(Id.SoulServant, 1);
+            test.duel.Turn = 2;
+            test.duel.Player = 1;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            // Core searches without targeting. Rampage targets the set Quick-Play.
+            var source = state == "safe" ? PublicMonster(23893227, 1, 400) : PublicMonster(84058253, 1, 2100);
+            test.duel.Fields[1].MonsterZone[0] = source;
+            test.Chain(source);
+            if (state != "safe")
+                test.duel.ChainTargets.Add(soul);
+            int index = test.ai.OnSelectChain(new[] { soul }, new[] { 0 }, new[] { false });
+            Check(index == (state == "targeted" ? 0 : -1), "Soul Servant before opposing End Phase, " + state);
+            if (index != 0)
+                continue;
+            test.Chain(soul);
+            test.duel.SolvingChainIndex = 2;
+            var curtain = Card(41350418);
+            Check(test.Select(soul.Id * 16 + 2, Card(Id.GazeOfTimaeus), curtain) == curtain,
+                "Save the next natural draw with Curtain");
+            test.ai.OnChainSolved(2);
+            test.Finish();
+        }
+    }
+
+    private static void ChaosReturn(Deck deck)
+    {
+        var variant = AzaminaList(deck);
+        foreach (bool rodFirst in new[] { true, false })
+        {
+            var test = Hand(variant, Id.IllusionOfChaos, 41350418, Id.AshBlossom, Id.SolemnStrike, Id.SolemnStrike);
+            var chaos = test.bot.Hand[0];
+            var curtain = test.bot.Hand[1];
+            var ash = test.bot.Hand[2];
+            var strike = test.bot.Hand[3];
+            var other = test.bot.Hand[4];
+            var main = test.Offered(null, chaos);
+            test.Planned(main, Action.Activate, 0, "Illusion of Chaos finds Rod in the Azamina list");
+            test.Chain(chaos);
+            test.duel.SolvingChainIndex = 1;
+            var rod = Card(Id.MagiciansRod);
+            Check(test.Select(HintMsg.AddToHand, Card(Id.MagiciansSouls), rod) == rod, "Search Rod before returning a card");
+            // A hand shuffle can replace the identities at the original positions.
+            chaos.SetId(rodFirst ? Id.MagiciansRod : Id.AshBlossom);
+            if (!rodFirst)
+                ash.SetId(Id.IllusionOfChaos);
+            var moved = Card(rodFirst ? Id.IllusionOfChaos : Id.MagiciansRod, CardLocation.Hand);
+            test.bot.Hand.Add(moved);
+            rod = rodFirst ? chaos : moved;
+            var expected = rodFirst ? ash : chaos;
+            var returned = rodFirst ? moved : ash;
+            var offered = rodFirst ? new[] { rod, curtain, other, returned, expected, strike }
+                : new[] { strike, curtain, other, returned, expected, rod };
+            Check(test.Select(507, offered) == expected, "Return the planned card with Rod first " + rodFirst);
+            test.Finish();
+        }
+    }
+
+    private static void EvadeChains(Deck deck)
+    {
+        foreach (bool offered in new[] { false, true })
+        {
+            var test = Hand(deck, 88570004, Id.GazeOfTimaeus, Id.WindwitchIceBell, Id.LllusionMagic);
+            var servant = test.FieldMonster(test.bot.Hand[0], 0);
+            typeof(ClientCard).GetProperty("Alias").SetValue(servant, Id.DarkMagician, null);
+            var gaze = test.Backrow(Id.GazeOfTimaeus, 0);
+            var dragoon = test.Extra(Id.RedEyesDarkDragoon);
+            test.bot.ExtraDeck.Remove(dragoon);
+            test.FieldMonster(dragoon, 1);
+            test.duel.Turn = 2;
+            test.duel.Player = 1;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            var chains = Card(92936364, CardLocation.SpellZone, 1);
+            test.duel.Fields[1].SpellZone[0] = chains;
+            test.Chain(chains);
+            test.duel.ChainTargets.Add(servant);
+            var cards = offered ? new[] { dragoon, gaze } : new[] { dragoon };
+            var descriptions = offered ? new[] { dragoon.Id * 16 + 1, gaze.Id * 16 } : new[] { dragoon.Id * 16 + 1 };
+            int index = test.ai.OnSelectChain(cards, descriptions, new bool[cards.Length]);
+            Check(index == (offered ? 1 : 0), "Evade Chains only with an actual Gaze offer " + offered);
+            if (!offered || index != 1)
+                continue;
+            test.Chain(gaze);
+            Check(test.Select(HintMsg.ToDeck, servant) == servant, "Gaze removes the only Chains target");
+            test.duel.SolvingChainIndex = 2;
+            var second = test.Extra(Id.RedEyesDarkDragoon);
+            Check(test.Select(HintMsg.SpSummon, test.Extra(Id.DarkMagicianTheDragonKnight), second) == second,
+                "Preserve the first Dragoon and add the second");
+        }
+    }
+
+    private static void AzaminaGraveLock(Deck deck)
+    {
+        var variant = AzaminaList(deck);
+        foreach (bool disabled in new[] { false, true })
+        foreach (int id in new[] { Id.Protectcode, Id.FirewallDragon, Id.Hallowed, Id.CharmerQuartet })
+        {
+            var test = id == Id.CharmerQuartet ? Hand(variant, Id.MagiciansSouls)
+                : Hand(variant, Id.Morrian, Id.Hallowed, Id.Diabellstar);
+            if (id == Id.CharmerQuartet)
+            {
+                var quartet = test.Extra(Id.CharmerQuartet);
+                test.bot.ExtraDeck.Remove(quartet);
+                test.FieldMonster(quartet, 5);
+                test.ToGrave(test.Extra(Id.MuRcielago));
+                test.ToGrave(test.bot.Hand[0]);
+            }
+            else if (id == Id.Hallowed)
+            {
+                test.ToGrave(test.bot.Hand[1]);
+                test.ToGrave(test.Extra(Id.MuRcielago));
+            }
+            else
+            {
+                var firewall = test.Extra(Id.FirewallDragon);
+                test.bot.ExtraDeck.Remove(firewall);
+                test.FieldMonster(firewall, 5);
+                var talker = test.Extra(Id.Protectcode);
+                test.ToGrave(talker);
+                if (id == Id.Protectcode)
+                {
+                    test.ToGrave(test.Extra(Id.CrossSheep));
+                    test.ToGrave(test.Extra(Id.Artemis));
+                }
+                else
+                {
+                    test.ToGrave(test.bot.Hand[2]);
+                    test.Chain(talker);
+                    test.bot.Graveyard.Remove(talker);
+                    test.FieldMonster(talker, 1);
+                    test.Finish();
+                }
+            }
+            var valley = test.duel.Fields[1].SpellZone[5] = Card(47355498, CardLocation.SpellZone, 1);
+            valley.Sequence = 5;
+            if (disabled)
+                typeof(ClientCard).GetProperty("Disabled").SetValue(valley, 1, null);
+            test.Offered(null);
+            // Inspect the projected steps without fabricating a blocked engine offer.
+            var type = test.ai.Executor.GetType();
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic;
+            object position = type.GetMethod("Capture", flags | System.Reflection.BindingFlags.Instance)
+                .Invoke(test.ai.Executor, null);
+            var steps = (System.Collections.IEnumerable)type.GetMethod("AzaminaSteps",
+                flags | System.Reflection.BindingFlags.Static).Invoke(null, new[] { position });
+            bool available = steps.Cast<object>().Any(step => (int)step.GetType().GetField("Source").GetValue(step) == -id);
+            Check(available == disabled, "Necrovalley gates the projected grave effect " + id + ", disabled " + disabled);
+        }
+    }
+
+
+    private static void ApprenticeBeforeGlass(Deck deck)
+    {
+        // T1. Glass and Ash are both normal summons, but Apprentice makes
+        // the in-hand Gaze live without a WIND restriction.
+        var test = Hand(deck, Id.AshBlossom, Id.ApprenticeLllusionMagician, Id.GazeOfTimaeus,
+            Id.DarkMagician, Id.WindwitchGlassBell);
+        var ash = test.bot.Hand[0];
+        var apprentice = test.bot.Hand[1];
+        var gaze = test.bot.Hand[2];
+        var vanilla = test.bot.Hand[3];
+        var glass = test.bot.Hand[4];
+        var main = test.Offered(ash);
+        main.SummonableCards.Add(glass);
+        main.SpecialSummonableCards.Add(apprentice);
+        main.MonsterSetableCards.Add(ash);
+        main.MonsterSetableCards.Add(glass);
+        main.SpellSetableCards.Add(gaze);
+        var action = test.ai.OnSelectIdleCmd(main).Action;
+        Check(action == Action.SpSummon, "Use Apprentice before Glass Bell restricts summons");
+        if (action != Action.SpSummon)
+            return;
+        Check(test.Select(HintMsg.Discard, ash, gaze, glass, vanilla) == vanilla,
+            "Pay Dark Magician to provide the Gaze material");
+        test.ToGrave(vanilla);
+        test.FieldMonster(apprentice, 2);
+        Check(test.ai.OnSelectEffectYn(apprentice, apprentice.Id * 16), "Recover a copy of Dark Magician");
+        test.Chain(apprentice);
+        test.duel.SolvingChainIndex = 1;
+        var found = test.Select(HintMsg.AddToHand, Card(Id.DarkMagician));
+        found.Location = CardLocation.Hand;
+        test.bot.Hand.Add(found);
+        test.Finish();
+        main = test.Offered(ash, gaze);
+        main.SummonableCards.Add(glass);
+        main.MonsterSetableCards.Add(ash);
+        main.MonsterSetableCards.Add(glass);
+        main.SpellSetableCards.Add(gaze);
+        Check(test.ai.OnSelectIdleCmd(main).Action == Action.Activate, "Fuse before committing Glass Bell");
+        test.Chain(gaze);
+        Check(test.Select(HintMsg.ToDeck, vanilla) == vanilla, "Use the discarded Dark Magician");
+        test.duel.SolvingChainIndex = 1;
+        var dragoon = test.Extra(Id.RedEyesDarkDragoon);
+        Check(test.Select(HintMsg.SpSummon, test.Extra(Id.DarkMagicianTheDragonKnight), dragoon) == dragoon,
+            "Establish a Dragoon with cards in hand");
+        test.Finish();
+    }
+
+    private static void FaceDownApprentice(Deck deck)
+    {
+        foreach (string state in new[] { "no offer", "Colossus", "clear" })
+        {
+            // Model the T2 position after Circle. This fixture sets our known
+            // Apprentice face down directly. It does not resolve Abyss.
+            var test = Hand(deck, Id.DarkMagician, 88570004, Id.ApprenticeLllusionMagician,
+                Id.SolemnStrike, Id.DarkMagicalCircle, Id.MagicianNavigation, Id.WindwitchIceBell);
+            test.duel.Turn = 2;
+            test.ai.OnNewTurn();
+            test.ai.OnNewPhase();
+            var circle = test.Backrow(Id.DarkMagicalCircle, 2, true);
+            test.Chain(circle);
+            test.Finish(true);
+            test.Backrow(Id.SolemnStrike, 1);
+            test.ToGrave(test.bot.Hand.First(c => c.IsCode(Id.WindwitchIceBell)));
+            var apprentice = test.FieldMonster(test.bot.Hand[2], 2);
+            apprentice.Position = (int)CardPosition.FaceDownDefence;
+            test.Backrow(Id.MagicianNavigation, 3);
+            var enemy = test.duel.Fields[1];
+            enemy.SpellZone[1] = Card(0, CardLocation.SpellZone, 1);
+            enemy.SpellZone[1].Position = (int)CardPosition.FaceDownDefence;
+            if (state == "Colossus")
+                enemy.MonsterZone[0] = PublicMonster(15291624, 1, 2600);
+            var destruction = test.Extra(Id.DarkMagicianOfDestruction);
+            var main = test.Offered(null);
+            main.CanBattlePhase = true;
+            if (state != "no offer")
+                main.SpecialSummonableCards.Add(destruction);
+            var action = test.ai.OnSelectIdleCmd(main).Action;
+            if (state != "clear")
+            {
+                Check(action != Action.SpSummon && !test.ai.HaveSelectedCards(),
+                    "Keep the set Apprentice without a live Destruction search, " + state);
+                continue;
+            }
+            Check(action == Action.SpSummon, "Use the offered Destruction with our face-down Apprentice");
+            if (action != Action.SpSummon)
+                continue;
+            Check(test.ai.HaveSelectedCards() && test.Select(HintMsg.Remove, apprentice) == apprentice,
+                "Banish our face-down Apprentice for Destruction");
+            test.bot.MonsterZone[2] = null;
+            apprentice.Location = CardLocation.Removed;
+            apprentice.Position = (int)CardPosition.FaceUpAttack;
+            test.bot.Banished.Add(apprentice);
+            test.ai.OnMove(apprentice, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Removed);
+            test.bot.ExtraDeck.Remove(destruction);
+            test.FieldMonster(destruction, 2);
+            typeof(ClientCard).GetProperty("Alias").SetValue(destruction, Id.DarkMagician, null);
+            test.duel.SummoningCards.Add(destruction);
+            test.ai.OnSpSummoned();
+            test.duel.SummoningCards.Clear();
+            Check(test.ai.OnSelectEffectYn(destruction, destruction.Id * 16), "Activate Destruction's search");
+            test.Chain(destruction);
+            test.duel.SolvingChainIndex = 1;
+            var gaze = Card(Id.GazeOfTimaeus);
+            var rod = Card(Id.MagiciansRod);
+            var curtain = Card(41350418);
+            Check(test.Select(HintMsg.AddToHand, curtain, gaze, rod) == rod,
+                "Use the available normal summon to add Rod");
+            rod.Location = CardLocation.Hand;
+            test.bot.Hand.Add(rod);
+            test.Finish();
+            main = test.Offered(rod);
+            main.CanBattlePhase = true;
+            main.MonsterSetableCards.Add(rod);
+            Check(test.ai.OnSelectIdleCmd(main).Action == Action.Summon, "Continue with the searched Rod");
+            test.duel.LastSummonPlayer = 0;
+            test.ai.OnSummoning();
+            test.FieldMonster(rod, 0);
+            Check(test.ai.OnSelectEffectYn(rod, rod.Id * 16), "Use Rod's search");
+            test.Chain(rod);
+            test.duel.SolvingChainIndex = 1;
+            Check(test.Select(HintMsg.AddToHand, gaze, Card(Id.SoulServant), curtain) == curtain,
+                "Use Rod to deploy another attacker with Curtain");
+            curtain.Location = CardLocation.Hand;
+            test.bot.Hand.Add(curtain);
+            test.Finish();
+            main = test.Offered(null, curtain);
+            main.CanBattlePhase = true;
+            main.SpellSetableCards.Add(curtain);
+            main.SpecialSummonableCards.Add(test.Extra(Id.Masquerena));
+            Check(test.ai.OnSelectIdleCmd(main).Action == Action.Activate, "Use Curtain before linking");
+            test.bot.Hand.Remove(curtain);
+            curtain.Location = CardLocation.SpellZone;
+            test.Chain(curtain);
+            test.duel.SolvingChainIndex = 1;
+            var dm = Card(Id.DarkMagician);
+            Check(test.ai.OnSelectYesNo(curtain.Id * 16 + 1)
+                && test.Select(HintMsg.SpSummon, test.bot.Hand[0], dm) == dm,
+                "Summon the deck copy for Curtain");
+            test.FieldMonster(dm, 4);
+            Check(test.ai.OnSelectYesNo(curtain.Id * 16 + 2)
+                && test.Select(HintMsg.AddToHand, Card(Id.SoulServant), gaze) == gaze,
+                "Complete the search for Gaze");
+            test.Finish();
+        }
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 2)
@@ -1117,6 +2309,28 @@ internal sealed class DarkMagicianChecks
             IceBellDamage(deck);
         WindwitchFromHand(deck);
         BattleGaze(deck);
+            CurtainUnderDrawEffects(deck);
+            ShortFusion(deck);
+            NavigationDefense(deck);
+            RankSevenPressure(deck);
+            GraveyardLock(deck);
+            KeepPermanentAttacker(deck);
+            InterruptedDraw(deck);
+            InterruptionWindows(deck);
+            SoulSearch(deck);
+            EmergencyDefense(deck);
+            ExhaustedWindwitch(deck);
+            PlayThroughMaxx(deck);
+            PreserveResponses(deck);
+            ApprenticeRecovery(deck);
+            ApprenticeUnderMaxx(deck);
+            ReserveSecondDiscard(deck);
+            ExposedServant(deck);
+            ChaosReturn(deck);
+            EvadeChains(deck);
+            AzaminaGraveLock(deck);
+            ApprenticeBeforeGlass(deck);
+            FaceDownApprentice(deck);
             BudgetAndDraw(deck);
             Console.WriteLine("PASS {0} DarkMagician synthetic assertions.", checks);
             return 0;

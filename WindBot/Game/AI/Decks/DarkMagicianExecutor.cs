@@ -57,6 +57,7 @@ namespace WindBot.Game.AI.Decks
             public const int LittleKnight = 29301450; // S:P Little Knight
 
             // Other card references
+            public const int ArchfiendsChains = 92936364; // Red Dragon Archfiend's Chains
             public const int DivineAnimaInfinity = 5383983; // Divine Anima Infinity the Omnific Cubic Supreme Lord
             public const int CrimsonNova = 30270176; // Crimson Nova the Dark Cubic Lord
             public const int MagiciansSouls = 97631303; // Magicians' Souls
@@ -126,6 +127,7 @@ namespace WindBot.Game.AI.Decks
             //AddExecutor(ExecutorType.Activate, CardId.Scapegoat,Scapegoateff);
 
             // Use the DARK Extra Deck route before the Windwitch summon lock.
+            AddExecutor(ExecutorType.Activate, CardId.GazeOfTimaeus, EvadeChains);
             AddExecutor(ExecutorType.Activate, CardId.RedEyesDarkDragoon, DragoonEffect);
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
@@ -152,7 +154,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.DarkMagicInheritance, DarkMagicInheritanceeff);
             AddExecutor(ExecutorType.Activate, CardId.DarkMagicAttack, DarkMagicAttackeff);
             //trap set
-            AddExecutor(ExecutorType.SpellSet, CardId.SolemnStrike);
+            AddExecutor(ExecutorType.SpellSet, CardId.SolemnStrike, SetStrike);
             AddExecutor(ExecutorType.SpellSet, CardId.MagicianNavigation, MagicianNavigationset);
             AddExecutor(ExecutorType.SpellSet, CardId.EternalSoul, EternalSoulset);
             /*AddExecutor(ExecutorType.SpellSet, CardId.Scapegoat, Scapegoatset);            
@@ -210,6 +212,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.VentriloauistsClaraAndLucika, VentriloauistsClaraAndLucikasp);
             AddExecutor(ExecutorType.SpellSet, CardId.SoulServant, SetSoulServant);
             AddExecutor(ExecutorType.Repos, MonsterRepos);
+            AddExecutor(ExecutorType.MonsterSet, EmergencySet);
         }
 
         // Idle-command search. The only live objects retained across protocol messages
@@ -287,7 +290,7 @@ namespace WindBot.Game.AI.Decks
 
         private static bool CanReachSouls(Position p)
         {
-            return p.Variant && !p.Redirect && !p.WitchRoute && p.Banish && p.Search && p.SpecialTax + p.DeckTax == 0 &&
+            return p.Variant && !p.Redirect && !p.GraveLocked && !p.WitchRoute && p.Banish && p.Search && p.SpecialTax + p.DeckTax == 0 &&
                 p.Extra.Contains(CardId.CrossSheep) && p.Extra.Contains(CardId.Protectcode) && p.Extra.Contains(CardId.FirewallDragon)
                 && p.Deck.Contains(CardId.Diabellstar) && (p.Deck.Contains(CardId.MagiciansSouls) || p.Hand.Contains(CardId.MagiciansSouls));
         }
@@ -297,7 +300,7 @@ namespace WindBot.Game.AI.Decks
         // Destruction, then link it so Gaze can bring out Dragoon in an arrow.
         private static bool ShortRoute(Position p)
         {
-            if (!p.Variant || p.WitchRoute || p.Redirect || !p.LinkZone || !p.Gaze ||
+            if (!p.Variant || p.WitchRoute || p.Redirect || p.GraveLocked || !p.LinkZone || !p.Gaze ||
                 !p.Hand.Contains(CardId.GazeOfTimaeus) || p.Hand.Contains(CardId.MagiciansSouls) ||
                 p.Deck.Contains(CardId.Diabellstar) || !p.Extra.Contains(CardId.CrossSheep) ||
                 !p.Extra.Contains(CardId.FancyBall) || !p.Extra.Contains(CardId.RedEyesDarkDragoon))
@@ -351,10 +354,10 @@ namespace WindBot.Game.AI.Decks
                 if (p.Deck.Contains(send))
                     yield return new Step(CardId.MagiciansSouls, 0, send);
             }
-            if (p.Ready(CardId.FirewallDragon) && !p.Uses.Contains(-CardId.Protectcode) && p.Banish && p.SpecialLeft > 0 &&
+            if (!p.GraveLocked && p.Ready(CardId.FirewallDragon) && !p.Uses.Contains(-CardId.Protectcode) && p.Banish && p.SpecialLeft > 0 &&
                 p.Slots > 0 && p.Grave.Contains(CardId.CrossSheep) && p.Grave.Contains(CardId.Artemis) && p.Grave.Contains(CardId.Protectcode))
                 yield return new Step(-CardId.Protectcode, CardId.CrossSheep, CardId.Artemis);
-            if (p.Ready(CardId.FirewallDragon) && !p.Uses.Contains(-CardId.FirewallDragon) && p.Has(CardId.Protectcode) && p.Revived)
+            if (!p.GraveLocked && p.Ready(CardId.FirewallDragon) && !p.Uses.Contains(-CardId.FirewallDragon) && p.Has(CardId.Protectcode) && p.Revived)
             {
                 int target = p.WitchRoute ? CardId.IllusionOfChaos : CardId.Diabellstar;
                 if (p.Grave.Contains(target))
@@ -399,7 +402,7 @@ namespace WindBot.Game.AI.Decks
                 if (p.Hand.Contains(CardId.Morrian) && p.Extra.Contains(CardId.IliaSilvia))
                     yield return new Step(CardId.Hallowed, CardId.IliaSilvia, CardId.Morrian);
             }
-            if (p.Grave.Contains(CardId.Hallowed) && !p.Uses.Contains(-CardId.Hallowed) && p.Grave.Contains(CardId.MuRcielago) &&
+            if (!p.GraveLocked && p.Grave.Contains(CardId.Hallowed) && !p.Uses.Contains(-CardId.Hallowed) && p.Grave.Contains(CardId.MuRcielago) &&
                 p.Hand.Contains(CardId.Morrian) && !p.Locked && (p.Reset || !p.Has(CardId.CharmerQuartet)
                     && !(p.WitchRoute && p.Extra.Contains(CardId.CharmerQuartet) &&
                         p.Has(CardId.DarkMagicianOfDestruction) && (p.Has(CardId.CrossSheep) ||
@@ -415,7 +418,7 @@ namespace WindBot.Game.AI.Decks
             if (CanLink(p, CardId.Zealantis) && p.Has(CardId.CharmerQuartet) && p.Has(CardId.FirewallDragon) && p.Banish)
                 yield return new Step(CardId.Zealantis, CardId.FirewallDragon);
             int caster = p.WitchRoute ? CardId.MagiciansRod : CardId.MagiciansSouls;
-            if (p.Ready(CardId.CharmerQuartet) && !p.Uses.Contains(-CardId.CharmerQuartet) && p.Slots >= 2 &&
+            if (!p.GraveLocked && p.Ready(CardId.CharmerQuartet) && !p.Uses.Contains(-CardId.CharmerQuartet) && p.Slots >= 2 &&
                 p.SpecialLeft > 1 && p.Grave.Contains(CardId.MuRcielago) && p.Grave.Contains(caster))
                 yield return new Step(-CardId.CharmerQuartet, CardId.MuRcielago, caster);
             if (p.Ready(CardId.Zealantis) && !p.Uses.Contains(-CardId.Zealantis) && p.Locked && p.Banish &&
@@ -689,7 +692,7 @@ namespace WindBot.Game.AI.Decks
             if (!_variant || Type != ExecutorType.Activate || DefaultCheckWhetherCardIsNegated(Card))
                 return false;
             if (Card.IsCode(CardId.CrossSheep))
-                return Bot.HasInGraveyard(CardId.MagiciansRod) && Bot.MonsterZone.Take(5).Any(c => c == null);
+                return !ValleyActive() && Bot.HasInGraveyard(CardId.MagiciansRod) && Bot.MonsterZone.Take(5).Any(c => c == null);
             if (Card.IsCode(CardId.Diabellstar))
                 return Card.Location == CardLocation.MonsterZone && Bot.HasInDeck(CardId.Deception);
             if (Card.IsCode(CardId.MuRcielago))
@@ -706,7 +709,7 @@ namespace WindBot.Game.AI.Decks
                     Duel.Player == 1 && Bot.HasInExtra(CardId.CharmerQuartet) && Bot.HasInMonstersZone(CardId.RedEyesDarkDragoon) &&
                     (spentDragoons.Count > 0 || Util.IsChainTarget(Card) || CurrentTiming >= 0 && (CurrentTiming & 4) != 0);
             if (Card.IsCode(CardId.CharmerQuartet))
-                return Duel.Player == 1 && Bot.HasInGraveyard(CardId.FancyBall) && Bot.HasInGraveyard(CardId.RedEyesDarkDragoon)
+                return Duel.Player == 1 && !ValleyActive() && Bot.HasInGraveyard(CardId.FancyBall) && Bot.HasInGraveyard(CardId.RedEyesDarkDragoon)
                     && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2;
             if (Card.IsCode(CardId.FirewallDragon))
                 return Duel.Player == 1 && ActivateDescription == Util.GetStringId(Card.Id, 0) && Enemy.GetMonsterCount() > 0;
@@ -836,10 +839,21 @@ namespace WindBot.Game.AI.Decks
             public bool Variant, WitchRoute, SetDeception, Deception, Revived, Locked, Reset;
             public List<Body> Field;
             public int Slots, Backrow, Enemies, Life, Top, SpecialLeft, Unknown, Risk, Value;
-            public int SpecialTax, DeckTax, HandTax, Summons;
+            public int SpecialTax, DeckTax, HandTax, Summons, ApprenticeCost;
             public bool CurtainFirst, Normal, Curtain, Destruction, Gaze, Servant, Stack, Draw, Spell, Circle, Banish, Redirect;
             public bool SoulShield, Search, DrawAllowed, WindExtra, WindOnly, DarkExtra, LinkZone, Attack, ReserveGaze, CanCircle;
+            public bool GraveLocked, PreventDamage, CanPayStrike, StrikeSet, FacingLethal, SetApprentice;
             public bool Name { get { return Field.Any(b => b.Code == CardId.DarkMagician) || Grave.Any(IsMagician); } }
+            public bool GazeTarget { get { return GraveLocked ? Field.Any(b => b.Code == CardId.DarkMagician) : Name; } }
+            public bool ProtectedGaze
+            {
+                get
+                {
+                    return ReserveGaze && SpecialTax > 0 && !Attack && Enemies == 0 && Gaze && GazeTarget &&
+                        CanPayStrike && (StrikeSet || Backrow > 0 && Hand.Contains(CardId.SolemnStrike)) &&
+                        Extra.Contains(CardId.RedEyesDarkDragoon);
+                }
+            }
             public bool Has(int id) { return Field.Any(b => b.Id == id); }
             public bool Ready(int id) { return Field.Any(b => b.Id == id && b.Live); }
 
@@ -924,6 +938,33 @@ namespace WindBot.Game.AI.Decks
                 id == CardId.DarkMagicalCircle || id == CardId.UpstartGoblin || id == CardId.DarkMagicAttack || id == CardId.LllusionMagic;
         }
 
+        private bool ValleyActive()
+        {
+            return Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) ||
+                Bot.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true);
+        }
+
+        private int DrawsPerSummon(int id)
+        {
+            return DefaultCheckWhetherEnemyCanDraw() ? enemyResolvedEffectIdList.Count(effect => effect == id) : 0;
+        }
+
+        private int IncomingAttack()
+        {
+            return _peaceThrough > Duel.Turn ? 0 :
+                Enemy.GetFaceupMonsters().Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack));
+        }
+
+        private bool FacingLethal()
+        {
+            // Until the Synchro is established, two low-DEF Windwitches can
+            // still be removed before battle. Keep the rescue line affordable
+            // across the new idle windows after Ice, Glass and Winter Bell.
+            return Bot.LifePoints > 0 && IncomingAttack() >= Bot.LifePoints &&
+                Bot.GetMonsters().All(c => c.IsCode(CardId.WindwitchIceBell, CardId.WindwitchGlassBell,
+                    CardId.WindwitchSnowBell, CardId.WindwitchWinterBell));
+        }
+
         private Position Capture()
         {
             var field = Bot.GetFaceupMonsters().Select(c => new Body
@@ -948,7 +989,13 @@ namespace WindBot.Game.AI.Decks
                 Backrow = 5 - Bot.GetSpellCountWithoutField(), Enemies = Enemy.GetFieldCount(),
                 Life = Enemy.LifePoints, Top = _knownTop,
                 LinkZone = Bot.MonsterZone.Skip(5).All(c => c == null) && Enemy.MonsterZone.Skip(5).Any(c => c == null),
-                Attack = Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase,
+                Attack = Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase &&
+                    !_noDirectAttack && _peaceThrough < Duel.Turn,
+                PreventDamage = _peaceThrough >= Duel.Turn,
+                GraveLocked = ValleyActive(),
+                CanPayStrike = Bot.LifePoints > 1500,
+                StrikeSet = Bot.HasInSpellZone(CardId.SolemnStrike),
+                FacingLethal = FacingLethal(),
                 CurtainFirst = curtainOpened, Normal = !normalSummonAttempted, Curtain = !curtainActivated, Destruction = !_destruction,
                 Gaze = !_gaze, Servant = !_servant, Stack = !soulStacked, Draw = !soulDrawAttempted,
                 Spell = _spell, WindOnly = _windOnly, WindExtra = _windExtra, DarkExtra = _darkExtra,
@@ -963,16 +1010,46 @@ namespace WindBot.Game.AI.Decks
                 SpecialLeft = Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters()).Any(c =>
                     c.IsCode(CardId.ElShaddollWinda) && !c.IsDisabled()) ? Math.Max(0, 1 - _specials) : 20,
                 Summons = _summons,
-                SpecialTax = enemyResolvedEffectIdList.Contains(CardId.MaxxC) ? 1 : 0,
-                DeckTax = enemyResolvedEffectIdList.Count(id => id == _CardId.MulcharmyFuwalos),
-                HandTax = enemyResolvedEffectIdList.Count(id => id == _CardId.MulcharmyPurulia)
+                SpecialTax = DrawsPerSummon(CardId.MaxxC),
+                DeckTax = DrawsPerSummon(_CardId.MulcharmyFuwalos),
+                HandTax = DrawsPerSummon(_CardId.MulcharmyPurulia)
             };
             if (!state.Deck.Contains(state.Top))
                 state.Top = 0;
             return state;
         }
 
-        // Source is an effective card id. Negative Soul is the distinct grave effect.
+        // Only value a follow-up that the current offers support. Recheck
+        // both traps after the summon and search, including any interruptions.
+        private int ApprenticeFollowup(Position p, MainPhase main)
+        {
+            if (!p.Search || p.WindOnly || p.SpecialLeft < 2 || p.Slots < 3 || Bot.GetMonsterCount() != 0 ||
+                !p.Deck.Contains(CardId.DarkMagician) || p.Hand.Contains(CardId.DarkMagician) ||
+                !p.Hand.Contains(CardId.MagicianNavigation) || !main.SpecialSummonableCards.Any(c =>
+                    c.IsCode(CardId.ApprenticeLllusionMagician) && c.Location == CardLocation.Hand))
+                return 0;
+            // Spend one draw to leave Navigation plus Gaze instead of an
+            // empty field. Keep a second DARK Spellcaster available in Deck.
+            if (p.SpecialTax == 1 && p.HandTax == 0 && !p.Attack && p.Enemies == 0 && !p.Name &&
+                p.Backrow >= 2 && p.Gaze && p.Extra.Contains(CardId.RedEyesDarkDragoon) &&
+                p.Hand.Contains(CardId.DarkMagicAttack) && p.Hand.Contains(CardId.GazeOfTimaeus) &&
+                main.SpellSetableCards.Any(c => c.IsCode(CardId.MagicianNavigation)) &&
+                main.SpellSetableCards.Any(c => c.IsCode(CardId.GazeOfTimaeus)) &&
+                (p.Deck.Count(id => id == CardId.DarkMagician) > 1 || p.Deck.Any(id =>
+                    id == CardId.ApprenticeLllusionMagician || id == CardId.MagiciansRod || id == CardId.PharaohsServant)))
+                return CardId.DarkMagicAttack;
+            // A live Soul can deploy the searched name. Even if Circle
+            // misses, the two attacks can finish over a small attack target.
+            if (p.Attack && p.Hand.Count == 2 && !soul_used && p.Circle && p.CanCircle && p.Banish &&
+                p.Enemies == 1 && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack >= 0 &&
+                    c.Attack < 2000 && 4500 - c.Attack >= p.Life) &&
+                main.ActivableCards.Any(c => c.IsCode(CardId.EternalSoul) && c.Location == CardLocation.SpellZone &&
+                    !DefaultTrapWillBeNegated(c)))
+                return CardId.MagicianNavigation;
+            return 0;
+        }
+
+        // Negative Soul is the grave effect. Negative Gaze is the set action.
         private struct Step
         {
             public int Source, Pick, Cost, Third;
@@ -996,7 +1073,7 @@ namespace WindBot.Game.AI.Decks
             if (source != CardId.DarkMagicalCurtain && p.Curtain && !p.Hand.Contains(CardId.DarkMagicalCurtain)
                 && (p.Deck.Contains(CardId.DarkMagician) || p.Hand.Contains(CardId.DarkMagician)))
                 order.Add(CardId.DarkMagicalCurtain);
-            if (!p.Hand.Contains(CardId.GazeOfTimaeus) && (p.Name || source != CardId.MagiciansRod || p.Hand.Contains(CardId.DarkMagicalCurtain)))
+            if (!p.ProtectedGaze && !p.Hand.Contains(CardId.GazeOfTimaeus) && (p.Name || source != CardId.MagiciansRod || p.Hand.Contains(CardId.DarkMagicalCurtain)))
                 order.Add(CardId.GazeOfTimaeus);
             if (p.Servant && !p.Hand.Contains(CardId.PharaohsServant) && !p.Has(CardId.PharaohsServant))
             {
@@ -1038,16 +1115,28 @@ namespace WindBot.Game.AI.Decks
                 foreach (int pick in Searches(p, CardId.DarkMagicalCurtain))
                     yield return new Step(CardId.DarkMagicalCurtain, pick);
             if (extra && p.Destruction && p.Banish && p.Spell && p.Extra.Contains(CardId.DarkMagicianOfDestruction))
+            {
+                // A set Apprentice still pays this banish. It cannot attack,
+                // supply a face-up name or become ordinary Link Material.
+                if (p.SetApprentice && p.Search)
+                {
+                    if (p.Gaze && p.Backrow > 0 && p.Deck.Contains(CardId.GazeOfTimaeus) &&
+                        !p.Hand.Contains(CardId.GazeOfTimaeus) && p.Extra.Contains(CardId.RedEyesDarkDragoon))
+                        yield return new Step(CardId.DarkMagicianOfDestruction, CardId.GazeOfTimaeus, CardId.ApprenticeLllusionMagician);
+                    foreach (int pick in Searches(p, CardId.DarkMagicianOfDestruction).Where(id => id != CardId.GazeOfTimaeus))
+                        yield return new Step(CardId.DarkMagicianOfDestruction, pick, CardId.ApprenticeLllusionMagician);
+                }
                 foreach (Body b in p.Field.Where(b => b.Banishable && b.Level >= 6 &&
                     (p.Search || b.Code != CardId.DarkMagician) &&
                     b.Id != CardId.RedEyesDarkDragoon && b.Id != CardId.DarkMagicianTheDragonKnight &&
                     (b.Id != CardId.PharaohsServant || p.Normal && p.Curtain && !p.Hand.Contains(CardId.MagiciansRod))))
                     foreach (int pick in Searches(p, CardId.DarkMagicianOfDestruction))
                         yield return new Step(CardId.DarkMagicianOfDestruction, pick, b.Id);
+            }
             if ((!p.Variant || !p.Extra.Contains(CardId.CrossSheep) ||
                 !p.WitchRoute && !CanReachSouls(p) && !p.Hand.Contains(CardId.MagiciansSouls) && !p.Has(CardId.PharaohsServant))
                 && !(p.Variant && p.Extra.Contains(CardId.CrossSheep) && p.Hand.Contains(CardId.PharaohsServant) && p.Servant)
-                && extra && p.LinkZone && !p.Redirect && p.Has(CardId.MagiciansRod) && p.Extra.Contains(CardId.Masquerena)
+                && extra && p.LinkZone && !p.Redirect && !p.GraveLocked && p.Has(CardId.MagiciansRod) && p.Extra.Contains(CardId.Masquerena)
                 && p.Extra.Contains(CardId.LittleKnight) && (p.Hand.Contains(CardId.GazeOfTimaeus) || p.ReserveGaze))
                 foreach (Body b in p.Field.Where(b => b.Id == CardId.DarkMagicianOfDestruction ||
                     b.Id == CardId.DarkMagician && (!p.Spell || !p.Search || !p.Banish || !p.Destruction ||
@@ -1060,18 +1149,19 @@ namespace WindBot.Game.AI.Decks
                 var options = new List<int>();
                 if (CanReachSouls(p) && p.Hand.Contains(CardId.GazeOfTimaeus) && !p.Hand.Contains(CardId.MagiciansSouls))
                     options.Add(CardId.MagiciansSouls);
-                if (p.Curtain && !p.Hand.Contains(CardId.DarkMagicalCurtain) && (!p.Name || p.Has(CardId.PharaohsServant)))
+                if (!p.Hand.Contains(CardId.DarkMagicalCurtain) && (p.ProtectedGaze ||
+                    p.Curtain && (!p.Name || p.Has(CardId.PharaohsServant))))
                     options.Add(CardId.DarkMagicalCurtain);
-                if (!p.Hand.Contains(CardId.GazeOfTimaeus))
+                if (!p.ProtectedGaze && !p.Hand.Contains(CardId.GazeOfTimaeus))
                     options.Add(CardId.GazeOfTimaeus);
                 if (!(p.Variant && (p.Hand.Contains(CardId.MagiciansSouls) || p.Has(CardId.MagiciansSouls))) &&
                     !CanReachSouls(p) && p.Servant && !p.Hand.Contains(CardId.PharaohsServant) && !p.Has(CardId.PharaohsServant))
                     options.Add(CardId.PharaohsServant);
                 options.Add(!p.Circle ? CardId.DarkMagicalCircle : CardId.EternalSoul);
-                foreach (int pick in options.Where(id => p.Deck.Contains(id) || p.Grave.Contains(id)).Take(2))
+                foreach (int pick in options.Where(id => p.Deck.Contains(id) || !p.GraveLocked && p.Grave.Contains(id)).Take(2))
                     yield return new Step(CardId.SoulServant, pick);
             }
-            if (p.Draw && p.DrawAllowed && p.Name && p.Banish && p.Grave.Contains(CardId.SoulServant) && p.Deck.Count > p.Unknown)
+            if (p.Draw && p.DrawAllowed && p.Name && !p.GraveLocked && p.Banish && p.Grave.Contains(CardId.SoulServant) && p.Deck.Count > p.Unknown)
                 yield return new Step(-CardId.SoulServant);
             if (p.DrawAllowed && p.Hand.Contains(CardId.UpstartGoblin) && p.Backrow > 0 && p.Deck.Count > p.Unknown)
                 yield return new Step(CardId.UpstartGoblin);
@@ -1079,18 +1169,24 @@ namespace WindBot.Game.AI.Decks
                 && (!ShortRoute(p) || p.Has(CardId.MagiciansRod)))
                 yield return new Step(CardId.PharaohsServant, p.Backrow <= 0 ? 0 :
                     new[] { CardId.GazeOfTimaeus, CardId.EternalSoul, CardId.DarkMagicalCircle }.FirstOrDefault(p.Deck.Contains));
+            // With Maxx "C" covering every extension, Strike can protect the
+            // first response. Delay Gaze so Dragoon also lasts through our attack.
+            if (p.SpecialTax > 0 && !p.Attack && p.Enemies == 0 && p.Gaze && p.GazeTarget && !p.ReserveGaze &&
+                p.Backrow > 0 && p.CanPayStrike && (p.StrikeSet || p.Backrow >= 2 && p.Hand.Contains(CardId.SolemnStrike)) &&
+                p.Hand.Contains(CardId.GazeOfTimaeus) && p.Extra.Contains(CardId.RedEyesDarkDragoon))
+                yield return new Step(-CardId.GazeOfTimaeus);
             if (!ShortRoute(p) && (!p.Variant || !p.Extra.Contains(CardId.CrossSheep) || !p.Search ||
                 !p.Has(CardId.MagiciansRod) && !p.Normal || !p.WitchRoute && !CanReachSouls(p) &&
                     !p.Hand.Contains(CardId.MagiciansSouls) && !p.Has(CardId.PharaohsServant))
                 && (!p.Variant || !p.WitchRoute || !p.Has(CardId.CrossSheep) || !p.Has(CardId.MagiciansRod))
                 && !(p.Variant && p.Has(CardId.MagiciansRod) && p.Has(CardId.DarkMagicianOfDestruction) &&
                     p.Extra.Contains(CardId.CrossSheep) && p.Hand.Contains(CardId.PharaohsServant) && p.Servant)
-                && extra && p.Gaze && p.Backrow > 0 && p.Hand.Contains(CardId.GazeOfTimaeus) && p.Name)
+                && extra && p.Gaze && p.Backrow > 0 && p.Hand.Contains(CardId.GazeOfTimaeus) && p.GazeTarget)
             {
                 bool shield = p.SoulShield && p.Hand.Count + p.Unknown == 1 && p.Extra.Contains(CardId.DarkMagicianTheDragonKnight);
                 int fusion = !shield && p.Extra.Contains(CardId.RedEyesDarkDragoon)
                     ? CardId.RedEyesDarkDragoon : CardId.DarkMagicianTheDragonKnight;
-                int grave = p.Grave.FirstOrDefault(IsMagician);
+                int grave = p.GraveLocked ? 0 : p.Grave.FirstOrDefault(IsMagician);
                 int material = grave != 0 ? grave : p.Field.Where(b => b.Code == CardId.DarkMagician)
                     .OrderByDescending(b => b.Id == CardId.DarkMagicianOfDestruction).Select(b => b.Id).FirstOrDefault();
                 // Keep the sole Servant and a live spell discard for the
@@ -1108,7 +1204,8 @@ namespace WindBot.Game.AI.Decks
             {
                 var costs = new List<int>(p.Hand);
                 costs.Remove(CardId.ApprenticeLllusionMagician);
-                foreach (int cost in costs.Distinct().OrderByDescending(id => id == CardId.DarkMagician || id == CardId.SoulServant)
+                foreach (int cost in costs.Distinct().OrderByDescending(id => id == p.ApprenticeCost)
+                    .ThenByDescending(id => id == CardId.DarkMagician || id == CardId.SoulServant)
                     .ThenByDescending(id => p.Hand.Count(c => c == id) > 1).ThenBy(id => id == CardId.GazeOfTimaeus ||
                     id == CardId.DarkMagicalCurtain || id == CardId.AshBlossom || id == CardId.MagiciansRod).Take(2))
                     yield return new Step(CardId.ApprenticeLllusionMagician, 0, cost);
@@ -1149,7 +1246,7 @@ namespace WindBot.Game.AI.Decks
 
         private static void ResolveFusion(Position p, int material, int fusion)
         {
-            if (!p.Grave.Remove(material))
+            if (p.GraveLocked || !p.Grave.Remove(material))
                 p.Remove(material, false);
             if (Extra.Contains(material))
                 p.Extra.Add(material);
@@ -1162,7 +1259,7 @@ namespace WindBot.Game.AI.Decks
             p.Spell = p.DarkExtra = true;
             p.Extra.Remove(fusion);
             p.Summon(fusion, 8, 3000, p.DeckTax);
-            if (p.Variant && p.Ready(CardId.CrossSheep) && p.Slots > 0 && p.SpecialLeft > 0 &&
+            if (p.Variant && !p.GraveLocked && p.Ready(CardId.CrossSheep) && p.Slots > 0 && p.SpecialLeft > 0 &&
                 p.Grave.Remove(CardId.MagiciansRod))
                 p.Summon(CardId.MagiciansRod, 3, 1600, 0);
             if (!p.Redirect)
@@ -1173,6 +1270,8 @@ namespace WindBot.Game.AI.Decks
         {
             Position p = before.Copy();
             int id = step.Source;
+            p.ApprenticeCost = 0;
+            p.SetApprentice = false;
             if (p.Variant && p.Has(CardId.PharaohsServant) && p.Ready(CardId.CrossSheep)
                 && p.Extra.Contains(CardId.FancyBall) && p.SpecialLeft > 0)
             {
@@ -1191,6 +1290,12 @@ namespace WindBot.Game.AI.Decks
                 ResolveAzamina(p, step);
                 return p;
             }
+            // Once Gaze is live, an extra summon before the first negate also
+            // exposes the remaining line to the opponent's newly drawn card.
+            if ((id == CardId.DarkMagicianOfDestruction || id == CardId.Masquerena) &&
+                p.SpecialTax + p.DeckTax > 0 && !p.Ready(CardId.RedEyesDarkDragoon) && p.Gaze && p.GazeTarget &&
+                p.Hand.Contains(CardId.GazeOfTimaeus) && p.Extra.Contains(CardId.RedEyesDarkDragoon) && p.Backrow > 0)
+                p.Value -= 22;
             if (Extra.Contains(id))
                 p.Extra.Remove(id);
             else if (id > 0)
@@ -1214,7 +1319,9 @@ namespace WindBot.Game.AI.Decks
                 case CardId.DarkMagicalCurtain:
                     p.CurtainFirst = p.Normal;
                     p.Curtain = false;
-                    bool deck = p.Deck.Remove(CardId.DarkMagician);
+                    // The hand copy earns the same search while avoiding Fuwalos.
+                    bool deck = (p.DeckTax <= p.HandTax || !p.Hand.Contains(CardId.DarkMagician))
+                        && p.Deck.Remove(CardId.DarkMagician);
                     if (deck)
                         p.Top = 0;
                     else
@@ -1223,7 +1330,10 @@ namespace WindBot.Game.AI.Decks
                     p.Fetch(step.Pick);
                     break;
                 case CardId.DarkMagicianOfDestruction:
-                    p.Remove(step.Cost, false);
+                    if (before.SetApprentice)
+                        p.Slots++;
+                    else
+                        p.Remove(step.Cost, false);
                     p.Destruction = false;
                     p.DarkExtra = true;
                     p.Summon(id, 8, 2800, p.DeckTax);
@@ -1273,11 +1383,16 @@ namespace WindBot.Game.AI.Decks
                 case CardId.GazeOfTimaeus:
                     ResolveFusion(p, step.Cost, step.Pick);
                     break;
+                case -CardId.GazeOfTimaeus:
+                    p.Hand.Remove(CardId.GazeOfTimaeus);
+                    p.ReserveGaze = true;
+                    p.Backrow--;
+                    break;
                 case CardId.PharaohsServant:
                     p.Servant = false;
                     // CL1 reveal, CL2 shuffle Destruction. Dragoon is available
                     // before the sixth summon, including against Nibiru.
-                    if ((!p.Variant || !p.Has(CardId.MagiciansRod)) && p.Gaze && p.Backrow > 0 && p.Slots > 1 && p.SpecialLeft > 1 && !p.WindExtra &&
+                    if ((!p.Variant || !p.Has(CardId.MagiciansRod)) && !p.GraveLocked && p.Gaze && p.Backrow > 0 && p.Slots > 1 && p.SpecialLeft > 1 && !p.WindExtra &&
                         p.Hand.Contains(CardId.GazeOfTimaeus) && p.Extra.Contains(CardId.RedEyesDarkDragoon) && p.Grave.Any(IsMagician))
                     {
                         p.Hand.Remove(CardId.GazeOfTimaeus);
@@ -1294,6 +1409,8 @@ namespace WindBot.Game.AI.Decks
                     }
                     break;
                 case CardId.ApprenticeLllusionMagician:
+                    if (before.ApprenticeCost != 0 && step.Cost == before.ApprenticeCost)
+                        p.Value += 66;
                     p.Hand.Remove(step.Cost);
                     if (!p.Redirect)
                         p.Grave.Add(step.Cost);
@@ -1304,7 +1421,8 @@ namespace WindBot.Game.AI.Decks
                 case CardId.WindwitchIceBell:
                     p.WindExtra = true;
                     p.Summon(id, 3, 0, p.HandTax);
-                    p.Life -= 500;
+                    if (!p.PreventDamage)
+                        p.Life -= 500;
                     if (step.Pick == 0)
                         break;
                     p.Deck.Remove(step.Pick);
@@ -1356,9 +1474,14 @@ namespace WindBot.Game.AI.Decks
         private static int Evaluate(Position p)
         {
             int attack = p.Field.Sum(b => b.Attack);
-            int score = (p.Variant ? AzaminaValue(p) : 0) + p.Value + 7 * (p.Hand.Count + p.Unknown) - p.Risk * 48;
+            // Price each draw, including stacked effects. Keep a lethal finish
+            // ahead of a defensive stop even when several draws are conceded.
+            // On an exposed board, refusing every summon to deny a draw can
+            // leave lethal on the table. Still prefer fewer draws for equal boards.
+            int drawCost = p.FacingLethal ? 3 : 66;
+            int score = (p.Variant ? AzaminaValue(p) : 0) + p.Value + 7 * (p.Hand.Count + p.Unknown) - p.Risk * drawCost;
             if (Lethal(p))
-                return score + 2000;
+                return score + 5000;
             if (p.Attack)
                 score += attack / 280;
             if (!p.Gaze && p.Hand.Contains(CardId.MagiciansRod) && p.Normal && p.Search && !p.Name)
@@ -1392,13 +1515,17 @@ namespace WindBot.Game.AI.Decks
                 score += 4;
             if (p.Circle)
                 score += 17;
-            if (p.ReserveGaze && p.Name && p.Extra.Contains(CardId.RedEyesDarkDragoon))
+            if (p.ReserveGaze && p.GazeTarget && p.Extra.Contains(CardId.RedEyesDarkDragoon))
                 score += 30;
+            // Re-evaluate the protection after each search. Awarding it only
+            // when setting Gaze lets a fresh forecast spend the sole name again.
+            if (p.ProtectedGaze)
+                score += p.Hand.Contains(CardId.DarkMagicalCurtain) ? 96 : 78;
             if (p.Hand.Contains(CardId.MagicianNavigation) && p.Hand.Contains(CardId.DarkMagician))
                 score += 17;
             if (p.Hand.Contains(CardId.EternalSoul) && (p.Grave.Any(IsMagician) || p.Hand.Contains(CardId.DarkMagician)))
                 score += 14;
-            if (p.Hand.Contains(CardId.GazeOfTimaeus) && p.Name && p.Gaze)
+            if (p.Hand.Contains(CardId.GazeOfTimaeus) && p.GazeTarget && p.Gaze)
                 score += 17;
             if (p.Normal && p.Hand.Contains(CardId.MagiciansRod) && p.Name && p.Gaze && p.LinkZone && !p.Redirect)
                 score += 12;
@@ -1439,10 +1566,10 @@ namespace WindBot.Game.AI.Decks
             if (p.Search && p.Destruction && p.Banish && p.Spell && p.Has(CardId.DarkMagician) &&
                 p.Extra.Contains(CardId.DarkMagicianOfDestruction))
                 value += 48;
-            if (gaze && p.Name)
+            if (gaze && p.GazeTarget)
             {
                 value += 147;
-                if (p.LinkZone && !p.Redirect && (p.Has(CardId.MagiciansRod) ||
+                if (p.LinkZone && !p.Redirect && !p.GraveLocked && (p.Has(CardId.MagiciansRod) ||
                     p.Normal && p.Hand.Contains(CardId.MagiciansRod)))
                     value += 57;
                 if (p.Servant && (p.Hand.Contains(CardId.PharaohsServant) ||
@@ -1547,6 +1674,8 @@ namespace WindBot.Game.AI.Decks
                 return -id;
             if (card.Location != CardLocation.Hand || !Bot.Hand.Contains(card))
                 return 0;
+            if (type == ExecutorType.SpellSet && id == CardId.GazeOfTimaeus)
+                return -id;
             if (type == ExecutorType.Summon && (id == CardId.MagiciansRod ||
                 id == CardId.WindwitchGlassBell && Bot.HasInMonstersZone(CardId.WindwitchIceBell)) ||
                 type == ExecutorType.SpSummon && id == CardId.ApprenticeLllusionMagician)
@@ -1576,6 +1705,8 @@ namespace WindBot.Game.AI.Decks
                         offers.Add(Describe(ExecutorType.Summon, card, 0));
                     foreach (var card in main.SpecialSummonableCards)
                         offers.Add(Describe(ExecutorType.SpSummon, card, 0));
+                    foreach (var card in main.SpellSetableCards)
+                        offers.Add(Describe(ExecutorType.SpellSet, card, 0));
                     for (int i = 0; i < main.ActivableCards.Count; ++i)
                     {
                         ClientCard card = main.ActivableCards[i];
@@ -1585,6 +1716,13 @@ namespace WindBot.Game.AI.Decks
                     }
                     offers.Remove(0);
                     Position root = Capture();
+                    // Only model the concealed body in the observed summon
+                    // window. No inference about an opposing face-down card.
+                    root.SetApprentice = !root.Variant && offers.Contains(CardId.DarkMagicianOfDestruction) &&
+                        Bot.GetMonsterCount() == 1 && Bot.MonsterZone.Take(5).Any(c => c != null &&
+                            c.IsFacedown() && c.IsCode(CardId.ApprenticeLllusionMagician));
+                    if (offers.Contains(CardId.ApprenticeLllusionMagician))
+                        root.ApprenticeCost = ApprenticeFollowup(root, main);
                     if (_prediction != null && !AsExpected(_prediction, root))
                         Logger.DebugWriteLine("DarkMagician: observed result changed, rebuilding from current offers.");
                     _prediction = null;
@@ -1611,6 +1749,9 @@ namespace WindBot.Game.AI.Decks
                 expected.Normal == observed.Normal && expected.Gaze == observed.Gaze &&
                 expected.Draw == observed.Draw && expected.WindExtra == observed.WindExtra &&
                 expected.WindOnly == observed.WindOnly && expected.Enemies == observed.Enemies &&
+                expected.GraveLocked == observed.GraveLocked && expected.FacingLethal == observed.FacingLethal &&
+                expected.SpecialTax == observed.SpecialTax &&
+                expected.DeckTax == observed.DeckTax && expected.HandTax == observed.HandTax &&
                 expected.Hand.Count + expected.Unknown == observed.Hand.Count &&
                 expected.Hand.GroupBy(id => id).All(g => observed.Hand.Count(id => id == g.Key) >= g.Count()) &&
                 expected.Field.Select(b => b.Code).OrderBy(id => id)
@@ -1623,6 +1764,8 @@ namespace WindBot.Game.AI.Decks
                 return main.SummonableCards.Contains(Card);
             if (Type == ExecutorType.SpSummon)
                 return main.SpecialSummonableCards.Contains(Card);
+            if (Type == ExecutorType.SpellSet)
+                return main.SpellSetableCards.Contains(Card);
             for (int i = 0; i < main.ActivableCards.Count; ++i)
                 if (main.ActivableCards[i] == Card && main.ActivableDescs[i] == ActivateDescription)
                     return true;
@@ -1643,7 +1786,13 @@ namespace WindBot.Game.AI.Decks
                 !Bot.DeckTrackingActive || _disconnect.IsCancellationRequested || Bot.Deck.Count + Bot.Hand.Count > 40)
                 return null;
             int source = Describe(Type, Card, ActivateDescription);
-            if (source == 0 || !OfferedNow(main))
+            // The lone Glass normal is a fallback. Check an offered
+            // Apprentice discard line before Glass commits us to WIND.
+            bool fallbackGlass = source == 0 && !_variant && Type == ExecutorType.Summon &&
+                Card.IsCode(CardId.WindwitchGlassBell) && Bot.HasInHand(CardId.DarkMagician) &&
+                Bot.HasInHand(CardId.GazeOfTimaeus) && main.SpecialSummonableCards.Any(c =>
+                    c.IsCode(CardId.ApprenticeLllusionMagician) && c.Location == CardLocation.Hand);
+            if (source == 0 && !fallbackGlass || !OfferedNow(main))
                 return null;
             if (_window != main)
             {
@@ -1651,7 +1800,7 @@ namespace WindBot.Game.AI.Decks
                 _decision = ChooseLine(main);
             }
             Forecast decision = _decision;
-            if (decision == null || _disconnect.IsCancellationRequested)
+            if (fallbackGlass || decision == null || _disconnect.IsCancellationRequested)
                 return null;
             Step step = decision.First;
             if (source != step.Source || Type == ExecutorType.Activate && !Usable(Card))
@@ -1660,6 +1809,9 @@ namespace WindBot.Game.AI.Decks
             {
                 var field = Bot.GetFaceupMonsters();
                 var material = field.FirstOrDefault(c => c.Id == step.Cost);
+                if (material == null && source == CardId.DarkMagicianOfDestruction &&
+                    step.Cost == CardId.ApprenticeLllusionMagician && Bot.GetMonsterCount() == 1)
+                    material = Bot.MonsterZone.Take(5).FirstOrDefault(c => c != null && c.IsFacedown() && c.IsCode(step.Cost));
                 if (material == null)
                     return null;
                 if (source == CardId.Masquerena)
@@ -1678,7 +1830,8 @@ namespace WindBot.Game.AI.Decks
                 if (cost == null)
                     return null;
                 AI.SelectCard(cost);
-                AI.SelectPosition(CardPosition.FaceUpAttack);
+                AI.SelectPosition(FacingLethal() && Enemy.GetFaceupMonsters().All(c => c.GetDefensePower() >= Card.Attack)
+                    ? CardPosition.FaceUpDefence : CardPosition.FaceUpAttack);
             }
             if (source == CardId.WindwitchSnowBell || source == CardId.WindwitchIceBell)
                 AI.SelectPosition(CardPosition.FaceUpDefence);
@@ -1926,7 +2079,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanUseMagician()
         {
-            return Bot.GetFaceupMonsters().Concat(Bot.Graveyard).Any(c => c.CurrentCode == CardId.DarkMagician);
+            return Bot.GetFaceupMonsters().Any(c => c.CurrentCode == CardId.DarkMagician) ||
+                !ValleyActive() && Bot.Graveyard.Any(c => c.CurrentCode == CardId.DarkMagician);
         }
 
         private bool OpeningCircle()
@@ -1954,6 +2108,8 @@ namespace WindBot.Game.AI.Decks
             bool? planned = Planned();
             if (planned.HasValue)
                 return planned.Value;
+            if (TaxedFusionAvailable())
+                return false;
             ClientCard material = Bot.GetFaceupMonsters()
                 .Where(c => c.IsCode(CardId.DarkMagician, CardId.ApprenticeLllusionMagician))
                 .OrderByDescending(c => c.IsCode(CardId.DarkMagician)).FirstOrDefault();
@@ -1994,13 +2150,19 @@ namespace WindBot.Game.AI.Decks
             bool? planned = Planned();
             if (planned.HasValue)
                 return planned.Value;
-            if (Duel.Player == 1 && Duel.Phase == DuelPhase.End && Card.Location == CardLocation.SpellZone)
-                return Duel.CurrentChain.Count == 0 && !soulStacked && MissingStarter()
-                    && !DefaultCheckWhetherSpellActivateWillBeNegated(Card);
+            if (Duel.Player == 1 && Card.Location == CardLocation.SpellZone)
+            {
+                bool end = Duel.Phase == DuelPhase.End && Duel.CurrentChain.Count == 0;
+                bool threatened = Duel.LastChainPlayer == 1 && Util.IsChainTarget(Card) &&
+                    Card.IsFacedown() && Util.ChainCountPlayer(0) == 0;
+                return (end || threatened) && !soulStacked && MissingStarter() &&
+                    (Bot.HasInDeck(CardId.DarkMagicalCurtain) || !ValleyActive()) &&
+                    !DefaultCheckWhetherSpellActivateWillBeNegated(Card);
+            }
             if (!OpenMainPhase() || !DefaultCheckWhetherBotCanDraw() || soulDrawAttempted)
                 return false;
             if (Card.Location == CardLocation.Grave)
-                return true;
+                return !ValleyActive();
             if (soulStacked || DefaultCheckWhetherSpellActivateWillBeNegated(Card))
                 return false;
             // Circle or Upstart can take a stacked Curtain even without a Magician.
@@ -2010,11 +2172,19 @@ namespace WindBot.Game.AI.Decks
                     && Bot.HasInExtra(CardId.DarkMagicianOfDestruction));
         }
 
+        private bool TaxedFusionAvailable()
+        {
+            return !_gaze && Bot.HasInHand(CardId.GazeOfTimaeus) && Bot.HasInExtra(CardId.RedEyesDarkDragoon)
+                && (DrawsPerSummon(CardId.MaxxC) + DrawsPerSummon(_CardId.MulcharmyFuwalos) > 0) && CanUseMagician();
+        }
+
         private bool MasquerenaSummon()
         {
             bool? planned = Planned();
             if (planned.HasValue)
                 return planned.Value;
+            if (ValleyActive() || TaxedFusionAvailable())
+                return false;
             var monsters = Bot.GetFaceupMonsters();
             ClientCard rod = monsters.FirstOrDefault(c => c.IsCode(CardId.MagiciansRod));
             ClientCard magician = monsters.FirstOrDefault(c => c.IsCode(CardId.DarkMagicianOfDestruction))
@@ -2088,6 +2258,39 @@ namespace WindBot.Game.AI.Decks
             return remaining < Enemy.LifePoints;
         }
 
+        // A temporary Fusion does not solve a board that Servant already beats.
+        // Keep the permanent attacker until an actual threat or a finishing hit.
+        private bool KeepServant(ClientCard gaze)
+        {
+            if (gaze.Location != CardLocation.SpellZone || Duel.CurrentChain.Count != 0 ||
+                Enemy.GetSpellCount() != 0 || Enemy.GetMonsterCount() == 0 || spentDragoons.Count != 0 ||
+                !ValleyActive() && Bot.Graveyard.Any(c => c.CurrentCode == CardId.DarkMagician))
+                return false;
+            var names = Bot.GetFaceupMonsters().Where(c => c.CurrentCode == CardId.DarkMagician).ToList();
+            if (names.Count != 1 || !names[0].IsCode(CardId.PharaohsServant) || !names[0].IsAttack())
+                return false;
+            var targets = Enemy.GetFaceupMonsters();
+            int count = Enemy.GetMonsterCount();
+            // A lone set defender cannot attack. Preserve the attacker for
+            // the next combat without inferring the identity of the set card.
+            if (targets.Count == 0)
+                return count == 1 && Enemy.GetMonsters().Any(c => c.IsFacedown() && c.IsDefense());
+            int power = names[0].Attack;
+            if (targets.Count != count || count > 2 ||
+                targets.Any(c => !c.HasType(CardType.Normal) || c.GetDefensePower() >= power))
+                return false;
+            var allies = Bot.GetFaceupMonsters().Where(c => c != names[0] && c.IsAttack()).ToList();
+            // Only project a pair if both attackers can beat either target.
+            if (count == 2 && (allies.Count != 1 || targets.Any(c => !c.IsAttack() || c.Attack >= allies[0].Attack)))
+                return false;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase || _peaceThrough >= Duel.Turn || !targets.All(c => c.IsAttack()))
+                return true;
+            int others = _noDirectAttack && count == 1 ? 0 : allies.Sum(c => c.Attack);
+            int damage = power + others - targets.Sum(c => c.Attack);
+            return damage >= Enemy.LifePoints || damage + 3000 - power < Enemy.LifePoints;
+        }
+
         private bool GazeEffect()
         {
             bool? planned = Planned();
@@ -2112,6 +2315,8 @@ namespace WindBot.Game.AI.Decks
             if (Util.IsChainTarget(Card) || Duel.ChainTargets.Any(c => c.Controller == 0
                 && c.CurrentCode == CardId.DarkMagician))
                 return true;
+            if (KeepServant(Card))
+                return false;
             if (Bot.HasInSpellZone(CardId.GazeOfTimaeus) && Bot.HasInMonstersZone(CardId.PharaohsServant, true, faceUp: true)
                 && !Bot.Graveyard.Any(c => c.CurrentCode == CardId.DarkMagician)
                 && Bot.Hand.Any(c => c.IsSpell() && !c.IsCode(CardId.GazeOfTimaeus)) &&
@@ -2144,7 +2349,7 @@ namespace WindBot.Game.AI.Decks
         private bool SetGaze()
         {
             if (_window == Duel.MainPhase && _decision != null && _decision.First.Source != 0)
-                return false;
+                return _decision.First.Source == -CardId.GazeOfTimaeus && Planned() == true;
             return !Bot.HasInSpellZone(CardId.GazeOfTimaeus) && !Bot.HasInHand(CardId.PharaohsServant)
                 && (CanUseMagician() || Bot.HasInSpellZone(CardId.MagicianNavigation)
                     || Bot.HasInSpellZone(CardId.EternalSoul));
@@ -2183,6 +2388,20 @@ namespace WindBot.Game.AI.Decks
                 !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())
                 .OrderByDescending(c => c.IsFaceup() && c.IsFloodgate())
                 .ThenByDescending(c => c.IsFaceup() ? c.Attack : 0).FirstOrDefault() ?? Util.GetBestEnemySpell(false, true);
+        }
+
+        private bool EvadeChains()
+        {
+            // Moving Chains' only target makes it destroy itself. Keep both
+            // the discard and Dragoon's negate for the next opposing effect.
+            if (Duel.Player != 1 || Duel.LastChainPlayer != 1 || Duel.CurrentChainInfo.Count != 1 ||
+                !Duel.CurrentChainInfo[0].IsActivateCode(CardId.ArchfiendsChains) || Duel.ChainTargets.Count != 1 ||
+                !Bot.HasInExtra(CardId.RedEyesDarkDragoon) || !Bot.GetFaceupMonsters().Any(c =>
+                    c.IsCode(CardId.RedEyesDarkDragoon) && !c.IsDisabled() && !spentDragoons.Contains(c)))
+                return false;
+            ClientCard target = Duel.ChainTargets[0];
+            return target.Controller == 0 && target.Location == CardLocation.MonsterZone && target.IsFaceup() &&
+                target.IsCode(CardId.PharaohsServant) && target.CurrentCode == CardId.DarkMagician && GazeEffect();
         }
 
         private bool DragoonEffect()
@@ -2255,7 +2474,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         // All the following costs, targets and resolution prompts are single-card choices.
-        // Prefer a Deck copy to a card in hand when Curtain offers both.
+        // Prefer a Deck copy when both sources would concede the same draws.
         private static ClientCard Prefer(IEnumerable<ClientCard> cards, params int[] ids)
         {
             foreach (int id in ids)
@@ -2302,6 +2521,10 @@ namespace WindBot.Game.AI.Decks
         {
             var pool = cards.Where(c => c.Location == CardLocation.Deck || c.Location == CardLocation.Grave)
                 .OrderByDescending(c => c.Location == CardLocation.Deck);
+            if (Duel.Player == 0 && DrawsPerSummon(CardId.MaxxC) > 0 && Enemy.GetFieldCount() == 0 &&
+                Bot.HasInSpellZone(CardId.GazeOfTimaeus) && Bot.HasInHandOrInSpellZone(CardId.SolemnStrike) &&
+                Bot.LifePoints > 1500 && !Bot.HasInHand(CardId.DarkMagicalCurtain))
+                return Prefer(pool, CardId.DarkMagicalCurtain, CardId.MagiciansRod, CardId.DarkMagicalCircle);
             if (!curtainActivated && (!CanUseMagician() || Duel.Player == 1
                 || (Bot.HasInMonstersZone(CardId.PharaohsServant) && MissingStarter())))
                 return Prefer(pool, CardId.DarkMagicalCurtain, CardId.MagiciansRod, CardId.GazeOfTimaeus, CardId.DarkMagicalCircle);
@@ -2332,8 +2555,13 @@ namespace WindBot.Game.AI.Decks
         private ClientCard ResolveMagicianCard(ChainInfo link, IList<ClientCard> cards, int hint)
         {
             if (link.IsActivateCode(CardId.DarkMagicalCurtain) && hint == HintMsg.SpSummon)
-                return Prefer(cards.OrderByDescending(c => c.Location == CardLocation.Deck),
+            {
+                // A draw effect may have resolved above Curtain in this very chain.
+                CardLocation preferred = DrawsPerSummon(_CardId.MulcharmyFuwalos) > DrawsPerSummon(_CardId.MulcharmyPurulia)
+                    ? CardLocation.Hand : CardLocation.Deck;
+                return Prefer(cards.OrderByDescending(c => c.Location == preferred),
                     CardId.DarkMagician, CardId.ApprenticeLllusionMagician, CardId.PharaohsServant);
+            }
             if (link.ActivatePlayer != 0)
                 return null;
             if (link.IsActivateCode(CardId.EternalSoul) && hint == HintMsg.SpSummon)
@@ -2419,10 +2647,14 @@ namespace WindBot.Game.AI.Decks
                 Duel.Player == 0 && Duel.Phase == DuelPhase.BattleStart && cards.Contains(_directServant))
                 return _directServant;
             if (chain.IsCode(CardId.GazeOfTimaeus) && hint == HintMsg.ToDeck)
-                return cards.OrderByDescending(c => Util.IsChainTarget(c))
+            {
+                bool locked = ValleyActive();
+                return cards.OrderBy(c => locked && c.Location == CardLocation.Grave)
+                    .ThenByDescending(c => Util.IsChainTarget(c))
                     .ThenByDescending(c => c.Location == CardLocation.Grave)
                     .ThenByDescending(c => c.IsCode(CardId.DarkMagicianOfDestruction))
                     .ThenByDescending(c => c.IsCode(CardId.DarkMagician)).FirstOrDefault();
+            }
             if (chain.IsCode(CardId.LittleKnight, CardId.DarkMagicalCircle) && hint == HintMsg.Remove)
             {
                 // S:P asks first for an ally, then for a different monster.
@@ -2441,6 +2673,16 @@ namespace WindBot.Game.AI.Decks
             ChainInfo resolving = Duel.GetCurrentSolvingChainInfo();
             if (_variant && cards.Count > 0)
             {
+                // Revealing the added card reshuffles the hand. The same
+                // hand slot can now carry Rod instead of Illusion of Chaos.
+                if (resolving != null && resolving.ActivatePlayer == 0 && resolving.IsActivateCode(CardId.IllusionOfChaos) &&
+                    hint == HintMsg.ToDeck && min <= 1 && max == 1)
+                {
+                    int cost = resolving.RelatedCard == _source && _azCost != 0 ? _azCost : CardId.IllusionOfChaos;
+                    ClientCard put = Prefer(cards, cost, CardId.IllusionOfChaos);
+                    if (put != null)
+                        return new[] { put };
+                }
                 ClientCard source = resolving != null ? resolving.RelatedCard : Duel.GetCurrentChainCard();
                 IList<ClientCard> selected = AzaminaChoice(source, cards, min, max, hint);
                 if (selected != null)
@@ -2481,6 +2723,8 @@ namespace WindBot.Game.AI.Decks
             {
                 int summon = options.IndexOf(Util.GetStringId(CardId.EternalSoul, 1));
                 int search = options.IndexOf(Util.GetStringId(CardId.EternalSoul, 2));
+                if (search >= 0 && ValleyActive() && !Bot.HasInHand(CardId.DarkMagician))
+                    return search;
                 if (summon >= 0)
                     return summon;
                 if (search >= 0)
@@ -2575,7 +2819,6 @@ namespace WindBot.Game.AI.Decks
         bool maxxc_used = false;
         bool lockbird_used = false;
         bool WindwitchGlassBelleff_used = false;
-        int ApprenticeLllusionMagician_count = 0;
         bool Spellbook_summon = false;
         bool Rod_summon = false;
         bool GlassBell_summon = false;
@@ -2591,12 +2834,6 @@ namespace WindBot.Game.AI.Decks
             //Logger.DebugWriteLine("Zones.CheckLinkedPointZones= " + Zones.CheckLinkedPointZones);
             //Logger.DebugWriteLine("Zones.CheckMutualEnemyZoneCount= " + Zones.CheckMutualEnemyZoneCount);
             plan_C = false;
-            ApprenticeLllusionMagician_count = 0;
-            foreach (ClientCard count in Bot.GetMonsters())
-            {
-                if (count.IsCode(CardId.ApprenticeLllusionMagician) && count.IsFaceup())
-                    ApprenticeLllusionMagician_count++;
-            }
             foreach (ClientCard dangerous in Enemy.GetFaceupMonsters())
             {
                 if (dangerous != null && dangerous.IsShouldNotBeTarget() && dangerous.Attack > 2500 &&
@@ -2664,6 +2901,7 @@ namespace WindBot.Game.AI.Decks
                 _ready = ValidateMagicianList();
                 Logger.DebugWriteLine("DarkMagician: validated main and extra " + _ready + ", Azamina " + _variant);
                 _expires.Clear();
+                _peaceThrough = 0;
                 _knownTop = 0;
             }
             _lastTurn = Duel.Turn;
@@ -2713,7 +2951,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.MonsterZone)
                 return true; // Damage trigger has no summon or search prompt.
-            if (Card.Location == CardLocation.Hand && Enemy.LifePoints <= 500 && !_darkExtra && !_windExtra &&
+            if (Card.Location == CardLocation.Hand && Enemy.LifePoints <= 500 && _peaceThrough < Duel.Turn && !_darkExtra && !_windExtra &&
                 Bot.GetMonsterCount() == 0 && (_specials == 0 || !Enemy.HasInMonstersZone(CardId.ElShaddollWinda, true, faceUp: true)))
             {
                 AI.SelectPosition(CardPosition.FaceUpDefence);
@@ -2899,6 +3137,14 @@ namespace WindBot.Game.AI.Decks
             return Card.Location == CardLocation.MonsterZone && Enemy.GetFaceupMonsters().Count > 0;
         }
 
+        private bool SetStrike()
+        {
+            // A second set copy can strand both the negate and its discard.
+            return Bot.Hand.Count > 1 || !Bot.HasInSpellZone(CardId.SolemnStrike) ||
+                !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.RedEyesDarkDragoon) && !c.IsDisabled() &&
+                    !spentDragoons.Contains(c));
+        }
+
         private bool SolemnStrikeeff()
         {
             if (Bot.LifePoints <= 1500 || DefaultCheckWhetherCardIsNegated(Card))
@@ -3043,7 +3289,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool EternalSouleff()
         {
-            List<ClientCard> magician = Bot.Graveyard.Where(c => c.CurrentCode == CardId.DarkMagician && c.IsCanRevive()).ToList();
+            bool locked = ValleyActive();
+            List<ClientCard> magician = Bot.Graveyard.Where(c => !locked && c.CurrentCode == CardId.DarkMagician && c.IsCanRevive()).ToList();
             bool hasMagician = Bot.MonsterZone.Any(c => c != null && c.IsFaceup() && c.CurrentCode == CardId.DarkMagician);
             if (Util.IsChainTarget(Card) && Bot.GetMonsterCount() == 0)
             {
@@ -3075,21 +3322,29 @@ namespace WindBot.Game.AI.Decks
                 EternalSoulSelect();
                 return true;
             }
-            if (Duel.Player == 1 && Bot.HasInSpellZone(CardId.DarkMagicalCircle, true, true)
+            if (Duel.Player == 1 && !_circleUsed && Bot.HasInSpellZone(CardId.DarkMagicalCircle, true, true)
                 && (magician.Count > 0 || Bot.HasInHand(CardId.DarkMagician)) && Util.GetBestEnemyCard(false, true) != null)
             {
                 soul_used = true;
                 EternalSoulSelect();
                 return true;
             }
+            // Use this turn's search before the next turn's summon. With a
+            // live revival, keep the choice available for the defensive body.
+            bool searchAttack = magician.Count == 0 && !Bot.HasInHand(CardId.DarkMagician)
+                && Enemy.GetSpellCount() > 0 && Bot.HasInDeck(CardId.DarkMagicAttack)
+                && DefaultCheckWhetherBotCanSearch();
+            if (Duel.Player == 1 && Duel.Phase == DuelPhase.End && searchAttack)
+                return true;
+            // Navigation can already have supplied the defender. Exposing Soul
+            // now risks losing the whole board to a single removal next turn.
+            if (Duel.Player == 1 && hasMagician && (Duel.Phase == DuelPhase.End ||
+                Duel.Phase == DuelPhase.BattleStart && Enemy.GetMonsters().All(c => !c.IsFaceup() || !c.IsAttack() ||
+                    Bot.GetFaceupMonsters().Any(m => m.CurrentCode == CardId.DarkMagician && m.GetDefensePower() > c.Attack))))
+                return false;
             if (Duel.Player == 1 && Duel.Phase == DuelPhase.BattleStart && Enemy.GetMonsterCount() > 0)
             {
                 if (Card.IsFacedown() && Bot.HasInMonstersZone(CardId.VentriloauistsClaraAndLucika))
-                {
-                    AI.SelectYesNo(false);
-                    return true;
-                }
-                if (Card.IsFacedown() && hasMagician)
                 {
                     AI.SelectYesNo(false);
                     return true;
@@ -3109,9 +3364,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (Duel.Player == 0 && Duel.Phase == DuelPhase.Main1)
             {
-                if (magician.Count == 0 && !Bot.HasInHand(CardId.DarkMagician) && hasMagician
-                    && Enemy.GetSpellCount() > 0 && Bot.HasInDeck(CardId.DarkMagicAttack)
-                    && DefaultCheckWhetherBotCanSearch())
+                if (hasMagician && searchAttack)
                     return true;
                 if (Bot.HasInHand(CardId.DarkMagicalCircle) && !Bot.HasInSpellZone(CardId.DarkMagicalCircle))
                     return false;
@@ -3147,13 +3400,16 @@ namespace WindBot.Game.AI.Decks
                     EternalSoulSelect();
                     return true;
                 }
-                return true;
+                return false;
             }
             return false;
         }
 
         private bool MagicianNavigationset()
         {
+            if (Bot.Hand.Count == 2 && Bot.HasInHand(CardId.ApprenticeLllusionMagician) && Bot.DeckTrackingActive &&
+                Duel.MainPhase != null && OpenMainPhase() && ApprenticeFollowup(Capture(), Duel.MainPhase) == CardId.MagicianNavigation)
+                return false;
             if (Bot.GetHandCount() > 6) return true;
             if (Bot.HasInSpellZone(CardId.LllusionMagic)) return true;
             if (Bot.HasInHand(CardId.DarkMagician) && !Bot.HasInSpellZone(CardId.MagicianNavigation))
@@ -3175,7 +3431,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             bool threatened = Util.IsChainTarget(Card) || (DefaultOnBecomeTarget()
                 && !Bot.HasInSpellZone(CardId.EternalSoul, faceUp: true));
-            bool banish = Bot.HasInSpellZone(CardId.DarkMagicalCircle, true, true)
+            bool banish = !_circleUsed && Bot.HasInSpellZone(CardId.DarkMagicalCircle, true, true)
                 && Util.GetBestEnemyCard(false, true) != null;
             bool deploy = Duel.Player == 0 || (Enemy.GetFieldCount() > 0
                 && (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.End));
@@ -3197,6 +3453,14 @@ namespace WindBot.Game.AI.Decks
 
         private bool LllusionMagicset()
         {
+            // With Servant reserved for Gaze and no spare tribute, keep
+            // the second discard for the next Dragoon.
+            if (Bot.Hand.Count == 2 && Bot.GetMonsterCount() == 2 && Bot.HasInExtra(CardId.RedEyesDarkDragoon) &&
+                Bot.GetSpells().Any(c => c.IsCode(CardId.GazeOfTimaeus) && c.IsFacedown()) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.PharaohsServant) && c.CurrentCode == CardId.DarkMagician) &&
+                Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.RedEyesDarkDragoon) && !c.IsDisabled() &&
+                    !spentDragoons.Contains(c)))
+                return false;
             if (Bot.GetMonsterCount() >= 1 &&
                 !(Bot.GetMonsterCount() == 1 && Bot.HasInMonstersZone(CardId.CrystalWingSynchroDragon)) &&
                 !(Bot.GetMonsterCount() == 1 && Bot.HasInMonstersZone(CardId.ClearWingFastDragon)) &&
@@ -3555,7 +3819,7 @@ namespace WindBot.Game.AI.Decks
                 return DefaultCheckWhetherBotCanSearch();
 
             // Do not trade the second Gaze target or Dragoon for next turn's Rod.
-            if (Card.Location != CardLocation.Grave || Bot.HasInHand(CardId.MagiciansRod))
+            if (Card.Location != CardLocation.Grave || Bot.HasInHand(CardId.MagiciansRod) || ValleyActive())
                 return false;
             var costs = Bot.GetFaceupMonsters().Where(c => c.IsCode(CardId.VentriloauistsClaraAndLucika,
                 CardId.SpellbookMagicianOfProphecy, CardId.WindwitchGlassBell, CardId.WindwitchIceBell,
@@ -3607,10 +3871,27 @@ namespace WindBot.Game.AI.Decks
                 .OrderByDescending(c => c.IsFloodgate()).ThenByDescending(c => c.Attack).FirstOrDefault();
         }
 
+        private bool ApprenticeBoost(ClientCard fighter)
+        {
+            if (!fighter.HasRace(CardRace.SpellCaster) || !fighter.HasAttribute(CardAttribute.Dark))
+                return false;
+            return Bot.Hand.Concat(Bot.GetFaceupMonsters()).Any(c => c != fighter &&
+                c.IsCode(CardId.ApprenticeLllusionMagician) && !DefaultCheckWhetherCardIsNegated(c)
+                && !DefaultCheckWhetherBotWillBeBanished(c));
+        }
+
         private bool BigEyesp()
         {
-            return !plan_C && BigEyeTarget() != null
-                && !Bot.HasInHandOrHasInMonstersZone(CardId.ApprenticeLllusionMagician) && ChooseRankSevenMaterials();
+            var target = BigEyeTarget();
+            if (target == null || plan_C)
+                return false;
+            // Big Eye cannot attack after stealing. Preserve both sevens when a
+            // payable Apprentice boost beats the threat without spending them.
+            if (!target.IsFloodgate() && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase &&
+                Bot.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack + (ApprenticeBoost(c) ? 2000 : 0)
+                    > target.GetDefensePower()))
+                return false;
+            return ChooseRankSevenMaterials();
         }
 
         private bool BigEyeeff()
@@ -3730,7 +4011,6 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             */
-            //Logger.DebugWriteLine("@@@@@@@@@@@@@@@@@@@ApprenticeLllusionMagician= " + ApprenticeLllusionMagician_count);            
             if (Bot.HasInSpellZone(CardId.OddEyesWingDragon))
                 big_attack = true;
             if (Duel.Player == 0 && Bot.GetMonsterCount() >= 2 && plan_C)
@@ -3739,16 +4019,8 @@ namespace WindBot.Game.AI.Decks
                 if (attacker.IsCode(CardId.OddEyesAbsoluteDragon, CardId.OddEyesWingDragon))
                     attacker.RealPower = 9999;
             }
-            if (attacker.IsCode(CardId.DarkMagician, CardId.MagiciansRod, CardId.BigEye, CardId.ApprenticeWitchling,
-                CardId.RedEyesDarkDragoon, CardId.PharaohsServant, CardId.DarkMagicianOfDestruction) &&
-                Bot.HasInHandOrHasInMonstersZone(CardId.ApprenticeLllusionMagician))
-            {
+            if (ApprenticeBoost(attacker))
                 attacker.RealPower += 2000;
-            }
-            if (attacker.IsCode(CardId.ApprenticeLllusionMagician) && ApprenticeLllusionMagician_count >= 2)
-            {
-                attacker.RealPower += 2000;
-            }
             if (attacker.IsCode(CardId.CrystalWingSynchroDragon))
             {
                 if (defender.Level >= 5)
@@ -3831,6 +4103,30 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectAttacker(attackers,defenders);
         }
         */
+        private bool EmergencySet()
+        {
+            // Only after better plays have declined. Preserve the hand traps
+            // if an unused small monster can absorb the same visible attack.
+            if (Duel.Player != 0 || Duel.MainPhase == null || normalSummonAttempted ||
+                Bot.GetMonsterCount() != 0 || Bot.LifePoints <= 0)
+                return false;
+            int attack = IncomingAttack();
+            if (attack < Bot.LifePoints)
+            {
+                // Once all tuners are spent, a spare Ice can block an attack
+                // now without sacrificing a future Windwitch opening.
+                return attack > 0 && Card.IsCode(CardId.WindwitchIceBell) && Card.Location == CardLocation.Hand &&
+                    Duel.MainPhase.MonsterSetableCards.Contains(Card) && Bot.DeckTrackingActive &&
+                    !Bot.HasInDeck(CardId.WindwitchGlassBell, CardId.WindwitchSnowBell) &&
+                    !Bot.HasInHand(CardId.WindwitchGlassBell) && !Bot.HasInHand(CardId.WindwitchSnowBell);
+            }
+            return Card == Duel.MainPhase.MonsterSetableCards.Where(c => c.Location == CardLocation.Hand &&
+                    c.Controller == 0 && (c.Level > 0 ? c.Level : ((c.Data?.Level ?? 0) & 255)) <= 4 && Bot.Hand.Contains(c))
+                .OrderBy(c => c.IsCode(CardId.AshBlossom, CardId.MaxxC))
+                .ThenByDescending(c => Bot.Hand.Count(h => h.IsCode(c.Id)))
+                .ThenByDescending(c => c.Defense).FirstOrDefault();
+        }
+
         public bool MonsterRepos()
         {
             if (Bot.HasInMonstersZone(CardId.OddEyesWingDragon) || 
