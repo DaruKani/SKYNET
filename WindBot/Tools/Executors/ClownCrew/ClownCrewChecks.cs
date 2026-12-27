@@ -44,7 +44,7 @@ internal static class ClownCrewChecks
     private static ClientCard Card(int id, L loc, int player = 0)
     {
         var card = new ClientCard(id, loc, 0, (int)CardPosition.FaceUpAttack) { Controller = player };
-        foreach (string key in new[] { "Type", "Level", "Attack", "Defense", "Race" })
+        foreach (string key in new[] { "Type", "Level", "Attack", "Defense", "Race", "Attribute" })
             typeof(ClientCard).GetProperty(key).SetValue(card, card.Data.GetType().GetProperty(key).GetValue(card.Data));
         return card;
     }
@@ -89,6 +89,339 @@ internal static class ClownCrewChecks
 
 
     const int Cuisine=14283055, Cook=46485778, Cake=26435595, Mala=83232904, Flair=42759961, Meteor=93172951, Diabolo=31533473, Rehearsal=20448151;
+    private const int Cappello = 19491080, Bianco = 82159583, Kuriboh = 41999284;
+    private const int Matinee = 57847269, Soiree = 70058649, Fiends = 91237821;
+
+    private static int Metric(string name)
+    {
+        var field = typeof(ClownCrewExecutor).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (field == null || field.FieldType != typeof(int))
+            throw new Exception("Missing diagnostic " + name);
+        return (int)field.GetValue(_ai.Executor);
+    }
+
+    private static MainPhase Offer(params ClientCard[] cards)
+    {
+        var main = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        foreach (var card in cards)
+        {
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(card.Id == Cappello && card.Location == L.Hand ? 1160 : card.Id * 16);
+        }
+        return main;
+    }
+
+    private static void Resolve(bool negated)
+    {
+        _duel.SolvingChainIndex = 1;
+        if (negated)
+            _duel.NegatedChainIndexList.Add(1);
+        _ai.OnChainSolved(1);
+        End();
+    }
+
+    private static void CompareStarters(bool reverse)
+    {
+        Start();
+        var cap = Put(Cappello, L.Hand);
+        var cuisine = Put(Cuisine, L.Hand, 1);
+        var flair = Put(Flair, L.Hand, 2);
+        Put(14558127, L.Hand, 3);
+        Put(24224830, L.Hand, 4);
+        var main = reverse ? Offer(flair, cap, cuisine) : Offer(cuisine, flair, cap);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == cap,
+            "Choose the scale from competing starters independently of offer order");
+        Check(Metric("_searchCount") > 0 && Metric("_depth") > 1 && Metric("_alternatives") > 1,
+            "Compare multiple projected continuations before acting");
+
+        _duel.Fields[0].Hand.Remove(cap);
+        cap = Put(Cappello, L.SpellZone);
+        _ai.OnMove(cap, 0, (int)L.Hand, 0, (int)L.SpellZone);
+        Link(cap, 1160 - Cappello * 16);
+        Resolve(false);
+        main = Offer(cuisine, flair, cap);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == cap,
+            "Use the live Pendulum effect after the scale is present");
+        int searches = Metric("_searchCount");
+        int divergences = Metric("_divergences");
+        Link(cap);
+        Link(Card(14558127, L.Grave, 1));
+        _duel.SolvingChainIndex = 2;
+        _ai.OnChainSolved(2);
+        Resolve(true);
+        main = Offer(cuisine, flair);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == flair,
+            "Replan through Flair when the Cappello send is negated");
+        Check(Metric("_searchCount") > searches && Metric("_divergences") > divergences,
+            "Observe the missing Finale before planning again");
+    }
+
+    private static void MeteorRecovery(bool duplicate, bool reverse)
+    {
+        Start();
+        Put(Bianco, L.MonsterZone);
+        if (duplicate)
+            Put(Flair, L.MonsterZone, 1);
+        Put(Matinee, L.SpellZone, 2);
+        var lost = Put(Flair, L.Grave);
+        var spell = Put(Mala, L.Grave, 1);
+        var ritual = Put(Rehearsal, L.Grave, 2);
+        Link(Put(Meteor, L.Grave, 3));
+        _duel.SolvingChainIndex = 1;
+        var offers = reverse ? new[] { spell, ritual, lost } : new[] { lost, spell, ritual };
+        Check(_ai.OnSelectCard(offers, 1, 1, HintMsg.AddToHand, false).Single() == (duplicate ? spell : lost),
+            duplicate ? "Return Malabarisme when Matinee already supplied Flair"
+                : "Return Flair when the Ritual line lacks a monster");
+        End();
+    }
+
+    private static void TributeChoices()
+    {
+        Start();
+        Put(Bianco, L.Hand);
+        Put(Matinee, L.SpellZone, 2);
+        var flair = Put(Flair, L.MonsterZone);
+        var link = Put(Kuriboh, L.MonsterZone, 5);
+        var meteor = Put(Meteor, L.MonsterZone, 1);
+        foreach (var card in new[] { flair, link, meteor })
+            card.OpParam1 = 1;
+        var pair = _ai.OnSelectTribute(new[] { flair, link, meteor }, 2, 2, HintMsg.Release, false);
+        Check(pair.Count == 2 && pair.Contains(link) && pair.Contains(meteor),
+            "Use Linkuriboh and Meteor while retaining the Ritual attacker");
+        var one = _ai.OnSelectTribute(new[] { flair, meteor }, 1, 1, HintMsg.Release, false);
+        Check(one.Single() == meteor, "The one-tribute procedure can release Meteor");
+        Check(_ai.OnSelectTribute(new[] { flair }, 1, 1, HintMsg.Release, false).Single() == flair,
+            "Respect a forced legal tribute after losing the intended materials");
+    }
+
+    private static void DescriptionBoundary(int id, int description, bool locked)
+    {
+        Start();
+        var cuisine = Put(Cuisine, L.Hand);
+        Link(Put(id, L.SpellZone), description - id * 16);
+        Resolve(false);
+        Check(_ai.OnSelectEffectYn(cuisine, Cuisine * 16) != locked,
+            "Distinguish a card activation from the resolving summon effect " + description);
+        _duel.Turn++;
+        _ai.OnNewTurn();
+        Check(_ai.OnSelectEffectYn(cuisine, Cuisine * 16) != locked, "Carry the proper restriction through next turn");
+        _duel.Turn++;
+        _ai.OnNewTurn();
+        Check(_ai.OnSelectEffectYn(cuisine, Cuisine * 16), "Release the restriction after its final turn");
+    }
+
+    private static void Combat(bool piercing, bool disabled, bool omitWeak, bool boosted)
+    {
+        Start();
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.BattleStep;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var attacker = Put(Bianco, L.MonsterZone);
+        _ai.OnMove(attacker, 0, (int)L.Hand, 0, (int)L.MonsterZone);
+        if (boosted)
+            typeof(ClientCard).GetProperty("Attack").SetValue(attacker, 3000);
+        var wall = Put(piercing ? 89631139 : 46986414, L.MonsterZone, 0, 1);
+        var weak = Put(piercing ? 46986414 : 91152256, L.MonsterZone, 1, 1);
+        _duel.Fields[1].LifePoints = piercing ? 800 : boosted ? 1200 : 1100;
+        if (piercing)
+        {
+            weak.Position = (int)CardPosition.FaceUpDefence;
+            var support = Put(Diabolo, L.MonsterZone, 1);
+            if (disabled)
+                typeof(ClientCard).GetProperty("Disabled").SetValue(support, 1);
+            var method = typeof(ClownCrewExecutor).GetMethod("WinningCombat",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Check(method != null && (bool)method.Invoke(_ai.Executor, new object[] { attacker, weak }) != disabled,
+                disabled ? "A disabled Diabolo grants no piercing damage"
+                    : "Count double piercing only for the observed Tribute Summon");
+        }
+
+        var battle = _duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        battle.AttackableCards.Add(attacker);
+        var action = _ai.OnSelectBattleCmd(battle);
+        Check(action.Action == BattlePhaseAction.BattleAction.Attack, "Use the sole legal attacker");
+        var offers = omitWeak ? new[] { wall } : new[] { wall, weak };
+        var chosen = _ai.OnSelectCard(offers, 1, 1, HintMsg.AttackTarget, true);
+        if (omitWeak)
+        {
+            Check(piercing ? chosen.Count == 0 : chosen.Single() == wall,
+                piercing ? "Cancel after losing the only safe target" : "Switch to the remaining safe legal target");
+        }
+        else
+        {
+            Check(chosen.Single() == weak,
+                piercing ? "Attack the lower defense instead of Blue-Eyes" : "Prefer visible lethal over clearing Dark Magician");
+        }
+    }
+
+    private static void ResponseWindow(bool useTrap)
+    {
+        Start();
+        _duel.Player = 1;
+        _duel.Turn = 2;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var boss = Put(Bianco, L.MonsterZone);
+        Put(Bianco, L.Hand);
+        // A Level 5 in hand makes the initial one-release Tribute Summon legal.
+        Put(Cappello, L.Hand, 1);
+        var trap = Put(Soiree, L.SpellZone);
+        var spell = Put(Mala, L.SpellZone, 1);
+        var spent = Put(Soiree, L.Grave);
+        trap.Position = spell.Position = (int)CardPosition.FaceDownDefence;
+        Link(Put(70368879, L.SpellZone, 0, 1));
+        Check(_ai.OnSelectEffectYn(boss, Bianco * 16 + 2), "Use Biancaviso in the opponent's Main Phase");
+        Link(boss, 2);
+        Check(!_ai.OnSelectEffectYn(spent, Soiree * 16 + 1), "Avoid overlapping two Tribute Summon effects");
+        var first = useTrap ? trap : spell;
+        var second = useTrap ? spell : trap;
+        Check(_ai.OnSelectEffectYn(first, first.Id * 16), "Prepare releases for the waiting Tribute Summon");
+        first.Position = (int)CardPosition.FaceUpAttack;
+        Link(first);
+        Check(!_ai.OnSelectEffectYn(second, second.Id * 16), "Conserve the other supplier when bodies are pending");
+        End();
+    }
+
+    private static void MalabarismeRecovery(int targetId, bool disabled, bool piercing, bool lethal)
+    {
+        Start();
+        _duel.Turn = 3;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var boss = Put(Bianco, L.MonsterZone);
+        _ai.OnMove(boss, 0, (int)L.Hand, 0, (int)L.MonsterZone);
+        var support = Put(piercing ? Diabolo : Meteor, L.MonsterZone, 1);
+        var effect = Put(Mala, L.Grave);
+        var target = Put(targetId, L.MonsterZone, 0, 1);
+        if (disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1);
+        if (piercing)
+            target.Position = (int)CardPosition.FaceUpDefence;
+        if (lethal)
+        {
+            if (!piercing)
+                typeof(ClientCard).GetProperty("Attack").SetValue(boss, 3000);
+            _duel.Fields[1].LifePoints = piercing ? 800 : 500;
+        }
+        var main = Offer(effect);
+        main.ActivableDescs[0] = Mala * 16 + 1;
+        main.CanBattlePhase = true;
+        var action = _ai.OnSelectIdleCmd(main);
+        bool shouldActivate = !lethal && (disabled || targetId == 46986414);
+        if (!shouldActivate)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate,
+                lethal ? "Do not give up visible lethal damage to return a card"
+                    : "Preserve the release when the only opposing card is protected");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "Return a public threat after its protection is absent");
+        _duel.RemoveCard(L.Grave, effect, 0, 0);
+        _duel.AddCard(L.Removed, effect, 0, 0, effect.Position, effect.Id);
+        _ai.OnMove(effect, 0, (int)L.Grave, 0, (int)L.Removed);
+        var payment = _ai.OnSelectCard(new[] { boss, support }, 1, 1, HintMsg.Release, false);
+        Check(payment.Single() == support, "Keep Biancaviso and release a monster with a Tribute trigger");
+        _duel.RemoveCard(L.MonsterZone, support, 0, 1);
+        _duel.AddCard(L.Grave, support, 0, 0, support.Position, support.Id);
+        _ai.OnMove(support, 0, (int)L.MonsterZone, 0, (int)L.Grave);
+        var choice = _ai.OnSelectCard(new[] { boss, target }, 1, 1, HintMsg.ReturnToHand, false);
+        Check(choice.Single() == target, "Use the remaining legal enemy target after both costs");
+    }
+
+    private static void DelayedRecovery()
+    {
+        Start();
+        Put(Bianco, L.MonsterZone);
+        Put(Meteor, L.MonsterZone, 1);
+        Put(46986414, L.MonsterZone, 0, 1);
+        var recovery = Put(Mala, L.Grave);
+        _ai.OnMove(recovery, 0, (int)L.SpellZone, 0, (int)L.Grave);
+        Check(!_ai.OnSelectEffectYn(recovery, Mala * 16 + 1),
+            "Do not use the graveyard effect on the turn Malabarisme was sent");
+    }
+
+    private static void BiancavisoRefill(bool droll, bool missing)
+    {
+        Start();
+        if (droll)
+        {
+            Link(Card(94145021, L.Grave, 1));
+            Resolve(false);
+        }
+        var boss = Put(Bianco, L.Hand);
+        Put(14558127, L.Hand, 1);
+        Put(10045474, L.Hand, 2);
+        Put(97268402, L.Hand, 3);
+        var spell = Put(Mala, L.Grave);
+        _ai.OnMove(spell, 0, (int)L.SpellZone, 0, (int)L.Grave);
+        var fiends = Put(Fiends, L.MonsterZone, 5);
+        var cap = Put(Cappello, L.MonsterZone, 1);
+        fiends.OpParam1 = cap.OpParam1 = 1;
+        var main = Offer();
+        boss.ActionIndex[0] = 0;
+        main.SummonableCards.Add(boss);
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon,
+            "Convert Malabarisme recruits into Biancaviso");
+        var pair = _ai.OnSelectTribute(new[] { fiends, cap }, 2, 2, HintMsg.Release, false);
+        Check(pair.Count == 2 && pair.Contains(fiends) && pair.Contains(cap),
+            "Use the two offered release effects together");
+        _duel.RemoveCard(L.MonsterZone, fiends, 0, 5);
+        _duel.AddCard(L.Grave, fiends, 0, 1, fiends.Position, fiends.Id);
+        _ai.OnMove(fiends, 0, (int)L.MonsterZone, 0, (int)L.Grave);
+        _duel.RemoveCard(L.MonsterZone, cap, 0, 1);
+        _duel.AddCard(L.Extra, cap, 0, _duel.Fields[0].ExtraDeck.Count, cap.Position, cap.Id);
+        _ai.OnMove(cap, 0, (int)L.MonsterZone, 0, (int)L.Extra);
+        _duel.RemoveCard(L.Hand, boss, 0, 0);
+        _duel.AddCard(L.MonsterZone, boss, 0, 0, boss.Position, boss.Id);
+        _ai.OnMove(boss, 0, (int)L.Hand, 0, (int)L.MonsterZone);
+        Link(fiends, 1);
+        _duel.SolvingChainIndex = 1;
+        var spells = missing ? new[] { Matinee, Mala } : new[] { Matinee, Mala, Rehearsal };
+        Check(Pick(HintMsg.Set, L.Deck, spells) == (droll || missing ? Matinee : Rehearsal),
+            droll ? "Under Droll set Matinee directly"
+                : missing ? "Fall back to the remaining live trap or spell offer"
+                : "Set Rehearsal for more cards after Biancaviso");
+        End();
+    }
+
+    private static void PreserveFlair()
+    {
+        Start();
+        var matinee = Put(Matinee, L.SpellZone);
+        Link(matinee);
+        Put(Flair, L.MonsterZone);
+        Resolve(false);
+        var main = Offer();
+        var link = _duel.Fields[0].ExtraDeck.First(c => c.Id == Kuriboh);
+        link.ActionIndex[1] = 0;
+        main.SpecialSummonableCards.Add(link);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action != MainPhaseAction.MainAction.SpSummon,
+            "Preserve a lone Flair when Linkuriboh is locked and there is no Tribute Summon");
+    }
+
+    private static void EndPhaseLimit(bool reverse)
+    {
+        Start();
+        _duel.Phase = DuelPhase.End;
+        _ai.OnNewPhase();
+        int[] cards = { 14558127, 97268402, 73642296, Cappello, Cappello, Flair, Bianco, Bianco };
+        var hand = cards.Select((id, i) => Put(id, L.Hand, i)).ToList();
+        if (reverse)
+            hand.Reverse();
+        var discards = _ai.OnSelectCard(hand, 2, 2, HintMsg.Discard, false);
+        Check(discards.Count == 2 && discards.Any(c => c.Id == Bianco) && discards.Any(c => c.Id == Cappello),
+            "Discard duplicate starters at the hand limit and retain each distinct response");
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -196,6 +529,36 @@ internal static class ClownCrewChecks
         Put(Diabolo, L.MonsterZone, 3);
         Check(_ai.OnSelectEffectYn(Card(Rehearsal, L.Grave), Rehearsal * 16 + 1),
             "Ritual is useful with Diabolo available");
+        MeteorRecovery(false, false);
+        MeteorRecovery(true, false);
+        MeteorRecovery(true, true);
+        Combat(false, false, false, false);
+        Combat(false, false, false, true);
+        Combat(false, false, true, true);
+        Combat(true, false, false, false);
+        Combat(true, false, true, false);
+        Combat(true, true, false, false);
+        ResponseWindow(false);
+        ResponseWindow(true);
+        DelayedRecovery();
+        MalabarismeRecovery(55410871, false, false, false);
+        MalabarismeRecovery(51788412, false, false, false);
+        MalabarismeRecovery(55410871, true, false, false);
+        MalabarismeRecovery(46986414, false, false, false);
+        MalabarismeRecovery(46986414, false, false, true);
+        MalabarismeRecovery(46986414, false, true, true);
+        BiancavisoRefill(false, false);
+        BiancavisoRefill(true, false);
+        BiancavisoRefill(false, true);
+        EndPhaseLimit(false);
+        EndPhaseLimit(true);
+        PreserveFlair();
+        TributeChoices();
+        DescriptionBoundary(Matinee, 0, false);
+        DescriptionBoundary(Matinee, Matinee * 16, true);
+        DescriptionBoundary(Soiree, Soiree * 16, true);
+        CompareStarters(false);
+        CompareStarters(true);
         Console.WriteLine("Passed " + _checks);
     }
 }

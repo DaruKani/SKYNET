@@ -408,6 +408,16 @@ alternative equip choices. Some one-card starts were tested with
 reduced hands. The Elara line reached Patron instead of Graflareio.
 A shuffled comparison of this revision is still due.
 
+### ClownCrew
+
+The planner compares Ritual costs, searches and draws from the
+available Clown Crew pieces. Under a draw lock it can keep live
+interruptions instead of duplicate engine cards. In the repeated
+[opening](../Tools/Executors/ClownCrew/openings.json), Matinee
+supplied Flair and Meteor recovered Malabarisme. The intended board
+appeared in all four repeats, up from one. Two separate OldSchool
+cases regressed. Shuffled evaluation is still pending.
+
 ## Existing bot comparisons in Arena
 
 **27 December 2026** · In the main comparison of ten existing bots, nine revisions won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.
