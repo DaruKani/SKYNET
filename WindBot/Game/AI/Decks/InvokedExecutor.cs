@@ -26,7 +26,9 @@ namespace WindBot.Game.AI.Decks
         private const int Aeon = 33166263;
         private const int Augoeides = 97300502;
         private const int Raidjin = 49513164;
-        private const int Purgatrio = 12307878;
+        private const int Oceanus = 6772168;
+        private const int Masquerena = 65741786;
+        private const int LittleKnight = 29301450;
 
         public InvokedExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
@@ -44,6 +46,14 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, Aleister);
             AddExecutor(ExecutorType.SpSummon, Almiraj, () => Hand(Invocation) && UseBody(Aleister));
             AddExecutor(ExecutorType.SpSummon, Gardna, () => Hand(Invocation) && UseBody(Almiraj));
+            // Convert both bodies before the set Invocation can banish Baybarron.
+            // Sword returns Reminiscent, leaving three graveyard materials for Aeon.
+            AddExecutor(ExecutorType.SpSummon, Madness, () => Grave(Sword) && Field(Virakam)
+                && UseBody(Reminiscent, Baybarron));
+            AddExecutor(ExecutorType.Activate, Sword, () => Card.Location == CardLocation.Grave && Grave(Reminiscent)
+                && Field(Virakam) && Bot.HasInMonstersZone(Madness));
+            AddExecutor(ExecutorType.Activate, Reminiscent, () => Card.Location == CardLocation.Hand
+                && Field(Virakam) && Field(Baronne) && !Field(Aeon));
             AddExecutor(ExecutorType.Activate, Invocation, () => Card.Location == CardLocation.Grave
                 || !Field(Aleister) || !Hand(Sword));
             AddExecutor(ExecutorType.Activate, Sorath, SorathEffect);
@@ -55,12 +65,48 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, Reminiscent);
             AddExecutor(ExecutorType.Activate, Virakam, Ready);
             AddExecutor(ExecutorType.Activate, Baybarron, () => Card.Location != CardLocation.Grave || Enemy.GetMonsterCount() > 0);
-            AddExecutor(ExecutorType.SpSummon, Madness, () => Grave(Sword) && UseBody(Reminiscent, Baybarron));
             AddExecutor(ExecutorType.Activate, Sword);
             AddExecutor(ExecutorType.Activate, Madness, () => Bot.Hand.Count >= 2 && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, Law, () => DefaultOnBecomeTarget()
                 || Duel.Player == 0 && Duel.Phase == DuelPhase.BattleStep && Bot.GetFaceupMonsters().Any(c => c.Attacked));
+            // On the shorter opening Virakam is the only protection for Aeon.
+            AddExecutor(ExecutorType.SpSummon, Masquerena, () => Field(Aeon) && Field(Baronne)
+                && UseBody(Reminiscent, Virakam));
+            AddExecutor(ExecutorType.Activate, Masquerena, () => Respond() && EnemyBoard()
+                && Bot.HasInExtra(LittleKnight) && Bot.GetFaceupMonsters().Count(c => c.HasType(CardType.Effect)) > 1);
+            AddExecutor(ExecutorType.Activate, LittleKnight, LittleKnightEffect);
+            AddExecutor(ExecutorType.Activate, Oceanus, OceanusEffect);
+            AddExecutor(ExecutorType.SpellSet, Law);
             FinishRoutes();
+        }
+
+        private bool OceanusEffect()
+        {
+            if (Card.Location != CardLocation.Grave || Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1)
+                return false;
+            ClientCard attacker = Bot.GetFaceupMonsters().Where(c => c.HasType(CardType.Fusion) && !c.Attacked)
+                .OrderByDescending(c => c.Attack).FirstOrDefault();
+            if (attacker == null || !Enemy.GetMonsters().Any()) return false;
+            AI.SelectCard(attacker);
+            return true;
+        }
+
+        private bool LittleKnightEffect()
+        {
+            if (!Ready()) return false;
+            if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(LittleKnight, 0))
+            {
+                ClientCard target = Util.GetBestEnemyCard();
+                if (target == null || Duel.Player == 0 && Enemy.GetMonsterCount() == 0) return false;
+                AI.SelectCard(target);
+                return true;
+            }
+
+            ClientCard enemy = Enemy.GetFaceupMonsters().OrderByDescending(c => c.Attack).FirstOrDefault();
+            if (enemy == null || !Respond()) return false;
+            AI.SelectCard(Card);
+            AI.SelectNextCard(enemy);
+            return true;
         }
 
         private bool UseBody(params int[] ids)
@@ -126,13 +172,18 @@ namespace WindBot.Game.AI.Decks
                     if (source == Sorath) return Prefer(cards, min, max, Omega, Mechaba, Aleister, Reminiscent);
                     if (source == Sword) return Prefer(cards, min, max, Baybarron, Mechaba, Sorath, Augoeides);
                     return Prefer(cards, min, max, Field(Gardna) && !Field(Sorath) ? Sorath : Aeon,
-                        Mechaba, Enemy.GetMonsterCount() > 1 ? Purgatrio : Baybarron, Augoeides, Sorath, Raidjin);
+                        Mechaba, Oceanus, Baybarron, Augoeides, Sorath, Raidjin);
                 }
                 if (hint == HintMsg.FusionMaterial)
                     return Prefer(cards, min, max, Almiraj, Aleister, Sorath, Mechaba, Chorozo, Baybarron, Reminiscent);
                 if (hint == HintMsg.ReturnToHand) return Prefer(cards, min, max, Reminiscent, Aleister, Invocation);
             }
             if (source == Reminiscent && hint == HintMsg.Remove) return Prefer(cards, min, max, Mechaba, Raidjin);
+            if (source == Masquerena && hint == HintMsg.SpSummon) return Prefer(cards, min, max, LittleKnight);
+            if (source == Masquerena && hint == HintMsg.LinkMaterial)
+                return Prefer(cards, min, max, Masquerena, Madness, Reminiscent, Virakam, Aeon, Baronne);
+            if (source == Madness && cards.Any(c => c.IsCode(Law) && c.Location == CardLocation.Deck))
+                return Prefer(cards, min, max, Law, Invocation);
             if (source == Reminiscent || source == Virakam || source == Madness)
                 return Prefer(cards, min, max, source == Reminiscent || Hand(Invocation) ? Sword : Invocation, Invocation, Law);
             if (source == Omega && hint == HintMsg.SpSummon) return Prefer(cards, min, max, Reminiscent, Aleister);

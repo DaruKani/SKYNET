@@ -23,10 +23,19 @@
       ["Invocation - \"Sword\"", "Hand"],
       ["Invoked Baybarron", "MonsterZone"],
       ["Virakam, the Divine Spirit of Artifice", "MonsterZone"],
-      ["Hyperinvoked Aeon", "MonsterZone"]
+      ["Aleister the Invoker of Madness", "MonsterZone"],
+      ["Aleister the Reminiscent", "Hand"],
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Hyperinvoked Aeon", "MonsterZone"],
+      ["The Book of the Law", "Hand"],
+      ["I:P Masquerena", "MonsterZone"],
+      ["The Book of the Law", "SpellZone"]
     ],
+    "spells": ["The Book of the Law"],
     "board": [
       "Baronne de Fleur",
+      "I:P Masquerena",
+      "Aleister the Invoker of Madness",
       "Hyperinvoked Aeon"
     ]
   },
