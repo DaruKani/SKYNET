@@ -435,6 +435,99 @@ internal static class BE2025Checks
         ai.OnMove(sage, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
     }
 
+    private static void InterruptedSpirit(Deck deck)
+    {
+        const int maiden = 17947697, wishes = 80326401, roar = 17725109, sage = 8240199;
+        foreach (bool spent in new[] { false, true })
+        {
+            Duel duel;
+            GameAI ai = PlanningBot(deck, out duel, maiden, wishes, 97268402, 97268402, 94145021);
+            var bot = duel.Fields[0];
+            foreach (var card in bot.Hand.Take(2).ToList())
+            {
+                bot.Hand.Remove(card);
+                card.Location = CardLocation.Grave;
+                bot.Graveyard.Add(card);
+            }
+            bot.Graveyard.Add(Card(sage, CardLocation.Grave));
+            var light = bot.SpellZone[1] = Card(TrueLight, CardLocation.SpellZone);
+            var link = bot.ExtraDeck.First(c => c.Id == Spirit);
+            bot.ExtraDeck.Remove(link);
+            link.Sequence = 5;
+            link.Location = CardLocation.MonsterZone;
+            bot.MonsterZone[5] = link;
+            AddLink(ai, duel, link, Spirit * 16);
+            duel.SolvingChainIndex = 1;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            ai.OnChainEnd();
+            duel.CurrentChain.Clear();
+            duel.CurrentChainInfo.Clear();
+            duel.NegatedChainIndexList.Clear();
+            duel.SolvingChainIndex = 0;
+            duel.LastChainPlayer = -1;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(link, 1, null);
+            if (spent)
+                bot.Graveyard.Add(Card(roar, CardLocation.Grave));
+            var main = IdleOffer(duel, null, light);
+            main.ActivableDescs[0] = TrueLight * 16;
+            var result = ai.OnSelectIdleCmd(main);
+            if (spent)
+            {
+                Check("True Light cannot set a Roar already in the GY",
+                    result.Action != MainPhaseAction.MainAction.Activate && !ai.HaveSelectedCards());
+                continue;
+            }
+            Check("True Light rescues the interrupted Link search without a Blue-Eyes in hand or GY",
+                result.Action == MainPhaseAction.MainAction.Activate && Private(ai, "_prediction") != null);
+            AddLink(ai, duel, light, TrueLight * 16);
+            duel.SolvingChainIndex = 1;
+            ClientCard offeredRoar = Card(roar, CardLocation.Deck);
+            Check("Resolve the exact offered Roar ahead of competing sets", Choose(ai, HintMsg.Set,
+                Card(43219114, CardLocation.Deck), offeredRoar) == offeredRoar);
+            offeredRoar.Location = CardLocation.SpellZone;
+            bot.SpellZone[2] = offeredRoar;
+            ai.OnChainSolved(1);
+            ai.OnChainEnd();
+            duel.CurrentChain.Clear();
+            duel.CurrentChainInfo.Clear();
+            duel.SolvingChainIndex = 0;
+            duel.LastChainPlayer = -1;
+            var spirit = bot.ExtraDeck.First(c => c.Id == 59822133);
+            bot.ExtraDeck.Remove(spirit);
+            bot.MonsterZone[0] = spirit;
+            spirit.Location = CardLocation.MonsterZone;
+            int tag = spirit.Id * 16 + 1;
+            Check("Keep the lone recovered Spirit through the unprotected End Phase",
+                ai.OnSelectChain(new[] { spirit }, new[] { tag }, new[] { false }) == -1);
+            duel.Turn = 2;
+            duel.Player = 1;
+            duel.Phase = DuelPhase.Standby;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var fallen = Card(BlueEyes, CardLocation.Grave);
+            bot.Graveyard.Add(fallen);
+            Check("A fresh True Light can restore Blue-Eyes before the opposing battle",
+                ai.OnSelectChain(new[] { light }, new[] { TrueLight * 16 }, new[] { false }) == 0);
+            Check("Revive from the offered graveyard", Choose(ai, HintMsg.SpSummon, fallen) == fallen);
+            AddLink(ai, duel, light, TrueLight * 16);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            ai.OnChainEnd();
+            duel.CurrentChain.Clear();
+            duel.CurrentChainInfo.Clear();
+            duel.SolvingChainIndex = 0;
+            duel.LastChainPlayer = -1;
+            Check("Do not reuse True Light before the next turn",
+                ai.OnSelectChain(new[] { light }, new[] { TrueLight * 16 }, new[] { false }) == -1);
+            Check("Tag the recovered Spirit at the next opposing Standby",
+                ai.OnSelectChain(new[] { spirit }, new[] { tag }, new[] { false }) == 0);
+            Check("Use the offered Ultimate Spirit for live opposing-turn interaction",
+                Choose(ai, HintMsg.SpSummon, Card(63436931, CardLocation.Extra),
+                    Card(89604813, CardLocation.Extra)).Id == 89604813);
+        }
+    }
+
     private static void CrossoutChecks(Deck deck)
     {
         const int sageId = 8240199, maidenId = 17947697, crossout = 65681983, ash = 14558127, veiler = 97268402;
@@ -669,6 +762,12 @@ internal static class BE2025Checks
     {
         Duel duel;
         Deck list = SoraList(stock);
+        // The first dispatcher call includes JIT compilation and can reach the
+        // live deadline under load. It must still take the legal Sage normal.
+        GameAI cold = PlanningBot(list, out duel, 8240199, 14558127, 97268402, Impermanence, 23434538);
+        Check("A cold Sage normal is legal even on a planner timeout",
+            cold.OnSelectIdleCmd(IdleOffer(duel, duel.Fields[0].Hand[0])).Action == MainPhaseAction.MainAction.Summon);
+        Console.WriteLine("Cold Sage forecast present = " + (Private(cold, "_prediction") != null));
         GameAI ai = PlanningBot(list, out duel, 8240199, 14558127, 97268402, Impermanence, 23434538);
         Check("The exact Sora Extra Deck selects a separate route",
             (bool)Private(ai, "_sora") && !(bool)Private(ai, "_stock") && !(bool)Private(ai, "_variant"));
@@ -720,6 +819,243 @@ internal static class BE2025Checks
             !(bool)Private(ai, "_sora") && !(bool)Private(ai, "_stock") && !(bool)Private(ai, "_variant"));
     }
 
+    private static void RecoveryChoice(Deck deck, bool recovered, bool hand, int valley, bool disabled, bool summon)
+    {
+        Duel duel;
+        var ai = PlanningBot(deck, out duel, 17947697, 80326401, 97268402, 97268402, 94145021);
+        var bot = duel.Fields[0];
+        var light = bot.SpellZone[1] = Card(TrueLight, CardLocation.SpellZone);
+        var spirit = bot.MonsterZone[0] = Card(59822133, CardLocation.MonsterZone);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == spirit.Id));
+        if (recovered)
+        {
+            ai.Executor.GetType().GetField("_recoveryTurn", System.Reflection.BindingFlags.NonPublic |
+                System.Reflection.BindingFlags.Instance).SetValue(ai.Executor, 1);
+        }
+        duel.Turn = 2;
+        duel.Player = 1;
+        duel.Phase = DuelPhase.Standby;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        bot.Graveyard.Add(Card(BlueEyes, CardLocation.Grave));
+        bot.Graveyard.Add(Card(Spirit, CardLocation.Grave));
+        bot.MonsterZone[1] = Card(8240199, CardLocation.MonsterZone);
+        bot.MonsterZone[1].Sequence = 1;
+        if (hand)
+            bot.Hand.Add(Card(BlueEyes, CardLocation.Hand));
+        if (valley >= 0)
+        {
+            var field = duel.Fields[valley].SpellZone[5] = Card(47355498, CardLocation.SpellZone);
+            field.Controller = valley;
+            field.Sequence = 5;
+            if (disabled)
+                typeof(ClientCard).GetProperty("Disabled").SetValue(field, 1, null);
+        }
+        int pick = ai.OnSelectChain(new[] { spirit, light }, new[] { spirit.Id * 16 + 1, TrueLight * 16 }, new[] { false, false });
+        int option = pick == 1 ? ai.OnSelectOption(new[] { TrueLight * 16 + 1, TrueLight * 16 + 2 }) : -1;
+        string key = " recovery " + recovered + " hand " + hand + " Necrovalley controller " + valley + " disabled " + disabled;
+        Check("True Light chooses a live mode" + key, option == (summon ? 0 : 1));
+        if (option == 0 && summon)
+        {
+            var offered = hand ? bot.Hand.First(c => c.Id == BlueEyes) : bot.Graveyard[0];
+            Check("True Light takes the offered Dragon" + key, Choose(ai, HintMsg.SpSummon, offered) == offered);
+        }
+    }
+
+    private static void CombatChoice(Deck deck, int attackerId, int life, CardPosition position,
+        bool before, bool offered, bool lethal, int prevention = 0, bool negated = false)
+    {
+        Duel duel;
+        var ai = PlanningBot(deck, out duel);
+        duel.Turn = 3;
+        duel.Player = 0;
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        duel.Fields[1].LifePoints = life;
+        if (prevention != 0)
+        {
+            var trap = Card(prevention, CardLocation.SpellZone);
+            trap.Controller = 1;
+            AddLink(ai, duel, trap, prevention * 16);
+            duel.SolvingChainIndex = 1;
+            if (negated)
+                duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            ai.OnChainEnd();
+            duel.CurrentChain.Clear();
+            duel.CurrentChainInfo.Clear();
+            duel.NegatedChainIndexList.Clear();
+            duel.SolvingChainIndex = 0;
+            duel.LastChainPlayer = -1;
+        }
+        var boss = duel.Fields[0].MonsterZone[0] = Card(attackerId, CardLocation.MonsterZone);
+        var wall = duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone);
+        var weak = Card(91152256, CardLocation.MonsterZone);
+        wall.Controller = weak.Controller = 1;
+        weak.Sequence = 1;
+        weak.Position = (int)position;
+        if (before)
+            duel.Fields[1].MonsterZone[1] = weak;
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(boss);
+        var action = ai.OnSelectBattleCmd(battle);
+        duel.Fields[1].MonsterZone[1] = weak;
+        var pool = offered ? new[] { wall, weak } : new[] { wall };
+        var chosen = ai.OnSelectCard(pool, 1, 1, HintMsg.AttackTarget, true);
+        string key = " with " + attackerId + " vs " + life + " LP, " + position + ", initially visible " +
+            before + ", legal " + offered + ", prevention " + prevention + ", negated " + negated;
+        Check("Attack and recheck the legal defenders" + key, action.Action == BattlePhaseAction.BattleAction.Attack &&
+            chosen != null && chosen.Count == 1 && chosen[0] == (lethal ? weak : wall));
+    }
+
+    private static void BattleChecks(Deck deck)
+    {
+        CombatChoice(deck, BlueEyes, 1200, CardPosition.FaceUpAttack, true, true, true);
+        CombatChoice(deck, BlueEyes, 1600, CardPosition.FaceUpAttack, true, true, true);
+        CombatChoice(deck, BlueEyes, 1601, CardPosition.FaceUpAttack, true, true, false);
+        CombatChoice(deck, BlueEyes, 2600, CardPosition.FaceUpAttack, true, true, false);
+        CombatChoice(deck, BlueEyes, 1200, CardPosition.FaceUpDefence, true, true, false);
+        CombatChoice(deck, BlueEyes, 1200, CardPosition.FaceDownDefence, true, true, false);
+        CombatChoice(deck, BlueEyes, 1200, CardPosition.FaceUpAttack, true, false, false);
+        CombatChoice(deck, BlueEyes, 1200, CardPosition.FaceUpAttack, false, true, true);
+        CombatChoice(deck, BlueEyes, 1200, CardPosition.FaceUpAttack, true, true, false, 12607053);
+        CombatChoice(deck, BlueEyes, 1200, CardPosition.FaceUpAttack, true, true, true, 12607053, true);
+        CombatChoice(deck, BlueEyes, 1200, CardPosition.FaceUpAttack, true, true, false, 33782437);
+    }
+
+    private static void ResolveLight(GameAI ai, Duel duel)
+    {
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        ai.OnChainEnd();
+        duel.CurrentChain.Clear();
+        duel.CurrentChainInfo.Clear();
+        duel.SolvingChainIndex = 0;
+        duel.LastChainPlayer = -1;
+    }
+
+    private static void ColossusRecovery(Deck deck, bool faceDown, bool spent, bool full)
+    {
+        const int roar = 17725109, majesty = 43219114;
+        Duel duel;
+        var initial = new List<int> { JetDragon, 55410871, 67886896, 80326401, 42141493,
+            97268402, 24382602, majesty, TrueLight };
+        if (spent)
+            initial.Add(roar);
+        var ai = PlanningBot(deck, out duel, initial.ToArray());
+        var bot = duel.Fields[0];
+        var enemy = duel.Fields[1];
+        duel.Turn = 4;
+        duel.Player = 0;
+        duel.Phase = DuelPhase.Main1;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        foreach (var card in bot.Hand.Skip(4).ToList())
+        {
+            bot.Hand.Remove(card);
+            if (card.Id == TrueLight)
+            {
+                card.Location = CardLocation.SpellZone;
+                card.Sequence = 3;
+                card.Position = (int)(faceDown ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack);
+                bot.SpellZone[3] = card;
+            }
+            else if (card.Id == majesty)
+            {
+                card.Location = CardLocation.Removed;
+                bot.Banished.Add(card);
+            }
+            else
+            {
+                card.Location = CardLocation.Grave;
+                bot.Graveyard.Add(card);
+            }
+        }
+        if (full)
+        {
+            for (int i = 0; i < 5; ++i)
+            {
+                if (i == 3)
+                    continue;
+                var blocker = bot.SpellZone[i] = Card(i < 2 ? Impermanence : 24224830, CardLocation.SpellZone);
+                blocker.Position = (int)CardPosition.FaceDownDefence;
+                blocker.Sequence = i;
+            }
+        }
+        int[] monsters = { 22734799, 7894706, 15291624, 70636044, 96345184, 0, 29301450 };
+        for (int i = 0; i < monsters.Length; ++i)
+        {
+            if (monsters[i] == 0)
+                continue;
+            var monster = enemy.MonsterZone[i] = Card(monsters[i], CardLocation.MonsterZone);
+            monster.Sequence = i;
+            monster.Controller = 1;
+            if (i == 4)
+                monster.Position = (int)CardPosition.FaceUpDefence;
+            if (i == 3)
+            {
+                monster.RawOverlays.Add(0);
+                monster.RawOverlays.Add(0);
+            }
+        }
+        foreach (int i in new[] { 1, 2, 3, 5 })
+        {
+            var spell = enemy.SpellZone[i] = Card(i == 5 ? 65861210 : 1259915, CardLocation.SpellZone);
+            spell.Sequence = i;
+            spell.Controller = 1;
+        }
+        string label = faceDown ? "after a separate flip" : "with True Light already active";
+        var light = bot.SpellZone[3];
+        var main = IdleOffer(duel, null, light);
+        main.CanBattlePhase = true;
+        main.SpellSetableCards.Add(bot.Hand.Last());
+        main.ActivableDescs[0] = faceDown ? 0 : TrueLight * 16;
+        var action = ai.OnSelectIdleCmd(main);
+        if (spent || full)
+        {
+            Check(spent ? "A spent Roar is unavailable under Colossus" : "A full back row leaves no Roar zone",
+                action.Action != MainPhaseAction.MainAction.Activate && !ai.HaveSelectedCards());
+            return;
+        }
+        if (faceDown)
+        {
+            Check("Flip True Light without queuing a premature target", action.Action == MainPhaseAction.MainAction.Activate &&
+                !ai.HaveSelectedCards());
+            light.Position = (int)CardPosition.FaceUpAttack;
+            AddLink(ai, duel, light, 0);
+            ResolveLight(ai, duel);
+            Check("Flipping the Trap leaves its once-per-turn effect live",
+                !((HashSet<int>)Private(ai, "_used")).Contains(TrueLight));
+            main = IdleOffer(duel, null, light);
+            main.ActivableDescs[0] = TrueLight * 16;
+            action = ai.OnSelectIdleCmd(main);
+        }
+        Check("Use the unrestricted set mode " + label, action.Action == MainPhaseAction.MainAction.Activate);
+        if (action.Action != MainPhaseAction.MainAction.Activate)
+            return;
+        AddLink(ai, duel, light, TrueLight * 16);
+        duel.SolvingChainIndex = 1;
+        var setRoar = Card(roar, CardLocation.Deck);
+        Check("Set the actual offered Roar under Colossus " + label,
+            Choose(ai, HintMsg.Set, Card(80326401, CardLocation.Deck), setRoar) == setRoar);
+        setRoar.Sequence = 2;
+        setRoar.Location = CardLocation.SpellZone;
+        setRoar.Position = (int)CardPosition.FaceDownDefence;
+        bot.SpellZone[2] = setRoar;
+        ResolveLight(ai, duel);
+        Check("Only the effect spends True Light " + label, ((HashSet<int>)Private(ai, "_used")).Contains(TrueLight));
+        main = IdleOffer(duel, null, setRoar);
+        main.ActivableDescs[0] = roar * 16;
+        Check("Activate the newly set Normal Spell " + label,
+            ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate);
+        AddLink(ai, duel, setRoar, roar * 16);
+        duel.SolvingChainIndex = 1;
+        var vanilla = Card(BlueEyes, CardLocation.Deck);
+        Check("Select the offered Blue-Eyes for Roar " + label,
+            Choose(ai, HintMsg.SpSummon, vanilla) == vanilla);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 3) return 2;
@@ -741,6 +1077,18 @@ internal static class BE2025Checks
             SoraChecks(deck);
             PlannerChecks(deck);
             CrossoutChecks(deck);
+            InterruptedSpirit(deck);
+            RecoveryChoice(deck, false, false, 1, false, false);
+            RecoveryChoice(deck, true, false, 1, false, false);
+            RecoveryChoice(deck, true, false, 0, false, false);
+            RecoveryChoice(deck, true, true, 1, false, true);
+            RecoveryChoice(deck, true, false, 1, true, true);
+            RecoveryChoice(deck, true, false, -1, false, true);
+            BattleChecks(deck);
+            ColossusRecovery(deck, true, false, false);
+            ColossusRecovery(deck, false, false, false);
+            ColossusRecovery(deck, true, true, false);
+            ColossusRecovery(deck, true, false, true);
         }
         catch (Exception exception)
         {

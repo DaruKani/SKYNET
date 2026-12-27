@@ -68,6 +68,9 @@ namespace WindBot.Game.AI.Decks
             public const int PrimiteDrillbeam = 29095457; // Primite Drillbeam
 
             // Other card references
+            public const int Waboku = 12607053; // Waboku
+            public const int OneDayOfPeace = 33782437; // One Day of Peace
+            public const int ThreateningRoar = 36361633; // Threatening Roar
             public const int ChaosAngel = 22850702; // Chaos Angel
             public const int BaronneDeFleur = 84815190; // Baronne de Fleur
             public const int Lancea = 34267821; // Artifact Lancea
@@ -294,7 +297,7 @@ namespace WindBot.Game.AI.Decks
             public int Normal, Slots, Backrow, Summons, SpecialLeft, Threats, EnemyCards, Life, Damage, Equip;
             public int SpecialTax, DeckTax, HandTax, Paid, Exposed;
             public bool Attack, Search, Banish, Redirect, SpellRedirect, LinkZone, DragonOnly, SynchroOnly, LodeLock;
-            public bool Sora, SetBingo, Light, FieldSpell, SetWishes, Lode, SetLode, Beam, Majesty, SetRoar;
+            public bool Valley, Sora, SetBingo, SetLight, Light, FieldSpell, SetWishes, Lode, SetLode, Beam, Majesty, SetRoar;
             public bool Live(int id)
             {
                 return Field.Any(m => m.Code == id && m.Live);
@@ -391,7 +394,8 @@ namespace WindBot.Game.AI.Decks
                 Attack = Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase,
                 Search = DefaultCheckWhetherBotCanSearch(), SynchroOnly = _synchroOnly, DragonOnly = _dragonOnly,
                 LodeLock = _lodeLock, FieldSpell = Bot.HasInSpellZone(CardId.MausoleumOfWhite, true, true),
-                Light = Bot.HasInSpellZone(CardId.TrueLight, true, true), Lode = Bot.HasInSpellZone(CardId.PrimiteLordlyLode, true, true),
+                SetLight = Bot.GetSpells().Any(c => c.Id == CardId.TrueLight && c.IsFacedown()),
+                Valley = ValleyActive(), Light = Bot.HasInSpellZone(CardId.TrueLight, true, true), Lode = Bot.HasInSpellZone(CardId.PrimiteLordlyLode, true, true),
                 SetWishes = Bot.HasInSpellZone(CardId.Wishes), SetLode = Bot.GetSpells().Any(c => c.Id == CardId.PrimiteLordlyLode && c.IsFacedown()),
                 Majesty = Bot.HasInSpellZone(CardId.MajestyOfTheWhiteDragons), Beam = Bot.HasInSpellZone(CardId.PrimiteDrillbeam), SetRoar = Bot.HasInSpellZone(CardId.RoarOfTheBlueEyedDragons),
                 Equip = Bot.HasInSpellZone(CardId.BlueEyesUltimateDragon) ? CardId.BlueEyesUltimateDragon : Bot.HasInSpellZone(CardId.NeoBlueEyesUltimateDragon) ? CardId.NeoBlueEyesUltimateDragon : 0,
@@ -460,7 +464,7 @@ namespace WindBot.Game.AI.Decks
             bool extraNormal = p.Normal == 1 && p.FieldSpell;
             bool normal = room && (p.Normal == 0 || extraNormal);
             bool special = p.SpecialLeft > 0;
-            bool revival = p.Grave.Contains(CardId.BlueEyesWhiteDragon) || p.Hand.Contains(CardId.BlueEyesWhiteDragon);
+            bool revival = !p.Valley && p.Grave.Contains(CardId.BlueEyesWhiteDragon) || p.Hand.Contains(CardId.BlueEyesWhiteDragon);
             bool dragon = p.Field.Any(m => m.Code == CardId.BlueEyesWhiteDragon && m.Level == 8);
             bool canMagia = p.Hand.Contains(CardId.UltimateFusion) && !p.SynchroOnly;
             bool primite = p.Live(CardId.PrimiteDragonEtherBeryl) || p.Grave.Contains(CardId.PrimiteDragonEtherBeryl);
@@ -522,6 +526,16 @@ namespace WindBot.Game.AI.Decks
             if (!keepMaiden && p.Backrow > 0 && p.Hand.Contains(CardId.MaidenOfWhite) && !p.Used.Contains(CardId.MaidenOfWhite) && !p.Redirect &&
                 (p.Deck.Contains(CardId.TrueLight) || p.Hand.Contains(CardId.TrueLight) || p.Grave.Contains(CardId.TrueLight)))
                 yield return new Step(CardId.MaidenOfWhite);
+            // Colossus shuts off Wishes but does not stop setting a Normal
+            // Spell. Activating a set True Light and using its effect are
+            // separate chain links, with a new offer required after the flip.
+            bool shield = p.Threats > 0 && p.Field.Count == 0 && !p.Search;
+            bool recover = special && room && p.Backrow > 0 && !dragon && !revival &&
+                p.Deck.Contains(CardId.BlueEyesWhiteDragon) && p.Deck.Contains(CardId.RoarOfTheBlueEyedDragons) &&
+                !p.Used.Contains(CardId.RoarOfTheBlueEyedDragons) && !p.SetRoar &&
+                !p.Hand.Contains(CardId.RoarOfTheBlueEyedDragons) && !p.Grave.Contains(CardId.RoarOfTheBlueEyedDragons);
+            if (shield && recover && p.SetLight && !p.Light && !p.Used.Contains(-CardId.TrueLight) && !p.Used.Contains(CardId.TrueLight))
+                yield return new Step(-CardId.TrueLight);
             if (p.Light && !p.Used.Contains(CardId.TrueLight))
             {
                 if (p.Backrow > 0 && p.Search && !p.Hand.Contains(CardId.Wishes) && !p.Used.Contains(CardId.Wishes) &&
@@ -529,6 +543,12 @@ namespace WindBot.Game.AI.Decks
                     yield return new Step(CardId.TrueLight, CardId.Wishes);
                 if (special && room && revival && (!link || dragon))
                     yield return new Step(CardId.TrueLight, CardId.BlueEyesWhiteDragon);
+                // A stopped Spirit Link search can strand Maiden and Wishes in the GY.
+                // True Light sets the Normal Spell directly, even with no revival target.
+                if (recover && (shield || !p.FieldSpell && p.Used.Contains(CardId.SpiritWithEyesOfBlue) &&
+                    !p.Hand.Contains(CardId.MausoleumOfWhite) && p.Grave.Contains(CardId.MaidenOfWhite) &&
+                    !p.Used.Contains(-CardId.MaidenOfWhite)))
+                    yield return new Step(CardId.TrueLight, CardId.RoarOfTheBlueEyedDragons);
                 if (p.Sora && p.Backrow > 0 && p.Search && p.Deck.Contains(CardId.Gogo) &&
                     p.Deck.Count(c => c == CardId.DeepEyes) == 3 && !p.Used.Contains(CardId.DeepEyes) &&
                     p.Used.Contains(CardId.Wishes) && p.Hand.Contains(CardId.UltimateFusion) && !p.Hand.Contains(CardId.KaibamanTheLegend))
@@ -671,7 +691,7 @@ namespace WindBot.Game.AI.Decks
         private static void BringDragon(Position p, bool deck, bool defense)
         {
             bool fromDeck = deck && p.Deck.Remove(CardId.BlueEyesWhiteDragon);
-            bool fromHand = !fromDeck && !p.Grave.Remove(CardId.BlueEyesWhiteDragon);
+            bool fromHand = !fromDeck && (p.Valley || !p.Grave.Remove(CardId.BlueEyesWhiteDragon));
             if (fromHand && !p.Hand.Remove(CardId.BlueEyesWhiteDragon))
                 return;
             p.Summon(CardId.BlueEyesWhiteDragon, defense ? 0 : 3000, false, fromDeck, fromHand);
@@ -681,7 +701,10 @@ namespace WindBot.Game.AI.Decks
                 p.Fetch(p.Grave.Contains(CardId.BlueEyesUltimateDragon) && !p.Hand.Contains(CardId.BlueEyesChaosMAXDragon) && !p.Grave.Contains(CardId.BlueEyesChaosMAXDragon)
                     ? CardId.BlueEyesChaosMAXDragon : !p.Used.Contains(CardId.DeepEyes) ? CardId.DeepEyes : CardId.BlueEyesJetDragon);
             }
-            if (!p.Live(CardId.SpiritWithEyesOfBlue) && p.Slots > 0 && p.SpecialLeft > 0 && p.Grave.Contains(CardId.MaidenOfWhite) && p.Used.Add(-CardId.MaidenOfWhite))
+            bool roarRecovery = defense && p.Used.Contains(CardId.RoarOfTheBlueEyedDragons) &&
+                p.Used.Contains(CardId.SpiritWithEyesOfBlue) && !p.FieldSpell && !p.Hand.Contains(CardId.MausoleumOfWhite);
+            if ((!p.Live(CardId.SpiritWithEyesOfBlue) || roarRecovery) && p.Slots > 0 && p.SpecialLeft > 0 &&
+                p.Grave.Contains(CardId.MaidenOfWhite) && p.Used.Add(-CardId.MaidenOfWhite))
             {
                 p.Grave.Remove(CardId.MaidenOfWhite);
                 p.Summon(CardId.MaidenOfWhite, 0);
@@ -741,6 +764,11 @@ namespace WindBot.Game.AI.Decks
                     p.Light = true;
                     p.Backrow--;
                     break;
+                case -CardId.TrueLight:
+                    p.Used.Add(id);
+                    p.SetLight = false;
+                    p.Light = true;
+                    break;
                 case CardId.TrueLight:
                     p.Used.Add(id);
                     if (s.Pick == CardId.BlueEyesWhiteDragon)
@@ -751,6 +779,7 @@ namespace WindBot.Game.AI.Decks
                         p.Backrow--;
                         if (s.Pick == CardId.Wishes) p.SetWishes = true;
                         else if (s.Pick == CardId.Gogo) p.SetBingo = true;
+                        else if (s.Pick == CardId.RoarOfTheBlueEyedDragons) p.SetRoar = true;
                         else p.Majesty = true;
                     }
                     break;
@@ -1060,6 +1089,9 @@ namespace WindBot.Game.AI.Decks
             if (card.Location == CardLocation.MonsterZone && Bot.MonsterZone.Contains(card))
                 return (id == CardId.SpiritWithEyesOfBlue && desc == Util.GetStringId(id, 2) ||
                     card.IsCode(CardId.BlueEyesSpiritDragon, CardId.CrimsonDragon) && desc == Util.GetStringId(id, 1)) ? -id : 0;
+            if (card.Location == CardLocation.SpellZone && Bot.SpellZone.Contains(card) && card.IsFacedown() &&
+                id == CardId.TrueLight && desc == 0)
+                return -id;
             if (card.Location == CardLocation.SpellZone && Bot.SpellZone.Contains(card) && card.IsFaceup())
             {
                 if (id == CardId.TrueLight && desc == Util.GetStringId(id, 0))
@@ -1077,8 +1109,8 @@ namespace WindBot.Game.AI.Decks
 
         private static bool AsExpected(Position expected, Position observed)
         {
-            return expected.Normal == observed.Normal && expected.Light == observed.Light &&
-                expected.Search == observed.Search && expected.Banish == observed.Banish &&
+            return expected.Normal == observed.Normal && expected.Light == observed.Light && expected.SetLight == observed.SetLight &&
+                expected.Valley == observed.Valley && expected.Search == observed.Search && expected.Banish == observed.Banish &&
                 expected.Slots == observed.Slots && expected.Backrow == observed.Backrow &&
                 expected.Extra.OrderBy(id => id).SequenceEqual(observed.Extra.OrderBy(id => id)) &&
                 expected.FieldSpell == observed.FieldSpell && expected.SynchroOnly == observed.SynchroOnly &&
@@ -1319,7 +1351,17 @@ namespace WindBot.Game.AI.Decks
             if (card == null) return;
             if (card == _source && _committed.Source != 0 && _committed.Source != CardId.MausoleumOfWhite)
                 _used.Add(_committed.Source == -CardId.MausoleumOfWhite ? CardId.MausoleumOfWhite : _committed.Source);
-            else if (card.IsCode(CardId.TrueLight, CardId.RoarOfTheBlueEyedDragons, CardId.SynchroRumble, CardId.SpiritWithEyesOfBlue, CardId.KaibamanTheLegend))
+            else if (card.IsCode(CardId.TrueLight))
+            {
+                // In MSG_CHAINING the card is already face up. Use the
+                // accepted activation descriptor rather than its position.
+                if (card == _flippingLight)
+                    _used.Add(-CardId.TrueLight);
+                else
+                    _used.Add(CardId.TrueLight);
+                _flippingLight = null;
+            }
+            else if (card.IsCode(CardId.RoarOfTheBlueEyedDragons, CardId.SynchroRumble, CardId.SpiritWithEyesOfBlue, CardId.KaibamanTheLegend))
                 _used.Add(card.Id);
         }
 
@@ -1327,6 +1369,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            ObserveDamagePrevention(link);
             if (Duel.IsCurrentSolvingChainNegated())
             {
                 RetireForecast();
@@ -1336,6 +1379,9 @@ namespace WindBot.Game.AI.Decks
                 return;
             if (_sora && link.IsActivateCode(CardId.CrimsonDragonQuetzalcoatl) && link.ActivateDescription == Util.GetStringId(CardId.CrimsonDragonQuetzalcoatl, 0))
                 _quetzLock = true;
+            if (link.IsActivateCode(CardId.TrueLight) && link.RelatedCard == _source && _committed.Source == CardId.TrueLight &&
+                _committed.Pick == CardId.RoarOfTheBlueEyedDragons && Bot.HasInSpellZone(CardId.RoarOfTheBlueEyedDragons))
+                _recoveryTurn = Duel.Turn;
             if (link.IsActivateCode(CardId.SynchroRumble)) _synchroOnly = true;
             if (link.IsActivateCode(CardId.RoarOfTheBlueEyedDragons) && link.ActivateDescription == Util.GetStringId(CardId.RoarOfTheBlueEyedDragons, 0))
                 _dragonOnly = true;
@@ -1345,8 +1391,8 @@ namespace WindBot.Game.AI.Decks
                 _source = null;
         }
 
-        private int _lastTurn;
-        private ClientCard _revivedSpirit;
+        private int _lastTurn, _recoveryTurn;
+        private ClientCard _revivedSpirit, _flippingLight;
 
         private bool QuetzalcoatlEffect()
         {
@@ -1400,12 +1446,14 @@ namespace WindBot.Game.AI.Decks
             if (_lastTurn == 0 || Duel.Turn <= _lastTurn)
             {
                 _revivedSpirit = null;
+                _recoveryTurn = 0;
                 ValidateBlueEyesList();
                 myTurnCount = 0;
                 Logger.DebugWriteLine("BE2025: validated stock " + _stock + ", Primite " + _variant + ", Sora " + _sora);
             }
             _lastTurn = Duel.Turn;
             _used.Clear();
+            _flippingLight = null;
             _specials = 0;
             _quetzLock = _synchroOnly = _dragonOnly = _lodeLock = false;
             if (Duel.Player == 0)
@@ -2499,6 +2547,25 @@ namespace WindBot.Game.AI.Decks
         }
         private bool BlueEyesSpiritDragonEffect()
         {
+            // After recovering from a stopped Link, a lone Spirit has no Sifr
+            // protection. Keep it through the End Phase and tag on their turn.
+            if (_recoveryTurn > 0 && ActivateDescription == Util.GetStringId(CardId.BlueEyesSpiritDragon, 1) &&
+                !Bot.HasInMonstersZone(CardId.StardustSifrDivineDragon, notDisabled: true, faceUp: true) &&
+                !Bot.HasInMonstersZone(CardId.CrimsonDragon, notDisabled: true, faceUp: true) &&
+                !Bot.HasInMonstersZone(CardId.BlueEyesUltimateSpiritDragon, faceUp: true) &&
+                Bot.GetFaceupMonsters().Count(c => c.Id == CardId.BlueEyesSpiritDragon) == 1 &&
+                !Util.IsChainTarget(Card))
+            {
+                if (Duel.Player == 0 && Duel.Turn == _recoveryTurn)
+                    return false;
+                if (Duel.Player == 1 && Duel.Turn == _recoveryTurn + 1 && Duel.CurrentChain.Count == 0 &&
+                    (Duel.Phase == DuelPhase.Standby || Duel.Phase == DuelPhase.Main1) &&
+                    Bot.HasInExtra(CardId.BlueEyesUltimateSpiritDragon))
+                {
+                    AI.SelectCard(CardId.BlueEyesUltimateSpiritDragon);
+                    return true;
+                }
+            }
             if (_sora && Duel.Player == 1 && ActivateDescription == Util.GetStringId(CardId.BlueEyesSpiritDragon, 1) &&
                 Bot.HasInMonstersZone(CardId.CrimsonDragonQuetzalcoatl, faceUp: true) && Bot.HasInMonstersZone(CardId.BlueEyesUltimateSpiritDragon, faceUp: true) &&
                 Bot.HasInExtra(CardId.CrimsonDragon) && Bot.HasInExtra(CardId.StardustSifrDivineDragon) &&
@@ -2736,8 +2803,89 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
+        private int _damagePreventedThrough;
+
+        private void ObserveDamagePrevention(ChainInfo link)
+        {
+            if (link == null || Duel.IsCurrentSolvingChainNegated())
+                return;
+            if (link.IsActivateCode(CardId.OneDayOfPeace))
+                _damagePreventedThrough = Duel.Turn + 1;
+            else if (link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Waboku, CardId.ThreateningRoar))
+                _damagePreventedThrough = Math.Max(_damagePreventedThrough, Duel.Turn);
+        }
+
+        // At declaration the defenders are just the public board. The core
+        // supplies the legal subset later and can change it during a replay.
+        private ClientCard LethalTarget(ClientCard attacker, IList<ClientCard> targets)
+        {
+            if (Duel.Player != 0 || Duel.Turn <= _damagePreventedThrough || Enemy.LifePoints <= 0 ||
+                attacker == null || attacker.Controller != 0 || !attacker.IsFaceup() || !attacker.IsAttack() ||
+                attacker.Location != CardLocation.MonsterZone || targets == null)
+                return null;
+            foreach (ClientCard target in targets)
+            {
+                if (target == null || target.Controller != 1 || target.Location != CardLocation.MonsterZone ||
+                    !target.IsFaceup() || !target.IsAttack() || target.Attack < 0 ||
+                    attacker.Attack - target.Attack < Enemy.LifePoints)
+                    continue;
+                attacker.RealPower = attacker.GetAttackPower();
+                target.RealPower = GetBattleTargetPower(target);
+                if (OnPreBattleBetween(attacker, target) &&
+                    attacker.RealPower - target.RealPower >= Enemy.LifePoints)
+                    return target;
+            }
+            return null;
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker,
+            ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
+        {
+            ClientCard target = LethalTarget(attacker, legalTargets);
+            return target == null ? null : new List<ClientCard> { target };
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            foreach (ClientCard attacker in attackers)
+            {
+                ClientCard target = LethalTarget(attacker, defenders);
+                if (target != null)
+                    return AI.Attack(attacker, target);
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
+        private bool ValleyActive()
+        {
+            return Bot.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true) ||
+                Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true);
+        }
+
         private bool TrueLightEff()
         {
+            _flippingLight = Card.Location == CardLocation.SpellZone && Card.IsFacedown() &&
+                ActivateDescription == 0 ? Card : null;
+            // True Light offers the revival mode before the graveyard filter
+            // runs. A hand copy remains legal under either player's field.
+            bool graveDragon = Bot.Graveyard.Any(c => c.CurrentCode == CardId.BlueEyesWhiteDragon);
+            bool bewdInHandOrGY = Bot.Hand.Any(c => c.CurrentCode == CardId.BlueEyesWhiteDragon) ||
+                graveDragon && !ValleyActive();
+            // The recovered board has no second Synchro. Use the refreshed
+            // Trap on their turn to restore the missing body before battle.
+            if (_recoveryTurn > 0 && Duel.Player == 1 && Duel.Turn == _recoveryTurn + 1 &&
+                (Duel.Phase == DuelPhase.Standby || Duel.Phase == DuelPhase.Main1) && Duel.CurrentChain.Count == 0 &&
+                Card.IsFaceup() && ActivateDescription == Util.GetStringId(CardId.TrueLight, 0) &&
+                !DefaultCheckWhetherCardIsNegated(Card) && !_used.Contains(CardId.TrueLight) &&
+                !enemyResolvedEffectIdList.Contains(CardId.MaxxC) && Bot.MonsterZone.Take(5).Any(c => c == null) &&
+                !Bot.HasInMonstersZone(CardId.BlueEyesWhiteDragon, faceUp: true) &&
+                graveDragon && bewdInHandOrGY)
+            {
+                AI.SelectOption(0);
+                AI.SelectCard(CardId.BlueEyesWhiteDragon);
+                AI.SelectPosition(CardPosition.FaceUpDefence);
+                return true;
+            }
             // With the Primite backrow already live, Mausoleum can revive the
             // third Dragon. Reserve the remaining column for Roar and the equip.
             if (_variant && Duel.Player == 0 && Duel.LastChainPlayer != 0 && useWishes &&
@@ -2764,9 +2912,9 @@ namespace WindBot.Game.AI.Decks
                 return planned.Value;
             if (!DontSelfNG()) return false;
             bool maidenInGY = Bot.Graveyard.Any(c => c.Id == CardId.MaidenOfWhite);
-            bool bewdInHandOrGY = Bot.Hand.Concat(Bot.Graveyard).Any(c => c.CurrentCode == CardId.BlueEyesWhiteDragon);
 
-            if (!Bot.HasInHand(CardId.Wishes) && !useWishes && Duel.Player == 0 && Bot.HasInDeck(CardId.Wishes))
+            if (!Bot.HasInHand(CardId.Wishes) && !Bot.HasInGraveyard(CardId.Wishes) && !useWishes &&
+                Duel.Player == 0 && Bot.HasInDeck(CardId.Wishes))
             {
                 Logger.DebugWriteLine("TrueLight Search Wishes");
                 AI.SelectOption(1);
@@ -2774,7 +2922,8 @@ namespace WindBot.Game.AI.Decks
                 AI.SelectCard(CardId.Wishes);
                 return true;
             }
-            if (useWishes && needBE && Duel.Player == 0 && Bot.HasInDeck(CardId.RoarOfTheBlueEyedDragons))
+            if (useWishes && needBE && Duel.Player == 0 && !Bot.HasInGraveyard(CardId.RoarOfTheBlueEyedDragons) &&
+                Bot.HasInDeck(CardId.RoarOfTheBlueEyedDragons))
             {
                 Logger.DebugWriteLine("TrueLight Search Roar");
                 AI.SelectOption(1);

@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Taught [BE2025](WindBot/Guides/DeckReference.md#be2025) to separate True Light activation from its effect, check Necrovalley and reselect lethal targets.
+
 - Added [Clown Crew](WindBot/Guides/DeckReference.md#clowncrew) planning for Ritual costs, draw locks and the Malabarisme recovery line.
 
 - Added [DoomZ](WindBot/Guides/DeckReference.md#doomz) planning for Pendulum zones, equipped monsters and the second Varudras cost, with ordered opening checks.

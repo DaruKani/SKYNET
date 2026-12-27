@@ -304,6 +304,12 @@ and variant tests the review credited four exact and eight adapted lines.
 Four other hands reached a field without proving the indexed steps and one
 ended differently.
 
+Later controls distinguish flipping True Light from using its effect.
+Under Colossus the bot can set Roar and summon Blue-Eyes from the Deck.
+It checks whether Necrovalley actually prevents revival before choosing
+between a hand and Graveyard target. Those cases and the legal attack
+target check followed the scored revision above.
+
 For separate tests, use `Deck=BE2025` and an absolute `DeckFile` pointing
 to [Primite](../Tools/Executors/BE2025/AI_BE2025Primite.ydk) or
 [Sora](../Tools/Executors/BE2025/AI_BE2025Sora.ydk). The latter uses a
