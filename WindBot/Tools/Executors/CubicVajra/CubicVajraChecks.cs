@@ -464,6 +464,226 @@ internal sealed class CubicVajraChecks
             "an extra monster zone cannot hold a revived Vijam");
     }
 
+    private void PritimaRoute(int pressure, bool negated)
+    {
+        if (pressure != 0)
+        {
+            Chain(Card(pressure, CardLocation.Grave, 1));
+            End(negated);
+        }
+
+        var pritima = Place(C.Pritima, CardLocation.Hand);
+        var karma = Place(C.Karma, CardLocation.Hand);
+        var imperm = Place(C.InfiniteImpermanence, CardLocation.Hand);
+        var ogre = Place(C.GhostOgreSnowRabbit, CardLocation.Hand);
+        var fuwalos = Place(C.MulcharmyFuwalos, CardLocation.Hand);
+        var main = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        main.SummonableCards.Add(ogre);
+        main.SummonableCards.Add(pritima);
+        pritima.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        main.SpellSetableCards.Add(imperm);
+        main.ActivableCards.Add(pritima);
+        main.ActivableDescs.Add(C.Pritima * 16);
+        main.ActivableIndexes.Add(3);
+
+        var action = _ai.OnSelectIdleCmd(main);
+        bool saveDraw = pressure == 23434538 && !negated;
+        Check(saveDraw ? action.Action == MainPhaseAction.MainAction.Summon && action.Index == 1
+            : action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+            "choose Pritima deployment for " + pressure + ", negated " + negated);
+        Check(Bot.Hand.Count == 5 && !_ai.HaveSelectedCards(), "the offer alone spends no card or summon");
+        if (pressure != 0)
+            return;
+
+        Chain(pritima);
+        Bot.Hand.Remove(pritima);
+        Bot.MonsterZone[2] = pritima;
+        pritima.Sequence = 2;
+        pritima.LastLocation = CardLocation.Hand;
+        pritima.Location = CardLocation.MonsterZone;
+        pritima.IsSpecialSummoned = true;
+        End();
+        Check(_ai.OnSelectEffectYn(pritima, C.Pritima * 16 + 1), "accept the on-summon discard and search");
+        Chain(pritima, 1);
+        Check(Pick(HintMsg.Discard, ogre, fuwalos, imperm, karma) == karma, "pay with the recoverable Karma");
+        Bot.Hand.Remove(karma);
+        karma.LastLocation = CardLocation.Hand;
+        karma.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(karma);
+        Chain(Card(C.AshBlossomJoyousSpring, CardLocation.Grave, 1));
+        End(true);
+        main = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        main.SpellSetableCards.Add(imperm);
+        main.ActivableCards.Add(karma);
+        main.ActivableDescs.Add(C.Karma * 16 + 2);
+        main.ActivableIndexes.Add(4);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 4,
+            "after Ash use paid Karma instead of relying on the negated search");
+        Check(Bot.Hand.Count == 3 && !Bot.HasInHand(C.Dimension) && !Bot.HasInHand(C.Bodhi)
+            && Bot.Graveyard.Contains(karma) && !_ai.HaveSelectedCards(), "negation keeps cost but gives no searched spells");
+        Chain(karma, 2);
+        Bot.Graveyard.Remove(karma);
+        karma.LastLocation = CardLocation.Grave;
+        karma.Location = CardLocation.Removed;
+        Bot.Banished.Add(karma);
+        _duel.SolvingChainIndex = 1;
+        var duza = Card(C.Duza);
+        Check(Pick(HintMsg.AddToHand, Card(C.Vijam), Card(C.Pritima), duza) == duza,
+            "recover Duza for the unspent normal summon");
+        End();
+        var recovered = Place(C.Duza, CardLocation.Hand);
+        main = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        main.SummonableCards.Add(ogre);
+        main.SummonableCards.Add(recovered);
+        recovered.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = 1;
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 1,
+            "submit the recovered normal summon from the new menu");
+    }
+
+    private void StandardChoice()
+    {
+        var duza = Place(C.Duza, CardLocation.Hand);
+        var bodhi = Place(C.Bodhi, CardLocation.Hand);
+        Place(C.Wave, CardLocation.Hand);
+        Place(C.GhostOgreSnowRabbit, CardLocation.Hand);
+        Place(C.AshBlossomJoyousSpring, CardLocation.Hand);
+        var main = _duel.MainPhase = new MainPhase();
+        main.SummonableCards.Add(duza);
+        var action = Idle(bodhi);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 0,
+            "lead Duza to keep both Unifications live");
+        Check(!_ai.HaveSelectedCards() && Bot.GetCardCountInDeck(C.Unification) == 2,
+            "a simulated mill does not consume any deck copies");
+    }
+
+    private void TwoMills()
+    {
+        Place(C.Duza, CardLocation.MonsterZone);
+        Place(C.Vijam, CardLocation.MonsterZone, 1);
+        Place(C.Pritima, CardLocation.MonsterZone, 2);
+        Place(C.Pritima, CardLocation.Hand);
+        Place(C.Causality, CardLocation.Hand);
+        var dimension = Place(C.Dimension, CardLocation.Hand);
+        var bodhi = Place(C.Bodhi, CardLocation.Hand);
+        var main = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        main.ActivableCards.Add(dimension);
+        main.ActivableDescs.Add(0);
+        main.ActivableIndexes.Add(1);
+        main.ActivableCards.Add(bodhi);
+        main.ActivableDescs.Add(C.Bodhi * 16);
+        main.ActivableIndexes.Add(3);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+            "prepare the first Unification with Bodhi before searching with Dimension");
+        Bot.Hand.Remove(bodhi);
+        bodhi.Location = CardLocation.SpellZone;
+        Bot.SpellZone[0] = bodhi;
+        Chain(bodhi);
+        _duel.SolvingChainIndex = 1;
+        var unification = Card(C.Unification);
+        Check(Pick(HintMsg.ToGrave, Card(C.Dharma), Card(C.Karma), unification) == unification,
+            "send the offered trap rather than a spare search");
+        End();
+    }
+
+    private void GoodsLock(bool negated)
+    {
+        var goods = Place(C.FoolishBurialGoods, CardLocation.Hand);
+        Chain(Card(C.DrollLockBird, CardLocation.Grave, 1));
+        End(negated);
+        var action = Idle(goods);
+        Check(negated ? action.Action == MainPhaseAction.MainAction.Activate
+            : action.Action == MainPhaseAction.MainAction.ToEndPhase,
+            "Goods with no live follow-up under Droll, negated " + negated);
+        _duel.Turn += 2;
+        _ai.OnNewTurn();
+        Check(Idle(goods).Action == MainPhaseAction.MainAction.Activate && !_ai.HaveSelectedCards(),
+            "a fresh turn can use Goods again");
+    }
+
+    private void FusionBudget(bool spare)
+    {
+        var infinity = Boss(C.Infinity, 5);
+        var bodhi = Place(C.Bodhi, CardLocation.SpellZone);
+        var duza = Place(C.Duza, CardLocation.MonsterZone);
+        var seed = Place(C.Vijam, CardLocation.Hand);
+        var pritima = spare ? Place(C.Pritima, CardLocation.Hand) : null;
+        bool fuse = _ai.OnSelectEffectYn(bodhi, C.Bodhi * 16 + 2);
+        Check(fuse == spare, "count expendable materials without spending Infinity, third body " + spare);
+        if (!spare)
+            return;
+
+        Chain(bodhi, 2);
+        _duel.SolvingChainIndex = 1;
+        var vagrada = Bot.ExtraDeck.First(c => c.Id == C.Vagrada);
+        Check(Pick(HintMsg.SpSummon, Bot.ExtraDeck.First(c => c.Id == C.Infinity), vagrada) == vagrada,
+            "prefer Vagrada to replacing a completed Infinity");
+        var picks = _ai.OnSelectCard(new[] { infinity, duza, seed, pritima }, 3, 3, HintMsg.FusionMaterial, false);
+        Check(picks.Count == 3 && picks.Distinct().Count() == 3 && !picks.Contains(infinity),
+            "pay three distinct materials from the offered hand and field");
+        End();
+    }
+
+    private void DimensionBattle(int life, int blocker, bool available, bool active)
+    {
+        _duel.Turn = 6;
+        _duel.Phase = DuelPhase.BattleStart;
+        Enemy.LifePoints = life;
+        var dimension = Place(C.Dimension, CardLocation.SpellZone, 5);
+        var duza = Place(C.Duza, CardLocation.MonsterZone, 3);
+        var large = Card(63941210, CardLocation.MonsterZone); // Jizukiru, the Star Destroying Kaiju
+        large.Sequence = 2;
+        Bot.MonsterZone[2] = large;
+        var defender = Card(87116928, CardLocation.MonsterZone, 1); // Chimeratech Megafleet Dragon
+        defender.Sequence = 2;
+        Enemy.MonsterZone[2] = defender;
+        typeof(ClientCard).GetProperty("Disabled").SetValue(defender, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(defender, blocker);
+        if (!active)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(dimension, 1);
+        var battle = _duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(large);
+        if (available)
+            battle.AttackableCards.Add(duza);
+        duza.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+        var action = _ai.OnSelectBattleCmd(battle);
+        bool reserve = active && available && blocker < duza.Attack && life <= large.Attack;
+        Check(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == (reserve ? 1 : 0),
+            "Dimension attack order with LP " + life + ", blocker " + blocker + ", Duza " + available + ", active " + active);
+        Check(Pick(HintMsg.AttackTarget, defender) == defender, "attack the only legal defender");
+        if (!reserve)
+            return;
+
+        Enemy.MonsterZone[2] = null;
+        battle.AttackableCards.Remove(duza);
+        large.CanDirectAttack = true;
+        action = _ai.OnSelectBattleCmd(battle);
+        Check(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == 0,
+            "keep the offered 3300 direct attack after the blocker leaves");
+    }
+
+    private static void StockRoutes()
+    {
+        new CubicVajraChecks().StandardChoice();
+        new CubicVajraChecks().TwoMills();
+        new CubicVajraChecks().PritimaRoute(0, false);
+        new CubicVajraChecks().PritimaRoute(23434538, false); // Maxx "C"
+        new CubicVajraChecks().PritimaRoute(23434538, true);
+        new CubicVajraChecks().PritimaRoute(84192580, false); // Mulcharmy Purulia
+        new CubicVajraChecks().GoodsLock(false);
+        new CubicVajraChecks().GoodsLock(true);
+        new CubicVajraChecks().FusionBudget(false);
+        new CubicVajraChecks().FusionBudget(true);
+        new CubicVajraChecks().DimensionBattle(3100, 0, true, true);
+        new CubicVajraChecks().DimensionBattle(3300, 0, true, true);
+        new CubicVajraChecks().DimensionBattle(3301, 0, true, true);
+        new CubicVajraChecks().DimensionBattle(3100, 1600, true, true);
+        new CubicVajraChecks().DimensionBattle(3100, 0, false, true);
+        new CubicVajraChecks().DimensionBattle(3100, 0, true, false);
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -510,7 +730,10 @@ internal sealed class CubicVajraChecks
             new CubicVajraChecks().RecoveryUnderDroll(true);
         }
         else
+        {
+            StockRoutes();
             Console.WriteLine("Standard list. Skipped optional Vajra printing checks.");
+        }
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
         if (_failed != 0)
             throw new InvalidOperationException(_failed + " synthetic checks failed.");
