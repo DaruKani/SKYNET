@@ -332,5 +332,93 @@
       "Cyber Dragon Herz",
       "Revolving Switchyard"
     ]
+  },
+  {
+    "name": "Future Fusion with Jizukiru in hand",
+    "hand": [
+      "Future Fusion Nova",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Jizukiru, the Star Destroying Kaiju",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Future Fusion Nova", "SpellZone"],
+      ["Cyber Eternity Dragon", "MonsterZone"],
+      ["Cyber Dragon Core", "Hand"],
+      ["Cyber Dragon Core", "MonsterZone"],
+      ["Cyberdark Realm", "SpellZone"],
+      ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Knight", "MonsterZone"],
+      ["Power Bond", "Hand"],
+      ["Double Headed Anger Knuckle", "MonsterZone"],
+      ["Cyberdark Wurm", "MonsterZone"],
+      ["Jizukiru, the Star Destroying Kaiju", "Grave"],
+      ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Nova", "MonsterZone"],
+      ["Cyber Dragon Nachster", "MonsterZone"],
+      ["Cyber Dragon, the Luminous Mech Dragon", "MonsterZone"],
+      ["Cyber Dragon Infinity", "MonsterZone"],
+      ["Heosvarog the Mechanical Dawn", "MonsterZone"],
+      ["Jizukiru, the Star Destroying Kaiju", "MonsterZone"],
+      ["Superdreadnought Rail Cannon Gustav Max", "MonsterZone"],
+      ["Superdreadnought Rail Cannon Gustav Rocket", "MonsterZone"]
+    ],
+    "board": [
+      "Therion \"King\" Regulus",
+      "Cyber Dragon Infinity",
+      "Heosvarog the Mechanical Dawn",
+      "Superdreadnought Rail Cannon Gustav Rocket"
+    ],
+    "spells": [
+      "Cyber Dragon Herz",
+      "Future Fusion Nova"
+    ]
+  },
+  {
+    "name": "Core with Convex Knight in hand",
+    "hand": [
+      "Cyber Dragon Core",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Convex Knight"
+    ],
+    "moves": [
+      ["Cyber Dragon Core", "MonsterZone"],
+      ["Cyberdark Realm", "SpellZone"],
+      ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Knight", "MonsterZone"],
+      ["Power Bond", "Hand"],
+      ["Qliphort Genius", "MonsterZone"],
+      ["Night Train Blue Traveler", "Hand"],
+      ["Revolving Switchyard", "SpellZone"],
+      ["Night Train Blue Traveler", "MonsterZone"],
+      ["Convex Knight", "MonsterZone"],
+      ["Superdreadnought Rail Cannon Gustav Max", "MonsterZone"],
+      ["Superdreadnought Rail Cannon Gustav Rocket", "MonsterZone"],
+      ["Power Bond", "SpellZone"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Nova", "MonsterZone"],
+      ["Cyber Dragon Nachster", "MonsterZone"],
+      ["Cyber Dragon, the Luminous Mech Dragon", "MonsterZone"],
+      ["Cyber Dragon Infinity", "MonsterZone"],
+      ["Heosvarog the Mechanical Dawn", "MonsterZone"],
+      ["Sky Striker Ace - Camellia", "MonsterZone"],
+      ["Prototype Sky Striker Ace - Amatsu", "MonsterZone"],
+      ["Therion \"King\" Regulus", "MonsterZone"]
+    ],
+    "board": [
+      "Therion \"King\" Regulus",
+      "Cyber Dragon Infinity",
+      "Heosvarog the Mechanical Dawn",
+      "Superdreadnought Rail Cannon Gustav Rocket",
+      "Prototype Sky Striker Ace - Amatsu"
+    ],
+    "spells": [
+      "Sky Striker Ace - Camellia",
+      "Revolving Switchyard"
+    ]
   }
 ]

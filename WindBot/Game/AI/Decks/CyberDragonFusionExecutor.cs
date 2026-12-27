@@ -93,6 +93,9 @@ namespace WindBot.Game.AI.Decks
                 && (!Field(CardId.Switchyard) || AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Switchyard, 0)));
             AddExecutor(ExecutorType.Activate, CardId.Genius, () => Ready()
                 && (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Genius, 1)));
+            // If drawn, Convex can copy Traveler instead of waiting for Switchyard.
+            AddExecutor(ExecutorType.Activate, CardId.Convex, () => Card.Location == CardLocation.Hand
+                && Field(CardId.Traveler) && Bot.HasInExtra(CardId.Gustav));
             AddExecutor(ExecutorType.SpSummon, CardId.Gustav, () => UseMaterials(CardId.Traveler, CardId.Convex) || UseMaterials(CardId.Eternity, CardId.Jizukiru));
             AddExecutor(ExecutorType.Activate, CardId.Gustav, GustavEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Rocket, RankUp);
@@ -170,7 +173,14 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location != CardLocation.Grave) return !Field(CardId.Chimera) && !Field(CardId.Night) && EnemyBoard();
             int search = Field(CardId.Genius) ? CardId.Traveler : CardId.Regulus;
-            if (!Searchable(search) || Hand(search) || !Hand(CardId.Dragon) && !Hand(CardId.Realm)) return false;
+            if (!Searchable(search) || Hand(search)) return false;
+            // Put a drawn Jizukiru in reach of Knuckle before Rampage resolves.
+            if (Field(CardId.Knuckle) && Field(CardId.Eternity) && Hand(CardId.Jizukiru))
+            {
+                AI.SelectCard(CardId.Jizukiru);
+                return true;
+            }
+            if (!Hand(CardId.Dragon) && !Hand(CardId.Realm)) return false;
             AI.SelectCard(CardId.Dragon, CardId.Realm);
             return true;
         }
@@ -179,7 +189,7 @@ namespace WindBot.Game.AI.Decks
         {
             // Ranking up costs another card. Prefer the compact line when
             // there is no redundant card to pay for the extra interruption.
-            return Live(CardId.Traveler) && Searchable(CardId.Switchyard) && Bot.HasInDeck(CardId.Convex)
+            return Live(CardId.Traveler) && Searchable(CardId.Switchyard) && Live(CardId.Convex)
                 && (Hand(CardId.Traveler) || Hand(CardId.Rev) || Bot.Hand.GroupBy(c => c.Id).Any(group => group.Count() > 1));
         }
 
@@ -289,6 +299,7 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
+            if (desc == Util.GetStringId(CardId.Convex, 2)) return Field(CardId.Traveler);
             if (desc == Util.GetStringId(CardId.Rocket, 3)) return true;
             if (desc == Util.GetStringId(CardId.Spectra, 1)) return EnemyBoard();
             return base.OnSelectYesNo(desc);
@@ -355,6 +366,7 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, hint == HintMsg.SpSummon ? CardId.Rampage : CardId.Core, CardId.Luminous, CardId.Wurm);
             if (source == CardId.Night) return Prefer(cards, min, max, Field(CardId.Genius) ? CardId.Traveler : CardId.Regulus);
             if (source == CardId.Traveler) return Prefer(cards, min, max, CardId.Switchyard, CardId.Knight);
+            if (source == CardId.Convex) return Prefer(cards, min, max, CardId.Traveler);
             if (source == CardId.Switchyard) return Prefer(cards, min, max, CardId.Convex);
             if (source == CardId.Genius) return Prefer(cards, min, max, CardId.Regulus);
             if (source == CardId.Repair) return Prefer(cards, min, max, CardId.Disablaster);
@@ -366,6 +378,8 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Wurm) return Prefer(cards, min, max, CardId.Realm, CardId.Emergency, CardId.Rev);
             if (source == CardId.Rampage && hint == HintMsg.ToGrave)
             {
+                if (Field(CardId.Knuckle) && Grave(CardId.Jizukiru) && Grave(CardId.Luminous))
+                    return Prefer(cards, min, max, CardId.Nachster);
                 // A Realm opener uses Herz to find Core and Cyberload. The second
                 // Rampage sets up Nova and Nachster, reserving a Level 10 for Knuckle.
                 bool realmStart = !Field(CardId.Wurm) && !Field(CardId.Eternity) && !Grave(CardId.Core) && !Grave(CardId.Herz)
