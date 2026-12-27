@@ -84,6 +84,7 @@
     <Compile Include="Game\AI\Decks\*Executor.cs" />
     <Compile Include="Game\AI\DefaultExecutor.cs" />
     <Compile Include="Game\AI\ClassicExecutor.cs" />
+    <Compile Include="Game\AI\RouteExecutor.cs" />
     <Compile Include="Game\AI\RushExecutor.cs" />
     <Compile Include="Game\AI\Dialogs.cs" />
     <Compile Include="Game\AI\Enums\*.cs" />
