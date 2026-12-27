@@ -6,8 +6,8 @@ using WindBot.Game.AI;
 
 namespace WindBot.Game.AI.Decks
 {
-    [Deck("ST1732", "AI_ST1732")]
-    public class ST1732Executor : DefaultExecutor
+    [Deck("Cyberse", "AI_Cyberse")]
+    public class CyberseExecutor : DefaultExecutor
     {
         public class CardId
         {
@@ -53,7 +53,7 @@ namespace WindBot.Game.AI.Decks
 
         bool BalancerLordUsed = false;
 
-        public ST1732Executor(GameAI ai, Duel duel)
+        public CyberseExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
             AddExecutor(ExecutorType.Activate, CardId.CosmicCyclone, DefaultCosmicCyclone);

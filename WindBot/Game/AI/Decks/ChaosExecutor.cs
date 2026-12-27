@@ -8,8 +8,8 @@ using WindBot.Game.AI;
 
 namespace WindBot.Game.AI.Decks
 {
-    [Deck("Chaos408", "AI_Chaos408")]
-    class Chaos408Executor : DefaultExecutor
+    [Deck("Chaos", "AI_Chaos")]
+    class ChaosExecutor : DefaultExecutor
     {
         public class CardId
         {
@@ -44,7 +44,7 @@ namespace WindBot.Game.AI.Decks
             public const int CallOfTheHaunted = 97077563; // 活死人的呼声
         }
 
-        public Chaos408Executor(GameAI ai, Duel duel)
+        public ChaosExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
             // 先清后场和干扰手牌；这两项不会改变电子龙的特召条件。

@@ -8,8 +8,8 @@ using WindBot.Game.AI;
 
 namespace WindBot.Game.AI.Decks
 {
-    [Deck("Monarch506", "AI_Monarch506")]
-    class Monarch506Executor : DefaultExecutor
+    [Deck("Monarch", "AI_Monarch")]
+    class MonarchExecutor : DefaultExecutor
     {
         private const int HeroSetcode = 0x8;
 
@@ -67,7 +67,7 @@ namespace WindBot.Game.AI.Decks
             get { return !UseNerfedCardEffects || !_diskCommanderEffectUsed; }
         }
 
-        public Monarch506Executor(GameAI ai, Duel duel)
+        public MonarchExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
             UseNerfedCardEffects = !Config.GetBool("UsePreErrataEffects", false);

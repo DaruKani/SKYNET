@@ -26,13 +26,30 @@ class DeckRename:
     old_deck_hashes: tuple
 
 
-# SHA-256 of the published UTF-8 text with LF endings. Both deck header revisions shipped.
+# SHA-256 of published UTF-8 text without a BOM and with LF endings.
+# Only known originals may be retired. Both Sirokami deck header revisions shipped.
 RENAMED_DECKS = {
+    "Chaos408": DeckRename(
+        "Chaos",
+        "bcd128e5cbf1946a441f069e45bb327533b09009509102f0364a3edec7a6ae5d",
+        ("d6727845665ce72e3ecd7171743d44afc6ea2d004c31f8a4607fe943f7f8cc4f",)),
+    "HeroBeat1103": DeckRename(
+        "HeroBeat",
+        "fcac44760a8ff7c5981e45f0597260e47a994a692407035e3fb866952b24de45",
+        ("b27d8fbb9dd92f6d9b1f070181f120b238f962db3089f1b7ff0391e365cec98d",)),
+    "Monarch506": DeckRename(
+        "Monarch",
+        "5f0e25253240d87b7a47ad422561cdb7373eefa7e6958124c2cc6fced82a1685",
+        ("76d70e095e133ddac99d4280f832fbc6a364a40e3ecb01017ae22894338883da",)),
     "SirokamiDarkMagician": DeckRename(
         "DarkMagicianTheDragonKnight",
         "9cbd50dae2562a7ea3422a940a8c1516a622a19819513c302aac74740b24afc5",
         ("c4dc78a9aef4ca220180a78f25cf8551ce0b76e396c77a788a4d663d483894fb",
          "6e5ad85fdfb75978c636041fb3aa0357483e9c534656160f314989c18a7f095d")),
+    "ST1732": DeckRename(
+        "Cyberse",
+        "5c5eff9db50a240d271289917cc451584aacf69ff66ff69ad1c2513aa80ac48d",
+        ("f33968afbe4ffe202952b38d60b23000291b116c6034473a43054c128b5e7cde",)),
 }
 
 

@@ -138,7 +138,19 @@ Use the same menu order in every language. Put Standard entries before `# Rush S
 
 To withhold an unfinished bot, register it as `NotFinished`, add its ID and reason to `SOLO_EXCLUSIONS`, and remove its entries from every roster. Sync removes previously published entries for those IDs. Raise Moon is currently withheld and remains available to developers through `Deck=RaiseMoon`. [Solo roster exclusions](Tools/Sync/rosters.py)
 
-The sync also migrates published deck renames. For Dark Magician the Dragon Knight, it carries the original Unity GUID to the renamed executor and removes the superseded deck file from both checkouts. If you edited either retired file locally, the preview identifies the file to reconcile before publishing.
+### Executor names across imports
+
+Use the local name for `Deck=`, `<Name>Executor.cs` and `AI_<Name>.ydk` when applying upstream changes. Older `Deck=` commands still select the same bot. Only the local registration enters the random pool. An explicit `DeckFile` path still needs to point to a real file.
+
+| Upstream or former name | Local name | Solo deck |
+| --- | --- | --- |
+| `Chaos408` | `Chaos` | Chaos (2004) |
+| `HeroBeat1103` | `HeroBeat` | HERO Beat (2011) |
+| `Monarch506` | `Monarch` | Monarch (2007) |
+| `SirokamiDarkMagician` | `DarkMagicianTheDragonKnight` | Dark Magician the Dragon Knight |
+| `ST1732` | `Cyberse` | Cyberse |
+
+Keep [launch aliases](Game/AI/DecksManager.cs) and [sync migrations](Tools/Sync/rosters.py) together. The sync replaces old Solo entries, keeps the Unity asset GUID and retires known copies of the old source and deck files. Preview reports locally edited files or conflicting metadata for manual reconciliation. The sync tests above check the aliases against the shipped registrations and resources.
 
 Bakura's Destiny Board list uses unrestricted rules and prerelease card `100268007`. The game checkout's `Expansions/ygopro-super-pre.ypk` supplies its card data and script. A standalone host needs compatible data as well. [Bakura setup](Guides/DeckReference.md#bakura--destiny-board)
 

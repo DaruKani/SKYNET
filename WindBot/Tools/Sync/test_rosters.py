@@ -1,9 +1,10 @@
 import codecs
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 
-from rosters import plan_rosters, validate_rosters
+from rosters import RENAMED_DECKS, plan_rosters, validate_rosters
 
 
 def entry(title, command, description, flags="AI_LV2 SUPPORT_MASTER_RULE_2020"):
@@ -11,6 +12,22 @@ def entry(title, command, description, flags="AI_LV2 SUPPORT_MASTER_RULE_2020"):
 
 
 class MaintainedRostersTests(unittest.TestCase):
+    def test_import_aliases_match_the_runtime_and_current_roster(self):
+        windbot = Path(__file__).resolve().parents[2]
+        manager = (windbot / "Game/AI/DecksManager.cs").read_text(encoding="utf-8-sig")
+        aliases = manager.split("DeckAliases =", 1)[1].split("};", 1)[0]
+        pairs = re.findall(r'\{\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\}', aliases)
+        self.assertCountEqual(pairs, [(old, spec.new_name) for old, spec in RENAMED_DECKS.items()])
+        self.assertEqual(len(pairs), len({new for _, new in pairs}))
+        roster = validate_rosters(windbot)["en-US"]
+        for old, new in pairs:
+            with self.subTest(old=old):
+                self.assertIn("deck:" + new, roster.entries)
+                self.assertNotIn("deck:" + old, roster.entries)
+                for pattern in ("Game/AI/Decks/{}Executor.cs", "Decks/AI_{}.ydk"):
+                    self.assertTrue((windbot / pattern.format(new)).is_file())
+                    self.assertFalse((windbot / pattern.format(old)).exists())
+
     def test_all_shipped_locales_cover_the_playable_roster(self):
         windbot = Path(__file__).resolve().parents[2]
         rosters = validate_rosters(windbot)

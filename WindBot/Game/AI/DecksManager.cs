@@ -24,6 +24,22 @@ namespace WindBot.Game.AI
         private static List<DeckInstance> _list;
         private static Random _rand;
 
+        // Resolve old launch commands without adding a second entry to the random pool.
+        private static readonly Dictionary<string, string> DeckAliases = new Dictionary<string, string>
+        {
+            { "Chaos408", "Chaos" },
+            { "HeroBeat1103", "HeroBeat" },
+            { "Monarch506", "Monarch" },
+            { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
+            { "ST1732", "Cyberse" }
+        };
+
+        private static string ResolveName(string name)
+        {
+            string canonical;
+            return name != null && DeckAliases.TryGetValue(name, out canonical) ? canonical : name;
+        }
+
         public static void Init()
         {
             _decks = new Dictionary<string, DeckInstance>();
@@ -56,11 +72,9 @@ namespace WindBot.Game.AI
         {
             DeckInstance infos;
 
-            string deck = ai.Game.Deck;
+            string deck = ResolveName(ai.Game.Deck);
 
-            if (deck != null && _decks.ContainsKey(deck))
-                infos = _decks[deck];
-            else
+            if (deck == null || !_decks.TryGetValue(deck, out infos))
             {
                 do
                 {
@@ -76,7 +90,7 @@ namespace WindBot.Game.AI
 
         public static bool HasDeck(string name)
         {
-            return _decks.ContainsKey(name);
+            return name != null && _decks.ContainsKey(ResolveName(name));
         }
     }
 }

@@ -9,6 +9,7 @@
 ### 27 December 2026
 
 <!-- newest first -->
+- **Solo** · Choose Chaos, HERO Beat, Monarch and Cyberse by name. [Older launch commands](WindBot/README.md#executor-names-across-imports) still work.
 - **Contributors** · Follow each update here. New commits are checked for a changelog entry in [validation](CONTRIBUTING.md#record-each-change).
 
 ## 2026 highlights

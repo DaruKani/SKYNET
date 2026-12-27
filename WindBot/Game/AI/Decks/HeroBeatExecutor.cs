@@ -8,8 +8,8 @@ using WindBot.Game.AI;
 
 namespace WindBot.Game.AI.Decks
 {
-    [Deck("HeroBeat1103", "AI_HeroBeat1103")]
-    class HeroBeat1103Executor : DefaultExecutor
+    [Deck("HeroBeat", "AI_HeroBeat")]
+    class HeroBeatExecutor : DefaultExecutor
     {
         private const int HeroSetcode = 0x8;
         private const int ElementalHeroSetcode = 0x3008;
@@ -57,7 +57,7 @@ namespace WindBot.Game.AI.Decks
             public const int EvigishkiMerrowgeist = 76372778; // 邪遗式人鱼风灵
         }
 
-        public HeroBeat1103Executor(GameAI ai, Duel duel)
+        public HeroBeatExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
             AddExecutor(ExecutorType.Activate, CardId.GorzTheEmissaryOfDarkness);
