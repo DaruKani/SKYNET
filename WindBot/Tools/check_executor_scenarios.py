@@ -15,7 +15,7 @@ ROOT = bot_tool.ROOT
 DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "Invoked", "Lunalight", "Mitsurugi",
                  "Odion", "Ogdoadic", "Pumpking", "Rikka", "SacredBeastFiendsmith", "Vampire", "VanquishSoul",
                  "WhiteForest", "WhiteForestAzamina", "Yummy"}
-WITH_DECK = {"AncientGear", "ChaosRitual", "Chimera", "CubicVajra", "CyberDragonFusion", "DarkMagician",
+WITH_DECK = {"AncientGear", "ChaosRitual", "Chimera", "CubicVajra", "CyberDragonFusion", "DarkMagician", "DoomZ",
              "FireKing", "FlameSwordsman", "GemKnight", "Memento", "RaiseMoon", "Springans", "Tachyon",
              "TimeWizard", "Umi"}
 WITH_REPORT = {"BE2025", "Shaddoll2025"}

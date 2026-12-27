@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [DoomZ](WindBot/Guides/DeckReference.md#doomz) planning for Pendulum zones, equipped monsters and the second Varudras cost, with ordered opening checks.
+
 - Added [Springans](WindBot/Guides/DeckReference.md#springans) material planning and prompt checks for changing Tally-ho costs.
 
 - Added [Invoked](WindBot/Guides/DeckReference.md#invoked) planning for Fusion materials, Aleister battle targets and an emergency set.

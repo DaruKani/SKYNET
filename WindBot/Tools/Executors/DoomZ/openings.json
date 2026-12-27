@@ -403,5 +403,2606 @@
       "DoomZ Destruction",
       "DoomZ Command \"A.D.R.A.S.T.E.I.A.\""
     ]
+  },
+  {
+    "name": "Elara preserves Change for Drastea",
+    "hand": [
+      "DoomZ VII Seven - Elara",
+      "DoomZ Change",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "Plundered Power Patron Plane - Vidolia",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Elara before a drawn Terminus",
+    "hand": [
+      "DoomZ VII Seven - Elara",
+      "Prohibited Power Patron Portal - Terminus",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "Plundered Power Patron Plane - Vidolia",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Elara with Raiders in hand",
+    "hand": [
+      "DoomZ VII Seven - Elara",
+      "DoomZ Raiders",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "Plundered Power Patron Plane - Vidolia",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Elara with Regulus in hand",
+    "hand": [
+      "DoomZ VII Seven - Elara",
+      "Therion \"King\" Regulus",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "Plundered Power Patron Plane - Vidolia",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Amalthe with Terminus available",
+    "hand": [
+      "DoomZ V Five - Amalthe",
+      "Prohibited Power Patron Portal - Terminus",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "Grave"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Change",
+        "Hand"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "Hand"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Jupiter the Power Patron of Destruction",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times",
+      "DoomZ XII Zero - Drastea"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "DoomZ Destruction",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Amalthe preserves the drawn Regulus",
+    "hand": [
+      "DoomZ V Five - Amalthe",
+      "Therion \"King\" Regulus",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "Grave"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Change",
+        "Hand"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "Hand"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Jupiter the Power Patron of Destruction",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times",
+      "DoomZ XII Zero - Drastea"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "DoomZ Destruction",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Change before the Terminus search",
+    "hand": [
+      "DoomZ Change",
+      "Prohibited Power Patron Portal - Terminus",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "Hand"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "Extra"
+      ],
+      [
+        "Clockwork Knight",
+        "MonsterZone"
+      ],
+      [
+        "Prohibited Power Patron Portal - Terminus",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "Vidolium the Unstable Power Patron of Unity",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII Zero - Drastea",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Jupiter the Power Patron of Destruction",
+      "Clockwork Knight"
+    ],
+    "spells": [
+      "DoomZ Destruction",
+      "Power Patron DoomZ",
+      "DoomZ Raiders",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Change retains Knight access with a drawn Jupredo",
+    "hand": [
+      "DoomZ Change",
+      "Jupredo the Shademachine Power Patron",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "Hand"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "Extra"
+      ],
+      [
+        "Clockwork Knight",
+        "MonsterZone"
+      ],
+      [
+        "Prohibited Power Patron Portal - Terminus",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "Vidolium the Unstable Power Patron of Unity",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII Zero - Drastea",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Jupiter the Power Patron of Destruction",
+      "Clockwork Knight"
+    ],
+    "spells": [
+      "DoomZ Destruction",
+      "Power Patron DoomZ",
+      "DoomZ Raiders",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Change and a spare Patron",
+    "hand": [
+      "DoomZ Change",
+      "Power Patron DoomZ",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "Hand"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "Extra"
+      ],
+      [
+        "Clockwork Knight",
+        "MonsterZone"
+      ],
+      [
+        "Prohibited Power Patron Portal - Terminus",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "Vidolium the Unstable Power Patron of Unity",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII Zero - Drastea",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Jupiter the Power Patron of Destruction",
+      "Clockwork Knight"
+    ],
+    "spells": [
+      "DoomZ Destruction",
+      "Power Patron DoomZ",
+      "DoomZ Raiders",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Change with Raiders ready for the Knight follow-up",
+    "hand": [
+      "DoomZ Change",
+      "DoomZ Raiders",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "Hand"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "Extra"
+      ],
+      [
+        "Clockwork Knight",
+        "MonsterZone"
+      ],
+      [
+        "Prohibited Power Patron Portal - Terminus",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "Vidolium the Unstable Power Patron of Unity",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII Zero - Drastea",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Jupiter the Power Patron of Destruction",
+      "Clockwork Knight"
+    ],
+    "spells": [
+      "DoomZ Destruction",
+      "Power Patron DoomZ",
+      "DoomZ Raiders",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Terminus with Medius in hand",
+    "hand": [
+      "Prohibited Power Patron Portal - Terminus",
+      "Medius the Pure",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "Prohibited Power Patron Portal - Terminus",
+        "SpellZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "Medius the Pure",
+        "MonsterZone"
+      ],
+      [
+        "Vidolium the Unstable Power Patron of Unity",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "Hand"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Change",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Jupiter the Power Patron of Destruction",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times",
+      "DoomZ XII Zero - Drastea"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "DoomZ Destruction",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Terminus uses a drawn Vidolia",
+    "hand": [
+      "Prohibited Power Patron Portal - Terminus",
+      "Plundered Power Patron Plane - Vidolia",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "Prohibited Power Patron Portal - Terminus",
+        "SpellZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "Medius the Pure",
+        "MonsterZone"
+      ],
+      [
+        "Vidolium the Unstable Power Patron of Unity",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "Hand"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Change",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "SpellZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Jupiter the Power Patron of Destruction",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times",
+      "DoomZ XII Zero - Drastea"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "DoomZ Destruction",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Medius recruits Patron and opens Diactorus",
+    "hand": [
+      "Medius the Pure",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      [
+        "Medius the Pure",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "SpellZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Change",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Prohibited Power Patron Portal - Terminus",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "Plundered Power Patron Plane - Vidolia",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Medius plus a spare Patron",
+    "hand": [
+      "Medius the Pure",
+      "Power Patron DoomZ",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "Medius the Pure",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "SpellZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Change",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Prohibited Power Patron Portal - Terminus",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "Plundered Power Patron Plane - Vidolia",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Elara normal before both spell starters",
+    "hand": [
+      "DoomZ VII Seven - Elara",
+      "Prohibited Power Patron Portal - Terminus",
+      "DoomZ Change",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "Hand"
+      ],
+      [
+        "Power Patron DoomZ",
+        "Grave"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "Plundered Power Patron Plane - Vidolia",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Amalthe when no Medius remains in Deck",
+    "hand": [
+      "DoomZ V Five - Amalthe",
+      "Medius the Pure",
+      "Medius the Pure",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "Grave"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Change",
+        "Hand"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Jupiter the Power Patron of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "Hand"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Jupiter the Power Patron of Destruction",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas",
+      "Varudras, the Final Bringer of the End Times",
+      "DoomZ XII Zero - Drastea"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "DoomZ Destruction",
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+      "Plundered Power Patron Plane - Vidolia"
+    ]
+  },
+  {
+    "name": "Elara with Destruction already drawn",
+    "hand": [
+      "DoomZ VII Seven - Elara",
+      "DoomZ Destruction",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas"
+    ],
+    "spells": [
+      "DoomZ Destruction",
+      "DoomZ Raiders"
+    ]
+  },
+  {
+    "name": "Elara with both Patrons drawn",
+    "hand": [
+      "DoomZ VII Seven - Elara",
+      "Power Patron DoomZ",
+      "Power Patron DoomZ",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ Raiders",
+        "SpellZone"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII Zero - Drastea",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas"
+    ],
+    "spells": [
+      "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+      "DoomZ Raiders",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Amalthe with both Drasteas drawn",
+    "hand": [
+      "DoomZ V Five - Amalthe",
+      "DoomZ XII Zero - Drastea",
+      "DoomZ XII Zero - Drastea",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Change",
+        "Hand"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "Grave"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Change",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "Grave"
+      ],
+      [
+        "DoomZ Destruction",
+        "Hand"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Plundered Power Patron Plane - Vidolia",
+        "Hand"
+      ],
+      [
+        "Jupredo the Shademachine Power Patron",
+        "MonsterZone"
+      ],
+      [
+        "Varudras, the Final Bringer of the End Times",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII Zero - Drastea",
+      "Varudras, the Final Bringer of the End Times",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas"
+    ],
+    "spells": [
+      "Plundered Power Patron Plane - Vidolia",
+      "DoomZ Destruction"
+    ]
+  },
+  {
+    "name": "Elara with both copies of Adrasteia in hand",
+    "hand": [
+      "DoomZ VII Seven - Elara",
+      "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+      "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Destruction",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Command \"A.D.R.A.S.T.E.I.A.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ Break - Diactorus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XIII Over - Graflareio",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Raiders",
+        "Hand"
+      ],
+      [
+        "DoomZ V Five - Amalthe",
+        "MonsterZone"
+      ],
+      [
+        "Power Patron DoomZ",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ VII Seven - Elara",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Therion \"King\" Regulus",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ XII Zero - Drastea",
+        "MonsterZone"
+      ],
+      [
+        "DoomZ Command \"D.O.O.M.D.U.R.G.\"",
+        "SpellZone"
+      ],
+      [
+        "DoomZ XII End - Drastrius",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "DoomZ XII End - Drastrius",
+      "Therion \"King\" Regulus",
+      "Gigantic \"Champion\" Sargas"
+    ],
+    "spells": [
+      "DoomZ Raiders",
+      "DoomZ Destruction"
+    ]
   }
 ]

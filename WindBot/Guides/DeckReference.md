@@ -398,6 +398,16 @@ The second trial improved on the first trial's 31 wins but remained
 two below the predecessor. Eighteen of 35 reviewed entries passed
 with adaptations. Keep the current level and review the weaker matchups.
 
+### DoomZ
+
+The planner compares Pendulum placement, equipped Xyz Monsters and
+recovery after a paid cost. Varudras keeps its second material if
+the first effect leaves no worthwhile visible threat. The
+[ordered cases](../Tools/Executors/DoomZ/openings.json) include
+alternative equip choices. Some one-card starts were tested with
+reduced hands. The Elara line reached Patron instead of Graflareio.
+A shuffled comparison of this revision is still due.
+
 ## Existing bot comparisons in Arena
 
 **27 December 2026** · In the main comparison of ten existing bots, nine revisions won more matches. The baseline won 100 of 176 (56.8%). The revisions won 122 of 176 (69.3%), a gain of 12.5 percentage points. The two 24-match comparisons carry more weight. Results below count best-of-three matches, shown as wins–losses.
