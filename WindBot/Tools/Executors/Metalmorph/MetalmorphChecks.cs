@@ -506,7 +506,7 @@ internal static class MetalmorphChecks
     {
         if (args.Length != 3) return 2;
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
-        typeof(Executor).Assembly.GetType("WindBot.Program").GetField("Rand", Flags).SetValue(null, new Random(20261102));
+        typeof(Executor).Assembly.GetType("WindBot.Program").GetProperty("Rand", Flags).SetValue(null, new Random(20261102));
         bool extra = false;
         foreach (string raw in File.ReadAllLines(args[1]))
         {

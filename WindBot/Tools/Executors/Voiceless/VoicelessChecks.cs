@@ -642,7 +642,7 @@ internal static class VoicelessChecks
     {
         if (args.Length != 3) return 2;
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
-        typeof(VoicelessExecutor).Assembly.GetType("WindBot.Program").GetField("Rand", Flags).SetValue(null, new Random(20261102));
+        typeof(VoicelessExecutor).Assembly.GetType("WindBot.Program").GetProperty("Rand", Flags).SetValue(null, new Random(20261102));
         bool extra = false;
         foreach (string raw in File.ReadAllLines(args[1]))
         {

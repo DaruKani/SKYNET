@@ -1576,7 +1576,7 @@ internal static class MikankoChecks
         if (args.Length != 3 || ExecutorClass == null)
             return 2;
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
-        typeof(Executor).Assembly.GetType("WindBot.Program").GetField("Rand", Flags)
+        typeof(Executor).Assembly.GetType("WindBot.Program").GetProperty("Rand", Flags)
             .SetValue(null, new Random(20261116));
         bool extra = false;
         foreach (string raw in File.ReadAllLines(args[1]))

@@ -14,7 +14,15 @@ namespace WindBot
 {
     public class Program
     {
-        internal static Random Rand;
+        private static int _randomSeed = Environment.TickCount;
+        private static readonly ThreadLocal<Random> _random = new ThreadLocal<Random>(
+            () => new Random(Interlocked.Increment(ref _randomSeed)));
+
+        internal static Random Rand
+        {
+            get { return _random.Value; }
+            set { _random.Value = value; }
+        }
         internal static bool ServerMode;
 
         internal static void Main(string[] args)
@@ -53,7 +61,6 @@ namespace WindBot
 
         public static void InitDatas(string databasePath)
         {
-            Rand = new Random();
             DecksManager.Init();
             string absolutePath = Path.GetFullPath(databasePath);
             if (!File.Exists(absolutePath))
