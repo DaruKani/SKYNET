@@ -45,6 +45,20 @@ namespace WindBot.Game.AI.Decks
             public const int Gigant = 28912357; // Gear Gigant X
         }
 
+        private bool _normalUsed;
+
+        public override void OnNewTurn()
+        {
+            base.OnNewTurn();
+            _normalUsed = false;
+        }
+
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.LastSummonPlayer == 0) _normalUsed = true;
+        }
+
         public AncientGearExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
@@ -58,14 +72,23 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Ultimate);
             AddExecutor(ExecutorType.Activate, CardId.Town, () => Card.Location == CardLocation.Grave || !Field(CardId.Town));
             AddExecutor(ExecutorType.Activate, CardId.Statue, () => Ready() && (Live(CardId.Dark) || Live(CardId.Golem)));
+            AddExecutor(ExecutorType.Activate, CardId.Advance, () => (Field(CardId.Dark) || Field(CardId.Golem))
+                && Hand(CardId.Fusion) && !Field(CardId.Fortress) && Searchable(CardId.Fortress) && AdvanceEffect());
             AddExecutor(ExecutorType.Activate, CardId.Fusion, () => Field(CardId.Golem) || Field(CardId.Dark));
             AddExecutor(ExecutorType.Activate, CardId.Catapult, CatapultEffect);
             AddExecutor(ExecutorType.Activate, CardId.Advance, AdvanceEffect);
             AddExecutor(ExecutorType.Activate, CardId.Exceptional, () => Card.Location != CardLocation.Grave && Searchable(CardId.Urgent));
             AddExecutor(ExecutorType.SpSummon, CardId.Statue);
-            AddExecutor(ExecutorType.Activate, CardId.Urgent, () => Card.Location != CardLocation.Grave && !Field(CardId.Dark));
+            AddExecutor(ExecutorType.Activate, CardId.Urgent, () => Card.Location == CardLocation.Grave
+                ? Searchable(CardId.Babel) : !Field(CardId.Dark) && (Card.Location != CardLocation.Hand
+                    || Duel.Phase == DuelPhase.Standby || Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2));
+            AddExecutor(ExecutorType.SpSummon, CardId.Ballista, ScheduleBallista);
             AddExecutor(ExecutorType.SpSummon, CardId.Knight, RecoverStatue);
             AddExecutor(ExecutorType.Activate, CardId.Knight, () => Grave(CardId.Statue) && Field(CardId.Babel));
+            AddExecutor(ExecutorType.Summon, CardId.Babel, BabelSummon);
+            AddExecutor(ExecutorType.Activate, CardId.Babel, () => Ready() && !Card.IsDisabled()
+                && Card.Location == CardLocation.MonsterZone && ActivateDescription != Util.GetStringId(CardId.Babel, 2)
+                && BabelPartner());
             AddExecutor(ExecutorType.Summon, CardId.Dark, () => Bot.GetMonsterCount() == 0);
             AddExecutor(ExecutorType.Summon, CardId.Tanker, () => Hand(CardId.Dark) || (Enemy.GetMonsterCount() > 0 && Grave(CardId.Dark)));
             AddExecutor(ExecutorType.Summon, CardId.Wyvern);
@@ -75,8 +98,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Hound, Ready);
             AddExecutor(ExecutorType.Activate, CardId.Fusion);
             AddExecutor(ExecutorType.SpSummon, CardId.Ballista, BallistaSummon);
-            AddExecutor(ExecutorType.Activate, CardId.Ballista, () => ActivateDescription == Util.GetStringId(CardId.Ballista, 0)
-                || Field(CardId.Town) || Field(CardId.Fortress));
+            AddExecutor(ExecutorType.Activate, CardId.Ballista, () => Ready() &&
+                (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Ballista, 0)
+                    ? DefaultCheckWhetherBotCanSearch() : Field(CardId.Town)
+                        || Field(CardId.Fortress) && (Grave(CardId.Dark) || Hand(CardId.Dark))));
             AddExecutor(ExecutorType.SpSummon, CardId.Gigant, () => Pair(4, CardId.Box, CardId.Tanker, CardId.Wyvern));
             AddExecutor(ExecutorType.Activate, CardId.Gigant, () => DefaultCheckWhetherBotCanSearch());
             FinishRoutes();
@@ -108,6 +133,38 @@ namespace WindBot.Game.AI.Decks
                 && (Hand(CardId.Catapult) || Hand(CardId.Dark) || Hand(CardId.Golem)) && DefaultCheckWhetherBotCanDraw();
         }
 
+        private bool TownTarget()
+        {
+            return (Hand(CardId.Town) || Field(CardId.Town) || Searchable(CardId.Town))
+                && Enemy.GetFaceupMonsters().Any(c => (c.Attack > 0 || c.Defense > 0)
+                    && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
+        }
+
+        private bool ScheduleBallista()
+        {
+            // Exceptional Schedule can use Clockwork Knight to recover Statue.
+            // With a live Geartown target, Urgent's negated pair can go straight to Ballista.
+            if (Grave(CardId.Exceptional) || !TownTarget() || !Live(CardId.Dark)) return false;
+            ClientCard statue = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Statue) && c.IsDisabled());
+            ClientCard babel = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Babel) && c.IsDisabled());
+            if (statue == null || babel == null) return false;
+            AI.SelectMaterials(new[] { statue, babel });
+            return true;
+        }
+
+        private bool BabelPartner()
+        {
+            return Hand(CardId.Dark) || Hand(CardId.Statue) && Live(CardId.Dark)
+                || Bot.HasInExtra(CardId.Ballista) && TownTarget()
+                    && (Hand(CardId.Wyvern) || Hand(CardId.Box) || Hand(CardId.Hound) || Hand(CardId.Tanker));
+        }
+
+        private bool BabelSummon()
+        {
+            // Babeldecker uses the Normal Summon. A lone 500 ATK body cannot extend.
+            return Bot.GetMonsterCount() == 0 && !Hand(CardId.Wyvern) && BabelPartner();
+        }
+
         private bool RecoverStatue()
         {
             ClientCard spent = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Statue) && c.IsDisabled());
@@ -126,9 +183,30 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool TankerFinish()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.Turn == 1
+                || !Bot.HasInExtra(CardId.Giant) || !Live(CardId.Tanker) || Enemy.GetSpellCount() != 0) return false;
+            // Giant can hit every visible attacker once. Only count direct
+            // attacks if it can clear them all, without assuming set cards.
+            int damage = 1300 + 3000;
+            foreach (ClientCard target in Enemy.GetMonsters())
+            {
+                if (!target.IsFaceup() || !target.IsAttack() || target.Attack >= 4500
+                    || target.IsShouldNotBeTarget()) return false;
+                damage += 4500 - target.Attack;
+            }
+            return damage >= Enemy.LifePoints;
+        }
+
         private IList<ClientCard> GolemSearch(IList<ClientCard> cards, int min, int max)
         {
-            int[] priorities = { CardId.Fusion, CardId.Tanker, CardId.Fortress, CardId.Advance, CardId.Town, CardId.Wyvern, CardId.Box };
+            // A normal-summoned Tanker needs an opposing monster to revive Dark.
+            // Preserve Fortress behind Ballista. With Knight, check for lethal first.
+            bool revive = !_normalUsed && Enemy.GetMonsterCount() > 0 && !Field(CardId.Ballista)
+                && (!Field(CardId.Knight) || TankerFinish());
+            int second = revive ? CardId.Tanker : Field(CardId.Knight) ? CardId.Advance : CardId.Fortress;
+            int[] priorities = { CardId.Fusion, second, CardId.Fortress, CardId.Advance, CardId.Tanker, CardId.Town, CardId.Wyvern, CardId.Box };
             List<ClientCard> result = cards.Where(c => c.Controller == 0 && priorities.Contains(c.Id))
                 .OrderBy(c => Hand(c.Id) || Field(c.Id)).ThenBy(c => Array.IndexOf(priorities, c.Id))
                 .GroupBy(c => c.Id).Select(g => g.First()).Take(Math.Min(2, max)).ToList();
@@ -143,12 +221,18 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Dark && hint == HintMsg.Discard)
             {
                 List<ClientCard> spare = cards.Where(c => c.Controller == 0).OrderBy(c => c.IsCode(CardId.Fusion))
-                    .ThenBy(c => c.IsCode(CardId.Tanker)).ThenBy(c => c.IsCode(CardId.Fortress))
+                    .ThenBy(c => c.IsCode(CardId.Advance, CardId.Fortress, CardId.Tanker))
                     .ThenByDescending(c => Bot.Hand.Count(h => h.Id == c.Id)).Take(min).ToList();
                 return spare.Count == min ? spare : null;
             }
             if (source == CardId.Advance && hint == HintMsg.AddToHand)
-                return Prefer(cards, min, max, Hand(CardId.Catapult) || Field(CardId.Dark) ? CardId.Fortress : CardId.Catapult, CardId.Fusion, CardId.Catapult);
+            {
+                bool golem = Field(CardId.Dark) || Field(CardId.Golem);
+                if (golem && !Hand(CardId.Fusion))
+                    return Prefer(cards, min, max, CardId.Fusion, CardId.Fortress, CardId.Catapult);
+                return Prefer(cards, min, max, golem || Hand(CardId.Catapult) ? CardId.Fortress : CardId.Catapult,
+                    CardId.Fusion, CardId.Catapult);
+            }
             if (source == CardId.Wyvern || source == CardId.Gigant || source == CardId.Box)
                 return Prefer(cards, min, max, Field(CardId.Dark) ? CardId.Fusion : CardId.Advance, CardId.Statue, CardId.Tanker, CardId.Box);
             if (source == CardId.Ballista && hint == HintMsg.AddToHand)
@@ -157,6 +241,10 @@ namespace WindBot.Game.AI.Decks
                 return Threat(cards, min, max);
             if ((source == CardId.Catapult || source == CardId.Tanker || source == CardId.Ballista) && hint != HintMsg.SpSummon)
                 return Prefer(cards, min, max, CardId.Town, CardId.Advance, CardId.Fortress);
+            if (source == CardId.Babel)
+                return Prefer(cards, min, max, CardId.Dark, CardId.Statue, CardId.Wyvern, CardId.Tanker, CardId.Hound, CardId.Box);
+            if (source == CardId.Urgent && hint == HintMsg.AddToHand)
+                return Prefer(cards, min, max, CardId.Babel);
             if (source == CardId.Urgent || source == CardId.Knight)
                 return Prefer(cards, min, max, CardId.Statue, CardId.Babel, CardId.Wyvern, CardId.Golem);
             if (source == CardId.Statue || source == CardId.Catapult || source == CardId.Tanker || source == CardId.Town
@@ -173,7 +261,13 @@ namespace WindBot.Game.AI.Decks
                     List<ClientCard> materials = cards.Where(c => c.Controller == 0)
                         .OrderByDescending(c => c.Location == CardLocation.MonsterZone && c.CurrentCode == CardId.Golem)
                         .ThenByDescending(c => c.Location == CardLocation.Deck)
-                        .ThenBy(c => c.IsCode(CardId.Tanker)).ThenBy(c => c.Attack).Take(Math.Max(1, min)).ToList();
+                        .ThenBy(c => c.IsCode(CardId.Tanker, CardId.Dark))
+                        .ThenByDescending(c => c.IsCode(CardId.Box))
+                        .ThenByDescending(c => c.IsCode(CardId.Statue, CardId.Wyvern))
+                        // Spread the Deck cost across the available starters.
+                        .ThenByDescending(c => cards.Count(other => other.Id == c.Id))
+                        .ThenByDescending(c => Grave(c.Id))
+                        .ThenBy(c => c.Attack).Take(Math.Max(1, min)).ToList();
                     return materials.Count >= min && materials.Count <= max ? materials : null;
                 }
             }

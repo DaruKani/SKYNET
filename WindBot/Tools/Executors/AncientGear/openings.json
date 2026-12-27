@@ -10,11 +10,26 @@
       "Harpie's Feather Duster"
     ],
     "moves": [
-      ["Ancient Gear Statue", "MonsterZone"],
-      ["Ancient Gear Dark Golem", "MonsterZone"],
-      ["Ancient Gear Fusion", "Hand"],
-      ["Ancient Gear Fusion", "SpellZone"],
-      ["Chaos Ancient Gear Giant", "MonsterZone"]
+      [
+        "Ancient Gear Statue",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "SpellZone"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
     ],
     "board": [
       "Chaos Ancient Gear Giant"
@@ -31,14 +46,672 @@
       "Harpie's Feather Duster"
     ],
     "moves": [
-      ["Ancient Gear Wyvern", "MonsterZone"],
-      ["Ancient Gear Advance", "Hand"],
-      ["Ancient Gear Catapult", "Hand"],
-      ["Ancient Gear Dark Golem", "MonsterZone"],
-      ["Chaos Ancient Gear Giant", "MonsterZone"]
+      [
+        "Ancient Gear Wyvern",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Advance",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Catapult",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
     ],
     "board": [
       "Chaos Ancient Gear Giant"
+    ]
+  },
+  {
+    "name": "ancient-gear-1 first",
+    "hand": [
+      "Ancient Gear Statue",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Ancient Gear Statue",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "Grave"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "ancient-gear-1 second",
+    "hand": [
+      "Ancient Gear Statue",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Ancient Gear Statue",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "Grave"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Tanker",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant",
+      "Ancient Gear Tanker",
+      "Ancient Gear Dark Golem"
+    ],
+    "spells": []
+  },
+  {
+    "name": "ancient-gear-3 first",
+    "hand": [
+      "Ancient Gear Advance",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Ancient Gear Advance",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Catapult",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Catapult",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "Grave"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "ancient-gear-3 second",
+    "hand": [
+      "Ancient Gear Advance",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Ancient Gear Advance",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Catapult",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Catapult",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "Grave"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Tanker",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant",
+      "Ancient Gear Tanker",
+      "Ancient Gear Dark Golem"
+    ],
+    "spells": []
+  },
+  {
+    "name": "ancient-gear-4 first",
+    "hand": [
+      "Exceptional Schedule",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Exceptional Schedule",
+        "SpellZone"
+      ],
+      [
+        "Urgent Schedule",
+        "Hand"
+      ],
+      [
+        "Urgent Schedule",
+        "SpellZone"
+      ],
+      [
+        "Clockwork Knight",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Statue",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Advance",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Advance",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "Grave"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Clockwork Knight",
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Advance",
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "ancient-gear-6 second",
+    "hand": [
+      "Urgent Schedule",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Urgent Schedule",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Ballista",
+        "MonsterZone"
+      ],
+      [
+        "Geartown",
+        "Hand"
+      ],
+      [
+        "Geartown",
+        "SpellZone"
+      ],
+      [
+        "Geartown",
+        "Grave"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "Grave"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Ancient Gear Ballista",
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "Babel with Ancient Gear Dark Golem",
+    "hand": [
+      "Heavy Armored Knight Babeldecker",
+      "Ancient Gear Dark Golem",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Heavy Armored Knight Babeldecker",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "Babel with Ancient Gear Box",
+    "hand": [
+      "Heavy Armored Knight Babeldecker",
+      "Ancient Gear Box",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Heavy Armored Knight Babeldecker",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Box",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Ballista",
+        "MonsterZone"
+      ],
+      [
+        "Geartown",
+        "Hand"
+      ],
+      [
+        "Geartown",
+        "SpellZone"
+      ],
+      [
+        "Geartown",
+        "Grave"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "Babel with Ancient Gear Statue",
+    "hand": [
+      "Heavy Armored Knight Babeldecker",
+      "Ancient Gear Statue",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Heavy Armored Knight Babeldecker",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Statue",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "Babel with Ancient Gear Tanker",
+    "hand": [
+      "Heavy Armored Knight Babeldecker",
+      "Ancient Gear Tanker",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Heavy Armored Knight Babeldecker",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Tanker",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Ballista",
+        "MonsterZone"
+      ],
+      [
+        "Geartown",
+        "Hand"
+      ],
+      [
+        "Geartown",
+        "SpellZone"
+      ],
+      [
+        "Geartown",
+        "Grave"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "ancient-gear-2 first",
+    "hand": [
+      "Ancient Gear Wyvern",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Ancient Gear Wyvern",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Advance",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Advance",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Catapult",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Catapult",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "Hand"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Fusion",
+        "SpellZone"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "Grave"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
+    ]
+  },
+  {
+    "name": "Babel with Ancient Gear Hunting Hound",
+    "hand": [
+      "Heavy Armored Knight Babeldecker",
+      "Ancient Gear Hunting Hound",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Heavy Armored Knight Babeldecker",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Hunting Hound",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Ballista",
+        "MonsterZone"
+      ],
+      [
+        "Geartown",
+        "Hand"
+      ],
+      [
+        "Geartown",
+        "SpellZone"
+      ],
+      [
+        "Geartown",
+        "Grave"
+      ],
+      [
+        "Ancient Gear Dark Golem",
+        "MonsterZone"
+      ],
+      [
+        "Ancient Gear Fortress",
+        "SpellZone"
+      ],
+      [
+        "Chaos Ancient Gear Giant",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ],
+    "spells": [
+      "Ancient Gear Fortress"
     ]
   }
 ]
