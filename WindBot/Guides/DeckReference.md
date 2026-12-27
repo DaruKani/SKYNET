@@ -8,6 +8,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | --- | --- |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
 | [Toon](#toon) | FTK priority, Ultimate damage, Mind Scan and Link decisions |
+| [Mikanko](#mikanko-executor) | Ohime continuations, post-Storm and Cyber Slash scenarios |
 | [Rush Duel](#rush-duel) | Eight registrations, card effects, prompt allocations and rematch cleanup |
 | [Metalmorph and Odion](#personal-executor-checks) | Effect selection, prompt ownership and the rejected Odion candidate |
 | [Witchcraft 2026](#witchcraft-2026-executor) | Planner, graveyard effects and fixed-opening guide |
@@ -718,20 +719,26 @@ account for an observed live Destroyer Phoenix Enforcer. The executor reevaluate
 the actual offers after each chain. The search covers the core routes listed
 above and uses the existing handlers for specialized lines such as Diviner.
 
-To reproduce the reported post-Lightning Storm position from the original 40/15
-list, run the following from the repository root with Python 3.8+, a Debug
-WindBot build, and the local MDPro4 server and runtime data. Use a fresh output
-folder and the historic deck file that contains Hidden Armory and Lightning Storm.
+For a native continuation check, use 64-bit Python 3.11+, a Debug build and a
+matching MDPro4 server and Data folder. Start at the workspace root with a
+fresh output directory. This Harpie example uses the bundled Diviner list.
 
 ```powershell
 python WindBot/Tools/Executors/Mikanko/mikanko_continuation_native.py `
   --bot-exe WindBot/bin/Debug/WindBot.exe `
-  --server D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll `
-  --data-root D:/Games/MDPro4/Data --deck D:/Games/MDPro4/Deck/Mikanko.ydk `
-  --output-dir Artifacts/mikanko-post-storm
+  --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll `
+  --data-root D:/YourGame/Data --deck WindBot/Decks/AI_Mikanko.ydk `
+  --harpie --output-dir Artifacts/mikanko-harpie
 ```
 
-Add `--respond` for the opponent that actually chains DPE, and use
+For the post-Lightning Storm position, replace `--harpie` with
+`--synthetic-storm` and choose another output directory. The private 40/15
+fixture replaces two Ash Blossoms and Maxx "C" with Hidden Armory, Lightning
+Storm and Nibiru. The playable deck stays unchanged. The receipt records the
+source and staged deck hashes. To replay the original list instead, supply
+that historic deck as `--deck` and omit both scenario flags.
+
+Add `--respond` for the post-Storm opponent that actually chains DPE, and use
 `--baseline path/to/Debug/WindBot.exe` to compare an older build. The setup
 reconstructs the public position and ends the duel at the next End Phase if play
 has not already terminated. In the verified response branch, the original build
@@ -742,9 +749,7 @@ hold-response branch it equipped Hu-Li and took DPE with Reflection Rondo.
 These are fixed-position results. The original HERO opening and its choices
 remain outside the fixture.
 
-The Harpie replay uses the maintained Diviner list. To reproduce it, use
-`--harpie --deck WindBot/Decks/AI_Mikanko.ydk` with the same runner and a fresh
-output directory. Cyber Slash can bounce an unprotected Water host in response
+In the Harpie replay, Cyber Slash can bounce an unprotected Water host in response
 to a Spell/Trap effect. The revised executor checks that risk in its route and
 target decisions, and can send N'tss with Nadir before committing the Equip
 engine. The native fixture verifies Nadir before Water, removal of Cyber Slash

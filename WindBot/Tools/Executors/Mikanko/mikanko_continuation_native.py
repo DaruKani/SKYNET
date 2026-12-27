@@ -6,6 +6,7 @@ chain DPE through the normal dispatcher. Fixture termination is artificial.
 """
 
 import argparse
+from collections import Counter
 import importlib.util
 import json
 from pathlib import Path
@@ -23,6 +24,27 @@ def load_module(name, path):
     return module
 
 
+def fixture_main(main, harpie, synthetic_storm):
+    """Keep the supplied list unchanged and front-load only the requested opening."""
+    opening = ([1984618, 44649322, 92919429, 92919429, 80044027, 1984618] if harpie
+               else [81260679, 84550369, 52105192, 79912449, 14532163, 27204311])
+    remaining = list(main)
+    if synthetic_storm:
+        # Replace two Ash Blossoms and Maxx "C" in the private fixture only.
+        if len(remaining) != 40 or Counter([14558127, 14558127, 23434538]) - Counter(remaining):
+            raise ValueError("--synthetic-storm requires the bundled 40-card AI_Mikanko.ydk")
+        for card in (14558127, 14558127, 23434538):
+            remaining.remove(card)
+        remaining.extend((52105192, 14532163, 27204311))
+    missing = Counter(opening) - Counter(remaining)
+    if missing:
+        raise ValueError("missing opening cards " + str(dict(missing)) +
+                         ". For the bundled AI_Mikanko.ydk, choose --harpie or --synthetic-storm.")
+    for card in opening:
+        remaining.remove(card)
+    return opening + remaining
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("bot-exe", "server", "data-root", "deck", "output-dir"):
@@ -31,10 +53,19 @@ def main():
     parser.add_argument("--respond", action="store_true")
     parser.add_argument("--harpie", action="store_true",
                         help="Replay the Diviner/Nadir hand into Cyber Slash and Amazoness Augusta")
+    parser.add_argument("--synthetic-storm", action="store_true",
+                        help="Stage the post-Storm opening using the bundled Diviner list")
     args = parser.parse_args()
+    if args.harpie and (args.respond or args.synthetic_storm):
+        parser.error("--respond and --synthetic-storm apply only to the post-Storm scenario")
     repo = Path(__file__).resolve().parents[4]
     smoke = load_module("mikanko_smoke", repo / "SKYNET/Tools/Skynet/native_smoke.py")
     decks = load_module("mikanko_deck", repo / "WindBot/Tools/fixture_deck.py")
+    try:
+        deck = decks.read_deck(args.deck)
+        main_cards = fixture_main(deck["main"], args.harpie, args.synthetic_storm)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     root = args.output_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
     inputs = root / "inputs"
@@ -62,20 +93,15 @@ def main():
         if any(original.read(name) != staged.read(name) for name in original.namelist()):
             raise RuntimeError("Existing card scripts differ from the selected host")
 
-    deck = decks.read_deck(args.deck)
-    opening = ([1984618, 44649322, 92919429, 92919429, 80044027, 1984618] if args.harpie
-               else [81260679, 84550369, 52105192, 79912449, 14532163, 27204311])
-    remaining = list(deck["main"])
-    for card in opening:
-        remaining.remove(card)
     target = inputs / "target.ydk"
     other = inputs / "opponent.ydk"
-    decks.write_deck(target, opening + remaining, deck["extra"])
+    decks.write_deck(target, main_cards, deck["extra"])
     enemy_extra = [63261835, 23965033] if args.harpie else [60461804]
     decks.write_deck(other, [fixture_id] + [89631139] * 4 + [24094653] + [89631139] * 34, enemy_extra)
 
     report = {
         "fixtureSha256": smoke.digest(fixture), "deckSha256": smoke.digest(args.deck), "harpie": args.harpie,
+        "syntheticStorm": args.synthetic_storm, "stagedDeckSha256": smoke.digest(target),
         "scriptsSha256": smoke.digest(source_scripts), "databaseSha256": smoke.digest(source_db),
         "serverSha256": smoke.digest(args.server), "runs": {},
     }
@@ -96,8 +122,8 @@ def main():
         for attempt in range(1, 7 if args.respond else 2):
             duel = smoke.run_duel(settings, case, attempt * 2 - 1, target, other)
             log_path = case / ("duel-%02d/client-0.log" % (attempt * 2 - 1))
-            log = log_path.read_text(encoding="utf-8", errors="replace")
-            if "(0 draw 1 card)" in log or not args.respond:
+            log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+            if duel["status"] != "passed" or "(0 draw 1 card)" in log or not args.respond:
                 break
         activated = log.split("(0 draw 1 card)", 1)
         first_turn = activated[-1].split("(Go to End)", 1)[0]
@@ -115,7 +141,7 @@ def main():
             "no Noble discarded from hand": not bool(re.search(
                 r"0 's .*Noble Twins from Hand move to Grave", main_log)),
             "no fixture card reused in Main1": "Mikanko fixture" not in main_log,
-            "no invalid response": not bool(re.search(
+            "no invalid response": bool(log) and not bool(re.search(
                 r"Invalid card selection|Duel retry|Tick Error|Run Error|Unhandled Exception", log)),
         }
         if args.harpie:
@@ -134,7 +160,7 @@ def main():
                 r"1 's .*Destroyer Phoenix Enforcer activate effect from MonsterZone", main_log))
         report["runs"][label] = {
             "binarySha256": smoke.digest(executable), "duel": duel, "checks": checks,
-            "clientLog": str(log_path.relative_to(root)),
+            "clientLog": str(log_path.relative_to(root)) if log_path.is_file() else None,
         }
         (root / "result.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(label, duel["status"], checks, flush=True)
