@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Solo** · Choose White Forest or its Azamina variant, plus Springans, Tachyon, Darklord, Tenpai and DoomZ.
 - **Solo** · Eight new strategies include Cyber Dragon Fusion and Sacred Beast Fiendsmith alongside the original bots.
 - **Yummy** · The former Neko bot now uses the Sky Striker opening. Old launch commands and the MDPro4 migration are supported.
 - **WindBot** · Share Fiendsmith continuation logic between hybrid strategies.
