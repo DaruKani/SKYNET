@@ -250,6 +250,70 @@ internal sealed class CubicVajraChecks
         Check(Idle(vajra).Action == MainPhaseAction.MainAction.Activate, "clear search restrictions on the next own turn");
     }
 
+    private void InfinityWindow(int spellId, bool persistent)
+    {
+        _duel.Turn = 2;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        var boss = Boss(C.Infinity, 5);
+        var karma = Place(C.Karma, CardLocation.Grave);
+        Bot.Graveyard.Remove(karma);
+        karma.Location = CardLocation.Removed;
+        Bot.Banished.Add(karma);
+        Place(C.Bodhi, CardLocation.SpellZone);
+        var spell = Card(spellId, CardLocation.SpellZone, 1);
+        spell.Sequence = spell.HasType(CardType.Field) ? 5 : 0;
+        Enemy.SpellZone[spell.Sequence] = spell;
+        Chain(spell);
+        var offers = new[] { boss };
+        var effects = new[] { C.Infinity * 16 + 1 };
+        var forced = new[] { false };
+        int reply = _ai.OnSelectChain(offers, effects, forced);
+        if (persistent)
+        {
+            Check(reply == 0, "interrupt the live " + spell.Name);
+            return;
+        }
+
+        Check(reply == -1 && !_ai.HaveSelectedCards(), "save Infinity against the lone " + spell.Name);
+        End();
+        Enemy.SpellZone[spell.Sequence] = null;
+        spell.Location = CardLocation.Grave;
+        Enemy.Graveyard.Add(spell);
+        if (spellId != 18144507)
+            return;
+        var core = Card(23893227, CardLocation.MonsterZone, 1);
+        Enemy.MonsterZone[0] = core;
+        Chain(core);
+        Check(_ai.OnSelectChain(offers, effects, forced) == 0, "the interruption is still available against Cyber Dragon Core");
+        Chain(boss, 1);
+        _duel.SolvingChainIndex = 2;
+        Check(Pick(HintMsg.Destroy, core) == core, "resolve removal on the actual opposing monster");
+    }
+
+    private void InfinityOtherTargets()
+    {
+        _duel.Turn = 2;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        var boss = Boss(C.Infinity, 5);
+        var karma = Place(C.Karma, CardLocation.Grave);
+        Bot.Graveyard.Remove(karma);
+        karma.Location = CardLocation.Removed;
+        Bot.Banished.Add(karma);
+        Place(C.Bodhi, CardLocation.SpellZone);
+        var spell = Card(18144507, CardLocation.SpellZone, 1);
+        Enemy.SpellZone[0] = spell;
+        var core = Card(23893227, CardLocation.MonsterZone, 1);
+        Enemy.MonsterZone[0] = core;
+        Chain(spell);
+        Check(_ai.OnSelectChain(new[] { boss }, new[] { C.Infinity * 16 + 1 }, new[] { false }) == 0,
+            "a live target remains alongside Feather Duster");
+        Chain(boss, 1);
+        _duel.SolvingChainIndex = 2;
+        Check(Pick(HintMsg.Destroy, spell, core) == core, "remove the monster instead of the resolving spell");
+    }
+
     private void StageGuards()
     {
         // Deliberately replay stale descriptions to check that the location alone is insufficient.
@@ -419,6 +483,13 @@ internal sealed class CubicVajraChecks
         new CubicVajraChecks().StandardOpening();
         new CubicVajraChecks().WaveTargets();
         new CubicVajraChecks().Placement();
+        new CubicVajraChecks().InfinityWindow(18144507, false); // Harpie's Feather Duster
+        new CubicVajraChecks().InfinityWindow(C.InfiniteImpermanence, false);
+        new CubicVajraChecks().InfinityWindow(98173209, true); // Crimson Gaia
+        new CubicVajraChecks().InfinityWindow(45986603, true); // Snatch Steal
+        new CubicVajraChecks().InfinityWindow(C.Dimension, true);
+        new CubicVajraChecks().InfinityWindow(75195825, true); // Master Pendulum, the Dracoslayer
+        new CubicVajraChecks().InfinityOtherTargets();
         if (MainDeck.Contains(Vajra))
         {
             Check(NamedCard.Get(Vajra).Name == "Cubic Vajra", "confirmed prerelease identity");

@@ -45,6 +45,18 @@ check two Fusion orders. The early Vagrada line recycles its materials
 before Infinity. The Infinity opener holds Vajra for the revived Vijam and
 the first Vagrada. The Vajra and Vijam hand can finish without Dimension.
 These fixtures require the alternate list and are outside the Standard run.
+
+Infinity can save its removal when the only opposing card is a resolving
+spell or trap that will leave play anyway. Destroying Feather Duster
+does not protect the back row. A live field, continuous or equip card
+can still be worth removing. All 13 ordered hands passed again. In separate
+80-match tests with the same alternate list and matching data the original
+executor won 25 matches, the first update won 41 and this change won 37.
+Against Swordsoul the count fell from 13 to eight. Only one of the later
+Swordsoul duel losses showed this decision. The replay review found
+overlapping Fusion effects that still need work.
+
+
 For Standard prompt regressions run
 `python WindBot/Tools/check_executor_scenarios.py --deck CubicVajra` from the
 workspace root after a Debug build.

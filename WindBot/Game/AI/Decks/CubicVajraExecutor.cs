@@ -232,6 +232,25 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectPlace(cardId, player, location, available);
         }
 
+        // Destruction does not negate an activated normal spell or trap.
+        // Save Infinity when that is the only card it could remove.
+        public override bool OnPreActivate(ClientCard card)
+        {
+            if (!base.OnPreActivate(card))
+                return false;
+            if (card.IsCode(CardId.Infinity) && card.Location == CardLocation.MonsterZone
+                && ActivateDescription != Util.GetStringId(CardId.Infinity, 2)
+                && Duel.LastChainPlayer == 1 && Enemy.GetMonsterCount() == 0 && Enemy.GetSpellCount() == 1)
+            {
+                var active = Duel.GetCurrentChainCard();
+                if (active != null && active.Controller == 1 && active.Location == CardLocation.SpellZone
+                    && active.IsFaceup() && Enemy.SpellZone.Contains(active) && (active.IsSpell() || active.IsTrap())
+                    && !active.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum))
+                    return false;
+            }
+            return true;
+        }
+
         private bool UseWave()
         {
             if (!Ready() || !Enemy.GetFaceupMonsters().Any())

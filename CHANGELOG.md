@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Saved Cubic Vajra’s Infinity removal when the only target is an expiring spell or trap. Added regression checks for Feather Duster, persistent cards, a second target and a later threat.
+
 - Gave [WhiteForest](WindBot/Guides/DeckReference.md#whiteforest) and [WhiteForestAzamina](WindBot/Guides/DeckReference.md#whiteforestazamina) independent cost and route decisions with shared Filia checks for hand and set copies. Both suites now run with the Standard scenarios.
 
 - Made [SacredBeastFiendsmith](WindBot/Guides/DeckReference.md#sacredbeastfiendsmith) compare setup costs, preserve lethal attacks and distinguish a live destruction target from a negated activation before detaching again with Varudras.
