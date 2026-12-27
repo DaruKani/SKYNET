@@ -1,0 +1,285 @@
+[
+  {
+    "name": "Rod opens the Gaze chain",
+    "hand": [
+      "Magician's Rod",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Apprentice Illusion Magician",
+      "Windwitch - Glass Bell"
+    ],
+    "draw": "Windwitch - Ice Bell",
+    "moves": [
+      [
+        "Magician's Rod",
+        "MonsterZone"
+      ],
+      [
+        "Dark Magical Curtain",
+        "Hand"
+      ],
+      [
+        "Dark Magical Curtain",
+        "SpellZone"
+      ],
+      [
+        "Dark Magician",
+        "MonsterZone"
+      ],
+      [
+        "The Gaze of Timaeus",
+        "Hand"
+      ],
+      [
+        "Dark Magician",
+        "Removed"
+      ],
+      [
+        "Dark Magician of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "Soul Servant",
+        "Hand"
+      ],
+      [
+        "Soul Servant",
+        "SpellZone"
+      ],
+      [
+        "Dark Magician, the Pharaoh's Servant",
+        "Deck"
+      ],
+      [
+        "Soul Servant",
+        "Removed"
+      ],
+      [
+        "I:P Masquerena",
+        "MonsterZone"
+      ],
+      [
+        "The Gaze of Timaeus",
+        "SpellZone"
+      ],
+      [
+        "Dark Magician of Destruction",
+        "Extra"
+      ],
+      [
+        "Red-Eyes Dark Dragoon",
+        "MonsterZone"
+      ],
+      [
+        "Dark Magician, the Pharaoh's Servant",
+        "MonsterZone"
+      ],
+      [
+        "The Gaze of Timaeus",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "I:P Masquerena",
+      "Red-Eyes Dark Dragoon",
+      "Dark Magician, the Pharaoh's Servant"
+    ],
+    "spells": [
+      "The Gaze of Timaeus"
+    ]
+  },
+  {
+    "name": "Curtain opens before Rod",
+    "hand": [
+      "Dark Magical Curtain",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Apprentice Illusion Magician",
+      "Windwitch - Glass Bell"
+    ],
+    "draw": "Windwitch - Ice Bell",
+    "moves": [
+      [
+        "Dark Magical Curtain",
+        "SpellZone"
+      ],
+      [
+        "Dark Magician",
+        "MonsterZone"
+      ],
+      [
+        "The Gaze of Timaeus",
+        "Hand"
+      ],
+      [
+        "Dark Magician",
+        "Removed"
+      ],
+      [
+        "Dark Magician of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "Magician's Rod",
+        "Hand"
+      ],
+      [
+        "Magician's Rod",
+        "MonsterZone"
+      ],
+      [
+        "Soul Servant",
+        "Hand"
+      ],
+      [
+        "I:P Masquerena",
+        "MonsterZone"
+      ],
+      [
+        "Soul Servant",
+        "SpellZone"
+      ],
+      [
+        "Dark Magician, the Pharaoh's Servant",
+        "Deck"
+      ],
+      [
+        "Soul Servant",
+        "Removed"
+      ],
+      [
+        "The Gaze of Timaeus",
+        "SpellZone"
+      ],
+      [
+        "Dark Magician of Destruction",
+        "Extra"
+      ],
+      [
+        "Red-Eyes Dark Dragoon",
+        "MonsterZone"
+      ],
+      [
+        "Dark Magician, the Pharaoh's Servant",
+        "MonsterZone"
+      ],
+      [
+        "The Gaze of Timaeus",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "I:P Masquerena",
+      "Red-Eyes Dark Dragoon",
+      "Dark Magician, the Pharaoh's Servant"
+    ],
+    "spells": [
+      "The Gaze of Timaeus"
+    ]
+  },
+  {
+    "name": "Ice Bell and Glass Bell make Crystal Wing",
+    "hand": [
+      "Windwitch - Ice Bell",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Solemn Strike",
+      "Solemn Strike"
+    ],
+    "draw": "Dark Magic Attack",
+    "moves": [
+      [
+        "Windwitch - Ice Bell",
+        "MonsterZone"
+      ],
+      [
+        "Windwitch - Glass Bell",
+        "MonsterZone"
+      ],
+      [
+        "Windwitch - Snow Bell",
+        "Hand"
+      ],
+      [
+        "Windwitch - Snow Bell",
+        "MonsterZone"
+      ],
+      [
+        "Windwitch - Winter Bell",
+        "MonsterZone"
+      ],
+      [
+        "Windwitch - Winter Bell",
+        "Grave"
+      ],
+      [
+        "Windwitch - Snow Bell",
+        "Grave"
+      ],
+      [
+        "Crystal Wing Synchro Dragon",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Crystal Wing Synchro Dragon"
+    ],
+    "spells": [
+      "Solemn Strike",
+      "Solemn Strike"
+    ]
+  },
+  {
+    "name": "Soul Servant sets up Upstart Goblin",
+    "hand": [
+      "Soul Servant",
+      "Upstart Goblin",
+      "Ash Blossom & Joyous Spring",
+      "Solemn Strike",
+      "Solemn Strike"
+    ],
+    "draw": "Dark Magic Attack",
+    "moves": [
+      [
+        "Soul Servant",
+        "SpellZone"
+      ],
+      [
+        "Dark Magical Curtain",
+        "Deck"
+      ],
+      [
+        "Upstart Goblin",
+        "SpellZone"
+      ],
+      [
+        "Dark Magical Curtain",
+        "SpellZone"
+      ],
+      [
+        "Dark Magician",
+        "MonsterZone"
+      ],
+      [
+        "Dark Magician of Destruction",
+        "MonsterZone"
+      ],
+      [
+        "I:P Masquerena",
+        "MonsterZone"
+      ],
+      [
+        "The Gaze of Timaeus",
+        "SpellZone"
+      ],
+      [
+        "Red-Eyes Dark Dragoon",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Red-Eyes Dark Dragoon",
+      "I:P Masquerena"
+    ]
+  }
+]

@@ -131,6 +131,7 @@ Individual matchups are small samples. Review actual play order in
 | VanquishSoul | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
 | AncientGear | 11 → 13 | 1 → 1 | 6 → 4 | 4 → 3 |
 | BE2025 | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
+| DarkMagician | 16 → 17 | 8 → 4 | 3 → 2 | 5 → 8 |
 
 ### Yummy
 
@@ -267,6 +268,23 @@ to [Primite](../Tools/Executors/BE2025/AI_BE2025Primite.ydk) or
 [different Extra Deck](https://note.com/sora0403/n/n5ec8a3fabe92).
 Only the stock list was scored here. The gain against TheCrimsonKing and
 drop against Swordsoul warrant further checks. Keep LV5.
+
+### DarkMagician
+
+The [Dark Magician openings](https://ygotac.com/dark-magician_combo/)
+include several ways to spend the Normal Summon. If no Windwitch tuner
+remains in the deck, Ice Bell can still enable Glass Bell and Snow Bell
+from hand. Against Winda, Ice Bell alone can finish at 500 LP. After
+Pharaoh’s Servant attacks, Gaze can create a second attack with Dragoon.
+The [dispatcher checks](../Tools/Executors/DarkMagician/) cover cases
+where a summon lock, damage prevention or the field rules out that play.
+
+For the other engine, pass `Deck=DarkMagician` with `DeckFile` set to the
+absolute path of the [Azamina list](../Tools/Executors/DarkMagician/AI_DarkMagicianAzamina.ydk).
+The stock list retains Windwitch. The broader guide checks belong to
+an earlier build. The current targeted cases reproduced both recoveries
+in native duels. The stock run finished one win below the original,
+including four fewer wins against Sacred Beast. Keep the current level.
 
 ## Existing bot comparisons in Arena
 
