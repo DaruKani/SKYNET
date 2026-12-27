@@ -73,8 +73,6 @@ namespace WindBot
             {
                 Logger.WriteErrorLine("Can't find cards database file.", null);
                 Logger.WriteErrorLine("Please place cards.cdb next to WindBot.exe or Bot.exe .", null);
-                Logger.WriteLine("Press any key to quit...");
-                Console.ReadKey();
                 System.Environment.Exit(1);
             }
             NamedCardsManager.Init(absolutePath);
