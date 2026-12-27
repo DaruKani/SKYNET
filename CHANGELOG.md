@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [Tachyon](WindBot/Guides/DeckReference.md#tachyon) Rank 8 planning and checks for combined direct damage and emergency sets.
+
 - Added [Ogdoadic](WindBot/Guides/DeckReference.md#ogdoadic) search and recovery with checks for Nauya, Murakumo and Prayers.
 
 - Made [Chimera](WindBot/Guides/DeckReference.md#chimera) weigh Fusion payments and preserve winning attacks across changes to the offered targets.

@@ -136,6 +136,7 @@ Individual matchups are small samples. Review actual play order in
 | Pumpking | 18 → 20 | 5 → 11 | 4 → 5 | 4 → 10 |
 | Chimera | 19 → 20 | 5 → 2 | 6 → 5 | 9 → 13 |
 | Ogdoadic | 19 → 20 | 2 → 7 | 2 → 11 | 8 → 15 |
+| Tachyon | 19 → 20 | 6 → 5 | 10 → 6 | 9 → 10 |
 
 ### Yummy
 
@@ -366,6 +367,16 @@ and a stop before exposing another body. The 53-win trial preceded
 additional tests for lone Nauya when a search cannot finish, Murakumo
 attack targets and the post-damage window for Prayers. All 18 tracked
 openings passed on the follow-up. A separate S:P wipe case remains open.
+
+### Tachyon
+
+The planner compares Rank 8 routes with the resources left after
+Seventh, Cloud and Bystial effects. The trial lost three matches
+overall. Its largest drop came against TheCrimsonKing. Subsequent
+regressions cover two attacks that win without an overlay and an
+empty field where setting Ash can block lethal despite Regained.
+Draglubion's attack restriction still limits the damage estimate.
+Repeat the shuffled comparison before adjusting difficulty.
 
 ## Existing bot comparisons in Arena
 

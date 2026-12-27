@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
+using YGOSharp.Network;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
+using Action = WindBot.Game.MainPhaseAction.MainAction;
 
 // Synthetic offers against a compiled WindBot. Supply the Standard CDB and
 // AI_Tachyon.ydk paths. Run beside WindBot.exe, its SQLite DLLs and Dialogs.
@@ -51,16 +56,29 @@ internal static class TachyonChecks
         typeof(ClientCard).GetProperty(field).SetValue(card, value, null);
     }
 
-    private static void Start()
+    private static void Start(int turn = 1, params int[] hand)
     {
-        duel = new Duel { Turn = 1, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
+        duel = new Duel { Turn = turn, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
         bot = duel.Fields[0];
-        bot.Init(deck.Cards.Count, 0, 0);
-        bot.SetInitialDeck(deck.Cards);
+        bot.Init(deck.Cards.Count - hand.Length, 0, 0);
+        var remaining = deck.Cards.ToList();
+        foreach (int id in hand)
+        {
+            NamedCard printing = remaining.First(c => c.Id == id || NamedCard.IsAltartAlias(c.Id, c.Alias) && c.Alias == id);
+            remaining.Remove(printing);
+            ClientCard card = Make(printing.Id, CardLocation.Hand);
+            card.Sequence = bot.Hand.Count;
+            bot.Hand.Add(card);
+        }
+        bot.SetInitialDeck(remaining);
         duel.Fields[1].Init(40, 0, 1);
         duel.Fields[1].LifePoints = bot.LifePoints = 8000;
         foreach (NamedCard card in deck.ExtraCards)
-            bot.ExtraDeck.Add(Make(card.Id, CardLocation.Extra));
+        {
+            ClientCard extra = Make(card.Id, CardLocation.Extra);
+            extra.Sequence = bot.ExtraDeck.Count;
+            bot.ExtraDeck.Add(extra);
+        }
         ai = new GameAI(new GameClient(new WindBotInfo { Chat = false, Deck = "Tachyon", Dialog = "default" }), duel);
         ai.Executor = DecksManager.Instantiate(ai, duel);
         ai.OnNewTurn();
@@ -77,6 +95,7 @@ internal static class TachyonChecks
 
     private static void Link(ClientCard card, int desc, bool solving)
     {
+        duel.LastChainLocation = card.Location;
         ai.OnChaining(card, card.Controller);
         duel.CurrentChain.Add(card);
         duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
@@ -96,6 +115,7 @@ internal static class TachyonChecks
         duel.NegatedChainIndexList.Clear();
         duel.SolvingChainIndex = 0;
         duel.LastChainPlayer = -1;
+        duel.LastChainLocation = 0;
     }
 
     private static int Pick(int hint, CardLocation location, params int[] ids)
@@ -216,6 +236,9 @@ internal static class TachyonChecks
             "Draglubion summons 38 and attaches 100");
         EndLink();
         duel.Turn = 3;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        duel.MainPhase.CanBattlePhase = true;
         Check(Pick(HintMsg.SpSummon, CardLocation.Extra, Harbinger, Numeron) == Harbinger,
             "No route selection leaks to unrelated summon");
         Link(bot.MonsterZone[1], Draglubion * 16, true);
@@ -269,12 +292,21 @@ internal static class TachyonChecks
         bot.Hand.RemoveAt(2);
         Monster(0, Tachyon);
         ClientCard recovered = Make(Primal, CardLocation.Hand);
+        Set(recovered, "Owner", 0);
+        bot.Hand.Add(recovered);
         Check(ai.OnSelectEffectYn(recovered, Primal * 16), "Recovered Primal with replacement available");
         Link(recovered, Primal * 16, true);
         Check(ai.OnSelectOption(new[] { Primal * 16 + 3, Primal * 16 + 4 }) == 1,
             "Offer Primal to opponent for owner's second search");
+        bot.Hand.Remove(recovered);
+        duel.AddCard(CardLocation.MonsterZone, recovered, 1, 2, (int)CardPosition.FaceUpAttack, Primal);
+        recovered.Controller = 1;
+        ai.OnMove(recovered, 0, (int)CardLocation.Hand, 1, (int)CardLocation.MonsterZone);
         EndLink();
-        Link(Make(Primal, CardLocation.MonsterZone, 1), Primal * 16 + 1, true);
+        Link(recovered, Primal * 16 + 1, false);
+        Check(ai.OnSelectChain(new[] { bot.Hand[0], bot.Hand[1] }, new[] { 0, 0 }, new[] { false, false }) == -1,
+            "Do not spend Ash or Transmigration against our gifted Primal's search");
+        duel.SolvingChainIndex = 1;
         Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Counter, Destruction) == Destruction,
             "Owner search during opposing Primal link");
         EndLink();
@@ -287,7 +319,19 @@ internal static class TachyonChecks
         duel.Player = 1;
         duel.Phase = DuelPhase.Draw;
         ai.OnNewTurn();
-        Check(ai.OnSelectEffectYn(recovered, Primal * 16), "Primal on opponent turn after reset");
+        var replacement = Make(Primal, CardLocation.Hand);
+        bot.Hand.Add(replacement);
+        Check(ai.OnSelectEffectYn(replacement, Primal * 16), "Primal on opponent turn after reset");
+
+        Start(1, Ash);
+        var foreign = Make(Primal, CardLocation.MonsterZone, 1);
+        Set(foreign, "Owner", 1);
+        duel.Fields[1].MonsterZone[0] = foreign;
+        Monster(0, Tachyon);
+        Link(foreign, Primal * 16 + 1, false);
+        Check(ai.OnSelectChain(new[] { bot.Hand[0] }, new[] { 0 }, new[] { false }) == 0,
+            "Use Ash on a Primal search benefiting the opposing owner");
+        EndLink();
     }
 
     private static void Interruptions()
@@ -545,6 +589,366 @@ internal static class TachyonChecks
         Check(!ai.OnSelectEffectYn(regained, -1), "Avoid an ambiguous draw at low deck count");
     }
 
+    private static MainPhase Menu()
+    {
+        return duel.MainPhase = new MainPhase
+        {
+            CanEndPhase = true,
+            CanBattlePhase = duel.Turn > 1 && duel.Phase == DuelPhase.Main1
+        };
+    }
+
+    private static void Activate(MainPhase menu, ClientCard card, int desc)
+    {
+        menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+        menu.ActivableCards.Add(card);
+        menu.ActivableDescs.Add(desc);
+    }
+
+    private static void OfferRanks(MainPhase menu, params int[] ids)
+    {
+        foreach (int id in ids)
+        {
+            ClientCard card = bot.ExtraDeck.First(c => c.Id == id);
+            card.ActionIndex[(int)Action.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+    }
+
+    private static void OpenCompetition()
+    {
+        Start(1, Infinity, Seventh, Seyfert, Counter, Ash);
+    }
+
+    private static MainPhaseAction Compete()
+    {
+        MainPhase menu = Menu();
+        menu.SummonableCards.Add(bot.Hand.First(c => c.Id == Seyfert));
+        Activate(menu, bot.Hand.First(c => c.Id == Seventh), 0);
+        Activate(menu, bot.Hand.First(c => c.Id == Infinity), Infinity * 16);
+        return ai.OnSelectIdleCmd(menu);
+    }
+
+    private static void InterruptedMenu()
+    {
+        OpenCompetition();
+        MainPhaseAction action = Compete();
+        Check(action.Action == Action.Activate && action.Index == 1 && !ai.HaveSelectedCards(),
+            "Choose Infinity over both a normal Seyfert and Seventh without queuing a search");
+
+        Start(1, Infinity, Seventh, Ash, Counter, 97268402);
+        MainPhase menu = Menu();
+        ClientCard infinity = bot.Hand.First(c => c.Id == Infinity);
+        ClientCard seventh = bot.Hand.First(c => c.Id == Seventh);
+        Activate(menu, seventh, 0);
+        Activate(menu, infinity, Infinity * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.Activate && action.Index == 1, "Lead with Infinity when Seventh is the backup");
+        Link(infinity, Infinity * 16, false);
+        var ash = Make(Ash, CardLocation.Grave, 1);
+        duel.Fields[1].Graveyard.Add(ash);
+        Link(ash, 0, false);
+        duel.NegatedChainIndexList.Add(1);
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        EndLink();
+        menu = Menu();
+        Activate(menu, seventh, 0);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.Activate && action.Index == 0 && !ai.HaveSelectedCards(),
+            "An Ash-negated Infinity changes the next live menu to Seventh");
+        bot.Hand.Remove(seventh);
+        duel.AddCard(CardLocation.SpellZone, seventh, 0, 0, (int)CardPosition.FaceUpAttack, Seventh);
+        ai.OnMove(seventh, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        Check(Pick(HintMsg.Confirm, CardLocation.Extra, Tachyon, Sentry) == Sentry,
+            "Reveal Sentry at Seventh activation before the chain link exists");
+        Link(seventh, 0, true);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Cloud, Seyfert) == Seyfert,
+            "Resolve the revealed rank four by finding the normal starter");
+        var starter = Make(Seyfert, CardLocation.Hand);
+        bot.Hand.Add(starter);
+        ClientCard returned = ai.OnSelectCard(bot.Hand.ToList(), 1, 1, HintMsg.ToDeck, false).Single();
+        Check(returned == infinity, "Return the spent Infinity and keep the live starter and counter");
+        bot.Hand.Remove(returned);
+        EndLink();
+        duel.RemoveCard(CardLocation.SpellZone, seventh, 0, 0);
+        duel.AddCard(CardLocation.Grave, seventh, 0, 0, (int)CardPosition.FaceUpAttack, Seventh);
+        ai.OnMove(seventh, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        menu = Menu();
+        menu.SummonableCards.Add(starter);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Summon && !ai.HaveSelectedCards(),
+            "The next action uses the saved normal without a stale selection");
+    }
+
+    private static void CloudResources()
+    {
+        Start(1, Cloud, Primal, Primal, Spiral, 24224830);
+        MainPhase menu = Menu();
+        menu.SummonableCards.Add(bot.Hand[0]);
+        menu.MonsterSetableCards.Add(bot.Hand[0]);
+        Check(!bot.HasInDeck(Primal) && ai.OnSelectIdleCmd(menu).Action == Action.SetMonster,
+            "Set a stranded Cloudragon with both Primal in hand and no recruit");
+        Start(1, Cloud, Primal, Primal, Spiral, 24224830);
+        var grave = bot.Hand[1];
+        bot.Hand.Remove(grave);
+        duel.AddCard(CardLocation.Grave, grave, 0, 0, (int)CardPosition.FaceUpAttack, Primal);
+        menu = Menu();
+        menu.SummonableCards.Add(bot.Hand[0]);
+        menu.MonsterSetableCards.Add(bot.Hand[0]);
+        Check(!bot.HasInDeck(Primal) && ai.OnSelectIdleCmd(menu).Action == Action.Summon,
+            "A graveyard Primal restores Cloudragon without a deck copy");
+        var cloud = Monster(0, Cloud);
+        bot.Hand.RemoveAt(0);
+        menu = Menu();
+        Activate(menu, cloud, Cloud * 16 + 1);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use the offered Cloudragon tribute for revival");
+        Link(cloud, Cloud * 16 + 1, true);
+        Check(ai.OnSelectCard(new[] { grave }, 1, 1, HintMsg.SpSummon, false).Single() == grave,
+            "Recruit the offered graveyard copy");
+        EndLink();
+    }
+
+    private static void ResolveLubellion()
+    {
+        ClientCard lubellion = bot.Hand.First(c => c.Id == Lubellion);
+        bot.Hand.Remove(lubellion);
+        duel.AddCard(CardLocation.Grave, lubellion, 0, 0, (int)CardPosition.FaceUpAttack, Lubellion);
+        Link(lubellion, 0, true);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Baldrake, Magnamhut) == Magnamhut,
+            "Preserve the delayed search through Magnamhut");
+        EndLink();
+        bot.Hand.Add(Make(Magnamhut, CardLocation.Hand));
+    }
+
+    private static void CloudBridge()
+    {
+        Start(3, Ash, Counter);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        ClientCard dragon = Monster(0, Dragluxion);
+        dragon.RawOverlays.AddRange(new[] { Infinity, Spiral });
+        Link(dragon, Dragluxion * 16, true);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Seventh, Primal, Cloud) == Cloud,
+            "With the normal spent Dragluxion takes the self-summoning Cloudragon");
+        EndLink();
+        var cloud = Make(Cloud, CardLocation.Hand);
+        bot.Hand.Add(cloud);
+        Check(ai.OnSelectChain(new[] { cloud }, new[] { Cloud * 16 }, new[] { false }) == 0,
+            "Accept the on-add Cloudragon summon with no normal available");
+        bot.Hand.Remove(cloud);
+        bot.Graveyard.Add(Make(Cloud, CardLocation.Grave));
+        Link(Monster(1, Primal), Primal * 16 + 1, true);
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Counter, Seventh, Destruction) == Seventh,
+            "Primal bridges from Cloudragon to a second level eight");
+        EndLink();
+        var seventh = Make(Seventh, CardLocation.SpellZone);
+        Link(seventh, 0, false);
+        Check(Pick(HintMsg.Confirm, CardLocation.Extra, Sentry, Tachyon) == Tachyon,
+            "Reveal 107 for Lubellion when the normal is spent");
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Infinity, Spiral, Lubellion) == Lubellion,
+            "Seventh resolves the level-eight Bystial bridge");
+        EndLink();
+        bot.Hand.Add(Make(Lubellion, CardLocation.Hand));
+        MainPhase menu = Menu();
+        Activate(menu, bot.Hand.Last(), 0);
+        Activate(menu, dragon, Dragluxion * 16 + 1);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        if (action.Action == Action.Activate && action.Index == 0)
+        {
+            ResolveLubellion();
+            menu = Menu();
+            Activate(menu, bot.Hand.Last(), 0);
+            Activate(menu, dragon, Dragluxion * 16 + 1);
+            action = ai.OnSelectIdleCmd(menu);
+        }
+        Check(action.Action == Action.Activate && action.Index == 1,
+            "Detach Infinity through Dragluxion before spending a graveyard Dragon on Magnamhut");
+        Link(dragon, Dragluxion * 16 + 1, true);
+        dragon.RawOverlays.Clear();
+        bot.Graveyard.Add(Make(Infinity, CardLocation.Grave));
+        bot.Graveyard.Add(Make(Spiral, CardLocation.Grave));
+        Check(Pick(HintMsg.SpSummon, CardLocation.Extra, Draglubion, Tachyon) == Tachyon,
+            "The Bystial bridge keeps Draglubion for the second pair");
+        EndLink();
+        Monster(0, Tachyon);
+        if (!bot.Graveyard.Any(c => c.Id == Lubellion))
+            ResolveLubellion();
+        Link(bot.Hand.First(c => c.Id == Magnamhut), 0, false);
+        Check(Pick(HintMsg.Remove, CardLocation.Grave, Cloud, Spiral, Lubellion, Infinity) == Infinity,
+            "Magnamhut banishes Infinity and preserves the other live graveyard resources");
+        EndLink();
+    }
+
+    private static void BattleRace(int target, bool defense, bool lethal, bool canBattle = true)
+    {
+        Start(3, Counter);
+        ClientCard first = Monster(0, Primal);
+        ClientCard second = Monster(1, Spiral);
+        ClientCard threat = Make(target, CardLocation.MonsterZone, 1);
+        duel.Fields[1].MonsterZone[0] = threat;
+        if (defense)
+            threat.Position = (int)CardPosition.FaceUpDefence;
+        MainPhase menu = Menu();
+        menu.CanBattlePhase = canBattle;
+        OfferRanks(menu, Dragluxion, Harbinger, Draglubion, Tachyon);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        if (!lethal)
+        {
+            Check(action.Action == Action.SpSummon && action.Index != 2,
+                !canBattle ? "Decline the Numeron summon lock when the Battle Phase is unavailable" :
+                defense ? "No Numeron damage through a defender" : "An active Timelord prevents the 9000 damage line");
+            return;
+        }
+        Check(action.Action == Action.SpSummon && action.Index == 2,
+            "Choose Draglubion over the value line for a lethal Numeron attack");
+        var pair = ai.OnSelectCard(new[] { second, first }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(first) && pair.Contains(second),
+            "Use the two offered level eights for Draglubion");
+        ai.CleanSelectMaterials();
+        bot.MonsterZone[1] = null;
+        var boss = Monster(0, Draglubion);
+        boss.RawOverlays.AddRange(new[] { Primal, Spiral });
+        menu = Menu();
+        Activate(menu, boss, Draglubion * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Commit to the summon lock only for live lethal");
+        Link(boss, Draglubion * 16, false);
+        Check(Pick(HintMsg.RemoveXyz, CardLocation.Overlay, Spiral, Primal) == Primal,
+            "Detach Primal and preserve its recovery");
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, CardLocation.Extra, Harbinger, Neo, Numeron) == Numeron,
+            "Summon Number 100 from the resolving Draglubion");
+        EndLink();
+        ClientCard finisher = Monster(1, Numeron);
+        finisher.RawOverlays.Add(Tachyon);
+        menu = Menu();
+        Activate(menu, finisher, Numeron * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate,
+            "Activate the offered Numeron boost at rank total nine");
+        Link(finisher, Numeron * 16, true);
+        finisher.RawOverlays.Clear();
+        Set(finisher, "Attack", 9000);
+        EndLink();
+        Check(ai.OnSelectIdleCmd(Menu()).Action == Action.ToBattlePhase,
+            "Use the boosted attack in the current Battle Phase");
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        duel.BattlePhase.AttackableCards.Add(finisher);
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(duel.BattlePhase);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0
+            && ai.OnSelectCard(new[] { threat }, 1, 1, HintMsg.AttackTarget, true).Single() == threat,
+            "Attack the legal zero-ATK target with the only unlocked attacker");
+    }
+
+    private static void DirectLethal()
+    {
+        Start(3, Seventh, Ash);
+        ClientCard boss = Monster(0, Tachyon);
+        boss.CanDirectAttack = true;
+        duel.Fields[1].LifePoints = boss.Attack;
+        MainPhase menu = Menu();
+        Activate(menu, bot.Hand[0], 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+            "Use a direct lethal 107 before resolving an optional search on turn three");
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        duel.BattlePhase.AttackableCards.Add(boss);
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(duel.BattlePhase);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0,
+            "Attack directly with the available Tachyon Dragon");
+    }
+
+    private static void BudgetChecks()
+    {
+        OpenCompetition();
+        Type type = ai.Executor.GetType();
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        var gate = (SemaphoreSlim)type.GetField("SearchSlots", flags).GetValue(null);
+        int limit = (int)type.GetField("DeadlineMs", flags).GetRawConstantValue();
+        int permits = gate.CurrentCount;
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0)) held++;
+            var watch = Stopwatch.StartNew();
+            Action fallback = Compete().Action;
+            watch.Stop();
+            Check(held > 0 && watch.ElapsedMilliseconds >= limit / 2 && watch.ElapsedMilliseconds < limit + 500
+                && type.GetField("choice", flags).GetValue(ai.Executor) == null && (fallback == Action.Activate || fallback == Action.Summon),
+                "Saturated search returns a tactical fallback within the queue budget (" + watch.ElapsedMilliseconds + " ms)");
+            Check(gate.CurrentCount == 0, "A timed out waiter releases no foreign permit");
+        }
+        finally
+        {
+            if (held > 0) gate.Release(held);
+        }
+        Check(Compete().Action == Action.Activate && gate.CurrentCount == permits
+            && type.GetField("choice", flags).GetValue(ai.Executor) != null,
+            "An admitted search returns its permit and a real plan");
+
+        var original = Stopwatch.StartNew();
+        var offers = type.GetField("observedOffers", flags).GetValue(ai.Executor);
+        var position = type.GetMethod("Observe", flags).Invoke(ai.Executor, null);
+        Thread.Sleep(limit + 15);
+        object expired = type.GetMethod("Search", flags).Invoke(null,
+            new object[] { position, offers, original, CancellationToken.None });
+        Check(expired == null, "Later search phases honor the original elapsed budget");
+
+        // Install a real but unconnected client before the executor subscribes.
+        var connection = new YGOClient();
+        typeof(GameClient).GetProperty("Connection").SetValue(ai.Game, connection, null);
+        ai.Executor = DecksManager.Instantiate(ai, duel);
+        ai.OnNewTurn();
+        Check(Compete().Action == Action.Activate, "Plan before the connection retires");
+        connection.Close();
+        connection.Update();
+        var cancellation = (CancellationTokenSource)type.GetField("disconnected", flags).GetValue(ai.Executor);
+        Check(cancellation.IsCancellationRequested && ai.OnSelectIdleCmd(duel.MainPhase).Action == Action.ToEndPhase
+            && !ai.HaveSelectedCards() && gate.CurrentCount == permits,
+            "Disconnect cancels replay of the cached menu without leaking selections or permits");
+        OpenCompetition();
+        Check(Compete().Action == Action.Activate && gate.CurrentCount == permits,
+            "A new duel plans independently of the disconnected one");
+    }
+
+    private static void Finishers()
+    {
+        Start(5, Primal, Primal, Spiral);
+        bot.Hand[1].Location = CardLocation.Removed;
+        bot.Banished.Add(bot.Hand[1]);
+        bot.Hand.Clear();
+        foreach (var card in bot.ExtraDeck.Where(x => x.Id == Numeron || x.Id == Draglubion).ToArray())
+        {
+            card.Location = CardLocation.Removed;
+            bot.ExtraDeck.Remove(card);
+            bot.Banished.Add(card);
+        }
+        var first = Monster(0, Primal);
+        var second = Monster(1, Spiral);
+        first.CanDirectAttack = second.CanDirectAttack = true;
+        duel.Fields[1].LifePoints = first.Attack + second.Attack;
+        var main = Menu();
+        main.CanBattlePhase = true;
+        OfferRanks(main, new[] { Dragluxion, Harbinger, Tachyon });
+        Check(ai.OnSelectIdleCmd(main).Action == Action.ToBattlePhase,
+            "Keep both attackers for direct lethal when the Numeron package is gone");
+
+        foreach (int life in new[] { 3000, 8000 })
+        {
+            Start(5, Ash, Primal);
+            bot.LifePoints = life;
+            bot.SpellZone[1] = Make(Regained, CardLocation.SpellZone);
+            duel.Fields[1].MonsterZone[2] = Make(7894706, CardLocation.MonsterZone, 1);
+            var menu = Menu();
+            menu.SummonableCards.Add(bot.Hand[0]);
+            menu.MonsterSetableCards.Add(bot.Hand[0]);
+            Check((ai.OnSelectIdleCmd(menu).Action == Action.SetMonster) == (life == 3000),
+                "Regained alone cannot block a lethal attack, LP " + life);
+        }
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 2)
@@ -564,6 +968,16 @@ internal static class TachyonChecks
         Interruptions();
         RecoveryAndBattle();
         InterruptedStarterAndBystials();
+        InterruptedMenu();
+        CloudResources();
+        CloudBridge();
+        BattleRace(Ash, false, true);
+        BattleRace(Ash, true, false);
+        BattleRace(Ash, false, false, false);
+        BattleRace(7733560, false, false);
+        Finishers();
+        DirectLethal();
+        BudgetChecks();
         Console.WriteLine("Passed {0} Tachyon checks.", checks);
         return 0;
     }

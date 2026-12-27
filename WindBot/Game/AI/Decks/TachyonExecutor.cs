@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using YGOSharp.OCGWrapper.Enums;
@@ -46,6 +48,705 @@ namespace WindBot.Game.AI.Decks
             public const int Sentry = 49678559; // Number 102: Star Seraph Sentry
         }
 
+        private static readonly int[] MainList =
+        {
+            CardId.Infinity, CardId.Infinity, CardId.Infinity, CardId.Cloud, CardId.Cloud,
+            CardId.Cloud, CardId.Seyfert, CardId.Seyfert, CardId.Seyfert, CardId.Lubellion,
+            CardId.Lubellion, CardId.Lubellion, CardId.Spiral, CardId.Spiral, CardId.Primal,
+            CardId.Primal, CardId.Baldrake, CardId.Magnamhut, CardId.Druiswurm, CardId.AshBlossomJoyousSpring,
+            CardId.AshBlossomJoyousSpring, CardId.AshBlossomJoyousSpring, CardId.MaxxC, CardId.MaxxC, CardId.EffectVeiler,
+            CardId.EffectVeiler, CardId.Seventh, CardId.Seventh, CardId.Seventh, CardId.Regained,
+            CardId.Destruction, CardId.CalledByTheGrave, CardId.CalledByTheGrave, CardId.HarpiesFeatherDuster, CardId.Transmigration,
+            CardId.Transmigration, CardId.Transmigration, CardId.InfiniteImpermanence, CardId.InfiniteImpermanence, CardId.InfiniteImpermanence
+        };
+
+        private static readonly int[] ExtraList =
+        {
+            CardId.Dragluxion, CardId.Dragluxion, CardId.Dragluxion, CardId.Tachyon, CardId.Tachyon,
+            CardId.Tachyon, CardId.Harbinger, CardId.Harbinger, CardId.Draglubion, CardId.Draglubion,
+            CardId.Satellite, CardId.Satellite, CardId.Neo, CardId.Numeron, CardId.Sentry
+        };
+
+        private const int DeadlineMs = 100;
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+        private readonly CancellationTokenSource disconnected = new CancellationTokenSource();
+        private MainPhase prepared;
+        private List<Offer> observedOffers;
+        private Plan choice;
+        private Step expected;
+        private bool seyfertUsed, cloudUsed, cloudSummoned, lubellionUsed, spiralUsed, spiralLevels, primalSummoned;
+        private bool locked, dragSearch, lubellionSummoned;
+        private ClientCard giftedPrimal;
+        private readonly HashSet<int> usedBystials = new HashSet<int>();
+
+        private void CheckList()
+        {
+            if (!Bot.DeckTrackingActive) return;
+            bool main = Bot.Deck.Count + Bot.Hand.Count == MainList.Length
+                && MainList.GroupBy(id => id).All(group => group.Count() ==
+                    Bot.GetCardCountInDeck(group.Key) + Bot.Hand.Count(c => c.Id == group.Key));
+            bool extra = Bot.ExtraDeck.Count == ExtraList.Length
+                && Bot.ExtraDeck.Select(c => c.Id).OrderBy(id => id).SequenceEqual(ExtraList.OrderBy(id => id));
+            if (!main || !extra)
+                Logger.DebugWriteLine("Tachyon list differs or is incomplete. Planning with observed resources only.");
+        }
+
+        private sealed class Offer
+        {
+            public ExecutorType Kind;
+            public int Id, Description, Index;
+            public CardLocation Location;
+        }
+
+        private sealed class Step
+        {
+            public Offer Offer;
+            public int Target, Payment;
+            public Position After;
+        }
+
+        private sealed class Plan
+        {
+            public Step First;
+            public Position State;
+            public int Score, Preference;
+        }
+
+        // Values contain only public observations or our own known resources.
+        // Eights records actual levels, independent of printed identities.
+        private sealed class Position
+        {
+            public List<int> Hand, Deck, Field, Extra, Grave, Eights, Gold, NinetySeven, Bystials;
+            public bool Normal, Infinity, Seventh, Seyfert, Cloud, Fly, Lubellion, Tribute;
+            public bool Spiral, Levels, Primal, TrapSearch, DragSearch, Overlay, Locked;
+            public bool CanSearch, FieldGrave, HandGrave, EnemyLarge, EnemyDragonXyz;
+            public bool Battle, Tax, Fuwalos, Regained, Delayed, Hidden, Direct;
+            public int Room, Slots, EnemyCost, Dragons, Exposure, EnemyLP, EnemyAtk, Rank, Bodies;
+
+            public Position Copy()
+            {
+                var copy = (Position)MemberwiseClone();
+                copy.Hand = new List<int>(Hand);
+                copy.Deck = new List<int>(Deck);
+                copy.Field = new List<int>(Field);
+                copy.Extra = new List<int>(Extra);
+                copy.Grave = new List<int>(Grave);
+                copy.Eights = new List<int>(Eights);
+                copy.Gold = new List<int>(Gold);
+                copy.NinetySeven = new List<int>(NinetySeven);
+                copy.Bystials = new List<int>(Bystials);
+                return copy;
+            }
+
+            public bool Add(int id)
+            {
+                if (!CanSearch || !Deck.Remove(id)) return false;
+                Hand.Add(id);
+                return true;
+            }
+
+            public void Summon(int id, bool levelEight, bool special, bool fromDeck)
+            {
+                Room--;
+                Bodies++;
+                Dragons++;
+                Field.Add(id);
+                if (levelEight) Eights.Add(id);
+                if (special && Tax) Exposure++;
+                if (special && fromDeck && Fuwalos) Exposure++;
+            }
+
+            public void Release(int id)
+            {
+                Field.Remove(id);
+                Eights.Remove(id);
+                Room++;
+                Bodies--;
+                Dragons--;
+                if (FieldGrave) Grave.Add(id);
+            }
+
+            public bool CanRecruit()
+            {
+                return !Cloud && (Deck.Contains(CardId.Primal) || Grave.Contains(CardId.Primal));
+            }
+
+            public bool CanDouble()
+            {
+                return !Locked && !Infinity && Room >= 2 && (Bodies == 0 || EnemyLarge)
+                    && (Deck.Contains(CardId.Spiral) || Deck.Contains(CardId.Primal));
+            }
+
+            public bool HasXyz()
+            {
+                return EnemyDragonXyz || Field.Any(id => id == CardId.Dragluxion || id == CardId.Tachyon
+                    || id == CardId.Harbinger || id == CardId.Neo || id == CardId.Draglubion || id == CardId.Numeron);
+            }
+        }
+
+        private Position Observe()
+        {
+            var bodies = Bot.GetFaceupMonsters();
+            var enemy = Enemy.GetFaceupMonsters();
+            var state = new Position
+            {
+                Hand = Bot.Hand.Select(c => c.Id).ToList(),
+                Deck = new List<int>(),
+                Extra = Bot.ExtraDeck.Select(c => c.Id).ToList(),
+                Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
+                Field = bodies.Select(c => c.Id).ToList(),
+                Eights = bodies.Where(c => c.Level == 8 && !c.HasType(CardType.Token)).Select(c => c.Id).ToList(),
+                Gold = bodies.Where(c => c.Id == CardId.Dragluxion && !c.IsDisabled()).Take(1)
+                    .SelectMany(c => c.Overlays).ToList(),
+                NinetySeven = bodies.Where(c => c.Id == CardId.Draglubion && !c.IsDisabled()).Take(1)
+                    .SelectMany(c => c.Overlays).ToList(),
+                Bystials = new List<int>(usedBystials),
+                Bodies = Bot.GetMonsterCount(),
+                Dragons = bodies.Count(c => LightOrDark(c) && c.HasRace(CardRace.Dragon)),
+                Room = Bot.MonsterZone.Take(5).Count(c => c == null),
+                Slots = Bot.SpellZone.Take(5).Count(c => c == null),
+                CanSearch = DefaultCheckWhetherBotCanSearch(),
+                HandGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
+                FieldGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                Normal = _normalSpent && !Duel.MainPhase.SummonableCards.Any(c => c.IsCode(CardId.Cloud, CardId.Seyfert)),
+                Infinity = _infinityUsed || DefaultCheckWhetherCardIdIsNegated(CardId.Infinity),
+                Seventh = _seventhActivated,
+                Seyfert = seyfertUsed || DefaultCheckWhetherCardIdIsNegated(CardId.Seyfert),
+                Cloud = cloudUsed || DefaultCheckWhetherCardIdIsNegated(CardId.Cloud),
+                Fly = cloudSummoned,
+                Lubellion = lubellionUsed || DefaultCheckWhetherCardIdIsNegated(CardId.Lubellion),
+                Tribute = lubellionSummoned,
+                Spiral = spiralUsed,
+                Levels = spiralLevels,
+                Primal = primalSummoned,
+                TrapSearch = _primalSearchUsed,
+                DragSearch = dragSearch || DefaultCheckWhetherCardIdIsNegated(CardId.Dragluxion),
+                Overlay = _overlayUsed || DefaultCheckWhetherCardIdIsNegated(CardId.Dragluxion),
+                Locked = locked,
+                Regained = Field(CardId.Regained),
+                Delayed = _magnamhutPending,
+                Battle = Duel.MainPhase.CanBattlePhase,
+                Tax = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
+                Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
+                EnemyCost = Enemy.Graveyard.Count(LightOrDark),
+                EnemyLarge = enemy.Any(c => c.Attack >= 2000),
+                EnemyDragonXyz = enemy.Any(c => c.HasRace(CardRace.Dragon) && c.HasType(CardType.Xyz)),
+                EnemyLP = Enemy.LifePoints,
+                EnemyAtk = enemy.Where(c => c.IsAttack() && !UnsafeBattle(c)).Select(c => c.Attack).DefaultIfEmpty(30000).Min(),
+                Rank = bodies.Concat(enemy).Sum(c => c.Rank),
+                Hidden = Enemy.GetSpellCount() > 0 || enemy.Count < Enemy.GetMonsterCount(),
+                Direct = Enemy.GetMonsterCount() == 0
+            };
+            foreach (int id in MainList.Distinct())
+                for (int count = Bot.GetCardCountInDeck(id); count > 0; count--) state.Deck.Add(id);
+            return state;
+        }
+
+        private static bool Minor(int id)
+        {
+            return id == CardId.Magnamhut || id == CardId.Druiswurm || id == CardId.Baldrake;
+        }
+
+        private static int SeventhChoice(Position p)
+        {
+            if (p.Extra.Contains(CardId.Tachyon) && p.CanDouble() && !p.Hand.Contains(CardId.Infinity)
+                && p.Deck.Contains(CardId.Infinity)) return CardId.Infinity;
+            if (p.Extra.Contains(CardId.Tachyon) && p.Eights.Count == 1 && !p.Hand.Contains(CardId.Lubellion)
+                && !p.Grave.Contains(CardId.Lubellion) && p.Deck.Contains(CardId.Lubellion)) return CardId.Lubellion;
+            if (!p.Normal && !p.Hand.Contains(CardId.Seyfert) && !p.Hand.Contains(CardId.Cloud)
+                && !p.Field.Contains(CardId.Primal) && p.CanRecruit() && p.Deck.Contains(CardId.Seyfert)
+                && p.Extra.Contains(CardId.Sentry) && !p.Seyfert) return CardId.Seyfert;
+            if (p.Extra.Contains(CardId.Tachyon) && p.HasXyz() && !p.TrapSearch && !p.Hand.Contains(CardId.Primal)
+                && p.Deck.Contains(CardId.Primal)) return CardId.Primal;
+            return 0;
+        }
+
+        private static int PutBack(IEnumerable<int> hand)
+        {
+            // Seventh can return the second drawn Primal to make Cloud live.
+            int[] cards = hand.ToArray();
+            return cards.OrderByDescending(c => c == CardId.Primal && cards.Count(x => x == c) >= 2)
+                .ThenBy(c => c == CardId.Transmigration || c == CardId.CalledByTheGrave || c == CardId.Magnamhut)
+                .ThenByDescending(c => cards.Count(x => x == c))
+                .ThenByDescending(c => c == CardId.Spiral || c == CardId.Regained || c == CardId.Seventh || c == CardId.Infinity)
+                .FirstOrDefault();
+        }
+
+        private static void PrimalSearch(Position p)
+        {
+            if (p.TrapSearch) return;
+            p.TrapSearch = true;
+            if (!p.Seventh && p.Hand.Count != 0 && !p.Hand.Contains(CardId.Seventh)
+                && !p.Hand.Contains(CardId.Lubellion) && !p.Grave.Contains(CardId.Lubellion)
+                && p.Eights.Count == 1 && (!p.Field.Contains(CardId.Tachyon)
+                    || p.Hand.Contains(CardId.Transmigration) && !p.Grave.Contains(CardId.Seyfert) && !p.Tax && !p.Fuwalos)
+                && (!p.Field.Contains(CardId.Dragluxion) || !p.Grave.Contains(CardId.Seyfert))
+                && p.Deck.Contains(CardId.Lubellion) && p.Add(CardId.Seventh)) return;
+            if (!p.Add(CardId.Transmigration)) p.Add(CardId.Destruction);
+        }
+
+        private static void Fly(Position p)
+        {
+            if (!p.Fly && p.Room > 0 && p.CanRecruit() && !p.Field.Contains(CardId.Primal) && p.Hand.Remove(CardId.Cloud))
+            {
+                p.Fly = true;
+                p.Summon(CardId.Cloud, false, true, false);
+            }
+        }
+
+        private static Step Play(Position root, Offer offer)
+        {
+            if (root.Locked) return null;
+            int id = offer.Id;
+            var p = root.Copy();
+            var step = new Step { Offer = offer, After = p };
+            if (offer.Kind == ExecutorType.Summon)
+            {
+                if (p.Normal || p.Room <= 0 || !p.Hand.Remove(id)) return null;
+                if (id == CardId.Cloud && (!p.CanRecruit() || p.Field.Contains(CardId.Primal))) return null;
+                if (id == CardId.Seyfert && (!p.CanSearch || p.Seyfert || !p.FieldGrave || p.Field.Contains(CardId.Primal)
+                    || !p.Deck.Contains(CardId.Cloud) && !p.EnemyLarge)) return null;
+                p.Normal = true;
+                p.Summon(id, false, false, false);
+                return step;
+            }
+
+            if (offer.Location == CardLocation.Hand && !p.Hand.Remove(id)) return null;
+            if (id == CardId.Infinity)
+            {
+                if (!p.CanDouble()) return null;
+                p.Infinity = true;
+                step.Target = p.Deck.Contains(CardId.Spiral) ? CardId.Spiral : CardId.Primal;
+                p.Deck.Remove(step.Target);
+                // Both dragons enter together. The recruited dragon is negated.
+                p.Summon(id, true, false, false);
+                p.Summon(step.Target, true, true, true);
+            }
+            else if (id == CardId.Seventh)
+            {
+                if (p.Seventh || p.Hand.Count == 0 || p.Slots < 1 || !p.CanSearch) return null;
+                step.Target = SeventhChoice(p);
+                if (step.Target == 0) return null;
+                step.Payment = PutBack(p.Hand);
+                p.Hand.Remove(step.Payment);
+                if (!p.Add(step.Target)) return null;
+                p.Deck.Add(step.Payment);
+                p.Seventh = true;
+            }
+            else if (id == CardId.Seyfert)
+            {
+                if (!p.Field.Contains(id) || p.Seyfert || !p.CanSearch || !p.FieldGrave) return null;
+                p.Seyfert = true;
+                // With a large opposing monster, trade a stranded eight for
+                // Infinity while retaining Seyfert as Spiral's second Dragon.
+                int spare = new[] { CardId.Primal, CardId.Spiral }.FirstOrDefault(p.Hand.Contains);
+                if (spare != 0 && p.HandGrave && p.EnemyLarge && !p.Hand.Contains(CardId.Infinity)
+                    && p.CanDouble() && p.Add(CardId.Infinity))
+                {
+                    p.Hand.Remove(spare);
+                    p.Grave.Add(spare);
+                    step.Target = CardId.Infinity;
+                    step.Payment = spare;
+                }
+                else if (!p.CanRecruit() && spare == CardId.Primal && p.HandGrave && !p.Hand.Contains(CardId.Lubellion)
+                    && p.Add(CardId.Lubellion))
+                {
+                    p.Hand.Remove(spare);
+                    p.Grave.Add(spare);
+                    step.Target = CardId.Lubellion;
+                    step.Payment = spare;
+                }
+                else
+                {
+                    if (!p.CanRecruit() || !p.Add(CardId.Cloud)) return null;
+                    step.Target = CardId.Cloud;
+                    step.Payment = id;
+                    p.Release(id);
+                    Fly(p);
+                }
+            }
+            else if (id == CardId.Cloud)
+            {
+                if (!p.Field.Contains(id) || !p.CanRecruit() || p.Field.Contains(CardId.Primal) && p.Eights.Count > 1)
+                    return null;
+                p.Cloud = true;
+                p.Release(id);
+                bool deck = !p.Grave.Remove(CardId.Primal);
+                if (deck) p.Deck.Remove(CardId.Primal);
+                step.Target = CardId.Primal;
+                p.Summon(step.Target, true, true, deck);
+                PrimalSearch(p);
+            }
+            else if (id == CardId.Primal)
+            {
+                if (p.Primal || p.Room < 1 || !p.HasXyz() || p.TrapSearch) return null;
+                p.Primal = true;
+                p.Summon(id, true, true, false);
+                PrimalSearch(p);
+            }
+            else if (id == CardId.Lubellion)
+            {
+                if (!p.HandGrave || p.Lubellion || !p.CanSearch) return null;
+                step.Target = new[] { CardId.Magnamhut, CardId.Druiswurm, CardId.Baldrake }
+                    .FirstOrDefault(c => p.Deck.Contains(c) && !p.Bystials.Contains(c));
+                if (step.Target == 0 || !p.Add(step.Target)) return null;
+                p.Lubellion = true;
+                p.Grave.Add(id);
+            }
+            else if (Minor(id))
+            {
+                if (p.Room < 1 || p.Bystials.Contains(id)) return null;
+                if (!p.Tribute && p.Grave.Contains(CardId.Lubellion) && p.Field.Any(Minor)) return null;
+                if (!p.Tribute && p.Eights.Count == 1 && p.Hand.Contains(CardId.Seventh) && !p.Seventh
+                    && p.Hand.Count > 1 && p.CanSearch && p.Deck.Contains(CardId.Lubellion)
+                    && p.Extra.Contains(CardId.Tachyon) && p.Slots > 0) return null;
+                if (p.EnemyCost != 0) p.EnemyCost--;
+                else
+                {
+                    step.Payment = new[] { CardId.Infinity, CardId.Cloud, CardId.EffectVeiler, CardId.Dragluxion,
+                        CardId.Druiswurm, CardId.Magnamhut, CardId.Baldrake, CardId.Seyfert, CardId.Spiral,
+                        CardId.Primal, CardId.Lubellion }.FirstOrDefault(p.Grave.Contains);
+                    if (step.Payment == 0) return null;
+                    p.Grave.Remove(step.Payment);
+                }
+                p.Bystials.Add(id);
+                p.Summon(id, false, true, false);
+                if (id == CardId.Magnamhut && p.CanSearch) p.Delayed = true;
+            }
+            else if (id == CardId.Spiral)
+            {
+                if (p.Spiral || p.Dragons < 2 || p.Room < 1) return null;
+                if (offer.Location == CardLocation.Grave && !p.Grave.Remove(id)) return null;
+                p.Spiral = true;
+                p.Summon(id, true, true, false);
+            }
+            else return null;
+            return step;
+        }
+
+        private static IEnumerable<Step> Open(Position p, Offer offer)
+        {
+            var step = Play(p, offer);
+            if (step != null) yield return step;
+        }
+
+        private static Position RankUp(Position p, int boss)
+        {
+            var next = p.Copy();
+            next.Extra.Remove(boss);
+            for (int i = 0; i < 2; i++)
+            {
+                int id = new[] { CardId.Spiral, CardId.Infinity, CardId.Primal, CardId.Lubellion }
+                    .FirstOrDefault(next.Eights.Contains);
+                if (id == 0) id = next.Eights[0];
+                next.Eights.Remove(id);
+                next.Field.Remove(id);
+                if (boss == CardId.Dragluxion) next.Gold.Add(id);
+                if (boss == CardId.Draglubion) next.NinetySeven.Add(id);
+                next.Room++;
+                next.Bodies--;
+                next.Dragons--;
+            }
+            next.Summon(boss, false, true, true);
+            next.Rank += 8;
+            if (boss == CardId.Dragluxion && !next.DragSearch)
+            {
+                next.DragSearch = true;
+                if (!next.FieldGrave && !next.TrapSearch && !next.Hand.Contains(CardId.Primal) && next.Deck.Contains(CardId.Primal))
+                    next.Add(CardId.Primal);
+                else if (next.Tax || next.Fuwalos || next.TrapSearch || next.Hand.Contains(CardId.Primal)
+                    || next.Field.Contains(CardId.Primal)
+                    || !next.Normal && (next.Hand.Contains(CardId.Cloud) || next.Hand.Contains(CardId.Seyfert)
+                        || !next.Seventh && next.Hand.Contains(CardId.Seventh)))
+                    next.Add(CardId.Transmigration);
+                else if (next.CanRecruit() && !next.Seventh && next.Hand.Count > 0
+                    && !next.Normal && !next.Hand.Contains(CardId.Lubellion) && next.Deck.Contains(CardId.Seyfert)
+                    && next.Extra.Contains(CardId.Sentry) && next.Deck.Contains(CardId.Seventh)) next.Add(CardId.Seventh);
+                else if (next.CanRecruit() && !next.Seventh && next.Hand.Count > 0 && next.Add(CardId.Cloud)) Fly(next);
+                else next.Add(CardId.Primal);
+            }
+            return next;
+        }
+
+        private static IEnumerable<Position> Extend(Position p)
+        {
+            if (p.Locked) yield break;
+            foreach (int id in p.Hand.Distinct())
+            {
+                if (id != CardId.Cloud && id != CardId.Seyfert && id != CardId.Infinity && id != CardId.Seventh
+                    && id != CardId.Lubellion && id != CardId.Primal && id != CardId.Spiral && !Minor(id)) continue;
+                var step = Play(p, new Offer { Id = id, Location = CardLocation.Hand,
+                    Kind = id == CardId.Seyfert || id == CardId.Cloud ? ExecutorType.Summon : ExecutorType.Activate });
+                if (step != null) yield return step.After;
+            }
+            foreach (var id in p.Field.Where(c => c == CardId.Seyfert || c == CardId.Cloud).Distinct())
+            {
+                var step = Play(p, new Offer { Id = id, Location = CardLocation.MonsterZone, Kind = ExecutorType.Activate });
+                if (step != null) yield return step.After;
+            }
+            if (p.Grave.Contains(CardId.Spiral))
+            {
+                var step = Play(p, new Offer { Id = CardId.Spiral, Location = CardLocation.Grave, Kind = ExecutorType.Activate });
+                if (step != null) yield return step.After;
+            }
+            if (!p.Levels && p.Field.Contains(CardId.Spiral) && p.Field.Any(c => Minor(c) || c == CardId.Seyfert))
+            {
+                var next = p.Copy();
+                next.Levels = true;
+                foreach (var id in p.Field.Where(c => Minor(c) || c == CardId.Seyfert || c == CardId.Cloud))
+                    if (!next.Eights.Contains(id)) next.Eights.Add(id);
+                yield return next;
+            }
+            int cost = p.Field.FirstOrDefault(Minor);
+            if (!p.Tribute && cost != 0 && (p.Grave.Contains(CardId.Lubellion) || p.Hand.Contains(CardId.Lubellion)))
+            {
+                var next = p.Copy();
+                next.Tribute = true;
+                next.Release(cost);
+                if (!next.Grave.Remove(CardId.Lubellion)) next.Hand.Remove(CardId.Lubellion);
+                next.Summon(CardId.Lubellion, true, true, false);
+                if (!next.Regained && next.Slots > 0 && next.Deck.Remove(CardId.Regained))
+                {
+                    next.Regained = true;
+                    next.Slots--;
+                }
+                yield return next;
+            }
+            if (p.Eights.Count >= 2)
+            {
+                if (p.Extra.Contains(CardId.Dragluxion) && !p.Overlay && !p.Field.Contains(CardId.Dragluxion))
+                    yield return RankUp(p, CardId.Dragluxion);
+                if (p.Extra.Contains(CardId.Harbinger) && !p.Field.Contains(CardId.Harbinger))
+                    yield return RankUp(p, CardId.Harbinger);
+                if (p.Extra.Contains(CardId.Draglubion) && !p.Field.Contains(CardId.Draglubion))
+                    yield return RankUp(p, CardId.Draglubion);
+            }
+            if (!p.Overlay && p.Field.Contains(CardId.Dragluxion) && p.Gold.Count >= 2 && p.Extra.Contains(CardId.Tachyon))
+            {
+                var next = p.Copy();
+                next.Overlay = true;
+                next.Field.Remove(CardId.Dragluxion);
+                next.Field.Add(CardId.Tachyon);
+                next.Extra.Remove(CardId.Tachyon);
+                if (next.FieldGrave) next.Grave.AddRange(next.Gold.Take(2));
+                next.Gold.Clear();
+                next.Extra.Remove(CardId.Satellite);
+                if (p.Tax) next.Exposure++;
+                if (p.Fuwalos) next.Exposure++;
+                yield return next;
+            }
+            if (p.Field.Contains(CardId.Draglubion) && p.NinetySeven.Count > 0 && p.Room > 0)
+            {
+                var next = p.Copy();
+                int detach = next.NinetySeven.Contains(CardId.Primal) ? CardId.Primal : next.NinetySeven[0];
+                next.NinetySeven.Remove(detach);
+                if (next.FieldGrave) next.Grave.Add(detach);
+                bool attack = p.Battle && (p.Rank + 1) * 1000 >= p.EnemyLP + (p.Direct ? 0 : p.EnemyAtk);
+                int boss = attack ? CardId.Numeron : CardId.Harbinger;
+                int material = attack ? CardId.Harbinger : CardId.Numeron;
+                if (next.Extra.Remove(boss) && next.Extra.Remove(material))
+                {
+                    next.Summon(boss, false, true, true);
+                    next.Rank += attack ? 1 : 8;
+                    next.Locked = true;
+                    yield return next;
+                }
+            }
+        }
+
+        private static int Evaluate(Position p)
+        {
+            bool number = p.Field.Contains(CardId.Tachyon) || p.Field.Contains(CardId.Neo);
+            bool counter = p.Hand.Contains(CardId.Transmigration);
+            int score = p.Hand.Count * 2 + p.Field.Count * 5 + p.Eights.Count * 5;
+            if (p.Field.Contains(CardId.Numeron) && p.Battle && p.Rank * 1000 >= p.EnemyLP + (p.Direct ? 0 : p.EnemyAtk))
+                score += p.Hidden ? 370 : 480;
+            if (p.Field.Contains(CardId.Harbinger)) score += 43;
+            if (number) score += counter ? 92 : 35;
+            if (p.Field.Contains(CardId.Dragluxion)) score += 17;
+            if (p.Field.Contains(CardId.Draglubion)) score += 18;
+            if (p.Delayed) score += 23;
+            if (p.Regained) score += 17;
+            if (p.Grave.Contains(CardId.Primal) && p.Grave.Contains(CardId.Seyfert)) score += 10;
+            if (p.Hand.Contains(CardId.Primal) && number) score += 12;
+            if (p.Hand.Contains(CardId.Infinity) && !p.Infinity) score += 8;
+            if (p.Hand.Contains(CardId.CalledByTheGrave)) score += 5;
+            if (p.Field.Contains(CardId.Druiswurm)) score += 12;
+            if (p.Field.Contains(CardId.Baldrake) && p.Dragons > 1) score += 14;
+            if (p.Eights.Count >= 2 && !p.Locked) score += 22;
+            if (!p.Normal) score += 4;
+            int price = p.Battle ? 5 : 17;
+            return score - p.Exposure * price;
+        }
+
+        private static int Preference(Position p, Step step)
+        {
+            int id = step.Offer.Id;
+            if (id == CardId.Infinity) return 68;
+            if (id == CardId.Seventh && step.Target == CardId.Infinity) return 55;
+            if (id == CardId.Seventh && step.Target == CardId.Lubellion) return 47;
+            if (Minor(id) && step.Payment == CardId.Seyfert && p.Normal && p.Delayed) return -52;
+            if (id == CardId.Seyfert && step.Offer.Kind == ExecutorType.Activate) return 31;
+            if (id == CardId.Cloud && step.Offer.Kind == ExecutorType.Activate) return 32;
+            if (id == CardId.Seyfert) return 17;
+            if (id == CardId.Cloud) return 14;
+            if (id == CardId.Lubellion) return 12;
+            if (id == CardId.Magnamhut && !p.Delayed) return 8;
+            if (id == CardId.Spiral && p.Eights.Count == 1) return 12;
+            if (Minor(id) && p.Bodies > 0 && !p.Battle && !p.Grave.Contains(CardId.Lubellion)) return -25;
+            return 0;
+        }
+
+        private static Plan Search(Position root, IList<Offer> offers, Stopwatch elapsed, CancellationToken stop)
+        {
+            const int nodeLimit = 384, width = 16, depthLimit = 9, layerLimit = 72;
+            var best = new Plan { State = root, Score = Evaluate(root) };
+            var layer = new List<Plan>();
+            int nodes = 0;
+            foreach (Offer offer in offers)
+            {
+                foreach (Step step in Open(root, offer))
+                {
+                    if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    int bonus = Preference(root, step);
+                    var plan = new Plan { First = step, State = step.After,
+                        Preference = bonus, Score = Evaluate(step.After) + bonus };
+                    if (plan.Score > best.Score) best = plan;
+                    layer.Add(plan);
+                    nodes++;
+                    if (layer.Count >= layerLimit) break;
+                }
+                if (layer.Count >= layerLimit) break;
+            }
+            for (int depth = 1; depth < depthLimit && layer.Count > 0 && nodes < nodeLimit; depth++)
+            {
+                var next = new List<Plan>();
+                foreach (Plan line in layer.OrderByDescending(c => c.Score).Take(width))
+                {
+                    if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    foreach (Position state in Extend(line.State))
+                    {
+                        if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                        var child = new Plan { First = line.First, State = state,
+                            Preference = line.Preference, Score = Evaluate(state) + line.Preference };
+                        if (child.Score > best.Score) best = child;
+                        next.Add(child);
+                        if (++nodes >= nodeLimit || next.Count >= layerLimit) break;
+                    }
+                    if (nodes >= nodeLimit || next.Count >= layerLimit) break;
+                }
+                layer = next;
+            }
+            return best;
+        }
+
+        private void ObserveOffers(MainPhase menu)
+        {
+            observedOffers = new List<Offer>();
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                var card = menu.ActivableCards[i];
+                int desc = menu.ActivableDescs[i];
+                if (card.Controller != 0 || !Managed(card) || DefaultCheckWhetherCardIsNegated(card)
+                    || card.Id == CardId.Seventh && DefaultCheckWhetherSpellActivateWillBeNegated(card)) continue;
+                int index = card.Id == CardId.Cloud ? 1 : 0;
+                if (desc != -1 && desc != 0 && desc != Util.GetStringId(card.Id, index)) continue;
+                observedOffers.Add(new Offer { Kind = ExecutorType.Activate, Id = card.Id,
+                    Description = desc, Index = i, Location = card.Location });
+            }
+            for (int i = 0; i < menu.SummonableCards.Count; i++)
+            {
+                var card = menu.SummonableCards[i];
+                if (card.Controller != 0 || card.Location != CardLocation.Hand || !card.IsCode(CardId.Cloud, CardId.Seyfert))
+                    continue;
+                observedOffers.Add(new Offer { Kind = ExecutorType.Summon, Id = card.Id,
+                    Description = -1, Index = i, Location = card.Location });
+            }
+        }
+
+        private static bool Managed(ClientCard card)
+        {
+            if (card.Location == CardLocation.Hand)
+                return Minor(card.Id) || card.IsCode(CardId.Infinity, CardId.Seventh, CardId.Lubellion, CardId.Spiral);
+            if (card.Location == CardLocation.Grave) return card.Id == CardId.Spiral;
+            return card.Location == CardLocation.MonsterZone && card.IsCode(CardId.Cloud, CardId.Seyfert);
+        }
+
+        private Plan Decide(MainPhase menu)
+        {
+            var elapsed = Stopwatch.StartNew();
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(disconnected.Token))
+            {
+                budget.CancelAfter(DeadlineMs);
+                bool entered = false;
+                try
+                {
+                    ObserveOffers(menu);
+                    if (observedOffers.Count == 0 || !Bot.DeckTrackingActive) return null;
+                    int remaining = DeadlineMs - (int)elapsed.ElapsedMilliseconds;
+                    if (remaining <= 0 || !(entered = SearchSlots.Wait(remaining, budget.Token))) return null;
+                    var root = Observe();
+                    Plan plan = Search(root, observedOffers, elapsed, budget.Token);
+                    if (budget.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    return plan;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    if (entered) SearchSlots.Release();
+                }
+            }
+        }
+
+        private bool Planned(bool fallback)
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (disconnected.IsCancellationRequested) return false;
+            if (Type == ExecutorType.Activate && !Managed(Card)) return fallback;
+            if (Duel.Player != 0 || menu == null || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || CurrentTiming != -1 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                return fallback;
+            if (!ReferenceEquals(prepared, menu))
+            {
+                Reconcile();
+                prepared = menu;
+                choice = Decide(menu);
+            }
+            if (locked) return false;
+            if (TaxShelter() && Hand(CardId.Transmigration) && (TachyonReady() || Field(CardId.Dragluxion))) return false;
+            if (choice == null) return fallback;
+            Step step = choice.First;
+            if (step == null) return false;
+            Offer offer = step.Offer;
+            if (offer.Id != Card.Id || offer.Kind != Type || offer.Location != Card.Location
+                || offer.Description != ActivateDescription) return false;
+            IList<ClientCard> cards = Type == ExecutorType.Summon ? menu.SummonableCards
+                : Type == ExecutorType.SpSummon ? menu.SpecialSummonableCards : menu.ActivableCards;
+            if (offer.Index >= cards.Count || !ReferenceEquals(cards[offer.Index], Card)) return false;
+            expected = step;
+            return true;
+        }
+
+        private void Reconcile()
+        {
+            if (expected == null) return;
+            Position after = expected.After;
+            if (!after.Hand.OrderBy(id => id).SequenceEqual(Bot.Hand.Select(card => card.Id).OrderBy(id => id))
+                || !after.Field.OrderBy(id => id).SequenceEqual(Bot.GetFaceupMonsters().Select(card => card.Id).OrderBy(id => id)))
+                Logger.DebugWriteLine("Tachyon observed a different outcome for " + expected.Offer.Id + ". Replanning.");
+            expected = null;
+        }
+
+        private void RetireMenu()
+        {
+            prepared = null;
+            choice = null;
+            observedOffers = null;
+        }
+
         // Only facts not recoverable from the current zones persist across prompts.
         private bool _normalSpent;
         private bool _infinityUsed;
@@ -55,11 +756,37 @@ namespace WindBot.Game.AI.Decks
         private bool _magnamhutPending;
         private int _seventhKeep;
 
+        private bool EmergencyBlock()
+        {
+            // Use an offered set only after the engine has declined stronger plays.
+            if (Bot.GetMonsterCount() != 0 || Bot.LifePoints <= 0 || Card.Level > 4)
+                return false;
+            return Enemy.GetFaceupMonsters().Where(c => c.IsAttack())
+                .Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints;
+        }
+
         public TachyonExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
+            if (AI.Game != null && AI.Game.Connection != null)
+                AI.Game.Connection.Disconnected += error => disconnected.Cancel();
+            // Primal can be controlled by the opponent while searching
+            // our deck. Preserve standard responses to their own copies.
+            for (int i = 0; i < Executors.Count; i++)
+            {
+                CardExecutor item = Executors[i];
+                if (item.Type != ExecutorType.Activate || item.Func == null
+                    || item.CardId != CardId.AshBlossomJoyousSpring && item.CardId != CardId.InfiniteImpermanence
+                        && item.CardId != CardId.EffectVeiler) continue;
+                Executors[i] = new CardExecutor(item.Type, item.CardId, () => !OurSearch() && item.Func());
+            }
+            AddExecutor(ExecutorType.GoToBattlePhase, () => Enemy.GetMonsterCount() == 0
+                && Enemy.LifePoints > 0
+                && Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked
+                    && (!locked || c.Id == CardId.Numeron))
+                    .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints);
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, () => Ready() && Enemy.GetSpellCount() > 0);
             AddExecutor(ExecutorType.Activate, CardId.Harbinger, HarbingerEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Transmigration, () => Ready() && Respond());
+            AddExecutor(ExecutorType.Activate, CardId.Transmigration, () => Ready() && Respond() && !OurSearch());
             AddExecutor(ExecutorType.Activate, CardId.Destruction, SpiralOfDestruction);
             AddExecutor(ExecutorType.Activate, CardId.Satellite, SatelliteEffect);
             AddExecutor(ExecutorType.Activate, CardId.Sentry, () => Ready() && (ActivateDescription == 96
@@ -70,26 +797,29 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Numeron, NumeronEffect);
             AddExecutor(ExecutorType.Activate, CardId.Regained, RegainedEffect);
 
-            AddExecutor(ExecutorType.Activate, CardId.Infinity, InfinityEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Infinity, () => Planned(InfinityEffect()));
             AddExecutor(ExecutorType.Activate, CardId.Dragluxion, () => (Effect(0) || UnlabelledTrigger())
                 && Card.Location == CardLocation.MonsterZone && Ready() && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.SpSummon, CardId.Draglubion, () => NumeronAttack() && SummonDraglubion());
             AddExecutor(ExecutorType.SpSummon, CardId.Dragluxion, SummonDragluxion);
-            AddExecutor(ExecutorType.Activate, CardId.Cloud, CloudEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Dragluxion, () => Overlay() && CounterFirst());
+            AddExecutor(ExecutorType.Activate, CardId.Cloud, () => Planned(CloudEffect()));
             AddExecutor(ExecutorType.Activate, CardId.Seyfert, SeyfertEffect);
-            AddExecutor(ExecutorType.Summon, CardId.Seyfert, () => !Field(CardId.Primal) && !Field(CardId.Cloud) && Searchable(CardId.Cloud));
-            AddExecutor(ExecutorType.Summon, CardId.Cloud, () => !Field(CardId.Primal) && CanRecruitPrimal());
-            AddExecutor(ExecutorType.Activate, CardId.Seventh, SeventhEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Lubellion, LubellionEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Magnamhut, BystialEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Druiswurm, BystialEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Baldrake, BystialEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Seyfert, () => Planned(!Field(CardId.Primal)
+                && !Field(CardId.Cloud) && Searchable(CardId.Cloud)));
+            AddExecutor(ExecutorType.Summon, CardId.Cloud, () => Planned(!Field(CardId.Primal) && CanRecruitPrimal()));
+            AddExecutor(ExecutorType.Activate, CardId.Seventh, () => Planned(SeventhEffect()));
+            AddExecutor(ExecutorType.Activate, CardId.Lubellion, () => Planned(LubellionEffect()));
+            AddExecutor(ExecutorType.Activate, CardId.Magnamhut, UseBystial);
+            AddExecutor(ExecutorType.Activate, CardId.Druiswurm, UseBystial);
+            AddExecutor(ExecutorType.Activate, CardId.Baldrake, UseBystial);
             AddExecutor(ExecutorType.SpSummon, CardId.Lubellion, SummonLubellion);
 
             // Finish the first pair before spending Spiral in the GY. Draglubion
             // locks all further summons for the turn, so use it last.
             AddExecutor(ExecutorType.Activate, CardId.Dragluxion, Overlay);
             AddExecutor(ExecutorType.Activate, CardId.Primal, PrimalEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Spiral, SpiralEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Spiral, () => Planned(SpiralEffect()));
             AddExecutor(ExecutorType.SpSummon, CardId.Draglubion, SummonDraglubion);
             AddExecutor(ExecutorType.SpSummon, CardId.Harbinger, () => !Field(CardId.Harbinger) && RankEightPair());
             AddExecutor(ExecutorType.SpSummon, CardId.Tachyon, () => !TachyonReady() && RankEightPair());
@@ -100,16 +830,40 @@ namespace WindBot.Game.AI.Decks
                 && Grave(CardId.Infinity) && !Hand(CardId.Infinity) && (TachyonReady() || Bot.GetMonsterCount() == 0));
             AddExecutor(ExecutorType.SpSummon, CardId.Sentry, SummonSentry);
             AddExecutor(ExecutorType.SpSummon, CardId.Satellite, SummonSatellite);
-            AddExecutor(ExecutorType.Activate, CardId.Magnamhut, RecoverWithMagnamhut);
+            AddExecutor(ExecutorType.Activate, CardId.Magnamhut, () => RecoverWithMagnamhut() && Planned(true));
+            AddExecutor(ExecutorType.MonsterSet, CardId.Cloud, Shelter);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Seyfert, Shelter);
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
             AddExecutor(ExecutorType.SpellSet, SetBackrow);
+            AddExecutor(ExecutorType.MonsterSet, EmergencyBlock);
         }
 
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            if (Duel.Turn == 1) CheckList();
+            RetireMenu();
+            expected = null;
+            seyfertUsed = cloudUsed = cloudSummoned = lubellionUsed = spiralUsed = spiralLevels = primalSummoned = false;
+            locked = dragSearch = lubellionSummoned = false;
+            usedBystials.Clear();
+            giftedPrimal = null;
             _normalSpent = _infinityUsed = _seventhActivated = _primalSearchUsed = _overlayUsed = _magnamhutPending = false;
             _seventhKeep = 0;
+        }
+
+        public override void OnNewPhase()
+        {
+            base.OnNewPhase();
+            RetireMenu();
+            expected = null;
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            if (Duel.LastSummonPlayer == 0 && Duel.LastSummonedCards.Any(c => c.Id == CardId.Lubellion))
+                lubellionSummoned = true;
         }
 
         public override void OnSummoning()
@@ -136,6 +890,24 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link == null || link.ActivatePlayer != 0)
                 return;
+            bool hand = link.ActivateLocation == CardLocation.Hand;
+            if (link.IsActivateCode(CardId.Seyfert) && link.ActivateLocation == CardLocation.MonsterZone) seyfertUsed = true;
+            if (link.IsActivateCode(CardId.Lubellion) && hand) lubellionUsed = true;
+            if (link.IsActivateCode(CardId.Cloud))
+            {
+                if (hand) cloudSummoned = true;
+                if (link.ActivateLocation == CardLocation.MonsterZone) cloudUsed = true;
+            }
+            if (link.IsActivateCode(CardId.Spiral))
+            {
+                if (link.ActivateLocation == CardLocation.MonsterZone) spiralLevels = true;
+                else spiralUsed = true;
+            }
+            if (link.IsActivateCode(CardId.Dragluxion)
+                && link.ActivateDescription != Util.GetStringId(CardId.Dragluxion, 1)) dragSearch = true;
+            if (link.IsActivateCode(CardId.Primal) && hand) primalSummoned = true;
+            if (hand && Minor(link.ActivateId)) usedBystials.Add(link.ActivateId);
+            if (link.IsActivateCode(CardId.Draglubion) && !Duel.IsCurrentSolvingChainNegated()) locked = true;
             if (link.IsActivateCode(CardId.Primal) && link.ActivateDescription == Util.GetStringId(CardId.Primal, 1))
                 _primalSearchUsed = true;
             if (link.IsActivateCode(CardId.Dragluxion) && link.ActivateDescription == Util.GetStringId(CardId.Dragluxion, 1))
@@ -148,6 +920,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            RetireMenu();
             _seventhKeep = 0;
         }
 
@@ -207,9 +980,9 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
                 return Grave(CardId.Primal) && !Hand(CardId.Primal)
                     && (TachyonReady() || Field(CardId.Draglubion) || Field(CardId.Harbinger));
-            if (Card.Location != CardLocation.MonsterZone || !Searchable(CardId.Cloud) || Field(CardId.Primal))
+            if (Card.Location != CardLocation.MonsterZone || !Planned(Searchable(CardId.Cloud) && !Field(CardId.Primal)))
                 return false;
-            AI.SelectNumber(4);
+            AI.SelectNumber(expected != null && expected.Offer.Id == CardId.Seyfert && expected.Payment != CardId.Seyfert ? 8 : 4);
             return true;
         }
 
@@ -266,6 +1039,44 @@ namespace WindBot.Game.AI.Decks
             return card != null && card.IsMonster() && (card.HasAttribute(CardAttribute.Light | CardAttribute.Dark)
                 || card.Attribute == 0 && card.Data != null &&
                     (card.Data.Attribute & (int)(CardAttribute.Light | CardAttribute.Dark)) != 0);
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation,
+            int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (ReferenceEquals(giftedPrimal, card)) giftedPrimal = null;
+            if (card != null && card.Id == CardId.Primal && previousControler == 0
+                && previousLocation == (int)CardLocation.Hand && currentControler == 1
+                && currentLocation == (int)CardLocation.MonsterZone) giftedPrimal = card;
+        }
+
+        private bool OurSearch()
+        {
+            var link = Duel.CurrentChainInfo.LastOrDefault();
+            return link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Primal)
+                && link.ActivateDescription == Util.GetStringId(CardId.Primal, 1)
+                && link.RelatedCard != null && (link.RelatedCard.Owner == 0 || ReferenceEquals(link.RelatedCard, giftedPrimal));
+        }
+
+        private bool Shelter()
+        {
+            return !_normalSpent && !locked && Bot.GetMonsterCount() == 0 && !Field(CardId.Regained)
+                && (Card.Id == CardId.Cloud ? !CanRecruitPrimal() || cloudUsed : !Searchable(CardId.Cloud)
+                    || seyfertUsed || !CanRecruitPrimal() || DefaultCheckWhetherBotWillBeBanished(CardType.Monster,
+                        CardLocation.MonsterZone));
+        }
+
+        private bool UseBystial()
+        {
+            if (Card.Location != CardLocation.Hand || Duel.Player != 0 || Duel.CurrentChain.Count != 0)
+                return BystialEffect();
+            if (Field(CardId.Magnamhut) && Grave(CardId.Lubellion) && !lubellionSummoned
+                && Duel.MainPhase.SpecialSummonableCards.Any(c => c.Id == CardId.Lubellion)) return false;
+            if (Field(CardId.Dragluxion) && !_overlayUsed && Enemy.Graveyard.All(c => !LightOrDark(c))
+                && Grave(CardId.Cloud) && !Grave(CardId.Infinity)
+                && Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.Dragluxion)) return false;
+            return Planned(BystialEffect());
         }
 
         private bool BystialEffect()
@@ -328,6 +1139,22 @@ namespace WindBot.Game.AI.Decks
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Dragluxion) && RankEightPair();
         }
 
+        private bool TaxShelter()
+        {
+            return Util.IsTurn1OrMain2() && (enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos));
+        }
+
+        private bool CounterFirst()
+        {
+            // With a counter already held, make it live before the fifth
+            // summon. This does not consume the normal or the searched card.
+            return !_overlayUsed && Field(CardId.Dragluxion) && Hand(CardId.Transmigration)
+                && Bot.HasInExtra(CardId.Tachyon) && Duel.MainPhase != null
+                && Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.Dragluxion)
+                    && c.OverlayCount >= 2 && !c.IsDisabled());
+        }
+
         private bool Overlay()
         {
             return Ready() && Effect(1) && Card.OverlayCount >= 2 && !_overlayUsed;
@@ -345,6 +1172,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool PrimalEffect()
         {
+            if (Duel.Player == 0 && TaxShelter() && TachyonReady() && Hand(CardId.Transmigration)) return false;
             if (Card.Location != CardLocation.Hand || !Ready() || !Bot.MonsterZone.Take(5).Any(c => c == null))
                 return false;
             if (Duel.Player == 1)
@@ -354,6 +1182,7 @@ namespace WindBot.Game.AI.Decks
             if (_primalSearchUsed)
                 return Field(CardId.Tachyon) && CanGivePrimal();
             return TachyonReady() || Field(CardId.Harbinger) || Field(CardId.Draglubion)
+                || Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz) && c.HasRace(CardRace.Dragon))
                 || Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Dragluxion) && c.IsDisabled());
         }
 
@@ -366,15 +1195,59 @@ namespace WindBot.Game.AI.Decks
             return Eights() == 1 || Field(CardId.Magnamhut) || Field(CardId.Druiswurm) || Field(CardId.Baldrake);
         }
 
+        private static bool UnsafeBattle(ClientCard card)
+        {
+            return !card.IsDisabled() && (card.IsMonsterDangerous() || card.IsMonsterInvincible()
+                || card.IsCode(_CardId.MichionTheTimelord, _CardId.GabrionTheTimelord, _CardId.HailonTheTimelord,
+                    _CardId.SandaionTheTimelord, _CardId.LazionTheTimelord, _CardId.SadionTheTimelord,
+                    _CardId.MetaionTheTimelord, _CardId.ZaphionTheTimelord, _CardId.KamionTheTimelord, _CardId.RaphionTheTimelord));
+        }
+
+        private ClientCard Lethal(ClientCard attacker, IList<ClientCard> legal)
+        {
+            foreach (var target in legal.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack() && !UnsafeBattle(c))
+                .OrderBy(c => c.Attack))
+            {
+                attacker.RealPower = attacker.GetAttackPower();
+                target.RealPower = GetBattleTargetPower(target);
+                if (attacker.RealPower - target.RealPower >= Enemy.LifePoints && OnPreBattleBetween(attacker, target)
+                    && attacker.RealPower - target.RealPower >= Enemy.LifePoints) return target;
+            }
+            return null;
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            foreach (var attacker in attackers.OrderByDescending(c => c.GetAttackPower()))
+            {
+                if (attacker.GetAttackPower() < Enemy.LifePoints) continue;
+                if (defenders.Count == 0) return AI.Attack(attacker, null);
+                var target = Lethal(attacker, defenders);
+                if (target != null) return AI.Attack(attacker, target);
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker, ClientCard preferred,
+            IList<ClientCard> legalTargets, bool cancelable)
+        {
+            var target = attacker == null ? null : Lethal(attacker, legalTargets);
+            return target == null ? base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable)
+                : new List<ClientCard> { target };
+        }
+
         private bool NumeronAttack()
         {
-            if (Duel.Player != 0 || Duel.Turn == 1 || Duel.Phase != DuelPhase.Main1 || !Bot.HasInExtra(CardId.Numeron))
+            if (Duel.Player != 0 || Duel.Turn == 1 || Duel.Phase != DuelPhase.Main1 || !Duel.MainPhase.CanBattlePhase
+                || !Bot.HasInExtra(CardId.Numeron) || locked || DefaultCheckWhetherCardIdIsNegated(CardId.Numeron)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Draglubion)
+                || !Bot.HasInExtra(new[] { CardId.Harbinger, CardId.Tachyon, CardId.Neo }))
                 return false;
             int power = 1000 * (1 + Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters()).Sum(c => c.Rank));
             if (!Field(CardId.Draglubion))
                 power += 8000;
             return Enemy.GetMonsterCount() == 0 ? power >= Enemy.LifePoints
-                : Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && power - c.Attack >= Enemy.LifePoints);
+                : Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && !UnsafeBattle(c) && power - c.Attack >= Enemy.LifePoints);
         }
 
         private bool SummonDraglubion()
@@ -458,8 +1331,7 @@ namespace WindBot.Game.AI.Decks
         {
             // 107 permanently negates our other monsters too. Preserve a live
             // Harbinger unless a body on the other side prevents our attacks.
-            if (!Ready() || Duel.Player != 0)
-                return false;
+            if (!Ready() || Duel.Player != 0 || Field(CardId.Numeron)) return false;
             bool protect = Bot.HasInMonstersZone(CardId.Harbinger, notDisabled: true, faceUp: true);
             return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() && c.HasType(CardType.Effect)
                 && (!protect || c.GetDefensePower() >= Card.Attack || c.IsFloodgate()));
@@ -511,6 +1383,10 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (expected != null && expected.Offer.Id == CardId.Seventh && hint == HintMsg.Confirm
+                && Duel.CurrentChain.Count == 0 && cards.Count > 0 && !AI.HaveSelectedCards()
+                && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Extra))
+                return ChooseSeventh(cards, min, max, hint);
             if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Primal)
                 && link.ActivateDescription == Util.GetStringId(CardId.Primal, 1) && hint == HintMsg.AddToHand
                 && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Deck))
@@ -534,6 +1410,14 @@ namespace WindBot.Game.AI.Decks
             int sum, int min, int max, int hint, bool exactEqual)
         {
             ChainInfo link = RouteLink();
+            if (link != null && link.IsActivateCode(CardId.Seyfert) && hint == HintMsg.ToGrave
+                && sum == 8 && exactEqual && expected != null && expected.Offer.Id == CardId.Seyfert
+                && mandatoryCards.Count == 0 && min <= 1 && max >= 1)
+            {
+                var spare = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                    && c.Id == expected.Payment && (c.OpParam1 == 8 || c.OpParam2 == 8));
+                if (spare != null) return new[] { spare };
+            }
             if (link != null && link.IsActivateCode(CardId.Seyfert) && hint == HintMsg.ToGrave && exactEqual
                 && sum == 4 && min <= 1 && max >= 1 && mandatoryCards.Count == 0)
             {
@@ -591,6 +1475,14 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Primal, CardId.Satellite, CardId.Spiral, CardId.Infinity, CardId.Lubellion, CardId.Cloud);
                 return null;
             }
+            if (expected != null && source == expected.Offer.Id)
+            {
+                if (source == CardId.Seyfert && hint == HintMsg.AddToHand && expected.Target != 0
+                    && cards.All(c => c.Location == CardLocation.Deck))
+                    return Prefer(cards, min, max, expected.Target, CardId.Cloud, CardId.Lubellion);
+                if (Minor(source) && expected.Payment != 0 && cards.All(c => c.Location == CardLocation.Grave))
+                    return Threat(cards, min, max) ?? Prefer(cards, min, max, expected.Payment);
+            }
             switch (source)
             {
                 case CardId.Infinity:
@@ -604,7 +1496,10 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Primal:
                     // Cloud -> Primal has only one eight. Seventh bridges to
                     // Lubellion. The Seyfert extension takes the trap instead.
-                    if (Duel.Player == 0 && !TachyonReady() && (!Field(CardId.Dragluxion) || !Grave(CardId.Seyfert)) && Eights() == 1
+                    bool extend = TachyonReady() && Hand(CardId.Transmigration) && !Grave(CardId.Seyfert)
+                        && !TaxShelter() && !Field(CardId.Harbinger) && !Field(CardId.Draglubion);
+                    if (Duel.Player == 0 && (!TachyonReady() || extend)
+                        && (!Field(CardId.Dragluxion) || !Grave(CardId.Seyfert)) && Eights() == 1
                         && !_seventhActivated && Bot.Hand.Count > 0 && !Hand(CardId.Seventh) && !Hand(CardId.Lubellion)
                         && !Grave(CardId.Lubellion) && Bot.HasInDeck(CardId.Lubellion))
                         return Prefer(cards, min, max, CardId.Seventh, CardId.Transmigration, CardId.Destruction);
@@ -670,7 +1565,7 @@ namespace WindBot.Game.AI.Decks
 
         private IList<ClientCard> ChooseSeventh(IList<ClientCard> cards, int min, int max, int hint)
         {
-            int target = SeventhTarget();
+            int target = expected != null && expected.Offer.Id == CardId.Seventh ? expected.Target : SeventhTarget();
             if (hint == HintMsg.Confirm)
                 return target == CardId.Seyfert ? Prefer(cards, min, max, CardId.Sentry, CardId.Tachyon)
                     : Prefer(cards, min, max, CardId.Tachyon, CardId.Sentry);
@@ -683,6 +1578,12 @@ namespace WindBot.Game.AI.Decks
             }
             if (hint == HintMsg.ToDeck && min <= 1 && max >= 1)
             {
+                if (expected != null && expected.Offer.Id == CardId.Seventh && _seventhKeep == expected.Target)
+                {
+                    var payment = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                        && c.Id == expected.Payment && c.Id != _seventhKeep);
+                    if (payment != null) return new[] { payment };
+                }
                 ClientCard putBack = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
                     .OrderBy(c => c.Id == _seventhKeep)
                     .ThenBy(c => c.IsCode(CardId.Transmigration))
@@ -701,10 +1602,13 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, CardId.Satellite, CardId.Tachyon, CardId.Harbinger, CardId.Neo);
             if (hint == HintMsg.SpSummon)
             {
+                if (Hand(CardId.Transmigration) && (TaxShelter() || !Grave(CardId.Seyfert) && !_primalSearchUsed))
+                    return Prefer(cards, min, max, CardId.Tachyon, CardId.Harbinger);
                 // With Seyfert available to retrieve Primal, 97 can finish
                 // the Bystial line by summoning C107 with 107 as material.
                 if (Util.IsTurn1OrMain2() && Grave(CardId.Seyfert) && Grave(CardId.Primal) && Field(CardId.Regained)
-                    && (!CanGivePrimal() || Bot.Hand.Count >= 3)
+                    && (!CanGivePrimal() || Hand(CardId.Baldrake) || Hand(CardId.Druiswurm) || Hand(CardId.Magnamhut)
+                        || Hand(CardId.Lubellion) || Hand(CardId.Infinity) || Bot.Hand.Count >= 5)
                     && Bot.HasInExtra(CardId.Neo) && Bot.HasInExtra(CardId.Tachyon))
                     return Prefer(cards, min, max, CardId.Draglubion, CardId.Tachyon, CardId.Harbinger);
                 if (Util.IsTurn1OrMain2() && !Hand(CardId.Transmigration) && !Hand(CardId.Primal) && !Field(CardId.Primal)
@@ -714,11 +1618,17 @@ namespace WindBot.Game.AI.Decks
             }
             if (hint != HintMsg.AddToHand)
                 return null;
+            if (!_primalSearchUsed && !Hand(CardId.Primal) && DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone))
+                return Prefer(cards, min, max, CardId.Primal, CardId.Transmigration, CardId.Destruction);
+            if (TaxShelter())
+                return Prefer(cards, min, max, CardId.Transmigration, CardId.Destruction, CardId.Primal);
             if (_primalSearchUsed || Hand(CardId.Primal) || Field(CardId.Primal)
                 || !_normalSpent && (Hand(CardId.Cloud) || Hand(CardId.Seyfert) || Hand(CardId.Seventh) && !_seventhActivated))
                 return Prefer(cards, min, max, CardId.Transmigration, CardId.Destruction, CardId.Primal);
             if (!_seventhActivated && Bot.Hand.Count > 0 && CanRecruitPrimal()
                 && (Hand(CardId.Lubellion) || _normalSpent || !Bot.HasInDeck(CardId.Seyfert)))
+                return Prefer(cards, min, max, CardId.Cloud, CardId.Primal, CardId.Transmigration);
+            if (!_seventhActivated && Bot.Hand.Count > 0 && CanRecruitPrimal() && !Bot.HasInExtra(CardId.Sentry))
                 return Prefer(cards, min, max, CardId.Cloud, CardId.Primal, CardId.Transmigration);
             if (!_normalSpent && !_seventhActivated && Bot.Hand.Count > 0 && Bot.HasInDeck(CardId.Seyfert)
                 && Bot.HasInExtra(CardId.Sentry) && CanRecruitPrimal())

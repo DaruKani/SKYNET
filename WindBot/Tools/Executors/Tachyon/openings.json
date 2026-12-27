@@ -13,21 +13,27 @@
       ["Galactic Spiral Dragon", "MonsterZone"],
       ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
       ["Seventh Tachyon", "Hand"],
+      ["Seventh Tachyon", "SpellZone"],
       ["Starliege Seyfert", "Hand"],
       ["Starliege Seyfert", "MonsterZone"],
+      ["Starliege Seyfert", "Grave"],
       ["Tachyon Cloudragon", "Hand"],
       ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
       ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
       ["Tachyon Transmigration", "Hand"],
       ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
       ["Galactic Spiral Dragon", "MonsterZone"],
       ["Number 97: Draglubion", "MonsterZone"],
-      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"]
+      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"],
+      ["Starliege Seyfert", "Removed"],
+      ["Galaxy-Eyes Tachyon Primal", "Hand"]
     ],
     "board": [
       "Number 107: Galaxy-Eyes Tachyon Dragon",
       "Number 97: Draglubion",
-      "Number 38: Hope Harbinger Dragon Titanic Galaxy"
+      "Number 38: Hope Harbinger Dragon Titanic Galaxy",
+      "Galaxy-Eyes Tachyon Primal"
     ]
   },
   {
@@ -41,10 +47,16 @@
     ],
     "moves": [
       ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
       ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
       ["Seventh Tachyon", "Hand"],
+      ["Seventh Tachyon", "SpellZone"],
       ["The Bystial Lubellion", "Hand"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["Tachyon Cloudragon", "Removed"],
       ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
       ["The Bystial Lubellion", "MonsterZone"],
       ["Branded Regained", "SpellZone"],
       ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
@@ -54,6 +66,9 @@
     "board": [
       "Galaxy-Eyes Tachyon Primal",
       "Number 107: Galaxy-Eyes Tachyon Dragon"
+    ],
+    "spells": [
+      "Branded Regained"
     ]
   },
   {
@@ -71,6 +86,526 @@
       ["The Bystial Lubellion", "Removed"],
       ["Bystial Magnamhut", "MonsterZone"]
     ],
-    "board": ["Bystial Magnamhut"]
+    "board": [
+      "Bystial Magnamhut"
+    ]
+  },
+  {
+    "name": "Seventh into Infinity and the short Primal line",
+    "hand": [
+      "Seventh Tachyon",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      ["Seventh Tachyon", "SpellZone"],
+      ["Schwarzschild Infinity Dragon", "Hand"],
+      ["Schwarzschild Infinity Dragon", "MonsterZone"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Galaxy-Eyes Tachyon Primal", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Number 38: Hope Harbinger Dragon Titanic Galaxy"
+    ]
+  },
+  {
+    "name": "Infinity searches Cloudragon with Lubellion in hand",
+    "hand": [
+      "Schwarzschild Infinity Dragon",
+      "The Bystial Lubellion",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Schwarzschild Infinity Dragon", "MonsterZone"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Cloudragon", "Hand"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Schwarzschild Infinity Dragon", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Number 97: Draglubion",
+      "Number 38: Hope Harbinger Dragon Titanic Galaxy",
+      "Galaxy-Eyes Tachyon Primal"
+    ],
+    "spells": [
+      "Branded Regained"
+    ]
+  },
+  {
+    "name": "Seyfert into Neo with Destruction in hand",
+    "hand": [
+      "Starliege Seyfert",
+      "Tachyon Spiral of Destruction",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Starliege Seyfert", "MonsterZone"],
+      ["Starliege Seyfert", "Grave"],
+      ["Tachyon Cloudragon", "Hand"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Seventh Tachyon", "Hand"],
+      ["Seventh Tachyon", "SpellZone"],
+      ["The Bystial Lubellion", "Hand"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["Tachyon Cloudragon", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Starliege Seyfert", "Removed"],
+      ["Galaxy-Eyes Tachyon Primal", "Hand"],
+      ["Starliege Seyfert", "Deck"],
+      ["Number C107: Neo Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Tachyon Transmigration", "SpellZone"]
+    ],
+    "board": [
+      "Number 97: Draglubion",
+      "Number C107: Neo Galaxy-Eyes Tachyon Dragon",
+      "Galaxy-Eyes Tachyon Primal"
+    ],
+    "spells": [
+      "Branded Regained",
+      "Tachyon Transmigration"
+    ]
+  },
+  {
+    "name": "Seyfert recovers Primal to search Destruction",
+    "hand": [
+      "Starliege Seyfert",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      ["Starliege Seyfert", "MonsterZone"],
+      ["Starliege Seyfert", "Grave"],
+      ["Tachyon Cloudragon", "Hand"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Seventh Tachyon", "Hand"],
+      ["Seventh Tachyon", "SpellZone"],
+      ["The Bystial Lubellion", "Hand"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["Tachyon Cloudragon", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Starliege Seyfert", "Removed"],
+      ["Galaxy-Eyes Tachyon Primal", "Hand"],
+      ["Starliege Seyfert", "Deck"],
+      ["Tachyon Spiral of Destruction", "Hand"],
+      ["Tachyon Spiral of Destruction", "SpellZone"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Galaxy-Eyes Tachyon Primal"
+    ],
+    "spells": [
+      "Branded Regained",
+      "Tachyon Spiral of Destruction"
+    ]
+  },
+  {
+    "name": "Infinity with a drawn Cloudragon",
+    "hand": [
+      "Schwarzschild Infinity Dragon",
+      "Tachyon Cloudragon",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Schwarzschild Infinity Dragon", "MonsterZone"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Seventh Tachyon", "Hand"],
+      ["Seventh Tachyon", "SpellZone"],
+      ["The Bystial Lubellion", "Hand"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["Schwarzschild Infinity Dragon", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Number 97: Draglubion",
+      "Number 38: Hope Harbinger Dragon Titanic Galaxy",
+      "Galaxy-Eyes Tachyon Primal"
+    ],
+    "spells": [
+      "Branded Regained"
+    ]
+  },
+  {
+    "name": "Infinity with Seyfert already available",
+    "hand": [
+      "Schwarzschild Infinity Dragon",
+      "Starliege Seyfert",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Schwarzschild Infinity Dragon", "MonsterZone"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Starliege Seyfert", "MonsterZone"],
+      ["Starliege Seyfert", "Grave"],
+      ["Tachyon Cloudragon", "Hand"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"],
+      ["Starliege Seyfert", "Removed"],
+      ["Galaxy-Eyes Tachyon Primal", "Hand"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Number 97: Draglubion",
+      "Number 38: Hope Harbinger Dragon Titanic Galaxy",
+      "Galaxy-Eyes Tachyon Primal"
+    ]
+  },
+  {
+    "name": "Infinity with both Spiral copies drawn",
+    "hand": [
+      "Schwarzschild Infinity Dragon",
+      "Galactic Spiral Dragon",
+      "Galactic Spiral Dragon",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Schwarzschild Infinity Dragon", "MonsterZone"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon"
+    ]
+  },
+  {
+    "name": "Cloudragon with Lubellion already available",
+    "hand": [
+      "Tachyon Cloudragon",
+      "The Bystial Lubellion",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["Tachyon Cloudragon", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Galaxy-Eyes Tachyon Primal"
+    ],
+    "spells": [
+      "Branded Regained"
+    ]
+  },
+  {
+    "name": "Infinity and Primal keep both counters through the Bystial extension",
+    "hand": [
+      "Schwarzschild Infinity Dragon",
+      "Galaxy-Eyes Tachyon Primal",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Schwarzschild Infinity Dragon", "MonsterZone"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Seventh Tachyon", "Hand"],
+      ["Seventh Tachyon", "SpellZone"],
+      ["The Bystial Lubellion", "Hand"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["Schwarzschild Infinity Dragon", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Number 97: Draglubion",
+      "Number 38: Hope Harbinger Dragon Titanic Galaxy",
+      "The Bystial Lubellion",
+      "Galaxy-Eyes Tachyon Primal"
+    ],
+    "spells": [
+      "Branded Regained"
+    ]
+  },
+  {
+    "name": "Infinity preserves the normal after drawing Seventh",
+    "hand": [
+      "Schwarzschild Infinity Dragon",
+      "Seventh Tachyon",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Schwarzschild Infinity Dragon", "MonsterZone"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Seventh Tachyon", "SpellZone"],
+      ["Starliege Seyfert", "Hand"],
+      ["Starliege Seyfert", "MonsterZone"],
+      ["Starliege Seyfert", "Grave"],
+      ["Tachyon Cloudragon", "Hand"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"],
+      ["Starliege Seyfert", "Removed"],
+      ["Galaxy-Eyes Tachyon Primal", "Hand"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Number 97: Draglubion",
+      "Number 38: Hope Harbinger Dragon Titanic Galaxy",
+      "Galaxy-Eyes Tachyon Primal"
+    ]
+  },
+  {
+    "name": "Cloudragon has neither Primal in Deck nor graveyard",
+    "hand": [
+      "Tachyon Cloudragon",
+      "Galaxy-Eyes Tachyon Primal",
+      "Galaxy-Eyes Tachyon Primal",
+      "Galactic Spiral Dragon",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Called by the Grave", "SpellZone"]
+    ],
+    "board": [
+      "Tachyon Cloudragon"
+    ],
+    "spells": [
+      "Called by the Grave"
+    ]
+  },
+  {
+    "name": "Seyfert pivots with both Primal copies in hand",
+    "hand": [
+      "Starliege Seyfert",
+      "Galaxy-Eyes Tachyon Primal",
+      "Galaxy-Eyes Tachyon Primal",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Starliege Seyfert", "MonsterZone"],
+      ["Galaxy-Eyes Tachyon Primal", "Grave"],
+      ["The Bystial Lubellion", "Hand"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"]
+    ],
+    "board": [
+      "Starliege Seyfert",
+      "The Bystial Lubellion"
+    ],
+    "spells": [
+      "Branded Regained"
+    ]
+  },
+  {
+    "name": "Seyfert preserves a drawn Magnamhut",
+    "hand": [
+      "Starliege Seyfert",
+      "Bystial Magnamhut",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Starliege Seyfert", "MonsterZone"],
+      ["Starliege Seyfert", "Grave"],
+      ["Tachyon Cloudragon", "Hand"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Seventh Tachyon", "Hand"],
+      ["Seventh Tachyon", "SpellZone"],
+      ["The Bystial Lubellion", "Hand"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Druiswurm", "Hand"],
+      ["Tachyon Cloudragon", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Starliege Seyfert", "Removed"],
+      ["Galaxy-Eyes Tachyon Primal", "Hand"],
+      ["Starliege Seyfert", "Deck"],
+      ["Number C107: Neo Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Tachyon Transmigration", "SpellZone"]
+    ],
+    "board": [
+      "Number 97: Draglubion",
+      "Number C107: Neo Galaxy-Eyes Tachyon Dragon",
+      "Galaxy-Eyes Tachyon Primal"
+    ],
+    "spells": [
+      "Branded Regained",
+      "Tachyon Transmigration"
+    ]
+  },
+  {
+    "name": "Cloudragon stalls while Magnamhut resolves the spare Lubellion",
+    "hand": [
+      "Tachyon Cloudragon",
+      "Galaxy-Eyes Tachyon Primal",
+      "Galaxy-Eyes Tachyon Primal",
+      "The Bystial Lubellion",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["The Bystial Lubellion", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"]
+    ],
+    "board": [
+      "Bystial Magnamhut"
+    ]
+  },
+  {
+    "name": "Seyfert returns a duplicate before using the drawn Magnamhut",
+    "hand": [
+      "Starliege Seyfert",
+      "Bystial Magnamhut",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Starliege Seyfert", "MonsterZone"],
+      ["Starliege Seyfert", "Grave"],
+      ["Tachyon Cloudragon", "Hand"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Tachyon Cloudragon", "Grave"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Seventh Tachyon", "Hand"],
+      ["Seventh Tachyon", "SpellZone"],
+      ["The Bystial Lubellion", "Hand"],
+      ["Ash Blossom & Joyous Spring", "Deck"],
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Druiswurm", "Hand"],
+      ["Tachyon Cloudragon", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["Bystial Magnamhut", "Grave"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Starliege Seyfert", "Removed"],
+      ["Galaxy-Eyes Tachyon Primal", "Hand"],
+      ["Starliege Seyfert", "Deck"],
+      ["Number C107: Neo Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Tachyon Transmigration", "SpellZone"]
+    ],
+    "board": [
+      "Number 97: Draglubion",
+      "Number C107: Neo Galaxy-Eyes Tachyon Dragon",
+      "Galaxy-Eyes Tachyon Primal"
+    ],
+    "spells": [
+      "Branded Regained",
+      "Tachyon Transmigration"
+    ]
   }
 ]
