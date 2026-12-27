@@ -147,23 +147,33 @@ namespace WindBot.Game.AI.Decks
             return Offset(1) && Enemy.GetFaceupMonsters().Any() && (Duel.Player == 0 || Respond());
         }
 
-        private bool TagOut()
+        private bool TagOut(bool requireEnemyBoard)
         {
-            return Respond() || (Duel.Player == 0 && Field(CardId.Rock)
-                && (Field(CardId.Pantera) || Field(CardId.Mad) || Field(CardId.Razen)));
+            if (!Respond())
+                return (!requireEnemyBoard || EnemyBoard()) && Duel.Player == 0 && Field(CardId.Rock)
+                    && (Field(CardId.Pantera) || Field(CardId.Mad) || Field(CardId.Razen));
+
+            // Both tag-outs target at activation, before their own link is recorded.
+            // Prefer the threatened copy only if the server offers it for this tag-out.
+            var targets = Duel.CurrentChainInfo.LastOrDefault()?.Targets ?? Duel.LastChainTargets;
+            var threatened = targets.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
+                && c.IsFaceup()).ToList();
+            if (threatened.Count > 0) AI.SelectCard(threatened);
+            return true;
         }
 
         private bool CaesarEffect()
         {
-            if (Card.Location == CardLocation.Hand) return Respond() || TagOut() && EnemyBoard();
+            if (Card.Location == CardLocation.Hand) return TagOut(requireEnemyBoard: true);
             return Ready() && (Offset(1) ? Respond() && DefaultOnBecomeTarget() : Offset(2) && EnemyBoard());
         }
 
         private bool BorgerEffect()
         {
-            if (Card.Location == CardLocation.Hand) return TagOut();
+            if (Card.Location == CardLocation.Hand) return TagOut(requireEnemyBoard: false);
             return Ready() && (Offset(1) ? DefaultCheckWhetherBotCanDraw() && Enemy.LifePoints > 1500
-                : Offset(2) && (Enemy.LifePoints <= 1500 || RevealCount(CardAttribute.Dark) == 0));
+                : Offset(2) && (Enemy.LifePoints <= 1500 || !DefaultCheckWhetherBotCanDraw()
+                    || RevealCount(CardAttribute.Dark) == 0));
         }
 
         private bool RockEffect()
