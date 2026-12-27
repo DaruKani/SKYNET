@@ -30,6 +30,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [de58768](https://github.com/IceYGO/windbot/commit/de58768030f5c4d895b645fd6ea240c09c2b8b45) · [Classic card effects](WindBot/README.md#classic-card-effects) for Rescue Cat, Dark Strike Fighter, Goyo Guardian and Brionac.
 - [b67791d](https://github.com/IceYGO/windbot/commit/b67791dc6907a015cca7894f624903e65035bb33) · Add Cat Synchro and its Rescue Cat lines.
 - [bbd328b](https://github.com/IceYGO/windbot/commit/bbd328bf460e6828949896cc34cecce85b472724) · Refresh Debris Plant and move three Xyz and Synchro bots to level 3.
 - [a7fdc98](https://github.com/IceYGO/windbot/commit/a7fdc98c5a3e8558505abad4eb250385a479d030) · Add Dragon Ruler, Inzektor and Legendary Six Samurai.

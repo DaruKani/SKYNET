@@ -106,9 +106,14 @@ When launching `WindBot.exe` directly, pass `Key=Value` arguments. Quote the ent
 | `Debug`, `LogPath`, `Chat` | Enable detailed diagnostics, append a log to an explicit path, or control bot chat. Use a Debug build for movement and start/result messages. |
 | `GoFirst` | Use `GoFirst=True` or HTTP `gofirst=true` to choose first when offered. False leaves the choice to the executor. |
 | `Seed` | Set a nonzero integer (HTTP `seed`) for the standalone bot’s random decisions. Zero chooses a fresh seed. This leaves the duel engine and opponent independent. |
+| `UsePreErrataEffects` | Leave this off for the bundled scripts. On a host running historical scripts, `UsePreErrataEffects=True` enables matching decisions in supported classic decks. [Classic card effects](#classic-card-effects) |
 | `Hand` | Force the rock-paper-scissors choice for a fixture. Use 1 for scissors, 2 for rock or 3 for paper. |
 | `TraceData`, `TraceRoom`, `TraceMatchOrder` | Enable structured capture in an absolute, non-root directory and optionally identify the room and match order. Capture is off by default. |
 | `ServerMode`, `ServerPort`, `ServerBindAddress` | Start the HTTP launcher, choose its port and select the local address it listens on. |
+
+### Classic card effects
+
+The duel host runs the card scripts. To reproduce the 2008 Cat Synchro combinations, the host needs the original effects of Rescue Cat and Dark Strike Fighter. The 2009 Blackwing lines depend on the older effects of Goyo Guardian and Brionac, Dragon of the Ice Barrier. The command-line flag only changes the bot’s decisions. It does not install scripts or change the host’s rules.
 
 ## Server mode
 
