@@ -26,10 +26,12 @@ namespace WindBot.Game.AI
         // Resolve old launch commands without adding a second entry to the random pool.
         private static readonly Dictionary<string, string> DeckAliases = new Dictionary<string, string>
         {
+            { "Agents1103", "Agents" },
             { "Chaos408", "Chaos" },
             { "HeroBeat1103", "HeroBeat" },
             { "Monarch506", "Monarch" },
             { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
+            { "SixSamurai506", "SixSamurai" },
             { "ST1732", "Cyberse" }
         };
 

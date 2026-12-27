@@ -29,6 +29,10 @@ class DeckRename:
 # SHA-256 of published UTF-8 text without a BOM and with LF endings.
 # Only known originals may be retired. Both Sirokami deck header revisions shipped.
 RENAMED_DECKS = {
+    "Agents1103": DeckRename(
+        "Agents",
+        "add460da785112be773fa2a52516681b30b788248fdeaf873aa2dfc7237a8ace",
+        ("7f103b39dde170a11ea3c1a8d3b7a9bc28a642fd0d03a6da001b3f79537c3111",)),
     "Chaos408": DeckRename(
         "Chaos",
         "bcd128e5cbf1946a441f069e45bb327533b09009509102f0364a3edec7a6ae5d",
@@ -46,6 +50,10 @@ RENAMED_DECKS = {
         "9cbd50dae2562a7ea3422a940a8c1516a622a19819513c302aac74740b24afc5",
         ("c4dc78a9aef4ca220180a78f25cf8551ce0b76e396c77a788a4d663d483894fb",
          "6e5ad85fdfb75978c636041fb3aa0357483e9c534656160f314989c18a7f095d")),
+    "SixSamurai506": DeckRename(
+        "SixSamurai",
+        "be8817f05c6751aaac6ca0f7a057c25e0001a65b0c6506dc43d635d6301a51c3",
+        ("bfd91cdd98a4e8731624e7a2df3ab6013085d37feb7d6cfb407be3b401275c3d",)),
     "ST1732": DeckRename(
         "Cyberse",
         "5c5eff9db50a240d271289917cc451584aacf69ff66ff69ad1c2513aa80ac48d",
