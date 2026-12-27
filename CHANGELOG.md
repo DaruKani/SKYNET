@@ -8,9 +8,10 @@
 
 ### 27 December 2026
 
+- **Solo** · All eleven menus launch `Blue-Eyes 2025` and `Shaddoll 2025` with spaces. The [deck guide](WindBot/Guides/DeckReference.md#shaddoll_2025) lists the corrected Shaddoll registration and both launch formats.
 - **Umi Control** · Use [`Kairyu-Shin`](WindBot/Guides/DeckReference.md#kairyu-shin) to launch this deck. Existing `Deck=Umi` commands still work.
 - **Dark Time Wizard** · Launch [`DarkTimeWizard`](WindBot/Guides/DeckReference.md#darktimewizard-review-hold) with `Deck=DarkTimeWizard` or `Deck=TimeWizard`. It remains outside Solo.
-- **Shaddoll 2025** · Launch [`Shaddol_2025`](WindBot/Guides/DeckReference.md#shaddol_2025) in WindBot. Existing `Deck=Shaddoll2025` commands still work.
+- **Shaddoll 2025** · Launch [`Shaddoll_2025`](WindBot/Guides/DeckReference.md#shaddoll_2025) in WindBot. Existing `Deck=Shaddoll2025` commands still work.
 - **Blue-Eyes 2025** · Launch [`Blue-Eyes_2025`](WindBot/Guides/DeckReference.md#blue-eyes_2025) in WindBot. Existing `Deck=BE2025` commands still work.
 - **Arena** · Run Shaddoll matches in [Challenge mode](Arena/README.md#challenge-other-decks). The separate Shaddoll launcher has been retired.
 - **Arena** · [Set up a comparison](Arena/README.md#normal-windbot-setup), filter decks without losing selections and preview the match count. All four modes fit on mobile.

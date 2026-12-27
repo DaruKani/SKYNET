@@ -18,6 +18,11 @@ SOLO_EXCLUSIONS = {
     "BES": "The Vic Viper and Gray Layer list lacks a full guide for its alternate starts and recovery.",
     "DarkTimeWizard": "The current list lacks a complete guide for its coin-toss and recovery branches.",
 }
+# Keep the quoted Deck= arguments intact when writing localized menus.
+SOLO_NAMES = {
+    "Blue-Eyes 2025": "Blue-Eyes_2025",
+    "Shaddoll 2025": "Shaddoll_2025",
+}
 RUSH_START = "# Rush Support Start"
 RUSH_END = "# Rush Support End"
 
@@ -69,7 +74,7 @@ RENAMED_DECKS = {
         "3f149afda90d2445fa486a45545fb01d41d3860c080a01b449e40fba787643ab",
         ("c3c5a3456c619269f04ff63cafe3da0d2ee8770da1e07430c0a06f7038c30cc8",)),
     "Shaddoll2025": DeckRename(
-        "Shaddol_2025",
+        "Shaddoll_2025",
         "311a12c7d853a03b63547a33626fd29138481de54e6aab108d9677a9b309ce81",
         ("7ff0f6e208f82ecd7309f6c330bc29906c30e6657226a8a5b1eb641e8af5e0ed",)),
     "SirokamiDarkMagician": DeckRename(
@@ -177,6 +182,7 @@ def _read(path, raw=None):
         if bool(deck) == bool(random):
             raise ValueError(f"{context}: expected one Deck= or Random= argument")
         # Match SoloBotCatalog.ReadLocalized, including the bring-your-own-deck variant.
+        deck = SOLO_NAMES.get(deck, deck)
         key = "random:" + random if random else ("custom:" if "SELECT_DECKFILE" in flags else "deck:") + deck
         if key in entries:
             raise ValueError(f"{context}: duplicate menu entry {key}")
@@ -255,7 +261,8 @@ def validate_rosters(windbot_root):
                 raise ValueError(f"{roster.path}: launch arguments for {key} differ from English")
             if key.startswith("random:"):
                 continue
-            name = entry.arguments["deck"]
+            deck = entry.arguments["deck"]
+            name = SOLO_NAMES.get(deck, deck)
             if name in SOLO_EXCLUSIONS:
                 raise ValueError(f"{roster.path}: excluded Solo executor {name}")
             if name not in registrations:

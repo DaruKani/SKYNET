@@ -25,7 +25,7 @@ SUITES = {
     "metalmorph": "Executors/Metalmorph/MetalmorphChecks.cs",
     "destiny-board": "Executors/DestinyBoard/DestinyBoardChecks.cs",
     "be-2025": "Executors/Blue-Eyes_2025/Blue-Eyes_2025Checks.cs",
-    "shaddoll-2025": "Executors/Shaddol_2025/Shaddol_2025Checks.cs",
+    "shaddoll-2025": "Executors/Shaddoll_2025/Shaddoll_2025Checks.cs",
 }
 
 

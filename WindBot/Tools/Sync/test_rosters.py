@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from rosters import RENAMED_DECKS, SOLO_EXCLUSIONS, plan_rosters, validate_rosters
+from rosters import RENAMED_DECKS, SOLO_EXCLUSIONS, SOLO_NAMES, plan_rosters, validate_rosters
 
 
 def entry(title, command, description, flags="AI_LV2 SUPPORT_MASTER_RULE_2020"):
@@ -39,6 +39,8 @@ class MaintainedRostersTests(unittest.TestCase):
         for locale, roster in rosters.items():
             with self.subTest(locale=locale):
                 self.assertEqual(rosters["en-US"].entries.keys(), roster.entries.keys())
+                for label, registration in SOLO_NAMES.items():
+                    self.assertEqual(roster.entries["deck:" + registration].arguments["deck"], label)
 
 
 class RosterSyncTests(unittest.TestCase):

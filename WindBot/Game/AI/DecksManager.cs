@@ -36,7 +36,7 @@ namespace WindBot.Game.AI
             { "Monarch506", "Monarch" },
             { "Neko", "Yummy" },
             { "RitualArt506", "AdvancedRitualArt" },
-            { "Shaddoll2025", "Shaddol_2025" },
+            { "Shaddoll2025", "Shaddoll_2025" },
             { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
             { "SixSamurai506", "SixSamurai" },
             { "TimeWizard", "DarkTimeWizard" },
@@ -45,10 +45,20 @@ namespace WindBot.Game.AI
             { "ST1732", "Cyberse" }
         };
 
-        private static string ResolveName(string name)
+        // The Solo menus use spaces in the two year labels. Other deck names
+        // containing spaces are independent registrations.
+        private static readonly Dictionary<string, string> SoloNames = new Dictionary<string, string>
+        {
+            { "Blue-Eyes 2025", "Blue-Eyes_2025" },
+            { "Shaddoll 2025", "Shaddoll_2025" }
+        };
+
+        internal static string ResolveName(string name)
         {
             string canonical;
-            return name != null && DeckAliases.TryGetValue(name, out canonical) ? canonical : name;
+            if (name != null && (DeckAliases.TryGetValue(name, out canonical) || SoloNames.TryGetValue(name, out canonical)))
+                return canonical;
+            return name;
         }
 
         public static void Init()

@@ -169,7 +169,7 @@ namespace WindBot
                         var rating = Regex.Match(flags, @"(?:^|\s)AI_(?:LV|RD)([1-9][0-9]*)(?=\s|$)");
                         int level;
                         if (deck.Success && rating.Success && int.TryParse(rating.Groups[1].Value, out level))
-                            levels[deck.Groups[1].Value.Trim('\'', '"')] = level;
+                            levels[DecksManager.ResolveName(deck.Groups[1].Value.Trim('\'', '"'))] = level;
                     }
                 }
             }
