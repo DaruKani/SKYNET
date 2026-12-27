@@ -68,8 +68,7 @@ namespace WindBot.Game.AI.Decks
                 || DefaultCheckWhetherBotCanDraw());
             AddExecutor(ExecutorType.Activate, CardId.Malabarisme, () => Card.Location == CardLocation.Grave
                 ? EnemyBoard() && Bot.GetMonsterCount() > 1 : Duel.Player == 0 ? Duel.GetCurrentChainCard() == null : Respond());
-            AddExecutor(ExecutorType.Activate, CardId.Soiree, () => Card.Location == CardLocation.Grave
-                ? Hand(CardId.Bianco) : Duel.Player == 1 || !Field(CardId.Bianco));
+            AddExecutor(ExecutorType.Activate, CardId.Soiree, SoireeEffect);
             AddExecutor(ExecutorType.Activate, CardId.NewFace, () => ActivateDescription != Util.GetStringId(CardId.NewFace, 1)
                 || Enemy.GetSpellCount() > 0);
             AddExecutor(ExecutorType.Summon, CardId.Bianco);
@@ -79,6 +78,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Kuriboh, LinkKuriboh);
             AddExecutor(ExecutorType.Activate, CardId.Kuriboh, () => Card.Location == CardLocation.MonsterZone
                 && Enemy.BattlingMonster != null);
+            AddExecutor(ExecutorType.SpellSet, CardId.Malabarisme, () => Field(CardId.Bianco)
+                && !Bot.HasInSpellZone(CardId.Malabarisme) && DefaultSpellSet());
             FinishRoutes();
         }
 
@@ -96,7 +97,7 @@ namespace WindBot.Game.AI.Decks
         // A newly drawn Cappello should not take the release intended for Diabolo.
         private bool PreparingRitual()
         {
-            return Field(CardId.Poissonniere) && Field(CardId.Bianco) && Hand(CardId.Flair) && Grave(CardId.Rehearsal)
+            return Field(CardId.Bianco) && Hand(CardId.Flair) && Grave(CardId.Rehearsal)
                 && Duel.MainPhase != null && Duel.MainPhase.ActivableCards.Any(c => c != null
                     && (c.IsCode(CardId.Matinee) || c.IsCode(CardId.Rehearsal) && c.Location == CardLocation.Grave && Field(CardId.Diabolo)));
         }
@@ -127,9 +128,23 @@ namespace WindBot.Game.AI.Decks
             if (!Bot.HasInMonstersZone(CardId.Flair, faceUp: true) || Field(CardId.Kuriboh)) return false;
             ClientCard cook = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Poissonniere));
             // Cuisine restricts Link materials for this turn. Leave the Ritual on the field.
-            if (cook == null) return !Hand(CardId.Bianco);
+            // Keep the Ritual for a second Tribute Summon. Linkuriboh's monster
+            // effect is unavailable under the restriction from Matinee or Malabarisme.
+            if (cook == null)
+                return !Field(CardId.Bianco) && !Hand(CardId.Bianco) && Duel.Turn > _deckEffectsLockedThrough;
             AI.SelectMaterials(new[] { cook });
             return true;
+        }
+
+        private bool SoireeEffect()
+        {
+            if (!Ready()) return false;
+            if (Card.Location == CardLocation.Grave) return Hand(CardId.Bianco);
+            if (Respond() && Duel.LastChainTargets.Contains(Card)) return true;
+            // Keep the two branches available until we can also use the graveyard
+            // Tribute Summon. Choose between the search and extra bodies with the current field in view.
+            if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return false;
+            return Duel.Player == 1 || !Field(CardId.Bianco);
         }
 
         private bool FinaleEffect()
@@ -143,7 +158,16 @@ namespace WindBot.Game.AI.Decks
         private bool RehearsalEffect()
         {
             if (Card.Location == CardLocation.Grave)
-                return Hand(CardId.Flair) && Field(CardId.Bianco) && (Field(CardId.Diabolo) || Field(CardId.Fiends));
+            {
+                if (!Hand(CardId.Flair) || !Field(CardId.Bianco)) return false;
+                if (Field(CardId.Diabolo)) return true;
+                // Fiends has a Rank and cannot pay a Ritual's Level. Keep Meteor
+                // for a Tribute Summon when Soiree is already available.
+                if (Bot.HasInSpellZone(CardId.Soiree) && Field(CardId.Meteor)) return false;
+                return (Field(CardId.Cappello) || Field(CardId.Meteor))
+                    && (Duel.MainPhase == null
+                        || !Duel.MainPhase.ActivableCards.Any(c => c != null && c.IsCode(CardId.Matinee)));
+            }
             return Searchable(CardId.Bianco) && (Bot.Hand.Any(c => c.IsMonster()) || Bot.GetMonsterCount() > 0);
         }
 
@@ -169,7 +193,7 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = RouteLink();
             if (link != null && link.IsActivateCode(CardId.Rehearsal) && sum == 1 && !exactEqual
                 && mandatoryCards.Count == 0)
-                return Prefer(cards, 1, 1, CardId.Diabolo, CardId.Fiends, CardId.Meteor, CardId.Cappello);
+                return Prefer(cards, 1, 1, CardId.Diabolo, CardId.Cappello, CardId.Meteor);
             return base.OnSelectSum(cards, mandatoryCards, sum, min, max, hint, exactEqual);
         }
 
@@ -219,10 +243,20 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Rehearsal && hint == HintMsg.AddToHand)
                 return Prefer(cards, min, max, CardId.Bianco, Hand(CardId.Malabarisme) ? CardId.Matinee : CardId.Malabarisme, CardId.Soiree);
             if (source == CardId.Rehearsal && RouteLink().HasLocation(CardLocation.Grave))
-                return Prefer(cards, min, max, CardId.Diabolo, CardId.Flair, CardId.Fiends, CardId.Meteor);
+                return Prefer(cards, min, max, CardId.Diabolo, CardId.Flair, CardId.Cappello, CardId.Meteor);
             if (source == CardId.Rehearsal && Bot.HasInMonstersZone(CardId.Poissonniere)
                 && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Poissonniere)))
                 return Prefer(cards, min, max, CardId.Poissonniere);
+            // Keep Flair in hand for Rehearsal's Ritual effect when an extra monster
+            // can pay the first release. Fiends and Poissonniere have better triggers.
+            if (source == CardId.Rehearsal && Hand(CardId.Flair) && !Field(CardId.Fiends)
+                && (hint == HintMsg.Release || hint == HintMsg.Tribute) && min == 1 && max >= 1)
+            {
+                ClientCard spare = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                    && c.IsMonster() && !c.IsCode(CardId.Flair, CardId.Bianco, CardId.Cappello))
+                    .OrderByDescending(c => Bot.Hand.Count(h => h.Id == c.Id)).ThenBy(c => c.Attack).FirstOrDefault();
+                if (spare != null) return new[] { spare };
+            }
             if (source == CardId.Rehearsal || (source == CardId.Finale && hint != HintMsg.Destroy && hint != HintMsg.Discard))
                 return Prefer(cards, min, max, CardId.Fiends, CardId.Cappello, CardId.Diabolo, CardId.Meteor, CardId.Flair);
             if (source == CardId.Fiends)
@@ -232,7 +266,8 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Matinee)
             {
                 if (hint == HintMsg.Set) return Prefer(cards, min, max, CardId.Soiree, CardId.Finale, CardId.Malabarisme);
-                if (Field(CardId.Bianco) && Grave(CardId.Diabolo) && Bot.HasInSpellZone(CardId.Soiree) && !Hand(CardId.Flair))
+                // After Diabolo has set Soiree, prepare Meteor for the next Tribute Summon.
+                if (Field(CardId.Bianco) && Grave(CardId.Diabolo) && Bot.HasInSpellZone(CardId.Soiree))
                     return Prefer(cards, min, max, CardId.Meteor, CardId.Fiends, CardId.Diabolo);
                 return Prefer(cards, min, max, Field(CardId.Bianco) ? CardId.Diabolo : CardId.Flair, CardId.Fiends, CardId.Meteor);
             }
@@ -252,7 +287,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Meteor)
             {
-                if (Bot.HasInSpellZone(CardId.Poissonniere) && Grave(CardId.Rehearsal) && !Hand(CardId.Flair))
+                if (Field(CardId.Bianco) && Grave(CardId.Rehearsal) && Grave(CardId.Flair) && !Hand(CardId.Flair))
                     return Prefer(cards, min, max, CardId.Flair, CardId.Malabarisme, CardId.Rehearsal, CardId.Cappello);
                 return Prefer(cards, min, max, CardId.Malabarisme, CardId.Rehearsal, CardId.Cappello, CardId.Flair);
             }

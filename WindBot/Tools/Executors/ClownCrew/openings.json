@@ -109,5 +109,58 @@
       "Clown Crew Biancaviso",
       "Clown Crew Meteor"
     ]
+  },
+  {
+    "name": "Flair without spare monster",
+    "hand": [
+      "Clown Crew Flair",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster",
+      "Raigeki"
+    ],
+    "draw": "Ghost Belle & Haunted Mansion",
+    "moves": [
+      [
+        "Clown Crew Rehearsal",
+        "Hand"
+      ],
+      [
+        "Clown Crew Flair",
+        "Grave"
+      ],
+      [
+        "Clown Crew Biancaviso",
+        "MonsterZone"
+      ],
+      [
+        "Clown Crew Flair",
+        "Hand"
+      ],
+      [
+        "Clown Crew Diabolo",
+        "MonsterZone"
+      ],
+      [
+        "Clown Crew Diabolo",
+        "Grave"
+      ],
+      [
+        "Clown Crew Flair",
+        "MonsterZone"
+      ],
+      [
+        "Clown Crew Soiree Operations",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Clown Crew Biancaviso",
+      "Clown Crew Flair"
+    ],
+    "spells": [
+      "Clown Crew Soiree Operations",
+      "Clown Crew Matinee Operatics"
+    ]
   }
 ]
