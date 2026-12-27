@@ -43,6 +43,12 @@ namespace WindBot.Game.AI.Decks
             public const int Lars = 35103106; // Evolzar Lars
             public const int IllusionBeast = 38264974; // Chimera the Illusion Beast
             public const int Dragostapelia = 69946549; // Predaplant Dragostapelia
+
+            // Other card references
+            public const int Kristya = 59509952; // Archlord Kristya
+            public const int Dyna = 42009836; // Fossil Dyna Pachycephalo
+            public const int VanityFiend = 47084486; // Vanity's Fiend
+            public const int VanityTrap = 5851097; // Vanity's Emptiness
         }
 
         private const int FlyingBeast = 4796100; // Chimera the Flying Mythical Beast
@@ -62,6 +68,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Lars, () => NegateOnField(false));
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, () => Ready() && Enemy.GetSpellCount() == 1
                 && (Hand(CardId.Gazelle) || Hand(CardId.Mirror) || !DefaultCheckWhetherBotCanSearch()));
+
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, UnlockSearch);
 
             // Chain order for King is Gazelle, Wing/Imp, then King. Berfomet
             // instead starts the chain before Gazelle on the Tao line.
@@ -107,8 +115,13 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Wing, TributeForWing);
             AddExecutor(ExecutorType.Summon, CardId.Abyss, () => !Field(CardId.Abyss) && !Hand(CardId.Fusion));
             AddExecutor(ExecutorType.Summon, CardId.Imp, () => !Hand(CardId.Fusion) && !Hand(CardId.Poly));
+            AddExecutor(ExecutorType.Summon, CardId.Imp, () => Duel.MainPhase != null &&
+                !_lifetime.IsCancellationRequested && GuardianNormal(Snapshot()));
             AddExecutor(ExecutorType.MonsterSet, CardId.Tao);
             AddExecutor(ExecutorType.MonsterSet, CardId.Coatl);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Imp, SetChain);
+            AddExecutor(ExecutorType.MonsterSet, CardId.MaxxC, EmergencyBlock);
+            AddExecutor(ExecutorType.MonsterSet, CardId.AshBlossomJoyousSpring, EmergencyBlock);
             AddExecutor(ExecutorType.SpellSet, CardId.Fusion, () => Bot.GetSpellCountWithoutField() < 5);
             FinishRoutes();
         }
@@ -246,7 +259,7 @@ namespace WindBot.Game.AI.Decks
             public int Open, Zones, EnemyCards, EnemyHand, EnemyLife, Weakest, EnemyCount, Specials, Draws;
             public bool Normal, FusionOnly, GraveIllusions, DarkOnly, CanSearch, CanDraw, DeckLock;
             public bool Redirect, RedirectHand, RedirectDeck, RedirectSpell, NoBanish, Battle, Maxx, Fuwalos;
-            public bool Rip, Procedure;
+            public bool Rip, Procedure, GuardianBlocked;
             public int PendingDraws, Removed, Depth, Value, Risk, Attacks;
             public Move First;
             public string Expected;
@@ -387,6 +400,11 @@ namespace WindBot.Game.AI.Decks
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
                 DarkOnly = Enemy.HasInMonstersZone(CardId.Abyss, true, false, true),
                 DeckLock = Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
+                GuardianBlocked = Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
+                    c.IsCode(CardId.Kristya, CardId.Dyna, CardId.VanityFiend)) ||
+                    Enemy.GetSpells().Concat(Bot.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                        c.IsCode(CardId.VanityTrap, _CardId.ImperialOrder)) ||
+                    DefaultSpellMustSetFirst() && !Bot.HasInSpellZone(CardId.Poly),
                 EnemyHand = Enemy.Hand.Count, EnemyLife = Enemy.LifePoints,
                 EnemyCount = Enemy.GetMonsterCount(), EnemyCards = Enemy.GetMonsterCount() + Enemy.GetSpellCount(),
                 Weakest = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.IsMonsterDangerous() &&
@@ -442,10 +460,48 @@ namespace WindBot.Game.AI.Decks
             return 7;
         }
 
+        // On an otherwise stranded hand, Chain supplies both the field
+        // material and the Fiend for Chimera Fusion. The actual Fusion
+        // offer and all three names are checked again after the Normal.
+        private static bool GuardianNormal(Position p)
+        {
+            if (!p.Normal || p.Open == 0 || p.Field.Count != 0 || !p.Hand.Contains(CardId.Imp) ||
+                p.EnemyCount == 0 || p.GuardianBlocked || !p.CanDraw || !p.Can(CardId.Guardian) ||
+                p.Tax || !p.Extra.Contains(CardId.Guardian)) return false;
+            if (!p.Back.Contains(CardId.Poly) && (p.Zones == 0 ||
+                !p.Hand.Contains(CardId.Poly) && !p.Hand.Contains(CardId.Fusion))) return false;
+            if (p.Hand.Contains(CardId.Gazelle) || p.Hand.Contains(CardId.Mirror) ||
+                p.Hand.Contains(CardId.Apprentice) || p.Hand.Contains(CardId.Coatl)) return false;
+            return p.Hand.Distinct().Count(id => new Body(id).Is(CardType.Monster)) >= 3;
+        }
+
+        private bool EmergencyBlock()
+        {
+            if (_lifetime.IsCancellationRequested || Duel.Player != 0 || Duel.MainPhase == null ||
+                Duel.CurrentChain.Count != 0 || Bot.GetMonsterCount() != 0 || Bot.LifePoints <= 0 ||
+                Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) return false;
+            return Enemy.GetFaceupMonsters().Where(c => c.IsAttack())
+                .Sum(c => Math.Max(0, c.GetAttackPower())) >= Bot.LifePoints;
+        }
+
+        private bool SetChain()
+        {
+            if (EmergencyBlock()) return true;
+            // A stranded Fiend can still replace itself when sent from
+            // the field. Do not rely on the trigger through a redirect.
+            return !_lifetime.IsCancellationRequested && Duel.Player == 0 && Duel.MainPhase != null &&
+                Duel.CurrentChain.Count == 0 && Bot.GetMonsterCount() == 0 &&
+                (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone) &&
+                DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Patchwork) &&
+                Bot.HasInDeck(CardId.Imp) && Bot.HasInDeck(CardId.Poly);
+        }
+
         private static IEnumerable<Move> Lines(Position p, Budget budget)
         {
             bool mirror = p.Hand.Contains(CardId.Mirror);
             bool gazelle = p.Hand.Contains(CardId.Gazelle);
+            if (GuardianNormal(p)) yield return SummonMove(CardId.Imp);
             if (p.Open != 0 && p.Normal && gazelle) yield return SummonMove(CardId.Gazelle, GazellePick(p));
             // A live Gazelle normal can access both fusion spells while
             // keeping Mirror as a material. Do not lose that hand line to
@@ -1028,6 +1084,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.IsActivateCode(_CardId.MistakenArrest) && !Duel.IsCurrentSolvingChainNegated())
+                _arrestThrough = Duel.Turn + 1;
             if (link == null || link.ActivatePlayer != 0) return;
             int id = link.ActivateId, offset = Index(id, link.ActivateDescription);
             if (offset < 0) return;
@@ -1070,6 +1128,41 @@ namespace WindBot.Game.AI.Decks
             return link != null && link.ActivatePlayer == 0 && link.ActivateId == CardId.King &&
                 Bot.Banished.Any(c => c.IsFaceup() && c.Id == CardId.King) &&
                 !Bot.HasInMonstersZone(CardId.Abyss, true, false, true);
+        }
+
+        private int _arrestThrough = -1;
+
+        private bool UnlockSearch()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                || menu == null || ReferenceEquals(menu, _menu) || CurrentTiming != -1 || Duel.CurrentChain.Count != 0
+                || AI.SelectingEffectYn || _lifetime.IsCancellationRequested
+                || Card.Location != CardLocation.Hand || !menu.ActivableCards.Contains(Card) || DefaultTrapWillBeNegated()
+                || Bot.GetMonsterCount() != 0 || Bot.GetSpellCount() != 0 || !Bot.DeckTrackingActive
+                || Duel.Turn <= _arrestThrough || !DefaultCheckWhetherBotCanDraw()
+                || Enemy.HasInSpellZone(_CardId.Mistake, true, true) || Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true)
+                || Enemy.HasInSpellZone(_CardId.DoomZDestruction, true, true)) return false;
+
+            var locks = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()
+                && c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh)).ToList();
+            if (locks.Count != 1 || locks[0].IsShouldNotBeTarget() || locks[0].IsShouldNotBeSpellTrapTarget()) return false;
+
+            // Clear one lock before committing the Normal Summon or paying Apprentice.
+            // Replan from the next offer even when the trap is negated.
+            bool gazelle = !_uses.Contains(CardId.Gazelle * 16) && Bot.HasInDeck(CardId.Wing, CardId.Fusion);
+            bool wing = !_uses.Contains(CardId.Wing * 16) && Bot.HasInDeck(CardId.Gazelle, CardId.Fusion);
+            bool normal = menu.SummonableCards.Any(c => c.Location == CardLocation.Hand && c.Controller == 0 &&
+                (c.Id == CardId.Gazelle && gazelle || c.Id == CardId.Mirror && !UnderMaxxC()
+                && !_uses.Contains(CardId.Mirror * 16) && (wing && Bot.HasInDeck(CardId.Wing) || gazelle && Bot.HasInDeck(CardId.Gazelle))));
+            if (!normal && (_procedure || UnderMaxxC() || _uses.Contains(CardId.Apprentice * 16)
+                || !Bot.HasInDeck(CardId.Mirror, CardId.Coatl, CardId.Tao)
+                || !menu.SpecialSummonableCards.Any(c => c.Id == CardId.Apprentice && c.Controller == 0
+                    && c.Location == CardLocation.Hand && Bot.Hand.Any(d => d != c && d != Card && DiscardRank(d) < 100))))
+                return false;
+
+            _negateTarget = locks[0];
+            return true;
         }
 
         private bool CanSearch()

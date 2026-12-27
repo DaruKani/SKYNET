@@ -806,6 +806,162 @@ internal static class ChimeraChecks
             "Use Patchwork before committing the Apprentice discard when a second Imp remains");
     }
 
+    private static MainPhase WeakMenu()
+    {
+        var menu = ProbeMenu();
+        foreach (var card in _bot.Hand.Where(c => c.Id == Ash || c.Id == Imp || c.Id == MaxxC))
+        {
+            card.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(card);
+            card.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = menu.MonsterSetableCards.Count;
+            menu.MonsterSetableCards.Add(card);
+        }
+        return menu;
+    }
+
+    private static void ChainRecovery()
+    {
+        foreach (string state in new[] { "Poly", "quick", "negated", "timeout", "duplicate", "no extra", "no spell", "Dyna", "disabled" })
+        {
+            int spellId = state == "quick" ? Fusion : Poly;
+            Fresh(Ash, Imp, state == "duplicate" ? Ash : MaxxC, state == "no spell" ? Called : spellId);
+            _duel.Turn = 3;
+            var target = _duel.Fields[1].MonsterZone[0] = Card(state == "Dyna" || state == "disabled"
+                ? ChimeraExecutor.CardId.Dyna : 47710198, CardLocation.MonsterZone, 1);
+            if (state == "disabled")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
+            if (state == "no extra")
+                foreach (var card in _bot.ExtraDeck.Where(c => c.Id == Guardian).ToList()) _bot.ExtraDeck.Remove(card);
+            var menu = WeakMenu();
+            var gate = (System.Threading.SemaphoreSlim)typeof(ChimeraExecutor).GetField("Capacity",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+            if (state == "timeout")
+            {
+                gate.Wait();
+                gate.Wait();
+            }
+            MainPhaseAction action;
+            try
+            {
+                action = _ai.OnSelectIdleCmd(menu);
+            }
+            finally
+            {
+                if (state == "timeout") gate.Release(2);
+            }
+            if (state == "no spell")
+            {
+                Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Imp,
+                    "Retain the ordinary Chain normal without a Fusion spell");
+                continue;
+            }
+            if (state == "Dyna" || state == "no extra" || state == "duplicate")
+            {
+                Check(action.Action != MainPhaseAction.MainAction.Summon, "No Guardian setup with " + state);
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Imp,
+                "Use the offered Chain as the Guardian field material with " + state);
+            var body = Deploy(Imp, 1, true);
+            var spell = _bot.Hand.Single(c => c.Id == spellId);
+            menu = ProbeMenu();
+            Offer(menu, spell, spellId == Fusion ? Fusion * 16 : 0);
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+                "Replan with the actual Fusion offer after the normal");
+            Chain(spell);
+            if (state == "negated")
+            {
+                Resolve(true);
+                Check(_bot.MonsterZone[1] == body && _bot.Hand.Any(c => c.Id == Ash) && _bot.Hand.Any(c => c.Id == MaxxC),
+                    "A stopped spell keeps both hand materials and Chain");
+                continue;
+            }
+            _duel.SolvingChainIndex = 1;
+            var guard = _bot.ExtraDeck.First(c => c.Id == Guardian);
+            Check(Pick(HintMsg.SpSummon, guard) == guard, "Choose the offered Guardian");
+            var cards = new[] { _bot.Hand.First(c => c.Id == Ash), body, _bot.Hand.First(c => c.Id == MaxxC) };
+            var chosen = _ai.OnSelectCard(cards, 3, 3, HintMsg.FusionMaterial, false);
+            Check(chosen.Count == 3 && cards.All(chosen.Contains), "One field and two distinct hand materials");
+            Resolve(false);
+        }
+    }
+
+    private static void StrandedDefense()
+    {
+        foreach (string state in new[] { "lethal", "replace", "Ash", "Maxx", "hold", "one short", "defense", "covered" })
+        {
+            int blocker = state == "Ash" || state == "one short" || state == "defense" || state == "covered" ? Ash :
+                state == "Maxx" || state == "hold" ? MaxxC : Imp;
+            Fresh(Poly, blocker);
+            _duel.Turn = 3;
+            _bot.LifePoints = state == "replace" || state == "hold" ? 8000 : state == "one short" ? 2901 : 2900;
+            var target = _duel.Fields[1].MonsterZone[0] = Card(47710198, CardLocation.MonsterZone, 1);
+            if (state == "defense") target.Position = (int)CardPosition.FaceUpDefence;
+            if (state == "covered") Deploy(Berfomet, 3);
+            var menu = WeakMenu();
+            var action = _ai.OnSelectIdleCmd(menu);
+            bool set = state == "lethal" || state == "replace" || state == "Ash" || state == "Maxx";
+            Check(set ? action.Action == MainPhaseAction.MainAction.SetMonster && menu.MonsterSetableCards[action.Index].Id == blocker :
+                action.Action == MainPhaseAction.MainAction.ToEndPhase, "Block or conserve the stranded hand with " + state);
+        }
+    }
+
+    private static void ClearSingleLock()
+    {
+        const int colossus = 15291624;
+        foreach (string state in new[] { "Apprentice", "Gazelle", "Mirror", "Rai-Oh", "negated", "disabled",
+            "Droll", "two", "no starter", "no payment", "no offer" })
+        {
+            int id = state == "Gazelle" || state == "Rai-Oh" ? Gazelle : state == "Mirror" ? Mirror : Apprentice;
+            if (state == "no payment") Fresh(Imperm, Apprentice);
+            else if (state == "no starter") Fresh(Imperm, Ash);
+            else Fresh(Imperm, id, Wing, Called);
+            _duel.Turn = 2;
+            var target = _duel.Fields[1].MonsterZone[0] = Card(state == "Rai-Oh" ? 71564252 : colossus, CardLocation.MonsterZone, 1);
+            var decoy = _duel.Fields[1].MonsterZone[1] = Card(state == "two" ? colossus : 89631139, CardLocation.MonsterZone, 1);
+            decoy.Sequence = 1;
+            if (state == "disabled")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
+            if (state == "Droll")
+            {
+                Chain(Card(Droll, CardLocation.Hand, 1));
+                Resolve(false);
+            }
+            var menu = ProbeMenu();
+            var trap = _bot.Hand[0];
+            if (state != "no starter")
+            {
+                if (id == Apprentice) menu.SpecialSummonableCards.Add(_bot.Hand[1]);
+                else menu.SummonableCards.Add(_bot.Hand[1]);
+            }
+            if (state != "no offer") Offer(menu, trap, 0);
+            menu.SpellSetableCards.Add(trap);
+            var action = _ai.OnSelectIdleCmd(menu);
+            bool clear = state == "Apprentice" || state == "Gazelle" || state == "Mirror" || state == "Rai-Oh" || state == "negated";
+            Check((action.Action == MainPhaseAction.MainAction.Activate) == clear,
+                "Preserve the hand trap window only for a live search under " + state);
+            if (!clear) continue;
+            Check(Pick(HintMsg.Disable, decoy, target) == target, "Target the single lock before a starter");
+            _bot.Hand.Remove(trap);
+            trap.Location = CardLocation.SpellZone;
+            _bot.SpellZone[0] = trap;
+            Chain(trap);
+            Resolve(state == "negated");
+            Send(trap);
+            if (state != "negated")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
+            menu = ProbeMenu();
+            if (id == Apprentice) menu.SpecialSummonableCards.Add(_bot.Hand[0]);
+            else menu.SummonableCards.Add(_bot.Hand[0]);
+            action = _ai.OnSelectIdleCmd(menu);
+            if (state == "negated")
+                Check(!Accept(Card(Gazelle, CardLocation.MonsterZone)), "A stopped trap grants no Deck search");
+            else
+                Check(id == Apprentice ? action.Action == MainPhaseAction.MainAction.SpSummon :
+                    action.Action == MainPhaseAction.MainAction.Summon, "Use the next real starter offer after the lock clears");
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -813,7 +969,7 @@ internal static class ChimeraChecks
         {
             ResolutionLocks, LarsAfterStoppedWing, ApprenticeCost, MirrorDodge, CoatlMove,
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
-            DuplicateIllusions, PatchworkBeforeApprentice
+            DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock
         })
         {
             try { test(); }
