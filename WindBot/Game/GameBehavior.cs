@@ -1186,31 +1186,38 @@ namespace WindBot.Game
             }
         }
 
+        private void InternalReadActivations(BinaryReader packet, IList<ClientCard> cards, IList<int> descriptions, IList<int> indexes, List<TraceOffer> traceOffers = null)
+        {
+            int count = packet.ReadByte();
+            for (int i = 0; i < count; ++i)
+            {
+                int offeredCode = packet.ReadInt32();
+                int con = GetLocalPlayer(packet.ReadByte());
+                CardLocation loc = (CardLocation)packet.ReadByte();
+                int seq = packet.ReadByte();
+                int desc = packet.ReadInt32();
+
+                if (traceOffers != null)
+                    _trace.AddOffer(traceOffers, 5, i, con, (int)loc, seq, desc, offeredCode < 0);
+                ClientCard card = _duel.GetCard(con, loc, seq);
+                if (card == null) continue;
+
+                // A card can appear multiple times even with the same description. Skipped entries still count on the wire.
+                cards.Add(card);
+                descriptions.Add(desc);
+                indexes.Add(i);
+            }
+        }
+
         private void OnSelectBattleCmd(BinaryReader packet)
         {
             packet.ReadByte(); // player
             _duel.BattlePhase = new BattlePhase();
             BattlePhase battle = _duel.BattlePhase;
 
+            InternalReadActivations(packet, battle.ActivableCards, battle.ActivableDescs, battle.ActivableIndexes);
+
             int count = packet.ReadByte();
-            for (int i = 0; i < count; ++i)
-            {
-                packet.ReadInt32(); // card id
-                int con = GetLocalPlayer(packet.ReadByte());
-                CardLocation loc = (CardLocation)packet.ReadByte();
-                int seq = packet.ReadByte();
-                int desc = packet.ReadInt32();
-
-                ClientCard card = _duel.GetCard(con, loc, seq);
-                if (card != null)
-                {
-                    card.ActionIndex[0] = i;
-                    battle.ActivableCards.Add(card);
-                    battle.ActivableDescs.Add(desc);
-                }
-            }
-
-            count = packet.ReadByte();
             for (int i = 0; i < count; ++i)
             {
                 packet.ReadInt32(); // card id
@@ -1610,10 +1617,9 @@ namespace WindBot.Game
             _duel.MainPhase = new MainPhase();
             MainPhase main = _duel.MainPhase;
             List<TraceOffer> traceOffers = _trace.Enabled ? new List<TraceOffer>() : null;
-            int count;
             for (int k = 0; k < 5; k++)
             {
-                count = packet.ReadByte();
+                int count = packet.ReadByte();
                 for (int i = 0; i < count; ++i)
                 {
                     packet.ReadInt32(); // card id
@@ -1644,25 +1650,7 @@ namespace WindBot.Game
                     }
                 }
             }
-            count = packet.ReadByte();
-            for (int i = 0; i < count; ++i)
-            {
-                int offeredCode = packet.ReadInt32();
-                int con = GetLocalPlayer(packet.ReadByte());
-                CardLocation loc = (CardLocation)packet.ReadByte();
-                int seq = packet.ReadByte();
-                int desc = packet.ReadInt32();
-
-                _trace.AddOffer(traceOffers, 5, i, con, (int)loc, seq, desc, offeredCode < 0);
-                ClientCard card = _duel.GetCard(con, loc, seq);
-                if (card == null) continue;
-                card.ActionIndex[5] = i;
-                if (card.ActionActivateIndex.ContainsKey(desc))
-                    card.ActionActivateIndex.Remove(desc);
-                card.ActionActivateIndex.Add(desc, i);
-                main.ActivableCards.Add(card);
-                main.ActivableDescs.Add(desc);
-            }
+            InternalReadActivations(packet, main.ActivableCards, main.ActivableDescs, main.ActivableIndexes, traceOffers);
 
             main.CanBattlePhase = packet.ReadByte() != 0;
             main.CanEndPhase = packet.ReadByte() != 0;

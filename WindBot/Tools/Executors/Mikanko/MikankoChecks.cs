@@ -164,7 +164,7 @@ internal static class MikankoChecks
                 ClientCard card = offered[i];
                 int desc = card.Id == Ohime || card.Id == NobleTwins || card.Id == GreatCeremony ?
                     Util.GetStringId(card.Id, 0) : 0;
-                card.ActionActivateIndex[desc] = i;
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
                 main.ActivableCards.Add(card);
                 main.ActivableDescs.Add(desc);
             }
@@ -758,8 +758,10 @@ internal static class MikankoChecks
             ClientCard other = f.Add(56832966, CardLocation.MonsterZone, 1);
             Set(other, "Attack", 2500);
             MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(water);
             main.ActivableDescs.Add(0);
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(nadir);
             main.ActivableDescs.Add(0);
             Require(f.Score("ScoreSpecialSummon", Card(93039339, CardLocation.Extra), null, main) == 0,
@@ -1014,6 +1016,7 @@ internal static class MikankoChecks
             ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
             ClientCard diviner = f.Add(Diviner, CardLocation.Hand);
             MainPhase main = new MainPhase { CanBattlePhase = true };
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(sword);
             main.ActivableDescs.Add(0);
             main.SummonableCards.Add(diviner);
@@ -1236,8 +1239,10 @@ internal static class MikankoChecks
             ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
             ClientCard water = f.Add(WaterArabesque, CardLocation.Hand);
             MainPhase main = new MainPhase { CanBattlePhase = true };
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(water);
             main.ActivableDescs.Add(0);
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(sword);
             main.ActivableDescs.Add(0);
             Require(f.Score("ScoreActivation", sword, 0, main) == 0, "Sword wasted into battle skip");
@@ -1284,6 +1289,7 @@ internal static class MikankoChecks
             ClientCard pain = f.Add(65261141, CardLocation.SpellZone, 1);
             ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
             MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(sword);
             main.ActivableDescs.Add(0);
             Require((bool)ExecutorClass.GetMethod("NightmarePainActive", Flags).Invoke(f.Executor, null),

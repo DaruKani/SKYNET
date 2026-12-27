@@ -69,7 +69,7 @@ internal static class ToonFtkChecks
         {
             var main = Duel.MainPhase;
             main.CanEndPhase = true;
-            card.ActionActivateIndex[desc] = main.ActivableCards.Count;
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(card);
             main.ActivableDescs.Add(desc);
         }
@@ -235,8 +235,8 @@ internal static class ToonFtkChecks
             main.CanEndPhase = true;
             main.SummonableCards.Add(cat);
             main.SpellSetableCards.Add(book); main.SpellSetableCards.Add(terror);
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(book); main.ActivableDescs.Add(0);
-            book.ActionActivateIndex[0] = 0;
             if (f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.Activate) return false;
             f.Chain(book, 0);
             var world = f.Card(C.World, CardLocation.Deck, 0, false);
@@ -254,6 +254,7 @@ internal static class ToonFtkChecks
             var f = new Fixture(); f.Set("_interrupted", true);
             var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
             var book = f.Card(C.Bookmark, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(rabbit);
             f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
             return !f.Handler("OpeningWorldTutor", book, 0) &&
@@ -679,7 +680,7 @@ internal static class ToonFtkChecks
             var offered = new List<ClientCard> { f.Card(C.Bookmark, CardLocation.Deck, 0, false), target };
             if (f.Bot.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() != target) return false;
             f.ClearChain();
-            main.ActivableCards.Clear(); main.ActivableDescs.Clear();
+            main.ActivableIndexes.Clear(); main.ActivableCards.Clear(); main.ActivableDescs.Clear();
             f.Duel.Fields[0].Hand.Remove(table); f.Duel.Fields[0].Graveyard.Add(table);
             var second = f.Card(C.Blue, CardLocation.Hand);
             if (f.AI.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SpSummon) return false;
@@ -696,7 +697,7 @@ internal static class ToonFtkChecks
             f.Duel.MainPhase.SpecialSummonableCards.Add(f.Card(C.Ultimate, CardLocation.Extra, 0, false));
             f.Offer(f.Duel.Fields[0].MonsterZone[0], C.Rabbit * 16 + 2);
             if ((bool)f.Call("CanCompleteControlFusion")) return false;
-            f.Duel.MainPhase.ActivableCards.Clear(); f.Duel.MainPhase.ActivableDescs.Clear();
+            f.Duel.MainPhase.ActivableIndexes.Clear(); f.Duel.MainPhase.ActivableCards.Clear(); f.Duel.MainPhase.ActivableDescs.Clear();
             f.Card(C.Blue, CardLocation.Removed);
             return !(bool)f.Call("CanCompleteControlFusion");
         });
@@ -765,6 +766,7 @@ internal static class ToonFtkChecks
             var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
             f.Card(C.Cat, CardLocation.MonsterZone, 1);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Blue, CardLocation.Grave);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(rabbit);
             f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
             return !f.Handler("SummonUltimate", f.Card(C.Ultimate, CardLocation.Extra), -1, ExecutorType.SpSummon);
@@ -893,6 +895,7 @@ internal static class ToonFtkChecks
             f.Card(C.Warlock, CardLocation.MonsterZone);
             f.Card(C.World, CardLocation.SpellZone, 5);
             var eyes = f.Card(C.Eyes, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(eyes); f.Duel.MainPhase.ActivableDescs.Add(C.Eyes * 16);
             if (!f.Handler("SpentBurnEyes", eyes, C.Eyes * 16)) return false;
             return f.Bot.OnSelectOption(new List<int> { C.Eyes * 16 + 1, C.Eyes * 16 + 2 }) == 0;
@@ -903,7 +906,9 @@ internal static class ToonFtkChecks
             f.Card(C.Warlock, CardLocation.MonsterZone);
             var eyes = f.Card(C.Eyes, CardLocation.Hand);
             var table = f.Card(C.Table, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(table); f.Duel.MainPhase.ActivableDescs.Add(-1);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(eyes); f.Duel.MainPhase.ActivableDescs.Add(C.Eyes * 16);
             return !f.Handler("SpentBurnEyes", eyes, C.Eyes * 16);
         });
@@ -1752,6 +1757,7 @@ internal static class ToonFtkChecks
             f.Card(C.Table, CardLocation.Hand); f.Card(C.Table, CardLocation.Grave);
             f.Card(C.Terror, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(magician);
             f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16 + 1);
             return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon) &&
@@ -1768,6 +1774,7 @@ internal static class ToonFtkChecks
             f.Card(C.Rabbit, CardLocation.MonsterZone);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Table, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(magician);
             f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16);
             return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon) &&
@@ -1811,6 +1818,7 @@ internal static class ToonFtkChecks
             f.Card(C.Cat, CardLocation.Grave);
             var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone);
             f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(rabbit);
             f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
             var destruction = f.Card(C.Destruction, CardLocation.Extra);
@@ -1828,6 +1836,7 @@ internal static class ToonFtkChecks
             f.Card(C.Warlock, CardLocation.Hand); f.Card(C.Bifrost, CardLocation.Hand);
             f.Card(C.Rabbit, CardLocation.MonsterZone);
             f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(world);
             f.Duel.MainPhase.ActivableDescs.Add(C.World * 16 + 1);
             return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon) &&
@@ -1844,6 +1853,7 @@ internal static class ToonFtkChecks
             f.Card(C.World, CardLocation.SpellZone, 5);
             f.Card(C.Rabbit, CardLocation.MonsterZone);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone, 1);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(magician);
             f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16 + 1);
             return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon) &&
@@ -1871,8 +1881,10 @@ internal static class ToonFtkChecks
             var rabbit = f.Card(C.Rabbit, CardLocation.MonsterZone, 1);
             f.Card(C.World, CardLocation.SpellZone, 5);
             var bifrost = f.Card(C.Bifrost, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(rabbit);
             f.Duel.MainPhase.ActivableDescs.Add(C.Rabbit * 16 + 2);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(bifrost);
             f.Duel.MainPhase.ActivableDescs.Add(C.Bifrost * 16);
             return !(bool)f.Call("BurnOffered", new BP.Step { Action = BP.Kind.Bifrost }) &&
@@ -2194,8 +2206,10 @@ internal static class ToonFtkChecks
             f.Set("_rabbitPlacements", 2); f.Set("_worldSearches", 2);
             f.Card(C.Blue, CardLocation.Hand); f.Card(C.Blue, CardLocation.Hand);
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(magician);
             f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(magician);
             f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16 + 1);
             return !f.Handler("MagicianEffect", magician, C.Magician * 16) &&
@@ -2286,6 +2300,7 @@ internal static class ToonFtkChecks
             var magician = f.Card(C.Magician, CardLocation.MonsterZone);
             f.Card(C.Cannon, CardLocation.MonsterZone, 1);
             f.Card(C.Table, CardLocation.Hand); f.Card(C.Blue, CardLocation.Hand);
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(magician);
             f.Duel.MainPhase.ActivableDescs.Add(C.Magician * 16 + 1);
             return !f.Handler("SummonDestruction", f.Card(C.Destruction, CardLocation.Extra), -1, ExecutorType.SpSummon);

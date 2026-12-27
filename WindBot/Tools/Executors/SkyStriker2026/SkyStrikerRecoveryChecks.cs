@@ -160,6 +160,7 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(98338152, 0, CardLocation.Hand);
             f.Add(77558536, 1, CardLocation.MonsterZone);
             f.Duel.Fields[0].SetInitialDeck(new List<NamedCard> { NamedCard.Get(9726840) });
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(engage);
             return f.Handler("EngageEffect", engage);
         });
@@ -190,7 +191,7 @@ internal static class SkyStrikerRecoveryChecks
             f.Add(26077387, 0, CardLocation.MonsterZone, 0);
             f.Add(37351133, 0, CardLocation.MonsterZone, 1);
             var draw = f.Add(70368879, 0, CardLocation.Hand);
-            draw.ActionActivateIndex[draw.Id * 16] = 0;
+            f.Duel.MainPhase.ActivableIndexes.Add(f.Duel.MainPhase.ActivableCards.Count);
             f.Duel.MainPhase.ActivableCards.Add(draw);
             f.Duel.MainPhase.ActivableDescs.Add(draw.Id * 16);
             f.Duel.MainPhase.CanBattlePhase = true;

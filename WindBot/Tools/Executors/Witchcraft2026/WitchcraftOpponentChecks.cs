@@ -645,7 +645,7 @@ internal static partial class WitchcraftOpponentChecks
         foreach (var c in new[] { ours.Graveyard.First(), quickPlay })
         {
             int desc = c == quickPlay ? c.Id * 16 : 0;
-            c.ActionActivateIndex[desc] = main.ActivableCards.Count;
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
             main.ActivableCards.Add(c);
             main.ActivableDescs.Add(desc);
         }
@@ -744,7 +744,8 @@ internal static partial class WitchcraftOpponentChecks
         var lacrima = duel.Fields[0].Hand.First(c => c.Id == 73664385); duel.Fields[0].Hand.Remove(lacrima); lacrima.Location = CardLocation.Grave; duel.Fields[0].Graveyard.Add(lacrima);
         Set(ex, "_normalUsed", true); ((HashSet<string>)Get(ex, "_used")).Add("73664385:LacrimaSend");
         var bystreet = duel.Fields[0].Hand.First(c => c.Id == 83289866); var celebration = duel.Fields[0].Hand.First(c => c.Id == 6958567);
-        duel.MainPhase = new MainPhase(); duel.MainPhase.ActivableCards.Add(bystreet); duel.MainPhase.ActivableDescs.Add(0);
+        duel.MainPhase = new MainPhase(); duel.MainPhase.ActivableIndexes.Add(duel.MainPhase.ActivableCards.Count); duel.MainPhase.ActivableCards.Add(bystreet); duel.MainPhase.ActivableDescs.Add(0);
+        duel.MainPhase.ActivableIndexes.Add(duel.MainPhase.ActivableCards.Count);
         duel.MainPhase.ActivableCards.Add(celebration); duel.MainPhase.ActivableDescs.Add(6958567 * 16);
         ex.SetCard(ExecutorType.Activate, bystreet, 0);
         Check("actual idle handler accepts represented Bystreet action after Ash", (bool)Call(ex, "PlannedAction"));

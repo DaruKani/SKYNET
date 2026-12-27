@@ -160,9 +160,9 @@ internal static class Shaddoll2025Checks
             {
                 ClientCard card = offers[i].Key;
                 int description = offers[i].Value;
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
                 main.ActivableCards.Add(card);
                 main.ActivableDescs.Add(description);
-                card.ActionActivateIndex[description] = i;
             }
             Duel.MainPhase = main;
             MainPhaseAction action = AI.OnSelectIdleCmd(main);

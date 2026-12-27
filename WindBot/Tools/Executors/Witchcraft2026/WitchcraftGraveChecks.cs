@@ -55,6 +55,7 @@ internal static partial class WitchcraftOpponentChecks
         Check("101256 no profitable FieldSearch from a locked monster GY and empty hand",
             ((IList)Get(result, "Steps")).Count == 0, Get(result, "Alternatives"));
         duel.MainPhase = new MainPhase();
+        duel.MainPhase.ActivableIndexes.Add(duel.MainPhase.ActivableCards.Count);
         duel.MainPhase.ActivableCards.Add(field);
         duel.MainPhase.ActivableDescs.Add(32353566 * 16);
         // An older executor may commit the search. Isolate its usage flags from the remaining cases.
@@ -246,7 +247,7 @@ internal static partial class WitchcraftOpponentChecks
         var seedCard = Card(59106048, CardLocation.Grave, 0);
         seedDuel.Fields[0].Graveyard.Add(seedCard); seedDuel.Fields[0].Hand.Add(Card(83289866, CardLocation.Hand, 0));
         seedDuel.Fields[0].SpellZone[0] = Card(83289866, CardLocation.SpellZone, 0);
-        seedDuel.MainPhase = new MainPhase(); seedDuel.MainPhase.ActivableCards.Add(seedCard); seedDuel.MainPhase.ActivableDescs.Add(59106048 * 16 + 1);
+        seedDuel.MainPhase = new MainPhase(); seedDuel.MainPhase.ActivableIndexes.Add(seedDuel.MainPhase.ActivableCards.Count); seedDuel.MainPhase.ActivableCards.Add(seedCard); seedDuel.MainPhase.ActivableDescs.Add(59106048 * 16 + 1);
         seedBot.SetCard(ExecutorType.Activate, seedCard, 59106048 * 16 + 1);
         Check("real Seed idle handler accepts beneficial engine-offered GY redraw", (bool)Call(seedBot, "PlannedAction"));
         Set(seedBot, "_unveilingProtection", true);
