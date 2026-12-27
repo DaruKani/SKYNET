@@ -1,0 +1,1269 @@
+[
+  {
+    "name": "spriggans-1",
+    "hand": [
+      "Zoodiac Ratpier",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Zoodiac Ratpier",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Gung-Ho! Springans!"
+    ]
+  },
+  {
+    "name": "spriggans-3",
+    "hand": [
+      "Tri-Brigade Fraktall",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Tri-Brigade Fraktall",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Number F0: Utopic Future Zexal",
+      "Therion \"King\" Regulus"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer"
+    ]
+  },
+  {
+    "name": "spriggans-2 + Springans Booty",
+    "hand": [
+      "Great Sand Sea - Gold Golgonda",
+      "Springans Booty",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Great Sand Sea - Gold Golgonda",
+        "SpellZone"
+      ],
+      [
+        "Springans Booty",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Zoodiac Broadbull",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Springans Merrymaker"
+    ]
+  },
+  {
+    "name": "spriggans-2 + Springans Watch",
+    "hand": [
+      "Great Sand Sea - Gold Golgonda",
+      "Springans Watch",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Great Sand Sea - Gold Golgonda",
+        "SpellZone"
+      ],
+      [
+        "Springans Watch",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Zoodiac Broadbull",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Springans Merrymaker"
+    ]
+  },
+  {
+    "name": "spriggans-2 + Springans Captain Sargas",
+    "hand": [
+      "Great Sand Sea - Gold Golgonda",
+      "Springans Captain Sargas",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Great Sand Sea - Gold Golgonda",
+        "SpellZone"
+      ],
+      [
+        "Springans Captain Sargas",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Zoodiac Broadbull",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Springans Merrymaker"
+    ]
+  },
+  {
+    "name": "spriggans-1 + Tri-Brigade Hammer",
+    "hand": [
+      "Zoodiac Ratpier",
+      "Tri-Brigade Hammer",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Zoodiac Ratpier",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Gung-Ho! Springans!"
+    ]
+  },
+  {
+    "name": "spriggans-3 + Springans Booty",
+    "hand": [
+      "Tri-Brigade Fraktall",
+      "Springans Booty",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Tri-Brigade Fraktall",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Number F0: Utopic Future Zexal",
+      "Therion \"King\" Regulus"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer"
+    ]
+  },
+  {
+    "name": "spriggans-2 + Tri-Brigade Springans Kitt",
+    "hand": [
+      "Great Sand Sea - Gold Golgonda",
+      "Tri-Brigade Springans Kitt",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Great Sand Sea - Gold Golgonda",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Zoodiac Broadbull",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Springans Merrymaker"
+    ]
+  },
+  {
+    "name": "spriggans-2 + Springans Rockey",
+    "hand": [
+      "Great Sand Sea - Gold Golgonda",
+      "Springans Rockey",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Great Sand Sea - Gold Golgonda",
+        "SpellZone"
+      ],
+      [
+        "Springans Rockey",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Zoodiac Broadbull",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Springans Merrymaker"
+    ]
+  },
+  {
+    "name": "spriggans-2 + Springans Brothers",
+    "hand": [
+      "Great Sand Sea - Gold Golgonda",
+      "Springans Brothers",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Great Sand Sea - Gold Golgonda",
+        "SpellZone"
+      ],
+      [
+        "Springans Brothers",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Zoodiac Broadbull",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Springans Merrymaker"
+    ]
+  },
+  {
+    "name": "spriggans-2 + Tally-ho! Springans",
+    "hand": [
+      "Great Sand Sea - Gold Golgonda",
+      "Tally-ho! Springans",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Great Sand Sea - Gold Golgonda",
+        "SpellZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Zoodiac Broadbull",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Springans Merrymaker"
+    ]
+  },
+  {
+    "name": "spriggans-1 + Therion \"King\" Regulus",
+    "hand": [
+      "Zoodiac Ratpier",
+      "Therion \"King\" Regulus",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Zoodiac Ratpier",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Gung-Ho! Springans!"
+    ]
+  },
+  {
+    "name": "spriggans-3 + Therion \"King\" Regulus",
+    "hand": [
+      "Tri-Brigade Fraktall",
+      "Therion \"King\" Regulus",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Tri-Brigade Fraktall",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Number F0: Utopic Future Zexal",
+      "Therion \"King\" Regulus"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer"
+    ]
+  },
+  {
+    "name": "spriggans-1 + Tally-ho! Springans",
+    "hand": [
+      "Zoodiac Ratpier",
+      "Tally-ho! Springans",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Zoodiac Ratpier",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Gung-Ho! Springans!"
+    ]
+  },
+  {
+    "name": "spriggans-3 + Tally-ho! Springans",
+    "hand": [
+      "Tri-Brigade Fraktall",
+      "Tally-ho! Springans",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Tri-Brigade Fraktall",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Number F0: Utopic Future Zexal",
+      "Therion \"King\" Regulus"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer"
+    ]
+  },
+  {
+    "name": "spriggans-1 + Tri-Brigade Springans Kitt",
+    "hand": [
+      "Zoodiac Ratpier",
+      "Tri-Brigade Springans Kitt",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Zoodiac Ratpier",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Gung-Ho! Springans!"
+    ]
+  },
+  {
+    "name": "spriggans-3 + Tri-Brigade Springans Kitt",
+    "hand": [
+      "Tri-Brigade Fraktall",
+      "Tri-Brigade Springans Kitt",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Tri-Brigade Fraktall",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Number F0: Utopic Future Zexal",
+      "Therion \"King\" Regulus"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer"
+    ]
+  },
+  {
+    "name": "spriggans-1 + Springans Rockey",
+    "hand": [
+      "Zoodiac Ratpier",
+      "Springans Rockey",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Zoodiac Ratpier",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Therion \"King\" Regulus",
+      "Number F0: Utopic Future Zexal"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer",
+      "Gung-Ho! Springans!"
+    ]
+  },
+  {
+    "name": "spriggans-3 + Springans Rockey",
+    "hand": [
+      "Tri-Brigade Fraktall",
+      "Springans Rockey",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Infinite Impermanence",
+    "moves": [
+      [
+        "Tri-Brigade Fraktall",
+        "Grave"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gigantic \"Champion\" Sargas",
+        "MonsterZone"
+      ],
+      [
+        "Tally-ho! Springans",
+        "SpellZone"
+      ],
+      [
+        "Tri-Brigade Springans Kitt",
+        "MonsterZone"
+      ],
+      [
+        "Springans Merrymaker",
+        "MonsterZone"
+      ],
+      [
+        "Gung-Ho! Springans!",
+        "MonsterZone"
+      ],
+      [
+        "Eclipse Twins",
+        "MonsterZone"
+      ],
+      [
+        "Number F0: Utopic Future Zexal",
+        "MonsterZone"
+      ],
+      [
+        "Spright Elf",
+        "MonsterZone"
+      ],
+      [
+        "Tri-Brigade Hammer",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Spright Elf",
+      "Gigantic \"Champion\" Sargas",
+      "Number F0: Utopic Future Zexal",
+      "Therion \"King\" Regulus"
+    ],
+    "spells": [
+      "Tri-Brigade Hammer"
+    ]
+  }
+]

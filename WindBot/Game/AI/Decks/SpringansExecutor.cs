@@ -196,7 +196,7 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return !Field(CardId.Golgonda) && !Field(CardId.Champion) && !Field(CardId.Ferrijit) && !Field(CardId.Bearbrumm);
-            if (ActivateDescription == Util.GetStringId(CardId.Golgonda, 1)) return Enemy.GetMonsterCount() > 0;
+            if (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Golgonda, 1)) return Enemy.GetMonsterCount() > 0;
             return !Field(CardId.Champion) && !Field(CardId.Merrymaker) && !Field(CardId.Bearbrumm) && Bot.HasInExtra(CardId.Merrymaker);
         }
 
@@ -219,9 +219,9 @@ namespace WindBot.Game.AI.Decks
         private bool SpringMonster()
         {
             if (!Ready()) return false;
-            if (Card.IsCode(CardId.Rockey) && ActivateDescription == Util.GetStringId(CardId.Rockey, 0))
+            if (Card.IsCode(CardId.Rockey) && (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Rockey, 0)))
                 return Grave(CardId.SpringKitt) || !Field(CardId.Champion) && (Grave(CardId.Golgonda) || Grave(CardId.Brothers) || Grave(CardId.Captain));
-            if (Card.IsCode(CardId.Brothers) && ActivateDescription == Util.GetStringId(CardId.Brothers, 0))
+            if (Card.IsCode(CardId.Brothers) && (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Brothers, 0)))
                 return !Field(CardId.Merrymaker) || Field(CardId.Champion);
             if (Card.IsCode(CardId.Captain) && ActivateDescription == Util.GetStringId(CardId.Captain, 1))
                 return Duel.Player == 1 && (Enemy.GetFaceupMonsters().Count > 0 || Enemy.GetSpells().Any(c => c.IsFaceup()));
@@ -234,9 +234,12 @@ namespace WindBot.Game.AI.Decks
         private bool ChampionEffect()
         {
             if (!Ready()) return false;
-            if (ActivateDescription == Util.GetStringId(CardId.Champion, 2))
+            // The detach trigger can arrive as a generic effect question.
+            // Accepting it as the ignition search can bounce our freshly summoned Kitt.
+            if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Champion, 2))
                 return EnemyBoard() || Duel.Player == 0 && Field(CardId.Golgonda);
-            return DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Tally, CardId.Regulus, CardId.SpringKitt);
+            return ActivateDescription == Util.GetStringId(CardId.Champion, 1) && Card.OverlayCount > 0
+                && DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Tally, CardId.Regulus, CardId.SpringKitt);
         }
 
         private bool TallyEffect()
@@ -247,15 +250,28 @@ namespace WindBot.Game.AI.Decks
             if (!DefaultCheckWhetherBotCanSearch() || Duel.GetCurrentChainCard() != null) return false;
             ClientCard champion = Body(CardId.Champion);
             if (champion != null) return champion.OverlayCount > 0 && !Field(CardId.GungHo);
-            return Duel.Player == 0 && !Field(CardId.Merrymaker) && !Field(CardId.Drident)
-                && (Field(CardId.Golgonda) && !Bot.Hand.Any(c => c != Card && c.IsCode(CardId.Watch, CardId.Booty, CardId.Rockey, CardId.Brothers, CardId.Captain, CardId.SpringKitt))
-                || Bot.GetFaceupMonsters().Any(c => c.Level == 4 && c.IsCode(CardId.Fraktall, CardId.Rockey, CardId.Brothers)));
+            if (Duel.Player != 0 || Field(CardId.Merrymaker) || Field(CardId.Drident)) return false;
+            // Do not spend the shared search/revival on the Fraktall window.
+            // Two Level 4s or an available Tri-Brigade line already reach Sargas.
+            if (Bot.GetFaceupMonsters().Count(c => c.Level == 4) >= 2 || Field(CardId.Ferrijit)
+                || Field(CardId.Fraktall) && (TriFuel() >= 2 || Field(CardId.Bearbrumm))) return false;
+            // Golgonda can discard this copy and Sargas can search another.
+            if (Card.Location == CardLocation.Hand && Field(CardId.Golgonda)
+                && Bot.HasInExtra(CardId.Merrymaker) && Bot.HasInExtra(CardId.Champion)
+                && (Searchable(CardId.Tally) || Bot.Hand.Any(c => c != Card && c.IsCode(CardId.Tally)))) return false;
+            if (Field(CardId.Golgonda))
+                return !Bot.Hand.Any(c => c != Card && c.IsCode(CardId.Watch, CardId.Booty, CardId.Rockey,
+                    CardId.Brothers, CardId.Captain, CardId.SpringKitt));
+            return !Hand(CardId.SpringKitt) && Bot.GetFaceupMonsters().Any(c => c.Level == 4
+                && c.IsCode(CardId.Fraktall, CardId.Rockey, CardId.Brothers));
         }
 
         private bool GungHoEffect()
         {
             if (!Ready()) return false;
-            if (ActivateDescription == Util.GetStringId(CardId.GungHo, 0))
+            // Both effects use the same once-per-turn limit. Reserve two
+            // materials for the Regulus search instead of fetching Captain.
+            if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.GungHo, 0))
                 return Card.Location == CardLocation.Grave || Card.OverlayCount < 2;
             return Card.Location == CardLocation.MonsterZone && Card.OverlayCount >= 2;
         }
@@ -320,6 +336,12 @@ namespace WindBot.Game.AI.Decks
         private bool HammerAmbush()
         {
             if (!Ready() || Duel.Player != 1 || !EnemyBoard()) return false;
+            // Shuraig triggers after the chain. Save Hammer if Regulus already
+            // answered the only opposing cards and they will leave the field.
+            if (Enemy.GetMonsterCount() == 0 && !Util.IsChainTarget(Card)
+                && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Regulus))
+                && Enemy.GetSpells().All(c => c.IsFaceup() && Duel.CurrentChain.Contains(c)
+                    && !c.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum))) return false;
             int fuel = Bot.Graveyard.Count(IsTri);
             // Standard demands the exact Link Rating, four for Shuraig.
             return fuel >= 4 && Bot.HasInExtra(CardId.Shuraig)
@@ -455,6 +477,15 @@ namespace WindBot.Game.AI.Decks
                             : Prefer(cards, min, max, CardId.Tally, CardId.Regulus, CardId.SpringKitt);
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Golgonda);
                 case CardId.Tally:
+                    // Duplicate copies of Kitt must not crowd out Merrymaker.
+                    // Keep the Rank 4 and both different bodies for Gung-Ho.
+                    if (min >= 2 && cards.All(c => c.Location == CardLocation.Hand || c.Location == CardLocation.Grave))
+                    {
+                        var distinct = cards.Where(c => c.Controller == 0).GroupBy(c => c.CurrentCode)
+                            .Select(g => g.OrderBy(c => c.Location == CardLocation.Grave ? 0 : 1).First()).ToList();
+                        var group = Prefer(distinct, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Merrymaker, CardId.Brothers);
+                        if (group != null) return group;
+                    }
                     if (hint == HintMsg.AddToHand)
                         return Hand(CardId.SpringKitt) || Grave(CardId.SpringKitt) ? Prefer(cards, min, max, CardId.Brothers, CardId.Rockey, CardId.Captain)
                             : Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Brothers, CardId.Captain);
