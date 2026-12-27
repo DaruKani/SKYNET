@@ -244,7 +244,7 @@ namespace WindBot.Game.AI.Decks
             public int Monsters, Backrow, Life, Summons, SpecialLeft, Exposure;
             public int HandTax, NormalTax, ExtraTax, FreeSpells, Used;
             public bool LightOnly, RankOnly, Emz, Battle, Wipe, CanDraw, CanBanish, Redirect;
-            public bool City, Normal, Trap, Negate, Urgent, Dodge, GraveTarget, ReserveFallen;
+            public bool City, CitySpent, Normal, Trap, Negate, Urgent, Dodge, GraveTarget, ReserveFallen;
             public bool Climb, OneSided, Protected, DrawReady, DrawLocked, JackpotUsed, Reserved;
             public bool TwinklingLive, ShowdownSpent, Settled;
             public int TwinklingUsed, ReturnZone, FinishScore, HostIndex;
@@ -422,7 +422,7 @@ namespace WindBot.Game.AI.Decks
 
         private Position Capture()
         {
-            var city = Bot.SpellZone.FirstOrDefault(c => c != null && c.IsFaceup() && c.IsCode(CardId.City));
+            var cities = Bot.SpellZone.Where(c => c != null && c.IsFaceup() && c.IsCode(CardId.City)).ToList();
             var threats = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()).ToList();
             var active = threats.Concat(Bot.GetFaceupMonsters().Where(c => !c.IsDisabled())).ToList();
             bool forbid = active.Any(c => c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya)) ||
@@ -446,8 +446,9 @@ namespace WindBot.Game.AI.Decks
                 ReserveFallen = Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous),
                 Emz = ExtraZoneOpen,
                 FreeSpells = 5 - Bot.GetSpellCountWithoutField(),
-                City = city != null,
-                DrawReady = city != null && !DefaultCheckWhetherCardIsNegated(city) && !_cityUsed.Contains(city),
+                City = cities.Count != 0,
+                DrawReady = cities.Any(c => !DefaultCheckWhetherCardIsNegated(c) && !_cityUsed.Contains(c)),
+                CitySpent = cities.Any(c => _cityUsed.Contains(c)),
                 Normal = !_normalUsed && _carolRefusedAt != Bot.GetMonsterCount(),
                 Summons = _summons,
                 SpecialLeft = special,
@@ -695,7 +696,11 @@ namespace WindBot.Game.AI.Decks
                 }
             }
 
-            if (useSpell && !state.City && state.Has(CardId.City))
+            // Each continuous City has its own ignition. Spend the spare only
+            // when the first copy has drawn and a second free draw is live.
+            if (useSpell && state.Has(CardId.City) && (!state.City ||
+                CanPlaySecondCity(state.CitySpent, state.DrawReady, state.OneSided, state.FreeSpells,
+                    state.Deck, state.CanDraw, state.HandTax > 0, state.Top)))
                 yield return new Move(MoonAction.City, CardId.City);
             if (draw && state.DrawReady)
             {
@@ -963,10 +968,12 @@ namespace WindBot.Game.AI.Decks
                 case MoonAction.City:
                     state.Hand.Remove(id);
                     state.City = state.DrawReady = true;
+                    --state.FreeSpells;
                     break;
                 case MoonAction.Exchange:
                 case MoonAction.Redraw:
                     state.DrawReady = false;
+                    state.CitySpent = true;
                     if (move.Choice != 0)
                     {
                         state.Hand.Remove(move.Choice);
@@ -2116,15 +2123,31 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInHand(CardId.Kulshe) && Enemy.GetSpellCount() > 0) && CityEffect();
         }
 
+        private static bool CanPlaySecondCity(bool spent, bool ready, bool caster, int freeSpells,
+            int deck, bool canDraw, bool conserve, int top)
+        {
+            // Reserve a slot for follow-up spells and keep a prepared top card.
+            return spent && !ready && caster && freeSpells > 1 && deck > 4 && canDraw && !conserve && top == 0;
+        }
+
         private bool CityEffect()
         {
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
-                return !Bot.SpellZone.Any(c => c != null && c != Card && c.IsFaceup() && c.IsCode(CardId.City));
+            {
+                var old = Bot.SpellZone.FirstOrDefault(c => c != null && c != Card && c.IsFaceup() && c.IsCode(CardId.City));
+                if (old == null)
+                    return true;
+                int free = 5 - Bot.GetSpellCountWithoutField() + (Card.Location == CardLocation.Hand ? 0 : 1);
+                bool caster = Bot.GetFaceupMonsters().Any(c => c.HasSetcode(0x1ec) &&
+                    c.HasType(CardType.Xyz) && c.HasRace(CardRace.SpellCaster));
+                return CanPlaySecondCity(_cityUsed.Contains(old), !_cityUsed.Contains(old), caster, free,
+                    Bot.Deck.Count, CanDraw, DrawPenalty, _knownTop);
+            }
             if (Effect(3))
                 return true;
-            if (!CanDraw)
+            if (_cityUsed.Contains(Card) || !CanDraw)
                 return false;
             if (HasMoonCaster)
                 return !HoldStack;
@@ -2525,6 +2548,13 @@ namespace WindBot.Game.AI.Decks
             if (Effect(2))
                 return true;
             if (!Card.HasXyzMaterial(2) || Enemy.GetFieldCount() == 0)
+                return false;
+            // Another wipe directly above our own spends two materials on
+            // the same board. A response above it can change that decision.
+            ChainInfo last = Duel.CurrentChainInfo.LastOrDefault();
+            if (last != null && last.ActivatePlayer == 0 && last.RelatedCard == Card &&
+                last.ActivateDescription == Util.GetStringId(CardId.Zeus, 1) &&
+                !Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count))
                 return false;
             int losses = Bot.GetMonsters().Count(c => c != Card && !(c.IsCode(CardId.NoMoreBets) && ProtectedBets))
                 + Bot.GetSpellCount();

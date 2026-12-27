@@ -1647,6 +1647,88 @@ internal static class RaiseMoonChecks
         ShowdownPrevention();
     }
 
+    private static void ConsecutiveWipes()
+    {
+        Start();
+        var zeus = Monster(Zeus, 0);
+        zeus.RawOverlays.AddRange(new[] { Bets, Jackpot, Carol, Kulshe, Lapi, Sharna });
+        Monster(BlueEyes, 0, 1);
+        Monster(Magician, 1, 1);
+        NextTurn();
+        Check("Zeus can break the opposing board", Offer(zeus, 1));
+        Link(zeus, 1);
+        zeus.RawOverlays.RemoveRange(0, 2);
+        Check("Zeus saves four materials after an unanswered wipe", !Offer(zeus, 1));
+        Link(Card(10045474, CardLocation.SpellZone, 1), 0);
+        Check("Zeus considers a second wipe in response to disruption", Offer(zeus, 1));
+        Finish();
+        Check("A later field can justify a new wipe", Offer(zeus, 1));
+    }
+
+    private static void SecondCity()
+    {
+        foreach (string state in new[] { "ready", "spent", "no caster", "opponent caster", "droll", "low deck", "one slot" })
+        {
+            Open(City, City, 14558127, 59438930, 97268402);
+            ClientCard first = bot.Hand[0], second = bot.Hand[1];
+            Move(first, CardLocation.SpellZone);
+            if (state != "ready")
+            {
+                Link(first, 0);
+                Finish();
+            }
+            if (state == "opponent caster")
+                Monster(Bets, 5, 1);
+            else if (state != "no caster")
+                Monster(Bets, 5);
+            if (state == "droll")
+            {
+                Link(Card(Droll, CardLocation.Hand, 1), 0);
+                Finish();
+            }
+            if (state == "low deck")
+                while (bot.Deck.Count > 4)
+                    bot.Deck.RemoveAt(bot.Deck.Count - 1);
+            if (state == "one slot")
+                for (int i = 1; i < 4; ++i)
+                    bot.SpellZone[i] = Card(Lights, CardLocation.SpellZone);
+            var main = Idle();
+            Activate(main, second, 0);
+            if (state == "ready")
+                Activate(main, first, Desc(City, 0));
+            if (state != "spent")
+            {
+                var choice = ai.OnSelectIdleCmd(main);
+                Check("Second City held with " + state, choice.Action != MainPhaseAction.MainAction.Activate ||
+                    (state == "ready" && choice.Index == 1));
+                continue;
+            }
+
+            Planned("Use a fresh City for the one-sided draw", MainPhaseAction.MainAction.Activate, 0);
+            object projection = Prediction();
+            Check("Continuous Spell keeps a zone occupied",
+                (int)projection.GetType().GetField("FreeSpells").GetValue(projection) == 3);
+            bot.Hand.Remove(second);
+            second.Sequence = 1;
+            second.Location = CardLocation.SpellZone;
+            bot.SpellZone[1] = second;
+            ai.OnMove(second, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            Link(second, -1);
+            Finish();
+            main = Idle();
+            Activate(main, second, Desc(City, 0));
+            Planned("The unused City can draw after the first copy", MainPhaseAction.MainAction.Activate, 0);
+            Check("Fresh City chooses the draw without a return",
+                ai.OnSelectOption(new[] { Desc(City, 1), Desc(City, 2) }) == 1);
+            Link(second, 0);
+            Finish();
+            Check("Both individual City draws are spent", !Offer(first) && !Offer(second));
+            NextTurn();
+            NextTurn();
+            Check("City draws refresh next turn", Offer(first) && Offer(second));
+        }
+    }
+
     private static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -1656,6 +1738,8 @@ internal static class RaiseMoonChecks
         if (deck.ExtraCards.Any(c => c.Id == Showdown))
         {
             ShowdownChecks();
+            SecondCity();
+            ConsecutiveWipes();
             Console.WriteLine("PASS {0} RaiseMoon Showdown checks", passed);
             return;
         }
@@ -1663,6 +1747,8 @@ internal static class RaiseMoonChecks
         Check("RaiseMoon registered with 40 and 15", Executor.Deck == "AI_RaiseMoon" &&
             deck.Cards.Count == 40 && deck.ExtraCards.Count == 15 && bot.HasInDeck(Beast));
         DrawWindows();
+        SecondCity();
+        ConsecutiveWipes();
         Stacking();
         PositionsAndCosts();
         DrawModesAndBosses();

@@ -161,10 +161,17 @@ includes Xyz ladders that compete for the same materials. The executor
 compares their disruption and damage with keeping resources. Once White
 Phantom Beast resolves, later summons and replacement Xyz Monsters must
 also respect its direct attack restriction. The [checks](../Tools/Executors/RaiseMoon/)
-cover that restriction and its exception. The Standard branch review verified
-58 exact and 20 adapted entries. Thirteen gave different results, 14 require
-list changes, two sources were blocked and 18 entries remain untested.
-The Standard comparison stayed at 64 wins in 80 matches. Keep the existing Solo level.
+cover that restriction and its exception. Across three revisions of the Standard
+list, 58 guide entries matched exactly and 30 passed with adaptations.
+Six ended differently, seven were partial and eight lacked a required
+setup. Fourteen needed list changes and two sources were blocked.
+The first planner comparison stayed at 64 wins in 80 matches.
+
+Each copy of City can draw independently. The planner checks for a live
+caster and keeps room for follow-up spells before playing a second copy.
+Ordered duels confirmed two separate draws with Bets and a fresh Cielo
+draw on the following turn. Zeus keeps its materials when its own wipe
+is already the last live chain link. A response can change that decision.
 
 The optional [Showdown list](../Tools/Executors/RaiseMoon/AI_RaiseMoonShowdown.ydk)
 uses the same executor. Two copies of The Twinkling Lights of Raise Moon take
