@@ -50,6 +50,7 @@ namespace WindBot.Game.AI.Decks
         private readonly Dictionary<ClientCard, int> _fusionNames = new Dictionary<ClientCard, int>();
         private int _sentName;
         private bool _usedHound;
+        private ClientCard _summonedLeo;
         private bool _usedMasquerade;
         private bool _usedRecovery;
         private bool _graveMaterial;
@@ -69,8 +70,10 @@ namespace WindBot.Game.AI.Decks
 
             // Put Perfume Dancer on chain first. Masquerade recycles the first
             // Polymerization, leaving Chick's once-per-turn recovery for Liger.
-            AddExecutor(ExecutorType.Activate, C.Dancer, () => Effect(0) && Ready() && Searchable(C.Perfume));
-            AddExecutor(ExecutorType.Activate, C.Marten, () => Effect(1) && Ready() && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, C.Dancer, () => (Effect(0) || OptionalTrigger(CardLocation.MonsterZone))
+                && Ready() && Searchable(C.Perfume));
+            AddExecutor(ExecutorType.Activate, C.Marten, () => (Effect(1) || OptionalTrigger(CardLocation.Grave))
+                && Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, C.GoldLeo, GoldLeo);
             AddExecutor(ExecutorType.Summon, C.GoldLeo, () => !Field(C.GoldLeo) && !_madeLiger);
             AddExecutor(ExecutorType.Activate, C.Masquerade, Masquerade);
@@ -105,6 +108,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             _fusionNames.Clear();
+            _summonedLeo = null;
             _usedHound = _usedMasquerade = _usedRecovery = _graveMaterial = _madeLiger = false;
             _sentName = 0;
             _fusionTarget = 0;
@@ -131,12 +135,22 @@ namespace WindBot.Game.AI.Decks
             if (previousLocation == (int)CardLocation.MonsterZone && currentLocation != previousLocation)
                 _fusionNames.Remove(card);
             if (previousControler != 0 || currentControler != 0) return;
+            // Gold Leo has two optional triggers. A later Lunalight sent to the
+            // graveyard opens the recovery window, even if the search was skipped.
+            if (card.IsCode(C.GoldLeo) && currentLocation == (int)CardLocation.MonsterZone
+                && previousLocation != currentLocation)
+                _summonedLeo = card;
+            if (currentLocation == (int)CardLocation.Grave && Lunalight(card))
+                _summonedLeo = null;
             if (card.IsCode(C.Liger) && previousLocation == (int)CardLocation.Extra
                 && currentLocation == (int)CardLocation.MonsterZone)
                 _madeLiger = true;
             ChainInfo link = RouteLink();
             if (link == null) return;
 
+            if (link.IsActivateCode(C.Hound) && previousLocation == (int)CardLocation.Deck
+                && currentLocation == (int)CardLocation.MonsterZone)
+                _usedHound = true;
             if (link.IsActivateCode(C.Chick) && card.IsCode(C.LeoDancer, C.Panther, C.Cat)
                 && previousLocation == (int)CardLocation.Extra && currentLocation == (int)CardLocation.Grave)
                 _sentName = card.Id;
@@ -214,6 +228,13 @@ namespace WindBot.Game.AI.Decks
             return ActivateDescription == Util.GetStringId(Card.Id, index);
         }
 
+        // The client normalizes generic single-effect confirmations to -1.
+        // Idle effects such as Perfume Dancer's bounce can also lack a description.
+        private bool OptionalTrigger(CardLocation location)
+        {
+            return AI.SelectingEffectYn && ActivateDescription == -1 && Card.Location == location;
+        }
+
         private bool CanAttackThisTurn()
         {
             return Duel.Turn > 1 && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1;
@@ -234,7 +255,8 @@ namespace WindBot.Game.AI.Decks
         private bool SilverHound()
         {
             if (!Ready()) return false;
-            if (Effect(0)) return !_usedHound && (!_madeLiger || !Field(C.Chick) && Hand(C.Poly));
+            if (Effect(0) || OptionalTrigger(CardLocation.Grave) && !Respond())
+                return !_usedHound && (!_madeLiger || !Field(C.Chick) && Hand(C.Poly));
             return Effect(1) && Respond();
         }
 
@@ -259,10 +281,15 @@ namespace WindBot.Game.AI.Decks
         private bool GoldLeo()
         {
             if (!Ready()) return false;
-            if (Effect(0)) return DefaultCheckWhetherBotCanSearch();
+            bool generic = OptionalTrigger(CardLocation.MonsterZone);
+            if (Effect(0) || generic && Card == _summonedLeo)
+            {
+                _summonedLeo = null;
+                return DefaultCheckWhetherBotCanSearch();
+            }
             // The first two sends can offer this trigger early. Marten and
             // Hound belong in the GY. Save the recycle for Chick's paid cost.
-            return Effect(1) && Grave(C.Sheep) && Bot.Graveyard.LastOrDefault(Lunalight)?.Id == C.Sheep;
+            return (Effect(1) || generic) && Bot.Graveyard.LastOrDefault(Lunalight)?.Id == C.Sheep;
         }
 
         private bool Masquerade()
@@ -356,7 +383,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool PerfumeDancer()
         {
-            if (!Ready() || Effect(0)) return false;
+            if (!Ready() || Effect(0) || OptionalTrigger(CardLocation.MonsterZone)) return false;
             if (Card.Location == CardLocation.Grave)
                 return CanAttackThisTurn() && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.BaseDefense > 0)
                     && (!Grave(C.Hound) || Bot.Graveyard.Count(c => c.IsCode(C.Dancer, C.LeoDancer, C.Sabre, C.Panther)) > 1);

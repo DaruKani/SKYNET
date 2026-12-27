@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Lunalight** · Recover Gold Leo and keep Perfume Dancer available for Silver Hound after the second Fusion.
 - **Clown Crew** · Preserve Flair for Rehearsal and Meteor for a second Tribute Summon. Add a fifth opening without a spare monster.
 - **Arena** · [Compare ten existing bots](WindBot/Guides/DeckReference.md#existing-bot-comparisons-in-arena) across 176 matches per side, including the Shaddoll decline and the two opponent breakdowns.
 - **Shaddoll 2025** · Preserve live draw effects and recover through Construct when the usual life reserve would block a viable play.
