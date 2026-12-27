@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Blue-Eyes 2025** · [Recover after Kaibaman is negated](WindBot/Guides/DeckReference.md#blue-eyes_2025) with Sage, find Maiden through Deep-Eyes and keep True Light's target through a chain.
 - **Dark Magician** · [Keep the Fusion route open](WindBot/Guides/DeckReference.md#darkmagician) before committing to Windwitch, recover with a face-down Apprentice and save Dragoon's negate when Gaze can evade Chains.
 - **Arena** · [Regression](Arena/README.md#normal-windbot-setup) matches older rosters to Blue-Eyes 2025, Shaddoll 2025, DarkTimeWizard and Kairyu-Shin.
 - **Solo** · Keep spaces in the 2025 display names and use the registered deck IDs for [WindBot](WindBot/Guides/DeckReference.md#shaddoll_2025).

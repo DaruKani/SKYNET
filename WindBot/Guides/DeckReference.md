@@ -310,23 +310,26 @@ The [Blue-Eyes guide](https://ygotac.com/blue-eyes_combo/) and
 [additional openings](https://www.ygocombo.com/guides/blue-eyes/)
 include different Extra Deck packages. The planner tracks the materials
 for Spirit and Magia, pays for protection only when the threatened route
-is still live and checks the current zone before extending. Across stock
-and variant tests the review credited four exact and eight adapted lines.
-Four other hands reached a field without proving the indexed steps and one
-ended differently.
+is still live and checks the current zone before extending. If Kaibaman
+the Legend is negated, Sage can send it to the Graveyard and summon
+Blue-Eyes White Dragon from the Deck. Deep-Eyes can find Maiden of White
+when the hand already has Effect Veiler.
 
-Later controls distinguish flipping True Light from using its effect.
-Under Colossus the bot can set Roar and summon Blue-Eyes from the Deck.
-It checks whether Necrovalley actually prevents revival before choosing
-between a hand and Graveyard target. Those cases and the legal attack
-target check followed the scored revision above.
+Under Colossus the bot can set Roar of the Blue-Eyed Dragons through
+True Light. It keeps the selection tied to True Light's resolving link
+even when another effect chains to it. Flipping True Light alone still
+requires a separate activation offer. The bot checks whether Necrovalley
+prevents revival before choosing a hand or Graveyard target.
 
 For separate tests, use `Deck=Blue-Eyes_2025` and an absolute `DeckFile` pointing
 to [Primite](../Tools/Executors/Blue-Eyes_2025/AI_Blue-Eyes_2025Primite.ydk) or
 [Sora](../Tools/Executors/Blue-Eyes_2025/AI_Blue-Eyes_2025Sora.ydk). The latter uses a
 [different Extra Deck](https://note.com/sora0403/n/n5ec8a3fabe92).
-Only the stock list was scored here. The gain against TheCrimsonKing and
-drop against Swordsoul warrant further checks. Keep LV5.
+The stock review found six adapted routes and four different outcomes.
+Primite matched three routes exactly and Sora had four adaptations.
+In a separate comparison against `3d0c62ed`, the stock bot won 46 of 80
+matches, up from 40. In 24 ordered Sacred Beast chain tests it won four,
+down from six. The Solo level remains LV5.
 
 ### DarkMagician
 
