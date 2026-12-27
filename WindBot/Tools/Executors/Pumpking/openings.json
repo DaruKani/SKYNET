@@ -1,0 +1,734 @@
+[
+  {
+    "name": "Samuel revives Pumpking for Great Ghost King and Legion with three set Calls",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "Stare finds Fortification and Great Ghost King finds Forgotten after Samuel",
+    "hand": [
+      "Stare of the Snake Hair",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Stare of the Snake Hair", "Grave"],
+      ["Ectoplasmic Fortification", "Hand"],
+      ["Ectoplasmic Fortification", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "Fortification reaches Pumpking and Changshi sends Army for the two Rank 6 monsters",
+    "hand": [
+      "Ectoplasmic Fortification",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Ectoplasmic Fortification", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "Uni-Zombie mills Bloom and Great Ghost King returns Uni and Call before Stare finds Forgotten",
+    "hand": [
+      "Uni-Zombie",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Uni-Zombie", "MonsterZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Pumpking the King of Grave Ghosts", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Uni-Zombie", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "Bloom becomes Linkuriboh to find Pumpking and reach Samuel and Legion",
+    "hand": [
+      "Glow-Up Bloom",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Glow-Up Bloom", "MonsterZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Pumpking the King of Grave Ghosts", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion",
+      "Linkuriboh"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "Foolish Burial sends Bloom to find Pumpking and reach Samuel and Legion",
+    "hand": [
+      "Foolish Burial",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Foolish Burial", "SpellZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Pumpking the King of Grave Ghosts", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "Hubrow recovers Pumpking before Samuel revives the Army sent by Changshi",
+    "hand": [
+      "Hubrow, Founder of the Ominous Observers",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Hubrow, Founder of the Ominous Observers", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "A drawn Changshi reaches the graveyard via Reverie and Samuel revives it to load Bloom",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Changshi the Spiridao",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Hubrow, Founder of the Ominous Observers", "MonsterZone"],
+      ["Officiating Reverie", "Grave"],
+      ["Officiating Reverie", "Hand"],
+      ["Changshi the Spiridao", "Grave"],
+      ["Officiating Reverie", "MonsterZone"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Vortex of Time", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Vortex of Time"
+    ]
+  },
+  {
+    "name": "Delta supports the Eldlich and Mary extension alongside Legion",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Delta of Invitation",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Fallen Angel of the Golden Land", "MonsterZone"],
+      ["Flying Mary, the Wandering Ghost Ship", "MonsterZone"],
+      ["Eldlich the Mad Golden Lord", "MonsterZone"],
+      ["Eldlich the Golden Lord", "MonsterZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "The Undying Legion",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Flying Mary, the Wandering Ghost Ship"
+    ]
+  },
+  {
+    "name": "Hubrow sends Grace for Great Ghost King and Samuel revives Eldlich for Varudras",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Hubrow, Founder of the Ominous Observers",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Hubrow, Founder of the Ominous Observers", "MonsterZone"],
+      ["Vampire Grace", "Grave"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Vampire Grace", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Army of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Eldlich the Golden Lord", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Eldlich the Golden Lord", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Fallen Angel of the Golden Land", "MonsterZone"],
+      ["Call of the Haunted", "Grave"],
+      ["Eldlich the Golden Lord", "Hand"],
+      ["Eldlich the Golden Lord", "MonsterZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion",
+      "Varudras, the Final Bringer of the End Times",
+      "Army of the Haunted"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Reverie spends Ghost Belle and Samuel revives Army for a protected Legion",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Officiating Reverie",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Ghost Belle & Haunted Mansion", "Grave"],
+      ["Officiating Reverie", "MonsterZone"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "With a drawn Army Changshi sends Doomking before Samuel recovers Pumpking",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Army of the Haunted",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Doomking Balerdroch", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "With Forgotten in hand Great Ghost King finds Vortex for the Samuel and Legion board",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Call of the Forgotten",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Vortex of Time", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Vortex of Time"
+    ]
+  },
+  {
+    "name": "Holding a spare Pumpking lets Changshi send Bloom for the Vortex line",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Pumpking the King of Grave Ghosts",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Vortex of Time", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Vortex of Time"
+    ]
+  },
+  {
+    "name": "Hubrow retrieves Pumpking and Delta adds Varudras to the Samuel and Legion board",
+    "hand": [
+      "Delta of Invitation",
+      "Hubrow, Founder of the Ominous Observers",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Hubrow, Founder of the Ominous Observers", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Eldlich the Golden Lord", "MonsterZone"],
+      ["Flying Mary, the Wandering Ghost Ship", "MonsterZone"],
+      ["Eldlich the Golden Lord", "MonsterZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Hubrow finds Reverie to pay Changshi and Samuel recovers it to start Bloom",
+    "hand": [
+      "Hubrow, Founder of the Ominous Observers",
+      "Changshi the Spiridao",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Hubrow, Founder of the Ominous Observers", "MonsterZone"],
+      ["Officiating Reverie", "Grave"],
+      ["Officiating Reverie", "Hand"],
+      ["Changshi the Spiridao", "Grave"],
+      ["Officiating Reverie", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Glow-Up Bloom", "Grave"],
+      ["Glow-Up Bloom", "Removed"],
+      ["Stare of the Snake Hair", "Hand"],
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion",
+      "Changshi the Spiridao"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted"
+    ]
+  },
+  {
+    "name": "Stare finds Forgotten and Great Ghost King finds Vortex for the Samuel and Legion board",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Stare of the Snake Hair",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Stare of the Snake Hair", "Grave"],
+      ["Call of the Forgotten", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Army of the Haunted", "Grave"],
+      ["Officiator of Doom Samuel", "MonsterZone"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Army of the Haunted", "MonsterZone"],
+      ["Pumpking the Great Ghost King", "MonsterZone"],
+      ["Vortex of Time", "Hand"],
+      ["Call of the Haunted", "Hand"],
+      ["The Undying Legion", "MonsterZone"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "Officiator of Doom Samuel",
+      "The Undying Legion"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Vortex of Time"
+    ]
+  },
+  {
+    "name": "Terraforming finds Delta for the Eldlich and Mary extension alongside Legion",
+    "hand": [
+      "Pumpking the King of Grave Ghosts",
+      "Terraforming",
+      "Ghost Belle & Haunted Mansion",
+      "Infinite Impermanence",
+      "Maxx \"C\""
+    ],
+    "moves": [
+      ["Terraforming", "SpellZone"],
+      ["Delta of Invitation", "Hand"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Pumpking the King of Grave Ghosts", "Grave"],
+      ["Pumpking the King of Grave Ghosts", "MonsterZone"],
+      ["Changshi the Spiridao", "MonsterZone"],
+      ["Fallen Angel of the Golden Land", "MonsterZone"],
+      ["Flying Mary, the Wandering Ghost Ship", "MonsterZone"],
+      ["Eldlich the Mad Golden Lord", "MonsterZone"],
+      ["Eldlich the Golden Lord", "MonsterZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
+      ["Call of the Forgotten", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"],
+      ["Call of the Haunted", "SpellZone"]
+    ],
+    "board": [
+      "The Undying Legion",
+      "Varudras, the Final Bringer of the End Times"
+    ],
+    "spells": [
+      "Call of the Forgotten",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Call of the Haunted",
+      "Flying Mary, the Wandering Ghost Ship"
+    ]
+  }
+]

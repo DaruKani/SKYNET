@@ -133,6 +133,7 @@ Individual matchups are small samples. Review actual play order in
 | BE2025 | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
 | DarkMagician | 16 → 17 | 8 → 4 | 3 → 2 | 5 → 8 |
 | GemKnight | 12 → 19 | 1 → 5 | 4 → 5 | 4 → 4 |
+| Pumpking | 18 → 20 | 5 → 11 | 4 → 5 | 4 → 10 |
 
 ### Yummy
 
@@ -335,6 +336,16 @@ The branch review counted 22 adapted lines, seven different results and
 16 list conflicts. The final round included seven maintained openings and
 five guide sequences. Nineteen of the 33 wins came against CyberDragon.
 The other three opponents still won most matches. Keep the existing level.
+
+### Pumpking
+
+The planner compares Delta starters, Graveyard payments and Rank 6
+options with keeping an attacker. Eleven of 23 reviewed lines matched
+exactly and eleven used adaptations. The Red-Eyes package is separate.
+The 46-win trial preceded one further correction. After Uni-Zombie's
+mill resolves, Varudras cannot contribute to a direct attack unless it
+is a Zombie. Samuel can take Attack Position to finish the duel. The
+negated-mill control leaves Varudras available.
 
 ## Existing bot comparisons in Arena
 

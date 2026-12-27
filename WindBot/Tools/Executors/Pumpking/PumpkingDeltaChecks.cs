@@ -1,8 +1,9 @@
-﻿using System;
+using System;
 using CardId = WindBot.Game.AI.Decks.PumpkingExecutor.CardId;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Reflection;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
@@ -123,6 +124,459 @@ internal static class PumpkingDeltaChecks
         ai.OnNewTurn(); ai.OnNewPhase();
     }
 
+    private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+    private const int Call = CardId.CallOfTheHaunted, Forgotten = CardId.CallOfTheForgotten;
+    private const int Fortification = CardId.EctoplasmicFortification, Changshi = CardId.ChangshiTheSpiridao;
+    private const int Uni = CardId.UniZombie, Hubrow = CardId.Hublot, Ash = CardId.AshBlossom;
+    private const int Burial = CardId.FoolishBurial, Samuel = CardId.OfficiatorOfDoomSamuel;
+    private const int Legion = CardId.TheUndyingLegion, Great = CardId.PumpkingTheGreatGhostKing;
+
+    private static ClientCard Put(int id, CardLocation location, int slot = 0, int player = 0)
+    {
+        var card = C(id, location, player);
+        foreach (string field in new[] { "Type", "Level", "Attack", "Defense", "Attribute", "Race" })
+            typeof(ClientCard).GetProperty(field).SetValue(card, typeof(NamedCard).GetProperty(field).GetValue(card.Data));
+        if (player == 0 && bot.GetCardCountInDeck(id) > 0)
+        {
+            typeof(ClientField).GetMethod("TrackRemoveFromDeck", Hidden).Invoke(bot, new object[] { id });
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        }
+        duel.AddCard(location, card, player, slot, card.Position, id);
+        return card;
+    }
+
+    private static void Move(ClientCard card, CardLocation destination, int zone = 0)
+    {
+        var from = card.Location;
+        duel.RemoveCard(from, card, 0, card.Sequence);
+        duel.AddCard(destination, card, 0, zone, card.Position, card.Id);
+        ai.OnMove(card, 0, (int)from, 0, (int)destination);
+    }
+
+    private static MainPhase Menu()
+    {
+        return duel.MainPhase = new MainPhase { CanEndPhase = true };
+    }
+
+    private static void Offer(MainPhase menu, ClientCard card, int index, int desc = 0)
+    {
+        menu.ActivableCards.Add(card);
+        menu.ActivableIndexes.Add(index);
+        menu.ActivableDescs.Add(desc);
+    }
+
+    private static void AddLink(ClientCard card, int offset = 0)
+    {
+        duel.SolvingChainIndex = 0;
+        ai.OnChaining(card, card.Controller);
+        duel.CurrentChain.Add(card);
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, card.Id * 16 + offset));
+        duel.LastChainPlayer = card.Controller;
+    }
+
+    private static void Solve(int index, bool negated = false)
+    {
+        duel.SolvingChainIndex = index;
+        if (negated)
+            duel.NegatedChainIndexList.Add(index);
+        ai.OnChainSolved(index);
+        if (index != 1)
+            return;
+        ai.OnChainEnd();
+        duel.CurrentChain.Clear();
+        duel.CurrentChainInfo.Clear();
+        duel.NegatedChainIndexList.Clear();
+        duel.SolvingChainIndex = 0;
+        duel.LastChainPlayer = -1;
+    }
+
+    private static bool CanSpecial(int id, CardLocation from)
+    {
+        var capture = typeof(PumpkingExecutor).GetMethod("Capture", Hidden);
+        var position = capture.Invoke(ai.Executor, new object[] { Menu() });
+        return (bool)position.GetType().GetMethod("CanSpecial").Invoke(position, new object[] { id, from, false });
+    }
+
+    private static void PaidStare(bool withPumpking)
+    {
+        Start();
+        var primary = Put(withPumpking ? Ghost : Uni, H);
+        var stare = Put(Snake, H);
+        Put(CardId.GhostBelle, H);
+        Put(CardId.MaxxC, H);
+        Put(CardId.InfiniteImpermanence, H);
+        var menu = Menu();
+        if (withPumpking)
+            Offer(menu, primary, 2, Ghost * 16);
+        else
+        {
+            primary.ActionIndex[0] = 4;
+            menu.SummonableCards.Add(primary);
+        }
+        stare.ActionIndex[0] = 5;
+        menu.SummonableCards.Add(stare);
+        Offer(menu, stare, 7, Snake * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7,
+            "Stare searches before committing " + primary.Name);
+        AddLink(stare);
+        Move(stare, G);
+        AddLink(Put(Ash, G, 0, 1));
+        Solve(2);
+        Solve(1, true);
+        menu = Menu();
+        if (withPumpking)
+            Offer(menu, primary, 6, Ghost * 16);
+        else
+            menu.SummonableCards.Add(primary);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(stare.Location == G && bot.Hand.Count == 4 && bot.Hand.All(c => !c.IsCode(Forgotten, Fortification)),
+            "Ash leaves Stare paid without an imaginary search");
+        if (withPumpking)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+                "replan to Pumpking from the fresh menu after Stare is negated");
+            AddLink(primary);
+            duel.SolvingChainIndex = 1;
+            Pick(Call, HintMsg.Set, D, Call, Call);
+            var set = Put(Call, S);
+            set.Position = (int)CardPosition.FaceDown;
+            Check(Select(0, 1, 1, bot.Hand.Reverse().ToArray()).Single() == primary,
+                "the resolving Pumpking discards itself after setting Call");
+            Move(primary, G);
+            Solve(1);
+            menu = Menu();
+            Offer(menu, set, 8);
+            action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 8,
+                "use the same-turn privilege on the offered Call");
+            Check(Select(HintMsg.SpSummon, 1, 1, stare, primary).Single() == primary,
+                "target the discarded Pumpking instead of the paid Stare");
+        }
+        else
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 4,
+                "without Pumpking use the live Uni-Zombie Normal Summon");
+            Move(primary, M);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            menu = Menu();
+            Offer(menu, primary, 2, Uni * 16);
+            Offer(menu, primary, 8, Uni * 16 + 1);
+            action = ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 8,
+                "choose Uni-Zombie's deck effect by description rather than menu order");
+            AddLink(primary, 1);
+            Check(Select(HintMsg.Faceup, 1, 1, primary).Single() == primary, "Uni targets the offered monster");
+            duel.SolvingChainIndex = 1;
+            Pick(Bloom, HintMsg.ToGrave, D, CardId.Mezuki, Changshi, Bloom);
+            Solve(1);
+        }
+    }
+
+    private static void BurialStarter()
+    {
+        Start();
+        var spell = Put(Burial, H);
+        Put(Ash, H);
+        Put(CardId.GhostBelle, H);
+        Put(CardId.MaxxC, H);
+        Put(CardId.InfiniteImpermanence, H);
+        var menu = Menu();
+        Offer(menu, spell, 7);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 7, "Burial starts an otherwise empty field");
+        Move(spell, S);
+        AddLink(spell);
+        duel.SolvingChainIndex = 1;
+        Pick(Bloom, HintMsg.ToGrave, D, Eldlich, Changshi, Ghost, Bloom);
+        var bloom = Put(Bloom, G);
+        Solve(1);
+        Move(spell, G);
+        Check(ai.OnSelectEffectYn(bloom, Bloom * 16), "accept Bloom after Burial sends it");
+        AddLink(bloom);
+        Move(bloom, CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        Pick(Ghost, HintMsg.AddToHand, D, Eldlich, Ghost, Changshi, Army);
+        Solve(1);
+    }
+
+    private static void Restrictions(bool negated)
+    {
+        Start();
+        var pumpkin = Put(Ghost, M);
+        AddLink(pumpkin, 1);
+        if (!negated)
+            Put(Changshi, M, 1);
+        Solve(1, negated);
+        Check(CanSpecial(CardId.Linkuriboh, X) && CanSpecial(CardId.MaxxC, G) == negated
+            && CanSpecial(Army, G), "Pumpking only restricts hand and graveyard summons after resolution");
+        Start();
+        var bloom = Put(Bloom, G);
+        AddLink(bloom);
+        Move(bloom, CardLocation.Removed);
+        Solve(1, negated);
+        Check(CanSpecial(CardId.Linkuriboh, X) == negated && CanSpecial(CardId.FlyingMary, X),
+            "Bloom blocks non-Zombie Links only on successful resolution");
+        duel.Turn++;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        Check(CanSpecial(CardId.Linkuriboh, X), "Bloom's restriction expires on the next turn");
+        Start();
+        var forgotten = Put(Forgotten, S, 5);
+        AddLink(forgotten);
+        if (!negated)
+        {
+            duel.SolvingChainIndex = 1;
+            Put(Call, S).Position = (int)CardPosition.FaceDown;
+        }
+        Solve(1, negated);
+        Check(CanSpecial(CardId.Varudras, X) == negated && CanSpecial(CardId.MaxxC, G) && CanSpecial(Legion, X),
+            "Forgotten allows graveyard summons of any type but only Zombie Extra Deck monsters after it sets Call");
+        duel.Turn++;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        Check(CanSpecial(CardId.Varudras, X) == negated, "the observed Forgotten restriction spans the opposing turn");
+        duel.Turn++;
+        duel.Player = 0;
+        ai.OnNewTurn();
+        Check(CanSpecial(CardId.Varudras, X), "the Forgotten restriction ends before the next own turn");
+    }
+
+    private static bool CanSetCall()
+    {
+        var type = typeof(PumpkingExecutor);
+        var state = type.GetMethod("Capture", Hidden).Invoke(ai.Executor, new object[] { Menu() });
+        var expand = type.GetMethod("Expand", BindingFlags.Static | BindingFlags.NonPublic);
+        var moves = (System.Collections.IEnumerable)expand.Invoke(null, new[] { state });
+        return moves.Cast<object>().Any(m => (int)m.GetType().GetField("Source").GetValue(m) == Ghost);
+    }
+
+    private static void Resources()
+    {
+        Start();
+        Put(Ghost, H);
+        Check(CanSetCall(), "Pumpking may set an available Call");
+        Put(Call, H);
+        Put(Call, H);
+        var last = Put(Call, H);
+        Check(!CanSetCall(), "no fourth Call when all three copies are drawn");
+        Move(last, G);
+        Check(CanSetCall(), "a Call in the graveyard reopens the set effect");
+        for (int i = 0; i < 5; i++)
+            Put(i < 3 ? Fortification : CardId.InfiniteImpermanence, S, i).Position = (int)CardPosition.FaceDown;
+        Check(!CanSetCall(), "no free Spell or Trap Zone for another Call");
+        Start();
+        Put(Ghost, G);
+        Put(47355498, S, 5, 1);
+        Check(!CanSpecial(Ghost, G) && CanSpecial(Changshi, D), "Necrovalley blocks revival but not a deck summon");
+        Start();
+        for (int i = 0; i < 5; i++)
+            Put(i < 3 ? Snake : Hubrow, M, i);
+        Check(!CanSpecial(Ghost, G) && !CanSpecial(Changshi, D), "five occupied main zones block both parts of the line");
+        Start();
+        Put(42009836, M, 0, 1);
+        Check(!CanSpecial(Ghost, G) && !CanSpecial(Legion, X), "Fossil Dyna blocks revival and Xyz Summons");
+    }
+
+    private static void RankSix(bool allowSamuel, bool fuwalos, bool lordInGrave = false)
+    {
+        Start();
+        if (fuwalos)
+        {
+            AddLink(Put(42141493, G, 0, 1));
+            Solve(1);
+        }
+        if (!allowSamuel)
+        {
+            foreach (var card in bot.ExtraDeck.Where(x => x.Id == Samuel).ToArray())
+                bot.ExtraDeck.Remove(card);
+        }
+        Put(Ash, H);
+        Put(CardId.GhostBelle, H);
+        Put(CardId.MaxxC, H);
+        Put(CardId.InfiniteImpermanence, H);
+        if (lordInGrave)
+            Put(Eldlich, G);
+        var pumpkin = Put(Ghost, H);
+        var first = Menu();
+        Offer(first, pumpkin, 4, Ghost * 16);
+        var starter = ai.OnSelectIdleCmd(first);
+        Check(starter.Action == MainPhaseAction.MainAction.Activate && starter.Index == 4,
+            "dispatch the Pumpking hand effect before the Changshi route");
+        AddLink(pumpkin);
+        duel.SolvingChainIndex = 1;
+        Pick(Call, HintMsg.Set, D, Call, Call);
+        var call = Put(Call, S);
+        call.Position = (int)CardPosition.FaceDown;
+        Check(Select(0, 1, 1, bot.Hand.Reverse().ToArray()).Single() == pumpkin,
+            "set Call and spend Pumpking from hand before choosing the Changshi route");
+        Move(pumpkin, G);
+        Solve(1);
+        var activation = Menu();
+        Offer(activation, call, 8);
+        var revive = ai.OnSelectIdleCmd(activation);
+        Check(revive.Action == MainPhaseAction.MainAction.Activate && revive.Index == 8,
+            "the Call set by Pumpking may revive it this turn");
+        Check(Select(HintMsg.SpSummon, 1, 1, bot.Graveyard.Reverse().ToArray()).Single() == pumpkin,
+            "revive Pumpking from the observed graveyard");
+        call.Position = (int)CardPosition.FaceUp;
+        AddLink(call);
+        Move(pumpkin, M);
+        Solve(1);
+        Check(ai.OnSelectEffectYn(pumpkin, Ghost * 16 + 1), "use the offered Pumpking recruit");
+        AddLink(pumpkin, 1);
+        var changshi = Put(Changshi, M, 1);
+        Solve(1);
+        var menu = Menu();
+        foreach (var extra in bot.ExtraDeck.Where(x => x.IsCode(Great, Samuel)))
+        {
+            extra.ActionIndex[1] = extra.Id == Great ? 2 : 4;
+            menu.SpecialSummonableCards.Add(extra);
+        }
+        Offer(menu, changshi, 5, Changshi * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5,
+            "mill before using Changshi as an Xyz material");
+        AddLink(changshi);
+        duel.SolvingChainIndex = 1;
+        var offers = new[] { CardId.DoomkingBalerdroch, Eldlich, CardId.Mezuki, Ash, Bloom, Army }
+            .Where(id => bot.GetCardCountInDeck(id) > 0).Select(id => C(id, D)).ToArray();
+        int target = Select(HintMsg.ToGrave, 1, 1, offers).Single().Id;
+        if (fuwalos)
+            Check(target == CardId.DoomkingBalerdroch || target == Bloom,
+                "under Fuwalos support the shorter Great Ghost King line");
+        else if (allowSamuel)
+            Check(target == Army, "a live Samuel and Changshi reserve Army for the second Xyz");
+        else if (lordInGrave)
+            Check(target == CardId.Mezuki, "with Eldlich already in the graveyard provide access through Mezuki");
+        else
+            Check(target == Bloom, "without Samuel send Bloom for the Stare and Vortex branch");
+        Put(target, G);
+        Solve(1);
+        if (target == Bloom)
+        {
+            var bloom = bot.Graveyard.Single(c => c.Id == Bloom);
+            Check(ai.OnSelectEffectYn(bloom, Bloom * 16), "accept the offered Bloom from Changshi");
+            AddLink(bloom);
+            Move(bloom, CardLocation.Removed);
+            duel.SolvingChainIndex = 1;
+            Pick(Snake, HintMsg.AddToHand, D, Eldlich, Ghost, Snake, Army);
+            Put(Snake, H);
+            Solve(1);
+        }
+        if (target != Army)
+            return;
+        menu.ActivableCards.Clear();
+        menu.ActivableDescs.Clear();
+        menu.ActivableIndexes.Clear();
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 4,
+            "use Samuel before Great to preserve both Rank 6 summons");
+    }
+
+    private static void DeltaStarter(bool withPumpking)
+    {
+        Start();
+        var belle = Put(CardId.GhostBelle, H);
+        var delta = Put(Delta, H);
+        var pumpkin = withPumpking ? Put(Ghost, H) : null;
+        var menu = Menu();
+        belle.ActionIndex[0] = 4;
+        menu.SummonableCards.Add(belle);
+        Offer(menu, delta, 2, Delta * 16);
+        if (withPumpking)
+            Offer(menu, pumpkin, 9, Ghost * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (withPumpking)
+            Check(action.Action == MainPhaseAction.MainAction.Activate && (action.Index == 2 || action.Index == 9),
+                "start a live Pumpking and Delta hand without committing Ghost Belle");
+        if (action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2)
+        {
+            Move(delta, S, 5);
+            AddLink(delta);
+            duel.SolvingChainIndex = 1;
+            Pick(Eldlich, HintMsg.ToGrave, D, Army, CardId.DoomkingBalerdroch, Eldlich);
+            Put(Eldlich, G);
+            Solve(1);
+            menu = Menu();
+            menu.SummonableCards.Add(belle);
+            if (withPumpking)
+                Offer(menu, pumpkin, 9, Ghost * 16);
+            action = ai.OnSelectIdleCmd(menu);
+        }
+        if (!withPumpking)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 4,
+                "without Pumpking the Normal Summon of a Zombie still enables Delta");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 9,
+            "set Call before spending the only hand trap");
+        AddLink(pumpkin);
+        duel.SolvingChainIndex = 1;
+        Pick(Call, HintMsg.Set, D, Call, Call);
+        var call = Put(Call, S);
+        call.Position = (int)CardPosition.FaceDown;
+        Check(Select(0, 1, 1, bot.Hand.Reverse().ToArray()).Single() == pumpkin,
+            "discard Pumpking and keep Ghost Belle for interaction");
+        Move(pumpkin, G);
+        Solve(1);
+        menu = Menu();
+        menu.SummonableCards.Add(belle);
+        Offer(menu, call, 7);
+        if (delta.Location == H)
+            Offer(menu, delta, 2, Delta * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && (action.Index == 7 || action.Index == 2 && delta.Location == H),
+            "do not Normal Summon Belle with a live Pumpking revival");
+    }
+
+    private static void BattleOrder()
+    {
+        Start();
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        var strong = Put(Legion, M);
+        var small = Put(Uni, M, 1);
+        strong.ActionIndex[1] = 4;
+        small.ActionIndex[1] = 8;
+        strong.CanDirectAttack = small.CanDirectAttack = true;
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        enemy.LifePoints = 2000;
+        var battle = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(small);
+        battle.AttackableCards.Add(strong);
+        var action = ai.OnSelectBattleCmd(battle);
+        Check(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == 4,
+            "take direct lethal with Legion before Uni-Zombie");
+        bot.BattlingMonster = small;
+        small.CanDirectAttack = false;
+        Put(Eldlich, M, 0, 1);
+        Check(!ai.OnSelectBattleReplay(), "decline a losing replay when Eldlich appears");
+    }
+
+    private static void Finishers()
+    {
+        foreach (bool negated in new[] { false, true })
+        {
+            Start();
+            duel.Turn = 3;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            Put(CardId.Varudras, M, 0);
+            var uni = Put(Uni, M, 1);
+            AddLink(uni, 1);
+            Solve(1, negated);
+            Move(uni, G);
+            enemy.LifePoints = 1000;
+            var position = ai.OnSelectPosition(Samuel, new[] { CardPosition.FaceUpAttack, CardPosition.FaceUpDefence });
+            Check((position == CardPosition.FaceUpAttack) == !negated,
+                "Samuel supplies lethal when Uni-Zombie locks Varudras out of battle");
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -152,6 +606,20 @@ internal static class PumpkingDeltaChecks
         Prepare();
         enemy.MonsterZone[0]=C(RaiOh,M,1);
         Check(Accept(Delta,H),"also break Thunder King Rai-Oh");
+        PaidStare(true);
+        PaidStare(false);
+        BurialStarter();
+        Restrictions(true);
+        Restrictions(false);
+        Resources();
+        RankSix(true, false);
+        RankSix(false, false);
+        RankSix(false, false, true);
+        RankSix(true, true);
+        DeltaStarter(false);
+        DeltaStarter(true);
+        Finishers();
+        BattleOrder();
         Console.WriteLine(ok+" assertions passed");
     }
 }

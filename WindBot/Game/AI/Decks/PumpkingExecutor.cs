@@ -1,4 +1,7 @@
-﻿using System;
+using System;
+using System.Diagnostics;
+using System.Threading;
+using WindBot.Game.AI.Enums;
 using System.Collections.Generic;
 using System.Linq;
 using YGOSharp.OCGWrapper;
@@ -65,6 +68,1827 @@ namespace WindBot.Game.AI.Decks
             public const int CrystalWingSynchroDragon = 50954680; // Crystal Wing Synchro Dragon
             public const int DarkMagician = 46986414; // Dark Magician
             public const int EternalSoul = 48680970; // Eternal Soul
+        }
+
+        // Open-state search. Client references stay in the dispatcher. Positions
+        // own their card counts, occupied zones and overlay groups. The opponent
+        // contributes only public pressure and target counts.
+        private const int Pumpkin = CardId.PumpkingTheKingOfGraveGhosts, Lord = CardId.EldlichTheGoldenLord,
+            King = CardId.DoomkingBalerdroch, Army = CardId.ArmyOfTheHaunted, Mammoth = CardId.GreatMammothOfTheNetherworld,
+            Changshi = CardId.ChangshiTheSpiridao, Grace = CardId.VampireGrace, Reverie = CardId.OfficiatingReverie,
+            Stare = CardId.StareOfTheSnakeHair, Uni = CardId.UniZombie, Hubrow = CardId.Hublot, Mezuki = CardId.Mezuki,
+            Bloom = CardId.GlowUpBloom, Belle = CardId.GhostBelle, Ash = CardId.AshBlossom,
+            Burial = CardId.FoolishBurial, Terra = CardId.Terraforming, Fort = CardId.EctoplasmicFortification,
+            Forgotten = CardId.CallOfTheForgotten, Delta = CardId.DeltaOfInvitation, Vortex = CardId.VortexOfTime,
+            Haunted = CardId.CallOfTheHaunted, Mad = CardId.EldlichTheMadGoldenLord, Angel = CardId.FallenAngelOfTheGoldenLand,
+            Varudras = CardId.Varudras, Legion = CardId.TheUndyingLegion, Sheridan = CardId.DhampirVampireSheridan,
+            Lars = CardId.EvolzarLars, Wollow = CardId.WollowFounderOfTheDrudgeDragons, Great = CardId.PumpkingTheGreatGhostKing,
+            Samuel = CardId.OfficiatorOfDoomSamuel, LinkOne = CardId.Linkuriboh, Mary = CardId.FlyingMary, DeltaToken = 3129134;
+        private const CardLocation Hand = CardLocation.Hand, Grave = CardLocation.Grave, DrawPile = CardLocation.Deck,
+            Monster = CardLocation.MonsterZone, Spell = CardLocation.SpellZone, Extra = CardLocation.Extra;
+
+        private static readonly Dictionary<int, int> MainCounts = new Dictionary<int, int>
+        {
+            { Pumpkin, 3 }, { Lord, 1 }, { King, 1 }, { Army, 1 }, { Mammoth, 1 }, { Changshi, 1 }, { Grace, 1 },
+            { Reverie, 1 }, { Stare, 3 }, { Uni, 1 }, { Hubrow, 2 }, { Mezuki, 1 }, { Bloom, 2 }, { Belle, 2 },
+            { Ash, 2 }, { CardId.MaxxC, 1 }, { Burial, 1 }, { Terra, 1 }, { Fort, 3 }, { Forgotten, 1 },
+            { Delta, 3 }, { Vortex, 1 }, { Haunted, 3 }, { CardId.InfiniteImpermanence, 2 }, { 40366668, 1 }
+        };
+        private static readonly int[] Extras = { Mad, Angel, Varudras, Legion, Sheridan, Lars, Wollow, Great, Samuel, LinkOne, Mary };
+        private static readonly int[] Normals = { Hubrow, Uni, Bloom, Mezuki, Ash, Belle };
+        private static readonly int[] Revivals = { Pumpkin, Changshi, Hubrow, Stare, Mammoth, Army, Reverie, Grace,
+            Lord, King, Mezuki, Ash, Great, Samuel, Legion, Sheridan, Wollow };
+        private static readonly int[] NoCards = new int[0];
+
+        [Flags]
+        private enum Use : long
+        {
+            None = 0, Normal = 1, PumpkinHand = 2, Recruit = 4, StareHand = 8, Fortify = 16, Mill = 32,
+            SendArmy = 64, ArmySummon = 128, Find = 256, Bounce = 512, SamuelRevive = 1024, Climb = 2048,
+            HubrowMill = 4096, BloomEffect = 8192, GraceRevive = 16384, UniSend = 32768, UniDiscard = 65536,
+            DeltaField = 131072, MakeToken = 262144, DeltaRecover = 524288, MaryRevive = 1048576,
+            LordHand = 2097152, LordGrave = 4194304, AngelSummon = 8388608, AngelRecruit = 16777216,
+            ReverieHand = 33554432, ReverieGrave = 67108864, ForgottenField = 134217728, ForgottenSend = 268435456,
+            ZombieLock = 536870912, GraveLock = 1073741824, ZombieAttack = 1L << 31, XyzRemoval = 1L << 32,
+            SkullBreak = 1L << 33, HairDisable = 1L << 34, MaryBreak = 1L << 35, SetLock = 1L << 36
+        }
+
+        private sealed class Step
+        {
+            public int Source, Target, Pay, Zone = -1, PayZone = -1, Slot = -1;
+            public CardLocation From, TargetFrom, PayFrom;
+            public ExecutorType Kind;
+            public Use Effect;
+            public bool Trigger;
+            public int[] Materials;
+
+            public Step(int source, CardLocation from, Use effect = Use.None, int target = 0,
+                CardLocation targetFrom = 0, ExecutorType kind = ExecutorType.Activate)
+            {
+                Source = source;
+                From = from;
+                Effect = effect;
+                Target = target;
+                TargetFrom = targetFrom;
+                Kind = kind;
+            }
+
+            public bool Matches(Step offer)
+            {
+                return offer != null && Source == offer.Source && From == offer.From && Kind == offer.Kind
+                    && Effect == offer.Effect && (From != Monster || Slot < 0 || Slot == offer.Slot);
+            }
+        }
+
+        private struct Body
+        {
+            public int Id, Level, Code, Power, Zone, Arrows, Attribute;
+            public bool Zombie, Dark, FaceUp, Live, Attack, Xyz, Linked, Stolen, IsMonster;
+            public int[] Materials;
+        }
+
+        private sealed class Conditions
+        {
+            public bool Search, Draw, NoDeck, NoGrave, Banish, BanishSpell, NoRemove, Drain, NoSpecial, DarkOnly, Winda;
+            public bool Maxx, Fuwalos, Purulia, Meowls, Battle, Impulse, EnemyZombie, EnemyField, BreakLock, NeedLinks;
+            public int Attributes = -1;
+            public int EnemyLife, EnemyPower, EnemyBackrow, EnemyArrows, FreeExtra, OpposingGY, EnemyTargets, Negates;
+            public readonly HashSet<int> NonRevive = new HashSet<int>();
+            public readonly HashSet<int> Negated = new HashSet<int>();
+            public readonly HashSet<int> OtherAttribute = new HashSet<int>();
+            public readonly Dictionary<int, Body> Printed = new Dictionary<int, Body>();
+            public readonly List<Step> Offers = new List<Step>();
+        }
+
+        private sealed class Position
+        {
+            public Conditions Rules;
+            public Use Used, Events;
+            public List<int> Hand, Deck, Extra, Grave, Removed, Set;
+            public List<Body> Field;
+            public bool DeltaActive, ForgottenActive, MarySpell, CanSpendDelta;
+            public int Calls, ReadyCalls, SetCalls, Backrow, Life, Enemies, RemovedEnemies, Summons, Specials, Draws, Pressure, Risk;
+
+            public Position Copy()
+            {
+                var copy = (Position)MemberwiseClone();
+                copy.Hand = new List<int>(Hand);
+                copy.Deck = new List<int>(Deck);
+                copy.Extra = new List<int>(Extra);
+                copy.Grave = new List<int>(Grave);
+                copy.Removed = new List<int>(Removed);
+                copy.Set = new List<int>(Set);
+                copy.Field = new List<Body>(Field);
+                return copy;
+            }
+
+            public bool Has(int id) { return Field.Any(b => b.FaceUp && b.Id == id); }
+            public bool Active(int id) { return Field.Any(b => b.Live && b.Id == id); }
+            public bool Spent(Use use) { return (Used & use) != 0; }
+            public bool Available(int id) { return Hand.Contains(id) || Set.Contains(id); }
+            public bool CanActivate(int id) { return !Rules.Negated.Contains(id) && (Set.Contains(id)
+                || (Hand.Contains(id) && (Backrow > 0 || id == Delta || id == Forgotten))); }
+            public bool Room() { return Field.Count(b => b.Zone < 5) < 5; }
+            public int OrphanCalls() { return Calls - Field.Count(b => b.Linked); }
+            public int Settable() { return Deck.Count(i => i == Haunted) + (Rules.NoGrave ? 0 : Grave.Count(i => i == Haunted)); }
+            public bool CanUse(int id)
+            {
+                return !Rules.Negated.Contains(id) && !(Rules.Impulse && Rules.OtherAttribute.Contains(id));
+            }
+
+            public bool CanSpecial(int id, CardLocation from, bool freesMainZone = false)
+            {
+                Body body;
+                if (!Rules.Printed.TryGetValue(id, out body) || !body.IsMonster || Rules.NoSpecial
+                    || (Rules.Winda && Specials > 0) || (Rules.DarkOnly && !body.Dark)
+                    || (Rules.Attributes != -1 && (Rules.Attributes & body.Attribute) == 0)
+                    || (from == CardLocation.Deck && Rules.NoDeck)
+                    || (from == CardLocation.Grave && (Rules.NoGrave || Rules.NonRevive.Contains(id))))
+                    return false;
+                if (!body.Zombie && (Spent(Use.ZombieLock) || (Spent(Use.SetLock) && from != CardLocation.Grave)
+                    || (Spent(Use.GraveLock) && (from == CardLocation.Hand || from == CardLocation.Grave))))
+                    return false;
+                return from == CardLocation.Extra || freesMainZone || Room();
+            }
+
+            public int MainZone()
+            {
+                for (int i = 0; i < 5; i++)
+                    if (!Field.Any(b => b.Zone == i))
+                        return i;
+                return -1;
+            }
+
+            public void Schedule(Use trigger) { Events |= trigger & ~Used; }
+        }
+
+        private sealed class Decision
+        {
+            public Step First;
+            public Position Predicted;
+            public int Score;
+            public bool CostObserved;
+        }
+
+        private MainPhase _menu;
+        private Decision _decision, _pending;
+        private Position _expected;
+        private Use _used;
+        private int _link, _summons, _specials, _forgottenThrough, _setAtActivation;
+        private bool _validated, _compatible, _disconnected;
+        private readonly object _requestLock = new object();
+        private CancellationTokenSource _request;
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+
+        private bool ValidateDeck()
+        {
+            if (!Bot.DeckTrackingActive)
+                return false;
+            if (_validated)
+                return _compatible;
+            _validated = true;
+            _compatible = MainCounts.Keys.Concat(Extras).Concat(new[] { DeltaToken }).All(id => NamedCard.Get(id) != null)
+                && NamedCard.Get(Pumpkin).Level == 6 && NamedCard.Get(Pumpkin).Attack == 1950
+                && NamedCard.Get(Great).HasType(CardType.Xyz) && NamedCard.Get(Samuel).Level == 6
+                && NamedCard.Get(DeltaToken).HasType(CardType.Token) && NamedCard.Get(Mary).HasType(CardType.Link)
+                && NamedCard.Get(Lord).Level == 10 && NamedCard.Get(Hubrow).Race == (int)CardRace.Zombie;
+            var known = Bot.Hand.Concat(Bot.GetMonsters()).Concat(Bot.GetSpells()).Concat(Bot.Graveyard)
+                .Concat(Bot.Banished).Where(c => c.Owner != 1).Select(c => c.Id)
+                .Concat(Bot.GetMonsters().SelectMany(c => c.Overlays)).ToList();
+            if (!MainCounts.All(k => Bot.GetCardCountInDeck(k.Key) + known.Count(id => id == k.Key) == k.Value)
+                || !Extras.Select(id => Bot.ExtraDeck.Count(c => c.Id == id)).SequenceEqual(new[] { 1, 1, 1, 2, 1, 1, 1, 3, 1, 1, 2 }))
+                Logger.DebugWriteLine("[Pumpking] List differs from stock. Using tracked resources.");
+            return _compatible;
+        }
+
+        private Step Offer(ClientCard card, ExecutorType kind, int desc)
+        {
+            if (card == null || card.Controller != 0)
+                return null;
+            int id = card.Id;
+            CardLocation from = card.Location;
+            if (kind == ExecutorType.Summon)
+                return from == Hand && Normals.Contains(id) ? new Step(id, Hand, Use.Normal, kind: kind) : null;
+            if (kind == ExecutorType.SpSummon)
+                return from == Extra && id != Mad && Extras.Contains(id) ? new Step(id, Extra, kind: kind) : null;
+            if (kind != ExecutorType.Activate || !OnPreActivate(card) || DefaultCheckWhetherCardIsNegated(card))
+                return null;
+            bool first = desc == -1 || desc == 0 || desc == Util.GetStringId(id, 0);
+            bool second = desc == Util.GetStringId(id, 1);
+            if (from == Hand && first)
+            {
+                if (id == Pumpkin) return new Step(id, Hand, Use.PumpkinHand);
+                if (id == Stare) return new Step(id, Hand, Use.StareHand);
+                if (id == Reverie) return new Step(id, Hand, Use.ReverieHand);
+                if (id == Lord) return new Step(id, Hand, Use.LordHand);
+            }
+            if (from == Grave)
+            {
+                if (id == Lord && (first || second)) return new Step(id, Grave, Use.LordGrave);
+                if (id == Mezuki && first) return new Step(id, Grave);
+            }
+            if ((from == Grave || from == Hand) && id == Army && first)
+                return new Step(id, from, Use.ArmySummon);
+            if (from == Monster && card.IsFaceup())
+            {
+                if (id == Uni && (first || second))
+                    return new Step(id, Monster, second ? Use.UniSend : Use.UniDiscard) { Slot = card.Sequence };
+                if (id == Great && desc == Util.GetStringId(id, 2))
+                    return new Step(id, Monster, Use.Bounce) { Slot = card.Sequence };
+                if (first && card.IsCode(Samuel, Changshi, Sheridan, Mary))
+                    return new Step(id, Monster, id == Samuel ? Use.SamuelRevive : id == Changshi ? Use.Mill
+                        : id == Sheridan ? Use.XyzRemoval : Use.MaryRevive) { Slot = card.Sequence };
+            }
+            if (from == Spell && card.IsFaceup())
+            {
+                if (id == Delta && second) return new Step(id, Spell, Use.MakeToken);
+                return null;
+            }
+            if ((from == Hand || from == Spell) && first && !DefaultCheckWhetherSpellActivateWillBeNegated(card))
+            {
+                if (id == Haunted && from == Spell) return new Step(id, Spell);
+                if (card.IsCode(Burial, Terra, Fort, Delta, Forgotten))
+                    return new Step(id, from, id == Delta ? Use.DeltaField : id == Fort ? Use.Fortify
+                        : id == Forgotten ? Use.ForgottenField : Use.None);
+            }
+            return null;
+        }
+
+        private Position Capture(MainPhase menu)
+        {
+            var enemy = Enemy.GetFaceupMonsters();
+            var own = Bot.GetMonsters();
+            var live = own.Concat(enemy).Where(c => c.IsFaceup() && !c.IsDisabled()).ToList();
+            var rules = new Conditions
+            {
+                Search = DefaultCheckWhetherBotCanSearch(), Draw = DefaultCheckWhetherBotCanDraw(),
+                NoGrave = Bot.HasInSpellZone((int)Floodgate.Necrovalley, true, true)
+                    || Enemy.HasInSpellZone((int)Floodgate.Necrovalley, true, true),
+                NoDeck = Bot.HasInSpellZone(_CardId.DeckLockdown, true, true)
+                    || Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
+                Banish = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, DrawPile),
+                BanishSpell = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, Spell),
+                NoRemove = resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                    || Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                    || Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true),
+                Drain = Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
+                Winda = live.Any(c => c.IsCode((int)Floodgate.ElShaddollWinda)),
+                NoSpecial = live.Any(c => c.IsCode((int)Floodgate.FossilDynaPachycephalo, (int)Floodgate.VanitysFiend)
+                    || (c.Controller == 1 && c.IsCode((int)Floodgate.VanitysRuler))),
+                DarkOnly = live.Any(c => c.IsCode((int)Floodgate.BarrierStatueoftheAbyss)),
+                Maxx = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
+                Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
+                Purulia = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia),
+                Meowls = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyNyalus),
+                EnemyPower = enemy.Where(c => c.IsAttack()).Sum(c => Math.Max(0, c.Attack)),
+                EnemyLife = Enemy.LifePoints, EnemyBackrow = Enemy.GetSpellCount(), OpposingGY = Enemy.Graveyard.Count,
+                EnemyZombie = enemy.Any(IsZombie), EnemyField = Enemy.SpellZone[5] != null && Enemy.SpellZone[5].IsFaceup(),
+                EnemyTargets = enemy.Count(c => !c.IsShouldNotBeTarget()) + Enemy.GetMonsters().Count(c => c.IsFacedown()),
+                Negates = enemy.Count(c => !c.IsDisabled() && IsKnownLiveNegateMonster(c)),
+                Impulse = dominusImpulseHandLock, BreakLock = CanBreakSearchLockWithDelta(),
+                Battle = menu != null && menu.CanBattlePhase && Duel.Phase == DuelPhase.Main1,
+                NeedLinks = Duel.IsNewRule && !Duel.IsNewRule2020,
+                FreeExtra = (Enemy.MonsterZone[6] == null ? 32 : 0) | (Enemy.MonsterZone[5] == null ? 64 : 0),
+                EnemyArrows = enemy.Where(c => c.Sequence >= 5).Aggregate(0, (mask, c) => mask | (c.GetLinkedZones() >> 16))
+            };
+            foreach (var statue in live)
+            {
+                if (statue.IsCode((int)Floodgate.BarrierStatueoftheAbyss)) rules.Attributes &= (int)CardAttribute.Dark;
+                if (statue.IsCode((int)Floodgate.BarrierStatueoftheTorrent)) rules.Attributes &= (int)CardAttribute.Water;
+                if (statue.IsCode((int)Floodgate.BarrierStatueoftheDrought)) rules.Attributes &= (int)CardAttribute.Earth;
+                if (statue.IsCode((int)Floodgate.BarrierStatueoftheHeavens)) rules.Attributes &= (int)CardAttribute.Light;
+                if (statue.IsCode((int)Floodgate.BarrierStatueoftheInferno)) rules.Attributes &= (int)CardAttribute.Fire;
+                if (statue.IsCode((int)Floodgate.BarrierStatueoftheStormwinds)) rules.Attributes &= (int)CardAttribute.Wind;
+            }
+            var p = new Position
+            {
+                Rules = rules, Used = _used, Summons = _summons, Specials = _specials,
+                Hand = Bot.Hand.Select(c => c.Id).ToList(), Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
+                Removed = Bot.Banished.Where(c => c.IsFaceup()).Select(c => c.Id).ToList(),
+                Deck = new List<int>(), Extra = Bot.ExtraDeck.Select(c => c.Id).ToList(), Set = new List<int>(),
+                Life = Bot.LifePoints, Enemies = Enemy.GetMonsterCount(), Backrow = 5 - Bot.GetSpellCountWithoutField(),
+                DeltaActive = Bot.HasInSpellZone(Delta, true, true), ForgottenActive = Bot.HasInSpellZone(Forgotten, true, true),
+                MarySpell = Bot.HasInSpellZone(Mary, true, true), CanSpendDelta = spentDeltaFieldInstance != null || rules.BreakLock,
+                Calls = Bot.GetSpells().Count(c => c.IsCode(Haunted) && c.IsFaceup()),
+                SetCalls = Bot.GetSpells().Count(c => c.IsCode(Haunted) && c.IsFacedown()),
+                Field = own.Select(c => new Body
+                {
+                    Id = IsDeltaToken(c) ? DeltaToken : c.Id, Code = c.CurrentCode, Zone = c.Sequence,
+                    Level = c.HasType(CardType.Link | CardType.Xyz) ? 0 : c.Level, Power = c.Attack,
+                    Live = c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c), Zombie = IsZombie(c),
+                    FaceUp = c.IsFaceup(), IsMonster = true, Dark = c.HasAttribute(CardAttribute.Dark),
+                    Attack = c.IsAttack() && !c.Attacked, Arrows = c.IsFaceup() ? c.GetLinkedZones() & 31 : 0,
+                    Stolen = c.Owner == 1, Xyz = c.HasType(CardType.Xyz), Materials = c.Overlays.ToArray(),
+                    Linked = Bot.GetSpells().Any(t => GetCallLinkedMonster(t) == c)
+                }).ToList()
+            };
+            if (summonCount <= 0) p.Used |= Use.Normal;
+            if (zombieLockedThisTurn) p.Used |= Use.ZombieLock;
+            if (_forgottenThrough >= Duel.Turn) p.Used |= Use.SetLock;
+            if (pumpkingHandEffectAttempted) p.Used |= Use.PumpkinHand;
+            if (pumpkingSummonEffectAttempted) p.Used |= Use.Recruit;
+            if (changshiMillAttempted) p.Used |= Use.Mill;
+            if (samuelFieldEffectCommittedThisTurn) p.Used |= Use.SamuelRevive;
+            if (greatPumpkingBounceAttempted) p.Used |= Use.Bounce;
+            if (armySpecialSummonEffectCommittedThisTurn) p.Used |= Use.ArmySummon;
+            if (vampireGraceReviveCommittedThisTurn) p.Used |= Use.GraceRevive;
+            foreach (int id in MainCounts.Keys.Concat(Extras).Concat(new[] { DeltaToken, CardId.DominusImpulse }))
+            {
+                NamedCard c = NamedCard.Get(id);
+                rules.Printed[id] = new Body
+                {
+                    Code = id, Id = id, Attribute = c.Attribute, Level = c.HasType(CardType.Xyz | CardType.Link) ? 0 : c.Level, Power = c.Attack,
+                    IsMonster = c.HasType(CardType.Monster), Dark = c.Attribute == (int)CardAttribute.Dark,
+                    Zombie = c.Race == (int)CardRace.Zombie, FaceUp = true, Xyz = c.HasType(CardType.Xyz),
+                    Attack = true, Materials = NoCards
+                };
+                if (c.Attribute == (int)CardAttribute.Light || c.Attribute == (int)CardAttribute.Earth
+                    || c.Attribute == (int)CardAttribute.Wind)
+                    rules.OtherAttribute.Add(id);
+                if (MainCounts.ContainsKey(id))
+                    p.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
+                if (DefaultCheckWhetherCardIdIsNegated(id))
+                    rules.Negated.Add(id);
+            }
+            foreach (var c in Bot.Graveyard.Where(c => c.IsMonster() && !c.IsCanRevive()))
+                if (!Bot.Graveyard.Any(g => g.Id == c.Id && g.IsCanRevive()))
+                    rules.NonRevive.Add(c.Id);
+            if (menu == null)
+                return p;
+            for (int i = 0; i < menu.ActivableCards.Count && i < menu.ActivableDescs.Count; i++)
+            {
+                var m = Offer(menu.ActivableCards[i], ExecutorType.Activate, menu.ActivableDescs[i]);
+                if (m == null)
+                    continue;
+                rules.Offers.Add(m);
+                if (m.Source == Haunted)
+                    p.ReadyCalls++;
+                else if (m.From == Spell && menu.ActivableCards[i].IsFacedown())
+                    p.Set.Add(m.Source);
+            }
+            foreach (var c in menu.SummonableCards)
+                rules.Offers.Add(Offer(c, ExecutorType.Summon, -1));
+            foreach (var c in menu.SpecialSummonableCards)
+                rules.Offers.Add(Offer(c, ExecutorType.SpSummon, -1));
+            return p;
+        }
+
+        // Optional triggers belong to this hypothetical branch only. Each
+        // offered menu is rebuilt after the server reports the actual chain.
+        private static readonly Use[] TriggerOrder = { Use.Recruit, Use.HubrowMill, Use.BloomEffect, Use.SendArmy,
+            Use.AngelRecruit, Use.GraceRevive, Use.Find, Use.DeltaRecover, Use.ReverieGrave, Use.SkullBreak, Use.HairDisable };
+
+        private static Step Event(int id, Use effect, int target = 0, CardLocation from = DrawPile)
+        {
+            return new Step(id, Monster, effect, target, from) { Trigger = true };
+        }
+
+        private static IEnumerable<Step> Triggers(Position p, Use e)
+        {
+            switch (e)
+            {
+                case Use.Recruit:
+                    foreach (int id in new[] { Changshi, Hubrow, Army, Mammoth, Stare })
+                        if (p.Deck.Contains(id) && p.CanSpecial(id, DrawPile))
+                            yield return Event(Pumpkin, e, id);
+                    break;
+                case Use.HubrowMill:
+                    if (p.Rules.Banish)
+                        break;
+                    if (GraceSetup(p))
+                    {
+                        yield return new Step(Hubrow, Monster, e, 0, Grave)
+                            { Trigger = true, Pay = Grace, PayFrom = DrawPile };
+                        break;
+                    }
+                    foreach (int id in new[] { Pumpkin, Grace, Reverie, Lord, Army, King })
+                    {
+                        if (!p.Deck.Contains(id))
+                            continue;
+                        int take = 0;
+                        if (!p.Rules.NoGrave)
+                        {
+                            if (!p.Spent(Use.PumpkinHand) && !p.Hand.Contains(Pumpkin)
+                                && (p.Grave.Contains(Pumpkin) || id == Pumpkin))
+                                take = Pumpkin;
+                            else if (id == Reverie && p.Hand.Contains(Changshi))
+                                take = Reverie;
+                        }
+                        yield return new Step(Hubrow, Monster, e, take, Grave) { Trigger = true, Pay = id, PayFrom = DrawPile };
+                    }
+                    break;
+                case Use.BloomEffect:
+                    if (p.Rules.Search && p.Grave.Contains(Bloom) && !p.Rules.NoRemove && !p.Rules.NoGrave)
+                    {
+                        int id = !p.Spent(Use.PumpkinHand) && !p.Hand.Contains(Pumpkin) ? Pumpkin : Stare;
+                        if (p.Deck.Contains(id))
+                            yield return Event(Bloom, e, id);
+                    }
+                    break;
+                case Use.SendArmy:
+                    if (p.Backrow > 0 && !p.Rules.NoGrave && p.Grave.Contains(Haunted))
+                        yield return Event(Army, e, Haunted, Grave);
+                    break;
+                case Use.Find:
+                    if (p.Rules.Search)
+                    {
+                        int id = !p.Spent(Use.PumpkinHand) && !p.Hand.Contains(Pumpkin) ? Pumpkin
+                            : !p.Spent(Use.ArmySummon) && p.Calls > 0 && !p.Has(Samuel)
+                                && p.Field.Any(b => b.FaceUp && b.Level == 6) && p.Deck.Contains(Army) ? Army
+                            : p.Hand.Contains(Stare) && !p.Spent(Use.StareHand) && p.Deck.Contains(Vortex)
+                                && !p.Available(Vortex) && p.Deck.Contains(Forgotten) ? Vortex
+                            : !p.ForgottenActive && !p.Available(Forgotten) && p.Deck.Contains(Forgotten)
+                                ? (!p.Spent(Use.StareHand) && !p.Hand.Contains(Stare) && p.Deck.Contains(Stare)
+                                    ? Stare : Forgotten) : Vortex;
+                        if (p.Deck.Contains(id))
+                            yield return Event(Great, e, id);
+                    }
+                    break;
+                case Use.AngelRecruit:
+                    if (p.Extra.Contains(Mad) && p.CanSpecial(Mad, Extra) && p.Room())
+                        yield return Event(Angel, e, Mad, Extra);
+                    if (p.Grave.Contains(Lord) && p.CanSpecial(Lord, Grave))
+                        yield return Event(Angel, e, Lord, Grave);
+                    break;
+                case Use.GraceRevive:
+                    if (p.Life > 2000 && p.Grave.Contains(Grace) && p.CanSpecial(Grace, Grave))
+                        yield return Event(Grace, e, Grace, Grave);
+                    break;
+                case Use.DeltaRecover:
+                    if (p.Grave.Contains(Delta) && !p.Rules.NoGrave)
+                        yield return Event(Delta, e, Delta, Grave);
+                    break;
+                case Use.ReverieGrave:
+                    if (!p.Rules.NoRemove && !p.Rules.NoGrave && p.Grave.Contains(Reverie))
+                        foreach (int id in Revivals.Where(i => i != Reverie && p.Grave.Contains(i) && p.CanSpecial(i, Grave)))
+                            yield return Event(Reverie, e, id, Grave);
+                    break;
+                case Use.SkullBreak:
+                    if (p.Enemies > 0 && (p.Calls > 0 || p.Field.Any(b => b.FaceUp && b.Zombie && b.Id != Mammoth)))
+                        yield return Event(Mammoth, e);
+                    break;
+                case Use.HairDisable:
+                    if (p.Enemies > 0 && p.Rules.EnemyPower > 0)
+                        yield return Event(Stare, e);
+                    break;
+            }
+        }
+
+        private static Step SpellAction(Position p, int source, Use effect = Use.None, int target = 0)
+        {
+            return new Step(source, p.Set.Contains(source) ? Spell : Hand, effect, target, DrawPile);
+        }
+
+        private static IEnumerable<int> Mills(Position p, int source)
+        {
+            if (p.Rules.Banish)
+                yield break;
+            if (source == Changshi && p.Has(Hubrow) && p.Has(Pumpkin) && p.Calls > 0
+                && p.Deck.Contains(Ash) && p.Deck.Contains(Army) && !p.Spent(Use.ArmySummon)
+                && p.Extra.Contains(Samuel) && !p.Rules.NoGrave && p.Rules.Search && p.CanUse(Samuel))
+                yield return Ash;
+            if (source != Delta && !p.Spent(Use.BloomEffect) && p.Rules.Search && p.Deck.Contains(Bloom)
+                && !p.Rules.NoRemove && !p.Rules.NoGrave && (!p.Spent(Use.PumpkinHand) || !p.Spent(Use.StareHand)))
+                yield return Bloom;
+            if (p.Calls > 0 && !p.Spent(Use.ArmySummon) && p.Deck.Contains(Army))
+                yield return Army;
+            if (p.Deck.Contains(Grace) && !p.Spent(Use.GraceRevive) && p.Life > 2000
+                && (!p.Spent(Use.Recruit) || p.Has(Samuel) || p.Extra.Contains(Samuel)))
+                yield return Grace;
+            if (p.Deck.Contains(Lord) && p.CanUse(Lord) && !p.Spent(Use.LordGrave)
+                && (p.Calls > 0 || p.DeltaActive || source == Delta || p.MarySpell))
+                yield return Lord;
+            if (p.Deck.Contains(King) && (p.DeltaActive || p.ForgottenActive || p.Available(Forgotten)
+                || p.Rules.EnemyField || source == Delta || p.Calls > 0))
+                yield return King;
+            if (source != Delta && p.Deck.Contains(Mezuki) && p.CanUse(Mezuki) && !p.Rules.NoRemove
+                && p.Grave.Any(id => Revivals.Contains(id)))
+                yield return Mezuki;
+            if (p.Deck.Contains(Pumpkin) && !p.Grave.Contains(Pumpkin) && p.ReadyCalls > 0)
+                yield return Pumpkin;
+            if (p.Deck.Contains(Stare) && !p.Grave.Contains(Stare) && p.SetCalls > 0 && !p.Rules.Search)
+                yield return Stare;
+        }
+
+        private static IEnumerable<Step> Expand(Position p)
+        {
+            if (p.Events != Use.None)
+            {
+                Use e = TriggerOrder.First(t => (p.Events & t) != 0);
+                if (!p.Spent(e))
+                    foreach (var m in Triggers(p, e))
+                        if (p.CanUse(m.Source))
+                            yield return m;
+                yield return Event(0, e);
+                yield break;
+            }
+            if (!p.Spent(Use.PumpkinHand) && p.Hand.Contains(Pumpkin) && p.CanUse(Pumpkin)
+                && p.Backrow > 0 && p.Settable() > 0 && !p.Rules.NoGrave && !p.Rules.Banish && p.Room())
+                yield return new Step(Pumpkin, Hand, Use.PumpkinHand, Haunted, p.Grave.Contains(Haunted) ? Grave : DrawPile)
+                    { Pay = Pumpkin, PayFrom = Hand };
+            if (p.ReadyCalls > 0 && !p.Rules.Negated.Contains(Haunted))
+                foreach (int id in Revivals)
+                    if (p.Grave.Contains(id) && p.CanSpecial(id, Grave) && (id == Pumpkin || p.Enemies > 0
+                        || !p.Spent(Use.ArmySummon) || !p.Has(Legion)))
+                        yield return new Step(Haunted, Spell, Use.None, id, Grave);
+            if (p.Rules.Search)
+            {
+                if (!p.Spent(Use.StareHand) && p.Hand.Contains(Stare) && p.CanUse(Stare))
+                {
+                    if (p.Field.Count == 0 && !p.Spent(Use.Fortify) && !p.Hand.Contains(Pumpkin) && !p.Available(Fort)
+                        && p.Deck.Contains(Fort) && !p.Spent(Use.PumpkinHand))
+                        yield return new Step(Stare, Hand, Use.StareHand, Fort, DrawPile) { Pay = Stare, PayFrom = Hand };
+                    if (!p.Available(Forgotten) && !p.ForgottenActive && p.Deck.Contains(Forgotten)
+                        && (p.Spent(Use.PumpkinHand) || p.Hand.Contains(Pumpkin) || p.Has(Great)))
+                        yield return new Step(Stare, Hand, Use.StareHand, Forgotten, DrawPile) { Pay = Stare, PayFrom = Hand };
+                }
+                if (p.CanActivate(Terra))
+                {
+                    if (!p.Available(Delta) && !p.DeltaActive && p.Deck.Contains(Delta))
+                        yield return SpellAction(p, Terra, Use.None, Delta);
+                    if (!p.Available(Forgotten) && !p.ForgottenActive && p.Deck.Contains(Forgotten) && p.Available(Delta))
+                        yield return SpellAction(p, Terra, Use.None, Forgotten);
+                }
+                if (p.Field.Count == 0 && p.CanActivate(Fort) && !p.Spent(Use.Fortify))
+                    foreach (int id in new[] { Pumpkin, Hubrow, Reverie })
+                        if (!p.Hand.Contains(id) && p.Deck.Contains(id) && (id != Pumpkin || !p.Spent(Use.PumpkinHand)))
+                            yield return SpellAction(p, Fort, Use.Fortify, id);
+            }
+            if (p.CanActivate(Fort) && !p.Spent(Use.Fortify) && p.Field.Any(b => b.Zombie && b.FaceUp)
+                && (p.Calls > 0 || p.Rules.Battle))
+                yield return SpellAction(p, Fort, Use.Fortify);
+            if (!p.Spent(Use.Normal) && p.Room())
+                foreach (int id in Normals)
+                    if (p.Hand.Contains(id) && (id == Hubrow || id == Uni || id == Bloom
+                        || ((p.Available(Delta) || p.DeltaActive) && !p.Field.Any(b => b.FaceUp && b.Zombie)
+                            && (id != Ash && id != Belle || !PumpkinOffered(p)))))
+                        yield return new Step(id, Hand, Use.Normal, kind: ExecutorType.Summon);
+            if (p.CanActivate(Burial))
+                foreach (int id in Mills(p, Burial))
+                    yield return SpellAction(p, Burial, Use.None, id);
+            if (p.CanActivate(Delta) && !p.DeltaActive && !p.Spent(Use.DeltaField) && !p.ForgottenActive)
+                foreach (int id in Mills(p, Delta))
+                    yield return SpellAction(p, Delta, Use.DeltaField, id);
+            if (p.DeltaActive && !p.Spent(Use.MakeToken) && p.CanSpecial(DeltaToken, 0)
+                && (p.Rules.EnemyZombie || p.Field.Any(b => b.FaceUp && b.Zombie)))
+                yield return new Step(Delta, Spell, Use.MakeToken, DeltaToken);
+            if (p.CanActivate(Forgotten) && !p.Spent(Use.ForgottenField) && !p.ForgottenActive
+                && !p.Has(Angel) && !(p.Has(Mary) && RankTenOpen(p))
+                && p.Settable() > 0 && p.Backrow > 0 && (p.Spent(Use.PumpkinHand)
+                    || (!p.Hand.Contains(Pumpkin) && p.Grave.Any(id => Revivals.Contains(id)))))
+                yield return SpellAction(p, Forgotten, Use.ForgottenField);
+            if (p.Calls > 0 && !p.Spent(Use.ArmySummon) && p.CanUse(Army))
+                foreach (var from in new[] { Hand, Grave })
+                    if ((from == Hand ? p.Hand : p.Grave).Contains(Army) && p.CanSpecial(Army, from))
+                        yield return new Step(Army, from, Use.ArmySummon, Army, from);
+            if (p.Hand.Contains(Reverie) && !p.Spent(Use.ReverieHand) && p.CanUse(Reverie) && p.CanSpecial(Reverie, Hand))
+                foreach (int id in p.Hand.Distinct().Where(i => i != Reverie).OrderBy(i => DiscardLoss(p, i)).Take(2))
+                    yield return new Step(Reverie, Hand, Use.ReverieHand) { Pay = id, PayFrom = Hand };
+            if (!p.Rules.NoRemove && p.Grave.Contains(Mezuki) && p.CanUse(Mezuki) && !p.Rules.NoGrave)
+                foreach (int id in Revivals)
+                    if (id != Mezuki && p.Grave.Contains(id) && p.CanSpecial(id, Grave))
+                        yield return new Step(Mezuki, Grave, Use.None, id, Grave) { Pay = Mezuki, PayFrom = Grave };
+            foreach (var m in LordChoices(p))
+                yield return m;
+            foreach (var b in p.Field.Where(b => b.Live))
+                foreach (var m in FieldChoices(p, b))
+                    yield return m;
+            foreach (var m in ExtraChoices(p))
+                yield return m;
+        }
+
+        private static bool PumpkinOffered(Position p)
+        {
+            // Reserve a hand trap when the offered starter can itself put
+            // a Zombie on the field for Delta. Reconsider after any denial.
+            if (!p.CanUse(Haunted) || !p.CanSpecial(Pumpkin, Grave))
+                return false;
+            if (p.ReadyCalls > 0 && p.Grave.Contains(Pumpkin))
+                return true;
+            return p.Hand.Contains(Pumpkin) && p.CanUse(Pumpkin) && !p.Spent(Use.PumpkinHand)
+                && p.Backrow > 0 && p.Settable() > 0 && !p.Rules.Banish
+                && p.Rules.Offers.Any(o => o != null && o.Effect == Use.PumpkinHand);
+        }
+
+        private static int DiscardLoss(Position p, int id)
+        {
+            if (id == Changshi && p.Has(Hubrow) && !p.Rules.NoGrave && !p.Rules.Banish
+                && !p.Spent(Use.SamuelRevive) && p.CanUse(Samuel) && p.Extra.Contains(Samuel))
+                return -39;
+            if (id == CardId.InfiniteImpermanence && p.Hand.Count(i => i == id) == 1) return 98;
+            if (id == Grace || id == Army || id == Mezuki || id == Lord || id == King) return 0;
+            if (p.Hand.Count(i => i == id) > 1 || id == Haunted) return 8;
+            if (id == Pumpkin && !p.Spent(Use.PumpkinHand)) return 180;
+            if (id == Stare && !p.Spent(Use.StareHand)) return 95;
+            return 45;
+        }
+
+        private static IEnumerable<Step> LordChoices(Position p)
+        {
+            if (!p.CanUse(Lord) || p.Rules.BanishSpell)
+                yield break;
+            if (!p.Spent(Use.LordHand) && p.Hand.Contains(Lord) && !p.Rules.Banish && p.Enemies > 0)
+                foreach (int id in p.Hand.Distinct().Where(i => p.Rules.Printed.ContainsKey(i) && !p.Rules.Printed[i].IsMonster)
+                    .OrderBy(i => DiscardLoss(p, i)).Take(2))
+                    yield return new Step(Lord, Hand, Use.LordHand) { Pay = id, PayFrom = Hand };
+            if (!p.Grave.Contains(Lord) || p.Spent(Use.LordGrave) || !p.CanSpecial(Lord, Hand)
+                || p.Rules.NoGrave || p.Rules.Banish)
+                yield break;
+            if (p.MarySpell)
+                yield return new Step(Lord, Grave, Use.LordGrave, Lord, Hand) { Pay = Mary, PayFrom = Spell };
+            if (p.DeltaActive && (p.CanSpendDelta || p.Spent(Use.MakeToken) || p.Rules.BreakLock))
+                yield return new Step(Lord, Grave, Use.LordGrave, Lord, Hand) { Pay = Delta, PayFrom = Spell };
+            if (p.OrphanCalls() > 0 || (p.SetCalls > 0 && p.ReadyCalls == 0))
+                yield return new Step(Lord, Grave, Use.LordGrave, Lord, Hand) { Pay = Haunted, PayFrom = Spell };
+        }
+
+        // The extra Rank 6 costs a further summon from the GY and Extra
+        // Deck. Use the shorter Vortex branch under draw pressure, or when
+        // the additional Spell/Trap can fuel a stranded Eldlich.
+        private static bool ArmyBridgeAvailable(Position p)
+        {
+            return p.Calls > 0 && p.Has(Pumpkin) && p.Has(Changshi) && !p.Has(Samuel)
+                && p.Extra.Contains(Samuel) && p.Extra.Contains(Great)
+                && p.CanUse(Samuel) && p.CanUse(Army) && !p.Spent(Use.ArmySummon | Use.SamuelRevive)
+                && !p.Rules.Banish && !p.Rules.NoGrave && !p.Rules.Drain && !p.Rules.Winda
+                && (p.Grave.Contains(Army) || p.Deck.Contains(Army)) && !p.Hand.Contains(Army)
+                && !p.Has(Hubrow) && !p.Field.Any(b => b.Level == 6 && b.Id != Pumpkin && b.Id != Changshi);
+        }
+
+        // Give Grace a trigger only if there are enough open zones and
+        // enough LP for both the payment and a reasonable recovery margin.
+        private static bool GraceSetup(Position p)
+        {
+            return p.Life > 4500 && p.Deck.Contains(Grace) && p.Deck.Contains(Lord)
+                && p.Deck.Contains(Changshi) && !p.Spent(Use.PumpkinHand | Use.Recruit | Use.GraceRevive)
+                && p.Hand.Contains(Pumpkin) && p.Backrow > 0 && p.Settable() > 0
+                && p.Field.Count(b => b.Zone < 5) <= 2 && p.CanUse(Grace) && p.CanUse(Pumpkin)
+                && p.CanUse(Hubrow) && p.CanUse(Lord) && p.CanSpecial(Grace, Grave)
+                && p.CanSpecial(Changshi, DrawPile) && p.Extra.Contains(Great) && p.Extra.Contains(Samuel)
+                && !p.Rules.Maxx && !p.Rules.Meowls && !p.Rules.Fuwalos && !p.Rules.Purulia
+                && !p.Rules.Winda && !p.Rules.Banish && !p.Rules.Drain && p.Rules.Search;
+        }
+
+        private static bool RankTenOpen(Position p)
+        {
+            if (p.Rules.NoGrave || p.Rules.Banish || p.Rules.Drain || p.Rules.Winda || p.Rules.DarkOnly
+                || !p.Extra.Contains(Varudras) || !p.CanUse(Lord) || !p.CanSpecial(Varudras, Extra)
+                || p.Has(Varudras) || !p.CanSpecial(Lord, Grave, true))
+                return false;
+            if (p.Has(Mad) || p.Has(Angel) || p.Has(Lord) || p.Active(Mary) && p.Grave.Contains(Lord))
+                return true;
+            if (!p.Extra.Contains(Angel) || !p.Extra.Contains(Mary) || !p.Extra.Contains(Mad)
+                || p.Spent(Use.AngelSummon | Use.MaryRevive) || !p.CanUse(Angel) || !p.CanUse(Mary))
+                return false;
+            // An expended field spell is a payment, never a second mill.
+            if (p.Grave.Contains(Lord))
+                return !p.Spent(Use.LordGrave) && (p.OrphanCalls() > 0 || p.DeltaActive || p.MarySpell
+                    || p.Available(Delta) || p.SetCalls > 0);
+            return p.Deck.Contains(Lord) && !p.Spent(Use.LordGrave)
+                && ((p.CanActivate(Delta) && !p.Spent(Use.DeltaField) && !p.DeltaActive)
+                    || (p.DeltaActive && p.Active(Changshi) && !p.Spent(Use.Mill)));
+        }
+
+        private static IEnumerable<Step> FieldChoices(Position p, Body b)
+        {
+            if (!p.CanUse(b.Id))
+                yield break;
+            if (b.Id == Uni || b.Id == Changshi)
+            {
+                Use e = b.Id == Uni ? Use.UniSend : Use.Mill;
+                if (!p.Spent(e))
+                    foreach (int id in Mills(p, b.Id))
+                        yield return new Step(b.Id, Monster, e, id, DrawPile) { Slot = b.Zone };
+                if (b.Id == Uni && !p.Spent(Use.UniDiscard) && !p.Rules.Banish)
+                    foreach (int id in p.Hand.Distinct().Where(i => i == Bloom || i == Mezuki || i == King
+                        || i == Lord || i == Grace || (i == Army && p.Calls > 0)))
+                        yield return new Step(Uni, Monster, Use.UniDiscard) { Pay = id, PayFrom = Hand, Slot = b.Zone };
+            }
+            if (b.Id == Mary && !p.Spent(Use.MaryRevive) && p.Backrow > 0)
+                foreach (int id in Revivals.Where(i => p.Rules.Printed[i].Level >= 5))
+                    foreach (var from in new[] { Grave, CardLocation.Removed })
+                        if ((from == Grave ? p.Grave : p.Removed).Contains(id) && p.CanSpecial(id, from, b.Zone < 5))
+                            yield return new Step(Mary, Monster, Use.MaryRevive, id, from) { Slot = b.Zone };
+            if (b.Materials.Length == 0)
+                yield break;
+            // Samuel needs a legal target before activating. After the cost
+            // has been paid, the newly detached Zombie is also a legal target.
+            if (b.Id == Samuel && !p.Spent(Use.SamuelRevive) && p.Room() && !p.Rules.NoGrave
+                && p.Grave.Any(i => Revivals.Contains(i) && p.CanSpecial(i, Grave)))
+            {
+                foreach (int pay in b.Materials.Distinct())
+                    foreach (int id in Revivals)
+                        if ((p.Grave.Contains(id) || (pay == id && !p.Rules.Banish)) && p.CanSpecial(id, Grave))
+                            yield return new Step(Samuel, Monster, Use.SamuelRevive, id, Grave)
+                                { Pay = pay, PayFrom = CardLocation.Overlay, Slot = b.Zone };
+            }
+            if (b.Id == Great && !p.Spent(Use.Bounce) && (p.OrphanCalls() > 0 || p.Enemies > 0 || p.Has(Ash)))
+            {
+                int pay = b.Materials.OrderBy(i => i == Pumpkin ? 0 : i == Mammoth ? 3 : 1).First();
+                int own = p.OrphanCalls() > 0 && p.Enemies < 2 ? Haunted : 0;
+                yield return new Step(Great, Monster, Use.Bounce, own, Spell)
+                    { Pay = pay, PayFrom = CardLocation.Overlay, Slot = b.Zone };
+            }
+            if (b.Id == Sheridan && !p.Spent(Use.XyzRemoval) && p.Enemies > 0)
+                yield return new Step(Sheridan, Monster, Use.XyzRemoval)
+                    { Pay = b.Materials[0], PayFrom = CardLocation.Overlay, Slot = b.Zone };
+        }
+
+        private static Step ExtraStep(Position p, int id, params Body[] materials)
+        {
+            if (!p.Extra.Contains(id) || !p.CanSpecial(id, Extra))
+                return null;
+            int occupied = 0, arrows = p.Rules.EnemyArrows;
+            foreach (Body b in p.Field)
+            {
+                if (materials.Any(m => m.Zone == b.Zone))
+                    continue;
+                occupied |= 1 << b.Zone;
+                arrows |= b.Arrows;
+            }
+            int zones = 31;
+            if (p.Rules.NeedLinks || id == Mary || id == LinkOne)
+                zones = arrows;
+            if ((occupied & 96) == 0)
+                zones |= p.Rules.FreeExtra;
+            zones &= ~occupied;
+            if (zones == 0)
+                return null;
+            int[] order = id == Mary || id == LinkOne ? new[] { 5, 6, 0, 4, 2, 1, 3 } : new[] { 0, 4, 2, 1, 3, 5, 6 };
+            return new Step(id, Extra, kind: ExecutorType.SpSummon)
+            {
+                Materials = materials.Select(m => m.Zone).ToArray(),
+                Zone = order.First(i => (zones & (1 << i)) != 0)
+            };
+        }
+
+        private static IEnumerable<Step> ExtraChoices(Position p)
+        {
+            if (p.Field.Count == 0 || p.Rules.NoSpecial)
+                yield break;
+            var bodies = p.Field.Where(b => b.FaceUp && b.Id != 0).ToArray();
+            for (int i = 0; i < bodies.Length; i++)
+            {
+                Body a = bodies[i];
+                Step m;
+                if (a.Id == Bloom && a.Level == 1 && !p.Spent(Use.BloomEffect) && !p.Rules.Banish
+                    && !p.Rules.NoRemove && p.Rules.Search)
+                {
+                    m = ExtraStep(p, LinkOne, a);
+                    if (m != null) yield return m;
+                }
+                if (a.Id == Lord && !p.Spent(Use.AngelSummon) && a.Zombie && !p.Rules.Banish)
+                {
+                    m = ExtraStep(p, Angel, a);
+                    if (m != null) yield return m;
+                }
+                if (a.Xyz && a.Zombie && !p.Spent(Use.Climb) && (a.Id == Great || a.Id == Samuel
+                    || a.Id == Sheridan || a.Id == Wollow))
+                {
+                    m = ExtraStep(p, Legion, a);
+                    if (m != null) yield return m;
+                }
+                for (int j = i + 1; j < bodies.Length; j++)
+                {
+                    Body b = bodies[j];
+                    if (a.Level == 6 && b.Level == 6)
+                    {
+                        foreach (int id in new[] { Samuel, Great, Lars, Wollow, Sheridan })
+                        {
+                            if (id == Great && (!a.Zombie || !b.Zombie || p.Has(Great)))
+                                continue;
+                            if (id == Sheridan && p.Enemies == 0)
+                                continue;
+                            m = ExtraStep(p, id, a, b);
+                            if (m != null) yield return m;
+                        }
+                    }
+                    if (a.Level == 10 && b.Level == 10 && !p.Has(Varudras))
+                    {
+                        m = ExtraStep(p, Varudras, a, b);
+                        if (m != null) yield return m;
+                    }
+                    if (a.Zombie && b.Zombie && !p.Spent(Use.MaryRevive) && p.Backrow > 0 && !p.Rules.Banish
+                        && a.Id != Legion && b.Id != Legion && (a.Id == Angel || b.Id == Angel
+                            || a.Id == DeltaToken || b.Id == DeltaToken || p.Grave.Contains(Lord)
+                            || p.Grave.Contains(Pumpkin) || a.Materials.Length == 0 && a.Xyz || b.Materials.Length == 0 && b.Xyz))
+                    {
+                        m = ExtraStep(p, Mary, a, b);
+                        if (m != null) yield return m;
+                    }
+                }
+            }
+        }
+
+        private static void Send(Position p, int id, bool fromField = false)
+        {
+            if (id == DeltaToken || id == 0)
+                return;
+            Body b;
+            bool monster = p.Rules.Printed.TryGetValue(id, out b) && b.IsMonster;
+            if (monster ? p.Rules.Banish : p.Rules.BanishSpell)
+            {
+                p.Removed.Add(id);
+                return;
+            }
+            p.Grave.Add(id);
+            if (id == Bloom) p.Schedule(Use.BloomEffect);
+            if (id == Army) p.Schedule(Use.SendArmy);
+            if (id == Angel && fromField) p.Schedule(Use.AngelRecruit);
+            if (b.Xyz && p.Grave.Contains(Reverie)) p.Schedule(Use.ReverieGrave);
+        }
+
+        private static void Spend(Position p, Step m)
+        {
+            if (m.PayFrom == Hand) p.Hand.Remove(m.Pay);
+            if (m.PayFrom == DrawPile) p.Deck.Remove(m.Pay);
+            if (m.PayFrom == Spell)
+            {
+                if (m.Pay == Haunted)
+                {
+                    if (p.OrphanCalls() > 0) p.Calls--;
+                    else p.SetCalls--;
+                }
+                if (m.Pay == Mary) p.MarySpell = false;
+                if (m.Pay == Delta) p.DeltaActive = false;
+                else p.Backrow++;
+            }
+            if (m.PayFrom == CardLocation.Overlay)
+            {
+                int i = p.Field.FindIndex(c => c.Zone == m.Slot);
+                Body b = p.Field[i];
+                var remaining = b.Materials.ToList();
+                remaining.Remove(m.Pay);
+                b.Materials = remaining.ToArray();
+                if (m.Pay == Mammoth && b.Live && b.Zombie)
+                    b.Power -= 1000;
+                p.Field[i] = b;
+            }
+            Send(p, m.Pay);
+        }
+
+        private static void Deploy(Position p, int id, CardLocation from, int zone = -1, bool zombieEffect = false,
+            bool normal = false, int[] materials = null, bool linked = false)
+        {
+            if (from == Hand) p.Hand.Remove(id);
+            if (from == Grave) p.Grave.Remove(id);
+            if (from == DrawPile) p.Deck.Remove(id);
+            if (from == Extra) p.Extra.Remove(id);
+            if (from == CardLocation.Removed) p.Removed.Remove(id);
+            p.Summons++;
+            if (!normal)
+            {
+                p.Specials++;
+                if (p.Rules.Maxx) p.Pressure++;
+                if (p.Rules.Fuwalos && (from == DrawPile || from == Extra)) p.Pressure++;
+                if (p.Rules.Meowls && (from == Grave || from == CardLocation.Removed)) p.Pressure++;
+            }
+            if (p.Rules.Purulia && from == Hand) p.Pressure++;
+            Body b = p.Rules.Printed[id];
+            b.Zone = zone < 0 ? p.MainZone() : zone;
+            b.Live = !p.Rules.Drain && p.CanUse(id);
+            b.Linked = linked;
+            b.Materials = materials ?? NoCards;
+            if (b.Zone >= 5 && (id == Mary || id == LinkOne))
+                b.Arrows = (id == Mary ? 5 : 2) << (b.Zone == 5 ? 0 : 2);
+            if (b.Live && b.Zombie && b.Xyz && b.Materials.Contains(Mammoth)) b.Power += 1000;
+            p.Field.Add(b);
+            if (!normal && zombieEffect && b.Zombie && b.Level >= 5 && p.Grave.Contains(Grace))
+                p.Schedule(Use.GraceRevive);
+            if (!b.Live)
+                return;
+            if (id == Hubrow) p.Schedule(Use.HubrowMill);
+            if (id == Great) p.Schedule(Use.Find);
+            if (!normal && id == Pumpkin) p.Schedule(Use.Recruit);
+            if (!normal && id == Stare) p.Schedule(Use.HairDisable);
+            if (!normal && id == Mammoth) p.Schedule(Use.SkullBreak);
+        }
+
+        private static void Add(Position p, int id, CardLocation from = DrawPile)
+        {
+            if (from == DrawPile) p.Deck.Remove(id);
+            else p.Grave.Remove(id);
+            p.Hand.Add(id);
+            if (from == Grave && p.Grave.Contains(Delta)) p.Schedule(Use.DeltaRecover);
+        }
+
+        private static void SetCall(Position p, bool ready)
+        {
+            if (p.Rules.NoGrave || !p.Grave.Remove(Haunted))
+                p.Deck.Remove(Haunted);
+            p.Backrow--;
+            p.SetCalls++;
+            if (ready) p.ReadyCalls++;
+        }
+
+        private static void RemoveEnemy(Position p)
+        {
+            if (p.Enemies > 0 && p.RemovedEnemies < p.Rules.EnemyTargets)
+            {
+                p.Enemies--;
+                p.RemovedEnemies++;
+            }
+        }
+
+        private static Position Resolve(Position root, Step m)
+        {
+            var p = root.Copy();
+            if (m.Trigger) p.Events &= ~m.Effect;
+            if (m.Source == 0)
+                return p;
+            p.Used |= m.Effect;
+            // Stare can draw a response before committing the Normal Summon
+            // or Pumpking itself, and leaves a legal revival target on denial.
+            if ((m.Effect == Use.PumpkinHand || m.Kind == ExecutorType.Summon)
+                && p.Hand.Contains(Stare) && !p.Spent(Use.StareHand) && p.CanUse(Stare) && p.Rules.Search
+                && (p.Hand.Contains(Pumpkin) ? p.Deck.Contains(Forgotten) && !p.Available(Forgotten)
+                    : p.Field.Count == 0 && p.Deck.Contains(Fort) && !p.Available(Fort) && !p.Spent(Use.Fortify)))
+                p.Risk += 195;
+            // With a starter in hand, Hubrow can instead load Grace
+            // before a Zombie effect summons the first Level 6 from Deck.
+            if (m.Effect == Use.PumpkinHand && root.Hand.Contains(Hubrow) && GraceSetup(root)
+                && !root.Spent(Use.Normal | Use.HubrowMill) && root.Field.Count < 2)
+                p.Risk += 258;
+            if (m.Kind == ExecutorType.Summon)
+            {
+                if (p.Field.Count == 0 && p.Available(Fort) && !p.Spent(Use.Fortify)
+                    && !p.Hand.Contains(Pumpkin) && p.Rules.Search) p.Risk += 130;
+                if (m.Source == Ash || m.Source == Belle)
+                {
+                    bool access = p.Hand.Contains(Pumpkin) && !p.Spent(Use.PumpkinHand) && p.Settable() > 0
+                        && p.CanUse(Pumpkin) && !p.Rules.NoGrave && !p.Rules.Banish && p.Backrow > 0;
+                    p.Risk += access ? 246 : 48;
+                }
+                Deploy(p, m.Source, Hand, normal: true);
+                return p;
+            }
+            if (m.Kind == ExecutorType.SpSummon)
+            {
+                if (p.Active(Changshi) && !p.Spent(Use.Mill) && !p.Rules.Banish
+                    && m.Materials.Any(z => p.Field.Any(b => b.Zone == z && b.Id == Changshi))
+                    && Mills(p, Changshi).Any())
+                {
+                    p.Risk += 260;
+                    // Spending the only mill loses Army before the second
+                    // Rank 6 can be made. Delta already supplied the Lord.
+                    if (p.DeltaActive && p.Grave.Contains(Lord) && ArmyBridgeAvailable(p)
+                        && p.Deck.Contains(Army) && RankTenOpen(p) && !p.Rules.Fuwalos
+                        && !p.Rules.Meowls && !p.Rules.Maxx && p.Rules.Negates == 0)
+                        p.Risk += 185;
+                }
+                // Reserve the live pair when Delta can still provide a
+                // token as Mary's second material alongside Fallen Angel.
+                if (m.Source == Mary && p.DeltaActive && !p.Spent(Use.MakeToken | Use.Mill)
+                    && p.Grave.Contains(Lord) && p.Active(Changshi) && p.Has(Pumpkin)
+                    && p.Has(Hubrow) && p.CanSpecial(DeltaToken, 0) && RankTenOpen(p)
+                    && !p.Rules.Maxx && !p.Rules.Meowls && !p.Rules.Fuwalos
+                    && m.Materials.All(z => p.Field.Any(b => b.Zone == z && b.Level == 6)))
+                    p.Risk += 195;
+                if (p.Grave.Contains(Ash) && p.Has(Changshi) && p.Has(Hubrow) && p.Has(Pumpkin)
+                    && p.Spent(Use.Mill) && !p.Spent(Use.Find | Use.ArmySummon | Use.SamuelRevive)
+                    && p.Extra.Contains(Great) && p.Extra.Contains(Samuel) && p.Deck.Contains(Army)
+                    && !p.Rules.NoGrave && p.Rules.Search && p.Calls > 0 && !p.Has(Grace)
+                    && (m.Source != Great || m.Materials.Contains(p.Field.First(b => b.Id == Changshi).Zone)))
+                    p.Risk += 222;
+                if (ArmyBridgeAvailable(p) && p.Grave.Contains(Army) && m.Source != Samuel)
+                    p.Risk += 285;
+                if (m.Source == Legion && p.Has(Great) && !p.Spent(Use.Bounce) && p.OrphanCalls() > 0
+                    && !RankTenOpen(p)) p.Risk += 105;
+                var attached = new List<int>();
+                foreach (int zone in m.Materials)
+                {
+                    Body b = p.Field.First(c => c.Zone == zone);
+                    p.Field.Remove(b);
+                    if (m.Source == Mary || m.Source == LinkOne || m.Source == Angel)
+                    {
+                        if (!b.Stolen) Send(p, b.Id, true);
+                        foreach (int item in b.Materials) Send(p, item);
+                    }
+                    else
+                    {
+                        if (m.Source == Legion)
+                        {
+                            p.Used |= Use.Climb;
+                            attached.AddRange(b.Materials);
+                            if (b.Id == Samuel && b.Materials.Length > 0) p.Risk += 85;
+                        }
+                        attached.Add(b.Id);
+                    }
+                }
+                if (m.Source == Angel) p.Used |= Use.AngelSummon;
+                if (m.Source == Great && p.Calls > 0 && p.Has(Army) && !p.Has(Samuel)
+                    && p.Grave.Contains(Grace) && !p.Spent(Use.GraceRevive)) p.Risk += 45;
+                Deploy(p, m.Source, Extra, m.Zone, materials: attached.ToArray());
+                return p;
+            }
+            if (m.Trigger)
+            {
+                switch (m.Effect)
+                {
+                    case Use.BloomEffect:
+                        p.Grave.Remove(Bloom);
+                        p.Removed.Add(Bloom);
+                        p.Used |= Use.ZombieLock;
+                        Add(p, m.Target);
+                        break;
+                    case Use.HubrowMill:
+                        Spend(p, m);
+                        if (m.Target != 0) Add(p, m.Target, Grave);
+                        break;
+                    case Use.Find: Add(p, m.Target); break;
+                    case Use.DeltaRecover: Add(p, Delta, Grave); break;
+                    case Use.SendArmy: SetCall(p, false); break;
+                    case Use.SkullBreak: RemoveEnemy(p); break;
+                    case Use.HairDisable: p.Risk -= 40; break;
+                    default:
+                        if (m.Effect == Use.ReverieGrave)
+                        {
+                            p.Grave.Remove(Reverie);
+                            p.Removed.Add(Reverie);
+                        }
+                        if (m.Effect == Use.GraceRevive) p.Life -= 2000;
+                        if (m.Effect == Use.Recruit) p.Used |= Use.GraveLock;
+                        Deploy(p, m.Target, m.TargetFrom, zombieEffect: true);
+                        break;
+                }
+                return p;
+            }
+            if (m.Source == Haunted)
+            {
+                p.SetCalls--;
+                p.ReadyCalls--;
+                p.Calls++;
+                Deploy(p, m.Target, Grave, linked: true);
+                if (p.ForgottenActive && !p.Spent(Use.ForgottenSend) && p.Enemies > 0)
+                {
+                    p.Used |= Use.ForgottenSend;
+                    RemoveEnemy(p);
+                }
+                return p;
+            }
+            if (m.Source == Mezuki)
+            {
+                p.Grave.Remove(Mezuki);
+                p.Removed.Add(Mezuki);
+                Deploy(p, m.Target, Grave, zombieEffect: true);
+                return p;
+            }
+            if (m.Source == Fort || m.Source == Terra || m.Source == Burial
+                || m.Effect == Use.DeltaField || m.Effect == Use.ForgottenField)
+            {
+                if (m.From == Hand) p.Hand.Remove(m.Source);
+                else
+                {
+                    p.Set.Remove(m.Source);
+                    if (m.Source != Delta && m.Source != Forgotten) p.Backrow++;
+                }
+                if (m.Source == Fort && m.Target != 0 && m.Target != Pumpkin && !p.Spent(Use.PumpkinHand)
+                    && p.Deck.Contains(Pumpkin) && p.CanUse(Pumpkin) && p.Settable() > 0 && !p.Rules.NoGrave
+                    && (p.Spent(Use.StareHand) || p.Rules.Fuwalos || p.Rules.Maxx || p.Rules.Meowls))
+                    // A spent Stare has already supplied the discard. Using
+                    // Hubrow here adds another interruption and consumes the
+                    // Normal for no extra starter.
+                    p.Risk += p.Spent(Use.StareHand) ? 370 : 205;
+                if (m.Source == Forgotten && RankTenOpen(p)) p.Risk += 490;
+                if (m.Source == Delta && m.Target != Lord && p.Deck.Contains(Lord) && p.CanUse(Lord)
+                    && !p.Spent(Use.ZombieLock | Use.SetLock) && !p.Rules.NoGrave && p.Extra.Contains(Varudras)
+                    && !p.Rules.Drain && !p.Rules.Maxx && !p.Rules.Fuwalos && !p.Rules.Meowls
+                    && p.CanSpecial(Varudras, Extra) && p.CanSpecial(Lord, Grave, true)
+                    && (p.Field.Any(b => b.FaceUp && b.Zombie)
+                        || p.Hand.Contains(Pumpkin) && !p.Spent(Use.PumpkinHand) && p.Settable() > 0
+                        || p.ReadyCalls > 0 && p.Grave.Contains(Pumpkin)))
+                    p.Risk += 315;
+                if (m.Source == Forgotten || m.Source == Delta)
+                {
+                    if (p.DeltaActive) Send(p, Delta);
+                    p.DeltaActive = m.Source == Delta;
+                    p.ForgottenActive = m.Source == Forgotten;
+                }
+                else Send(p, m.Source);
+                if (m.Source == Terra || (m.Source == Fort && m.Target != 0))
+                    Add(p, m.Target);
+                else if (m.Source == Fort)
+                {
+                    for (int i = 0; i < p.Field.Count; i++)
+                    {
+                        Body b = p.Field[i];
+                        if (b.Zombie && b.FaceUp) b.Power += 400;
+                        p.Field[i] = b;
+                    }
+                    if (p.Rules.Draw && p.Deck.Count > p.Calls + p.Draws)
+                        p.Draws += p.Calls; // Never assume an identity for a draw.
+                }
+                else if (m.Source == Forgotten)
+                {
+                    int count = Math.Min(3, Math.Min(p.Settable(), p.Backrow));
+                    for (int i = 0; i < count; i++) SetCall(p, false);
+                    if (count > 0) p.Used |= Use.SetLock;
+                }
+                else
+                {
+                    p.Deck.Remove(m.Target);
+                    Send(p, m.Target);
+                }
+                return p;
+            }
+            switch (m.Effect)
+            {
+                case Use.PumpkinHand:
+                    SetCall(p, true);
+                    Spend(p, m); // Discard happens only on successful resolution.
+                    break;
+                case Use.StareHand:
+                    Spend(p, m);
+                    Add(p, m.Target);
+                    break;
+                case Use.UniSend:
+                case Use.UniDiscard:
+                case Use.Mill:
+                    if (m.Effect == Use.Mill && p.Calls > 0 && p.Has(Pumpkin) && p.Has(Changshi)
+                        && !p.Rules.NoGrave && !p.Rules.Drain && !p.Rules.Maxx && p.Rules.Search
+                        && !p.Has(Samuel) && !p.Has(Great) && p.Extra.Contains(Great)
+                        && !p.Spent(Use.Find) && !RankTenOpen(p))
+                    {
+                        // With only one pair and no Samuel, Mary would have to
+                        // consume our one Rank 6. Preserve Legion and find Vortex.
+                        if (p.Field.Count == 2 && !p.Extra.Contains(Samuel)
+                            && p.Deck.Contains(Bloom) && p.Deck.Contains(Stare) && !p.Hand.Contains(Stare)
+                            && p.Deck.Contains(Vortex) && !p.Available(Vortex) && p.Deck.Contains(Forgotten)
+                            && !p.Rules.NoRemove && p.CanUse(Bloom) && !p.Spent(Use.StareHand | Use.BloomEffect)
+                            && !p.Grave.Contains(Lord) && m.Target != Bloom)
+                            p.Risk += 264;
+                        // With a spare body, Samuel can revive a freshly milled
+                        // Ash and Great can return it along with the spent Call.
+                        if (p.Has(Hubrow) && !p.Hand.Contains(Ash) && p.Deck.Contains(Ash)
+                            && p.Deck.Contains(Army) && p.Extra.Contains(Samuel) && p.CanUse(Samuel)
+                            && !p.Spent(Use.SamuelRevive | Use.ArmySummon) && !p.Has(Grace)
+                            && !p.Rules.Fuwalos && !p.Rules.Meowls && !p.Rules.Winda
+                            && !p.Grave.Contains(Lord) && m.Target != Ash)
+                            p.Risk += 220;
+                    }
+                    if (m.Effect == Use.Mill && ArmyBridgeAvailable(p) && p.Deck.Contains(Army)
+                        && !p.Rules.Fuwalos && !p.Rules.Maxx && !p.Rules.Meowls)
+                    {
+                        bool shorter = (p.Hand.Contains(Lord) || p.Hand.Contains(Pumpkin))
+                            && !p.Available(Vortex) && p.Deck.Contains(Vortex) && !p.Hand.Contains(Stare)
+                            && p.Deck.Contains(Stare) && !p.Available(Forgotten) && p.Deck.Contains(Forgotten)
+                            && !p.Spent(Use.BloomEffect | Use.StareHand) && p.Deck.Contains(Bloom)
+                            && p.Rules.Search && p.CanUse(Bloom) && !p.Rules.NoRemove && !RankTenOpen(p);
+                        if (m.Target != (shorter ? Bloom : Army)) p.Risk += 235;
+                    }
+                    if (m.Effect == Use.Mill && m.Target == Bloom && RankTenOpen(p)) p.Risk += 320;
+                    if (m.Effect != Use.Mill)
+                    {
+                        int i = p.Field.FindIndex(c => c.Zone == m.Slot);
+                        Body b = p.Field[i];
+                        b.Level++;
+                        p.Field[i] = b;
+                    }
+                    if (m.Effect == Use.UniSend) p.Used |= Use.ZombieAttack;
+                    if (m.Effect == Use.UniDiscard) Spend(p, m);
+                    else
+                    {
+                        p.Deck.Remove(m.Target);
+                        Send(p, m.Target);
+                    }
+                    break;
+                case Use.ReverieHand:
+                    // Keep the delayed Xyz recovery or the live interruption
+                    // when Changshi is otherwise stuck in hand.
+                    if (m.Pay != Changshi && p.Hand.Contains(Changshi) && DiscardLoss(p, Changshi) < 0)
+                        p.Risk += 235;
+                    if (p.Hand.Contains(Pumpkin) && !p.Spent(Use.PumpkinHand) && p.Settable() > 0
+                        && p.Hand.Contains(Changshi) && (p.Rules.Fuwalos || p.Rules.Purulia || p.Rules.Maxx))
+                        p.Risk += 198;
+                    p.Risk += DiscardLoss(p, m.Pay);
+                    Spend(p, m);
+                    Deploy(p, Reverie, Hand, zombieEffect: true);
+                    break;
+                case Use.ArmySummon:
+                    // Keep the GY target available for Samuel's activation.
+                    if (p.Has(Pumpkin) && p.Has(Changshi) && !p.Has(Samuel) && p.Extra.Contains(Samuel))
+                        p.Risk += 125;
+                    Deploy(p, Army, m.From, zombieEffect: true);
+                    break;
+                case Use.SamuelRevive:
+                    if (p.Has(Great) && !p.Spent(Use.Bounce) && p.Grave.Contains(Ash)
+                        && p.Calls > 0 && !p.Hand.Contains(Ash) && !RankTenOpen(p) && m.Target != Ash)
+                        p.Risk += 172;
+                    Spend(p, m);
+                    Deploy(p, m.Target, Grave, zombieEffect: true);
+                    break;
+                case Use.Bounce:
+                    if (p.Grave.Contains(Ash) && p.Calls > 0 && !p.Hand.Contains(Ash)
+                        && p.Spent(Use.Mill) && !p.Spent(Use.SamuelRevive) && p.Enemies == 0
+                        && (p.Has(Samuel) || p.Field.Count(b => b.Level == 6) >= 2
+                            || p.Has(Changshi) && p.Hand.Contains(Army)) && !RankTenOpen(p))
+                        p.Risk += 202;
+                    Spend(p, m);
+                    if (m.Target == Haunted)
+                    {
+                        if (RankTenOpen(p) && p.Grave.Contains(Lord) && !p.CanSpendDelta && !p.MarySpell)
+                            p.Risk += 192;
+                        p.Calls--;
+                        p.Backrow++;
+                        p.Hand.Add(Haunted);
+                    }
+                    if (p.Enemies > 0)
+                    {
+                        RemoveEnemy(p);
+                        if (m.Target == 0) RemoveEnemy(p);
+                    }
+                    else
+                    {
+                        int id = p.Has(Ash) ? Ash : Uni;
+                        int index = p.Field.FindIndex(b => b.Id == id && b.FaceUp && !b.Linked);
+                        if (index >= 0)
+                        {
+                            p.Field.RemoveAt(index);
+                            p.Hand.Add(id);
+                        }
+                    }
+                    break;
+                case Use.XyzRemoval:
+                    Spend(p, m);
+                    RemoveEnemy(p);
+                    break;
+                case Use.MakeToken:
+                    p.CanSpendDelta = true;
+                    Deploy(p, DeltaToken, 0);
+                    break;
+                case Use.MaryRevive:
+                    p.Field.RemoveAll(b => b.Zone == m.Slot);
+                    p.MarySpell = true;
+                    p.Backrow--;
+                    Deploy(p, m.Target, m.TargetFrom, zombieEffect: true);
+                    break;
+                case Use.LordGrave:
+                    Spend(p, m);
+                    Add(p, Lord, Grave);
+                    Deploy(p, Lord, Hand, zombieEffect: true);
+                    Body lord = p.Field.Last();
+                    lord.Power += 1000;
+                    p.Field[p.Field.Count - 1] = lord;
+                    break;
+                case Use.LordHand:
+                    p.Risk += DiscardLoss(p, m.Pay);
+                    Spend(p, m);
+                    p.Hand.Remove(Lord);
+                    Send(p, Lord);
+                    RemoveEnemy(p);
+                    break;
+            }
+            return p;
+        }
+
+        // Every settled position competes against stopping now. Unresolved
+        // searches, on-summon triggers and future draws are not playable cards.
+        private static int Evaluate(Position p)
+        {
+            int value = p.Hand.Count * 17 - p.Risk - p.Pressure * 151 + p.Draws * 64
+                + p.RemovedEnemies * 198 - (p.Summons >= 5 && !p.Active(Varudras) ? 42 : 0);
+            bool interaction = !p.Rules.NoGrave && !p.Rules.NoSpecial && p.Grave.Any(i => i == Pumpkin || i == Stare
+                || i == Mammoth || i == King || i == Lord || i == Changshi);
+            int calls = p.SetCalls + Math.Min(p.Backrow, p.Hand.Count(i => i == Haunted));
+            if (p.Hand.Contains(Ash)) value += 56;
+            if (p.Hand.Contains(Belle)) value += 41;
+            if (p.Hand.Contains(CardId.MaxxC)) value += 56;
+            if (p.Hand.Contains(Uni) && p.Spent(Use.UniSend)) value += 34;
+            if (p.Hand.Contains(Pumpkin) && !p.Spent(Use.PumpkinHand)) value += 16;
+            if (p.Hand.Contains(Stare) && !p.Spent(Use.StareHand)) value += 18;
+            if (p.Available(Forgotten) && !p.ForgottenActive) value += 24;
+            if (p.Available(Delta) && !p.DeltaActive) value += 15;
+            if (p.DeltaActive) value += 26;
+            if (p.ForgottenActive) value += calls > 0 && interaction ? 140 : 20;
+            if ((p.DeltaActive || p.ForgottenActive || p.Rules.EnemyField) && p.Grave.Contains(King)
+                && !p.Rules.NoGrave && !p.Rules.NoSpecial && p.CanUse(King)) value += 110;
+            if (interaction && calls > 0)
+            {
+                value += 61 + calls * 16;
+                if (p.Grave.Contains(Pumpkin) && (p.Deck.Contains(Stare) || p.Deck.Contains(Mammoth))) value += 39;
+                if (p.Grave.Contains(Stare)) value += 33;
+                if (p.Grave.Contains(Mammoth)) value += 25;
+            }
+            if (p.Calls > 0 && p.Grave.Contains(Army) && !p.Spent(Use.ArmySummon)) value += 19;
+            if (p.Available(Vortex) && (p.Calls > 0 || calls > 0 && interaction)
+                && p.Field.Any(b => b.FaceUp && b.Zombie)) value += 74;
+            int power = 0;
+            foreach (Body b in p.Field)
+            {
+                if (b.Id == DeltaToken)
+                    continue;
+                value += 15 + Math.Max(0, b.Power) / 115;
+                if (b.Attack && (b.Zombie || !p.Spent(Use.ZombieAttack))) power += Math.Max(0, b.Power);
+                if (!b.Live) continue;
+                int count = b.Materials.Length;
+                if (b.Id == Legion && (count >= 2 || count == 1 && Extras.Contains(b.Materials[0])))
+                    value += 258;
+                if (b.Id == Great && (p.Calls > 0 || calls > 0)) value += 54;
+                if (b.Zombie && count > 0 && b.Materials.Contains(Mammoth)) value += 42;
+                if (b.Id == Samuel && count > 0 && !p.Rules.NoGrave && !p.Rules.NoSpecial)
+                    value += p.Room() ? (interaction ? 218 : 79) : 50;
+                if (b.Id == Lars && count >= 2) value += 123;
+                if (b.Id == Varudras && count >= 1) value += count > 1 ? 332 : 225;
+                if (b.Id == Wollow && count > 0) value += Math.Min(120, p.Rules.OpposingGY * 15);
+                if (b.Id == King) value += 118;
+            }
+            if (p.Rules.Battle)
+            {
+                int damage = p.Enemies > 0 ? Math.Max(0, power - p.Rules.EnemyPower) : power;
+                value += damage / 45;
+                if (p.Enemies == 0 && damage >= p.Rules.EnemyLife) value += 3800;
+            }
+            if (p.Life <= 2000) value -= 65;
+            return value;
+        }
+
+        private static int Potential(Position p)
+        {
+            int value = 0;
+            if ((p.Events & (Use.Recruit | Use.Find | Use.BloomEffect | Use.HubrowMill)) != 0) value += 130;
+            if ((p.Events & (Use.GraceRevive | Use.AngelRecruit | Use.ReverieGrave)) != 0) value += 100;
+            if (p.Hand.Contains(Pumpkin) && !p.Spent(Use.PumpkinHand)) value += 77;
+            if (p.ReadyCalls > 0 && p.Grave.Contains(Pumpkin)) value += 80;
+            if (p.Has(Changshi) && !p.Spent(Use.Mill)) value += 62;
+            if (p.Has(Samuel) && p.Grave.Contains(Army) && !p.Spent(Use.ArmySummon)) value += 305;
+            if (p.Has(Samuel) && p.Has(Pumpkin) && p.Has(Army)) value += 195;
+            if (p.Field.Count > 0 && p.Grave.Contains(Army) && p.Calls > 0 && !p.Spent(Use.ArmySummon)) value += 65;
+            if (RankTenOpen(p))
+            {
+                if (p.DeltaActive && p.Grave.Contains(Lord))
+                {
+                    value += 112;
+                    if (p.Grave.Contains(Army) && p.Calls > 0 && !p.Spent(Use.ArmySummon)
+                        && !p.Rules.Maxx && !p.Rules.Meowls && !p.Rules.Fuwalos)
+                        value += 158;
+                }
+                if (p.Has(Lord)) value += 168;
+                if (p.Has(Angel) || p.Has(Mary) && p.Grave.Contains(Lord)) value += 255;
+                if (p.Has(Mad) && p.Has(Lord)) value += 310;
+                if (p.Has(DeltaToken) && (p.Grave.Contains(Lord) || p.Has(Lord))) value += 130;
+            }
+            if (p.Field.Count(b => b.Level == 6) >= 2) value += 72;
+            return value;
+        }
+
+        private sealed class Node
+        {
+            public Position State;
+            public Decision Start;
+            public int Score;
+        }
+
+        private const int BudgetMs = 180;
+
+        private static Decision Search(Position root, Stopwatch clock, CancellationToken token)
+        {
+            const int depthLimit = 26, width = 21, perDepth = 230, nodeLimit = 3200;
+            int visited = 0;
+            var best = new Decision { Score = Evaluate(root) };
+            var frontier = new List<Node> { new Node { State = root } };
+            for (int depth = 0; depth < depthLimit && frontier.Count != 0; depth++)
+            {
+                var next = new List<Node>();
+                foreach (Node n in frontier)
+                {
+                    if (next.Count >= perDepth)
+                        break;
+                    foreach (Step m in Expand(n.State))
+                    {
+                        if (token.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs || ++visited > nodeLimit)
+                            return best;
+                        if (depth == 0 && !root.Rules.Offers.Any(o => m.Matches(o)))
+                            continue;
+                        Position after = Resolve(n.State, m);
+                        int score = Evaluate(after);
+                        var start = n.Start ?? new Decision { First = m, Predicted = after };
+                        if (after.Events == Use.None && score > best.Score)
+                        {
+                            best = start;
+                            best.Score = score;
+                        }
+                        // A pending trigger extends this line only. It is not an
+                        // instruction for the client and may be declined later.
+                        next.Add(new Node { Start = start, State = after, Score = score + Potential(after) });
+                        if (next.Count >= perDepth)
+                            break;
+                    }
+                }
+                if (token.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
+                    break;
+                // Preserve alternative first actions through low-scoring material
+                // steps. Otherwise a single starter can crowd out every other line.
+                var ordered = next.OrderByDescending(n => n.Score).ToList();
+                frontier = ordered.GroupBy(n => n.Start).Select(g => g.First()).Take(width / 2).ToList();
+                frontier.AddRange(ordered.Except(frontier).Take(width - frontier.Count));
+            }
+            return best;
+        }
+
+        private Decision Plan(MainPhase menu)
+        {
+            var clock = Stopwatch.StartNew();
+            using (var request = new CancellationTokenSource())
+            {
+                lock (_requestLock)
+                {
+                    if (_disconnected)
+                        return null;
+                    _request = request;
+                }
+                bool entered = false;
+                try
+                {
+                    request.CancelAfter(BudgetMs);
+                    if (!ValidateDeck())
+                        return null;
+                    Position root = Capture(menu);
+                    if (_expected != null)
+                    {
+                        bool matched = SameOutcome(_expected, root);
+                        Logger.DebugWriteLine(matched ? "[Pumpking] Observed planned outcome." : "[Pumpking] Outcome changed. Replanning.");
+                        _expected = null;
+                    }
+                    int remaining = BudgetMs - (int)clock.ElapsedMilliseconds;
+                    if (remaining <= 0 || !SearchSlots.Wait(remaining, request.Token))
+                        return null;
+                    entered = true;
+                    Decision result = Search(root, clock, request.Token);
+                    if (request.IsCancellationRequested || clock.ElapsedMilliseconds >= BudgetMs)
+                    {
+                        Logger.DebugWriteLine("[Pumpking] Search deadline reached. Reassessing the current offer.");
+                        return null;
+                    }
+                    return result;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    if (entered)
+                        SearchSlots.Release();
+                    lock (_requestLock)
+                        _request = null;
+                }
+            }
+        }
+
+        private static bool SameOutcome(Position expected, Position observed)
+        {
+            return expected.DeltaActive == observed.DeltaActive && expected.ForgottenActive == observed.ForgottenActive
+                && expected.Calls == observed.Calls && expected.SetCalls == observed.SetCalls
+                && expected.Life == observed.Life && expected.Enemies == observed.Enemies
+                && expected.Rules.Search == observed.Rules.Search && expected.Rules.Banish == observed.Rules.Banish
+                && expected.Hand.OrderBy(i => i).SequenceEqual(observed.Hand.OrderBy(i => i))
+                && expected.Deck.OrderBy(i => i).SequenceEqual(observed.Deck.OrderBy(i => i))
+                && expected.Extra.OrderBy(i => i).SequenceEqual(observed.Extra.OrderBy(i => i))
+                && expected.Grave.OrderBy(i => i).SequenceEqual(observed.Grave.OrderBy(i => i))
+                && expected.Field.OrderBy(b => b.Zone).Select(b => new { b.Id, b.Level, b.Live, b.Zone, OverlayCount = b.Materials.Length })
+                    .SequenceEqual(observed.Field.OrderBy(b => b.Zone).Select(b => new { b.Id, b.Level, b.Live, b.Zone, OverlayCount = b.Materials.Length }));
+        }
+
+        private bool CommitMaterials(Step m)
+        {
+            var materials = new List<ClientCard>();
+            foreach (int slot in m.Materials)
+            {
+                ClientCard card = Bot.MonsterZone[slot];
+                if (card == null || !card.IsFaceup() || materials.Contains(card) || card.Controller != 0)
+                    return false;
+                materials.Add(card);
+            }
+            if (m.Source == Angel)
+            {
+                if (materials.Count != 1 || !materials[0].IsCode(Lord))
+                    return false;
+                AI.SelectMaterials(materials, HintMsg.Release);
+                eldlichRouteActive = true;
+                return true;
+            }
+            if (m.Source == LinkOne || m.Source == Mary)
+            {
+                int zones = Util.GetBotAvailZonesFromExtraDeck(materials, CardType.Link);
+                if (zones == 0 || !Util.GetLinkMaterials(materials, NamedCard.Get(m.Source).Level,
+                        materials.Count, materials.Count).Any())
+                    return false;
+                AI.SelectPlace((zones & (1 << m.Zone)) != 0 ? 1 << m.Zone : zones);
+            }
+            else if (m.Source == Legion && materials.Count == 1)
+            {
+                if (!IsKnownRank6ZombieXyz(materials[0]))
+                    return false;
+            }
+            else if (!Util.GetXyzMaterials(materials, m.Source == Varudras ? 10 : 6, 2).Any(pair => pair.Count == 2))
+                return false;
+            AI.SelectMaterials(materials);
+            return true;
+        }
+
+        private void RegisterMain(ExecutorType kind, int id, Func<bool> tactical)
+        {
+            AddExecutor(kind, id, () => TryPlan(tactical));
+        }
+
+        private bool TryPlan(Func<bool> tactical)
+        {
+            if (_disconnected || Card == null || Card.Controller != 0)
+                return false;
+            if (Duel.Player != 0 || Duel.CurrentChain.Count != 0 || Duel.SolvingChainIndex != 0
+                || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                || AI.SelectingEffectYn || CurrentTiming != -1)
+                return tactical();
+            var menu = Duel.MainPhase;
+            if (menu == null || (Type == ExecutorType.SpSummon && !menu.SpecialSummonableCards.Contains(Card))
+                || (Type == ExecutorType.Summon && !menu.SummonableCards.Contains(Card))
+                || (Type == ExecutorType.Activate && !menu.ActivableCards.Contains(Card)))
+                return tactical();
+            Step offered = Offer(Card, Type, ActivateDescription);
+            if (offered == null)
+                return tactical();
+            if (_menu != menu)
+            {
+                _menu = menu;
+                _decision = Plan(menu);
+            }
+            if (_decision == null)
+                return !_disconnected && tactical();
+            Step m = _decision.First;
+            if (m == null || !m.Matches(offered))
+                return false;
+            if (m.Materials != null && !CommitMaterials(m))
+                return false;
+            if (m.Source == Haunted)
+            {
+                plannedCallReviveId = m.Target;
+                callReviveSelectionPending = true;
+            }
+            if (m.Source == Burial) selectedFoolishBurialSendId = m.Target;
+            if (m.Source == Mezuki && m.From == Grave) mezukiReviveSelectionPending = true;
+            switch (m.Effect)
+            {
+                case Use.PumpkinHand:
+                    pumpkingHandEffectAttempted = pumpkingHandSelectionPending = true;
+                    pumpkingCallPromptCompleted = false;
+                    pumpkingDiscardSelfRequired = true;
+                    pendingPumpkingHandCard = Card;
+                    break;
+                case Use.SamuelRevive:
+                    plannedSamuelReviveId = m.Target;
+                    samuelOwnTurnValueRevivePending = samuelReviveSelectionPending = samuelFieldEffectCommittedThisTurn = true;
+                    break;
+                case Use.Mill:
+                    changshiMillAttempted = true;
+                    selectedChangshiMillId = m.Target;
+                    break;
+                case Use.ArmySummon: armySpecialSummonEffectCommittedThisTurn = true; break;
+                case Use.Bounce: greatPumpkingBounceAttempted = true; break;
+                case Use.XyzRemoval: sheridanRemovalAttemptedThisTurn = true; break;
+                case Use.DeltaField: selectedDeltaSendId = m.Target; break;
+                case Use.MakeToken: pendingDeltaTokenFieldInstance = Card; break;
+                case Use.LordHand:
+                    eldlichHandSelectionPending = true;
+                    eldlichHandCostPromptCompleted = false;
+                    break;
+                case Use.LordGrave:
+                    pendingEldlichGraveFieldCost = Bot.GetSpells().FirstOrDefault(c => c.IsCode(m.Pay)
+                        && (m.Pay != Haunted || c.IsFacedown() || IsUnlinkedFaceupCall(c)));
+                    if (pendingEldlichGraveFieldCost == null)
+                        return false;
+                    break;
+                case Use.MaryRevive:
+                    flyingMaryEldlichReviveSelectionPending = m.Target == Lord;
+                    flyingMaryComebackPumpkingPending = m.Target == Pumpkin;
+                    break;
+            }
+            if (m.Kind == ExecutorType.Activate && Card.IsSpell() && m.From == Hand)
+                SelectSTPlace(Card, true);
+            _pending = _decision;
+            _link = 0;
+            if (m.Kind != ExecutorType.Activate)
+                _expected = _decision.Predicted;
+            Logger.DebugWriteLine("[Pumpking] Chose " + m.Kind + " " + m.Source + " " + m.Effect
+                + " target " + m.Target + " payment " + m.Pay + " from " + m.PayFrom + " score " + _decision.Score);
+            RetireMenu();
+            return true;
+        }
+
+        private void RetireMenu()
+        {
+            lock (_requestLock)
+            {
+                if (_request != null)
+                    _request.Cancel();
+                _menu = null;
+                _decision = null;
+            }
+        }
+
+        private void ResetAction()
+        {
+            RetireMenu();
+            _pending = null;
+            _link = 0;
+        }
+
+        private void OnDisconnected(Exception error)
+        {
+            lock (_requestLock)
+                _disconnected = true;
+            ResetAction();
+            _expected = null;
+        }
+
+        public override void OnNewPhase()
+        {
+            base.OnNewPhase();
+            ResetAction();
+            _expected = null;
+        }
+
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.LastSummonPlayer == 0)
+            {
+                _used |= Use.Normal;
+                _summons++;
+                summonCount = 0;
+            }
+            ResetAction();
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            int own = Duel.SummoningCards.Count(c => c != null && c.Controller == 0);
+            _summons += own;
+            if (own > 0) _specials++;
+            RetireMenu();
+            if (_pending != null && _pending.First.Kind == ExecutorType.SpSummon)
+            {
+                if (_pending.First.Source == Legion) _used |= Use.Climb;
+                if (_pending.First.Source == Angel) _used |= Use.AngelSummon;
+                ResetAction();
+            }
+        }
+
+        public override void OnChaining(int player, ClientCard card)
+        {
+            base.OnChaining(player, card);
+            RetireMenu();
+            if (player != 0)
+            {
+                _expected = null;
+                if (_pending != null)
+                    _pending.Predicted = null;
+                return;
+            }
+            if (card == null)
+                return;
+            if (_pending != null && _pending.First.Kind == ExecutorType.Activate && _link == 0
+                && card.Id == _pending.First.Source)
+            {
+                _link = Duel.CurrentChain.Count + 1;
+                _used |= _pending.First.Effect;
+            }
+            if (card.IsCode(Forgotten))
+                _setAtActivation = Bot.GetSpells().Count(c => c.IsCode(Haunted) && c.IsFacedown());
+        }
+
+        private void RecordResolution(ChainInfo chain, bool negated)
+        {
+            RetireMenu();
+            if (chain == null || chain.ActivatePlayer != 0)
+                return;
+            int id = chain.ActivateId;
+            bool field = chain.ActivateLocation == Monster;
+            bool grave = chain.ActivateLocation == Grave;
+            int desc = chain.ActivateDescription;
+            // "Use" effects remain spent when negated. Only resolved effects
+            // impose summon restrictions. Actual movements own every payment.
+            if (id == Pumpkin)
+            {
+                _used |= field ? Use.Recruit : Use.PumpkinHand;
+                if (field && !negated) _used |= Use.GraveLock;
+            }
+            if (id == Stare) _used |= field ? Use.HairDisable : Use.StareHand;
+            if (id == Lord) _used |= grave ? Use.LordGrave : Use.LordHand;
+            if (id == Changshi && field) _used |= Use.Mill;
+            if (id == Reverie && !field) _used |= grave ? Use.ReverieGrave : Use.ReverieHand;
+            if (id == Samuel && field) _used |= Use.SamuelRevive;
+            if (id == Army) _used |= desc == Util.GetStringId(Army, 1) ? Use.SendArmy : Use.ArmySummon;
+            if (id == Hubrow && desc != Util.GetStringId(Hubrow, 2)) _used |= Use.HubrowMill;
+            if (id == Grace && grave) _used |= Use.GraceRevive;
+            if (id == Great) _used |= desc == Util.GetStringId(Great, 2) ? Use.Bounce : Use.Find;
+            if (id == Angel && grave) _used |= Use.AngelRecruit;
+            if (id == Mary) _used |= field ? Use.MaryRevive : Use.MaryBreak;
+            if (id == Mammoth) _used |= Use.SkullBreak;
+            if (id == Fort && !negated) _used |= Use.Fortify;
+            if (id == Bloom)
+            {
+                _used |= Use.BloomEffect;
+                if (!negated) _used |= Use.ZombieLock;
+            }
+            if (id == Uni)
+            {
+                bool mill = desc == Util.GetStringId(Uni, 1);
+                _used |= mill ? Use.UniSend : Use.UniDiscard;
+                if (mill && !negated) _used |= Use.ZombieAttack;
+            }
+            if (id == Delta)
+            {
+                if (grave) _used |= Use.DeltaRecover;
+                else if (desc == Util.GetStringId(Delta, 1)) _used |= Use.MakeToken;
+                else if (!negated) _used |= Use.DeltaField;
+            }
+            if (id == Forgotten)
+            {
+                if (desc == Util.GetStringId(Forgotten, 1))
+                    _used |= Use.ForgottenSend;
+                else if (!negated)
+                {
+                    _used |= Use.ForgottenField;
+                    if (Bot.GetSpells().Count(c => c.IsCode(Haunted) && c.IsFacedown()) > _setAtActivation)
+                    {
+                        _used |= Use.SetLock;
+                        _forgottenThrough = Duel.Turn + (Duel.Player == 0 ? 1 : 0);
+                    }
+                }
+            }
+            if (_pending != null && _link == Duel.SolvingChainIndex && chain.IsActivateCode(_pending.First.Source))
+            {
+                _expected = negated ? null : _pending.Predicted;
+                if (negated)
+                    Logger.DebugWriteLine("[Pumpking] Negated. Replan with observed costs.");
+                ResetAction();
+            }
+        }
+
+        private Step Pending()
+        {
+            if (_pending == null || _pending.First.Kind != ExecutorType.Activate)
+                return null;
+            bool resolving = Duel.SolvingChainIndex != 0;
+            if (_link == 0)
+                return !resolving && Duel.CurrentChain.Count == 0 ? _pending.First : null;
+            ChainInfo link = resolving ? Duel.GetCurrentSolvingChainInfo() : Duel.CurrentChainInfo.LastOrDefault();
+            return _link == (resolving ? Duel.SolvingChainIndex : Duel.CurrentChain.Count)
+                && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(_pending.First.Source)
+                && !Duel.IsCurrentSolvingChainNegated() ? _pending.First : null;
+        }
+
+        private IList<ClientCard> SelectPlanned(IList<ClientCard> cards, int min, int max, int hint)
+        {
+            Step m = Pending();
+            if (m == null || cards == null || min > 1 || max < 1 || AI.HaveSelectedCards())
+                return null;
+            bool solving = Duel.SolvingChainIndex > 0;
+            ClientCard result = null;
+            if (!solving && m.Effect == Use.Bounce && hint == HintMsg.ReturnToHand)
+            {
+                var picks = GetGreatPumpkingEnemyBouncePriority(cards).Where(c => c != null && c.Controller == 1)
+                    .Distinct().Take(Math.Min(2, max)).ToList();
+                var call = cards.FirstOrDefault(IsUnlinkedFaceupCall);
+                if (call != null && m.Target == Haunted && picks.Count < max && picks.Count < 2)
+                    picks.Add(call);
+                var recyclable = cards.Where(c => c.Controller == 0 && c.Location == Monster && c.IsFaceup()
+                    && (c.IsCode(Ash) || c.IsCode(Uni) && (_used & Use.UniSend) != 0)
+                    && !Bot.GetSpells().Any(t => GetCallLinkedMonster(t) == c))
+                    .OrderByDescending(c => c.IsCode(Ash)).FirstOrDefault();
+                if (recyclable != null && picks.Count < max && picks.Count < 2)
+                    picks.Add(recyclable);
+                if (picks.Count >= min && picks.Count > 0)
+                    return picks;
+            }
+            if (!solving && m.PayFrom == CardLocation.Overlay
+                && (hint == HintMsg.RemoveXyz || hint == HintMsg.DeattachFrom || cards.All(c => c.Location == CardLocation.Overlay)))
+                result = cards.FirstOrDefault(c => c.Id == m.Pay);
+            if (!solving && (m.Effect == Use.ReverieHand || m.Effect == Use.LordHand)
+                && (hint == HintMsg.Discard || hint == HintMsg.ToGrave))
+            {
+                result = cards.FirstOrDefault(c => c.Id == m.Pay && c.Controller == 0 && c.Location == Hand);
+                if (result != null && m.Effect == Use.LordHand) eldlichHandCostPromptCompleted = true;
+            }
+            if (!solving && m.Effect == Use.LordGrave && hint == HintMsg.ToGrave
+                && pendingEldlichGraveFieldCost != null && cards.Contains(pendingEldlichGraveFieldCost))
+                result = pendingEldlichGraveFieldCost;
+            if (!solving && m.Source == Uni && hint == HintMsg.Faceup)
+                result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Monster && c.Sequence == m.Slot);
+            if (!solving && (m.Source == Haunted || m.Source == Mary || m.Source == Samuel || m.Source == Mezuki)
+                && (hint == HintMsg.Target || hint == HintMsg.SpSummon))
+            {
+                result = cards.FirstOrDefault(c => c.Controller == 0 && c.Id == m.Target && c.Location == m.TargetFrom);
+                if (result != null && m.Source == Samuel) selectedSamuelReviveId = result.Id;
+            }
+            if (solving && _pending.Predicted != null && m.TargetFrom == DrawPile
+                && ((hint == HintMsg.ToGrave && (m.Source == Changshi || m.Source == Uni || m.Source == Burial || m.Source == Delta))
+                    || (hint == HintMsg.AddToHand && (m.Source == Terra || m.Source == Stare || m.Source == Fort))))
+                result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == DrawPile && c.Id == m.Target);
+            if (solving && m.Effect == Use.UniDiscard && (hint == HintMsg.Discard || cards.All(c => c.Location == Hand)))
+                result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == Hand && c.Id == m.Pay);
+            return result == null ? null : new List<ClientCard> { result };
         }
 
         private readonly HashSet<int> activatedThisTurn = new HashSet<int>();
@@ -306,6 +2130,8 @@ namespace WindBot.Game.AI.Decks
         {
 
 
+            if (AI.Game != null && AI.Game.Connection != null)
+                AI.Game.Connection.Disconnected += OnDisconnected;
             AddExecutor(ExecutorType.Activate, CardId.GhostBelle, GhostBelleActivate);
             AddExecutor(ExecutorType.Activate, CardId.MaxxC, MaxxCActivate);
             AddExecutor(ExecutorType.Activate, CardId.AshBlossom, DefaultAshBlossomAndJoyousSpring);
@@ -315,80 +2141,81 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.DoomkingBalerdroch, DoomkingBalerdrochActivate);
 
 
-            AddExecutor(ExecutorType.Activate, CardId.OfficiatorOfDoomSamuel, OfficiatorOfDoomSamuelActivate);
-            AddExecutor(ExecutorType.Activate, CardId.Varudras, VarudrasActivate);
-            AddExecutor(ExecutorType.Activate, CardId.EvolzarLars, EvolzarLarsActivate);
-            AddExecutor(ExecutorType.Activate, CardId.TheUndyingLegion, TheUndyingLegionActivate);
-            AddExecutor(ExecutorType.Activate, CardId.PumpkingTheGreatGhostKing, PumpkingGreatGhostKingActivate);
+            RegisterMain(ExecutorType.Activate, CardId.OfficiatorOfDoomSamuel, OfficiatorOfDoomSamuelActivate);
+            RegisterMain(ExecutorType.Activate, CardId.Varudras, VarudrasActivate);
+            RegisterMain(ExecutorType.Activate, CardId.EvolzarLars, EvolzarLarsActivate);
+            RegisterMain(ExecutorType.Activate, CardId.TheUndyingLegion, TheUndyingLegionActivate);
+            RegisterMain(ExecutorType.Activate, CardId.PumpkingTheGreatGhostKing, PumpkingGreatGhostKingActivate);
 
 
-            AddExecutor(ExecutorType.Activate, CardId.Terraforming, TerraformingActivate);
-            AddExecutor(ExecutorType.Activate, CardId.StareOfTheSnakeHair, StareOfTheSnakeHairHandActivate);
-            AddExecutor(ExecutorType.Activate, CardId.EctoplasmicFortification, EctoplasmicFortificationActivate);
+            RegisterMain(ExecutorType.Activate, CardId.Terraforming, TerraformingActivate);
+            RegisterMain(ExecutorType.Activate, CardId.StareOfTheSnakeHair, StareOfTheSnakeHairHandActivate);
+            RegisterMain(ExecutorType.Activate, CardId.EctoplasmicFortification, EctoplasmicFortificationActivate);
 
 
-            AddExecutor(ExecutorType.Summon, CardId.Hublot, HublotSummon);
+            RegisterMain(ExecutorType.Summon, CardId.Hublot, HublotSummon);
 
 
-            AddExecutor(ExecutorType.Summon, CardId.UniZombie, () => UniZombieSend() != 0);
-            AddExecutor(ExecutorType.Activate, CardId.UniZombie, () => !IsCardEffectNegated()
+            RegisterMain(ExecutorType.Summon, CardId.UniZombie, () => UniZombieSend() != 0);
+            RegisterMain(ExecutorType.Activate, CardId.UniZombie, () => !IsCardEffectNegated()
                 && ActivateDescription == Util.GetStringId(CardId.UniZombie, 1)
                 && UniZombieSend() != 0);
-            AddExecutor(ExecutorType.Summon, CardId.GlowUpBloom, () => (CanOpenWithBloom() || CanExtendWithBloom())
+            RegisterMain(ExecutorType.Summon, CardId.GlowUpBloom, () => (CanOpenWithBloom() || CanExtendWithBloom())
                 && Bot.HasInExtra(CardId.Linkuriboh));
-            AddExecutor(ExecutorType.SpSummon, CardId.Linkuriboh, LinkBloom);
-            AddExecutor(ExecutorType.Activate, CardId.Linkuriboh, () => Card.Location == CardLocation.MonsterZone
+            RegisterMain(ExecutorType.SpSummon, CardId.Linkuriboh, LinkBloom);
+            RegisterMain(ExecutorType.Activate, CardId.Linkuriboh, () => Card.Location == CardLocation.MonsterZone
                 && !IsCardEffectNegated() && Enemy.BattlingMonster != null && Enemy.BattlingMonster.Attack > 0);
-            AddExecutor(ExecutorType.Activate, CardId.GlowUpBloom, () => Card.Location == CardLocation.Grave
+            RegisterMain(ExecutorType.Activate, CardId.GlowUpBloom, () => Card.Location == CardLocation.Grave
                 && !IsCardEffectNegated() && DefaultCheckWhetherBotCanSearch());
 
-            AddExecutor(ExecutorType.Summon, CardId.Mezuki, BrickZombieNormalSummon);
-            AddExecutor(ExecutorType.Summon, CardId.AshBlossom, BrickZombieNormalSummon);
-            AddExecutor(ExecutorType.Activate, CardId.Hublot, HublotActivate);
-            AddExecutor(ExecutorType.Activate, CardId.PumpkingTheKingOfGraveGhosts, PumpkingHandActivate);
-            AddExecutor(ExecutorType.Activate, CardId.CallOfTheHaunted, CallOfTheHauntedActivate);
-            AddExecutor(ExecutorType.Activate, CardId.PumpkingTheKingOfGraveGhosts, PumpkingSummonActivate);
-            AddExecutor(ExecutorType.Activate, CardId.ChangshiTheSpiridao, ChangshiTheSpiridaoActivate);
+            RegisterMain(ExecutorType.Summon, CardId.Mezuki, BrickZombieNormalSummon);
+            RegisterMain(ExecutorType.Summon, CardId.AshBlossom, BrickZombieNormalSummon);
+            RegisterMain(ExecutorType.Summon, CardId.GhostBelle, () => false);
+            RegisterMain(ExecutorType.Activate, CardId.Hublot, HublotActivate);
+            RegisterMain(ExecutorType.Activate, CardId.PumpkingTheKingOfGraveGhosts, PumpkingHandActivate);
+            RegisterMain(ExecutorType.Activate, CardId.CallOfTheHaunted, CallOfTheHauntedActivate);
+            RegisterMain(ExecutorType.Activate, CardId.PumpkingTheKingOfGraveGhosts, PumpkingSummonActivate);
+            RegisterMain(ExecutorType.Activate, CardId.ChangshiTheSpiridao, ChangshiTheSpiridaoActivate);
 
 
-            AddExecutor(ExecutorType.Activate, CardId.OfficiatingReverie, OfficiatingReverieActivate);
+            RegisterMain(ExecutorType.Activate, CardId.OfficiatingReverie, OfficiatingReverieActivate);
 
 
-            AddExecutor(ExecutorType.Activate, CardId.DeltaOfInvitation, DeltaOfInvitationActivate);
+            RegisterMain(ExecutorType.Activate, CardId.DeltaOfInvitation, DeltaOfInvitationActivate);
 
 
-            AddExecutor(ExecutorType.Activate, CardId.EldlichTheGoldenLord, EldlichTheGoldenLordActivate);
-            AddExecutor(ExecutorType.Activate, CardId.ArmyOfTheHaunted, ArmyOfTheHauntedActivate);
-            AddExecutor(ExecutorType.Activate, CardId.Mezuki, MezukiActivate);
+            RegisterMain(ExecutorType.Activate, CardId.EldlichTheGoldenLord, EldlichTheGoldenLordActivate);
+            RegisterMain(ExecutorType.Activate, CardId.ArmyOfTheHaunted, ArmyOfTheHauntedActivate);
+            RegisterMain(ExecutorType.Activate, CardId.Mezuki, MezukiActivate);
             AddExecutor(ExecutorType.Activate, CardId.VampireGrace, VampireGraceActivate);
-            AddExecutor(ExecutorType.Activate, CardId.FoolishBurial, FoolishBurialActivate);
+            RegisterMain(ExecutorType.Activate, CardId.FoolishBurial, FoolishBurialActivate);
             AddExecutor(ExecutorType.Activate, CardId.GreatMammothOfTheNetherworld, GreatMammothActivate);
-            AddExecutor(ExecutorType.Activate, CardId.StareOfTheSnakeHair, StareOfTheSnakeHairFieldActivate);
+            RegisterMain(ExecutorType.Activate, CardId.StareOfTheSnakeHair, StareOfTheSnakeHairFieldActivate);
 
 
-            AddExecutor(ExecutorType.SpSummon, CardId.Varudras, VarudrasSummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.Varudras, VarudrasSummon);
 
 
-            AddExecutor(ExecutorType.SpSummon, CardId.FallenAngelOfTheGoldenLand, FallenAngelSummon);
-            AddExecutor(ExecutorType.SpSummon, CardId.FlyingMary, FlyingMaryEldlichRouteSummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.FallenAngelOfTheGoldenLand, FallenAngelSummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.FlyingMary, FlyingMaryEldlichRouteSummon);
 
-            AddExecutor(ExecutorType.SpSummon, CardId.OfficiatorOfDoomSamuel, OfficiatorOfDoomSamuelSummon);
-            AddExecutor(ExecutorType.SpSummon, CardId.PumpkingTheGreatGhostKing, PumpkingGreatGhostKingSummon);
-            AddExecutor(ExecutorType.SpSummon, CardId.DhampirVampireSheridan, DhampirVampireSheridanSummon);
-            AddExecutor(ExecutorType.SpSummon, CardId.EvolzarLars, EvolzarLarsSummon);
-            AddExecutor(ExecutorType.SpSummon, CardId.WollowFounderOfTheDrudgeDragons, WollowSummon);
-            AddExecutor(ExecutorType.SpSummon, CardId.TheUndyingLegion, TheUndyingLegionSummon);
-
-
-            AddExecutor(ExecutorType.SpSummon, CardId.FlyingMary, FlyingMarySummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.OfficiatorOfDoomSamuel, OfficiatorOfDoomSamuelSummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.PumpkingTheGreatGhostKing, PumpkingGreatGhostKingSummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.DhampirVampireSheridan, DhampirVampireSheridanSummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.EvolzarLars, EvolzarLarsSummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.WollowFounderOfTheDrudgeDragons, WollowSummon);
+            RegisterMain(ExecutorType.SpSummon, CardId.TheUndyingLegion, TheUndyingLegionSummon);
 
 
-            AddExecutor(ExecutorType.Activate, CardId.CallOfTheForgotten, ForgottenActivate);
-            AddExecutor(ExecutorType.Activate, CardId.DhampirVampireSheridan, DhampirVampireSheridanActivate);
-            AddExecutor(ExecutorType.Activate, CardId.WollowFounderOfTheDrudgeDragons, WollowActivate);
-            AddExecutor(ExecutorType.Activate, CardId.FallenAngelOfTheGoldenLand, FallenAngelActivate);
+            RegisterMain(ExecutorType.SpSummon, CardId.FlyingMary, FlyingMarySummon);
+
+
+            RegisterMain(ExecutorType.Activate, CardId.CallOfTheForgotten, ForgottenActivate);
+            RegisterMain(ExecutorType.Activate, CardId.DhampirVampireSheridan, DhampirVampireSheridanActivate);
+            RegisterMain(ExecutorType.Activate, CardId.WollowFounderOfTheDrudgeDragons, WollowActivate);
+            RegisterMain(ExecutorType.Activate, CardId.FallenAngelOfTheGoldenLand, FallenAngelActivate);
             AddExecutor(ExecutorType.Activate, CardId.EldlichTheMadGoldenLord, EldlichTheMadGoldenLordActivate);
-            AddExecutor(ExecutorType.Activate, CardId.FlyingMary, FlyingMaryActivate);
+            RegisterMain(ExecutorType.Activate, CardId.FlyingMary, FlyingMaryActivate);
 
             AddExecutor(ExecutorType.Repos, MonsterRepos);
             AddExecutor(ExecutorType.SpellSet, SpellSet);
@@ -3043,6 +4870,16 @@ namespace WindBot.Game.AI.Decks
                     CardId.Hublot);
             }
 
+            // Under hand/deck draw taxes, the +1000 Xyz material avoids
+            // spending both the discard and a further summon on the rescue.
+            if (Bot.HasInHand(Changshi) && !cards.Any(c => c.IsCode(Changshi))
+                && cards.Any(c => c.IsCode(Mammoth)) && Bot.HasInExtra(Great)
+                && (enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                    || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)
+                    || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                    || Bot.HasInHand(Reverie) && !Bot.HasInDeck(Reverie)))
+                return SelectByIdPriority(cards, min, max, Mammoth);
+
             if (!changshiHandRescueRouteActive
                 && CanStartChangshiHandRescueRoute(cards)
                 && cards.Any(c => c != null && IsHublot(c)))
@@ -3648,7 +5485,8 @@ namespace WindBot.Game.AI.Decks
 
             if (HasFaceupCall() && !HasHublotOnField() && pumpkingSummonEffectAttempted)
             {
-                if (!HasForgotten() && (ectoplasmicSearchUsed || Bot.HasInGraveyard(CardId.StareOfTheSnakeHair)))
+                if (!HasForgotten() && ((_used & Use.StareHand) != 0
+                    || !Bot.HasInDeck(Stare) && !Bot.HasInHand(Stare)))
                     priority.Add(CardId.CallOfTheForgotten);
                 if (!HasForgotten() && !Bot.HasInHand(CardId.StareOfTheSnakeHair)
                     && Bot.HasInDeck(CardId.CallOfTheForgotten))
@@ -5789,6 +7627,10 @@ namespace WindBot.Game.AI.Decks
             IEnumerable<ClientCard> candidates = null)
         {
 
+            if (CanOpenWithBloom() && IsFoolishCandidateAvailable(Bloom, candidates)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, DrawPile)
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea))
+                return Bloom;
             if (IsFoolishCandidateAvailable(CardId.Mezuki, candidates)
                 && CanUseFoolishForMissingMezukiBody())
             {
@@ -6196,6 +8038,8 @@ namespace WindBot.Game.AI.Decks
         private bool CallOfTheHauntedActivate()
         {
             if (IsCardEffectNegated() || !HasOpenMainMonsterZone())
+                return false;
+            if (Duel.Player == 0 && Enemy.GetMonsterCount() == 0 && enemyResolvedEffectIdList.Contains(_CardId.MaxxC))
                 return false;
             if (Duel.Player == 1 && IsFriendlyChainInProgress())
             {
@@ -6606,7 +8450,8 @@ namespace WindBot.Game.AI.Decks
 
         private int GetPotentialAttackContribution(ClientCard card)
         {
-            if (card == null || !card.IsFaceup() || card.Attack <= 0)
+            if (card == null || !card.IsFaceup() || card.Attack <= 0
+                || ((_used & Use.ZombieAttack) != 0 && !IsZombie(card)))
                 return 0;
             if (card.IsAttack())
                 return card.Attack;
@@ -7527,6 +9372,9 @@ namespace WindBot.Game.AI.Decks
             int hint,
             bool cancelable)
         {
+            IList<ClientCard> planned = SelectPlanned(cards, min, max, hint);
+            if (planned != null)
+                return planned;
             // 黄金狂在连锁建立时就要解放怪兽并选择控制权转移的对象。
             ClientCard current = Duel.GetCurrentChainCard();
             if (current != null && current.Controller == 0 && current.IsCode(CardId.EldlichTheMadGoldenLord))
@@ -7565,7 +9413,8 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.UniZombie && hint == HintMsg.ToGrave)
                 return SelectByIdPriority(cards, min, max, UniZombieSend(), CardId.Mezuki, CardId.GlowUpBloom);
             if (source == CardId.GlowUpBloom && hint == HintMsg.AddToHand)
-                return SelectByIdPriority(cards, min, max, pumpkingHandEffectAttempted || HasPumpkingInHand()
+                return SelectByIdPriority(cards, min, max, pumpkingHandEffectAttempted
+                    || (_used & Use.PumpkinHand) != 0 || HasPumpkingInHand()
                     ? CardId.StareOfTheSnakeHair : CardId.PumpkingTheKingOfGraveGhosts,
                     CardId.PumpkingTheKingOfGraveGhosts, CardId.StareOfTheSnakeHair, CardId.ArmyOfTheHaunted);
             if (source == CardId.Terraforming && hint == HintMsg.AddToHand)
@@ -8642,13 +10491,16 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
+            if (desc == Util.GetStringId(Fort, 3))
+                return DefaultCheckWhetherBotCanDraw() && Bot.Deck.Count > Bot.GetSpells().Count(c => c.IsFaceup() && c.IsCode(Haunted));
             if (desc == Util.GetStringId(CardId.CallOfTheForgotten, 2))
                 return HasOpenSpellZone() && HasSettableCallForPumpking();
 
             if (desc == Util.GetStringId(CardId.DeltaOfInvitation, 3))
             {
-                return Bot.HasInDeck(CardId.EldlichTheGoldenLord)
-                    || Bot.HasInDeck(CardId.DoomkingBalerdroch);
+                Step step = Pending();
+                return (step != null && step.Effect == Use.DeltaField && Bot.HasInDeck(step.Target))
+                    || Bot.HasInDeck(CardId.EldlichTheGoldenLord) || Bot.HasInDeck(CardId.DoomkingBalerdroch);
             }
 
             if (desc == Util.GetStringId(CardId.Hublot, 3))
@@ -8755,6 +10607,36 @@ namespace WindBot.Game.AI.Decks
 
             return otherDamage < Enemy.LifePoints
                 && otherDamage + samuelAttack >= Enemy.LifePoints;
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            if (Enemy.LifePoints <= 0)
+                return null;
+            foreach (var attacker in attackers.Where(c => !c.Attacked && c.Attack > 0
+                && ((_used & Use.ZombieAttack) == 0 || IsZombie(c))).OrderByDescending(c => c.Attack))
+            {
+                if (attacker.CanDirectAttack && attacker.Attack >= Enemy.LifePoints)
+                    return AI.Attack(attacker, null);
+                foreach (var defender in defenders.Where(c => c.IsFaceup() && c.IsAttack())
+                    .OrderBy(c => c.Attack))
+                {
+                    if (attacker.Attack - defender.Attack < Enemy.LifePoints)
+                        continue;
+                    attacker.RealPower = attacker.GetAttackPower();
+                    defender.RealPower = GetBattleTargetPower(defender);
+                    if (OnPreBattleBetween(attacker, defender) && attacker.RealPower - defender.RealPower >= Enemy.LifePoints)
+                        return AI.Attack(attacker, defender);
+                }
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
+        public override bool OnSelectBattleReplay()
+        {
+            var attacker = Bot.BattlingMonster;
+            return attacker != null && attacker.Controller == 0 && attacker.IsFaceup() && attacker.IsAttack()
+                && ((_used & Use.ZombieAttack) == 0 || IsZombie(attacker)) && base.OnSelectBattleReplay();
         }
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
@@ -8909,6 +10791,15 @@ namespace WindBot.Game.AI.Decks
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
+            RetireMenu();
+            if (_pending != null && card != null && previousControler == 0 && currentControler == 0
+                && _pending.First.Pay != 0 && card.Id == _pending.First.Pay
+                && (previousLocation & (int)_pending.First.PayFrom) != 0
+                && (currentLocation == (int)Grave || currentLocation == (int)CardLocation.Removed))
+            {
+                _pending.CostObserved = true;
+                Logger.DebugWriteLine("[Pumpking] Observed payment " + card.Id + " to " + (CardLocation)currentLocation);
+            }
             if (card != null)
             {
                 bool movedToOurMonsterZone = currentControler == 0
@@ -9137,6 +11028,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnDraw(int player)
         {
+            RetireMenu();
             base.OnDraw(player);
             if (player == 0)
             {
@@ -9149,6 +11041,7 @@ namespace WindBot.Game.AI.Decks
         {
             ChainInfo chain = Duel.GetCurrentSolvingChainInfo();
             bool solvingChainNegated = Duel.IsCurrentSolvingChainNegated();
+            RecordResolution(chain, solvingChainNegated);
             if (chain != null
                 && chain.ActivateId == CardId.DeltaOfInvitation
                 && solvingChainNegated)
@@ -9382,6 +11275,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
+            ResetAction();
             currentNegateCardList.Clear();
             selectedHublotXyzId = 0;
             selectedChangshiMillId = 0;
@@ -9429,6 +11323,16 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnNewTurn()
         {
+            ResetAction();
+            _expected = null;
+            _used = Use.None;
+            _summons = _specials = 0;
+            if (Duel.Turn <= 1)
+            {
+                _validated = false;
+                _forgottenThrough = 0;
+                dominusImpulseHandLock = false;
+            }
             activatedThisTurn.Clear();
             currentNegateCardList.Clear();
             pumpkingComboState = PumpkingComboState.None;

@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [Pumpking](WindBot/Guides/DeckReference.md#pumpking) planning for revival costs, Rank 6 choices and attack restrictions after Uni-Zombie resolves.
+
 - Let [Raise Moon](WindBot/Guides/DeckReference.md#raisemoon) plan a second City draw and conserve Zeus materials when the previous wipe is still pending. Added checks for draw locks, tight zones and chain responses.
 
 - Added [GemKnight](WindBot/Guides/DeckReference.md#gemknight) Fusion planning and dispatcher checks that preserve a lethal Shadow attack and avoid spending Fusion when a revival is blocked.
