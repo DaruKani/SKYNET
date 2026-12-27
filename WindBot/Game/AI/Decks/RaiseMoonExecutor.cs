@@ -12,6 +12,13 @@ namespace WindBot.Game.AI.Decks
     [Deck("RaiseMoon", "AI_RaiseMoon")]
     public class RaiseMoonExecutor : DefaultExecutor
     {
+        // The optional list requires these two cards outside the Standard database.
+        private static class ExpansionCardId
+        {
+            public const int Twinkling = 101308064; // The Twinkling Lights of Raise Moon
+            public const int Showdown = 101308041; // Cielo, the Night Sky of Raise Moon - Showdown!
+        }
+
         public class CardId
         {
             // Monsters
@@ -53,6 +60,16 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int Antimatter = 92517928; // Galaxy-Eyes Antimatter Dragon
+            public const int OneDayOfPeace = 33782437; // One Day of Peace
+            public const int Waboku = 12607053; // Waboku
+            public const int Hypernova = 30698243; // Red Hypernova Dragon
+            public const int Destorbim = 94641726; // Storm-Bane Dragon Destorbim
+            public const int RedDragon = 70902743; // Red Dragon Archfiend
+            public const int KingsResonance = 17269895; // King's Resonance
+            public const int Baronne = 84815190; // Baronne de Fleur
+            public const int Dragite = 9464441; // Adamancipator Risen - Dragite
+            public const int Infinity = 10443957; // Cyber Dragon Infinity
+            public const int Herald = 79606837; // Herald of the Arc Light
             public const int Purulia = 84192580; // Mulcharmy Purulia
             public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
             public const int VanitysFiend = 47084486; // Vanity's Fiend
@@ -91,17 +108,35 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _dodgeTarget;
         private bool _sentAlbion;
 
+        private bool _enemyMonsterEffect, _addedWithoutDraw, _twinklingOath;
+        private int _noBattleDamageUntil, _peaceDraws;
+        private bool DamagePrevented { get { return _noBattleDamageUntil > 0 && Duel.Turn <= _noBattleDamageUntil; } }
+        private int _resonanceUntil;
+        private readonly HashSet<ClientCard> _spentHypernova = new HashSet<ClientCard>();
+        private bool _usedDragite, _usedBaronne;
+        private readonly HashSet<ClientCard> _spentBaronnes = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _spentInfinities = new HashSet<ClientCard>();
+        private int _twinklingSpent, _twinklingMode, _detachMode;
+        private readonly List<int> _selectedDetach = new List<int>();
+        private readonly HashSet<ClientCard> _showdownsUsed = new HashSet<ClientCard>();
+
         public RaiseMoonExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             if (ai.Game != null && ai.Game.Connection != null)
                 ai.Game.Connection.Disconnected += OnDisconnected;
 
+            // Commit a visible finish before any set, discard or redraw can
+            // spend the two cards needed at the start of the Battle Phase.
+            AddExecutor(ExecutorType.GoToBattlePhase, TakeShowdownWin);
+            AddExecutor(ExecutorType.Repos, ExpansionCardId.Showdown, FaceShowdownForWin);
             AddExecutor(ExecutorType.Activate, TryMoonPlan);
             AddExecutor(ExecutorType.Summon, TryMoonPlan);
             AddExecutor(ExecutorType.SpSummon, TryMoonPlan);
 
             // Reserve real removal for threats that the search replacement
             // cannot answer. Resolve hand triggers before spending a draw.
+            AddExecutor(ExecutorType.Activate, ExpansionCardId.Showdown, ShowdownEffect);
+            AddExecutor(ExecutorType.Activate, ExpansionCardId.Twinkling, TwinklingEffect);
             AddExecutor(ExecutorType.Activate, CardId.NoMoreBets, NoMoreBetsEffect);
             AddExecutor(ExecutorType.Activate, CardId.Jackpot, JackpotEffect);
             AddExecutor(ExecutorType.Activate, CardId.WhitePhantomBeast, WhitePhantomBeastEffect);
@@ -140,6 +175,7 @@ namespace WindBot.Game.AI.Decks
 
             // Recheck the zone and material requirements after each draw.
             // Carol and Lapi can lock the Extra Deck to LIGHT Xyz monsters.
+            AddExecutor(ExecutorType.SpSummon, ExpansionCardId.Showdown, SummonShowdown);
             AddExecutor(ExecutorType.SpSummon, CardId.AriseHeart, SummonAriseHeart);
             AddExecutor(ExecutorType.SpSummon, CardId.NoMoreBets, SummonNoMoreBets);
             AddExecutor(ExecutorType.SpSummon, CardId.Ptolemy, SummonPtolemy);
@@ -168,7 +204,7 @@ namespace WindBot.Game.AI.Decks
         private enum MoonAction
         {
             Hold, Stack, Reserve, StarsDraw, Goods, LightsDraw, Normal, City, Redraw, Exchange,
-            Cielo, FieldDraw, Discard, Sword, Desires, Overlay, Detach
+            Cielo, FieldDraw, Discard, Sword, Desires, Overlay, Detach, Twinkle, SetTwinkle, BattleStart
         }
 
         private struct Move
@@ -210,6 +246,15 @@ namespace WindBot.Game.AI.Decks
             public bool LightOnly, RankOnly, Emz, Battle, Wipe, CanDraw, CanBanish, Redirect;
             public bool City, Normal, Trap, Negate, Urgent, Dodge, GraveTarget, ReserveFallen;
             public bool Climb, OneSided, Protected, DrawReady, DrawLocked, JackpotUsed, Reserved;
+            public bool TwinklingLive, ShowdownSpent, Settled;
+            public int TwinklingUsed, ReturnZone, FinishScore, HostIndex;
+            public int SpecialsAfterReturn, SetTwinkling, SpellAnswers;
+            public int Untargetable, ProtectedFromEffects;
+            public bool LiveSweep, NoBattleDamage;
+            public int[] ProtectedPower;
+            public bool NegateAfterReturn;
+            // Immutable snapshots. Zero in an overlay array is a blind attachment.
+            public int[] Attached, Defenders;
 
             public Position Copy()
             {
@@ -287,7 +332,7 @@ namespace WindBot.Game.AI.Decks
             CardId.Cielo, CardId.Lapi, CardId.Carol, CardId.Sharna, CardId.Kulshe, CardId.BrightLights,
             CardId.Squeeze, CardId.City, CardId.Stars, CardId.SacredSwordOfSevenStars, CardId.PotOfDesires,
             CardId.FoolishBurialGoods, CardId.NoMoreBets, CardId.Jackpot, CardId.AriseHeart, CardId.Ptolemy,
-            CardId.Gradielle
+            CardId.Gradielle, ExpansionCardId.Twinkling, ExpansionCardId.Showdown
         };
 
         private static int Bit(int id)
@@ -315,12 +360,22 @@ namespace WindBot.Game.AI.Decks
             // Count effective identities, including the two Overframe printings.
             int[] singles = { CardId.Nibiru, CardId.WhitePhantomBeast, CardId.FoolishBurialGoods, CardId.SacredSwordOfSevenStars };
             int[] pairs = { CardId.AshBlossom, CardId.GhostOgre, CardId.Veiler, CardId.PotOfDesires, CardId.FallenVirtuous, CardId.City };
+            // A variant replaces one to three stock slots with the Normal
+            // Spell. Reject any unrelated names or increases to stock counts.
+            int twinkling = Bot.GetCardCountInDeck(ExpansionCardId.Twinkling) + Bot.Hand.Count(c => c.IsCode(ExpansionCardId.Twinkling));
+            if (twinkling > 3)
+                return false;
+            int missing = 0;
             foreach (int id in singles.Concat(pairs).Concat(MoonMonsters).Concat(new[] { CardId.Stars, CardId.BrightLights }))
             {
                 int count = Bot.GetCardCountInDeck(id) + Bot.Hand.Count(c => c.IsCode(id));
-                if (count != (singles.Contains(id) ? 1 : pairs.Contains(id) ? 2 : 3))
+                int stock = singles.Contains(id) ? 1 : pairs.Contains(id) ? 2 : 3;
+                if (count > stock)
                     return false;
+                missing += stock - count;
             }
+            if (missing != twinkling)
+                return false;
             // Some hosts have not revealed our Extra Deck at the first new turn.
             // Lookahead still requires the live copy to be present in Capture.
             if (Bot.ExtraDeck.Any(c => c.Id == 0))
@@ -328,8 +383,41 @@ namespace WindBot.Game.AI.Decks
             int[] extra = { CardId.Albion, CardId.Ecclesia, CardId.Zeus, CardId.PhotonHowling, CardId.FullArmor,
                 CardId.Irisfil, CardId.AriseHeart, CardId.Ptolemy, CardId.Gradielle, CardId.NoMoreBets, CardId.Jackpot };
             int antimatter = Bot.ExtraDeck.Count(c => c.IsCode(CardId.Antimatter));
+            int showdown = Bot.ExtraDeck.Count(c => c.IsCode(ExpansionCardId.Showdown));
+            if (showdown >= 1 && showdown <= 2 && antimatter <= 1)
+                return Bot.ExtraDeck.All(c => extra.Contains(c.Id) || c.IsCode(ExpansionCardId.Showdown, CardId.Antimatter)) &&
+                    extra.All(id => Bot.ExtraDeck.Count(c => c.IsCode(id)) <=
+                        (id == CardId.NoMoreBets ? 3 : id == CardId.Jackpot ? 3 - antimatter : 1));
             return antimatter <= 1 && extra.All(id => Bot.ExtraDeck.Count(c => c.IsCode(id)) ==
                 (id == CardId.NoMoreBets ? 3 : id == CardId.Jackpot ? 3 - antimatter : 1));
+        }
+
+        private bool KingsProtection(ClientCard card)
+        {
+            // c17269895 applies to the whole field through the end of the
+            // activating player's next applicable turn, including new RDA.
+            return _resonanceUntil > 0 && Duel.Turn <= _resonanceUntil && card.Controller == 1 &&
+                card.Location == CardLocation.MonsterZone && card.IsFaceup() && card.CurrentCode == CardId.RedDragon;
+        }
+
+        private static bool BlocksTargeting(ClientCard card)
+        {
+            // c94641726 protects only its own face-up monster. Jackpot
+            // chooses on resolution without targeting and can still return it.
+            return card.IsShouldNotBeTarget() || card.Controller == 1 && card.Location == CardLocation.MonsterZone &&
+                card.IsFaceup() && !card.IsDisabled() && card.IsCode(CardId.Destorbim);
+        }
+
+        private bool CanReturnByTarget(ClientCard card)
+        {
+            return !card.IsFaceup() || !KingsProtection(card) && !BlocksTargeting(card) && !card.IsShouldNotBeMonsterTarget();
+        }
+
+        private bool LiveHypernova()
+        {
+            return Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Hypernova) && !c.IsDisabled() &&
+                !_spentHypernova.Contains(c)) && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
+                !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
         private Position Capture()
@@ -385,13 +473,41 @@ namespace WindBot.Game.AI.Decks
                 Dodge = CanSendExtraCost() && Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous),
                 JackpotUsed = (_drawUses & Bit(CardId.Jackpot)) != 0
             };
+            var protectedBodies = Enemy.GetFaceupMonsters().Where(c => !CanReturnByTarget(c)).ToList();
+            state.Untargetable = protectedBodies.Count;
+            state.ProtectedFromEffects = protectedBodies.Count(KingsProtection);
+            state.LiveSweep = LiveHypernova();
+            state.NoBattleDamage = DamagePrevented;
+            state.ProtectedPower = protectedBodies.Select(DefenderPower).ToArray();
+            state.TwinklingUsed = _twinklingSpent;
+            state.SetTwinkling = Bot.SpellZone.Count(c => c != null && c.IsFacedown() && c.IsCode(ExpansionCardId.Twinkling));
+            state.TwinklingLive = _enemyMonsterEffect && !_addedWithoutDraw && (state.SetTwinkling > 0 ||
+                state.Has(ExpansionCardId.Twinkling) || Bot.HasInDeck(ExpansionCardId.Twinkling));
+            if (state.TwinklingLive)
+            {
+                state.SpellAnswers = PublicSpellAnswers();
+                ClientCard target = TwinklingTarget(Enemy.GetMonsters().Concat(Enemy.GetSpells()));
+                if (target != null)
+                {
+                    state.ReturnZone = target.Location == CardLocation.MonsterZone ? 1 : 2;
+                    bool forbids = active.Any(c => c != target && c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya))
+                        || Bot.GetSpells().Concat(Enemy.GetSpells()).Any(c => c != target && c.IsFaceup() &&
+                            c.IsCode(CardId.VanitysEmptiness) && !c.IsDisabled());
+                    if (special <= 1)
+                        state.SpecialsAfterReturn = forbids ? 0 : active.Any(c => c != target && c.IsCode(CardId.Winda))
+                            ? Math.Max(0, 1 - _specials) : 20;
+                    state.NegateAfterReturn = threats.Any(c => c != target && (c.IsCode(7894706) || ScriptHints.Negates(c.Id)));
+                }
+            }
+            if (state.Extra.Contains(ExpansionCardId.Showdown) || Bot.HasInMonstersZone(ExpansionCardId.Showdown))
+                state.Defenders = VisibleDefenders();
             foreach (int id in Engine)
             {
                 if (_stackedNames.Contains(id))
                     state.Stacked |= Bit(id);
                 if (DefaultCheckWhetherCardIdIsNegated(id))
                     state.Negated |= Bit(id);
-                if (id == CardId.Stars || id == CardId.BrightLights || id == CardId.City || MoonMonsters.Contains(id))
+                if (id == CardId.Stars || id == CardId.BrightLights || id == CardId.City || id == ExpansionCardId.Twinkling || MoonMonsters.Contains(id))
                     for (int copies = Bot.GetCardCountInDeck(id); copies > 0; --copies)
                         state.Targets.Add(id);
             }
@@ -415,6 +531,15 @@ namespace WindBot.Game.AI.Decks
                     Materials = c.OverlayCount
                 };
                 state.OneSided |= state.Field[i].Caster;
+                // Each copy has its own effect. Price one activation at a
+                // time so two hosts never claim the same pair of hand cards.
+                if (live && c.IsCode(ExpansionCardId.Showdown) && !_showdownsUsed.Contains(c) &&
+                    (state.Attached == null || state.Field[i].Attack > state.Field[state.HostIndex].Attack ||
+                    state.Field[i].Attack == state.Field[state.HostIndex].Attack && c.OverlayCount > state.Attached.Length))
+                {
+                    state.HostIndex = i;
+                    state.Attached = c.Overlays.ToArray();
+                }
                 if (live && i >= 5 && c.IsCode(CardId.NoMoreBets))
                 {
                     state.Protected = true;
@@ -463,10 +588,18 @@ namespace WindBot.Game.AI.Decks
                 --state.SpecialLeft;
             if (!live)
                 return;
-            if (id == CardId.Sharna && state.Monsters > 0)
+            if (id == CardId.Sharna && state.Monsters > state.Untargetable)
+            {
                 --state.Monsters;
+                if (state.ReturnZone == 1)
+                    state.ReturnZone = 0;
+            }
             if (id == CardId.Kulshe && state.Backrow > 0)
+            {
                 --state.Backrow;
+                if (state.ReturnZone == 2)
+                    state.ReturnZone = 0;
+            }
             if (id == CardId.Carol && SaveForArise(state))
                 return;
             if ((id == CardId.Carol || id == CardId.Lapi) && state.Draw && !(state.Save && state.Top != 0))
@@ -506,6 +639,25 @@ namespace WindBot.Game.AI.Decks
 
         private static IEnumerable<Move> Expand(Position state)
         {
+            if (state.Settled)
+                yield break;
+            // Battle is a terminal continuation of a main-phase plan. Never
+            // spend its new materials or take a second main action in this line.
+            if (state.Battle && state.Attached != null && !state.ShowdownSpent && state.Hand.Count + state.Deck >= 2)
+                yield return new Move(MoonAction.BattleStart, ExpansionCardId.Showdown);
+            if (state.TwinklingLive && state.Draw && (state.SetTwinkling > 0 || state.FreeSpells > 0 && state.Has(ExpansionCardId.Twinkling)))
+            {
+                foreach (MoonAction source in new[] { MoonAction.SetTwinkle, MoonAction.Twinkle })
+                {
+                    if (source == MoonAction.SetTwinkle ? state.SetTwinkling == 0 : state.FreeSpells == 0 || !state.Has(ExpansionCardId.Twinkling))
+                        continue;
+                    if ((state.TwinklingUsed & 2) == 0 &&
+                        (state.ReturnZone == 1 && state.Monsters > 0 || state.ReturnZone == 2 && state.Backrow > 0))
+                        yield return new Move(source, ExpansionCardId.Twinkling, 2, state.ReturnZone);
+                    if ((state.TwinklingUsed & 1) == 0 && state.Deck > 2)
+                        yield return new Move(source, ExpansionCardId.Twinkling, 1);
+                }
+            }
             if (state.Reserved || ReserveLapi(state))
                 yield break;
             bool space = state.Space() >= 0;
@@ -536,6 +688,7 @@ namespace WindBot.Game.AI.Decks
                             yield return new Move(MoonAction.Reserve, CardId.Stars, id);
                         if (id != CardId.Stars && (state.Stacked & Bit(id)) == 0 &&
                             (id == CardId.BrightLights && !state.Trap && !state.Has(id) ||
+                            id == ExpansionCardId.Twinkling && state.TwinklingLive && state.TwinklingUsed != 3 && !state.Has(id) ||
                             CanRedraw(state, id) || state.Save && !state.City && id == CardId.Lapi))
                             yield return new Move(MoonAction.Stack, CardId.Stars, id);
                     }
@@ -623,6 +776,11 @@ namespace WindBot.Game.AI.Decks
                 int count = 0;
                 for (int bits = mask; bits != 0; bits &= bits - 1)
                     ++count;
+                // Showdown permits 2+ materials. A third distinct name can
+                // make five with two known attachments. A third copy can
+                // instead supply immediate LP loss. Compare every subset.
+                if (count >= 2 && state.Extra.Contains(ExpansionCardId.Showdown))
+                    yield return new Move(MoonAction.Overlay, ExpansionCardId.Showdown, 0, mask);
                 if (count == 2)
                 {
                     if (state.Emz && !state.Protected && (mask & moons) == mask && state.Extra.Contains(CardId.NoMoreBets))
@@ -645,6 +803,8 @@ namespace WindBot.Game.AI.Decks
         private static void OverlayMoon(Position state, Move move)
         {
             int id = move.Source;
+            if (id == ExpansionCardId.Showdown)
+                state.Attached = state.Field.Where((b, i) => (move.Materials & (1 << i)) != 0).Select(b => b.Id).ToArray();
             int count = 0;
             for (int i = 0; i < state.Field.Length; ++i)
                 if ((move.Materials & (1 << i)) != 0)
@@ -655,6 +815,13 @@ namespace WindBot.Game.AI.Decks
             int slot = state.Space();
             int attack = 2700;
             bool live = (state.Negated & Bit(id)) == 0;
+            if (id == ExpansionCardId.Showdown)
+            {
+                attack = 2100;
+                state.OneSided = true;
+                state.ShowdownSpent = !live;
+                state.HostIndex = slot;
+            }
             if (id == CardId.NoMoreBets)
             {
                 slot = 5;
@@ -667,14 +834,21 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Jackpot)
             {
                 attack = state.Monsters > 0 ? 0 : 1400;
-                if (live && !state.JackpotUsed && (state.Monsters + state.Backrow > 0))
+                if (live && !state.JackpotUsed && state.Monsters + state.Backrow > state.ProtectedFromEffects)
                 {
                     int detach = state.Attack() + state.ProjectedAttack(attack) >= state.Life ||
                         (state.Battle && state.Monsters == 0 && state.Backrow == 2) ? 2 : 1;
-                    detach = Math.Min(detach, state.Monsters + state.Backrow);
-                    int removed = Math.Min(detach, state.Monsters);
+                    // JACKPOT chooses on resolution without targeting. It
+                    // can return Hypernova, but cannot bypass an active
+                    // immunity to activated effects from King's Resonance.
+                    int exposed = state.Monsters - state.ProtectedFromEffects;
+                    detach = Math.Min(detach, exposed + state.Backrow);
+                    int removed = Math.Min(detach, exposed);
                     state.Monsters -= removed;
+                    state.Untargetable = Math.Max(state.ProtectedFromEffects, state.Untargetable - removed);
                     state.Backrow -= detach - removed;
+                    if (state.ReturnZone == 1 && removed > 0 || state.ReturnZone == 2 && detach > removed)
+                        state.ReturnZone = 0;
                     state.JackpotUsed = true;
                     count -= detach;
                     if (state.Negate && !state.Dodge)
@@ -703,12 +877,19 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Ptolemy && live)
             {
-                state.Monsters -= count;
-                count = 0;
+                // Ptolemy targets exactly as many monsters as it detaches.
+                // Keep both the unspent material and the real blocker.
+                int detach = Math.Min(count, Math.Max(0, state.Monsters - state.Untargetable));
+                if (state.ReturnZone == 1 && detach > 0)
+                    state.ReturnZone = 0;
+                state.Monsters -= detach;
+                count -= detach;
+                if (state.Monsters == state.Untargetable && state.Untargetable == state.ProtectedPower.Length)
+                    state.Defenders = state.ProtectedPower;
             }
             state.Field[slot] = new Body
             {
-                Id = id, Attack = state.ProjectedAttack(attack), Materials = count, Live = live, Caster = id == CardId.NoMoreBets
+                Id = id, Attack = state.ProjectedAttack(attack), Materials = count, Live = live, Caster = id == CardId.NoMoreBets || id == ExpansionCardId.Showdown
             };
             state.Extra.Remove(id);
             ++state.Summons;
@@ -722,6 +903,47 @@ namespace WindBot.Game.AI.Decks
             int id = move.Source;
             switch (move.Action)
             {
+                case MoonAction.BattleStart:
+                    ProjectBattle(state);
+                    break;
+                case MoonAction.SetTwinkle:
+                case MoonAction.Twinkle:
+                    if (move.Action == MoonAction.SetTwinkle)
+                    {
+                        --state.SetTwinkling;
+                        ++state.FreeSpells;
+                    }
+                    else
+                        state.Hand.Remove(id);
+                    state.TwinklingUsed |= move.Choice;
+                    // A protected target cannot respond, but a second
+                    // independent negate can. Forecast that exchange without
+                    // awarding a draw or removal, then reobserve the chain.
+                    if (state.SpellAnswers == 2 && state.ReturnZone != 0 &&
+                        (state.SetTwinkling > 0 || state.Has(ExpansionCardId.Twinkling)))
+                    {
+                        --state.SpellAnswers;
+                        break;
+                    }
+                    if (move.Choice == 2)
+                    {
+                        if (move.Materials == 1)
+                            --state.Monsters;
+                        else
+                            --state.Backrow;
+                        // Removing an active summon restriction happens
+                        // before the draw, so its reveal can now be live.
+                        state.SpecialLeft = Math.Max(state.SpecialLeft, state.SpecialsAfterReturn);
+                        state.Negate = state.NegateAfterReturn;
+                        state.ReturnZone = 0;
+                    }
+                    else
+                    {
+                        --state.Deck;
+                        ++state.Unknown;
+                    }
+                    DrawOne(state);
+                    break;
                 case MoonAction.Overlay:
                     OverlayMoon(state, move);
                     break;
@@ -858,6 +1080,8 @@ namespace WindBot.Game.AI.Decks
                     continue;
                 if (b.Id == CardId.NoMoreBets)
                     score += state.Protected ? 65 + b.Materials * 2 : 14;
+                if (b.Id == ExpansionCardId.Showdown)
+                    score += 21 + b.Materials * 2;
                 if (b.Id == CardId.Jackpot)
                     score += 28 + b.Materials * 5;
                 if (b.Id == CardId.AriseHeart)
@@ -876,10 +1100,12 @@ namespace WindBot.Game.AI.Decks
             if (state.Top != 0 && !state.City)
                 score += state.Reserved ? 31 : 4;
             int attack = state.Battle ? state.Attack() : 0;
-            if (state.Monsters == 0 && state.Battle)
+            if (state.Settled)
+                score += state.FinishScore;
+            else if (state.Monsters == 0 && state.Battle)
             {
                 score += attack / 350;
-                if (attack >= state.Life && state.Life > 0)
+                if (attack >= state.Life && state.Life > 0 && !state.LiveSweep && !state.NoBattleDamage)
                     score += 1000;
             }
             int blocker = state.Urgent ? 46 : 13;
@@ -895,6 +1121,13 @@ namespace WindBot.Game.AI.Decks
         // before a paid one. City can put a held Lapi on top without a discard.
         private static int OrderValue(Position root, Move step)
         {
+            if (step.Source == ExpansionCardId.Twinkling)
+            {
+                if (root.SpellAnswers == 2 && root.TwinklingUsed == 0 && root.ReturnZone != 0 &&
+                    root.SetTwinkling + root.Hand.Count(id => id == ExpansionCardId.Twinkling) >= 2 && root.Deck > 2)
+                    return step.Choice == 1 ? 17 : -8;
+                return step.Choice == 2 ? 9 : 2;
+            }
             if (step.Action == MoonAction.Goods && root.Has(CardId.Stars) && step.Choice == CardId.BrightLights)
                 return 16;
             if (step.Action == MoonAction.LightsDraw && root.Top != 0 && !root.OneSided)
@@ -927,6 +1160,421 @@ namespace WindBot.Game.AI.Decks
             return 0;
         }
 
+        // Showdown only sees the identities already attached, hand cards and
+        // a top card placed there by our own Stars. The second top card is
+        // always unknown until the engine actually overlays it.
+        private sealed class BattleWindow
+        {
+            public int Life, Attack, OtherAttack, Top, Deck;
+            public bool Own, NoBattleDamage;
+            public int[] Defenders, Attached;
+        }
+
+        private struct BattleChoice
+        {
+            public int Mode, First, Second, Cost, Value, Damage;
+            public int HandCount { get { return Second != 0 ? 2 : First != 0 ? 1 : 0; } }
+        }
+
+        // Positive = attack position, negative = defence. Zero is unknown.
+        // Shift printed values by one so that zero ATK is still public.
+        private static int DefenderPower(ClientCard c)
+        {
+            return !c.IsFaceup() ? 0 : c.IsAttack() ? 1 + Math.Max(0, c.Attack) : -1 - Math.Max(0, c.Defense);
+        }
+
+        private int[] VisibleDefenders()
+        {
+            return Enemy.GetMonsters().Select(DefenderPower)
+                .OrderBy(v => v == 0 ? int.MaxValue : v < 0 ? 100000 + Math.Abs(v) : v).ToArray();
+        }
+
+        private static bool MoonName(int id)
+        {
+            return MoonMonsters.Contains(id) || id == CardId.BrightLights || id == ExpansionCardId.Twinkling ||
+                id == CardId.Stars || id == CardId.City || id == ExpansionCardId.Showdown ||
+                id == CardId.Jackpot || id == CardId.NoMoreBets;
+        }
+
+        private static bool PrintedSeven(int id)
+        {
+            if (MoonMonsters.Contains(id))
+                return true;
+            if (id <= 0 || MoonName(id))
+                return false;
+            var data = YGOSharp.OCGWrapper.NamedCard.Get(id);
+            return data != null && data.Level == 7 && data.HasType(CardType.Monster) &&
+                !data.HasType(CardType.Xyz | CardType.Link);
+        }
+
+        private static int DetachModes(IList<int> cards)
+        {
+            int mask = 0, levels = 0, names = 0;
+            for (int i = 0; i < cards.Count; ++i)
+            {
+                int id = cards[i];
+                if (id <= 0)
+                    continue;
+                if (levels < 2 && PrintedSeven(id) && ++levels == 2)
+                    mask |= 1;
+                int copies = 1;
+                for (int j = 0; j < i; ++j)
+                    if (cards[j] == id)
+                        ++copies;
+                if (copies == 3)
+                    mask |= 2;
+                if (copies == 1 && MoonName(id) && ++names == 5)
+                    mask |= 4;
+            }
+            return mask;
+        }
+
+        private static BattleChoice CompareModes(BattleWindow board, int mask)
+        {
+            var best = new BattleChoice { Value = int.MinValue };
+            for (int mode = 0; mode <= 5; ++mode)
+            {
+                if (mode == 1 || mode == 2 || mode >= 3 && (mask & (1 << (mode - 3))) == 0)
+                    continue;
+                int power = board.Attack <= 0 ? 0 : mode == 5 ? 5000 : mode == 3 ? 2 * board.Attack : board.Attack;
+                int attacks = power == 0 || !board.Own || board.NoBattleDamage ? 0 : mode == 5 ? 5 : 1;
+                // The three-of-a-kind effect uses Duel.SetLP, so damage
+                // prevention changes only the contribution from attacks.
+                int damage = mode == 4 ? 3000 : 0;
+                int cleared = 0;
+                bool protects = false;
+                foreach (int defender in board.Defenders)
+                {
+                    if (!board.Own && defender > board.Attack && defender <= power && board.Attack > 0)
+                        protects = true;
+                    if (attacks == 0 || defender == 0 || Math.Abs(defender) > power)
+                        continue;
+                    if (defender > 0)
+                        damage += power + 1 - defender;
+                    --attacks;
+                    ++cleared;
+                }
+                if (board.Own && !board.NoBattleDamage && cleared == board.Defenders.Length)
+                    damage += power * attacks + board.OtherAttack;
+                bool win = board.Life > 0 && damage >= board.Life;
+                int value = (win ? 1100 : damage / 70) + cleared * 30 + (protects ? 70 : 0);
+                if (mode == 4 && board.Life > 0 && board.Life <= 3000)
+                    value += 90;
+                if (mode == 3 && board.Own && !board.NoBattleDamage && power > 0 && !win)
+                    value += 5;
+                value -= mode == 5 ? 5 : mode == 4 ? 3 : mode == 3 ? 2 : 0;
+                if (value > best.Value)
+                    best = new BattleChoice { Mode = mode, Value = value, Damage = damage };
+            }
+            return best;
+        }
+
+        private static int HandCost(int id, IList<int> hand)
+        {
+            if (hand.Count(other => other == id) > 1)
+                return 6;
+            if (id == CardId.BrightLights || id == CardId.Stars || id == ExpansionCardId.Twinkling || id == CardId.Carol)
+                return 16;
+            return id == CardId.Lapi || id == CardId.City ? 8 : 11;
+        }
+
+        private static BattleChoice AttachPlan(BattleWindow board, IList<int> hand, int min, int max)
+        {
+            var best = new BattleChoice { Value = int.MinValue };
+            var pool = new List<int>(board.Attached);
+            int start = pool.Count;
+            pool.Add(0);
+            pool.Add(0);
+            // -1 represents a deck attachment. With one hand card, only
+            // the first deck attachment is needed. Avoid symmetric pairs.
+            for (int i = -1; i < hand.Count; ++i)
+            {
+                for (int j = i; j < hand.Count; ++j)
+                {
+                    if (i >= 0 && i == j)
+                        continue;
+                    int count = i >= 0 ? 2 : j >= 0 ? 1 : 0;
+                    if (count < min || count > max || board.Deck < 2 - count)
+                        continue;
+                    pool[start] = i >= 0 ? hand[i] : board.Top;
+                    pool[start + 1] = j >= 0 ? hand[j] : 0;
+                    BattleChoice move = CompareModes(board, DetachModes(pool));
+                    move.First = i >= 0 ? hand[i] : j >= 0 ? hand[j] : 0;
+                    move.Second = i >= 0 ? hand[j] : 0;
+                    if (move.First != 0)
+                        move.Cost += HandCost(move.First, hand);
+                    if (move.Second != 0)
+                        move.Cost += HandCost(move.Second, hand);
+                    if (board.Deck == 2 - count && (move.Damage < board.Life || board.Life <= 0))
+                        move.Cost += 180;
+                    if (move.Value - move.Cost > best.Value - best.Cost)
+                        best = move;
+                }
+            }
+            return best;
+        }
+
+        private BattleWindow CurrentBattle(ClientCard host)
+        {
+            return new BattleWindow
+            {
+                Own = OwnTurn, NoBattleDamage = DamagePrevented, Attack = host.IsAttack() && !_wipe ? Math.Max(0, host.Attack) : 0,
+                OtherAttack = _wipe ? 0 : Bot.GetFaceupMonsters().Where(c => c != host && c.IsAttack() && !c.Attacked)
+                    .Sum(c => Math.Max(0, c.Attack)),
+                Defenders = VisibleDefenders(), Life = Enemy.LifePoints,
+                Top = _knownTop, Deck = Bot.Deck.Count, Attached = host.Overlays.ToArray()
+            };
+        }
+
+        private static void ProjectBattle(Position state)
+        {
+            int index = state.HostIndex;
+            Body host = state.Field[index];
+            var board = new BattleWindow
+            {
+                Own = true, Life = state.Life, NoBattleDamage = state.NoBattleDamage, Attack = state.Wipe ? 0 : host.Attack,
+                OtherAttack = state.Attack() - host.Attack, Deck = state.Deck, Top = state.Top,
+                Attached = state.Attached,
+                // Removal may have changed the field. Retain the strongest
+                // blockers when a future target is not yet known.
+                Defenders = state.Defenders.Skip(Math.Max(0, state.Defenders.Length - state.Monsters)).ToArray()
+            };
+            BattleChoice move = AttachPlan(board, state.Hand, 0, 2);
+            state.Settled = true;
+            state.ShowdownSpent = true;
+            if (move.Value - move.Cost <= 0)
+                return;
+            var pool = new List<int>(state.Attached);
+            if (move.HandCount < 2)
+            {
+                state.Deck -= 2 - move.HandCount;
+                pool.Add(state.Top);
+                state.Top = 0;
+                if (move.HandCount == 0)
+                    pool.Add(0);
+            }
+            if (move.HandCount > 0)
+            {
+                state.Hand.Remove(move.First);
+                pool.Add(move.First);
+            }
+            if (move.HandCount == 2)
+            {
+                state.Hand.Remove(move.Second);
+                pool.Add(move.Second);
+            }
+            if (move.Mode == 3)
+                host.Attack *= 2;
+            if (move.Mode == 4)
+                state.Life = Math.Max(0, state.Life - 3000);
+            if (move.Mode == 5)
+                host.Attack = 5000;
+            foreach (int id in DetachNames(pool, move.Mode))
+            {
+                pool.Remove(id);
+                if (!state.Redirect && id == CardId.Stars)
+                    ++state.Stars;
+                if (!state.Redirect && id == CardId.BrightLights)
+                    ++state.Lights;
+            }
+            state.Attached = pool.ToArray();
+            host.Materials = pool.Count;
+            state.Field[index] = host;
+            // The sweep is still live until an actual resolution or move
+            // confirms otherwise. A hoped-for removal is not free damage.
+            state.FinishScore = state.LiveSweep ? Math.Min(30, move.Value) : move.Value;
+        }
+
+        // Spend expendable pairs and send draw spells to the GY first.
+        // Leave other names and duplicate trios intact for later Battle Phases.
+        private static int DetachPriority(int id)
+        {
+            if (id == CardId.BrightLights)
+                return 0;
+            if (id == CardId.Stars)
+                return 1;
+            return PrintedSeven(id) ? 4 : 2;
+        }
+
+        private static List<int> DetachNames(IList<int> pool, int mode)
+        {
+            IEnumerable<int> ordered = pool.OrderBy(DetachPriority);
+            if (mode == 3)
+                return ordered.Where(PrintedSeven).OrderBy(id => pool.Count(other => other == id) >= 3)
+                    .ThenByDescending(id => pool.Count(other => other == id)).Take(2).ToList();
+            if (mode == 4)
+                return ordered.GroupBy(id => id).Where(g => g.Key > 0 && g.Count() >= 3)
+                    .SelectMany(g => g.Take(3)).Take(3).ToList();
+            if (mode == 5)
+                return ordered.Where(MoonName).Distinct().Take(5).ToList();
+            return new List<int>();
+        }
+
+        private bool ShowdownWins(ClientCard host, bool turnToAttack)
+        {
+            if (!host.IsFaceup() || _showdownsUsed.Contains(host) || DefaultCheckWhetherCardIsNegated(host) ||
+                Bot.Hand.Count + Bot.Deck.Count < 2 || Enemy.LifePoints <= 0 || LiveHypernova())
+                return false;
+            BattleWindow board = CurrentBattle(host);
+            if (turnToAttack && !_wipe)
+                board.Attack = Math.Max(0, host.Attack);
+            BattleChoice line = AttachPlan(board, Bot.Hand.Select(c => c.Id).ToList(), 0, 2);
+            return line.Mode != 0 && line.Damage >= board.Life;
+        }
+
+        private bool TakeShowdownWin()
+        {
+            return CanAttack && OpenChain && Bot.GetFaceupMonsters().Any(c => c.IsCode(ExpansionCardId.Showdown) && ShowdownWins(c, false));
+        }
+
+        private bool FaceShowdownForWin()
+        {
+            return CanAttack && Card.IsDefense() && ShowdownWins(Card, true);
+        }
+
+        private bool SummonShowdown()
+        {
+            if (HoldEngine() || !CanAttack || _wipe || !Bot.HasInExtra(ExpansionCardId.Showdown) || Card.IsDisabled())
+                return false;
+            var bodies = LevelSevens().Where(c => !c.HasType(CardType.Token)).ToList();
+            if (bodies.Count < 2 || Bot.Hand.Count + Bot.Deck.Count < 2)
+                return false;
+            // Keep the bounded search's material choice when available. This
+            // branch is for a late decision, disconnected tracking or timeout.
+            var board = new BattleWindow
+            {
+                Own = true, Life = Enemy.LifePoints, NoBattleDamage = DamagePrevented, Attack = 2100, Deck = Bot.Deck.Count,
+                Top = _knownTop, Defenders = VisibleDefenders(), Attached = bodies.Take(2).Select(c => c.Id).ToArray()
+            };
+            BattleChoice line = AttachPlan(board, Bot.Hand.Select(c => c.Id).ToList(), 0, 2);
+            if (line.Mode == 0 || line.Damage < board.Life && (DrawPenalty || board.Defenders.Length > 1 ||
+                bodies.Take(2).Where(c => c.IsAttack()).Sum(c => c.Attack) >= 4200))
+                return false;
+            AI.SelectMaterials(bodies.Take(2).ToList(), HintMsg.XyzMaterial);
+            return true;
+        }
+
+        private bool ShowdownEffect()
+        {
+            if (Duel.Phase != DuelPhase.BattleStart || !OnField() || !Card.IsFaceup() || !Ready() ||
+                _showdownsUsed.Contains(Card) || Bot.Hand.Count + Bot.Deck.Count < 2)
+                return false;
+            BattleChoice plan = AttachPlan(CurrentBattle(Card), Bot.Hand.Select(c => c.Id).ToList(), 0, 2);
+            // Free attachments on either turn can set up five names later.
+            // Avoid blind milling the last card or spending a hand card just
+            // to accrue materials when no payoff is available.
+            return plan.Value >= plan.Cost && (plan.Mode != 0 || plan.HandCount == 0 && Bot.Deck.Count > 2);
+        }
+
+        private ClientCard SolvingShowdown()
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            return link != null && link.ActivatePlayer == 0 && link.IsActivateCode(ExpansionCardId.Showdown)
+                ? link.RelatedCard : null;
+        }
+
+        private IList<ClientCard> SelectAttachments(ClientCard host, IList<ClientCard> cards, int min, int max)
+        {
+            var hand = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand).Distinct().ToList();
+            var choice = AttachPlan(CurrentBattle(host), hand.Select(c => c.Id).ToList(), min, Math.Min(2, max));
+            var selected = new List<ClientCard>();
+            foreach (int id in new[] { choice.First, choice.Second })
+            {
+                ClientCard picked = hand.FirstOrDefault(c => id != 0 && c.Id == id && !selected.Contains(c));
+                if (picked != null)
+                    selected.Add(picked);
+            }
+            return selected.Count >= min && selected.Count <= max ? selected : null;
+        }
+
+        private IList<ClientCard> SelectDetach(ClientCard host, IList<ClientCard> cards, int min, int max)
+        {
+            // The core can skip the option when only one cost is legal and
+            // presents SelectSubGroup as a succession of one-card choices.
+            var pool = host.Overlays.ToList();
+            if (_detachMode == 0)
+                _detachMode = CompareModes(CurrentBattle(host), DetachModes(pool)).Mode;
+            int mode = _detachMode;
+            int needed = mode == 3 ? 2 : mode == 4 ? 3 : mode == 5 ? 5 : 0;
+            if (needed == 0)
+                return null;
+            var order = DetachNames(pool, mode);
+            foreach (int id in _selectedDetach)
+                order.Remove(id);
+            var selected = new List<ClientCard>();
+            var names = new List<int>(_selectedDetach);
+            foreach (ClientCard card in cards.Distinct().OrderBy(c => !order.Contains(c.Id)).ThenBy(c => DetachPriority(c.Id)))
+            {
+                if (names.Count >= needed || selected.Count >= max)
+                    break;
+                if (mode == 3 && !PrintedSeven(card.Id) ||
+                    mode == 4 && (names.Count > 0 ? names[0] != card.Id : pool.Count(id => id == card.Id) < 3) ||
+                    mode == 5 && (!MoonName(card.Id) || names.Contains(card.Id)))
+                    continue;
+                names.Add(card.Id);
+                selected.Add(card);
+            }
+            if (selected.Count < min)
+                return null;
+            _selectedDetach.AddRange(selected.Select(c => c.Id));
+            return selected;
+        }
+
+        // Chixiao and similar monster-only negates cannot answer this
+        // Normal Spell. Only count public, independent activation negates.
+        private bool AnswersTwinkling(ClientCard card)
+        {
+            if (card.Location != CardLocation.MonsterZone || !card.IsFaceup() || DefaultCheckWhetherCardIsNegated(card))
+                return false;
+            if (card.IsCode(CardId.Baronne))
+                return !_usedBaronne && !_spentBaronnes.Contains(card);
+            if (card.IsCode(CardId.Dragite))
+                return !_usedDragite && Enemy.Graveyard.Any(c => c.IsFaceup() &&
+                    (c.HasAttribute(CardAttribute.Water) || c.Attribute == 0 && c.Data != null &&
+                    (c.Data.Attribute & (int)CardAttribute.Water) != 0));
+            if (card.IsCode(CardId.Infinity))
+                return card.OverlayCount > 0 && !_spentInfinities.Contains(card);
+            return card.IsCode(CardId.Herald);
+        }
+
+        private int PublicSpellAnswers()
+        {
+            // Baronne and Dragite each share a name limit. Infinity uses
+            // each individual copy, and Herald tributes itself as its cost.
+            return Enemy.GetFaceupMonsters().Where(AnswersTwinkling).GroupBy(c => c.Id)
+                .Sum(g => g.Key == CardId.Baronne || g.Key == CardId.Dragite ? 1 : g.Count());
+        }
+
+        private ClientCard TwinklingTarget(IEnumerable<ClientCard> cards)
+        {
+            // A face-down opponent card is only an occupied zone. Rank its
+            // location without consulting any identity or printed property.
+            return Unreserved(cards).Where(c => c.Controller == 1 && c.IsOnField() &&
+                (!c.IsFaceup() || !c.HasType(CardType.Token) && !BlocksTargeting(c) && !c.IsShouldNotBeSpellTrapTarget()))
+                .OrderByDescending(AnswersTwinkling).ThenByDescending(ThreatValue).FirstOrDefault();
+        }
+
+        private int TwinklingMode()
+        {
+            bool canReturn = (_twinklingSpent & 2) == 0 && Bot.Deck.Count > 0 &&
+                TwinklingTarget(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
+            if (canReturn && _twinklingSpent == 0 && Bot.Deck.Count > 2 && PublicSpellAnswers() == 2 &&
+                Bot.Hand.Count(c => c.IsCode(ExpansionCardId.Twinkling)) +
+                Bot.GetSpells().Count(c => c.IsFacedown() && c.IsCode(ExpansionCardId.Twinkling)) >= 2)
+                return 1;
+            return canReturn ? 2 : (_twinklingSpent & 1) == 0 && Bot.Deck.Count >= 2 ? 1 : 0;
+        }
+
+        private bool TwinklingEffect()
+        {
+            if (!Ready() || !OwnTurn || !OpenChain || !_enemyMonsterEffect || _addedWithoutDraw ||
+                !DefaultCheckWhetherBotCanDraw() || Card.Location != CardLocation.Hand &&
+                !(Card.Location == CardLocation.SpellZone && Card.IsFacedown()))
+                return false;
+            _twinklingMode = TwinklingMode();
+            return _twinklingMode > 0 && Bot.Deck.Count > (_twinklingMode == 2 ? 1 : 2);
+        }
+
         private bool IdleWindow()
         {
             return _modelReady && Bot.DeckTrackingActive && OwnTurn && OpenChain &&
@@ -946,10 +1594,12 @@ namespace WindBot.Game.AI.Decks
                 return hand && card.IsCode(CardId.Carol) ? MoonAction.Normal : MoonAction.Hold;
             if (type == ExecutorType.SpSummon)
                 return card.Location == CardLocation.Extra && card.IsCode(CardId.NoMoreBets, CardId.Jackpot,
-                    CardId.Ptolemy, CardId.Gradielle, CardId.AriseHeart) ? MoonAction.Overlay : MoonAction.Hold;
+                    CardId.Ptolemy, CardId.Gradielle, CardId.AriseHeart, ExpansionCardId.Showdown) ? MoonAction.Overlay : MoonAction.Hold;
             if (type != ExecutorType.Activate)
                 return MoonAction.Hold;
             int id = card.Id;
+            if (id == ExpansionCardId.Twinkling && (desc == 0 || desc == -1 || desc == Util.GetStringId(id, 0)))
+                return hand ? MoonAction.Twinkle : spell && card.IsFacedown() ? MoonAction.SetTwinkle : MoonAction.Hold;
             if (id == CardId.Cielo)
             {
                 if (hand && desc == Util.GetStringId(id, 1))
@@ -1167,6 +1817,8 @@ namespace WindBot.Game.AI.Decks
                 }
                 AI.SelectMaterials(materials, HintMsg.XyzMaterial);
             }
+            if (action == MoonAction.Twinkle || action == MoonAction.SetTwinkle)
+                _twinklingMode = chosen.Choice;
             if (action == MoonAction.Normal)
                 _carolSummon = true;
             if (action == MoonAction.Discard && chosen.Source == CardId.Squeeze)
@@ -1223,6 +1875,7 @@ namespace WindBot.Game.AI.Decks
         private bool ExtraZoneOpen { get { return (Util.GetBotAvailZonesFromExtraDeck(CardType.Xyz) & Zones.ExtraMonsterZones) != 0; } }
         private bool HasBets { get { return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.NoMoreBets)); } }
         private bool ProtectedBets { get { return Bot.MonsterZone.Skip(5).Any(c => c != null && c.IsCode(CardId.NoMoreBets) && c.IsFaceup()); } }
+        private bool HasMoonCaster { get { return HasBets || Bot.HasInMonstersZone(ExpansionCardId.Showdown, faceUp: true); } }
         private bool HasJackpot { get { return Bot.HasInMonstersZone(CardId.Jackpot, faceUp: true); } }
         private bool DrawPenalty { get { return OwnTurn && (_maxxC || _puruliaCount > 0); } }
         private bool SaveForOpponent { get { return DrawPenalty && Bot.HasInHandOrInSpellZone(CardId.BrightLights); } }
@@ -1289,12 +1942,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool SetLights()
         {
-            return CanSet(CardId.BrightLights) && (Bot.HasInExtra(CardId.NoMoreBets) || Bot.HasInExtra(CardId.Jackpot));
+            return !TakeShowdownWin() && CanSet(CardId.BrightLights) && (Bot.HasInExtra(CardId.NoMoreBets) || Bot.HasInExtra(CardId.Jackpot) ||
+                Bot.HasInExtra(ExpansionCardId.Showdown));
         }
 
         private bool SetFallen()
         {
-            return CanSet(CardId.FallenVirtuous) && (CanSendExtraCost() || Bot.HasInGraveyard(CardId.Ecclesia));
+            return !TakeShowdownWin() && CanSet(CardId.FallenVirtuous) && (CanSendExtraCost() || Bot.HasInGraveyard(CardId.Ecclesia));
         }
 
         private bool SetShield()
@@ -1403,7 +2057,7 @@ namespace WindBot.Game.AI.Decks
         {
             return Ready() && CanDraw && _knownTop == 0 &&
                 ((Bot.HasInDeck(CardId.BrightLights) && !_usedLightsDraw && !Bot.HasInGraveyard(CardId.BrightLights))
-                || (Bot.HasInDeck(CardId.Stars) && HasBets));
+                || (Bot.HasInDeck(CardId.Stars) && HasMoonCaster));
         }
 
         private bool StarsStack()
@@ -1416,12 +2070,12 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Grave || !Ready() || !CanDraw || HoldStack)
                 return false;
             // Spend a free draw before giving the other player a card.
-            if (!HasBets && _knownTop != 0 && Duel.MainPhase.ActivableCards.Any(c =>
+            if (!HasMoonCaster && _knownTop != 0 && Duel.MainPhase.ActivableCards.Any(c =>
                 (c.Location == CardLocation.MonsterZone && c.IsCode(CardId.Cielo)) ||
                 (c.Location == CardLocation.Grave && c.IsCode(CardId.BrightLights))))
                 return false;
             // Wait for the one-sided draw if the Xyz pair is already present.
-            return HasBets || (!SaveForOpponent && !(ExtraZoneOpen && LevelSevens().Count >= 2 &&
+            return HasMoonCaster || (!SaveForOpponent && !(ExtraZoneOpen && LevelSevens().Count >= 2 &&
                 Bot.HasInExtra(CardId.NoMoreBets)) && (_knownTop != 0 || !Bot.HasInHand(CardId.Stars)));
         }
 
@@ -1441,6 +2095,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (!Bot.HasInMonstersZone(CardId.Cielo))
                 names.Add(CardId.Cielo);
+            if (_enemyMonsterEffect && !_addedWithoutDraw && _twinklingSpent != 3 && !Bot.HasInHand(ExpansionCardId.Twinkling))
+                names.Add(ExpansionCardId.Twinkling);
             names.AddRange(new[] { CardId.Carol, CardId.Lapi, CardId.Cielo, CardId.Sharna, CardId.Kulshe,
                 CardId.BrightLights, CardId.Squeeze, CardId.City });
             foreach (int name in names)
@@ -1470,7 +2126,7 @@ namespace WindBot.Game.AI.Decks
                 return true;
             if (!CanDraw)
                 return false;
-            if (HasBets)
+            if (HasMoonCaster)
                 return !HoldStack;
             if (ExtraZoneOpen && LevelSevens().Count >= 2 && Bot.HasInExtra(CardId.NoMoreBets))
                 return false;
@@ -1610,7 +2266,15 @@ namespace WindBot.Game.AI.Decks
             bool jackpot = !HasJackpot && FreeZones > 0 && Bot.HasInExtra(CardId.Jackpot);
             if (!emergency && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.BrightLights)))
                 return false;
-            if (bets && (emergency || search || (!OwnTurn && OpenChain && Enemy.GetFieldCount() > 0)))
+            // Bright Lights contributes itself as one attachment. A pair
+            // in hand can complete the three-name LP finish without a draw.
+            bool showdown = Bot.HasInExtra(ExpansionCardId.Showdown) && FreeZones > 0;
+            if (showdown && Enemy.LifePoints <= 3000 && Bot.Hand.Count(c => c.IsCode(CardId.BrightLights)) >= 2 &&
+                Duel.Phase == DuelPhase.Main1)
+                _lightsSummons[Card] = ExpansionCardId.Showdown;
+            else if (showdown && !bets && !jackpot && emergency)
+                _lightsSummons[Card] = ExpansionCardId.Showdown;
+            else if (bets && (emergency || search || (!OwnTurn && OpenChain && Enemy.GetFieldCount() > 0)))
                 _lightsSummons[Card] = CardId.NoMoreBets;
             else if (jackpot && (emergency || handSummon || (OpenChain && ProtectedBets && EnemyDeployed() &&
                 (Bot.HasInHand(CardId.Sharna) || Bot.HasInHand(CardId.Kulshe) || CanAttack))))
@@ -1827,7 +2491,7 @@ namespace WindBot.Game.AI.Decks
         private bool PtolemyEffect()
         {
             return Ready() && OnField() && Card.HasXyzMaterial(1) &&
-                Enemy.GetMonsters().Any(c => !c.IsFaceup() || !c.IsShouldNotBeTarget());
+                Enemy.GetMonsters().Any(CanReturnByTarget);
         }
 
         private bool GradielleEffect()
@@ -1889,7 +2553,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard DestroyTarget(IEnumerable<ClientCard> cards)
         {
             return cards.Where(c => c != null && c.Controller == 1 && c.IsOnField() && c.IsFaceup() &&
-                !c.IsShouldNotBeTarget() && (!c.IsMonster() || !ScriptHints.DestroyProtected(c.Id)))
+                !BlocksTargeting(c) && (!c.IsMonster() || !ScriptHints.DestroyProtected(c.Id)))
                 .OrderByDescending(c => c.IsFloodgate())
                 .ThenByDescending(c => c.IsSpell() || c.IsTrap())
                 .ThenByDescending(c => c.Attack).FirstOrDefault();
@@ -1952,7 +2616,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             ClientCard last = Duel.GetCurrentChainCard();
             if (last.Location != CardLocation.MonsterZone || !last.IsFaceup() || last.IsDisabled() ||
-                last.IsShouldNotBeTarget() || last.IsShouldNotBeMonsterTarget())
+                BlocksTargeting(last) || last.IsShouldNotBeMonsterTarget())
                 return false;
             AI.SelectCard(last);
             return true;
@@ -1986,13 +2650,15 @@ namespace WindBot.Game.AI.Decks
             // sole target wastes a material and its once-per-turn removal.
             var reserved = Duel.CurrentChainInfo.Where(link => link.ActivatePlayer == 0 &&
                 link.IsActivateCode(CardId.Sharna, CardId.Kulshe)).SelectMany(link => link.Targets);
-            return cards.Except(reserved);
+            return cards.Except(reserved).Where(c => !KingsProtection(c));
         }
 
         private static int ThreatValue(ClientCard c)
         {
             if (!c.IsFaceup())
                 return c.Location == CardLocation.MonsterZone ? 1100 : 2100;
+            if (c.IsCode(CardId.Hypernova) && !c.IsDisabled())
+                return 15000;
             if (c.IsFloodgate())
                 return 12000;
             if (c.Location != CardLocation.MonsterZone)
@@ -2010,6 +2676,11 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChainInfo.Take(Math.Max(0, Duel.SolvingChainIndex - 1)).Any(link => link.ActivatePlayer == 1 &&
                     (link.IsActivateCode(31562086) || ScriptHints.Searches(link.ActivateId)));
             var order = new List<int>();
+            if (lights && _lightsSummons.TryGetValue(Duel.GetCurrentSolvingChainCard(), out planned) && planned == ExpansionCardId.Showdown)
+                order.Add(ExpansionCardId.Showdown);
+            if (!lights && !needBets && Enemy.LifePoints <= 3000 && Duel.Phase == DuelPhase.Main1 &&
+                LevelSevens().Concat(Bot.Hand).GroupBy(c => c.Id).Any(g => g.Count() >= 3 && g.Any(c => c.Location == CardLocation.MonsterZone)))
+                order.Add(ExpansionCardId.Showdown);
             if (canBets && needBets)
                 order.Add(CardId.NoMoreBets);
             if (!lights && Enemy.GetMonsterCount() >= 3)
@@ -2023,6 +2694,7 @@ namespace WindBot.Game.AI.Decks
             if (!lights)
                 order.AddRange(new[] { CardId.Gradielle, CardId.Ptolemy });
             order.Add(CardId.Jackpot);
+            order.Add(ExpansionCardId.Showdown);
             return order.Select(id => extra.FirstOrDefault(c => c.IsCode(id))).FirstOrDefault(c => c != null);
         }
 
@@ -2047,6 +2719,8 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectXyzMaterial(IList<ClientCard> cards, int min, int max)
         {
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (SolvingShowdown() != null && cards.All(c => c.Location == CardLocation.Hand))
+                return SelectAttachments(link.RelatedCard, cards, min, max);
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.AriseHeart) &&
                 min == 1 && max == 1)
             {
@@ -2093,7 +2767,8 @@ namespace WindBot.Game.AI.Decks
                 return DestroyTarget(cards);
             if ((source.IsCode(CardId.AriseHeart) && hint == HintMsg.Remove) ||
                 (source.IsCode(CardId.Sharna, CardId.Kulshe) && hint == HintMsg.ToDeck))
-                return cards.Where(c => c.Controller == 1 && c.IsOnField()).OrderByDescending(ThreatValue).FirstOrDefault();
+                return cards.Where(c => c.Controller == 1 && c.IsOnField() && !KingsProtection(c))
+                    .OrderByDescending(ThreatValue).FirstOrDefault();
             if (source.IsCode(CardId.Gradielle) && hint == HintMsg.XyzMaterial)
                 return cards.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave)
                     .OrderByDescending(c => Duel.CurrentChain.Contains(c) || Duel.ChainTargets.Contains(c))
@@ -2159,11 +2834,32 @@ namespace WindBot.Game.AI.Decks
             bool activating = source != null && source.Controller == 0;
             bool resolving = link != null && link.ActivatePlayer == 0;
 
+            if (resolving && link.IsActivateCode(ExpansionCardId.Showdown))
+            {
+                if (hint == HintMsg.XyzMaterial && cards.All(c => c.Location == CardLocation.Hand))
+                    return SelectAttachments(link.RelatedCard, cards, min, max);
+                if (cards.All(c => c.Location == CardLocation.Overlay))
+                    return SelectDetach(link.RelatedCard, cards, min, max);
+            }
+            // Normal Spell targets are selected before MSG_CHAINING. When
+            // there is only one available mode, Lua skips SELECT_OPTION.
+            if (hint == HintMsg.ToDeck && min == 1 && max == 1 && !resolving &&
+                (_twinklingMode > 0 && (source == null || source.IsCode(ExpansionCardId.Twinkling)) ||
+                    activating && source.IsCode(ExpansionCardId.Twinkling)))
+            {
+                ClientCard target = TwinklingTarget(cards);
+                if (target != null)
+                {
+                    _twinklingMode = 2;
+                    return new[] { target };
+                }
+            }
+
             if (activating && source.IsCode(CardId.Jackpot, CardId.Ptolemy) && cards.All(c => c.Location == CardLocation.Overlay))
             {
                 bool jackpot = source.IsCode(CardId.Jackpot);
                 int demand = jackpot ? Unreserved(Enemy.GetMonsters().Concat(Enemy.GetSpells())).Count()
-                    : Enemy.GetMonsters().Count(c => !c.IsFaceup() || !c.IsShouldNotBeTarget());
+                    : Enemy.GetMonsters().Count(CanReturnByTarget);
                 // With a clear monster zone the remaining two cards are
                 // the battle risk. Else reserve one material for the next turn.
                 bool clearBackrow = CanAttack && Enemy.GetMonsterCount() == 0 && Enemy.GetSpellCount() == 2 &&
@@ -2195,14 +2891,37 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectOption(IList<int> options)
         {
+            int draw = options.IndexOf(Util.GetStringId(ExpansionCardId.Twinkling, 1));
+            int returnCard = options.IndexOf(Util.GetStringId(ExpansionCardId.Twinkling, 2));
+            if (draw >= 0 || returnCard >= 0)
+            {
+                int choice = _twinklingMode != 0 ? _twinklingMode : TwinklingMode();
+                _twinklingMode = returnCard >= 0 && (draw < 0 || choice == 2) ? 2 : 1;
+                return _twinklingMode == 2 ? returnCard : draw;
+            }
+            ClientCard host = SolvingShowdown();
+            if (host != null)
+            {
+                int available = 0;
+                for (int mode = 3; mode <= 5; ++mode)
+                    if (options.Contains(Util.GetStringId(ExpansionCardId.Showdown, mode)))
+                        available |= 1 << (mode - 3);
+                if (available != 0)
+                {
+                    _detachMode = CompareModes(CurrentBattle(host), available).Mode;
+                    if (_detachMode == 0)
+                        _detachMode = (available & 1) != 0 ? 3 : (available & 2) != 0 ? 4 : 5;
+                    return options.IndexOf(Util.GetStringId(ExpansionCardId.Showdown, _detachMode));
+                }
+            }
             int[] preferred =
             {
                 Util.GetStringId(CardId.Squeeze, _squeezeSearchMode ? 1 : 2),
                 Util.GetStringId(CardId.FallenVirtuous, _reviveWithFallen ? 2 : 1),
-                Util.GetStringId(CardId.City, HasBets && !(_pendingSource != null &&
+                Util.GetStringId(CardId.City, HasMoonCaster && !(_pendingSource != null &&
                     _pendingMove.Source == CardId.City && _pendingMove.Choice != 0) ? 2 : 1),
                 Util.GetStringId(CardId.City, _cityReturnTop ? 4 : 5),
-                Util.GetStringId(CardId.Stars, HasBets ? 4 : 3)
+                Util.GetStringId(CardId.Stars, HasMoonCaster ? 4 : 3)
             };
             foreach (int desc in preferred)
                 if (options.Contains(desc))
@@ -2212,13 +2931,24 @@ namespace WindBot.Game.AI.Decks
                 return options.IndexOf(noTribute);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Albion)
-                && Bot.GetSpellCountWithoutField() < 5 && options.Contains(1153))
+                && (_twinklingOath || Bot.GetSpellCountWithoutField() < 5) && options.Contains(1153))
                 return options.IndexOf(1153);
             return base.OnSelectOption(options);
         }
 
         public override bool OnSelectYesNo(int desc)
         {
+            ClientCard host = SolvingShowdown();
+            if (host != null && desc == Util.GetStringId(ExpansionCardId.Showdown, 1))
+                return AttachPlan(CurrentBattle(host), Bot.Hand.Select(c => c.Id).ToList(), 0, 2).HandCount > 0;
+            if (host != null && desc == Util.GetStringId(ExpansionCardId.Showdown, 2))
+            {
+                // Both cards are attached now. Choose again using these real
+                // identities rather than the earlier pessimistic projection.
+                _selectedDetach.Clear();
+                _detachMode = CompareModes(CurrentBattle(host), DetachModes(host.Overlays.ToList())).Mode;
+                return _detachMode != 0;
+            }
             if (desc == Util.GetStringId(CardId.BrightLights, 2))
                 return _knownTop == 0 && (_usedLightsDraw || !Bot.HasInGraveyard(CardId.BrightLights));
             return base.OnSelectYesNo(desc);
@@ -2292,12 +3022,56 @@ namespace WindBot.Game.AI.Decks
         {
             if (!OnField() || !Card.IsFaceup())
                 return false;
+            if (Card.IsCode(ExpansionCardId.Showdown) && CanAttack && Card.IsDefense() && !Card.IsDisabled() &&
+                Bot.Hand.Count + Bot.Deck.Count >= 2 && Card.Overlays.Count(PrintedSeven) >= 2 && !_wipe)
+                return Enemy.GetMonsterCount() == 0 || Enemy.GetFaceupMonsters().Any(c => c.GetDefensePower() < 2 * Card.Attack);
             if (CanAttack && Card.IsDefense() && Card.Attack > 0 &&
                 (Enemy.GetMonsterCount() == 0 || Enemy.GetFaceupMonsters().Any(c => c.GetDefensePower() < Card.Attack)))
                 return true;
             if (Card.IsCode(CardId.Jackpot) && Card.IsDefense())
                 return false;
             return DefaultMonsterRepos();
+        }
+
+        private ClientCard ShowdownFinish(ClientCard attacker, IEnumerable<ClientCard> defenders)
+        {
+            if (DamagePrevented)
+                return null;
+            foreach (ClientCard target in defenders.Where(c => c.IsFaceup() && c.IsAttack()).OrderBy(c => c.Attack))
+            {
+                attacker.RealPower = attacker.GetAttackPower();
+                target.RealPower = target.GetDefensePower();
+                if (OnPreBattleBetween(attacker, target) && attacker.RealPower - target.RealPower >= Enemy.LifePoints)
+                    return target;
+            }
+            return null;
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            // The core offers Showdown again after each extra attack. Use
+            // that offer, never a locally decremented counter or guessed target.
+            foreach (ClientCard attacker in attackers.Where(c => c.IsCode(ExpansionCardId.Showdown)))
+            {
+                if (!DamagePrevented && defenders.Count == 0 && attacker.CanDirectAttack && attacker.Attack >= Enemy.LifePoints)
+                    return AI.Attack(attacker, null);
+                ClientCard lethal = ShowdownFinish(attacker, defenders);
+                if (lethal != null)
+                    return AI.Attack(attacker, lethal);
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker, ClientCard planned,
+            IList<ClientCard> cards, bool cancelable)
+        {
+            if (attacker.IsCode(ExpansionCardId.Showdown))
+            {
+                ClientCard lethal = ShowdownFinish(attacker, cards);
+                if (lethal != null)
+                    return new[] { lethal };
+            }
+            return base.OnSelectLegalAttackTarget(attacker, planned, cards, cancelable);
         }
 
         public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
@@ -2316,6 +3090,9 @@ namespace WindBot.Game.AI.Decks
         private void ClearPromptState()
         {
             _lightsSummons.Clear();
+            _selectedDetach.Clear();
+            _twinklingMode = _detachMode = 0;
+            _peaceDraws = 0;
             _cityReturnTop = false;
             _squeezeSearchMode = false;
             _reviveWithFallen = false;
@@ -2357,6 +3134,10 @@ namespace WindBot.Game.AI.Decks
             if (_lastTurn == 0 || Duel.Turn <= _lastTurn)
             {
                 _knownTop = _rankSevenUntil = 0;
+                _addedWithoutDraw = _twinklingOath = false;
+                _noBattleDamageUntil = _peaceDraws = 0;
+                _resonanceUntil = 0;
+                _spentBaronnes.Clear();
                 _modelReady = ValidateMoonList();
                 Logger.DebugWriteLine("RaiseMoon: validated main and extra " + _modelReady);
             }
@@ -2368,6 +3149,13 @@ namespace WindBot.Game.AI.Decks
             _cityUsed.Clear();
             _betsDrawn.Clear();
             _usedXyz.Clear();
+            _showdownsUsed.Clear();
+            _usedBaronne = _usedDragite = false;
+            _spentHypernova.Clear();
+            _spentInfinities.Clear();
+            _spentBaronnes.RemoveWhere(c => !c.IsFaceup() || c.Location != CardLocation.MonsterZone);
+            _twinklingSpent = 0;
+            _enemyMonsterEffect = false;
             _stackedNames.Clear();
             _maxxC = _lightXyzOnly = _continuousSqueeze = _usedSqueeze = _usedLightsDraw = false;
             _sentAlbion = _carolSummon = _searchSqueezeUsed = false;
@@ -2383,10 +3171,28 @@ namespace WindBot.Game.AI.Decks
             _decision = null;
             if (player != 0)
             {
+                if (card != null && card.Location == CardLocation.MonsterZone && card.IsCode(CardId.Hypernova))
+                    _spentHypernova.Add(card);
+                // OnChaining arrives before CurrentChainInfo.Add. A monster
+                // activation counts even if its effect is later negated.
+                if (card != null && card.Location != CardLocation.SpellZone &&
+                    (card.IsMonster() || card.Data != null && card.Data.HasType(CardType.Monster)))
+                    _enemyMonsterEffect = true;
                 // A response invalidates the outcome. Keep only the original
                 // link's prompt choices until its own resolution or negation.
                 _prediction = null;
                 return;
+            }
+            if (card.IsCode(ExpansionCardId.Showdown))
+            {
+                _selectedDetach.Clear();
+                _detachMode = 0;
+                _showdownsUsed.Add(card);
+            }
+            if (card.IsCode(ExpansionCardId.Twinkling))
+            {
+                _twinklingSpent |= _twinklingMode != 0 ? _twinklingMode : TwinklingMode();
+                _twinklingOath = true;
             }
             if (card.IsCode(CardId.City) && card.Location == CardLocation.SpellZone &&
                 _pendingSource == card && _pendingMove.Action != MoonAction.City)
@@ -2415,6 +3221,26 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainSolved(int chainIndex)
         {
             base.OnChainSolved(chainIndex);
+            // The description is available only after MSG_CHAINING. These
+            // are use limits even when the answer itself was negated.
+            if (chainIndex > 0 && chainIndex <= Duel.CurrentChainInfo.Count)
+            {
+                ChainInfo answer = Duel.CurrentChainInfo[chainIndex - 1];
+                if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.MonsterZone)
+                {
+                    if (answer.IsActivateCode(CardId.Baronne) && answer.ActivateDescription == Util.GetStringId(CardId.Baronne, 1))
+                    {
+                        _usedBaronne = true;
+                        if (answer.RelatedCard.Location == CardLocation.MonsterZone)
+                            _spentBaronnes.Add(answer.RelatedCard);
+                    }
+                    if (answer.IsActivateCode(CardId.Dragite) && answer.ActivateDescription == Util.GetStringId(CardId.Dragite, 1))
+                        _usedDragite = true;
+                    // Infinity's ignition and negate have no description.
+                    if (answer.IsActivateCode(CardId.Infinity) && chainIndex > 1)
+                        _spentInfinities.Add(answer.RelatedCard);
+                }
+            }
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link == null)
                 return;
@@ -2436,8 +3262,16 @@ namespace WindBot.Game.AI.Decks
                     _pendingSource = null;
                 return;
             }
+            if (link.IsActivateCode(CardId.OneDayOfPeace) && _peaceDraws == 3)
+                _noBattleDamageUntil = Duel.Turn + 1;
+            if (link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Waboku))
+                _noBattleDamageUntil = Math.Max(Duel.Turn, _noBattleDamageUntil);
             if (link.ActivatePlayer == 1)
             {
+                // Count public Special Summon events, not individual bodies.
+                // Negated links returned above and never grant protection.
+                if (link.IsActivateCode(CardId.KingsResonance) && _specials >= 3)
+                    _resonanceUntil = Duel.Turn + (OwnTurn ? 1 : 0);
                 if (link.IsActivateCode(CardId.Purulia))
                     ++_puruliaCount;
                 if (link.IsActivateCode(CardId.MaxxC))
@@ -2465,6 +3299,9 @@ namespace WindBot.Game.AI.Decks
         public override void OnDraw(int player)
         {
             base.OnDraw(player);
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.IsActivateCode(CardId.OneDayOfPeace))
+                _peaceDraws |= 1 << player;
             if (player == 0)
             {
                 _reservedTop = false;
@@ -2477,10 +3314,22 @@ namespace WindBot.Game.AI.Decks
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             if (card == null)
                 return;
+            if (previousLocation == (int)CardLocation.MonsterZone && currentLocation != previousLocation)
+            {
+                _spentHypernova.Remove(card);
+                _spentBaronnes.Remove(card);
+                _spentInfinities.Remove(card);
+            }
+            // MSG_DRAW has its own callback. An actual MSG_MOVE from our
+            // deck into our hand is a non-draw addition and outlives turns.
+            if (previousControler == 0 && previousLocation == (int)CardLocation.Deck &&
+                currentControler == 0 && currentLocation == (int)CardLocation.Hand)
+                _addedWithoutDraw = true;
             if (currentControler == 0 && currentLocation == (int)CardLocation.Grave && card.IsCode(CardId.Albion))
                 _sentAlbion = true;
             if (previousControler == 0 && previousLocation == (int)CardLocation.MonsterZone)
             {
+                _showdownsUsed.Remove(card);
                 _usedXyz.Remove(card);
                 _betsDrawn.Remove(card);
                 if (_spentCielo == card)

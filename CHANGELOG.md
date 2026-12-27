@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Taught [RaiseMoon](WindBot/Guides/DeckReference.md#raisemoon) to choose Twinkling effects, plan Showdown attachments and distinguish LP loss from battle damage. An optional 40/15 list and eleven ordered scenarios keep the Standard list available.
+
 - Flagged missing SRVPro scores in [Arena](Arena/README.md#normal-windbot-setup) results, history and exports. A surplus against one opponent can no longer hide a short series against another.
 
 - Taught [DarkMagician](WindBot/Guides/DeckReference.md#darkmagician) when Ice Bell can finish alone, how to recover with tuners already in hand and when Gaze can create a second attack. The Azamina branch has a separate test list.

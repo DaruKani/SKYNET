@@ -1,0 +1,531 @@
+[
+  {
+    "name": "Double ATK using two Level 7 materials",
+    "hand": [
+      "Carol, the Elegance of Raise Moon",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "draw": "Nibiru, the Primal Being",
+    "afterDraw": [
+      "Cielo, the Veil of Raise Moon",
+      "Ghost Ogre & Snow Rabbit",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "seat": "second",
+    "startingLifePoints": 4200,
+    "opponent": {
+      "deck": "DarkMagician",
+      "hand": [
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magic Attack",
+        "Illusion Magic"
+      ],
+      "draw": "The Gaze of Timaeus"
+    },
+    "moves": [
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Veil of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Night Sky of Raise Moon - Showdown!",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - Showdown!"
+    ],
+    "checkTurn": 2,
+    "expect": {
+      "mode": "double",
+      "detach": 2,
+      "attack": 4200,
+      "winTurn": 2
+    }
+  },
+  {
+    "name": "Preserve two Bright Lights for LP loss in Defense Position",
+    "hand": [
+      "The Bright Lights of Raise Moon",
+      "The Bright Lights of Raise Moon",
+      "The Bright Lights of Raise Moon",
+      "Effect Veiler",
+      "Ghost Ogre & Snow Rabbit"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "afterDraw": [],
+    "seat": "first",
+    "startingLifePoints": 3000,
+    "opponent": {
+      "deck": "DarkMagician",
+      "hand": [
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magic Attack",
+        "Illusion Magic"
+      ],
+      "draw": "The Gaze of Timaeus"
+    },
+    "moves": [
+      [
+        "The Bright Lights of Raise Moon",
+        "SpellZone"
+      ],
+      [
+        "Cielo, the Night Sky of Raise Moon - Showdown!",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - Showdown!"
+    ],
+    "checkTurn": 3,
+    "expect": {
+      "mode": "sameName",
+      "attachFromHand": [
+        "The Bright Lights of Raise Moon",
+        "The Bright Lights of Raise Moon"
+      ],
+      "detach": 3,
+      "position": "defense",
+      "winTurn": 3
+    }
+  },
+  {
+    "name": "Complete five names with both Lights cards",
+    "hand": [
+      "Carol, the Elegance of Raise Moon",
+      "The Bright Lights of Raise Moon",
+      "The Bright Lights of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Nibiru, the Primal Being",
+    "afterDraw": [
+      "Lapi, the Wings of Raise Moon",
+      "Cielo, the Veil of Raise Moon",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "seat": "second",
+    "startingLifePoints": 8000,
+    "opponent": {
+      "deck": "DarkMagician",
+      "hand": [
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magic Attack",
+        "Illusion Magic"
+      ],
+      "draw": "The Gaze of Timaeus"
+    },
+    "moves": [
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Lapi, the Wings of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Veil of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Night Sky of Raise Moon - Showdown!",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - Showdown!"
+    ],
+    "checkTurn": 2,
+    "expect": {
+      "mode": "differentNames",
+      "attachFromHand": [
+        "The Bright Lights of Raise Moon",
+        "The Twinkling Lights of Raise Moon"
+      ],
+      "detach": 5,
+      "attack": 5000,
+      "winTurn": 2
+    }
+  },
+  {
+    "name": "Draw two after an opposing monster activation",
+    "hand": [
+      "Kulshe, the Beacon of Raise Moon",
+      "Sharna, the Blade of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "Nibiru, the Primal Being",
+      "Carol, the Elegance of Raise Moon"
+    ],
+    "draw": "Ghost Ogre & Snow Rabbit",
+    "afterDraw": [
+      "Effect Veiler",
+      "Cielo, the Veil of Raise Moon",
+      "Lapi, the Wings of Raise Moon"
+    ],
+    "seat": "first",
+    "startingLifePoints": 8000,
+    "opponent": {
+      "deck": "TheCrimsonKing",
+      "hand": [
+        "Ash Blossom & Joyous Spring",
+        "Ash Blossom & Joyous Spring",
+        "Red Zone",
+        "Etude of the Branded",
+        "Red Dragon Archfiend's Chains"
+      ],
+      "draw": "King's Resonance"
+    },
+    "moves": [
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "The Twinkling Lights of Raise Moon",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - No More Bets!"
+    ],
+    "checkTurn": 1,
+    "expect": {
+      "twinklingDraws": [
+        2
+      ]
+    }
+  },
+  {
+    "name": "Bottom-deck an opposing monster before drawing two",
+    "hand": [
+      "Kulshe, the Beacon of Raise Moon",
+      "Sharna, the Blade of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "Carol, the Elegance of Raise Moon"
+    ],
+    "draw": "Nibiru, the Primal Being",
+    "afterDraw": [
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler",
+      "Cielo, the Veil of Raise Moon",
+      "Lapi, the Wings of Raise Moon"
+    ],
+    "seat": "second",
+    "startingLifePoints": 8000,
+    "opponent": {
+      "deck": "Swordsoul",
+      "hand": [
+        "Swordsoul of Mo Ye",
+        "Swordsoul Strategist Longyuan",
+        "Ash Blossom & Joyous Spring",
+        "Nibiru, the Primal Being",
+        "Tenyi Spirit - Vishuda"
+      ],
+      "draw": "Swordsoul Sacred Summit"
+    },
+    "moves": [
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "The Twinkling Lights of Raise Moon",
+        "SpellZone"
+      ],
+      [
+        "The Twinkling Lights of Raise Moon",
+        "SpellZone"
+      ]
+    ],
+    "board": [],
+    "checkTurn": 2,
+    "expect": {
+      "twinklingDraws": [
+        1,
+        2
+      ],
+      "returnedPublicTargets": 1
+    }
+  },
+  {
+    "name": "Decline the LP line with only one Bright Lights in hand",
+    "hand": [
+      "The Bright Lights of Raise Moon",
+      "The Bright Lights of Raise Moon",
+      "Effect Veiler",
+      "Ghost Ogre & Snow Rabbit",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Nibiru, the Primal Being",
+    "afterDraw": [],
+    "seat": "first",
+    "startingLifePoints": 3000,
+    "opponent": {
+      "deck": "DarkMagician",
+      "hand": [
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magic Attack",
+        "Illusion Magic"
+      ],
+      "draw": "The Gaze of Timaeus"
+    },
+    "moves": [
+      [
+        "The Bright Lights of Raise Moon",
+        "SpellZone"
+      ]
+    ],
+    "board": [],
+    "checkTurn": 2,
+    "expect": {
+      "noShowdown": true
+    }
+  },
+  {
+    "name": "Decline the LP line one point above lethal",
+    "hand": [
+      "The Bright Lights of Raise Moon",
+      "The Bright Lights of Raise Moon",
+      "The Bright Lights of Raise Moon",
+      "Effect Veiler",
+      "Ghost Ogre & Snow Rabbit"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "afterDraw": [],
+    "seat": "first",
+    "startingLifePoints": 3001,
+    "opponent": {
+      "deck": "DarkMagician",
+      "hand": [
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magic Attack",
+        "Illusion Magic"
+      ],
+      "draw": "The Gaze of Timaeus"
+    },
+    "moves": [
+      [
+        "The Bright Lights of Raise Moon",
+        "SpellZone"
+      ]
+    ],
+    "board": [],
+    "checkTurn": 2,
+    "expect": {
+      "noShowdown": true
+    }
+  },
+  {
+    "name": "Keep both inactive Normal Spells in hand",
+    "hand": [
+      "The Twinkling Lights of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "Effect Veiler",
+      "Ghost Ogre & Snow Rabbit",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Nibiru, the Primal Being",
+    "afterDraw": [],
+    "seat": "first",
+    "startingLifePoints": 8000,
+    "opponent": {
+      "deck": "DarkMagician",
+      "hand": [
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magician",
+        "Dark Magic Attack",
+        "Illusion Magic"
+      ],
+      "draw": "The Gaze of Timaeus"
+    },
+    "moves": [],
+    "board": [],
+    "checkTurn": 1,
+    "expect": {
+      "noTwinkling": true
+    }
+  },
+  {
+    "name": "Use the draw effect into Dragite and protect the Baronne return",
+    "hand": [
+      "Kulshe, the Beacon of Raise Moon",
+      "Sharna, the Blade of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "Carol, the Elegance of Raise Moon"
+    ],
+    "draw": "Nibiru, the Primal Being",
+    "afterDraw": [
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler",
+      "Cielo, the Veil of Raise Moon",
+      "Lapi, the Wings of Raise Moon"
+    ],
+    "seat": "second",
+    "startingLifePoints": 8000,
+    "opponent": {
+      "deck": "Swordsoul",
+      "hand": [
+        "Swordsoul of Mo Ye",
+        "Swordsoul Strategist Longyuan",
+        "Ash Blossom & Joyous Spring",
+        "Swordsoul Sacred Summit",
+        "Tenyi Spirit - Vishuda"
+      ],
+      "draw": "Called by the Grave"
+    },
+    "moves": [
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "The Twinkling Lights of Raise Moon",
+        "SpellZone"
+      ],
+      [
+        "The Twinkling Lights of Raise Moon",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Carol, the Elegance of Raise Moon"
+    ],
+    "checkTurn": 2,
+    "expect": {
+      "twinklingDraws": [
+        0,
+        1
+      ],
+      "returnedPublicTargets": 1,
+      "returnedCard": "Baronne de Fleur",
+      "firstResponse": "Adamancipator Risen - Dragite"
+    }
+  },
+  {
+    "name": "Retain a Ptolemy material against untargetable Destorbim",
+    "hand": [
+      "Carol, the Elegance of Raise Moon",
+      "Squeeze, the New Moon of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "Lapi, the Wings of Raise Moon",
+      "Cielo, the Veil of Raise Moon"
+    ],
+    "draw": "Squeeze, the New Moon of Raise Moon",
+    "afterDraw": [
+      "Stars of Raise Moon",
+      "Pot of Desires",
+      "The Bright Lights of Raise Moon",
+      "Stars of Raise Moon",
+      "Squeeze, the New Moon of Raise Moon",
+      "Effect Veiler",
+      "Foolish Burial Goods",
+      "Stars of Raise Moon",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "seat": "second",
+    "startingLifePoints": 8000,
+    "opponent": {
+      "deck": "TheCrimsonKing",
+      "hand": [
+        "Crimson Gaia",
+        "Power Vice Dragon",
+        "Soul Resonator",
+        "Crimson Call",
+        "Bone Archfiend"
+      ],
+      "draw": "Resonator Call"
+    },
+    "moves": [
+      [
+        "Exstellarknight Constellar Ptolemy Ω7",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Exstellarknight Constellar Ptolemy Ω7"
+    ],
+    "checkTurn": 2,
+    "expect": {
+      "untargetable": "Storm-Bane Dragon Destorbim",
+      "detach": 2,
+      "remainingMaterial": 1,
+      "returnedPublicTargets": 2
+    }
+  },
+  {
+    "name": "Resolve Jackpot through Hypernova while No More Bets survives",
+    "hand": [
+      "Carol, the Elegance of Raise Moon",
+      "Squeeze, the New Moon of Raise Moon",
+      "The Twinkling Lights of Raise Moon",
+      "Lapi, the Wings of Raise Moon",
+      "Cielo, the Veil of Raise Moon"
+    ],
+    "draw": "Squeeze, the New Moon of Raise Moon",
+    "afterDraw": [
+      "Stars of Raise Moon",
+      "Pot of Desires",
+      "The Bright Lights of Raise Moon",
+      "Stars of Raise Moon",
+      "Squeeze, the New Moon of Raise Moon",
+      "Effect Veiler",
+      "Foolish Burial Goods",
+      "Stars of Raise Moon",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "seat": "second",
+    "startingLifePoints": 8000,
+    "opponent": {
+      "deck": "TheCrimsonKing",
+      "hand": [
+        "Foolish Burial",
+        "Power Vice Dragon",
+        "Soul Resonator",
+        "Crimson Gaia",
+        "Bone Archfiend"
+      ],
+      "draw": "Resonator Call"
+    },
+    "moves": [
+      [
+        "Squeeze, the Full Moon of Raise Moon - JACKPOT!",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - No More Bets!"
+    ],
+    "checkTurn": 2,
+    "expect": {
+      "untargetable": "Red Hypernova Dragon",
+      "chainResponse": "Red Hypernova Dragon",
+      "detach": 1,
+      "returnedCard": "Crimson Dragon Quetzalcoatl"
+    }
+  }
+]

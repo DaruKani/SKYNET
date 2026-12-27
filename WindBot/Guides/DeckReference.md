@@ -160,10 +160,35 @@ includes Xyz ladders that compete for the same materials. The executor
 compares their disruption and damage with keeping resources. Once White
 Phantom Beast resolves, later summons and replacement Xyz Monsters must
 also respect its direct attack restriction. The [checks](../Tools/Executors/RaiseMoon/)
-cover that restriction and its exception. The branch review verified
-44 exact and 14 adapted entries. Six gave different results, 14 require
-list changes, two sources were blocked and 45 entries remain untested.
-The total stayed at 64 wins in 80 matches. Keep the existing Solo level.
+cover that restriction and its exception. The Standard branch review verified
+58 exact and 20 adapted entries. Thirteen gave different results, 14 require
+list changes, two sources were blocked and 18 entries remain untested.
+The Standard comparison stayed at 64 wins in 80 matches. Keep the existing Solo level.
+
+The optional [Showdown list](../Tools/Executors/RaiseMoon/AI_RaiseMoonShowdown.ydk)
+uses the same executor. Two copies of The Twinkling Lights of Raise Moon take
+the slots of one Pot of Desires and one Sacred Sword of Seven Stars. One
+Showdown replaces the third JACKPOT. Gradielle stays available for games
+that need its effect. Use `Deck=RaiseMoon` with an absolute `DeckFile` for
+this list. Both clients need the same card data for 101308041 and 101308064,
+and the server needs the matching scripts. The stock list works on Standard.
+
+The [new cards](https://game-blog.net/2026/12/22/raise-moon-cielo-showdown-mabataki/)
+change both the opening and the battle phase. Twinkling can draw out a
+negation before another copy returns a threat to the Deck. The executor
+tracks which effect it has used and whether the opponent activated a
+monster effect. Showdown weighs cards in hand against unknown cards from
+the top of the Deck. It checks the actual attached materials before choosing
+double ATK, a 3,000 LP reduction or the five-name attack line. The LP
+reduction can win from Defense Position. Targeted removal leaves protected
+monsters in the forecast. JACKPOT can still choose them without targeting.
+
+From the workspace root after building Release, run
+`python WindBot/Tools/check_executor_scenarios.py --configuration Release --deck RaiseMoon`
+for the stock callback checks. The [eleven additional cases](../Tools/Executors/RaiseMoon/showdown-openings.json)
+are ordered duel recipes with specified draws and opposing setups. Eight
+won and three verified deliberate holds in losses. They require a separate
+compatible duel host and are outside the stock scenario command.
 
 ### Shaddoll2025
 
