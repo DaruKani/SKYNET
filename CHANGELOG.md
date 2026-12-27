@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [CyberDragonFusion](WindBot/Guides/DeckReference.md#cyberdragonfusion) route comparison, two recovery plays found in Arena losses and regression hands for Repair Plant and Regulus.
+
 - Updated [Shaddoll2025](WindBot/Guides/DeckReference.md#shaddoll2025) to remember successful Extra Deck summons and avoid planning illegal Grysta or Lev follow-ups after the summoned card leaves play.
 
 - Taught [RaiseMoon](WindBot/Guides/DeckReference.md#raisemoon) to compare Xyz continuations and preserve the direct attack restriction when a monster changes or arrives later in the turn.

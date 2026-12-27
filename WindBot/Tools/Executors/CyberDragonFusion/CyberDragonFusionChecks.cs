@@ -1,8 +1,13 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
+using YGOSharp.Network;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
 using Id = WindBot.Game.AI.Decks.CyberDragonFusionExecutor.CardId;
@@ -29,24 +34,66 @@ internal static class CyberDragonFusionChecks
         return new ClientCard(id, location, 0, (int)CardPosition.FaceUpAttack) { Controller = 0 };
     }
 
+    // Populate the same dynamic fields used by the dispatcher after a card update.
+    private static void UpdateStats(ClientCard card, int? attack = null, int? level = null)
+    {
+        NamedCard data = card.Data;
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        using (var reader = new BinaryReader(stream))
+        {
+            writer.Write((int)(Query.Type | Query.Level | Query.Rank | Query.Race | Query.Attribute
+                | Query.Attack | Query.Defence | Query.BaseAttack | Query.BaseDefence | Query.Link));
+            writer.Write(data.Type);
+            writer.Write(level ?? (data.HasType(CardType.Xyz) || data.HasType(CardType.Link) ? 0 : data.Level));
+            writer.Write(data.HasType(CardType.Xyz) ? data.Level : 0);
+            writer.Write(data.Attribute);
+            writer.Write(data.Race);
+            writer.Write(attack ?? data.Attack);
+            writer.Write(data.Defense);
+            writer.Write(data.Attack);
+            writer.Write(data.Defense);
+            writer.Write(data.HasType(CardType.Link) ? data.Level : 0);
+            writer.Write(data.LinkMarker);
+            stream.Position = 0;
+            card.Update(reader, duel);
+        }
+    }
+
     private static ClientCard Body(int id, int slot)
     {
         ClientCard card = Make(id, CardLocation.MonsterZone);
+        UpdateStats(card);
         card.Sequence = slot;
         bot.MonsterZone[slot] = card;
         return card;
     }
 
-    private static void Start()
+    private static void Start(int turn = 1, params int[] hand)
     {
-        duel = new Duel { Turn = 1, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
+        duel = new Duel { Turn = turn, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
         bot = duel.Fields[0];
-        bot.Init(deck.Cards.Count, 0, 0);
-        bot.SetInitialDeck(deck.Cards);
+        bot.Init(deck.Cards.Count - hand.Length, 0, 0);
+        var remaining = deck.Cards.ToList();
+        foreach (int id in hand)
+        {
+            NamedCard printing = remaining.First(c => c.Id == id || NamedCard.IsAltartAlias(c.Id, c.Alias) && c.Alias == id);
+            remaining.Remove(printing);
+            ClientCard card = Make(printing.Id, CardLocation.Hand);
+            UpdateStats(card);
+            card.Sequence = bot.Hand.Count;
+            bot.Hand.Add(card);
+        }
+        bot.SetInitialDeck(remaining);
         duel.Fields[1].Init(40, 0, 1);
         duel.Fields[1].LifePoints = bot.LifePoints = 8000;
         foreach (NamedCard card in deck.ExtraCards)
-            bot.ExtraDeck.Add(Make(card.Id, CardLocation.Extra));
+        {
+            ClientCard extra = Make(card.Id, CardLocation.Extra);
+            UpdateStats(extra);
+            extra.Sequence = bot.ExtraDeck.Count;
+            bot.ExtraDeck.Add(extra);
+        }
         ai = new GameAI(new GameClient(new WindBotInfo { Chat = false, Deck = "CyberDragonFusion", Dialog = "default" }), duel);
         ai.Executor = DecksManager.Instantiate(ai, duel);
         ai.OnNewTurn();
@@ -69,11 +116,7 @@ internal static class CyberDragonFusionChecks
 
     private static void ResolveFusion(int spell, int fusion, bool negated = false)
     {
-        ClientCard card = Make(spell, CardLocation.SpellZone);
-        ai.OnChaining(card, 0);
-        duel.CurrentChain.Add(card);
-        duel.CurrentChainInfo.Add(new ChainInfo(card, 0, 0));
-        duel.LastChainPlayer = 0;
+        BeginLink(Make(spell, CardLocation.SpellZone));
         duel.SolvingChainIndex = 1;
         if (negated)
             duel.NegatedChainIndexList.Add(1);
@@ -83,12 +126,7 @@ internal static class CyberDragonFusionChecks
             ai.OnMove(Body(fusion, 0), 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
         }
         ai.OnChainSolved(1);
-        ai.OnChainEnd();
-        duel.CurrentChain.Clear();
-        duel.CurrentChainInfo.Clear();
-        duel.NegatedChainIndexList.Clear();
-        duel.SolvingChainIndex = 0;
-        duel.LastChainPlayer = -1;
+        FinishChain();
     }
 
     private static void BondChecks()
@@ -143,6 +181,672 @@ internal static class CyberDragonFusionChecks
         Check(Offer(false, true) == Action.ToEndPhase, "Preserve Wurm for Nova when Rampage is on the field");
     }
 
+    private static void BeginLink(ClientCard card, int desc = 0)
+    {
+        duel.LastChainLocation = card.Location;
+        ai.OnChaining(card, card.Controller);
+        duel.CurrentChain.Add(card);
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
+        duel.LastChainPlayer = card.Controller;
+    }
+
+    private static void FinishChain()
+    {
+        ai.OnChainEnd();
+        duel.LastChainPlayer = -1;
+        duel.LastChainLocation = 0;
+        duel.CurrentChain.Clear();
+        duel.CurrentChainInfo.Clear();
+        duel.SolvingChainIndex = 0;
+        duel.NegatedChainIndexList.Clear();
+    }
+
+    private static void NegateWithAsh(ClientCard starter, int desc)
+    {
+        BeginLink(starter, desc);
+        ClientCard ash = Make(Id.AshBlossomJoyousSpring, CardLocation.Grave);
+        ash.Controller = 1;
+        duel.Fields[1].Graveyard.Add(ash);
+        BeginLink(ash);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static MainPhaseAction StarterOffer(int spell)
+    {
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = duel.Turn > 1 };
+        ClientCard core = bot.Hand.First(c => c.Id == Id.Core);
+        menu.SummonableCards.Add(core);
+        menu.ActivableCards.Add(bot.Hand.First(c => c.Id == spell));
+        menu.ActivableDescs.Add(spell == Id.Future ? Id.Future * 16 : 0);
+        menu.ActivableIndexes.Add(0);
+        return ai.OnSelectIdleCmd(menu);
+    }
+
+    private static void FutureOrigin(bool set, bool crowded)
+    {
+        if (crowded)
+            Start(3, Id.Future, Id.Dragon, Id.InfiniteImpermanence, Id.InfiniteImpermanence,
+                Id.CalledByTheGrave, Id.HarpiesFeatherDuster);
+        else
+            Start(3, Id.Future, Id.Dragon);
+        ClientCard future = bot.Hand.First(c => c.Id == Id.Future);
+        int slot = 0;
+        foreach (ClientCard card in bot.Hand.Where(c => c.Id != Id.Dragon && (set || c != future)).ToArray())
+        {
+            bot.Hand.Remove(card);
+            card.Location = CardLocation.SpellZone;
+            card.Position = (int)CardPosition.FaceDownDefence;
+            card.Sequence = slot;
+            bot.SpellZone[slot++] = card;
+        }
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(future);
+        menu.ActivableDescs.Add(Id.Future * 16);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        string origin = set ? "set Future" : "Future in hand";
+        Check(action.Action == Action.Activate && action.Index == 0 && !ai.HaveSelectedCards(),
+            "Use " + origin + " with Cyber Dragon on turn three and " + slot + " occupied spell zones");
+        object step = ai.Executor.GetType().GetField("expected", BindingFlags.NonPublic | BindingFlags.Instance)
+            .GetValue(ai.Executor);
+        object after = step == null ? null : step.GetType().GetField("After").GetValue(step);
+        Check(after != null && (int)after.GetType().GetField("SpellSpace").GetValue(after) == (crowded ? 0 : 4),
+            "Count the occupied slot exactly once when activating " + origin);
+    }
+
+    private static void StarterChecks()
+    {
+        Start(1, Id.Future, Id.Core, Id.Emergency, Id.InfiniteImpermanence, Id.EffectVeiler);
+        ClientCard future = bot.Hand.First(c => c.Id == Id.Future);
+        Check(future.RawId != future.Id && bot.GetCardCountInDeck(Id.Core) == 2,
+            "The Overframe starter and remaining copies use effective identities");
+        Check(StarterOffer(Id.Future).Action == Action.Activate && !ai.HaveSelectedCards(),
+            "Choose Future over a normal Core on turn one without speculative selections");
+        bot.Hand.Remove(future);
+        bot.SpellZone[0] = future;
+        future.Location = CardLocation.SpellZone;
+        ai.OnMove(future, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        NegateWithAsh(future, Id.Future * 16);
+        Check(StarterOffer(Id.Emergency).Action == Action.Summon && !ai.HaveSelectedCards(),
+            "After Ash negates Future, summon Core instead of spending Emergency on a duplicate");
+
+        Start(2, Id.Future, Id.Core, Id.InfiniteImpermanence, Id.EffectVeiler, Id.CalledByTheGrave, Id.Herz);
+        ClientCard blocker = Make(69247929, CardLocation.MonsterZone); // Gene-Warped Warwolf
+        blocker.Controller = 1;
+        UpdateStats(blocker);
+        duel.Fields[1].MonsterZone[0] = blocker;
+        Check(StarterOffer(Id.Future).Action == Action.Summon && !ai.HaveSelectedCards(),
+            "Against one 2000 ATK monster, choose Core over Future's attack lock");
+
+        Start(2, Id.Future, Id.Core, Id.AshBlossomJoyousSpring);
+        duel.Fields[1].LifePoints = 2000;
+        Body(Id.Dragon, 0).CanDirectAttack = true;
+        Action decision = StarterOffer(Id.Future).Action;
+        Check(decision == Action.ToBattlePhase || decision == Action.Summon,
+            "Do not replace a lethal direct attack with an attack restriction");
+    }
+
+    private static void LinkChoice(bool duplicate)
+    {
+        Start(1, Id.Bond, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence,
+            duplicate ? Id.AshBlossomJoyousSpring : Id.EffectVeiler, Id.CalledByTheGrave);
+        ClientCard knight = Body(Id.Knight, 5);
+        ClientCard chimera = Body(Id.Chimera, 0);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Knight));
+        bot.Graveyard.Add(Make(Id.Night, CardLocation.Grave));
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        foreach (int id in new[] { Id.Genius, Id.Little })
+        {
+            ClientCard card = bot.ExtraDeck.First(c => c.Id == id);
+            card.ActionIndex[(int)Action.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(card);
+        }
+        MainPhaseAction decision = ai.OnSelectIdleCmd(menu);
+        Check(decision.Action == Action.SpSummon && decision.Index == (duplicate ? 0 : 1),
+            duplicate ? "Spend redundant interaction to enable the rail line" : "Keep unique interaction on the compact line");
+        var selected = ai.OnSelectCard(new[] { chimera, knight }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(selected.Count == 2 && selected.Contains(knight) && selected.Contains(chimera),
+            "Only the accepted Link line owns the offered pair");
+    }
+
+    private static void CostRecovery()
+    {
+        Start(1, Id.Night, Id.Emergency, Id.InfiniteImpermanence);
+        ClientCard chimera = Body(Id.Chimera, 0);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableCards.Add(chimera);
+        menu.ActivableDescs.Add(Id.Chimera * 16);
+        menu.ActivableIndexes.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Try Chimera with a live Bond search");
+        ClientCard night = bot.Hand.First(c => c.Id == Id.Night);
+        ClientCard emergency = bot.Hand.First(c => c.Id == Id.Emergency);
+        var cost = ai.OnSelectCard(new[] { emergency, night }, 1, 1, HintMsg.Discard, false);
+        Check(cost.Count == 1 && cost[0] == night, "Discard Clockwork Night before the chain is built");
+        bot.Hand.Remove(night);
+        night.Location = CardLocation.Grave;
+        bot.Graveyard.Add(night);
+        ai.OnMove(night, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+        NegateWithAsh(chimera, Id.Chimera * 16);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableCards.Add(emergency);
+        menu.ActivableDescs.Add(0);
+        menu.ActivableIndexes.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && bot.Graveyard.Contains(night)
+            && !bot.HasInHand(Id.Bond), "Replan with Emergency after paying Chimera's negated search cost");
+        BeginLink(Make(Id.Emergency, CardLocation.SpellZone));
+        duel.SolvingChainIndex = 1;
+        ClientCard core = Make(Id.Core, CardLocation.Deck);
+        var target = ai.OnSelectCard(new[] { Make(Id.Dragon, CardLocation.Deck), core }, 1, 1, HintMsg.AddToHand, false);
+        Check(target.Count == 1 && target[0] == core && !ai.HaveSelectedCards(),
+            "The next search has no leftover Chimera discard selection");
+    }
+
+    private static void AdditionalNormal()
+    {
+        Start(1, Id.Core, Id.EffectVeiler);
+        // Realm's summon can be reported outside chain resolution. The next
+        // main menu is authoritative even when a prior summon was observed.
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(Body(Id.Chimera, 0));
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        bot.MonsterZone[0] = null;
+        Body(Id.Rampage, 0);
+        Body(Id.Little, 5);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SummonableCards.Add(bot.Hand[1]);
+        bot.Hand[0].ActionIndex[(int)Action.Summon] = 1;
+        menu.SummonableCards.Add(bot.Hand[0]);
+        MainPhaseAction decision = ai.OnSelectIdleCmd(menu);
+        Check(decision.Action == Action.Summon && decision.Index == 1,
+            "The server still offers Core after an additional normal summon from Realm");
+    }
+
+    private static void MaterialPrompts()
+    {
+        Start();
+        ClientCard future = Make(Id.Future, CardLocation.SpellZone);
+        BeginLink(future);
+        ClientCard other = Make(23434538, CardLocation.Grave); // Maxx "C"
+        other.Controller = 1;
+        BeginLink(other);
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ClientCard eternity = bot.ExtraDeck.Single(c => c.Id == Id.Eternity);
+        ClientCard dawn = bot.ExtraDeck.Single(c => c.Id == Id.Dawn);
+        var fusion = ai.OnSelectCard(new[] { dawn, eternity }, 1, 1, HintMsg.SpSummon, false);
+        Check(fusion.Count == 1 && fusion[0] == eternity, "Resolve Future from its own link beneath an opposing response");
+        ClientCard core = Make(Id.Core, CardLocation.Deck);
+        ClientCard duplicate = Make(Id.Core, CardLocation.Deck);
+        ClientCard herz = Make(Id.Herz, CardLocation.Deck);
+        ClientCard dragon = Make(Id.Dragon, CardLocation.Deck);
+        var first = ai.OnSelectCard(new[] { dragon, core, herz }, 1, 1, HintMsg.FusionMaterial, false);
+        var second = ai.OnSelectCard(new[] { duplicate, dragon, herz }, 1, 1, HintMsg.FusionMaterial, false);
+        var third = ai.OnSelectCard(new[] { dragon }, 1, 1, HintMsg.FusionMaterial, false);
+        Check(first.Single() == core && second.Single() == herz && third.Single() == dragon,
+            "Repeated Future prompts select distinct offered materials including Cyber Dragon");
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(!ai.HaveSelectedCards(), "No material preference remains after resolution");
+    }
+
+    private static void ConvexChecks()
+    {
+        Start(2, Id.Disablaster, Id.Convex, Id.EffectVeiler, Id.InfiniteImpermanence);
+        Body(Id.Nachster, 2);
+        ClientCard fortress = bot.Hand.First(c => c.Id == Id.Disablaster);
+        ClientCard convex = bot.Hand.First(c => c.Id == Id.Convex);
+        ClientCard other = Make(Id.Core, CardLocation.MonsterZone);
+        other.Controller = 1;
+        UpdateStats(other);
+        duel.Fields[1].MonsterZone[0] = other;
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(fortress);
+        menu.ActivableCards.Add(convex);
+        menu.ActivableDescs.Add(Id.Convex * 16);
+        menu.ActivableIndexes.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon,
+            "Offer Disablaster before activating Convex after the normal summon");
+        bot.Hand.Remove(fortress);
+        fortress.Location = CardLocation.MonsterZone;
+        fortress.Sequence = 0;
+        bot.MonsterZone[0] = fortress;
+        ai.OnMove(fortress, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableCards.Add(convex);
+        menu.ActivableDescs.Add(Id.Convex * 16);
+        menu.ActivableIndexes.Add(0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate,
+            "Activate the hand effect of Convex with a level five Machine available");
+        BeginLink(convex, Id.Convex * 16);
+        duel.SolvingChainIndex = 1;
+        bot.Hand.Remove(convex);
+        convex.Location = CardLocation.MonsterZone;
+        convex.Position = (int)CardPosition.FaceUpDefence;
+        convex.Sequence = 1;
+        bot.MonsterZone[1] = convex;
+        ai.OnMove(convex, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+        Check(ai.OnSelectYesNo(Id.Convex * 16 + 2), "Accept the optional level copy after Convex resolves its summon");
+        var target = ai.OnSelectCard(new[] { other, fortress }, 1, 1, HintMsg.Faceup, false);
+        Check(target.Single() == fortress, "Copy the offered level five Machine over an opposing level two Machine");
+        UpdateStats(convex, level: fortress.Level);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == Id.Nova));
+        Check(convex.Data.Level == 4 && convex.Level == 5 && ai.OnSelectIdleCmd(menu).Action == Action.SpSummon,
+            "Use the updated level of Convex for Cyber Dragon Nova");
+        var pair = ai.OnSelectCard(new[] { convex, fortress }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(convex) && pair.Contains(fortress),
+            "Use both offered level five Machines as Xyz material");
+
+        Start();
+        ClientCard changed = Body(Id.Disablaster, 0);
+        UpdateStats(changed, level: 3);
+        ClientCard current = Body(Id.Convex, 1);
+        BeginLink(current, Id.Convex * 16);
+        duel.SolvingChainIndex = 1;
+        Check(!ai.OnSelectYesNo(Id.Convex * 16 + 2),
+            "Decline the level copy when Disablaster is no longer level five");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void InterruptedSearch()
+    {
+        Start(1, Id.Core, Id.Nachster);
+        ClientCard droll = Make(94145021, CardLocation.Grave); // Droll & Lock Bird
+        droll.Controller = 1;
+        BeginLink(droll);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        bot.Hand.Clear();
+        ClientCard core = Body(Id.Core, 0);
+        ClientCard nachster = Body(Id.Nachster, 1);
+        Check(Offer(false, true) == Action.SpSummon, "Use Core and Nachster for interaction when Droll blocks searches");
+        var selected = ai.OnSelectCard(new[] { nachster, core }, 2, 2, HintMsg.LinkMaterial, false);
+        Check(selected.Count == 2 && selected.Contains(core) && selected.Contains(nachster),
+            "Use the actual offered pair after Droll");
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(Offer(false, true) == Action.ToEndPhase, "Retire the search lock on the following turn");
+    }
+
+    private static void OpposingTurn()
+    {
+        Start(2);
+        duel.Player = 1;
+        ClientCard infinity = Body(Id.Infinity, 0);
+        infinity.RawOverlays.Add(Id.Nova);
+        ClientCard removal = Make(12580477, CardLocation.SpellZone); // Raigeki
+        removal.Controller = 1;
+        duel.Fields[1].SpellZone[0] = removal;
+        BeginLink(removal);
+        Check(ai.OnSelectChain(new[] { infinity }, new[] { -1 }, new[] { false }) == 0,
+            "Use Infinity against opposing removal when the chain offers its negate");
+        FinishChain();
+        BeginLink(Make(Id.InfiniteImpermanence, CardLocation.SpellZone));
+        Check(ai.OnSelectChain(new[] { infinity }, new[] { -1 }, new[] { false }) == -1,
+            "Preserve Infinity's material on a friendly chain");
+    }
+
+    private static void PreserveCombatAfterLink()
+    {
+        // Both normal-summon bodies have left. The paid Chimera line is still
+        // live through Wurm and the graveyard, even with Future still in hand.
+        Start(2, Id.InfiniteImpermanence, Id.Bond, Id.AshBlossomJoyousSpring, Id.Future,
+            Id.AshBlossomJoyousSpring, Id.Herz);
+        ClientCard chimera = Body(Id.Chimera, 0);
+        BeginLink(chimera, Id.Chimera * 16);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        bot.MonsterZone[0] = null;
+        Body(Id.Little, 6);
+        foreach (int id in new[] { Id.Core, Id.Realm, Id.Night, Id.Chimera, Id.Knight, Id.Wurm })
+            duel.AddCard(CardLocation.Grave, id, 0, -1, (int)CardPosition.FaceUpAttack);
+        ClientCard warwolf = Make(69247929, CardLocation.MonsterZone); // Gene-Warped Warwolf
+        warwolf.Controller = 1;
+        UpdateStats(warwolf);
+        duel.Fields[1].MonsterZone[0] = warwolf;
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (ClientCard card in new[] { bot.Hand[3], bot.Graveyard[2], bot.Hand[1], bot.Graveyard[5] })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableDescs.Add(card.Id == Id.Future ? Id.Future * 16 : card.Id == Id.Wurm ? Id.Wurm * 16 + 1 : 0);
+            menu.ActivableCards.Add(card);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Wurm,
+            "Extend with Wurm and keep battle damage after the compact Link summon");
+    }
+
+    private static void BattleChecks()
+    {
+        Start(2);
+        duel.Phase = DuelPhase.BattleStep;
+        duel.Fields[1].LifePoints = 1800;
+        ai.OnNewPhase();
+        ClientCard small = Body(Id.Core, 0);
+        ClientCard finisher = Body(Id.Dragon, 1);
+        small.CanDirectAttack = finisher.CanDirectAttack = true;
+        finisher.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        duel.BattlePhase.AttackableCards.Add(small);
+        duel.BattlePhase.AttackableCards.Add(finisher);
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(duel.BattlePhase);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1,
+            "Lead with a lethal direct attacker at its offered battle index");
+
+        ClientCard blocker = Make(Id.Dragon, CardLocation.MonsterZone);
+        ClientCard lethal = Make(Id.Herz, CardLocation.MonsterZone);
+        blocker.Controller = lethal.Controller = 1;
+        lethal.Sequence = 1;
+        UpdateStats(blocker);
+        UpdateStats(lethal);
+        duel.Fields[1].MonsterZone[0] = blocker;
+        duel.Fields[1].MonsterZone[1] = lethal;
+        finisher.CanDirectAttack = false;
+        var replay = ai.OnSelectCard(new[] { blocker, lethal }, 1, 1, HintMsg.AttackTarget, true);
+        Check(replay.Count == 1 && replay[0] == lethal, "Recompute lethal from the offered replay defenders");
+    }
+
+    private static void RemovalChecks()
+    {
+        Start(2, Id.Jizukiru);
+        ClientCard small = Make(Id.Core, CardLocation.MonsterZone);
+        ClientCard boss = Make(Id.Dragon, CardLocation.MonsterZone);
+        small.Controller = boss.Controller = 1;
+        boss.Sequence = 1;
+        UpdateStats(small);
+        UpdateStats(boss, 4000);
+        duel.Fields[1].MonsterZone[0] = small;
+        duel.Fields[1].MonsterZone[1] = boss;
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.SpecialSummonableCards.Add(bot.Hand.Single());
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon, "Use Jizukiru to answer a boosted attacker");
+        var tribute = ai.OnSelectCard(new[] { small, boss }, 1, 1, HintMsg.Remove, false);
+        Check(tribute.Count == 1 && tribute[0] == boss, "Release the boosted 4000 ATK body from the offered pair");
+        Check(ai.OnSelectPlace(Id.Wurm, 1, 0x02u) == 0x02u, "Use the only preferred offered zone");
+    }
+
+    private static ClientCard LeaveHand(int id, CardLocation destination, int slot = 0)
+    {
+        ClientCard card = bot.Hand.First(c => c.Id == id);
+        bot.Hand.Remove(card);
+        duel.AddCard(destination, card, 0, slot, (int)CardPosition.FaceUpAttack, card.RawId);
+        ai.OnMove(card, 0, (int)CardLocation.Hand, 0, (int)destination);
+        return card;
+    }
+
+    private static void OfferExtra(MainPhase menu, params int[] ids)
+    {
+        foreach (int id in ids)
+        {
+            ClientCard extra = bot.ExtraDeck.First(c => c.Id == id);
+            extra.ActionIndex[(int)Action.SpSummon] = menu.SpecialSummonableCards.Count;
+            menu.SpecialSummonableCards.Add(extra);
+        }
+    }
+
+    private static void OfferHandEffect(MainPhase menu, int id, int desc = 0)
+    {
+        menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+        menu.ActivableCards.Add(bot.Hand.First(c => c.Id == id));
+        menu.ActivableDescs.Add(desc);
+    }
+
+    private static void RegulusAfterKnight(ClientCard material)
+    {
+        // GameBehavior retires the multi-prompt material selector on SpSummoning.
+        ai.CleanSelectMaterials();
+        bot.MonsterZone[material.Sequence] = null;
+        duel.AddCard(CardLocation.Grave, material, 0, 0, (int)CardPosition.FaceUpAttack, material.RawId);
+        ai.OnMove(material, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Knight));
+        ai.OnMove(Body(Id.Knight, 5), 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferHandEffect(menu, Id.Regulus, Id.Regulus * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Follow the Link summon with the Regulus equip");
+        var target = ai.OnSelectCard(new[] { material }, 1, 1, HintMsg.Target, false);
+        Check(target.Single() == material && !ai.HaveSelectedCards(), "Equip the spent Machine from the offered graveyard");
+    }
+
+    private static void KnightAfterRevival()
+    {
+        Start(1, Id.Chimera, Id.Regulus, Id.AshBlossomJoyousSpring, Id.Nachster, Id.Dragon);
+        LeaveHand(Id.Chimera, CardLocation.MonsterZone, 1);
+        ClientCard nachster = LeaveHand(Id.Nachster, CardLocation.MonsterZone);
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        BeginLink(nachster, Id.Nachster * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        bot.Graveyard.Remove(dragon);
+        duel.AddCard(CardLocation.MonsterZone, dragon, 0, 2, (int)CardPosition.FaceUpAttack, dragon.RawId);
+        ai.OnMove(dragon, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, Id.Camellia, Id.Genius, Id.Knuckle, Id.Knight);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Action.SpSummon && action.Index == 3,
+            "Convert Nachster into Clockwork Knight after the Machine-only revival empties the graveyard");
+        Check(ai.OnSelectCard(new[] { nachster }, 1, 1, HintMsg.LinkMaterial, false).Single() == nachster,
+            "Use the offered low-ATK Nachster as Clockwork Knight material");
+        RegulusAfterKnight(nachster);
+    }
+
+    private static void Disable(ClientCard core)
+    {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        using (var reader = new BinaryReader(stream))
+        {
+            writer.Write((int)Query.Status);
+            writer.Write(1);
+            stream.Position = 0;
+            core.Update(reader, duel);
+        }
+    }
+
+    private static void RepairColumn(bool closed)
+    {
+        Start(2, Id.Convex, Id.Repair, Id.Emergency, Id.Core, Id.Future, Id.Luminous, Id.Dragon, Id.Regulus, Id.Traveler);
+        bot.LifePoints = 7000;
+        duel.Fields[1].LifePoints = 8200;
+        ClientCard future = LeaveHand(Id.Future, CardLocation.SpellZone, 2);
+        BeginLink(future, Id.Future * 16);
+        duel.SolvingChainIndex = 1;
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Eternity));
+        ai.OnMove(Body(Id.Eternity, 1), 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        foreach (int id in new[] { Id.Luminous, Id.Dragon, Id.Regulus, Id.Traveler })
+            LeaveHand(id, CardLocation.Grave);
+        ClientCard core = LeaveHand(Id.Core, CardLocation.MonsterZone, 2);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(core);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        Disable(core);
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        // Only occupancy matters. Opposing zone zero mirrors our rightmost column.
+        for (int i = 1; i < 5; i++)
+            duel.AddCard(CardLocation.MonsterZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, closed ? 0 : 1, (int)CardPosition.FaceDownDefence);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, Id.Knight);
+        OfferHandEffect(menu, Id.Convex, Id.Convex * 16);
+        OfferHandEffect(menu, Id.Repair);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        if (closed)
+        {
+            Check(action.Action != Action.Activate || action.Index != 1,
+                "Decline the Disablaster search when opposing back row closes the last column");
+            return;
+        }
+        Check(action.Action == Action.Activate && action.Index == 1,
+            "Use Repair Plant for Convex in Main Phase 2 with one mirrored column free");
+        BeginLink(LeaveHand(Id.Repair, CardLocation.SpellZone));
+        duel.SolvingChainIndex = 1;
+        ClientCard fortress = Make(Id.Disablaster, CardLocation.Deck);
+        var pick = ai.OnSelectCard(new[] { Make(Id.Core, CardLocation.Deck), fortress }, 1, 1, HintMsg.AddToHand, false);
+        Check(pick.Single() == fortress, "Search Disablaster over a second Core after the normal summon");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void KnightAfterNegation()
+    {
+        Start(1, Id.Future, Id.EffectVeiler, Id.Regulus, Id.Convex, Id.Core);
+        ClientCard future = LeaveHand(Id.Future, CardLocation.SpellZone);
+        NegateWithAsh(future, Id.Future * 16);
+        ClientCard core = LeaveHand(Id.Core, CardLocation.MonsterZone);
+        BeginLink(core, Id.Core * 16);
+        duel.SolvingChainIndex = 1;
+        duel.NegatedChainIndexList.Add(1);
+        Disable(core);
+        ai.OnChainSolved(1);
+        FinishChain();
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, Id.Knight);
+        OfferHandEffect(menu, Id.Convex, Id.Convex * 16);
+        Check(core.IsDisabled() && ai.OnSelectIdleCmd(menu).Action == Action.SpSummon,
+            "Use disabled Core for Knight after Future and Core are negated");
+        Check(ai.OnSelectCard(new[] { core }, 1, 1, HintMsg.LinkMaterial, false).Single() == core,
+            "Commit only the offered Core to the recovery Link");
+        RegulusAfterKnight(core);
+    }
+
+    private static void KnightLimits()
+    {
+        Start(1, Id.Nachster);
+        LeaveHand(Id.Nachster, CardLocation.MonsterZone);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, Id.Knight);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToEndPhase, "Do not spend Nachster when Regulus is absent");
+
+        Start(1, Id.Nachster, Id.Regulus, Id.Dragon);
+        LeaveHand(Id.Nachster, CardLocation.MonsterZone);
+        LeaveHand(Id.Dragon, CardLocation.Grave);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true };
+        OfferExtra(menu, Id.Knight);
+        OfferHandEffect(menu, Id.Regulus, Id.Regulus * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use an existing equip instead of converting Nachster");
+
+        Start(3, Id.Nachster, Id.Regulus);
+        LeaveHand(Id.Nachster, CardLocation.MonsterZone).CanDirectAttack = true;
+        duel.Fields[1].LifePoints = 100;
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferExtra(menu, Id.Knight);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase, "Do not spend the direct attacker on a recovery Link");
+    }
+
+    private static void RepairForCore(int turn)
+    {
+        if (turn == 1)
+        {
+            Start(1, Id.Repair, Id.Bond, Id.AshBlossomJoyousSpring, Id.Nachster, Id.Jizukiru);
+            LeaveHand(Id.Bond, CardLocation.Grave);
+            ResolveFusion(Id.Bond, Id.Dawn);
+        }
+        else
+            Start(3, Id.Repair, Id.Bond, Id.Traveler, Id.Nachster, Id.Jizukiru, Id.AshBlossomJoyousSpring);
+        ClientCard nachster = LeaveHand(Id.Nachster, CardLocation.Grave);
+        LeaveHand(Id.Jizukiru, CardLocation.Grave);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = turn == 3 };
+        if (turn == 1)
+        {
+            OfferExtra(menu, Id.Knight);
+            menu.SummonableCards.Add(bot.Hand.First(c => c.Id == Id.AshBlossomJoyousSpring));
+        }
+        else
+        {
+            LeaveHand(Id.AshBlossomJoyousSpring, CardLocation.Grave);
+            OfferHandEffect(menu, Id.Traveler, Id.Traveler * 16);
+        }
+        OfferHandEffect(menu, Id.Repair);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        Check(nachster.CurrentCode == Id.Dragon && action.Action == Action.Activate && action.Index == menu.ActivableCards.Count - 1,
+            "Use Repair Plant for an available normal summon on turn " + turn);
+        BeginLink(LeaveHand(Id.Repair, CardLocation.SpellZone));
+        Check(ai.OnSelectOption(new[] { Id.Repair * 16, Id.Repair * 16 + 1 }) == 0,
+            "Choose the Repair Plant search before recycling");
+        duel.SolvingChainIndex = 1;
+        ClientCard core = Make(Id.Core, CardLocation.Deck);
+        var pick = ai.OnSelectCard(new[] { Make(Id.Disablaster, CardLocation.Deck), core }, 1, 1, HintMsg.AddToHand, false);
+        Check(pick.Single() == core, "Search Core before Disablaster when a normal summon remains");
+        UpdateStats(core);
+        duel.AddCard(CardLocation.Hand, core, 0, bot.Hand.Count, core.Position, core.Id);
+        ai.OnMove(core, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = turn == 3 };
+        menu.SummonableCards.Add(core);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Summon && !ai.HaveSelectedCards(),
+            "Use the newly offered Core normal summon after Repair Plant");
+    }
+
+    private static void BudgetChecks()
+    {
+        Start(1, Id.Future, Id.Core);
+        Type type = ai.Executor.GetType();
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        var gate = (SemaphoreSlim)type.GetField("SearchSlots", flags).GetValue(null);
+        int limit = (int)type.GetField("DeadlineMs", flags).GetRawConstantValue();
+        int permits = gate.CurrentCount;
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0)) held++;
+            var watch = Stopwatch.StartNew();
+            Action fallback = StarterOffer(Id.Future).Action;
+            watch.Stop();
+            Check(held > 0 && watch.ElapsedMilliseconds >= limit / 2 && watch.ElapsedMilliseconds < limit + 500
+                && type.GetField("choice", flags).GetValue(ai.Executor) == null && fallback == Action.Activate,
+                "Saturated search returns a tactical fallback within the queue budget (" + watch.ElapsedMilliseconds + " ms)");
+            Check(gate.CurrentCount == 0, "A timed out waiter releases no foreign permit");
+        }
+        finally
+        {
+            if (held > 0) gate.Release(held);
+        }
+        Check(StarterOffer(Id.Future).Action == Action.Activate && gate.CurrentCount == permits
+            && type.GetField("choice", flags).GetValue(ai.Executor) != null,
+            "An admitted search returns its permit and a real plan");
+        var original = Stopwatch.StartNew();
+        var offers = type.GetField("observedOffers", flags).GetValue(ai.Executor);
+        var position = type.GetMethod("Observe", flags).Invoke(ai.Executor, null);
+        Thread.Sleep(limit + 15);
+        object expired = type.GetMethod("Search", flags).Invoke(null,
+            new object[] { position, offers, false, original, CancellationToken.None });
+        Check(expired == null, "Later search phases honor the original elapsed budget");
+
+        // Install a real but unconnected client before the executor subscribes.
+        var connection = new YGOClient();
+        typeof(GameClient).GetProperty("Connection").SetValue(ai.Game, connection, null);
+        ai.Executor = DecksManager.Instantiate(ai, duel);
+        ai.OnNewTurn();
+        Check(StarterOffer(Id.Future).Action == Action.Activate, "Plan before the connection retires");
+        connection.Close();
+        connection.Update();
+        var cancellation = (CancellationTokenSource)type.GetField("disconnected", flags).GetValue(ai.Executor);
+        Check(cancellation.IsCancellationRequested && ai.OnSelectIdleCmd(duel.MainPhase).Action == Action.ToEndPhase
+            && !ai.HaveSelectedCards() && gate.CurrentCount == permits,
+            "Disconnect cancels replay of the cached menu without leaking selections or permits");
+        Start(1, Id.Future, Id.Core);
+        Check(StarterOffer(Id.Future).Action == Action.Activate && gate.CurrentCount == permits,
+            "A new duel plans independently of the disconnected one");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 2) return 2;
@@ -154,6 +858,30 @@ internal static class CyberDragonFusionChecks
             && deck.ExtraCards.Count == 15, "CyberDragonFusion registration and 43/15 list");
         BondChecks();
         LittleKnightChecks();
+        LinkChoice(false);
+        LinkChoice(true);
+        CostRecovery();
+        MaterialPrompts();
+        AdditionalNormal();
+        ConvexChecks();
+        InterruptedSearch();
+        OpposingTurn();
+        BattleChecks();
+        StarterChecks();
+        FutureOrigin(false, false);
+        FutureOrigin(true, false);
+        FutureOrigin(false, true);
+        FutureOrigin(true, true);
+        RemovalChecks();
+        PreserveCombatAfterLink();
+        KnightAfterRevival();
+        KnightAfterNegation();
+        KnightLimits();
+        RepairForCore(1);
+        RepairForCore(3);
+        RepairColumn(false);
+        RepairColumn(true);
+        BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;
     }

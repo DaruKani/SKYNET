@@ -14,10 +14,13 @@
       ["Cyberdark Chimera", "MonsterZone"],
       ["Clockwork Knight", "MonsterZone"],
       ["Clockwork Night", "Hand"],
+      ["Clockwork Night", "Grave"],
       ["Power Bond", "Hand"],
       ["S:P Little Knight", "MonsterZone"],
       ["Cyberdark Wurm", "MonsterZone"],
       ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Power Bond", "SpellZone"],
+      ["Cyber Dragon Core", "Removed"],
       ["Chimeratech Rampage Dragon", "MonsterZone"],
       ["Cyber Dragon Nova", "MonsterZone"],
       ["Cyber Dragon Nachster", "MonsterZone"],
@@ -28,7 +31,11 @@
     "board": [
       "Therion \"King\" Regulus",
       "Cyber Dragon Infinity",
-      "Heosvarog the Mechanical Dawn"
+      "Heosvarog the Mechanical Dawn",
+      "S:P Little Knight"
+    ],
+    "spells": [
+      "Cyber Dragon Herz"
     ]
   },
   {
@@ -48,10 +55,13 @@
       ["Cyberdark Chimera", "MonsterZone"],
       ["Clockwork Knight", "MonsterZone"],
       ["Clockwork Night", "Hand"],
+      ["Clockwork Night", "Grave"],
       ["Power Bond", "Hand"],
       ["S:P Little Knight", "MonsterZone"],
       ["Cyberdark Wurm", "MonsterZone"],
       ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Power Bond", "SpellZone"],
+      ["Cyber Dragon Core", "Removed"],
       ["Chimeratech Rampage Dragon", "MonsterZone"],
       ["Cyber Dragon Nova", "MonsterZone"],
       ["Cyber Dragon Nachster", "MonsterZone"],
@@ -62,7 +72,11 @@
     "board": [
       "Therion \"King\" Regulus",
       "Cyber Dragon Infinity",
-      "Heosvarog the Mechanical Dawn"
+      "Heosvarog the Mechanical Dawn",
+      "S:P Little Knight"
+    ],
+    "spells": [
+      "Cyber Dragon Herz"
     ]
   },
   {
@@ -80,9 +94,12 @@
       ["Clockwork Knight", "MonsterZone"],
       ["Cyberdark Wurm", "MonsterZone"],
       ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
       ["Power Bond", "Hand"],
       ["S:P Little Knight", "MonsterZone"],
       ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Power Bond", "SpellZone"],
+      ["Cyberdark Wurm", "Removed"],
       ["Chimeratech Rampage Dragon", "MonsterZone"],
       ["Cyber Dragon Core", "Hand"],
       ["Cyber Dragon Core", "MonsterZone"],
@@ -115,16 +132,20 @@
     ],
     "moves": [
       ["Future Fusion Nova", "SpellZone"],
+      ["Cyber Dragon", "Grave"],
       ["Cyber Eternity Dragon", "MonsterZone"],
       ["Cyber Dragon Core", "Hand"],
       ["Cyber Dragon Core", "MonsterZone"],
       ["Cyberdark Realm", "SpellZone"],
       ["Cyberdark Chimera", "MonsterZone"],
       ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
       ["Power Bond", "Hand"],
       ["Double Headed Anger Knuckle", "MonsterZone"],
       ["Cyberdark Wurm", "MonsterZone"],
       ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Power Bond", "SpellZone"],
+      ["Cyber Dragon Core", "Removed"],
       ["Chimeratech Rampage Dragon", "MonsterZone"],
       ["Cyber Dragon Nova", "MonsterZone"],
       ["Cyber Dragon Nachster", "MonsterZone"],
@@ -160,15 +181,19 @@
       ["Cyberdark Realm", "SpellZone"],
       ["Cyberdark Chimera", "MonsterZone"],
       ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
       ["Power Bond", "Hand"],
       ["Qliphort Genius", "MonsterZone"],
       ["Night Train Blue Traveler", "Hand"],
+      ["Night Train Blue Traveler", "Grave"],
       ["Revolving Switchyard", "SpellZone"],
       ["Night Train Blue Traveler", "MonsterZone"],
       ["Convex Knight", "MonsterZone"],
       ["Superdreadnought Rail Cannon Gustav Max", "MonsterZone"],
+      ["Ash Blossom & Joyous Spring", "Grave"],
       ["Superdreadnought Rail Cannon Gustav Rocket", "MonsterZone"],
       ["Power Bond", "SpellZone"],
+      ["Cyber Dragon Core", "Removed"],
       ["Chimeratech Rampage Dragon", "MonsterZone"],
       ["Cyber Dragon Nova", "MonsterZone"],
       ["Cyber Dragon Nachster", "MonsterZone"],
@@ -206,15 +231,19 @@
       ["Clockwork Knight", "MonsterZone"],
       ["Cyberdark Wurm", "MonsterZone"],
       ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
       ["Power Bond", "Hand"],
       ["Qliphort Genius", "MonsterZone"],
       ["Night Train Blue Traveler", "Hand"],
+      ["Night Train Blue Traveler", "Grave"],
       ["Revolving Switchyard", "SpellZone"],
       ["Night Train Blue Traveler", "MonsterZone"],
       ["Convex Knight", "MonsterZone"],
       ["Superdreadnought Rail Cannon Gustav Max", "MonsterZone"],
+      ["Ash Blossom & Joyous Spring", "Grave"],
       ["Superdreadnought Rail Cannon Gustav Rocket", "MonsterZone"],
       ["Power Bond", "SpellZone"],
+      ["Cyberdark Wurm", "Removed"],
       ["Chimeratech Rampage Dragon", "MonsterZone"],
       ["Cyber Dragon Core", "MonsterZone"],
       ["Cyber Repair Plant", "SpellZone"],
@@ -248,21 +277,26 @@
     ],
     "moves": [
       ["Future Fusion Nova", "SpellZone"],
+      ["Cyber Dragon", "Grave"],
       ["Cyber Eternity Dragon", "MonsterZone"],
       ["Cyber Dragon Core", "Hand"],
       ["Cyber Dragon Core", "MonsterZone"],
       ["Cyberdark Realm", "SpellZone"],
       ["Cyberdark Chimera", "MonsterZone"],
       ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
       ["Power Bond", "Hand"],
       ["Qliphort Genius", "MonsterZone"],
       ["Night Train Blue Traveler", "Hand"],
+      ["Night Train Blue Traveler", "Grave"],
       ["Revolving Switchyard", "SpellZone"],
       ["Night Train Blue Traveler", "MonsterZone"],
       ["Convex Knight", "MonsterZone"],
       ["Superdreadnought Rail Cannon Gustav Max", "MonsterZone"],
+      ["Ash Blossom & Joyous Spring", "Grave"],
       ["Superdreadnought Rail Cannon Gustav Rocket", "MonsterZone"],
       ["Power Bond", "SpellZone"],
+      ["Cyber Dragon Core", "Removed"],
       ["Chimeratech Rampage Dragon", "MonsterZone"],
       ["Cyber Dragon Nova", "MonsterZone"],
       ["Sky Striker Ace - Camellia", "MonsterZone"],
@@ -282,6 +316,7 @@
     ],
     "spells": [
       "Sky Striker Ace - Camellia",
+      "Future Fusion Nova",
       "Revolving Switchyard"
     ]
   },
@@ -296,21 +331,26 @@
     ],
     "moves": [
       ["Future Fusion Nova", "SpellZone"],
+      ["Cyber Dragon", "Grave"],
       ["Cyber Eternity Dragon", "MonsterZone"],
       ["Cyber Dragon Core", "Hand"],
       ["Cyber Dragon Core", "MonsterZone"],
       ["Cyberdark Realm", "SpellZone"],
       ["Cyberdark Chimera", "MonsterZone"],
       ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
       ["Power Bond", "Hand"],
       ["Qliphort Genius", "MonsterZone"],
       ["Night Train Blue Traveler", "Hand"],
+      ["Night Train Blue Traveler", "Grave"],
       ["Revolving Switchyard", "SpellZone"],
       ["Night Train Blue Traveler", "MonsterZone"],
       ["Convex Knight", "MonsterZone"],
       ["Superdreadnought Rail Cannon Gustav Max", "MonsterZone"],
+      ["Cyber Revsystem", "Grave"],
       ["Superdreadnought Rail Cannon Gustav Rocket", "MonsterZone"],
       ["Power Bond", "SpellZone"],
+      ["Cyber Dragon Core", "Removed"],
       ["Chimeratech Rampage Dragon", "MonsterZone"],
       ["Cyber Dragon Nova", "MonsterZone"],
       ["Surgical Striker - S.P.E.C.T.R.A.", "MonsterZone"],
@@ -330,6 +370,7 @@
     ],
     "spells": [
       "Cyber Dragon Herz",
+      "Future Fusion Nova",
       "Revolving Switchyard"
     ]
   },
@@ -466,5 +507,206 @@
       "S:P Little Knight"
     ],
     "spells": []
+  },
+  {
+    "name": "Future and Core on turn one",
+    "hand": [
+      "Future Fusion Nova",
+      "Cyber Dragon Core",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Future Fusion Nova", "SpellZone"],
+      ["Cyber Dragon", "Grave"],
+      ["Cyber Eternity Dragon", "MonsterZone"],
+      ["Cyber Dragon Core", "Hand"],
+      ["Cyber Dragon Core", "MonsterZone"],
+      ["Cyberdark Realm", "SpellZone"],
+      ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
+      ["Power Bond", "Hand"],
+      ["Double Headed Anger Knuckle", "MonsterZone"],
+      ["Cyberdark Wurm", "MonsterZone"],
+      ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Power Bond", "SpellZone"],
+      ["Cyber Dragon Core", "Removed"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Nova", "MonsterZone"],
+      ["Cyber Dragon Nachster", "MonsterZone"],
+      ["Cyber Dragon, the Luminous Mech Dragon", "MonsterZone"],
+      ["Cyber Dragon Infinity", "MonsterZone"],
+      ["Heosvarog the Mechanical Dawn", "MonsterZone"],
+      ["Jizukiru, the Star Destroying Kaiju", "MonsterZone"],
+      ["Superdreadnought Rail Cannon Gustav Max", "MonsterZone"],
+      ["Superdreadnought Rail Cannon Gustav Rocket", "MonsterZone"]
+    ],
+    "board": [
+      "Therion \"King\" Regulus",
+      "Cyber Dragon Infinity",
+      "Heosvarog the Mechanical Dawn",
+      "Superdreadnought Rail Cannon Gustav Rocket"
+    ],
+    "spells": [
+      "Cyber Dragon Herz",
+      "Future Fusion Nova"
+    ]
+  },
+  {
+    "name": "Power Bond with both Dragons drawn",
+    "hand": [
+      "Cyber Dragon",
+      "Cyber Dragon",
+      "Infinite Impermanence",
+      "Power Bond",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Power Bond", "SpellZone"],
+      ["Cyber Dragon", "Grave"],
+      ["Cyber Dragon", "Grave"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Core", "Grave"],
+      ["Cyber Dragon Core", "Hand"],
+      ["Cyber Dragon Core", "MonsterZone"],
+      ["Cyberdark Realm", "SpellZone"],
+      ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
+      ["Power Bond", "Hand"],
+      ["S:P Little Knight", "MonsterZone"],
+      ["Cyber Dragon Nachster", "Grave"],
+      ["Cyberdark Wurm", "MonsterZone"],
+      ["Clockwork Night", "Removed"],
+      ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Cyber Dragon Herz", "SpellZone"],
+      ["Cyber Dragon Nova", "MonsterZone"],
+      ["Cyber Dragon Nachster", "MonsterZone"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Infinity", "MonsterZone"]
+    ],
+    "board": [
+      "Chimeratech Rampage Dragon",
+      "Cyber Dragon Infinity",
+      "Therion \"King\" Regulus",
+      "S:P Little Knight"
+    ],
+    "spells": [
+      "Cyber Dragon Herz"
+    ]
+  },
+  {
+    "name": "Luminous and Cyber Dragon Herz",
+    "hand": [
+      "Cyber Dragon, the Luminous Mech Dragon",
+      "Cyber Dragon Herz",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Cyber Dragon, the Luminous Mech Dragon", "MonsterZone"],
+      ["Cyber Dragon Herz", "Grave"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Core", "Grave"],
+      ["Cyber Dragon Core", "Hand"],
+      ["Cyber Dragon Core", "MonsterZone"],
+      ["Cyberdark Realm", "SpellZone"],
+      ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
+      ["Power Bond", "Hand"],
+      ["S:P Little Knight", "MonsterZone"],
+      ["Cyber Dragon Nachster", "Grave"],
+      ["Cyberdark Wurm", "MonsterZone"],
+      ["Clockwork Night", "Removed"],
+      ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Cyber Dragon Herz", "SpellZone"],
+      ["Cyber Dragon Nova", "MonsterZone"],
+      ["Cyber Dragon Nachster", "MonsterZone"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Infinity", "MonsterZone"]
+    ],
+    "board": [
+      "Chimeratech Rampage Dragon",
+      "Cyber Dragon Infinity",
+      "Therion \"King\" Regulus",
+      "S:P Little Knight"
+    ],
+    "spells": [
+      "Cyber Dragon Herz"
+    ]
+  },
+  {
+    "name": "Luminous and Cyber Dragon",
+    "hand": [
+      "Cyber Dragon, the Luminous Mech Dragon",
+      "Cyber Dragon",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Cyber Dragon, the Luminous Mech Dragon", "MonsterZone"],
+      ["Cyber Dragon", "Grave"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Core", "Grave"],
+      ["Cyber Dragon Core", "Hand"],
+      ["Cyber Dragon Core", "MonsterZone"],
+      ["Cyberdark Realm", "SpellZone"],
+      ["Cyberdark Chimera", "MonsterZone"],
+      ["Clockwork Knight", "MonsterZone"],
+      ["Clockwork Night", "Grave"],
+      ["Power Bond", "Hand"],
+      ["S:P Little Knight", "MonsterZone"],
+      ["Cyber Dragon Nachster", "Grave"],
+      ["Cyberdark Wurm", "MonsterZone"],
+      ["Clockwork Night", "Removed"],
+      ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Cyber Dragon Herz", "SpellZone"],
+      ["Cyber Dragon Nova", "MonsterZone"],
+      ["Cyber Dragon Nachster", "MonsterZone"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Infinity", "MonsterZone"]
+    ],
+    "board": [
+      "Chimeratech Rampage Dragon",
+      "Cyber Dragon Infinity",
+      "Therion \"King\" Regulus",
+      "S:P Little Knight"
+    ],
+    "spells": [
+      "Cyber Dragon Herz"
+    ]
+  },
+  {
+    "name": "Future with both copies of Herz drawn",
+    "hand": [
+      "Future Fusion Nova",
+      "Cyber Dragon Herz",
+      "Cyber Dragon Herz",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Future Fusion Nova", "SpellZone"],
+      ["Night Train Blue Traveler", "Grave"],
+      ["Cyber Eternity Dragon", "MonsterZone"],
+      ["Night Train Blue Traveler", "MonsterZone"],
+      ["Therion \"King\" Regulus", "MonsterZone"],
+      ["Superdreadnought Rail Cannon Gustav Max", "MonsterZone"],
+      ["Cyber Dragon Herz", "Grave"],
+      ["Superdreadnought Rail Cannon Gustav Rocket", "MonsterZone"],
+      ["Cyber Dragon", "Hand"]
+    ],
+    "board": [
+      "Superdreadnought Rail Cannon Gustav Rocket",
+      "Therion \"King\" Regulus"
+    ],
+    "spells": [
+      "Future Fusion Nova"
+    ]
   }
 ]

@@ -112,6 +112,7 @@ Individual matchups are small samples. Review actual play order in
 | Umi | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
 | RaiseMoon | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
 | Shaddoll2025 | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
+| CyberDragonFusion | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
 
 ### Yummy
 
@@ -156,6 +157,20 @@ a play from resolving it. The final rerun included 11 maintained openings,
 five guide cases and five focused native cases. Earlier branch checks
 cover a wider range of hands and alternate lists. Keep the existing Solo
 level while the weaker Sacred Beast and Swordsoul matchups are reviewed.
+
+### CyberDragonFusion
+
+The [Cyber Dragon lines](https://ygotac.com/cyber-dragon_combo/) compete
+for the Normal Summon, open zones, graveyard material and a chance to
+attack. When the main route stops, Repair Plant can find an unused Core.
+A spare Machine can make Knight to enable Regulus. The
+[focused tests](../Tools/Executors/CyberDragonFusion/) exercise those
+responses with both a set Plant and one in hand. The guide review credited
+19 adapted branches. Another 21 need different lists and one needs more
+card data. Treat summon limits, column-dependent plays and exposure to
+contact Fusion as unresolved. The previous revision won 18 of 80 matches.
+This one won 16, up from six on the frozen predecessor. Keep the current
+level and review further losses before drawing conclusions.
 
 ## Existing bot comparisons in Arena
 
