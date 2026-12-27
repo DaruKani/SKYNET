@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [1f77b51](https://github.com/IceYGO/windbot/commit/1f77b51eedb62b2d12340e64e8981fd93ded780f) · Clarify WindBot chain timing and activation checks.
 - [082e259](https://github.com/IceYGO/windbot/commit/082e259c40c1534fcda4c1bfafe3bd6dcd184422) · Align Solo rule compatibility for the updated deck lists.
 - [55cb8f4](https://github.com/IceYGO/windbot/commit/55cb8f4cb6de62bbb7be7307df16078c736f04be) · Add Agents, Six Samurai and five more classic opponents.
 - [a4a6a9b](https://github.com/IceYGO/windbot/commit/a4a6a9b7d00e10ecd42ba03577a499e010e5fbf3) · Open six rebuilt decks for Solo and refresh Cyberse and Mathmech.

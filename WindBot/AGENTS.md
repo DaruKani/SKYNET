@@ -93,7 +93,8 @@ real cross-deck use. Keep card definitions separate from dynamic duel properties
 `GameAI` traverses registered handlers first, then offered candidates; the first
 matching handler returning `true` wins. Registration order is behavior. Put
 specific urgent handlers before general fallbacks. `AddExecutor(type, cardId)`
-accepts every matching legal offer, so use it only when that is always suitable.
+accepts matching offers at deck level. Shared checks such as OnPreActivate
+still run. Register this way only if no extra deck-specific condition is needed.
 Phase changes and surrender can have no card context.
 
 The engine owns legality. Decide whether an offered action is worthwhile and
@@ -131,6 +132,8 @@ arguments, chain snapshots or narrowly maintained prompt state.
 - A description of `-1` means unknown. Distinguish effects by reliable location,
   event and phase context when available; do not silently interpret it as effect
   zero or use `ActivateDescription` to answer an effect's later option prompt.
+- Compare CurrentCode for current card names, including effects that change
+  a name. Compare the activation snapshot when the question concerns a past link.
 - Maintain turn, chain, summon-attempt and usage state at the corresponding
   lifecycle hook, including `OnMove` when necessary. Preserve relevant base hooks.
   Do not clear `CurrentChain`, chain targets or other protocol-owned collections
@@ -148,6 +151,9 @@ only when accepting the action. For contextual prompts, use the matching callbac
 Choose one owner for each prompt; returning a callback selection while leaving a
 duplicate preselection queued can contaminate a later effect.
 
+- Inside OnChaining(player, card), use those arguments for the new link.
+  GameBehavior appends it after this callback. GetCurrentChainCard() still
+  points at the previous link or returns null on the first link.
 - At activation/cost/target time, identify the latest chain card with
   `GetCurrentChainCard`, and check its controller plus the actual hint/zones.
 - During resolution, use `GetCurrentSolvingChainInfo` and its activation snapshot
