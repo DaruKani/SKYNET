@@ -264,6 +264,17 @@ namespace WindBot.Game.AI.Decks
                 if (Ones().Count != 0 || (!_surpriseRevived && Hand(CardId.Surprise) && Grave(CardId.Marshmao)
                     && !_usedTriggers.Contains(CardId.Marshmao)))
                     return false;
+                // Marcher returns Way negated. A spare Cupsy can replace Herald
+                // as Elf material and let Elf revive Way with its response live.
+                ClientCard way = Body(CardId.LollipoWay);
+                if (Card.Id == CardId.Cupsy && way != null && way.IsDisabled()
+                    && Body(CardId.Elf, CardId.Marcher) == null && Duel.MainPhase != null
+                    && Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Elf))
+                    && !DefaultCheckWhetherCardIdIsNegated(CardId.Elf)
+                    && !DefaultCheckWhetherBotWillBeBanished(way)
+                    && !enemyResolvedEffectIdList.Any(id => id == CardId.MaxxC || id == CardId.Fuwalos
+                        || id == _CardId.MulcharmyPurulia || id == _CardId.MulcharmyNyalus))
+                    return true;
                 if (Field(CardId.Elf) && Body(Ways) != null)
                     return Bot.HasInExtra(CardId.Masquerena) && Bot.HasInExtra(CardId.LittleKnight);
                 return (Field(CardId.Snatchy) || (Field(CardId.CupsyWay) && Bot.HasInExtra(CardId.Snatchy)))
@@ -671,6 +682,24 @@ namespace WindBot.Game.AI.Decks
             return Names(cards, min, max, desired.ToArray());
         }
 
+        private bool CanSaveInteraction(IList<ClientCard> offered)
+        {
+            // With no spare discard, let Lollipo Way bring Marshmao back.
+            // Keep the longer I:P line when we can spare a duplicate or Veiler.
+            return Duel.Turn == 1 && Duel.Player == 0 && Field(CardId.CupsyWay)
+                && Hand(CardId.Surprise) && Hand(CardId.Cooky) && Grave(CardId.Cupsy)
+                && !_surpriseRevived && !_usedTriggers.Contains(CardId.LollipoWay)
+                && !_usedTriggers.Contains(CardId.Marshmao) && Bot.HasInExtra(CardId.Snatchy)
+                && Bot.HasInExtra(CardId.LollipoWay) && Bot.HasInExtra(CardId.Marcher)
+                && Bot.HasInExtra(CardId.Herald) && Bot.HasInExtra(CardId.Elf)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                && offered.Any(c => c.IsCode(CardId.Marshmao))
+                && offered.All(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                    && c.IsCode(CardId.Marshmao, CardId.Cooky, CardId.Surprise, CardId.AshBlossomJoyousSpring,
+                        CardId.InfiniteImpermanence, CardId.Nibiru, CardId.CalledByTheGrave))
+                && offered.Select(c => c.Id).Distinct().Count() == offered.Count;
+        }
+
         private int DiscardValue(ClientCard c)
         {
             if (Bot.Hand.Count(other => other.Id == c.Id) > 1)
@@ -749,6 +778,8 @@ namespace WindBot.Game.AI.Decks
                         return SearchPair(cards, min, max);
                     if (hint == HintMsg.Discard)
                     {
+                        if (source == CardId.CupsyWay && min == 1 && CanSaveInteraction(cards))
+                            return Prefer(cards, min, max, CardId.Marshmao);
                         List<ClientCard> picks = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
                             .Distinct().OrderBy(DiscardValue).Take(min).ToList();
                         return picks.Count == min ? picks : null;

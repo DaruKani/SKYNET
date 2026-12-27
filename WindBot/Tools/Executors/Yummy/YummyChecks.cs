@@ -442,6 +442,80 @@ internal static class YummyChecks
         Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetSpell, "set as usual without Fuwalos");
     }
 
+    private static MainPhase StalledWay(bool disabled, bool offerElf)
+    {
+        Start();
+        duel.Turn = 2;
+        bot.MonsterZone[2] = Card(Herald, CardLocation.MonsterZone);
+        bot.MonsterZone[2].Sequence = 2;
+        bot.MonsterZone[3] = Card(LollipoWay, CardLocation.MonsterZone, 0, disabled);
+        bot.MonsterZone[3].Sequence = 3;
+        bot.SpellZone[5] = Card(93360904, CardLocation.SpellZone);
+        bot.Hand.Add(Card(97268402, CardLocation.Hand));
+        bot.Hand.Add(Card(Cupsy, CardLocation.Hand));
+        var main = Idle(true);
+        if (offerElf)
+            main.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == Elf));
+        bot.Hand[1].ActionIndex[1] = main.SpecialSummonableCards.Count;
+        main.SpecialSummonableCards.Add(bot.Hand[1]);
+        return main;
+    }
+
+    private static void ContinueWithCupsy()
+    {
+        var main = StalledWay(true, true);
+        var choice = ai.OnSelectIdleCmd(main);
+        Check(choice.Action == MainPhaseAction.MainAction.SpSummon && choice.Index == 1,
+            "Offer Cupsy instead of passing with Marcher's negated Lollipo Way");
+        bot.Hand.RemoveAt(1);
+        bot.MonsterZone[0] = Card(Cupsy, CardLocation.MonsterZone);
+        Check(Special(Elf) == Elf, "Elf after Cupsy");
+        var pair = Select(HintMsg.LinkMaterial, 2, 2, bot.GetMonsters().ToArray());
+        Check(pair.Any(c => c.Id == LollipoWay) && pair.Any(c => c.Id == Cupsy)
+            && !pair.Any(c => c.Id == Herald), "Preserve Herald as Elf is made");
+        Start(Herald, Elf);
+        var way = Card(LollipoWay, CardLocation.Grave);
+        bot.Graveyard.Add(way);
+        Check(Accept(bot.MonsterZone[1], 0), "Elf can revive Way");
+        Chain(bot.MonsterZone[1], 0);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.SpSummon, 1, 1, Card(CupsyWay, CardLocation.Grave), way)[0] == way,
+            "Prefer Lollipo Way for Elf");
+        Finish();
+        main = StalledWay(false, true);
+        Check(ai.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SpSummon, "Leave live Way alone");
+        main = StalledWay(true, false);
+        Check(ai.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SpSummon, "Require offered Elf");
+        main = StalledWay(true, true);
+        bot.Graveyard.Add(Card(Marshmao, CardLocation.Grave));
+        bot.Hand.Add(Card(Surprise, CardLocation.Hand));
+        Check(ai.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SpSummon, "Preserve Marshmao recovery");
+        main = StalledWay(true, true);
+        duel.Fields[1].SpellZone[0] = Card(30241314, CardLocation.SpellZone, 1);
+        Check(ai.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SpSummon, "Macro Cosmos prevents revival");
+        foreach (var draw in new[] { 23434538, 42141493, 84192580, 87126721 })
+        {
+            main = StalledWay(true, true);
+            Chain(Card(draw, CardLocation.Hand, 1), 0);
+            Finish();
+            Check(ai.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SpSummon, "Avoid feeding draw effect " + draw);
+        }
+
+        Start(CupsyWay);
+        bot.Graveyard.Add(Card(Cupsy, CardLocation.Grave));
+        Chain(bot.MonsterZone[0], 0);
+        duel.SolvingChainIndex = 1;
+        foreach (var id in new[] { Surprise, Cooky, Marshmao, 10045474, 14558127, 24224830, 27204311 })
+            bot.Hand.Add(Card(id, CardLocation.Hand));
+        Check(Select(HintMsg.Discard, 1, 1, bot.Hand.ToArray())[0].Id == Marshmao,
+            "Keep live interruptions and recover Marshmao via Lollipo");
+        bot.Hand.Add(Card(97268402, CardLocation.Hand));
+        Check(Select(HintMsg.Discard, 1, 1, bot.Hand.ToArray())[0].Id != Marshmao, "Keep I:P line when spare discard available");
+        bot.Hand.RemoveAt(bot.Hand.Count - 1);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == LollipoWay));
+        Check(Select(HintMsg.Discard, 1, 1, bot.Hand.ToArray())[0].Id != Marshmao, "No recovery without Lollipo Way");
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -452,6 +526,7 @@ internal static class YummyChecks
             Interruptions();
             Recovery();
             ArenaDecisions();
+            ContinueWithCupsy();
             Console.WriteLine("Yummy synthetic decisions and prompt checks passed: " + checkedCount);
             return 0;
         }
