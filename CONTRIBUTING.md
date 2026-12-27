@@ -27,6 +27,26 @@ python WindBot/Tools/bot_tool.py check --configuration Release --suite runtime -
 
 For a gameplay change, also exercise the move or prompt you changed. A short account of the starting position, the offered choices and the bot's actual response gives reviewers something they can reproduce. [Deck-specific checks and examples](WindBot/Guides/DeckReference.md)
 
+## Record each change
+
+In every new commit, add one concise bullet to the latest date in the root
+[changelog](CHANGELOG.md). Start a new date when needed. Name the affected
+component and what a player or maintainer can now do. Include the source link
+for an import. Keep one upstream commit per port and put the full SHA in a
+`WindBot-Upstream:` trailer. A local fix belongs in a separate commit.
+
+Run these checks with Git and Python from the repository root. The first checks
+the staged entry. The second checks every commit on the branch since its base.
+
+```sh
+python Tools/check_changelog.py --staged
+python Tools/check_changelog.py origin/main HEAD
+```
+
+CI checks the PR branch and pushes to main. It follows first parents, so merging
+an existing contributor branch needs a summary in the merge commit and preserves
+the contributor's history. A missing entry fails validation.
+
 ## Open the pull request and follow its checks
 
 Push your branch and open a PR to `main`. In the PR template, name the executor, explain the change players will see, and list the checks you ran. Link the issue if you are fixing a report. For an imported executor or deck list, credit the author and identify the source revision.

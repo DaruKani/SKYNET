@@ -28,6 +28,13 @@ jobs:
       check_id: ${{ job.check_run_id }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Require a changelog entry for each update
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python Tools/check_changelog.py "$env:BASE" "$env:TIP"
       - uses: microsoft/setup-msbuild@v3
       - name: Build WindBot Debug
         run: msbuild WindBot/WindBot.sln /t:Build /p:Configuration=Debug /p:Platform="Any CPU"

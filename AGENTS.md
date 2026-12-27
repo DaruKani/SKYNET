@@ -74,6 +74,13 @@ regressions, protocol smoke tests and real duel outcomes as separate evidence;
 none proves competitive playing strength. Keep training opt-in and evaluation
 frozen; no automatic checkpoint promotion.
 
+Add a meaningful entry to the root `CHANGELOG.md` in every new commit, including
+merges. Follow [the changelog checks](CONTRIBUTING.md#record-each-change).
+Port each accepted WindBot source commit in its own local commit. Include its full
+`WindBot-Upstream:` SHA in the commit body and describe any local adaptations.
+Keep local follow-up improvements separate. Record skipped revisions and the
+last reviewed tip so a later import can resume safely.
+
 Preserve user changes and use explicit staged paths. The owner requests a commit
 with a clear title and descriptive body for each completed update and a push to
 the private SKYNET repository. Companion game commits remain local unless asked.

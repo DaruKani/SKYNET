@@ -1,0 +1,36 @@
+# MDPro4 Duel AI · Changelog
+
+[Play a deck](WindBot/README.md) · [Explore cards](DeckWorkshop/README.md) · [Compare bots](Arena/README.md) · [Train SKYNET](SKYNET/README.md)
+
+**[Latest changes](#latest-changes)** · [2026 highlights](#2026-highlights) · [Inherited WindBot releases](WindBot/CHANGELOG.md)
+
+## Latest changes
+
+### 27 December 2026
+
+<!-- newest first -->
+- **Contributors** · Follow each update here. New commits are checked for a changelog entry in [validation](CONTRIBUTING.md#record-each-change).
+
+## 2026 highlights
+
+### December · More matchups
+
+- **Solo** · Mikanko replans attack targets when the field changes. The experimental Toon FTK bot joins the Classic group. [Mikanko](https://github.com/ElderLich/SKYNET/pull/6) · [Toon](https://github.com/ElderLich/SKYNET/pull/7)
+- **WindBot** · Witchcraft finds its best pair without sorting every candidate. The Crimson King launcher supports Unity 6.7 and the sync tool finds the renamed game checkout. [December maintenance](https://github.com/ElderLich/SKYNET/compare/1a0af5c2...af05bf32)
+
+### November · From a deck list to a live duel
+
+| Date | What changed |
+| --- | --- |
+| 26 Nov | **Solo** gained eleven coordinated menus, translated Rush decks, a safe sync path for game assets and a dedicated Rush section. Dark Magician the Dragon Knight took its current name. Raise Moon stayed available for explicit testing. [Solo sync](WindBot/README.md#sync-the-mdpro4-solo-bots) |
+| 26 Nov | **Arena** gained duel traces and a Shaddoll challenge. Rush decisions now use public battle information. Pull requests gained build summaries, packages and issue forms. [Duel traces](WindBot/README.md#duel-traces) |
+| 15–26 Nov | **Community decks** brought Witchcraft 2026, Sky Striker 2026, Blue-Eyes improvements and Shaddoll 2025. [Deck notes and checks](WindBot/Guides/DeckReference.md) |
+| 2–3 Nov | **Deck Workshop** made Standard and Rush card text and Lua available offline. A Standard deck can become a C# starter. Bakura brought Destiny Board to Solo. [Open the example](README.md#first-visit-open-the-example-deck) |
+| 2 Nov | **WindBot** returned alongside SKYNET and Arena as a separate client. The Crimson King set the planner pattern. Dark Magician, Raise Moon, Metalmorph and Odion joined the collection, followed by Voiceless route and recovery work. [Workspace split](https://github.com/ElderLich/SKYNET/commit/e8f1121d) · [First imports](https://github.com/ElderLich/SKYNET/commit/4e4e7748) |
+
+### October · First experiments
+
+- **20 Oct · SKYNET** began as Asterion. The project introduced a policy for legal choices, opt-in episode capture, offline learning and frozen evaluation. [First commit](https://github.com/ElderLich/SKYNET/commit/a221624a) · [Learning workflow](SKYNET/README.md#can-it-teach-itself)
+- **20 Oct · Arena** added native matches, deck profiles, decision explanations and comparison runs. Old School, Swordsoul Tenyi and Chimera supplied early test cases. [Policy notes](SKYNET/Research/PolicyNotes.md) · [October history](https://github.com/ElderLich/SKYNET/compare/a221624a...57abaf7f)
+
+The highlights summarize the repository before per-commit entries began. The [original WindBot changelog](WindBot/CHANGELOG.md) covers the inherited client through Elfnote. Upstream links on newer entries identify the exact source of each port.

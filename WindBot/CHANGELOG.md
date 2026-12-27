@@ -1,6 +1,8 @@
 # Changelog
 
-## Current (latest)
+For MDPro4 updates after the original import, see the [workspace changelog](../CHANGELOG.md).
+
+## Inherited WindBot history through Elfnote
 
  - New deck: Elfnote
  - Expand the known card enums and battle-target protection rules
