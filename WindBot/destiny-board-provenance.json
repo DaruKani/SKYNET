@@ -20,7 +20,7 @@
       "debug": "passed",
       "release": "passed",
       "csharp6": "passed",
-      "receipt": "Artifacts/destiny-board-implementation-20261102/build-v8-receipt.json",
+      "receipt": "Artifacts/DestinyBoard/destiny-board-implementation-20261102/build-v8-receipt.json",
       "existingWarnings": "Five existing warnings in SirokamiDarkMagician/RaiseMoon/Odion; no new executor warning."
     },
     "versions": {
@@ -40,20 +40,20 @@
       "registeredDeck": "DestinyBoard",
       "cardCopies": 55,
       "receipts": [
-        "Artifacts/destiny-board-implementation-20261102/checks-v8-debug/report.json",
-        "Artifacts/destiny-board-implementation-20261102/checks-v8-release/report.json"
+        "Artifacts/DestinyBoard/destiny-board-implementation-20261102/checks-v8-debug/report.json",
+        "Artifacts/DestinyBoard/destiny-board-implementation-20261102/checks-v8-release/report.json"
       ]
     },
     "focusedChecks": {
       "passed": 63,
       "failed": 0,
       "evidence": "Synthetic dispatcher and callback cases; no Lua execution or duel strength claim.",
-      "receipt": "Artifacts/destiny-board-implementation-20261102/review/v8-final/report.json"
+      "receipt": "Artifacts/DestinyBoard/destiny-board-implementation-20261102/review/v8-final/report.json"
     },
     "nativeChecks": {
       "scenariosPassed": 10,
       "assertionsPassed": 66,
-      "receipt": "Artifacts/destiny-board-implementation-20261102/validation/native-v8/result.json",
+      "receipt": "Artifacts/DestinyBoard/destiny-board-implementation-20261102/validation/native-v8/result.json",
       "noShuffle": true,
       "noDeckCheck": true,
       "coreSeed": null,
@@ -86,7 +86,7 @@
       "runs": {
         "initialV7": {
           "runId": "335b246d-cb42-4d3a-a9eb-a401b0724a98",
-          "receipt": "Artifacts/destiny-board-implementation-20261102/validation/arena-summary-335b246d-cb42-4d3a-a9eb-a401b0724a98.json",
+          "receipt": "Artifacts/DestinyBoard/destiny-board-implementation-20261102/validation/arena-summary-335b246d-cb42-4d3a-a9eb-a401b0724a98.json",
           "binarySha256": "e0ca894e845b7e3067d36fa62dce62e59f0884712b6cd8f338668afa5a5bde69",
           "completedBestOfThreeMatches": 80,
           "matchResults": [
@@ -157,7 +157,7 @@
         },
         "finalV8": {
           "runId": "714b43f2-6f87-46c5-906e-fa972bfa4e24",
-          "receipt": "Artifacts/destiny-board-implementation-20261102/validation/arena-summary-714b43f2-6f87-46c5-906e-fa972bfa4e24.json",
+          "receipt": "Artifacts/DestinyBoard/destiny-board-implementation-20261102/validation/arena-summary-714b43f2-6f87-46c5-906e-fa972bfa4e24.json",
           "binarySha256": "d0fe45b2d106c741b62189aa652e024715403a3ca4c6660911e3ca9d2f9f9924",
           "completedBestOfThreeMatches": 80,
           "matchResults": [
@@ -278,10 +278,10 @@
       "nativeScenariosPassed": 10,
       "nativeAssertionsPassed": 66,
       "receipts": [
-        "Artifacts/bakura-released-20261227/runtime/report.json",
-        "Artifacts/bakura-released-20261227/release-runtime/report.json",
-        "Artifacts/bakura-released-20261227/focused/report.json",
-        "Artifacts/bakura-released-20261227/native/result.json"
+        "Artifacts/DestinyBoard/bakura-released-20261227/runtime/report.json",
+        "Artifacts/DestinyBoard/bakura-released-20261227/release-runtime/report.json",
+        "Artifacts/DestinyBoard/bakura-released-20261227/focused/report.json",
+        "Artifacts/DestinyBoard/bakura-released-20261227/native/result.json"
       ],
       "limits": "Native checks used the original Standard CDB and script.zip with fixed fixture hands and no deck check. No new Arena comparison or Linux run."
     }

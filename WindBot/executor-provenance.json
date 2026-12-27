@@ -211,7 +211,7 @@
     ],
     "real_duels": 2,
     "full_CSharp6_build": "Pre-existing C#7 syntax in AIUtil, Albaz, ThunderDragon and Ryzeal prevents enforcing /langversion:6 across the entire restored normal project. New PR imports pass isolated C#6 compilation.",
-    "focused_harness": "Artifacts/upstream-pr-import/UpstreamImportQA.cs",
+    "focused_harness": "Artifacts/WindBot/Archive/upstream-pr-import/UpstreamImportQA.cs",
     "focused_harness_sha256": "1d9d8e752c49d67ea2793e796568c0657d0e2ac0c156f3957acde85ef264e6b7",
     "focused_result": "25 assertions passed: per-client flag, accept/reject/exception cleanup, dispatch priority, chain isolation, bounded/concurrent script classification, registrations/constructors, Photon Howling and Rapi prompt distinction.",
     "compiled_imports_CSharp6": "Passed against built WindBot Debug assembly; expected duplicate-type warnings arise from compiling imported types against the containing reference assembly.",
@@ -233,13 +233,13 @@
     },
     "native_pilots": [
       {
-        "receipt": "Artifacts/import-native-sirokami-20261102/result.json",
+        "receipt": "Artifacts/DarkMagicianTheDragonKnight/import-native-sirokami-20261102/result.json",
         "executable_sha256": "6ce197627433f468aa1ddd2ad48979a263cb5f568ebc18f1a3a13dd0163ceba6",
         "status": "passed",
         "mode": "No-shuffle, no-deck-check completion against OldSchool; not strength evidence."
       },
       {
-        "receipt": "Artifacts/import-native-raisemoon-20261102/result.json",
+        "receipt": "Artifacts/RaiseMoon/import-native-raisemoon-20261102/result.json",
         "executable_sha256": "6ce197627433f468aa1ddd2ad48979a263cb5f568ebc18f1a3a13dd0163ceba6",
         "status": "passed",
         "mode": "No-shuffle, no-deck-check completion against OldSchool; not strength evidence."

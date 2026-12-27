@@ -137,19 +137,19 @@
     "releaseSha256": "dd040791c63a3dbb1c6699e7f70809b655f2129a11e1fa6599ac27d599d075d4"
   },
   "focusedValidation": {
-    "receipt": "Artifacts/voiceless-20261102/focused-final-v2/report.json",
+    "receipt": "Artifacts/Voiceless/voiceless-20261102/focused-final-v2/report.json",
     "passed": true,
     "checks": 27,
     "scope": "Synthetic actual-dispatcher offers, callbacks, unknown optional descriptions and lifecycle checks"
   },
   "modelValidation": {
-    "receipt": "Artifacts/voiceless-planner/results.txt",
+    "receipt": "Artifacts/Voiceless/voiceless-planner/results.txt",
     "assertions": 50,
     "passed": true,
     "scope": "Pure model routes, interruptions, cancellation, bounds, immutability and persistent Trias redirect"
   },
   "nativeValidation": {
-    "receipt": "Artifacts/voiceless-20261102/native-final-v2/result.json",
+    "receipt": "Artifacts/Voiceless/voiceless-20261102/native-final-v2/result.json",
     "passed": true,
     "scenarios": [
       {
@@ -739,7 +739,7 @@
       "CSharp6ChangedSources": "passed; isolated compile supplies only assembly-internal Program.Rand",
       "inheritedWarnings": 5
     },
-    "arenaReceipt": "Artifacts/executor-review-20261102/arena-summary.json",
+    "arenaReceipt": "Artifacts/WindBot/Archive/executor-review-20261102/arena-summary.json",
     "arenaStatus": "completed",
     "sourceHashes": {
       "WindBot/Game/AI/Decks/VoicelessExecutor.cs": "60d53566762da54dcc82ac90ca6da9185533effab803884a5ec39cfa8214cce2",
@@ -795,7 +795,7 @@
     "observedFindings": [
       {
         "id": "shielded-chixiao",
-        "trace": "Artifacts/voiceless-loss-review-20261102/baseline/lo-skull-Swordsoul-first/duel-01/client-0.log",
+        "trace": "Artifacts/Voiceless/voiceless-loss-review-20261102/baseline/lo-skull-Swordsoul-first/duel-01/client-0.log",
         "lines": [
           140,
           173
@@ -806,7 +806,7 @@
       },
       {
         "id": "rda-early-ash",
-        "trace": "Artifacts/executor-review-20261102/arena-candidate-processes/916e025a-7d4e-4651-b28d-6d1c42f8e882.log",
+        "trace": "Artifacts/WindBot/Archive/executor-review-20261102/arena-candidate-processes/916e025a-7d4e-4651-b28d-6d1c42f8e882.log",
         "lines": [
           37,
           65
@@ -817,7 +817,7 @@
       },
       {
         "id": "sp-direct-attack-lock",
-        "trace": "Artifacts/executor-review-20261102/arena-candidate-processes/2418c420-8749-48f5-b812-5bb6d2f9c274.log",
+        "trace": "Artifacts/WindBot/Archive/executor-review-20261102/arena-candidate-processes/2418c420-8749-48f5-b812-5bb6d2f9c274.log",
         "lines": [
           405,
           418
@@ -845,20 +845,20 @@
       }
     ],
     "validation": {
-      "prefinalFocused": "Artifacts/voiceless-loss-review-20261102/focused-candidate/report.json",
+      "prefinalFocused": "Artifacts/Voiceless/voiceless-loss-review-20261102/focused-candidate/report.json",
       "prefinalFocusedPassed": 36,
-      "prefinalNativeNine": "Artifacts/voiceless-loss-review-20261102/native-nine/result.json",
+      "prefinalNativeNine": "Artifacts/Voiceless/voiceless-loss-review-20261102/native-nine/result.json",
       "prefinalNativeNinePassed": 9,
       "final": "passed",
       "finalDebugSha256": "c0312fd611ec77f60575b54769fa3ce5776c7680c2f360f3aec45a3f1447c112",
       "focused": {
-        "receipt": "Artifacts\\voiceless-loss-review-20261102\\focused-final\\report.json",
+        "receipt": "Artifacts/Voiceless/voiceless-loss-review-20261102/focused-final/report.json",
         "passed": true,
         "passedChecks": 39,
         "totalChecks": 39
       },
       "frozenBaselineSameChecks": {
-        "receipt": "Artifacts\\voiceless-loss-review-20261102\\focused-baseline-final\\report.json",
+        "receipt": "Artifacts/Voiceless/voiceless-loss-review-20261102/focused-baseline-final/report.json",
         "expectedFailures": [
           "S:P preserves open-field direct attacks instead of banishing a spent grave card",
           "Droll covers opening Gaia while Ash is retained for Crimson Resonator",
@@ -871,13 +871,13 @@
         "original27ChecksPassed": true
       },
       "nativeNine": {
-        "receipt": "Artifacts\\voiceless-loss-review-20261102\\native-nine-final\\result.json",
+        "receipt": "Artifacts/Voiceless/voiceless-loss-review-20261102/native-nine-final/result.json",
         "passed": true,
         "passedScenarios": 9,
         "coreSeed": null
       },
       "nativeInteractions": {
-        "receipt": "Artifacts\\voiceless-loss-review-20261102\\interactions-final\\result.json",
+        "receipt": "Artifacts/Voiceless/voiceless-loss-review-20261102/interactions-final/result.json",
         "passed": true,
         "duels": 4,
         "rdaMemory": "off",
@@ -919,13 +919,13 @@
         "passed": true,
         "voicelessSourcesUnchanged": true,
         "focused": {
-          "receipt": "Artifacts/voiceless-loss-review-20261102/focused-integration-v4/report.json",
+          "receipt": "Artifacts/Voiceless/voiceless-loss-review-20261102/focused-integration-v4/report.json",
           "passed": true,
           "passedChecks": 39,
           "totalChecks": 39
         },
         "nativeNine": {
-          "receipt": "Artifacts/voiceless-loss-review-20261102/native-integration-v4/result.json",
+          "receipt": "Artifacts/Voiceless/voiceless-loss-review-20261102/native-integration-v4/result.json",
           "passed": true,
           "passedScenarios": 9,
           "coreSeed": null
@@ -939,13 +939,13 @@
         "voicelessSourcesUnchanged": true,
         "changeFromCandidateV4": "Odion reverted to exact baseline source after its Arena regression; Voiceless source/harness hashes unchanged.",
         "focused": {
-          "receipt": "Artifacts/voiceless-loss-review-20261102/focused-accepted-final/report.json",
+          "receipt": "Artifacts/Voiceless/voiceless-loss-review-20261102/focused-accepted-final/report.json",
           "passed": true,
           "passedChecks": 39,
           "totalChecks": 39
         },
         "nativeNine": {
-          "receipt": "Artifacts/voiceless-loss-review-20261102/native-accepted-final/result.json",
+          "receipt": "Artifacts/Voiceless/voiceless-loss-review-20261102/native-accepted-final/result.json",
           "passed": true,
           "passedScenarios": 9,
           "coreSeed": null
@@ -967,9 +967,9 @@
           "level": "Normal"
         },
         "focusedPassed": 39,
-        "focusedReceipt": "Artifacts/executor-review-20261102/voiceless-normal/report.json",
+        "focusedReceipt": "Artifacts/WindBot/Archive/executor-review-20261102/voiceless-normal/report.json",
         "nativeScenariosPassed": 9,
-        "nativeReceipt": "Artifacts/executor-review-20261102/native-normal/result.json",
+        "nativeReceipt": "Artifacts/WindBot/Archive/executor-review-20261102/native-normal/result.json",
         "decisionCodeUnchanged": true
       }
     },

@@ -99,7 +99,7 @@
           "kind": "scratch-integration-assertions",
           "count": 10,
           "status": "passed",
-          "source": "Artifacts/expert-review/ExpertProbe.cs",
+          "source": "Artifacts/SKYNET/Archive/expert-review/ExpertProbe.cs",
           "sha256": "c3818909dacf7fb131717ccfd94564bd80442dca3954142d16acaa9b0baba8ea",
           "scope": [
             "exclusive expert and default ranked lifecycles",
@@ -115,7 +115,7 @@
           "kind": "native-duel-completion",
           "count": 2,
           "status": "passed",
-          "receipt": "Artifacts/expert-review/native-oldschool/result.json",
+          "receipt": "Artifacts/SKYNET/Archive/expert-review/native-oldschool/result.json",
           "exeSha256": "308335bce9e2a460133bff8b024f0c23d2a8108598ce3162b3f25ce63c422f23",
           "databaseSha256": "1f4a9afbec2133fd9c051fb53e940aaeb9d5603af74a29dc7dae62ef630086c8",
           "scriptsSha256": "7638c79ebcc7fbfa03980a3cf32375558d2633fd053de2b8f8c2ecff372885cb",
@@ -345,7 +345,7 @@
         "validation": {
           "focusedAssertions": {
             "kind": "focused-synthetic-client-state-regression",
-            "source": "Artifacts/four-card-qa/FourCardProbe.cs",
+            "source": "Artifacts/SKYNET/Archive/four-card-qa/FourCardProbe.cs",
             "sourceSha256": "ccf2e68ae2d070ae121fd11bf2aa710c9af80475bd230c1b4d2a86fd42f847c6",
             "framework": ".NET Framework 4.8",
             "languageVersion": "C# 6",
@@ -357,7 +357,7 @@
             "databaseSha256": "1f4a9afbec2133fd9c051fb53e940aaeb9d5603af74a29dc7dae62ef630086c8",
             "assertionsPassed": 79,
             "assertionsSkipped": 0,
-            "resultsLog": "Artifacts/four-card-qa/results.log",
+            "resultsLog": "Artifacts/SKYNET/Archive/four-card-qa/results.log",
             "resultsSha256": "8b1a5722fd515253239786bed693a49bc12520e0db3026b822917840b7fa9c7f",
             "limitations": [
               "Synthetic visible client state and legal offers; not native engine or competitive evidence.",
@@ -369,13 +369,13 @@
             "pythonLearningTestsPassed": 13,
             "policyRevision": "skynet-policy-v2",
             "runtimeSerializationTrainerInterop": "passed synthetic cohort duplicate of real serialized draw episode",
-            "learningProvenanceSource": "Artifacts/four-card-qa/LearningProvenanceProbe.cs",
+            "learningProvenanceSource": "Artifacts/SKYNET/Archive/four-card-qa/LearningProvenanceProbe.cs",
             "learningProvenanceSourceSha256": "45c902066db50ddd15b510fa10ef3323c4d546f5d7c01d7c4d054f8217d70aaa"
           },
           "nativeFixtures": [
             {
               "name": "double",
-              "receipt": "Artifacts/four-card-native-double/result.json",
+              "receipt": "Artifacts/SKYNET/Archive/four-card-native-double/result.json",
               "receiptSha256": "0e56a2054d573a307f9cfe20602bb7e37b61b71172fa30b3dbe519558685207c",
               "botSha256": "d365979f9944b6d8ff41b5ca0ce5057816060ffe8c97226938a2cc4e90ad1b3e",
               "opponentSha256": "08d7eaca8325a212dbc96d1191dc8b83dbf78a87801f1c3992f62171e620c769",
@@ -466,14 +466,14 @@
                 {
                   "seat": 0,
                   "effectActivations": 1,
-                  "log": "Artifacts/four-card-native-double/duel-01/client-0.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-double/duel-01/client-0.log",
                   "logSha256": "b47b73da55b4d63f85bb04dc47fe5418baa1e6341fd5e01b1e2bf3bbb8b6699a",
                   "wholeDuelSelectCardPrompts": 1
                 },
                 {
                   "seat": 1,
                   "effectActivations": 1,
-                  "log": "Artifacts/four-card-native-double/duel-02/client-1.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-double/duel-02/client-1.log",
                   "logSha256": "9032a6741b09a3a19da2b2ab0a8c0ebde2793d73df7d81185b4a27375db3217f",
                   "wholeDuelSelectCardPrompts": 1
                 }
@@ -481,7 +481,7 @@
             },
             {
               "name": "hammer",
-              "receipt": "Artifacts/four-card-native-hammer/result.json",
+              "receipt": "Artifacts/SKYNET/Archive/four-card-native-hammer/result.json",
               "receiptSha256": "5534f5f8a095c4dc59adc4072b122c7a05ab3270a5690aeac6a13965dd947a2e",
               "botSha256": "d365979f9944b6d8ff41b5ca0ce5057816060ffe8c97226938a2cc4e90ad1b3e",
               "opponentSha256": "08d7eaca8325a212dbc96d1191dc8b83dbf78a87801f1c3992f62171e620c769",
@@ -572,14 +572,14 @@
                 {
                   "seat": 0,
                   "effectActivations": 2,
-                  "log": "Artifacts/four-card-native-hammer/duel-01/client-0.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-hammer/duel-01/client-0.log",
                   "logSha256": "435eb9e308c8857ec43a6c1045d74c2f05ddeb4de3c0077946b88b4c628e28ac",
                   "wholeDuelSelectCardPrompts": 0
                 },
                 {
                   "seat": 1,
                   "effectActivations": 2,
-                  "log": "Artifacts/four-card-native-hammer/duel-02/client-1.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-hammer/duel-02/client-1.log",
                   "logSha256": "4d026a9c694260bf5d143168cdda3e54cbc22a0ea8b1b8bcdc9684c55a60b6b5",
                   "wholeDuelSelectCardPrompts": 0
                 }
@@ -587,7 +587,7 @@
             },
             {
               "name": "prison",
-              "receipt": "Artifacts/four-card-native-prison/result.json",
+              "receipt": "Artifacts/SKYNET/Archive/four-card-native-prison/result.json",
               "receiptSha256": "8db9c5604b65371e2311fd9be85644e11cb993b98db55b64167e0f114dbad573",
               "botSha256": "d365979f9944b6d8ff41b5ca0ce5057816060ffe8c97226938a2cc4e90ad1b3e",
               "opponentSha256": "08d7eaca8325a212dbc96d1191dc8b83dbf78a87801f1c3992f62171e620c769",
@@ -678,14 +678,14 @@
                 {
                   "seat": 0,
                   "effectActivations": 2,
-                  "log": "Artifacts/four-card-native-prison/duel-01/client-0.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-prison/duel-01/client-0.log",
                   "logSha256": "d668c7694eb57bbf5d0dbdee10665f8155f1f172050f1dd53ad5bb10448de170",
                   "wholeDuelSelectCardPrompts": 0
                 },
                 {
                   "seat": 1,
                   "effectActivations": 2,
-                  "log": "Artifacts/four-card-native-prison/duel-02/client-1.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-prison/duel-02/client-1.log",
                   "logSha256": "621c94f62e97987bcff8d393cf2bd2a8760176da27df9a88114ce474b55c12a5",
                   "wholeDuelSelectCardPrompts": 0
                 }
@@ -693,7 +693,7 @@
             },
             {
               "name": "swords",
-              "receipt": "Artifacts/four-card-native-swords/result.json",
+              "receipt": "Artifacts/SKYNET/Archive/four-card-native-swords/result.json",
               "receiptSha256": "447540c93d95c0cf035f533e97a81af621c2eb6ab67dff19a6ccd39895af1040",
               "botSha256": "3285f9a9ec9e0cb0bfb582bbb9271e3392c9b81e4bf93f83ba16d60dcde83571",
               "opponentSha256": "08d7eaca8325a212dbc96d1191dc8b83dbf78a87801f1c3992f62171e620c769",
@@ -784,14 +784,14 @@
                 {
                   "seat": 0,
                   "effectActivations": 3,
-                  "log": "Artifacts/four-card-native-swords/duel-01/client-0.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-swords/duel-01/client-0.log",
                   "logSha256": "60bb93376957f1616a279fd976dc225a9f04a9c447a34487a935a592f1670831",
                   "wholeDuelSelectCardPrompts": 1
                 },
                 {
                   "seat": 1,
                   "effectActivations": 3,
-                  "log": "Artifacts/four-card-native-swords/duel-02/client-1.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-swords/duel-02/client-1.log",
                   "logSha256": "e95399ae80fc6fdcffe2147a9e7a64e01ba3a18547f8d3e959e97c7ef13d4a7c",
                   "wholeDuelSelectCardPrompts": 1
                 }
@@ -799,7 +799,7 @@
             },
             {
               "name": "hammer-ties",
-              "receipt": "Artifacts/four-card-native-hammer-ties/result.json",
+              "receipt": "Artifacts/SKYNET/Archive/four-card-native-hammer-ties/result.json",
               "receiptSha256": "8ac8ce2034a05f7cee6d8dfaab44cadf4c29c50e8878837b0328cbcb4bb91f1d",
               "botSha256": "3285f9a9ec9e0cb0bfb582bbb9271e3392c9b81e4bf93f83ba16d60dcde83571",
               "opponentSha256": "08d7eaca8325a212dbc96d1191dc8b83dbf78a87801f1c3992f62171e620c769",
@@ -890,14 +890,14 @@
                 {
                   "seat": 0,
                   "effectActivations": 2,
-                  "log": "Artifacts/four-card-native-hammer-ties/duel-01/client-0.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-hammer-ties/duel-01/client-0.log",
                   "logSha256": "a4d6f74fd17033fc296aa4e792dc9f5cde417e8985da36ee2e2a6b388bed85c1",
                   "wholeDuelSelectCardPrompts": 1
                 },
                 {
                   "seat": 1,
                   "effectActivations": 2,
-                  "log": "Artifacts/four-card-native-hammer-ties/duel-02/client-1.log",
+                  "log": "Artifacts/SKYNET/Archive/four-card-native-hammer-ties/duel-02/client-1.log",
                   "logSha256": "e5c502d9fa52edbba737d3ac843395e29b47d91b1aac46236adbb114dec0fed9",
                   "wholeDuelSelectCardPrompts": 1
                 }
@@ -953,7 +953,7 @@
             ],
             "error": null,
             "recordedRoomCountAtCompletion": 1,
-            "localReceipt": "Artifacts/four-card-arena-previous.json",
+            "localReceipt": "Artifacts/SKYNET/Archive/four-card-arena-previous.json",
             "localReceiptSha256": "1ed413875355ff4a13edeeb98624f825542815af5e0b04cd0c0b44544fc95a3f"
           },
           {
@@ -972,7 +972,7 @@
             ],
             "error": null,
             "recordedRoomCountAtCompletion": 0,
-            "localReceipt": "Artifacts/four-card-arena-expert.json",
+            "localReceipt": "Artifacts/SKYNET/Archive/four-card-arena-expert.json",
             "localReceiptSha256": "c1d1a4836e8821e0bf8fedfce1abbe9199ce7c743a3ffce6d5be21058aefdd1f"
           }
         ],
@@ -1410,7 +1410,7 @@
           }
         ],
         "regression": {
-          "source": "Artifacts/swordsoul-expert-review/ExpertProbe.cs",
+          "source": "Artifacts/SKYNET/Swordsoul/swordsoul-expert-review/ExpertProbe.cs",
           "assertions": 38,
           "failures": 0,
           "skipped": 0,
@@ -1427,7 +1427,7 @@
       "portedSource": "Game/AI/Experts/SwordsoulExecutor.cs",
       "portedSourceSha256": "6615b73b9ddeccf7a0be80753c99c158f22a2c29a71848c408c9e721ee7c6914",
       "nativeCompatibility": {
-        "receipt": "Artifacts/swordsoul-expert-native-final/result.json",
+        "receipt": "Artifacts/SKYNET/Swordsoul/swordsoul-expert-native-final/result.json",
         "receiptSha256": "536deda017da028aa8333bb9a726963bdcd8a7863f5ea7a0896254a5a1061f08",
         "inputs": {
           "serverSha256": "283cc04f3b9504d9b4b587ebfff8b575e1adc4c29d0126808d8939574f9fc45e",
@@ -1610,18 +1610,18 @@
         },
         "strategy": {
           "kind": "focused-synthetic-client-state-regression",
-          "source": "Artifacts/swordsoul-qa/SwordsoulProbe.cs",
+          "source": "Artifacts/SKYNET/Swordsoul/swordsoul-qa/SwordsoulProbe.cs",
           "sourceSha256": "7c6c754fdd4efe5c5f5c0cddfb444c43ed77fb569af15ac387573f141fba65b8",
           "framework": ".NET Framework 4.8",
           "languageVersion": "C# 6",
-          "executable": "Artifacts/swordsoul-qa/runtime/SKYNET.exe",
+          "executable": "Artifacts/SKYNET/Swordsoul/swordsoul-qa/runtime/SKYNET.exe",
           "executableSha256": "0e13be0c521489554da60f532e3f5b9dfef678c0e858570dba28a77f6ee2e365",
           "database": "D:/Programs/GitHub/MDPro_3/Data/locales/en-US/cards.cdb",
           "databaseSha256": "1f4a9afbec2133fd9c051fb53e940aaeb9d5603af74a29dc7dae62ef630086c8",
           "assertionsPassed": 74,
           "assertionsFailed": 0,
           "assertionsSkipped": 0,
-          "results": "Artifacts/swordsoul-qa/results.log",
+          "results": "Artifacts/SKYNET/Swordsoul/swordsoul-qa/results.log",
           "resultsSha256": "7145434ca20af0a2e0d15b1a2a4e437a2a533bdc92858918aeb86d7e1ee964ef",
           "limitations": [
             "Synthetic public client states and legal-offer/callback objects, not native script execution or competitive evidence.",
@@ -1637,12 +1637,12 @@
             "Game/SkynetDecisionAdapter.cs": "b8d985dae200c8b240bd00f67806276f6d12d860a9f21ee07e16100dc5d74da1"
           },
           "priorSharedCardRegression": {
-            "source": "Artifacts/four-card-qa/FourCardProbe.cs",
+            "source": "Artifacts/SKYNET/Archive/four-card-qa/FourCardProbe.cs",
             "sourceSha256": "ccf2e68ae2d070ae121fd11bf2aa710c9af80475bd230c1b4d2a86fd42f847c6",
             "assertionsPassed": 79,
             "assertionsFailed": 0,
             "assertionsSkipped": 0,
-            "results": "Artifacts/swordsoul-qa/prior-four-card-results.log",
+            "results": "Artifacts/SKYNET/Swordsoul/swordsoul-qa/prior-four-card-results.log",
             "resultsSha256": "8b1a5722fd515253239786bed693a49bc12520e0db3026b822917840b7fa9c7f",
             "executableSha256": "0e13be0c521489554da60f532e3f5b9dfef678c0e858570dba28a77f6ee2e365"
           }
@@ -1653,7 +1653,7 @@
         "nativeFixtures": [
           {
             "id": "moye-final",
-            "receipt": "Artifacts/swordsoul-native-moye-final/result.json",
+            "receipt": "Artifacts/SKYNET/Swordsoul/swordsoul-native-moye-final/result.json",
             "receiptSha256": "a5f7d03a671c8bfab6518da1a0349b90111004c17da3cf5855185adc04093ffb",
             "inputs": {
               "serverSha256": "283cc04f3b9504d9b4b587ebfff8b575e1adc4c29d0126808d8939574f9fc45e",
@@ -1711,7 +1711,7 @@
             ],
             "observations": [
               {
-                "log": "Artifacts/swordsoul-native-moye-final/duel-01/client-0.log",
+                "log": "Artifacts/SKYNET/Swordsoul/swordsoul-native-moye-final/duel-01/client-0.log",
                 "sha256": "b6dd9672ecdf8a7d0668b92a72e5f80afe8db5689a138a46b7b8adaa9d34bda0",
                 "chosenMoYeSummon": 3,
                 "chosenChixiaoSummon": 3,
@@ -1719,7 +1719,7 @@
                 "trapHoleObserved": false
               },
               {
-                "log": "Artifacts/swordsoul-native-moye-final/duel-02/client-1.log",
+                "log": "Artifacts/SKYNET/Swordsoul/swordsoul-native-moye-final/duel-02/client-1.log",
                 "sha256": "fff84624118cba0d4857c2af774292d048b2498f2637ff87b87ce33fe7d6506e",
                 "chosenMoYeSummon": 3,
                 "chosenChixiaoSummon": 3,
@@ -1730,7 +1730,7 @@
           },
           {
             "id": "emergence-mirror",
-            "receipt": "Artifacts/swordsoul-native-emergence-mirror/result.json",
+            "receipt": "Artifacts/SKYNET/Swordsoul/swordsoul-native-emergence-mirror/result.json",
             "receiptSha256": "6971deb1e8cae7a9c6c11c8f0fdef71ce89486ebd5631a832c7251ecdf529b07",
             "inputs": {
               "serverSha256": "283cc04f3b9504d9b4b587ebfff8b575e1adc4c29d0126808d8939574f9fc45e",
@@ -1788,7 +1788,7 @@
             ],
             "observations": [
               {
-                "log": "Artifacts/swordsoul-native-emergence-mirror/duel-01/client-0.log",
+                "log": "Artifacts/SKYNET/Swordsoul/swordsoul-native-emergence-mirror/duel-01/client-0.log",
                 "sha256": "8604d9e5d9be793768b3131374cf041a92fbc746cc7b0dc454eae1a0a5007459",
                 "chosenMoYeSummon": 3,
                 "chosenChixiaoSummon": 3,
@@ -1796,7 +1796,7 @@
                 "trapHoleObserved": false
               },
               {
-                "log": "Artifacts/swordsoul-native-emergence-mirror/duel-02/client-1.log",
+                "log": "Artifacts/SKYNET/Swordsoul/swordsoul-native-emergence-mirror/duel-02/client-1.log",
                 "sha256": "a8a3a572ea452b3d27ef9595477c2c61283f5007967f8b12697577d41bd83eae",
                 "chosenMoYeSummon": 3,
                 "chosenChixiaoSummon": 0,
@@ -1807,7 +1807,7 @@
           },
           {
             "id": "interrupted",
-            "receipt": "Artifacts/swordsoul-native-interrupted/result.json",
+            "receipt": "Artifacts/SKYNET/Swordsoul/swordsoul-native-interrupted/result.json",
             "receiptSha256": "86c6e7f4a92d5b44206f4f679ee9e75f191e4c07d67c76944797df31713accd3",
             "inputs": {
               "serverSha256": "283cc04f3b9504d9b4b587ebfff8b575e1adc4c29d0126808d8939574f9fc45e",
@@ -1865,7 +1865,7 @@
             ],
             "observations": [
               {
-                "log": "Artifacts/swordsoul-native-interrupted/duel-01/client-0.log",
+                "log": "Artifacts/SKYNET/Swordsoul/swordsoul-native-interrupted/duel-01/client-0.log",
                 "sha256": "0610b02bd4af5278fc70f13312d4ffd55b8d50e1e5d4d50e0ea3a0cec2b7f2f8",
                 "chosenMoYeSummon": 4,
                 "chosenChixiaoSummon": 3,
@@ -1873,7 +1873,7 @@
                 "trapHoleObserved": true
               },
               {
-                "log": "Artifacts/swordsoul-native-interrupted/duel-02/client-1.log",
+                "log": "Artifacts/SKYNET/Swordsoul/swordsoul-native-interrupted/duel-02/client-1.log",
                 "sha256": "72a20dca09225fb60506187b59dd6c5aaab53fd132b31b54bc4c98298f5a4af0",
                 "chosenMoYeSummon": 4,
                 "chosenChixiaoSummon": 3,
@@ -1884,7 +1884,7 @@
           }
         ],
         "nativeInterpretation": "Six final-binary duels completed normally. Actual logs show Emergence search, Mo Ye reveal/token/draw, token/Wyrm Synchro materials, Chixiao search and negate with graveyard banish cost and enemy target. Trap Hole removes Mo Ye while its token effect resolves; subsequent offers abandon Chixiao until resources are restored. Host seats 0 and 1 exercised; not a strength benchmark. Two earlier exploratory Mo Ye duels are excluded from this final-binary receipt.",
-        "payloadManifest": "Artifacts/modern-payload/Data/Skynet/manifest.json",
+        "payloadManifest": "Artifacts/SKYNET/Archive/modern-payload/Data/Skynet/manifest.json",
         "payloadManifestSha256": "697089e87cf0d353ca327eafb63ca1718a35feb4f67a183b492f4b799b78dd34"
       },
       "arenaEvaluation": {
@@ -1908,7 +1908,7 @@
         "shuffleEnabled": true,
         "coreSeed": null,
         "candidateExplainEnabled": true,
-        "receipt": "Artifacts/modern-arena-previous.json",
+        "receipt": "Artifacts/SKYNET/Archive/modern-arena-previous.json",
         "receiptSha256": "d206356e4b7d505701af55a015da57561352bda77037308739e8e6165991961b",
         "interpretation": "Exploratory single-deck gain from newly supported cards against a predecessor lacking them; no competitive modern-expert benchmark, held-out generalization, paired RNG, trained checkpoint or automatic promotion."
       },
@@ -2000,7 +2000,7 @@
           "languageVersion": "C# 6",
           "database": "D:/Programs/GitHub/MDPro_3/Data/locales/en-US/cards.cdb",
           "databaseSha256": "1f4a9afbec2133fd9c051fb53e940aaeb9d5603af74a29dc7dae62ef630086c8",
-          "executable": "Artifacts/swordsoul-expansion-qa/runtime/SKYNET.exe",
+          "executable": "Artifacts/SKYNET/Swordsoul/swordsoul-expansion-qa/runtime/SKYNET.exe",
           "executableSha256": "00e5711ea0038e998a9adcfafbc4641d5ed9d3189cd9819d1b93d6e017624b05",
           "sourceFiles": {
             "Game/AI/Strategy/SwordsoulStrategy.cs": "48fb111c9334d12d8050ca78d879c887be132d66b978e392cafec3d7cd69ad45",
@@ -2010,27 +2010,27 @@
           },
           "regressions": [
             {
-              "source": "Artifacts/swordsoul-expansion-qa/SwordsoulExpansionProbe.cs",
+              "source": "Artifacts/SKYNET/Swordsoul/swordsoul-expansion-qa/SwordsoulExpansionProbe.cs",
               "sourceSha256": "9b68fb9c053c897f12612c9efa78fda973351f0cc46d891943f08a8981bb4d31",
-              "results": "Artifacts/swordsoul-expansion-qa/results.log",
+              "results": "Artifacts/SKYNET/Swordsoul/swordsoul-expansion-qa/results.log",
               "resultsSha256": "2cc84561248ad19c07923d3704d93cd8c40ce837a95387f6c3c91160aaca2771",
               "assertionsPassed": 73,
               "assertionsFailed": 0,
               "assertionsSkipped": 0
             },
             {
-              "source": "Artifacts/swordsoul-qa/SwordsoulProbe.cs",
+              "source": "Artifacts/SKYNET/Swordsoul/swordsoul-qa/SwordsoulProbe.cs",
               "sourceSha256": "7c6c754fdd4efe5c5f5c0cddfb444c43ed77fb569af15ac387573f141fba65b8",
-              "results": "Artifacts/swordsoul-expansion-qa/prior-route-results.log",
+              "results": "Artifacts/SKYNET/Swordsoul/swordsoul-expansion-qa/prior-route-results.log",
               "resultsSha256": "7145434ca20af0a2e0d15b1a2a4e437a2a533bdc92858918aeb86d7e1ee964ef",
               "assertionsPassed": 74,
               "assertionsFailed": 0,
               "assertionsSkipped": 0
             },
             {
-              "source": "Artifacts/four-card-qa/FourCardProbe.cs",
+              "source": "Artifacts/SKYNET/Archive/four-card-qa/FourCardProbe.cs",
               "sourceSha256": "ccf2e68ae2d070ae121fd11bf2aa710c9af80475bd230c1b4d2a86fd42f847c6",
-              "results": "Artifacts/swordsoul-expansion-qa/prior-shared-results.log",
+              "results": "Artifacts/SKYNET/Swordsoul/swordsoul-expansion-qa/prior-shared-results.log",
               "resultsSha256": "8b1a5722fd515253239786bed693a49bc12520e0db3026b822917840b7fa9c7f",
               "assertionsPassed": 79,
               "assertionsFailed": 0,
@@ -2045,12 +2045,12 @@
           ]
         },
         "expertAssertions": 38,
-        "expertRegressionReceipt": "Artifacts/swordsoul-expert-review/corrections.json",
+        "expertRegressionReceipt": "Artifacts/SKYNET/Swordsoul/swordsoul-expert-review/corrections.json",
         "expertRegressionReceiptSha256": "806b0396da4b6e80f504a642ba2c7b790c4c84bf1c59364bf37d359d4723460c",
         "learningTests": 13,
         "arenaTests": 139,
         "frontendBuild": "passed; existing advisory for a bundle larger than 500 kB",
-        "nativeReceipt": "Artifacts/swordsoul-expanded-native-accepted/result.json",
+        "nativeReceipt": "Artifacts/SKYNET/Swordsoul/swordsoul-expanded-native-accepted/result.json",
         "nativeReceiptSha256": "2a2d8c9886c5a336b678aebd9d7950606ca92dc74ceb901430b08ba6f7d64846",
         "native": {
           "purpose": "Real native protocol/gameplay smoke; not a strength benchmark",
@@ -2114,7 +2114,7 @@
           ]
         },
         "nativeInterpretation": "Two final-binary fixed-order fixtures completed in host seats 0 and 1. Observed Longyuan cost/self summon/token/Chengying/burn, Taia cost/token/Chixiao/mill, Chengying non-targeting field then grave banish, and non-chain destruction replacement. This is protocol correctness evidence, not win-rate evidence.",
-        "payloadManifest": "Artifacts/swordsoul-expanded-payload/Data/Skynet/manifest.json",
+        "payloadManifest": "Artifacts/SKYNET/Swordsoul/swordsoul-expanded-payload/Data/Skynet/manifest.json",
         "payloadManifestSha256": "81493bc9b1e152ec6a2a2ebaa1fe5fadf126ea3cb26902e7bc68048fa1f4c67b",
         "ci": {
           "commit": "6060e092fa3b792a868b28b78289a68eea9fbc83",
@@ -2133,7 +2133,7 @@
           "comparison": "General v4 versus frozen v3, identical expanded 40/6 research deck, built-in weights",
           "startedAt": "2026-10-20T18:54:37.500Z",
           "finishedAt": "2026-10-20T18:56:40.625Z",
-          "receipt": "Artifacts/swordsoul-expanded-arena-previous.json",
+          "receipt": "Artifacts/SKYNET/Swordsoul/swordsoul-expanded-arena-previous.json",
           "receiptSha256": "c68de4ea5b129c43f32d666b5a355f622531b4b5d5c5e204360bc19eb926a844",
           "candidateExeSha256": "207c561707d93429bef2b33c2134a4a4e596c0dff7667f43824ed43c6a1fb6fe",
           "baselineExeSha256": "52f79ad5ff478210907686045889556eb4b7e4941c31fb88da7c5de2050e1582",
@@ -2159,7 +2159,7 @@
           "comparison": "General v4 versus reviewed full Swordsoul Tenyi expert, identical upstream 40/15 deck, same executable, explicit different owners",
           "startedAt": "2026-10-20T18:57:49.202Z",
           "finishedAt": "2026-10-20T18:59:30.503Z",
-          "receipt": "Artifacts/swordsoul-expanded-arena-expert.json",
+          "receipt": "Artifacts/SKYNET/Swordsoul/swordsoul-expanded-arena-expert.json",
           "receiptSha256": "8d79f09dc47ab5a7267b5dbf11938d62fae911bd4a0c4df710c4c0fba29a1776",
           "candidateExeSha256": "207c561707d93429bef2b33c2134a4a4e596c0dff7667f43824ed43c6a1fb6fe",
           "baselineExeSha256": "207c561707d93429bef2b33c2134a4a4e596c0dff7667f43824ed43c6a1fb6fe",
@@ -2183,7 +2183,7 @@
       ],
       "modernOutputDiagnostics": {
         "current": {
-          "receipt": "Artifacts/swordsoul-expanded-arena-expert-current-output.json",
+          "receipt": "Artifacts/SKYNET/Swordsoul/swordsoul-expanded-arena-expert-current-output.json",
           "sha256": "75f775b0d960996ed4ae5045ebb6f33d521890817f60d4e66f1cc2814891df30",
           "sessionBufferCharacters": 2000000,
           "comparisonCharacters": 1494106,
@@ -2213,7 +2213,7 @@
           "scope": "Raw receipt is a bounded session buffer containing more than one run. Counts here start at the first modern-comparison launch marker after prior clients retired. Counts are diagnostic mentions, not distinct effect opportunities, coverage percentages or an independent result source."
         },
         "old": {
-          "receipt": "Artifacts/swordsoul-expanded-arena-expert-old-output.json",
+          "receipt": "Artifacts/SKYNET/Swordsoul/swordsoul-expanded-arena-expert-old-output.json",
           "sha256": "22c59ef43dfb1fcbca7c2da3b517763f6a9c1056bea7056776a35a2ed9383c65",
           "sessionBufferCharacters": 15626,
           "comparisonCharacters": 7618,
@@ -2288,19 +2288,19 @@
       "scriptsSha256": "7638c79ebcc7fbfa03980a3cf32375558d2633fd053de2b8f8c2ecff372885cb",
       "receipts": [
         {
-          "path": "Artifacts/teacher-selection-native/result.json",
+          "path": "Artifacts/SKYNET/Archive/teacher-selection-native/result.json",
           "sha256": "5fa63632a48d19b0457a53467c6054b21146f3d250b0ff90d09e4c72a5ab8100"
         },
         {
-          "path": "Artifacts/teacher-selection-native/audit-final.json",
+          "path": "Artifacts/SKYNET/Archive/teacher-selection-native/audit-final.json",
           "sha256": "bb17ec5e64358b55df729355a4beef8f1bdf1d0d7eb42a998d6d1401ee761106"
         },
         {
-          "path": "Artifacts/teacher-selection-qa/ShadowProbe.cs",
+          "path": "Artifacts/SKYNET/Archive/teacher-selection-qa/ShadowProbe.cs",
           "sha256": "c77f1d2c9a4161efd705b608c89465e0c1b7e03a8d35a936d82329aa5e7787ed"
         },
         {
-          "path": "Artifacts/teacher-selection-qa/probe.log",
+          "path": "Artifacts/SKYNET/Archive/teacher-selection-qa/probe.log",
           "sha256": "61a6c50c6ff16109ffa112b786f65aa208839cd4e1e42e510cdb4873e5d36125"
         }
       ],
@@ -2367,12 +2367,12 @@
         "demonstrationAuditTests": 8
       },
       "validationReceipt": {
-        "path": "Artifacts/chimera-qa/receipt.json",
+        "path": "Artifacts/SKYNET/Chimera/chimera-qa/receipt.json",
         "sha256": "77a0a10a7d9a0578700843a94cb069cf8cc659acb98948ec64cd4307bc301783"
       },
       "validation": {
         "kind": "chimera-focused-client-and-native-validation",
-        "binary": "Artifacts/chimera-qa/runtime/SKYNET.exe",
+        "binary": "Artifacts/SKYNET/Chimera/chimera-qa/runtime/SKYNET.exe",
         "binarySha256": "d9742ec93029f9a64472187035947c99d81090be7fb2ebb7153ff0be48c23cf1",
         "policyRevision": "skynet-policy-v5",
         "database": "D:/Programs/GitHub/MDPro_3/Data/locales/en-US/cards.cdb",
@@ -2381,9 +2381,9 @@
         "regressions": [
           {
             "name": "chimera",
-            "source": "Artifacts/chimera-qa/ChimeraProbe.cs",
+            "source": "Artifacts/SKYNET/Chimera/chimera-qa/ChimeraProbe.cs",
             "sourceSha256": "bcdffbabccbb5a6760b5ea54fa152f14421498785c6c8622a0f024b5119da347",
-            "log": "Artifacts\\chimera-qa\\chimera-results.log",
+            "log": "Artifacts/SKYNET/Chimera/chimera-qa/chimera-results.log",
             "logSha256": "c258a9617902e919497b3f896b4b075acf5587c3407589e4d3ff7b4b79e5046d",
             "passed": 71,
             "failed": 0,
@@ -2391,9 +2391,9 @@
           },
           {
             "name": "swordsoulExpanded",
-            "source": "Artifacts/swordsoul-expansion-qa/SwordsoulExpansionProbe.cs",
+            "source": "Artifacts/SKYNET/Swordsoul/swordsoul-expansion-qa/SwordsoulExpansionProbe.cs",
             "sourceSha256": "9b68fb9c053c897f12612c9efa78fda973351f0cc46d891943f08a8981bb4d31",
-            "log": "Artifacts\\chimera-qa\\swordsoul-expanded-results.log",
+            "log": "Artifacts/SKYNET/Chimera/chimera-qa/swordsoul-expanded-results.log",
             "logSha256": "2cc84561248ad19c07923d3704d93cd8c40ce837a95387f6c3c91160aaca2771",
             "passed": 73,
             "failed": 0,
@@ -2401,9 +2401,9 @@
           },
           {
             "name": "swordsoulOriginal",
-            "source": "Artifacts/swordsoul-qa/SwordsoulProbe.cs",
+            "source": "Artifacts/SKYNET/Swordsoul/swordsoul-qa/SwordsoulProbe.cs",
             "sourceSha256": "7c6c754fdd4efe5c5f5c0cddfb444c43ed77fb569af15ac387573f141fba65b8",
-            "log": "Artifacts\\chimera-qa\\swordsoul-results.log",
+            "log": "Artifacts/SKYNET/Chimera/chimera-qa/swordsoul-results.log",
             "logSha256": "7145434ca20af0a2e0d15b1a2a4e437a2a533bdc92858918aeb86d7e1ee964ef",
             "passed": 74,
             "failed": 0,
@@ -2411,9 +2411,9 @@
           },
           {
             "name": "sharedEffects",
-            "source": "Artifacts/four-card-qa/FourCardProbe.cs",
+            "source": "Artifacts/SKYNET/Archive/four-card-qa/FourCardProbe.cs",
             "sourceSha256": "ccf2e68ae2d070ae121fd11bf2aa710c9af80475bd230c1b4d2a86fd42f847c6",
-            "log": "Artifacts\\chimera-qa\\shared-results.log",
+            "log": "Artifacts/SKYNET/Chimera/chimera-qa/shared-results.log",
             "logSha256": "8b1a5722fd515253239786bed693a49bc12520e0db3026b822917840b7fa9c7f",
             "passed": 79,
             "failed": 0,
@@ -2421,9 +2421,9 @@
           },
           {
             "name": "expertSwordsoul",
-            "source": "Artifacts/swordsoul-expert-review/ExpertProbe.cs",
+            "source": "Artifacts/SKYNET/Swordsoul/swordsoul-expert-review/ExpertProbe.cs",
             "sourceSha256": "7338c17e5a87db1fb8bc410086c671645282f8a8b86b9fa3dba25290683b5df7",
-            "log": "Artifacts\\chimera-qa\\expert-results.log",
+            "log": "Artifacts/SKYNET/Chimera/chimera-qa/expert-results.log",
             "logSha256": "6f0e3e7bafb104b467a3f4e249b203ec6758ad84ea015d66a2878a1f84f90c51",
             "passed": 38,
             "failed": 0,
@@ -2433,11 +2433,11 @@
         "native": [
           {
             "name": "mirror",
-            "receipt": "Artifacts\\chimera-native-mirror-accepted\\result.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-native-mirror-accepted/result.json",
             "receiptSha256": "64f2f78b5c02869bf5e2414bf0205900d83184e8d632c30161d981819dbd0b77",
-            "review": "Artifacts\\chimera-qa\\mirror-accepted-route.json",
+            "review": "Artifacts/SKYNET/Chimera/chimera-qa/mirror-accepted-route.json",
             "reviewSha256": "cc4d0896a8b5f83da435c24125c64073b627994159b5a31b7373e9a2d5d5d53b",
-            "deck": "Artifacts/chimera-native-inputs/mirror-reborn.ydk",
+            "deck": "Artifacts/SKYNET/Chimera/chimera-native-inputs/mirror-reborn.ydk",
             "deckSha256": "95464e0f3c8c14a0976d6498b454261e063df2a2b6a7330267d99aaf43ff5813",
             "duelsPassed": 2,
             "expectedOpeningAndEndBoardAcrossBothSeats": true,
@@ -2447,11 +2447,11 @@
           },
           {
             "name": "coatl",
-            "receipt": "Artifacts\\chimera-native-coatl-accepted\\result.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-native-coatl-accepted/result.json",
             "receiptSha256": "2cca38a17212f794a2c32ee1feaacfe41e689d35acec54b3020670d4f48cd7b5",
-            "review": "Artifacts\\chimera-qa\\coatl-accepted-route.json",
+            "review": "Artifacts/SKYNET/Chimera/chimera-qa/coatl-accepted-route.json",
             "reviewSha256": "93607368e12a4a7277ab252c32755682579be4c2fc7b8aa6fee723a3bcd3d2b3",
-            "deck": "Artifacts/chimera-native-inputs/coatl-isolated.ydk",
+            "deck": "Artifacts/SKYNET/Chimera/chimera-native-inputs/coatl-isolated.ydk",
             "deckSha256": "841282b6e591ada89a6ff83a6abbe6404205b4fa29da0398a5ee1764741746ea",
             "duelsPassed": 2,
             "expectedOpeningAndEndBoardAcrossBothSeats": true,
@@ -2461,11 +2461,11 @@
           },
           {
             "name": "gazelle",
-            "receipt": "Artifacts\\chimera-native-gazelle-accepted\\result.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-native-gazelle-accepted/result.json",
             "receiptSha256": "d559543c438c6644142d272237fd0cc7a21f7ca9fa38a04427c07dbada01ff7c",
-            "review": "Artifacts\\chimera-qa\\gazelle-accepted-route.json",
+            "review": "Artifacts/SKYNET/Chimera/chimera-qa/gazelle-accepted-route.json",
             "reviewSha256": "fbe0d1f811a85d863472322f55498591431de611bc1e0c876d887864bcc5e5f0",
-            "deck": "Artifacts/chimera-native-inputs/gazelle-fusion-isolated.ydk",
+            "deck": "Artifacts/SKYNET/Chimera/chimera-native-inputs/gazelle-fusion-isolated.ydk",
             "deckSha256": "0c10890a89c0e00a3cf939052f0b90ee7d7de528d3bfe0f5b5b8b092783035fa",
             "duelsPassed": 2,
             "expectedOpeningAndEndBoardAcrossBothSeats": true,
@@ -2493,15 +2493,15 @@
         ],
         "earlierFindings": [
           {
-            "receipt": "Artifacts/chimera-native-mirror/result.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-native-mirror/result.json",
             "finding": "Before the shared revival preference fix, Monster Reborn unnecessarily moved Mirror to the field. Mirror can still negate there, but this spent a spell and exposed the resource. The exact original deck was retained as mirror-reborn.ydk and passes the final regression."
           },
           {
-            "receipt": "Artifacts/chimera-native-coatl-final/result.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-native-coatl-final/result.json",
             "finding": "Earlier second-seat diagnostic drew Mirror sixth, so its first action was not the intended Coatl opener. The accepted fixture inserts a neutral sixth card."
           },
           {
-            "receipt": "Artifacts/chimera-native-gazelle-final/result.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-native-gazelle-final/result.json",
             "finding": "Earlier second-seat diagnostic drew Mirror sixth and took the King route. The accepted fixture inserts a neutral sixth card to verify Gazelle plus Illusion into fusion Berfomet on both seats."
           }
         ],
@@ -2535,7 +2535,7 @@
           "note": "Chimera core v5 vs frozen v4; identical diagnostic 40/6 deck; frozen weights; shuffled, unseeded; 20 matches",
           "startedAt": "2026-10-20T19:38:37.811Z",
           "finishedAt": "2026-10-20T19:41:16.688Z",
-          "receipt": "Artifacts/chimera-arena-previous.json",
+          "receipt": "Artifacts/SKYNET/Chimera/chimera-arena-previous.json",
           "receiptSha256": "9688d5980e978da65ac0b007181a55caf778e7b752c30bea395c82661ac72a7f",
           "participants": {
             "current": {
@@ -2546,7 +2546,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": true,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-previous-current-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-previous-current-output.json",
                 "sha256": "ebba77783136a94586f56f46500f6a42db6a7835ea5a8f0986e6ca4b3cc8bd4d",
                 "characters": 2000000,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -2560,7 +2560,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": false,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-previous-old-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-previous-old-output.json",
                 "sha256": "8edd39bf1d73e48b30c662a90fe2f9ba89ae438a4373fb538c06ad75870d121c",
                 "characters": 23052,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -2587,7 +2587,7 @@
           "note": "Reviewed Swordsoul Tenyi expert (challenger) vs Chimera core v5; different 40/15 and diagnostic 40/6 decks; frozen, shuffled, unseeded; 10 matches",
           "startedAt": "2026-10-20T19:42:15.011Z",
           "finishedAt": "2026-10-20T19:43:15.357Z",
-          "receipt": "Artifacts/chimera-arena-modern.json",
+          "receipt": "Artifacts/SKYNET/Chimera/chimera-arena-modern.json",
           "receiptSha256": "82be2245f5d1a1504c9b2f4c16abf3933cd887389b93b8d6161b38ce8de957ef",
           "participants": {
             "current": {
@@ -2600,7 +2600,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": true,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-modern-current-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-modern-current-output.json",
                 "sha256": "77541efcf0134162f8c1e3eaa1843ecc6ca7f1db5b18ce999e7f1a1e4abaa812",
                 "characters": 2000000,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -2616,7 +2616,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": false,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-modern-old-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-modern-old-output.json",
                 "sha256": "97f600f3159ad71761745858e2842364daf216404b43a9731749441429a4a00e",
                 "characters": 26978,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -2656,11 +2656,11 @@
         "processCheck": "Get-Process by explicit SKYNET/ygoserver names returned none; CIM inventory was unavailable in the sandbox."
       },
       "payload": {
-        "manifest": "Artifacts/chimera-payload/Data/Skynet/manifest.json",
+        "manifest": "Artifacts/SKYNET/Chimera/chimera-payload/Data/Skynet/manifest.json",
         "sha256": "38b332d0cb44271d4d6e6e6ad51c0eaf452057a221c7365335f037053b61c06a"
       },
       "modernOutputDiagnostics": {
-        "receipt": "Artifacts/chimera-arena-modern-current-output.json",
+        "receipt": "Artifacts/SKYNET/Chimera/chimera-arena-modern-current-output.json",
         "sha256": "77541efcf0134162f8c1e3eaa1843ecc6ca7f1db5b18ce999e7f1a1e4abaa812",
         "comparisonStartMarker": "[SKYNET] Starting Chimera Core in ",
         "comparisonCharacters": 315034,
@@ -2740,7 +2740,7 @@
       "databaseSha256": "1f4a9afbec2133fd9c051fb53e940aaeb9d5603af74a29dc7dae62ef630086c8",
       "deployedScriptsArchiveSha256": "7638c79ebcc7fbfa03980a3cf32375558d2633fd053de2b8f8c2ecff372885cb",
       "staticReview": {
-        "path": "Artifacts/chimera-expansion-review/review.json",
+        "path": "Artifacts/SKYNET/Chimera/chimera-expansion-review/review.json",
         "sha256": "0489f2281ec10677f999b087812be64a2240b9f32319a6dfd1b5435f2367446e"
       },
       "guardianPromptContract": {
@@ -2763,7 +2763,7 @@
         "notes": "Guardian routines depend on Branded-specific dragons, helpers and mutable state; current script-driven shared module kept independent."
       },
       "disabledStatusReview": {
-        "path": "Artifacts/chimera-expansion-review/disabled-status-review.json",
+        "path": "Artifacts/SKYNET/Chimera/chimera-expansion-review/disabled-status-review.json",
         "sha256": "3c423de4ae77a19fc8c0b6b7ce393b6c9266b6bc99cb39af94e2918be4b53017"
       },
       "disabledStatusProducerEvidence": [
@@ -2802,14 +2802,14 @@
         "failed": 0
       },
       "validationReceipt": {
-        "path": "Artifacts/chimera-expansion-qa/receipt.json",
+        "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/receipt.json",
         "sha256": "c116fc81ca430ed8131827f62b43fca407d347950e6cb51eef8307dcad7f97fd"
       },
       "validation": {
         "kind": "guardian-chimera-focused-and-native-validation",
         "policyRevision": "skynet-policy-v6",
         "binary": {
-          "path": "Artifacts/chimera-expansion-qa/runtime/SKYNET.exe",
+          "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/runtime/SKYNET.exe",
           "sha256": "e731769ab955a2746aa55153177d4bbc415445c20936b3db6597a436c41d1726"
         },
         "database": {
@@ -2821,11 +2821,11 @@
           {
             "name": "guardian",
             "source": {
-              "path": "Artifacts/chimera-expansion-qa/GuardianProbe.cs",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/GuardianProbe.cs",
               "sha256": "daef338dd90b324f444279b034e08e45bd06ddf309fa09066eac85bd36dbf7b5"
             },
             "log": {
-              "path": "Artifacts/chimera-expansion-qa/guardian-results.log",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/guardian-results.log",
               "sha256": "b965f3fe8028c20035cd372d2c3af0739dedec32df06ad334a969c195e4abaaa"
             },
             "passed": 69,
@@ -2835,11 +2835,11 @@
           {
             "name": "chimera",
             "source": {
-              "path": "Artifacts/chimera-qa/ChimeraProbe.cs",
+              "path": "Artifacts/SKYNET/Chimera/chimera-qa/ChimeraProbe.cs",
               "sha256": "bcdffbabccbb5a6760b5ea54fa152f14421498785c6c8622a0f024b5119da347"
             },
             "log": {
-              "path": "Artifacts/chimera-expansion-qa/chimera-results.log",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/chimera-results.log",
               "sha256": "c258a9617902e919497b3f896b4b075acf5587c3407589e4d3ff7b4b79e5046d"
             },
             "passed": 71,
@@ -2849,11 +2849,11 @@
           {
             "name": "swordsoulExpanded",
             "source": {
-              "path": "Artifacts/swordsoul-expansion-qa/SwordsoulExpansionProbe.cs",
+              "path": "Artifacts/SKYNET/Swordsoul/swordsoul-expansion-qa/SwordsoulExpansionProbe.cs",
               "sha256": "9b68fb9c053c897f12612c9efa78fda973351f0cc46d891943f08a8981bb4d31"
             },
             "log": {
-              "path": "Artifacts/chimera-expansion-qa/swordsoul-expanded-results.log",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/swordsoul-expanded-results.log",
               "sha256": "2cc84561248ad19c07923d3704d93cd8c40ce837a95387f6c3c91160aaca2771"
             },
             "passed": 73,
@@ -2863,11 +2863,11 @@
           {
             "name": "swordsoulOriginal",
             "source": {
-              "path": "Artifacts/swordsoul-qa/SwordsoulProbe.cs",
+              "path": "Artifacts/SKYNET/Swordsoul/swordsoul-qa/SwordsoulProbe.cs",
               "sha256": "7c6c754fdd4efe5c5f5c0cddfb444c43ed77fb569af15ac387573f141fba65b8"
             },
             "log": {
-              "path": "Artifacts/chimera-expansion-qa/swordsoul-results.log",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/swordsoul-results.log",
               "sha256": "7145434ca20af0a2e0d15b1a2a4e437a2a533bdc92858918aeb86d7e1ee964ef"
             },
             "passed": 74,
@@ -2877,11 +2877,11 @@
           {
             "name": "sharedEffects",
             "source": {
-              "path": "Artifacts/four-card-qa/FourCardProbe.cs",
+              "path": "Artifacts/SKYNET/Archive/four-card-qa/FourCardProbe.cs",
               "sha256": "ccf2e68ae2d070ae121fd11bf2aa710c9af80475bd230c1b4d2a86fd42f847c6"
             },
             "log": {
-              "path": "Artifacts/chimera-expansion-qa/shared-results.log",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/shared-results.log",
               "sha256": "8b1a5722fd515253239786bed693a49bc12520e0db3026b822917840b7fa9c7f"
             },
             "passed": 79,
@@ -2891,11 +2891,11 @@
           {
             "name": "expertSwordsoul",
             "source": {
-              "path": "Artifacts/swordsoul-expert-review/ExpertProbe.cs",
+              "path": "Artifacts/SKYNET/Swordsoul/swordsoul-expert-review/ExpertProbe.cs",
               "sha256": "7338c17e5a87db1fb8bc410086c671645282f8a8b86b9fa3dba25290683b5df7"
             },
             "log": {
-              "path": "Artifacts/chimera-expansion-qa/expert-results.log",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/expert-results.log",
               "sha256": "6f0e3e7bafb104b467a3f4e249b203ec6758ad84ea015d66a2878a1f84f90c51"
             },
             "passed": 38,
@@ -2907,19 +2907,19 @@
           {
             "name": "guardian",
             "receipt": {
-              "path": "Artifacts/chimera-expansion-native-guardian-accepted/result.json",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-native-guardian-accepted/result.json",
               "sha256": "f2329f132fb110919f0ada831397b47aff8fbaef917b4636551f9c9f304f0bf3"
             },
             "review": {
-              "path": "Artifacts/chimera-expansion-qa/guardian-accepted-review.json",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/guardian-accepted-review.json",
               "sha256": "9646148f18c412e0e750dd96e0f25a10b198e50834a0753baa3928bf6b8e0df0"
             },
             "deck": {
-              "path": "Artifacts/chimera-expansion-qa/guardian-three-materials.ydk",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/guardian-three-materials.ydk",
               "sha256": "21a714ed7d3ff71cb7a020934693950aa4fc9d857268e393300305819de2c1fb"
             },
             "opponentDeck": {
-              "path": "Artifacts/chimera-expansion-qa/opponent-warwolf.ydk",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/opponent-warwolf.ydk",
               "sha256": "af606ff70dc84e06e9438317ed10df6c122da6461def56bcc25a5226679c7467"
             },
             "botSha256": "e731769ab955a2746aa55153177d4bbc415445c20936b3db6597a436c41d1726",
@@ -2938,19 +2938,19 @@
           {
             "name": "veiler",
             "receipt": {
-              "path": "Artifacts/chimera-expansion-native-veiler-accepted/result.json",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-native-veiler-accepted/result.json",
               "sha256": "a3fece2684f9ee95eade957b507dd91aefc4013d2253dcc0bd743074df846e66"
             },
             "review": {
-              "path": "Artifacts/chimera-expansion-qa/veiler-accepted-review.json",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/veiler-accepted-review.json",
               "sha256": "64d45c7d480bd55ce12bc50d3c94c9b794efe1692d70a213fb1b48719ac38fab"
             },
             "deck": {
-              "path": "Artifacts/chimera-expansion-qa/gazelle-veiler-recovery.ydk",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/gazelle-veiler-recovery.ydk",
               "sha256": "c1539772af786cf6a506cb7a320d374f1945e27d5aa6e3b1afcf4639a8e5106d"
             },
             "opponentDeck": {
-              "path": "Artifacts/chimera-expansion-qa/opponent-veiler.ydk",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/opponent-veiler.ydk",
               "sha256": "9503f598a5b8c1388f9d495c3694b9caf33f5c9bd4d3c71c1badd676a5888d14"
             },
             "botSha256": "e731769ab955a2746aa55153177d4bbc415445c20936b3db6597a436c41d1726",
@@ -2969,19 +2969,19 @@
           {
             "name": "resolved-veiler",
             "receipt": {
-              "path": "Artifacts/chimera-expansion-native-resolved-veiler-accepted/result.json",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-native-resolved-veiler-accepted/result.json",
               "sha256": "8ed4ab6e119450de7d72db457f34aedd401e802db7a68657c5fb126a2b5636d8"
             },
             "review": {
-              "path": "Artifacts/chimera-expansion-qa/resolved-veiler-accepted-review.json",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/resolved-veiler-accepted-review.json",
               "sha256": "4a97b7599072a90509e546000e4ce3e8eea125539b49814adba14a52595b571c"
             },
             "deck": {
-              "path": "Artifacts/chimera-expansion-qa/gazelle-resolved-veiler.ydk",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/gazelle-resolved-veiler.ydk",
               "sha256": "7583e809cd61e213b642ab1bcfb90a1927d5099c8949ef57db1a9b097542288b"
             },
             "opponentDeck": {
-              "path": "Artifacts/chimera-expansion-qa/opponent-veiler.ydk",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/opponent-veiler.ydk",
               "sha256": "9503f598a5b8c1388f9d495c3694b9caf33f5c9bd4d3c71c1badd676a5888d14"
             },
             "botSha256": "e731769ab955a2746aa55153177d4bbc415445c20936b3db6597a436c41d1726",
@@ -3021,16 +3021,16 @@
         ],
         "earlierFindings": [
           {
-            "receipt": "Artifacts/chimera-expansion-native-resolved-veiler/result.json",
-            "review": "Artifacts/chimera-expansion-qa/resolved-veiler-initial-review.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-expansion-native-resolved-veiler/result.json",
+            "review": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/resolved-veiler-initial-review.json",
             "finding": "Duels completed, but actual resolved Veiler disabled Gazelle on field and stale Disabled blocked its offered fresh graveyard trigger after fusion. This is a policy/state failure despite the smoke outcome being passed."
           },
           {
-            "receipt": "Artifacts/chimera-expansion-native-double/result.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-expansion-native-double/result.json",
             "finding": "Exploratory Double Summon fixture completed without Guardian summon; opposing Warwolf traded before setting backrow. It does not validate the two-destruction path."
           },
           {
-            "receipt": "Artifacts/chimera-expansion-native-two-destruction-accepted/result.json",
+            "receipt": "Artifacts/SKYNET/Chimera/chimera-expansion-native-two-destruction-accepted/result.json",
             "finding": "Despite the prospective output-directory suffix, this follow-up diagnostic did not reach Guardian either: opponent Battle Ox traded with own Battle Ox before setting backrow. This is not accepted two-destruction coverage and is excluded from native accepted totals."
           }
         ],
@@ -3043,7 +3043,7 @@
         }
       },
       "payload": {
-        "path": "Artifacts/chimera-expanded-payload/Data/Skynet/manifest.json",
+        "path": "Artifacts/SKYNET/Chimera/chimera-expanded-payload/Data/Skynet/manifest.json",
         "sha256": "b71bef0d6f926c8c91108f992a398a82031d0505c2d4569c173bdbdeefca8701"
       },
       "limitations": [
@@ -3071,7 +3071,7 @@
           "note": "Chimera v6 Guardian and recovery vs frozen v5; identical diagnostic 40/8 list; frozen weights; shuffled, unseeded; 20 matches",
           "startedAt": "2026-10-20T20:01:28.776Z",
           "finishedAt": "2026-10-20T20:04:43.856Z",
-          "receipt": "Artifacts/chimera-arena-expanded-previous.json",
+          "receipt": "Artifacts/SKYNET/Chimera/chimera-arena-expanded-previous.json",
           "receiptSha256": "e4206125a085d057480cdf7d213069287673a67506f09c337ccbc27d3b69b07f",
           "participants": {
             "current": {
@@ -3084,7 +3084,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": true,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-expanded-previous-current-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-expanded-previous-current-output.json",
                 "sha256": "941ba0a58c82f6a716bb3999d74a59f5def30b2bdcaab41d020ee129bf816d1b",
                 "characters": 2000000,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -3100,7 +3100,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": false,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-expanded-previous-old-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-expanded-previous-old-output.json",
                 "sha256": "05522d435a6e66d6a7b5a7dda1254fe8edd785eca14ce5496638b109073ca041",
                 "characters": 34944,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -3127,7 +3127,7 @@
           "note": "Reviewed Swordsoul Tenyi expert (challenger) vs Chimera v6 Guardian; different 40/15 and diagnostic 40/8 lists; frozen weights; shuffled, unseeded; 20 matches",
           "startedAt": "2026-10-20T20:05:33.523Z",
           "finishedAt": "2026-10-20T20:07:27.678Z",
-          "receipt": "Artifacts/chimera-arena-expanded-modern.json",
+          "receipt": "Artifacts/SKYNET/Chimera/chimera-arena-expanded-modern.json",
           "receiptSha256": "f1d8a3ca4117606767535eb4fe619229934af700c5d7973b7a9faffb5d1a3861",
           "participants": {
             "current": {
@@ -3140,7 +3140,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": true,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-expanded-modern-current-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-expanded-modern-current-output.json",
                 "sha256": "ee932f50a9c7619c1d554bb625c678a7008414058b84260dc2906dcd58ec95a2",
                 "characters": 2000000,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -3156,7 +3156,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": false,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-expanded-modern-old-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-expanded-modern-old-output.json",
                 "sha256": "bc26961717b77763ad74467aedd9859203a97f1774453e96af23aa6521d64cea",
                 "characters": 42796,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -3181,7 +3181,7 @@
       "assessment": "Added behavior is functional in bounded route checks, but these samples do not demonstrate stronger play. The same-deck result is a regression signal. No learned checkpoint was trained or promoted; frozen v5 remains preserved.",
       "nextExperiment": {
         "focus": "Compare conserving a searched starter with developing a complementary King/protection route beside Guardian.",
-        "receipt": "Artifacts/chimera-arena-expanded-previous-current-output.json",
+        "receipt": "Artifacts/SKYNET/Chimera/chimera-arena-expanded-previous-current-output.json",
         "receiptSha256": "941ba0a58c82f6a716bb3999d74a59f5def30b2bdcaab41d020ee129bf816d1b",
         "trace": "3304496a",
         "observed": [
@@ -3242,7 +3242,7 @@
             "sha256": "b60a0ea798c6a715dc5b7feea439971c229e86b5248e36f8c93912c4926a863e"
           }
         ],
-        "provenanceFile": "Artifacts/guardian-followup-review/provenance.json",
+        "provenanceFile": "Artifacts/SKYNET/Chimera/guardian-followup-review/provenance.json",
         "provenanceSha256": "685faf1e887991bd1701b1bce405587c96f99aa0dc9e70189ddb779e335e5526",
         "scriptProvenance": {
           "kind": "explicit-local-and-deployed-card-script-provenance",
@@ -3393,7 +3393,7 @@
         }
       },
       "staticReviewReceipt": {
-        "path": "Artifacts/guardian-followup-review/review.json",
+        "path": "Artifacts/SKYNET/Chimera/guardian-followup-review/review.json",
         "sha256": "a15564abe5055531482cd5fd551485f29d0cd49d3ad70f5d3b482a208258292e"
       },
       "scriptProvenance": {
@@ -3491,7 +3491,7 @@
         "kind": "guardian-followup-focused-and-native-validation",
         "policyRevision": "skynet-policy-v7",
         "binary": {
-          "path": "Artifacts/guardian-followup-qa/runtime/SKYNET.exe",
+          "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/runtime/SKYNET.exe",
           "sha256": "b58898ea2f8f4e08b05ca8569eb56ce1086e3a3509c0e1470f8a93aafe988241"
         },
         "database": {
@@ -3507,11 +3507,11 @@
           {
             "name": "followup",
             "source": {
-              "path": "Artifacts/guardian-followup-qa/GuardianFollowupProbe.cs",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/GuardianFollowupProbe.cs",
               "sha256": "313995c4d5c679023041e5e2092e1d3a2ab22033f36f1e90e37c12a56a77dd81"
             },
             "log": {
-              "path": "Artifacts/guardian-followup-qa/followup-results.log",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/followup-results.log",
               "sha256": "d8476035a07484d40ed4f53563c4911c5f19d9f3c03b35d63f1ab22d28091659"
             },
             "passed": 51,
@@ -3521,11 +3521,11 @@
           {
             "name": "guardian",
             "source": {
-              "path": "Artifacts/chimera-expansion-qa/GuardianProbe.cs",
+              "path": "Artifacts/SKYNET/Chimera/chimera-expansion-qa/GuardianProbe.cs",
               "sha256": "daef338dd90b324f444279b034e08e45bd06ddf309fa09066eac85bd36dbf7b5"
             },
             "log": {
-              "path": "Artifacts/guardian-followup-qa/guardian-results.log",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/guardian-results.log",
               "sha256": "b965f3fe8028c20035cd372d2c3af0739dedec32df06ad334a969c195e4abaaa"
             },
             "passed": 69,
@@ -3535,11 +3535,11 @@
           {
             "name": "chimera",
             "source": {
-              "path": "Artifacts/chimera-qa/ChimeraProbe.cs",
+              "path": "Artifacts/SKYNET/Chimera/chimera-qa/ChimeraProbe.cs",
               "sha256": "bcdffbabccbb5a6760b5ea54fa152f14421498785c6c8622a0f024b5119da347"
             },
             "log": {
-              "path": "Artifacts/guardian-followup-qa/chimera-results.log",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/chimera-results.log",
               "sha256": "c258a9617902e919497b3f896b4b075acf5587c3407589e4d3ff7b4b79e5046d"
             },
             "passed": 71,
@@ -3549,11 +3549,11 @@
           {
             "name": "swordsoulExpanded",
             "source": {
-              "path": "Artifacts/swordsoul-expansion-qa/SwordsoulExpansionProbe.cs",
+              "path": "Artifacts/SKYNET/Swordsoul/swordsoul-expansion-qa/SwordsoulExpansionProbe.cs",
               "sha256": "9b68fb9c053c897f12612c9efa78fda973351f0cc46d891943f08a8981bb4d31"
             },
             "log": {
-              "path": "Artifacts/guardian-followup-qa/swordsoul-expanded-results.log",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/swordsoul-expanded-results.log",
               "sha256": "2cc84561248ad19c07923d3704d93cd8c40ce837a95387f6c3c91160aaca2771"
             },
             "passed": 73,
@@ -3563,11 +3563,11 @@
           {
             "name": "swordsoulOriginal",
             "source": {
-              "path": "Artifacts/swordsoul-qa/SwordsoulProbe.cs",
+              "path": "Artifacts/SKYNET/Swordsoul/swordsoul-qa/SwordsoulProbe.cs",
               "sha256": "7c6c754fdd4efe5c5f5c0cddfb444c43ed77fb569af15ac387573f141fba65b8"
             },
             "log": {
-              "path": "Artifacts/guardian-followup-qa/swordsoul-results.log",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/swordsoul-results.log",
               "sha256": "7145434ca20af0a2e0d15b1a2a4e437a2a533bdc92858918aeb86d7e1ee964ef"
             },
             "passed": 74,
@@ -3577,11 +3577,11 @@
           {
             "name": "sharedEffects",
             "source": {
-              "path": "Artifacts/four-card-qa/FourCardProbe.cs",
+              "path": "Artifacts/SKYNET/Archive/four-card-qa/FourCardProbe.cs",
               "sha256": "ccf2e68ae2d070ae121fd11bf2aa710c9af80475bd230c1b4d2a86fd42f847c6"
             },
             "log": {
-              "path": "Artifacts/guardian-followup-qa/shared-results.log",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/shared-results.log",
               "sha256": "8b1a5722fd515253239786bed693a49bc12520e0db3026b822917840b7fa9c7f"
             },
             "passed": 79,
@@ -3591,11 +3591,11 @@
           {
             "name": "expertSwordsoul",
             "source": {
-              "path": "Artifacts/swordsoul-expert-review/ExpertProbe.cs",
+              "path": "Artifacts/SKYNET/Swordsoul/swordsoul-expert-review/ExpertProbe.cs",
               "sha256": "7338c17e5a87db1fb8bc410086c671645282f8a8b86b9fa3dba25290683b5df7"
             },
             "log": {
-              "path": "Artifacts/guardian-followup-qa/expert-results.log",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/expert-results.log",
               "sha256": "6f0e3e7bafb104b467a3f4e249b203ec6758ad84ea015d66a2878a1f84f90c51"
             },
             "passed": 38,
@@ -3607,11 +3607,11 @@
           {
             "name": "followup",
             "receipt": {
-              "path": "Artifacts/guardian-followup-native-followup-final/result.json",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-native-followup-final/result.json",
               "sha256": "3d44557a6781c5ea1603e87ff666425c737809561ff92edc3deccedc9ec84604"
             },
             "review": {
-              "path": "Artifacts/guardian-followup-qa/followup-native-review.json",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/followup-native-review.json",
               "sha256": "2fdddf56a256da0c7a74dfb13ad3c2fb0d3fd22592ff18dbabacab7a35631406"
             },
             "botSha256": "b58898ea2f8f4e08b05ca8569eb56ce1086e3a3509c0e1470f8a93aafe988241",
@@ -3635,11 +3635,11 @@
           {
             "name": "mirror",
             "receipt": {
-              "path": "Artifacts/guardian-followup-native-mirror-final/result.json",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-native-mirror-final/result.json",
               "sha256": "af2adab4835f63144a439d6af03679f4e40b0676ad532b5429a22a4c87830398"
             },
             "review": {
-              "path": "Artifacts/guardian-followup-qa/mirror-native-review.json",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/mirror-native-review.json",
               "sha256": "62610b4640d553952494a906cca1a35d170f4aa2cb123e383a6836118be1edcb"
             },
             "botSha256": "b58898ea2f8f4e08b05ca8569eb56ce1086e3a3509c0e1470f8a93aafe988241",
@@ -3663,11 +3663,11 @@
           {
             "name": "guardian",
             "receipt": {
-              "path": "Artifacts/guardian-followup-native-guardian-final/result.json",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-native-guardian-final/result.json",
               "sha256": "214ab232dde6ee83a38b8e91ca48937a1220a3b94438186e10e1206372d2d5fb"
             },
             "review": {
-              "path": "Artifacts/guardian-followup-qa/guardian-native-review.json",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/guardian-native-review.json",
               "sha256": "41597b9198a8b8a06d6e8f028a54c8a8aee4d08c7449a72ee33c89b698a37fd8"
             },
             "botSha256": "b58898ea2f8f4e08b05ca8569eb56ce1086e3a3509c0e1470f8a93aafe988241",
@@ -3691,11 +3691,11 @@
           {
             "name": "resolved-veiler",
             "receipt": {
-              "path": "Artifacts/guardian-followup-native-resolved-veiler-final/result.json",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-native-resolved-veiler-final/result.json",
               "sha256": "36787e76ae37e75bf2bef7c62571a54bcb6ad32475fbc5aaca2427dbfa219c4b"
             },
             "review": {
-              "path": "Artifacts/guardian-followup-qa/resolved-veiler-native-review.json",
+              "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/resolved-veiler-native-review.json",
               "sha256": "9d442c3db0446c4b6b43b84b6ebd51904230fa88d38410968986d661ce949b1f"
             },
             "botSha256": "b58898ea2f8f4e08b05ca8569eb56ce1086e3a3509c0e1470f8a93aafe988241",
@@ -3727,17 +3727,17 @@
         },
         "earlierDiagnostics": [
           {
-            "receipt": "Artifacts/guardian-followup-qa/rescue-finding.json",
+            "receipt": "Artifacts/SKYNET/Chimera/guardian-followup-qa/rescue-finding.json",
             "finding": "Two new regressions caught Guardian rescue changing to King at actual Fusion resolution. Final candidate now passes activation, resolution and material checks; negated and already-resolved links do not suppress follow-up."
           },
           {
-            "receipt": "Artifacts/guardian-followup-native-followup/result.json",
-            "review": "Artifacts/guardian-followup-qa/followup-wrong-opponent-mode-review.json",
+            "receipt": "Artifacts/SKYNET/Chimera/guardian-followup-native-followup/result.json",
+            "review": "Artifacts/SKYNET/Chimera/guardian-followup-qa/followup-wrong-opponent-mode-review.json",
             "finding": "Initial fixture used the Swordsoul executor with vanilla Warwolf cards; it did not summon those cards, so no opposing field payoff existed and Guardian was not reached. Both completed duels are excluded from accepted native coverage."
           },
           {
-            "receipt": "Artifacts/guardian-followup-native-followup-accepted/result.json",
-            "review": "Artifacts/guardian-followup-qa/followup-before-priority-review.json",
+            "receipt": "Artifacts/SKYNET/Chimera/guardian-followup-native-followup-accepted/result.json",
+            "review": "Artifacts/SKYNET/Chimera/guardian-followup-qa/followup-before-priority-review.json",
             "finding": "Corrected vanilla opponent reached the full Guardian/Mirror/King route in both seats on the intermediate 7c9e candidate. Superseded by the final b588 candidate rerun and excluded from final native totals."
           }
         ],
@@ -3761,7 +3761,7 @@
         }
       },
       "validationReceipt": {
-        "path": "Artifacts/guardian-followup-qa/receipt.json",
+        "path": "Artifacts/SKYNET/Chimera/guardian-followup-qa/receipt.json",
         "sha256": "62fbd251c5d59e5ce09cf1ac79c05cb2059b5994f7e1cf8e74a59f9dc22660cc"
       },
       "builds": {
@@ -3773,7 +3773,7 @@
         "failed": 0
       },
       "payload": {
-        "path": "Artifacts/guardian-followup-payload/Data/Skynet/manifest.json",
+        "path": "Artifacts/SKYNET/Chimera/guardian-followup-payload/Data/Skynet/manifest.json",
         "sha256": "ef76ab7c5302b3b645c396f4317a366646ac752a635b5d4f326f93108a97279f"
       },
       "limits": [
@@ -3799,7 +3799,7 @@
           "note": "Chimera v7 Mirror/King follow-up beside Guardian vs frozen v5; identical diagnostic 40/8 list; frozen weights; shuffled, unseeded; 20 matches",
           "startedAt": "2026-10-20T20:25:15.835Z",
           "finishedAt": "2026-10-20T20:28:52.358Z",
-          "receipt": "Artifacts/chimera-arena-followup-previous.json",
+          "receipt": "Artifacts/SKYNET/Chimera/chimera-arena-followup-previous.json",
           "receiptSha256": "7bbed6adb4b6be4f3f7a9588a912c7bd128b266b0703da31526e480eeb16052c",
           "participants": {
             "current": {
@@ -3812,7 +3812,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": true,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-followup-previous-current-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-followup-previous-current-output.json",
                 "sha256": "ad95d025a0d8536562d3f29ba69416ba288d04e8f6686a63f060f5587d5797a0",
                 "characters": 2000000,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -3828,7 +3828,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": false,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-followup-previous-old-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-followup-previous-old-output.json",
                 "sha256": "75d5a8f3edfe009ed3d25776f20750e6ce8cf7b51a38e99d81a05d8c1a6a19cc",
                 "characters": 50918,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -3855,7 +3855,7 @@
           "note": "Reviewed Swordsoul Tenyi expert (challenger) vs Chimera v7 Guardian follow-up; different 40/15 and diagnostic 40/8 lists; frozen weights; shuffled, unseeded; 20 matches",
           "startedAt": "2026-10-20T20:29:45.650Z",
           "finishedAt": "2026-10-20T20:31:56.023Z",
-          "receipt": "Artifacts/chimera-arena-followup-modern.json",
+          "receipt": "Artifacts/SKYNET/Chimera/chimera-arena-followup-modern.json",
           "receiptSha256": "b54601409d52e1b791f4aa1e1a5261a9a374e128c5abd3168652334da80b4897",
           "participants": {
             "current": {
@@ -3868,7 +3868,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": true,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-followup-modern-current-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-followup-modern-current-output.json",
                 "sha256": "f3456a04c759e7487f92a102d84ac4a996d504c2fdcb9fc124b7d569cfb8f7d5",
                 "characters": 2000000,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."
@@ -3884,7 +3884,7 @@
               "model": "built-in heuristic weights",
               "explainDecisions": false,
               "diagnosticOutput": {
-                "path": "Artifacts/chimera-arena-followup-modern-old-output.json",
+                "path": "Artifacts/SKYNET/Chimera/chimera-arena-followup-modern-old-output.json",
                 "sha256": "ee2de3a11be40144516ceb662998a7df2849d20d28880090bb58192a2ee08c21",
                 "characters": 58926,
                 "scope": "Bounded session buffer may contain previous experiments or omit earlier lines; not an independent scoring source."

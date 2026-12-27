@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Evidence** · WindBot and SKYNET records now point to the reorganized executor and project folders.
 - **WindBot tools** · Find each run under `Artifacts/<Deck>/`, with shared suites in `Batches/` and registration audits in `WindBot/`.
 - **Workspace** · Keep local session prompts in `Handoff/` and downloaded combo sheets in `Combo Sheets/`. Both folders stay out of Git.
 - **Contributors** · [Record completed changes](CONTRIBUTING.md#record-each-change) while keeping unfinished executor work out of release notes.

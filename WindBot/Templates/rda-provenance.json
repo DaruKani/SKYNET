@@ -21,13 +21,13 @@
     "Arena win/loss measurements and authoritative native combo checks are separate validation."
   ],
   "native_validation": {
-    "receipt": "Artifacts/import-native-rda-final-debug-20261102/result.json",
+    "receipt": "Artifacts/TheCrimsonKing/import-native-rda-final-debug-20261102/result.json",
     "executable_sha256": "6d6d15553e25a56050680d255d5962f2ea53fc6da0515143310d1daf760a6b61",
     "mode": "Debug no-shuffle/no-deck-check completion pilot against OldSchool; not a strength benchmark.",
     "status": "passed",
     "forcedCleanup": [],
     "release_attempt": {
-      "receipt": "Artifacts/import-native-rda-final-20261102/result.json",
+      "receipt": "Artifacts/TheCrimsonKing/import-native-rda-final-20261102/result.json",
       "status": "Completion unverified: original WindBot start/result log markers are compiled out in Release. Both clients and host exited 0; result was not inferred from HP or exit status."
     }
   }

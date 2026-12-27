@@ -23,7 +23,7 @@
         "script_sha256": "8f5ee67842061c2363dea31e4f84584fc7ac3686fc07d738a607240ccb7f8b8a"
       },
       "native_pilot": {
-        "receipt": "Artifacts/import-native-metalmorph-20261102/result.json",
+        "receipt": "Artifacts/Metalmorph/import-native-metalmorph-20261102/result.json",
         "executable_sha256": "7fbe949ab74b662e65d5f9df3e211d3a0534847818ff3b9ae38e797c79dd9f2d",
         "duels": 1,
         "status": "passed",
@@ -51,7 +51,7 @@
         "script_sha256": "9f1270425483ede2d9cf812120153745dc858350c174eab21d563da86f7f6683"
       },
       "native_pilot": {
-        "receipt": "Artifacts/import-native-odion-20261102/result.json",
+        "receipt": "Artifacts/Odion/import-native-odion-20261102/result.json",
         "executable_sha256": "7fbe949ab74b662e65d5f9df3e211d3a0534847818ff3b9ae38e797c79dd9f2d",
         "duels": 1,
         "status": "passed",
@@ -68,7 +68,7 @@
       "sha256": "423c5dcd0e99e56d1de352edf31706b5e53311f5e9c6bd1932c6895f2f6d1635"
     },
     "harness": {
-      "path": "Artifacts/persona-import-checks-final/PersonaChecks.cs",
+      "path": "Artifacts/WindBot/Archive/persona-import-checks-final/PersonaChecks.cs",
       "sha256": "0f31b79584a5c27d7d95aaf19ab635c917c7ae6bbe276016e92111e441afc977"
     },
     "database": {
@@ -120,7 +120,7 @@
       "CSharp6ChangedSources": "passed; isolated compile supplies only assembly-internal Program.Rand",
       "inheritedWarnings": 5
     },
-    "arenaReceipt": "Artifacts/executor-review-20261102/arena-summary.json",
+    "arenaReceipt": "Artifacts/WindBot/Archive/executor-review-20261102/arena-summary.json",
     "arenaStatus": "completed",
     "sourceHashes": {
       "WindBot/Game/AI/Decks/OdionExecutor.cs": "73f139a0f2fe3d5d04724147aa0dd60277f149a9dd3a81360ef5905e05ce885a",
@@ -201,9 +201,9 @@
         "candidatePassed": 31,
         "baselinePassed": 4,
         "total": 31,
-        "candidateReceipt": "Artifacts/executor-review-20261102/metalmorph-final-v4/report.json",
-        "baselineReceipt": "Artifacts/personal-review-20261102/metalmorph/baseline-final-v3/report.json",
-        "acceptedBuildReceipt": "Artifacts/executor-review-20261102/metalmorph-normal/report.json"
+        "candidateReceipt": "Artifacts/WindBot/Archive/executor-review-20261102/metalmorph-final-v4/report.json",
+        "baselineReceipt": "Artifacts/WindBot/Archive/personal-review-20261102/metalmorph/baseline-final-v3/report.json",
+        "acceptedBuildReceipt": "Artifacts/WindBot/Archive/executor-review-20261102/metalmorph-normal/report.json"
       },
       "limits": [
         "Focused synthetic dispatcher/callback fixtures do not execute Lua or establish competitive strength.",
@@ -276,7 +276,7 @@
         }
       ],
       "realDuelPromptFinding": {
-        "trace": "Artifacts/executor-review-20261102/arena-candidate-processes/f4c99e89-5e09-4ce6-88c4-0a91498a88b1.log",
+        "trace": "Artifacts/WindBot/Archive/executor-review-20261102/arena-candidate-processes/f4c99e89-5e09-4ce6-88c4-0a91498a88b1.log",
         "lines": [
           595,
           597,
@@ -290,8 +290,8 @@
         "candidatePassed": 16,
         "baselinePassed": 1,
         "total": 16,
-        "candidateReceipt": "Artifacts/personal-review-20261102/odion/candidate-v4/report.json",
-        "baselineReceipt": "Artifacts/personal-review-20261102/odion/baseline-v4/report.json"
+        "candidateReceipt": "Artifacts/WindBot/Archive/personal-review-20261102/odion/candidate-v4/report.json",
+        "baselineReceipt": "Artifacts/WindBot/Archive/personal-review-20261102/odion/baseline-v4/report.json"
       },
       "limits": [
         "Synthetic fixtures exercise real dispatcher but do not execute Lua.",
@@ -299,7 +299,7 @@
         "Other extensive Odion card coverage remains outside this bounded audit."
       ],
       "pairedOpeningReview": {
-        "receipt": "Artifacts/odion-regression-pairs-20261102/report.json",
+        "receipt": "Artifacts/Odion/odion-regression-pairs-20261102/report.json",
         "pairs": 3,
         "bothHandsAndPlayOrderVerified": true,
         "outcomes": [
@@ -326,7 +326,7 @@
         "existingPolicyLimit": "In one pair both versions summon TY-PHON to answer a large Nibiru token, then preserve material for Zeus instead of bouncing it; the token kills TY-PHON."
       },
       "initialArenaTraceReview": {
-        "receipt": "Artifacts/personal-review-20261102/odion/native-arena-trace-review.json",
+        "receipt": "Artifacts/WindBot/Archive/personal-review-20261102/odion/native-arena-trace-review.json",
         "candidateMatchProcesses": 12,
         "individualDuelsLogged": 30,
         "observedCorrectSpTargetSequences": 9,
@@ -347,7 +347,7 @@
         "S:P quick banish uses two sequential one-card selections, preserving the intended opponent target"
       ],
       "rejectedCandidateEvidence": {
-        "directory": "Artifacts/executor-review-20261102/rejected-odion",
+        "directory": "Artifacts/WindBot/Archive/executor-review-20261102/rejected-odion",
         "patch": "OdionExecutor.patch",
         "source": "OdionExecutor.cs",
         "harness": "OdionChecks.cs",
@@ -359,7 +359,7 @@
     },
     "preservedImportRegressions": {
       "assertionsPassed": 22,
-      "receipt": "Artifacts/executor-review-20261102/persona-legacy-checks/results-normal.txt",
+      "receipt": "Artifacts/WindBot/Archive/executor-review-20261102/persona-legacy-checks/results-normal.txt",
       "testedDebugSha256": "7516a6abd7452abc7587953a69f0832729fb016767f12575de3ed4c502f5ac58",
       "note": "Rerun on final Normal-registration build, with original Odion retained."
     },
