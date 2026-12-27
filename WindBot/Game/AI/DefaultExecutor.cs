@@ -1743,7 +1743,7 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool UniqueFaceupSpell()
         {
-            return !Bot.GetSpells().Any(card => card.IsCode(Card.Id) && card.IsFaceup());
+            return !Bot.GetSpells().Any(card => card.CurrentCode == Card.CurrentCode && card.IsFaceup());
         }
 
         /// <summary>
@@ -1751,7 +1751,7 @@ namespace WindBot.Game.AI
         /// </summary>
         protected bool UniqueFaceupMonster()
         {
-            return !Bot.GetMonsters().Any(card => card.IsCode(Card.Id) && card.IsFaceup());
+            return !Bot.GetMonsters().Any(card => card.CurrentCode == Card.CurrentCode && card.IsFaceup());
         }
 
         /// <summary>
@@ -2098,7 +2098,7 @@ namespace WindBot.Game.AI
         protected IEnumerable<List<ClientCard>> DefaultKnightmareMaterials(int rating, Func<ClientCard, bool> materialFilter)
         {
             return Util.GetLinkMaterials(Bot.GetFaceupMonsters(), rating, 2, materialFilter: materialFilter)
-                .Where(g => g.Select(c => c.Id).Distinct().Count() == g.Count && Util.GetBotAvailZonesFromExtraDeck(g) != 0);
+                .Where(g => g.Select(c => c.CurrentCode).Distinct().Count() == g.Count && Util.GetBotAvailZonesFromExtraDeck(g) != 0);
         }
 
         protected bool DefaultKnightmareUnicornWithIP(ClientCard target, Func<ClientCard, bool> materialFilter)
