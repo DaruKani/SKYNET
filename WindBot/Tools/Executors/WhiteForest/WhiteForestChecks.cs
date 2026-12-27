@@ -8,6 +8,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
@@ -838,6 +839,423 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static object PlannerField(string name)
+    {
+        return typeof(WhiteForestExecutor).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(ai.Executor);
+    }
+
+    private static void PlannerLimits()
+    {
+        var gate = (SemaphoreSlim)typeof(WhiteForestExecutor).GetField("ForestSlots",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetValue(null);
+        int permits = gate.CurrentCount;
+        Check(permits > 0, "search capacity restored after the preceding checks");
+        foreach (bool cancel in new[] { false, true })
+        {
+            Start();
+            DrawHand(Witch, AshBlossomJoyousSpring, AshBlossomJoyousSpring, AshBlossomJoyousSpring, MaxxC);
+            var main = Idle();
+            var witch = bot.Hand[0];
+            OfferActivation(main, witch, 0);
+            OfferActivation(main, bot.Hand[4], MaxxC * 16);
+            OfferNormal(main, bot.Hand[1]);
+            var lifetime = (CancellationTokenSource)PlannerField("_lifetime");
+            int held = 0;
+            try
+            {
+                while (gate.Wait(0))
+                    held++;
+                if (cancel)
+                    lifetime.CancelAfter(10);
+                var action = ai.OnSelectIdleCmd(main);
+                Check(PlannerField("_expected") == null && PlannerField("_committed") == null
+                    && !ai.HaveSelectedCards(), "capacity shortage leaves no predicted step or queued choice");
+                Check(PlannerCounter("_completedDepth") == 0 && PlannerCounter("_nodes") == 0
+                    && PlannerCounter("_searchCount") == 0, "no branch expanded while waiting for capacity");
+                Check(PlannerCounter("_timeouts") == (cancel ? 0 : 1), "one deadline per offer packet");
+                if (cancel)
+                {
+                    Check(lifetime.IsCancellationRequested, "cancel a blocked planner independently of its deadline");
+                    continue;
+                }
+                Check(PlannerCounter("_queueMs") >= 100 && PlannerCounter("_elapsedMs") >= PlannerCounter("_queueMs")
+                    && PlannerCounter("_elapsedMs") < 1500, "queue wait consumes the decision budget");
+                Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+                    "use the offered Witch after the planner times out");
+                bot.Hand.Remove(witch);
+                witch.Location = CardLocation.SpellZone;
+                witch.Sequence = 5;
+                bot.SpellZone[5] = witch;
+                ai.OnMove(witch, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+                Chain(witch, 0);
+                duel.SolvingChainIndex = 1;
+                Check(Select(HintMsg.AddToHand, 1, 1, Card(Astellar, CardLocation.Deck),
+                    Card(Elzette, CardLocation.Deck)).Single().Id == Elzette,
+                    "Witch preserves the Normal Summon when the only defensive choices overlap");
+                Finish();
+            }
+            finally
+            {
+                if (held > 0)
+                    gate.Release(held);
+            }
+        }
+        Check(gate.CurrentCount == permits, "timeout and cancellation do not leak search permits");
+    }
+
+    private static void SimultaneousTriggers()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            foreach (int synchro in new[] { Diabell, Rciela })
+            {
+                Start(synchro);
+                var boss = bot.MonsterZone[0];
+                var material = Card(AzaminaElzette, CardLocation.Grave);
+                bot.Graveyard.Add(material);
+                bot.Graveyard.Add(Card(Tales, CardLocation.Grave));
+                bot.Hand.Add(Card(Woes, CardLocation.Hand));
+                var offers = reverse ? new[] { material, boss } : new[] { boss, material };
+                var descriptions = offers.Select(c => c == material ? AzaminaElzette * 16 + 2
+                    : synchro == Rciela ? Rciela * 16 : 0).ToArray();
+                var first = synchro == Diabell ? material : boss;
+                var second = first == boss ? material : boss;
+                int index = ai.OnSelectChain(offers, descriptions, new[] { false, false });
+                Check(index == Array.IndexOf(offers, first), synchro == Diabell
+                    ? "protect the material search with Queen's graveyard recovery"
+                    : "Rciela still pays her cost before the material search");
+                Chain(first, first == material ? 2 : 0);
+                if (first == boss)
+                {
+                    var cost = bot.Hand.Single();
+                    Check(Select(HintMsg.ToGrave, 1, 1, cost).Single() == cost, "Rciela pays the offered cost");
+                    bot.Hand.Remove(cost);
+                    bot.Graveyard.Add(Card(Woes, CardLocation.Grave));
+                }
+                Check(ai.OnSelectChain(new[] { second }, new[] { descriptions[1 - index] }, new[] { false }) == 0,
+                    "accept the remaining trigger at chain link two");
+                Chain(second, second == material ? 2 : 0);
+                if (second == boss)
+                {
+                    var tales = bot.Graveyard.Single(c => c.Id == Tales);
+                    Check(Select(HintMsg.AddToHand, 1, 1, Card(Witch, CardLocation.Grave), tales).Single() == tales,
+                        "Queen targets Tales during activation at link two");
+                }
+                duel.SolvingChainIndex = first == material ? 1 : 2;
+                Check(Select(HintMsg.AddToHand, 1, 1, Card(Spoils, CardLocation.Deck),
+                    Card(Morrian, CardLocation.Deck)).Single().Id == Morrian,
+                    "Azamina Elzette uses her own resolving link to take Morrian");
+                Finish();
+                Check(!ai.HaveSelectedCards(), "simultaneous triggers leave no selection behind");
+            }
+        }
+    }
+
+    private static void SaveSecondAnswer()
+    {
+        const int ChainResonator = 13764881;
+        const int PowerViceDragon = 19434243;
+        foreach (int answer in new[] { Baronne, Morrian })
+        {
+            Start(Baronne, Vengeance, Diabellze);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            var trap = bot.SpellZone[0] = Card(Woes, CardLocation.SpellZone);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            var starter = duel.Fields[1].MonsterZone[0] = Card(answer == Baronne ? ChainResonator
+                : PowerViceDragon, CardLocation.MonsterZone, 1);
+            starter.IsSpecialSummoned = answer == Morrian;
+            Chain(starter, answer == Baronne ? 0 : 1);
+            if (answer == Baronne)
+            {
+                Check(Accept(bot.MonsterZone[0], 1), "negate the lone Resonator with Baronne");
+                Chain(bot.MonsterZone[0], 1);
+                Check(!Accept(bot.MonsterZone[1], 1), "do not pay half LP for the same Resonator");
+            }
+            else
+            {
+                var morrian = bot.SpellZone[1] = Card(Morrian, CardLocation.SpellZone);
+                morrian.Sequence = 1;
+                morrian.Position = (int)CardPosition.FaceDownDefence;
+                Check(Accept(morrian, 0), "turn the lone Special Summoned starter face-down");
+                morrian.Position = (int)CardPosition.FaceUpAttack;
+                Chain(morrian, 0);
+                Target(starter);
+            }
+            Check(!Accept(trap, 0), "hold Woes when the only monster is already answered");
+            var removal = duel.Fields[1].SpellZone[0] = Card(5318639, CardLocation.SpellZone, 1);
+            Chain(removal, 0);
+            Target(trap);
+            Check(Accept(trap, 0), "use threatened Woes against a subsequent opposing activation");
+        }
+    }
+
+    private static void ResolveDrawLink(int id, bool negated)
+    {
+        Chain(Card(id, CardLocation.Grave, 1), 0);
+        Check(PlannerField("_expected") == null && PlannerField("_committed") == null,
+            "an opposing draw effect retires the earlier recruit and its projected search");
+        duel.SolvingChainIndex = 2;
+        if (negated)
+            duel.NegatedChainIndexList.Add(2);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+    }
+
+    private static void RecruitSilvy(int draw = 0, bool negated = false)
+    {
+        var astellar = bot.MonsterZone[0];
+        Chain(astellar, 0);
+        var payment = bot.Hand.Single(c => c.Id == InfiniteImpermanence);
+        Check(Select(HintMsg.ToGrave, 1, 1, payment).Single() == payment,
+            "pay Impermanence while Tales is still in the Deck");
+        bot.Hand.Remove(payment);
+        payment.Location = CardLocation.Grave;
+        bot.Graveyard.Add(payment);
+        ai.OnMove(payment, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+        if (draw != 0)
+            ResolveDrawLink(draw, negated);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.SpSummon, 1, 1, Card(Rucia, CardLocation.Deck),
+            Card(Silvy, CardLocation.Deck)).Single().Id == Silvy, "recruit Silvy after paying Astellar");
+        var silvy = bot.MonsterZone[1] = Card(Silvy, CardLocation.MonsterZone);
+        silvy.Sequence = 1;
+        silvy.IsSpecialSummoned = true;
+        ai.OnMove(silvy, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        Finish();
+    }
+
+    private static void ChainedDrawPressure()
+    {
+        const int Fuwalos = 42141493;
+        foreach (int draw in new[] { MaxxC, Fuwalos })
+        {
+            foreach (bool onRecruit in new[] { true, false })
+            {
+                foreach (bool negated in new[] { true, false })
+                {
+                    Start(Astellar);
+                    DrawHand(InfiniteImpermanence, AshBlossomJoyousSpring, EffectVeiler, MaxxC);
+                    duel.LastSummonPlayer = 0;
+                    ai.OnSummoning();
+                    var main = Idle();
+                    OfferActivation(main, bot.MonsterZone[0], Astellar * 16);
+                    Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate
+                        && PlannerField("_committed") != null && Predicts(Tales, false),
+                        "Astellar projects a Tales search before a draw effect appears");
+                    RecruitSilvy(onRecruit ? draw : 0, negated);
+                    var silvy = bot.MonsterZone[1];
+                    Check(Accept(silvy, 0), "take the recruited Silvy trigger");
+                    Chain(silvy, 0);
+                    if (!onRecruit)
+                        ResolveDrawLink(draw, negated);
+                    duel.SolvingChainIndex = 1;
+                    var tales = Card(Tales, CardLocation.Deck);
+                    var woes = Card(Woes, CardLocation.Deck);
+                    var choices = negated ? new[] { woes, tales } : new[] { tales, woes };
+                    Check(Select(HintMsg.AddToHand, 1, 1, choices).Single() == (negated ? tales : woes),
+                        (negated ? "take Tales after negating " : "secure Woes after resolving ")
+                        + (draw == MaxxC ? "Maxx C" : "Fuwalos") + (onRecruit ? " on Astellar" : " on Silvy"));
+                    Finish();
+                }
+            }
+        }
+
+        Start(Astellar, Silvy);
+        DrawHand(Woes);
+        Idle();
+        Chain(bot.MonsterZone[1], 0);
+        ResolveDrawLink(MaxxC, false);
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(Woes, CardLocation.Deck),
+            Card(Tales, CardLocation.Deck)).Single().Id == Tales, "do not duplicate an available Woes");
+        Finish();
+    }
+
+    private static void CapacityAfterCommit()
+    {
+        Start();
+        DrawHand(Astellar, InfiniteImpermanence, AshBlossomJoyousSpring, EffectVeiler, MaxxC);
+        var first = Idle();
+        OfferNormal(first, bot.Hand[0]);
+        Check(ai.OnSelectIdleCmd(first).Action == MainPhaseAction.MainAction.Summon
+            && Predicts(Astellar, true) && PlannerField("_committed") != null,
+            "accept the planned Normal Summon before blocking the next packet");
+        bot.Hand.RemoveAt(0);
+        var astellar = bot.MonsterZone[0] = Card(Astellar, CardLocation.MonsterZone);
+        ai.OnMove(astellar, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        var second = Idle();
+        OfferActivation(second, astellar, Astellar * 16);
+        int divergences = PlannerCounter("_divergences");
+        int searches = PlannerCounter("_searchCount");
+        var gate = (SemaphoreSlim)typeof(WhiteForestExecutor).GetField("ForestSlots",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic).GetValue(null);
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0))
+                held++;
+            Check(ai.OnSelectIdleCmd(second).Action == MainPhaseAction.MainAction.Activate
+                && PlannerCounter("_timeouts") == 1 && PlannerCounter("_searchCount") == searches,
+                "Astellar can still activate when capacity expires before capture");
+            Check(PlannerField("_committed") == null && !ai.HaveSelectedCards(),
+                "the blocked packet queues no prompt");
+            Check(PlannerField("_expected") == null, "capacity expiry retires the previous packet prediction");
+        }
+        finally
+        {
+            if (held > 0)
+                gate.Release(held);
+        }
+        RecruitSilvy();
+        Special(Rciela);
+        Check(PlannerCounter("_searchCount") > searches && PlannerCounter("_divergences") == divergences,
+            "a later packet cannot diverge from a prediction lost at capacity expiry");
+    }
+
+    private static void CompletedChoiceTimeout()
+    {
+        // Use the real search result at a deterministic deadline boundary.
+        // Scheduling a thread during a particular beam layer would be unstable.
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance
+            | System.Reflection.BindingFlags.NonPublic;
+        var search = typeof(WhiteForestExecutor).GetMethod("Search", flags);
+        var timeout = typeof(WhiteForestExecutor).GetMethod("Timeout", flags);
+        foreach (bool witch in new[] { true, false })
+        {
+            Start();
+            DrawHand(witch ? Witch : Astellar, InfiniteImpermanence, MaxxC, EffectVeiler, AshBlossomJoyousSpring);
+            var main = Idle();
+            if (witch)
+                OfferActivation(main, bot.Hand[0], 0);
+            else
+                OfferNormal(main, bot.Hand[0]);
+            var choice = search.Invoke(ai.Executor, new object[] { main });
+            Check(choice != null && choice.GetType().GetField("First").GetValue(choice) != null
+                && PlannerCounter("_completedDepth") > 0, "compare a fully evaluated first move at expiry");
+            var result = timeout.Invoke(ai.Executor, new[] { choice });
+            Check(witch ? result == null : result == choice,
+                "defer a hand Witch at expiry but retain a completed Normal Summon");
+        }
+    }
+
+    private static void DrawPressure()
+    {
+        foreach (bool negated in new[] { false, true })
+        {
+            Start();
+            DrawHand(Witch, Spoils, Tales, Witch, Witch);
+            Chain(Card(MaxxC, CardLocation.Grave, 1), 0);
+            Finish(negated);
+            var main = Idle();
+            var witch = bot.Hand[0];
+            OfferActivation(main, witch, 0);
+            Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                "start with the offered field spell under draw pressure");
+            bot.Hand.Remove(witch);
+            witch.Location = CardLocation.SpellZone;
+            witch.Sequence = 5;
+            bot.SpellZone[5] = witch;
+            ai.OnMove(witch, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            Chain(witch, 0);
+            duel.SolvingChainIndex = 1;
+            var starter = Select(HintMsg.AddToHand, 1, 1, Card(Astellar, CardLocation.Deck),
+                Card(Silvy, CardLocation.Deck), Card(Elzette, CardLocation.Deck)).Single();
+            Check(negated ? starter.Id != Silvy : starter.Id == Silvy,
+                "prefer the free Silvy search only after Maxx C resolves");
+            Finish();
+
+            Start(Silvy);
+            Idle();
+            Chain(Card(MaxxC, CardLocation.Grave, 1), 0);
+            Finish(negated);
+            Chain(bot.MonsterZone[0], 0);
+            duel.SolvingChainIndex = 1;
+            var follow = Select(HintMsg.AddToHand, 1, 1, Card(Tales, CardLocation.Deck),
+                Card(Woes, CardLocation.Deck), Card(Witch, CardLocation.Deck)).Single();
+            Check(follow.Id == (negated ? Witch : Woes), "reserve the recruit for the opponent's turn under Maxx C");
+            Finish();
+        }
+
+        Start();
+        DrawHand(Witch, Silvy, AshBlossomJoyousSpring, MaxxC, EffectVeiler);
+        var opening = Idle();
+        OfferActivation(opening, bot.Hand[0], 0);
+        OfferNormal(opening, bot.Hand[1]);
+        var pick = ai.OnSelectIdleCmd(opening);
+        Check(pick.Action == MainPhaseAction.MainAction.Summon && pick.Index == 0,
+            "use Silvy before Witch to keep a second starter");
+    }
+
+    private static void SetOffer(MainPhase main, ClientCard card)
+    {
+        card.ActionIndex[3] = main.MonsterSetableCards.Count;
+        main.MonsterSetableCards.Add(card);
+    }
+
+    private static void EmergencyDefense()
+    {
+        const int Linkuriboh = 41999284;
+        foreach (bool canPay in new[] { true, false })
+        {
+            Start();
+            duel.Turn = 4;
+            bot.LifePoints = 1700;
+            DrawHand(Diabellze, Elzette, InfiniteImpermanence);
+            var elzette = bot.Hand[1];
+            var impermanence = bot.Hand[2];
+            var blocker = duel.Fields[1].MonsterZone[0] = Card(Phantasmal, CardLocation.MonsterZone, 1, !canPay);
+            var other = duel.Fields[1].MonsterZone[1] = Card(Linkuriboh, CardLocation.MonsterZone, 1);
+            other.Sequence = 1;
+            Check(blocker.Attack == 5000 && other.Attack == 300, "known attackers threaten lethal");
+            var main = Idle(true);
+            OfferNormal(main, elzette);
+            SetOffer(main, elzette);
+            if (canPay)
+            {
+                OfferActivation(main, impermanence, 0);
+                OfferActivation(main, elzette, Elzette * 16);
+                var action = ai.OnSelectIdleCmd(main);
+                Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+                    "keep the only Elzette payment instead of negating a field monster");
+                Chain(elzette, 0);
+                Check(Select(HintMsg.ToGrave, 1, 1, impermanence).Single() == impermanence,
+                    "pay with the actual trap offered from hand");
+                Finish();
+            }
+            else
+            {
+                bot.Hand.Remove(impermanence);
+                bot.Graveyard.Add(Card(InfiniteImpermanence, CardLocation.Grave));
+                var action = ai.OnSelectIdleCmd(main);
+                Check(action.Action == MainPhaseAction.MainAction.SetMonster && action.Index == 0,
+                    "set Elzette to absorb the largest attack when its payment is gone");
+            }
+        }
+
+        foreach (int life in new[] { 400, 8000, 1700 })
+        {
+            Start();
+            duel.Turn = 4;
+            bot.LifePoints = life;
+            DrawHand(life == 1700 ? AshBlossomJoyousSpring : Elzette);
+            var ids = life == 400 ? new[] { Baronne, Baronne, Diabellze } : new[] { Phantasmal, Linkuriboh };
+            for (int i = 0; i < ids.Length; i++)
+            {
+                var attacker = duel.Fields[1].MonsterZone[i] = Card(ids[i], CardLocation.MonsterZone, 1);
+                attacker.Sequence = i;
+            }
+            var main = Idle(true);
+            OfferNormal(main, bot.Hand[0]);
+            SetOffer(main, bot.Hand[0]);
+            Check(ai.OnSelectIdleCmd(main).Action != MainPhaseAction.MainAction.SetMonster,
+                "hold the card if the set is unnecessary, insufficient or spends the last Ash");
+        }
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -856,6 +1274,14 @@ internal static class WhiteForestChecks
             FiliaOptions();
             SetFilia();
             FiliaSource();
+            PlannerLimits();
+            CompletedChoiceTimeout();
+            ChainedDrawPressure();
+            CapacityAfterCommit();
+            SimultaneousTriggers();
+            SaveSecondAnswer();
+            DrawPressure();
+            EmergencyDefense();
             SecondDiabellze();
             Console.WriteLine("WhiteForest synthetic decisions and prompt checks passed: " + checkedCount);
             return 0;

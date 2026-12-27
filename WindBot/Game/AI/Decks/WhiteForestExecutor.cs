@@ -63,6 +63,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _graveEffects = new HashSet<int>();
         private ClientCard _spentBaronne;
         private ClientCard _answeredBody;
+        private ClientCard _queenMaterialTrigger;
 
         public WhiteForestExecutor(GameAI ai, Duel duel) : this(ai, duel, true)
         {
@@ -85,12 +86,26 @@ namespace WindBot.Game.AI.Decks
                 AddExecutor(ExecutorType.Summon, PlanOffer);
                 RegisterForest();
                 FinishRoutes();
+                AddExecutor(ExecutorType.MonsterSet, EmergencySet);
             }
+        }
+
+        public override void OnSelectChain(IList<ClientCard> cards)
+        {
+            base.OnSelectChain(cards);
+            _queenMaterialTrigger = null;
+            // Put the Deck search below Queen's graveyard recovery. Rciela's
+            // simultaneous search has a different order and keeps its priority.
+            if (_pure && Duel.CurrentChain.Count == 0 && cards.Any(c => c.Controller == 0
+                && c.Location == CardLocation.MonsterZone && c.Id == CardId.Diabell))
+                _queenMaterialTrigger = cards.FirstOrDefault(c => c.Controller == 0
+                    && c.Location == CardLocation.Grave && c.Id == CardId.AzaminaElzette);
         }
 
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            _queenMaterialTrigger = null;
             if (_pure && player == 1)
             {
                 _answeredBody = null;
@@ -247,6 +262,7 @@ namespace WindBot.Game.AI.Decks
         private Step _committed;
         private Position _expected;
         private int _searchCount, _divergences, _alternatives, _depth, _summons;
+        private int _elapsedMs, _queueMs, _completedDepth, _nodes, _timeouts;
         private bool _normalSpent, _darkLock, _witchTuner, _morrianReset, _vengeanceUsed;
 
         private struct Body
@@ -289,12 +305,18 @@ namespace WindBot.Game.AI.Decks
 
             public bool Has(int id)
             {
-                return Field.Any(c => c.Id == id && c.FaceUp);
+                foreach (Body c in Field)
+                    if (c.Id == id && c.FaceUp)
+                        return true;
+                return false;
             }
 
             public bool Live(int id)
             {
-                return Field.Any(c => c.Id == id && c.FaceUp && !c.Disabled);
+                foreach (Body c in Field)
+                    if (c.Id == id && c.FaceUp && !c.Disabled)
+                        return true;
+                return false;
             }
 
             public bool Access(int id)
@@ -351,7 +373,7 @@ namespace WindBot.Game.AI.Decks
             public int FiliaMode;
             public int Target, Payment;
             public int[] Materials = new int[0];
-            public readonly List<PickIntent> Prompts = new List<PickIntent>();
+            public List<PickIntent> Prompts;
 
             public Step(ExecutorType kind, int id, CardLocation from, int desc = -1)
             {
@@ -363,7 +385,9 @@ namespace WindBot.Game.AI.Decks
 
             public void Pick(int source, int hint, int id, CardLocation location)
             {
-                Prompts.Add(new PickIntent { Source = source, Hint = hint, Target = id, Location = location });
+                // Only the first transition can own a live prompt.
+                if (Prompts != null)
+                    Prompts.Add(new PickIntent { Source = source, Hint = hint, Target = id, Location = location });
             }
         }
 
@@ -639,21 +663,21 @@ namespace WindBot.Game.AI.Decks
                     yield return recruit;
                 }
             }
-            if (s.Hand.Contains(CardId.Elzette) && s.Fresh(CardId.Elzette))
+            // Elzette needs an addable monster to start. A restriction imposed
+            // after payment can still leave the summoned body for the next menu.
+            if (s.Search && s.Hand.Contains(CardId.Elzette) && s.Fresh(CardId.Elzette))
             {
                 foreach (int cost in Payments(s, CardId.Elzette).Take(2))
                 foreach (int id in new[] { CardId.Silvy, CardId.Rucia, CardId.Diabellze, CardId.AzaminaElzette })
                 {
-                    if (s.Search && (!s.Deck.Contains(id) || s.Hand.Contains(id) || s.Has(id)
+                    if (!s.Deck.Contains(id) || s.Hand.Contains(id) || s.Has(id)
                         || id == CardId.Silvy && (!s.Normal || !s.Fresh(id))
-                        || id == CardId.Rucia && !s.Fresh(id) || id == CardId.AzaminaElzette && !tuner))
+                        || id == CardId.Rucia && !s.Fresh(id) || id == CardId.AzaminaElzette && !tuner)
                         continue;
                     Step summon = Activate(CardId.Elzette, CardLocation.Hand);
                     summon.Payment = cost;
-                    summon.Target = s.Search ? id : 0;
+                    summon.Target = id;
                     yield return summon;
-                    if (!s.Search)
-                        break;
                 }
             }
             if (s.Hand.Contains(CardId.AzaminaElzette) && s.Fresh(CardId.AzaminaElzette))
@@ -741,6 +765,20 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // With Witch still available, Silvy can secure a trap before a second
+        // search is needed. A resolved draw effect makes that short line useful
+        // even with other starters. Purulia also taxes the Normal Summon.
+        private static bool SecureWoes(Position s)
+        {
+            if (s.Battle || s.EnemyCards != 0 || !s.Search || s.NoSpecial || s.SkillDrain || s.Purulia
+                || !s.Fresh(CardId.Silvy) || !s.Deck.Contains(CardId.Woes) || s.Access(CardId.Woes)
+                || s.Negated.Contains(CardId.Woes))
+                return false;
+            return s.Maxx || s.Fuwalos || s.Hand.Contains(CardId.Witch) && s.Fresh(CardId.Witch)
+                && !s.Hand.Any(i => i != CardId.Witch && i != CardId.Silvy
+                    && (IsForest(i) || s.Spells.Contains(i) || s.Traps.Contains(i)));
+        }
+
         private static void Enter(Position s, Step play, int id, CardLocation from, bool disabled = false)
         {
             Body c = s.Definitions[id];
@@ -760,6 +798,12 @@ namespace WindBot.Game.AI.Decks
                 return;
             if (id == CardId.Silvy)
             {
+                if ((s.Field.Count == 1 && from == (CardLocation)0
+                    || from == CardLocation.Deck && (s.Maxx || s.Fuwalos)) && SecureWoes(s))
+                {
+                    AddFromDeck(s, play, id, CardId.Woes);
+                    return;
+                }
                 bool two = s.Field.Any(t => t.FaceUp && t.Level == 2 && !t.Tuner);
                 int target = !two && s.Fresh(CardId.Witch) && !s.Hand.Contains(CardId.AzaminaElzette)
                     ? FirstAvailable(s, CardId.Witch, CardId.Tales, CardId.Woes)
@@ -968,7 +1012,7 @@ namespace WindBot.Game.AI.Decks
                     play.Pick(id, HintMsg.SpSummon, body, CardLocation.Hand);
                 Enter(s, play, body, CardLocation.Hand);
                 s.Activated.Add(id);
-                if (id == CardId.Elzette && play.Target != 0 && !AddFromDeck(s, play, id, play.Target))
+                if (id == CardId.Elzette && !AddFromDeck(s, play, id, play.Target))
                     return null;
             }
             ResolveCosts(s, play);
@@ -1026,7 +1070,15 @@ namespace WindBot.Game.AI.Decks
                     score += 30;
             }
             if (s.Access(CardId.Woes) && !s.NoSpecial)
+            {
                 score += 42;
+                // A single draw can buy an opposing-turn Synchro while both
+                // materials are live. Do not subsidize further summons.
+                if (s.RivalDraws == 1 && !s.Battle && s.EnemyCards == 0 && (s.Maxx || s.Fuwalos)
+                    && s.Live(CardId.Silvy) && s.Live(CardId.Astellar) && s.Extra.Contains(CardId.Silvera)
+                    && !s.Negated.Contains(CardId.Woes) && s.Room && s.Deck.Any(IsForest))
+                    score += 52;
+            }
             if (s.Access(CardId.InfiniteImpermanence))
                 score += 17;
             if (s.Access(CardId.CalledByTheGrave))
@@ -1047,6 +1099,12 @@ namespace WindBot.Game.AI.Decks
             return score - s.Risk - 85 * s.RivalDraws;
         }
 
+        private static bool PreferElzette(IEnumerable<int> hand, bool sparePayment)
+        {
+            return !sparePayment && hand.Distinct().Count(i => i == CardId.EffectVeiler
+                || i == CardId.AshBlossomJoyousSpring || i == CardId.MaxxC || i == CardId.InfiniteImpermanence) < 3;
+        }
+
         // Value timing as well as the final board. Keep a Normal Summon available
         // through a hand activation if our defensive options are narrow. Astellar
         // otherwise recruits without searching again, useful after Droll.
@@ -1062,17 +1120,28 @@ namespace WindBot.Game.AI.Decks
                     return 35;
                 if (s.Field.Count == 0 && s.Normal)
                 {
-                    bool reserve = !s.HasCost || !s.Hand.Any(i => i != CardId.Witch && (s.Spells.Contains(i) || s.Traps.Contains(i)));
-                    bool thin = s.Hand.Distinct().Count(i => i == CardId.EffectVeiler || i == CardId.AshBlossomJoyousSpring
-                        || i == CardId.MaxxC || i == CardId.InfiniteImpermanence) < 3;
-                    if (play.Target == CardId.Elzette && reserve && thin)
+                    if (SecureWoes(s) && (s.Hand.Contains(CardId.Silvy)
+                        || (s.Maxx || s.Fuwalos) && s.Deck.Contains(CardId.Silvy)))
+                        return play.Target == CardId.Silvy ? 22 : 0;
+                    bool keepNormal = PreferElzette(s.Hand, s.HasCost && s.Hand.Any(i => i != CardId.Witch
+                        && (s.Spells.Contains(i) || s.Traps.Contains(i))));
+                    if (play.Target == CardId.Elzette && keepNormal)
                         return 65;
-                    if (play.Target == CardId.Astellar && !(reserve && thin))
+                    if (play.Target == CardId.Astellar && !keepNormal)
                         return 55;
                 }
             }
-            if (id == CardId.Silvy && play.Kind == ExecutorType.Summon && s.Fresh(id) && s.Search)
-                return 22;
+            if (id == CardId.Silvy && play.Kind == ExecutorType.Summon && s.Fresh(id))
+            {
+                if (s.Field.Count == 0 && SecureWoes(s))
+                    return 42;
+                if (s.Search)
+                    return 22;
+                // Under a resolved search lock, Witch can still protect a
+                // Normal Summon in battle without spending another resource.
+                if (s.Field.Count == 0 && !s.Purulia && s.Back.Contains(CardId.Witch))
+                    return 8;
+            }
             if (id == CardId.TriEdge && s.Draw && !s.HasCost && s.Fresh(id))
                 return 12;
             if (id == CardId.Witch && play.From == CardLocation.SpellZone && s.Live(CardId.Diabell)
@@ -1136,6 +1205,7 @@ namespace WindBot.Game.AI.Decks
         {
             public Position Board, FirstResult;
             public Step First;
+            public Offer Match;
             public int Value, Safety;
         }
 
@@ -1181,83 +1251,129 @@ namespace WindBot.Game.AI.Decks
             return offers;
         }
 
+        private Choice Timeout(Choice completed)
+        {
+            if (_lifetime.IsCancellationRequested)
+                return null;
+            _timeouts++;
+            // An unfinished layer cannot overrule the last fully compared move.
+            // Witch can see an immediate payoff several layers before the
+            // starter reaches its Synchro. Use the live search priorities when
+            // the comparison ends early rather than committing a short line.
+            if (completed == null || completed.First == null || completed.First.Id == CardId.Witch
+                && completed.First.From == CardLocation.Hand)
+                return null;
+            return completed;
+        }
+
         private Choice Search(MainPhase main)
         {
             const int limitMs = 135, maxDepth = 16, maxNodes = 600, maxCandidates = 64, width = 8;
             Stopwatch watch = Stopwatch.StartNew();
-            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token))
+            // The previous prediction belongs only to this packet, even when
+            // queue admission or capture times out before a comparison.
+            Position prior = _expected;
+            _expected = null;
+            CancellationToken retirement = _lifetime.Token;
+            _alternatives = _depth = _completedDepth = _nodes = _queueMs = 0;
+            bool acquired = false;
+            try
             {
-                budget.CancelAfter(limitMs);
-                bool acquired = false;
-                try
+                // Capacity, capture and expansion all spend the same clock.
+                int remaining = limitMs - (int)watch.ElapsedMilliseconds;
+                acquired = remaining > 0 && ForestSlots.Wait(remaining, retirement);
+                _queueMs = (int)watch.ElapsedMilliseconds;
+                if (!acquired || _queueMs >= limitMs || retirement.IsCancellationRequested)
+                    return Timeout(null);
+                Position root = Observe();
+                if (root == null)
+                    return null;
+                if (watch.ElapsedMilliseconds >= limitMs || retirement.IsCancellationRequested)
+                    return Timeout(null);
+                if (prior != null && !prior.Matches(root))
+                    _divergences++;
+                _searchCount++;
+                List<Offer> offers = Offers(main);
+                var best = new Choice { Score = Evaluate(root) };
+                var frontier = new List<Branch> { new Branch { Board = root } };
+                for (int d = 0; d < maxDepth && frontier.Count != 0 && _nodes < maxNodes; d++)
                 {
-                    acquired = ForestSlots.Wait(Math.Max(0, limitMs - (int)watch.ElapsedMilliseconds), budget.Token);
-                    if (!acquired)
-                        return null;
-                    Position root = Observe();
-                    if (root == null)
-                        return null;
-                    if (_expected != null && !_expected.Matches(root))
-                        _divergences++;
-                    _expected = null;
-                    _searchCount++;
-                    List<Offer> offers = Offers(main);
-                    var best = new Choice { Score = Evaluate(root) };
-                    var frontier = new List<Branch> { new Branch { Board = root } };
-                    int nodes = 0;
-                    for (int d = 0; d < maxDepth && frontier.Count != 0 && nodes < maxNodes; d++)
+                    var next = new List<Branch>(width);
+                    int generated = 0;
+                    foreach (Branch branch in frontier)
                     {
-                        var next = new List<Branch>();
-                        foreach (Branch branch in frontier)
+                        if (retirement.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs)
+                            return Timeout(best);
+                        foreach (Step play in Plays(branch.Board))
                         {
-                            foreach (Step play in Plays(branch.Board))
+                            if (retirement.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs)
+                                return Timeout(best);
+                            Offer match = branch.Match;
+                            if (d == 0)
                             {
-                                if (budget.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs)
-                                    return null;
-                                if (d == 0 && !offers.Any(o => o.Accepts(play)))
+                                match = offers.FirstOrDefault(o => o.Accepts(play));
+                                if (match == null)
                                     continue;
-                                if (next.Count >= maxCandidates || ++nodes > maxNodes)
-                                    break;
-                                Position after = Resolve(branch.Board, play);
-                                if (after == null)
-                                    continue;
-                                if (d == 0)
-                                    best.Alternatives++;
-                                var candidate = new Branch
-                                {
-                                    Board = after, First = branch.First ?? play, FirstResult = branch.FirstResult ?? after,
-                                    Safety = d == 0 ? Timing(root, play) : branch.Safety
-                                };
-                                candidate.Value = Evaluate(after) + candidate.Safety;
-                                next.Add(candidate);
-                                if (candidate.Value > best.Score)
-                                {
-                                    best.Score = candidate.Value;
-                                    best.First = candidate.First;
-                                    best.After = candidate.FirstResult;
-                                    best.Depth = d + 1;
-                                }
+                                play.Prompts = new List<PickIntent>();
                             }
-                            if (next.Count >= maxCandidates || nodes >= maxNodes)
+                            _nodes++;
+                            Position after = Resolve(branch.Board, play);
+                            if (after != null)
+                            {
+                                int safety = d == 0 ? Timing(root, play) : branch.Safety;
+                                int value = Evaluate(after) + safety;
+                                // A small stable beam avoids sorting and retaining
+                                // every successor. Ties keep generation order.
+                                int index = next.Count;
+                                while (index > 0 && next[index - 1].Value < value)
+                                    index--;
+                                if (index < width)
+                                {
+                                    if (next.Count == width)
+                                        next.RemoveAt(width - 1);
+                                    next.Insert(index, new Branch
+                                    {
+                                        Board = after, First = branch.First ?? play, Match = match,
+                                        FirstResult = branch.FirstResult ?? after, Safety = safety, Value = value
+                                    });
+                                }
+                                generated++;
+                            }
+                            if (generated >= maxCandidates || _nodes >= maxNodes)
                                 break;
                         }
-                        frontier = next.OrderByDescending(c => c.Value).Take(width).ToList();
+                        if (generated >= maxCandidates || _nodes >= maxNodes)
+                            break;
                     }
-                    if (best.First != null)
-                        best.Match = offers.FirstOrDefault(o => o.Accepts(best.First));
-                    _alternatives = best.Alternatives;
-                    _depth = best.Depth;
-                    return budget.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs ? null : best;
+                    if (retirement.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs)
+                        return Timeout(best);
+                    if (d == 0)
+                        _alternatives = best.Alternatives = generated;
+                    if (next.Count == 0)
+                        break;
+                    _completedDepth = d + 1;
+                    Branch leader = next[0];
+                    if (leader.Value > best.Score)
+                    {
+                        best.Score = leader.Value;
+                        best.First = leader.First;
+                        best.Match = leader.Match;
+                        best.After = leader.FirstResult;
+                        _depth = best.Depth = d + 1;
+                    }
+                    frontier = next;
                 }
-                catch (OperationCanceledException)
-                {
-                    return null;
-                }
-                finally
-                {
-                    if (acquired)
-                        ForestSlots.Release();
-                }
+                return retirement.IsCancellationRequested ? null : best;
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
+            finally
+            {
+                if (acquired)
+                    ForestSlots.Release();
+                _elapsedMs = (int)watch.ElapsedMilliseconds;
             }
         }
 
@@ -1289,8 +1405,45 @@ namespace WindBot.Game.AI.Decks
                 .OrderBy(c => c.IsCode(CardId.Phantasmal) ? 1 : 0).FirstOrDefault();
             if (target == null)
                 return false;
+            // Phantasmal targets a monster on the field. Elzette's hand
+            // activation can still resolve, but needs our only sendable trap.
+            if (target.Id == CardId.Phantasmal && !Costs().Any(c => c != Card)
+                && DefaultCheckWhetherBotCanSearch())
+            {
+                MainPhase main = Duel.MainPhase;
+                for (int i = 0; i < main.ActivableCards.Count && i < main.ActivableDescs.Count; ++i)
+                {
+                    ClientCard starter = main.ActivableCards[i];
+                    if (starter.Controller == 0 && starter.Location == CardLocation.Hand && starter.Id == CardId.Elzette
+                        && main.ActivableDescs[i] == Util.GetStringId(CardId.Elzette, 0)
+                        && !DefaultCheckWhetherCardIsNegated(starter))
+                        return false;
+                }
+            }
             AI.SelectCard(target);
             return true;
+        }
+
+        private bool EmergencySet()
+        {
+            // Last resort after all engine actions. Count only visible attack
+            // positions where one defender could change the damage race.
+            MainPhase main = Duel.MainPhase;
+            if (main == null || Duel.Player != 0 || _normalSpent || Bot.GetMonsterCount() != 0
+                || Card == null || Card.Controller != 0 || Card.Location != CardLocation.Hand
+                || !IsForest(Card.Id) || !main.MonsterSetableCards.Contains(Card))
+                return false;
+            long total = 0;
+            int strongest = 0;
+            foreach (ClientCard attacker in Enemy.GetFaceupMonsters())
+            {
+                if (!attacker.IsAttack())
+                    continue;
+                int attack = Math.Max(0, attacker.GetAttackPower());
+                total += attack;
+                strongest = Math.Max(strongest, attack);
+            }
+            return total >= Bot.LifePoints && total - strongest < Bot.LifePoints;
         }
 
         private bool PlanOffer()
@@ -1351,6 +1504,7 @@ namespace WindBot.Game.AI.Decks
                 _divergences++;
             _packet = null;
             _choice = null;
+            _queenMaterialTrigger = null;
             _committed = null;
             _expected = null;
         }
@@ -1396,6 +1550,10 @@ namespace WindBot.Game.AI.Decks
             RegisterAction(ExecutorType.Activate, CardId.Baronne, BaronneEffect);
             RegisterAction(ExecutorType.Activate, CardId.Vengeance, VengeanceEffect);
             RegisterAction(ExecutorType.Activate, CardId.Silvera, () => Ready() && CanFlip());
+            if (_pure)
+                RegisterAction(ExecutorType.Activate, CardId.AzaminaElzette, () => !AI.SelectingEffectYn
+                    && Card == _queenMaterialTrigger && Card.Location == CardLocation.Grave
+                    && ActivateDescription == Util.GetStringId(CardId.AzaminaElzette, 2) && CanSearch());
             RegisterAction(ExecutorType.Activate, CardId.Diabell, QueenEffect);
             RegisterAction(ExecutorType.Activate, CardId.Morrian, MorrianEffect);
             RegisterAction(ExecutorType.Activate, CardId.Curse, CurseEffect);
@@ -1585,10 +1743,25 @@ namespace WindBot.Game.AI.Decks
                 return false;
             IList<ChainInfo> links = Duel.CurrentChainInfo;
             ChainInfo last = links.LastOrDefault();
-            if (last != null && last.ActivatePlayer == 0 && last.IsActivateCode(CardId.Vengeance)
-                && last.ActivateLocation == CardLocation.MonsterZone
-                && (last.Targets.Contains(body) || Duel.ChainTargets.Contains(body)))
-                return true;
+            if (last != null && last.ActivatePlayer == 0)
+            {
+                // Baronne negates the preceding activation and can destroy its
+                // source. Wait for the result before paying half LP for it too.
+                if (last.IsActivateCode(CardId.Baronne) && last.ActivateLocation == CardLocation.MonsterZone
+                    && last.ActivateDescription == Util.GetStringId(CardId.Baronne, 1) && links.Count >= 2)
+                {
+                    ChainInfo prior = links[links.Count - 2];
+                    if (prior.ActivatePlayer == 1 && prior.ActivateLocation == CardLocation.MonsterZone
+                        && prior.RelatedCard == body)
+                        return true;
+                }
+                if (last.IsActivateCode(CardId.Morrian) && last.ActivateLocation == CardLocation.SpellZone
+                    && last.Targets.Contains(body))
+                    return true;
+                if (last.IsActivateCode(CardId.Vengeance) && last.ActivateLocation == CardLocation.MonsterZone
+                    && (last.Targets.Contains(body) || Duel.ChainTargets.Contains(body)))
+                    return true;
+            }
             if (body.GetAttackPower() >= 2000 || body.IsFloodgate() || body.IsMonsterDangerous()
                 || Enemy.GetSpells().Any(c => c.IsFaceup() && LastingTarget(c)))
                 return false;
@@ -1738,6 +1911,17 @@ namespace WindBot.Game.AI.Decks
                 Hand(CardId.Silvy) && !Used(CardId.Silvy) || Hand(CardId.Rucia) && HasLevel(2, false)));
         }
 
+        // A draw effect may have resolved after accepting Witch or Silvy. The
+        // committed prompt is then retired, so reconsider the shorter line.
+        private bool DrawPressure()
+        {
+            return _pure && Duel.Player == 0 && Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase && !EnemyBoard()
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia)
+                && (enemyResolvedEffectIdList.Contains(CardId.MaxxC)
+                    || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos))
+                && !Backrow(CardId.Woes) && Searchable(CardId.Woes);
+        }
+
         // Recompute the next search from the live board. Having paid Tales is
         // different from having already used its search, including after Ash.
         protected virtual int[] SearchOrder(int source)
@@ -1745,14 +1929,29 @@ namespace WindBot.Game.AI.Decks
             switch (source)
             {
                 case CardId.Silvy:
+                    // A draw effect chained to Astellar or Silvy retires the
+                    // planned search. Keep Woes for the live Synchro pair.
+                    if (DrawPressure() && (Bot.GetMonsterCount() == 1
+                        || Bot.GetMonsterCount() == 2 && Bot.HasInMonstersZone(CardId.Astellar, faceUp: true)
+                        && Bot.HasInMonstersZone(CardId.Silvy, faceUp: true)))
+                        return new[] { CardId.Woes, CardId.Tales, CardId.Witch, CardId.Spoils };
                     if (!HasLevel(2, false) && !Backrow(CardId.Witch) && !Used(CardId.Witch) && !Hand(CardId.AzaminaElzette))
                         return new[] { CardId.Witch, CardId.Tales, CardId.Woes, CardId.Spoils };
                     if (!Used(CardId.Tales) && !Backrow(CardId.Tales))
                         return new[] { CardId.Tales, CardId.Woes, CardId.Witch, CardId.Spoils };
                     return new[] { CardId.Woes, CardId.Spoils, CardId.Witch, CardId.Tales };
                 case CardId.Witch:
+                    if (!_normalSpent && Bot.GetMonsterCount() == 0 && !Used(CardId.Silvy) && !Hand(CardId.Silvy)
+                        && DrawPressure())
+                        return new[] { CardId.Silvy, CardId.Astellar, CardId.Elzette, CardId.AzaminaElzette };
                     if (Field(CardId.Silvy) && !HasLevel(2, false))
                         return new[] { CardId.AzaminaElzette, CardId.Elzette, CardId.Astellar, CardId.Diabellze };
+                    // A saturated search gate must not spend our Normal Summon
+                    // before a hand starter when Witch is the only payment.
+                    if (_pure && !_normalSpent && Bot.GetMonsterCount() == 0 && !Used(CardId.Elzette)
+                        && !Hand(CardId.Elzette) && !Hand(CardId.Astellar) && !Used(CardId.Silvy)
+                        && PreferElzette(Bot.Hand.Select(c => c.Id), Costs().Any(c => c.Id != CardId.Witch)))
+                        return new[] { CardId.Elzette, CardId.Astellar, CardId.Silvy, CardId.AzaminaElzette };
                     if (!Used(CardId.Astellar) && !Hand(CardId.Astellar) && !Used(CardId.Silvy) && !Field(CardId.Silvy))
                         return new[] { CardId.Astellar, CardId.Elzette, CardId.Silvy, CardId.AzaminaElzette };
                     if (Hand(CardId.Astellar) && !Used(CardId.Astellar))
