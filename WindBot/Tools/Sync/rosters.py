@@ -45,6 +45,10 @@ RENAMED_DECKS = {
         "HeroBeat",
         "fcac44760a8ff7c5981e45f0597260e47a994a692407035e3fb866952b24de45",
         ("b27d8fbb9dd92f6d9b1f070181f120b238f962db3089f1b7ff0391e365cec98d",)),
+    "LSixSamurai": DeckRename(
+        "LegendarySixSamurai",
+        "798951e0683c348e43f38898bea9ec01d34b9ce1182640d91070020116c4613a",
+        ("ab5aa9bb7414f0b11fa7f80db2f629cfe29d1d4a806822cde456ef6ac9e7279d",)),
     "Monarch506": DeckRename(
         "Monarch",
         "5f0e25253240d87b7a47ad422561cdb7373eefa7e6958124c2cc6fced82a1685",

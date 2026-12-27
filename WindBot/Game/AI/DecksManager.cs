@@ -30,6 +30,7 @@ namespace WindBot.Game.AI
             { "Chaos408", "Chaos" },
             { "GoodStuff506", "ClassicGoodStuff" },
             { "HeroBeat1103", "HeroBeat" },
+            { "LSixSamurai", "LegendarySixSamurai" },
             { "Monarch506", "Monarch" },
             { "RitualArt506", "AdvancedRitualArt" },
             { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },

@@ -162,6 +162,7 @@ Use the local name for `Deck=`, `<Name>Executor.cs` and `AI_<Name>.ydk` when app
 | `Chaos408` | `Chaos` | Chaos (2004) |
 | `GoodStuff506` | `ClassicGoodStuff` | Classic Good Stuff (2007) |
 | `HeroBeat1103` | `HeroBeat` | HERO Beat (2011) |
+| `LSixSamurai` | `LegendarySixSamurai` | Legendary Six Samurai |
 | `Monarch506` | `Monarch` | Monarch (2007) |
 | `RitualArt506` | `AdvancedRitualArt` | Advanced Ritual Art (2007) |
 | `SirokamiDarkMagician` | `DarkMagicianTheDragonKnight` | Dark Magician the Dragon Knight |
