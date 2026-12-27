@@ -44,7 +44,7 @@ internal static class AngelechyChecks
     private static ClientCard Card(int id, L loc, int player = 0)
     {
         var card = new ClientCard(id, loc, 0, (int)CardPosition.FaceUpAttack) { Controller = player };
-        foreach (string key in new[] { "Type", "Level", "Attack", "Defense", "Race" })
+        foreach (string key in new[] { "Type", "Level", "Attack", "Defense", "Race", "Attribute" })
             typeof(ClientCard).GetProperty(key).SetValue(card, card.Data.GetType().GetProperty(key).GetValue(card.Data));
         return card;
     }
@@ -378,6 +378,544 @@ internal static class AngelechyChecks
         Check(_ai.OnSelectEffectYn(bastion, Bastion * 16), "Release the column when Verdict is gone");
     }
 
+    private static int Metric(string name)
+    {
+        var field = typeof(AngelechyExecutor).GetField(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (field == null || field.FieldType != typeof(int))
+            throw new Exception("Missing diagnostic " + name);
+        return (int)field.GetValue(_ai.Executor);
+    }
+
+    private static MainPhase Offer(params ClientCard[] cards)
+    {
+        var main = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        foreach (ClientCard card in cards)
+        {
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(card.IsCode(Problem, Goods, Endgame) ? 0 : card.Id * 16);
+        }
+        return main;
+    }
+
+    private static void Resolve(bool negated)
+    {
+        _duel.SolvingChainIndex = 1;
+        if (negated)
+            _duel.NegatedChainIndexList.Add(1);
+        _ai.OnChainSolved(1);
+        End();
+    }
+
+    private static void OpeningCompetition(bool reverse)
+    {
+        Start();
+        var problem = Put(Problem, L.Hand);
+        var opposition = Put(Opposition, L.Hand, 1);
+        var score = Put(Score, L.Hand, 2);
+        var impulse = Put(40366668, L.Hand, 3);
+        Put(14558127, L.Hand, 4);
+        var main = reverse ? Offer(opposition, problem, score) : Offer(score, opposition, problem);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == problem,
+            "Start Problem with a spare cost regardless of offer order");
+        Check(Metric("_searchCount") > 0 && Metric("_depth") > 1 && Metric("_alternatives") > 1,
+            "Compare multiple projected continuations before choosing a starter");
+        _duel.Fields[0].Hand.Remove(problem);
+        problem = Put(Problem, L.SpellZone, 5);
+        Link(problem);
+        Resolve(false);
+        main = Offer(opposition, score, problem);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == problem,
+            "Activate the field effect from the observed Spell Zone");
+        Link(problem);
+        Check(_ai.OnSelectCard(new[] { score, opposition, impulse }, 1, 1, HintMsg.Discard, false).Single() == impulse,
+            "Discard the expendable printed Impulse and retain both starters");
+        _duel.Fields[0].Hand.Remove(impulse);
+        Put(40366668, L.Grave);
+        int searches = Metric("_searchCount");
+        int divergences = Metric("_divergences");
+        Link(Card(14558127, L.Grave, 1));
+        _duel.SolvingChainIndex = 2;
+        _ai.OnChainSolved(2);
+        Resolve(true);
+        main = Offer(score, opposition);
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "Prefer Opposition over Score after losing the Problem effect");
+        Check(Metric("_searchCount") > searches && Metric("_divergences") > divergences,
+            "Replan from a paid discard and missing Enlisted");
+    }
+
+    private const int AssaultDragon = 73218989;
+
+    private static MainPhase SynchroOffer(params int[] codes)
+    {
+        var main = Offer();
+        foreach (int code in codes)
+        {
+            var card = _duel.Fields[0].ExtraDeck.First(c => c.Id == code);
+            card.ActionIndex[1] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(card);
+        }
+        return main;
+    }
+
+    private static void MaterialBoundaries()
+    {
+        Start();
+        var tuner = Put(Enlisted, L.MonsterZone, 5);
+        var placed = Put(Bastion, L.SpellZone, 1);
+        var main = SynchroOffer(Hyperion);
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToEndPhase,
+            "Never count Bastion in the Spell Zone as a monster");
+        var body = Put(Bastion, L.MonsterZone, 1);
+        typeof(ClientCard).GetProperty("Level").SetValue(body, 7);
+        Check(_ai.OnSelectIdleCmd(SynchroOffer(Hyperion)).Action == MainPhaseAction.MainAction.ToEndPhase,
+            "Do not project a level ten Synchro from a changed 2+7 pair");
+        typeof(ClientCard).GetProperty("Level").SetValue(tuner, 3);
+        Check(_ai.OnSelectIdleCmd(SynchroOffer(Hyperion)).Action == MainPhaseAction.MainAction.SpSummon,
+            "The observed 3+7 pair can make a level ten Synchro");
+        Check(_ai.OnSelectCard(new[] { placed, body, tuner }, 2, 2, HintMsg.SynchroMaterial, false)
+            .All(c => c == tuner || c == body), "Keep the exact monster copy of Bastion");
+        _ai.CleanSelectMaterials();
+
+        Start();
+        tuner = Put(Enlisted, L.MonsterZone, 5);
+        Put(Bastion, L.MonsterZone);
+        typeof(ClientCard).GetProperty("Type").SetValue(tuner, tuner.Type & ~(int)CardType.Tuner);
+        Check(_ai.OnSelectIdleCmd(SynchroOffer(Hyperion)).Action == MainPhaseAction.MainAction.ToEndPhase,
+            "A former tuner no longer satisfies Hyperion");
+    }
+
+    private static void DominusLock(bool fromHand, bool negated, bool removed = false)
+    {
+        Start();
+        var impulse = Put(40366668, L.SpellZone);
+        impulse.LastLocation = L.Hand;
+        if (!fromHand)
+            impulse.Position = (int)CardPosition.FaceDownDefence;
+        _ai.OnMove(impulse, 0, (int)L.Hand, 0, (int)L.SpellZone);
+        impulse.Position = (int)CardPosition.FaceUpAttack;
+        Link(impulse);
+        if (removed)
+        {
+            Link(Card(8267140, L.SpellZone, 1));
+            _duel.CurrentChainInfo.Last().Targets.Add(impulse);
+            _duel.SolvingChainIndex = 2;
+            _duel.Fields[0].SpellZone[0] = null;
+            impulse.LastLocation = L.SpellZone;
+            impulse.Location = L.Removed;
+            _duel.Fields[0].Banished.Add(impulse);
+            _ai.OnMove(impulse, 0, (int)L.SpellZone, 0, (int)L.Removed);
+            _ai.OnChainSolved(2);
+        }
+        Resolve(negated);
+        _duel.Fields[0].SpellZone[0] = null;
+        _duel.Turn = 3;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Put(Enlisted, L.MonsterZone, 5);
+        Put(Bastion, L.MonsterZone);
+        Put(Destrier, L.SpellZone);
+        Put(Castellan, L.SpellZone, 1);
+        var main = SynchroOffer(Hyperion, AssaultDragon);
+        var action = _ai.OnSelectIdleCmd(main);
+        bool locked = fromHand && !negated;
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon &&
+            main.SpecialSummonableCards[action.Index].Id == (locked ? AssaultDragon : Hyperion),
+            locked && removed ? "Banishment before resolution preserves the hand activation lock"
+                : locked ? "A resolved hand Impulse still locks LIGHT on the next turn"
+                : "Set or negated Impulse preserves the live Hyperion line");
+    }
+
+    private static void DoubleStandby()
+    {
+        Start();
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.Standby;
+        Put(42141493, L.Grave);
+        var e4 = Put(E4, L.SpellZone);
+        Link(e4);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.ToField, L.Deck, Endgame, Problem) == Problem, "Open on Problem after Fuwalos");
+        var field = Put(Problem, L.SpellZone, 5);
+        Check(Pick(HintMsg.SpSummon, L.Extra, Destrier, Enlisted) == Enlisted,
+            "The two-copy Standby line leads with Enlisted");
+        var extra = _duel.Fields[0].ExtraDeck;
+        extra.Remove(extra.First(c => c.Id == Enlisted));
+        var body = Put(Enlisted, L.MonsterZone, 5);
+        Check(Pick(HintMsg.ToField, L.Extra, Destrier, Castellan) == Castellan,
+            "Place Castellan beside the first Enlisted");
+        End();
+        _duel.Fields[0].SpellZone[0] = null;
+        Put(E4, L.Grave, 1);
+        Put(Castellan, L.SpellZone, 1);
+        Link(Put(Verdict, L.Grave, 2), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.OnSelectCard(new[] { field, body }, 1, 1, HintMsg.ToGrave, false).Single() == body,
+            "Verdict opens the Extra Monster Zone by sending Enlisted");
+        _duel.Fields[0].MonsterZone[5] = null;
+        Put(Enlisted, L.Grave, 3);
+        Check(Pick(HintMsg.ToField, L.Extra, Shatranga, Bastion) == Bastion,
+            "Place Bastion to extend through Shatranga");
+        End();
+        Put(Bastion, L.SpellZone, 2);
+        Put(Shatranga, L.SpellZone, 3);
+        Link(Put(E4, L.SpellZone));
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.ToField, L.Deck, Problem, Endgame) == Endgame, "Replace Problem with Endgame");
+        _duel.Fields[0].SpellZone[5] = null;
+        var endgame = Put(Endgame, L.SpellZone, 5);
+        Check(Pick(HintMsg.SpSummon, L.Extra, Destrier, Enlisted) == Enlisted, "Commit the second Enlisted");
+        Put(Enlisted, L.MonsterZone, 5);
+        Check(Pick(HintMsg.ToField, L.Extra, Shatranga, Destrier) == Destrier, "Place the fourth piece");
+        End();
+        _duel.Fields[0].SpellZone[0] = null;
+        Link(Put(Destrier, L.SpellZone, 4), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, L.Deck, Score, Opposition) == Opposition,
+            "Search Opposition directly in the completed Standby line");
+        End();
+        Check(_ai.OnSelectEffectYn(endgame, Endgame * 16 + 1), "Draw on the opponent Standby with a full deck");
+        var deck = _duel.Fields[0].Deck;
+        while (deck.Count > 3)
+            deck.RemoveAt(deck.Count - 1);
+        Check(!_ai.OnSelectEffectYn(endgame, Endgame * 16 + 1), "Reserve the last three draws for normal turns");
+    }
+
+    private static void SecondTurnPressure()
+    {
+        Start();
+        _duel.Turn = 2;
+        _ai.OnNewTurn();
+        Put(14558127, L.MonsterZone, 0, 1);
+        Put(97268402, L.MonsterZone, 1, 1);
+        var tuner = Put(Enlisted, L.MonsterZone, 5);
+        var destrier = Put(Destrier, L.MonsterZone, 0);
+        Put(Bastion, L.MonsterZone, 1);
+        var main = SynchroOffer(Hyperion, 22850702, 31114334);
+        main.CanBattlePhase = true;
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 2,
+            "Kusanagi can attack both exposed monsters for lethal");
+        Check(_ai.OnSelectCard(new[] { _duel.Fields[0].MonsterZone[1], tuner, destrier },
+            2, 2, HintMsg.SynchroMaterial, false).All(c => c == tuner || c == destrier),
+            "Kusanagi uses the level seven partner while keeping Bastion");
+        Start();
+        _duel.Turn = 2;
+        _ai.OnNewTurn();
+        Put(89631139, L.MonsterZone, 0, 1);
+        Put(Enlisted, L.MonsterZone, 5);
+        Put(Bastion, L.MonsterZone, 0);
+        main = SynchroOffer(Hyperion, 22850702);
+        main.CanBattlePhase = true;
+        _duel.Fields[1].LifePoints = 3400;
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 1,
+            "Chaos Angel can banish the blocker before a direct lethal attack");
+    }
+
+    private static void DrollAfterVerdict()
+    {
+        Start();
+        var field = Put(Problem, L.SpellZone, 5);
+        var first = Put(Verdict, L.Grave);
+        first.LastLocation = L.Hand;
+        _ai.OnMove(first, 0, (int)L.Hand, 0, (int)L.Grave);
+        Put(Enlisted, L.MonsterZone, 5);
+        Put(Destrier, L.SpellZone);
+        var opposition = Put(Opposition, L.Hand);
+        Check(!_ai.OnSelectEffectYn(first, Verdict * 16 + 1),
+            "Leave the graveyard trap available during the search response window");
+        Link(Card(94145021, L.Grave, 1));
+        Resolve(false);
+        var main = Offer(first, opposition);
+        main.ActivableDescs[0] = Verdict * 16 + 1;
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "Under Droll use Opposition to supply a recoverable second trap");
+        _duel.Fields[0].Hand.Remove(opposition);
+        Link(Put(Opposition, L.SpellZone, 1));
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Select, L.Extra, Bastion, Destrier, Castellan) == Castellan,
+            "With Destrier placed, choose Castellan alongside Seneschal");
+        Resolve(false);
+        _duel.Fields[0].SpellZone[1] = null;
+        Link(Put(Castellan, L.SpellZone, 1), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.ToGrave, L.Deck, Disturbance, Verdict) == Verdict,
+            "Send the second Verdict after Droll blocks Disturbance");
+        Resolve(false);
+        var second = Put(Verdict, L.Grave, 1);
+        Put(Bastion, L.MonsterZone);
+        Check(_ai.OnSelectEffectYn(first, Verdict * 16 + 1), "Use Verdict when both traps are present");
+        Link(first, 1);
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.OnSelectCard(new[] { _duel.Fields[0].SpellZone[0], field }, 1, 1, HintMsg.ToGrave, false)
+            .Single() == field, "Spend the field instead of a placed piece");
+        Resolve(false);
+        _duel.Fields[0].Graveyard.Remove(first);
+        _duel.Fields[0].SpellZone[5] = null;
+        Put(Bastion, L.SpellZone, 2);
+        Link(Put(Shatranga, L.SpellZone, 3), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.OnSelectCard(new[] { Card(E4, L.Deck), second }, 1, 1, HintMsg.AddToHand, false)
+            .Single() == second, "Recover the remaining Verdict from the graveyard under Droll");
+        End();
+    }
+
+    private static void PlainStandbyRecovery()
+    {
+        Start();
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.Standby;
+        Put(Problem, L.SpellZone, 5);
+        Put(Castellan, L.SpellZone, 1);
+        Put(Bastion, L.SpellZone, 2);
+        Put(Destrier, L.Grave);
+        var used = Put(E4, L.Grave, 1);
+        Link(Put(Shatranga, L.SpellZone, 3), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.OnSelectCard(new[] { Card(E4, L.Deck), Card(Verdict, L.Deck), used },
+            1, 1, HintMsg.AddToHand, false).Single() == used, "Recover the exact e4 copy spent before Destrier");
+        End();
+        _duel.Fields[0].Graveyard.Remove(used);
+        _duel.Fields[0].SpellZone[5] = null;
+        Put(Endgame, L.SpellZone, 5);
+        Put(Enlisted, L.MonsterZone, 5);
+        Link(Put(Destrier, L.SpellZone, 4), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, L.Deck, Opposition, Score) == Score,
+            "Plain e4 keeps the Strategy Score bridge");
+        End();
+    }
+
+    private static void LegatiaAccess()
+    {
+        const int legatia = 15982593;
+        Start();
+        _duel.Turn = 2;
+        _ai.OnNewTurn();
+        Put(89631139, L.MonsterZone, 0, 1);
+        var tuner = Put(Enlisted, L.MonsterZone, 5);
+        var partner = Put(Shatranga, L.MonsterZone, 0);
+        var placed = Put(Shatranga, L.SpellZone, 2);
+        var main = SynchroOffer(legatia);
+        main.CanBattlePhase = true;
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 0,
+            "Enlisted and Shatranga can reach Legatia against an attacker");
+        Check(_ai.OnSelectCard(new[] { placed, partner, tuner }, 2, 2, HintMsg.SynchroMaterial, false)
+            .All(c => c == tuner || c == partner), "Use the monster Shatranga for Legatia");
+        foreach (bool droll in new[] { false, true })
+        {
+            Start();
+            if (droll)
+            {
+                Link(Card(94145021, L.Grave, 1));
+                Resolve(false);
+            }
+            var summoned = Put(legatia, L.MonsterZone);
+            Check(_ai.OnSelectEffectYn(summoned, legatia * 16) != droll,
+                droll ? "Droll prevents the optional Legatia draw" : "Take the available Legatia draw");
+        }
+    }
+
+    private static void BackrowCompetition(bool unknown, bool negated)
+    {
+        Start();
+        _duel.Turn = 2;
+        _ai.OnNewTurn();
+        Put(89631139, L.MonsterZone, 0, 1);
+        if (unknown)
+        {
+            var set = new ClientCard(0, L.SpellZone, 2, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            _duel.AddCard(L.SpellZone, set, 1, 2, set.Position, 0);
+        }
+        var problem = Put(Problem, L.Hand);
+        var opposition = Put(Opposition, L.Hand, 1);
+        Put(59438930, L.Hand, 2);
+        var main = Offer(opposition, problem);
+        main.CanBattlePhase = true;
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == (unknown ? 1 : 0),
+            unknown ? "Test an unknown backrow with Problem before Opposition"
+                : "With a clear backrow, lead Opposition to secure a cost");
+        if (!unknown)
+            return;
+        _duel.Fields[0].Hand.Remove(problem);
+        problem = Put(Problem, L.SpellZone, 5);
+        _ai.OnMove(problem, 0, (int)L.Hand, 0, (int)L.SpellZone);
+        Link(problem);
+        Resolve(negated);
+        if (negated)
+        {
+            _duel.Fields[0].SpellZone[5] = null;
+            Put(Problem, L.Grave);
+        }
+        main = Offer(opposition);
+        main.CanBattlePhase = true;
+        action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            negated ? "Fall back to solo Opposition after losing Problem"
+                : "Use Opposition to supply the missing discard");
+        if (negated)
+            return;
+        _duel.Fields[0].Hand.Remove(opposition);
+        Link(Put(Opposition, L.SpellZone));
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Select, L.Extra, Castellan, Bastion, Destrier) == Destrier,
+            "Place Destrier to search for a discard");
+        Resolve(false);
+        Link(Put(Destrier, L.SpellZone, 1), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, L.Deck, 59062857, Score) == Score,
+            "Preserve the Score search when only a monster is in hand");
+        End();
+    }
+
+    private static void VerdictWithoutDroll()
+    {
+        Start();
+        Put(Problem, L.SpellZone, 5);
+        var first = Put(Verdict, L.Grave);
+        first.LastLocation = L.Hand;
+        _ai.OnMove(first, 0, (int)L.Hand, 0, (int)L.Grave);
+        Put(Enlisted, L.MonsterZone, 5);
+        Put(Destrier, L.SpellZone);
+        var opposition = Put(Opposition, L.Hand);
+        var main = Offer(first, opposition);
+        main.ActivableDescs[0] = Verdict * 16 + 1;
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0,
+            "With search live, spend Verdict before Opposition");
+        _duel.Fields[0].Graveyard.Remove(first);
+        Link(Put(Verdict, L.Removed), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.ToGrave, L.SpellZone, Destrier, Problem) == Problem, "Spend the field slot");
+        _duel.Fields[0].SpellZone[5] = null;
+        Put(Problem, L.Grave);
+        Resolve(false);
+        Link(Put(Bastion, L.SpellZone, 1), 1);
+        Resolve(false);
+        Link(Put(Shatranga, L.SpellZone, 2), 1);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, L.Deck, E4, Verdict) == Verdict,
+            "Search Verdict when Opposition will reserve the last slot for a trap");
+        End();
+    }
+
+    private const int ChaosAngel = 22850702, ChaosMax = 55410871, Obelisk = 10000000;
+    private const int Destorbim = 94641726, Kusanagi = 31114334;
+    private const int BlueEyes = 89631139, DarkMagician = 46986414, CelticGuardian = 91152256;
+
+    private static void AttackChoice(int id, int life, bool replay, bool defence = false, bool disabled = false)
+    {
+        Start();
+        _duel.Turn = 3;
+        _duel.Phase = DuelPhase.BattleStep;
+        _duel.Fields[1].LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var boss = Put(id, L.MonsterZone);
+        if (disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(boss, 1);
+        var wall = Put(DarkMagician, L.MonsterZone, 0, 1);
+        var weak = Put(CelticGuardian, L.MonsterZone, 1, 1);
+        if (defence)
+            weak.Position = (int)CardPosition.FaceUpDefence;
+        var battle = _duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(boss);
+        if (replay)
+        {
+            _duel.Fields[0].BattlingMonster = boss;
+            Check(_ai.OnSelectBattleReplay(), "Resume the attack against the changed board");
+        }
+        else
+            Check(_ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.Attack,
+                "Attack with the offered boss " + id);
+        var offered = replay ? new[] { weak, wall } : new[] { wall, weak };
+        var chosen = _ai.OnSelectCard(offered, 1, 1, HintMsg.AttackTarget, true).Single();
+        bool lethal = defence
+            ? id == Kusanagi && !disabled && boss.Attack - weak.Defense >= life
+            : boss.Attack - weak.Attack >= life;
+        Check(chosen == (lethal ? weak : wall),
+            "Check lethal damage and piercing over Celtic Guardian, attacker " + id + ", LP " + life);
+    }
+
+    private static ClientCard Blocker(int id, bool disabled)
+    {
+        var card = Put(id, L.MonsterZone, 0, 1);
+        if (disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(card, 1);
+        return card;
+    }
+
+    private static void RemovalPlan(int id, bool disabled, bool reverse)
+    {
+        Start();
+        _duel.Turn = 2;
+        _ai.OnNewTurn();
+        _duel.Fields[1].LifePoints = 3400;
+        Blocker(id, disabled);
+        var tuner = Put(Enlisted, L.MonsterZone, 5);
+        var partner = Put(Bastion, L.MonsterZone);
+        var main = reverse ? SynchroOffer(ChaosAngel, Hyperion) : SynchroOffer(Hyperion, ChaosAngel);
+        main.CanBattlePhase = true;
+        var action = _ai.OnSelectIdleCmd(main);
+        bool protectedTarget = !disabled && (id == ChaosMax || id == Obelisk || id == Destorbim);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon
+            && main.SpecialSummonableCards[action.Index].Id == (protectedTarget ? Hyperion : ChaosAngel),
+            "Count a direct Chaos Angel attack only after a legal banish, enemy " + id + ", disabled " + disabled);
+        var materials = _ai.OnSelectCard(new[] { partner, tuner }, 2, 2, HintMsg.SynchroMaterial, false);
+        Check(materials.Count == 2 && materials.Contains(tuner) && materials.Contains(partner),
+            "Spend the offered Enlisted and Bastion");
+    }
+
+    private static void RemovalResponse(int bossId, int id, bool disabled, bool backrow = false)
+    {
+        Start();
+        _duel.Turn = 3;
+        _ai.OnNewTurn();
+        var blocker = Blocker(id, disabled);
+        var boss = Put(bossId, L.MonsterZone, 5);
+        ClientCard target = disabled || id == BlueEyes ? blocker : null;
+        if (backrow)
+        {
+            target = new ClientCard(0, L.SpellZone, 1, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            _duel.AddCard(L.SpellZone, target, 1, 1, target.Position, 0);
+        }
+
+        bool hyperion = bossId == Hyperion;
+        int offset = hyperion ? 1 : 2;
+        ClientCard fuel = null;
+        if (hyperion)
+        {
+            fuel = Put(Enlisted, L.Grave);
+            Link(Put(23434538, L.Grave, 0, 1));
+        }
+        bool use = hyperion
+            ? _ai.OnSelectChain(new[] { boss }, new[] { Hyperion * 16 + 1 }, new[] { false }) == 0
+            : _ai.OnSelectEffectYn(boss, ChaosAngel * 16 + 2);
+        Check(use == (target != null),
+            "Require an opposing banish target for " + bossId + ", enemy " + id
+            + ", disabled " + disabled + ", backrow " + backrow);
+        if (use)
+        {
+            Link(boss, offset);
+            if (hyperion)
+                Check(_ai.OnSelectCard(new[] { fuel }, 1, 1, HintMsg.Remove, false).Single() == fuel,
+                    "Pay Enlisted only after accepting the response");
+            // A protected monster is absent from the actual target prompt.
+            Check(_ai.OnSelectCard(new[] { boss, target }, 1, 1, HintMsg.Remove, false).Single() == target,
+                "Select the enemy card over the activating monster");
+        }
+        End();
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -388,6 +926,60 @@ internal static class AngelechyChecks
         AlternatePrintsAndColumns();
         ReserveHyperionCost();
         PlacementLimits();
+        DrollAfterVerdict();
+        VerdictWithoutDroll();
+        BackrowCompetition(false, false);
+        BackrowCompetition(true, false);
+        BackrowCompetition(true, true);
+        DoubleStandby();
+        PlainStandbyRecovery();
+        LegatiaAccess();
+        SecondTurnPressure();
+        OpeningCompetition(false);
+        OpeningCompetition(true);
+        MaterialBoundaries();
+        DominusLock(false, false);
+        DominusLock(true, true);
+        DominusLock(true, false);
+        DominusLock(true, false, true);
+        DominusLock(false, false, true);
+        DominusLock(true, true, true);
+        AttackChoice(ChaosAngel, 1200, false);
+        AttackChoice(Hyperion, 1200, false);
+        AttackChoice(ChaosAngel, 2700, false);
+        AttackChoice(Hyperion, 2700, false);
+        AttackChoice(ChaosAngel, 2100, true);
+        AttackChoice(Hyperion, 1800, true);
+        AttackChoice(Hyperion, 1200, false, true);
+        RemovalPlan(BlueEyes, false, false);
+        RemovalPlan(ChaosMax, false, false);
+        RemovalPlan(Obelisk, false, true);
+        RemovalPlan(ChaosMax, true, true);
+        RemovalPlan(Obelisk, true, false);
+        RemovalResponse(ChaosAngel, ChaosMax, false);
+        RemovalResponse(ChaosAngel, Obelisk, false);
+        RemovalResponse(ChaosAngel, ChaosMax, true);
+        RemovalResponse(ChaosAngel, Obelisk, true);
+        RemovalResponse(ChaosAngel, BlueEyes, false);
+        RemovalResponse(ChaosAngel, ChaosMax, false, true);
+        RemovalResponse(ChaosAngel, Seneschal, false);
+        RemovalResponse(Hyperion, ChaosMax, false);
+        RemovalResponse(Hyperion, Obelisk, false);
+        RemovalResponse(Hyperion, ChaosMax, true);
+        RemovalResponse(Hyperion, Obelisk, true);
+        RemovalResponse(Hyperion, BlueEyes, false);
+        RemovalResponse(Hyperion, Obelisk, false, true);
+        RemovalResponse(Hyperion, Seneschal, false);
+        AttackChoice(Kusanagi, 1800, false, true, false);
+        AttackChoice(Kusanagi, 1800, false, true, true);
+        RemovalPlan(Destorbim, false, false);
+        RemovalPlan(Destorbim, true, true);
+        RemovalResponse(ChaosAngel, Destorbim, false);
+        RemovalResponse(ChaosAngel, Destorbim, true);
+        RemovalResponse(Hyperion, Destorbim, false);
+        RemovalResponse(Hyperion, Destorbim, true);
+        RemovalResponse(ChaosAngel, Destorbim, false, true);
+        RemovalResponse(Hyperion, Destorbim, false, true);
         Console.WriteLine("Passed " + _checks + " Angelechy synthetic checks");
     }
 }

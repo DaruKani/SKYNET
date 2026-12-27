@@ -33,6 +33,245 @@
       "Angelechy Bastion",
       "Angelechy Shatranga",
       "Angelechy Verdict"
+    ],
+    "draw": "Droll & Lock Bird"
+  },
+  {
+    "name": "Opposition and a spare trap reach Masterflare",
+    "hand": [
+      "Angelechy Opposition",
+      "Dominus Impulse",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "draw": "Droll & Lock Bird",
+    "moves": [
+      ["Angelechy Opposition", "SpellZone"],
+      ["Angelechy Seneschal", "MonsterZone"],
+      ["Angelechy Destrier", "SpellZone"],
+      ["Angelechy Problem", "Hand"],
+      ["Angelechy Bastion", "MonsterZone"],
+      ["Angelechy Problem", "SpellZone"],
+      ["Dominus Impulse", "Grave"],
+      ["Angelechy Enlisted", "MonsterZone"],
+      ["Angelechy Castellan", "SpellZone"],
+      ["Angelechy Verdict", "Grave"],
+      ["Angelechy Verdict", "Removed"],
+      ["Angelechy Problem", "Grave"],
+      ["Angelechy Bastion", "SpellZone"],
+      ["Angelechy Shatranga", "SpellZone"],
+      ["Angelechy Verdict", "Hand"],
+      ["Masterflare Hyperion", "MonsterZone"],
+      ["Angelechy Verdict", "SpellZone"]
+    ],
+    "board": [
+      "Masterflare Hyperion"
+    ],
+    "spells": [
+      "Angelechy Destrier",
+      "Angelechy Castellan",
+      "Angelechy Bastion",
+      "Angelechy Shatranga",
+      "Angelechy Verdict"
+    ]
+  },
+  {
+    "name": "Strategy Score finds Opposition",
+    "hand": [
+      "Angelechy Strategy Score",
+      "Dominus Impulse",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "draw": "Droll & Lock Bird",
+    "moves": [
+      ["Angelechy Strategy Score", "SpellZone"],
+      ["Angelechy Opposition", "Hand"],
+      ["Angelechy Opposition", "SpellZone"],
+      ["Angelechy Seneschal", "MonsterZone"],
+      ["Angelechy Destrier", "SpellZone"],
+      ["Angelechy Problem", "Hand"],
+      ["Angelechy Bastion", "MonsterZone"],
+      ["Angelechy Problem", "SpellZone"],
+      ["Dominus Impulse", "Grave"],
+      ["Angelechy Enlisted", "MonsterZone"],
+      ["Angelechy Castellan", "SpellZone"],
+      ["Angelechy Verdict", "Grave"],
+      ["Angelechy Verdict", "Removed"],
+      ["Angelechy Problem", "Grave"],
+      ["Angelechy Bastion", "SpellZone"],
+      ["Angelechy Shatranga", "SpellZone"],
+      ["Angelechy Verdict", "Hand"],
+      ["Masterflare Hyperion", "MonsterZone"],
+      ["Angelechy Verdict", "SpellZone"]
+    ],
+    "board": [
+      "Masterflare Hyperion"
+    ],
+    "spells": [
+      "Angelechy Destrier",
+      "Angelechy Castellan",
+      "Angelechy Bastion",
+      "Angelechy Shatranga",
+      "Angelechy Verdict"
+    ]
+  },
+  {
+    "name": "Foolish Burial Goods sends Disturbance",
+    "hand": [
+      "Foolish Burial Goods",
+      "Dominus Impulse",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "draw": "Droll & Lock Bird",
+    "moves": [
+      ["Foolish Burial Goods", "SpellZone"],
+      ["Angelechy Disturbance", "Grave"],
+      ["Angelechy Disturbance", "Removed"],
+      ["Angelechy Opposition", "Hand"],
+      ["Angelechy Opposition", "SpellZone"],
+      ["Angelechy Seneschal", "MonsterZone"],
+      ["Angelechy Destrier", "SpellZone"],
+      ["Angelechy Problem", "Hand"],
+      ["Angelechy Bastion", "MonsterZone"],
+      ["Angelechy Problem", "SpellZone"],
+      ["Dominus Impulse", "Grave"],
+      ["Angelechy Enlisted", "MonsterZone"],
+      ["Angelechy Castellan", "SpellZone"],
+      ["Angelechy Verdict", "Grave"],
+      ["Angelechy Verdict", "Removed"],
+      ["Angelechy Problem", "Grave"],
+      ["Angelechy Bastion", "SpellZone"],
+      ["Angelechy Shatranga", "SpellZone"],
+      ["Angelechy Verdict", "Hand"],
+      ["Masterflare Hyperion", "MonsterZone"],
+      ["Angelechy Verdict", "SpellZone"]
+    ],
+    "board": [
+      "Masterflare Hyperion"
+    ],
+    "spells": [
+      "Angelechy Destrier",
+      "Angelechy Castellan",
+      "Angelechy Bastion",
+      "Angelechy Shatranga",
+      "Angelechy Verdict"
+    ]
+  },
+  {
+    "name": "Opposition alone sets Opening to e4",
+    "hand": [
+      "Angelechy Opposition",
+      "Droll & Lock Bird",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "draw": "Mulcharmy Fuwalos",
+    "moves": [
+      ["Angelechy Opposition", "SpellZone"],
+      ["Angelechy Seneschal", "MonsterZone"],
+      ["Angelechy Bastion", "SpellZone"],
+      ["Angelechy Shatranga", "SpellZone"],
+      ["Angelechy Bastion", "MonsterZone"],
+      ["Angelechy Opening to e4", "Hand"],
+      ["Angelechy Opening to e4", "SpellZone"]
+    ],
+    "board": [
+      "Angelechy Bastion"
+    ],
+    "spells": [
+      "Angelechy Bastion",
+      "Angelechy Shatranga"
+    ]
+  },
+  {
+    "name": "Problem pays Verdict before Opposition",
+    "hand": [
+      "Angelechy Problem",
+      "Angelechy Verdict",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "draw": "Droll & Lock Bird",
+    "moves": [
+      ["Angelechy Problem", "SpellZone"],
+      ["Angelechy Verdict", "Grave"],
+      ["Angelechy Enlisted", "MonsterZone"],
+      ["Angelechy Destrier", "SpellZone"],
+      ["Angelechy Opposition", "Hand"],
+      ["Angelechy Verdict", "Removed"],
+      ["Angelechy Problem", "Grave"],
+      ["Angelechy Bastion", "SpellZone"],
+      ["Angelechy Shatranga", "SpellZone"],
+      ["Angelechy Verdict", "Hand"],
+      ["Angelechy Opposition", "SpellZone"],
+      ["Angelechy Seneschal", "MonsterZone"],
+      ["Angelechy Castellan", "SpellZone"],
+      ["Angelechy Disturbance", "Grave"],
+      ["Angelechy Bastion", "MonsterZone"],
+      ["Angelechy Disturbance", "Removed"],
+      ["Angelechy Endgame Problem", "Hand"],
+      ["Masterflare Hyperion", "MonsterZone"],
+      ["Angelechy Endgame Problem", "SpellZone"],
+      ["Angelechy Verdict", "SpellZone"]
+    ],
+    "board": [
+      "Masterflare Hyperion"
+    ],
+    "spells": [
+      "Angelechy Destrier",
+      "Angelechy Castellan",
+      "Angelechy Bastion",
+      "Angelechy Shatranga",
+      "Angelechy Verdict",
+      "Angelechy Endgame Problem"
+    ]
+  },
+  {
+    "name": "Opposition and Disturbance prepare Assault Dragon",
+    "hand": [
+      "Angelechy Opposition",
+      "Angelechy Disturbance",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "draw": "Droll & Lock Bird",
+    "moves": [
+      ["Angelechy Opposition", "SpellZone"],
+      ["Angelechy Seneschal", "MonsterZone"],
+      ["Angelechy Destrier", "SpellZone"],
+      ["Angelechy Problem", "Hand"],
+      ["Angelechy Bastion", "MonsterZone"],
+      ["Angelechy Problem", "SpellZone"],
+      ["Angelechy Disturbance", "Grave"],
+      ["Angelechy Enlisted", "MonsterZone"],
+      ["Angelechy Castellan", "SpellZone"],
+      ["Angelechy Verdict", "Grave"],
+      ["Black-Winged Assault Dragon", "MonsterZone"],
+      ["Angelechy Verdict", "Removed"],
+      ["Angelechy Castellan", "Grave"],
+      ["Angelechy Bastion", "SpellZone"],
+      ["Angelechy Shatranga", "SpellZone"],
+      ["Angelechy Opening to e4", "Hand"],
+      ["Angelechy Disturbance", "Removed"],
+      ["Angelechy Brilliant Move", "Hand"],
+      ["Angelechy Castellan", "Extra"],
+      ["Angelechy Opening to e4", "SpellZone"]
+    ],
+    "board": [
+      "Black-Winged Assault Dragon"
+    ],
+    "spells": [
+      "Angelechy Destrier",
+      "Angelechy Bastion",
+      "Angelechy Shatranga"
     ]
   }
 ]
