@@ -1,0 +1,69 @@
+[
+  {
+    "name": "Panther recruits Knight and sets Reversal Box",
+    "hand": [
+      "Swiftwind Panther Warrior",
+      "Ash Blossom & Joyous Spring",
+      "Harpie's Feather Duster",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "draw": "Harpie's Feather Duster",
+    "moves": [
+      ["Swiftwind Panther Warrior", "MonsterZone"],
+      ["Ash Blossom & Joyous Spring", "Grave"],
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Dark Time Wizard", "Hand"],
+      ["Foolish Graverobber", "Grave"],
+      ["Dark Time Wizard", "SpellZone"],
+      ["Invincible Rocket Warrior", "Hand"],
+      ["Dark Time Wizard", "Grave"],
+      ["Reversal Box", "Grave"],
+      ["Foolish Graverobber", "Removed"],
+      ["Reversal Box", "SpellZone"],
+      ["Invincible Rocket Warrior", "MonsterZone"]
+    ],
+    "board": ["Swiftwind Panther Warrior", "Alligator's Dragon Knight", "Invincible Rocket Warrior"]
+  },
+  {
+    "name": "Knight reveals Dark before it leaves the hand",
+    "hand": [
+      "Alligator's Dragon Knight",
+      "Dark Time Wizard",
+      "Harpie's Feather Duster",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "draw": "Harpie's Feather Duster",
+    "moves": [
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Foolish Graverobber", "Grave"],
+      ["Invincible Rocket Warrior", "Hand"],
+      ["Invincible Rocket Warrior", "MonsterZone"]
+    ],
+    "board": ["Invincible Rocket Warrior"]
+  },
+  {
+    "name": "Dark searches Knight with Panther for two traps",
+    "hand": [
+      "Dark Time Wizard",
+      "Swiftwind Panther Warrior",
+      "Harpie's Feather Duster",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "draw": "Harpie's Feather Duster",
+    "moves": [
+      ["Dark Time Wizard", "SpellZone"],
+      ["Alligator's Dragon Knight", "Hand"],
+      ["Alligator's Dragon Knight", "MonsterZone"],
+      ["Foolish Graverobber", "Hand"],
+      ["Reversal Box", "Hand"],
+      ["Swiftwind Panther Warrior", "Grave"],
+      ["Reversal Box", "SpellZone"]
+    ],
+    "board": ["Alligator's Dragon Knight"]
+  }
+]

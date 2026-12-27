@@ -289,6 +289,13 @@ internal sealed class MementoChecks
         Check(Pick(HintMsg.SpSummon, Card(Chimera, CardLocation.Extra), Card(Aeon, CardLocation.Extra)).Id == Aeon, "choose Aeon");
         Check(Pick(HintMsg.FusionMaterial, king, twin) == twin, "banish Twin over live King");
         Check(_ai.OnSelectCard(new[] { king }, 0, 1, HintMsg.FusionMaterial, true).Count == 0, "stop after legal pair");
+        var spareKing = Place(King, Grave);
+        Check(_ai.OnSelectCard(new[] { spareKing }, 0, 1, HintMsg.FusionMaterial, true).Count == 0,
+            "decline a third material against one opposing card");
+        _duel.Fields[1].Graveyard.Add(Card(18144506, Grave, 1));
+        _duel.Fields[1].Graveyard.Add(Card(10045474, Grave, 1));
+        Check(_ai.OnSelectCard(new[] { king, spareKing }, 0, 1, HintMsg.FusionMaterial, true).Single() == spareKing,
+            "Aeon can answer three public cards with the spare King while keeping the live one");
         End();
         Chain(Card(Aeon, Field), 0, true);
         var set = new ClientCard(0, Spell, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
@@ -456,6 +463,113 @@ internal sealed class MementoChecks
         Check(!Use(Card(Fusion, Spell), 0), "do not attempt Chimera after losing a material");
     }
 
+    private void NativePrompts()
+    {
+        var king = Place(King, Field);
+        Check(_ai.OnSelectEffectYn(king, -1), "generic optional Creation King mill on Fusion Summon");
+        Check(_ai.OnSelectChain(new[] { king }, new[] { -1 }, new[] { false }, 0) == -1,
+            "an unlabeled quick effect is not the Fusion trigger");
+        var field = Place(Mictlan, Spell, 5);
+        Check(_ai.OnSelectEffectYn(field, -1), "generic Mictlan trigger for revival or End Phase recovery");
+        var aeon = Place(Aeon, Field, 1);
+        _duel.Fields[1].MonsterZone[0] = Card(89631139, Field, 1);
+        Check(_ai.OnSelectEffectYn(aeon, -1), "generic Aeon trigger with a public target");
+        Check(!Use(aeon, 1), "keep the optional attribute change separate");
+    }
+
+    private void FreeChainWindows()
+    {
+        Place(Witch, Field);
+        Place(Tatsu, Hand);
+        var fusion = Place(Fusion, Hand);
+        var party = Place(Party, Hand);
+        var sheep = Place(Sheep, Hand);
+        Place(Ghattic, Field, 1);
+        foreach (var card in new[] { fusion, party, sheep })
+            Check(_ai.OnSelectChain(new[] { card }, new[] { card.Id * 16 }, new[] { false }, 0) == -1,
+                "wait for idle command before " + card.Name);
+        Chain(Card(10045474, Spell, 1), 0);
+        _duel.LastChainTargets.Add(Bot.MonsterZone[0]);
+        Check(_ai.OnSelectChain(new[] { party }, new[] { Party * 16 }, new[] { false }, 0) == 0,
+            "a targeted monster still permits the Bone Party dodge");
+    }
+
+    private void GoblinMaterials(bool holdingTatsu)
+    {
+        var goblin = Place(Goblin, Grave);
+        var ghattic = Place(Ghattic, Field);
+        Chain(goblin, 1);
+        End();
+        var fusion = Place(Fusion, Hand);
+        Check(Use(fusion, 0), "Fusion counts the grave Goblin and field Ghattic together");
+        Bot.Graveyard.Remove(goblin);
+        var twin = Place(Twin, Field, 1);
+        if (holdingTatsu) Place(Tatsu, Hand);
+        Chain(twin, 0, true);
+        var pool = new[] { Card(Mace), Card(Horn), Card(Combined), Card(Tatsu), Card(Sheep) };
+        var pair = _ai.OnSelectCard(pool, 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.All(c => c.IsCode(Sheep, holdingTatsu ? Mace : Tatsu)),
+            "Twin remembers the shuffled Goblin and avoids a duplicate Tatsu");
+        End();
+        Bot.MonsterZone[1] = null;
+        twin.Location = Grave;
+        Bot.Graveyard.Add(twin);
+        var sheep = Place(Sheep, Field, 1);
+        var horse = Bot.Hand.FirstOrDefault(c => c.IsCode(Tatsu)) ?? Place(Tatsu, Hand);
+        var mace = Place(Mace, Hand);
+        Chain(sheep, 1, true);
+        Pick(HintMsg.SpSummon, Card(King, CardLocation.Extra));
+        Check(!_ai.OnSelectCard(new[] { mace, horse, sheep, ghattic }, 3, 3, HintMsg.FusionMaterial, false).Contains(mace),
+            "Goblin line preserves Mace for the opponent's turn");
+    }
+
+    private void GoblinFinish()
+    {
+        Place(King, Grave);
+        Place(Combined, Grave);
+        Place(Twin, Grave);
+        Place(Ghattic, Grave);
+        Place(Sheep, Grave);
+        Place(Aki, Grave);
+        var party = Place(Party, Hand);
+        var field = Place(Mictlan, Spell, 5);
+        Check(!Use(field, 0), "wait for Bone Party before Mictlan revives Shleepy");
+        Bot.Hand.Remove(party);
+        Check(Use(field, 0), "Mictlan can revive Shleepy as Blade arrives");
+        var witch = Place(Witch, Field);
+        var blade = Place(Blade, Field, 1);
+        var horn = Place(Horn, Field, 2);
+        Check(!Use(witch, 1), "keep Angwitch for the Goblin route's Link Summon");
+        Check(!Special(Bot.ExtraDeck.First(c => c.IsCode(Proxy))), "do not spend Horn on Proxy after sacrificing King");
+        Check(Special(Bot.ExtraDeck.First(c => c.IsCode(LittleKnight))), "finish the Goblin route with Little Knight");
+        Check(!_ai.OnSelectCard(new[] { horn, witch, blade }, 2, 2, HintMsg.LinkMaterial, false).Contains(horn),
+            "use Angwitch and Blade while keeping Horn");
+    }
+
+    private void ExtraBody()
+    {
+        var king = Place(King, Field);
+        var witch = Place(Witch, Field, 1);
+        var sheep = Place(Sheep, Field, 2);
+        var goblin = Place(Goblin, Hand);
+        Chain(sheep, 1, true);
+        Pick(HintMsg.SpSummon, Card(Twin, CardLocation.Extra));
+        var pair = _ai.OnSelectCard(new[] { king, witch, sheep, goblin }, 2, 2, HintMsg.FusionMaterial, false);
+        Check(pair.Contains(goblin) && pair.Contains(sheep), "Twin uses hand Goblin and Shleepy, leaving Angwitch for Proxy");
+        End();
+        Place(Twin, Grave);
+        var aki = Place(Aki, Field, 3);
+        var fusion = Place(Fusion, Grave);
+        var party = Place(Party, Hand);
+        Check(!Use(fusion, 1), "do not banish Fusion when Party can trade Akihiron");
+        Chain(party, 0, true);
+        Check(Pick(HintMsg.Destroy, sheep, aki) == aki, "leave Shleepy for Dark Blade");
+        End();
+        Place(Combined, Grave);
+        Chain(Card(Sheep, Grave), 2, true);
+        Check(Pick(HintMsg.ToGrave, Card(Fusion), Card(Tatsu)).Id == Tatsu, "mill a fifth monster name when Combined is already live");
+    }
+
     private void Interrupted()
     {
         var witch = Place(Witch, Field);
@@ -514,6 +628,12 @@ internal sealed class MementoChecks
         new MementoChecks().Interrupted();
         new MementoChecks().Branches();
         new MementoChecks().TatsuLine();
+        new MementoChecks().NativePrompts();
+        new MementoChecks().FreeChainWindows();
+        new MementoChecks().GoblinMaterials(false);
+        new MementoChecks().GoblinMaterials(true);
+        new MementoChecks().GoblinFinish();
+        new MementoChecks().ExtraBody();
         Console.WriteLine("Passed " + _checks + " synthetic checks.");
     }
 }

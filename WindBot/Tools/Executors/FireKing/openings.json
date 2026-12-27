@@ -1,0 +1,225 @@
+[
+  {
+    "name": "Ponix and a spare FIRE into Princess and Kirin",
+    "hand": [
+      "Legendary Fire King Ponix",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Legendary Fire King Ponix", "MonsterZone"],
+      ["Fire King Sanctuary", "Hand"],
+      ["Fire King Sanctuary", "SpellZone"],
+      ["Fire King Island", "SpellZone"],
+      ["Ash Blossom & Joyous Spring", "Grave"],
+      ["Sacred Fire King Garunix", "Hand"],
+      ["Sacred Fire King Garunix", "MonsterZone"],
+      ["Fire King Courtier Ulcanix", "Grave"],
+      ["Fire King High Avatar Garunix", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Legendary Fire King Ponix", "Grave"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Legendary Fire King Ponix", "Hand"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["Fire King Courtier Ulcanix", "MonsterZone"],
+      ["Promethean Princess, Bestower of Flames", "Grave"],
+      ["Fire King High Avatar Kirin", "Hand"]
+    ],
+    "board": [
+      "Fire King Courtier Ulcanix"
+    ]
+  },
+  {
+    "name": "Barong setup with High Garunix in hand",
+    "hand": [
+      "Legendary Fire King Ponix",
+      "Ash Blossom & Joyous Spring",
+      "Fire King High Avatar Garunix",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Legendary Fire King Ponix", "MonsterZone"],
+      ["Fire King Sanctuary", "Hand"],
+      ["Fire King Sanctuary", "SpellZone"],
+      ["Fire King Island", "SpellZone"],
+      ["Ash Blossom & Joyous Spring", "Grave"],
+      ["Sacred Fire King Garunix", "Hand"],
+      ["Sacred Fire King Garunix", "MonsterZone"],
+      ["Fire King Avatar Barong", "Grave"]
+    ],
+    "board": [
+      "Legendary Fire King Ponix",
+      "Sacred Fire King Garunix"
+    ]
+  },
+  {
+    "name": "Ulcanix and Arvata into Kirin and Heatsoul",
+    "hand": [
+      "Fire King Courtier Ulcanix",
+      "Fire King Avatar Arvata",
+      "Maxx \"C\"",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Fire King Courtier Ulcanix", "MonsterZone"],
+      ["Fire King Avatar Arvata", "Grave"],
+      ["Legendary Fire King Ponix", "Hand"],
+      ["Legendary Fire King Ponix", "MonsterZone"],
+      ["Fire King Sanctuary", "Hand"],
+      ["Fire King Sanctuary", "SpellZone"],
+      ["Fire King Island", "SpellZone"],
+      ["Fire King Courtier Ulcanix", "Grave"],
+      ["Sacred Fire King Garunix", "Hand"],
+      ["Sacred Fire King Garunix", "MonsterZone"],
+      ["Fire King High Avatar Garunix", "MonsterZone"],
+      ["Fire King High Avatar Kirin", "Grave"],
+      ["Fire King Courtier Ulcanix", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Legendary Fire King Ponix", "Grave"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Fire King High Avatar Kirin", "Hand"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Decode Talker Heatsoul", "MonsterZone"],
+      ["Amphibious Swarmship Amblowhale", "MonsterZone"]
+    ],
+    "board": [
+      "Amphibious Swarmship Amblowhale"
+    ]
+  },
+  {
+    "name": "Ulcanix and a spare FIRE into Arvata and Amblowhale",
+    "hand": [
+      "Fire King Courtier Ulcanix",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Fire King Courtier Ulcanix", "MonsterZone"],
+      ["Ash Blossom & Joyous Spring", "Grave"],
+      ["Legendary Fire King Ponix", "Hand"],
+      ["Legendary Fire King Ponix", "MonsterZone"],
+      ["Fire King Sanctuary", "Hand"],
+      ["Fire King Sanctuary", "SpellZone"],
+      ["Fire King Island", "SpellZone"],
+      ["Fire King Courtier Ulcanix", "Grave"],
+      ["Sacred Fire King Garunix", "Hand"],
+      ["Sacred Fire King Garunix", "MonsterZone"],
+      ["Fire King High Avatar Garunix", "MonsterZone"],
+      ["Fire King Avatar Arvata", "Grave"],
+      ["Fire King Courtier Ulcanix", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Legendary Fire King Ponix", "Grave"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Legendary Fire King Ponix", "Hand"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["Fire King Avatar Arvata", "MonsterZone"],
+      ["Fire King High Avatar Garunix", "Grave"],
+      ["Amphibious Swarmship Amblowhale", "MonsterZone"]
+    ],
+    "board": [
+      "Fire King Avatar Arvata",
+      "Amphibious Swarmship Amblowhale"
+    ]
+  },
+  {
+    "name": "Poplar into Ponix and Amblowhale",
+    "hand": [
+      "Snake-Eyes Poplar",
+      "Infinite Impermanence",
+      "Infinite Impermanence",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Snake-Eyes Poplar", "MonsterZone"],
+      ["Original Sinful Spoils - Snake-Eye", "Hand"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Snake-Eyes Poplar", "SpellZone"],
+      ["Original Sinful Spoils - Snake-Eye", "SpellZone"],
+      ["Snake-Eyes Poplar", "Grave"],
+      ["Legendary Fire King Ponix", "MonsterZone"],
+      ["Fire King Sanctuary", "Hand"],
+      ["Fire King Sanctuary", "SpellZone"],
+      ["Fire King Island", "SpellZone"],
+      ["Legendary Fire King Ponix", "Grave"],
+      ["Sacred Fire King Garunix", "Hand"],
+      ["Sacred Fire King Garunix", "MonsterZone"],
+      ["Fire King Avatar Arvata", "Grave"],
+      ["Legendary Fire King Ponix", "MonsterZone"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["Fire King Avatar Arvata", "MonsterZone"],
+      ["Amphibious Swarmship Amblowhale", "MonsterZone"]
+    ],
+    "board": [
+      "Amphibious Swarmship Amblowhale"
+    ]
+  },
+  {
+    "name": "Ponix alone leaves two Level 8 monsters for Sanctuary",
+    "hand": [
+      "Legendary Fire King Ponix",
+      "Infinite Impermanence",
+      "Infinite Impermanence",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Legendary Fire King Ponix", "MonsterZone"],
+      ["Fire King Sanctuary", "Hand"],
+      ["Fire King Sanctuary", "SpellZone"],
+      ["Fire King Island", "SpellZone"],
+      ["Legendary Fire King Ponix", "Grave"],
+      ["Sacred Fire King Garunix", "Hand"],
+      ["Sacred Fire King Garunix", "MonsterZone"],
+      ["Fire King Courtier Ulcanix", "Grave"],
+      ["Fire King High Avatar Garunix", "MonsterZone"]
+    ],
+    "board": [
+      "Sacred Fire King Garunix",
+      "Fire King High Avatar Garunix"
+    ]
+  },
+  {
+    "name": "Ulcanix revives Sacred after Island destroys her",
+    "hand": [
+      "Fire King Courtier Ulcanix",
+      "Sacred Fire King Garunix",
+      "Maxx \"C\"",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Fire King Courtier Ulcanix", "MonsterZone"],
+      ["Sacred Fire King Garunix", "Grave"],
+      ["Legendary Fire King Ponix", "Hand"],
+      ["Legendary Fire King Ponix", "MonsterZone"],
+      ["Fire King Sanctuary", "Hand"],
+      ["Fire King Sanctuary", "SpellZone"],
+      ["Fire King Island", "SpellZone"],
+      ["Fire King Courtier Ulcanix", "Grave"],
+      ["Fire King High Avatar Kirin", "Hand"],
+      ["Sacred Fire King Garunix", "MonsterZone"],
+      ["Fire King High Avatar Garunix", "MonsterZone"],
+      ["Fire King Avatar Arvata", "Grave"],
+      ["Fire King Courtier Ulcanix", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"],
+      ["Legendary Fire King Ponix", "Grave"],
+      ["Linkuriboh", "MonsterZone"],
+      ["Legendary Fire King Ponix", "Hand"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["Fire King Avatar Arvata", "MonsterZone"],
+      ["Amphibious Swarmship Amblowhale", "MonsterZone"]
+    ],
+    "board": [
+      "Fire King Avatar Arvata",
+      "Amphibious Swarmship Amblowhale"
+    ]
+  }
+]

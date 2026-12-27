@@ -30,14 +30,13 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, Horn, () => Ready() && Enemy.GetFaceupMonsters().Count +
                 Enemy.GetSpells().Count(c => c.IsFaceup()) >= 2 && Bot.GetFaceupMonsters().Any(Expendable));
             AddExecutor(ExecutorType.Activate, Chimera, () => Ready() && EnemyBoard() && Bot.Deck.Count >= 2);
-            AddExecutor(ExecutorType.Activate, Aeon, () => Ready() && Effect(Aeon, 0) && (EnemyBoard() || Enemy.Graveyard.Count > 0));
+            AddExecutor(ExecutorType.Activate, Aeon, () => Ready() && Trigger(Aeon, 0) && (EnemyBoard() || Enemy.Graveyard.Count > 0));
             AddExecutor(ExecutorType.Activate, Mixousia, () => Ready() && Effect(Mixousia, 1)
                 && Duel.Player == 1 && Bot.HasInExtra(Aeon) && (Grave(Twin) || Grave(King)) && EnemyBoard());
             AddExecutor(ExecutorType.Activate, LittleKnight, () => Ready() && Effect(LittleKnight, 1) &&
                 Respond() && Enemy.GetFaceupMonsters().Count != 0);
 
-            AddExecutor(ExecutorType.Activate, Mictlan, () => Ready() && (Card.Location == CardLocation.Hand
-                ? !Field(Mictlan) : Card.IsFacedown() || Effect(Mictlan, 0) || Effect(Mictlan, 1)));
+            AddExecutor(ExecutorType.Activate, Mictlan, UseMictlan);
             AddExecutor(ExecutorType.Activate, King, UseKing);
             AddExecutor(ExecutorType.Activate, Aki, () => Ready() && (Card.Location != CardLocation.MonsterZone
                 || (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1)));
@@ -46,21 +45,28 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, Twin, () => Ready() && (Card.Location == CardLocation.Grave
                 || DefaultCheckWhetherBotCanSearch()));
 
-            AddExecutor(ExecutorType.Summon, Witch, () => !Used(Witch, 0) && !Field(Witch));
+            AddExecutor(ExecutorType.Summon, Witch, () => !Field(Witch) && (!Used(Witch, 0)
+                || (Field(King) && Grave(Twin) && Bot.HasInExtra(Proxy) && !Field(Mixousia))));
             AddExecutor(ExecutorType.Summon, Blade, () => !Used(Blade, 1) && !Field(Witch));
             AddExecutor(ExecutorType.Activate, Blade, UseBlade);
             // The Goblin route needs Tatsu in hand as the third Creation King material.
             AddExecutor(ExecutorType.Activate, Sheep, () => Card.Location == CardLocation.Hand &&
                 Grave(Twin) && Field(Ghattic) && Hand(Tatsu) && UseSheep());
+            AddExecutor(ExecutorType.Summon, Goblin, () => Hand(Tatsu) && !Field(Witch) && !Used(Goblin, 1));
+            AddExecutor(ExecutorType.Activate, Goblin, () => Card.Location == CardLocation.MonsterZone &&
+                Ready() && (!Field(King) || NeedCombined()) && !Field(Combined));
             AddExecutor(ExecutorType.Activate, Tatsu, () => Ready() && (Card.Location == CardLocation.Hand
-                ? !Field(Tatsu) && !Field(Combined) : Card.Location == CardLocation.MonsterZone));
+                ? !Field(Tatsu) && !Field(Combined) && !(Field(Ghattic) && Hand(Fusion) && Grave(Goblin))
+                : Card.Location == CardLocation.MonsterZone));
             AddExecutor(ExecutorType.Activate, Witch, UseWitch);
+            AddExecutor(ExecutorType.Activate, Party, () => Card.Location == CardLocation.Hand &&
+                Hand(Mace) && !Hand(Goblin) && !Used(Tatsu, 1) && Bot.GetMonsterCount() == 0 && UseParty());
             AddExecutor(ExecutorType.Summon, Mace, () => !Used(Mace, 1) && (Grave(Tatsu) || !Hand(Goblin)));
             AddExecutor(ExecutorType.Activate, Mace, () => Ready() && (Card.Location == CardLocation.Hand
                 ? Field(Combined) && Enemy.GetFaceupMonsters().Count != 0 : DefaultCheckWhetherBotCanSearch()));
             AddExecutor(ExecutorType.Summon, Goblin, () => !Used(Goblin, 1) && !Field(Goblin));
-            AddExecutor(ExecutorType.Activate, Goblin, () => Ready() && (Card.Location == CardLocation.Hand
-                ? Field(Combined) && Duel.Player == 1 : !Field(Combined) && !Field(King)));
+            AddExecutor(ExecutorType.Activate, Goblin, () => Ready() && Card.Location == CardLocation.Hand
+                && Field(Combined) && Duel.Player == 1);
 
             AddExecutor(ExecutorType.Activate, Fusion, UseFusion);
             AddExecutor(ExecutorType.Activate, Sheep, UseSheep);
@@ -109,6 +115,13 @@ namespace WindBot.Game.AI.Decks
             return ActivateDescription == Util.GetStringId(id, index);
         }
 
+        // A single optional trigger can arrive as SELECT_EFFECTYN with the
+        // generic description 221, normalized to -1 by GameBehavior.
+        private bool Trigger(int id, int index)
+        {
+            return Effect(id, index) || (ActivateDescription == -1 && AI.SelectingEffectYn);
+        }
+
         private bool Used(int id, int index)
         {
             return _attempts.Contains(Util.GetStringId(id, index));
@@ -126,7 +139,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool Idle()
         {
-            return Duel.Player == 0 && Duel.CurrentChain.Count == 0 &&
+            return CurrentTiming == -1 && Duel.Player == 0 && Duel.CurrentChain.Count == 0 &&
                 (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2);
         }
 
@@ -142,19 +155,27 @@ namespace WindBot.Game.AI.Decks
         private bool UseWitch()
         {
             if (!Ready()) return false;
-            if (Effect(Witch, 0) || (ActivateDescription == -1 && AI.SelectingEffectYn))
+            if (Trigger(Witch, 0))
                 return DefaultCheckWhetherBotCanSearch();
+            if (Field(Blade) && Grave(Twin) && Grave(King) && !Field(King) && Grave(Combined)) return false;
             if (Field(King) && Grave(Twin) && Field(Sheep) && Grave(Mace)) return true;
             return (Grave(Mace) && !Used(Mace, 1)) || (Grave(Goblin) && !Used(Goblin, 1) && !Field(King))
                 || (Grave(Ghattic) && !Field(King));
         }
 
+        private bool NeedCombined()
+        {
+            return Used(Party, 0) && Field(King) && Field(Aki) && Grave(Twin)
+                && !Grave(Combined) && !Hand(Combined);
+        }
+
         private bool UseBlade()
         {
             if (!Ready()) return false;
-            if (Effect(Blade, 0) || (ActivateDescription == -1 && AI.SelectingEffectYn))
+            if (Trigger(Blade, 0))
                 return Enemy.GetSpellCount() > 0 && Bot.Hand.Any(c => c.IsCode(Combined, Aki, Ghattic)
                     || (c.HasSetcode(0x1a1) && Bot.Hand.Count(h => h.IsCode(c.Id)) > 1));
+            if (Field(King) && Field(Witch) && Field(Goblin) && Grave(Twin)) return false;
             return Bot.HasInDeck(Witch, Goblin, Mace, Ghattic, Sheep);
         }
 
@@ -166,13 +187,25 @@ namespace WindBot.Game.AI.Decks
                 if (Hand(Party) && Field(Mace) && Grave(Fusion) && !Used(Fusion, 1)) return false;
                 return !Field(Mictlan) && !Hand(Mictlan) && Searchable(Mictlan);
             }
-            if (Effect(King, 0)) return true;
+            if (Trigger(King, 0)) return true;
             if (!Effect(King, 1) || !EnemyBoard()) return false;
             if (Duel.LastChainPlayer == 0) return false;
             if (Duel.Player == 0 && !Field(Combined) && !Field(Horn) && !Duel.LastChainTargets.Contains(Card)
                 && (Field(Ghattic) || Field(Sheep) || Field(Witch) || Field(Aki))) return false;
             return (Duel.Player == 1 || Idle()) && (Bot.GetFaceupMonsters().Any(Expendable)
                 || Duel.LastChainTargets.Contains(Card) || (Duel.Player == 1 && Field(Combined)));
+        }
+
+        private bool UseMictlan()
+        {
+            if (!Ready()) return false;
+            if (Card.Location == CardLocation.Hand) return !Field(Mictlan);
+            if (Card.IsFacedown() || Effect(Mictlan, 1)) return true;
+            if (!Trigger(Mictlan, 0)) return false;
+            // On the Goblin route let Akihiron revive first. Destroying it
+            // with Party brings back Shleepy alongside the newly recruited Blade.
+            return !(Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Grave(King) && !Field(King) &&
+                Grave(Combined) && Grave(Aki) && Grave(Sheep) && Hand(Party) && !Used(Party, 0));
         }
 
         private bool UseBurst()
@@ -232,6 +265,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
             {
                 if (!Idle() || !DefaultCheckWhetherBotCanSearch()) return false;
+                if (Field(Aki) && Field(Sheep) && Hand(Party) && !Used(Party, 0) && Grave(Twin)) return false;
                 return Field(Aki) || (Field(Mace) && Field(King) && Grave(Sheep)) || (Field(Ghattic) && !Hand(Sheep) && Field(King)) ||
                     (Field(King) && Grave(Twin) && Grave(Aki) && Grave(Combined) && !Field(Sheep) && !Hand(Party));
             }
@@ -241,7 +275,9 @@ namespace WindBot.Game.AI.Decks
             if (Field(Mace) && !Used(Mace, 1) && DefaultCheckWhetherBotCanSearch()) return false;
             if (Field(Ghattic) && Hand(Sheep) && Grave(Twin) && !Used(Sheep, 1)) return false;
             if (Field(Witch) && Grave(Mace) && !Used(Witch, 1)) return false;
-            return Bot.Graveyard.Count(EngineMonster) >= 2 || Bot.Hand.Concat(Bot.GetFaceupMonsters()).Count(EngineMonster) >= 2;
+            // After Goblin destroys itself, the two Twin Dragon materials
+            // are in separate zones. The core offers Fusion only when legal.
+            return Bot.Graveyard.Concat(Bot.Hand).Concat(Bot.GetFaceupMonsters()).Count(EngineMonster) >= 2;
         }
 
         private bool CanMakeChimera()
@@ -264,7 +300,8 @@ namespace WindBot.Game.AI.Decks
         private bool MakeProxy()
         {
             if (!Field(Witch) || !Grave(Twin) || !Bot.HasInExtra(Mixousia) || Used(Proxy, 0)) return false;
-            var pair = Bot.GetFaceupMonsters().Where(c => c.IsCode(Goblin, Blade, Ghattic, Tatsu, Horn, Mace))
+            if (!Field(King) && Grave(King) && Grave(Combined)) return false;
+            var pair = Bot.GetFaceupMonsters().Where(c => c.IsCode(Goblin, Blade, Ghattic, Tatsu, Horn, Mace, Sheep))
                 .OrderBy(c => c.IsCode(Horn)).ThenBy(c => c.Attack).Take(2).ToList();
             if (pair.Count != 2) return false;
             AI.SelectMaterials(pair);
@@ -278,7 +315,7 @@ namespace WindBot.Game.AI.Decks
             var pair = Bot.GetFaceupMonsters().Where(c => c.IsCode(Witch, Blade, Goblin, Ghattic, Sheep, Tatsu)
                 || (shortMaceLine && c.IsCode(Horn)))
                 .OrderBy(c => c.Attack).Take(2).ToList();
-            if (pair.Count != 2 || (Field(Witch) && Field(Horn) && Bot.HasInExtra(Proxy))) return false;
+            if (pair.Count != 2 || (Field(King) && Field(Witch) && Field(Horn) && Bot.HasInExtra(Proxy))) return false;
             AI.SelectMaterials(pair);
             return true;
         }
@@ -351,15 +388,37 @@ namespace WindBot.Game.AI.Decks
                 return result;
             }
             if (hint != HintMsg.FusionMaterial || _fusionLink != link) return null;
-            // Aeon can take additional materials. Keep the spare Creation King in the
-            // grave and stop as soon as the core accepts Mixousia and Twin Dragon.
-            if (_fusionProduct == Aeon && min == 0 && cancelable) return new List<ClientCard>();
+            // Only use the spare King if the third banish can matter.
+            if (_fusionProduct == Aeon && min == 0 && cancelable)
+            {
+                if (Field(King) && Enemy.GetMonsterCount() + Enemy.GetSpellCount() + Enemy.Graveyard.Count > 2)
+                {
+                    var spare = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(King) && c.Location == CardLocation.Grave);
+                    if (spare != null) return new[] { spare };
+                }
+                return new List<ClientCard>();
+            }
             int count = Math.Max(1, min);
             if (count > max) return null;
             var selected = cards.Where(c => c.Controller == 0).Distinct()
                 .OrderBy(c => _fusionProduct == Chimera && c.Location == CardLocation.MonsterZone && !ExpendableOrSpentKing(c))
-                .ThenBy(c => FusionPlan.MaterialCost(c, _fusionProduct)).ThenBy(c => c.Attack).Take(count).ToList();
+                .ThenBy(MaterialCost).ThenBy(c => c.Attack).Take(count).ToList();
             return selected.Count == count ? selected : null;
+        }
+
+        private int MaterialCost(ClientCard c)
+        {
+            if (_fusionProduct == Twin && c.IsCode(Sheep) && c.Location == CardLocation.MonsterZone)
+                return -2;
+            if (_fusionProduct == Twin && Field(King) && c.Location == CardLocation.Hand && c.IsCode(Goblin, Witch, Tatsu))
+                return -1;
+            if (_fusionProduct == King && Grave(Twin) && c.IsCode(Tatsu)) return -1;
+            if (_fusionProduct == King && Used(Party, 0) && Used(Sheep, 2))
+            {
+                if (c.IsCode(Witch)) return 30;
+                if (c.IsCode(Sheep) && c.Location == CardLocation.Grave) return -1;
+            }
+            return FusionPlan.MaterialCost(c, _fusionProduct);
         }
 
         private static IList<ClientCard> Names(IList<ClientCard> cards, int min, int max, int limit, params int[] order)
@@ -417,8 +476,12 @@ namespace WindBot.Game.AI.Decks
                     }
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Mace, Goblin, Ghattic);
                     if (hint == HintMsg.Destroy)
+                    {
+                        if (Used(Party, 0) && Used(Sheep, 2) && !Field(King))
+                            return Prefer(cards, min, max, Witch, Ghattic);
                         return Field(King) && Grave(Twin) ? Prefer(cards, min, max, Sheep, Ghattic, Witch)
                             : Prefer(cards, min, max, Ghattic, Witch, Goblin, Sheep);
+                    }
                     break;
                 case Tatsu:
                     if (hint == HintMsg.Destroy) return Prefer(cards, min, max, Tatsu, Blade, Witch, Ghattic);
@@ -445,6 +508,8 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, Witch, Goblin, Mace, Sheep, Ghattic);
                     break;
                 case Mace:
+                    if (hint == HintMsg.Destroy && Used(Party, 0) && Used(Sheep, 2))
+                        return Prefer(cards, min, max, Mace, Ghattic);
                     if (hint == HintMsg.Destroy) return Prefer(cards, min, max, Ghattic, Mace, Aki, Goblin);
                     if (hint == HintMsg.Control) return Threat(cards, min, max);
                     if (hint == HintMsg.AddToHand)
@@ -456,6 +521,9 @@ namespace WindBot.Game.AI.Decks
                     }
                     break;
                 case Goblin:
+                    if (hint == HintMsg.Destroy && NeedCombined()) return Prefer(cards, min, max, Aki, Goblin);
+                    if (hint == HintMsg.ToGrave && Field(King) && !Grave(Combined))
+                        return Names(cards, min, max, 2, Combined, Tatsu, Witch);
                     if (hint == HintMsg.Destroy) return Prefer(cards, min, max, Goblin, Aki, Sheep);
                     if (hint == HintMsg.ToGrave)
                         return Hand(Fusion) ? Names(cards, min, max, 2, Ghattic, Sheep, Combined)
@@ -489,6 +557,7 @@ namespace WindBot.Game.AI.Decks
                 var dodging = Duel.LastChainTargets.FirstOrDefault(c => c.Controller == 0 && cards.Contains(c) && Expendable(c));
                 if (dodging != null && min == 1 && max == 1) return new[] { dodging };
                 if (Duel.Player == 1) return Prefer(cards, min, max, Horn, Aki, Sheep, Twin);
+                if (Field(Aki) && Grave(Twin) && Grave(Fusion)) return Prefer(cards, min, max, Aki, Sheep, Ghattic);
                 if (Grave(King) && !Field(King) && Field(Aki)) return Prefer(cards, min, max, Aki, Sheep, Ghattic);
                 if (Field(King) || Grave(Twin)) return Prefer(cards, min, max, Sheep, Aki, Blade, Ghattic);
                 return Prefer(cards, min, max, Sheep, Aki, Mace, Combined, Witch, Blade, Goblin);
@@ -530,6 +599,8 @@ namespace WindBot.Game.AI.Decks
                     }
                     break;
                 case Sheep:
+                    if (hint == HintMsg.ToGrave && Grave(Combined) && Field(Witch) && Field(King))
+                        return Prefer(cards, min, max, Tatsu, Fusion, Ghattic);
                     if (hint == HintMsg.ToGrave)
                         return Field(Witch) && !Used(Tatsu, 1) && !Field(King)
                             ? Prefer(cards, min, max, Ghattic, Combined, Fusion)
@@ -539,8 +610,13 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Destroy) return Prefer(cards, min, max, Twin, Sheep, Aki, Ghattic);
                     if (hint == HintMsg.AddToHand)
                     {
-                        if (!Field(King) && Grave(Goblin) && !Used(Tatsu, 1))
+                        // Fusion has already returned the spent Goblin to the Deck here.
+                        if (!Field(King) && (Used(Goblin, 1) || Grave(Goblin)) && !Used(Tatsu, 1))
+                        {
+                            if (Hand(Tatsu)) return Names(cards, min, max, 2, Sheep, Mace, Horn);
+                            if (Hand(Sheep)) return Names(cards, min, max, 2, Tatsu, Mace, Horn);
                             return Names(cards, min, max, 2, Sheep, Tatsu, Mace, Horn, Combined);
+                        }
                         if (!Field(King)) return Names(cards, min, max, 2, Horn, Combined, Goblin, Witch);
                         return Names(cards, min, max, 2, Horn, Mace, Goblin, Sheep, Tatsu);
                     }
@@ -564,11 +640,14 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Destroy) return Prefer(cards, min, max, Aki, Mace, Ghattic, Sheep, Twin, King);
                     if (hint == HintMsg.AddToHand && Hand(Party) && !Field(Mictlan) && !Hand(Mictlan))
                         return Prefer(cards, min, max, Mictlan, Burst, Party);
+                    if (hint == HintMsg.AddToHand && Used(Party, 0)) return Prefer(cards, min, max, Burst, Party);
                     if (hint == HintMsg.AddToHand)
                         return Hand(Party) ? Prefer(cards, min, max, Burst, Mictlan, Party)
                             : Prefer(cards, min, max, Party, Burst, Mictlan);
                     break;
                 case Aki:
+                    if (hint == HintMsg.AddToHand && Used(Party, 0) && Used(Sheep, 2) && !Field(Witch) && Grave(Witch))
+                        return Prefer(cards, min, max, Witch, Fusion, Goblin);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, Fusion, Party, Mace, Goblin, Witch);
                     break;
                 case Combined:

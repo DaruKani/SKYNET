@@ -402,6 +402,58 @@ internal static class FireKingChecks
         Check(revive.Select(c => c.Id).SequenceEqual(new[] { Sacred, Arvata }), "Eternity rebuilds up to its prior material count");
     }
 
+    private static void WolfPlacement()
+    {
+        foreach (int ponixZone in new[] { 1, 3 })
+        {
+            Fixture f = new Fixture();
+            f.Chain(f.Put(Arvata, CardLocation.Grave));
+            f.End();
+            f.Put(Ponix, CardLocation.MonsterZone, ponixZone);
+            f.Put(HighGarunix, CardLocation.MonsterZone, 4 - ponixZone);
+            f.Put(Sacred, CardLocation.MonsterZone, 2);
+            f.Put(Ulcanix, CardLocation.MonsterZone, 0);
+            int extra = ponixZone == 1 ? 5 : 6;
+            f.Put(0, CardLocation.MonsterZone, 11 - extra, 1);
+            Check(!f.Summon(Wolf), "skip Wolf when the opponent blocks the only usable arrow " + extra);
+            f.Duel.Fields[1].MonsterZone[11 - extra] = null;
+            Check(f.Summon(Wolf) && f.AI.OnSelectPlace(Wolf, 1, Zones.ExtraMonsterZones) == (1u << extra),
+                "Wolf points at Ponix instead of the surviving High Garunix " + extra);
+            f.AI.CleanSelectMaterials();
+            f.Duel.Fields[0].MonsterZone[0] = f.Duel.Fields[0].MonsterZone[2] = null;
+            f.Put(Wolf, CardLocation.MonsterZone, extra);
+            Check(f.Summon(Linkuriboh), "Ponix vacates the arrow as Linkuriboh material " + extra);
+        }
+    }
+
+    private static void OpponentTurn()
+    {
+        Fixture f = new Fixture();
+        f.Duel.Player = 1;
+        f.Put(Sanctuary, CardLocation.SpellZone);
+        f.Put(Sacred, CardLocation.Grave);
+        ClientCard whale = f.Put(Amblowhale, CardLocation.MonsterZone, 5);
+        ClientCard kirin = f.Put(Kirin, CardLocation.Hand);
+        Check(f.AI.OnSelectEffectYn(kirin, Kirin * 16), "Kirin can break Amblowhale to trigger Sacred");
+        ClientCard arvata = f.Put(Arvata, CardLocation.MonsterZone, 0);
+        f.Chain(f.Put(Princess, CardLocation.Grave), false);
+        Check(f.Pick(HintMsg.Destroy, arvata, whale) == Amblowhale,
+            "Princess should destroy Amblowhale and preserve Arvata's negate");
+        f.End();
+        f.Duel.Fields[0].MonsterZone[5] = null;
+        f.Put(Princess, CardLocation.MonsterZone, 1);
+        f.Put(Wolf, CardLocation.MonsterZone, 2);
+        ClientCard high = f.Put(HighGarunix, CardLocation.Grave);
+        f.Chain(f.Put(Sacred, CardLocation.MonsterZone, 3));
+        Check(f.Pick(HintMsg.Destroy, Make(Barong), Make(Kirin)) == Kirin,
+            "Sacred starts the Rank 8 recovery even after Princess cleared the enemy monster");
+        f.Chain(f.Put(Kirin, CardLocation.Grave));
+        Check(!f.AI.OnSelectEffectYn(Make(Ponix, CardLocation.Hand), Ponix * 16),
+            "reserve the final zone for High Garunix");
+        Check(f.Pick(HintMsg.SpSummon, Make(Ulcanix, CardLocation.Grave), high) == HighGarunix,
+            "Kirin restores the second Level 8 for Sanctuary");
+    }
+
     public static int Main(string[] args)
     {
         if (args.Length != 2)
@@ -426,6 +478,8 @@ internal static class FireKingChecks
         AlternateRoutes();
         Interruptions();
         Recovery();
+        WolfPlacement();
+        OpponentTurn();
         Console.WriteLine(_checks + " Fire King synthetic checks passed");
         return 0;
     }

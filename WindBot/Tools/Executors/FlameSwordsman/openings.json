@@ -1,0 +1,49 @@
+[
+  {
+    "name": "Fighting Flame Swordsman alone",
+    "hand": [
+      "Fighting Flame Swordsman",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      ["Fighting Flame Swordsman", "MonsterZone"],
+      ["Flame Swordsrealm", "Hand"],
+      ["Flame Swordsrealm", "SpellZone"],
+      ["Fighting Flame Swordsman", "Grave"],
+      ["Flame Swordsman", "MonsterZone"],
+      ["Salamandra, the Flying Flame Dragon", "Grave"],
+      ["Salamandra Fusion", "Hand"],
+      ["Salamandra Fusion", "SpellZone"],
+      ["Flame Swordsman", "Grave"],
+      ["Ultimate Flame Swordsman", "MonsterZone"],
+      ["Salamandra, the Flying Flame Dragon", "SpellZone"]
+    ],
+    "board": ["Ultimate Flame Swordsman"]
+  },
+  {
+    "name": "Flame Swordsrealm and Salamandra without a normal summon",
+    "hand": [
+      "Flame Swordsrealm",
+      "Salamandra, the Flying Flame Dragon",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "draw": "Effect Veiler",
+    "moves": [
+      ["Flame Swordsrealm", "SpellZone"],
+      ["Salamandra, the Flying Flame Dragon", "Grave"],
+      ["Flame Swordsman", "MonsterZone"],
+      ["Salamandra Fusion", "Hand"],
+      ["Salamandra Fusion", "SpellZone"],
+      ["Flame Swordsman", "Grave"],
+      ["Ultimate Flame Swordsman", "MonsterZone"],
+      ["Salamandra, the Flying Flame Dragon", "SpellZone"]
+    ],
+    "board": ["Ultimate Flame Swordsman"]
+  }
+]

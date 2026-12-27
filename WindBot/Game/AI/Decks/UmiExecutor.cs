@@ -33,9 +33,9 @@ namespace WindBot.Game.AI.Decks
         public UmiExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             AddExecutor(ExecutorType.Activate, Jellyfish, UseJellyfish);
+            AddExecutor(ExecutorType.Activate, Whale, UseWhale);
             AddExecutor(ExecutorType.Activate, StealthAttack, UseStealthAttack);
             AddExecutor(ExecutorType.Activate, Reef, UseReef);
-            AddExecutor(ExecutorType.Activate, Whale, UseWhale);
             AddExecutor(ExecutorType.Activate, Kraken, UseKraken);
 
             AddExecutor(ExecutorType.Activate, Atlantis, () => !Field(Ocean) && !Hand(Ocean) && Searchable(Ocean) && Ready());
@@ -66,7 +66,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, Brionac, DefaultBrionacEffect);
             AddExecutor(ExecutorType.Repos, Reposition);
             AddExecutor(ExecutorType.SpellSet, StealthAttack, () => !Bot.HasInSpellZone(StealthAttack) && DefaultSpellSet());
-            AddExecutor(ExecutorType.SpellSet, Reef, DefaultSpellSet);
+            // Reef can pay with Sea Stealth II and immediately free a backrow slot.
+            AddExecutor(ExecutorType.SpellSet, Reef, () => DefaultSpellSet() ||
+                (Bot.GetSpellCountWithoutField() == 4 && Field(SeaStealthII) && Field(StealthAttack)));
             AddExecutor(ExecutorType.SpellSet, () => !Card.IsCode(StealthAttack, Reef) && DefaultSpellSet());
         }
 
@@ -188,10 +190,36 @@ namespace WindBot.Game.AI.Decks
                 return true; // Mandatory start-of-Damage-Step destruction.
             if (!HasUmi())
                 return false;
-            if (_temporaryMonster != null && Duel.Phase == DuelPhase.Battle)
+            // The core can advance directly from BattleStart to Main2. Protect the
+            // temporary body on a real battle prompt, before its end-of-battle destruction.
+            if (SaveRevival() || SaveDefender())
                 return true;
             return Respond() && (Bot.GetFaceupMonsters().Any(c => c.HasAttribute(CardAttribute.Water)
                 && DefaultOnBecomeTarget(c)) || Bot.GetSpells().Any(c => c.IsFaceup() && DefaultOnBecomeTarget(c)));
+        }
+
+        private bool SaveRevival()
+        {
+            if (_temporaryMonster == null || !_temporaryMonster.IsFaceup() ||
+                Duel.Phase < DuelPhase.BattleStart || Duel.Phase > DuelPhase.Battle)
+                return false;
+            if (Duel.Player == 0 || Duel.Phase == DuelPhase.Battle || Enemy.GetMonsterCount() == 0)
+                return true;
+            // Never remove our only blocker or switch off the Dragon lock before an attack.
+            return Bot.GetMonsterCount() > 1 && !_temporaryMonster.IsCode(Kairyu);
+        }
+
+        private bool SaveDefender()
+        {
+            ClientCard defender = Bot.BattlingMonster;
+            ClientCard attacker = Enemy.BattlingMonster;
+            if (!Bot.UnderAttack || Duel.Player != 1 || defender == null || attacker == null ||
+                !defender.IsFaceup() || !defender.HasAttribute(CardAttribute.Water) || StealthBattle(defender))
+                return false;
+            int power = attacker.GetAttackPower();
+            if (Bot.GetMonsterCount() <= 1 && Bot.LifePoints <= power)
+                return false;
+            return power > defender.GetDefensePower() || (defender.IsAttack() && power == defender.Attack && power > 0);
         }
 
         private bool UseReef()
@@ -375,6 +403,8 @@ namespace WindBot.Game.AI.Decks
             if (source == StealthAttack && hint == HintMsg.ToField)
                 return own.Count == 0 ? null : own.OrderByDescending(c => c.IsCode(Ocean) != Field(Ocean))
                     .ThenByDescending(c => c.Location == CardLocation.Grave).Take(1).ToList();
+            if (source == StealthAttack && hint == HintMsg.Remove && SaveDefender() && own.Contains(Bot.BattlingMonster))
+                return new[] { Bot.BattlingMonster };
             if ((source == StealthAttack && hint == HintMsg.Remove) || (source == Kraken && hint == HintMsg.ReturnToHand))
                 return own.Count == 0 ? null : own.OrderByDescending(DefaultOnBecomeTarget)
                     .ThenByDescending(c => c == _temporaryMonster).ThenByDescending(Spare)

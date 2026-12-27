@@ -254,6 +254,65 @@ internal sealed class UmiChecks
             "Whale chooses the offered special summon index");
     }
 
+    private void BattleEscape()
+    {
+        _duel.Player = 1;
+        // The native client retains BattleStart through the attack announcement.
+        _duel.Phase = DuelPhase.BattleStart;
+        Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var jelly = Place(Jelly, CardLocation.MonsterZone);
+        var enemy = _duel.Fields[1];
+        enemy.MonsterZone[0] = enemy.BattlingMonster = Card(69247929, CardLocation.MonsterZone, 1);
+        Bot.BattlingMonster = jelly;
+        Bot.UnderAttack = true;
+        Bot.LifePoints = enemy.BattlingMonster.Attack;
+        Check(!_ai.OnSelectEffectYn(trap, Stealth * 16 + 1), "do not offer lethal direct-attack replay");
+        var dragon = Place(Dragon, CardLocation.MonsterZone, 1);
+        var other = Place(Giga, CardLocation.MonsterZone, 2);
+        Bot.BattlingMonster = dragon;
+        Check(!_ai.OnSelectEffectYn(trap, Stealth * 16 + 1), "leave printed Level 5 Dragon to destroy attacker");
+        Bot.BattlingMonster = jelly;
+        Check(_ai.OnSelectEffectYn(trap, Stealth * 16 + 1), "protect an attacked Jellyfish with Dragon behind it");
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, other, dragon, jelly) == jelly, "banish attacked defender before spare bodies");
+    }
+
+    private void BattleStartRevival()
+    {
+        var sea = Place(SeaII, CardLocation.SpellZone);
+        var trap = Place(Stealth, CardLocation.SpellZone, 1);
+        var normal = Place(Giga, CardLocation.MonsterZone);
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.BattleStart;
+        _duel.Fields[1].MonsterZone[0] = Card(69247929, CardLocation.MonsterZone, 1);
+        Chain(sea, SeaII * 16);
+        _duel.SolvingChainIndex = 1;
+        _ai.OnMove(normal, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        End();
+        Check(!_ai.OnSelectEffectYn(trap, Stealth * 16 + 1), "keep the only blocker during opponent BattleStart");
+        var dragon = Place(Dragon, CardLocation.MonsterZone, 1);
+        Check(_ai.OnSelectEffectYn(trap, Stealth * 16 + 1), "save Sea Stealth II revival at BattleStart with Dragon present");
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, dragon, normal) == normal, "choose the temporary Giga");
+        _ai.OnMove(normal, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Removed);
+        End();
+        Check(!_ai.OnSelectEffectYn(trap, Stealth * 16 + 1), "spent revival state clears on movement");
+    }
+
+    private void SetReef()
+    {
+        Place(SeaII, CardLocation.SpellZone);
+        Place(Stealth, CardLocation.SpellZone, 1);
+        Place(10045474, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        Place(24224830, CardLocation.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        var main = _duel.MainPhase;
+        main.CanEndPhase = true;
+        main.SpellSetableCards.Add(Place(Reef, CardLocation.Hand));
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetSpell,
+            "set Dark Reef in fifth zone alongside Sea Stealth II");
+    }
+
     private void NumberAfterRemoval()
     {
         var enemy = Card(89631139, CardLocation.MonsterZone, 1);
@@ -313,6 +372,9 @@ internal sealed class UmiChecks
         new UmiChecks().Searches();
         new UmiChecks().StealthReef();
         new UmiChecks().Battle();
+        new UmiChecks().BattleEscape();
+        new UmiChecks().BattleStartRevival();
+        new UmiChecks().SetReef();
         new UmiChecks().NumberAfterRemoval();
         new UmiChecks().DefensiveChoices();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");

@@ -15,6 +15,7 @@ namespace WindBot.Game.AI.Decks
 
         // Dark Time Wizard registers each mode separately when its option is selected.
         private bool _searched;
+        private bool _returnDark;
         private bool _flipped;
         private bool _knightSearch;
 
@@ -28,6 +29,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, Exceed, () => Ready() && Bot.GetMonsterCount() < 5);
             AddExecutor(ExecutorType.SpSummon, Exceed, TributeForExceed);
 
+            // Reveal the partner before it leaves the hand. Dark is often
+            // Knight's only legal reveal, and can still be activated afterwards.
+            AddExecutor(ExecutorType.Activate, Knight, () => Ready() && Card.Location == CardLocation.Hand
+                && (Hand(Dark) || Hand(Rocket)) && !Hand(Deployment));
             // Rocket normally survives each wipe and can be tributed for Exceed afterwards.
             AddExecutor(ExecutorType.Activate, Rocket, () => Ready() &&
                 (Card.Location == CardLocation.Hand || DefaultCheckWhetherBotCanSearch()));
@@ -62,7 +67,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
-            _searched = _flipped = _knightSearch = false;
+            _searched = _returnDark = _flipped = _knightSearch = false;
         }
 
         public override void OnChaining(int player, ClientCard card)
@@ -122,6 +127,10 @@ namespace WindBot.Game.AI.Decks
         private bool WantFlip(bool answering = false)
         {
             if (_flipped || !Observe().TryDark()) return false;
+            if (Duel.Player == 0 && !_searched && !_knightSearch && Hand(Panther) && !Hand(Knight)
+                && Searchable(Knight) && Bot.HasInDeck(Box) && Bot.HasInDeck(Robber)) return false;
+            if (Duel.Player == 0 && !_searched && Field(Knight) && Grave(Robber) &&
+                !Field(Rocket) && !Hand(Rocket) && Searchable(Rocket)) return false;
             return Duel.Player == 0 || Enemy.GetMonsterCount() >= 2 || answering || Respond() ||
                 Duel.Phase >= DuelPhase.BattleStart;
         }
@@ -129,6 +138,12 @@ namespace WindBot.Game.AI.Decks
         private bool UseDark()
         {
             if (!Ready() || Duel.CurrentChain.Any(c => c.Controller == 0 && c.IsCode(Dark))) return false;
+            if (Duel.Player == 0 && Duel.LastChainPlayer == 0 && Duel.GetCurrentChainCard() != null &&
+                Duel.GetCurrentChainCard().IsCode(Knight)) return false;
+            if (Duel.Player == 0 && Duel.Phase < DuelPhase.Main1 && !Respond()) return false;
+            if (Duel.Player == 0 && Duel.Phase == DuelPhase.End && _returnDark && !Respond()) return false;
+            if (Duel.Player == 0 && Hand(Knight) && Card.Location == CardLocation.Hand && CurrentTiming != -1 &&
+                Duel.CurrentChain.Count == 0 && Duel.Phase == DuelPhase.Main1) return false;
             if (WantFlip()) return true;
             return !_searched && Duel.Player == 0 && Duel.CurrentChain.Count == 0 &&
                 (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
@@ -162,8 +177,15 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave)
                 return Bot.GetSpellCountWithoutField() < 5 &&
-                    (Grave(Dark) || (Grave(Box) && !Field(Box)) || Enemy.Graveyard.Any(RecoverableBackrow));
+                    (CanSetDark() || (Grave(Box) && !Field(Box)) || Enemy.Graveyard.Any(RecoverableBackrow));
             return Enemy.GetMonsterCount() > 0 || (Duel.Player == 1 && Duel.Phase == DuelPhase.End);
+        }
+
+        private bool CanSetDark()
+        {
+            // The search returns a copy in the End Phase. Leave it in the
+            // grave so Rocket can send Reversal Box for Graverobber instead.
+            return Bot.Graveyard.Count(c => c.IsCode(Dark)) > (_returnDark ? 1 : 0);
         }
 
         private bool TributeForExceed()
@@ -237,6 +259,11 @@ namespace WindBot.Game.AI.Decks
             return new[] { Jinzo, Fisherman, Rocket, Knight, Panther };
         }
 
+        private bool KnightTraps()
+        {
+            return _returnDark && Hand(Panther) && !Field(Panther) && !Hand(Rocket) && !Field(Rocket);
+        }
+
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
@@ -263,13 +290,15 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.AddToHand)
                     {
                         // SelectSubGroup can ask one card at a time. Take a second distinct name.
-                        var order = Hand(Dark) && !_searched ? new[] { Robber, Box, Dark } : new[] { Dark, Robber, Box };
+                        var order = (Hand(Dark) && !_searched) || KnightTraps()
+                            ? new[] { Robber, Box, Dark } : new[] { Dark, Robber, Box };
                         var picks = order.Select(id => cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(id)))
                             .Where(c => c != null).Take(Math.Min(max, 2)).ToList();
                         if (picks.Count > 0 && picks.Count >= min) return picks;
                     }
                     if (hint == HintMsg.Discard)
                     {
+                        if (KnightTraps() && Hand(Robber) && Hand(Box)) return Prefer(cards, min, max, Panther);
                         var duplicate = cards.FirstOrDefault(c => c.Controller == 0 && Bot.Hand.Count(h => h.IsCode(c.Id)) > 1);
                         return Prefer(cards, min, max, Robber, duplicate == null ? Jinzo : duplicate.Id,
                             Jinzo, Box, Instant, Wizard, Fisherman, Panther, Rocket);
@@ -278,6 +307,11 @@ namespace WindBot.Game.AI.Decks
                 case Dark:
                     if (hint == HintMsg.AddToHand)
                     {
+                        // The core can skip SELECT_OPTION when only search is legal.
+                        _searched = _returnDark = true;
+                        if (Field(Rocket) && !Field(Panther) && !Hand(Panther))
+                            return Prefer(cards, min, max, Panther, Fisherman, Knight);
+                        if (Field(Rocket)) return Prefer(cards, min, max, Fisherman, Box, Jinzo);
                         if (Hand(Knight) && !Hand(Rocket)) return Prefer(cards, min, max, Rocket, Panther, Fisherman);
                         if (!Hand(Knight) && !_knightSearch && Bot.Hand.Any(c => c.IsCode(Rocket, Robber, Box, Fisherman, Panther, Jinzo)))
                             return Prefer(cards, min, max, Knight, Rocket, Panther, Fisherman);
@@ -286,8 +320,11 @@ namespace WindBot.Game.AI.Decks
                     break;
                 case Rocket:
                     if (hint == HintMsg.ToGrave)
+                    {
+                        if (Grave(Robber) && (Hand(Box) || Field(Box))) return Prefer(cards, min, max, Dark, Box, Robber);
                         return Grave(Robber) ? Prefer(cards, min, max, Box, Dark, Robber)
                             : Prefer(cards, min, max, Robber, Box, Dark);
+                    }
                     if (hint == HintMsg.Faceup) return Threat(cards, min, max);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, Fisherman, Panther, Rocket);
                     break;
@@ -298,7 +335,8 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.ToGrave) return Prefer(cards, min, max, Recruits());
                     if (hint == HintMsg.Set)
                     {
-                        var own = Prefer(cards, min, max, Dark, Box);
+                        var own = _returnDark && !CanSetDark() ? Prefer(cards, min, max, Box)
+                            : Prefer(cards, min, max, Dark, Box);
                         if (own != null) return own;
                         return Threat(cards.Where(RecoverableBackrow).ToList(), min, max);
                     }

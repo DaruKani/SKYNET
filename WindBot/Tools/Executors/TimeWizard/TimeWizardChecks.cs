@@ -316,6 +316,101 @@ internal sealed class TimeWizardChecks
             _ai.OnSelectBattleDirectAttack(), "Knight chooses lethal direct damage when offered");
     }
 
+    private void PreserveDark()
+    {
+        var knight = Place(Knight, CardLocation.Hand);
+        var dark = Place(Dark, CardLocation.Hand);
+        _duel.Phase = DuelPhase.Draw;
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        Check(_ai.OnSelectChain(new[] { dark }, new[] { Dark * 16 }, new[] { false }, 0) == -1,
+            "wait through Draw so Knight can reveal Dark before a coin toss");
+        _duel.Phase = DuelPhase.Main1;
+        var main = _duel.MainPhase;
+        main.ActivableCards.Add(dark);
+        main.ActivableCards.Add(knight);
+        main.ActivableDescs.Add(Dark * 16);
+        main.ActivableDescs.Add(Knight * 16);
+        main.ActivableIndexes.Add(0);
+        main.ActivableIndexes.Add(1);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+            "Knight reveals Dark before losing its only reveal");
+        Chain(knight);
+        Check(Pick(HintMsg.Confirm, dark) == dark, "use the offered Dark for Knight");
+        Check(!_ai.OnSelectEffectYn(dark, Dark * 16), "do not chain a coin toss to the reveal");
+        End();
+        Bot.Hand.Remove(knight);
+        knight.Location = CardLocation.MonsterZone;
+        Bot.MonsterZone[0] = knight;
+        Chain(knight, Knight * 16 + 1);
+        Check(!_ai.OnSelectEffectYn(dark, Dark * 16), "finish Knight's search before choosing between Dark's modes");
+        End();
+        var robber = Place(Robber, CardLocation.Grave);
+        Chain(dark);
+        Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1,
+            "preserve Knight and resolve the Rocket search with Graverobber available");
+        End();
+        _duel.Turn++;
+        _ai.OnNewTurn();
+        Enemy.MonsterZone[0] = null;
+        Chain(dark);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Panther), Card(Rocket)).Id == Rocket,
+            "single-mode search without a SELECT_OPTION packet finds Rocket");
+        End();
+        Bot.Hand.Remove(dark);
+        dark.Location = CardLocation.Grave;
+        Bot.Graveyard.Add(dark);
+        Check(!_ai.OnSelectEffectYn(robber, Robber * 16 + 1), "save the only returning Dark for the End Phase");
+        Chain(Card(Rocket, CardLocation.Hand));
+        Check(Pick(HintMsg.ToGrave, Card(Dark), Card(Robber), Card(Box)).Id == Box,
+            "Rocket sends Box while Graverobber is live");
+        var box = Place(Box, CardLocation.Grave);
+        Check(_ai.OnSelectEffectYn(robber, Robber * 16 + 1), "Graverobber can now set Box");
+        Chain(robber);
+        _duel.SolvingChainIndex = 2;
+        Check(Pick(HintMsg.Set, dark, box) == box, "set Box instead of the returning Dark");
+        End();
+        Place(Box, CardLocation.Hand);
+        Chain(Card(Rocket, CardLocation.Hand));
+        Check(Pick(HintMsg.ToGrave, Card(Dark), Card(Robber), Card(Box)).Id == Dark,
+            "send spare Dark instead of duplicating a Box in hand");
+        End();
+        _duel.Turn++;
+        _ai.OnNewTurn();
+        Chain(robber);
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Set, box, dark) == dark, "Dark reservation expires on turn change");
+        End();
+        Place(Rocket, CardLocation.MonsterZone, 1);
+        Chain(Card(Dark, CardLocation.SpellZone));
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Rocket), Card(Panther)).Id == Panther,
+            "extend with Panther instead of searching a second Rocket");
+    }
+
+    private void TwoTraps()
+    {
+        Place(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        var partner = Place(Panther, CardLocation.Hand);
+        Chain(Card(Dark, CardLocation.SpellZone));
+        Check(_ai.OnSelectOption(new[] { Toss, Search }) == 1, "Dark finds Knight before risking the Panther opening");
+        _duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.AddToHand, Card(Knight), Card(Rocket)).Id == Knight, "Panther can reveal for Knight");
+        End();
+        Chain(Place(Knight, CardLocation.MonsterZone), Knight * 16 + 1);
+        _duel.SolvingChainIndex = 1;
+        var pair = _ai.OnSelectCard(new[] { Card(Dark), Card(Box), Card(Robber) }, 1, 2, HintMsg.AddToHand, false);
+        Check(pair.Count == 2 && pair.All(c => c.IsCode(Box, Robber)), "take both traps when Dark returns later");
+        var robber = Place(Robber, CardLocation.Hand);
+        var box = Place(Box, CardLocation.Hand);
+        Check(Pick(HintMsg.Discard, robber, box, partner) == partner, "discard the spent reveal and keep both traps");
+        End();
+        _duel.Phase = DuelPhase.End;
+        Check(!_ai.OnSelectEffectYn(Place(Dark, CardLocation.Hand), Dark * 16),
+            "do not immediately gamble the returning Dark with Knight on the field");
+    }
+
     private void ExceedLine()
     {
         var main = _duel.MainPhase;
@@ -363,6 +458,8 @@ internal sealed class TimeWizardChecks
         new TimeWizardChecks().RespondWithDark();
         new TimeWizardChecks().FollowUp();
         new TimeWizardChecks().GraverobberAndKnight();
+        new TimeWizardChecks().PreserveDark();
+        new TimeWizardChecks().TwoTraps();
         new TimeWizardChecks().ExceedLine();
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }

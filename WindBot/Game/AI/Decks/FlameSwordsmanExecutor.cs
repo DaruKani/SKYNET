@@ -44,6 +44,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, Fighter, UseFighter);
             AddExecutor(ExecutorType.Activate, Salamandra, SearchFusion);
             AddExecutor(ExecutorType.Activate, Sword, SwordSearch);
+            AddExecutor(ExecutorType.Activate, Salamandra, PrepareSalamandra);
             AddExecutor(ExecutorType.Activate, Realm, UseRealm);
             AddExecutor(ExecutorType.Activate, Fusion, UseFusion);
             AddExecutor(ExecutorType.Activate, Chain, UseChain);
@@ -132,7 +133,11 @@ namespace WindBot.Game.AI.Decks
                 HaveRealm = deck.Hand(Realm) || deck.Field(Realm);
                 HaveFusion = deck.Hand(Fusion) || deck.Bot.HasInSpellZone(Fusion);
                 HaveDragon = deck.Grave(Dragon) || deck.Field(Dragon);
-                CanFindFusion = !deck._salamandraSearchSpent && deck.Searchable(Fusion);
+                // The equip and Fighter can trigger together. A negated search
+                // on a higher link has already consumed Salamandra's use.
+                CanFindFusion = !deck._salamandraSearchSpent && deck.Searchable(Fusion)
+                    && !deck.Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
+                        && link.IsActivateCode(Salamandra) && link.ActivateDescription == deck.Util.GetStringId(Salamandra, 1));
                 CanAddAttacker = !deck._darkFlareSpent && !deck.Hand(DarkFlare)
                     && deck.Bot.HasInExtra(Dragon) && deck.Searchable(DarkFlare);
                 BaseReady = deck.Field(Flame);
@@ -216,6 +221,20 @@ namespace WindBot.Game.AI.Decks
                 && DefaultCheckWhetherBotCanSearch();
         }
 
+        private bool PrepareSalamandra()
+        {
+            // Realm sends Fighter as cost. Its equip loses its target and can
+            // search Fusion, leaving Fighter's send free for Fighting Flame Dragon.
+            if (Card.Location != CardLocation.Hand || !Ready() || !Field(Fighter)
+                || _fighterSendSpent || _fusionSpent || !Bot.HasInExtra(Dragon)
+                || !Duel.MainPhase.ActivableCards.Any(c => c.IsCode(Realm)
+                    && c.Location == CardLocation.SpellZone && c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            Line line = new Line(this);
+            return !line.BaseReady && !line.BossReady && !line.HaveDragon && !line.HaveFusion
+                && line.CanFindFusion && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.SpellZone);
+        }
+
         private bool SwordResponse()
         {
             if (!Ready())
@@ -296,7 +315,9 @@ namespace WindBot.Game.AI.Decks
         {
             var pool = cards.Where(c => c.Controller == 0 && c.IsMonster() &&
                 (c.Location == CardLocation.Hand || (c.Location == CardLocation.MonsterZone && c.IsFaceup()))).ToList();
-            var fighter = pool.Where(c => c.IsCode(Fighter)).OrderByDescending(c => c.Location == CardLocation.MonsterZone).FirstOrDefault();
+            var fighter = pool.Where(c => c.IsCode(Fighter))
+                .OrderByDescending(c => c.EquipCards.Any(e => e.IsCode(Salamandra)))
+                .ThenByDescending(c => c.Location == CardLocation.MonsterZone).FirstOrDefault();
             var salamandra = pool.FirstOrDefault(c => c.IsCode(Salamandra));
             if (fighter != null && (!_fighterSendSpent || salamandra == null))
                 return fighter;
@@ -467,6 +488,8 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(monsters, min, max, Fighter, DarkFlare, Flame, Ultimate) ?? Threat(monsters, min, max);
                 if (source == Fusion && !_fusionSpent && !Field(Ultimate))
                     return Prefer(monsters, min, max, Flame);
+                if (source == Salamandra && !Field(Ultimate) && !Field(Flame))
+                    return Prefer(monsters, min, max, Fighter);
                 if (source == Fusion || source == Chain || source == Dragon || source == Salamandra)
                     return Prefer(monsters, min, max, Ultimate, Flame, DarkFlare, Fighter);
             }

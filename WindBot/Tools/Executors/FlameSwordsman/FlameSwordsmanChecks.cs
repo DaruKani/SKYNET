@@ -202,6 +202,85 @@ internal sealed class FlameSwordsmanChecks
         End();
     }
 
+    private void SalamandraOpening()
+    {
+        var fighter = Put(Fighter, Monster);
+        var realm = Put(Realm, Spell);
+        var salamandra = Put(Salamandra, Hand);
+        var main = _duel.MainPhase;
+        main.CanEndPhase = true;
+        main.ActivableCards.Add(salamandra);
+        main.ActivableDescs.Add(Salamandra * 16);
+        main.ActivableIndexes.Add(3);
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToEndPhase,
+            "do not equip Fighter without an offered Realm send");
+        main.ActivableCards.Add(realm);
+        main.ActivableDescs.Add(Realm * 16);
+        main.ActivableIndexes.Add(1);
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+            "equip opening Salamandra before activating Realm's send");
+        Link(salamandra, 0);
+        Check(Select(HintMsg.Equip, Card(DarkFlare, Monster), fighter) == fighter, "attach Salamandra to Fighter");
+        End();
+        Bot.Hand.Remove(salamandra);
+        salamandra.Location = Spell;
+        Bot.SpellZone[1] = salamandra;
+        salamandra.SetEquipTarget(fighter);
+        Link(realm, 0);
+        Check(Select(HintMsg.ToGrave, Card(Fighter, Monster), fighter) == fighter, "send the equipped copy");
+        End();
+        Bot.SpellZone[1] = null;
+        Bot.MonsterZone[0] = null;
+        salamandra.ClearEquipRelations();
+        fighter.Location = salamandra.Location = Grave;
+        Bot.Graveyard.Add(fighter);
+        Bot.Graveyard.Add(salamandra);
+        Put(Flame, Monster);
+        Check(_ai.OnSelectChain(new[] { salamandra, fighter }, new[] { Salamandra * 16 + 1, Fighter * 16 + 1 },
+            new[] { false, false }) == 1, "place Fighter below Salamandra's search");
+        Link(fighter, 1);
+        Link(salamandra, 1);
+        _duel.SolvingChainIndex = 2;
+        Check(Select(HintMsg.AddToHand, Card(Chain, Deck), Card(Fusion, Deck)).Id == Fusion,
+            "lost equip retrieves Fusion on chain link two");
+        Put(Fusion, Hand);
+        _duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.ToGrave, Card(Salamandra, Deck), Card(Dragon, Extra)).Id == Dragon,
+            "Fighter sends Fighting Flame Dragon for the second attack");
+        End();
+    }
+
+    private void InterruptedEquip()
+    {
+        var fighter = Put(Fighter, Monster);
+        var realm = Put(Realm, Spell);
+        var salamandra = Put(Salamandra, Hand);
+        _duel.MainPhase.ActivableCards.Add(realm);
+        Put(Fusion, Hand);
+        Check(!Offer(salamandra, 0), "save Salamandra's equip for Ultimate when Fusion is already held");
+        Bot.Hand.Clear();
+        Bot.MonsterZone[0] = null;
+        fighter.Location = salamandra.Location = Grave;
+        Bot.Graveyard.Add(fighter);
+        Bot.Graveyard.Add(salamandra);
+        Put(Flame, Monster);
+        Link(fighter, 1);
+        Link(salamandra, 1);
+        _duel.NegatedChainIndexList.Add(2);
+        _duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.ToGrave, Card(Salamandra, Deck), Card(Dragon, Extra)).Id == Dragon,
+            "after negation avoid a second copy of the spent Salamandra search");
+        End();
+        var sword = Put(Sword, Hand);
+        Check(Offer(sword, 0), "recover missing Fusion with Sword");
+        Link(sword, 0);
+        _duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.AddToHand, Card(DarkFlare, Deck), Card(Fusion, Deck)).Id == Fusion,
+            "search the interrupted line's missing Fusion");
+        End();
+    }
+
     private void Interrupted()
     {
         var fighter = Put(Fighter, Monster);
@@ -432,6 +511,8 @@ internal sealed class FlameSwordsmanChecks
         Check(MainCards.Count == 40 && ExtraCards.Count == 8
             && MainCards.Concat(ExtraCards).All(id => NamedCard.Get(id) != null), "Standard deck IDs and counts");
         new FlameSwordsmanChecks().Starter();
+        new FlameSwordsmanChecks().SalamandraOpening();
+        new FlameSwordsmanChecks().InterruptedEquip();
         new FlameSwordsmanChecks().Interrupted();
         new FlameSwordsmanChecks().Alternate();
         new FlameSwordsmanChecks().Combat();

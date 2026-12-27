@@ -178,7 +178,13 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Hand)
+            {
+                // Leave the last Main Monster Zone for Kirin to revive High Garunix.
+                if (Duel.Player == 1 && Field(Sanctuary) && Field(Sacred) && Grave(HighGarunix)
+                    && Grave(Kirin) && Bot.MonsterZone.Take(5).Count(c => c == null) <= 1)
+                    return false;
                 return !_ponixSearch || !Field(Ponix);
+            }
             return DefaultCheckWhetherBotCanSearch();
         }
 
@@ -281,7 +287,7 @@ namespace WindBot.Game.AI.Decks
                 return true;
             if (Duel.LastChainPlayer == 0 || KingsAtEight() >= 2)
                 return false;
-            bool fuel = FireResources().Any(c => c != Card && c.IsCode(Ponix, Ulcanix, Barong, Kirin, Arvata));
+            bool fuel = FireResources().Any(c => c != Card && c.IsCode(Ponix, Ulcanix, Barong, Kirin, Arvata, Amblowhale));
             if (Duel.Player == 1)
                 return fuel && (Field(Sanctuary) || Grave(Sacred) || Hand(Sacred) || EnemyBoard());
             // Keep Kirin in hand after Princess's search for the opponent's Main Phase.
@@ -514,7 +520,7 @@ namespace WindBot.Game.AI.Decks
             // Evade targeted negation/removal, then spend cards that replace themselves.
             return Prefer(cards.Where(c => c.Controller == 0 && Duel.ChainTargets.Contains(c)).ToList(),
                        min, max, Ponix, Ulcanix, Sacred, Kirin, Arvata, Rangbali, Barong)
-                ?? Prefer(cards, min, max, Barong, Ulcanix, Ponix, Kirin, Poplar, Arvata, Rangbali,
+                ?? Prefer(cards, min, max, Amblowhale, Barong, Ulcanix, Ponix, Kirin, Poplar, Arvata, Rangbali,
                     _CardId.AshBlossom, HighGarunix, Sacred, Eternity);
         }
 
@@ -546,6 +552,8 @@ namespace WindBot.Game.AI.Decks
         {
             Route line = Plan();
             IList<ClientCard> deck = cards.Where(c => c.Location == CardLocation.Deck).ToList();
+            if (Duel.Player == 1 && Field(Sanctuary) && KingsAtEight() == 1 && Grave(HighGarunix) && !_kirinRevive)
+                return Prefer(deck, min, max, Kirin) ?? Prefer(cards, min, max, Kirin, Barong, Arvata);
             if (Field(Linkuriboh) && Grave(Poplar) && Grave(Ponix) && !_arvataRevive && !EnemyBoard())
                 return Prefer(deck, min, max, Arvata, Ulcanix, Barong);
             if (line == Route.Draw && Field(HighGarunix) && Grave(Ulcanix))
@@ -605,6 +613,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == Kirin && Duel.Player == 0 && Field(HighGarunix) && Field(Ponix) && _ulcanixSearch)
                 return Prefer(cards, min, max, Ulcanix, Arvata, Sacred);
+            if (source == Kirin && Duel.Player == 1 && Field(Sanctuary) && KingsAtEight() == 1)
+                return Prefer(cards, min, max, HighGarunix, Sacred, Arvata, Rangbali, Ponix);
             if (source == Princess)
             {
                 if (_kirinRevive && Grave(Wolf) && Field(Linkuriboh))

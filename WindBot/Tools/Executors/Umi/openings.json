@@ -1,0 +1,117 @@
+[
+  {
+    "name": "Jellyfish and Ocean into the Sea Stealth Attack and Dark Reef chain",
+    "hand": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin", "A Legendary Ocean", "Sea Stealth Attack", "Ash Blossom & Joyous Spring"],
+    "moves": [
+      ["A Legendary Ocean", "SpellZone"],
+      ["Electric Jellyfish", "MonsterZone"],
+      ["A Legendary Ocean", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Kairyu-Shin's Dark Reef", "Hand"],
+      ["Sea Stealth Attack", "SpellZone"],
+      ["Kairyu-Shin's Dark Reef", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin", "Electric Jellyfish", "Mega Fortress Whale", "Doom Kraken"]
+  },
+  {
+    "name": "Electric Jellyfish sends Ocean for Sea Stealth Attack",
+    "hand": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Called by the Grave"],
+    "moves": [
+      ["Electric Jellyfish", "MonsterZone"],
+      ["A Legendary Ocean", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "Hand"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"]
+  },
+  {
+    "name": "A Legendary Ocean reduces Kairyu-Shin and retains the Fish Sonar body",
+    "hand": ["A Legendary Ocean", "Fish Sonar", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Called by the Grave"],
+    "moves": [
+      ["A Legendary Ocean", "SpellZone"],
+      ["Fish Sonar", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["Giga Gagagigo", "MonsterZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin", "Giga Gagagigo"]
+  },
+  {
+    "name": "Sea Stealth II and Fish Sonar provide a tribute",
+    "hand": ["Sea Stealth II", "Fish Sonar", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Called by the Grave"],
+    "moves": [
+      ["Sea Stealth II", "SpellZone"],
+      ["Fish Sonar", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["Giga Gagagigo", "MonsterZone"],
+      ["Giga Gagagigo", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"]
+  },
+  {
+    "name": "First Penguin searches and supplies the tribute",
+    "hand": ["First Penguin", "Giga Gagagigo", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Called by the Grave"],
+    "moves": [
+      ["First Penguin", "MonsterZone"],
+      ["Giga Gagagigo", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["First Penguin", "Grave"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["A Legendary Ocean", "Hand"],
+      ["A Legendary Ocean", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"]
+  },
+  {
+    "name": "Seventh Tachyon searches a Level 5 WATER monster",
+    "hand": ["Seventh Tachyon", "Electric Jellyfish", "Giga Gagagigo", "Ash Blossom & Joyous Spring", "Infinite Impermanence"],
+    "moves": [
+      ["Seventh Tachyon", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "Hand"],
+      ["Giga Gagagigo", "Deck"],
+      ["Electric Jellyfish", "MonsterZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"]
+  },
+  {
+    "name": "Seventh Tachyon searches the missing Electric Jellyfish",
+    "hand": ["Seventh Tachyon", "Ocean Dragon Lord - Kairyu-Shin", "Giga Gagagigo", "Ash Blossom & Joyous Spring", "Infinite Impermanence"],
+    "moves": [
+      ["Seventh Tachyon", "SpellZone"],
+      ["Electric Jellyfish", "Hand"],
+      ["Giga Gagagigo", "Deck"],
+      ["Electric Jellyfish", "MonsterZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"]
+  },
+  {
+    "name": "Warrior of Atlantis enables the reduced normal summon",
+    "hand": ["Warrior of Atlantis", "Ocean Dragon Lord - Kairyu-Shin", "Ash Blossom & Joyous Spring", "Infinite Impermanence", "Called by the Grave"],
+    "moves": [
+      ["Warrior of Atlantis", "Grave"],
+      ["A Legendary Ocean", "Hand"],
+      ["A Legendary Ocean", "SpellZone"],
+      ["Ocean Dragon Lord - Kairyu-Shin", "MonsterZone"],
+      ["Sea Stealth Attack", "SpellZone"]
+    ],
+    "board": ["Ocean Dragon Lord - Kairyu-Shin"]
+  },
+  {
+    "name": "Dark Reef deploys the lock during the opponent's Draw Phase",
+    "hand": ["Sea Stealth II", "Ocean Dragon Lord - Kairyu-Shin", "Sea Stealth Attack", "Kairyu-Shin's Dark Reef", "Ash Blossom & Joyous Spring"],
+    "moves": [
+      ["Sea Stealth II", "SpellZone"],
+      ["Sea Stealth Attack", "SpellZone"],
+      ["Kairyu-Shin's Dark Reef", "SpellZone"]
+    ],
+    "board": ["Electric Jellyfish", "Ocean Dragon Lord - Kairyu-Shin"]
+  }
+]
