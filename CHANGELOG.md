@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added an emergency [Gem-Knight](WindBot/Guides/DeckReference.md#gemknight) set when no engine play remains and visible attackers threaten lethal.
+
 - Taught [BE2025](WindBot/Guides/DeckReference.md#be2025) to separate True Light activation from its effect, check Necrovalley and reselect lethal targets.
 
 - Added [Clown Crew](WindBot/Guides/DeckReference.md#clowncrew) planning for Ritual costs, draw locks and the Malabarisme recovery line.

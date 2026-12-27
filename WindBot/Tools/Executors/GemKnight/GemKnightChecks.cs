@@ -930,10 +930,37 @@ internal static class GemKnightChecks
             "Destroy the opposing live target");
     }
 
+    private static void EmergencySet()
+    {
+        foreach (int life in new[] { 4600, 8000 })
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 10;
+            f.Bot.LifePoints = life;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+            foreach (int id in new[] { C.EffectVeiler, C.Lazuli })
+            {
+                var card = f.Hand(id);
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = menu.MonsterSetableCards.Count;
+                menu.MonsterSetableCards.Add(card);
+                menu.SummonableCards.Add(card);
+            }
+            f.Threat(7894706, 2);
+            f.Add(7394770, CardLocation.SpellZone, 2);
+            f.Enemy.SpellZone[5] = Card(65861210, CardLocation.SpellZone, 1);
+            var action = f.AI.OnSelectIdleCmd(menu);
+            Check((action.Action == MainPhaseAction.MainAction.SetMonster) == (life == 4600),
+                "Use the spare body only against visible lethal, LP " + life);
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
         NamedCardsManager.Init(args[0]);
+        EmergencySet();
         int failures = 0;
         foreach (var test in new Action[]
         {

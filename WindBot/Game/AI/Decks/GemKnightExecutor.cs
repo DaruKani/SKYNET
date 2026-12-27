@@ -60,6 +60,15 @@ namespace WindBot.Game.AI.Decks
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
 
+        private bool EmergencyBlock()
+        {
+            // Use an offered set only after the engine has declined stronger plays.
+            if (Bot.GetMonsterCount() != 0 || Bot.LifePoints <= 0 || Card.Level > 4)
+                return false;
+            return Enemy.GetFaceupMonsters().Where(c => c.IsAttack())
+                .Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints;
+        }
+
         public GemKnightExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
@@ -122,6 +131,8 @@ namespace WindBot.Game.AI.Decks
                 && !_uses.Contains(CardId.Nepyrim * 16 + 2));
             AddExecutor(ExecutorType.Summon, CardId.Lurrie, () => !_gemOnly && Bot.HasInExtra(Requiem) && Live(Crimson));
             AddExecutor(ExecutorType.Summon, CardId.Garnet);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Lazuli, EmergencyBlock);
+            AddExecutor(ExecutorType.MonsterSet, EmergencyBlock);
             FinishRoutes();
         }
 

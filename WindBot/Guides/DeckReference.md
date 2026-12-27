@@ -348,6 +348,11 @@ The branch review counted 22 adapted lines, seven different results and
 five guide sequences. Nineteen of the 33 wins came against CyberDragon.
 The other three opponents still won most matches. Keep the existing level.
 
+A later masked loss showed the bot passing with no monsters against
+5,000 visible ATK at 4,600 LP. After its engine plays are exhausted,
+it can now set Lazuli while retaining Veiler. The healthy LP control
+keeps the card in hand. This change followed the shuffled trial.
+
 ### Pumpking
 
 The planner compares Delta starters, Graveyard payments and Rank 6
