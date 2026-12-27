@@ -8,6 +8,10 @@
 
 ### 27 December 2026
 
+**[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [11 launch aliases](WindBot/README.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
+
+Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
+
 <!-- newest first -->
 - **The Crimson King** · Both printings of Quetzacoatl now match the planned revival without confusing it with the negate.
 - **Shaddoll** · A missing database, deck or executable during evidence collection now fails the check.
@@ -30,6 +34,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [9be8d61](https://github.com/IceYGO/windbot/commit/9be8d61ec5bed6f69b6cfd6325c45f16caef5ce4) · Find the new opponents and the level changes in the [December deck guide](WindBot/CHANGELOG.md#december-2026-solo-deck-guide).
 - [de58768](https://github.com/IceYGO/windbot/commit/de58768030f5c4d895b645fd6ea240c09c2b8b45) · [Classic card effects](WindBot/README.md#classic-card-effects) for Rescue Cat, Dark Strike Fighter, Goyo Guardian and Brionac.
 - [b67791d](https://github.com/IceYGO/windbot/commit/b67791dc6907a015cca7894f624903e65035bb33) · Add Cat Synchro and its Rescue Cat lines.
 - [bbd328b](https://github.com/IceYGO/windbot/commit/bbd328bf460e6828949896cc34cecce85b472724) · Refresh Debris Plant and move three Xyz and Synchro bots to level 3.

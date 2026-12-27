@@ -2,6 +2,27 @@
 
 For MDPro4 updates after the original import, see the [workspace changelog](../CHANGELOG.md).
 
+## December 2026 Solo deck guide
+
+**21 more opponents** are available in all eleven languages. See the [deck list](BotWrapper/bot.conf) for compatible Master Rules and the [name map](README.md#executor-names-across-imports) for older commands.
+
+| Try a game with | Decks |
+| --- | --- |
+| The 2007 classics | Advanced Ritual Art, Classic Good Stuff, Six Samurai, Zombie Swarm |
+| Synchro combinations | Cat Synchro, Debris Plant, T.G. Gadget |
+| Agents and Chaos variants | Agents (2011), Chaos Agents |
+| Two Rescue Rabbit builds | Rescue Rabbit, Tour Guide Rabbit |
+| More new arrivals | Amazoness, Dragon Ruler, Inzektor, Legendary Six Samurai |
+| Rebuilt decks now in Solo | Blackwing, Cyber Dragon, Evilswarm, Gravekeepers, Graydle, Nekroz |
+
+### Match changes
+
+- Debris Plant, Level VIII, Time Thief, Zexal Weapons and Zoodiac have new lists and decisions. Level VIII, Time Thief and Zexal Weapons now appear in the level 3 pool.
+- Blackwing, Brave, Monarch, Six Samurai and T.G. Gadget have revised plays. [Historical effects](README.md#classic-card-effects) matter for some Blackwing and Cat Synchro combinations.
+- Albaz saves a discard for Lubellion when choosing Fusion materials. Card of Safe Return can activate up to 27 times per turn.
+- Alternate printings count together. The client tracks printed identity, the current name and the original rules name separately. Type checks can fall back to the card database.
+- [Launch options](README.md#command-line-options) let you set a bot decision seed or choose to go first when offered. The duel host controls its own shuffle.
+
 ## Inherited WindBot history through Elfnote
 
  - New deck: Elfnote
