@@ -77,6 +77,29 @@ The last-resort Tornado, Exciton, S:P and Zeus lines retain their separate
 resource checks. The bot has no dedicated Karmael, Ophion or Dark Rebellion
 route and does not plan Zeus's optional overlay refill.
 
+## Audit executor registrations offline
+
+From the workspace root, use the build prerequisites above and the versioned
+Standard and Rush databases in `DeckWorkshop/Data/`. No duel host is needed.
+
+```powershell
+python WindBot/Tools/test_executor_coverage.py
+python WindBot/Tools/executor_coverage.py --focus Umi CyberDragonFusion Shaddoll2025
+```
+
+The [audit](Tools/executor_coverage.py) builds an isolated Release client, constructs
+each registered executor and checks every fixed YDK against the cards loaded by
+WindBot. `Artifacts/coverage/coverage.md` and `coverage.json` cover all registrations.
+Optional `--focus` takes exact `Deck=` names and also writes `focus.md`. Manual
+executors have no fixed list. Alternate artworks and Overframes retain their printed
+IDs and count under the identity WindBot uses for matching.
+
+Read the **Activate** column separately from other actions. The audit distinguishes
+deck predicates, shared predicates, unconditional registrations and missing exact
+handlers. It lists wildcard actions and overrides separately. A gap can be a
+passive card, material, a target or a callback decision. The audit never invokes
+predicates or tests gameplay. Use [duel traces](#duel-traces) to inspect actual choices.
+
 ## Duel traces
 
 To inspect a decision, start a compatible room. From the workspace root, set an absolute trace directory and database path **before** entering the runtime directory. The native client loads its deck and dialogs from the working directory.
