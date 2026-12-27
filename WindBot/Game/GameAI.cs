@@ -1726,7 +1726,9 @@ namespace WindBot.Game
             Executor.SetCard(type, card, desc, timing);
             if (card.Id != 0 && type == ExecutorType.Activate)
             {
-                if (_activatedCards.ContainsKey(card.Id) && _activatedCards[card.Id] >= 9)
+                int activated;
+                if (_activatedCards.TryGetValue(card.Id, out activated) && activated >= 9 &&
+                    (activated >= 27 || !System.Enum.IsDefined(typeof(AI.Enums.HighActivationLimit), card.Id)))
                     return false;
                 if (!Executor.OnPreActivate(card))
                     return false;

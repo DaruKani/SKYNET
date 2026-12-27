@@ -160,10 +160,13 @@ Use the local name for `Deck=`, `<Name>Executor.cs` and `AI_<Name>.ydk` when app
 | --- | --- | --- |
 | `Agents1103` | `Agents` | Agents (2011) |
 | `Chaos408` | `Chaos` | Chaos (2004) |
+| `GoodStuff506` | `ClassicGoodStuff` | Classic Good Stuff (2007) |
 | `HeroBeat1103` | `HeroBeat` | HERO Beat (2011) |
 | `Monarch506` | `Monarch` | Monarch (2007) |
+| `RitualArt506` | `AdvancedRitualArt` | Advanced Ritual Art (2007) |
 | `SirokamiDarkMagician` | `DarkMagicianTheDragonKnight` | Dark Magician the Dragon Knight |
 | `SixSamurai506` | `SixSamurai` | Six Samurai (2007) |
+| `Zombie506` | `ZombieSwarm` | Zombie Swarm (2007) |
 | `ST1732` | `Cyberse` | Cyberse |
 
 Keep [launch aliases](Game/AI/DecksManager.cs) and [sync migrations](Tools/Sync/rosters.py) together. The sync replaces old Solo entries, keeps the Unity asset GUID and retires known copies of the old source and deck files. Preview reports locally edited files or conflicting metadata for manual reconciliation. The sync tests above check the aliases against the shipped registrations and resources.

@@ -28,10 +28,13 @@ namespace WindBot.Game.AI
         {
             { "Agents1103", "Agents" },
             { "Chaos408", "Chaos" },
+            { "GoodStuff506", "ClassicGoodStuff" },
             { "HeroBeat1103", "HeroBeat" },
             { "Monarch506", "Monarch" },
+            { "RitualArt506", "AdvancedRitualArt" },
             { "SirokamiDarkMagician", "DarkMagicianTheDragonKnight" },
             { "SixSamurai506", "SixSamurai" },
+            { "Zombie506", "ZombieSwarm" },
             { "ST1732", "Cyberse" }
         };
 

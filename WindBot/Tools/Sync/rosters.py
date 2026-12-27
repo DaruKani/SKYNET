@@ -37,6 +37,10 @@ RENAMED_DECKS = {
         "Chaos",
         "bcd128e5cbf1946a441f069e45bb327533b09009509102f0364a3edec7a6ae5d",
         ("d6727845665ce72e3ecd7171743d44afc6ea2d004c31f8a4607fe943f7f8cc4f",)),
+    "GoodStuff506": DeckRename(
+        "ClassicGoodStuff",
+        "ac326083a931abd7bdbe51771dc9b4c0417ab388aceff5a52391edda7ce8cb71",
+        ("e898ddd593f726ad3d39e8adb48431e969dcb0ff103ed8eca4dca8d35906d7a5",)),
     "HeroBeat1103": DeckRename(
         "HeroBeat",
         "fcac44760a8ff7c5981e45f0597260e47a994a692407035e3fb866952b24de45",
@@ -45,6 +49,10 @@ RENAMED_DECKS = {
         "Monarch",
         "5f0e25253240d87b7a47ad422561cdb7373eefa7e6958124c2cc6fced82a1685",
         ("76d70e095e133ddac99d4280f832fbc6a364a40e3ecb01017ae22894338883da",)),
+    "RitualArt506": DeckRename(
+        "AdvancedRitualArt",
+        "3f149afda90d2445fa486a45545fb01d41d3860c080a01b449e40fba787643ab",
+        ("c3c5a3456c619269f04ff63cafe3da0d2ee8770da1e07430c0a06f7038c30cc8",)),
     "SirokamiDarkMagician": DeckRename(
         "DarkMagicianTheDragonKnight",
         "9cbd50dae2562a7ea3422a940a8c1516a622a19819513c302aac74740b24afc5",
@@ -54,6 +62,10 @@ RENAMED_DECKS = {
         "SixSamurai",
         "be8817f05c6751aaac6ca0f7a057c25e0001a65b0c6506dc43d635d6301a51c3",
         ("bfd91cdd98a4e8731624e7a2df3ab6013085d37feb7d6cfb407be3b401275c3d",)),
+    "Zombie506": DeckRename(
+        "ZombieSwarm",
+        "df493c1a3ca3b4caeb561163155945a3c5b7812a19c211812fd012e30ba73622",
+        ("a4638595bf796cfe7deb35a5e037ebb137ad31f7e4a81db411d06e157f25ce6a",)),
     "ST1732": DeckRename(
         "Cyberse",
         "5c5eff9db50a240d271289917cc451584aacf69ff66ff69ad1c2513aa80ac48d",
