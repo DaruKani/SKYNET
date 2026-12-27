@@ -356,13 +356,54 @@ python WindBot/Tools/bot_tool.py check --configuration Release --database DeckWo
 .\WindBot\Tools\Executors\Mikanko\Invoke-MikankoChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -Deck WindBot/Decks/AI_Mikanko.ydk -OutputDirectory Artifacts/mikanko-focused-checks
 ```
 
+The continuation search compares Ohime's search and discard, Noble Twins' mill
+and Set, and Hidden Armory's Equip access with and without the Normal Summon.
+It models up to five follow-up steps from public state and tracked own card
+counts. It checks Noble's shared once-per-turn limit, overlay cost, Extra Deck
+lock, and the delayed availability of a newly Set Quick-Play. Water and Sword
+account for an observed live Destroyer Phoenix Enforcer. The executor reevaluates
+the actual offers after each chain. The search covers the core routes listed
+above and uses the existing handlers for specialized lines such as Diviner.
+
+To reproduce the reported post-Lightning Storm position from the original 40/15
+list, run the following from the repository root with Python 3.8+, a Debug
+WindBot build, and the local MDPro4 server and runtime data. Use a fresh output
+folder and the historic deck file that contains Hidden Armory and Lightning Storm.
+
+```powershell
+python WindBot/Tools/Executors/Mikanko/mikanko_continuation_native.py `
+  --bot-exe WindBot/bin/Debug/WindBot.exe `
+  --server D:/Games/MDPro4/MDPro4_Data/Plugins/x86_64/ygoserver.dll `
+  --data-root D:/Games/MDPro4/Data --deck D:/Games/MDPro4/Deck/Mikanko.ydk `
+  --output-dir Artifacts/mikanko-post-storm
+```
+
+Add `--respond` for the opponent that actually chains DPE, and use
+`--baseline path/to/Debug/WindBot.exe` to compare an older build. The setup
+reconstructs the public position and ends the duel at the next End Phase if play
+has not already terminated. In the verified response branch, the original build
+discarded Noble and ended with an empty monster zone. The revised build kept
+Noble, summoned Ha-Re with Fire Dance, revived the spent DPE disabled on the
+opposing field, and reached zero opposing LP with Double-Edged Sword. In the
+hold-response branch it equipped Hu-Li and took DPE with Reflection Rondo.
+These are fixed-position results. The original HERO opening and its choices
+remain outside the fixture.
+
+The Harpie replay uses the maintained Diviner list. To reproduce it, use
+`--harpie --deck WindBot/Decks/AI_Mikanko.ydk` with the same runner and a fresh
+output directory. Cyber Slash can bounce an unprotected Water host in response
+to a Spell/Trap effect. The revised executor checks that risk in its route and
+target decisions, and can send N'tss with Nadir before committing the Equip
+engine. The native fixture verifies Nadir before Water, removal of Cyber Slash
+and the legal Ceremony summon of Ohime from the reconstructed position.
+
 Development Arena evidence (2026-11-30): six randomized runs, 780 matches across
 revisions. The final run recorded 110/150 match wins and 245/370 duel wins
 against 30 decks, with no invalid attack-target, invalid card-selection, tick,
 run, or Battle Phase loop warnings in the Mikanko logs. Sixteen target replans
-and two intentional attack cancellations were logged. The 90 synthetic checks
-and this upstream-based integration still require fresh build and execution;
-the randomized runs are not a fixed-seed comparison.
+and two intentional attack cancellations were logged. The current continuation
+revision passed 102 focused checks. The
+historical Arena runs predate this change.
 
 ## Recorded validation and Arena results
 
