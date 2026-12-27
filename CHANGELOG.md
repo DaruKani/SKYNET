@@ -19,6 +19,14 @@
 - **Solo** · Choose Chaos, HERO Beat, Monarch and Cyberse by name. [Older launch commands](WindBot/README.md#executor-names-across-imports) still work.
 - **Contributors** · Follow each update here. New commits are checked for a changelog entry in [validation](CONTRIBUTING.md#record-each-change).
 
+<details>
+<summary>WindBot imports · Open the individual changes and source commits</summary>
+
+<!-- WindBot imports -->
+- [83134f5](https://github.com/IceYGO/windbot/commit/83134f5fd78de82b8a6a37ae4758b367fdd8450c) · Complete Ashtra’s Lilith package from the merged list.
+
+</details>
+
 ## 2026 highlights
 
 ### December · More matchups
