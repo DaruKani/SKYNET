@@ -9,6 +9,7 @@
 ### 27 December 2026
 
 <!-- newest first -->
+- **Witchcraft 2026** · The planner sees both alternate-art Link Monsters and can still turn I:P into the offered S:P.
 - **Mikanko** · Run the [post-Storm scenario](WindBot/Guides/DeckReference.md#mikanko-executor) with the bundled deck using `--synthetic-storm`.
 - **Solo** · The new opponents use familiar card names in the German, Spanish, Italian, Portuguese and both Chinese menus.
 - **Documentation** · The SQLite source notes render with their original line spacing.

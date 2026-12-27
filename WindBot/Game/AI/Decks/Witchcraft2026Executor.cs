@@ -54,8 +54,8 @@ namespace WindBot.Game.AI.Decks
             public const int ElfnoteJunePride = 5559570;
             public const int CharmerQuartet = 27519978;
             public const int Selene = 45819647;
-            public const int SpLittleKnight = 29301451;
-            public const int IpMasquerena = 65741789;
+            public const int SpLittleKnight = 29301450;
+            public const int IpMasquerena = 65741786;
             public const int CrossSheep = 50277355;
         }
 
@@ -642,8 +642,8 @@ namespace WindBot.Game.AI.Decks
             }
             // Alternate art uses the original script's Stringid. Quick banish
             // has two separate target prompts, starting with our own monster.
-            bool quick = ActivateDescription == UtilString(29301450, 1) ||
-                ActivateDescription == UtilString(CardId.SpLittleKnight, 1);
+            bool quick = ActivateDescription == UtilString(CardId.SpLittleKnight, 1) ||
+                ActivateDescription == UtilString(Card.RawId, 1);
             if (quick)
             {
                 if (enemies.Count == 0 || Duel.LastChainPlayer != 1) return false;
@@ -656,8 +656,8 @@ namespace WindBot.Game.AI.Decks
                 AI.SelectNextCard(enemy);
                 return true;
             }
-            if (ActivateDescription > 0 && ActivateDescription != UtilString(29301450, 0) &&
-                ActivateDescription != UtilString(CardId.SpLittleKnight, 0)) return false;
+            if (ActivateDescription > 0 && ActivateDescription != UtilString(CardId.SpLittleKnight, 0) &&
+                ActivateDescription != UtilString(Card.RawId, 0)) return false;
             ClientCard target = enemies.Concat(Enemy.GetSpells().Where(c => !forecast.Removed.Contains(c) &&
                 (c.IsFacedown() || (!c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()))))
                 .OrderByDescending(c => OpponentAssessment(c, forecast).Removal + (c.IsFaceup() && HasFloodgateEffect(c) ? 20 : 0))
@@ -2377,7 +2377,7 @@ namespace WindBot.Game.AI.Decks
             // Reviewed removal/control/flip effects with a surviving target dependency.
             bool displacement = hostile.ActivateId == 94192409 || hostile.ActivateId == 14087893 ||
                 hostile.ActivateId == 84523092 || hostile.ActivateId == 32909498 ||
-                hostile.ActivateId == 29301450 || hostile.ActivateId == 29301451;
+                hostile.ActivateId == CardId.SpLittleKnight;
             OpponentEffect known = _opponent.Identify(hostile);
             if (!disable && !displacement && (known == null ||
                 (known.Outcome & (OpponentOutcome.Destroy | OpponentOutcome.Control)) == 0)) return false;

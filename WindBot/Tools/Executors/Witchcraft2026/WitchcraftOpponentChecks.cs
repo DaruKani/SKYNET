@@ -528,14 +528,15 @@ internal static partial class WitchcraftOpponentChecks
         bot.MonsterZone[3] = null;
         bot.Graveyard.Clear();
         ex.OnChainEnd();
-        int[] extras = { 65741789, 29301451, 50277355, 45819647, 59400890 };
-        foreach (int id in extras) bot.ExtraDeck.Add(Card(id, CardLocation.Extra, 0));
+        int[] extras = { 65741786, 29301450, 50277355, 45819647, 59400890 };
+        foreach (int id in new[] { 65741789, 29301451, 50277355, 45819647, 59400890 })
+            bot.ExtraDeck.Add(Card(id, CardLocation.Extra, 0));
         Set(ex, "_spellActivity", true);
         object board = Call(ex, "Observe");
         var offers = actions(board);
         Check("110802 planner represents all five observed Extra Deck offers",
             extras.All(id => offers.Any(a => source(a) == id && (kind(a) == "DarkSummon" || kind(a) == "LinkSummon"))));
-        object sp = offers.First(a => source(a) == 29301451 && !((int[])Get(a, "Materials")).Contains(vice.Id));
+        object sp = offers.First(a => source(a) == 29301450 && !((int[])Get(a, "Materials")).Contains(vice.Id));
         Check("S:P upgrades two spent bodies while retaining Vice", score(apply(board, sp)) > score(board));
         Set(board, "Maxx", true);
         Set(board, "PriorEnemyDraws", 3);
@@ -581,7 +582,7 @@ internal static partial class WitchcraftOpponentChecks
         ex.SetCard(ExecutorType.Activate, ip, 65741786 * 16);
         Check("I:P converts into the actual alternate-print S:P and keeps Vice",
             (bool)Call(ex, "LinkResponse") &&
-            ex.OnSelectCard(bot.ExtraDeck, 1, 1, HintMsg.SpSummon, false).Single().Id == 29301451 &&
+            ex.OnSelectCard(bot.ExtraDeck, 1, 1, HintMsg.SpSummon, false).Single().RawId == 29301451 &&
             ex.OnSelectLinkMaterial(new[] { vice, maid }, 1, 1).Single() == maid);
         ex.OnChainEnd();
         var knight = Card(29301451, CardLocation.MonsterZone, 0);
