@@ -12,8 +12,17 @@ namespace WindBot.Game
             return card != null ? NonAltartCode(card) : id;
         }
 
+        private static bool IsRushCode(int id)
+        {
+            return id >= 120000000 && id < 130000000;
+        }
+
         public static int NonAltartCode(NamedCard card)
         {
+            // Rush reprints can use distant IDs. The Rush CDB points them to the
+            // original card even when their script delegates via RD.AlternateCard.
+            if (IsRushCode(card.Id) && IsRushCode(card.Alias))
+                return card.Alias;
             return NamedCard.IsAltartAlias(card.Id, card.Alias) ? card.Alias : card.Id;
         }
 

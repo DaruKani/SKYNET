@@ -8,6 +8,7 @@ internal static partial class RushChecks
 {
     private static void CombatChecks()
     {
+        AlternateArtworkChecks();
         DragonAndBusterChecks();
         DinocarriageChecks();
         BattleFlagChecks();
@@ -32,6 +33,31 @@ internal static partial class RushChecks
         ai.Executor.SetCard(type, card, -1);
         var rule = ai.Executor.Executors.First(e => e.Type == type && e.CardId == card.Id);
         return rule.Func == null || rule.Func();
+    }
+
+    private static void AlternateArtworkChecks()
+    {
+        var ai = CreateBot("BusterBlader");
+        var trap = Card(120150019, CardLocation.SpellZone);
+        var yamiruler = Card(129018569, CardLocation.MonsterZone, 1);
+        ai.Duel.LastSummonedCards.Add(yamiruler);
+        Check("Trap Hole recognizes alternate Yamiruler's protection",
+            !CombatPriority(ai, ExecutorType.Activate, trap) && !ai.HaveSelectedCards());
+        ai.Duel.LastSummonedCards.Clear();
+        ai.Duel.LastSummonedCards.Add(Card(129018334, CardLocation.MonsterZone, 1));
+        Check("Trap Hole still accepts a vulnerable alternate Blue-Eyes",
+            CombatPriority(ai, ExecutorType.Activate, trap));
+
+        var reborn = Card(129022671, CardLocation.SpellZone);
+        var link = new ChainInfo(reborn);
+        Check("Monster Reborn keeps the wire printing and shares the activation ID",
+            reborn.RawId == 129022671 && link.ActivateRawId == 129022671 && link.IsActivateCode(120194004));
+        var field = new ClientField();
+        field.Init(2, 0, 0);
+        field.SetInitialDeck(new[] { reborn.Data, Card(120194004, CardLocation.Deck).Data });
+        Check("Deck queries group Rush printings without counting copies twice",
+            field.GetCardCountInDeck(120194004) == 2 && field.GetCardCountInDeck(129022671) == 2
+            && field.GetCardCountInDeck(new[] { 120194004, 129022671 }) == 2);
     }
 
     private static void DragonAndBusterChecks()

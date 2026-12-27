@@ -1,5 +1,4 @@
 ﻿using System;
-using YGOSharp.OCGWrapper;
 
 namespace WindBot.Game.AI
 {
@@ -11,8 +10,7 @@ namespace WindBot.Game.AI
 
         public CardExecutor(ExecutorType type, int cardId, Func<bool> func)
         {
-            NamedCard card = NamedCard.Get(cardId);
-            CardId = card != null && NamedCard.IsAltartAlias(card.Id, card.Alias) ? card.Alias : cardId;
+            CardId = CardIdentity.GetNonAltartCode(cardId);
             Type = type;
             Func = func;
         }
