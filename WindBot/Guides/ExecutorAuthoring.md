@@ -9,7 +9,7 @@ A WindBot executor decides which offered action to take and answers the prompts 
 | **1 · Establish the expected play** | Match the deck list, card text and host Lua. Record one outcome and one counterexample. [Start with one observable behavior](#start-with-one-observable-behavior) |
 | **2 · Implement the decision** | Use the [RDA scaffold](../Templates/RdaPlannerExecutor.cs.template) for a new deck. Trace who accepts the offer, answers each prompt and resets the state. [Dispatcher](#keep-the-dispatcher-contract-intact) · [Prompt stages](#route-each-prompt-at-its-actual-stage) |
 | **3 · Package the deck** | Keep the deck's runtime logic in its registered executor file and its checks under `Tools/Executors/<deck>/`. [Registration and packaging](#register-and-package-the-whole-executor) |
-| **4 · Check the outcome** | Build, run focused checks, observe the host's actual prompts, then compare frozen builds. [Testing and match evidence](#test-correctness-before-comparing-strength) |
+| **4 · Check the outcome** | Build, run focused checks, observe the host's actual prompts, then compare frozen builds. [Registration audit](#audit-executor-registrations-offline) · [Duel traces](#duel-traces) · [Match evidence](#test-correctness-before-comparing-strength) |
 
 ## Copyable starter prompt
 
@@ -31,8 +31,8 @@ Inputs:
   reuse this workspace's recorded configuration if these are already available]
 - Arena opponents: TheCrimsonKing and Swordsoul, plus [optional other opponents]
 
-Implement and validate the executor, rather than stopping at a plan. Spawn three
-agents for implementation, independent card/prompt review, and tests/Arena.
+Implement and validate the executor. Spawn three agents for implementation,
+independent card and prompt review, and Arena testing.
 Coordinate file ownership and review their work together before accepting it.
 
 1. Read the root and WindBot contributor instructions, applicable local/user
@@ -106,11 +106,14 @@ Coordinate file ownership and review their work together before accepting it.
 
 10. Update existing documentation with supported routes, unverified effects,
     reproducible commands and actual limits. Save exact source/binary/deck/data
-    identities, logs and test receipts under ignored Artifacts. Report builds,
-    focused checks, native scenarios and Arena matches separately, including
-    failures, disconnects, exclusions and sample sizes. Follow this repository's
-    commit/push instructions. Finish with the result, evidence and remaining gaps;
-    do not claim completion for blocked or untested requirements.
+    identities, logs and test receipts in Artifacts/<Deck>/<run>/ using the exact
+    registration. Keep unfinished progress and the next step there. Add a bot
+    changelog entry only when its change is complete. Record completed feature
+    or tooling changes independently. Report builds, focused checks, native
+    scenarios and Arena matches separately, including failures, disconnects,
+    exclusions and sample sizes. Follow this repository's commit/push
+    instructions. Finish with the result, evidence and remaining gaps.
+    Mark blocked or untested requirements as open.
 ```
 
 For an improvement request, replace the opening sentence with:
@@ -155,6 +158,11 @@ action or board outcome and a counterexample, such as an interrupted search or
 an unavailable material. A published executor or a high win count is useful
 evidence, not proof that all of its branches are correct.
 
+Check the [card identity rules](../AGENTS.md#card-identity-and-names) before
+matching materials or effects. Alternate printings share an effective ID.
+Use `CurrentCode` for a material's current name and the chain's activation
+snapshot for the identity that activated an effect.
+
 Search the numeric card ID in [DefaultExecutor](../Game/AI/DefaultExecutor.cs),
 then in a relevant [deck executor](../Game/AI/Decks). Reuse the complete behavior:
 registration order, handler, targets/materials/options, fields, and lifecycle
@@ -196,6 +204,7 @@ definitions. Per-duel mutable state belongs to the executor instance.
 
 | Stage | Reliable source context |
 | --- | --- |
+| New link in `OnChaining(player, card)` | Use the callback arguments. The new link is appended after this callback. |
 | Activation cost or target selection | `Duel.GetCurrentChainCard()` while the chain is being built; check controller, identity, hint and actual candidate locations. |
 | Effect resolution | `Duel.GetCurrentSolvingChainInfo()`; prefer its `ActivatePlayer`, `IsActivateCode`, `ActivateLocation` and other activation snapshots. |
 | Non-chain prompt | Callback arguments plus explicitly maintained, narrowly scoped state for that actual prompt. |
@@ -246,17 +255,27 @@ WindBot predicates cannot be evaluated as if they were pure planner scores.
 
 ## Register and package the whole executor
 
-Add its unique `[Deck]` registration, `.ydk`, and requested roster entry together.
+Pair the unique `[Deck]` registration with its `.ydk`. Add roster entries when ready for Solo.
 `Game/AI/Decks/*Executor.cs` compiles automatically. Keep each executor's
 deck-specific planner, state and callback code together in its registered file.
 `Decks/*.ydk` and `Dialogs/*.json` copy to the output at build time. Place maintained checks,
 fixture inputs and launchers in `Tools/Executors/<deck>/` and write generated
-receipts to `Artifacts/`. Preserve existing registration and deck names.
+receipts to `Artifacts/<Deck>/<run>/` with a fresh run name. Preserve the exact
+registration in both paths. Use `Artifacts/Batches/<run>/` for multi-deck comparisons.
 
 Maintain the English roster and every localized roster together. Each entry selects
 the exact registered `Deck` and an existing dialog stem such as `Universal.EN`.
 Translate the heading and description and retain the same gameplay flags across languages.
-An experimental executor can be listed explicitly without marking its registration `Normal`.
+Use the same order in every menu. Place Standard entries before `# Rush Support Start`
+and Rush entries inside the final block ending at `# Rush Support End`.
+Assign a difficulty or specialty group. Standard levels `AI_LV1` through `AI_LV5`
+control random Solo matchmaking, with LV5 in Expert. The executor's registration
+level controls the standalone random pool and HTTP discovery separately.
+[Review the promotion evidence](DeckReference.md#solo-level-review).
+
+For a withheld bot, set `NotFinished` and record its ID and reason in
+[`SOLO_EXCLUSIONS`](../Tools/Sync/rosters.py). Remove its entries from every
+roster. Sync also removes those entries from previously published menus.
 [English roster](../BotWrapper/bot.conf) · [Localized rosters](../BotWrapper/locales/) · [Sync and validation commands](../README.md#sync-the-mdpro4-solo-bots)
 
 Build from the workspace root with Visual Studio/MSBuild:
@@ -269,6 +288,72 @@ msbuild WindBot/WindBot.sln /t:Build /p:Configuration=Release /p:Platform="Any C
 Use C# 6-compatible code and the current .NET Framework 4.8 APIs. Follow the
 project's Allman braces and four-space indentation. Build only the explicitly
 selected and reviewed import; a source inventory is not compilation approval.
+
+### Check Solo and server integration
+
+From the workspace root, test the rosters without companion checkouts, exercise
+the Unity dialog reader with PowerShell 7 or check HTTP launches on an ephemeral
+loopback port after a Release build.
+
+```powershell
+python -m unittest discover -s WindBot/Tools/Sync
+pwsh -NoProfile -File WindBot/Tools/Test-UnityDialogs.ps1
+python WindBot/Tools/check_http.py --exe WindBot/bin/Release/WindBot.exe --database DeckWorkshop/Data/standard/cards.cdb
+```
+
+The Unity check reads every dialog with JSON.NET. The standalone client uses
+the .NET Framework serializer. Opening a Solo lobby in a packaged player is a
+separate release check. See [dialog provenance](../resource-provenance.json)
+for the source of `default.json` and its identical `Universal.EN.json`.
+
+## Audit executor registrations offline
+
+From the workspace root, use the [build prerequisites](../README.md#build-and-check-on-windows-or-linux)
+and the bundled Standard and Rush databases. No host is required.
+
+```powershell
+python WindBot/Tools/test_executor_coverage.py
+python WindBot/Tools/executor_coverage.py --focus Umi CyberDragonFusion Shaddoll2025 --output Artifacts/WindBot/coverage-example
+```
+
+The [audit](../Tools/executor_coverage.py) builds an isolated Release client,
+constructs every registration and checks each fixed YDK against the cards
+WindBot loads. `coverage.md` and `coverage.json` cover the full registry.
+`--focus` adds `focus.md` for the named decks. Omit `--output` to create a fresh
+`Artifacts/WindBot/coverage-<unique>/` directory. Manual executors have no fixed list.
+Alternate artwork and Overframes retain their printed IDs and count together
+under the effective identity.
+
+Read **Activate** separately from other actions. The report lists deck-specific,
+shared, unconditional and missing exact handlers, plus wildcard actions and
+overrides. A missing handler may represent a passive card, material, target or
+callback. The audit never invokes predicates. Use [prompt checks](DeckReference.md#guide-openings-and-prompt-checks)
+or a [duel trace](#duel-traces) to inspect decisions.
+
+## Duel traces
+
+After a Release build, open a compatible Standard room. From the workspace root,
+choose a fresh run directory and resolve the database before entering the client
+directory. Capture is optional and requires an absolute, non-root path.
+
+```powershell
+$run = Join-Path $PWD 'Artifacts/Shaddoll2025/trace-example'
+$cardDb = (Resolve-Path 'DeckWorkshop/Data/standard/cards.cdb').Path
+Push-Location WindBot/bin/Release
+try {
+    .\WindBot.exe Deck=Shaddoll2025 Host=127.0.0.1 Port=7911 "DbPath=$cardDb" "TraceData=$run/traces"
+} finally { Pop-Location }
+
+python WindBot/Tools/analyze_traces.py --traces "$run/traces" --output "$run/summary.json" --decisions-csv "$run/decisions.csv"
+```
+
+[Analyze the JSONL](../Tools/analyze_traces.py) for observed choices, fallbacks,
+completion and results. The client captures idle commands, card selection,
+select/unselect and chain decisions. Battle, tribute, sum and other prompts
+have limited or no detail. [Arena](../../Arena/README.md#structured-duel-traces)
+can associate captures with a participant, `TraceRoom` and `TraceMatchOrder`.
+Local HTTP launches use `tracedata`, `traceroom` and `traceorder`. Only loopback
+requests may set a trace directory.
 
 ## Test correctness before comparing strength
 

@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **WindBot** · The [quick start](WindBot/README.md) covers playing and launching bots. Find RDA authoring, diagnostics and the import workflow through its guide links.
 - **Opening checks** · Successful runs keep one copy of matching card and script inputs. Failed openings retain their server files for diagnosis.
 - **Evidence** · WindBot and SKYNET records now point to the reorganized executor and project folders.
 - **WindBot tools** · Find each run under `Artifacts/<Deck>/`, with shared suites in `Batches/` and registration audits in `WindBot/`.
@@ -15,7 +16,7 @@
 - **Contributors** · [Record completed changes](CONTRIBUTING.md#record-each-change) while keeping unfinished executor work out of release notes.
 - **Arena** · [Duel review](Arena/README.md#structured-duel-traces) shows actual play order in filtered exports. History and exports flag missing scores for each opponent.
 
-**[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [11 launch aliases](WindBot/README.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
+**[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [12 launch aliases](WindBot/AGENTS.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
 
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
@@ -33,7 +34,7 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 - **Odion** · Mark can prepare a second Set and search legal back row cards. Verdict recognizes Treasures and Garura can draw from the graveyard.
 - **Exosister** · Five checked openings reach Magnifica with Betrayal and Returnia. Three retain Karmael alongside it.
 - **Arena** · Regression can compare Yummy with Neko and other renamed WindBot decks across builds.
-- **WindBot tools** · [Audit a deck](WindBot/README.md#audit-executor-registrations-offline) for card-specific and inherited decisions, including alternate artwork.
+- **WindBot tools** · [Audit a deck](WindBot/Guides/ExecutorAuthoring.md#audit-executor-registrations-offline) for card-specific and inherited decisions, including alternate artwork.
 - **Compatibility** · The former Neko launch name and MDPro4 migration remain supported.
 - **WindBot** · Share Fiendsmith continuation logic between hybrid strategies.
 - **Upstream** · The [WindBot receipt](WindBot/executor-provenance.json) records 49 ports and 11 skips through `9be8d61`, including three reconsidered changes.
@@ -58,7 +59,7 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 - **[PR #8](https://github.com/ElderLich/SKYNET/pull/8)** · Plan Mikanko continuations around Cyber Slash.
 - **Bakura** · [Destiny Board](WindBot/Guides/DeckReference.md#bakura--destiny-board) now plays the released Ruler of Demise (`90249148`) directly from Standard data.
 - **Workshop** · Explore 15,250 Standard cards and 4,264 Rush cards with [refreshed scripts and relationships](DeckWorkshop/README.md#included-data-and-provenance).
-- **Solo** · Choose Chaos, HERO Beat, Monarch and Cyberse by name. [Older launch commands](WindBot/README.md#executor-names-across-imports) still work.
+- **Solo** · Choose Chaos, HERO Beat, Monarch and Cyberse by name. [Older launch commands](WindBot/AGENTS.md#executor-names-across-imports) still work.
 
 <details>
 <summary>WindBot imports · Open the individual changes and source commits</summary>
@@ -127,7 +128,7 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 | Date | What changed |
 | --- | --- |
 | 26 Nov | **Solo** gained eleven coordinated menus, translated Rush decks, a safe sync path for game assets and a dedicated Rush section. Dark Magician the Dragon Knight took its current name. Raise Moon stayed available for explicit testing. [Solo sync](WindBot/README.md#sync-the-mdpro4-solo-bots) |
-| 26 Nov | **Arena** gained duel traces and a Shaddoll challenge. Rush decisions now use public battle information. Pull requests gained build summaries, packages and issue forms. [Duel traces](WindBot/README.md#duel-traces) |
+| 26 Nov | **Arena** gained duel traces and a Shaddoll challenge. Rush decisions now use public battle information. Pull requests gained build summaries, packages and issue forms. [Duel traces](WindBot/Guides/ExecutorAuthoring.md#duel-traces) |
 | 15–26 Nov | **Community decks** brought Witchcraft 2026, Sky Striker 2026, Blue-Eyes improvements and Shaddoll 2025. [Deck notes and checks](WindBot/Guides/DeckReference.md) |
 | 2–3 Nov | **Deck Workshop** made Standard and Rush card text and Lua available offline. A Standard deck can become a C# starter. Bakura brought Destiny Board to Solo. [Open the example](README.md#first-visit-open-the-example-deck) |
 | 2 Nov | **WindBot** returned alongside SKYNET and Arena as a separate client. The Crimson King set the planner pattern. Dark Magician, Raise Moon, Metalmorph and Odion joined the collection, followed by Voiceless route and recovery work. [Workspace split](https://github.com/ElderLich/SKYNET/commit/e8f1121d) · [First imports](https://github.com/ElderLich/SKYNET/commit/4e4e7748) |

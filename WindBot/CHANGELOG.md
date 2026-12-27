@@ -4,7 +4,7 @@ For MDPro4 updates after the original import, see the [workspace changelog](../C
 
 ## December 2026 Solo deck guide
 
-**21 more opponents** are available in all eleven languages. See the [deck list](BotWrapper/bot.conf) for compatible Master Rules and the [name map](README.md#executor-names-across-imports) for older commands.
+**21 more opponents** are available in all eleven languages. See the [deck list](BotWrapper/bot.conf) for compatible Master Rules and the [launch aliases](AGENTS.md#executor-names-across-imports) for older commands.
 
 | Try a game with | Decks |
 | --- | --- |

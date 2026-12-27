@@ -95,7 +95,7 @@ Port each accepted WindBot source commit in its own local commit. Include its fu
 `WindBot-Upstream:` SHA in the commit body and describe any local adaptations.
 Keep local follow-up improvements separate. Record skipped revisions and the
 last reviewed tip in [the WindBot receipt](WindBot/executor-provenance.json).
-Follow [the import workflow](WindBot/README.md#review-windbot-updates) and
+Follow [the import workflow](WindBot/AGENTS.md#review-windbot-updates) and
 preserve the listed exclusions during later ports.
 
 Preserve user changes and use explicit staged paths. Push completed updates to

@@ -19,7 +19,10 @@ executors remain supported and do not need wholesale rewrites for narrow fixes.
 - Put maintained launchers, regression harnesses and native fixtures specific to one
   deck in `Tools/Executors/<deck>/`. Use the exact `Deck=` registration for the
   folder name and create it only when needed. Keep cross-deck tools in
-  `Tools/` and generated logs, binaries and receipts under ignored `Artifacts/`.
+  `Tools/` and generated logs, binaries and receipts in a fresh ignored
+  `Artifacts/<Deck>/<run>/` directory. Use the exact registration for `<Deck>`.
+  Use `Artifacts/Batches/<run>/` for multi-deck comparisons and
+  `Artifacts/WindBot/<run>/` for shared checks.
 - Read only information provided to this client. Unknown opponent cards are
   valid. Query remaining own-deck cards with `HasInDeck`/`GetCardCountInDeck`.
 - Use the server's offered cards and response indices. Respect selection bounds,
@@ -31,7 +34,7 @@ executors remain supported and do not need wholesale rewrites for narrow fixes.
   and Side Deck with blank lines. Omit empty sections. Put tokens and other
   references last. From the workspace root, run `python WindBot/Tools/check_card_ids.py Yummy`
   with the changed registrations in place of `Yummy`. Check actual decisions
-  separately with the [registration audit](README.md#audit-executor-registrations-offline).
+  separately with the [registration audit](Guides/ExecutorAuthoring.md#audit-executor-registrations-offline).
 - For Rush decks, use English card identifiers from the matching card ID in
   `DeckWorkshop/Data/rush/cards.cdb` and write comments in English. Alternate
   printings can delegate to the original card in their Rush Lua script. Keep
@@ -58,6 +61,9 @@ executors remain supported and do not need wholesale rewrites for narrow fixes.
   Update the [deck reference](Guides/DeckReference.md) for deck-specific commands,
   reviewed decisions and dated results. Put reusable authoring contracts in the
   [executor authoring guide](Guides/ExecutorAuthoring.md). Preserve attribution.
+  Keep unfinished bot progress in the local run folder. Add a bot to the
+  [workspace changelog](../CHANGELOG.md) when its change is complete. Record
+  finished tool, documentation and feature updates independently.
 
 ## Architecture and ownership
 
@@ -237,6 +243,51 @@ Keep helpers purposeful. Preserve user changes, use explicit staged paths and
 follow the enclosing workspace's commit/push instructions. Update existing docs
 instead of adding unsolicited standalone design documents. Read applicable
 `AGENTS.local.md` and `AGENTS.user.md` when present.
+
+## Review WindBot updates
+
+Use the [import receipt](executor-provenance.json) as the review cursor. Begin at
+`windbot_sync.last_reviewed`, even if an earlier revision was ported later.
+Read `reconsidered` alongside historical skips. The roster discovery, masked
+Arena traces and in-memory challenge adaptations have separate local commits.
+
+From the workspace root with Git and PowerShell, check that the read-only sibling
+[IceYGO/windbot](https://github.com/IceYGO/windbot) checkout's local `master`
+matches the remote tip before listing new changes.
+
+```powershell
+$sync = (Get-Content -Raw WindBot/executor-provenance.json | ConvertFrom-Json).windbot_sync
+git -C ../windbot ls-remote origin refs/heads/master
+git -C ../windbot rev-parse master
+git -C ../windbot log --reverse --oneline "$($sync.last_reviewed)..master"
+git log --first-parent --format="%h %s %(trailers:key=WindBot-Upstream,valueonly)" --grep="^WindBot-Upstream:"
+```
+
+1. Compare each diff against local gameplay, traces, launch options and
+   [executor names](#executor-names-across-imports). Respect `excluded_commits`
+   and `preserve_local_paths`. Leave `52f273f` out, preserve the local Blue-Eyes
+   work and keep the Voiceless Voice executor and deck intact in mixed commits.
+2. Port each accepted revision in its own local commit. Keep its original author,
+   full `WindBot-Upstream:` SHA and a description of local adaptations. Follow
+   the [changelog rules](../CONTRIBUTING.md#record-each-change). Keep local
+   improvements in separate commits.
+3. Build Debug and Release, run the affected checks and [preview the Solo sync](README.md#sync-the-mdpro4-solo-bots).
+   Record the range, source-to-local mappings, adaptations and skip reasons in
+   `windbot_sync.reviews`. Update the tip fields after accounting for the whole range.
+
+### Executor names across imports
+
+Look up former names in [`DeckAliases`](Game/AI/DecksManager.cs) and
+[`RENAMED_DECKS`](Tools/Sync/rosters.py). Apply patches to the current
+`<Name>Executor.cs` and `AI_<Name>.ydk`. Old `Deck=` values resolve to the
+current registration without a second random-pool entry. Explicit `DeckFile`
+paths still need an existing file.
+
+Keep both maps in sync. The Solo migration preserves Unity asset GUIDs and
+retires only known copies of the old source and deck. Reconcile local edits
+or metadata conflicts reported by the preview. From the workspace root,
+run `python -m unittest discover -s WindBot/Tools/Sync` to check both maps
+against the shipped registrations and resources.
 
 ## Guidance origin
 

@@ -1,12 +1,13 @@
 # WindBot deck reference
 
-[WindBot quick start](../README.md) · [Write an executor](ExecutorAuthoring.md) · [Registered sources](../Game/AI/Decks/) · [Deck-specific tools](../Tools/Executors/)
+[WindBot quick start](../README.md) · [Write an executor](ExecutorAuthoring.md) · [Inspect a duel](ExecutorAuthoring.md#duel-traces) · [Registered sources](../Game/AI/Decks/) · [Deck-specific tools](../Tools/Executors/)
 
-Look up a deck by its exact registration. Commands on this page run from the **workspace root**. Use a fresh output directory for each check. Each example selects its card database explicitly. In native examples, replace `D:/YourGame` with the installation whose database, scripts and server you intend to test.
+Look up a deck by its exact registration. Commands on this page run from the **workspace root**. Save each check in a fresh `Artifacts/<Deck>/<run>/` directory, using the exact registration. Multi-deck comparisons go in `Artifacts/Batches/<run>/`. Each example selects its card database explicitly. In native examples, replace `D:/YourGame` with the installation whose database, scripts and server you intend to test.
 
 | Deck or topic | What you can check |
 | --- | --- |
 | [Guide openings](#guide-openings-and-prompt-checks) | Standard variants, callback checks and fixed-hand duels |
+| [Planner comparisons](#planner-comparisons-in-arena) | Results by opponent, decision notes and open issues for each tested revision |
 | [Existing bots in Arena](#existing-bot-comparisons-in-arena) | Before and after results by opponent for ten revised executors |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
 | [Toon](#toon) | FTK priority, Ultimate damage, Mind Scan and Link decisions |
@@ -25,9 +26,9 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 
 The [YGO Tactics index](https://ygotac.com/combo_list/) supplies reference positions. [Fire King Sanctuary](https://fire-king.arqalite.org/index.html) and [YGOCombo](https://www.ygocombo.com/guides/) give additional starting hands. The executable lists use the repository's Standard pool. Check the actual list before assuming that every package, restriction or alternate line from another format applies.
 
-| Group | New registrations | Decision to inspect |
+| Group | Registrations under review | Decision to inspect |
 | --- | --- | --- |
-| Tribute and battle | `Umi`, `TimeWizard`, `FlameSwordsman`, `BES`, `AncientGear`, `Tenpai` | Check reduced Levels, coin outcomes, equips and attack order. |
+| Tribute and battle | `Umi`, [`TimeWizard`](#timewizard-review-hold), `FlameSwordsman`, [`BES`](#bes-review-hold), `AncientGear`, `Tenpai` | Check reduced Levels, coin outcomes, equips and attack order. |
 | Fusion | `Chimera`, `GemKnight`, `Invoked`, `Lunalight`, `CyberDragonFusion`, `Darklord` | Save the intended material or opposing-turn Fusion before extending. |
 | Synchro and Spell Zones | `Angelechy`, `WhiteForest`, `WhiteForestAzamina` | Check column and back-row space before moving a monster into a Spell Zone. |
 | Xyz and rank changes | `PhantomKnights`, `Tachyon`, `Springans`, `DoomZ` | Follow the detached or equipped card into its next location. |
@@ -56,12 +57,11 @@ Against Swordsoul the count fell from 13 to eight. Only one of the later
 Swordsoul duel losses showed this decision. The replay review found
 overlapping Fusion effects that still need work.
 
-
 For Standard prompt regressions run
 `python WindBot/Tools/check_executor_scenarios.py --deck CubicVajra` from the
 workspace root after a Debug build.
 
-For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `BE2025` and the Shaddoll guide to `Shaddoll2025`. The current `RaiseMoon` implementation separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [alias table](../README.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
+For existing bots, Light and Darkness Ritual maps to `ChaosRitual`, Living Dead to `Pumpking`, Temple of the Kings to `Odion`, Blue-Eyes to `BE2025` and the Shaddoll guide to `Shaddoll2025`. The current [`RaiseMoon` implementation](#raisemoon) separates draw, stacking, search and recovery prompts. `Yummy` accepts its former launch name through the [launch aliases](../AGENTS.md#executor-names-across-imports). The independent Voiceless implementation remains in use.
 
 ### Run the checks
 
@@ -76,7 +76,7 @@ python WindBot/Tools/check_executor_scenarios.py --configuration Release
 python WindBot/Tools/check_executor_scenarios.py --deck Yummy --deck RaiseMoon
 ```
 
-The card check verifies grouped constants, English names and actual YDK printings. Pass registrations explicitly to include files that have lost their section headings. The [registration audit](../README.md#audit-executor-registrations-offline) separately shows which cards have dedicated decisions, shared handlers or no exact match. The [scenario runner](../Tools/check_executor_scenarios.py) compiles its listed harnesses in temporary directories, using a separate database copy per process. Logs go to `Artifacts/executor-scenarios/`. These cases simulate legal offers and callback order. The fixtures can miss unmodeled prompts.
+The card check verifies grouped constants, English names and actual YDK printings. Pass registrations explicitly to include files that have lost their section headings. The [registration audit](ExecutorAuthoring.md#audit-executor-registrations-offline) separately shows which cards have dedicated decisions, shared handlers or no exact match. The [scenario runner](../Tools/check_executor_scenarios.py) compiles its listed harnesses in temporary directories, using a separate database copy per process. Logs go to `Artifacts/<Deck>/scenarios-<unique>/` for one deck or `Artifacts/Batches/` for several. These cases simulate legal offers and callback order. The fixtures can miss unmodeled prompts.
 
 For a real duel use an explicitly trusted, loopback-only x64 server compatible with the native smoke runner and a matching Standard Lua archive. Replace the two installation paths in this example. The runner verifies the database and archive against the repository's provenance. A host missing the Lua method `Card.IsCardType` can fail during Angelechy Verdict even if the script archive matches.
 
@@ -84,7 +84,11 @@ For a real duel use an explicitly trusted, loopback-only x64 server compatible w
 python WindBot/Tools/check_route_openings.py --bot-exe WindBot/bin/Debug/WindBot.exe --server D:/YourGame/loopback/ygoserver.dll --database DeckWorkshop/Data/standard/cards.cdb --scripts D:/YourGame/Data/script.zip --deck GemKnight --deck Memento
 ```
 
-Omit the repeated `--deck` options to run all registered [opening fixtures](../Tools/Executors/). The Debug log supplies the observed hand, ordered movement milestones and cards required on the next opposing draw. Extra cards are allowed. Each report under `Artifacts/route-openings/` records the inputs and results. Different lines can share a hand or finish on the same board. A passing fixture establishes only its own milestones. Use [Arena matches](#existing-bot-comparisons-in-arena) for shuffled comparisons.
+Omit the repeated `--deck` options to run all registered [opening fixtures](../Tools/Executors/). The Debug log supplies the observed hand, ordered movement milestones and cards required on the next opposing draw. Extra cards are allowed. Check `Artifacts/<Deck>/openings-<unique>/` for one deck or `Artifacts/Batches/` for several. Each report records inputs and results.
+
+The run keeps the original database and script archive in `inputs/`. After a successful check, the tool removes identical server copies. Failed checks retain their files.
+
+Different lines can share a hand or finish on the same board. A passing fixture establishes only its own milestones. Use [Arena matches](#existing-bot-comparisons-in-arena) for shuffled comparisons.
 
 ### B.E.S. review hold
 
@@ -115,30 +119,31 @@ per opponent per version with both launch seats balanced. Scores are server
 match wins for the named executor against frozen opponents at `73048743`.
 The first number is the predecessor and the second is the revision. The
 database, scripts and lists stayed fixed. The shuffles were independent.
-Individual matchups are small samples. Review actual play order in
-[Duel review](../../Arena/README.md#structured-duel-traces).
+Each matchup is a small sample. Follow a deck name for tested lines
+and limitations. Check play order in [Duel review](../../Arena/README.md#structured-duel-traces).
+[DoomZ](#doomz) and [ClownCrew](#clowncrew) have separate notes pending comparison.
 
 | Revision | CyberDragon | SacredBeast | TheCrimsonKing | Swordsoul |
 | --- | --- | --- | --- | --- |
-| Yummy | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
-| Umi | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
-| RaiseMoon | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
-| Shaddoll2025 | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
-| CyberDragonFusion | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
-| SacredBeastFiendsmith | 18 → 20 | 7 → 7 | 3 → 12 | 8 → 12 |
-| WhiteForest | 20 → 20 | 2 → 6 | 9 → 6 | 9 → 14 |
-| WhiteForestAzamina | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
-| VanquishSoul | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
-| AncientGear | 11 → 13 | 1 → 1 | 6 → 4 | 4 → 3 |
-| BE2025 | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
-| DarkMagician | 16 → 17 | 8 → 4 | 3 → 2 | 5 → 8 |
-| GemKnight | 12 → 19 | 1 → 5 | 4 → 5 | 4 → 4 |
-| Pumpking | 18 → 20 | 5 → 11 | 4 → 5 | 4 → 10 |
-| Chimera | 19 → 20 | 5 → 2 | 6 → 5 | 9 → 13 |
-| Ogdoadic | 19 → 20 | 2 → 7 | 2 → 11 | 8 → 15 |
-| Tachyon | 19 → 20 | 6 → 5 | 10 → 6 | 9 → 10 |
-| Invoked | 10 → 19 | 2 → 6 | 2 → 5 | 5 → 9 |
-| Springans | 18 → 19 | 4 → 2 | 2 → 3 | 11 → 9 |
+| [Yummy](#yummy) | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
+| [Umi](#umi) | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
+| [RaiseMoon](#raisemoon) | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
+| [Shaddoll2025](#shaddoll2025) | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
+| [CyberDragonFusion](#cyberdragonfusion) | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
+| [SacredBeastFiendsmith](#sacredbeastfiendsmith) | 18 → 20 | 7 → 7 | 3 → 12 | 8 → 12 |
+| [WhiteForest](#whiteforest) | 20 → 20 | 2 → 6 | 9 → 6 | 9 → 14 |
+| [WhiteForestAzamina](#whiteforestazamina) | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
+| [VanquishSoul](#vanquishsoul) | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
+| [AncientGear](#ancientgear) | 11 → 13 | 1 → 1 | 6 → 4 | 4 → 3 |
+| [BE2025](#be2025) | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
+| [DarkMagician](#darkmagician) | 16 → 17 | 8 → 4 | 3 → 2 | 5 → 8 |
+| [GemKnight](#gemknight) | 12 → 19 | 1 → 5 | 4 → 5 | 4 → 4 |
+| [Pumpking](#pumpking) | 18 → 20 | 5 → 11 | 4 → 5 | 4 → 10 |
+| [Chimera](#chimera) | 19 → 20 | 5 → 2 | 6 → 5 | 9 → 13 |
+| [Ogdoadic](#ogdoadic) | 19 → 20 | 2 → 7 | 2 → 11 | 8 → 15 |
+| [Tachyon](#tachyon) | 19 → 20 | 6 → 5 | 10 → 6 | 9 → 10 |
+| [Invoked](#invoked) | 10 → 19 | 2 → 6 | 2 → 5 | 5 → 9 |
+| [Springans](#springans) | 18 → 19 | 4 → 2 | 2 → 3 | 11 → 9 |
 
 ### Yummy
 
@@ -474,8 +479,10 @@ For six new decks, each opening test series used four shuffled matches per oppon
 
 ## Toon
 
-Use the experimental `Toon` registration with the supplied three-Table
-`AI_Toon.ydk`. Build with Visual Studio MSBuild for .NET Framework 4.8.
+`Deck=Toon` is a `Test` registration for custom or offline rooms using
+the supplied three-Table `AI_Toon.ydk`. The [FTK guide](https://www.ygocombo.com/guides/toon-ftk/)
+informs its burn planner. When lethal is unavailable it can switch to
+battle or control. Build with Visual Studio MSBuild for .NET Framework 4.8.
 The isolated smoke runner needs 64-bit Python 3.11+, a compatible Windows
 x64 MDPro4 server and its matching Data directory, including `script.zip`
 and `locales/en-US/cards.cdb`. From the workspace root, run the following
@@ -485,8 +492,17 @@ commands with a fresh output directory and your installed game paths.
 msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
 msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
 WindBot/Tools/Executors/Toon/Test-ToonFTK.bat "D:/YourGame/Data/locales/en-US/cards.cdb"
-python WindBot/Tools/Executors/Toon/toon_native_smoke.py --server "D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --data-root "D:/YourGame/Data" --output-dir Artifacts/toon-validation
+python WindBot/Tools/Executors/Toon/toon_native_smoke.py --server "D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --data-root "D:/YourGame/Data" --output-dir Artifacts/Toon/validation
 ```
+
+The limited-Table #320 fixture checks the Bookmark search and saves the
+remaining Table. In the three-Table #43 line, the bot saves the World reset
+during Magician's search. Tornado, Exciton, S:P and Zeus have separate resource
+checks. There are no dedicated Karmael, Ophion or Dark Rebellion routes or
+plans for the optional Zeus overlay refill.
+
+<details>
+<summary>Toon burn plan, World searches and recovery</summary>
 
 The executor keeps the opening burn plan first. If Ash stops Funny Dark
 Rabbit, the next idle menu determines whether Rabbit can still place
@@ -523,6 +539,11 @@ can bring out Blue when Rabbit has no follow-up and Box is unavailable.
 With two other materials including Blue, an already used Cat can become
 Ultimate before battle if Terror is in hand or recoverable from the
 graveyard. The script must still offer the summon and recovery.
+
+</details>
+
+<details>
+<summary>Battle damage, Ultimate, Cannon and Link choices</summary>
 
 On battle turns the bot checks whether Ultimate and the remaining
 attackers can finish, including an available Cannon line. Outside the burn
@@ -561,6 +582,11 @@ Ultimate can dodge successive attacks even when the server asks a generic
 yes/no question on the second attack. That fallback requires an opposing
 battle phase and a face-up Toon defender. These local decisions cannot
 predict future responses or guarantee the projected damage.
+
+</details>
+
+<details>
+<summary>Mind Scan, negation timing and responses to removal</summary>
 
 Mind Scan ranks revealed hand cards, face-up effect monsters and
 face-up continuous, field and equip cards by turn, phase and resources.
@@ -605,6 +631,11 @@ also affects our own cards. Cat can chain above a pending declaration,
 but Toon skips the matching activation after resolution. Removing or
 setting Mind Scan clears the declaration. The bot cannot predict whether
 a later chain link will remove protection.
+
+</details>
+
+<details>
+<summary>Fixed native openings and the decisions they verify</summary>
 
 The native runner uses isolated no-shuffle, no-deck-check games, alternating
 the requested seats in each pair. The single fresh-Blue game uses reduced
@@ -661,6 +692,11 @@ against the replay opening. Check each `result.json` for completion and
 input hashes, then inspect the client logs for turn order and actual plays.
 The core RNG seed is unknown.
 
+</details>
+
+<details>
+<summary>December 19 checks and shuffled Toon results</summary>
+
 On 2026-12-19 Debug and Release built successfully. Both builds
 passed 169/169 observed-state checks. All seventeen Debug games completed
 without forced cleanup, with twelve wins and five losses for the tested
@@ -709,6 +745,8 @@ a disabled World, equip removal and I:P with an unused Cat after losing
 World were checked with executor fixtures. These checks verify choices
 on supplied menus and do not predict the rest of a duel.
 
+</details>
+
 ## Rush Duel
 
 The MDPro4 roster has eight Rush registrations. Pass the exact name to `--deck`. Each loads its matching `WindBot/Decks/AI_<registration>.ydk` file.
@@ -723,10 +761,10 @@ Build WindBot and run the offline checks for all eight decks together. The suite
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release
-python WindBot/Tools/bot_tool.py check --suite rush --configuration Release --database DeckWorkshop/Data/rush/cards.cdb --deck-dir WindBot/Decks --output Artifacts/rush-check
+python WindBot/Tools/bot_tool.py check --suite rush --configuration Release --database DeckWorkshop/Data/rush/cards.cdb --deck-dir WindBot/Decks --output Artifacts/WindBot/rush-check
 ```
 
-Open `Artifacts/rush-check/report.json` for the per-deck results and the hashes of the executable and card database. To compare builds, repeat the check with `--bot-exe` pointing at a frozen executable and a fresh output directory. The allocation measurement covers the WindBot thread answering the prompts.
+Open `Artifacts/WindBot/rush-check/report.json` for the per-deck results and the hashes of the executable and card database. To compare builds, repeat the check with `--bot-exe` pointing at a frozen executable and a fresh output directory. The allocation measurement covers the WindBot thread answering the prompts.
 
 To play, open a room on a compatible host configured with **Rush rules, cards and scripts**. Substitute its address and port in this example.
 
@@ -734,11 +772,16 @@ To play, open a room on a compatible host configured with **Rush rules, cards an
 python WindBot/Tools/bot_tool.py run --configuration Release --database DeckWorkshop/Data/rush/cards.cdb --deck SaikyoBattleFlag --host 127.0.0.1 --port 7911
 ```
 
+<details>
+<summary>November memory and rematch checks</summary>
+
 **November 2026 memory check.** Four failed deck launches left four room connections open in the original build. The fix rejected all four before connecting. Across 12,000 synthetic prompts per deck, Release allocations fell from 866 bytes per prompt for Mituzi and 1,004 for the other decks to 134 for all eight. Both builds released all tracked executors, duels and AI instances after 32 simulated duel lifetimes per deck.
 
 The repaired Debug build finished 24 duels on a native MDPro4 Rush host, eight with fixed deck order and 16 shuffled. Every deck played first and second. Both clients recorded all 24 endings, and each batch finished with zero established room connections. During the 16 shuffled games the persistent WindBot worker used 39.44–39.93 MB of private memory after games.
 
 MDPro4's Solo launcher can run its own embedded WindBot on a thread inside the game. That copy needs the fixes integrated into the game build. The measurements above cover this repository's standalone WindBot. For a report from Solo play, record the MDPro4 version, deck, process memory before and after each rematch, and whether a launch failed.
+
+</details>
 
 ## Executor origins
 
@@ -765,7 +808,7 @@ database and matching Lua scripts. Odion now uses the Overframe printing `271184
 The personal executors have a follow-up script and callback audit described below.
 Coverage is limited to the recorded scenarios.
 
-**Dragon Knight on 27 December 2026.** The original 40/11 receipt describes the early PR. The merged deck has 40 Main and 15 Extra Deck cards. The executor now calls `PickLine` each turn. The [import history](../README.md#review-windbot-updates) includes subsequent corrections from `84e33f8`, `c11d08b`, `d0b214f` and `4440504`. Keep using `Deck=DarkMagicianTheDragonKnight` for this deck.
+**Dragon Knight on 27 December 2026.** The original 40/11 receipt describes the early PR. The merged deck has 40 Main and 15 Extra Deck cards. The executor now calls `PickLine` each turn. The [import receipt](../executor-provenance.json) includes subsequent corrections from `84e33f8`, `c11d08b`, `d0b214f` and `4440504`. Keep using `Deck=DarkMagicianTheDragonKnight` for this deck.
 
 RaiseMoon's optional lexical script helper accepts `SHENGYUE_SCRIPT_DIR` or a
 runtime-local `script/` directory, with bounded reads; it does not inspect an
@@ -785,14 +828,14 @@ Those pilots establish completion for the recorded binaries, not current
 competitive strength. Run the checks and compare frozen builds after each
 behavior change.
 
-Run the maintained checks from the workspace root with explicit inputs:
+Build Release and run the [RDA planner checks](../Tools/Executors/TheCrimsonKing/Invoke-RdaPlannerChecks.ps1) from the workspace root.
 
 ```powershell
 .\WindBot\Tools\Executors\TheCrimsonKing\Invoke-RdaPlannerChecks.ps1 `
   -BotExecutable WindBot/bin/Release/WindBot.exe `
   -Database 'DeckWorkshop/Data/standard/cards.cdb' `
   -Deck WindBot/Decks/AI_TheCrimsonKing.ydk `
-  -OutputDirectory Artifacts/rda-checks-my-change
+  -OutputDirectory Artifacts/TheCrimsonKing/planner
 ```
 
 Use a new output directory for each receipt. Combo fixtures exercise specific
@@ -808,8 +851,8 @@ disables both collection and memory-based decisions. Verify the trace reports
 RDA's policy when its memory file keeps changing. Keep normal play's memory
 settings separate from these isolated benchmark runtimes.
 
-Use a **Debug** normal WindBot build with the existing `native_smoke.py` verifier:
-the original client's start/result markers are compiled out in Release, so a
+Use a **Debug** normal WindBot build with the [native verifier](../../SKYNET/Tools/Skynet/native_smoke.py).
+The original client's start/result markers are compiled out in Release, so a
 Release duel cannot satisfy that tool's completion assertions. Arena uses the
 server's ranking API and can compare Release binaries.
 
@@ -817,10 +860,10 @@ server's ranking API and can compare Release binaries.
 
 Metalmorph retains its supplied deck list, registration and strategic priorities.
 Its maintained checks exercise real WindBot dispatch and selection callbacks
-against the selected card database. **Odion retains its original executor.** Its
-attempted callback/effect fixes passed 16 focused checks but scored worse in Arena,
-so the broad candidate was rejected. Its source, patch, harness and receipts remain
-in local `Artifacts/executor-review-20261102/rejected-odion/` for investigation.
+against the selected card database. **Odion's November candidate** passed 16
+focused checks but scored worse in Arena and was rejected. The source, patch, harness and receipts are in the local
+`Artifacts/WindBot/Archive/executor-review-20261102/rejected-odion/` folder.
+See the [later comparison](#existing-bot-comparisons-in-arena) for the December revision.
 
 Metal Illusionist distinguishes its summon tutor from its race
 change, Flame uses the actual replacement prompt, and Time Engine answers its
@@ -834,7 +877,7 @@ Callback identity comes from accepted actions or immutable chain snapshots.
   -BotExecutable WindBot/bin/Debug/WindBot.exe `
   -Database 'DeckWorkshop/Data/standard/cards.cdb' `
   -Deck WindBot/Decks/AI_Metalmorph.ydk `
-  -OutputDirectory Artifacts/metalmorph-checks-my-change
+  -OutputDirectory Artifacts/Metalmorph/callbacks
 ```
 
 Use fresh output directories. These synthetic checks establish dispatch, prompts
@@ -856,6 +899,9 @@ commits one action and replans. Limits are 180 ms, depth 30, beam 64, 5,000 node
 and 256 candidates per expansion. The guide uses Walpurgis, the low-Witch ladder,
 Marka/Dragoon, Terracottan/Pupils/Rilliona, Vice and Edel revival. Fieldless
 Lacrima/Maid access and interrupted-route recovery are modeled separately.
+
+<details>
+<summary>Witchcraft routes, graveyard choices and opponent responses</summary>
 
 The 2026-12-19 integration brings the Witchcraft changes from `2bd701ab`,
 `3f864d92`, `9d501955` and `8882f526` into the single-file executor on
@@ -914,6 +960,8 @@ The review of the 11:08:02 duel on 2026-12-19 added four decision checks.
   offer and replan after summoning. The audit lists `modeled-special` IDs.
   Material and arrow predictions are bounded and the engine controls selection.
 
+</details>
+
 Known limits: heuristic draw valuation, finite action coverage, partial public
 effect profiles, aggregated same-name model resources, no automatic side decking,
 and no guarantee of a globally optimal line. Pittore deliberately passes with a
@@ -926,13 +974,13 @@ already listening on the specified host and port.
 ```powershell
 WindBot\Tools\Executors\Witchcraft2026\Run-Witchcraft2026.bat 127.0.0.1 7911 "DeckWorkshop\Data\standard\cards.cdb"
 WindBot\Tools\Executors\Witchcraft2026\Run-Witchcraft2026.bat --build-only
-./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026PlannerChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/witch-planner
-./WindBot/Tools/Executors/Witchcraft2026/Invoke-WitchcraftOpponentChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/witch-opponent
-./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-guide -AllowVerifiedLethal
-./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/witch-pittore -Scenario Pittore
-python WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario seed --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output Artifacts/witch-seed.json
+./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026PlannerChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/Witchcraft2026/review/planner
+./WindBot/Tools/Executors/Witchcraft2026/Invoke-WitchcraftOpponentChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/Witchcraft2026/review/opponent
+./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/Witchcraft2026/review/guide -AllowVerifiedLethal
+./WindBot/Tools/Executors/Witchcraft2026/Invoke-Witchcraft2026NativeChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -Python python -ServerLibrary D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -DataRoot D:/YourGame/Data -OutputDirectory Artifacts/Witchcraft2026/review/pittore -Scenario Pittore
+python WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario seed --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output Artifacts/Witchcraft2026/review/seed.json
 foreach ($case in 'georgius-equipped','georgius-bare','genni-celebration-short','genni-celebration','verre-bystreet','verre-hand','verre-walpurgis','haine-bystreet','haine-hand','haine-walpurgis') {
-    python -B WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario $case --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output "Artifacts/witch-$case.json"
+    python -B WindBot/Tools/Executors/Witchcraft2026/witchcraft_grave_native.py --scenario $case --core D:/YourGame/MDPro4_Data/Plugins/x86_64/ocgcore.dll --database D:/YourGame/Data/locales/en-US/cards.cdb --scripts D:/YourGame/Data/script.zip --output "Artifacts/Witchcraft2026/review/$case.json"
 }
 ```
 
@@ -940,7 +988,10 @@ Use fresh receipt paths, Python 3.11+ and the installed scripts and CDB selected
 for the native host. Both 2026 Windows launchers build Debug, accept a CDB as
 their third argument and a room password as their fourth. With the CDB omitted
 they use the bundled `DeckWorkshop/Data/standard/cards.cdb`. Each launch writes a
-timestamped decision log under `Artifacts/executor-logs/`.
+decision log at `Artifacts/<Deck>/run-<stamp>/decisions.log`.
+
+<details>
+<summary>Verre and Haine cost checks on December 19</summary>
 
 The 13:37:58 review on 2026-12-19 covers Verre and Haine costs. On our turn,
 active Walpurgis enables a Witchcrafter Spell or Trap from the Deck other
@@ -959,6 +1010,11 @@ Pittore and 39/44 strict guide assertions. Duel 1 of Guide finished by
 verified lethal before the last five steps. Two fixed openings with the
 registered deck's multiset also won against TheCrimsonKing.
 
+</details>
+
+<details>
+<summary>Reproduce the two synthetic field-payment probes</summary>
+
 To isolate field payments in a full client, run the following from the
 workspace root with the same installed host, Python and Debug build.
 These synthetic decks use the host's no-deck-check mode. Each contains
@@ -967,13 +1023,19 @@ lost to TheCrimsonKing but recorded the expected backrow payment. They
 test callbacks and do not estimate win rates. Opponent actions may vary.
 
 ```powershell
+New-Item -ItemType Directory -Force -Path Artifacts/Witchcraft2026/review | Out-Null
 foreach ($boss in '21522601','84523092') {
-    $fixture = "Artifacts/witch-$boss.ydk"
+    $fixture = "Artifacts/Witchcraft2026/review/$boss.ydk"
     [IO.File]::WriteAllLines([IO.Path]::GetFullPath($fixture), (@('#main','7656689','83289866') + @('5053103') * 37 + @($boss,'#extra','!side')), [Text.UTF8Encoding]::new($false))
-    python -B SKYNET/Tools/Skynet/native_smoke.py --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll --data-root D:/YourGame/Data --bot-exe WindBot/bin/Debug/WindBot.exe --policy Witchcraft2026 --opponent-policy TheCrimsonKing --deck $fixture --opponent-deck WindBot/Decks/AI_TheCrimsonKing.ydk --games 1 --timeout 65 --output-dir "Artifacts/witch-boss-$boss"
-    Select-String -Path "Artifacts/witch-boss-$boss/duel-01/client-0.log" -Pattern "payment: source=$boss card=83289866 zone=Backrow","Bystreet from SpellZone move to Grave"
+    python -B SKYNET/Tools/Skynet/native_smoke.py --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll --data-root D:/YourGame/Data --bot-exe WindBot/bin/Debug/WindBot.exe --policy Witchcraft2026 --opponent-policy TheCrimsonKing --deck $fixture --opponent-deck WindBot/Decks/AI_TheCrimsonKing.ydk --games 1 --timeout 65 --output-dir "Artifacts/Witchcraft2026/review/boss-$boss"
+    Select-String -Path "Artifacts/Witchcraft2026/review/boss-$boss/duel-01/client-0.log" -Pattern "payment: source=$boss card=83289866 zone=Backrow","Bystreet from SpellZone move to Grave"
 }
 ```
+
+</details>
+
+<details>
+<summary>Earlier Witchcraft checks and their limits</summary>
 
 The 13:25:03 review on 2026-12-19 protects Madame Verre and Pupils in face-up
 defence unless their damage is needed for an open-field finish in Main Phase 1.
@@ -1022,6 +1084,8 @@ can select a shorter win. Native GY fixture drivers pass 43/43 assertions across
 21 scenarios, verifying mechanics separately from executor strategy. No Arena
 strength comparison is claimed.
 
+</details>
+
 ## Voiceless Voice routes and recovery
 
 `Deck=Voiceless` loads `Decks/AI_Voiceless.ydk`. Its 40-card main deck includes
@@ -1065,7 +1129,7 @@ Run focused dispatcher/prompt checks from the workspace root:
   -BotExecutable WindBot/bin/Debug/WindBot.exe `
   -Database 'DeckWorkshop/Data/standard/cards.cdb' `
   -Deck WindBot/Decks/AI_Voiceless.ydk `
-  -OutputDirectory Artifacts/voiceless-focused-my-change
+  -OutputDirectory Artifacts/Voiceless/focused
 ```
 
 Run the five real-engine routes, Ash/Droll recovery, Veiler protection and a
@@ -1078,7 +1142,7 @@ python WindBot/Tools/Executors/Voiceless/voiceless_native_checks.py `
   --data-root D:/YourGame/Data `
   --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll `
   --deck WindBot/Decks/AI_Voiceless.ydk `
-  --output-dir Artifacts/voiceless-native-my-change
+  --output-dir Artifacts/Voiceless/native
 ```
 
 Both commands require fresh output directories. The native runner takes explicit
@@ -1127,9 +1191,9 @@ Run these commands from the workspace root. Only the first needs an open room.
 ```powershell
 WindBot\Tools\Executors\SkyStriker2026\Run-SkyStriker2026.bat 127.0.0.1 7911 "DeckWorkshop\Data\standard\cards.cdb"
 WindBot\Tools\Executors\SkyStriker2026\Run-SkyStriker2026.bat --build-only
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerPlannerChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-planner
-./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/sky-recovery
-./WindBot/Tools/Executors/SkyStriker2026/Test-SkyStriker2026.ps1 -Python python -DataRoot D:/YourGame/Data -Server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -OutputDirectory Artifacts/sky-native -MirrorGames 2
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerPlannerChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/SkyStriker2026/review/planner
+./WindBot/Tools/Executors/SkyStriker2026/Invoke-SkyStrikerRecoveryChecks.ps1 -BotExecutable WindBot/bin/Debug/WindBot.exe -CardDatabase DeckWorkshop/Data/standard/cards.cdb -OutputDirectory Artifacts/SkyStriker2026/review/recovery
+./WindBot/Tools/Executors/SkyStriker2026/Test-SkyStriker2026.ps1 -Python python -DataRoot D:/YourGame/Data -Server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll -OutputDirectory Artifacts/SkyStriker2026/review/native -MirrorGames 2
 ```
 
 Use fresh receipt paths, Python 3.11+ and explicitly selected compatible CDB,
@@ -1139,7 +1203,9 @@ number of mirror games. Its seed controls fixture deck permutations, **not** the
 unknown core RNG. Runtime inputs, logs and result receipts stay under ignored
 `Artifacts/`; no external scripts or game settings are edited.
 
-The Windows launcher writes its Debug decision log under `Artifacts/executor-logs/`.
+The Windows launcher writes `Artifacts/SkyStriker2026/run-<stamp>/decisions.log`.
+Omit `-OutputDirectory` on `Test-SkyStriker2026.ps1` for a fresh
+`Artifacts/SkyStriker2026/check-<stamp>/` directory.
 
 Upstream-based branch validation (2026-11-15): Debug/Release builds and focused
 92/92 planner/policy plus 18/18 recovery assertions. Native scripted recovery
@@ -1162,8 +1228,8 @@ and [Konami](https://www.yugioh-card.com/japan/products/ttp1/).
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release
-python WindBot/Tools/bot_tool.py check --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Mikanko.ydk --registration Mikanko --output Artifacts/mikanko-check
-.\WindBot\Tools\Executors\Mikanko\Invoke-MikankoChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -Deck WindBot/Decks/AI_Mikanko.ydk -OutputDirectory Artifacts/mikanko-focused-checks
+python WindBot/Tools/bot_tool.py check --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Mikanko.ydk --registration Mikanko --output Artifacts/Mikanko/review/check
+.\WindBot\Tools\Executors\Mikanko\Invoke-MikankoChecks.ps1 -BotExecutable WindBot/bin/Release/WindBot.exe -Database DeckWorkshop/Data/standard/cards.cdb -Deck WindBot/Decks/AI_Mikanko.ydk -OutputDirectory Artifacts/Mikanko/review/focused-checks
 ```
 
 The continuation search compares Ohime's search and discard, Noble Twins' mill
@@ -1184,7 +1250,7 @@ python WindBot/Tools/Executors/Mikanko/mikanko_continuation_native.py `
   --bot-exe WindBot/bin/Debug/WindBot.exe `
   --server D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll `
   --data-root D:/YourGame/Data --deck WindBot/Decks/AI_Mikanko.ydk `
-  --harpie --output-dir Artifacts/mikanko-harpie
+  --harpie --output-dir Artifacts/Mikanko/review/harpie
 ```
 
 For the post-Lightning Storm position, replace `--harpie` with
@@ -1273,10 +1339,9 @@ uses task-owned loopback HTTP-to-CLI adapters because Windows rejected the norma
 server's wildcard URL reservation; real frozen clients and SRVPro rankings are
 used without changing Windows ACLs.
 
-Exact inputs, per-run results, confidence intervals, trace findings and separate
-validation receipts are retained in [Voiceless provenance](../voiceless-provenance.json),
-[personal-executor provenance](../personal-executor-provenance.json) and local
-`Artifacts/executor-review-20261102/`.
+See the recorded inputs and results in [Voiceless provenance](../voiceless-provenance.json)
+and [personal-executor provenance](../personal-executor-provenance.json).
+The local archive is `Artifacts/WindBot/Archive/executor-review-20261102/`.
 
 ## Bakura / Destiny Board
 
@@ -1290,13 +1355,13 @@ Dark Spirits, Spirit Shield and full Board package retain the Bakura theme.
 Prepare matching Standard data and check the executor from the workspace root.
 
 ```sh
-python DeckWorkshop/prepare_runtime.py --output Artifacts/bakura-data
+python DeckWorkshop/prepare_runtime.py --output Artifacts/DestinyBoard/review/data
 python WindBot/Tools/bot_tool.py build
-python WindBot/Tools/bot_tool.py check --suite runtime --database Artifacts/bakura-data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --registration DestinyBoard --output Artifacts/bakura-runtime-check
-python WindBot/Tools/bot_tool.py check --suite destiny-board --database Artifacts/bakura-data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --output Artifacts/bakura-decision-check
+python WindBot/Tools/bot_tool.py check --suite runtime --database Artifacts/DestinyBoard/review/data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --registration DestinyBoard --output Artifacts/DestinyBoard/review/runtime-check
+python WindBot/Tools/bot_tool.py check --suite destiny-board --database Artifacts/DestinyBoard/review/data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --output Artifacts/DestinyBoard/review/decision-check
 ```
 
-Use `python3` on Linux and follow the Mono prerequisites above. Output directories
+Use `python3` on Linux and follow the [Mono prerequisites](../README.md#build-and-check-on-windows-or-linux). Output directories
 must be new. The bot and duel host must load the same prepared CDB. Load the
 prepared `script.zip` on the host as well. If you have an older custom Bakura
 list, replace both copies of the prerelease Ruler with `90249148`. Leave Dark
@@ -1306,13 +1371,16 @@ For an explicitly configured compatible duel server, replace host/port/version
 with its actual settings:
 
 ```sh
-python WindBot/Tools/bot_tool.py run --database Artifacts/bakura-data/locales/en-US/cards.cdb --deck DestinyBoard --host 127.0.0.1 --port 7911 --debug
+python WindBot/Tools/bot_tool.py run --database Artifacts/DestinyBoard/review/data/locales/en-US/cards.cdb --deck DestinyBoard --host 127.0.0.1 --port 7911 --debug
 ```
 
 The deck uses a small synchronous RDA-style boundary between observations,
 material/board evaluation, and the server's legal offers. It does not execute Lua
 inside the client or predict a favorable die roll. Extra Deck evaluations share
 a bounded deadline; each decision is reconsidered after actual moves and chains.
+
+<details>
+<summary>Destiny Board opening routes, recoveries and Extra Deck choices</summary>
 
 Opening and recovery routes include:
 
@@ -1361,11 +1429,13 @@ condition. Dingirsu's overlay-based destruction protection remains available.
 Unrelated archetype branches with no supporting cards (such as Darius's Dark
 Contract effect or Machinex's Pendulum setup) are intentionally declined.
 
+</details>
+
 Run reproducible native scenarios against the explicitly selected native host
 using Debug builds (movement assertions need debug traces):
 
 ```sh
-python WindBot/Tools/Executors/DestinyBoard/destiny_board_native_checks.py --bot-exe WindBot/bin/Debug/WindBot.exe --opponent-exe /path/to/frozen/WindBot.exe --data-root Artifacts/bakura-data --server /path/to/ygoserver.dll --deck WindBot/Decks/AI_DestinyBoard.ydk --output-dir Artifacts/bakura-native
+python WindBot/Tools/Executors/DestinyBoard/destiny_board_native_checks.py --bot-exe WindBot/bin/Debug/WindBot.exe --opponent-exe /path/to/frozen/WindBot.exe --data-root Artifacts/DestinyBoard/review/data --server /path/to/ygoserver.dll --deck WindBot/Decks/AI_DestinyBoard.ydk --output-dir Artifacts/DestinyBoard/review/native
 ```
 
 On Linux, supply a compatible Linux native duel library in `--server` and Mono
@@ -1384,6 +1454,9 @@ builds, 63 focused checks and 10 native scenarios containing 66 assertions. Thes
 include actual natural/accelerated Board wins, Muckraker revival and Fiend lock,
 Darius into Machinex, four interruption cases, and Ruler control plus 1000 burn.
 Windows runtime checks loaded the database, all 55 deck copies and registration.
+
+<details>
+<summary>November Arena results with the prerelease card</summary>
 
 The November 2026 Arena comparison used the prerelease card. It completed 20
 best-of-three matches per opponent for each version. The table shows match
@@ -1405,7 +1478,9 @@ core RNG, unpaired draws and only 20 matches per opponent do not establish a
 reliable improvement or tournament strength. Pilot runs are excluded. Exact
 inputs, observed first-player counts and separate evidence are in
 [Destiny Board provenance](../destiny-board-provenance.json); detailed local logs
-remain under `Artifacts/destiny-board-implementation-20261102/`.
+are under `Artifacts/DestinyBoard/destiny-board-implementation-20261102/`.
+
+</details>
 
 ## Blue-Eyes 2025
 
@@ -1414,7 +1489,7 @@ remain under `Artifacts/destiny-board-implementation-20261102/`.
 Spirit tributes itself for cost, so a full row at activation can still produce a legal summon. At resolution it chooses among the offered Blue-Eyes monsters. It can revive a Normal Blue-Eyes from the Graveyard to save a hand copy. For an Effect Monster such as Jet Dragon, summoning from the hand preserves its effects and ability to attack. Tyrant Dragon ranks the offered settable Traps and can prefer interruption when True Light is already on the field. [Spirit script](../../DeckWorkshop/Data/standard/scripts/c42097666.lua) · [Tyrant Dragon script](../../DeckWorkshop/Data/standard/scripts/c11443677.lua)
 
 ```powershell
-python WindBot/Tools/bot_tool.py check --suite be-2025 --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_BE2025.ydk --output Artifacts/be-2025-check
+python WindBot/Tools/bot_tool.py check --suite be-2025 --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_BE2025.ydk --output Artifacts/BE2025/check
 ```
 
 The merged binary passed 6 of 11 focused cases. The repaired Debug and Release executors passed all 11. [BE2025 harness](../Tools/Executors/BE2025/BE2025Checks.cs)
@@ -1427,8 +1502,8 @@ The merged binary passed 6 of 11 focused cases. The repaired Debug and Release e
 
 ```powershell
 python WindBot/Tools/bot_tool.py build --configuration Release
-python WindBot/Tools/bot_tool.py check --suite runtime --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --registration Shaddoll2025 --output Artifacts/shaddoll-runtime
-python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --output Artifacts/shaddoll-focused
+python WindBot/Tools/bot_tool.py check --suite runtime --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --registration Shaddoll2025 --output Artifacts/Shaddoll2025/review/runtime
+python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Release --database DeckWorkshop/Data/standard/cards.cdb --deck WindBot/Decks/AI_Shaddoll2025.ydk --output Artifacts/Shaddoll2025/review/focused
 ```
 
 The first check verifies SQLite, the card IDs and the compiled registration. The second exercises the executor through synthetic choices and callbacks. Read its `report.json` for individual decisions, failures and the state reached by the Lev fixture. A shuffled match can end before the bot sees the opening that a fixed-hand fixture tests.
