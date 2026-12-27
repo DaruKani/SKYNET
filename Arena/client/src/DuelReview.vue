@@ -122,7 +122,7 @@ function download() {
         cancelled: item.cancelled, wire: item.wire, bytes: item.bytes, issues: item.issues,
     }));
     const doc = { schema: 'arena-duel-review-v1', agent: trace.value.agent, duelId: trace.value.duelId,
-        result: trace.value.result, prompts };
+        result: trace.value.result, isFirst: trace.value.isFirst, prompts };
     const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -187,6 +187,7 @@ function download() {
                     :aria-pressed="active === index" @click="selectTrace(index)">
                     <b class="badge">{{ index === 0 ? 'A' : 'B' }}</b>
                     <span class="identity"><strong>{{ capture.agent }}</strong>
+                        <small>{{ capture.isFirst === null ? 'Play order unknown' : capture.isFirst ? 'Played first' : 'Played second' }}</small>
                         <small>{{ [capture.room, capture.match != null ? 'Match ' + capture.match : '', capture.duel ? 'Duel ' + capture.duel : ''].filter(Boolean).join(' · ') || capture.file }}</small>
                     </span>
                     <span><strong>{{ capture.turns.length }}</strong><small>Turns</small></span>

@@ -160,6 +160,11 @@ capture. Choose Standard or Rush to load the corresponding public name index.
 Filter the timeline by turn, prompt, source or card. Select a decision to see the
 observed board, offered choices and response. Use **Card usage** to find an
 opportunity the bot passed. Open a second capture to compare turns and LP.
+Each recording shows whether the local bot played first or second. The viewer
+reads `observation.global.isFirst` from decisions and selections. Missing or
+conflicting observations leave the order unknown. Launch position and the
+first visible prompt cannot establish who started. The filtered JSON export
+includes the same `isFirst` value as a boolean or `null`.
 
 The viewer reads `windbot-public-observation-v1` from your browser. Traces stay
 local. Each file is limited to 16 MiB including after decompression, 4,096 records

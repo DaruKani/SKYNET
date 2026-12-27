@@ -34,6 +34,18 @@ const end = { kind: 'end', completed: true, outcome: 0 };
 const names = new Map([[1234, 'Exemplar'], [4567, 'Search target']]);
 const all = { turn: null, category: 'all', query: '' };
 
+test('Duel review reads actual play order across decisions and selections without inferring it from a seat or turn', async () => {
+    const { parseTrace } = await review;
+    const withOrder = (row, isFirst) => ({ ...row,
+        observation: { ...observation, global: { ...observation.global, isFirst } } });
+    const gap = { kind: 'unsupported-prompt', prompt: 'select_place' };
+    assert.equal(parseTrace(text(gap, idle, withOrder(selection, false), end)).isFirst, false);
+    assert.equal(parseTrace(text(withOrder(idle, true), withOrder(selection, true))).isFirst, true);
+    assert.equal(parseTrace(text(idle, withOrder(selection, 'false'), end)).isFirst, null);
+    assert.equal(parseTrace(text(withOrder(gap, true), idle)).isFirst, null);
+    assert.equal(parseTrace(text(withOrder(idle, true), withOrder(selection, false), withOrder(idle, true))).isFirst, null);
+});
+
 test('Duel review matches zero-based choices and retains response order for legacy and virtual selections', async () => {
     const { parseTrace, eventTitle, summarize } = await review;
     const doc = parseTrace(text(idle, { ...selection, kind: 'decision' }, end));

@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added actual first or second play order to [Arena Duel review](Arena/README.md#structured-duel-traces) and its filtered export. Missing and contradictory order records stay unknown.
+
 - Withheld the new [B.E.S. bot](WindBot/Guides/DeckReference.md#bes-review-hold) from all eleven Solo menus until the Vic Viper list has a complete guide. Its executor and deck remain available by name.
 
 - Withheld [TimeWizard](WindBot/Guides/DeckReference.md#timewizard-review-hold) from all eleven Solo menus until its current list has a complete combo guide. Its deck and explicit launch remain available.

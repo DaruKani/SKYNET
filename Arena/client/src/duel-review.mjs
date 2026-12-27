@@ -152,6 +152,8 @@ function decision(row) {
 export function parseTrace(text) {
     let start;
     let end;
+    let isFirst = null;
+    let conflictingOrder = false;
     const events = [];
     let line = 0;
     let sequence = 0;
@@ -178,6 +180,12 @@ export function parseTrace(text) {
         const issues = row.unsupported ?? [];
         if (!Array.isArray(issues) || issues.length > 128 || issues.some((x) => typeof x !== 'string')) fail('Invalid coverage notes.');
         const gap = row.kind === 'unsupported-prompt';
+        // The first recorded decision may belong to a response on the other player's turn.
+        const order = row.observation?.global?.isFirst;
+        if (!gap && typeof order === 'boolean') {
+            if (isFirst !== null && isFirst !== order) conflictingOrder = true;
+            isFirst = order;
+        }
         try {
             events.push({ sequence: row.sequence, recordedAt: label(row.recordedAt), issues: issues.map(label), gap,
                 ...(gap ? { prompt: label(row.prompt), turn: null, choices: [], chain: [] } : decision(row)) });
@@ -187,6 +195,7 @@ export function parseTrace(text) {
     const complete = end?.completed === true && [0, 1, 2].includes(end.outcome);
     return {
         duelId: label(start.duelId), agent: label(start.agent) || 'Unknown executor',
+        isFirst: conflictingOrder ? null : isFirst,
         room: label(start.roomName), match: number(start.matchOrder), duel: number(start.duelNumber),
         started: label(start.recordedAt), events, result: complete ? ['Win', 'Loss', 'Draw'][end.outcome] : 'Incomplete',
         reason: end ? label(end.reason) : 'End record missing',
