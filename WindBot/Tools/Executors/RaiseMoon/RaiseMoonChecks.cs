@@ -73,7 +73,7 @@ internal static class RaiseMoonChecks
         bot.LifePoints = enemy.LifePoints = 8000;
         foreach (NamedCard card in deck.ExtraCards)
             bot.ExtraDeck.Add(Card(card.Id, CardLocation.Extra));
-        ai = new GameAI(new GameClient(new WindBotInfo { Deck = "RaiseMoon", Dialog = "default" }), duel);
+        ai = new GameAI(new GameClient(new WindBotInfo { Deck = "RaiseMoon", Dialog = "default", Chat = false }), duel);
         ai.Executor = DecksManager.Instantiate(ai, duel);
         Executor.OnNewTurn();
     }
@@ -585,7 +585,10 @@ internal static class RaiseMoonChecks
         duel.SolvingChainIndex = 1;
         var options = new[] { Card(Carol, CardLocation.Hand), Card(Lights, CardLocation.Deck), Extra(Jackpot) };
         var chosen = Pick(HintMsg.XyzMaterial, options);
-        Check("ZEUS attaches exactly one offered card", options.Contains(chosen));
+        Check("ZEUS reload chooses the offered Lights", chosen == options[1]);
+        var stars = Card(Stars, CardLocation.Deck);
+        Check("ZEUS can load Stars when Lights is unavailable",
+            Pick(HintMsg.XyzMaterial, Card(Carol, CardLocation.Deck), stars, Extra(Jackpot)) == stars);
         Finish();
         zeus.RawOverlays.Add(chosen.Id);
         Monster(Sharna, 0, 1);
@@ -771,6 +774,316 @@ internal static class RaiseMoonChecks
         Check("Keep City to redraw Cielo", !Offer(bot.Hand.Last(), 1));
     }
 
+    // Exercise actual dispatcher order and wire indices. The planner must win the
+    // decision itself, even when the previous reactive handlers agree with it.
+    private static MainPhase Idle()
+    {
+        return duel.MainPhase = new MainPhase { CanEndPhase = true };
+    }
+
+    private static void Activate(MainPhase main, ClientCard card, int desc)
+    {
+        main.ActivableIndexes.Add(main.ActivableCards.Count);
+        main.ActivableCards.Add(card);
+        main.ActivableDescs.Add(desc);
+    }
+
+    private static void Open(params int[] ids)
+    {
+        Start();
+        var remaining = deck.Cards.ToList();
+        foreach (int id in ids)
+        {
+            remaining.Remove(remaining.First(c => c.Id == id));
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+            ClientCard card = Card(id, CardLocation.Hand);
+            card.Sequence = bot.Hand.Count;
+            bot.Hand.Add(card);
+        }
+        bot.SetInitialDeck(remaining);
+    }
+
+    private static void Move(ClientCard card, CardLocation to)
+    {
+        CardLocation from = card.Location;
+        if (from == CardLocation.Hand)
+            bot.Hand.Remove(card);
+        if (from == CardLocation.SpellZone)
+            bot.SpellZone[card.Sequence] = null;
+        card.Location = to;
+        card.Sequence = 0;
+        if (to == CardLocation.SpellZone)
+            bot.SpellZone[0] = card;
+        if (to == CardLocation.Grave)
+            bot.Graveyard.Add(card);
+        if (to == CardLocation.Removed)
+            bot.Banished.Add(card);
+        ai.OnMove(card, 0, (int)from, 0, (int)to);
+    }
+
+    private static object Prediction()
+    {
+        var field = Executor.GetType().GetField("_prediction",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (field == null)
+            throw new InvalidOperationException("Missing planner prediction");
+        return field.GetValue(Executor);
+    }
+
+    private static void Planned(string name, MainPhaseAction.MainAction kind, int index)
+    {
+        MainPhaseAction action = ai.OnSelectIdleCmd(duel.MainPhase);
+        string source = ai.LastDecisionSource ?? "";
+        Check(name + " (" + source + ", " + action.Action + " #" + action.Index + ")",
+            action.Action == kind && action.Index == index && source.Contains("TryMoonPlan") && Prediction() != null);
+    }
+
+    private static void CompareBosses(int threat, int expected)
+    {
+        Start();
+        if (threat != 0)
+        {
+            duel.Turn = 2;
+            Monster(threat, 0, 1);
+        }
+        var carol = Monster(Carol, 0);
+        var lapi = Monster(Lapi, 1);
+        var main = Idle();
+        // Offer the worse branch first in each case.
+        foreach (int id in new[] { expected == Bets ? Jackpot : Bets, expected })
+        {
+            ClientCard boss = Extra(id);
+            boss.ActionIndex[1] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(boss);
+        }
+        Planned("Boss selection against " + threat, MainPhaseAction.MainAction.SpSummon, 1);
+        var materials = ai.OnSelectCard(new[] { lapi, carol }, 2, 2, HintMsg.XyzMaterial, false);
+        Check("The accepted boss uses both offered cards " + threat,
+            materials.Count == 2 && materials.Contains(lapi) && materials.Contains(carol));
+        Check("The chosen boss respects the open zones " + threat,
+            Executor.OnSelectPlace(expected, 0, CardLocation.MonsterZone, 0x42) == (expected == Bets ? 64 : 2));
+        NextTurn();
+        Check("New turn retires the unconfirmed summon " + threat, Prediction() == null);
+    }
+
+    private static void PlannerDecisions()
+    {
+        CompareBosses(0, Bets);
+        CompareBosses(BlueEyes, Jackpot);
+        CompareBosses(7894706, Bets);
+
+        const int ash = 14558127, Veiler = 97268402;
+        Open(Stars, Carol, Veiler, ash, 59438930);
+        var stars = bot.Hand[0];
+        var carol = bot.Hand[1];
+        var main = Idle();
+        main.SummonableCards.Add(carol);
+        Activate(main, stars, Desc(Stars, 0));
+        Planned("Stack before committing the normal summon", MainPhaseAction.MainAction.Activate, 0);
+        object interrupted = Prediction();
+        Check("Search leaves hand and deck counts untouched",
+            bot.Hand.Count == 5 && bot.Deck.Count == 35 && bot.GetCardCountInDeck(Cielo) == 3);
+        Move(stars, CardLocation.SpellZone);
+        Link(stars, 0);
+        Link(Monster(84815190, 0, 1), 0);
+        duel.NegatedChainIndexList.Add(1);
+        Finish();
+        Move(stars, CardLocation.Grave);
+        Check("Negated Stars leaves neither a prediction nor a queued selection",
+            Prediction() == null && !ai.HaveSelectedCards());
+        Idle().SummonableCards.Add(carol);
+        Planned("Replan from the new Carol offer", MainPhaseAction.MainAction.Summon, 0);
+        Check("The replacement is a fresh prediction", !ReferenceEquals(interrupted, Prediction()));
+
+        Open(Carol, Cielo, 27204311, Veiler, 59438930);
+        main = Idle();
+        main.SummonableCards.Add(bot.Hand[0]);
+        Activate(main, bot.Hand[1], Desc(Cielo, 1));
+        Planned("Try Carol before paying for Cielo", MainPhaseAction.MainAction.Summon, 0);
+        Check("Unchosen Cielo did not prepare a cost", !ai.HaveSelectedCards());
+
+        Open(Sword, Lapi, Lapi, Carol, 27204311);
+        var sword = bot.Hand[0];
+        var first = bot.Hand[1];
+        var second = bot.Hand[2];
+        carol = bot.Hand[3];
+        main = Idle();
+        Activate(main, sword, 0);
+        Planned("Convert the redundant Level 7", MainPhaseAction.MainAction.Activate, 0);
+        Move(sword, CardLocation.SpellZone);
+        Link(sword, 0);
+        var payment = Pick(HintMsg.Remove, carol, second, first);
+        Check("Select one offered Lapi copy and preserve Carol", payment == first || payment == second);
+        Move(payment, CardLocation.Removed);
+        Link(Card(ash, CardLocation.Hand, 1), 0);
+        duel.NegatedChainIndexList.Add(1);
+        Finish();
+        Move(sword, CardLocation.Grave);
+        Check("Negated Sword retains its real payment and grants no model draw",
+            Prediction() == null && bot.Banished.Single() == payment && bot.Hand.Count == 3 &&
+            bot.Hand.Count(c => c.IsCode(Lapi)) == 1 && !ai.HaveSelectedCards());
+        Idle().SummonableCards.Add(carol);
+        Planned("The paid-cost line still has Carol", MainPhaseAction.MainAction.Summon, 0);
+
+        Open(Stars, Carol, Veiler, ash, 59438930);
+        Link(Card(Droll, CardLocation.Hand, 1), 0);
+        Finish();
+        Idle();
+        Check("No offered play leaves no pending prediction",
+            ai.OnSelectIdleCmd(duel.MainPhase).Action == MainPhaseAction.MainAction.ToEndPhase &&
+            Prediction() == null && !ai.HaveSelectedCards());
+    }
+
+    private static void PlannerIsolation()
+    {
+        const System.Reflection.BindingFlags instance = System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance;
+        Open(Carol, Lights, 14558127, 59438930, 97268402);
+        var main = Idle();
+        main.SummonableCards.Add(bot.Hand[0]);
+        Planned("No unknown draw receives a concrete identity", MainPhaseAction.MainAction.Summon, 0);
+        object outcome = Prediction();
+        Type model = outcome.GetType();
+        var hand = (System.Collections.Generic.IList<int>)model.GetField("Hand").GetValue(outcome);
+        Check("One unresolved draw stays separate from the four known cards",
+            hand.Count == 4 && !hand.Contains(Carol) && (int)model.GetField("Unknown").GetValue(outcome) == 1 &&
+            (int)model.GetField("Deck").GetValue(outcome) == 34 && bot.Hand.Count == 5 && bot.Deck.Count == 35);
+        bot.Hand.RemoveAt(1);
+        Check("Live hand changes do not mutate a forecast", hand.Contains(Lights));
+
+        Type type = Executor.GetType();
+        var choose = type.GetMethod("ChooseLine", instance);
+        var gate = (System.Threading.SemaphoreSlim)type.GetField("SearchSlots",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+        int permits = gate.CurrentCount;
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0))
+                held++;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            object plan = choose.Invoke(Executor, new object[] { main });
+            watch.Stop();
+            Check("Waiting for the shared search slot consumes the same deadline",
+                plan == null && gate.CurrentCount == 0 && watch.ElapsedMilliseconds < 1000);
+        }
+        finally
+        {
+            if (held > 0)
+                gate.Release(held);
+        }
+        Check("Expired work does not leak or over-release permits", permits > 0 && gate.CurrentCount == permits);
+        type.GetMethod("OnDisconnected", instance).Invoke(Executor, new object[] { null });
+        Check("Disconnect retires the prediction and cancels future work",
+            Prediction() == null && choose.Invoke(Executor, new object[] { main }) == null && gate.CurrentCount == permits);
+
+        // A new duel has two bodies from two completed special summons. Extending
+        // through a fifth summon first would expose both to Nibiru.
+        Open(Stars, Carol, Cielo, 14558127, 97268402);
+        var one = Monster(Sharna, 0);
+        var two = Monster(Kulshe, 1);
+        foreach (var card in new[] { one, two })
+        {
+            duel.SummoningCards.Add(card);
+            ai.OnSpSummoned();
+            duel.SummoningCards.Clear();
+        }
+        main = Idle();
+        Activate(main, bot.Hand[0], Desc(Stars, 0));
+        Activate(main, bot.Hand[2], Desc(Cielo, 1));
+        main.SummonableCards.Add(bot.Hand[1]);
+        main.SpecialSummonableCards.Add(Extra(Bets));
+        Planned("Protect the existing pair before extending into Nibiru",
+            MainPhaseAction.MainAction.SpSummon, 0);
+        var pair = ai.OnSelectCard(new[] { one, two }, 2, 2, HintMsg.XyzMaterial, false);
+        Check("The conservative branch commits only the available pair", pair.Contains(one) && pair.Contains(two));
+    }
+
+    private static void DelayedChoices()
+    {
+        const int squeeze = 47605577;
+        foreach (bool negate in new[] { false, true })
+        {
+            Open(squeeze, squeeze, 27204311, 59438930, 97268402);
+            NextTurn();
+            duel.Phase = DuelPhase.Draw;
+            var draw = bot.Hand[0];
+            var watch = bot.Hand[1];
+            int[] options = { Desc(squeeze, 1), Desc(squeeze, 2) };
+            Check("Double Squeeze starts with an immediate draw " + negate,
+                Offer(draw) && ai.OnSelectOption(options) == 1);
+            Link(draw, 0);
+            Move(draw, CardLocation.Grave);
+            Finish();
+            var until = Executor.GetType().GetField("_rankSevenUntil",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            Check("Drawing alone applies no Rank lock " + negate, (int)until.GetValue(Executor) == 0);
+            duel.Phase = DuelPhase.Standby;
+            Executor.OnNewPhase();
+            Check("Standby uses the other copy's search mode " + negate,
+                Offer(watch) && ai.OnSelectOption(options) == 0);
+            Link(watch, 0);
+            Move(watch, CardLocation.Grave);
+            Finish(negate);
+            Check("Only the resolved search mode persists through the next turn " + negate,
+                (int)until.GetValue(Executor) == (negate ? 0 : duel.Turn + 1));
+            NextTurn();
+            Monster(Jackpot, 0);
+            Check("Next turn's Iris climb respects Squeeze " + negate, Summon(Iris) == negate);
+        }
+
+        Open(Fallen, Carol, 27204311, 59438930, 97268402);
+        duel.Turn = 2;
+        duel.Phase = DuelPhase.Draw;
+        Monster(BlueEyes, 0, 1);
+        Check("A nonurgent Fallen waits for the Draw Phase window to close",
+            !Offer(bot.Hand[0]) && !ai.HaveSelectedCards());
+        duel.Phase = DuelPhase.Main1;
+        Check("The same Fallen still answers a large monster at Main", Offer(bot.Hand[0]));
+
+        Start();
+        Monster(Bets, 5);
+        Monster(Cielo, 0);
+        Monster(Sharna, 1);
+        var carol = Monster(Carol, 2);
+        enemy.Graveyard.Add(Card(BlueEyes, CardLocation.Grave, 1));
+        Check("Carol can preserve the DARK summon by declining its draw", !Offer(carol, 2));
+        Idle().SpecialSummonableCards.Add(Extra(Arise));
+        Planned("Convert the three available sevens into Arise-Heart",
+            MainPhaseAction.MainAction.SpSummon, 0);
+        Start();
+        Monster(Bets, 5);
+        Monster(Cielo, 0);
+        Monster(Sharna, 1);
+        carol = Monster(Carol, 2);
+        enemy.Graveyard.Add(Card(BlueEyes, CardLocation.Grave, 1));
+        bot.Hand.Add(Card(Fallen, CardLocation.Hand));
+        Check("An unspent Fallen makes the grave redirect a liability", Offer(carol, 2));
+    }
+
+    private static void BeastBattleForecast()
+    {
+        foreach (bool negated in new[] { true, false })
+        {
+            Open(Carol, Lights, 14558127, 59438930, 97268402);
+            NextTurn();
+            NextTurn();
+            enemy.LifePoints = 3500;
+            var beast = Monster(Beast, 0);
+            Link(beast, 1);
+            Finish(negated);
+            var main = Idle();
+            main.CanBattlePhase = true;
+            main.SummonableCards.Add(bot.Hand[0]);
+            Planned("Reconsider Carol after the Beast wipe, negated " + negated,
+                MainPhaseAction.MainAction.Summon, 0);
+            object forecast = Prediction();
+            int power = (int)forecast.GetType().GetMethod("Attack").Invoke(forecast, null);
+            Check("A resolved Beast wipe also prevents newly summoned Carol from attacking directly, negated " +
+                negated + ", forecast " + power, power == (negated ? 3700 : 3000));
+        }
+    }
+
     private static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -793,6 +1106,10 @@ internal static class RaiseMoonChecks
         FallenLine();
         GraveRecovery();
         MatchDecisions();
+        PlannerDecisions();
+        PlannerIsolation();
+        DelayedChoices();
+        BeastBattleForecast();
         Console.WriteLine("PASS {0} RaiseMoon checks", passed);
     }
 }

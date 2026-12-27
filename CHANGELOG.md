@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Taught [RaiseMoon](WindBot/Guides/DeckReference.md#raisemoon) to compare Xyz continuations and preserve the direct attack restriction when a monster changes or arrives later in the turn.
+
 - Added the [Umi planner](WindBot/Guides/DeckReference.md#umi) for lock timing, recovery and legal WATER responses. Covered the normal Penguin summon and a Kraken line against Fossil Dyna.
 
 - Gave [Yummy](WindBot/Guides/DeckReference.md#yummy) a bounded planner for Cupsy Way, Cat and Link choices. Added live Level and Tuner checks and preserved the Neko alias.

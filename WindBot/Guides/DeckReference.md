@@ -110,6 +110,7 @@ Individual matchups are small samples. Review actual play order in
 | --- | --- | --- | --- | --- |
 | Yummy | 19 → 20 | 6 → 7 | 1 → 2 | 9 → 13 |
 | Umi | 16 → 18 | 5 → 9 | 4 → 8 | 9 → 6 |
+| RaiseMoon | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
 
 ### Yummy
 
@@ -130,6 +131,18 @@ cannot be counted as a live Special Summon. The dispatcher can still
 choose a legal Normal Summon. The [Umi tests](../Tools/Executors/Umi/)
 cover these choices and paid costs. The Swordsoul result declined.
 Fifth-summon Nibiru recovery and alternate Reef timing need more evidence.
+
+### RaiseMoon
+
+The [Raise Moon guide](https://www.ygocombo.com/guides/raise-moon/)
+includes Xyz ladders that compete for the same materials. The executor
+compares their disruption and damage with keeping resources. Once White
+Phantom Beast resolves, later summons and replacement Xyz Monsters must
+also respect its direct attack restriction. The [checks](../Tools/Executors/RaiseMoon/)
+cover that restriction and its exception. The branch review verified
+44 exact and 14 adapted entries. Six gave different results, 14 require
+list changes, two sources were blocked and 45 entries remain untested.
+The total stayed at 64 wins in 80 matches. Keep the existing Solo level.
 
 ## Existing bot comparisons in Arena
 

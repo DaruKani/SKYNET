@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Linq;
 using YGOSharp.OCGWrapper.Enums;
 
@@ -50,7 +52,13 @@ namespace WindBot.Game.AI.Decks
             public const int Jackpot = 9484285; // Squeeze, the Full Moon of Raise Moon - JACKPOT!
 
             // Other card references
+            public const int Antimatter = 92517928; // Galaxy-Eyes Antimatter Dragon
             public const int Purulia = 84192580; // Mulcharmy Purulia
+            public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
+            public const int VanitysFiend = 47084486; // Vanity's Fiend
+            public const int VanitysEmptiness = 5851097; // Vanity's Emptiness
+            public const int Kristya = 59509952; // Archlord Kristya
+            public const int Winda = 94977269; // El Shaddoll Winda
             public const int MaxxC = 23434538; // Maxx "C"
         }
 
@@ -67,6 +75,7 @@ namespace WindBot.Game.AI.Decks
         private bool _lightXyzOnly;
         private bool _continuousSqueeze;
         private bool _usedSqueeze;
+        private bool _searchSqueezeUsed;
         private bool _usedLightsDraw;
         private int _puruliaCount;
         private int _rankSevenUntil;
@@ -84,6 +93,13 @@ namespace WindBot.Game.AI.Decks
 
         public RaiseMoonExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
+            if (ai.Game != null && ai.Game.Connection != null)
+                ai.Game.Connection.Disconnected += OnDisconnected;
+
+            AddExecutor(ExecutorType.Activate, TryMoonPlan);
+            AddExecutor(ExecutorType.Summon, TryMoonPlan);
+            AddExecutor(ExecutorType.SpSummon, TryMoonPlan);
+
             // Reserve real removal for threats that the search replacement
             // cannot answer. Resolve hand triggers before spending a draw.
             AddExecutor(ExecutorType.Activate, CardId.NoMoreBets, NoMoreBetsEffect);
@@ -109,6 +125,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Carol, () => _knownTop != 0 && SummonCarol());
             AddExecutor(ExecutorType.Activate, CardId.Stars, StarsDraw);
             AddExecutor(ExecutorType.Activate, CardId.Stars, StarsStack);
+            AddExecutor(ExecutorType.Activate, CardId.City, CityRemoval);
+            AddExecutor(ExecutorType.Activate, CardId.Lapi, PreferDrawTrigger);
+            AddExecutor(ExecutorType.Activate, CardId.Carol, PreferDrawTrigger);
             AddExecutor(ExecutorType.Activate, CardId.Sharna, ReturnOrDraw);
             AddExecutor(ExecutorType.Activate, CardId.Kulshe, ReturnOrDraw);
             AddExecutor(ExecutorType.Activate, CardId.SacredSwordOfSevenStars, SevenStarsDraw);
@@ -132,6 +151,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.PhotonHowling, HowlingEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.FullArmor, SummonFullArmor);
             AddExecutor(ExecutorType.Activate, CardId.FullArmor, FullArmorEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Antimatter, SummonAntimatter);
             AddExecutor(ExecutorType.SpSummon, CardId.Zeus, SummonZeus);
 
             AddExecutor(ExecutorType.SpellSet, CardId.BrightLights, SetLights);
@@ -142,6 +162,1043 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Repos, Reposition);
         }
 
+        // A main-phase request covers one complete set of server offers. Only
+        // the first step is committed. A fresh request observes each real draw,
+        // summon and payment before it can extend the line.
+        private enum MoonAction
+        {
+            Hold, Stack, Reserve, StarsDraw, Goods, LightsDraw, Normal, City, Redraw, Exchange,
+            Cielo, FieldDraw, Discard, Sword, Desires, Overlay, Detach
+        }
+
+        private struct Move
+        {
+            public readonly MoonAction Action;
+            public readonly int Source;
+            public readonly int Choice;
+            public readonly int Materials;
+
+            public Move(MoonAction action, int source, int choice = 0, int materials = 0)
+            {
+                Action = action;
+                Source = source;
+                Choice = choice;
+                Materials = materials;
+            }
+        }
+
+        private struct Body
+        {
+            public int Id;
+            public int Attack;
+            public bool Seven;
+            public bool Moon;
+            public bool Live;
+            public bool Caster;
+            public int Materials;
+        }
+
+        // No ClientCard, AI, queue or mutable duel reference crosses this boundary.
+        // List sizes are bounded by the validated deck and the seven field slots.
+        private sealed class Position
+        {
+            public List<int> Hand, Targets, Extra;
+            public Body[] Field;
+            public int Deck, Top, Stars, Lights, Unknown, Stacked, Negated;
+            public int Monsters, Backrow, Life, Summons, SpecialLeft, Exposure;
+            public int HandTax, NormalTax, ExtraTax, FreeSpells, Used;
+            public bool LightOnly, RankOnly, Emz, Battle, Wipe, CanDraw, CanBanish, Redirect;
+            public bool City, Normal, Trap, Negate, Urgent, Dodge, GraveTarget, ReserveFallen;
+            public bool Climb, OneSided, Protected, DrawReady, DrawLocked, JackpotUsed, Reserved;
+
+            public Position Copy()
+            {
+                Position next = (Position)MemberwiseClone();
+                next.Hand = new List<int>(Hand);
+                next.Targets = new List<int>(Targets);
+                next.Extra = new List<int>(Extra);
+                next.Field = (Body[])Field.Clone();
+                return next;
+            }
+
+            public bool Has(int id)
+            {
+                return Hand.Contains(id);
+            }
+
+            public bool Controls(int id)
+            {
+                for (int i = 0; i < Field.Length; ++i)
+                    if (Field[i].Id == id)
+                        return true;
+                return false;
+            }
+
+            public int Space()
+            {
+                for (int i = 0; i < 5; ++i)
+                    if (Field[i].Id == 0)
+                        return i;
+                return -1;
+            }
+
+            public bool Available(int id)
+            {
+                return ((Used | Negated) & Bit(id)) == 0;
+            }
+
+            public bool Draw
+            {
+                get { return CanDraw && Deck > 1; }
+            }
+
+            public bool Save
+            {
+                get { return HandTax > 0 && (Trap || Has(CardId.BrightLights) || Protected || HandTax > 1); }
+            }
+
+            // c30397786 applies until End Phase, including to monsters
+            // summoned later. No simulated main-deck or Xyz extension here
+            // belongs to Blue-Eyes. Existing bodies use the live set code.
+            public int ProjectedAttack(int attack)
+            {
+                return Battle && !Wipe ? attack : 0;
+            }
+
+            public int Attack()
+            {
+                int value = 0;
+                foreach (Body body in Field)
+                    value += body.Attack;
+                return value;
+            }
+        }
+
+        private sealed class Forecast
+        {
+            public Move First;
+            public Position After;
+            public Position End;
+            public int Score;
+        }
+
+        private static readonly int[] Engine =
+        {
+            CardId.Cielo, CardId.Lapi, CardId.Carol, CardId.Sharna, CardId.Kulshe, CardId.BrightLights,
+            CardId.Squeeze, CardId.City, CardId.Stars, CardId.SacredSwordOfSevenStars, CardId.PotOfDesires,
+            CardId.FoolishBurialGoods, CardId.NoMoreBets, CardId.Jackpot, CardId.AriseHeart, CardId.Ptolemy,
+            CardId.Gradielle
+        };
+
+        private static int Bit(int id)
+        {
+            int index = Array.IndexOf(Engine, id);
+            return index < 0 ? 0 : 1 << index;
+        }
+
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+        private readonly CancellationTokenSource _disconnect = new CancellationTokenSource();
+        private MainPhase _window;
+        private Forecast _decision;
+        private Position _prediction;
+        private ClientCard _pendingSource;
+        private Move _pendingMove;
+        private int _drawUses, _summons, _specials, _lastTurn;
+        private bool _normalUsed, _modelReady, _wipe, _reservedTop;
+        private readonly HashSet<ClientCard> _cityUsed = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _betsDrawn = new HashSet<ClientCard>();
+
+        private bool ValidateMoonList()
+        {
+            if (!Bot.DeckTrackingActive || Bot.Deck.Count + Bot.Hand.Count != 40 || Bot.ExtraDeck.Count != 15)
+                return false;
+            // Count effective identities, including the two Overframe printings.
+            int[] singles = { CardId.Nibiru, CardId.WhitePhantomBeast, CardId.FoolishBurialGoods, CardId.SacredSwordOfSevenStars };
+            int[] pairs = { CardId.AshBlossom, CardId.GhostOgre, CardId.Veiler, CardId.PotOfDesires, CardId.FallenVirtuous, CardId.City };
+            foreach (int id in singles.Concat(pairs).Concat(MoonMonsters).Concat(new[] { CardId.Stars, CardId.BrightLights }))
+            {
+                int count = Bot.GetCardCountInDeck(id) + Bot.Hand.Count(c => c.IsCode(id));
+                if (count != (singles.Contains(id) ? 1 : pairs.Contains(id) ? 2 : 3))
+                    return false;
+            }
+            // Some hosts have not revealed our Extra Deck at the first new turn.
+            // Lookahead still requires the live copy to be present in Capture.
+            if (Bot.ExtraDeck.Any(c => c.Id == 0))
+                return true;
+            int[] extra = { CardId.Albion, CardId.Ecclesia, CardId.Zeus, CardId.PhotonHowling, CardId.FullArmor,
+                CardId.Irisfil, CardId.AriseHeart, CardId.Ptolemy, CardId.Gradielle, CardId.NoMoreBets, CardId.Jackpot };
+            int antimatter = Bot.ExtraDeck.Count(c => c.IsCode(CardId.Antimatter));
+            return antimatter <= 1 && extra.All(id => Bot.ExtraDeck.Count(c => c.IsCode(id)) ==
+                (id == CardId.NoMoreBets ? 3 : id == CardId.Jackpot ? 3 - antimatter : 1));
+        }
+
+        private Position Capture()
+        {
+            var city = Bot.SpellZone.FirstOrDefault(c => c != null && c.IsFaceup() && c.IsCode(CardId.City));
+            var threats = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()).ToList();
+            var active = threats.Concat(Bot.GetFaceupMonsters().Where(c => !c.IsDisabled())).ToList();
+            bool forbid = active.Any(c => c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya)) ||
+                Enemy.HasInSpellZone(CardId.VanitysEmptiness, true, true) ||
+                Bot.HasInSpellZone(CardId.VanitysEmptiness, true, true);
+            int special = forbid ? 0 : active.Any(c => c.IsCode(CardId.Winda)) ? Math.Max(0, 1 - _specials) : 20;
+            int tax = _maxxC ? 1 : 0;
+            var state = new Position
+            {
+                Hand = Bot.Hand.Select(c => c.Id).ToList(),
+                Extra = Bot.ExtraDeck.Select(c => c.Id).ToList(),
+                Field = new Body[7],
+                Targets = new List<int>(),
+                Deck = Bot.Deck.Count,
+                Top = _knownTop,
+                Reserved = _reservedTop && _knownTop != 0,
+                Used = _drawUses,
+                Stars = Bot.Graveyard.Count(c => c.IsCode(CardId.Stars)),
+                Lights = Bot.Graveyard.Count(c => c.IsCode(CardId.BrightLights)),
+                Trap = Bot.HasInSpellZone(CardId.BrightLights),
+                ReserveFallen = Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous),
+                Emz = ExtraZoneOpen,
+                FreeSpells = 5 - Bot.GetSpellCountWithoutField(),
+                City = city != null,
+                DrawReady = city != null && !DefaultCheckWhetherCardIsNegated(city) && !_cityUsed.Contains(city),
+                Normal = !_normalUsed && _carolRefusedAt != Bot.GetMonsterCount(),
+                Summons = _summons,
+                SpecialLeft = special,
+                HandTax = tax + _puruliaCount,
+                NormalTax = _puruliaCount,
+                ExtraTax = tax + enemyResolvedEffectIdList.Count(id => id == _CardId.MulcharmyFuwalos),
+                RankOnly = RankSevenOnly,
+                LightOnly = _lightXyzOnly,
+                Battle = CanAttack,
+                Wipe = _wipe,
+                Climb = CanClimb(),
+                CanDraw = DefaultCheckWhetherBotCanDraw(),
+                Redirect = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
+                CanBanish = !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
+                    !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) &&
+                    !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true),
+                GraveTarget = Enemy.Graveyard.Any(c => c.IsMonster()),
+                Monsters = Enemy.GetMonsterCount(),
+                Backrow = Enemy.GetSpellCount(),
+                Life = Enemy.LifePoints,
+                Urgent = UrgentRemoval(),
+                Negate = threats.Any(c => c.IsCode(7894706) || ScriptHints.Negates(c.Id)),
+                Dodge = CanSendExtraCost() && Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous),
+                JackpotUsed = (_drawUses & Bit(CardId.Jackpot)) != 0
+            };
+            foreach (int id in Engine)
+            {
+                if (_stackedNames.Contains(id))
+                    state.Stacked |= Bit(id);
+                if (DefaultCheckWhetherCardIdIsNegated(id))
+                    state.Negated |= Bit(id);
+                if (id == CardId.Stars || id == CardId.BrightLights || id == CardId.City || MoonMonsters.Contains(id))
+                    for (int copies = Bot.GetCardCountInDeck(id); copies > 0; --copies)
+                        state.Targets.Add(id);
+            }
+            for (int i = 0; i < state.Field.Length; ++i)
+            {
+                ClientCard c = Bot.MonsterZone[i];
+                if (c == null)
+                    continue;
+                bool face = c.IsFaceup();
+                bool moon = face && (c.HasSetcode(0x1ec) || MoonMonsters.Contains(c.CurrentCode));
+                bool live = face && !DefaultCheckWhetherCardIsNegated(c);
+                state.Field[i] = new Body
+                {
+                    Id = face && c.Id != 0 ? c.Id : -1,
+                    Seven = face && c.Level == 7 && c.IsMonster() && !c.HasType(CardType.Xyz | CardType.Token),
+                    Moon = moon,
+                    Live = live,
+                    Attack = face && c.IsAttack() && !c.Attacked && (!_wipe || c.IsCode(CardId.WhitePhantomBeast) || c.HasSetcode(0xdd))
+                        ? Math.Max(0, c.Attack) : 0,
+                    Caster = moon && c.HasType(CardType.Xyz) && c.HasRace(CardRace.SpellCaster),
+                    Materials = c.OverlayCount
+                };
+                state.OneSided |= state.Field[i].Caster;
+                if (live && i >= 5 && c.IsCode(CardId.NoMoreBets))
+                {
+                    state.Protected = true;
+                    state.DrawLocked = _betsDrawn.Contains(c);
+                }
+            }
+            return state;
+        }
+
+        // Track the known top only. A blind draw increases hand value but is
+        // never spendable in a later step. Desires removes unknown targets too.
+        private static void DrawOne(Position state)
+        {
+            int id = state.Top;
+            state.Top = 0;
+            --state.Deck;
+            if (id == 0)
+            {
+                ++state.Unknown;
+                return;
+            }
+            state.Targets.Remove(id);
+            if (!MoonMonsters.Contains(id) || id == CardId.Squeeze || state.Space() < 0 ||
+                state.SpecialLeft == 0 || state.Save || (state.Negated & Bit(id)) != 0)
+            {
+                state.Hand.Add(id);
+                return;
+            }
+            SummonBody(state, id, false);
+        }
+
+        private static void SummonBody(Position state, int id, bool normal)
+        {
+            int attack = id == CardId.Cielo ? 2100 : id == CardId.Lapi || normal ? 700 :
+                id == CardId.Carol ? 1400 : 2800;
+            bool live = (state.Negated & Bit(id)) == 0;
+            state.Field[state.Space()] = new Body
+            {
+                Id = id, Seven = true, Moon = true, Live = live, Attack = state.ProjectedAttack(attack)
+            };
+            ++state.Summons;
+            state.Exposure += (normal ? state.NormalTax : state.HandTax) * 36;
+            if (state.Summons >= 5 && !state.Protected)
+                state.Exposure += 40;
+            if (!normal)
+                --state.SpecialLeft;
+            if (!live)
+                return;
+            if (id == CardId.Sharna && state.Monsters > 0)
+                --state.Monsters;
+            if (id == CardId.Kulshe && state.Backrow > 0)
+                --state.Backrow;
+            if (id == CardId.Carol && SaveForArise(state))
+                return;
+            if ((id == CardId.Carol || id == CardId.Lapi) && state.Draw && !(state.Save && state.Top != 0))
+            {
+                state.LightOnly = true;
+                DrawOne(state);
+            }
+        }
+
+        private static bool SaveForArise(Position state)
+        {
+            // Giving up a live draw only pays off when the third body can
+            // immediately convert and the redirect does not strand our engine.
+            return !state.LightOnly && state.SpecialLeft > 0 && !state.Battle && !state.Urgent &&
+                !state.Emz && state.GraveTarget && !state.ReserveFallen && !state.Redirect &&
+                state.Top == 0 && state.Stars == 0 && state.Lights == 0 && state.ExtraTax == 0 &&
+                state.Extra.Contains(CardId.AriseHeart) && state.Field.Count(b => b.Seven) >= 3;
+        }
+
+        private static bool ReserveLapi(Position state)
+        {
+            // Keep the delayed Xyz only when the Trap can independently
+            // cover a search. City would shuffle away the grave follow-up.
+            return !state.Battle && state.Monsters + state.Backrow == 0 && state.Emz && state.Stars > 0 &&
+                !state.City && !state.Has(CardId.City) && !state.Protected && state.Top == 0 &&
+                (state.Trap || state.FreeSpells > 0 && state.Has(CardId.BrightLights)) &&
+                state.Field.Any(b => b.Live && b.Seven && b.Id == CardId.Lapi) &&
+                state.Field.Count(b => b.Seven) == 2 && state.Extra.Contains(CardId.NoMoreBets) &&
+                state.Extra.Contains(CardId.Jackpot);
+        }
+
+        private static bool CanRedraw(Position state, int id)
+        {
+            return MoonMonsters.Contains(id) && id != CardId.Squeeze && state.SpecialLeft > 0 &&
+                state.Space() >= 0 && !state.Save && (state.Negated & Bit(id)) == 0;
+        }
+
+        private static IEnumerable<Move> Expand(Position state)
+        {
+            if (state.Reserved || ReserveLapi(state))
+                yield break;
+            bool space = state.Space() >= 0;
+            bool holdTop = state.Save && state.Top != 0;
+            bool useSpell = state.FreeSpells > 0;
+            bool draw = state.Draw && !holdTop;
+            if (useSpell && draw && state.Top == 0)
+            {
+                if (state.Has(CardId.FoolishBurialGoods) && !state.Redirect && state.CanBanish)
+                {
+                    if (state.Targets.Contains(CardId.BrightLights) && state.Available(CardId.BrightLights) && state.Lights == 0)
+                        yield return new Move(MoonAction.Goods, CardId.FoolishBurialGoods, CardId.BrightLights);
+                    if (state.OneSided && state.Targets.Contains(CardId.Stars))
+                        yield return new Move(MoonAction.Goods, CardId.FoolishBurialGoods, CardId.Stars);
+                }
+                if (state.Has(CardId.Stars))
+                {
+                    bool cover = state.Save && state.Emz && state.Extra.Contains(CardId.NoMoreBets) &&
+                        (state.Trap || state.Has(CardId.BrightLights));
+                    bool bets = state.Protected && state.Field.Skip(5).Any(b => b.Id == CardId.NoMoreBets && b.Materials > 0);
+                    bool cielo = state.Field.Any(b => b.Live && b.Id == CardId.Cielo) && !state.Available(CardId.Cielo);
+                    bool prepare = !state.Battle && !state.City && state.Monsters + state.Backrow == 0 &&
+                        (cover || bets && state.DrawLocked || cielo && state.Protected);
+                    foreach (int id in state.Targets.Distinct())
+                    {
+                        if (prepare && (state.Stacked & Bit(id)) == 0 && (state.Negated & Bit(id)) == 0 &&
+                            (id == CardId.Sharna && (cover || bets) || id == CardId.Kulshe && cielo))
+                            yield return new Move(MoonAction.Reserve, CardId.Stars, id);
+                        if (id != CardId.Stars && (state.Stacked & Bit(id)) == 0 &&
+                            (id == CardId.BrightLights && !state.Trap && !state.Has(id) ||
+                            CanRedraw(state, id) || state.Save && !state.City && id == CardId.Lapi))
+                            yield return new Move(MoonAction.Stack, CardId.Stars, id);
+                    }
+                }
+            }
+
+            if (useSpell && !state.City && state.Has(CardId.City))
+                yield return new Move(MoonAction.City, CardId.City);
+            if (draw && state.DrawReady)
+            {
+                if (state.OneSided)
+                    yield return new Move(MoonAction.Redraw, CardId.City);
+                foreach (int id in state.Hand.Distinct())
+                {
+                    if (CanRedraw(state, id) && !(id == CardId.Carol && state.Normal))
+                        yield return new Move(MoonAction.Redraw, CardId.City, id);
+                    else if (!state.OneSided && (state.Hand.Count(c => c == id) > 1 || id == CardId.City ||
+                        (id == CardId.BrightLights && state.Trap)))
+                        yield return new Move(MoonAction.Exchange, CardId.City, id);
+                }
+            }
+
+            if (space && state.Normal && state.Has(CardId.Carol) && !state.Save)
+                yield return new Move(MoonAction.Normal, CardId.Carol);
+
+            if (draw)
+            {
+                if (state.CanBanish && state.Lights > 0 && state.Available(CardId.BrightLights))
+                    yield return new Move(MoonAction.LightsDraw, CardId.BrightLights);
+                if (state.Available(CardId.Cielo) && state.Field.Any(b => b.Id == CardId.Cielo && b.Live))
+                    yield return new Move(MoonAction.FieldDraw, CardId.Cielo);
+                if (state.CanBanish && state.Stars > 0 && (state.OneSided ||
+                    !state.Save && !(state.Lights > 0 && state.Available(CardId.BrightLights))))
+                    yield return new Move(MoonAction.StarsDraw, CardId.Stars);
+                if (state.Protected && !state.DrawLocked && state.Field.Skip(5).Any(b => b.Id == CardId.NoMoreBets && b.Materials > 0))
+                    yield return new Move(MoonAction.Detach, CardId.NoMoreBets);
+                if (!state.Save)
+                {
+                    foreach (int id in new[] { CardId.Sharna, CardId.Kulshe, CardId.Squeeze })
+                        if (state.Has(id) && state.Available(id))
+                            yield return new Move(MoonAction.Discard, id);
+                }
+                if (useSpell && state.CanBanish && state.Has(CardId.SacredSwordOfSevenStars) && state.Deck >= 4)
+                {
+                    foreach (int id in state.Hand.Distinct().Where(id => MoonMonsters.Contains(id)))
+                        if (state.Hand.Count(c => c == id) > 1 || (id == CardId.Lapi && !state.City && !state.Has(CardId.City)))
+                            yield return new Move(MoonAction.Sword, CardId.SacredSwordOfSevenStars, id);
+                    for (int i = 0; i < state.Field.Length; ++i)
+                        if (state.Field[i].Seven && !state.Field[i].Live)
+                            yield return new Move(MoonAction.Sword, CardId.SacredSwordOfSevenStars, state.Field[i].Id, 1 << i);
+                }
+                if (useSpell && state.CanBanish && state.Top == 0 && state.Deck > 15 && state.Has(CardId.PotOfDesires) &&
+                    state.Available(CardId.PotOfDesires) && state.HandTax == 0)
+                    yield return new Move(MoonAction.Desires, CardId.PotOfDesires);
+            }
+
+            if (state.SpecialLeft <= 0)
+                yield break;
+            if (space && state.Has(CardId.Cielo) && !state.Save && !state.DrawReady && !state.Has(CardId.City))
+            {
+                foreach (int id in state.Hand.Distinct())
+                {
+                    if (state.Hand.Count(c => c == id) > 1 || (id != CardId.Cielo && id != CardId.Carol &&
+                        id != CardId.Stars && id != CardId.BrightLights && id != CardId.FallenVirtuous))
+                        yield return new Move(MoonAction.Cielo, CardId.Cielo, id);
+                }
+            }
+
+            int sevens = 0;
+            int moons = 0;
+            for (int i = 0; i < state.Field.Length; ++i)
+            {
+                if (!state.Field[i].Seven)
+                    continue;
+                sevens |= 1 << i;
+                if (state.Field[i].Moon)
+                    moons |= 1 << i;
+            }
+            if (sevens == 0)
+                yield break;
+            // Each subset competes separately. A live Cielo or Lapi left behind
+            // can be more valuable than keeping the highest printed ATK.
+            for (int mask = sevens; mask > 0; mask = (mask - 1) & sevens)
+            {
+                int count = 0;
+                for (int bits = mask; bits != 0; bits &= bits - 1)
+                    ++count;
+                if (count == 2)
+                {
+                    if (state.Emz && !state.Protected && (mask & moons) == mask && state.Extra.Contains(CardId.NoMoreBets))
+                        yield return new Move(MoonAction.Overlay, CardId.NoMoreBets, 0, mask);
+                    if (state.Extra.Contains(CardId.Jackpot) && !state.Controls(CardId.Jackpot))
+                        yield return new Move(MoonAction.Overlay, CardId.Jackpot, 0, mask);
+                    if ((state.GraveTarget || state.Climb && state.Monsters == 0) && state.Extra.Contains(CardId.Gradielle))
+                        yield return new Move(MoonAction.Overlay, CardId.Gradielle, 0, mask);
+                }
+                if (count == 3)
+                {
+                    if (!state.LightOnly && state.Extra.Contains(CardId.AriseHeart))
+                        yield return new Move(MoonAction.Overlay, CardId.AriseHeart, 0, mask);
+                    if (state.Monsters >= 3 && state.Extra.Contains(CardId.Ptolemy))
+                        yield return new Move(MoonAction.Overlay, CardId.Ptolemy, 0, mask);
+                }
+            }
+        }
+
+        private static void OverlayMoon(Position state, Move move)
+        {
+            int id = move.Source;
+            int count = 0;
+            for (int i = 0; i < state.Field.Length; ++i)
+                if ((move.Materials & (1 << i)) != 0)
+                {
+                    state.Field[i] = new Body();
+                    ++count;
+                }
+            int slot = state.Space();
+            int attack = 2700;
+            bool live = (state.Negated & Bit(id)) == 0;
+            if (id == CardId.NoMoreBets)
+            {
+                slot = 5;
+                state.Emz = false;
+                state.OneSided = true;
+                state.Protected = live;
+                state.DrawLocked = false;
+                attack = 2100;
+            }
+            if (id == CardId.Jackpot)
+            {
+                attack = state.Monsters > 0 ? 0 : 1400;
+                if (live && !state.JackpotUsed && (state.Monsters + state.Backrow > 0))
+                {
+                    int detach = state.Attack() + state.ProjectedAttack(attack) >= state.Life ||
+                        (state.Battle && state.Monsters == 0 && state.Backrow == 2) ? 2 : 1;
+                    detach = Math.Min(detach, state.Monsters + state.Backrow);
+                    int removed = Math.Min(detach, state.Monsters);
+                    state.Monsters -= removed;
+                    state.Backrow -= detach - removed;
+                    state.JackpotUsed = true;
+                    count -= detach;
+                    if (state.Negate && !state.Dodge)
+                        state.Exposure += 100;
+                }
+                else if (state.Climb && !state.RankOnly && state.SpecialLeft >= 3 && state.Monsters == 0)
+                {
+                    // A fresh Xyz can carry Irisfil's battle boost to Howling.
+                    // Only price the extension here. The first step remains Jackpot.
+                    if (state.Attack() + state.ProjectedAttack(5300) >= state.Life)
+                        state.Exposure -= 150;
+                }
+            }
+            if (id == CardId.Gradielle && state.Climb && !state.RankOnly && state.SpecialLeft >= 3 &&
+                state.Monsters + state.Backrow == 0 && state.ExtraTax == 0)
+            {
+                // With no opposing target, spend the fresh Rank 7 on the
+                // Photon ladder and keep Jackpot available for a later break.
+                state.Climb = false;
+                state.Exposure -= state.Attack() + state.ProjectedAttack(5300) >= state.Life ? 180 : 62;
+            }
+            if (id == CardId.AriseHeart)
+            {
+                attack = 3000;
+                state.Redirect |= live;
+            }
+            if (id == CardId.Ptolemy && live)
+            {
+                state.Monsters -= count;
+                count = 0;
+            }
+            state.Field[slot] = new Body
+            {
+                Id = id, Attack = state.ProjectedAttack(attack), Materials = count, Live = live, Caster = id == CardId.NoMoreBets
+            };
+            state.Extra.Remove(id);
+            ++state.Summons;
+            --state.SpecialLeft;
+            state.Exposure += 36 * state.ExtraTax;
+        }
+
+        private static Position Resolve(Position source, Move move)
+        {
+            Position state = source.Copy();
+            int id = move.Source;
+            switch (move.Action)
+            {
+                case MoonAction.Overlay:
+                    OverlayMoon(state, move);
+                    break;
+                case MoonAction.Normal:
+                    state.Hand.Remove(id);
+                    state.Normal = false;
+                    SummonBody(state, id, true);
+                    break;
+                case MoonAction.Cielo:
+                    state.Hand.Remove(id);
+                    state.Hand.Remove(move.Choice);
+                    ++state.Deck;
+                    if (MoonMonsters.Contains(move.Choice))
+                        state.Targets.Add(move.Choice);
+                    SummonBody(state, id, false);
+                    break;
+                case MoonAction.City:
+                    state.Hand.Remove(id);
+                    state.City = state.DrawReady = true;
+                    break;
+                case MoonAction.Exchange:
+                case MoonAction.Redraw:
+                    state.DrawReady = false;
+                    if (move.Choice != 0)
+                    {
+                        state.Hand.Remove(move.Choice);
+                        if (move.Action == MoonAction.Redraw)
+                        {
+                            SummonBody(state, move.Choice, false);
+                            break;
+                        }
+                        ++state.Deck;
+                    }
+                    DrawOne(state);
+                    break;
+                case MoonAction.Goods:
+                    state.Hand.Remove(id);
+                    --state.Deck;
+                    state.Targets.Remove(move.Choice);
+                    if (move.Choice == CardId.BrightLights)
+                        ++state.Lights;
+                    else
+                        ++state.Stars;
+                    break;
+                case MoonAction.Reserve:
+                case MoonAction.Stack:
+                    state.Reserved = move.Action == MoonAction.Reserve;
+                    state.Hand.Remove(id);
+                    state.Stacked |= Bit(move.Choice);
+                    state.Top = move.Choice;
+                    if (!state.Redirect)
+                        ++state.Stars;
+                    break;
+                case MoonAction.StarsDraw:
+                    --state.Stars;
+                    if (!state.OneSided)
+                        state.Exposure += 6;
+                    DrawOne(state);
+                    break;
+                case MoonAction.LightsDraw:
+                case MoonAction.FieldDraw:
+                case MoonAction.Discard:
+                    if (move.Action == MoonAction.LightsDraw)
+                        --state.Lights;
+                    if (move.Action == MoonAction.Discard)
+                        state.Hand.Remove(id);
+                    state.Used |= Bit(id);
+                    DrawOne(state);
+                    break;
+                case MoonAction.Detach:
+                    for (int i = 5; i < state.Field.Length; ++i)
+                        if (state.Field[i].Id == id)
+                            --state.Field[i].Materials;
+                    state.DrawLocked = true;
+                    DrawOne(state);
+                    break;
+                case MoonAction.Sword:
+                    state.Hand.Remove(id);
+                    if (move.Materials == 0)
+                        state.Hand.Remove(move.Choice);
+                    else
+                        for (int i = 0; i < state.Field.Length; ++i)
+                            if (move.Materials == 1 << i)
+                                state.Field[i] = new Body();
+                    DrawOne(state);
+                    DrawOne(state);
+                    break;
+                case MoonAction.Desires:
+                    state.Hand.Remove(id);
+                    state.Used |= Bit(id);
+                    state.Deck -= 10;
+                    state.Targets.Clear();
+                    DrawOne(state);
+                    DrawOne(state);
+                    break;
+            }
+            return state;
+        }
+
+        private static int Evaluate(Position state)
+        {
+            // Score stopping at every depth, including the root. Unknown cards
+            // have hand value only. A reserved Lapi pair is a live interruption.
+            int score = state.Unknown * 8 + (state.City ? 11 : 0) + (state.Trap ? 14 : 0);
+            foreach (int id in state.Hand)
+            {
+                if (id == CardId.BrightLights || id == CardId.FallenVirtuous)
+                    score += 14;
+                else if (id == CardId.Nibiru)
+                    score += state.Monsters >= 2 ? 14 : 8;
+                else if (id == CardId.AshBlossom || id == CardId.Veiler || id == CardId.GhostOgre)
+                    score += 10;
+                else if (id == CardId.Carol || id == CardId.Stars || id == CardId.Cielo)
+                    score += 6;
+                else if (id == CardId.Squeeze)
+                    score += state.Protected ? 10 : 5;
+                else
+                    score += 3;
+            }
+            int sevens = 0;
+            bool lapi = false;
+            foreach (Body b in state.Field)
+            {
+                if (b.Seven)
+                {
+                    ++sevens;
+                    score += b.Live ? 11 : 5;
+                    if (b.Live && b.Id == CardId.Cielo)
+                        score += state.Available(CardId.Cielo) && state.Draw ? 6 : 1;
+                    if (b.Live && b.Id == CardId.Lapi)
+                        lapi = true;
+                }
+                if (!b.Live)
+                    continue;
+                if (b.Id == CardId.NoMoreBets)
+                    score += state.Protected ? 65 + b.Materials * 2 : 14;
+                if (b.Id == CardId.Jackpot)
+                    score += 28 + b.Materials * 5;
+                if (b.Id == CardId.AriseHeart)
+                    score += state.Urgent ? 50 : 81;
+                if (b.Id == CardId.Ptolemy)
+                    score += 31;
+                if (b.Id == CardId.Gradielle)
+                    score += state.GraveTarget ? 32 : 20;
+            }
+            if (lapi && sevens >= 2 && state.Extra.Contains(CardId.Jackpot))
+                score += ReserveLapi(state) ? 67 : 20;
+            if (state.Lights > 0 && state.Available(CardId.BrightLights) && state.CanBanish)
+                score += 5;
+            if (state.Stars > 0 && state.OneSided && state.CanBanish)
+                score += 3;
+            if (state.Top != 0 && !state.City)
+                score += state.Reserved ? 31 : 4;
+            int attack = state.Battle ? state.Attack() : 0;
+            if (state.Monsters == 0 && state.Battle)
+            {
+                score += attack / 350;
+                if (attack >= state.Life && state.Life > 0)
+                    score += 1000;
+            }
+            int blocker = state.Urgent ? 46 : 13;
+            score -= state.Monsters * blocker + state.Backrow * (state.Urgent ? 34 : 11);
+            if (state.Summons >= 5 && !state.Protected)
+                score -= 11;
+            if (state.Deck <= 3)
+                score -= 14 * (4 - state.Deck);
+            return score - state.Exposure;
+        }
+
+        // Break equivalent end boards in favor of a free, interruptible action
+        // before a paid one. City can put a held Lapi on top without a discard.
+        private static int OrderValue(Position root, Move step)
+        {
+            if (step.Action == MoonAction.Goods && root.Has(CardId.Stars) && step.Choice == CardId.BrightLights)
+                return 16;
+            if (step.Action == MoonAction.LightsDraw && root.Top != 0 && !root.OneSided)
+                return 11;
+            if (step.Action == MoonAction.Overlay && step.Source == CardId.NoMoreBets && root.Summons >= 2 &&
+                !root.Urgent && (!root.Battle || root.Monsters > 0) && !root.Protected)
+                return 22;
+            if (step.Action == MoonAction.Sword && root.Top == 0 && root.Hand.Count(c => c == step.Choice) > 1)
+                return 7;
+            if (step.Action == MoonAction.City || (step.Action == MoonAction.Redraw && step.Choice != 0))
+                return 5;
+            if (step.Action == MoonAction.Stack)
+            {
+                if (root.Monsters > 0 && step.Choice == CardId.Sharna || root.Backrow > 0 && step.Choice == CardId.Kulshe)
+                    return 8;
+                if (root.Protected && !root.Trap && !root.Has(CardId.BrightLights) && step.Choice == CardId.BrightLights)
+                    return 7;
+                if (step.Choice == CardId.Lapi && (root.Has(CardId.Cielo) || !root.Available(CardId.Cielo)))
+                    return 7;
+                if (step.Choice == CardId.Cielo && !root.Controls(CardId.Cielo))
+                    return 6;
+                return 4;
+            }
+            if (step.Action == MoonAction.Normal)
+                return root.Top == 0 ? 2 : 5;
+            if (step.Action == MoonAction.FieldDraw || step.Action == MoonAction.LightsDraw)
+                return 3;
+            if (step.Action == MoonAction.Cielo || step.Action == MoonAction.Discard)
+                return -1;
+            return 0;
+        }
+
+        private bool IdleWindow()
+        {
+            return _modelReady && Bot.DeckTrackingActive && OwnTurn && OpenChain &&
+                Duel.SolvingChainIndex == 0 && !AI.SelectingEffectYn && CurrentTiming == -1 &&
+                (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) && Duel.MainPhase != null;
+        }
+
+        private MoonAction Describe(ExecutorType type, ClientCard card, int desc)
+        {
+            if (card == null || card.Controller != 0)
+                return MoonAction.Hold;
+            bool hand = card.Location == CardLocation.Hand;
+            bool grave = card.Location == CardLocation.Grave;
+            bool spell = card.Location == CardLocation.SpellZone;
+            bool monster = card.Location == CardLocation.MonsterZone;
+            if (type == ExecutorType.Summon)
+                return hand && card.IsCode(CardId.Carol) ? MoonAction.Normal : MoonAction.Hold;
+            if (type == ExecutorType.SpSummon)
+                return card.Location == CardLocation.Extra && card.IsCode(CardId.NoMoreBets, CardId.Jackpot,
+                    CardId.Ptolemy, CardId.Gradielle, CardId.AriseHeart) ? MoonAction.Overlay : MoonAction.Hold;
+            if (type != ExecutorType.Activate)
+                return MoonAction.Hold;
+            int id = card.Id;
+            if (id == CardId.Cielo)
+            {
+                if (hand && desc == Util.GetStringId(id, 1))
+                    return MoonAction.Cielo;
+                if (monster && desc == Util.GetStringId(id, 2))
+                    return MoonAction.FieldDraw;
+            }
+            if (monster && id == CardId.NoMoreBets && desc == Util.GetStringId(id, 2))
+                return MoonAction.Detach;
+            if (hand && card.IsCode(CardId.Sharna, CardId.Kulshe) && desc == Util.GetStringId(id, 2))
+                return MoonAction.Discard;
+            if (hand && id == CardId.Squeeze && desc == Util.GetStringId(id, 0))
+                return MoonAction.Discard;
+            if (grave && id == CardId.BrightLights && desc == Util.GetStringId(id, 1))
+                return MoonAction.LightsDraw;
+            if (id == CardId.Stars)
+            {
+                if (grave && desc == Util.GetStringId(id, 1))
+                    return MoonAction.StarsDraw;
+                if ((hand || spell) && desc == Util.GetStringId(id, 0))
+                    return MoonAction.Stack;
+            }
+            if (spell && card.IsFaceup() && id == CardId.City && desc == Util.GetStringId(id, 0))
+                return MoonAction.Redraw;
+            if ((hand || spell && card.IsFacedown()) && (desc == 0 || desc == -1))
+            {
+                if (id == CardId.City)
+                    return MoonAction.City;
+                if (id == CardId.SacredSwordOfSevenStars)
+                    return MoonAction.Sword;
+                if (id == CardId.FoolishBurialGoods)
+                    return MoonAction.Goods;
+                if (id == CardId.PotOfDesires)
+                    return MoonAction.Desires;
+            }
+            return MoonAction.Hold;
+        }
+
+        private static long Key(MoonAction action, int id)
+        {
+            if (action == MoonAction.Exchange)
+                action = MoonAction.Redraw;
+            if (action == MoonAction.Reserve)
+                action = MoonAction.Stack;
+            return ((long)action << 32) | (uint)id;
+        }
+
+        private bool Usable(ClientCard card)
+        {
+            return !DefaultCheckWhetherCardIsNegated(card) &&
+                (!(card.IsSpell() || card.IsTrap()) || card.Location == CardLocation.Grave ||
+                    !DefaultCheckWhetherSpellActivateWillBeNegated(card));
+        }
+
+        private HashSet<long> Offers(MainPhase main)
+        {
+            var result = new HashSet<long>();
+            for (int i = 0; i < main.ActivableCards.Count; ++i)
+            {
+                ClientCard card = main.ActivableCards[i];
+                MoonAction kind = Describe(ExecutorType.Activate, card, main.ActivableDescs[i]);
+                if (kind != MoonAction.Hold && Usable(card) && OnPreActivate(card))
+                    result.Add(Key(kind, card.Id));
+            }
+            foreach (ClientCard card in main.SummonableCards)
+                if (Describe(ExecutorType.Summon, card, -1) == MoonAction.Normal)
+                    result.Add(Key(MoonAction.Normal, card.Id));
+            foreach (ClientCard card in main.SpecialSummonableCards)
+                if (Describe(ExecutorType.SpSummon, card, -1) == MoonAction.Overlay)
+                    result.Add(Key(MoonAction.Overlay, card.Id));
+            return result;
+        }
+
+        private static Forecast Search(Position root, HashSet<long> offers, Stopwatch clock, CancellationToken token)
+        {
+            const int maxNodes = 720;
+            const int depthLimit = 6;
+            const int width = 18;
+            const int candidateLimit = 144;
+            var best = new Forecast { Score = Evaluate(root), End = root };
+            if (root.Battle && root.Monsters + root.Backrow == 0 && root.Life > 0 && root.Attack() >= root.Life)
+                return best;
+            var frontier = new List<Forecast> { best };
+            int generated = 0;
+            for (int depth = 0; depth < depthLimit && frontier.Count > 0; ++depth)
+            {
+                var candidates = new List<Forecast>(candidateLimit);
+                foreach (Forecast node in frontier)
+                {
+                    if (candidates.Count >= candidateLimit)
+                        break;
+                    foreach (Move step in Expand(node.End))
+                    {
+                        if (clock.ElapsedMilliseconds >= SearchMilliseconds || generated >= maxNodes || token.IsCancellationRequested)
+                            return token.IsCancellationRequested || generated == 0 ? null : best;
+                        if (depth == 0 && !offers.Contains(Key(step.Action, step.Source)))
+                            continue;
+                        if ((node.End.Negated & Bit(step.Source)) != 0 && step.Action != MoonAction.Normal && step.Action != MoonAction.Overlay)
+                            continue;
+                        Position end = Resolve(node.End, step);
+                        ++generated;
+                        Move first = depth == 0 ? step : node.First;
+                        int value = Evaluate(end) + OrderValue(root, first) - depth;
+                        var candidate = new Forecast
+                        {
+                            First = first, After = depth == 0 ? end : node.After, End = end, Score = value
+                        };
+                        if (value > best.Score)
+                            best = candidate;
+                        candidates.Add(candidate);
+                        if (candidates.Count >= candidateLimit)
+                            break;
+                    }
+                }
+                // Nodes retain just the first outcome and the frontier state.
+                if (clock.ElapsedMilliseconds >= SearchMilliseconds || generated >= maxNodes || token.IsCancellationRequested)
+                    break;
+                frontier = candidates.OrderByDescending(c => c.Score).Take(width).ToList();
+            }
+            if (generated == 0 && clock.ElapsedMilliseconds >= SearchMilliseconds)
+                return null;
+            return token.IsCancellationRequested ? null : best;
+        }
+
+        private const int SearchMilliseconds = 80;
+
+        private Forecast ChooseLine(MainPhase main)
+        {
+            var clock = Stopwatch.StartNew();
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(_disconnect.Token))
+            {
+                budget.CancelAfter(SearchMilliseconds);
+                bool entered = false;
+                try
+                {
+                    entered = SearchSlots.Wait(Math.Max(0, SearchMilliseconds - (int)clock.ElapsedMilliseconds), budget.Token);
+                    if (!entered || clock.ElapsedMilliseconds >= SearchMilliseconds)
+                        return null;
+                    Position root = Capture();
+                    if (_prediction != null && !AsExpected(_prediction, root))
+                        Logger.DebugWriteLine("RaiseMoon: observed position changed, rebuilding from the current offers.");
+                    _prediction = null;
+                    _pendingSource = null;
+                    HashSet<long> offers = Offers(main);
+                    if (offers.Count == 0 || clock.ElapsedMilliseconds >= SearchMilliseconds)
+                        return null;
+                    return Search(root, offers, clock, budget.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    if (entered)
+                        SearchSlots.Release();
+                }
+            }
+        }
+
+        private static bool AsExpected(Position expected, Position observed)
+        {
+            return expected.Wipe == observed.Wipe && expected.Top == observed.Top && expected.Deck == observed.Deck &&
+                expected.Stars == observed.Stars && expected.Lights == observed.Lights &&
+                expected.LightOnly == observed.LightOnly && expected.RankOnly == observed.RankOnly &&
+                expected.Hand.Count + expected.Unknown == observed.Hand.Count &&
+                expected.Hand.GroupBy(id => id).All(g => observed.Hand.Count(id => id == g.Key) >= g.Count()) &&
+                expected.Monsters == observed.Monsters && expected.Backrow == observed.Backrow &&
+                expected.City == observed.City && expected.Protected == observed.Protected &&
+                expected.Field.Select(b => b.Id).OrderBy(id => id).SequenceEqual(observed.Field.Select(b => b.Id).OrderBy(id => id));
+        }
+
+        private bool OfferedNow()
+        {
+            MainPhase main = Duel.MainPhase;
+            if (Type == ExecutorType.Summon)
+                return main.SummonableCards.Contains(Card);
+            if (Type == ExecutorType.SpSummon)
+                return main.SpecialSummonableCards.Contains(Card);
+            for (int i = 0; i < main.ActivableCards.Count; ++i)
+                if (main.ActivableCards[i] == Card && main.ActivableDescs[i] == ActivateDescription)
+                    return true;
+            return false;
+        }
+
+        private bool TryMoonPlan()
+        {
+            if (!IdleWindow() || _disconnect.IsCancellationRequested)
+                return false;
+            MoonAction action = Describe(Type, Card, ActivateDescription);
+            if (action == MoonAction.Hold || !OfferedNow())
+                return false;
+            if (_window != Duel.MainPhase)
+            {
+                _window = Duel.MainPhase;
+                _decision = ChooseLine(_window);
+            }
+            if (_decision == null || _disconnect.IsCancellationRequested)
+                return false;
+            Move chosen = _decision.First;
+            if (Key(action, Card.Id) != Key(chosen.Action, chosen.Source) || Type == ExecutorType.Activate && !Usable(Card))
+                return false;
+            if (action == MoonAction.Overlay)
+            {
+                var materials = new List<ClientCard>();
+                for (int i = 0; i < Bot.MonsterZone.Length; ++i)
+                {
+                    if ((chosen.Materials & (1 << i)) == 0)
+                        continue;
+                    ClientCard material = Bot.MonsterZone[i];
+                    if (material == null || material.Level != 7 || !material.IsFaceup() ||
+                        material.HasType(CardType.Token | CardType.Xyz))
+                        return false;
+                    materials.Add(material);
+                }
+                AI.SelectMaterials(materials, HintMsg.XyzMaterial);
+            }
+            if (action == MoonAction.Normal)
+                _carolSummon = true;
+            if (action == MoonAction.Discard && chosen.Source == CardId.Squeeze)
+                _squeezeSearchMode = false;
+            _pendingSource = Card;
+            _pendingMove = chosen;
+            _prediction = _decision.After;
+            Logger.DebugWriteLine("RaiseMoon: " + chosen.Action + " from " + chosen.Source + " choice " +
+                chosen.Choice + " materials " + chosen.Materials + " score " + _decision.Score);
+            return true;
+        }
+
+        private bool HoldEngine()
+        {
+            return _decision != null && _window == Duel.MainPhase && IdleWindow() &&
+                Describe(Type, Card, ActivateDescription) != MoonAction.Hold && OfferedNow();
+        }
+
+        private void RetireForecast()
+        {
+            _prediction = null;
+            _decision = null;
+            _pendingSource = null;
+            _window = null;
+        }
+
+        private void OnDisconnected(Exception error)
+        {
+            _disconnect.Cancel();
+            RetireForecast();
+        }
+
         private bool OnField()
         {
             return Card.Location == CardLocation.MonsterZone;
@@ -149,9 +1206,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool Ready()
         {
-            return !DefaultCheckWhetherCardIsNegated(Card) &&
-                (!(Card.IsSpell() || Card.IsTrap()) || Card.Location == CardLocation.Grave ||
-                    !DefaultCheckWhetherSpellActivateWillBeNegated(Card));
+            return !HoldEngine() && Usable(Card);
         }
 
         private bool Effect(int index)
@@ -171,11 +1226,34 @@ namespace WindBot.Game.AI.Decks
         private bool HasJackpot { get { return Bot.HasInMonstersZone(CardId.Jackpot, faceUp: true); } }
         private bool DrawPenalty { get { return OwnTurn && (_maxxC || _puruliaCount > 0); } }
         private bool SaveForOpponent { get { return DrawPenalty && Bot.HasInHandOrInSpellZone(CardId.BrightLights); } }
-        private bool HoldStack { get { return DrawPenalty && _knownTop != 0 && (SaveForOpponent || ProtectedBets); } }
+        private bool HoldStack
+        {
+            get
+            {
+                if (_knownTop == 0)
+                    return false;
+                if (DrawPenalty && (SaveForOpponent || ProtectedBets))
+                    return true;
+                if (!_reservedTop)
+                    return false;
+                // Draw on a fresh link when the summon can actually return a
+                // card. Do not lose the planned top to a premature free draw.
+                if (OwnTurn)
+                    return true;
+                return Duel.Phase != DuelPhase.End &&
+                    (_knownTop == CardId.Sharna && Enemy.GetMonsterCount() == 0 ||
+                    _knownTop == CardId.Kulshe && Enemy.GetSpellCount() == 0);
+            }
+        }
         private bool RankSevenOnly { get { return _rankSevenUntil > 0 && Duel.Turn <= _rankSevenUntil; } }
 
         private bool StopHandSummons()
         {
+            // An optional fifth summon into a live board wipe is avoidable.
+            // Hold the drawn card and first put the protected Xyz in the EMZ.
+            if (OwnTurn && _summons == 4 && !ProtectedBets && ExtraZoneOpen && Bot.HasInExtra(CardId.NoMoreBets) &&
+                LevelSevens().Count(c => c.HasSetcode(0x1ec) || c.IsCode(MoonMonsters)) >= 2)
+                return true;
             return FreeZones == 0 || (DrawPenalty && (SaveForOpponent || _puruliaCount > 1 ||
                 ProtectedBets || LevelSevens().Count >= 2 || (_maxxC && Bot.GetMonsterCount() == 0 && Bot.HasInHand(CardId.Carol))));
         }
@@ -229,7 +1307,7 @@ namespace WindBot.Game.AI.Decks
         // procedure instead. Retry only after the number of bodies changes.
         private bool SummonCarol()
         {
-            if (FreeZones == 0 || _carolRefusedAt == Bot.GetMonsterCount() ||
+            if (HoldEngine() || FreeZones == 0 || _carolRefusedAt == Bot.GetMonsterCount() ||
                 (DrawPenalty && (ProtectedBets || LevelSevens().Count >= 2)))
                 return false;
             _carolSummon = true;
@@ -241,6 +1319,17 @@ namespace WindBot.Game.AI.Decks
             // A draw in the middle of a chain can miss the optional "when
             // drawn" summon. Cash a threatened effect before it disappears.
             return CanDraw && (Threatened() || (OpenChain && !HoldStack && (OwnTurn || EnemyDeployed())));
+        }
+
+        private bool PreferDrawTrigger()
+        {
+            // A simultaneous draw can offer only one reveal. Keep Sharna or
+            // Kulshe first against a board and preserve an unlocked third
+            // material for Arise-Heart before taking a LIGHT-only draw.
+            if (CurrentTiming == -1 || Card.Location != CardLocation.Hand || !Effect(0) ||
+                !CanDraw || HoldStack || Enemy.GetFieldCount() != 0 || !Ready() || StopHandSummons())
+                return false;
+            return _lightXyzOnly || LevelSevens().Count < 2 || !Bot.HasInExtra(CardId.AriseHeart);
         }
 
         private bool ReturnOrDraw()
@@ -255,6 +1344,10 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Effect(0) || (ActivateDescription == -1 && AI.SelectingEffectYn))
                 return !StopHandSummons() && (OwnTurn || target || HasJackpot);
+            if (OwnTurn && OpenChain && target && FreeZones > 0 &&
+                (Bot.HasInHand(CardId.City) || Bot.SpellZone.Any(c => c != null && c.IsFaceup() &&
+                c.IsCode(CardId.City) && !_cityUsed.Contains(c) && !c.IsDisabled())))
+                return false;
             return DrawWindow() && !SaveForOpponent;
         }
 
@@ -282,7 +1375,8 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Hand)
                 return !StopHandSummons();
-            return OnField() && CanDraw && !HoldStack;
+            return OnField() && CanDraw && !HoldStack && !(OwnTurn && _modelReady && Bot.DeckTrackingActive &&
+                LevelSevens().Count >= 3 && SaveForArise(Capture()));
         }
 
         private bool LapiEffect()
@@ -360,6 +1454,12 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
+        private bool CityRemoval()
+        {
+            return OwnTurn && OpenChain && CanDraw && (Bot.HasInHand(CardId.Sharna) && Enemy.GetMonsterCount() > 0 ||
+                Bot.HasInHand(CardId.Kulshe) && Enemy.GetSpellCount() > 0) && CityEffect();
+        }
+
         private bool CityEffect()
         {
             if (!Ready())
@@ -415,16 +1515,27 @@ namespace WindBot.Game.AI.Decks
 
         private bool SqueezeEffect()
         {
-            if (Card.Location != CardLocation.Hand || !Ready() || !CanDraw || _usedSqueeze || HoldStack)
+            if (Card.Location != CardLocation.Hand || !Ready() || !CanDraw || HoldStack)
                 return false;
-            // Keep the second copy for the other turn, even though Lua tracks
-            // the two modes separately. Do not trade away a live replacement.
-            if (OpponentLink && !OwnTurn && IsSearch() && (!ProtectedBets || Bot.Hand.Count <= 2))
+            // The search mode lasts through their turn and locks our next
+            // Extra Deck. Do not precommit it over a replacement or a climb.
+            bool needClimb = (HasJackpot || LevelSevens().Count >= 2) &&
+                Bot.HasInExtra(CardId.Irisfil) && Bot.HasInExtra(CardId.PhotonHowling);
+            if (!OwnTurn && OpenChain && Duel.Phase == DuelPhase.Draw && !_usedSqueeze &&
+                Bot.Hand.Count(c => c.IsCode(CardId.Squeeze)) > 1 && Bot.Hand.Count > 2)
+            {
+                _squeezeSearchMode = false;
+                return true;
+            }
+            bool setup = OpenChain && !OwnTurn && Duel.Phase == DuelPhase.Standby && !ProtectedBets &&
+                !Bot.HasInSpellZone(CardId.BrightLights) && Bot.Hand.Count > 1;
+            if (!_searchSqueezeUsed && !needClimb && (setup || OpponentLink && !OwnTurn && IsSearch() &&
+                (!ProtectedBets || Bot.Hand.Count <= 2)))
             {
                 _squeezeSearchMode = true;
                 return true;
             }
-            if (!OpenChain || SaveForOpponent)
+            if (_usedSqueeze || !OpenChain || SaveForOpponent)
                 return false;
             if (!OwnTurn && Duel.Phase != DuelPhase.End && (Duel.Turn == 1 || !EnemyDeployed()))
                 return false;
@@ -552,6 +1663,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool UseSevens(int count, bool archetype = false)
         {
+            if (HoldEngine())
+                return false;
             var picked = LevelSevens().Where(c => !archetype || c.HasSetcode(0x1ec) || c.IsCode(MoonMonsters))
                 .Take(count).ToList();
             if (picked.Count != count)
@@ -585,7 +1698,7 @@ namespace WindBot.Game.AI.Decks
             if (!multipleNegates && UrgentRemoval() && Bot.HasInExtra(CardId.Jackpot) && !HasJackpot)
                 return false;
             var pair = LevelSevens().Take(2).ToList();
-            if (CanAttack && !multipleNegates && Enemy.GetMonsterCount() == 0 && FreeZones > 0 &&
+            if (CanAttack && !_wipe && !multipleNegates && Enemy.GetMonsterCount() == 0 && FreeZones > 0 &&
                 pair.Where(c => c.IsAttack()).Sum(c => c.Attack) > 2100)
                 return false;
             return UseSevens(2, true);
@@ -603,7 +1716,7 @@ namespace WindBot.Game.AI.Decks
             var pair = LevelSevens();
             if (pair.Count < 2)
                 return false;
-            if (CanAttack && Enemy.GetMonsterCount() == 0 && FreeZones > 0 &&
+            if (CanAttack && !_wipe && Enemy.GetMonsterCount() == 0 && FreeZones > 0 &&
                 (!CanClimb() || TotalAttack() >= Enemy.LifePoints))
                 return false;
             if (!UrgentRemoval() && ProtectedBets && pair.Count == 2 && pair.Any(c => c.IsCode(CardId.Lapi)) &&
@@ -620,21 +1733,27 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanClimb()
         {
-            return CanAttack && !RankSevenOnly && !DrawPenalty && Bot.HasInExtra(CardId.Irisfil) &&
+            return CanAttack && !_wipe && !RankSevenOnly && !DrawPenalty &&
+                !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos) && Bot.HasInExtra(CardId.Irisfil) &&
                 Bot.HasInExtra(CardId.PhotonHowling) && !Enemy.GetFaceupMonsters().Any(c => c.Attack >= 5300);
         }
 
         private int TotalAttack()
         {
-            return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked).Sum(c => Math.Max(0, c.Attack));
+            return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked &&
+                (!_wipe || c.IsCode(CardId.WhitePhantomBeast) || c.HasSetcode(0xdd))).Sum(c => Math.Max(0, c.Attack));
         }
 
         private int LadderDamage()
         {
-            if (Enemy.GetMonsters().Any(c => !c.IsFaceup() || c.IsDefense()))
+            if (_wipe || Enemy.GetMonsters().Any(c => !c.IsFaceup() || c.IsDefense()))
                 return 0;
-            return 5300 + Bot.GetFaceupMonsters().Where(c => !c.IsCode(CardId.Jackpot) && c.IsAttack())
-                .Sum(c => Math.Max(0, c.Attack)) - Enemy.GetMonsters().Sum(c => Math.Max(0, c.Attack));
+            var attacks = Bot.GetFaceupMonsters().Where(c => !c.IsCode(CardId.Jackpot) && c.IsAttack() && !c.Attacked)
+                .Select(c => Math.Max(0, c.Attack)).Concat(new[] { 5300 }).OrderByDescending(a => a).ToList();
+            var blockers = Enemy.GetFaceupMonsters().Select(c => Math.Max(0, c.Attack)).OrderByDescending(a => a).ToList();
+            if (blockers.Count > attacks.Count || blockers.Where((power, i) => power >= attacks[i]).Any())
+                return 0;
+            return attacks.Sum() - blockers.Sum();
         }
 
         private bool Overlay(ClientCard material)
@@ -648,8 +1767,12 @@ namespace WindBot.Game.AI.Decks
         private bool SummonIrisfil()
         {
             // Irisfil requires an Xyz whose field effect has not resolved.
-            return CanClimb() && Overlay(Bot.GetFaceupMonsters().FirstOrDefault(c =>
-                c.IsCode(CardId.Jackpot) && !_usedXyz.Contains(c)));
+            if (!CanClimb() || Enemy.GetMonsterCount() == 0 && TotalAttack() >= Enemy.LifePoints)
+                return false;
+            ClientCard material = Bot.GetFaceupMonsters().Where(c => c.HasType(CardType.Xyz) &&
+                c.IsCode(CardId.Jackpot, CardId.Gradielle) && !_usedXyz.Contains(c))
+                .OrderByDescending(c => c.IsCode(CardId.Jackpot)).FirstOrDefault();
+            return Overlay(material);
         }
 
         private bool SummonHowling()
@@ -661,9 +1784,21 @@ namespace WindBot.Game.AI.Decks
         {
             // Dropping from 5300 to 4800 during battle is worthwhile only
             // when the destruction will clear a blocker.
-            return !RankSevenOnly && (Duel.Phase == DuelPhase.Main2 || UrgentRemoval()) &&
-                DestroyTarget(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null &&
+            bool stack = Duel.Phase == DuelPhase.Main2 && Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Zeus));
+            bool remove = (Duel.Phase == DuelPhase.Main2 || UrgentRemoval()) &&
+                DestroyTarget(Enemy.GetMonsters().Concat(Enemy.GetSpells())) != null;
+            return !RankSevenOnly && (stack || remove) &&
                 Overlay(Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.PhotonHowling)));
+        }
+
+        private bool SummonAntimatter()
+        {
+            // Optional Extra Deck. Avoid halving battle damage or paying a
+            // detach before transferring the complete stack to ZEUS.
+            return Duel.Phase == DuelPhase.Main2 && !RankSevenOnly &&
+                Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.Zeus)) &&
+                Overlay(Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.FullArmor) &&
+                    c.HasType(CardType.Xyz) && c.HasXyzMaterial(3)));
         }
 
         private bool SummonZeus()
@@ -736,8 +1871,7 @@ namespace WindBot.Game.AI.Decks
         private bool CanSendExtraCost()
         {
             return (Bot.HasInExtra(CardId.Albion) || Bot.HasInExtra(CardId.Ecclesia)) &&
-                !Bot.HasInMonstersZone(CardId.AriseHeart, true, false, true) &&
-                !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.AriseHeart) && !c.IsDisabled());
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster | CardType.Fusion, CardLocation.Extra);
         }
 
         private ClientCard DodgeNegation()
@@ -764,6 +1898,10 @@ namespace WindBot.Game.AI.Decks
         private bool FallenEffect()
         {
             if (!Ready())
+                return false;
+            // First take any optional summon from this draw. Starting a
+            // Quick-Play chain here can give the opponent a free dodge.
+            if (OpenChain && OwnTurn && Duel.Phase == DuelPhase.Draw)
                 return false;
             ClientCard target = DestroyTarget(Enemy.GetMonsters().Concat(Enemy.GetSpells()));
             ClientCard dodge = DodgeNegation();
@@ -924,6 +2062,17 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard ActivationChoice(ClientCard source, IList<ClientCard> cards, int hint)
         {
+            if (source == _pendingSource && _pendingMove.Choice != 0 &&
+                ((source.IsCode(CardId.Cielo) && hint == HintMsg.ToDeck) ||
+                (source.IsCode(CardId.SacredSwordOfSevenStars) && hint == HintMsg.Remove)))
+            {
+                ClientCard cost = cards.FirstOrDefault(c => c.Controller == 0 && c != source && c.IsCode(_pendingMove.Choice) &&
+                    (_pendingMove.Materials == 0 ? c.Location == CardLocation.Hand :
+                    c.Location == CardLocation.MonsterZone && (1 << c.Sequence) == _pendingMove.Materials));
+                if (cost != null)
+                    return cost;
+                _prediction = null;
+            }
             if (source.IsCode(CardId.Cielo) && hint == HintMsg.ToDeck)
                 return cards.Where(c => c.Controller == 0 && c != source).OrderBy(HandValue).FirstOrDefault();
             if (source.IsCode(CardId.FallenVirtuous))
@@ -954,21 +2103,38 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard ResolutionChoice(ChainInfo link, IList<ClientCard> cards, int hint)
         {
+            bool planned = link.RelatedCard == _pendingSource && link.IsActivateCode(_pendingMove.Source);
             if (link.IsActivateCode(CardId.Stars) && hint == Util.GetStringId(CardId.Stars, 2))
             {
-                ClientCard stack = StackChoice(cards);
+                ClientCard stack = planned && (_pendingMove.Action == MoonAction.Stack || _pendingMove.Action == MoonAction.Reserve)
+                    ? cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck &&
+                        c.IsCode(_pendingMove.Choice) && !_stackedNames.Contains(c.Id)) : null;
+                if (stack == null)
+                    stack = StackChoice(cards);
                 if (stack != null)
                 {
                     _knownTop = stack.Id;
+                    _reservedTop = planned && _pendingMove.Action == MoonAction.Reserve && _pendingMove.Choice == stack.Id;
                     _stackedNames.Add(stack.Id);
                 }
                 return stack;
             }
             if (link.IsActivateCode(CardId.City) && hint == HintMsg.ToDeck)
-                return CityReturn(cards);
+            {
+                ClientCard pick = planned ? cards.FirstOrDefault(c => c.Controller == 0 &&
+                    c.Location == CardLocation.Hand && c.IsCode(_pendingMove.Choice)) : null;
+                if (pick == null)
+                    return CityReturn(cards);
+                _cityReturnTop = _pendingMove.Action == MoonAction.Redraw;
+                return pick;
+            }
             if (link.IsActivateCode(CardId.FoolishBurialGoods) && hint == HintMsg.ToGrave)
-                return cards.FirstOrDefault(c => c.IsCode(CardId.BrightLights))
-                    ?? cards.FirstOrDefault(c => c.IsCode(CardId.Stars));
+            {
+                var deck = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck);
+                return (planned ? deck.FirstOrDefault(c => c.IsCode(_pendingMove.Choice)) : null)
+                    ?? deck.FirstOrDefault(c => c.IsCode(CardId.BrightLights))
+                    ?? deck.FirstOrDefault(c => c.IsCode(CardId.Stars));
+            }
             if (link.IsActivateCode(CardId.BrightLights, CardId.Lapi) && hint == HintMsg.SpSummon)
                 return ChooseXyz(cards, link.IsActivateCode(CardId.BrightLights));
             if (link.IsActivateCode(CardId.Albion) && hint == HintMsg.OperateCard)
@@ -979,6 +2145,7 @@ namespace WindBot.Game.AI.Decks
                     .ThenBy(c => c.OverlayCount).ThenBy(c => c.Attack).FirstOrDefault();
             if (link.IsActivateCode(CardId.Zeus) && hint == HintMsg.XyzMaterial)
                 return cards.Where(c => c.Controller == 0).OrderByDescending(c => c.IsCode(CardId.BrightLights))
+                    .ThenByDescending(c => c.IsCode(CardId.Stars))
                     .ThenByDescending(c => c.Location == CardLocation.Deck).FirstOrDefault();
             return null;
         }
@@ -997,7 +2164,11 @@ namespace WindBot.Game.AI.Decks
                 bool jackpot = source.IsCode(CardId.Jackpot);
                 int demand = jackpot ? Unreserved(Enemy.GetMonsters().Concat(Enemy.GetSpells())).Count()
                     : Enemy.GetMonsters().Count(c => !c.IsFaceup() || !c.IsShouldNotBeTarget());
-                if (jackpot && OwnTurn && source.OverlayCount > 1 && TotalAttack() < Enemy.LifePoints)
+                // With a clear monster zone the remaining two cards are
+                // the battle risk. Else reserve one material for the next turn.
+                bool clearBackrow = CanAttack && Enemy.GetMonsterCount() == 0 && Enemy.GetSpellCount() == 2 &&
+                    demand == 2 && Duel.CurrentChain.Count == 1;
+                if (jackpot && OwnTurn && !clearBackrow && source.OverlayCount > 1 && TotalAttack() < Enemy.LifePoints)
                     demand = Math.Min(demand, source.OverlayCount - 1);
                 int count = Math.Max(min, Math.Min(max, demand));
                 return cards.OrderByDescending(c => c.IsCode(CardId.BrightLights)).Take(count).ToList();
@@ -1028,7 +2199,8 @@ namespace WindBot.Game.AI.Decks
             {
                 Util.GetStringId(CardId.Squeeze, _squeezeSearchMode ? 1 : 2),
                 Util.GetStringId(CardId.FallenVirtuous, _reviveWithFallen ? 2 : 1),
-                Util.GetStringId(CardId.City, HasBets ? 2 : 1),
+                Util.GetStringId(CardId.City, HasBets && !(_pendingSource != null &&
+                    _pendingMove.Source == CardId.City && _pendingMove.Choice != 0) ? 2 : 1),
                 Util.GetStringId(CardId.City, _cityReturnTop ? 4 : 5),
                 Util.GetStringId(CardId.Stars, HasBets ? 4 : 3)
             };
@@ -1059,6 +2231,7 @@ namespace WindBot.Game.AI.Decks
                 _carolSummon = false;
                 if (cancelable || min == 0)
                 {
+                    RetireForecast();
                     _carolRefusedAt = Bot.GetMonsterCount();
                     return new List<ClientCard>();
                 }
@@ -1149,13 +2322,55 @@ namespace WindBot.Game.AI.Decks
             _dodgeTarget = null;
         }
 
+        public override void OnNewPhase()
+        {
+            RetireForecast();
+            _carolSummon = false;
+            base.OnNewPhase();
+        }
+
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.LastSummonPlayer == 0)
+            {
+                _normalUsed = true;
+                ++_summons;
+            }
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            int own = Duel.SummoningCards.Count(c => c != null && c.Controller == 0);
+            if (own > 0)
+            {
+                ++_specials;
+                _summons += own;
+            }
+        }
+
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            RetireForecast();
+            if (_lastTurn == 0 || Duel.Turn <= _lastTurn)
+            {
+                _knownTop = _rankSevenUntil = 0;
+                _modelReady = ValidateMoonList();
+                Logger.DebugWriteLine("RaiseMoon: validated main and extra " + _modelReady);
+            }
+            if (OwnTurn || _knownTop == 0)
+                _reservedTop = false;
+            _lastTurn = Duel.Turn;
+            _drawUses = _summons = _specials = 0;
+            _normalUsed = _wipe = false;
+            _cityUsed.Clear();
+            _betsDrawn.Clear();
             _usedXyz.Clear();
             _stackedNames.Clear();
             _maxxC = _lightXyzOnly = _continuousSqueeze = _usedSqueeze = _usedLightsDraw = false;
-            _sentAlbion = _carolSummon = false;
+            _sentAlbion = _carolSummon = _searchSqueezeUsed = false;
             _spentCielo = null;
             _puruliaCount = _nibiruPower = 0;
             _carolRefusedAt = -1;
@@ -1165,10 +2380,32 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            _decision = null;
             if (player != 0)
+            {
+                // A response invalidates the outcome. Keep only the original
+                // link's prompt choices until its own resolution or negation.
+                _prediction = null;
                 return;
+            }
+            if (card.IsCode(CardId.City) && card.Location == CardLocation.SpellZone &&
+                _pendingSource == card && _pendingMove.Action != MoonAction.City)
+                _cityUsed.Add(card);
+            if (card.IsCode(CardId.Cielo) && card.Location == CardLocation.MonsterZone ||
+                card.IsCode(CardId.BrightLights) && card.Location == CardLocation.Grave ||
+                card.IsCode(CardId.PotOfDesires) || card.IsCode(CardId.Squeeze) && !_squeezeSearchMode ||
+                card.IsCode(CardId.Kulshe, CardId.Sharna) && card.Location == CardLocation.Hand && card == _pendingSource &&
+                _pendingMove.Action == MoonAction.Discard)
+                _drawUses |= Bit(card.Id);
+            if (card.IsCode(CardId.NoMoreBets) && card.Location == CardLocation.MonsterZone)
+                _betsDrawn.Add(card);
             if (card.IsCode(CardId.Squeeze))
-                _usedSqueeze = true;
+            {
+                if (_squeezeSearchMode)
+                    _searchSqueezeUsed = true;
+                else
+                    _usedSqueeze = true;
+            }
             if (card.IsCode(CardId.BrightLights) && card.Location == CardLocation.Grave)
                 _usedLightsDraw = true;
             if (card.IsCode(CardId.Cielo) && card.Location == CardLocation.MonsterZone)
@@ -1179,8 +2416,26 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (link == null || Duel.IsCurrentSolvingChainNegated())
+            if (link == null)
                 return;
+            if (link.ActivatePlayer == 0)
+            {
+                // A negated use still spends these limits. The extra-deck
+                // locks and the attack restriction apply on resolution only.
+                if (link.IsActivateCode(CardId.Sharna, CardId.Kulshe) &&
+                    link.ActivateDescription == Util.GetStringId(link.ActivateId, 2) ||
+                    link.IsActivateCode(CardId.Jackpot) && link.ActivateDescription == Util.GetStringId(CardId.Jackpot, 1))
+                    _drawUses |= Bit(link.ActivateId);
+                if (link.IsActivateCode(CardId.City) && link.ActivateDescription == Util.GetStringId(CardId.City, 0))
+                    _cityUsed.Add(link.RelatedCard);
+            }
+            if (Duel.IsCurrentSolvingChainNegated())
+            {
+                _prediction = null;
+                if (link.RelatedCard == _pendingSource)
+                    _pendingSource = null;
+                return;
+            }
             if (link.ActivatePlayer == 1)
             {
                 if (link.IsActivateCode(CardId.Purulia))
@@ -1189,6 +2444,9 @@ namespace WindBot.Game.AI.Decks
                     _maxxC = true;
                 return;
             }
+            if (link.IsActivateCode(CardId.WhitePhantomBeast) &&
+                link.ActivateDescription == Util.GetStringId(CardId.WhitePhantomBeast, 1))
+                _wipe = true;
             if (link.IsActivateCode(CardId.Squeeze) && _squeezeSearchMode)
             {
                 _continuousSqueeze = true;
@@ -1208,7 +2466,10 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnDraw(player);
             if (player == 0)
+            {
+                _reservedTop = false;
                 _knownTop = 0;
+            }
         }
 
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
@@ -1221,18 +2482,24 @@ namespace WindBot.Game.AI.Decks
             if (previousControler == 0 && previousLocation == (int)CardLocation.MonsterZone)
             {
                 _usedXyz.Remove(card);
+                _betsDrawn.Remove(card);
                 if (_spentCielo == card)
                     _spentCielo = null;
             }
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone && card.IsCode(CardId.Carol))
                 _carolSummon = false;
-            if (previousControler == 0 && previousLocation == (int)CardLocation.Deck &&
-                currentLocation != previousLocation && card.IsCode(_knownTop))
+            if (previousControler == 0 && previousLocation == (int)CardLocation.SpellZone)
+                _cityUsed.Remove(card);
+            if (_knownTop != 0 && (previousControler == 0 && previousLocation == (int)CardLocation.Deck &&
+                currentLocation != previousLocation || currentControler == 0 && currentLocation == (int)CardLocation.Deck &&
+                previousLocation != currentLocation && !(_pendingSource != null && _pendingMove.Action == MoonAction.Cielo)))
                 _knownTop = 0;
         }
 
         public override void OnChainEnd()
         {
+            _pendingSource = null;
+            _decision = null;
             ClearPromptState();
             base.OnChainEnd();
         }

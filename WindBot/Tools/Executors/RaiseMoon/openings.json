@@ -1,0 +1,160 @@
+[
+  {
+    "name": "Stars prepares Cielo for Carol",
+    "hand": [
+      "Stars of Raise Moon",
+      "Carol, the Elegance of Raise Moon",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "draw": "Nibiru, the Primal Being",
+    "moves": [
+      [
+        "Stars of Raise Moon",
+        "SpellZone"
+      ],
+      [
+        "Cielo, the Veil of Raise Moon",
+        "Deck"
+      ],
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Veil of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Night Sky of Raise Moon - No More Bets!",
+        "MonsterZone"
+      ],
+      [
+        "Stars of Raise Moon",
+        "Removed"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - No More Bets!"
+    ]
+  },
+  {
+    "name": "City redraws Lapi before Carol",
+    "hand": [
+      "Raise Moon - The City that Never Sleeps",
+      "Lapi, the Wings of Raise Moon",
+      "Carol, the Elegance of Raise Moon",
+      "Nibiru, the Primal Being",
+      "Ghost Ogre & Snow Rabbit"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Raise Moon - The City that Never Sleeps",
+        "SpellZone"
+      ],
+      [
+        "Lapi, the Wings of Raise Moon",
+        "Deck"
+      ],
+      [
+        "Lapi, the Wings of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Night Sky of Raise Moon - No More Bets!",
+        "MonsterZone"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - No More Bets!"
+    ],
+    "spells": [
+      "Raise Moon - The City that Never Sleeps"
+    ]
+  },
+  {
+    "name": "Carol draws Squeeze and retains Lights",
+    "hand": [
+      "Carol, the Elegance of Raise Moon",
+      "Lapi, the Wings of Raise Moon",
+      "Nibiru, the Primal Being",
+      "Effect Veiler",
+      "The Bright Lights of Raise Moon"
+    ],
+    "draw": "Squeeze, the New Moon of Raise Moon",
+    "moves": [
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Squeeze, the New Moon of Raise Moon",
+        "Grave"
+      ],
+      [
+        "Sharna, the Blade of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Night Sky of Raise Moon - No More Bets!",
+        "MonsterZone"
+      ],
+      [
+        "The Bright Lights of Raise Moon",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - No More Bets!"
+    ],
+    "spells": [
+      "The Bright Lights of Raise Moon"
+    ]
+  },
+  {
+    "name": "With no more Cielo, Stars prepares Lapi",
+    "hand": [
+      "Stars of Raise Moon",
+      "Carol, the Elegance of Raise Moon",
+      "Cielo, the Veil of Raise Moon",
+      "Cielo, the Veil of Raise Moon",
+      "Cielo, the Veil of Raise Moon"
+    ],
+    "draw": "Nibiru, the Primal Being",
+    "moves": [
+      [
+        "Stars of Raise Moon",
+        "SpellZone"
+      ],
+      [
+        "Lapi, the Wings of Raise Moon",
+        "Deck"
+      ],
+      [
+        "Carol, the Elegance of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Lapi, the Wings of Raise Moon",
+        "MonsterZone"
+      ],
+      [
+        "Cielo, the Night Sky of Raise Moon - No More Bets!",
+        "MonsterZone"
+      ],
+      [
+        "Stars of Raise Moon",
+        "Removed"
+      ]
+    ],
+    "board": [
+      "Cielo, the Night Sky of Raise Moon - No More Bets!"
+    ]
+  }
+]
