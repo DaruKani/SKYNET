@@ -8,27 +8,20 @@
 
 ### 27 December 2026
 
-- **Arena guides** · Start with [server setup](Arena/README.md#normal-windbot-setup) or [check a run for missing scores](Arena/API.md#list-runs).
-- **Deck Workshop** · Larger card IDs, prompt labels and Lua controls make the inspector easier to read.
-- **Arena** · Preview the total matches before launching and see why a run cannot start, including when a bulk challenge has no eligible opponents.
-- **Arena** · Filter decks by display name or executor while retaining your selections across searches.
-- **Arena** · Setup warnings link to the relevant settings. All four experiment tabs and agent controls fit on narrow screens.
-- **Arena launchers** · Each Duel Log session and Shaddoll check now gets a fresh trace or receipt folder.
-- **Deck Workshop** · [Starter instructions](DeckWorkshop/README.md#integrate-a-standard-starter) now group analysis and runtime checks by executor and cover every Solo locale.
-- **SKYNET** · Find [build outputs and run commands](SKYNET/README.md#build-and-run) under `SKYNET/`. Package staging and evaluation examples use `Artifacts/SKYNET/`.
-- **WindBot** · The [quick start](WindBot/README.md) covers playing and launching bots. Find RDA authoring, diagnostics and the import workflow through its guide links.
-- **Opening checks** · Successful runs keep one copy of matching card and script inputs. Failed openings retain their server files for diagnosis.
-- **Evidence** · WindBot and SKYNET records now point to the reorganized executor and project folders.
-- **WindBot tools** · Find each run under `Artifacts/<Deck>/`, with shared suites in `Batches/` and registration audits in `WindBot/`.
-- **Workspace** · Keep local session prompts in `Handoff/` and downloaded combo sheets in `Combo Sheets/`. Both folders stay out of Git.
-- **Contributors** · [Record completed changes](CONTRIBUTING.md#record-each-change) while keeping unfinished executor work out of release notes.
-- **Arena** · [Duel review](Arena/README.md#structured-duel-traces) shows actual play order in filtered exports. History and exports flag missing scores for each opponent.
+- **Arena** · [Set up a comparison](Arena/README.md#normal-windbot-setup), filter decks without losing selections and preview the match count. All four modes fit on mobile.
+- **Duel review** · Filtered exports include actual play order. [Results and history](Arena/README.md#experiments-and-results) flag missing scores per opponent.
+- **Deck Workshop** · Read larger card and script labels. [Export a starter](DeckWorkshop/README.md#integrate-a-standard-starter) with deck-specific checks and instructions for all Solo languages.
+- **WindBot** · [Build and launch a deck](WindBot/README.md) or go straight to the [RDA authoring guide](WindBot/Guides/ExecutorAuthoring.md) for prompts, traces and diagnostics.
+- **Local runs** · Find checks and receipts under `Artifacts/<Deck>/`, shared suites in `Artifacts/Batches/` and [SKYNET packages](SKYNET/README.md#build-and-run) in `Artifacts/SKYNET/`. Successful opening checks discard identical server copies of card data.
+- **Contributors** · Keep working prompts in `Handoff/` and [announce bot changes on completion](CONTRIBUTING.md#record-each-change). The expandable history below keeps earlier fixes and individual import links available.
 
 **[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [12 launch aliases](WindBot/AGENTS.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
 
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
-<!-- newest first -->
+<details>
+<summary>Earlier changes on 27 December · Solo, tools, clients and deck fixes</summary>
+
 - **Solo** · Add an Expert draft for LV5, promote eight opponents across all 11 languages and document the results behind each change.
 - **Arena** · Show the same Solo difficulty in local and remote catalogs, including rated Rush decks.
 - **WindBot tools** · [Run the offline prompt suites](WindBot/Guides/DeckReference.md#run-the-checks) in Debug or Release. Inspect native opening milestones and updated Arena results separately.
@@ -68,6 +61,8 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 - **Bakura** · [Destiny Board](WindBot/Guides/DeckReference.md#bakura--destiny-board) now plays the released Ruler of Demise (`90249148`) directly from Standard data.
 - **Workshop** · Explore 15,250 Standard cards and 4,264 Rush cards with [refreshed scripts and relationships](DeckWorkshop/README.md#included-data-and-provenance).
 - **Solo** · Choose Chaos, HERO Beat, Monarch and Cyberse by name. [Older launch commands](WindBot/AGENTS.md#executor-names-across-imports) still work.
+
+</details>
 
 <details>
 <summary>WindBot imports · Open the individual changes and source commits</summary>
