@@ -1,0 +1,76 @@
+[
+  {
+    "name": "Infinity into Seventh and Seyfert",
+    "hand": [
+      "Schwarzschild Infinity Dragon",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      ["Schwarzschild Infinity Dragon", "MonsterZone"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Seventh Tachyon", "Hand"],
+      ["Starliege Seyfert", "Hand"],
+      ["Starliege Seyfert", "MonsterZone"],
+      ["Tachyon Cloudragon", "Hand"],
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"],
+      ["Galactic Spiral Dragon", "MonsterZone"],
+      ["Number 97: Draglubion", "MonsterZone"],
+      ["Number 38: Hope Harbinger Dragon Titanic Galaxy", "MonsterZone"]
+    ],
+    "board": [
+      "Number 107: Galaxy-Eyes Tachyon Dragon",
+      "Number 97: Draglubion",
+      "Number 38: Hope Harbinger Dragon Titanic Galaxy"
+    ]
+  },
+  {
+    "name": "Cloudragon into Lubellion",
+    "hand": [
+      "Tachyon Cloudragon",
+      "Ash Blossom & Joyous Spring",
+      "Effect Veiler",
+      "Called by the Grave",
+      "Infinite Impermanence"
+    ],
+    "moves": [
+      ["Tachyon Cloudragon", "MonsterZone"],
+      ["Galaxy-Eyes Tachyon Primal", "MonsterZone"],
+      ["Seventh Tachyon", "Hand"],
+      ["The Bystial Lubellion", "Hand"],
+      ["Bystial Magnamhut", "MonsterZone"],
+      ["The Bystial Lubellion", "MonsterZone"],
+      ["Branded Regained", "SpellZone"],
+      ["Divine Golden Shadow Dragon Dragluxion", "MonsterZone"],
+      ["Tachyon Transmigration", "Hand"],
+      ["Number 107: Galaxy-Eyes Tachyon Dragon", "MonsterZone"]
+    ],
+    "board": [
+      "Galaxy-Eyes Tachyon Primal",
+      "Number 107: Galaxy-Eyes Tachyon Dragon"
+    ]
+  },
+  {
+    "name": "Magnamhut recovers a stalled Lubellion opening",
+    "hand": [
+      "Infinite Impermanence",
+      "The Bystial Lubellion",
+      "Galactic Spiral Dragon",
+      "Ash Blossom & Joyous Spring",
+      "Bystial Druiswurm"
+    ],
+    "moves": [
+      ["The Bystial Lubellion", "Grave"],
+      ["Bystial Magnamhut", "Hand"],
+      ["The Bystial Lubellion", "Removed"],
+      ["Bystial Magnamhut", "MonsterZone"]
+    ],
+    "board": ["Bystial Magnamhut"]
+  }
+]

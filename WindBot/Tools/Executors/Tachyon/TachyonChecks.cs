@@ -134,6 +134,7 @@ internal static class TachyonChecks
         ClientCard dragon = Monster(0, Dragluxion);
         dragon.RawOverlays.AddRange(new[] { Infinity, Spiral });
         Link(dragon, Dragluxion * 16, true);
+        Check(ai.OnSelectEffectYn(dragon, -1), "Dragluxion accepts the generic single-trigger search");
         Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Seventh, Counter, Primal) == Primal,
             "Lone Infinity starter searches Primal without a spare card");
         EndLink();
@@ -301,7 +302,7 @@ internal static class TachyonChecks
         Link(Make(Droll, CardLocation.Hand, 1), -1, true);
         EndLink();
         Check(!ai.OnSelectEffectYn(dragon, Dragluxion * 16)
-            && ai.OnSelectEffectYn(dragon, Dragluxion * 16 + 1), "Droll blocks search but allows overlay");
+            && !ai.OnSelectEffectYn(dragon, -1) && ai.OnSelectEffectYn(dragon, Dragluxion * 16 + 1), "Droll blocks search but allows overlay");
         Link(dragon, Dragluxion * 16 + 1, true);
         Check(Pick(HintMsg.SpSummon, CardLocation.Extra, Tachyon, Harbinger) == Harbinger,
             "Harbinger after a failed search without Transmigration");
@@ -461,6 +462,89 @@ internal static class TachyonChecks
             "Druiswurm trigger after the tribute");
     }
 
+    private static void StrandedLubellion()
+    {
+        Start();
+        ClientCard magnamhut = Make(Magnamhut, CardLocation.Hand);
+        bot.Hand.Add(magnamhut);
+        bot.Graveyard.Add(Make(Lubellion, CardLocation.Grave));
+        bot.Hand.Add(Make(Infinity, CardLocation.Hand));
+        Check(!ai.OnSelectEffectYn(magnamhut, -1), "Keep a live Infinity opening");
+        bot.Hand.RemoveAt(1);
+        Check(ai.OnSelectEffectYn(magnamhut, -1), "Convert stranded Lubellion into a Dragon search");
+        Link(Make(Ash, CardLocation.Hand, 1), -1, false);
+        Check(!ai.OnSelectEffectYn(magnamhut, -1), "Do not interrupt a chain for idle recovery");
+        EndLink();
+        bot.Hand.Clear();
+        Link(Monster(0, Magnamhut), -1, true);
+        EndLink();
+        duel.Phase = DuelPhase.End;
+        Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Baldrake, Infinity, Seyfert) == Seyfert,
+            "Find a normal starter when the lone Bystial blocks Infinity");
+        Start();
+        Link(Make(Droll, CardLocation.Hand, 1), -1, true);
+        EndLink();
+        bot.Graveyard.Add(Make(Lubellion, CardLocation.Grave));
+        Check(!ai.OnSelectEffectYn(Make(Magnamhut, CardLocation.Hand), -1),
+            "Do not banish the only Lubellion for a locked search");
+    }
+
+    private static MainPhaseAction.MainAction OfferSetCounter()
+    {
+        duel.MainPhase = new MainPhase { CanEndPhase = true };
+        duel.MainPhase.SpellSetableCards.Add(bot.Hand.First(c => c.Id == Counter));
+        return ai.OnSelectIdleCmd(duel.MainPhase).Action;
+    }
+
+    private static void DelayedRecovery()
+    {
+        Start();
+        Monster(0, Tachyon);
+        Monster(1, Primal);
+        var seyfert = Make(Seyfert, CardLocation.Grave);
+        var spiral = Make(Spiral, CardLocation.Grave);
+        bot.Graveyard.Add(seyfert);
+        bot.Graveyard.Add(spiral);
+        bot.Graveyard.Add(Make(Infinity, CardLocation.Grave));
+        duel.MainPhase = new MainPhase { CanEndPhase = true };
+        duel.MainPhase.ActivableCards.Add(seyfert);
+        duel.MainPhase.ActivableDescs.Add(Seyfert * 16 + 1);
+        duel.MainPhase.ActivableIndexes.Add(0);
+        duel.MainPhase.ActivableCards.Add(spiral);
+        duel.MainPhase.ActivableDescs.Add(Spiral * 16);
+        duel.MainPhase.ActivableIndexes.Add(1);
+        var action = ai.OnSelectIdleCmd(duel.MainPhase);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1, "Extend with Spiral before recycling Infinity");
+        duel.MainPhase = new MainPhase { CanEndPhase = true };
+        duel.MainPhase.ActivableCards.Add(seyfert);
+        duel.MainPhase.ActivableDescs.Add(Seyfert * 16 + 1);
+        duel.MainPhase.ActivableIndexes.Add(0);
+        action = ai.OnSelectIdleCmd(duel.MainPhase);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 0, "Seyfert recovers Infinity if the extension is unavailable");
+
+        Start();
+        Monster(0, Neo);
+        bot.Hand.Add(Make(Counter, CardLocation.Hand));
+        Check(OfferSetCounter() == MainPhaseAction.MainAction.ToEndPhase, "Protect a lone counter without Primal");
+        bot.Hand.Add(Make(Primal, CardLocation.Hand));
+        Check(OfferSetCounter() == MainPhaseAction.MainAction.SetSpell, "Set one counter as insurance for Primal");
+        bot.SpellZone[0] = Make(Counter, CardLocation.SpellZone);
+        Check(OfferSetCounter() == MainPhaseAction.MainAction.ToEndPhase, "Hold the second counter");
+        bot.SpellZone[0] = null;
+        Monster(1, Tachyon);
+        Check(OfferSetCounter() == MainPhaseAction.MainAction.ToEndPhase, "Multiple Tachyon Xyz monsters keep the counter live in hand");
+
+        Start();
+        var regained = Make(Regained, CardLocation.SpellZone);
+        bot.SpellZone[0] = regained;
+        bot.Banished.Add(Make(Seyfert, CardLocation.Removed));
+        Check(ai.OnSelectEffectYn(regained, -1), "Regained accepts a single optional recycle trigger");
+        Check(!ai.OnSelectEffectYn(regained, Regained * 16 + 1), "Do not revive without a Bystial");
+        while (bot.Deck.Count > 1)
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        Check(!ai.OnSelectEffectYn(regained, -1), "Avoid an ambiguous draw at low deck count");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 2)
@@ -472,6 +556,8 @@ internal static class TachyonChecks
         Check(DecksManager.HasDeck("Tachyon") && deck != null && deck.Cards.Count == 40
             && deck.ExtraCards.Count == 15 && deck.ExtraCards.Any(c => Make(c.Id, CardLocation.Extra).Id == Tachyon),
             "Canonical registration and complete deck");
+        StrandedLubellion();
+        DelayedRecovery();
         BasicPair();
         Extension();
         Bystial();

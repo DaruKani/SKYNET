@@ -71,7 +71,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Regained, RegainedEffect);
 
             AddExecutor(ExecutorType.Activate, CardId.Infinity, InfinityEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Dragluxion, () => Effect(0) && Ready() && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Dragluxion, () => (Effect(0) || UnlabelledTrigger())
+                && Card.Location == CardLocation.MonsterZone && Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.SpSummon, CardId.Dragluxion, SummonDragluxion);
             AddExecutor(ExecutorType.Activate, CardId.Cloud, CloudEffect);
             AddExecutor(ExecutorType.Activate, CardId.Seyfert, SeyfertEffect);
@@ -93,8 +94,13 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Harbinger, () => !Field(CardId.Harbinger) && RankEightPair());
             AddExecutor(ExecutorType.SpSummon, CardId.Tachyon, () => !TachyonReady() && RankEightPair());
             AddExecutor(ExecutorType.Activate, CardId.Draglubion, () => Ready() && (Util.IsTurn1OrMain2() || NumeronAttack()));
+            // Let Draglubion detach Primal before spending Seyfert on Infinity.
+            // If that line fails, recover the starter for the next turn.
+            AddExecutor(ExecutorType.Activate, CardId.Seyfert, () => Card.Location == CardLocation.Grave && Ready()
+                && Grave(CardId.Infinity) && !Hand(CardId.Infinity) && (TachyonReady() || Bot.GetMonsterCount() == 0));
             AddExecutor(ExecutorType.SpSummon, CardId.Sentry, SummonSentry);
             AddExecutor(ExecutorType.SpSummon, CardId.Satellite, SummonSatellite);
+            AddExecutor(ExecutorType.Activate, CardId.Magnamhut, RecoverWithMagnamhut);
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
             AddExecutor(ExecutorType.SpellSet, SetBackrow);
         }
@@ -152,6 +158,13 @@ namespace WindBot.Game.AI.Decks
             return ActivateDescription == Util.GetStringId(Card.Id, index);
         }
 
+        // The core can send 221 for a single optional trigger. GameBehavior
+        // normalizes that prompt to -1. Ignition and response menus stay distinct.
+        private bool UnlabelledTrigger()
+        {
+            return AI.SelectingEffectYn && ActivateDescription == -1;
+        }
+
         private bool TachyonReady()
         {
             return Field(CardId.Tachyon) || Field(CardId.Neo);
@@ -180,10 +193,10 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.MonsterZone)
                 return CanRecruitPrimal() && (!Field(CardId.Primal) || Eights() == 1);
-            if (Card.Location == CardLocation.Hand && Effect(0))
+            if (Card.Location == CardLocation.Hand && (Effect(0) || UnlabelledTrigger()))
                 return CanRecruitPrimal() && !Field(CardId.Primal);
             // Keep the hand starter and the graveyard cost for Magnamhut.
-            return Card.Location == CardLocation.Grave && Effect(2)
+            return Card.Location == CardLocation.Grave && (Effect(2) || UnlabelledTrigger())
                 && Duel.LastSummonedCards.Any(c => c != null && c.Controller == 0 && c.IsCode(CardId.Harbinger, CardId.Neo));
         }
 
@@ -192,8 +205,8 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Grave)
-                return (Grave(CardId.Primal) && !Hand(CardId.Primal) && (TachyonReady() || Field(CardId.Draglubion) || Field(CardId.Harbinger)))
-                    || (Grave(CardId.Infinity) && !Hand(CardId.Infinity) && (TachyonReady() || Bot.GetMonsterCount() == 0));
+                return Grave(CardId.Primal) && !Hand(CardId.Primal)
+                    && (TachyonReady() || Field(CardId.Draglubion) || Field(CardId.Harbinger));
             if (Card.Location != CardLocation.MonsterZone || !Searchable(CardId.Cloud) || Field(CardId.Primal))
                 return false;
             AI.SelectNumber(4);
@@ -262,7 +275,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.IsCode(CardId.Magnamhut) && Card.Location == CardLocation.MonsterZone)
                 return DefaultCheckWhetherBotCanSearch() || Grave(CardId.Primal);
             if (Card.IsCode(CardId.Baldrake) && Card.Location == CardLocation.MonsterZone)
-                return Effect(1) && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magnamhut, CardId.Druiswurm, CardId.Primal, CardId.Seyfert, CardId.Cloud, CardId.Spiral));
+                return (Effect(1) || UnlabelledTrigger()) && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magnamhut, CardId.Druiswurm, CardId.Primal, CardId.Seyfert, CardId.Cloud, CardId.Spiral));
             if (Card.IsCode(CardId.Druiswurm) && Card.Location == CardLocation.Grave)
                 return Enemy.GetMonsterCount() > 0;
             if (Card.Location != CardLocation.Hand || (Field(CardId.Magnamhut) && Duel.Player == 0))
@@ -280,6 +293,16 @@ namespace WindBot.Game.AI.Decks
                 || Grave(CardId.Seyfert) || Bot.Graveyard.Any(c => LightOrDark(c) && !c.IsCode(CardId.Lubellion, CardId.Primal, CardId.Spiral)));
         }
 
+        private bool RecoverWithMagnamhut()
+        {
+            // After the normal and Rank 8 lines are exhausted, a stranded
+            // Lubellion can still fund a body and an End Phase Dragon search.
+            return Card.Location == CardLocation.Hand && Duel.Player == 0 && Duel.CurrentChain.Count == 0
+                && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && Bot.GetMonsterCount() == 0 && Grave(CardId.Lubellion) && !_magnamhutPending
+                && (!Hand(CardId.Infinity) || _infinityUsed) && Ready() && DefaultCheckWhetherBotCanSearch();
+        }
+
         private bool RegainedEffect()
         {
             if (!Ready())
@@ -287,7 +310,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return !Field(CardId.Regained);
             return Effect(1) ? Grave(CardId.Magnamhut) || Grave(CardId.Druiswurm) || Grave(CardId.Baldrake)
-                : Effect(0) && Bot.Deck.Count > 1 && DefaultCheckWhetherBotCanDraw();
+                : (Effect(0) || UnlabelledTrigger()) && Bot.Deck.Count > 1 && DefaultCheckWhetherBotCanDraw();
         }
 
         private bool RankEightPair()
@@ -418,7 +441,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready())
                 return false;
-            if (Effect(1))
+            if (Effect(1) || UnlabelledTrigger())
                 return Duel.Player == 1 && Duel.Phase == DuelPhase.End && Bot.Deck.Count > 1;
             if (!Effect(0))
                 return false;
@@ -470,7 +493,13 @@ namespace WindBot.Game.AI.Decks
         private bool SetBackrow()
         {
             if (Card.IsCode(CardId.Transmigration) && TachyonReady())
-                return false;
+            {
+                // Primal keeps a Set copy live if our only Tachyon Xyz leaves.
+                // Leave the next copy in hand to split the risk of removal.
+                if (Bot.HasInSpellZone(CardId.Transmigration) || !Hand(CardId.Primal)
+                    || !Searchable(CardId.Transmigration) || Field(CardId.Tachyon) && Field(CardId.Neo))
+                    return false;
+            }
             if (Card.IsCode(CardId.Destruction) && Duel.MainPhase.CanBattlePhase && TachyonReady())
                 return false;
             return DefaultSpellSet();
@@ -491,6 +520,9 @@ namespace WindBot.Game.AI.Decks
                 && cards.All(c => c.Controller == 0 && (c.Location == CardLocation.Deck || c.Location == CardLocation.Grave)))
             {
                 _magnamhutPending = false;
+                if (Duel.Player == 0 && Field(CardId.Magnamhut) && Bot.GetMonsterCount() == 1
+                    && !Hand(CardId.Seyfert) && !Hand(CardId.Cloud) && CanRecruitPrimal())
+                    return Prefer(cards, min, max, CardId.Seyfert, CardId.Cloud, CardId.Infinity, CardId.Baldrake);
                 return Hand(CardId.Primal) || !TachyonReady()
                     ? Prefer(cards, min, max, CardId.Baldrake, CardId.Infinity, CardId.Seyfert, CardId.Cloud, CardId.Lubellion, CardId.Primal)
                     : Prefer(cards, min, max, CardId.Primal, CardId.Baldrake, CardId.Infinity, CardId.Seyfert, CardId.Cloud);

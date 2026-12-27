@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Tachyon** · Add three checked openings and a fallback for stranded Lubellion hands.
 - **Springans** · Hold Champion for a useful response and keep a second copy available after Golgonda.
 - **WindBot tools** · [Run the offline prompt suites](WindBot/Guides/DeckReference.md#run-the-checks) in Debug or Release. Inspect native opening milestones and updated Arena results separately.
 - **Exosister** · Consider ZEUS after battle when the reset helps more than keeping the existing field.
