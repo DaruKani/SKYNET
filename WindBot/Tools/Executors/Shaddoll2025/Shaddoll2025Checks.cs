@@ -1116,7 +1116,7 @@ internal static class Shaddoll2025Checks
                 "Schism declined its legal DARK send after summoning Winda");
         });
 
-        Run("Prepared Flip shell establishes Winda before the first Special Summon", () =>
+        Run("Schism keeps the last useful Flip when it is Winda's only DARK material", () =>
         {
             Fixture f = new Fixture();
             f.Duel.Player = 1;
@@ -1124,12 +1124,28 @@ internal static class Shaddoll2025Checks
             f.Add(Ariel, CardLocation.MonsterZone);
             f.Add(Squamata, CardLocation.MonsterZone, 0, true);
             ClientCard schism = f.Add(Schism, CardLocation.SpellZone, 0, true);
+            Require(!f.AI.OnSelectEffectYn(schism, 0),
+                "Schism banished Wendikuruhu's last Flip without an immediate threat");
+        });
+
+        Run("Prepared Flip shell establishes Winda before the first Special Summon", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Player = 1;
+            f.Add(Wendikuruhu, CardLocation.MonsterZone);
+            f.Add(Ariel, CardLocation.MonsterZone);
+            ClientCard flip = f.Add(Squamata, CardLocation.MonsterZone, 0, true);
+            ClientCard dark = f.Add(Hedgehog, CardLocation.Grave);
+            ClientCard wendi = f.Add(Wendi, CardLocation.Grave);
+            ClientCard schism = f.Add(Schism, CardLocation.SpellZone, 0, true);
             Require(f.AI.OnSelectEffectYn(schism, 0),
                 "Protected Schism waited until Winda could no longer count the first summon");
             f.Chain(schism, true);
-            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone),
-                f.Extra(Construct)), Winda,
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Apkallone), f.Extra(Winda)), Winda,
                 "Protected pre-summon Schism failed to establish the summon limit");
+            IList<ClientCard> materials = f.Select(HintMsg.FusionMaterial, 2, 2, flip, dark, wendi);
+            Require(materials.Contains(dark) && materials.Contains(wendi),
+                "Schism spent the last Flip despite a complete graveyard pair");
         });
 
         Run("Interrupted shell still establishes Winda before the first Special Summon", () =>
@@ -1643,6 +1659,27 @@ internal static class Shaddoll2025Checks
                 "Apkallone failed to preserve opponent-turn interaction");
         });
 
+        Run("Dragon forgets a confirmed set card after its public identity is cleared", () =>
+        {
+            foreach (bool shuffled in new[] { false, true })
+            {
+                Fixture f = new Fixture();
+                ClientCard known = f.Add(ElFusion, CardLocation.SpellZone, 1, true);
+                ClientCard unknown = f.Add(ElFusion, CardLocation.SpellZone, 1, true);
+                unknown.SetId(0);
+                f.EndChain();
+                // Mirror GameBehavior.OnShuffleSetCard clearing the public ID.
+                if (shuffled) known.SetId(0);
+                ClientCard dragon = f.Add(Dragon, CardLocation.Grave);
+                Require(f.AI.OnSelectEffectYn(dragon, Desc(Dragon, 1)),
+                    "Dragon declined an offered opposing Spell/Trap target");
+                f.Chain(dragon, false);
+                ClientCard target = f.Select(HintMsg.Destroy, known, unknown);
+                Require(target == (shuffled ? known : unknown),
+                    "Dragon ignored a public reveal or used it after the shuffle");
+            }
+        });
+
         Run("Apkallone declines its optional negate without an enemy target", () =>
         {
             Fixture f = new Fixture();
@@ -1652,15 +1689,24 @@ internal static class Shaddoll2025Checks
                 "Apkallone activated only to negate a friendly card");
         });
 
+        Run("Apkallone holds its negate against a lone Normal Monster", () =>
+        {
+            Fixture f = new Fixture();
+            ClientCard apkallone = f.Add(Apkallone, CardLocation.MonsterZone);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(!f.AI.OnSelectEffectYn(apkallone, Desc(Apkallone, 0)),
+                "Apkallone spent its optional negate without an opposing effect");
+        });
+
         Run("Apkallone targets the live enemy card instead of itself", () =>
         {
             Fixture f = new Fixture();
             ClientCard apkallone = f.Add(Apkallone, CardLocation.MonsterZone);
-            ClientCard enemy = f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            ClientCard enemy = f.Add(HopeHarbinger, CardLocation.MonsterZone, 1);
             Require(f.AI.OnSelectEffectYn(apkallone, Desc(Apkallone, 0)),
                 "Apkallone declined a useful enemy negate");
-            f.Chain(apkallone, true);
-            Is(f.Select(HintMsg.Disable, apkallone, enemy), BlueEyes,
+            f.Chain(apkallone, false);
+            Is(f.Select(HintMsg.Disable, apkallone, enemy), HopeHarbinger,
                 "Apkallone selected a friendly negate target");
         });
 
@@ -1692,7 +1738,7 @@ internal static class Shaddoll2025Checks
             Fixture f = new Fixture();
             ClientCard apkallone = f.Add(Apkallone, CardLocation.MonsterZone);
             Set(apkallone, "Disabled", 1);
-            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            f.Add(HopeHarbinger, CardLocation.MonsterZone, 1);
             Require(!f.AI.OnSelectEffectYn(apkallone, Desc(Apkallone, 0)),
                 "A disabled Apkallone attempted to use its optional negate");
         });
@@ -1822,6 +1868,33 @@ internal static class Shaddoll2025Checks
                 "Cartesia consumed live hand interaction instead of the Shaddoll material");
         });
 
+        Run("Faimena defends an exposed field at the end of the opponent's Main Phase 1", () =>
+        {
+            Fixture f = new Fixture();
+            f.Duel.Turn = 3;
+            f.Duel.Player = 1;
+            ClientCard faimena = f.Add(Faimena, CardLocation.Hand);
+            ClientCard dragon = f.Add(Dragon, CardLocation.Hand);
+            ClientCard cartesia = f.Add(Cartesia, CardLocation.Hand);
+            const int mainEnd = 0x4;
+            Func<int, int> offer = timing => f.AI.OnSelectChain(new[] { faimena },
+                new[] { Desc(Faimena, 0) }, new[] { false }, timing);
+            Require(offer(mainEnd) == -1, "Faimena defended against an empty field");
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(offer(0) == -1, "Faimena spent its last defensive play too early");
+            f.Duel.Phase = DuelPhase.Main2;
+            Require(offer(mainEnd) == -1, "Main Phase 2 was mistaken for a pending battle");
+            f.Duel.Phase = DuelPhase.Main1;
+            Require(offer(mainEnd) == 0, "Faimena missed the last window to summon a defender");
+            f.Move(faimena, CardLocation.Grave);
+            f.Chain(faimena, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Granguignol)), Granguignol,
+                "Faimena missed the offered Dragon Fusion");
+            IList<ClientCard> selected = f.Select(HintMsg.FusionMaterial, 2, 2, cartesia, dragon);
+            Require(selected.Contains(cartesia) && selected.Contains(dragon),
+                "Faimena failed to use Cartesia and the DARK material");
+        });
+
         Run("Faimena preserves its discard for a real opponent-turn summon lock", () =>
         {
             Fixture f = new Fixture();
@@ -1831,26 +1904,23 @@ internal static class Shaddoll2025Checks
             f.Add(Squamata, CardLocation.Hand);
             Require(!f.AI.OnSelectEffectYn(faimena, Desc(Faimena, 0)),
                 "Faimena duplicated an ordinary Fusion effect on our own turn");
-            // Construct is a Fairy and cannot be offered by Faimena.
-            f.Chain(faimena, true);
-            Is(f.Select(HintMsg.SpSummon, f.Extra(Winda), f.Extra(Apkallone)), Apkallone,
-                "Faimena spent its own-turn board on a Winda lock");
 
             Fixture turnZero = new Fixture();
             turnZero.Duel.Player = 1;
+            turnZero.Add(BlueEyes, CardLocation.MonsterZone, 1);
             ClientCard quickFaimena = turnZero.Add(Faimena, CardLocation.Hand);
             ClientCard wendi = turnZero.Add(Wendi, CardLocation.Hand);
             ClientCard squamata = turnZero.Add(Squamata, CardLocation.Hand);
-            ClientCard ash = turnZero.Add(Ash, CardLocation.Hand);
             Require(turnZero.AI.OnSelectEffectYn(quickFaimena, Desc(Faimena, 0)),
                 "Faimena rejected a legal turn-zero Quick Fusion");
             turnZero.Move(quickFaimena, CardLocation.Grave);
             turnZero.Chain(quickFaimena, true);
-            Is(turnZero.Select(HintMsg.SpSummon, Card(Winda, CardLocation.Extra),
-                Card(Construct, CardLocation.Extra)), Winda,
-                "Faimena did not establish the turn-zero Winda option");
+            // Faimena can offer Dragon and Spellcaster Fusions. Construct is a Fairy.
+            Is(turnZero.Select(HintMsg.SpSummon, turnZero.Extra(Apkallone),
+                turnZero.Extra(Winda)), Winda,
+                "Faimena chose Apkallone without a useful negate over Winda's summon lock");
             IList<ClientCard> materials = turnZero.Select(HintMsg.FusionMaterial, 2, 2,
-                wendi, squamata, ash);
+                wendi, squamata);
             Has(materials, Wendi, "Faimena missed the non-DARK Shaddoll material");
             Has(materials, Squamata, "Faimena missed the DARK Shaddoll material");
 

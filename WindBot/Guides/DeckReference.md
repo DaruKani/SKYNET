@@ -983,6 +983,25 @@ The first check verifies SQLite, the card IDs and the compiled registration. The
 
 Tournament provenance for this exact list is unconfirmed. The deck database entry and strategy profile document related Shaddoll builds, and the Belen result used a different shell. The deck's scripts and the host's actual offers determine legal play. [Konami deck database](https://www.db.yugioh-card.com/yugiohdb/member_deck.action?cgid=417886d4321be901de816ca475c25137&dno=6&request_locale=en) · [TW03 profile](https://ygorganization.com/cdp_shaddolltw03/) · [Belen result](https://ygoprodeck.com/tournament/belen-wcq-regional-5175) · [Lev combo](https://www.masterduelmeta.com/combo/6a6d325cb3d5c9618637712e) · [Shaddoll guide](https://www.masterduelmeta.com/articles/guides/shaddoll-pancakes)
 
+### Shaddoll control and recovery · 2026-12-27
+
+[PR #11](https://github.com/ElderLich/SKYNET/pull/11) by DaruKani
+(`505148d9`) revises the Lev, Void and Meshachrer openings. At resolution,
+Schism checks the offered Fusions and materials again. With a spare DARK
+material and another Shaddoll in the Graveyard, it can establish Winda
+without banishing Wendikuruhu’s last face-down Flip monster.
+
+The original checks passed 84 of 87 on the imported executor. The updated
+fixtures distinguish a spare pair from a board where the last Flip is the
+only DARK material. They also give Apkallone a live effect to negate and
+exercise Faimena’s Fusion prompt only after accepting the activation and
+paying its discard. A lone Blue-Eyes White Dragon has no effect to negate.
+
+The focused command above passed all 91 checks in both Debug and Release
+using the refreshed Standard database. The suite also checks Faimena’s
+last defensive window before battle and Dragon’s target after a revealed
+set card returns to unknown. These are synthetic client-state tests.
+
 ### Checks after the PR #4 review
 
 Using the same deck, Standard database and 85 original checks, the earlier PR revision `8282a5e6` passed 84 and the merged version (`31f3c5ee`) passed 58. The repaired executor and fixtures pass all 85 plus two new negative cases. The changes cover Schism's prompt, Granguignol's requirement for Cartesia plus a LIGHT or DARK monster, legal material setups and chain-end cleanup. The executor retains the newer material, battle and flip-control decisions.
