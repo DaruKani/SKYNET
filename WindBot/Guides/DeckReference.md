@@ -138,6 +138,7 @@ Individual matchups are small samples. Review actual play order in
 | Ogdoadic | 19 → 20 | 2 → 7 | 2 → 11 | 8 → 15 |
 | Tachyon | 19 → 20 | 6 → 5 | 10 → 6 | 9 → 10 |
 | Invoked | 10 → 19 | 2 → 6 | 2 → 5 | 5 → 9 |
+| Springans | 18 → 19 | 4 → 2 | 2 → 3 | 11 → 9 |
 
 ### Yummy
 
@@ -387,6 +388,15 @@ actual recipient. Twelve of 58 source rows passed with adaptations
 in an earlier review. The 39-win trial preceded a separate correction
 for imminent lethal. With the engine exhausted, the bot can set
 Virakam to block an attack while keeping Belle in hand.
+
+### Springans
+
+The planner compares the Field Spell, Ratpier and Tri-Brigade lines
+against conserving materials. Tally-ho checks which costs the server
+still permits after chaining, including the one- and two-detach cases.
+The second trial improved on the first trial's 31 wins but remained
+two below the predecessor. Eighteen of 35 reviewed entries passed
+with adaptations. Keep the current level and review the weaker matchups.
 
 ## Existing bot comparisons in Arena
 

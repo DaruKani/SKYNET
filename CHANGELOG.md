@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [Springans](WindBot/Guides/DeckReference.md#springans) material planning and prompt checks for changing Tally-ho costs.
+
 - Added [Invoked](WindBot/Guides/DeckReference.md#invoked) planning for Fusion materials, Aleister battle targets and an emergency set.
 
 - Added [Tachyon](WindBot/Guides/DeckReference.md#tachyon) Rank 8 planning and checks for combined direct damage and emergency sets.

@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using YGOSharp.OCGWrapper.Enums;
@@ -48,10 +50,1122 @@ namespace WindBot.Game.AI.Decks
             public const int GungHo = 4079728; // Gung-Ho! Springans!
             public const int Twins = 45852939; // Eclipse Twins
             public const int Zexal = 41522092; // Number F0: Utopic Future Zexal
+
+            // Other card references
+            public const int SpiritDragon = 59822133; // Blue-Eyes Spirit Dragon
+            public const int Necrovalley = 47355498; // Necrovalley
+        }
+
+        private static readonly int[] MainList =
+        {
+            CardId.Ratpier, CardId.Ratpier, CardId.Ratpier, CardId.Barrage, CardId.Tenki,
+            CardId.Tenki, CardId.Tenki, CardId.Fraktall, CardId.Fraktall, CardId.Fraktall,
+            CardId.Kitt, CardId.Kitt, CardId.Nervall, CardId.Nervall, CardId.Kerass,
+            CardId.Hammer, CardId.Hammer, CardId.SpringKitt, CardId.SpringKitt, CardId.Captain,
+            CardId.Rockey, CardId.Rockey, CardId.Brothers, CardId.Watch, CardId.Watch,
+            CardId.Watch, CardId.Booty, CardId.Booty, CardId.Booty, CardId.Golgonda,
+            CardId.Golgonda, CardId.Golgonda, CardId.Tally, CardId.Tally, CardId.Regulus,
+            CardId.AshBlossomJoyousSpring, CardId.AshBlossomJoyousSpring, CardId.AshBlossomJoyousSpring, CardId.InfiniteImpermanence, CardId.InfiniteImpermanence
+        };
+
+        private static readonly int[] ExtraList =
+        {
+            CardId.Drident, CardId.Tigermortar, CardId.Broadbull, CardId.Ferrijit, CardId.Bearbrumm,
+            CardId.Bearbrumm, CardId.Shuraig, CardId.Shuraig, CardId.Elf, CardId.Merrymaker,
+            CardId.Merrymaker, CardId.Champion, CardId.GungHo, CardId.Twins, CardId.Zexal
+        };
+
+        private static readonly int[] SpringCost =
+        {
+            CardId.Booty, CardId.Watch, CardId.Captain, CardId.Brothers,
+            CardId.Rockey, CardId.SpringKitt, CardId.Tally
+        };
+        private static readonly int[] Four =
+        {
+            CardId.Ratpier, CardId.Fraktall, CardId.Rockey, CardId.Brothers, CardId.SpringKitt
+        };
+        private static readonly int[] Discards =
+        {
+            CardId.Kitt, CardId.Nervall, CardId.SpringKitt, CardId.Fraktall, CardId.Ratpier
+        };
+        private static readonly int[] Starters =
+        {
+            CardId.Tenki, CardId.Barrage, CardId.Watch, CardId.Booty, CardId.Golgonda,
+            CardId.Tally, CardId.Fraktall, CardId.Kerass, CardId.SpringKitt
+        };
+        private const int DeadlineMs = 100;
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+        private readonly CancellationTokenSource disconnected = new CancellationTokenSource();
+        private MainPhase prepared;
+        private List<Offer> observedOffers;
+        private Plan choice;
+        private Step expected;
+        private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
+        private readonly HashSet<int> spent = new HashSet<int>();
+        private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, rockeyUsed, springUsed;
+        private int summons;
+        private ClientCard properMerry;
+        private bool properHost, cheatedHost, payingTally;
+        private ClientCard cheatedMerry;
+
+        private void CheckList()
+        {
+            if (!Bot.DeckTrackingActive) return;
+            bool main = Bot.Deck.Count + Bot.Hand.Count == MainList.Length
+                && MainList.GroupBy(id => id).All(group => group.Count() ==
+                    Bot.GetCardCountInDeck(group.Key) + Bot.Hand.Count(c => c.Id == group.Key));
+            bool extra = Bot.ExtraDeck.Count == ExtraList.Length
+                && Bot.ExtraDeck.Select(c => c.Id).OrderBy(id => id).SequenceEqual(ExtraList.OrderBy(id => id));
+            if (!main || !extra)
+                Logger.DebugWriteLine("Springans list differs or is incomplete. Planning with observed resources only.");
+        }
+
+        // A projected sequence belongs to this one idle offer set. Only the
+        // first transition can be committed. Draws and hidden blockers are unknown.
+        private sealed class Position
+        {
+            public List<int> Hand, Field, Grave, Deck, Extra, Stack, LevelFour, Emz;
+            public HashSet<int> Spent;
+            public bool Normal, Sand, SandUsed, CanSearch, ToGrave, Link, FreeEmz, Tax, Fuwalos, Purulia;
+            public bool Battle, Revivable, BroadSearch, RatEffect, Found, Armed, BearUsed;
+            public bool SingleSummon, NoRevival, BanishCost;
+            public bool RockeyUsed, SpringUsed, OwnOnly, BeastExtra, Unknown, Faceup;
+            public int Room, Slots, Summons, Exposure, EnemyLP, EnemyPower, Monsters, Backrow;
+            public int Power, Disrupted, Bounce;
+
+            public Position Copy()
+            {
+                var p = (Position)MemberwiseClone();
+                p.Hand = new List<int>(Hand);
+                p.Field = new List<int>(Field);
+                p.Grave = new List<int>(Grave);
+                p.Deck = new List<int>(Deck);
+                p.Extra = new List<int>(Extra);
+                p.Stack = new List<int>(Stack);
+                p.LevelFour = new List<int>(LevelFour);
+                p.Emz = new List<int>(Emz);
+                p.Spent = new HashSet<int>(Spent);
+                return p;
+            }
+
+            public bool Add(int id)
+            {
+                if (!CanSearch || !Deck.Remove(id)) return false;
+                Hand.Add(id);
+                return true;
+            }
+
+            public void Send(int id)
+            {
+                if (ToGrave) Grave.Add(id);
+            }
+
+            public void Deploy(int id, bool special, bool fromDeck)
+            {
+                Field.Add(id);
+                if (Four.Contains(id)) LevelFour.Add(id);
+                bool link = id == CardId.Bearbrumm || id == CardId.Shuraig || id == CardId.Ferrijit;
+                if (link && FreeEmz)
+                {
+                    Emz.Add(id);
+                    FreeEmz = false;
+                }
+                else Room--;
+                if (link) Link = false;
+                Summons++;
+                Power += Attack(id);
+                if (special && Tax) Exposure++;
+                if (special && fromDeck && Fuwalos) Exposure++;
+            }
+
+            public void Material(int id)
+            {
+                Field.Remove(id);
+                LevelFour.Remove(id);
+                Power = Math.Max(0, Power - Attack(id));
+                if (Emz.Remove(id)) FreeEmz = Link = true;
+                else Room++;
+            }
+
+            public void Overlay(int id)
+            {
+                Material(id);
+                Stack.Add(id);
+            }
+        }
+
+        private sealed class Offer
+        {
+            public ExecutorType Kind;
+            public int Id, Description, Index;
+            public CardLocation Location;
+        }
+
+        private sealed class Step
+        {
+            public Offer Offer;
+            public int Target, Other;
+            public Position After;
+        }
+
+        private sealed class Plan
+        {
+            public Step First;
+            public Position State;
+            public int Score, Preference;
+        }
+
+        private static int Attack(int id)
+        {
+            switch (id)
+            {
+                case CardId.Champion: return 2800;
+                case CardId.Regulus: return 2800;
+                case CardId.Shuraig: return 3000;
+                case CardId.Fraktall: return 1900;
+                case CardId.Bearbrumm: return 1700;
+                case CardId.Rockey: return 1800;
+                case CardId.Brothers: return 300;
+                case CardId.Kerass: return 1200;
+                case CardId.Kitt: return 700;
+                case CardId.SpringKitt: return 1700;
+                case CardId.GungHo: return 2500;
+                case CardId.Merrymaker: return 1100;
+                case CardId.Ferrijit: return 1600;
+                default: return 0;
+            }
+        }
+
+        private static bool LevelFourMaterial(ClientCard card)
+        {
+            return card.Level == 4 && !card.HasType(CardType.Token | CardType.Link | CardType.Xyz)
+                && !card.IsMonsterNotBeXyzMaterial();
+        }
+
+        private Position Observe()
+        {
+            var bodies = Bot.GetFaceupMonsters();
+            var enemy = Enemy.GetFaceupMonsters();
+            var state = new Position
+            {
+                Hand = Bot.Hand.Select(c => c.Id).ToList(),
+                Field = bodies.Select(c => c.Id).ToList(),
+                LevelFour = bodies.Where(LevelFourMaterial).Select(c => c.Id).ToList(),
+                Emz = bodies.Where(c => c.Sequence >= 5).Select(c => c.Id).ToList(),
+                Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
+                Extra = Bot.ExtraDeck.Select(c => c.Id).ToList(),
+                Deck = new List<int>(),
+                Stack = new List<int>(),
+                Spent = new HashSet<int>(spent),
+                Normal = normalUsed && Duel.MainPhase.SummonableCards.Count == 0,
+                Sand = Field(CardId.Golgonda), SandUsed = fieldUsed,
+                OwnOnly = bearLock, BeastExtra = hammerLock, BearUsed = bearUsed,
+                RockeyUsed = rockeyUsed, SpringUsed = springUsed,
+                CanSearch = DefaultCheckWhetherBotCanSearch(),
+                SingleSummon = SingleSummonsOnly(),
+                NoRevival = GraveLocked(),
+                BanishCost = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay),
+                ToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                    && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
+                Link = Util.GetBotAvailZonesFromExtraDeck(new List<ClientCard>(), CardType.Link) != 0,
+                FreeEmz = (Util.GetBotAvailZonesFromExtraDeck(CardType.Link) & Zones.ExtraMonsterZones) != 0,
+                Tax = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
+                Purulia = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia),
+                Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
+                Room = Bot.MonsterZone.Take(5).Count(c => c == null),
+                Slots = Bot.SpellZone.Take(5).Count(c => c == null),
+                Summons = summons, Battle = Duel.MainPhase.CanBattlePhase,
+                Power = bodies.Where(c => c.IsAttack() && !c.Attacked).Sum(c => Math.Max(0, c.Attack)),
+                EnemyLP = Enemy.LifePoints, Monsters = Enemy.GetMonsterCount(), Backrow = Enemy.GetSpellCount(),
+                EnemyPower = enemy.Select(c => c.GetDefensePower()).DefaultIfEmpty().Max(),
+                Unknown = enemy.Count() != Enemy.GetMonsterCount(),
+                Faceup = enemy.Any() || Enemy.GetSpells().Any(c => c.IsFaceup())
+            };
+            foreach (int id in MainList.Distinct())
+                state.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
+            foreach (int id in new[] { CardId.Fraktall, CardId.Nervall, CardId.Kitt, CardId.Kerass, CardId.SpringKitt })
+                if (DefaultCheckWhetherCardIdIsNegated(id)) state.Spent.Add(id);
+            return state;
+        }
+
+        private static bool IsFuel(int id)
+        {
+            return Discards.Contains(id) || id == CardId.Kerass || id == CardId.Drident
+                || id == CardId.Broadbull || id == CardId.Tigermortar || id == CardId.Shuraig
+                || id == CardId.Ferrijit || id == CardId.Bearbrumm;
+        }
+
+        private static bool EnabledKitt(int id)
+        {
+            return id == CardId.Brothers || id == CardId.Rockey || id == CardId.Captain
+                || id == CardId.Fraktall || id == CardId.Kitt || id == CardId.Nervall
+                || id == CardId.Kerass || id == CardId.Bearbrumm || id == CardId.GungHo
+                || id == CardId.Merrymaker || id == CardId.Shuraig || id == CardId.Ferrijit;
+        }
+
+        private static void ResolveSend(Position p, int id)
+        {
+            p.Send(id);
+            if (!p.ToGrave) return;
+            if (id == CardId.Kitt && p.Spent.Add(id))
+            {
+                if ((p.Spent.Contains(CardId.Nervall) || !p.Deck.Contains(CardId.Nervall) || !p.CanSearch)
+                    && p.Grave.Contains(CardId.Fraktall) && p.Room > 0 && !p.SpringUsed && p.Deck.Remove(CardId.SpringKitt))
+                {
+                    p.Grave.Add(CardId.SpringKitt);
+                    p.Grave.Remove(CardId.Fraktall);
+                    p.Deploy(CardId.Fraktall, true, false);
+                    p.SpringUsed = true;
+                    return;
+                }
+                if (!p.Deck.Remove(CardId.Nervall)) return;
+                p.Grave.Add(CardId.Nervall);
+                id = CardId.Nervall;
+            }
+            if (id != CardId.Nervall || !p.Spent.Add(id)) return;
+            if (p.Field.Contains(CardId.Kerass) && !p.Normal && p.Hand.Contains(CardId.Fraktall))
+                p.Add(CardId.SpringKitt);
+            else if (!p.Add(CardId.Fraktall)) p.Add(CardId.SpringKitt);
+        }
+
+        private static Step Transition(Offer offer, Position p, int target = 0, int other = 0)
+        {
+            return new Step { Offer = offer, After = p, Target = target, Other = other };
+        }
+
+        private static IEnumerable<Step> Open(Position origin, Offer offer)
+        {
+            int id = offer.Id;
+            if (offer.Kind == ExecutorType.Summon)
+            {
+                if (origin.Normal || origin.Room == 0) yield break;
+                var normal = origin.Copy();
+                if (!normal.Hand.Remove(id)) yield break;
+                normal.Normal = true;
+                normal.Deploy(id, false, false);
+                if (normal.Purulia) normal.Exposure++;
+                if (id == CardId.Ratpier && normal.Deck.Remove(CardId.Barrage)) normal.Send(CardId.Barrage);
+                if (id == CardId.Rockey && normal.Grave.Remove(CardId.SpringKitt)) normal.Hand.Add(CardId.SpringKitt);
+                yield return Transition(offer, normal);
+                yield break;
+            }
+            if (offer.Kind == ExecutorType.SpSummon)
+            {
+                if (origin.OwnOnly || origin.BeastExtra && id != CardId.Drident || !origin.Extra.Contains(id)) yield break;
+                var rank = origin.Copy();
+                rank.Extra.Remove(id);
+                if (id == CardId.Drident && rank.Field.Contains(CardId.Ratpier))
+                {
+                    rank.Overlay(CardId.Ratpier);
+                    rank.Deploy(id, true, true);
+                    yield return Transition(offer, rank, CardId.Ratpier);
+                }
+                if (id != CardId.Merrymaker) yield break;
+                var bodies = origin.LevelFour;
+                for (int i = 0; i < bodies.Count; i++)
+                    for (int j = i + 1; j < bodies.Count; j++)
+                    {
+                        var xyz = rank.Copy();
+                        xyz.Overlay(bodies[i]);
+                        xyz.Overlay(bodies[j]);
+                        xyz.Deploy(id, true, true);
+                        xyz.Revivable = true;
+                        yield return Transition(offer, xyz, bodies[i], bodies[j]);
+                    }
+                yield break;
+            }
+            if (offer.Location == CardLocation.MonsterZone)
+            {
+                if (id == CardId.Fraktall)
+                {
+                    Position bear = ReviveFour(origin);
+                    if (bear != null) yield return Transition(offer, bear, CardId.Bearbrumm);
+                }
+                yield break;
+            }
+            if (offer.Location == CardLocation.SpellZone)
+            {
+                if (id != CardId.Golgonda || origin.SandUsed || !origin.Sand || origin.OwnOnly
+                    || origin.BeastExtra || origin.Room == 0 || !origin.Extra.Contains(CardId.Merrymaker)) yield break;
+                foreach (int cost in SpringCost.Where(origin.Hand.Contains))
+                {
+                    if (cost == CardId.Tally && origin.CanSearch && !origin.Spent.Contains(CardId.Tally)
+                        && origin.Hand.Count(c => c == cost) == 1 && !origin.Deck.Contains(cost)
+                        && origin.Deck.Contains(CardId.SpringKitt) && origin.Slots > 0) continue;
+                    var sand = origin.Copy();
+                    sand.Hand.Remove(cost);
+                    sand.Send(cost);
+                    sand.SandUsed = true;
+                    sand.Extra.Remove(CardId.Merrymaker);
+                    sand.Deploy(CardId.Merrymaker, true, true);
+                    yield return Transition(offer, sand, cost);
+                }
+                yield break;
+            }
+            if (!origin.Hand.Contains(id) || origin.Spent.Contains(id)) yield break;
+            var p = origin.Copy();
+            p.Hand.Remove(id);
+            p.Spent.Add(id);
+            switch (id)
+            {
+                case CardId.Golgonda:
+                    if (!p.Sand)
+                    {
+                        p.Sand = true;
+                        yield return Transition(offer, p);
+                    }
+                    break;
+                case CardId.Watch:
+                    if (!p.Sand && p.Slots > 0 && p.Add(CardId.Golgonda))
+                        yield return Transition(offer, p, CardId.Golgonda);
+                    break;
+                case CardId.Booty:
+                    if (!p.Sand && p.Slots > 0 && (p.Grave.Remove(CardId.Golgonda) || p.Deck.Remove(CardId.Golgonda)))
+                    {
+                        p.Sand = true;
+                        yield return Transition(offer, p, CardId.Golgonda);
+                    }
+                    break;
+                case CardId.Tenki:
+                    if (p.Slots == 0) break;
+                    p.Slots--;
+                    foreach (int search in new[] { CardId.Ratpier, CardId.Fraktall })
+                    {
+                        var fetch = p.Copy();
+                        if (fetch.Add(search)) yield return Transition(offer, fetch, search);
+                    }
+                    break;
+                case CardId.Barrage:
+                    if (!p.OwnOnly && p.Room > 0 && p.Slots > 0 && p.Deck.Remove(CardId.Ratpier))
+                    {
+                        p.Deploy(CardId.Ratpier, true, true);
+                        yield return Transition(offer, p, p.Spent.Contains(CardId.Tenki) ? CardId.Tenki : CardId.Barrage);
+                    }
+                    break;
+                case CardId.Fraktall:
+                    if (!p.ToGrave) break;
+                    p.Send(id);
+                    int mill = p.Deck.Contains(CardId.Kitt) && !p.Spent.Contains(CardId.Kitt)
+                        ? CardId.Kitt : CardId.Nervall;
+                    if (p.Deck.Remove(mill))
+                    {
+                        ResolveSend(p, mill);
+                        yield return Transition(offer, p, mill);
+                    }
+                    break;
+                case CardId.Kerass:
+                    if (p.Room == 0) break;
+                    foreach (int discard in Discards.Where(p.Hand.Contains))
+                    {
+                        var kerass = p.Copy();
+                        kerass.Hand.Remove(discard);
+                        kerass.Deploy(id, true, false);
+                        if (kerass.Purulia) kerass.Exposure++;
+                        ResolveSend(kerass, discard);
+                        yield return Transition(offer, kerass, discard);
+                    }
+                    break;
+                case CardId.SpringKitt:
+                    if (p.Room > 0 && p.Field.Any(EnabledKitt))
+                    {
+                        p.Deploy(id, true, false);
+                        if (p.Purulia) p.Exposure++;
+                        yield return Transition(offer, p);
+                    }
+                    break;
+                case CardId.Tally:
+                    if (p.Slots == 0) break;
+                    if (p.Hand.Contains(CardId.SpringKitt) && !p.Normal && !p.Hand.Contains(CardId.Rockey)
+                        && !p.Field.Any(EnabledKitt) && p.Add(CardId.Rockey))
+                        yield return Transition(offer, p, CardId.Rockey);
+                    else if (!p.Hand.Contains(CardId.SpringKitt) && (p.Field.Any(c => Four.Contains(c) && EnabledKitt(c))
+                        || p.Sand && !p.Hand.Any(SpringCost.Contains) && !p.Deck.Contains(CardId.Tally))
+                        && p.Add(CardId.SpringKitt))
+                        yield return Transition(offer, p, CardId.SpringKitt);
+                    break;
+            }
+        }
+
+        private static Position ReviveFour(Position root)
+        {
+            if (!root.Link || !root.Field.Contains(CardId.Fraktall) || root.BearUsed || root.Hand.Count < 2
+                || !root.LevelFour.Contains(CardId.Fraktall) || !root.Extra.Contains(CardId.Bearbrumm)
+                || root.Room < (root.FreeEmz ? 1 : 2) || root.Grave.Count(IsFuel) < 2) return null;
+            int reborn = root.Grave.Contains(CardId.Fraktall) ? CardId.Fraktall : CardId.SpringKitt;
+            if (!root.Grave.Contains(reborn)) return null;
+            var bear = root.Copy();
+            bear.Grave.Remove(reborn);
+            bear.Grave.Remove(bear.Grave.Contains(CardId.Nervall) ? CardId.Nervall : bear.Grave.First(IsFuel));
+            bear.Extra.Remove(CardId.Bearbrumm);
+            bear.Deploy(CardId.Bearbrumm, true, true);
+            bear.BearUsed = true;
+            for (int i = 0; i < 2; i++)
+            {
+                int cost = bear.Hand.OrderBy(Keep).First();
+                bear.Hand.Remove(cost);
+                bear.Send(cost);
+            }
+            bear.Deploy(reborn, true, false);
+            return bear;
+        }
+
+        private static IEnumerable<Position> Extend(Position root)
+        {
+            // Compress only forced or chosen follow-ups. A normal Xyz summon and
+            // Golgonda's special summon differ even after the host leaves play.
+            if (root.Field.Contains(CardId.SpringKitt) && (root.Field.Contains(CardId.Kitt) || root.Field.Contains(CardId.Nervall))
+                && root.Link && root.ToGrave && root.Extra.Contains(CardId.Ferrijit) && !root.Field.Contains(CardId.Ferrijit))
+            {
+                var ferri = root.Copy();
+                int partner = ferri.Field.Contains(CardId.Kitt) ? CardId.Kitt : CardId.Nervall;
+                ferri.Material(partner);
+                ferri.Material(CardId.SpringKitt);
+                ferri.Grave.Add(CardId.SpringKitt);
+                ResolveSend(ferri, partner);
+                ferri.Extra.Remove(CardId.Ferrijit);
+                ferri.Deploy(CardId.Ferrijit, true, true);
+                if (ferri.Room > 0 && ferri.Hand.Remove(CardId.Fraktall))
+                {
+                    ferri.Deploy(CardId.Fraktall, true, false);
+                    if (ferri.Purulia) ferri.Exposure++;
+                }
+                yield return ferri;
+            }
+            if (root.Field.Contains(CardId.Merrymaker))
+            {
+                if (!root.Extra.Contains(CardId.Champion) || root.BeastExtra || root.OwnOnly) yield break;
+                var p = root.Copy();
+                if (p.ToGrave && p.Deck.Remove(CardId.Rockey)) p.Grave.Add(CardId.Rockey);
+                else if (p.ToGrave && p.Deck.Remove(CardId.Brothers)) p.Grave.Add(CardId.Brothers);
+                bool shortLine = !p.Battle && (p.Tax || p.Fuwalos) && p.Deck.Contains(CardId.Regulus)
+                    && p.Grave.Any(c => c == CardId.Rockey || c == CardId.Brothers || c == CardId.Captain);
+                if (!p.RockeyUsed && !shortLine && (p.Grave.Remove(CardId.Rockey) || p.Hand.Remove(CardId.Rockey)))
+                    p.Stack.Add(CardId.Rockey);
+                p.Overlay(CardId.Merrymaker);
+                p.Extra.Remove(CardId.Champion);
+                p.Deploy(CardId.Champion, true, true);
+                if (shortLine)
+                {
+                    if (p.Add(CardId.Regulus) && p.Room > 0 && p.Slots > 0)
+                    {
+                        p.Hand.Remove(CardId.Regulus);
+                        p.Grave.Remove(p.Grave.First(c => c == CardId.Rockey || c == CardId.Brothers || c == CardId.Captain));
+                        p.Slots--;
+                        p.Deploy(CardId.Regulus, true, false);
+                        if (p.Purulia) p.Exposure++;
+                    }
+                }
+                else if (!p.Hand.Contains(CardId.Tally) && !p.Spent.Contains(CardId.Tally))
+                    p.Found = p.Add(CardId.Tally);
+                else p.Add(CardId.Regulus);
+                yield return p;
+                yield break;
+            }
+            if (root.Field.Contains(CardId.Champion))
+            {
+                if (!root.CanSearch || root.Spent.Contains(CardId.Tally) || !root.Hand.Contains(CardId.Tally)
+                    || root.Slots == 0 || root.OwnOnly || root.Armed) yield break;
+                var p = root.Copy();
+                p.Hand.Remove(CardId.Tally);
+                p.Spent.Add(CardId.Tally);
+                bool useGrave = !p.NoRevival;
+                int available = 1 + p.Hand.Count(SpringBody) + (useGrave ? p.Grave.Count(SpringBody) : 0);
+                var payment = TallyMaterials(p.Stack, id => id, 0, 3, p.Room, p.SingleSummon,
+                    available, p.Revivable, useGrave && !p.BanishCost, false);
+                foreach (int material in payment)
+                {
+                    p.Stack.Remove(material);
+                    if (!p.BanishCost) p.Grave.Add(material);
+                }
+                bool hasKitt = p.Hand.Contains(CardId.SpringKitt) || useGrave && p.Grave.Contains(CardId.SpringKitt);
+                if (!(hasKitt && p.Add(CardId.Brothers)) && !p.Add(CardId.SpringKitt)
+                    && !p.Add(CardId.Rockey) && !p.Add(CardId.Brothers) && !p.Add(CardId.Captain)) yield break;
+                if (payment.Count == 0)
+                {
+                    yield return p;
+                    yield break;
+                }
+                bool inHand = false;
+                int deployed = 0;
+                foreach (int body in new[] { CardId.SpringKitt, CardId.Rockey, CardId.Merrymaker, CardId.Brothers,
+                    CardId.Captain, CardId.SpringKitt, CardId.Rockey })
+                {
+                    if (deployed == payment.Count || body == CardId.Merrymaker && !p.Revivable) continue;
+                    if (!useGrave || !p.Grave.Remove(body))
+                    {
+                        if (!p.Hand.Remove(body)) continue;
+                        inHand = true;
+                    }
+                    deployed++;
+                    p.Deploy(body, false, false);
+                }
+                if (deployed != payment.Count) yield break;
+                if (p.Purulia && inHand) p.Exposure++;
+                if (p.Tax) p.Exposure++;
+                if (p.Monsters + p.Backrow > 0) p.Disrupted++;
+                else if (p.Sand)
+                {
+                    p.Sand = false;
+                    p.Hand.Add(CardId.Golgonda);
+                    p.Bounce++;
+                }
+                p.Armed = true;
+                yield return p;
+                if (!p.LevelFour.Contains(CardId.Rockey) || !p.LevelFour.Contains(CardId.SpringKitt)
+                    || !p.Extra.Contains(CardId.GungHo) || p.BeastExtra) yield break;
+                var gung = p.Copy();
+                gung.Material(CardId.Rockey);
+                gung.Material(CardId.SpringKitt);
+                gung.Extra.Remove(CardId.GungHo);
+                gung.Deploy(CardId.GungHo, true, true);
+                if (!gung.Spent.Contains(CardId.GungHo) && gung.Room > 0 && gung.Deck.Remove(CardId.Regulus))
+                {
+                    gung.Send(CardId.Rockey);
+                    gung.Send(CardId.SpringKitt);
+                    gung.Deploy(CardId.Regulus, true, true);
+                }
+                yield return gung;
+                yield break;
+            }
+            if (root.Field.Contains(CardId.Drident))
+            {
+                if (root.Room == 0 || root.RatEffect || !root.Stack.Contains(CardId.Ratpier)) yield break;
+                var zoo = root.Copy();
+                if (!zoo.Deck.Remove(CardId.Ratpier) && !zoo.Hand.Remove(CardId.Ratpier)) yield break;
+                zoo.Stack.Remove(CardId.Ratpier);
+                zoo.Send(CardId.Ratpier);
+                zoo.Deploy(CardId.Ratpier, true, root.Deck.Contains(CardId.Ratpier));
+                zoo.RatEffect = true;
+                yield return zoo;
+                var bull = zoo.Copy();
+                if (!bull.Extra.Remove(CardId.Broadbull)) yield break;
+                bull.Overlay(CardId.Drident);
+                bull.Deploy(CardId.Broadbull, true, true);
+                if (bull.Add(CardId.Fraktall))
+                {
+                    bull.Stack.Remove(CardId.Drident);
+                    bull.Send(CardId.Drident);
+                    bull.BroadSearch = true;
+                }
+                yield return bull;
+                yield break;
+            }
+            if (root.Field.Contains(CardId.Broadbull)) yield break;
+            Position revived = ReviveFour(root);
+            if (revived != null) yield return revived;
+            if (root.Sand && !root.SandUsed)
+                foreach (Step step in Open(root, new Offer { Id = CardId.Golgonda, Location = CardLocation.SpellZone, Kind = ExecutorType.Activate }))
+                    yield return step.After;
+            foreach (int id in root.Hand.Distinct())
+            {
+                if (Starters.Contains(id))
+                    foreach (Step step in Open(root, new Offer { Id = id, Location = CardLocation.Hand, Kind = ExecutorType.Activate }))
+                        yield return step.After;
+                if ((Four.Contains(id) || id == CardId.Kitt || id == CardId.Nervall) && !root.Normal)
+                    foreach (Step step in Open(root, new Offer { Id = id, Location = CardLocation.Hand, Kind = ExecutorType.Summon }))
+                        yield return step.After;
+            }
+            foreach (int id in new[] { CardId.Merrymaker, CardId.Drident })
+                foreach (Step step in Open(root, new Offer { Id = id, Location = CardLocation.Extra, Kind = ExecutorType.SpSummon }))
+                    yield return step.After;
+        }
+
+        private static int Keep(int id)
+        {
+            if (id == CardId.Ratpier || id == CardId.Fraktall || id == CardId.Hammer) return 7;
+            if (id == CardId.InfiniteImpermanence || id == CardId.AshBlossomJoyousSpring) return 6;
+            if (id == CardId.Tally || id == CardId.Regulus || id == CardId.SpringKitt) return 5;
+            return 2;
+        }
+
+        private static int TallyPriority(int id)
+        {
+            if (id == CardId.Rockey) return 0;
+            if (id == CardId.Merrymaker) return 1;
+            if (id == CardId.Fraktall) return 2;
+            if (id == CardId.Ratpier) return 5;
+            return 3;
+        }
+
+        private static int Evaluate(Position p)
+        {
+            int value = p.Hand.Sum(Keep) + p.Field.Count * 5 + Math.Min(4, p.Grave.Count(IsFuel)) * 4;
+            if (!p.Normal) value += 6;
+            if (p.Field.Contains(CardId.Regulus)) value += 64;
+            if (p.Field.Contains(CardId.Merrymaker)) value += 21;
+            if (p.Field.Contains(CardId.Champion)) value += 37;
+            if (p.Field.Contains(CardId.GungHo)) value += 27;
+            if (p.Field.Contains(CardId.Bearbrumm) && p.Extra.Contains(CardId.Elf)) value += 19;
+            if (p.Field.Contains(CardId.Drident) && p.Stack.Count > 0) value += p.Tax || p.Fuwalos ? 46 : 35;
+            if (p.BroadSearch) value += 70;
+            if (p.LevelFour.Count >= 2 && p.Extra.Contains(CardId.Merrymaker)) value += 15;
+            if (p.Found) value += 4;
+            if (p.Armed) value += 17;
+            if (p.Sand && p.Field.Contains(CardId.Merrymaker)) value += 8;
+            if (p.Field.Contains(CardId.Kerass) && p.Grave.Count(IsFuel) >= 2 && p.Link) value += 25;
+            if (p.Field.Any(EnabledKitt) && p.Hand.Contains(CardId.SpringKitt)) value += 9;
+            if (p.Hand.Contains(CardId.Hammer) && p.Grave.Count(c => IsFuel(c) && c != CardId.Ratpier) >= 4)
+                value += 14;
+            if (p.Summons >= 5 && !p.Field.Contains(CardId.Regulus)) value -= 8;
+            value += p.Bounce * 2 + p.Disrupted * (p.Faceup ? 29 : 14);
+            if (p.Battle)
+            {
+                value += Math.Min(24, p.Power / 500);
+                if (p.Monsters == 0 && p.Power >= p.EnemyLP) value += 220;
+                if (!p.Unknown && p.Monsters == 1 && p.EnemyPower > 2800 && p.Disrupted > 0) value += 20;
+            }
+            return value - p.Exposure * 30;
+        }
+
+        private static int Preference(Position root, Step step)
+        {
+            int id = step.Offer.Id;
+            if (step.Offer.Location == CardLocation.MonsterZone && id == CardId.Fraktall)
+                return root.Tax || root.Fuwalos ? 5 : 42;
+            if (step.Offer.Kind == ExecutorType.SpSummon)
+            {
+                if (id == CardId.Drident && (root.Tax || !root.CanSearch)) return 15;
+                if (id == CardId.Drident && root.Field.Count == 1 && root.Extra.Contains(CardId.Broadbull)
+                    && (root.Deck.Contains(CardId.Ratpier) || root.Hand.Contains(CardId.Ratpier))
+                    && root.Deck.Contains(CardId.Fraktall) && !root.Fuwalos) return 120;
+                return 4;
+            }
+            if (step.Offer.Kind == ExecutorType.Summon)
+            {
+                if (id == CardId.Ratpier && root.Extra.Contains(CardId.Broadbull) && root.Deck.Contains(CardId.Ratpier)
+                    && root.CanSearch && !root.Tax) return 132;
+                if (root.Sand && !root.SandUsed && root.CanSearch && root.Hand.Any(SpringCost.Contains)
+                    && root.Extra.Contains(CardId.Merrymaker)) return -38;
+                if (id == CardId.Fraktall && root.Grave.Contains(id) && root.Grave.Count(IsFuel) >= 2) return 34;
+                if (id == CardId.SpringKitt && root.Hand.Any(c => c == CardId.Rockey || c == CardId.Brothers
+                    || c == CardId.Kitt || c == CardId.Nervall)) return -25;
+                return 3;
+            }
+            if (id == CardId.Barrage) return root.Normal || !root.Hand.Contains(CardId.Ratpier) ? 35 : 4;
+            if (id == CardId.Fraktall && root.CanSearch && !root.Normal && root.Deck.Contains(CardId.Nervall)
+                && root.Deck.Contains(CardId.Fraktall) && !root.Tax) return 40;
+            if (id == CardId.Golgonda && step.Offer.Location == CardLocation.Hand && root.Hand.Any(SpringCost.Contains)) return 26;
+            if (id == CardId.Golgonda && step.Offer.Location == CardLocation.SpellZone)
+                return 20 - Array.IndexOf(SpringCost, step.Target);
+            if (id == CardId.Watch && root.Hand.Contains(CardId.Booty)) return 18;
+            if (id == CardId.Kerass && (step.Target == CardId.Kitt || step.Target == CardId.Nervall)) return 22;
+            if (id == CardId.Tenki) return step.Target == CardId.Ratpier && !root.Normal && !root.Hand.Contains(CardId.Ratpier) ? 140 : 6;
+            return 0;
+        }
+
+        private static Plan Search(Position root, IList<Offer> offers, Stopwatch elapsed, CancellationToken stop)
+        {
+            const int nodeLimit = 384, width = 16, depthLimit = 9, layerLimit = 72;
+            var best = new Plan { State = root, Score = Evaluate(root) };
+            var layer = new List<Plan>();
+            int nodes = 0;
+            foreach (Offer offer in offers)
+            {
+                foreach (Step step in Open(root, offer))
+                {
+                    if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    int bonus = Preference(root, step);
+                    var plan = new Plan { First = step, State = step.After,
+                        Preference = bonus, Score = Evaluate(step.After) + bonus };
+                    if (plan.Score > best.Score) best = plan;
+                    layer.Add(plan);
+                    nodes++;
+                    if (layer.Count >= layerLimit) break;
+                }
+                if (layer.Count >= layerLimit) break;
+            }
+            for (int depth = 1; depth < depthLimit && layer.Count > 0 && nodes < nodeLimit; depth++)
+            {
+                var next = new List<Plan>();
+                foreach (Plan line in layer.OrderByDescending(c => c.Score).Take(width))
+                {
+                    if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    foreach (Position state in Extend(line.State))
+                    {
+                        if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                        var child = new Plan { First = line.First, State = state,
+                            Preference = line.Preference, Score = Evaluate(state) + line.Preference };
+                        if (child.Score > best.Score) best = child;
+                        next.Add(child);
+                        if (++nodes >= nodeLimit || next.Count >= layerLimit) break;
+                    }
+                    if (nodes >= nodeLimit || next.Count >= layerLimit) break;
+                }
+                layer = next;
+            }
+            return best;
+        }
+
+        private void ObserveOffers(MainPhase menu)
+        {
+            observedOffers = new List<Offer>();
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                ClientCard card = menu.ActivableCards[i];
+                int desc = menu.ActivableDescs[i];
+                if (card.Controller == 0 && card.Location == CardLocation.MonsterZone && card.Id == CardId.Fraktall
+                    && desc == Util.GetStringId(CardId.Fraktall, 1) && !DefaultCheckWhetherCardIsNegated(card))
+                {
+                    observedOffers.Add(new Offer { Kind = ExecutorType.Activate, Id = card.Id,
+                        Description = desc, Index = i, Location = card.Location });
+                    continue;
+                }
+                if (card.Controller != 0 || !Starters.Contains(card.Id)
+                    || card.Location != CardLocation.Hand && !(card.Id == CardId.Golgonda
+                        && card.Location == CardLocation.SpellZone && card.IsFaceup())
+                    || desc != 0 && desc != -1 && desc != Util.GetStringId(card.Id, 0)
+                    || DefaultCheckWhetherCardIsNegated(card)
+                    || card.IsSpell() && DefaultCheckWhetherSpellActivateWillBeNegated(card)) continue;
+                observedOffers.Add(new Offer { Kind = ExecutorType.Activate, Id = card.Id,
+                    Description = desc, Index = i, Location = card.Location });
+            }
+            for (int i = 0; i < menu.SummonableCards.Count; i++)
+            {
+                ClientCard card = menu.SummonableCards[i];
+                if (card.Controller != 0 || card.Location != CardLocation.Hand || !(Four.Contains(card.Id)
+                    || card.IsCode(CardId.Kitt, CardId.Nervall) && Hand(CardId.SpringKitt))) continue;
+                observedOffers.Add(new Offer { Kind = ExecutorType.Summon, Id = card.Id,
+                    Description = -1, Index = i, Location = card.Location });
+            }
+            for (int i = 0; i < menu.SpecialSummonableCards.Count; i++)
+            {
+                ClientCard card = menu.SpecialSummonableCards[i];
+                if (card.Controller != 0 || card.Location != CardLocation.Extra
+                    || !card.IsCode(CardId.Merrymaker, CardId.Drident)) continue;
+                observedOffers.Add(new Offer { Kind = ExecutorType.SpSummon, Id = card.Id,
+                    Description = -1, Index = i, Location = card.Location });
+            }
+        }
+
+        private Plan Decide(MainPhase menu)
+        {
+            var elapsed = Stopwatch.StartNew();
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(disconnected.Token))
+            {
+                budget.CancelAfter(DeadlineMs);
+                bool entered = false;
+                try
+                {
+                    ObserveOffers(menu);
+                    if (observedOffers.Count == 0 || !Bot.DeckTrackingActive) return null;
+                    int remaining = DeadlineMs - (int)elapsed.ElapsedMilliseconds;
+                    if (remaining <= 0 || !(entered = SearchSlots.Wait(remaining, budget.Token))) return null;
+                    var root = Observe();
+                    Plan plan = Search(root, observedOffers, elapsed, budget.Token);
+                    if (budget.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    return plan;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    if (entered) SearchSlots.Release();
+                }
+            }
+        }
+
+        private bool Planned(bool fallback)
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (disconnected.IsCancellationRequested) return false;
+            if (Committed() || Duel.Player != 0 || menu == null || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || CurrentTiming != -1 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                return fallback;
+            if (!ReferenceEquals(prepared, menu))
+            {
+                Reconcile();
+                prepared = menu;
+                choice = Decide(menu);
+            }
+            if (choice == null) return !disconnected.IsCancellationRequested && fallback;
+            Step step = choice.First;
+            if (step == null) return false;
+            Offer offer = step.Offer;
+            if (offer.Id != Card.Id || offer.Kind != Type || offer.Location != Card.Location
+                || offer.Description != ActivateDescription) return false;
+            IList<ClientCard> cards = Type == ExecutorType.Summon ? menu.SummonableCards
+                : Type == ExecutorType.SpSummon ? menu.SpecialSummonableCards : menu.ActivableCards;
+            if (offer.Index >= cards.Count || !ReferenceEquals(cards[offer.Index], Card)) return false;
+            if (Type == ExecutorType.SpSummon)
+            {
+                if (offer.Id == CardId.Drident)
+                {
+                    if (!UseBody(CardId.Ratpier)) return false;
+                }
+                else
+                {
+                    var pair = Util.GetXyzMaterials(Bot.GetFaceupMonsters(), 4, 2).FirstOrDefault(group =>
+                        group.Count == 2 && group.Select(c => c.Id).OrderBy(id => id)
+                            .SequenceEqual(new[] { step.Target, step.Other }.OrderBy(id => id)));
+                    if (pair == null) return false;
+                    AI.SelectMaterials(pair);
+                }
+            }
+            expected = step;
+            return true;
+        }
+
+        private void Reconcile()
+        {
+            if (expected == null) return;
+            Position after = expected.After;
+            if (!after.Hand.OrderBy(id => id).SequenceEqual(Bot.Hand.Select(card => card.Id).OrderBy(id => id))
+                || !after.Field.OrderBy(id => id).SequenceEqual(Bot.GetFaceupMonsters().Select(card => card.Id).OrderBy(id => id)))
+                Logger.DebugWriteLine("Springans observed a different outcome for " + expected.Offer.Id + ". Replanning.");
+            expected = null;
+        }
+
+        private void RetireMenu()
+        {
+            prepared = null;
+            choice = null;
+            observedOffers = null;
+        }
+
+        private bool Committed()
+        {
+            // A prior turn's Elf, an unrelated stolen Xyz or a spent Zexal
+            // must not suppress a new starter. Only protect an active sequence.
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Drident, CardId.Broadbull, CardId.Tigermortar,
+                CardId.Ferrijit, CardId.Bearbrumm, CardId.Shuraig, CardId.Merrymaker, CardId.Champion, CardId.GungHo,
+                CardId.Twins) && (hosts.Contains(c) || Duel.MainPhase != null && !c.IsDisabled()
+                    && Duel.MainPhase.ActivableCards.Contains(c)));
+        }
+
+        public override void OnNewTurn()
+        {
+            base.OnNewTurn();
+            normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = rockeyUsed = springUsed = payingTally = false;
+            summons = 0;
+            spent.Clear();
+            hosts.Clear();
+            expected = null;
+            RetireMenu();
+            if (Duel.Turn == 1) CheckList();
+        }
+
+        public override void OnNewPhase()
+        {
+            base.OnNewPhase();
+            payingTally = false;
+            Reconcile();
+            RetireMenu();
+        }
+
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.LastSummonPlayer == 0)
+            {
+                normalUsed = true;
+                summons++;
+            }
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            if (Duel.LastSummonPlayer != 0) return;
+            summons += Duel.LastSummonedCards.Count;
+            foreach (ClientCard card in Duel.LastSummonedCards)
+            {
+                if (card.HasType(CardType.Xyz | CardType.Link)) hosts.Add(card);
+                if (card.Id == CardId.Merrymaker)
+                {
+                    var link = Duel.GetCurrentSolvingChainInfo();
+                    if (link == null) properMerry = card;
+                    else if (link.IsActivateCode(CardId.Golgonda)) cheatedMerry = card;
+                }
+                else if (card.Id == CardId.Champion)
+                {
+                    properHost = properMerry != null && properMerry.Location == CardLocation.Overlay;
+                    cheatedHost = cheatedMerry != null && cheatedMerry.Location == CardLocation.Overlay;
+                    properMerry = cheatedMerry = null;
+                }
+            }
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation,
+            int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (previousControler != 0 || previousLocation != (int)CardLocation.MonsterZone || card == null
+                || currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone) return;
+            hosts.Remove(card);
+            if (card.Id == CardId.Champion) properHost = cheatedHost = false;
+            if (cheatedMerry == card && currentLocation != (int)CardLocation.Overlay) cheatedMerry = null;
+            if (properMerry == card && currentLocation != (int)CardLocation.Overlay) properMerry = null;
+        }
+
+        public override void OnChaining(int player, ClientCard card)
+        {
+            base.OnChaining(player, card);
+            RetireMenu();
+        }
+
+        public override void OnChainSolved(int chainIndex)
+        {
+            base.OnChainSolved(chainIndex);
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0) return;
+            int id = link.ActivateId;
+            if (id == CardId.Golgonda && link.ActivateDescription == Util.GetStringId(id, 0)) fieldUsed = true;
+            if (id == CardId.Bearbrumm && link.ActivateLocation == CardLocation.MonsterZone) bearUsed = true;
+            if (id == CardId.Rockey && link.ActivateDescription == Util.GetStringId(id, 1)) rockeyUsed = true;
+            if (id == CardId.SpringKitt && link.ActivateLocation == CardLocation.Grave) springUsed = true;
+            if (id == CardId.Tally || id == CardId.GungHo || id == CardId.Nervall && link.ActivateLocation == CardLocation.Grave
+                || id == CardId.Kitt && link.ActivateLocation == CardLocation.Grave
+                || link.ActivateLocation == CardLocation.Hand && (id == CardId.Fraktall || id == CardId.Kerass || id == CardId.SpringKitt))
+                spent.Add(id);
+            if (Duel.IsCurrentSolvingChainNegated())
+            {
+                if (expected != null && id == expected.Offer.Id) expected = null;
+                return;
+            }
+            if (id == CardId.Bearbrumm && link.ActivateLocation == CardLocation.Grave) bearLock = true;
+            if (id == CardId.Hammer) hammerLock = true;
+            if (id == CardId.Tenki || id == CardId.Watch || id == CardId.Booty || id == CardId.Barrage) spent.Add(id);
+        }
+
+        public override void OnChainEnd()
+        {
+            base.OnChainEnd();
+            payingTally = false;
+            RetireMenu();
+        }
+
+        private bool Promote()
+        {
+            if (!Committed() && Duel.MainPhase != null && CurrentTiming == -1)
+            {
+                if (Planned(false)) return true;
+                if (choice != null || disconnected.IsCancellationRequested) return false;
+            }
+            if (Field(CardId.Champion)) return false;
+            return Card.Id == CardId.Drident ? UseBody(CardId.Ratpier)
+                : Pair(4, CardId.Fraktall, CardId.Ratpier, CardId.Rockey, CardId.Brothers, CardId.SpringKitt);
+        }
+
+        private bool CanClose()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || !Duel.MainPhase.CanBattlePhase) return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
+            if (Enemy.GetMonsterCount() == 0) return attackers.Sum(c => c.Attack) >= Enemy.LifePoints;
+            return attackers.Any(c => BestVictim(c, Enemy.GetFaceupMonsters()) != null);
+        }
+
+        private ClientCard BestVictim(ClientCard attacker, IList<ClientCard> legal)
+        {
+            foreach (var target in legal.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack())
+                .OrderBy(c => c.GetDefensePower()))
+            {
+                attacker.RealPower = attacker.GetAttackPower();
+                target.RealPower = GetBattleTargetPower(target);
+                if (attacker.RealPower - target.RealPower >= Enemy.LifePoints && OnPreBattleBetween(attacker, target)
+                    && attacker.RealPower - target.RealPower >= Enemy.LifePoints) return target;
+            }
+            return null;
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            if (defenders.Count == 0)
+            {
+                var finisher = attackers.FirstOrDefault(c => c.GetAttackPower() >= Enemy.LifePoints);
+                if (finisher != null) return AI.Attack(finisher, null);
+                return base.OnBattle(attackers, defenders);
+            }
+            foreach (var attacker in attackers.OrderByDescending(c => c.GetAttackPower()))
+            {
+                var defender = BestVictim(attacker, defenders);
+                if (defender != null) return AI.Attack(attacker, defender);
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker,
+            ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
+        {
+            var target = attacker == null ? null : BestVictim(attacker, legalTargets);
+            return target == null ? base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable)
+                : new List<ClientCard> { target };
+        }
+
+        private bool ShortSetup()
+        {
+            return Duel.Player == 0 && !EnemyBoard() && (Duel.Turn == 1 || Duel.Phase == DuelPhase.Main2)
+                && (enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                    || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos));
+        }
+
+        private bool MachineReady()
+        {
+            return Bot.Graveyard.Any(c => c.HasRace(CardRace.Machine) && c.IsMonster());
+        }
+
+        private bool HoldDrident()
+        {
+            ClientCard drident = Body(CardId.Drident);
+            return Duel.Player == 0 && drident != null && drident.OverlayCount > 0 && !drident.IsDisabled()
+                && !EnemyBoard() && (enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                    || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos) || !DefaultCheckWhetherBotCanSearch());
+        }
+
+        private bool FinishingLink()
+        {
+            ClientCard elf = Body(CardId.Elf);
+            return elf != null && hosts.Contains(elf);
+        }
+
+        private bool NormalTri()
+        {
+            bool fallback = TriFuel() >= 2 && !FinishingLink();
+            return Hand(CardId.SpringKitt) && !Committed() ? Planned(fallback) : fallback;
+        }
+
+        private bool RecoverySet()
+        {
+            return Bot.GetMonsterCount() == 0 && !normalUsed && TriFuel() < 2;
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            // Discard costs and the first search can arrive on opposite sides
+            // of MSG_CHAINING. Never apply the prediction to another link.
+            ChainInfo link = RouteLink();
+            if (payingTally && hint == HintMsg.RemoveXyz && !AI.HaveSelectedCards()
+                && Duel.GetCurrentSolvingChainInfo() == null && (Duel.CurrentChain.Count == 0
+                    || link != null && link.IsActivateCode(CardId.Tally))
+                && cards.Count > 0 && cards.All(c => c.Location == CardLocation.Overlay))
+            {
+                payingTally = false;
+                return TallyCost(cards, min, max) ?? base.OnSelectCard(cards, min, max, hint, cancelable);
+            }
+            if (expected != null && expected.Target != 0 && !AI.HaveSelectedCards()
+                && (link != null ? link.ActivateId == expected.Offer.Id : Duel.CurrentChain.Count == 0)
+                && min == 1 && max == 1)
+            {
+                int source = expected.Offer.Id;
+                if (hint == HintMsg.Discard && (source == CardId.Kerass || source == CardId.Golgonda)
+                    || hint == HintMsg.AddToHand && (source == CardId.Tenki || source == CardId.Watch || source == CardId.Tally)
+                    || hint == HintMsg.ToGrave && source == CardId.Fraktall
+                    || hint == HintMsg.Destroy && source == CardId.Barrage)
+                {
+                    var pick = Prefer(cards, min, max, expected.Target);
+                    if (pick != null) return pick;
+                }
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
         public SpringansExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
+            if (AI.Game != null && AI.Game.Connection != null)
+                AI.Game.Connection.Disconnected += error => disconnected.Cancel();
+            AddExecutor(ExecutorType.GoToBattlePhase, CanClose);
             AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.MonsterZone && Respond());
             AddExecutor(ExecutorType.Activate, CardId.Zexal, () => Ready() && Respond() && Enemy.GetMonsterCount() > 0);
             AddExecutor(ExecutorType.Activate, CardId.Hammer, HammerAmbush);
@@ -61,18 +1175,20 @@ namespace WindBot.Game.AI.Decks
 
             // Ratpier confers a separate ignition effect on each Beast-Warrior
             // Xyz host. A native Drident pop must not consume the first Rat.
-            AddExecutor(ExecutorType.Activate, CardId.Tenki, () => Ready() && DefaultCheckWhetherBotCanSearch());
-            AddExecutor(ExecutorType.Summon, CardId.Ratpier, () => !Field(CardId.Champion) && !Field(CardId.Ratpier));
+            AddExecutor(ExecutorType.Activate, CardId.Tenki, () => Ready() && Planned(DefaultCheckWhetherBotCanSearch()));
+            AddExecutor(ExecutorType.Summon, CardId.Ratpier, () => Planned(!Field(CardId.Champion) && !Field(CardId.Ratpier)));
             AddExecutor(ExecutorType.Activate, CardId.Ratpier, () => Ready() && Bot.HasInDeck(CardId.Barrage));
             AddExecutor(ExecutorType.Activate, CardId.Barrage, UseBarrage);
-            AddExecutor(ExecutorType.SpSummon, CardId.Drident, () => !Field(CardId.Champion) && UseBody(CardId.Ratpier));
+            AddExecutor(ExecutorType.SpSummon, CardId.Drident, Promote);
             AddExecutor(ExecutorType.Activate, CardId.Drident, ZooEffect);
-            AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => UseBody(CardId.Drident));
+            AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => !HoldDrident() && UseBody(CardId.Drident));
             AddExecutor(ExecutorType.Activate, CardId.Broadbull, ZooEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Tigermortar, () => Field(CardId.Broadbull) && Live(CardId.Ratpier) && UseBody(CardId.Ratpier));
             AddExecutor(ExecutorType.Activate, CardId.Tigermortar, ZooEffect);
             AddExecutor(ExecutorType.Activate, CardId.Fraktall, () => Card.Location == CardLocation.Hand && Field(CardId.Broadbull) && TriBrigadeEffect());
-            AddExecutor(ExecutorType.SpSummon, CardId.Ferrijit, () => UseBodies(CardId.Broadbull, CardId.Tigermortar));
+            AddExecutor(ExecutorType.SpSummon, CardId.Ferrijit, () => UseBodies(CardId.Broadbull, CardId.Tigermortar)
+                || !Field(CardId.Champion) && !Field(CardId.Bearbrumm) && !Field(CardId.Merrymaker)
+                    && (UseBodies(CardId.Kitt, CardId.SpringKitt) || UseBodies(CardId.Nervall, CardId.SpringKitt)));
             AddExecutor(ExecutorType.Activate, CardId.Ferrijit, FerrijitEffect);
 
             AddExecutor(ExecutorType.Activate, CardId.Merrymaker, MerryEffect);
@@ -93,35 +1209,34 @@ namespace WindBot.Game.AI.Decks
 
             AddExecutor(ExecutorType.Activate, CardId.Golgonda, GolgondaEffect);
             AddExecutor(ExecutorType.Activate, CardId.Booty, BootyEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Watch, () => Ready() && !Field(CardId.Champion) && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Watch, () => Ready() && Planned(!Field(CardId.Champion) && DefaultCheckWhetherBotCanSearch()));
 
             AddExecutor(ExecutorType.Activate, CardId.Fraktall, TriBrigadeEffect);
             AddExecutor(ExecutorType.Activate, CardId.Kitt, TriBrigadeEffect);
             AddExecutor(ExecutorType.Activate, CardId.Nervall, TriBrigadeEffect);
             AddExecutor(ExecutorType.Activate, CardId.Kerass, TriBrigadeEffect);
-            AddExecutor(ExecutorType.Summon, CardId.Fraktall, () => !Field(CardId.Fraktall) && !Field(CardId.Ferrijit));
+            AddExecutor(ExecutorType.Summon, CardId.Fraktall, () => Planned(!Field(CardId.Fraktall) && !Field(CardId.Ferrijit)));
             AddExecutor(ExecutorType.SpSummon, CardId.Bearbrumm, () => UseBodies(CardId.Shuraig, CardId.Ferrijit)
                 || Field(CardId.Champion) && UseBodies(CardId.Shuraig, CardId.Fraktall));
             AddExecutor(ExecutorType.SpSummon, CardId.Zexal, FutureSummon);
             AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.Hand
                 && !Field(CardId.Regulus) && (!Field(CardId.GungHo) || Field(CardId.Zexal) || !Field(CardId.Merrymaker)));
             AddExecutor(ExecutorType.Activate, CardId.Bearbrumm, BearbrummEffect);
-            AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, () => !Field(CardId.Champion)
-                && Pair(4, CardId.Fraktall, CardId.Ratpier, CardId.Rockey, CardId.Brothers, CardId.SpringKitt));
+            AddExecutor(ExecutorType.SpSummon, CardId.Merrymaker, Promote);
             AddExecutor(ExecutorType.SpSummon, CardId.Elf, ElfSummon);
 
-            AddExecutor(ExecutorType.Summon, CardId.Rockey, NormalSpringans);
-            AddExecutor(ExecutorType.Summon, CardId.Brothers, NormalSpringans);
-            AddExecutor(ExecutorType.Summon, CardId.SpringKitt, NormalSpringans);
-            AddExecutor(ExecutorType.Summon, CardId.Kitt, () => TriFuel() >= 2 && !Field(CardId.Elf));
-            AddExecutor(ExecutorType.Summon, CardId.Nervall, () => TriFuel() >= 2 && !Field(CardId.Elf));
-            AddExecutor(ExecutorType.Summon, CardId.Kerass, () => TriFuel() >= 2 && !Field(CardId.Elf));
+            AddExecutor(ExecutorType.Summon, CardId.Rockey, () => Planned(NormalSpringans()));
+            AddExecutor(ExecutorType.Summon, CardId.Brothers, () => Planned(NormalSpringans()));
+            AddExecutor(ExecutorType.Summon, CardId.SpringKitt, () => Planned(NormalSpringans()));
+            AddExecutor(ExecutorType.Summon, CardId.Kitt, NormalTri);
+            AddExecutor(ExecutorType.Summon, CardId.Nervall, NormalTri);
+            AddExecutor(ExecutorType.Summon, CardId.Kerass, () => TriFuel() >= 2 && !FinishingLink());
             AddExecutor(ExecutorType.SpellSet, CardId.Hammer, () => !Bot.HasInSpellZone(CardId.Hammer));
+            AddExecutor(ExecutorType.MonsterSet, CardId.Kitt, RecoverySet);
+            AddExecutor(ExecutorType.MonsterSet, CardId.Nervall, RecoverySet);
             FinishRoutes();
         }
 
-        // All predictions are one decision deep. Successful bodies, materials
-        // and zones are always re-read after each response or interruption.
         private ClientCard Body(int id)
         {
             return Bot.GetFaceupMonsters().FirstOrDefault(c => c.CurrentCode == id);
@@ -130,7 +1245,8 @@ namespace WindBot.Game.AI.Decks
         private bool UseBody(int id)
         {
             ClientCard body = Body(id);
-            if (body == null) return false;
+            if (body == null || body.IsMonsterNotBeXyzMaterial()
+                || Util.GetBotAvailZonesFromExtraDeck(body, CardType.Xyz) == 0) return false;
             AI.SelectMaterials(body);
             return true;
         }
@@ -140,13 +1256,26 @@ namespace WindBot.Game.AI.Decks
             ClientCard first = Body(firstId);
             ClientCard second = Body(secondId);
             if (first == null || second == null || first == second) return false;
-            AI.SelectMaterials(new[] { first, second });
+            var pair = new[] { first, second };
+            if (Card.HasType(CardType.Xyz))
+            {
+                if (pair.Any(c => c.IsMonsterNotBeXyzMaterial())
+                    || Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Xyz) == 0) return false;
+                if (Card.Id == CardId.GungHo && !pair.All(LevelFourMaterial)) return false;
+                if (Card.Id == CardId.Twins && pair.Any(c => !LevelFourMaterial(c)
+                    && !(c.HasType(CardType.Xyz) && c.Rank == 4))) return false;
+                if (Card.Id == CardId.Zexal && (!pair.All(c => c.HasType(CardType.Xyz))
+                    || first.Rank != second.Rank)) return false;
+            }
+            else if (Card.HasType(CardType.Link) && Util.GetBotAvailZonesFromExtraDeck(pair, CardType.Link) == 0) return false;
+            AI.SelectMaterials(pair);
             return true;
         }
 
         private bool GungHoSummon()
         {
-            return Field(CardId.Champion) && (UseBodies(CardId.Rockey, CardId.SpringKitt) || UseBodies(CardId.Brothers, CardId.SpringKitt)
+            return (Field(CardId.Champion) || spent.Contains(CardId.Tally) || !Bot.HasInExtra(CardId.Champion)
+                || !DefaultCheckWhetherBotCanSearch()) && (UseBodies(CardId.Rockey, CardId.SpringKitt) || UseBodies(CardId.Brothers, CardId.SpringKitt)
                 || UseBodies(CardId.Rockey, CardId.Brothers));
         }
 
@@ -167,21 +1296,28 @@ namespace WindBot.Game.AI.Decks
 
         private bool ElfSummon()
         {
-            if (!Field(CardId.Champion) || !Field(CardId.Bearbrumm) || Hand(CardId.Regulus)) return false;
-            return UseBodies(CardId.Bearbrumm, CardId.SpringKitt) || UseBodies(CardId.Bearbrumm, CardId.Kerass) || UseBodies(CardId.Bearbrumm, CardId.Kitt);
+            if (!Field(CardId.Bearbrumm) || Hand(CardId.Regulus)) return false;
+            if (!Field(CardId.Champion))
+                return Field(CardId.Kerass) && Field(CardId.Fraktall) && Bot.GetFaceupMonsters().Count(c => c.Level == 4) < 2
+                    && Bot.Graveyard.Count(IsTri) >= 2 && Bot.Hand.Count > 0 && Searchable(CardId.Hammer)
+                    && UseBodies(CardId.Bearbrumm, CardId.Kerass);
+            return UseBodies(CardId.Bearbrumm, CardId.SpringKitt) || UseBodies(CardId.Bearbrumm, CardId.Kerass)
+                || UseBodies(CardId.Bearbrumm, CardId.Kitt) || Field(CardId.Zexal) && UseBodies(CardId.Bearbrumm, CardId.Fraktall);
         }
 
         private bool UseBarrage()
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return Field(CardId.Drident) || Field(CardId.Broadbull) || Field(CardId.Tigermortar);
-            return !Field(CardId.Ratpier) && !Field(CardId.Drident) && !Field(CardId.Champion) && !Field(CardId.Broadbull) && Bot.HasInDeck(CardId.Ratpier);
+            bool use = !Field(CardId.Ratpier) && !Field(CardId.Drident) && !Field(CardId.Champion)
+                && !Field(CardId.Broadbull) && Bot.HasInDeck(CardId.Ratpier);
+            return Card.Location == CardLocation.Hand ? Planned(use) : use;
         }
 
         private bool ZooEffect()
         {
             if (!Ready()) return false;
-            if (ActivateDescription == Util.GetStringId(CardId.Ratpier, 1)) return Live(CardId.Ratpier);
+            if (ActivateDescription == Util.GetStringId(CardId.Ratpier, 1)) return !HoldDrident() && Live(CardId.Ratpier);
             if (Card.IsCode(CardId.Tigermortar))
                 return Grave(CardId.Ratpier) && Live(CardId.Ratpier) && !Card.Overlays.Contains(CardId.Ratpier) && Field(CardId.Broadbull);
             if (Card.IsCode(CardId.Broadbull)) return DefaultCheckWhetherBotCanSearch();
@@ -195,9 +1331,9 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
-                return !Field(CardId.Golgonda) && !Field(CardId.Champion) && !Field(CardId.Ferrijit) && !Field(CardId.Bearbrumm);
+                return Planned(!Field(CardId.Golgonda) && !Field(CardId.Champion) && !Field(CardId.Ferrijit) && !Field(CardId.Bearbrumm));
             if (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Golgonda, 1)) return Enemy.GetMonsterCount() > 0;
-            return !Field(CardId.Champion) && !Field(CardId.Merrymaker) && !Field(CardId.Bearbrumm) && Bot.HasInExtra(CardId.Merrymaker);
+            return Planned(!Field(CardId.Champion) && !Field(CardId.Merrymaker) && !Field(CardId.Bearbrumm) && Bot.HasInExtra(CardId.Merrymaker));
         }
 
         private bool BootyEffect()
@@ -205,7 +1341,9 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (ActivateDescription == Util.GetStringId(CardId.Booty, 0) && Card.Location == CardLocation.SpellZone
                 && Card.IsFaceup()) return Enemy.GetFaceupMonsters().Count > 0;
-            return !Field(CardId.Champion) && !Field(CardId.Golgonda) && !Hand(CardId.Golgonda) && !Field(CardId.Ferrijit) && !Field(CardId.Bearbrumm);
+            bool use = !Field(CardId.Champion) && !Field(CardId.Golgonda) && !Hand(CardId.Golgonda)
+                && !Field(CardId.Ferrijit) && !Field(CardId.Bearbrumm);
+            return Card.Location == CardLocation.Hand ? Planned(use) : use;
         }
 
         private bool MerryEffect()
@@ -226,6 +1364,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.IsCode(CardId.Captain) && ActivateDescription == Util.GetStringId(CardId.Captain, 1))
                 return Duel.Player == 1 && (Enemy.GetFaceupMonsters().Count > 0 || Enemy.GetSpells().Any(c => c.IsFaceup()));
             if (Card.Location == CardLocation.MonsterZone || Field(CardId.Champion)) return false;
+            if (ShortSetup() && MachineReady() && (Hand(CardId.Regulus) || Searchable(CardId.Regulus))) return false;
             ClientCard merry = Body(CardId.Merrymaker);
             return merry != null && (Card.IsCode(CardId.Rockey) || merry.OverlayCount == 0
                 || Card.IsCode(CardId.Captain) && Card.Location == CardLocation.Grave);
@@ -248,8 +1387,10 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
                 return Enemy.GetFaceupMonsters().Any(c => c.OverlayCount > 0) || Field(CardId.Champion) && EnemyBoard();
             if (!DefaultCheckWhetherBotCanSearch() || Duel.GetCurrentChainCard() != null) return false;
+            if (Card.Location == CardLocation.Hand && !Committed() && CurrentTiming == -1
+                && Duel.MainPhase != null && Duel.Player == 0 && Bot.DeckTrackingActive) return Planned(false);
             ClientCard champion = Body(CardId.Champion);
-            if (champion != null) return champion.OverlayCount > 0 && !Field(CardId.GungHo);
+            if (champion != null) return !ShortSetup() && champion.OverlayCount > 0 && !Field(CardId.GungHo);
             if (Duel.Player != 0 || Field(CardId.Merrymaker) || Field(CardId.Drident)) return false;
             // Do not spend the shared search/revival on the Fraktall window.
             // Two Level 4s or an available Tri-Brigade line already reach Sargas.
@@ -282,13 +1423,13 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
                 return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion);
             if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt) || Field(CardId.Merrymaker) && !Field(CardId.GungHo)) return false;
-            return Field(CardId.GungHo) || Field(CardId.Zexal) || !Field(CardId.Champion) && (Field(CardId.Rockey) || Field(CardId.Brothers)
-                || Field(CardId.Fraktall) && !Field(CardId.Bearbrumm) && TriFuel() < 2);
+            return Planned(Field(CardId.GungHo) || Field(CardId.Zexal) || !Field(CardId.Champion) && (Field(CardId.Rockey) || Field(CardId.Brothers)
+                || Field(CardId.Fraktall) && !Field(CardId.Bearbrumm) && TriFuel() < 2));
         }
 
         private bool NormalSpringans()
         {
-            return !Field(CardId.Elf) && (Bot.GetFaceupMonsters().Any(c => c.Level == 4)
+            return !FinishingLink() && (Bot.GetFaceupMonsters().Any(c => c.Level == 4)
                 || Hand(CardId.SpringKitt) || Card.IsCode(CardId.Rockey) && Grave(CardId.SpringKitt) || Bot.GetMonsterCount() == 0);
         }
 
@@ -310,11 +1451,17 @@ namespace WindBot.Game.AI.Decks
                 return Card.IsCode(CardId.Kitt) ? Bot.HasInDeck(CardId.Nervall, CardId.SpringKitt) : DefaultCheckWhetherBotCanSearch();
             if (Card.Location == CardLocation.Hand)
             {
-                if (Card.IsCode(CardId.Kerass)) return !Field(CardId.Elf) && !Field(CardId.Bearbrumm) && !Field(CardId.Fraktall) && TriFuel() > 0;
-                return Card.IsCode(CardId.Fraktall) && Bot.HasInDeck(CardId.Kitt, CardId.Nervall) && !Field(CardId.Bearbrumm);
+                if (Card.IsCode(CardId.Kerass)) return Planned(!FinishingLink() && !Field(CardId.Bearbrumm)
+                    && !Field(CardId.Fraktall) && (TriFuel() > 0 || Hand(CardId.Nervall) || Hand(CardId.Kitt)));
+                return Card.IsCode(CardId.Fraktall) && Planned(Bot.HasInDeck(CardId.Kitt, CardId.Nervall) && !Field(CardId.Bearbrumm));
             }
             if (Card.IsCode(CardId.Fraktall) && ActivateDescription != Util.GetStringId(CardId.Fraktall, 1)) return false;
-            return TriFuel() >= 2 && !Field(CardId.Bearbrumm) && !Field(CardId.Shuraig) && !Field(CardId.Elf);
+            if (ShortSetup() && !Committed() && !Field(CardId.Champion)) return false;
+            bool canLink = TriFuel() >= 2 && !Field(CardId.Bearbrumm) && !Field(CardId.Shuraig) && !FinishingLink();
+            if (Card.Id == CardId.Fraktall && !Committed() && (Grave(CardId.Fraktall) || Grave(CardId.SpringKitt))
+                && Bot.Hand.Count >= 2 && Bot.HasInExtra(CardId.Bearbrumm) && canLink)
+                return Planned(true);
+            return canLink;
         }
 
         private bool FerrijitEffect()
@@ -328,9 +1475,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return Searchable(CardId.Hammer) && Bot.Hand.Count > 0 && !Hand(CardId.Hammer);
-            if (Bot.Hand.Count < 2 || Field(CardId.SpringKitt) || Field(CardId.Elf)) return false;
+            if (Bot.Hand.Count < 2 || Field(CardId.SpringKitt) || FinishingLink()) return false;
             if (Field(CardId.Champion)) return Field(CardId.Zexal) && Bot.Banished.Any(c => c.IsCode(CardId.SpringKitt, CardId.Kerass, CardId.Kitt));
-            return Field(CardId.Fraktall) && !Field(CardId.Ratpier) && Bot.Banished.Any(c => c.IsCode(CardId.Fraktall, CardId.Ratpier));
+            return (Field(CardId.Fraktall) || Field(CardId.Kerass) && Bot.Hand.Count >= 3)
+                && !Field(CardId.Ratpier) && Bot.Banished.Any(c => c.IsCode(CardId.Fraktall, CardId.Ratpier, CardId.SpringKitt));
         }
 
         private bool HammerAmbush()
@@ -369,7 +1517,11 @@ namespace WindBot.Game.AI.Decks
             if (desc == Util.GetStringId(CardId.Tally, 1))
             {
                 ClientCard champion = Body(CardId.Champion);
-                return champion != null && champion.OverlayCount > 0;
+                payingTally = champion != null && champion.OverlayCount > 0
+                    && Bot.MonsterZone.Take(5).Any(c => c == null)
+                    && (!bearLock || Hand(CardId.SpringKitt) || Searchable(CardId.SpringKitt)
+                        || !GraveLocked() && Grave(CardId.SpringKitt));
+                return payingTally;
             }
             if (desc == Util.GetStringId(CardId.Tally, 2) || desc == Util.GetStringId(CardId.Tenki, 0)) return true;
             if (desc == Util.GetStringId(CardId.Watch, 0)) return Field(CardId.Golgonda);
@@ -385,7 +1537,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     // A properly summoned Merrymaker is still on the field on
                     // the Fraktall line. There is no Machine in the GY yet.
-                    int choice = Field(CardId.Merrymaker) && !Grave(CardId.Shuraig) ? 1152 : 1190;
+                    int choice = !DefaultCheckWhetherBotCanSearch() || !Field(CardId.Champion)
+                        || Field(CardId.Merrymaker) && !Grave(CardId.Shuraig) ? 1152 : 1190;
                     if (options.Contains(choice)) return options.IndexOf(choice);
                 }
                 if (link.IsActivateCode(CardId.Champion) && options.Contains(Util.GetStringId(CardId.Champion, 4)))
@@ -396,17 +1549,53 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectOption(options);
         }
 
+        private bool SingleSummonsOnly()
+        {
+            return Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters())
+                .Any(c => c.Id == CardId.SpiritDragon && !c.IsDisabled());
+        }
+
+        private bool GraveLocked()
+        {
+            return new[] { Bot.SpellZone[5], Enemy.SpellZone[5] }.Any(c => c != null && c.IsFaceup()
+                && c.Id == CardId.Necrovalley && !c.IsDisabled());
+        }
+
+        private static bool SpringBody(int id)
+        {
+            return id == CardId.SpringKitt || id == CardId.Rockey || id == CardId.Brothers || id == CardId.Captain;
+        }
+
+        // c9175957 checks the exact paid count after adding one monster.
+        // Count physical copies, including those just detached, but never
+        // count a cheated Merry or pay with material that cannot reach the GY
+        // in expectation of reviving it. Both forecast and prompt use this rule.
+        private static List<T> TallyMaterials<T>(IEnumerable<T> offered, Func<T, int> code,
+            int min, int max, int room, bool single, int available, bool proper, bool grave, bool triOnly)
+        {
+            Func<T, bool> live = card => grave && (triOnly ? code(card) == CardId.SpringKitt
+                : SpringBody(code(card)) || proper && code(card) == CardId.Merrymaker);
+            int cap = Math.Min(Math.Min(max, room), single ? 1 : 3);
+            var order = offered.OrderByDescending(live).ThenBy(c => TallyPriority(code(c))).ToList();
+            int count = Math.Min(Math.Min(cap, order.Count), available + order.Count(live));
+            return order.Take(Math.Max(min, count)).ToList();
+        }
+
         private IList<ClientCard> TallyCost(IList<ClientCard> cards, int min, int max)
         {
-            // Golgonda cheats Merrymaker out, so it cannot be revived. A
-            // normally made Merrymaker carries the two original Level 4s.
             ClientCard champion = Body(CardId.Champion);
-            if (champion == null) return null;
-            bool proper = champion.Overlays.Any(id => id == CardId.Fraktall || id == CardId.Ratpier || id == CardId.SpringKitt);
-            int room = 5 - Bot.GetMonstersInMainZone().Count;
-            int count = Math.Min(Math.Min(max, room), proper ? 3 : 2);
-            count = Math.Min(count, cards.Count(c => c.Controller == 0));
-            return Prefer(cards, Math.Max(min, count), max, CardId.Rockey, CardId.Merrymaker, CardId.Fraktall, CardId.Ratpier, CardId.Brothers, CardId.Captain);
+            if (champion == null || max < 1) return null;
+            bool proper = properHost || !cheatedHost && champion.Overlays.Any(id =>
+                id == CardId.Fraktall || id == CardId.Ratpier || id == CardId.SpringKitt);
+            bool grave = !GraveLocked();
+            Func<ClientCard, bool> legal = c => bearLock ? c.Id == CardId.SpringKitt : SpringBody(c.Id);
+            int available = Bot.Hand.Count(legal) + (grave ? Bot.Graveyard.Count(legal) : 0);
+            if (DefaultCheckWhetherBotCanSearch() && (!bearLock || Bot.HasInDeck(CardId.SpringKitt))) available++;
+            var own = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Overlay).Distinct();
+            var pick = TallyMaterials(own, c => c.Id, Math.Max(1, min), max,
+                Bot.MonsterZone.Take(5).Count(c => c == null), SingleSummonsOnly(), available, proper,
+                grave && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Overlay), bearLock);
+            return pick.Count > 0 && pick.Count >= min && pick.Count <= max ? pick : null;
         }
 
         private IList<ClientCard> TriCost(int source, IList<ClientCard> cards, int min, int max, bool cancelable)
@@ -420,6 +1609,8 @@ namespace WindBot.Game.AI.Decks
             if (big)
                 return Prefer(cards, count, max, CardId.Tigermortar, CardId.Broadbull, CardId.Ratpier, CardId.Drident, CardId.SpringKitt,
                     CardId.Nervall, CardId.Kitt, CardId.Fraktall, CardId.Kerass, CardId.Bearbrumm, CardId.Ferrijit, CardId.Shuraig, CardId.Hammer);
+            if (source == CardId.Fraktall && !Grave(CardId.Fraktall) && Grave(CardId.SpringKitt))
+                return Prefer(cards, count, max, CardId.SpringKitt, CardId.Nervall, CardId.Kitt, CardId.Ratpier, CardId.Kerass);
             return Prefer(cards, count, max, CardId.Fraktall, CardId.Nervall, CardId.Kitt, CardId.Ratpier, CardId.SpringKitt, CardId.Kerass, CardId.Hammer);
         }
 
@@ -429,7 +1620,8 @@ namespace WindBot.Game.AI.Decks
             if (cards.Count == 0) return null;
             if (cards.All(c => c.Location == CardLocation.Overlay))
             {
-                if (source == CardId.Tally && Duel.GetCurrentSolvingChainInfo() == null) return TallyCost(cards, min, max);
+                if (source == CardId.Tally && Duel.GetCurrentSolvingChainInfo() == null
+                    && RouteLink().ActivateLocation != CardLocation.Grave) return TallyCost(cards, min, max);
                 if (source == CardId.Zexal) return Prefer(cards, min, max, CardId.Twins, CardId.GungHo, CardId.Merrymaker, CardId.Broadbull);
                 if (source == CardId.Captain) return Prefer(cards, min, max, CardId.Rockey, CardId.Brothers, CardId.Captain, CardId.Merrymaker);
                 if (source == CardId.Broadbull || source == CardId.Drident || source == CardId.Tigermortar)
@@ -472,6 +1664,8 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Destroy) return Threat(cards, min, max);
                     return Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Golgonda, CardId.Brothers, CardId.Captain);
                 case CardId.Champion:
+                    if (hint == HintMsg.AddToHand && ShortSetup() && MachineReady() && !Hand(CardId.Regulus))
+                        return Prefer(cards, min, max, CardId.Regulus, CardId.Tally);
                     if (hint == HintMsg.AddToHand)
                         return Hand(CardId.Tally) ? Prefer(cards, min, max, CardId.Regulus, CardId.SpringKitt, CardId.Rockey)
                             : Prefer(cards, min, max, CardId.Tally, CardId.Regulus, CardId.SpringKitt);
@@ -487,7 +1681,8 @@ namespace WindBot.Game.AI.Decks
                         if (group != null) return group;
                     }
                     if (hint == HintMsg.AddToHand)
-                        return Hand(CardId.SpringKitt) || Grave(CardId.SpringKitt) ? Prefer(cards, min, max, CardId.Brothers, CardId.Rockey, CardId.Captain)
+                        return !bearLock && (Hand(CardId.SpringKitt) || !GraveLocked() && Grave(CardId.SpringKitt))
+                            ? Prefer(cards, min, max, CardId.Brothers, CardId.Rockey, CardId.Captain)
                             : Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Brothers, CardId.Captain);
                     if (hint == HintMsg.Target) return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Champion);
                     return Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Merrymaker, CardId.Brothers, CardId.Captain);
@@ -495,6 +1690,8 @@ namespace WindBot.Game.AI.Decks
                     return hint == HintMsg.SpSummon ? Prefer(cards, min, max, CardId.Captain)
                         : Prefer(cards, min, max, CardId.Regulus, CardId.SpringKitt, CardId.Rockey, CardId.Captain);
                 case CardId.SpringKitt:
+                    if (!Field(CardId.GungHo) && !Field(CardId.Champion))
+                        return Prefer(cards, min, max, CardId.Fraktall, CardId.Rockey, CardId.Brothers, CardId.Kitt);
                     return Prefer(cards, min, max, CardId.Rockey, CardId.Fraktall, CardId.GungHo, CardId.Merrymaker, CardId.Brothers, CardId.Kitt);
                 case CardId.Regulus:
                     return Prefer(cards, min, max, CardId.GungHo, CardId.Merrymaker, CardId.Captain, CardId.Brothers, CardId.Rockey, CardId.Regulus);
@@ -510,13 +1707,21 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Remove) return TriCost(source, cards, min, max, cancelable);
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Shuraig, CardId.Bearbrumm, CardId.Ferrijit);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fraktall, CardId.SpringKitt, CardId.Kerass, CardId.Kitt);
+                    if (source == CardId.Kitt && hint == HintMsg.ToGrave && Grave(CardId.Fraktall)
+                        && (spent.Contains(CardId.Nervall) || !Bot.HasInDeck(CardId.Nervall) || !DefaultCheckWhetherBotCanSearch()))
+                        return Prefer(cards, min, max, CardId.SpringKitt, CardId.Nervall);
                     return Prefer(cards, min, max, CardId.Kitt, CardId.Nervall, CardId.SpringKitt, CardId.Kerass);
                 case CardId.Ferrijit:
                 case CardId.Bearbrumm:
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Hammer);
+                    if (source == CardId.Bearbrumm && hint == HintMsg.ToDeck && cards.Any(c => c.Id != CardId.Hammer))
+                        return Prefer(cards, min, max, CardId.Brothers, CardId.Golgonda, CardId.Kerass, CardId.Booty,
+                            CardId.Tenki, CardId.Watch, CardId.Barrage, CardId.Tally, CardId.Ratpier, CardId.Kitt,
+                            CardId.Nervall, CardId.Captain, CardId.Rockey, CardId.Fraktall, CardId.SpringKitt,
+                            CardId.InfiniteImpermanence, CardId.AshBlossomJoyousSpring);
                     if (hint == HintMsg.SpSummon)
                         return Field(CardId.Champion) ? Prefer(cards, min, max, CardId.SpringKitt, CardId.Kerass, CardId.Kitt, CardId.Fraktall)
-                            : Prefer(cards, min, max, CardId.Fraktall, CardId.Ratpier, CardId.Kerass, CardId.Kitt, CardId.SpringKitt);
+                            : Prefer(cards, min, max, CardId.Fraktall, CardId.Ratpier, CardId.SpringKitt, CardId.Kerass, CardId.Kitt);
                     return Prefer(cards, min, max, CardId.Brothers, CardId.Golgonda, CardId.Kerass, CardId.Booty, CardId.Tenki, CardId.Watch, CardId.Barrage,
                         CardId.Ratpier, CardId.Kitt, CardId.Nervall, CardId.Captain, CardId.Rockey, _CardId.InfiniteImpermanence, _CardId.AshBlossom);
                 case CardId.Shuraig:
