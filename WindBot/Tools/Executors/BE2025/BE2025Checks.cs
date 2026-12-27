@@ -91,6 +91,8 @@ internal static class BE2025Checks
         bot.MonsterZone[0] = tyrant;
         bot.Graveyard.Add(light);
         bot.Graveyard.Add(interruption);
+        duel.CurrentChain.Add(tyrant);
+        duel.CurrentChainInfo.Add(new ChainInfo(tyrant));
         Check("Tyrant accepts the trap-setting trigger with an open zone", ai.OnSelectEffectYn(tyrant, -1));
         Check("Tyrant selects an offered True Light", Choose(ai, HintMsg.Set, interruption, light) == light);
         bot.SpellZone[0] = Card(TrueLight, CardLocation.SpellZone);
@@ -100,6 +102,219 @@ internal static class BE2025Checks
         for (int slot = 1; slot < 5; slot++)
             bot.SpellZone[slot] = Card(Impermanence, CardLocation.SpellZone);
         Check("Tyrant holds when every spell and trap zone is occupied", !ai.OnSelectEffectYn(tyrant, -1));
+    }
+
+    private static void GuideChecks(Deck deck)
+    {
+        const int crimson = 63436931, ultimate = 89604813, sifr = 26268488, blazar = 21123811;
+        const int rumble = 88901994, wishes = 80326401, roar = 17725109, sage = 8240199;
+        Duel duel;
+        GameAI ai = CreateBot(deck, out duel);
+        ClientField bot = duel.Fields[0];
+        ClientCard dragon = Card(crimson, CardLocation.MonsterZone);
+        ClientCard partner = Card(ultimate, CardLocation.MonsterZone);
+        foreach (ClientCard synchro in new[] { dragon, partner })
+            typeof(ClientCard).GetProperty("Level").SetValue(synchro, 12, null);
+        bot.MonsterZone[0] = dragon;
+        var protect = Card(sifr, CardLocation.Extra);
+        var negate = Card(blazar, CardLocation.Extra);
+        bot.ExtraDeck.Add(protect);
+        bot.ExtraDeck.Add(negate);
+        int convert = ai.Executor.Util.GetStringId(crimson, 1);
+        Check("Crimson cannot use itself as the only Level 12", !ai.OnSelectEffectYn(dragon, convert));
+        Check("Rejected tag leaves no target", !ai.HaveSelectedCards());
+        Check("Rumble search needs no second Synchro",
+            ai.OnSelectEffectYn(dragon, ai.Executor.Util.GetStringId(crimson, 0)));
+        duel.CurrentChain.Add(dragon);
+        duel.CurrentChainInfo.Add(new ChainInfo(dragon));
+        duel.SolvingChainIndex = 1;
+        Check("Crimson searches Rumble", Choose(ai, HintMsg.AddToHand, Card(wishes, CardLocation.Deck),
+            Card(rumble, CardLocation.Deck)).Id == rumble);
+        duel.SolvingChainIndex = 0;
+        bot.MonsterZone[1] = partner;
+        Check("A second Level 12 enables the tag", ai.OnSelectEffectYn(dragon, convert));
+        Check("Select the offered partner", Choose(ai, HintMsg.Faceup, dragon, partner) == partner);
+        duel.SolvingChainIndex = 1;
+        Check("First tag protects the board", Choose(ai, HintMsg.SpSummon, negate, protect) == protect);
+        bot.MonsterZone[2] = Card(sifr, CardLocation.MonsterZone);
+        Check("Later tag chooses Blazar", Choose(ai, HintMsg.SpSummon, protect, negate) == negate);
+        bot.MonsterZone[1] = null;
+        ai.OnChainEnd();
+        Check("Removed Level 12 ends the opening", !ai.OnSelectEffectYn(dragon, convert));
+
+        ai = CreateBot(deck, out duel);
+        var stardust = Card(sifr, CardLocation.MonsterZone);
+        duel.Fields[0].MonsterZone[0] = stardust;
+        int disable = ai.Executor.Util.GetStringId(sifr, 0);
+        Check("Sifr declines without an opposing chain", !ai.OnSelectEffectYn(stardust, disable));
+        var handTrap = Card(14558127, CardLocation.Hand);
+        handTrap.Controller = 1;
+        duel.CurrentChain.Add(handTrap);
+        duel.CurrentChainInfo.Add(new ChainInfo(handTrap, 1, -1));
+        duel.LastChainPlayer = 1;
+        Check("Negate a hand effect with no opposing field and no queued destruction",
+            ai.OnSelectEffectYn(stardust, disable) && !ai.HaveSelectedCards());
+        duel.CurrentChain.Add(stardust);
+        duel.CurrentChainInfo.Add(new ChainInfo(stardust, 0, disable));
+        duel.SolvingChainIndex = 2;
+        var backrow = new ClientCard(0, CardLocation.SpellZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        Check("Destroy offered opposing backrow without inspecting its identity",
+            Choose(ai, HintMsg.Destroy, stardust, backrow) == backrow);
+        Check("Protect the partner if the opponent left no card",
+            Choose(ai, HintMsg.Destroy, partner, stardust) == stardust);
+
+        ai = CreateBot(deck, out duel);
+        bot = duel.Fields[0];
+        var spell = Card(wishes, CardLocation.Hand);
+        var discard = Card(BlueEyes, CardLocation.Hand);
+        bot.Hand.Add(spell);
+        bot.Hand.Add(discard);
+        int search = ai.Executor.Util.GetStringId(wishes, 0);
+        bot.SetInitialDeck(new[] { NamedCard.Get(roar) });
+        Check("Wishes rejects the missing tuner before discarding",
+            !ai.OnSelectEffectYn(spell, search) && !ai.HaveSelectedCards());
+        bot.SetInitialDeck(deck.Cards);
+        Check("Both searches live", ai.OnSelectEffectYn(spell, search));
+        Check("Pay only the discard", Choose(ai, HintMsg.Discard, discard) == discard && !ai.HaveSelectedCards());
+        duel.CurrentChain.Add(spell);
+        duel.CurrentChainInfo.Add(new ChainInfo(spell));
+        duel.SolvingChainIndex = 1;
+        Check("Wishes spell priority", Choose(ai, HintMsg.AddToHand, Card(43219114, CardLocation.Deck),
+            Card(roar, CardLocation.Deck)).Id == roar);
+        Check("Wishes tuner priority", Choose(ai, HintMsg.AddToHand, Card(97268402, CardLocation.Deck),
+            Card(sage, CardLocation.Deck)).Id == sage);
+        ai.OnChainEnd();
+        Check("No search queue survives interruption", !ai.HaveSelectedCards());
+    }
+
+    private static void PrimiteChecks(Deck deck)
+    {
+        const int beryl = 63198739, lode = 56506740, beam = 29095457;
+        const int sage = 8240199, wishes = 80326401, mausoleum = 24382602, roar = 17725109;
+        Duel duel;
+        GameAI ai = CreateBot(deck, out duel);
+        var bot = duel.Fields[0];
+        var enemy = duel.Fields[1];
+        var package = deck.SideCards.Where(c => Card(c.Id, CardLocation.Hand).IsCode(beryl, lode, beam)).ToList();
+        Check("Primite package stays in Side", package.Count == 7 && !bot.HasInDeck(lode) && !bot.HasInDeck(beam));
+        var lodeCard = Card(lode, CardLocation.Hand);
+        Check("Missing targets reject Lode", !ai.OnSelectEffectYn(lodeCard, -1) && !ai.HaveSelectedCards());
+        bot.SetInitialDeck(deck.Cards.Skip(package.Count).Concat(package));
+        var berylCard = Card(beryl, CardLocation.Hand);
+        var tutor = Card(sage, CardLocation.Hand);
+        var drill = Card(beam, CardLocation.Deck);
+        var search = Card(lode, CardLocation.Deck);
+        bot.Hand.Add(berylCard);
+        bot.Hand.Add(tutor);
+        Func<ClientCard, ExecutorType, int, bool> offer = (c, action, desc) =>
+        {
+            ai.Executor.SetCard(action, c, desc);
+            return ai.Executor.Executors.Any(e => e.CardId == c.Id && e.Type == action && (e.Func == null || e.Func()));
+        };
+        Action<ClientCard, bool> link = (c, solving) =>
+        {
+            duel.CurrentChain.Add(c);
+            duel.CurrentChainInfo.Add(new ChainInfo(c, c.Controller, -1));
+            duel.SolvingChainIndex = solving ? duel.CurrentChain.Count : 0;
+            duel.LastChainPlayer = c.Controller;
+        };
+        Action clear = () =>
+        {
+            duel.CurrentChain.Clear();
+            duel.CurrentChainInfo.Clear();
+            duel.SolvingChainIndex = 0;
+            duel.LastChainPlayer = -1;
+            ai.OnChainEnd();
+        };
+        Check("Normal Beryl first", offer(berylCard, ExecutorType.Summon, -1));
+        bot.Hand.Remove(berylCard);
+        berylCard.Location = CardLocation.MonsterZone;
+        bot.MonsterZone[0] = berylCard;
+        Check("Beryl offers a set", ai.OnSelectEffectYn(berylCard, ai.Executor.Util.GetStringId(beryl, 0)));
+        link(berylCard, true);
+        Check("Set Lode over Drillbeam", Choose(ai, HintMsg.Set, drill, search) == search);
+        clear();
+        lodeCard.Location = CardLocation.SpellZone;
+        lodeCard.Position = (int)CardPosition.FaceDownDefence;
+        bot.SpellZone[0] = lodeCard;
+        Check("Lode from set", ai.OnSelectEffectYn(lodeCard, -1));
+        lodeCard.Position = (int)CardPosition.FaceUpAttack;
+        link(lodeCard, true);
+        Check("Beryl into Lode into Drillbeam",
+            Choose(ai, HintMsg.AddToHand, Card(beryl, CardLocation.Deck), drill) == drill);
+        clear();
+        drill.Location = CardLocation.Hand;
+        bot.Hand.Add(drill);
+        var access = Card(wishes, CardLocation.Hand);
+        bot.Hand.Add(access);
+        Check("Wishes while Beryl is present", ai.OnSelectEffectYn(access, ai.Executor.Util.GetStringId(wishes, 0)));
+        Check("Discard recoverable Drillbeam", Choose(ai, HintMsg.Discard, tutor, drill) == drill);
+        bot.Hand.Remove(drill);
+        drill.Location = CardLocation.Grave;
+        bot.Graveyard.Add(drill);
+        link(access, true);
+        Check("Primite Wishes finds Roar", Choose(ai, HintMsg.AddToHand,
+            Card(71143015, CardLocation.Deck), Card(roar, CardLocation.Deck)).Id == roar);
+        clear();
+        Check("Set the discarded Drillbeam", ai.OnSelectEffectYn(drill, ai.Executor.Util.GetStringId(beam, 1)));
+        var spirit = Card(Spirit, CardLocation.Extra);
+        duel.MainPhase.SpecialSummonableCards.Add(spirit);
+        Check("Do not tribute Beryl before linking", !ai.OnSelectEffectYn(berylCard, ai.Executor.Util.GetStringId(beryl, 1)));
+        Check("Link Beryl into Spirit", offer(spirit, ExecutorType.SpSummon, -1) &&
+            Choose(ai, HintMsg.LinkMaterial, tutor, berylCard) == berylCard);
+        bot.MonsterZone[0] = null;
+        berylCard.Location = CardLocation.Grave;
+        bot.Graveyard.Add(berylCard);
+        Check("No reset without Primite monster", !ai.OnSelectEffectYn(drill, ai.Executor.Util.GetStringId(beam, 1)));
+        spirit.Location = CardLocation.MonsterZone;
+        bot.MonsterZone[5] = spirit;
+        bot.SpellZone[5] = Card(mausoleum, CardLocation.SpellZone);
+        Check("Mausoleum enables Sage while Spirit is present", offer(tutor, ExecutorType.Summon, -1));
+        bot.MonsterZone[5] = null;
+        bot.SetInitialDeck(deck.Cards);
+        Check("Lode can still summon when no search remains", ai.OnSelectEffectYn(lodeCard, -1));
+        link(lodeCard, false);
+        Check("Declare Blue-Eyes from the offer", ai.OnAnnounceCard(new[] { sage, BlueEyes }) == BlueEyes);
+        Check("Never announce outside the offer", ai.OnAnnounceCard(new[] { sage }) == sage);
+        duel.SolvingChainIndex = 1;
+        Check("Summon from Deck before using hand or GY",
+            Choose(ai, HintMsg.SpSummon, Card(BlueEyes, CardLocation.Hand), Card(BlueEyes, CardLocation.Grave),
+                Card(BlueEyes, CardLocation.Deck)).Location == CardLocation.Deck);
+        clear();
+        var normal = Card(BlueEyes, CardLocation.MonsterZone);
+        bot.MonsterZone[0] = normal;
+        bot.Graveyard.Remove(drill);
+        drill.Location = CardLocation.SpellZone;
+        bot.SpellZone[1] = drill;
+        duel.Player = 1;
+        duel.Phase = DuelPhase.Main1;
+        Check("Decline Drillbeam on an empty field", !ai.OnSelectEffectYn(drill, -1));
+        var target = Card(sage, CardLocation.MonsterZone);
+        target.Controller = 1;
+        enemy.MonsterZone[0] = target;
+        var larger = Card(JetDragon, CardLocation.MonsterZone);
+        larger.Controller = 1;
+        enemy.MonsterZone[1] = larger;
+        link(target, false);
+        Check("Answer a face-up activation", ai.OnSelectEffectYn(drill, -1));
+        link(drill, false);
+        Check("Avoid an unnecessary reveal", !ai.Executor.OnSelectYesNo(ai.Executor.Util.GetStringId(beam, 0)));
+        Check("Target the responding card over a larger monster",
+            Choose(ai, HintMsg.Faceup, normal, larger, target) == target);
+        clear();
+        bot.MonsterZone[0] = null;
+        link(target, false);
+        Check("No field or reveal cost", !ai.OnSelectEffectYn(drill, -1) && !ai.HaveSelectedCards());
+        var reveal = Card(BlueEyes, CardLocation.Hand);
+        bot.Hand.Add(reveal);
+        Check("Reveal available", ai.OnSelectEffectYn(drill, -1));
+        link(drill, false);
+        Check("Reveal from offered hand", Choose(ai, HintMsg.Confirm, tutor, reveal) == reveal);
+        clear();
+        duel.Player = 0;
+        duel.Phase = DuelPhase.Standby;
+        bot.MonsterZone[0] = normal;
+        Check("Beryl recovers next Standby", ai.OnSelectEffectYn(berylCard, ai.Executor.Util.GetStringId(beryl, 2)));
     }
 
     private static int Main(string[] args)
@@ -112,11 +327,13 @@ internal static class BE2025Checks
             NamedCardsManager.Init(args[0]);
             DecksManager.Init();
             Deck deck = Deck.Load(args[1]);
-            if (!DecksManager.HasDeck("BE2025") || deck == null || !deck.ExtraCards.Any(c => c.Id == Tyrant) ||
-                !deck.ExtraCards.Any(c => c.Id == Spirit))
+            if (!DecksManager.HasDeck("BE2025") || deck == null || !deck.ExtraCards.Any(c => Card(c.Id, CardLocation.Extra).IsCode(Tyrant)) ||
+                !deck.ExtraCards.Any(c => Card(c.Id, CardLocation.Extra).IsCode(Spirit)))
                 throw new InvalidDataException("Supply the registered BE2025 deck with Spirit and Tyrant in the Extra Deck.");
             SpiritChecks(deck);
             TyrantChecks(deck);
+            GuideChecks(deck);
+            PrimiteChecks(deck);
         }
         catch (Exception exception)
         {

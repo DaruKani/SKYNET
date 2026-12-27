@@ -79,11 +79,6 @@ namespace WindBot.Game.AI.Decks
         // chain ends. Preserve the pending flag across exactly that one chain
         // end; later stale windows may still clear it normally.
         private bool _preserveCelticMysticDrawTriggerAtChainEnd;
-        // SelectUnselect asks for one material at a time. Once the current
-        // selection is finishable, returning an empty selection confirms it;
-        // without this state the executor can keep adding Graveyard monsters
-        // after Kuriboh Guardian has already fulfilled the entire requirement.
-        private bool _selectingLightAndDarknessRitualMaterials;
         // Black Chaos's Special Summon procedure is chainless. Restrict its
         // ToDeck selector to the action which actually armed it, otherwise an
         // unrelated chainless return-to-Deck prompt can consume this policy.
@@ -300,7 +295,6 @@ namespace WindBot.Game.AI.Decks
             _ritualSummonCountThisTurn = 0;
             _celticMysticDrawTriggerPending = false;
             _preserveCelticMysticDrawTriggerAtChainEnd = false;
-            _selectingLightAndDarknessRitualMaterials = false;
             _selectingBlackChaosSpecialSummonReturn = false;
             _pendingSpellShatteringSwordMonsterTarget = null;
             _pendingSpellShatteringSwordSpellDestroy = false;
@@ -435,7 +429,6 @@ namespace WindBot.Game.AI.Decks
                 _preserveCelticMysticDrawTriggerAtChainEnd = false;
             else
                 _celticMysticDrawTriggerPending = false;
-            _selectingLightAndDarknessRitualMaterials = false;
             _pendingSpellShatteringSwordMonsterTarget = null;
             _pendingSpellShatteringSwordSpellDestroy = false;
             _pendingFydraulisSynchroToGraveId = 0;
@@ -444,6 +437,8 @@ namespace WindBot.Game.AI.Decks
             _pendingDeckSearchIds.Clear();
             _pendingBlackChaosSupportSearch = false;
             _pendingLightAndDarknessReturnCards.Clear();
+            _pendingMindShuffleSummonId = 0;
+            _pendingMindShuffleReturnCards.Clear();
             base.OnChainEnd();
         }
 
@@ -476,6 +471,8 @@ namespace WindBot.Game.AI.Decks
                 card.IsCode(_pendingMindShuffleSummonId) && currentControler == 0 &&
                 (currentLocation & (int)CardLocation.MonsterZone) != 0)
             {
+                if (card.IsCode(CardId.BlackChaos))
+                    _mindShufflePriorityOverrideApplied = true;
                 MoveMindShuffleSummonToEnd(card.Id);
                 _pendingMindShuffleSummonId = 0;
             }
@@ -532,7 +529,6 @@ namespace WindBot.Game.AI.Decks
                 ++_ritualSummonCountThisTurn;
             }
 
-            _selectingLightAndDarknessRitualMaterials = false;
 
             if (Duel.LastSummonedCards.Any(c => c != null &&
                 c.Controller == 0 && c.IsCode(CardId.CelticMystic)))
@@ -550,19 +546,6 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectTribute(IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
-            // Some server/script combinations expose Kuriboh Guardian through
-            // MSG_SELECT_TRIBUTE without encoding its Level 8 replacement in
-            // the operation parameter. The card is still a legal single-card
-            // material for either Level 8 Ritual Monster, so accept the Grave
-            // candidate directly before applying the generic sum selector.
-            IList<ClientCard> griffohSelection =
-                SelectGriffohAsFullRitualMaterial(cards, min, max);
-            if (griffohSelection != null)
-            {
-                TrackReleaseSelection(griffohSelection);
-                return griffohSelection;
-            }
-
             // Some script/server versions expose Light and Darkness Ritual's
             // material selection through MSG_SELECT_TRIBUTE instead of
             // MSG_SELECT_SUM. In that route the generic selector was sorting
@@ -620,20 +603,8 @@ namespace WindBot.Game.AI.Decks
         public override IList<ClientCard> OnSelectRitualTribute(IList<ClientCard> cards,
             IList<ClientCard> mandatoryCards, int sum, int min, int max, bool exactEqual)
         {
-            // Kuriboh Guardian is a special Level 1 exception: when the
-            // server presents it as a legal Level 8 ritual material, it can
-            // satisfy the ritual by itself. The local selector normally only
-            // sees its printed Level 1 operation value, so normalize the
-            // selected candidate to the requested ritual sum before GameAI
-            // validates the response.
-            IList<ClientCard> griffohSelection =
-                SelectGriffohAsFullRitualMaterial(cards, mandatoryCards, sum, min, max);
-            if (griffohSelection != null)
-            {
-                TrackReleaseSelection(griffohSelection);
-                return griffohSelection;
-            }
-
+            // The core supplies both ritual levels for Griffoh. Rank graveyard
+            // material first and let the sum validator use only those values.
             IList<ClientCard> selected = SelectGraveyardRitualSumSelection(
                 cards, mandatoryCards, sum, min, max, exactEqual);
             if (selected == null)
@@ -651,37 +622,10 @@ namespace WindBot.Game.AI.Decks
             IList<ClientCard> mandatoryCards, int sum, int min, int max, int hint,
             bool exactEqual)
         {
-            // Some protocol/script combinations reach OnSelectSum directly
-            // without subsequently dispatching to OnSelectRitualTribute.
-            // Handle the one-card Graveyard Kuriboh Guardian route here too,
-            // so it cannot fall back to the generic level-1 calculation.
-            // A few server versions do not preserve HINTMSG_RELEASE on this
-            // packet. The presence of a Graveyard monster is the reliable
-            // signature for this card's special ritual-material route.
-            bool hasGraveMaterial = (cards != null && cards.Any(IsGraveCard)) ||
-                (mandatoryCards != null && mandatoryCards.Any(IsGraveCard));
-            if (hint == HintMsg.Release || hasGraveMaterial)
-            {
-                IList<ClientCard> griffohSelection =
-                    SelectGriffohAsFullRitualMaterial(cards, mandatoryCards, sum, min, max);
-                if (griffohSelection != null)
-                {
-                    TrackReleaseSelection(griffohSelection);
-                    return griffohSelection;
-                }
-
-                IList<ClientCard> selected = SelectGraveyardRitualSumSelection(
-                    cards, mandatoryCards, sum, min, max, exactEqual);
-                if (selected == null)
-                {
-                    List<ClientCard> ordered = cards.Where(IsAllowedRitualMaterial)
-                        .OrderBy(GetRitualMaterialPriority).ToList();
-                    selected = AI.FindSumSelection(ordered, mandatoryCards,
-                        sum, min, max, exactEqual);
-                }
-                TrackReleaseSelection(selected);
-                return selected;
-            }
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 &&
+                link.IsActivateCode(CardId.LightAndDarknessRitual))
+                return OnSelectRitualTribute(cards, mandatoryCards, sum, min, max, exactEqual);
 
             return null;
         }
@@ -741,37 +685,18 @@ namespace WindBot.Game.AI.Decks
                     return ecclesiaTarget;
             }
 
-            bool selectingLightAndDarknessRitualMaterials = hint == HintMsg.Release &&
-                (_selectingLightAndDarknessRitualMaterials ||
-                 chain != null && chain.ActivatePlayer == 0 &&
-                    chain.IsActivateCode(CardId.LightAndDarknessRitual) ||
-                 cards.Any(IsGraveCard));
-            if (selectingLightAndDarknessRitualMaterials)
+            if (hint == HintMsg.Release && chain != null && chain.ActivatePlayer == 0 &&
+                chain.IsActivateCode(CardId.LightAndDarknessRitual))
             {
-                _selectingLightAndDarknessRitualMaterials = true;
-
-                // In MSG_SELECT_UNSELECT_CARD, min == 0 means the materials
-                // already selected by earlier responses form a legal set.
-                // Confirm that set immediately instead of adding another card.
-                if (min == 0)
+                // In MSG_SELECT_UNSELECT_CARD, finishable means the materials
+                // already chosen satisfy the ritual. Do not spend another card.
+                if (min == 0 && cancelable)
                     return new List<ClientCard>();
-
-                // Some script/core combinations expose the ritual material
-                // request through MSG_SELECT_CARD instead of MSG_SELECT_SUM
-                // or MSG_SELECT_TRIBUTE. Keep the same Graveyard-first rule
-                // on that route as well.
-                IList<ClientCard> griffoh = SelectGriffohAsFullRitualMaterial(
-                    cards, min, max);
-                if (griffoh != null)
-                {
-                    TrackReleaseSelection(griffoh);
-                    return griffoh;
-                }
 
                 List<ClientCard> graveMaterials = cards
                     .Where(IsPreferredGraveRitualMaterial)
                     .OrderBy(GetRitualTributePriority).ToList();
-                if (graveMaterials.Count >= min)
+                if (graveMaterials.Count >= Math.Max(1, min) && max > 0)
                 {
                     IList<ClientCard> selectedGrave = Util.CheckSelectCount(
                         graveMaterials, cards, min, max);
@@ -1097,7 +1022,7 @@ namespace WindBot.Game.AI.Decks
                 DefaultCheckWhetherCardIsNegated(Card))
                 return false;
 
-            // Offset 0 is the summon-success facedown banish and needs an
+            // Offset 0 is the summon-success face-up banish and needs an
             // opponent field card. Offset 1 is the post-battle ATK/extra-attack
             // effect and must not be rejected merely because no field target
             // remains after the destroyed monster has left the field.
@@ -1215,7 +1140,7 @@ namespace WindBot.Game.AI.Decks
                     !c.HasType(CardType.Ritual));
             }
 
-            return HasRitualMonsterSearchTarget() &&
+            return DefaultCheckWhetherBotCanSearch() && HasRitualMonsterSearchTarget() &&
                 (Card.Location == CardLocation.Hand ||
                  Card.Location == CardLocation.SpellZone);
         }
@@ -1226,8 +1151,12 @@ namespace WindBot.Game.AI.Decks
                 Card.Location != CardLocation.SpellZone)
                 return false;
 
+            // The search and swap cannot share a chain. Keep a live Soldier
+            // in hand for the response instead of chaining a redundant search.
+            bool canSearch = DefaultCheckWhetherBotCanSearch() && HasRitualMonsterSearchTarget();
             if (IsDescription(CardId.MindShuffle, 0))
-                return HasRitualMonsterSearchTarget();
+                return canSearch && !(HasLatestOpponentChain() &&
+                    CanUseMindShuffleSummon() && HasMindShuffleBreakthroughReason());
 
             if (IsDescription(CardId.MindShuffle, 1))
                 return HasLatestOpponentChain() && CanUseMindShuffleSummon() &&
@@ -1236,7 +1165,7 @@ namespace WindBot.Game.AI.Decks
             if (HasLatestOpponentChain() &&
                 CanUseMindShuffleSummon() && HasMindShuffleBreakthroughReason())
                 return true;
-            return HasRitualMonsterSearchTarget();
+            return canSearch || Card.IsFacedown();
         }
 
         private bool CrimsonCallActivate()
@@ -1646,7 +1575,7 @@ namespace WindBot.Game.AI.Decks
                 // generic trigger prompt is the Graveyard search effect.
                 if (IsDescription(CardId.SkullArchfiendOfChaos, 1) ||
                     ActivateDescription == -1)
-                    return true;
+                    return DefaultCheckWhetherBotCanSearch();
 
                 // Do not treat an unexpected description as effect 1. Its
                 // three-card subgroup selection has strict script constraints
@@ -2071,7 +2000,9 @@ namespace WindBot.Game.AI.Decks
             if (chain.IsActivateCode(CardId.SkullArchfiendOfChaos))
             {
                 if (hint == HintMsg.ToGrave)
-                    return SelectPreferredIds(cards, min, max, CardId.LightAndDarknessRitual);
+                    return SelectCount(cards.Where(c => c.Controller == 0 &&
+                        c.IsCode(CardId.LightAndDarknessRitual))
+                        .OrderByDescending(c => c.Location == CardLocation.Deck), cards, min, max, 1);
                 if (hint == HintMsg.AddToHand)
                     return SelectRitualMonster(cards, min, max);
                 if (hint == HintMsg.ToDeck)
@@ -2081,6 +2012,9 @@ namespace WindBot.Game.AI.Decks
             if (chain.IsActivateCode(CardId.MagicianOfDarkChaosBlackChaos) &&
                 hint == HintMsg.AddToHand)
             {
+                if (!Bot.HasInHand(CardId.LightAndDarknessRitual) &&
+                    cards.Any(c => c.IsCode(CardId.LightAndDarknessRitual)))
+                    return SelectPreferredIds(cards, min, max, CardId.LightAndDarknessRitual);
                 return SelectPreferredIds(cards, min, max,
                     CardId.TheFallenTheVirtuous, CardId.SpatialTrunade,
                     CardId.CrimsonCall, CardId.RaggedRecordsOfRites,
@@ -2155,10 +2089,13 @@ namespace WindBot.Game.AI.Decks
         private IList<ClientCard> SelectLightAndDarknessGraveCard(
             IList<ClientCard> cards, int min, int max)
         {
+            // Restore a ritual monster first if the search was interrupted.
+            if (!Bot.Hand.Any(IsRitualMonster) && cards.Any(IsRitualMonster))
+                return SelectRitualMonster(cards, min, max);
             return SelectPreferredIds(cards, min, max,
+                CardId.SkullArchfiendOfChaos,
                 CardId.BlackSkullDragonTheArchfiendDragonOfUnity,
                 CardId.CelticMystic,
-                CardId.SkullArchfiendOfChaos,
                 CardId.MagicianOfDarkChaosBlackChaos,
                 CardId.BlackLusterSoldierSoldierOfLightAndDarkness,
                 CardId.LightAndDarknessRitual);
@@ -2465,6 +2402,16 @@ namespace WindBot.Game.AI.Decks
         private IList<ClientCard> SelectMindShuffleSearchCard(IList<ClientCard> cards,
             int min, int max)
         {
+            // With Magician already protecting the back row, find the live
+            // banish on the opponent's turn, even if a second Skull remains.
+            if (Duel.Player == 1 && Bot.HasInMonstersZone(
+                CardId.MagicianOfDarkChaosBlackChaos, faceUp: true))
+            {
+                IList<ClientCard> soldier = SelectHandMissingIds(cards, min, max,
+                    CardId.BlackLusterSoldierSoldierOfLightAndDarkness);
+                if (soldier != null)
+                    return soldier;
+            }
             if (!ShouldUseMindShuffleFallback())
             {
                 IList<ClientCard> skull = SelectHandMissingIds(cards, min, max,
@@ -2508,7 +2455,11 @@ namespace WindBot.Game.AI.Decks
             int min, int max)
         {
             List<ClientCard> ordered = new List<ClientCard>();
-            if (!ShouldUseMindShuffleFallback())
+            // The last Skull can already have moved out of the Deck between
+            // the two prompts. Check the discard candidates, not its deck count.
+            if ((Bot.HasInDeck(CardId.LightAndDarknessRitual) ||
+                Bot.HasInHand(CardId.LightAndDarknessRitual)) &&
+                cards.Any(c => c.IsCode(CardId.SkullArchfiendOfChaos)))
             {
                 ordered.AddRange(cards.Where(c => c != null &&
                     c.IsCode(CardId.SkullArchfiendOfChaos)));
@@ -3010,12 +2961,23 @@ namespace WindBot.Game.AI.Decks
 
         private List<int> GetMindShuffleSummonOrderForCurrentChain()
         {
-            EnsureMindShufflePriorityOverride();
             List<int> order = _mindShuffleSummonOrder.ToList();
+            // Looking at a refused activation must not reorder the next swap.
+            if (!_mindShufflePriorityOverrideApplied && Duel.Player == 0 && Duel.Turn > 1 &&
+                Bot.Graveyard.Any(c => c.IsCode(CardId.LightAndDarknessRitual)))
+            {
+                order.Remove(CardId.BlackChaos);
+                order.Insert(0, CardId.BlackChaos);
+            }
             if (IsMindShuffleProtectionThreat())
             {
                 order.Remove(CardId.MagicianOfDarkChaosBlackChaos);
                 order.Insert(0, CardId.MagicianOfDarkChaosBlackChaos);
+            }
+            else if (Duel.Player == 1 && Enemy.GetFieldCount() > 0)
+            {
+                order.Remove(CardId.BlackLusterSoldierSoldierOfLightAndDarkness);
+                order.Insert(0, CardId.BlackLusterSoldierSoldierOfLightAndDarkness);
             }
             return order;
         }
@@ -3136,17 +3098,6 @@ namespace WindBot.Game.AI.Decks
                 return 99;
             int priority = _mindShuffleReturnOrder.IndexOf(card.Id);
             return priority >= 0 ? priority : 99;
-        }
-
-        private void EnsureMindShufflePriorityOverride()
-        {
-            if (_mindShufflePriorityOverrideApplied || Duel.Player != 0 ||
-                Duel.Turn == 1 || !Bot.Graveyard.Any(c => c.IsCode(CardId.LightAndDarknessRitual)))
-                return;
-
-            _mindShuffleSummonOrder.Remove(CardId.BlackChaos);
-            _mindShuffleSummonOrder.Insert(0, CardId.BlackChaos);
-            _mindShufflePriorityOverrideApplied = true;
         }
 
         private void ResetMindShuffleSummonOrder()
@@ -3376,7 +3327,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool ShouldUseMindShuffleFallback()
         {
-            return !Bot.HasInDeck(CardId.LightAndDarknessRitual) ||
+            return (!Bot.HasInDeck(CardId.LightAndDarknessRitual) &&
+                !Bot.HasInHand(CardId.LightAndDarknessRitual)) ||
                 !Bot.HasInDeck(CardId.SkullArchfiendOfChaos);
         }
 
@@ -3671,60 +3623,6 @@ namespace WindBot.Game.AI.Decks
                 return null;
 
             return AI.FindTributeSelection(graveCards, min, max);
-        }
-
-        private IList<ClientCard> SelectGriffohAsFullRitualMaterial(
-            IList<ClientCard> cards, int min, int max)
-        {
-            ClientCard griffoh = cards.FirstOrDefault(c => c != null &&
-                c.IsCode(CardId.Griffoh) && IsGraveCard(c));
-            if (griffoh == null)
-                return null;
-
-            // SelectTribute encodes the ordinary one-card value in OpParam1
-            // and the replacement value in OpParam2. Kuriboh Guardian can
-            // represent both values, so keep both branches available to the
-            // local validator. The response only contains the candidate
-            // index; the server still applies the card script's real value.
-            griffoh.OpParam1 = 1;
-            griffoh.OpParam2 = 8;
-            return new List<ClientCard> { griffoh };
-        }
-
-        private IList<ClientCard> SelectGriffohAsFullRitualMaterial(
-            IList<ClientCard> cards, IList<ClientCard> mandatoryCards, int sum,
-            int min, int max)
-        {
-            if (min > 1 || max < 1)
-                return null;
-
-            // Depending on the script/core combination, the same replacement
-            // may arrive as a sum of 8 or as the ordinary one-card value 1.
-            // Both are valid representations of Kuriboh Guardian here.
-            if (sum != 0 && sum != 1 && sum != 8)
-                return null;
-
-            ClientCard mandatoryGriffoh = mandatoryCards == null ? null :
-                mandatoryCards.FirstOrDefault(c => c != null &&
-                    c.IsCode(CardId.Griffoh) && IsGraveCard(c));
-            if (mandatoryGriffoh != null)
-            {
-                mandatoryGriffoh.OpParam1 = 1;
-                mandatoryGriffoh.OpParam2 = 8;
-                return new List<ClientCard>();
-            }
-
-            if (mandatoryCards != null && mandatoryCards.Count > 0)
-                return null;
-
-            ClientCard griffoh = cards.FirstOrDefault(c => c != null &&
-                c.IsCode(CardId.Griffoh) && IsGraveCard(c));
-            if (griffoh == null)
-                return null;
-
-            griffoh.OpParam1 = 1;
-            griffoh.OpParam2 = 8;
-            return new List<ClientCard> { griffoh };
         }
 
         private bool IsExtraDeckMonster(int cardId)

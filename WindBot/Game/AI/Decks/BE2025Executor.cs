@@ -33,6 +33,11 @@ namespace WindBot.Game.AI.Decks
             public const int TrueLight = 62089826;
             public const int Gogo = 93437091;
 
+            // Optional Primite package
+            public const int PrimiteDragonEtherBeryl = 63198739;
+            public const int PrimiteLordlyLode = 56506740;
+            public const int PrimiteDrillbeam = 29095457;
+
             // Extra Deck
             public const int BlueEyesUltimateDragon = 23995346;
             public const int DragonMasterMagia = 12381100;
@@ -139,6 +144,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, _CardId.CrossoutDesignator, CrossoutDesignatorActivate);
             AddExecutor(ExecutorType.Activate, _CardId.InfiniteImpermanence, InfiniteImpermanenceActivate);
 
+            AddExecutor(ExecutorType.Activate, CardId.PrimiteDrillbeam, DrillbeamEffect);
+            AddExecutor(ExecutorType.Activate, CardId.PrimiteLordlyLode, LordlyLodeSearch);
+            AddExecutor(ExecutorType.Summon, CardId.PrimiteDragonEtherBeryl, BerylSummon);
+            AddExecutor(ExecutorType.Activate, CardId.PrimiteDragonEtherBeryl, BerylEffect);
             AddExecutor(ExecutorType.Summon, CardId.MaidenOfWhite, EmergencyMaidenNS);
             AddExecutor(ExecutorType.Activate, CardId.MaidenOfWhite, MaidenGY);
             AddExecutor(ExecutorType.Activate, CardId.DeepEyes, DeepEyes);
@@ -176,6 +185,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.SageWithEyesOfBlue, SageWithEyesOfBlueEffectInHand);
             AddExecutor(ExecutorType.Summon, CardId.EffectVeiler, Nscount); //no option
             AddExecutor(ExecutorType.Activate, CardId.Gogo, GogoEff); //no option
+            // The summon locks the effects of Special Summoned monsters for the rest of the turn.
+            AddExecutor(ExecutorType.Activate, CardId.PrimiteLordlyLode, LordlyLodeSummon);
             AddExecutor(ExecutorType.SpellSet, SpellSetCheck);
         }
         #region Default
@@ -206,6 +217,9 @@ namespace WindBot.Game.AI.Decks
         }
         public override bool OnSelectYesNo(int desc)
         {
+            // Drillbeam asks only if the field condition can replace the reveal.
+            if (desc == Util.GetStringId(CardId.PrimiteDrillbeam, 0))
+                return false;
             if (desc == Util.GetStringId(CardId.AmeNoMurakumoNoMitsurugi, 3))
             {
                 bool shouldDiscard = Bot.Hand.Count >= 2;
@@ -243,9 +257,93 @@ namespace WindBot.Game.AI.Decks
                     .ThenByDescending(c => c.Attack).ToList();
                 return Util.CheckSelectCount(ordered, cards, min, max);
             }
-            if (Card != null && Card.Controller == 0 && Card.IsCode(CardId.BlueEyesTyrantDragon) &&
+            ClientCard activating = solving == null ? Duel.GetCurrentChainCard() : null;
+            if (activating != null && activating.Controller == 0 && activating.IsCode(CardId.BlueEyesTyrantDragon) &&
                 hint == HintMsg.Set && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Grave && c.IsTrap()))
                 return Util.CheckSelectCount(cards.OrderBy(ScoreTyrantReturn).ToList(), cards, min, max);
+
+            if (min == 1 && max == 1)
+            {
+                if (activating != null && activating.Controller == 0 && activating.IsCode(CardId.PrimiteDrillbeam))
+                {
+                    if (hint == HintMsg.Confirm)
+                    {
+                        ClientCard reveal = cards.FirstOrDefault(c => c.Controller == 0 &&
+                            c.Location == CardLocation.Hand && DrillbeamReveal(c));
+                        if (reveal != null)
+                            return new[] { reveal };
+                    }
+                    if (hint == HintMsg.Faceup)
+                    {
+                        ClientCard target = DrillbeamTarget(cards);
+                        if (target != null)
+                            return new[] { target };
+                    }
+                }
+                if (activating != null && activating.Controller == 0 &&
+                    activating.IsCode(CardId.CrimsonDragon) && hint == HintMsg.Faceup)
+                {
+                    ClientCard target = CrimsonTarget(cards);
+                    if (target != null)
+                        return new List<ClientCard> { target };
+                }
+                if (solving != null && solving.ActivatePlayer == 0)
+                {
+                    // Sifr destroys without targeting, after the negation succeeds.
+                    if (solving.IsActivateCode(CardId.StardustSifrDivineDragon) && hint == HintMsg.Destroy)
+                    {
+                        ClientCard victim = cards.Where(c => c.Controller == 1)
+                            .OrderByDescending(c => c.IsFaceup() ? c.Attack + 1 : 0).FirstOrDefault()
+                            ?? cards.FirstOrDefault(c => c.IsCode(CardId.StardustSifrDivineDragon));
+                        if (victim != null)
+                            return new List<ClientCard> { victim };
+                    }
+                    IEnumerable<int> priority = null;
+                    if (solving.IsActivateCode(CardId.PrimiteDragonEtherBeryl))
+                    {
+                        if (hint == HintMsg.Set)
+                            priority = Bot.HasInHandOrInSpellZone(CardId.PrimiteLordlyLode) || !DefaultCheckWhetherBotCanSearch()
+                                ? new[] { CardId.PrimiteDrillbeam, CardId.PrimiteLordlyLode }
+                                : new[] { CardId.PrimiteLordlyLode, CardId.PrimiteDrillbeam };
+                        if (hint == HintMsg.ToGrave)
+                            priority = new[] { CardId.BlueEyesWhiteDragon };
+                    }
+                    if (solving.IsActivateCode(CardId.PrimiteLordlyLode))
+                    {
+                        if (hint == HintMsg.AddToHand)
+                            priority = normalSummon == 0 && !Bot.HasInHandOrHasInMonstersZone(CardId.PrimiteDragonEtherBeryl)
+                                ? new[] { CardId.PrimiteDragonEtherBeryl, CardId.PrimiteDrillbeam }
+                                : new[] { CardId.PrimiteDrillbeam, CardId.PrimiteDragonEtherBeryl };
+                        if (hint == HintMsg.SpSummon)
+                        {
+                            ClientCard dragon = cards.Where(c => c.Controller == 0 && c.IsCode(CardId.BlueEyesWhiteDragon))
+                                .OrderByDescending(c => c.Location == CardLocation.Deck)
+                                .ThenByDescending(c => c.Location == CardLocation.Grave).FirstOrDefault();
+                            if (dragon != null)
+                                return new[] { dragon };
+                        }
+                    }
+                    if (solving.IsActivateCode(CardId.CrimsonDragon))
+                    {
+                        if (hint == HintMsg.AddToHand)
+                            priority = new[] { CardId.SynchroRumble };
+                        if (hint == HintMsg.SpSummon)
+                            priority = CrimsonSummons();
+                    }
+                    if (solving.IsActivateCode(CardId.Wishes) && hint == HintMsg.AddToHand)
+                        priority = WishesSpells().Concat(WishesTuners());
+
+                    if (priority != null)
+                    {
+                        foreach (int id in priority)
+                        {
+                            ClientCard chosen = cards.FirstOrDefault(c => c.Controller == 0 && c.IsCode(id));
+                            if (chosen != null)
+                                return new List<ClientCard> { chosen };
+                        }
+                    }
+                }
+            }
 
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
@@ -831,6 +929,104 @@ namespace WindBot.Game.AI.Decks
         #endregion
 
         #region WorkSpace
+        private bool BerylSummon()
+        {
+            if (Duel.Player != 0 || normalSummon != 0 || Bot.GetSpellCountWithoutField() >= 5 ||
+                !(Bot.HasInDeck(CardId.PrimiteLordlyLode) || Bot.HasInDeck(CardId.PrimiteDrillbeam)))
+                return false;
+            ++normalSummon;
+            return true;
+        }
+
+        private bool BerylEffect()
+        {
+            if (CheckWhetherNegated())
+                return false;
+            if (Card.Location == CardLocation.Grave)
+                return Duel.Player == 0 && Duel.Phase == DuelPhase.Standby &&
+                    (Bot.HasInGraveyard(CardId.BlueEyesWhiteDragon) || ControlsBlueEyes());
+            if (Card.Location != CardLocation.MonsterZone)
+                return false;
+            if (ActivateDescription == Util.GetStringId(CardId.PrimiteDragonEtherBeryl, 0)
+                || (ActivateDescription == -1 && Duel.LastSummonedCards.Contains(Card)))
+                return Bot.GetSpellCountWithoutField() < 5 &&
+                    (Bot.HasInDeck(CardId.PrimiteLordlyLode) || Bot.HasInDeck(CardId.PrimiteDrillbeam));
+
+            // Keep the Link material for Spirit and keep the Primite body for Drillbeam's reset.
+            return ActivateDescription == Util.GetStringId(CardId.PrimiteDragonEtherBeryl, 1)
+                && !Bot.HasInGraveyard(CardId.PrimiteDrillbeam) && Bot.HasInDeck(CardId.BlueEyesWhiteDragon)
+                && !Bot.HasInGraveyard(CardId.BlueEyesWhiteDragon)
+                && !Duel.MainPhase.SpecialSummonableCards.Any(c => c.IsCode(CardId.SpiritWithEyesOfBlue))
+                && (Bot.HasInSpellZone(CardId.TrueLight) || Bot.HasInGraveyard(CardId.PrimiteDragonEtherBeryl));
+        }
+
+        private bool ControlsBlueEyes()
+        {
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.BlueEyesWhiteDragon));
+        }
+
+        private bool LordlyLodeSearch()
+        {
+            return (Card.Location == CardLocation.Hand || (Card.Location == CardLocation.SpellZone && Card.IsFacedown()))
+                && DefaultCheckWhetherBotCanSearch() && !CheckWhetherNegated(true, true)
+                && (Bot.HasInDeck(CardId.PrimiteDrillbeam) || Bot.HasInDeck(CardId.PrimiteDragonEtherBeryl));
+        }
+
+        private bool LordlyLodeSummon()
+        {
+            if (Card.Location != CardLocation.SpellZone || !Card.IsFaceup() || Duel.Player != 0 ||
+                Duel.CurrentChain.Count != 0 || !Bot.MonsterZone.Take(5).Any(c => c == null) ||
+                CheckWhetherNegated(true, true))
+                return false;
+            if (Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue) &&
+                Bot.HasInHandOrInGraveyard(CardId.BlueEyesWhiteDragon))
+                return false;
+            return Bot.HasInDeck(CardId.BlueEyesWhiteDragon) || Bot.HasInHandOrInGraveyard(CardId.BlueEyesWhiteDragon);
+        }
+
+        public override int OnAnnounceCard(IList<int> avail)
+        {
+            ClientCard source = Duel.GetCurrentChainCard();
+            if (source != null && source.Controller == 0 && source.IsCode(CardId.PrimiteLordlyLode))
+            {
+                foreach (int id in avail)
+                    if (CardIdentity.GetNonAltartCode(id) == CardId.BlueEyesWhiteDragon)
+                        return id;
+            }
+            return base.OnAnnounceCard(avail);
+        }
+
+        private bool DrillbeamReveal(ClientCard c)
+        {
+            return c.IsCode(CardId.BlueEyesWhiteDragon, CardId.PrimiteLordlyLode, CardId.PrimiteDragonEtherBeryl);
+        }
+
+        private ClientCard DrillbeamTarget(IEnumerable<ClientCard> cards)
+        {
+            ChainInfo opponent = Duel.CurrentChainInfo.LastOrDefault(link => link.ActivatePlayer == 1);
+            return cards.Where(c => c != null && c.Controller == 1 && c.IsFaceup() &&
+                    (c.Location == CardLocation.MonsterZone || c.Location == CardLocation.SpellZone || c.Location == CardLocation.FieldZone)
+                    && !c.IsDisabled() && !c.HasType(CardType.Normal) && CheckCanBeTargeted(c, true, CardType.Spell))
+                .OrderByDescending(c => opponent != null && c == opponent.RelatedCard)
+                .ThenByDescending(c => c.IsFloodgate()).ThenByDescending(c => c.Attack).FirstOrDefault();
+        }
+
+        private bool DrillbeamEffect()
+        {
+            if (Card.Location == CardLocation.Grave)
+                return Duel.Player == 0 && Bot.GetSpellCountWithoutField() < 5 &&
+                    Bot.HasInMonstersZone(CardId.PrimiteDragonEtherBeryl, faceUp: true) &&
+                    !DefaultCheckWhetherCardIsNegated(Card);
+            if (CheckWhetherNegated(true, true) || (!ControlsBlueEyes() && !Bot.Hand.Any(DrillbeamReveal)))
+                return false;
+            ClientCard target = DrillbeamTarget(Enemy.GetMonsters().Concat(Enemy.GetSpells()));
+            if (target == null)
+                return false;
+            if (Duel.CurrentChain.Count > 0)
+                return Duel.LastChainPlayer == 1 && (Duel.GetCurrentChainCard() == target || Util.IsChainTarget(Card));
+            return Duel.Player == 0 || target.IsFloodgate() || Enemy.BattlingMonster == target;
+        }
+
         private bool MaidenSearch()
         {
             if (ActivateDescription != Util.GetStringId(CardId.MaidenOfWhite, 0))
@@ -924,7 +1120,9 @@ namespace WindBot.Game.AI.Decks
         }
         private bool SageWithEyesOfBlueSummon()
         {
-            if (Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue) || Bot.HasInMonstersZone(CardId.SageWithEyesOfBlue))
+            bool extraNormal = Bot.HasInGraveyard(CardId.PrimiteDragonEtherBeryl) &&
+                Bot.HasInSpellZone(CardId.MausoleumOfWhite) && normalSummon == 1;
+            if ((!extraNormal && Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue)) || Bot.HasInMonstersZone(CardId.SageWithEyesOfBlue))
             {
                 return false;
             }
@@ -1097,41 +1295,42 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
         }
+        // A Level 12 on the board is not enough. Crimson cannot target
+        // itself, and the intended Synchro may have been used or removed.
+        private ClientCard CrimsonTarget(IEnumerable<ClientCard> cards)
+        {
+            return cards.Where(c => c != null && c.IsFaceup() && c.Location == CardLocation.MonsterZone &&
+                c.Level == 12 && c.HasType(CardType.Synchro) && c.CurrentCode != CardId.CrimsonDragon)
+                .OrderBy(c => c.Controller)
+                .ThenByDescending(c => c.IsCode(CardId.BlueEyesUltimateSpiritDragon)).FirstOrDefault();
+        }
+
+        private IEnumerable<int> CrimsonSummons()
+        {
+            if (!Bot.HasInMonstersZone(CardId.StardustSifrDivineDragon))
+                yield return CardId.StardustSifrDivineDragon;
+            if (!Bot.HasInMonstersZone(CardId.CosmicBlazar))
+                yield return CardId.CosmicBlazar;
+            if (!Bot.HasInMonstersZone(CardId.BlueEyesUltimateSpiritDragon))
+                yield return CardId.BlueEyesUltimateSpiritDragon;
+        }
+
         private bool CrimsonDragonEffect()
         {
-            ClientCard target = Bot.MonsterZone.Concat(Enemy.MonsterZone).FirstOrDefault(c => c != null && c.HasType(CardType.Synchro) && c.Level == 12);
+            if (DefaultCheckWhetherCardIsNegated(Card))
+                return false;
 
-            if (ActivateDescription == -1)
-            {
-                return true;
-            }
-            else if (target != null && !Bot.HasInMonstersZone(CardId.StardustSifrDivineDragon))
-            {
-                AI.SelectCard(target);
-                AI.SelectNextCard(CardId.StardustSifrDivineDragon);
-                return true;
-            }
-            else if (target != null && !Bot.HasInMonstersZone(CardId.CosmicBlazar))
-            {
-                AI.SelectCard(target);
-                AI.SelectNextCard(CardId.CosmicBlazar);
-                return true;
-            }
-            else if (target != null && !Bot.HasInMonstersZone(CardId.BlueEyesUltimateSpiritDragon))
-            {
-                AI.SelectCard(target);
-                AI.SelectNextCard(CardId.BlueEyesUltimateSpiritDragon);
-                return true;
-            }
-            else if (target == null)
-            {
-                return false;
-            }
-            else
-            {
-                return false;
-            }
+            // The on-summon search does not target a monster. It can arrive
+            // as a generic optional trigger, before the second Spirit tags out.
+            if (ActivateDescription == Util.GetStringId(CardId.CrimsonDragon, 0) ||
+                (ActivateDescription == -1 && Duel.LastSummonedCards.Contains(Card)))
+                return DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.SynchroRumble);
+
+            return ActivateDescription == Util.GetStringId(CardId.CrimsonDragon, 1) &&
+                CrimsonTarget(Bot.MonsterZone.Concat(Enemy.MonsterZone)) != null &&
+                CrimsonSummons().Any(id => Bot.HasInExtra(id));
         }
+
         private bool BlueEyesSpiritDragonSummon()
         {
             if (Duel.Phase == DuelPhase.Main1)
@@ -1245,29 +1444,42 @@ namespace WindBot.Game.AI.Decks
             Logger.DebugWriteLine("TrueLight Do Nothing");
             return false;
         }
+        private IEnumerable<int> WishesSpells()
+        {
+            if (Bot.HasInSpellZone(CardId.TrueLight) && !Bot.HasInMonstersZoneOrInGraveyard(CardId.PrimiteDragonEtherBeryl))
+                yield return CardId.UltimateFusion;
+            yield return CardId.RoarOfTheBlueEyedDragons;
+            yield return CardId.MajestyOfTheWhiteDragons;
+        }
+
+        private IEnumerable<int> WishesTuners()
+        {
+            if (!nsSage && !Bot.HasInHand(CardId.SageWithEyesOfBlue))
+                yield return CardId.SageWithEyesOfBlue;
+            if (!useMaidenSearch && !Bot.HasInHand(CardId.MaidenOfWhite))
+                yield return CardId.MaidenOfWhite;
+            if (normalSummon < 2)
+                yield return CardId.KaibamanTheLegend;
+            yield return CardId.EffectVeiler;
+        }
+
         private bool WishesEff()
         {
             if (ActivateDescription == Util.GetStringId(CardId.Wishes, 0))
             {
-                var discard = PreferDiscard.Select(id => Bot.Hand.FirstOrDefault(c => c != null && c.Id == id)).FirstOrDefault(c => c != null);
+                // Commit only the cost once both searches make sense. The
+                // two AddToHand prompts occur on resolution, after any Ash.
+                if (!DefaultCheckWhetherBotCanSearch() || DefaultCheckWhetherCardIsNegated(Card) ||
+                    !WishesSpells().Any(id => Bot.HasInDeck(id)) ||
+                    !WishesTuners().Any(id => Bot.HasInDeck(id)))
+                    return false;
+                ClientCard discard = null;
+                if (Bot.HasInMonstersZone(CardId.PrimiteDragonEtherBeryl, faceUp: true))
+                    discard = Bot.Hand.FirstOrDefault(c => c.IsCode(CardId.PrimiteDrillbeam));
+                discard = discard ?? PreferDiscard.Select(id => Bot.Hand.FirstOrDefault(c => c != null && c.Id == id))
+                    .FirstOrDefault(c => c != null);
                 if (discard != null)
-                {
-                    AI.SelectCard(discard); //1 Discard
-                }
-                //if not then use system default
-                int st = 0;
-                if (Bot.HasInDeck(CardId.UltimateFusion) && Bot.HasInSpellZone(CardId.TrueLight)) st = CardId.UltimateFusion;
-                else if (Bot.HasInDeck(CardId.RoarOfTheBlueEyedDragons)) st = CardId.RoarOfTheBlueEyedDragons;
-                else if (Bot.HasInDeck(CardId.MajestyOfTheWhiteDragons)) st = CardId.MajestyOfTheWhiteDragons;
-                if (st == 0) return false;
-                AI.SelectNextCard(st); //2 Select S/T
-                int tuner = 0;
-                if (Bot.HasInDeck(CardId.SageWithEyesOfBlue) && !nsSage && !Bot.HasInHand(CardId.SageWithEyesOfBlue)) tuner = CardId.SageWithEyesOfBlue;
-                else if (Bot.HasInDeck(CardId.MaidenOfWhite) && !useMaidenSearch && !Bot.HasInHand(CardId.MaidenOfWhite)) tuner = CardId.MaidenOfWhite;
-                else if (Bot.HasInDeck(CardId.KaibamanTheLegend) && normalSummon < 2) tuner = CardId.KaibamanTheLegend;
-                else if (Bot.HasInDeck(CardId.EffectVeiler)) tuner = CardId.EffectVeiler;
-                if (tuner == 0) return false;
-                AI.SelectNextCard(tuner);//3 Select Tuner
+                    AI.SelectCard(discard);
                 SelectSTPlace(null, true);
                 useWishes = true;
                 return true;
@@ -1301,9 +1513,15 @@ namespace WindBot.Game.AI.Decks
         }
         private bool SpSpiritWithEyesOfBlue()
         {
-            if (Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue) || ActivateSpiritWithEyesOfBlue == true)
-            {
+            if (Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue) || ActivateSpiritWithEyesOfBlue)
                 return false;
+            ClientCard beryl = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.PrimiteDragonEtherBeryl));
+            if (beryl != null)
+            {
+                if (Bot.HasInHand(CardId.PrimiteDrillbeam) && !useWishes && !Bot.HasInHand(CardId.SageWithEyesOfBlue)
+                    && Bot.HasInDeck(CardId.Wishes) && Duel.MainPhase.ActivableCards.Any(c => c.IsCode(CardId.TrueLight)))
+                    return false;
+                AI.SelectMaterials(beryl, HintMsg.LinkMaterial);
             }
             return true;
         }
@@ -1347,7 +1565,8 @@ namespace WindBot.Game.AI.Decks
             if (Bot.GetMonsterCount() >= 5) return false;
             if (Card.Location == CardLocation.Grave) return false;
             if (Bot.HasInGraveyard(CardId.MaidenOfWhite) && SSMaiden == false &&
-                Bot.HasInDeck(CardId.BlueEyesWhiteDragon) && !Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue))
+                Bot.HasInDeck(CardId.BlueEyesWhiteDragon) && (!Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue) ||
+                    (Bot.HasInGraveyard(CardId.PrimiteDragonEtherBeryl) && Bot.HasInMonstersZone(CardId.SageWithEyesOfBlue))))
             {
                 AI.SelectCard(CardId.BlueEyesWhiteDragon);
                 SelectSTPlace(null, true);
@@ -1368,11 +1587,9 @@ namespace WindBot.Game.AI.Decks
         }
         public bool StardustEff()
         {
-            if (CheckWhetherNegated(true, true, 0)) return false;
-            ClientCard target = GetBestEnemyCard(onlyFaceup: true, canBeTarget: true, checkGrave: false);
-            if (target == null) return false;
-            AI.SelectCard(target);
-            return true;
+            // This list has no Level 8 or lower Stardust revival target.
+            return Card.Location == CardLocation.MonsterZone && Duel.LastChainPlayer == 1 &&
+                Duel.GetCurrentChainCard() != null && !CheckWhetherNegated(true, true, 0);
         }
         public bool Nscount()
         {
@@ -1448,8 +1665,6 @@ namespace WindBot.Game.AI.Decks
             int ct = Math.Min(3, Math.Min(revealCards.Count, Enemy.GetFieldCount()));
             if (ct == 0) return false;
 
-            AI.SelectCard(revealCards.Take(ct).ToArray());
-
             List<ClientCard> targets = GetNormalEnemyTargetList(canBeTarget: false, ignoreCurrentDestroy: false)
                 .Where(c => c != null)
                 .Distinct()
@@ -1458,6 +1673,7 @@ namespace WindBot.Game.AI.Decks
 
             if (targets.Count < ct) return false;
 
+            AI.SelectCard(revealCards.Take(ct).ToArray());
             AI.SelectNextCard(targets);
             return true;
         }
