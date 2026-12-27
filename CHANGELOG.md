@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Gem-Knight** · Armadillo, Nepyrim, Dispersion, Brilliant Fusion and Tract now have tested paths to A Bao A Qu.
 - **Cyber Dragon Fusion** · Seven guide openings and a Cyber Emergency start now have native checks for their moves and boards.
 - **Opening checks** · Verify key Umi, Time Wizard, Flame Swordsman, Fire King and Memento lines against the native engine.
 - **Sacred Beast and Vanquish Soul** · Exercise five hybrid openings and six attribute branches with native board checks.
