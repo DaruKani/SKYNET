@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Solo** · New Mitsurugi, Lunalight and Rikka decks join Cubic and Cubic Vajra.
 - **Solo** · Umi, Time Wizard, Flame Swordsman, Fire King and Memento join the roster.
 - **Solo** · Phantom Knights and Magnet Warrior now have dedicated executors.
 - **Solo** · Play Vampire, Chimera, Ogdoadic, B.E.S. and Angelechy in all eleven languages.
