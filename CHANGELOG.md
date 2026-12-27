@@ -8,132 +8,35 @@
 
 ### 27 December 2026
 
-- Added an emergency [Gem-Knight](WindBot/Guides/DeckReference.md#gemknight) set when no engine play remains and visible attackers threaten lethal.
-
-- Taught [BE2025](WindBot/Guides/DeckReference.md#be2025) to separate True Light activation from its effect, check Necrovalley and reselect lethal targets.
-
-- Added [Clown Crew](WindBot/Guides/DeckReference.md#clowncrew) planning for Ritual costs, draw locks and the Malabarisme recovery line.
-
-- Added [DoomZ](WindBot/Guides/DeckReference.md#doomz) planning for Pendulum zones, equipped monsters and the second Varudras cost, with ordered opening checks.
-
-- Added [Springans](WindBot/Guides/DeckReference.md#springans) material planning and prompt checks for changing Tally-ho costs.
-
-- Added [Invoked](WindBot/Guides/DeckReference.md#invoked) planning for Fusion materials, Aleister battle targets and an emergency set.
-
-- Added [Tachyon](WindBot/Guides/DeckReference.md#tachyon) Rank 8 planning and checks for combined direct damage and emergency sets.
-
-- Added [Ogdoadic](WindBot/Guides/DeckReference.md#ogdoadic) search and recovery with checks for Nauya, Murakumo and Prayers.
-
-- Made [Chimera](WindBot/Guides/DeckReference.md#chimera) weigh Fusion payments and preserve winning attacks across changes to the offered targets.
-
-- Added [Pumpking](WindBot/Guides/DeckReference.md#pumpking) planning for revival costs, Rank 6 choices and attack restrictions after Uni-Zombie resolves.
-
-- Let [Raise Moon](WindBot/Guides/DeckReference.md#raisemoon) plan a second City draw and conserve Zeus materials when the previous wipe is still pending. Added checks for draw locks, tight zones and chain responses.
-
-- Added [GemKnight](WindBot/Guides/DeckReference.md#gemknight) Fusion planning and dispatcher checks that preserve a lethal Shadow attack and avoid spending Fusion when a revival is blocked.
-
-- Updated [SacredBeastFiendsmith](WindBot/Guides/DeckReference.md#sacredbeastfiendsmith) to preserve an in-hand copy when Combined Assault can revive the same Beast, with checks for both offer orders and live protection.
-
-- Taught [RaiseMoon](WindBot/Guides/DeckReference.md#raisemoon) to choose Twinkling effects, plan Showdown attachments and distinguish LP loss from battle damage. An optional 40/15 list and eleven ordered scenarios keep the Standard list available.
-
-- Flagged missing SRVPro scores in [Arena](Arena/README.md#normal-windbot-setup) results, history and exports. A surplus against one opponent can no longer hide a short series against another.
-
-- Taught [DarkMagician](WindBot/Guides/DeckReference.md#darkmagician) when Ice Bell can finish alone, how to recover with tuners already in hand and when Gaze can create a second attack. The Azamina branch has a separate test list.
-
-- Extended [BE2025](WindBot/Guides/DeckReference.md#be2025) with planning for Magia, Spirit and protection, plus separately selectable Primite and Sora lists for the alternate guide lines.
-
-- Added [AncientGear](WindBot/Guides/DeckReference.md#ancientgear) Fusion cost planning, drawn Babel recovery and its own Standard test suite. Recorded the weaker matchups for follow-up.
-
-- Made [VanquishSoul](WindBot/Guides/DeckReference.md#vanquishsoul) plan around the attributes left in hand and align Razen with an opposing Extra Monster Zone without sacrificing a friendly monster.
-
-- Saved Cubic Vajra’s Infinity removal when the only target is an expiring spell or trap. Added regression checks for Feather Duster, persistent cards, a second target and a later threat.
-
-- Gave [WhiteForest](WindBot/Guides/DeckReference.md#whiteforest) and [WhiteForestAzamina](WindBot/Guides/DeckReference.md#whiteforestazamina) independent cost and route decisions with shared Filia checks for hand and set copies. Both suites now run with the Standard scenarios.
-
-- Made [SacredBeastFiendsmith](WindBot/Guides/DeckReference.md#sacredbeastfiendsmith) compare setup costs, preserve lethal attacks and distinguish a live destruction target from a negated activation before detaching again with Varudras.
-
-- Added [CyberDragonFusion](WindBot/Guides/DeckReference.md#cyberdragonfusion) route comparison, two recovery plays found in Arena losses and regression hands for Repair Plant and Regulus.
-
-- Updated [Shaddoll2025](WindBot/Guides/DeckReference.md#shaddoll2025) to remember successful Extra Deck summons and avoid planning illegal Grysta or Lev follow-ups after the summoned card leaves play.
-
-- Taught [RaiseMoon](WindBot/Guides/DeckReference.md#raisemoon) to compare Xyz continuations and preserve the direct attack restriction when a monster changes or arrives later in the turn.
-
-- Added the [Umi planner](WindBot/Guides/DeckReference.md#umi) for lock timing, recovery and legal WATER responses. Covered the normal Penguin summon and a Kraken line against Fossil Dyna.
-
-- Gave [Yummy](WindBot/Guides/DeckReference.md#yummy) a bounded planner for Cupsy Way, Cat and Link choices. Added live Level and Tuner checks and preserved the Neko alias.
-
-- Added [Cubic Vajra](WindBot/Guides/DeckReference.md) search, paid revival and optional Fusion decisions for compatible card data. Preserved the Standard deck and checked thirteen ordered openings with the alternate list.
-
-- Added actual first or second play order to [Arena Duel review](Arena/README.md#structured-duel-traces) and its filtered export. Missing and contradictory order records stay unknown.
-
-- Withheld the new [B.E.S. bot](WindBot/Guides/DeckReference.md#bes-review-hold) from all eleven Solo menus until the Vic Viper list has a complete guide. Its executor and deck remain available by name.
-
-- Withheld [TimeWizard](WindBot/Guides/DeckReference.md#timewizard-review-hold) from all eleven Solo menus until its current list has a complete combo guide. Its deck and explicit launch remain available.
+- **Contributors** · [Record completed changes](CONTRIBUTING.md#record-each-change) while keeping unfinished executor work out of release notes.
+- **Arena** · [Duel review](Arena/README.md#structured-duel-traces) shows actual play order in filtered exports. History and exports flag missing scores for each opponent.
 
 **[21 more Solo opponents](WindBot/CHANGELOG.md#december-2026-solo-deck-guide)** · [11 launch aliases](WindBot/README.md#executor-names-across-imports) · [Refreshed card library](DeckWorkshop/README.md#included-data-and-provenance)
 
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
-- **Sacred Beast Fiendsmith** · Save Varudras material when destroying a friendly card would be the only option after a negate.
-- **Cyber Dragon Fusion** · Avoid a second 2,100 LP hit in the train opening and turn stranded Wurm and Nachster into S:P Little Knight.
 - **Solo** · Add an Expert draft for LV5, promote eight opponents across all 11 languages and document the results behind each change.
-- **Vanquish Soul** · Return the targeted monster and choose damage when Droll prevents drawing.
-- **Sacred Beast Fiendsmith** · Protect friendly cards after a Varudras negate and take its destruction trigger on the opposing turn.
 - **Arena** · Show the same Solo difficulty in local and remote catalogs, including rated Rush decks.
-- **Yummy** · A spare Cupsy can protect Herald, and Marshmao can preserve a hand of interruptions.
-- **Blue-Eyes 2025** · The Wishes hand can add Tyrant and set Majesty for the first opposing turn.
-- **Rikka** · Test the Petal, Moonlit Waters and Black Princess continuations across eight hands.
-- **Ancient Gear** · Extend the existing Fortress and Tanker routes with Ballista and Babeldecker decisions.
-- **Vanquish Soul** · Preserve the last FIRE reveal through the Mad Love opening.
-- **Invoked** · Choose the Oceanus and Mechaba route when Law or a spare discard is available.
-- **White Forest and GMX** · Save the appropriate resources for Azamina Fusion and Report instead of spending them early.
-- **DoomZ** · Distinguish setting up Command from using it face up.
-- **Darklord and Tenpai** · Recover two missed Darklord openings and preserve later battle extensions.
-- **Tachyon** · Add three checked openings and a fallback for stranded Lubellion hands.
-- **Springans** · Hold Champion for a useful response and keep a second copy available after Golgonda.
 - **WindBot tools** · [Run the offline prompt suites](WindBot/Guides/DeckReference.md#run-the-checks) in Debug or Release. Inspect native opening milestones and updated Arena results separately.
 - **Exosister** · Consider ZEUS after battle when the reset helps more than keeping the existing field.
-- **Cyber Dragon Fusion** · Two extra hands check Gustav using drawn Convex Knight or Jizukiru.
-- **Lunalight** · Recover Gold Leo and keep Perfume Dancer available for Silver Hound after the second Fusion.
-- **Clown Crew** · Preserve Flair for Rehearsal and Meteor for a second Tribute Summon. Add a fifth opening without a spare monster.
 - **Arena** · [Compare ten existing bots](WindBot/Guides/DeckReference.md#existing-bot-comparisons-in-arena) across 176 matches per side, including the Shaddoll decline and the two opponent breakdowns.
-- **Shaddoll 2025** · Preserve live draw effects and recover through Construct when the usual life reserve would block a viable play.
-- **Pumpking** · Use Delta of Invitation to revive Eldlich against an active search lock when the token route is unavailable.
-- **Angelechy** · Keep Enlisted available for Hyperion and avoid losing the fifth piece needed for Verdict.
-- **WindBot tools** · Catch duplicate raw printings in executor constants and include decks without Spells in the grouped audit.
+- **WindBot tools** · The grouped card audit checks duplicate printings and decks without Spells.
 - **WindBot** · Look up cards by section in the revised executors. The [card ID check](WindBot/Tools/check_card_ids.py) checks English names, deck membership and Overframe printings.
-- **Gem-Knight** · Armadillo, Nepyrim, Dispersion, Brilliant Fusion and Tract now have tested paths to A Bao A Qu.
-- **Cyber Dragon Fusion** · Seven guide openings and a Cyber Emergency start now have native checks for their moves and boards.
-- **Opening checks** · Verify key Umi, Time Wizard, Flame Swordsman, Fire King and Memento lines against the native engine.
-- **Sacred Beast and Vanquish Soul** · Exercise five hybrid openings and six attribute branches with native board checks.
-- **Shaddoll and Elfnote** · Account for spent actions and interruption timing, and preserve the materials for paired Synchro threats.
-- **Clown Crew and GMX** · Add a Culinary Confrontation opening and a checked I:P to S:P continuation.
-- **Invoked** · Aleister can reach Baronne, Madness, Aeon, I:P and a set Book of the Law.
-- **Vampire** · Ghost can set up Voivode and tribute two opposing Zombies while keeping Sucker.
-- **Cubic** · Improve Fusion decisions in both builds. The Vajra variant remains an adaptation without the unavailable card.
-- **Yummy and Pumpking** · Reuse resources after the first push and plan around removal and search restrictions.
-- **Spellcasters and Dragons** · Improve Dark Magician starts, Chaos Ritual swaps and Blue-Eyes 2025 Synchro lines.
+- **Elfnote** · Preserve materials for paired Synchro threats.
+- **Chaos Ritual** · Improve opening swaps.
 - **Diagnostics** · Redirected logs preserve the different star symbols in Yummy card names.
-- **Raise Moon** · Play the refactored draw engine in Solo with protected Extra Monster Zone placement, chain-aware removal and bounded Xyz choices.
 - **Odion** · Mark can prepare a second Set and search legal back row cards. Verdict recognizes Treasures and Garura can draw from the graveyard.
 - **Exosister** · Five checked openings reach Magnifica with Betrayal and Returnia. Three retain Karmael alongside it.
 - **Arena** · Regression can compare Yummy with Neko and other renamed WindBot decks across builds.
 - **WindBot tools** · [Audit a deck](WindBot/README.md#audit-executor-registrations-offline) for card-specific and inherited decisions, including alternate artwork.
-- **Solo** · New Mitsurugi, Lunalight and Rikka decks join Cubic and Cubic Vajra.
-- **Solo** · Umi, Time Wizard, Flame Swordsman, Fire King and Memento join the roster.
-- **Solo** · Phantom Knights and Magnet Warrior now have dedicated executors.
-- **Solo** · Play Vampire, Chimera, Ogdoadic, B.E.S. and Angelechy in all eleven languages.
-- **Solo** · Choose White Forest or its Azamina variant, plus Springans, Tachyon, Darklord, Tenpai and DoomZ.
-- **Solo** · Eight new strategies include Cyber Dragon Fusion and Sacred Beast Fiendsmith alongside the original bots.
-- **Yummy** · The former Neko bot now uses the Sky Striker opening. Old launch commands and the MDPro4 migration are supported.
+- **Compatibility** · The former Neko launch name and MDPro4 migration remain supported.
 - **WindBot** · Share Fiendsmith continuation logic between hybrid strategies.
-- **Upstream** · The [WindBot receipt](WindBot/executor-provenance.json) now accounts for 49 individual ports and 11 remaining skips.
+- **Upstream** · The [WindBot receipt](WindBot/executor-provenance.json) records 49 ports and 11 skips through `9be8d61`, including three reconsidered changes.
 - **Deck Workshop** · Tune copies, measure opening-hand odds against a baseline and challenge the original list with the same executor.
 - **WindBot** · New deck planners share checks for offered materials, prompt bounds and visible threats.
 - **Card art** · Look up [103 preferred Overframe IDs](DeckWorkshop/README.md#preferred-standard-printings) by base card number.
 - **[Duel review](Arena/README.md#structured-duel-traces)** · Compare two recordings, inspect offered actions and export selected decisions locally. [WindBot 6702f8e](https://github.com/IceYGO/windbot/commit/6702f8e53de94c16cb3837b9812512ace9ad12da)
-- **[WindBot import history](WindBot/README.md#review-windbot-updates)** · Look up all 46 ports and 14 skipped revisions through `9be8d61`. Cat Synchro was the last new executor.
 - **Duel client** · A Side Deck size error now reports a deck issue instead of naming a card.
 - **Dragon Knight** · A face-down card with cached stats no longer gets picked as a visible threat. Debug logs hide its identity.
 - **Duel client** · If the host requires an undo, the bot now returns an offered card and keeps its next planned selection.
@@ -152,7 +55,6 @@ Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuil
 - **Bakura** · [Destiny Board](WindBot/Guides/DeckReference.md#bakura--destiny-board) now plays the released Ruler of Demise (`90249148`) directly from Standard data.
 - **Workshop** · Explore 15,250 Standard cards and 4,264 Rush cards with [refreshed scripts and relationships](DeckWorkshop/README.md#included-data-and-provenance).
 - **Solo** · Choose Chaos, HERO Beat, Monarch and Cyberse by name. [Older launch commands](WindBot/README.md#executor-names-across-imports) still work.
-- **Contributors** · Follow each update here. New commits are checked for a changelog entry in [validation](CONTRIBUTING.md#record-each-change).
 
 <details>
 <summary>WindBot imports · Open the individual changes and source commits</summary>

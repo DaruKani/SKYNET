@@ -29,11 +29,21 @@ For a gameplay change, also exercise the move or prompt you changed. A short acc
 
 ## Record each change
 
-In every new commit, add one concise bullet to the latest date in the root
-[changelog](CHANGELOG.md). Start a new date when needed. Name the affected
-component and what a player or maintainer can now do. Include the source link
-for an import. Keep one upstream commit per port and put the full SHA in a
-`WindBot-Upstream:` trailer. A local fix belongs in a separate commit.
+Make one commit per change, bug fix or feature. Give it a clear title and a
+body explaining the change and its purpose. For a completed update, add one
+concise bullet under the latest date in the root [changelog](CHANGELOG.md).
+Describe what players or maintainers can do. Record completed tools, files and
+features independently of any unfinished bot that uses them.
+
+**Unfinished bot work** can use a subject such as `WIP: Check Umi opening hands`.
+Keep its progress in the local run folder. Use this exception only for changes
+confined to executor source, AI deck lists, deck-specific tools and the deck
+reference. Check these commits with `python Tools/check_changelog.py --staged --bot-wip`.
+When the bot change is complete, use a regular commit with one release note.
+
+Imports and merges always need an entry. Link the source of each import and
+keep one upstream revision per commit with the full SHA in a `WindBot-Upstream:`
+trailer. Commit local follow-up fixes separately.
 
 Run these checks with Git and Python from the repository root. The first checks
 the staged entry. The second checks every commit on the branch since its base.
@@ -43,9 +53,7 @@ python Tools/check_changelog.py --staged
 python Tools/check_changelog.py origin/main HEAD
 ```
 
-CI checks the PR branch and pushes to main. It follows first parents, so merging
-an existing contributor branch needs a summary in the merge commit and preserves
-the contributor's history. A missing entry fails validation.
+CI checks the first-parent history of PR branches and pushes to main.
 
 ## Open the pull request and follow its checks
 
