@@ -59,6 +59,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         private readonly HashSet<int> futureMaterials = new HashSet<int>();
+        private bool bondDamagePending;
 
         public CyberDragonFusionExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
@@ -101,7 +102,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Rocket, RankUp);
             AddExecutor(ExecutorType.Activate, CardId.Rocket, () => Respond() || Duel.Phase == DuelPhase.End);
             AddExecutor(ExecutorType.Activate, CardId.Regulus, RegulusEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Bond, () => Bot.LifePoints > 2100 && !(Field(CardId.Knight) && Field(CardId.Chimera)));
+            AddExecutor(ExecutorType.Activate, CardId.Bond, PowerBondEffect);
             AddExecutor(ExecutorType.Activate, CardId.Rampage, RampageEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cyberload, () => Field(CardId.Core) && Field(CardId.Rampage)
                 && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Rampage) == 1 && Util.IsTurn1OrMain2());
@@ -127,7 +128,40 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Knuckle, ReviveKaiju);
             AddExecutor(ExecutorType.Summon, CardId.Nachster);
             AddExecutor(ExecutorType.Summon, CardId.Herz);
+            // These two spent bodies only enable Little Knight's reactive banish.
+            // Let the server enforce Nachster's Machine restriction if it resolved.
+            AddExecutor(ExecutorType.SpSummon, CardId.Little, () => Util.IsTurn1OrMain2()
+                && Bot.GetMonsterCount() == 2 && UseMaterials(CardId.Wurm, CardId.Nachster));
             FinishRoutes();
+        }
+
+        public override void OnNewTurn()
+        {
+            base.OnNewTurn();
+            bondDamagePending = false;
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation,
+            int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (previousControler != 0 || currentControler != 0 || previousLocation != (int)CardLocation.Extra
+                || currentLocation != (int)CardLocation.MonsterZone || card == null || card.Data == null || card.Data.Attack <= 0)
+                return;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Bond)
+                && !Duel.IsCurrentSolvingChainNegated())
+                bondDamagePending = true;
+        }
+
+        private bool PowerBondEffect()
+        {
+            // The End Phase damage survives using Rampage as Xyz material.
+            // Avoid stacking it, and budget for Eternity if it is the only offer.
+            if (bondDamagePending || Field(CardId.Knight) && Field(CardId.Chimera)) return false;
+            int risk = Bot.ExtraDeck.Where(c => c.Data != null && c.HasType(CardType.Fusion))
+                .Select(c => c.Data.Attack).DefaultIfEmpty(0).Max();
+            return Bot.LifePoints > risk;
         }
 
         private bool UseMaterials(params int[] materials)

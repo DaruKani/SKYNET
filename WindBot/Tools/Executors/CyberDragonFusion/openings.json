@@ -420,5 +420,51 @@
       "Sky Striker Ace - Camellia",
       "Revolving Switchyard"
     ]
+  },
+  {
+    "name": "Rail with Power Bond drawn",
+    "hand": [
+      "Cyber Repair Plant",
+      "Cyber Emergency",
+      "Power Bond",
+      "Cyberdark Chimera",
+      "Cyber Dragon Nachster"
+    ],
+    "moves": [
+      ["Cyber Emergency", "SpellZone"],
+      ["Cyber Dragon Core", "MonsterZone"],
+      ["Qliphort Genius", "MonsterZone"],
+      ["Power Bond", "SpellZone"],
+      ["Chimeratech Rampage Dragon", "MonsterZone"],
+      ["Cyber Dragon Nova", "MonsterZone"],
+      ["Cyber Dragon Infinity", "MonsterZone"]
+    ],
+    "board": [
+      "Cyber Dragon Infinity",
+      "Heosvarog the Mechanical Dawn",
+      "Superdreadnought Rail Cannon Gustav Rocket",
+      "Therion \"King\" Regulus",
+      "Prototype Sky Striker Ace - Amatsu"
+    ],
+    "spells": []
+  },
+  {
+    "name": "Wurm and Nachster fallback",
+    "hand": [
+      "Revolving Switchyard",
+      "Cyber Dragon Nachster",
+      "Cyberdark Wurm",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Cyber Dragon Nachster", "MonsterZone"],
+      ["Cyberdark Wurm", "MonsterZone"],
+      ["S:P Little Knight", "MonsterZone"]
+    ],
+    "board": [
+      "S:P Little Knight"
+    ],
+    "spells": []
   }
 ]
