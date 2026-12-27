@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [d0b214f](https://github.com/IceYGO/windbot/commit/d0b214fbc4768ef19696bda7ee0356b7abc83108) · Improve Dragon Knight draws and classic deck responses.
 - [f5723a3](https://github.com/IceYGO/windbot/commit/f5723a35cf5cfc8ac9d216544c7ca059886a9ef6) · Fall back to printed types when live card data is missing.
 - [e4a72fe](https://github.com/IceYGO/windbot/commit/e4a72feb89a2bee064c2d8f3443e6cbd7e84f18c) · Add Amazoness and its Fusion routes to Solo.
 - [d3d7184](https://github.com/IceYGO/windbot/commit/d3d71845ac1267b2dddccdf294d39b627e2c70dc) · Use the actual effect source in later selection callbacks.
