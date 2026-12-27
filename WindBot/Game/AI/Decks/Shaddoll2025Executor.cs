@@ -109,6 +109,7 @@ namespace WindBot.Game.AI.Decks
 
         private readonly HashSet<int> _usedEffects = new HashSet<int>();
         private readonly HashSet<ClientCard> _usedMeshSearches = new HashSet<ClientCard>();
+        private bool _ownDrawOnSummon;
         private int _specialSummonsThisTurn;
         private int _opponentSpecialSummonsThisTurn;
         private ChainInfo _coveredOpponentLink;
@@ -955,9 +956,42 @@ namespace WindBot.Game.AI.Decks
         {
             return Bot.GetMonsters().Any(c => c.IsCode(id) && c.IsFaceup() && !c.IsDisabled());
         }
+        private const int MeshSearchCost = 800;
+
+        private bool ConstructCanClearAttacker()
+        {
+            NamedCard construct = NamedCard.Get(CardId.ElShaddollConstruct);
+            return Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && construct != null &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.ElShaddollConstruct) &&
+                Enemy.GetMonsters().Any(c => c.IsFaceup() && c.IsAttack() && c.IsSpecialSummoned &&
+                    c.Attack > construct.Attack && !CanClearByOrdinaryBattle(c) && !PendingRemoval(c) &&
+                    CanApplyEffect(c, CardType.Monster, CardId.ElShaddollConstruct, EffectUse.Destroy, false)) &&
+                !HasLiveEnemyNegate(null, CardType.Monster, true);
+        }
+
+        private bool CanRecoverWithDeckFusion()
+        {
+            // Keep the normal reserve unless Construct can answer a larger attacker this battle.
+            // Leave a draw after searching the spell and sending two materials from the Deck.
+            return Bot.Deck.Count >= 4 && Bot.GetMonsterCount() < 5 && !FunctionalBoard() &&
+                EnemyDeckFusionWindow() && !WindaBlocksFurtherSummon() &&
+                !ShouldStopSpecialSummoning(CardLocation.Extra) && !EffectUsed(CardId.ShaddollFusion) &&
+                !Bot.HasInHandOrInSpellZone(CardId.ShaddollFusion) && Bot.HasInDeck(CardId.ShaddollFusion) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.ShaddollFusion) && !DefaultCheckAllAvailableSpellColumnNegated() &&
+                Bot.HasInExtra(CardId.ElShaddollConstruct) && ShaddollMainMonsterIds.Any(Bot.HasInDeck) &&
+                (Bot.HasInDeck(CardId.BlazingCartesia) || Bot.HasInDeck(CardId.EffectVeiler)) &&
+                !HasLiveEnemyNegate(null, CardType.Spell, false) && ConstructCanClearAttacker();
+        }
+
+        private bool CanAffordMeshSearch()
+        {
+            return Bot.LifePoints > 2 * MeshSearchCost ||
+                (Bot.LifePoints > MeshSearchCost && CanRecoverWithDeckFusion());
+        }
+
         private bool HasLiveMeshSearch()
         {
-            return Bot.LifePoints > 1600 && DefaultCheckWhetherBotCanSearch() &&
+            return CanAffordMeshSearch() && DefaultCheckWhetherBotCanSearch() &&
                 Bot.GetMonsters().Any(c => c.IsCode(CardId.ElShaddollMeshachrer) && c.IsFaceup() &&
                 !DefaultCheckWhetherCardIsNegated(c) && (!_usedMeshSearches.Contains(c) ||
                 (Duel.SolvingChainIndex > 0 && PromptIs(CardId.ElShaddollMeshachrer))));
@@ -1019,7 +1053,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Repos, PreparePlanningMenu);
             // Opponent-turn cards are evaluated first. Each predicate declines
             // redundant responses when the current chain is already covered.
-            AddExecutor(ExecutorType.Activate, CardId.MaxxC, () => Bot.Deck.Count > 3 && DefaultMaxxC());
+            AddExecutor(ExecutorType.Activate, CardId.MaxxC, () => Bot.Deck.Count > 3 && DefaultCheckWhetherBotCanDraw() && DefaultMaxxC());
             AddExecutor(ExecutorType.Activate, CardId.MulcharmyFuwalos, MulcharmyActivate);
             AddExecutor(ExecutorType.Activate, CardId.MulcharmyPurulia, MulcharmyActivate);
             AddExecutor(ExecutorType.Activate, CardId.DrollLockBird, DrollActivate);
@@ -1118,6 +1152,7 @@ namespace WindBot.Game.AI.Decks
             _planningMenu = null;
             _seenPlanningMenu = null;
             _usedMeshSearches.Clear();
+            _ownDrawOnSummon = false;
             _specialSummonsThisTurn = 0;
             _opponentSpecialSummonsThisTurn = 0;
             _coveredOpponentLink = null;
@@ -1418,6 +1453,9 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && !Duel.IsCurrentSolvingChainNegated() &&
+                link.IsActivateCode(CardId.MaxxC, CardId.MulcharmyFuwalos, CardId.MulcharmyPurulia))
+                _ownDrawOnSummon = true;
             if (RecordEnemyFieldUse(link))
             {
                 if (!Duel.IsCurrentSolvingChainNegated())
@@ -1575,6 +1613,12 @@ namespace WindBot.Game.AI.Decks
                     // A search prompt belongs to the resolving Mesh, even if the
                     // host has not sent the resulting move to hand yet.
                     RecordMeshSearch(Duel.GetCurrentSolvingChainInfo());
+                    // The cost has already been paid. Recheck the board and the actual offer.
+                    if (Bot.LifePoints <= MeshSearchCost && CanRecoverWithDeckFusion())
+                    {
+                        var fusion = SelectControlId(cards, min, max, CardId.ShaddollFusion);
+                        if (fusion != null) return fusion;
+                    }
                     ControlStep step=NextControlAction(true,cards);
                     if(step!=null && step.Action==ControlAction.MeshSearch)
                     {
@@ -1825,6 +1869,10 @@ namespace WindBot.Game.AI.Decks
             // contains its printed ATK here.
             if (PromptIs(CardId.LevShaddollFusion) && positions.Contains(CardPosition.FaceUpDefence))
                 return CardPosition.FaceUpDefence;
+            if (cardId == CardId.ElShaddollConstruct && PromptIs(CardId.ShaddollFusion) &&
+                Bot.LifePoints <= MeshSearchCost && positions.Contains(CardPosition.FaceUpAttack) &&
+                ConstructCanClearAttacker())
+                return CardPosition.FaceUpAttack;
             // Ariel's revived Squamata is Wendikuruhu's required Flip fuel.
             // Leaving it face-up makes that interruption legally unusable on
             // an otherwise empty board.
@@ -1864,7 +1912,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool MulcharmyActivate()
         {
-            if (Bot.Deck.Count <= 3) return false;
+            if (Bot.Deck.Count <= 3 || !DefaultCheckWhetherBotCanDraw()) return false;
             // A hand response to Scheiren can summon before Scheiren reaches
             // our field. Use the public activation location, never a hand ID.
             bool handResponse = Card.IsCode(CardId.MulcharmyPurulia) &&
@@ -1885,9 +1933,27 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool HasFollowUpForDroll()
+        {
+            if (FunctionalBoard() ||
+                (Bot.HasInHand(CardId.LevShaddollFusion) && Bot.HasInExtra(CardId.ElShaddollApkallone)) ||
+                (Bot.HasInHand(CardId.VoidUnleashing) && VoidCanSearchNow()) ||
+                (Bot.HasInHand(CardId.ArmageddonKnight) && Bot.HasInDeck(CardId.ShaddollSquamata) &&
+                    Bot.HasInDeck(CardId.TohushaddollGrysta)))
+                return true;
+            bool fusion = Bot.HasInHandOrInSpellZone(CardId.ShaddollFusion);
+            if (fusion && EnemyDeckFusionWindow()) return true;
+            if (!fusion && !Bot.HasInHandOrInSpellZone(CardId.ElShaddollFusion)) return false;
+            var materials = Bot.Hand.Concat(Bot.GetMonsters()).Where(c => c != Card && c.IsMonster()).ToList();
+            return ShaddollFusionIds.Any(id => CanMakeTwoMaterialShaddoll(id, materials));
+        }
+
         private bool DrollActivate()
         {
-            if (Duel.Player != 1 || DefaultCheckWhetherCardIsNegated(Card))
+            if (Duel.Player != 1 || DefaultCheckWhetherCardIsNegated(Card) || !DefaultCheckWhetherBotCanDraw())
+                return false;
+            // Droll stops both players from drawing. Keep a resolved draw effect while looking for a starter.
+            if (_ownDrawOnSummon && Bot.Deck.Count > 3 && !HasFollowUpForDroll())
                 return false;
             return !_usedEffects.Contains(CardId.DrollLockBird) && MarkUsed(CardId.DrollLockBird);
         }
@@ -2930,7 +2996,7 @@ namespace WindBot.Game.AI.Decks
                 // code: each properly summoned copy owns its own search.
                 if (Bot.Deck.Count <= 1 || _usedMeshSearches.Contains(Card) ||
                     !DefaultCheckWhetherBotCanSearch() || DefaultCheckWhetherCardIsNegated(Card) ||
-                    Bot.LifePoints <= 1600 || !HasUsefulMeshSearch())
+                    !CanAffordMeshSearch() || !HasUsefulMeshSearch())
                     return false;
                 _usedMeshSearches.Add(Card);
                 return true;
@@ -4062,6 +4128,8 @@ namespace WindBot.Game.AI.Decks
             bool deckWindow = ownerId == CardId.ShaddollFusion && EnemyDeckFusionWindow();
             List<ClientCard> ordered = pool.OrderByDescending(c => !deckWindow && plan != null && c.IsCode(plan.Target) ? 100000 : FusionTargetScore(c, ownerId)).ToList();
             IList<ClientCard> result=null;
+            if (deckWindow && Bot.LifePoints <= MeshSearchCost && ConstructCanClearAttacker())
+                result = SelectControlId(pool, min, max, CardId.ElShaddollConstruct);
             if(ownerId==CardId.LevShaddollFusion && _goapConstructCommitted)
                 result=SelectControlId(pool,min,max,CardId.ElShaddollConstruct);
             if(ownerId==CardId.ElShaddollFusion && _goapWendikuruhuCommitted)

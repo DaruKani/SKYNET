@@ -33,7 +33,7 @@ internal static class Shaddoll2025Checks
     private const int BlueEyes = 89631139, BlueEyesAlternative = 38517737;
     private const int BlueEyesSpiritDragon = 59822133;
     private const int DimensionShifter = 91800273, Beelze = 34408491;
-    private const int CyberDragon = 70095154;
+    private const int CyberDragon = 70095154, Rampage = 84058253, Fuwalos = 42141493;
     private const int TradeIn = 38120068;
     private const int DarkMagician = 46986414;
     private const int HopeHarbinger = 63767246, ReturnDragonLords = 6853254;
@@ -2151,11 +2151,11 @@ internal static class Shaddoll2025Checks
             Set(beast, "Disabled", 0);
             Require(f.AI.OnSelectEffectYn(beast, Desc(Beast, 0)), "Use spent on rejection");
             f.EndChain();
-            var grave = f.Add(Beast, CardLocation.Grave);
-            Require(!f.AI.OnSelectEffectYn(grave, Desc(Beast, 1)), "Beast used both effects");
+            f.Move(beast, CardLocation.Grave);
+            Require(!f.AI.OnSelectEffectYn(beast, Desc(Beast, 1)), "Beast used both effects");
             f.Duel.Turn++;
             f.AI.OnNewTurn();
-            Require(f.AI.OnSelectEffectYn(grave, Desc(Beast, 1)), "Beast stayed spent");
+            Require(f.AI.OnSelectEffectYn(beast, Desc(Beast, 1)), "Beast stayed spent");
         });
 
         Run("Droll stops Beast and copying Beast until turn end", () =>
@@ -2249,9 +2249,142 @@ internal static class Shaddoll2025Checks
         }
     }
 
-    private static void ResolveHandTrap(Fixture f, int id, bool negated)
+    private static Fixture MeshRecovery(int life, bool fromExtra = true)
     {
-        f.Chain(f.Add(id, CardLocation.Hand, 1), true);
+        var f = new Fixture();
+        f.Duel.Turn = 5;
+        f.Bot.LifePoints = life;
+        f.Add(Purulia, CardLocation.Hand);
+        f.Add(ElFusion, CardLocation.SpellZone, 0, true);
+        f.Add(Veiler, CardLocation.Grave);
+        f.Add(Veiler, CardLocation.Grave);
+        f.Add(Cartesia, CardLocation.Grave);
+        f.Add(Mesh, CardLocation.MonsterZone).Position = (int)CardPosition.FaceUpDefence;
+        var rampage = f.Add(Rampage, CardLocation.MonsterZone, 1);
+        Set(rampage, "Attack", 4200);
+        rampage.IsSpecialSummoned = true;
+        f.Executor.OnMove(rampage, 1, (int)(fromExtra ? CardLocation.Extra : CardLocation.Grave),
+            1, (int)CardLocation.MonsterZone);
+        return f;
+    }
+
+    private static void RecoveryAndDrawWindows()
+    {
+        Run("Mesh spends 800 of 1100 LP to answer an Extra Deck attacker with Construct", () =>
+        {
+            var f = MeshRecovery(1100);
+            var mesh = f.Bot.MonsterZone[0];
+            Is(f.SelectIdle(Offer(f.Bot.SpellZone[0], 0), Offer(mesh, 1)), Mesh, "Missed emergency search");
+            f.Bot.LifePoints -= 800;
+            f.Chain(mesh, true);
+            var fusion = Card(Fusion, CardLocation.Deck);
+            Require(f.Select(HintMsg.AddToHand, Card(Lev, CardLocation.Deck),
+                Card(Schism, CardLocation.Deck), fusion) == fusion, "Missed deck Fusion after paying");
+            f.EndChain();
+            var spell = f.Add(Fusion, CardLocation.Hand);
+            Is(f.SelectIdle(Offer(f.Bot.SpellZone[0], 0), Offer(spell, 0)), Fusion, "Did not activate Fusion");
+            f.Move(spell, CardLocation.SpellZone);
+            f.Chain(spell, true);
+            Is(f.Select(HintMsg.SpSummon, f.Extra(Wendikuruhu), f.Extra(Winda), f.Extra(Construct)),
+                Construct, "Did not take the battle removal line");
+            var light = Card(Cartesia, CardLocation.Deck);
+            var shaddoll = Card(Squamata, CardLocation.Deck);
+            var selected = f.Select(HintMsg.FusionMaterial, 2, 2, mesh, shaddoll, light);
+            Require(selected.Contains(light) && selected.Contains(shaddoll), "Spent Mesh instead of deck materials");
+            var construct = f.Extra(Construct);
+            var position = f.Executor.OnSelectPosition(Construct,
+                new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack });
+            Require(position == CardPosition.FaceUpAttack, "Construct cannot remove Rampage from Defense Position");
+            f.Move(construct, CardLocation.MonsterZone);
+            construct.IsSpecialSummoned = true;
+            f.EndChain();
+            f.Duel.Phase = DuelPhase.Battle;
+            Require(f.Executor.OnSelectAttackTarget(construct, new[] { f.Enemy.MonsterZone[0] }) != null,
+                "Construct declined the battle removal");
+        });
+
+        foreach (string blocked in new[] { "lethal payment", "revived target", "no LIGHT", "unavailable Fusion",
+            "no Construct", "no battle", "draw lock", "no danger", "no spell space" })
+        {
+            Run("Low LP Mesh keeps its reserve with " + blocked, () =>
+            {
+                var f = MeshRecovery(blocked == "lethal payment" ? 800 : 1100, blocked != "revived target");
+                if (blocked == "no LIGHT") f.Add(Cartesia, CardLocation.Grave);
+                if (blocked == "unavailable Fusion") f.Add(Fusion, CardLocation.Grave);
+                if (blocked == "no Construct")
+                    while (f.Bot.HasInExtra(Construct)) f.Bot.ExtraDeck.Remove(f.Extra(Construct));
+                if (blocked == "no battle") f.Duel.Phase = DuelPhase.Main2;
+                if (blocked == "draw lock") ResolveHandTrap(f, Droll, false);
+                if (blocked == "no danger") Set(f.Enemy.MonsterZone[0], "Attack", 900);
+                if (blocked == "no spell space")
+                    foreach (int spell in new[] { Lev, Schism, Resh, Void }) f.Add(spell, CardLocation.SpellZone, 0, true);
+                Require(!f.AI.OnSelectEffectYn(f.Bot.MonsterZone[0], Desc(Mesh, 1)), "Spent the LP reserve");
+                Require(!f.AI.HaveSelectedCards(), "A refused search queued a target");
+            });
+        }
+
+        Run("Mesh rechecks the offered search after a change of board", () =>
+        {
+            var f = MeshRecovery(801);
+            var mesh = f.Bot.MonsterZone[0];
+            Require(f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Rejected a nonlethal emergency payment");
+            f.Bot.LifePoints = 1;
+            f.Chain(mesh, true);
+            var foe = f.Enemy.MonsterZone[0];
+            f.Enemy.MonsterZone[0] = null;
+            f.Executor.OnMove(foe, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            Is(f.Select(HintMsg.AddToHand, Card(Fusion, CardLocation.Deck), Card(Schism, CardLocation.Deck)),
+                Schism, "Stale emergency search after the Extra Deck monster left");
+        });
+
+        foreach (int id in new[] { Fuwalos, Purulia, MaxxC })
+        {
+            Run("Protect resolved draw effect " + id + " until an engine is available", () =>
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var droll = f.Add(Droll, CardLocation.Hand);
+                f.Add(Faimena, CardLocation.Hand);
+                ResolveHandTrap(f, id, false, 0);
+                Require(!f.AI.OnSelectEffectYn(droll, 0), "Cut off our only source of new draws");
+                f.Add(Lev, CardLocation.Hand);
+                Require(f.AI.OnSelectEffectYn(droll, 0), "Rejection consumed Droll or ignored Lev");
+            });
+        }
+        Run("A developed board can keep Droll after Maxx C", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            ResolveHandTrap(f, MaxxC, false, 0);
+            f.Add(Winda, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(f.Add(Droll, CardLocation.Hand), 0), "Declined Droll behind Winda");
+        });
+        Run("Negated, opposing and expired draw effects never suppress Droll", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var droll = f.Add(Droll, CardLocation.Hand);
+            ResolveHandTrap(f, Fuwalos, false, 0);
+            f.AI.OnNewTurn();
+            ResolveHandTrap(f, Fuwalos, true, 0);
+            ResolveHandTrap(f, MaxxC, false);
+            Require(f.AI.OnSelectEffectYn(droll, 0), "Stale or negated draw protection");
+        });
+        Run("Resolved Droll keeps later draw hand traps for next turn", () =>
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            ResolveHandTrap(f, Droll, false, 0);
+            foreach (int id in new[] { MaxxC, Fuwalos, Purulia })
+                Require(!f.AI.OnSelectEffectYn(f.Add(id, CardLocation.Hand), 0), "Discarded under Droll");
+        });
+    }
+
+    private static void ResolveHandTrap(Fixture f, int id, bool negated, int controller = 1)
+    {
+        var card = f.Add(id, CardLocation.Hand, controller);
+        f.Chain(card, true);
+        if (controller == 0) f.Move(card, CardLocation.Grave);
         if (negated)
             f.Duel.NegatedChainIndexList.Add(1);
         f.AI.OnChainSolved(1);
@@ -2270,6 +2403,7 @@ internal static class Shaddoll2025Checks
             ParseDeck(args[1]);
             Decisions();
             InterruptedOpenings();
+            RecoveryAndDrawWindows();
             report["databaseSha256"] = Hash(args[0]);
             report["deckSha256"] = Hash(args[1]);
             report["executableSha256"] = Hash(typeof(Executor).Assembly.Location);
