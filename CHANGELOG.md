@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [bbd328b](https://github.com/IceYGO/windbot/commit/bbd328bf460e6828949896cc34cecce85b472724) · Refresh Debris Plant and move three Xyz and Synchro bots to level 3.
 - [a7fdc98](https://github.com/IceYGO/windbot/commit/a7fdc98c5a3e8558505abad4eb250385a479d030) · Add Dragon Ruler, Inzektor and Legendary Six Samurai.
 - [0fc60dc](https://github.com/IceYGO/windbot/commit/0fc60dcbd59bc0063e7b0038bce39b394b65fbab) · Add Classic Good Stuff, Advanced Ritual Art and Zombie Swarm.
 - [46d7157](https://github.com/IceYGO/windbot/commit/46d7157b410fe1f837c8d9914cfe902b623c3c2a) · Seed independent bot workers with system randomness.
