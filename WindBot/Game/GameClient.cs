@@ -25,6 +25,7 @@ namespace WindBot.Game
         public string TraceData { get; private set; }
         public string TraceRoom { get; private set; }
         public int? TraceMatchOrder { get; private set; }
+        public bool GoFirst;
         public int Hand;
         public bool Debug;
         public bool _chat;
@@ -46,6 +47,7 @@ namespace WindBot.Game
             TraceData = Info.TraceData;
             TraceRoom = Info.TraceRoom;
             TraceMatchOrder = Info.TraceMatchOrder;
+            GoFirst = Info.GoFirst;
             Hand = Info.Hand;
             Debug = Info.Debug;
             _chat = Info.Chat;

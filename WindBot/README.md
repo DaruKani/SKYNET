@@ -104,6 +104,7 @@ When launching `WindBot.exe` directly, pass `Key=Value` arguments. Quote the ent
 | `Host`, `Port`, `HostInfo`, `Version` | Set the duel server, port, room password and protocol version. |
 | `DbPath`, `Config` | Set the card database or load additional options from a file. Command-line values take precedence. |
 | `Debug`, `LogPath`, `Chat` | Enable detailed diagnostics, append a log to an explicit path, or control bot chat. Use a Debug build for movement and start/result messages. |
+| `GoFirst` | Use `GoFirst=True` or HTTP `gofirst=true` to choose first when offered. False leaves the choice to the executor. |
 | `Hand` | Force the rock-paper-scissors choice for a fixture. Use 1 for scissors, 2 for rock or 3 for paper. |
 | `TraceData`, `TraceRoom`, `TraceMatchOrder` | Enable structured capture in an absolute, non-root directory and optionally identify the room and match order. Capture is off by default. |
 | `ServerMode`, `ServerPort`, `ServerBindAddress` | Start the HTTP launcher, choose its port and select the local address it listens on. |

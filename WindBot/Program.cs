@@ -96,6 +96,7 @@ namespace WindBot
             Info.Port = Config.GetInt("Port", Info.Port);
             Info.HostInfo = Config.GetString("HostInfo", Info.HostInfo);
             Info.Version = Config.GetInt("Version", Info.Version);
+            Info.GoFirst = Config.GetBool("GoFirst", Info.GoFirst);
             Info.Hand = Config.GetInt("Hand", Info.Hand);
             Info.Debug = Config.GetBool("Debug", Info.Debug);
             Info.Chat = Config.GetBool("Chat", Info.Chat);
@@ -224,6 +225,9 @@ namespace WindBot
                 string password = queryParams.Get("password");
                 if (password != null)
                     Info.HostInfo = password;
+                string gofirst = queryParams.Get("gofirst");
+                if (gofirst != null)
+                    Info.GoFirst = bool.Parse(gofirst);
                 string hand = queryParams.Get("hand");
                 if (hand != null)
                     Info.Hand = Int32.Parse(hand);

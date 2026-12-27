@@ -15,6 +15,7 @@ namespace WindBot
         public int Port { get; set; }
         public string HostInfo { get; set; }
         public int Version { get; set; }
+        public bool GoFirst { get; set; }
         public int Hand { get; set; }
         public bool Debug { get; set; }
         public bool Chat { get; set; }
