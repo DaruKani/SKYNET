@@ -15,7 +15,7 @@ DATABASE_ONLY = {"Angelechy", "BES", "ClownCrew", "Elfnote", "Exosister", "Invok
                  "Odion", "Ogdoadic", "Pumpking", "Rikka", "SacredBeastFiendsmith", "Vampire", "VanquishSoul",
                  "WhiteForest", "WhiteForestAzamina", "Yummy"}
 WITH_DECK = {"AncientGear", "ChaosRitual", "Chimera", "CubicVajra", "CyberDragonFusion", "DarkMagician", "DoomZ",
-             "FireKing", "FlameSwordsman", "GemKnight", "Memento", "RaiseMoon", "Springans", "Tachyon",
+             "FireKing", "FlameSwordsman", "GemKnight", "MagnetWarrior", "Memento", "RaiseMoon", "Springans", "Tachyon",
              "DarkTimeWizard", "Kairyu-Shin"}
 WITH_REPORT = {"Blue-Eyes_2025", "Shaddoll_2025"}
 

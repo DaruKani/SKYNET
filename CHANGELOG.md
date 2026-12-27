@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **WindBot checks** · The [scenario runner](WindBot/Tools/check_executor_scenarios.py) now runs the MagnetWarrior checks with the registered deck.
 - **Blue-Eyes 2025** · [Recover after Kaibaman is negated](WindBot/Guides/DeckReference.md#blue-eyes_2025) with Sage, find Maiden through Deep-Eyes and keep True Light's target through a chain.
 - **Dark Magician** · [Keep the Fusion route open](WindBot/Guides/DeckReference.md#darkmagician) before committing to Windwitch, recover with a face-down Apprentice and save Dragoon's negate when Gaze can evade Chains.
 - **Arena** · [Regression](Arena/README.md#normal-windbot-setup) matches older rosters to Blue-Eyes 2025, Shaddoll 2025, DarkTimeWizard and Kairyu-Shin.

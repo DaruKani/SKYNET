@@ -74,6 +74,7 @@ python WindBot/Tools/check_card_ids.py
 python WindBot/Tools/check_executor_scenarios.py --configuration Debug
 python WindBot/Tools/check_executor_scenarios.py --configuration Release
 python WindBot/Tools/check_executor_scenarios.py --deck Yummy --deck RaiseMoon
+python WindBot/Tools/check_executor_scenarios.py --deck MagnetWarrior
 ```
 
 The card check verifies grouped constants, English names and actual YDK printings. Pass registrations explicitly to include files that have lost their section headings. The [registration audit](ExecutorAuthoring.md#audit-executor-registrations-offline) separately shows which cards have dedicated decisions, shared handlers or no exact match. The [scenario runner](../Tools/check_executor_scenarios.py) compiles its listed harnesses in temporary directories, using a separate database copy per process. Logs go to `Artifacts/<Deck>/scenarios-<unique>/` for one deck or `Artifacts/Batches/` for several. These cases simulate legal offers and callback order. The fixtures can miss unmodeled prompts.
