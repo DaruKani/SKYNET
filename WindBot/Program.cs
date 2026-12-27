@@ -91,6 +91,13 @@ namespace WindBot
             Info.Name = Config.GetString("Name", Info.Name);
             Info.Deck = Config.GetString("Deck", Info.Deck);
             Info.DeckFile = Config.GetString("DeckFile", Info.DeckFile);
+            Info.DeckCode = Config.GetString("DeckCode");
+            if (Info.DeckCode != null && Deck.LoadFromCode(Info.DeckCode) == null)
+            {
+                Logger.WriteErrorLine("Invalid DeckCode for this card database.", null);
+                Environment.ExitCode = 1;
+                return;
+            }
             Info.Dialog = Config.GetString("Dialog", Info.Dialog);
             Info.TraceData = Config.GetString("TraceData", Info.TraceData);
             if (!string.IsNullOrWhiteSpace(Info.TraceData))
@@ -230,7 +237,7 @@ namespace WindBot
                 if (requestUri.AbsolutePath == "/bots" || requestUri.AbsolutePath == "/bots.json")
                 {
                     if (requestParts[0] == "GET" || head)
-                        WriteHttpResponse(stream, 200, head, botCatalog);
+                        WriteHttpResponse(stream, 200, head, botCatalog, deckCode: true);
                     else
                         WriteHttpResponse(stream, 405, false, allow: "GET, HEAD");
                     return;
@@ -250,6 +257,7 @@ namespace WindBot
                 WindBotInfo Info = new WindBotInfo();
                 Info.Name = queryParams.Get("name");
                 Info.Deck = queryParams.Get("deck");
+                Info.DeckCode = queryParams.Get("deckcode");
                 Info.Host = queryParams.Get("host");
                 string port = queryParams.Get("port");
                 if (port != null)
@@ -309,7 +317,8 @@ namespace WindBot
 
                 if (string.IsNullOrWhiteSpace(Info.Name) || string.IsNullOrWhiteSpace(Info.Host)
                     || port == null || Info.Port < 1 || Info.Port > 65535 || deckfile != null
-                    || Info.Hand < 0 || Info.Hand > 3)
+                    || Info.Hand < 0 || Info.Hand > 3
+                    || (Info.DeckCode != null && Deck.LoadFromCode(Info.DeckCode) == null))
                 {
                     statusCode = 400;
                 }
@@ -337,7 +346,7 @@ namespace WindBot
                 statusCode = 500;
             }
 
-            WriteHttpResponse(stream, statusCode, head);
+            WriteHttpResponse(stream, statusCode, head, deckCode: statusCode == 200);
         }
 
         private static string ReadHttpLine(Stream stream, ref int remaining, Stopwatch elapsed)
@@ -361,7 +370,7 @@ namespace WindBot
         }
 
         private static void WriteHttpResponse(NetworkStream stream, int statusCode, bool head,
-            byte[] body = null, string allow = null)
+            byte[] body = null, string allow = null, bool deckCode = false)
         {
             string reason = statusCode == 200 ? "OK"
                 : statusCode == 400 ? "Bad Request"
@@ -378,6 +387,7 @@ namespace WindBot
                 "HTTP/1.1 " + statusCode + " " + reason + "\r\n" +
                 "Content-Type: application/json; charset=utf-8\r\n" +
                 "Content-Length: " + body.Length + "\r\n" +
+                (deckCode ? "X-WindBot-DeckCode: 1\r\n" : "") +
                 (allow != null ? "Allow: " + allow + "\r\n" : "") +
                 "Connection: close\r\n" +
                 "Cache-Control: no-store\r\n\r\n");

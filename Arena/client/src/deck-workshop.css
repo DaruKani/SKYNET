@@ -27,6 +27,9 @@
 .deck-workshop button:disabled { cursor: not-allowed; opacity: .45; }
 .deck-workshop button:focus-visible, .deck-workshop input:focus-visible, .deck-workshop select:focus-visible, .deck-workshop textarea:focus-visible, .deck-workshop [tabindex]:focus-visible { outline: 2px solid var(--dw-cyan); outline-offset: 3px; }
 .dw-heading { display: flex; justify-content: space-between; align-items: end; gap: 36px; padding: 48px 0 35px; }
+.dw-variant { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; border: 1px solid var(--dw-border); background: var(--dw-panel); border-radius: 12px; margin: 14px 0; padding: 16px 20px; }
+.dw-variant > div { flex: 1 1 320px; }
+.dw-variant p { margin: 4px 0 0; font-size: 13px; color: var(--dw-muted); }
 .dw-eyebrow { display: flex; align-items: center; gap: 10px; font: 10px 'DM Mono', monospace; letter-spacing: .16em; color: var(--dw-accent); }
 .dw-signal { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--dw-cyan); box-shadow: 0 0 0 4px #73d8d30c; flex: 0 0 auto; }
 .dw-signal.unavailable { background: var(--dw-muted); }

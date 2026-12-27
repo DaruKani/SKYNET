@@ -22,6 +22,7 @@ const { normalizeRank } = require('./stats');
 const { SkynetRuntime } = require('./skynet-runtime');
 const { validateSkynetRuntime } = require('./skynet-config');
 const { buildWindBotCommand } = require('./windbot-command');
+const { createWorkshop } = require('./deck-workshop');
 
 // M# and T# create Match and Tag rooms; keep names inside the 20-character protocol field.
 const DUEL_ROOM_MIN = 100000000;
@@ -558,6 +559,17 @@ class ArenaService {
         if (this.contexts.has(srvproId)) {
             throw requestError(`${srvpro.name} already has an active run`, 409);
         }
+        let variant = null;
+        if (input.targetDeckCode !== undefined) {
+            if (kind !== 'challenge' || settings.windbots[challengerVersion].mode === 'skynet') {
+                throw requestError('Deck Workshop lists require a WindBot challenge.');
+            }
+            const instance = settings.windbots[challengerVersion];
+            if (instance.mode === 'remote' && input.remoteDeckTarget !== `${instance.host}:${instance.port}`) {
+                throw requestError('Confirm the remote WindBot address before sending this list.');
+            }
+            variant = createWorkshop().inspectDeckCode(input.targetDeckCode);
+        }
         const modeConfiguration = inspectConfiguration(settings, srvpro).modes[
             kind === 'challenge' && challengerVersion === 'old' ? 'challengeOld' : kind
         ];
@@ -589,6 +601,7 @@ class ArenaService {
         const stored = this.database.createRun({
             config: {
                 ...(kind === 'challenge' ? { challengerVersion } : {}),
+                ...(variant ? { variant } : {}),
                 duelServer: `${srvpro.host}:${srvpro.duelPort}`,
                 srvproId,
                 srvproName: srvpro.name,
@@ -621,6 +634,8 @@ class ArenaService {
         const context = {
             abortController: new AbortController(),
             challengerVersion,
+            // Only the fingerprint and section sizes belong in persistent history.
+            targetDeckCode: input.targetDeckCode,
             finished: false,
             gamesPerMatchup,
             id,
@@ -662,6 +677,7 @@ class ArenaService {
     async execute(context) {
         const { signal } = context.abortController;
         try {
+            if (context.targetDeckCode) await this.checkDeckCodeSupport(context);
             this.database.addEvent(context.id, 'info', 'preparing', 'Restarting SRVPro');
             this.markChanged('preparing');
             await this.rebootServer(context);
@@ -739,6 +755,21 @@ class ArenaService {
                 return;
             }
             await this.finish(context, 'failed', `Run failed: ${message}`, message);
+        }
+    }
+
+    async checkDeckCodeSupport(context) {
+        const { signal } = context.abortController;
+        const name = context.challengerVersion;
+        const instance = context.settings.windbots[name];
+        const local = instance.mode === 'local';
+        if (local) await this.ensureWindBot(name, name === 'current' ? 'Current' : 'Baseline', instance, signal);
+        const url = makeHttpUrl(local ? '127.0.0.1' : instance.host, instance.port, '/bots.json');
+        const response = await fetchWithTimeout(url, WINDBOT_REQUEST_TIMEOUT_MS, signal, {
+            method: 'HEAD', redirect: 'error',
+        });
+        if (!response.ok || response.headers.get('x-windbot-deckcode') !== '1') {
+            throw new Error('WindBot does not confirm DeckCode support. Update the server or remove the Workshop list.');
         }
     }
 
@@ -1094,6 +1125,8 @@ class ArenaService {
         url.searchParams.set('port', String(srvpro.duelPort));
         url.searchParams.set('password', password);
         url.searchParams.set('deck', competitor.deck);
+        const override = competitor.source === 'target' && context.targetDeckCode;
+        if (override) url.searchParams.set('deckcode', override);
         url.searchParams.set('chat', 'false');
         if (competitor.dialog) {
             url.searchParams.set('dialog', competitor.dialog);
@@ -1112,6 +1145,7 @@ class ArenaService {
                 url,
                 WINDBOT_REQUEST_TIMEOUT_MS,
                 context.abortController.signal,
+                override ? { redirect: 'error' } : undefined,
             );
         } catch (error) {
             if (context.abortController.signal.aborted) {
@@ -1136,7 +1170,13 @@ class ArenaService {
                 error.code = 'WINDBOT_DECK_NOT_FOUND';
                 throw error;
             }
+            if (override && response.status === 400) {
+                throw new Error('WindBot rejected the Workshop list. Check the server card database and deck sizes.');
+            }
             throw new Error(`${competitor.rankName} WindBot request returned HTTP ${response.status}`);
+        }
+        if (override && response.headers.get('x-windbot-deckcode') !== '1') {
+            throw new Error('WindBot did not confirm the Workshop list. Closing the room.');
         }
     }
 

@@ -101,6 +101,7 @@ When launching `WindBot.exe` directly, pass `Key=Value` arguments. Quote the ent
 | Option | Purpose |
 | --- | --- |
 | `Deck`, `DeckFile`, `Name`, `Dialog` | Select a registered executor, optionally override its card list, and set its nickname and dialog stem. `DeckFile` changes cards while retaining the selected executor's decisions. |
+| `DeckCode` | Load an in-memory list from [Deck Workshop](../Arena/README.md#try-a-list-in-a-challenge). Takes priority over `DeckFile`. Use URL-encoded `deckcode` over HTTP. A malformed override fails the launch. |
 | `Host`, `Port`, `HostInfo`, `Version` | Set the duel server, port, room password and protocol version. |
 | `DbPath`, `Config` | Set the card database or load additional options from a file. Command-line values take precedence. |
 | `Debug`, `LogPath`, `Chat` | Enable detailed diagnostics, append a log to an explicit path, or control bot chat. Use a Debug build for movement and start/result messages. |

@@ -7,6 +7,7 @@ namespace WindBot
         public string Name { get; set; }
         public string Deck { get; set; }
         public string DeckFile { get; set; }
+        public string DeckCode { get; set; }
         public string Dialog { get; set; }
         public string TraceData { get; set; }
         public string TraceRoom { get; set; }

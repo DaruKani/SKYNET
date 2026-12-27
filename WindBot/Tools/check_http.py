@@ -1,12 +1,14 @@
 """Loopback smoke checks for a locally built WindBot and a Standard card database."""
 
 import argparse
+import base64
 import http.client
 import json
 import os
 from pathlib import Path
 import re
 import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -52,6 +54,8 @@ class ServerChecks(unittest.TestCase):
             self.assertEqual(response.status, status)
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
             self.assertEqual(response.getheader("Content-Type"), "application/json; charset=utf-8")
+            if status == 200:
+                self.assertEqual(response.getheader("X-WindBot-DeckCode"), "1")
             if method == "HEAD":
                 self.assertEqual(body, b"")
                 return int(response.getheader("Content-Length"))
@@ -71,6 +75,53 @@ class ServerChecks(unittest.TestCase):
         self.assertEqual(decks["Agents"]["format"], "standard")
         self.assertNotIn("Agents1103", decks)
         self.assertNotIn("RaiseMoon", decks)
+
+    def assert_deck_packet(self, host, payload):
+        with host.accept()[0] as client:
+            client.settimeout(4)
+            with client.makefile("rb") as stream:
+                def packet():
+                    size, = struct.unpack("<H", stream.read(2))
+                    return stream.read(size)
+
+                for opcode in (0x17, 0x10, 0x12):  # address, player, join
+                    self.assertEqual(packet()[0], opcode)
+                client.sendall(struct.pack("<HBIBBB", 8, 0x12, 0, 0, 1, 5))
+                self.assertEqual(packet(), b"\x02" + payload)
+                client.sendall(struct.pack("<HB", 1, 0x07))  # side change
+                self.assertEqual(packet(), b"\x02" + payload)
+
+    def test_deck_code(self):
+        payload = struct.pack("<5i", 2, 1, 89631139, 23995346, 14558127)
+        code = base64.b64encode(payload).decode()
+        self.assertEqual(code, "AgAAAAEAAACjqVcF0iNuAa8j3gA=")
+        with socket.create_server(("127.0.0.1", 0)) as host:
+            host.settimeout(5)
+            port = host.getsockname()[1]
+            args = dict(name="Test", deck="Agents", host="127.0.0.1", port=port, chat="false")
+            self.request("/runbot?" + urlencode({**args, "deckcode": code}), 200)
+            self.assert_deck_packet(host, payload)
+            cli = [*self.command, "Host=127.0.0.1", f"Port={port}", "Deck=Agents",
+                   "Chat=False", "DeckFile=absent.ydk"]
+            with subprocess.Popen([*cli, "DeckCode=" + code], cwd=self.runtime,
+                                  stdout=self.log, stderr=subprocess.STDOUT) as child:
+                try:
+                    self.assert_deck_packet(host, payload)
+                finally:
+                    if child.poll() is None:
+                        child.terminate()
+            invalid = [payload[:-1], payload + b"\0", struct.pack("<3i", -1, 2, 89631139),
+                       struct.pack("<3i", 1, 0, 2147483647), struct.pack("<3i", 1, 0, 23995346),
+                       struct.pack("<4i", 2, 0, 23995346, 89631139),
+                       struct.pack("<2i", 61, 0) + struct.pack("<i", 89631139) * 61]
+            for value in ["", "?", *[base64.b64encode(b).decode() for b in invalid]]:
+                self.request("/?" + urlencode({**args, "deckcode": value}), 400)
+            result = subprocess.run([*cli, "DeckCode=?"], cwd=self.runtime, timeout=5,
+                                    stdout=self.log, stderr=subprocess.STDOUT)
+            self.assertNotEqual(result.returncode, 0)
+            host.settimeout(0.25)
+            with self.assertRaises(socket.timeout):
+                host.accept()
 
     def test_launch_routes(self):
         with socket.create_server(("127.0.0.1", 0)) as host:

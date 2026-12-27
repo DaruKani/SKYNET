@@ -51,6 +51,19 @@ in Arena. The snapshot excludes Edison. If a request returns HTML where the
 Workshop expects JSON, restart the backend and use its own URL or the configured
 Vite proxy. [Workshop sources, refresh commands and generation limits](../DeckWorkshop/README.md)
 
+### Try a list in a challenge
+
+Analyze a Standard YDK with 40–60 Main, up to 15 Extra and up to 15 Side cards.
+Choose **Prepare challenge**, select a compatible WindBot executor and opponents,
+then start the run. Only the target gets the override. Existing files are
+unchanged. A different list can break assumptions in a deck-specific executor.
+The host remains responsible for deck legality. SKYNET has no such override.
+
+WindBot must advertise `X-WindBot-DeckCode: 1` on `HEAD /bots.json`. A remote
+target needs explicit confirmation because the launch URL contains the list and
+could appear in server logs. Arena records a digest and counts in the run
+configuration. Export the YDK or deck code separately to reproduce the experiment.
+
 ## Normal WindBot setup
 
 1. Build a Release runtime. From the repository root in Developer PowerShell,

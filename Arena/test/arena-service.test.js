@@ -1180,6 +1180,60 @@ test('challenge run defaults to 100 games per opponent and has a finite total', 
     assert.equal(persistedRun.matchups[0].competitors[1].endpointHost, 'current.lan');
 });
 
+test('Workshop lists require an acknowledged WindBot and only travel to the challenger', async (t) => {
+    const settings = createDefaultArenaSettings();
+    Object.assign(settings.srvpros[0], { host: 'srvpro.lan', password: 'secret', username: 'arena' });
+    const instance = settings.windbots.current;
+    Object.assign(instance, {
+        host: 'current.lan',
+        mode: 'remote',
+        botConfText: '!Alpha\nName=Alpha Deck=Alpha Dialog=default\n!Beta\nName=Beta Deck=Beta Dialog=default',
+    });
+    let persisted;
+    const service = new ArenaService({}, {
+        createRun(run) { persisted = run; return run; },
+        getArenaSettings: () => ({ settings }),
+    });
+    service.execute = async () => {};
+    const workshop = require('../server/deck-workshop').createWorkshop();
+    const { code, ...receipt } = workshop.analyze(workshop.status().sample).challenge;
+    assert.ok(code);
+    const input = {
+        decks: ['Beta'], kind: 'challenge', targetDeck: 'Alpha', targetDeckCode: code,
+        remoteDeckTarget: 'current.lan:' + instance.port,
+    };
+    assert.throws(() => service.createRun({ ...input, kind: 'ranking' }), /WindBot challenge/);
+    assert.throws(() => service.createRun({ ...input, remoteDeckTarget: 'old.lan:123' }), /Confirm the remote/);
+    assert.throws(() => service.createRun({ ...input, targetDeckCode: 'bad' }), /Invalid WindBot/);
+    assert.equal(persisted, undefined);
+    service.createRun(input);
+    assert.deepEqual(persisted.config.variant, receipt);
+    assert.equal(JSON.stringify(persisted).includes(code), false);
+    const context = service.contexts.get('srvpro-1');
+    const calls = [];
+    let supported = false;
+    t.mock.method(global, 'fetch', async (url, options) => {
+        calls.push({ url, options });
+        return new Response(null, { headers: supported ? { 'X-WindBot-DeckCode': '1' } : {} });
+    });
+    await assert.rejects(service.checkDeckCodeSupport(context), /does not confirm/);
+    assert.equal(calls[0].url.pathname, '/bots.json');
+    assert.equal(calls[0].url.search, '');
+    assert.equal(calls[0].options.method, 'HEAD');
+    assert.equal(calls[0].options.redirect, 'error');
+    supported = true;
+    await service.checkDeckCodeSupport(context);
+    const [target, opponent] = context.matchups[0].competitors;
+    await service.addBot(context, target, 'M#123', 1);
+    await service.addBot(context, opponent, 'M#123', 2);
+    assert.equal(calls[2].url.searchParams.get('deckcode'), code);
+    assert.equal(calls[2].url.searchParams.get('deck'), 'Alpha');
+    assert.equal(calls[2].options.redirect, 'error');
+    assert.equal(calls[3].url.searchParams.has('deckcode'), false);
+    supported = false;
+    await assert.rejects(service.addBot(context, target, 'M#123', 1), /did not confirm/);
+});
+
 test('tag run keeps all selected candidates and runs without a target game count', () => {
     const settings = createDefaultArenaSettings();
     Object.assign(settings.srvpros[0], {

@@ -307,6 +307,46 @@ function createWorkshop(options = {}) {
         return new Database(file, { readonly: true, fileMustExist: true });
     }
 
+    // Wire format matches WindBot's UpdateDeck packet (without length and opcode).
+    // Use the physical print IDs in YDK order, even when aliases share a Lua script.
+    function encodeDeck({ main, extra, side }) {
+        const values = [main.length + extra.length, side.length, ...main, ...extra, ...side];
+        const bytes = Buffer.alloc(values.length * 4);
+        values.forEach((value, i) => bytes.writeInt32LE(value, i * 4));
+        return bytes.toString('base64');
+    }
+
+    function inspectDeckCode(code, existingDb) {
+        if (typeof code !== 'string' || code.length > 492) fail('Invalid WindBot DeckCode.');
+        const payload = Buffer.from(code, 'base64');
+        if (payload.length < 12 || payload.toString('base64') !== code) fail('Invalid WindBot DeckCode.');
+        const combined = payload.readInt32LE(0);
+        const side = payload.readInt32LE(4);
+        if (combined < 1 || combined > 75 || side < 0 || side > 15 || payload.length !== 8 + 4 * (combined + side)) {
+            fail('Check the Main, Extra and Side Deck sizes.');
+        }
+        const db = existingDb || openDatabase('standard');
+        try {
+            const lookup = db.prepare('SELECT type FROM datas WHERE id = ?');
+            let extra = 0;
+            for (let i = 0; i < combined + side; i++) {
+                const id = payload.readInt32LE(8 + i * 4);
+                const row = lookup.get(id);
+                if (!row || !row.type || (row.type & 0x4000)) fail(`Card ${id} is unknown or a token.`);
+                if (i >= combined) continue;
+                if (row.type & (0x40 | 0x2000 | 0x800000 | 0x4000000)) extra++;
+                else if (extra) fail('Place all Main Deck cards before Extra Deck cards.');
+            }
+            const main = combined - extra;
+            if (main < 40 || main > 60 || extra > 15) {
+                fail('Standard challenges require 40–60 Main Deck cards and up to 15 Extra Deck cards.');
+            }
+            return { main, extra, side, sha256: sha256(payload) };
+        } finally {
+            if (!existingDb) db.close();
+        }
+    }
+
     function status() {
         const formats = Object.entries(FORMATS).map(([id, label]) => {
             const available = fs.existsSync(path.join(formatRoot(id), 'cards.cdb'));
@@ -389,6 +429,17 @@ function createWorkshop(options = {}) {
                     manifest: 'DeckWorkshop/data-provenance.json', manifestSha256: fileHash(manifestPath),
                     relatedIndexSha256: loadedRelationshipIndex ? fileHash(path.join(workspaceRoot, 'DeckWorkshop', 'Relations', `${format}.json.gz`)) : null,
                     relatedIndexUsed: Boolean(relationshipIndex), relatedSource: loadedRelationshipIndex?.source || null } };
+            if (format === 'standard') {
+                try {
+                    const code = encodeDeck(parsed.sections);
+                    const receipt = inspectDeckCode(code, db);
+                    if (receipt.main !== parsed.deck.main) fail('Check the Main and Extra Deck sections in your YDK.');
+                    result.challenge = { code, ...receipt };
+                } catch (error) {
+                    if (error.statusCode !== 400) throw error;
+                    result.challenge = { issue: error.message };
+                }
+            }
             result.report = createReport(result);
             return result;
         } finally { db.close(); }
@@ -411,7 +462,7 @@ function createWorkshop(options = {}) {
         }
     }
 
-    return { status, analyze, generate, cardNames };
+    return { status, analyze, generate, cardNames, inspectDeckCode };
 }
 
 module.exports = { createWorkshop, parseYdk, inspectLua, maskLua, LIMITS };

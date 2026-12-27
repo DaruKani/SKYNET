@@ -67,6 +67,12 @@ const allDecks = ref(false);
 const experimentKind = ref('regression');
 const targetDeck = ref('');
 const challengerVersion = ref('current');
+const deckVariant = ref(null);
+const confirmedRemote = ref('');
+const challenger = computed(() => system.value?.windbots?.[challengerVersion.value]);
+const remoteTarget = computed(() => challenger.value?.mode === 'remote'
+    ? `${challenger.value.host}:${challenger.value.port}` : '');
+watch([remoteTarget, deckVariant, challengerVersion], () => { confirmedRemote.value = ''; });
 const deckListExpanded = ref(true);
 const gamesPerMatchup = ref(20);
 const stopAfterMinutes = ref(60);
@@ -323,6 +329,8 @@ const canStart = computed(() => {
     }
     const selectedCount = allDecks.value ? bulkDeckCount.value : new Set(selectedDecks.value).size;
     if (experimentKind.value === 'challenge') {
+        if (deckVariant.value && (!deckVariant.value.code || challenger.value?.mode === 'skynet'
+            || (remoteTarget.value && confirmedRemote.value !== remoteTarget.value))) return false;
         return String(targetDeck.value || '').trim() !== ''
             && (allDecks.value || selectedCount > 0)
             && Number.isInteger(challengeGamesPerMatchup.value);
@@ -484,6 +492,7 @@ async function api(path, options) {
 async function applyRunConfiguration(run) {
     experimentKind.value = run.kind;
     await nextTick();
+    deckVariant.value = run.config?.variant || null;
     if (system.value?.srvpros.some((srvpro) => srvpro.id === run.srvproId)) {
         selectedSrvproId.value = run.srvproId;
     }
@@ -828,6 +837,31 @@ async function refreshBotConfigs() {
     }
 }
 
+async function prepareChallenge({ name, variant }) {
+    if (activeRun.value || starting.value || loading.value) {
+        message.warning('Choose an idle duel server in Arena before preparing a challenge.');
+        return;
+    }
+    const version = ['current', 'old'].find(key => ['local', 'remote'].includes(system.value?.windbots?.[key]?.mode));
+    if (!version) {
+        message.warning('Configure a WindBot participant in Settings to test a deck list.');
+        return;
+    }
+    runSelectionRequest++;
+    experimentKind.value = 'challenge';
+    await nextTick();
+    challengerVersion.value = version;
+    const options = version === 'current' ? currentDeckOptions.value : oldDeckOptions.value;
+    targetDeck.value = options.find(option => option.value === name)?.value || '';
+    deckVariant.value = variant;
+    selectedDecks.value = [];
+    allDecks.value = false;
+    window.location.hash = '#arena';
+    updateWorkspacePage();
+    await nextTick();
+    document.querySelector('.challenge-target-row')?.scrollIntoView({ block: 'center' });
+}
+
 async function startRun() {
     starting.value = true;
     try {
@@ -843,6 +877,11 @@ async function startRun() {
             request.targetDeck = String(targetDeck.value || '').trim();
             request.challengerVersion = challengerVersion.value;
             request.gamesPerMatchup = challengeGamesPerMatchup.value;
+            if (deckVariant.value) {
+                if (!deckVariant.value.code) throw new Error('Reattach the Workshop list before starting.');
+                request.targetDeckCode = deckVariant.value.code;
+                if (remoteTarget.value) request.remoteDeckTarget = confirmedRemote.value;
+            }
         }
         const body = await api('/api/runs', {
             body: JSON.stringify(request),
@@ -865,6 +904,7 @@ async function startRun() {
             ...activeRuns.value.filter((run) => run.id !== body.run.id),
         ];
         selectedRun.value = body.run;
+        confirmedRemote.value = '';
         historyPage.value = 1;
         message.success(`${runKindLabels[experimentKind.value]} created`);
         await refresh(['runs', 'active']);
@@ -1089,6 +1129,7 @@ function serializeResults(run, format) {
     } else {
         if (run.kind === 'challenge') {
             summary.push(['Challenger deck', run.config?.targetDeck || '—']);
+            if (run.config?.variant) summary.push(['Workshop list SHA-256', run.config.variant.sha256]);
             summary.push(['Challenger policy', run.config?.challengerVersion === 'old' ? 'Baseline' : 'Candidate']);
             if (run.challengeTargetFlee > 0) {
                 summary.push(['Challenger disconnects', run.challengeTargetFlee]);
@@ -1282,6 +1323,7 @@ watch(catalogDeckOptions, (options) => {
 });
 
 watch(experimentKind, () => {
+    deckVariant.value = null;
     allDecks.value = false;
     const available = new Set(catalogDeckOptions.value.map((option) => option.value));
     selectedDecks.value = selectedDecks.value.filter((deck) => available.has(deck));
@@ -1361,7 +1403,7 @@ onBeforeUnmount(() => {
         </header>
 
         <KeepAlive>
-            <DeckWorkshop v-if="workshopOpen" />
+            <DeckWorkshop v-if="workshopOpen" @challenge="prepareChallenge" />
             <DuelReview v-else-if="reviewOpen" @settings="openSettings" />
         </KeepAlive>
         <main v-show="arenaOpen">
@@ -1501,6 +1543,22 @@ onBeforeUnmount(() => {
                                         </n-radio-group>
                                     </div>
                                 </div>
+                                <n-alert v-if="experimentKind === 'challenge' && deckVariant" class="field-wide"
+                                    :type="deckVariant.code ? 'info' : 'warning'" :show-icon="false">
+                                    <strong :title="deckVariant.sha256">Workshop list · {{ deckVariant.sha256.slice(0, 10) }}</strong>
+                                    · {{ deckVariant.main }} Main · {{ deckVariant.extra }} Extra · {{ deckVariant.side }} Side
+                                    <p v-if="!deckVariant.code">History keeps only a fingerprint. Reattach this list from Deck Workshop or use the default deck.</p>
+                                    <p v-else-if="challenger?.mode === 'skynet'">Select a WindBot challenger to play this list.</p>
+                                    <p v-else>Choose an executor that knows these cards. Only the challenger will use the list.</p>
+                                    <n-checkbox v-if="deckVariant.code && remoteTarget && !activeRun"
+                                        :checked="confirmedRemote === remoteTarget"
+                                        @update:checked="confirmedRemote = $event ? remoteTarget : ''">
+                                        Send my full card list to {{ remoteTarget }} in an HTTP request URL. Server logs may retain it.
+                                    </n-checkbox>
+                                    <div v-if="!activeRun">
+                                        <n-button text type="primary" @click="deckVariant = null">Use default deck</n-button>
+                                    </div>
+                                </n-alert>
                                 <div class="field field-wide deck-picker">
                                     <div class="field-heading">
                                         <span>{{ experimentKind === 'challenge' ? 'Opponent decks' : 'Test decks' }}</span>
@@ -1766,6 +1824,7 @@ onBeforeUnmount(() => {
                                     <strong v-else-if="displayedRun.kind === 'challenge'" class="challenge-rate-value">
                                         <span :title="displayedRun.config?.targetDeck || ''">
                                             {{ displayedRun.config?.targetDeck || '—' }}
+                                            <template v-if="displayedRun.config?.variant"> · {{ displayedRun.config.variant.sha256.slice(0, 10) }}</template>
                                             · {{ displayedRun.config?.challengerVersion === 'old' ? 'Baseline' : 'Candidate' }}
                                         </span>
                                         <small>

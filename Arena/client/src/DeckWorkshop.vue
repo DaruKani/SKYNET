@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { requestWorkshop as api } from './workshop-api.mjs';
 import './deck-workshop.css';
 
+const emit = defineEmits(['challenge']);
 const status = ref(null);
 const statusError = ref('');
 const format = ref('standard');
@@ -264,6 +265,12 @@ function downloadReport() {
     if (result.value) download(`${deckName.value || 'deck'}-${result.value.format}-analysis.txt`, result.value.report);
 }
 
+function stageChallenge() {
+    if (stale.value || !result.value?.challenge?.code) return;
+    const name = deckName.value === 'CrimsonWorkshop' ? 'TheCrimsonKing' : deckName.value;
+    emit('challenge', { name, variant: { ...result.value.challenge } });
+}
+
 async function generate() {
     if (!analyzedInput.value || stale.value) return;
     generating.value = true;
@@ -353,6 +360,18 @@ onBeforeUnmount(() => { unmounted = true; requestSequence++; graphResizeObserver
             </section>
             <div v-if="result.format === 'rush'" class="dw-notice">Rush collection · Card text and Lua analysis are available. The RDA starter targets the normal WindBot runtime; Rush bot generation is not enabled.</div>
             <details v-if="result.warnings?.length" class="dw-warnings"><summary>{{ result.warnings.length }} analysis {{ result.warnings.length === 1 ? 'note' : 'notes' }} <span>Review coverage and input limits</span></summary><ul><li v-for="warning in result.warnings" :key="warning">{{ warning }}</li></ul></details>
+
+            <section v-if="result.challenge" class="dw-variant" aria-label="Test this list">
+                <div>
+                    <strong>Test this list in Arena</strong>
+                    <p v-if="result.challenge.issue">{{ result.challenge.issue }}</p>
+                    <p v-else>Choose a WindBot executor and opponents before launch. The original deck file stays unchanged.</p>
+                </div>
+                <template v-if="result.challenge.code">
+                    <button class="dw-button dw-button-subtle" :disabled="stale" @click="download((deckName || 'deck') + '.deckcode.txt', result.challenge.code)">↓ DeckCode</button>
+                    <button class="dw-button dw-button-primary" :disabled="stale || analyzing" @click="stageChallenge">Prepare challenge →</button>
+                </template>
+            </section>
 
             <section class="dw-workbench">
                 <aside class="dw-roster">

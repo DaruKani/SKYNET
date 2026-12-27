@@ -73,6 +73,37 @@ test('YDK parser rejects missing headers, invalid IDs and bounded input overflow
     assert.throws(() => parseYdk('x'.repeat(LIMITS.deckBytes + 1)), /bytes/);
 });
 
+test('Standard challenges encode physical IDs and bound both YDK sections and incoming DeckCodes', (t) => {
+    const { workshop, workspaceRoot } = fixture(t);
+    const db = new Database(path.join(workspaceRoot, 'DeckWorkshop', 'Data', 'standard', 'cards.cdb'));
+    db.exec('UPDATE datas SET type = 65 WHERE id = 10002');
+    db.close();
+    const main = '#main\n' + '10001\n'.repeat(39) + '10003\n';
+    const ydk = main + '#extra\n10002\n!side\n10001\n';
+    const { code, ...receipt } = workshop.analyze({ format: 'standard', ydk }).challenge;
+    const bytes = Buffer.from(code, 'base64');
+    assert.deepEqual(workshop.inspectDeckCode(code), receipt);
+    assert.deepEqual(receipt, {
+        main: 40, extra: 1, side: 1, sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    });
+    assert.equal(bytes.readInt32LE(0), 41);
+    assert.equal(bytes.readInt32LE(4), 1);
+    assert.equal(bytes.readInt32LE(41 * 4), 10003);
+    assert.equal(bytes.readInt32LE(42 * 4), 10002);
+    assert.equal(bytes.readInt32LE(43 * 4), 10001);
+    assert.equal(workshop.analyze({ format: 'rush', ydk }).challenge, undefined);
+    for (const invalid of [code + '!', null, 'A'.repeat(496), bytes.subarray(0, -4).toString('base64')]) {
+        assert.throws(() => workshop.inspectDeckCode(invalid), (error) => error.statusCode === 400);
+    }
+    bytes.writeInt32LE(10002, 8);
+    assert.throws(() => workshop.inspectDeckCode(bytes.toString('base64')), /before Extra/);
+    bytes.writeInt32LE(99999, 8);
+    assert.throws(() => workshop.inspectDeckCode(bytes.toString('base64')), /unknown/);
+    for (const invalid of [main + '10002', main + '#extra\n10001', '#main\n10001', main + '!side\n' + '10001\n'.repeat(16)]) {
+        assert.ok(workshop.analyze({ format: 'standard', ydk: invalid }).challenge.issue);
+    }
+});
+
 test('Lua inventory ignores spoofed comments and strings and preserves literal line evidence', () => {
     const source = `-- function fake() c:IsCode(99999)
 local text="function decoy() c:IsCode(88888)"
