@@ -4,6 +4,7 @@
 import argparse
 from contextlib import closing
 import ctypes.util
+from datetime import datetime
 import os
 from pathlib import Path
 import platform
@@ -11,6 +12,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +27,16 @@ SUITES = {
     "be-2025": "Executors/BE2025/BE2025Checks.cs",
     "shaddoll-2025": "Executors/Shaddoll2025/Shaddoll2025Checks.cs",
 }
+
+
+def new_artifact_directory(kind, decks=()):
+    """Keep distinct runs together under their registered deck or shared scope."""
+    names = set(decks)
+    owner = next(iter(names)) if len(names) == 1 else "Batches" if names else "WindBot"
+    base = ROOT.parent / "Artifacts" / owner
+    base.mkdir(parents=True, exist_ok=True)
+    prefix = f"{kind}-{datetime.now():%Y%m%d-%H%M%S}-"
+    return Path(tempfile.mkdtemp(dir=base, prefix=prefix))
 
 
 def existing_file(value):

@@ -39,7 +39,7 @@ if not exist "%database%" (
 
 set "stamp=%RANDOM%-%RANDOM%"
 for /f "delims=" %%I in ('powershell.exe -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss-fffffff"') do set "stamp=%%I"
-set "logPath=%windbot%\..\Artifacts\executor-logs\%deck%-%stamp%.log"
+set "logPath=%windbot%\..\Artifacts\%deck%\run-%stamp%\decisions.log"
 echo Decision log "%logPath%"
 pushd "%runtime%" || goto :failure
 WindBot.exe "Name=%deck%" "Deck=%deck%" "Dialog=%dialog%" "DbPath=%database%" "Host=%serverHost%" "Port=%port%" "HostInfo=%~4" Debug=True "LogPath=%logPath%"

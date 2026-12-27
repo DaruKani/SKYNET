@@ -9,12 +9,23 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import bot_tool
 import fixture_deck
 
 
 class PortableToolTests(unittest.TestCase):
+    def test_artifact_runs_are_unique_and_grouped_by_scope(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(bot_tool, "ROOT", Path(temp) / "WindBot"):
+            for decks, scope in [(["Umi", "Umi"], "Umi"), (["Umi", "Yummy"], "Batches"), ([], "WindBot")]:
+                with self.subTest(decks=decks):
+                    run = bot_tool.new_artifact_directory("scenarios", decks)
+                    self.assertTrue(run.is_dir())
+                    self.assertEqual(run.parent, Path(temp) / "Artifacts" / scope)
+                    self.assertTrue(run.name.startswith("scenarios-"))
+                    self.assertNotEqual(run, bot_tool.new_artifact_directory("scenarios", decks))
+
     def test_deck_sources_are_registered_executors(self):
         decks = bot_tool.ROOT / "Game" / "AI" / "Decks"
         for source in decks.rglob("*.cs"):

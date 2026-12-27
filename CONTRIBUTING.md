@@ -6,7 +6,7 @@ An executor tells WindBot which legal move to make and how to answer the prompts
 
 1. Create a branch from the latest `main`. If you use a fork, open your pull request against `ElderLich/SKYNET:main`.
 2. For a new executor, start from the RDA template. For a fix, edit the existing executor and preserve its `Deck=` registration. Use the card script and a concrete duel position to decide what the bot should do. [Executor template](WindBot/Templates/RdaPlannerExecutor.cs.template) · [Authoring guide](WindBot/Guides/ExecutorAuthoring.md)
-3. Keep the registered class and its deck-specific decision code together in `WindBot/Game/AI/Decks/<Name>Executor.cs`. Put the playable deck in `WindBot/Decks/`. For example, `[Deck("MyDeck", "AI_MyDeck")]` pairs `Deck=MyDeck` with `AI_MyDeck.ydk`. Put any deck-specific checks or fixtures in `WindBot/Tools/Executors/MyDeck/` and generated results in `Artifacts/`.
+3. Keep deck logic in `WindBot/Game/AI/Decks/<Name>Executor.cs`. For example, `[Deck("MyDeck", "AI_MyDeck")]` pairs `Deck=MyDeck` with `WindBot/Decks/AI_MyDeck.ydk`. Keep checks in `WindBot/Tools/Executors/MyDeck/` and results in a fresh `Artifacts/MyDeck/<run>/` folder.
 4. When the bot is ready for Solo, add it to the English roster and all ten translated rosters. Match the registration, difficulty or specialty flags, and menu order. Reference an installed dialog by its exact name in each locale. Put Standard entries before `# Rush Support Start` and Rush entries between that marker and `# Rush Support End`. [English roster](WindBot/BotWrapper/bot.conf) · [Translations](WindBot/BotWrapper/locales/) · [Solo publishing guide](WindBot/README.md#sync-the-mdpro4-solo-bots)
 
 ## Check your change locally
@@ -22,7 +22,7 @@ python -m unittest discover -s WindBot/Tools/Sync
 Then check that the compiled registration and every card in your deck load. This example uses The Crimson King. Substitute your registration and deck file, use `DeckWorkshop/Data/rush/cards.cdb` for Rush, and choose a fresh output directory for each run.
 
 ```sh
-python WindBot/Tools/bot_tool.py check --configuration Release --suite runtime --registration TheCrimsonKing --deck WindBot/Decks/AI_TheCrimsonKing.ydk --database DeckWorkshop/Data/standard/cards.cdb --output Artifacts/contributor-deck-check
+python WindBot/Tools/bot_tool.py check --configuration Release --suite runtime --registration TheCrimsonKing --deck WindBot/Decks/AI_TheCrimsonKing.ydk --database DeckWorkshop/Data/standard/cards.cdb --output Artifacts/TheCrimsonKing/contributor-check
 ```
 
 For a gameplay change, also exercise the move or prompt you changed. A short account of the starting position, the offered choices and the bot's actual response gives reviewers something they can reproduce. [Deck-specific checks and examples](WindBot/Guides/DeckReference.md)

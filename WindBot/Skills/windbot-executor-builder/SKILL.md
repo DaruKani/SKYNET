@@ -14,7 +14,9 @@ checkout, verify the equivalent APIs directly rather than searching sibling repo
 In MDPro4 AI, keep the registered executor and its deck-specific runtime code in
 one `Game/AI/Decks/*Executor.cs` file. Put maintained launchers, checks and
 fixtures for that registration in `Tools/Executors/<deck>/`. Send generated logs
-and receipts to ignored `Artifacts/`.
+and receipts to a fresh ignored `Artifacts/<Deck>/<run>/` folder using the exact
+registration. Keep unfinished bot progress there until the change is ready for
+the workspace changelog.
 
 For a new executor in this workspace, start with the maintained
 `WindBot/Templates/RdaPlannerExecutor.cs.template` and the live

@@ -179,13 +179,13 @@ def markdown(decks):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=BOT.parent / "Artifacts/coverage")
+    parser.add_argument("--output", type=Path, help="Defaults to a new run under Artifacts/WindBot")
     parser.add_argument("--focus", nargs="+", metavar="DECK", help="Also write focus.md for these Deck= names")
     parser.add_argument("--configuration", choices=["Debug", "Release"], default="Release")
     parser.add_argument("--msbuild")
     parser.add_argument("--compiler")
     args = parser.parse_args()
-    output = args.output.resolve()
+    output = args.output.resolve() if args.output else bot_tool.new_artifact_directory("coverage")
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temp:
         report = probe(args, Path(temp))

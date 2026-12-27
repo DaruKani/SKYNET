@@ -13,7 +13,7 @@ $windBotRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).
 $repo = Split-Path -Parent $windBotRoot
 $bot = Join-Path $windBotRoot 'bin/Debug/WindBot.exe'
 if (-not $OutputDirectory) {
-    $OutputDirectory = Join-Path $repo ('Artifacts/skystriker-check-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $OutputDirectory = Join-Path $repo ('Artifacts/SkyStriker2026/check-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'))
 }
 $outputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 if (Test-Path -LiteralPath $outputPath) { throw 'Use a new output directory.' }

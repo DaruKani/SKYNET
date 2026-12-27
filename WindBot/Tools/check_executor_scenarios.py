@@ -1,7 +1,6 @@
 """Compile and run the reviewed Standard prompt harnesses alongside a WindBot build."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 from pathlib import Path
 import shutil
 import subprocess
@@ -66,11 +65,9 @@ def main():
     database = ROOT.parent / "DeckWorkshop/Data/standard/cards.cdb"
     if not compiler or not (build / "WindBot.exe").is_file() or not database.is_file():
         parser.error("Build WindBot and check the C# compiler and Standard database paths.")
-    base = ROOT.parent / "Artifacts/executor-scenarios"
-    base.mkdir(parents=True, exist_ok=True)
-    output = Path(tempfile.mkdtemp(dir=base, prefix=datetime.now().strftime("%Y%m%d-%H%M%S-")))
-    print(output, flush=True)
     decks = list(dict.fromkeys(args.deck or suites))
+    output = bot_tool.new_artifact_directory("scenarios", decks)
+    print(output, flush=True)
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = list(pool.map(lambda name: run_case(name, compiler, build, database, output), decks))
     print(f"{args.configuration} passed {sum(results)} of {len(results)} suites.")

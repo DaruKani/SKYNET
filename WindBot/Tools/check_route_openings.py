@@ -8,15 +8,15 @@ deck order changes. The matching YDK's real printings and Extra Deck are kept.
 import argparse
 from collections import Counter
 import concurrent.futures
-from datetime import datetime
 import json
 from pathlib import Path
 import re
 import shutil
 import sqlite3
 import sys
-import tempfile
 from types import SimpleNamespace
+
+import bot_tool
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -124,15 +124,14 @@ def main():
     args = parser.parse_args()
     version = json.loads((ROOT / "DeckWorkshop/data-provenance.json").read_text(encoding="utf-8-sig"))
     provenance = version["formats"]["standard"]
-    cases = [(name, case) for name in dict.fromkeys(args.deck or files)
+    decks = list(dict.fromkeys(args.deck or files))
+    cases = [(name, case) for name in decks
              for case in json.loads(files[name].read_text(encoding="utf-8-sig"))]
     if not cases or args.timeout < 1:
         parser.error("Choose at least one opening and a positive timeout")
     report = {"duels": [], "botSha256": smoke.digest(args.bot_exe), "serverSha256": smoke.digest(args.server),
               "harnessSha256": smoke.digest(Path(smoke.__file__)), "opponentSha256": smoke.digest(DECKS / "AI_OldSchool.ydk")}
-    base = ROOT / "Artifacts/route-openings"
-    base.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=base))
+    folder = bot_tool.new_artifact_directory("openings", decks)
     inputs = folder / "inputs"
     inputs.mkdir()
     print(folder, flush=True)
