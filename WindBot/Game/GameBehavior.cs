@@ -373,24 +373,23 @@ namespace WindBot.Game
             packet.ReadByte();
             packet.ReadByte();
             packet.ReadByte();
-            int pcode = packet.ReadInt32();
-            Logger.DebugWriteLine("Error message received: " + msg + ", code: " + pcode);
-            if (msg == 2) //ERRMSG_DECKERROR
+            uint error = packet.ReadUInt32();
+            Logger.DebugWriteLine("Error message received: " + msg + ", code: " + error);
+            if (msg == 2) // ERRMSG_DECKERROR
+                _ai.OnDeckError(DeckErrorName(error));
+        }
+
+        private static string DeckErrorName(uint error)
+        {
+            // The high nibble identifies the error. For deck size errors the low
+            // bits hold a count, which must never be treated as a card number.
+            uint kind = error >> 28;
+            if ((kind >= 1 && kind <= 5) || kind == 9)
             {
-                int code = pcode & 0xFFFFFFF;
-                int flag = pcode >> 28;
-                if (flag <= 5) //DECKERROR_CARDCOUNT
-                {
-                    NamedCard card = NamedCard.Get(code);
-                    if (card != null)
-                        _ai.OnDeckError(card.Name);
-                    else
-                        _ai.OnDeckError("Unknown Card");
-                }
-                else
-                    _ai.OnDeckError("DECK");
+                int code = (int)(error & 0x0FFFFFFF);
+                return NamedCard.Get(code)?.Name ?? "Unknown Card";
             }
-            //Connection.Close();
+            return "DECK";
         }
 
         private void OnTeammateSurrender(BinaryReader packet)
