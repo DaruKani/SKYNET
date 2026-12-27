@@ -58,7 +58,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, _CardId.LockBird, () => Duel.Player == 1 && Ready());
             AddExecutor(ExecutorType.Activate, CardId.Purge, () => Respond() && Ready());
             // Impulse from hand locks out our LIGHT monster effects for the duel.
-            AddExecutor(ExecutorType.Activate, CardId.Hyperion, () => Ready() && Respond() && HasThreat());
+            AddExecutor(ExecutorType.Activate, CardId.Hyperion, () => Ready() && Respond()
+                && Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(HyperionTarget));
             AddExecutor(ExecutorType.Activate, CardId.Impulse, () => Respond() && Ready()
                 && (Card.Location == CardLocation.SpellZone || Placed(CardId.Castellan) && Pieces() >= 3 && !Body(CardId.Hyperion)));
             AddExecutor(ExecutorType.Activate, CardId.E4, () => Ready() && (Duel.Player == 1 || Card.Location != CardLocation.Hand));
@@ -94,7 +95,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Brilliant, () => Ready() && BreakBoard()
                 && (Card.Location != CardLocation.Grave || Hand(CardId.Disturbance) || Field(CardId.Problem)));
             AddExecutor(ExecutorType.Activate, CardId.Opposition, () => Card.Location == CardLocation.Grave
-                && (Grave(CardId.Castellan) || Grave(CardId.Seneschal) || Grave(CardId.Bastion) || Grave(CardId.Enlisted)));
+                && Ready() && OppositionReturns(Bot.Graveyard.Concat(Bot.Banished)).Count > 0);
 
             // Four Continuous Spells leave one trap slot. The solo Opposition
             // line needs a second free slot to resolve e4 during the Draw Phase.
@@ -156,6 +157,14 @@ namespace WindBot.Game.AI.Decks
             return Enemy.GetMonsters().Any(c => !c.IsFaceup() || !c.IsCode(CardId.Seneschal)) || Enemy.GetSpellCount() > 0;
         }
 
+        private bool HyperionTarget(ClientCard card)
+        {
+            if (card.Controller != 1 || (card.IsFaceup() && card.IsCode(CardId.Seneschal))) return false;
+            // Banishing a resolving Normal Spell or Trap does not negate it.
+            return card.Location != CardLocation.SpellZone || !Duel.CurrentChain.Contains(card)
+                || card.HasType(CardType.Field | CardType.Continuous | CardType.Equip | CardType.Pendulum);
+        }
+
         private bool MakeWith(int partner)
         {
             List<ClientCard> bodies = Bot.GetFaceupMonsters();
@@ -193,6 +202,32 @@ namespace WindBot.Game.AI.Decks
             if (!Placed(CardId.Destrier) && !Placed(CardId.Castellan) && DefaultCheckWhetherBotCanSearch())
                 return CardId.Destrier;
             return !Placed(CardId.Castellan) ? CardId.Castellan : CardId.Bastion;
+        }
+
+        private static bool Fairy(ClientCard card)
+        {
+            return card != null && (card.HasRace(CardRace.Fairy)
+                || card.Race == 0 && card.Data != null && (card.Data.Race & (int)CardRace.Fairy) != 0);
+        }
+
+        private List<ClientCard> OppositionReturns(IEnumerable<ClientCard> candidates)
+        {
+            List<ClientCard> recover = candidates.Where(c => c != null && c.Controller == 0
+                && !c.IsCode(CardId.Opposition) && c.HasSetcode(0x1e2)
+                && ((c.Location == CardLocation.Grave && c.IsMonster())
+                    || (c.Location == CardLocation.Removed && c.IsFaceup())))
+                .Distinct().OrderByDescending(c => c.IsMonster()).ToList();
+
+            // Seneschal sends its material back to the Extra Deck. Enlisted can be
+            // the only Fairy left to pay Hyperion's banish on the opponent's turn.
+            if (Body(CardId.Hyperion) && !Bot.Hand.Any(Fairy)
+                && !Bot.Graveyard.Any(c => Fairy(c) && !recover.Contains(c)))
+            {
+                ClientCard reserve = recover.Where(c => c.Location == CardLocation.Grave && Fairy(c))
+                    .OrderByDescending(c => c.IsCode(CardId.Enlisted)).FirstOrDefault();
+                if (reserve != null) recover.Remove(reserve);
+            }
+            return recover;
         }
 
         private bool UseProblem()
@@ -236,7 +271,8 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Grave)
             {
-                if (Duel.CurrentChain.Count > 0)
+                if (Duel.CurrentChain.Count > 0 || Bot.GetSpellCountWithoutField() >= 5
+                    || !Bot.ExtraDeck.Any(c => c != null && c.HasSetcode(0x1e2) && !Placed(c.Id)))
                     return false;
                 if (Placed(CardId.Bastion))
                     return Body(CardId.Destrier) && !Placed(CardId.Destrier) && Placed(CardId.Castellan);
@@ -281,12 +317,21 @@ namespace WindBot.Game.AI.Decks
                     return DefaultCheckWhetherBotCanSearch();
                 return (Card.IsCode(CardId.Castellan) && CanSendSpell()) || (Card.IsCode(CardId.Bastion) && !Placed(CardId.Shatranga));
             }
+            // The donated Seneschal counts toward Verdict even on the opposite field.
+            bool keepSeneschal = (Hand(CardId.Verdict) || Bot.HasInSpellZone(CardId.Verdict))
+                && Pieces() + Bot.GetFaceupMonsters().Count(Piece)
+                    + Enemy.GetFaceupMonsters().Count(Piece) + Enemy.GetSpells().Count(Piece) == 5;
+            IEnumerable<ClientCard> monsters = Enemy.GetMonsters().Where(c =>
+                !keepSeneschal || !c.IsFaceup() || !c.IsCode(CardId.Seneschal));
+            IEnumerable<ClientCard> spells = Enemy.GetSpells().Where(c => c.Sequence < 5);
             if (Card.IsCode(CardId.Bastion))
-                return Enemy.GetMonsters().Concat(Enemy.GetSpells()).Any(c => (c.Location == CardLocation.MonsterZone
-                    || c.Sequence < 5) && Column(c) == Column(Card));
+                return monsters.Concat(spells).Any(c => Column(c) == Column(Card));
             if (Card.IsCode(CardId.Destrier))
-                return Enemy.GetMonsters().Any(c => Column(c) != Column(Card));
-            return EnemyBoard();
+                return monsters.Any(c => Column(c) != Column(Card));
+            if (Card.IsCode(CardId.Castellan))
+                return monsters.Any(c => Math.Abs(Column(c) - Column(Card)) == 1)
+                    || spells.Any(c => Math.Abs(Column(c) - Column(Card)) == 2);
+            return monsters.Any();
         }
 
         // Seneschal changes sides before its mandatory trigger. The owner
@@ -326,6 +371,11 @@ namespace WindBot.Game.AI.Decks
             {
                 if (source == CardId.Hyperion && cards.All(c => c.Location == CardLocation.Grave || c.Location == CardLocation.Hand))
                     return Prefer(cards, min, max, CardId.Enlisted, CardId.Bastion, CardId.Destrier);
+                if (source == CardId.Hyperion)
+                {
+                    IList<ClientCard> live = Threat(cards.Where(HyperionTarget).ToList(), min, max);
+                    if (live != null) return live;
+                }
                 if (source == CardId.Verdict && Duel.SolvingChainIndex >= 2 && min <= 1 && max >= 1)
                 {
                     ChainInfo prior = Duel.CurrentChainInfo[Duel.SolvingChainIndex - 2];
@@ -369,9 +419,13 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Seneschal);
                 if (hint == HintMsg.ToDeck)
                 {
-                    List<ClientCard> recover = cards.Where(c => c.Controller == 0 && (c.IsMonster() || c.Location == CardLocation.Removed))
-                        .Distinct().OrderByDescending(c => c.IsMonster()).Take(max).ToList();
-                    if (recover.Count >= Math.Max(1, min))
+                    List<ClientCard> recover = OppositionReturns(cards).Take(max).ToList();
+                    // A chain can remove every other choice after activation. Satisfy
+                    // a mandatory minimum with a spell before giving up the Fairy.
+                    if (recover.Count < min)
+                        recover.AddRange(cards.Where(c => c.Controller == 0 && !recover.Contains(c))
+                            .Distinct().OrderBy(Fairy).Take(min - recover.Count));
+                    if (recover.Count >= min && recover.Count <= max)
                         return recover;
                 }
             }
@@ -433,6 +487,7 @@ namespace WindBot.Game.AI.Decks
                     {
                         int distance = Math.Abs(Column(piece) - (4 - seq));
                         if ((available & (1 << seq)) != 0 && ((piece.IsCode(CardId.Bastion) && distance == 0)
+                            || (piece.IsCode(CardId.Destrier) && distance > 0)
                             || (piece.IsCode(CardId.Castellan, CardId.Enlisted) && distance == 1)))
                             return 1 << seq;
                     }
@@ -444,9 +499,10 @@ namespace WindBot.Game.AI.Decks
                     return (available & Zones.z5) != 0 ? Zones.z5 : Zones.z6;
                 foreach (ClientCard target in Enemy.GetMonsters().OrderByDescending(c => c.IsFaceup() ? c.Attack : 0))
                 {
-                    for (int seq = 0; seq < 5; seq++)
+                    for (int seq = 0; seq < 7; seq++)
                     {
-                        int distance = Math.Abs(seq - Column(target));
+                        int column = seq == 5 ? 1 : seq == 6 ? 3 : seq;
+                        int distance = Math.Abs(column - Column(target));
                         if ((available & (1 << seq)) != 0 && ((cardId == CardId.Bastion && distance == 0)
                             || (cardId == CardId.Destrier && distance > 0)
                             || ((cardId == CardId.Castellan || cardId == CardId.Enlisted) && distance == 1)))

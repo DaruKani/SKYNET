@@ -288,6 +288,96 @@ internal static class AngelechyChecks
         Check(!_ai.OnSelectYesNo(Seneschal * 16 + 3), "Hold the free summon after Maxx C");
     }
 
+    private static void ReserveHyperionCost()
+    {
+        Start();
+        ClientCard hyperion = Put(Hyperion, L.MonsterZone, 5);
+        ClientCard tuner = Put(Enlisted, L.Grave);
+        ClientCard opposition = Put(Opposition, L.Grave);
+        Check(!_ai.OnSelectEffectYn(opposition, -1) && !_ai.HaveSelectedCards(),
+            "Decline Opposition when its only useful return pays Hyperion");
+        ClientCard spent = Put(Verdict, L.Removed);
+        Check(_ai.OnSelectEffectYn(opposition, -1), "Banished Verdict is recoverable");
+        Link(opposition);
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.OnSelectCard(new[] { tuner, spent }, 1, 5, HintMsg.ToDeck, false).Single() == spent,
+            "Recover Verdict but leave Enlisted in the graveyard");
+        Check(_ai.OnSelectCard(new[] { tuner, Card(Score, L.Grave) }, 1, 5, HintMsg.ToDeck, false).Single().Id == Score,
+            "Mandatory selection after interruption preserves the last Fairy when possible");
+        Check(_ai.OnSelectCard(new[] { tuner }, 1, 5, HintMsg.ToDeck, false).Single() == tuner,
+            "Satisfy a mandatory single offer even after interruption");
+        ClientCard spare = Put(Bastion, L.Grave);
+        Check(_ai.OnSelectCard(new[] { tuner, spare, spent }, 1, 5, HintMsg.ToDeck, false)
+            .OrderBy(c => c.Id).SequenceEqual(new[] { spare, spent }.OrderBy(c => c.Id)),
+            "Return spare Fairy and spent trap while keeping one cost");
+        Check(_ai.OnSelectCard(new[] { spent, tuner }, 1, 5, HintMsg.ToDeck, false).Count == 2,
+            "An unoffered Fairy already covers the cost");
+        _duel.Fields[0].MonsterZone[5] = null;
+        Check(_ai.OnSelectCard(new[] { tuner, spare }, 1, 5, HintMsg.ToDeck, false).Count == 2,
+            "Removing Hyperion during a chain releases both Fairies");
+        End();
+
+        Start();
+        hyperion = Put(Hyperion, L.MonsterZone, 5);
+        tuner = Put(Enlisted, L.Grave);
+        ClientCard target = Put(22850702, L.MonsterZone, 0, 1);
+        ClientCard donor = Put(Seneschal, L.MonsterZone, 1, 1);
+        Link(target);
+        Check(_ai.OnSelectEffectYn(hyperion, Hyperion * 16 + 1), "Respond with Hyperion");
+        Link(hyperion, 1);
+        Check(_ai.OnSelectCard(new[] { tuner }, 1, 1, HintMsg.Remove, false).Single() == tuner,
+            "Pay with the reserved Enlisted");
+        Check(_ai.OnSelectCard(new[] { donor, hyperion, target }, 1, 1, HintMsg.Remove, false).Single() == target,
+            "Target their other monster to leave the fifth piece in play");
+        End();
+        _duel.Fields[0].Graveyard.Clear();
+        Put(Enlisted, L.Removed);
+        Check(_ai.OnSelectEffectYn(Put(Opposition, L.Grave), -1), "Recycle the banished cost on a later turn");
+
+        Start();
+        hyperion = Put(Hyperion, L.MonsterZone, 5);
+        Put(Enlisted, L.Grave);
+        ClientCard fleeting = Put(12580477, L.SpellZone, 0, 1);
+        Link(fleeting);
+        Check(!_ai.OnSelectEffectYn(hyperion, Hyperion * 16 + 1), "Banish does not negate a resolving Normal Spell");
+        ClientCard ongoing = Put(Problem, L.SpellZone, 5, 1);
+        Check(_ai.OnSelectEffectYn(hyperion, Hyperion * 16 + 1), "A second persistent target is useful");
+        Link(hyperion, 1);
+        Check(_ai.OnSelectCard(new[] { fleeting, ongoing }, 1, 1, HintMsg.Remove, false).Single() == ongoing,
+            "Banish the opposing Field Spell instead of the resolving Normal Spell");
+        End();
+    }
+
+    private static void PlacementLimits()
+    {
+        Start();
+        ClientCard verdict = Put(Verdict, L.Grave);
+        Put(Problem, L.SpellZone, 5);
+        Put(Castellan, L.SpellZone, 0);
+        for (int seq = 1; seq < 5; seq++) Put(Impulse, L.SpellZone, seq);
+        Check(!_ai.OnSelectEffectYn(verdict, Verdict * 16 + 1), "Keep Verdict when no placement slot is free");
+        _duel.Fields[0].SpellZone[4] = null;
+        _duel.Fields[0].ExtraDeck.Clear();
+        Check(!_ai.OnSelectEffectYn(verdict, Verdict * 16 + 1), "Keep Verdict when Extra Deck is empty");
+        _duel.Fields[0].ExtraDeck.Add(Card(Bastion, L.Extra));
+        Check(_ai.OnSelectEffectYn(verdict, Verdict * 16 + 1), "Use Verdict with a new name and free slot");
+        Start();
+        Put(22850702, L.MonsterZone, 3, 1);
+        Check(_ai.Executor.OnSelectPlace(Destrier, 0, L.MonsterZone, Zones.z5 | Zones.z6) == Zones.z6,
+            "Choose the Extra Monster Zone outside the target column");
+        Start();
+        Put(Destrier, L.SpellZone, 0);
+        Put(Castellan, L.SpellZone, 1);
+        Put(Shatranga, L.SpellZone, 2);
+        Put(Verdict, L.SpellZone, 3);
+        ClientCard bastion = Put(Bastion, L.MonsterZone, 1);
+        Put(Seneschal, L.MonsterZone, 3, 1);
+        Put(22850702, L.MonsterZone, 0, 1);
+        Check(!_ai.OnSelectEffectYn(bastion, Bastion * 16), "Preserve the fifth piece in Bastion's column");
+        _duel.Fields[0].SpellZone[3] = null;
+        Check(_ai.OnSelectEffectYn(bastion, Bastion * 16), "Release the column when Verdict is gone");
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -296,6 +386,8 @@ internal static class AngelechyChecks
         SecondAndSolo();
         Interruptions();
         AlternatePrintsAndColumns();
+        ReserveHyperionCost();
+        PlacementLimits();
         Console.WriteLine("Passed " + _checks + " Angelechy synthetic checks");
     }
 }

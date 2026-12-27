@@ -1,0 +1,38 @@
+[
+  {
+    "name": "Problem + Impulse",
+    "hand": [
+      "Angelechy Problem",
+      "Dominus Impulse",
+      "Ash Blossom & Joyous Spring",
+      "Ghost Ogre & Snow Rabbit",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Angelechy Problem", "SpellZone"],
+      ["Dominus Impulse", "Grave"],
+      ["Angelechy Enlisted", "MonsterZone"],
+      ["Angelechy Destrier", "SpellZone"],
+      ["Angelechy Strategy Score", "Hand"],
+      ["Angelechy Opposition", "Hand"],
+      ["Angelechy Castellan", "SpellZone"],
+      ["Angelechy Bastion", "MonsterZone"],
+      ["Angelechy Verdict", "Removed"],
+      ["Angelechy Bastion", "SpellZone"],
+      ["Angelechy Shatranga", "SpellZone"],
+      ["Angelechy Verdict", "Hand"],
+      ["Masterflare Hyperion", "MonsterZone"],
+      ["Angelechy Verdict", "SpellZone"]
+    ],
+    "board": [
+      "Masterflare Hyperion"
+    ],
+    "spells": [
+      "Angelechy Destrier",
+      "Angelechy Castellan",
+      "Angelechy Bastion",
+      "Angelechy Shatranga",
+      "Angelechy Verdict"
+    ]
+  }
+]
