@@ -124,6 +124,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.TellarknightConstellarCaduceus, TellarknightConstellarCaduceusSpSummonCheck);
 
             AddExecutor(ExecutorType.SpSummon, CardId.ExosistersMagnifica, ExosistersMagnificaSpSummonCheck);
+            AddExecutor(ExecutorType.SpSummon, CardId.DivineArsenalAAZEUS_SkyThunder, ZeusSummon);
+            AddExecutor(ExecutorType.Activate, CardId.DivineArsenalAAZEUS_SkyThunder, ZeusActivate);
 
             AddExecutor(ExecutorType.SpSummon, _CardId.EvilswarmExcitonKnight, DefaultEvilswarmExcitonKnightSummon);
             AddExecutor(ExecutorType.Activate, _CardId.EvilswarmExcitonKnight, DefaultEvilswarmExcitonKnightEffect);
@@ -832,6 +834,18 @@ namespace WindBot.Game.AI.Decks
                 return new List<ClientCard> { set };
             }
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.DivineArsenalAAZEUS_SkyThunder) &&
+                link.ActivateLocation == CardLocation.MonsterZone && hint == HintMsg.XyzMaterial &&
+                min == 1 && max == 1 && cards.Count > 0 && cards.All(c => c.Controller == 0 &&
+                    (c.Location == CardLocation.Deck || c.Location == CardLocation.Extra || c.Location == CardLocation.Hand)))
+            {
+                // Attach a spare copy before consuming a unique Extra Deck line or a card in hand.
+                var material = cards.OrderBy(c => c.Location == CardLocation.Hand)
+                    .ThenByDescending(c => c.Location == CardLocation.Deck ? Bot.GetCardCountInDeck(c.Id) :
+                        c.Location == CardLocation.Extra ? Bot.ExtraDeck.Count(x => x.IsCode(c.Id)) : 0)
+                    .ThenBy(c => c.HasSetcode(SetcodeExosister)).First();
+                return new List<ClientCard> { material };
+            }
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.ExosisterBetrayal))
             {
                 if (hint == HintMsg.AddToHand && min == 2 && max == 2)
@@ -954,6 +968,7 @@ namespace WindBot.Game.AI.Decks
 
         public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
+            if (positions.Count == 1) return positions[0];
             YGOSharp.OCGWrapper.NamedCard cardData = YGOSharp.OCGWrapper.NamedCard.Get(cardId);
             if (cardData != null)
             {
@@ -2942,6 +2957,46 @@ namespace WindBot.Game.AI.Decks
             AI.SelectMaterials(materialList.OrderBy(c => c.Id == CardId.ExosisterKarmael && c.Overlays.Any())
                 .ThenBy(c => c.Attack).Take(2).ToList());
             return true;
+        }
+
+        private bool ZeusResetWorthwhile()
+        {
+            int opposing = Enemy.GetFieldCount();
+            int losses = Math.Max(0, Bot.GetFieldCount() - 1);
+            return opposing > losses && (opposing >= 2 ||
+                Enemy.GetFaceupMonsters().Any(c => c.Attack >= 3000 || c.IsFloodgate()) ||
+                Enemy.GetSpells().Any(c => c.IsFaceup() && c.IsFloodgate()));
+        }
+
+        private bool ZeusSummon()
+        {
+            // Only the engine's offer establishes that an Xyz battled and the summon is permitted.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main2 || Card.Location != CardLocation.Extra ||
+                CheckLessOperation(CardLocation.Extra) || DefaultCheckWhetherCardIsNegated(Card) ||
+                !ZeusResetWorthwhile() || Bot.GetFaceupMonsters().Any(c =>
+                    c.IsCode(CardId.ExosistersMagnifica) && !c.IsDisabled() && c.HasXyzMaterial()))
+                return false;
+            if (Bot.LifePoints > 800 && Bot.HasInSpellZone(CardId.ExosisterReturnia) &&
+                Bot.GetMonsters().All(c => c.IsFaceup() && c.HasSetcode(SetcodeExosister)))
+                return false;
+
+            // The underlying Xyz itself supplies one of the two materials for the reset.
+            var material = Bot.GetFaceupMonsters().Where(c => c.HasType(CardType.Xyz) && c.HasXyzMaterial())
+                .OrderByDescending(c => c.OverlayCount).ThenBy(c => c.Attack).FirstOrDefault();
+            if (material == null) return false;
+            AI.SelectMaterials(material, HintMsg.XyzMaterial);
+            return true;
+        }
+
+        private bool ZeusActivate()
+        {
+            if (Card.Location != CardLocation.MonsterZone || CheckWhetherNegated() ||
+                DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if (ActivateDescription == Util.GetStringId(Card.Id, 2)) return true;
+            if (ActivateDescription != Util.GetStringId(Card.Id, 1) || !Card.HasXyzMaterial(2) ||
+                Enemy.GetFieldCount() == 0 || (Duel.CurrentChain.Count != 0 && Duel.LastChainPlayer == 0))
+                return false;
+            return ZeusResetWorthwhile() || (Util.IsChainTarget(Card) && Enemy.GetFieldCount() >= Bot.GetFieldCount());
         }
 
         public bool CheckCaduceusInner(ClientCard card)
