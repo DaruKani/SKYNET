@@ -10,7 +10,7 @@ you want to try after [starting the dashboard](#start).
 | [Explore a deck](#deck-workshop) | A `.ydk` or the built-in RDA sample |
 | [Review decisions](#structured-duel-traces) | A local WindBot trace |
 | [Test WindBot](#normal-windbot-setup) or [compare SKYNET](#configure-a-skynet-comparison) | Built agents, matching card data and a dedicated [arena-srvpro server](#dedicated-local-server-windows) |
-| [Run Shaddoll against Lightsworn](#shaddoll-2025-one-click-challenge) | Windows, Release WindBot and a prepared server |
+| [Challenge other decks](#challenge-other-decks) | A configured challenger, opponents and a dedicated server |
 
 ## Start
 
@@ -132,38 +132,14 @@ Files stay in your browser. Each capture is limited to 16 MiB after decompressio
 and marks gaps in prompt coverage. Hidden cards remain masked.
 [Trace format and analysis commands](../WindBot/Guides/ExecutorAuthoring.md#duel-traces)
 
-### Shaddoll 2025 one-click challenge
+### Challenge other decks
 
-On Windows, double-click **[Shaddoll 2025 Arena.cmd](Shaddoll%202025%20Arena.cmd)**.
-It builds the workspace's normal WindBot Release, supplies the Standard database
-if the runtime needs one, and runs Shaddoll's runtime and focused checks.
-Receipts go to `Artifacts/Shaddoll2025/launcher-<timestamp>/` in the workspace.
-Select this Release runtime and its English catalog as Arena's candidate.
-The launcher verifies the dedicated server and starts one best-of-three match
-against Lightsworn. Keep the Arena console open until settlement. Results
-appear in the dashboard and SQLite.
-
-Both specialized launchers require Python on PATH and a prepared local
-runtime in `Arena/Artifacts/arena-server-v2`. To use another prepared runtime,
-pass `-ServerRuntime "D:\path\to\runtime"`. Its manifest supplies both ports.
-The launchers reuse a matching server profile or add one. They preserve other
-server profiles, agent modes and baseline paths. The hidden server supervisor
-has its own [stop procedure](#dedicated-local-server-windows).
-
-```bat
-"Shaddoll 2025 Arena.cmd" -GamesPerOpponent 3
-"Shaddoll 2025 Arena.cmd" -OpponentDeck Lightsworn -SkipBuild -SkipChecks
-"Shaddoll 2025 Arena.cmd" -PreflightOnly -SkipBuild -SkipChecks
-```
-
-Preflight performs setup and checks the selected server and roster without
-creating a run. To select several opponents, use PowerShell. The English MDPro4
-roster marks **Normal** entries `AI_LV3`. The runner accepts Standard opponents
-at that level.
-
-```powershell
-.\Start-Shaddoll2025Arena.ps1 -OpponentDeck @('Lightsworn', 'SkyStriker')
-```
+After [setting up WindBot](#normal-windbot-setup), choose **Challenge** and
+select the duel server, challenger agent and deck. To replay the Shaddoll
+matchup, choose Shaddoll 2025 as the challenger and select only Lightsworn
+under **Opponent decks**. Set **Matches per opponent** to 1 and check the
+total before starting. Keep Arena running until the rankings settle.
+[Read match results](#experiments-and-results) from the challenger's perspective.
 
 ## Configure a SKYNET comparison
 
@@ -238,8 +214,10 @@ conditions before drawing conclusions about playing strength.
 ## Dedicated local server (Windows)
 
 Skip this section if you already have a compatible dedicated server.
-The [Duel Log](#structured-duel-traces) and [Shaddoll](#shaddoll-2025-one-click-challenge)
-launchers expect a staged runtime in `Arena/Artifacts/arena-server-v2`.
+The [Duel Log launcher](#structured-duel-traces) requires Python on PATH and
+defaults to `Arena/Artifacts/arena-server-v2`. Pass `-ServerRuntime "D:\path\to\runtime"`
+to use another prepared runtime. The launcher reads both ports from its
+manifest and reuses or adds the corresponding server profile.
 
 <details>
 <summary>Prepare a local server with Python 3.12+, Node.js 24 and explicit MDPro4 inputs</summary>

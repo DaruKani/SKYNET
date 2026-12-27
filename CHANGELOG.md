@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Arena** · Run Shaddoll matches in [Challenge mode](Arena/README.md#challenge-other-decks). The separate Shaddoll launcher has been retired.
 - **Arena** · [Set up a comparison](Arena/README.md#normal-windbot-setup), filter decks without losing selections and preview the match count. All four modes fit on mobile.
 - **Duel review** · Filtered exports include actual play order. [Results and history](Arena/README.md#experiments-and-results) flag missing scores per opponent.
 - **Deck Workshop** · Read larger card and script labels. [Export a starter](DeckWorkshop/README.md#integrate-a-standard-starter) with deck-specific checks and instructions for all Solo languages.

@@ -1,4 +1,4 @@
-# Shared by the local duel-log and Shaddoll launchers.
+# Local server setup for the Duel Log launcher.
 
 function Invoke-CheckedCommand {
     param(
