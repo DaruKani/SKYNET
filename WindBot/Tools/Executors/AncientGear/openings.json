@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Statue",
+    "draw": "Infinite Impermanence",
+    "hand": [
+      "Ancient Gear Statue",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Ancient Gear Statue", "MonsterZone"],
+      ["Ancient Gear Dark Golem", "MonsterZone"],
+      ["Ancient Gear Fusion", "Hand"],
+      ["Ancient Gear Fusion", "SpellZone"],
+      ["Chaos Ancient Gear Giant", "MonsterZone"]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ]
+  },
+  {
+    "name": "Wyvern",
+    "draw": "Infinite Impermanence",
+    "hand": [
+      "Ancient Gear Wyvern",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Ancient Gear Wyvern", "MonsterZone"],
+      ["Ancient Gear Advance", "Hand"],
+      ["Ancient Gear Catapult", "Hand"],
+      ["Ancient Gear Dark Golem", "MonsterZone"],
+      ["Chaos Ancient Gear Giant", "MonsterZone"]
+    ],
+    "board": [
+      "Chaos Ancient Gear Giant"
+    ]
+  }
+]

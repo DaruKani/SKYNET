@@ -1,0 +1,61 @@
+[
+  {
+    "name": "Released",
+    "hand": [
+      "Sacred Beasts Released",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Sacred Beasts Released", "SpellZone"],
+      ["Infinity of the Sacred Beasts - Raviel, Lord of Phantasms", "MonsterZone"],
+      ["Martyr of the Sacred Beasts", "MonsterZone"],
+      ["Sacred Beasts Thunderclap", "SpellZone"],
+      ["Fallen Paradise of the Sacred Beasts", "SpellZone"],
+      ["Inferno of the Sacred Beasts - Uria, Lord of Searing Flames", "MonsterZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
+      ["Moon of the Closed Heaven", "MonsterZone"],
+      ["Fiendsmith's Requiem", "MonsterZone"],
+      ["Lacrima the Crimson Tears", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Fiendsmith's Lacrima", "MonsterZone"],
+      ["D/D/D Wave High King Caesar", "MonsterZone"],
+      ["Thunder Dragon Colossus", "MonsterZone"],
+      ["Sacred Beasts Combined Assault", "SpellZone"]
+    ],
+    "board": [
+      "Varudras, the Final Bringer of the End Times",
+      "D/D/D Wave High King Caesar",
+      "Thunder Dragon Colossus"
+    ]
+  },
+  {
+    "name": "Hamon",
+    "hand": [
+      "Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Sacred Beasts Released", "Hand"],
+      ["Sacred Beasts Released", "SpellZone"],
+      ["Infinity of the Sacred Beasts - Raviel, Lord of Phantasms", "MonsterZone"],
+      ["Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder", "MonsterZone"],
+      ["Martyr of the Sacred Beasts", "MonsterZone"],
+      ["Fallen Paradise of the Sacred Beasts", "SpellZone"],
+      ["Varudras, the Final Bringer of the End Times", "MonsterZone"],
+      ["Fiendsmith's Requiem", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Fiendsmith's Lacrima", "MonsterZone"],
+      ["D/D/D Wave High King Caesar", "MonsterZone"]
+    ],
+    "board": [
+      "Varudras, the Final Bringer of the End Times",
+      "D/D/D Wave High King Caesar"
+    ]
+  }
+]

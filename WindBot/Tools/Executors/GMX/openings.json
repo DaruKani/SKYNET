@@ -1,0 +1,51 @@
+[
+  {
+    "name": "Selande",
+    "hand": [
+      "GMX Researcher Selande",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["GMX Researcher Selande", "MonsterZone"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Suppression Squad", "Hand"],
+      ["GMX Suppression Squad", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["GMX Applied Experiment #55", "Hand"],
+      ["Cross-Sheep", "MonsterZone"],
+      ["GMX - ALLOS", "MonsterZone"],
+      ["Promethean Princess, Bestower of Flames", "MonsterZone"],
+      ["Salamangreat Sunlight Wolf", "MonsterZone"]
+    ],
+    "board": [
+      "GMX - ALLOS",
+      "Salamangreat Sunlight Wolf"
+    ]
+  },
+  {
+    "name": "Oviraptor",
+    "hand": [
+      "Souleating Oviraptor",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Souleating Oviraptor", "MonsterZone"],
+      ["Miscellaneousaurus", "Hand"],
+      ["Returned Dino Daneen", "MonsterZone"],
+      ["GMX Suppression Squad", "MonsterZone"],
+      ["Evolved Daneen", "MonsterZone"],
+      ["GMX Applied Experiment #55", "Hand"],
+      ["GMX - ALLOS", "MonsterZone"]
+    ],
+    "board": [
+      "Evolved Daneen",
+      "GMX - ALLOS"
+    ]
+  }
+]

@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Armadillo",
+    "hand": [
+      "Gem-Armadillo",
+      "Gem-Knight Garnet",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Gem-Armadillo", "MonsterZone"],
+      ["Gem-Knight Hollowcore", "Hand"],
+      ["Gem-Knight Fusion", "Grave"],
+      ["Gem-Knight Hollowcore", "MonsterZone"],
+      ["Gem-Knight Phantom Quartz", "MonsterZone"],
+      ["Gem-Knight Dispersion", "Hand"],
+      ["Gem-Knight Seraphinite", "MonsterZone"],
+      ["Gem-Knight Lady Rose Diamond", "MonsterZone"],
+      ["Moon of the Closed Heaven", "MonsterZone"],
+      ["Fiendsmith's Requiem", "MonsterZone"],
+      ["Lacrima the Crimson Tears", "MonsterZone"],
+      ["Fiendsmith's Sequence", "MonsterZone"],
+      ["Fiendsmith's Lacrima", "MonsterZone"],
+      ["D/D/D Wave High King Caesar", "MonsterZone"]
+    ],
+    "board": [
+      "Gem-Knight Lady Rose Diamond",
+      "D/D/D Wave High King Caesar"
+    ]
+  },
+  {
+    "name": "Nepyrim",
+    "hand": [
+      "Gem-Knight Nepyrim",
+      "Gem-Knight Garnet",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Gem-Knight Nepyrim", "MonsterZone"],
+      ["Gem-Knight Dispersion", "Hand"],
+      ["Gem-Armadillo", "Hand"],
+      ["Gem-Armadillo", "MonsterZone"],
+      ["Gem-Knight Hollowcore", "Hand"],
+      ["Gem-Knight Phantom Quartz", "MonsterZone"],
+      ["Gem-Knight Seraphinite", "MonsterZone"],
+      ["Gem-Knight Lady Rose Diamond", "MonsterZone"]
+    ],
+    "board": [
+      "Gem-Knight Lady Rose Diamond",
+      "Gem-Knight Phantom Quartz"
+    ]
+  }
+]

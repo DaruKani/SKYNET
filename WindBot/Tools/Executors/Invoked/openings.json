@@ -1,0 +1,55 @@
+[
+  {
+    "name": "Aleister",
+    "hand": [
+      "Aleister the Invoker",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Aleister the Invoker", "MonsterZone"],
+      ["Invocation", "Hand"],
+      ["Salamangreat Almiraj", "MonsterZone"],
+      ["Secure Gardna", "MonsterZone"],
+      ["Invoked Sorath", "MonsterZone"],
+      ["Aleister the Invoker", "Hand"],
+      ["Aleister the Invoker", "MonsterZone"],
+      ["Magistus Chorozo", "MonsterZone"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Invoked Magistus Omega", "MonsterZone"],
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Invocation - \"Sword\"", "Hand"],
+      ["Invoked Baybarron", "MonsterZone"],
+      ["Virakam, the Divine Spirit of Artifice", "MonsterZone"],
+      ["Hyperinvoked Aeon", "MonsterZone"]
+    ],
+    "board": [
+      "Baronne de Fleur",
+      "Hyperinvoked Aeon"
+    ]
+  },
+  {
+    "name": "Reminiscent",
+    "hand": [
+      "Aleister the Reminiscent",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Invocation - \"Sword\"", "Hand"],
+      ["Invoked Baybarron", "MonsterZone"],
+      ["Virakam, the Divine Spirit of Artifice", "MonsterZone"],
+      ["Invocation", "SpellZone"],
+      ["Hyperinvoked Aeon", "MonsterZone"]
+    ],
+    "board": [
+      "Hyperinvoked Aeon",
+      "Virakam, the Divine Spirit of Artifice"
+    ]
+  }
+]

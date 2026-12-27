@@ -1,0 +1,46 @@
+[
+  {
+    "name": "Cappello",
+    "hand": [
+      "Clown Crew Cappello",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Clown Crew Cappello", "SpellZone"],
+      ["Clown Crew Finale", "Grave"],
+      ["Clown Crew Cappello", "MonsterZone"],
+      ["Clown Crew Flair", "Hand"],
+      ["Clown Crew Fiends", "MonsterZone"],
+      ["Clown Crew Rehearsal", "Hand"],
+      ["Clown Crew Biancaviso", "Hand"],
+      ["Clown Crew Biancaviso", "MonsterZone"]
+    ],
+    "board": [
+      "Clown Crew Biancaviso"
+    ]
+  },
+  {
+    "name": "Flair",
+    "hand": [
+      "Clown Crew Flair",
+      "Infinite Impermanence",
+      "Effect Veiler",
+      "Called by the Grave",
+      "Ash Blossom & Joyous Spring"
+    ],
+    "moves": [
+      ["Clown Crew Rehearsal", "Hand"],
+      ["Clown Crew Rehearsal", "SpellZone"],
+      ["Clown Crew Biancaviso", "Hand"],
+      ["Clown Crew Malabarisme", "SpellZone"],
+      ["Clown Crew Fiends", "MonsterZone"],
+      ["Clown Crew Biancaviso", "MonsterZone"]
+    ],
+    "board": [
+      "Clown Crew Biancaviso"
+    ]
+  }
+]

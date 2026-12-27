@@ -1,0 +1,51 @@
+[
+  {
+    "name": "Razen with FIRE",
+    "hand": [
+      "Vanquish Soul Razen",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Maxx \"C\"",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Jiaolong", "Hand"],
+      ["Vanquish Soul Jiaolong", "MonsterZone"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"]
+    ],
+    "board": [
+      "Vanquish Soul Jiaolong",
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue"
+    ]
+  },
+  {
+    "name": "Razen with DARK",
+    "hand": [
+      "Vanquish Soul Razen",
+      "Vanquish Soul Heavy Borger",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue"
+    ]
+  }
+]
