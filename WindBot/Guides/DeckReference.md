@@ -132,6 +132,7 @@ Individual matchups are small samples. Review actual play order in
 | AncientGear | 11 → 13 | 1 → 1 | 6 → 4 | 4 → 3 |
 | BE2025 | 19 → 20 | 13 → 13 | 2 → 6 | 8 → 5 |
 | DarkMagician | 16 → 17 | 8 → 4 | 3 → 2 | 5 → 8 |
+| GemKnight | 12 → 19 | 1 → 5 | 4 → 5 | 4 → 4 |
 
 ### Yummy
 
@@ -313,6 +314,20 @@ The stock list retains Windwitch. The broader guide checks belong to
 an earlier build. The current targeted cases reproduced both recoveries
 in native duels. The stock run finished one win below the original,
 including four fewer wins against Sacred Beast. Keep the current level.
+
+### GemKnight
+
+The [Gem-Knight openings](https://ygotac.com/gem-knight_combo/) share
+Fusion materials with the Fiendsmith lines. The planner compares available
+searches and summons before spending them. Shadow now keeps an open attack
+for lethal and avoids paying for a revival that Lancea or Necrovalley would
+block. The [dispatcher checks](../Tools/Executors/GemKnight/) cover the
+same hand at different opposing LP totals and with banishing restricted.
+
+The branch review counted 22 adapted lines, seven different results and
+16 list conflicts. The final round included seven maintained openings and
+five guide sequences. Nineteen of the 33 wins came against CyberDragon.
+The other three opponents still won most matches. Keep the existing level.
 
 ## Existing bot comparisons in Arena
 

@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Added [GemKnight](WindBot/Guides/DeckReference.md#gemknight) Fusion planning and dispatcher checks that preserve a lethal Shadow attack and avoid spending Fusion when a revival is blocked.
+
 - Updated [SacredBeastFiendsmith](WindBot/Guides/DeckReference.md#sacredbeastfiendsmith) to preserve an in-hand copy when Combined Assault can revive the same Beast, with checks for both offer orders and live protection.
 
 - Taught [RaiseMoon](WindBot/Guides/DeckReference.md#raisemoon) to choose Twinkling effects, plan Showdown attachments and distinguish LP loss from battle damage. An optional 40/15 list and eleven ordered scenarios keep the Standard list available.

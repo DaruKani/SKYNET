@@ -1,3 +1,5 @@
+using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using YGOSharp.OCGWrapper.Enums;
@@ -53,37 +55,51 @@ namespace WindBot.Game.AI.Decks
             public const int DDDWaveHighKingCaesar = 79559912; // D/D/D Wave High King Caesar
         }
 
-        private bool _dispersionSearch;
+        private bool _dispersionSearch, _failedSearch;
         private ChainInfo _fusion;
         private int _firstMaterial;
+        private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
 
         public GemKnightExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, ClearRestriction);
+            // Negating a board clear must compete before the quick Links.
+            // Destroying a normal spell or making S:P does not stop it.
+            AddExecutor(ExecutorType.Activate, CardId.Hollow, () =>
+                Card.Location == CardLocation.Grave && BoardAtRisk() && HollowEffect());
             AddExecutor(ExecutorType.Activate, CardId.Masquerena, MasquerenaEffect);
-            AddExecutor(ExecutorType.Activate, CardId.LittleKnight, () => Ready() &&
-                (ActivateDescription == Util.GetStringId(CardId.LittleKnight, 1)
-                    ? Respond() && Enemy.GetFaceupMonsters().Count > 0
-                    : EnemyBoard() || Enemy.Graveyard.Count > 0));
+            AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
             AddExecutor(ExecutorType.Activate, CardId.Shadow, ShadowEffect);
+            if (AI.Game != null && AI.Game.Connection != null) AI.Game.Connection.Disconnected += Disconnect;
+            AddExecutor(ExecutorType.GoToEndPhase, () =>
+            {
+                Decide();
+                return _stop && !Duel.MainPhase.CanBattlePhase && !Hand(CardId.CalledByTheGrave) && !Hand(CardId.InfiniteImpermanence);
+            });
+            AddExecutor(ExecutorType.GoToBattlePhase, () => { Decide(); return _stop; });
+            AddExecutor(ExecutorType.SpellSet, () => _stop && Card.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence));
+            AddExecutor(ExecutorType.Activate, TryPlan);
+            AddExecutor(ExecutorType.Summon, TryPlan);
+            AddExecutor(ExecutorType.SpSummon, TryPlan);
             AddExecutor(ExecutorType.Activate, CardId.Tract, () => Card.Location != CardLocation.Grave
-                && Ready() && Searchable(CardId.Lurrie));
+                && Ready() && (Searchable(CardId.Lurrie) || Hand(CardId.Lurrie) && (Searchable(Crimson) || Searchable(Engraver))));
             AddExecutor(ExecutorType.Activate, CardId.Lurrie, () => Ready() && Card.Location == CardLocation.Grave);
             AddExecutor(ExecutorType.SpSummon, Requiem, () => Live(Crimson) && Spend(CardId.Lurrie));
             AddExecutor(ExecutorType.Activate, Engraver, EngraverExtension);
             AddExecutor(ExecutorType.SpSummon, Sequence, () => !Field(Sequence) && Field(Engraver) &&
                 (Field(CardId.Nepyrim) && Spend(Engraver, CardId.Seraphinite) || Spend(Engraver, Crimson)));
-            AddExecutor(ExecutorType.SpSummon, CardId.Sprind, () => Bot.HasInDeck(CardId.Crystal) && Grave(CardId.Tract)
+            AddExecutor(ExecutorType.SpSummon, CardId.Sprind, () => !_gemOnly && Bot.HasInDeck(CardId.Crystal) && SmithStart()
                 && Spend(Sequence, Lacrima));
-            AddExecutor(ExecutorType.Activate, CardId.Sprind, () => Ready() && Bot.HasInDeck(CardId.Crystal));
+            AddExecutor(ExecutorType.Activate, CardId.Sprind, SprindEffect);
             AddExecutor(ExecutorType.Activate, CardId.Crystal, () => Ready() && (Card.Location == CardLocation.Grave
                 ? Grave(Lacrima) : Bot.HasInDeck(CardId.Nepyrim, CardId.Hollow)));
             AddExecutor(ExecutorType.Activate, CardId.Hollow, HollowEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Rose, () => Ready() && Respond() && EnemyBoard());
+            AddExecutor(ExecutorType.Activate, CardId.Master, CopySeraphinite);
+            AddExecutor(ExecutorType.Activate, CardId.Rose, () => Duel.Player == 0 && Ready() && Respond() && EnemyBoard() && Payment(CardId.Rose));
             AddExecutor(ExecutorType.Activate, CardId.Armadillo, () => Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Nepyrim, NepyrimEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Quartz, () => Card.Location != CardLocation.Hand
-                || !Field(CardId.Brilliant) && !Hand(CardId.Brilliant) && !Field(Moon) && !Field(Sequence));
+            AddExecutor(ExecutorType.Activate, CardId.Quartz, QuartzEffect);
             AddExecutor(ExecutorType.Activate, CardId.Lazuli, () => Ready() && Grave(CardId.Garnet));
             AddExecutor(ExecutorType.Summon, CardId.Armadillo);
             AddExecutor(ExecutorType.Summon, CardId.Nepyrim, () => !Field(CardId.Brilliant) || !Field(CardId.Rose) || Field(Caesar));
@@ -98,9 +114,13 @@ namespace WindBot.Game.AI.Decks
                     || Spend(CardId.Quartz, CardId.Nepyrim)));
             AddExecutor(ExecutorType.SpSummon, CardId.Masquerena, MakeMasquerena);
             AddExecutor(ExecutorType.SpSummon, CardId.Shadow, () => Field(CardId.Rose) && (Field(Caesar) && Spend(Sequence, CardId.Phantom)
-                || Field(CardId.Sprind) && (Spend(CardId.Phantom, Crimson, CardId.Crystal) || Spend(CardId.Phantom, Crimson, CardId.Nepyrim))));
+                || Field(CardId.Sprind) && (Spend(CardId.Phantom, Crimson, CardId.Crystal) ||
+                    Spend(CardId.Phantom, Crimson, CardId.Nepyrim) || Spend(CardId.Phantom, Engraver, CardId.Crystal))));
             AddFiendsmithRoutes(CardId.Seraphinite, CardId.Nepyrim, CardId.Armadillo);
             AddExecutor(ExecutorType.Activate, CardId.Fusion, FusionEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Crystal, () => Bot.Hand.Count >= 2 && Bot.HasInDeck(CardId.Nepyrim)
+                && !_uses.Contains(CardId.Nepyrim * 16 + 2));
+            AddExecutor(ExecutorType.Summon, CardId.Lurrie, () => !_gemOnly && Bot.HasInExtra(Requiem) && Live(Crimson));
             AddExecutor(ExecutorType.Summon, CardId.Garnet);
             FinishRoutes();
         }
@@ -108,13 +128,26 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
-            _dispersionSearch = false;
+            _dispersionSearch = _failedSearch = _dispersionFusion = _gemOnly = _normalUsed = _serSpent = false;
+            _responding = _stop = _allNoDirect = false;
+            _menu = null;
+            _chosen = _committed = null;
+            _quartz = _copy = _sentForCopy = _tractLurrie = null;
+            _summons = _pending = _targetStage = _mode = 0;
+            _uses.Clear();
+            _diamondSelected.Clear();
+            _noDirect.Clear();
         }
 
         public override void OnChainEnd()
         {
             _fusion = null;
+            _diamondSelected.Clear();
             _firstMaterial = 0;
+            _quartz = _sentForCopy = _tractLurrie = null;
+            _announcedZones = 0;
+            _zoneLinks.Clear();
+            _mode = _pending = _targetStage = 0;
             base.OnChainEnd();
         }
 
@@ -135,9 +168,1383 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectPlace(cardId, player, location, available);
         }
 
+        // Each candidate is one main-phase command. The rest of its path is
+        // evaluated on private copies, never handed to GameAI as a queue.
+        private sealed class Move
+        {
+            public int Id, Offset, Add, Cost, Monster, Mode, Discard;
+            public int[] Pair = new int[0];
+            public CardLocation Location;
+            public ExecutorType Kind;
+
+            public Move(int id, CardLocation from, int offset = 0)
+            {
+                Id = id;
+                Location = from;
+                Offset = offset;
+                Kind = ExecutorType.Activate;
+            }
+
+            public Move(int id, params int[] pair)
+            {
+                Id = id;
+                Pair = pair;
+                Location = pair.Length > 0 ? CardLocation.Extra : CardLocation.Hand;
+                Kind = pair.Length > 0 ? ExecutorType.SpSummon : ExecutorType.Summon;
+            }
+
+            public bool Match(ClientCard c)
+            {
+                return c != null && c.Controller == 0 && c.Id == Id && c.Location == Location;
+            }
+        }
+
+        // Freeze the idle menu once. Search does not retain ClientCard,
+        // selectors, MainPhase or Duel references.
+        private sealed class Offers
+        {
+            private readonly HashSet<string> _entries = new HashSet<string>();
+
+            private static string Key(ExecutorType kind, int id, CardLocation from, int index)
+            {
+                return (int)kind + "/" + id + "/" + (int)from + "/" + index;
+            }
+
+            public Offers(MainPhase live)
+            {
+                foreach (ClientCard card in live.SummonableCards.Where(c => c != null && c.Controller == 0))
+                    _entries.Add(Key(ExecutorType.Summon, card.Id, card.Location, 0));
+                foreach (ClientCard card in live.SpecialSummonableCards.Where(c => c != null && c.Controller == 0))
+                    _entries.Add(Key(ExecutorType.SpSummon, card.Id, card.Location, 0));
+                for (int i = 0; i < live.ActivableCards.Count && i < live.ActivableDescs.Count; i++)
+                {
+                    var c = live.ActivableCards[i];
+                    if (c == null || c.Controller != 0 || c.IsDisabled()) continue;
+                    int offset = Index(c.Id, live.ActivableDescs[i]);
+                    if (offset >= 0) _entries.Add(Key(ExecutorType.Activate, c.Id, c.Location, offset));
+                }
+            }
+
+            public bool Accepts(Move a)
+            {
+                return _entries.Contains(Key(a.Kind, a.Id, a.Location, a.Offset));
+            }
+        }
+
+        // Field stats are the ones this client currently sees. Mistaken
+        // printed names (notably a copied Crystal Rose) must not supply
+        // materials in a prediction. A real summon still requires its offer.
+        private sealed class Body
+        {
+            public int Id, Name, Type, Race, Level, Attribute, Slot, Attack;
+            public bool Disabled, CanAttack;
+
+            public Body(ClientCard card, bool direct)
+            {
+                Id = card.Id;
+                Name = card.CurrentCode;
+                Type = card.Type;
+                Race = card.Race;
+                Level = card.Level;
+                Attribute = card.Attribute;
+                Slot = card.Sequence;
+                Attack = card.GetAttackPower();
+                Disabled = card.IsDisabled();
+                CanAttack = direct && card.IsAttack() && !card.Attacked && card.IsFaceup() && card.Attack > 0;
+            }
+
+            public bool Has(CardType type) { return (Type & (int)type) != 0; }
+        }
+
+        private sealed class Table
+        {
+            public List<int> Hand = new List<int>(), Field = new List<int>(), Grave = new List<int>(),
+                Deck = new List<int>(), Extra = new List<int>(), Removed = new List<int>();
+            public HashSet<int> Used = new HashSet<int>();
+            public List<Body> Original = new List<Body>();
+            public int[] Slots = new int[7], Arrows = new int[7];
+            public int Sealed, RivalLinks, ExtraMask;
+
+            public int Zone(bool link, bool preferred, params int[] materials)
+            {
+                int occupied = Sealed, linked = RivalLinks;
+                int spent = 0;
+                foreach (int id in materials)
+                {
+                    int slot = Array.IndexOf(Slots, id);
+                    if (slot < 0 || (spent & (1 << slot)) != 0) return -1;
+                    spent |= 1 << slot;
+                }
+                for (int i = 0; i < 7; i++)
+                {
+                    if (Slots[i] == 0 || (spent & (1 << i)) != 0) continue;
+                    occupied |= 1 << i;
+                    linked |= Arrows[i];
+                }
+                if (link && (occupied & (Zones.z5 | Zones.z6)) == 0)
+                {
+                    if ((ExtraMask & Zones.z5) != 0) return 5;
+                    if ((ExtraMask & Zones.z6) != 0) return 6;
+                }
+                int free = Zones.MainMonsterZones & ~occupied;
+                if (link) free &= linked;
+                int choices = preferred ? free & linked : free & ~linked;
+                if (choices == 0) choices = free;
+                for (int i = 0; i < 5; i++)
+                    if ((choices & (1 << i)) != 0) return i;
+                return -1;
+            }
+
+            public void Release(int id)
+            {
+                int slot = Array.IndexOf(Slots, id);
+                if (slot < 0) return;
+                Slots[slot] = Arrows[slot] = 0;
+                if (slot < 5) Space++;
+            }
+
+            public bool Active(int id)
+            {
+                return Field.Count(x => x == id) > Original.Count(c => c.Id == id && c.Disabled);
+            }
+
+            public bool EffectBody(int id)
+            {
+                return Field.Count(x => x == id) > Original.Count(c => c.Id == id && !c.Has(CardType.Effect));
+            }
+            public bool Search, GemOnly, Redirect, RedirectSpells, NoBanish, DeckLock, Tax, Copied, SetBrilliant;
+            public int Normals, Space, FreeSpells, LP, Summons, EnemyCount, EnemyHand, Exposure, Depth, Value, Risk;
+            public int EnemyLife, Wall, DiamondPower;
+            public bool Battle;
+            public bool SerSpent, DispFusion, DispSearch, FailedSearch, Protected;
+            public Move First;
+            public string Expected;
+
+            public Table Copy()
+            {
+                var t = (Table)MemberwiseClone();
+                t.Slots = (int[])Slots.Clone();
+                t.Arrows = (int[])Arrows.Clone();
+                t.Hand = new List<int>(Hand);
+                t.Field = new List<int>(Field);
+                t.Grave = new List<int>(Grave);
+                t.Deck = new List<int>(Deck);
+                t.Extra = new List<int>(Extra);
+                t.Removed = new List<int>(Removed);
+                t.Used = new HashSet<int>(Used);
+                return t;
+            }
+
+            public bool Open(int id, int offset = 0) { return !Used.Contains(id * 16 + offset); }
+            public bool CanNormal { get { return Space > 0 && (Normals > 0 || !SerSpent && Active(CardId.Seraphinite)); } }
+            public bool CanLink { get { return !GemOnly && Extra.Contains(Requiem); } }
+            public bool Shield
+            {
+                get
+                {
+                    return Open(CardId.Hollow, 1) && !NoBanish && Grave.Contains(CardId.Hollow) &&
+                        Grave.Count(Knight) >= 3 && Field.Any(FusionBody);
+                }
+            }
+
+            public static string Names(List<int> ids)
+            {
+                return string.Join(",", ids.OrderBy(x => x));
+            }
+
+            public string Visible()
+            {
+                return Names(Hand) + "/" + Names(Field) + "/" + Names(Grave) + "/" + Names(Removed) +
+                    "/" + LP + "/" + GemOnly + "/" + DispFusion + "/" + DispSearch + "/" + FailedSearch + "/" + SetBrilliant;
+            }
+
+            public string Key()
+            {
+                return Visible() + "/" + Names(Deck) + "/" + Names(Extra) + "/" + Names(Used.ToList()) +
+                    "/" + Normals + "/" + SerSpent + "/" + Copied + "/" + Space + "/" + FreeSpells + "/" +
+                    string.Join(",", Slots) + "/" + string.Join(",", Arrows) + "/" + Summons + "/" + Protected;
+            }
+        }
+
+        private sealed class Budget
+        {
+            public const int Milliseconds = 65, MaxNodes = 720;
+            public readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+            public CancellationToken Token;
+            public int Nodes;
+            public bool Expired { get { return Token.IsCancellationRequested || Clock.ElapsedMilliseconds >= Milliseconds; } }
+            public bool Full { get { return Nodes >= MaxNodes || Expired; } }
+        }
+
+        private static readonly SemaphoreSlim Capacity = new SemaphoreSlim(2, 2);
+        private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
+        private readonly HashSet<int> _uses = new HashSet<int>();
+        private readonly HashSet<ClientCard> _noDirect = new HashSet<ClientCard>();
+        private bool _gemOnly, _dispersionFusion, _normalUsed, _serSpent, _responding, _stop, _allNoDirect;
+        private int _summons, _mode;
+        private Table _chosen, _committed;
+        private MainPhase _menu;
+        private ClientCard _copy, _sentForCopy;
+        private static readonly int[] Engine =
+        {
+            CardId.Armadillo, CardId.Hollow, CardId.Garnet, CardId.Nepyrim, CardId.Quartz, CardId.Crystal,
+            CardId.Lazuli, CardId.Fusion, CardId.Dispersion, CardId.Brilliant, CardId.Tract, CardId.Lurrie, Crimson, Engraver
+        };
+
+        private static int Index(int id, int desc)
+        {
+            return desc <= 0 ? 0 : desc >= id * 16 && desc < id * 16 + 16 ? desc - id * 16 : -1;
+        }
+
+        private static bool FusionBody(int id)
+        {
+            return id == CardId.Rose || id == CardId.Seraphinite || id == CardId.Master || id == CardId.Zirconia;
+        }
+
+        private static bool Knight(int id)
+        {
+            return id == CardId.Hollow || id == CardId.Quartz || id == CardId.Garnet || id == CardId.Nepyrim ||
+                id == CardId.Lazuli || id == CardId.Phantom || id == CardId.Dispersion || id == CardId.Fusion || FusionBody(id);
+        }
+
+        private Table ReadTable()
+        {
+            int sealedZones = 0;
+            foreach (var lockSource in _sealed)
+                if (Enemy.MonsterZone.Contains(lockSource.Key) && lockSource.Key.IsFaceup()) sealedZones |= lockSource.Value;
+            var t = new Table
+            {
+                Used = new HashSet<int>(_uses), Summons = _summons, LP = Bot.LifePoints,
+                Search = DefaultCheckWhetherBotCanSearch(), GemOnly = _gemOnly,
+                DispFusion = _dispersionFusion, DispSearch = _dispersionSearch, FailedSearch = _failedSearch,
+                Normals = _normalUsed ? 0 : 1, SerSpent = _serSpent,
+                NoBanish = resolvedEffectIdList.Contains(_CardId.ArtifactLancea) ||
+                    Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) ||
+                    Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true),
+                Redirect = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                RedirectSpells = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
+                DeckLock = Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
+                Tax = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
+                EnemyCount = Enemy.GetMonsterCount(), EnemyHand = Enemy.Hand.Count,
+                Battle = Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
+                    Duel.MainPhase.CanBattlePhase && !_allNoDirect && !DefaultCheckWhetherCardIdIsNegated(CardId.Master),
+                EnemyLife = Enemy.LifePoints,
+                Wall = Enemy.GetFaceupMonsters().Where(c => !c.IsMonsterDangerous() && !c.IsMonsterInvincible() &&
+                    c.EquipCards.Count == 0).Select(c => c.GetDefensePower()).DefaultIfEmpty().Max(),
+                Space = Enumerable.Range(0, 5).Count(i => Bot.MonsterZone[i] == null && (sealedZones & (1 << i)) == 0),
+                FreeSpells = Enumerable.Range(0, 5).Count(i => Bot.SpellZone[i] == null && (sealedZones & (256 << i)) == 0),
+                SetBrilliant = Bot.GetSpells().Any(c => c.IsFacedown() && c.Id == CardId.Brilliant)
+            };
+            // An extra normal summon performed by Nepyrim can arrive
+            // outside the resolving chain. Reconcile the accounting with
+            // the next menu rather than losing Seraphinite's live normal.
+            if (t.Normals == 0 && t.SerSpent && Duel.MainPhase != null &&
+                Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.Level <= 4))
+                t.SerSpent = false;
+            t.Hand.AddRange(Bot.Hand.Select(c => c.Id));
+            t.Grave.AddRange(Bot.Graveyard.Select(c => c.Id));
+            t.Removed.AddRange(Bot.Banished.Where(c => c.IsFaceup()).Select(c => c.Id));
+            t.Extra.AddRange(Bot.ExtraDeck.Select(c => c.Id));
+            t.Original.AddRange(Bot.GetFaceupMonsters().Select(c => new Body(c, DirectAllowed(c))));
+            t.Field.AddRange(t.Original.Select(c => c.Id));
+            t.Copied = _copy != null || t.Original.Any(c => c.Id == CardId.Crystal && Knight(c.Name));
+            t.Sealed = sealedZones & Zones.MainMonsterZones;
+            if (Enemy.MonsterZone[6] == null) t.ExtraMask |= Zones.z5;
+            if (Enemy.MonsterZone[5] == null) t.ExtraMask |= Zones.z6;
+            foreach (var card in Enemy.GetFaceupMonsters()) t.RivalLinks |= (card.GetLinkedZones() >> 16) & Zones.MainMonsterZones;
+            foreach (var card in Bot.GetMonsters())
+            {
+                if (card.Sequence < 0 || card.Sequence >= 7) continue;
+                t.Slots[card.Sequence] = card.IsFaceup() ? card.Id : -1;
+                if (card.IsFaceup()) t.Arrows[card.Sequence] = card.GetLinkedZones();
+            }
+            foreach (int id in Engine) t.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
+            return t;
+        }
+
+        private static int SearchKnight(Table t)
+        {
+            if (t.Hand.Contains(CardId.Hollow) || t.Field.Contains(CardId.Hollow) || t.Grave.Contains(CardId.Fusion) ||
+                !t.Open(CardId.Hollow) || t.Redirect || !t.Deck.Contains(CardId.Fusion) && t.Hand.Contains(CardId.Fusion))
+                return t.Deck.Contains(CardId.Nepyrim) ? CardId.Nepyrim : CardId.Quartz;
+            return t.Deck.Contains(CardId.Hollow) ? CardId.Hollow : CardId.Nepyrim;
+        }
+
+        private static int SearchSpell(Table t)
+        {
+            if (t.FailedSearch && !t.Grave.Contains(CardId.Fusion) && !t.Field.Contains(CardId.Phantom) &&
+                !t.Hand.Contains(CardId.Hollow) && t.Open(CardId.Hollow) && t.Deck.Contains(CardId.Fusion) &&
+                t.Deck.Contains(CardId.Hollow)) return CardId.Hollow;
+            if (!t.Hand.Contains(CardId.Dispersion) && (!t.DispFusion || !t.DispSearch) && t.Deck.Contains(CardId.Dispersion))
+                return CardId.Dispersion;
+            return t.DispSearch && t.Field.Contains(CardId.Phantom) ? CardId.Quartz : CardId.Hollow;
+        }
+
+        private static bool Take(Table t, int id)
+        {
+            if (!t.Search || !t.Deck.Remove(id)) return false;
+            t.Hand.Add(id);
+            return true;
+        }
+
+        private static void Put(Table t, int id, bool special)
+        {
+            bool link = id == CardId.Phantom || id == Moon || id == Requiem;
+            int slot = t.Zone(link, id == CardId.Nepyrim || id == CardId.Armadillo || id == Engraver);
+            if (slot < 0)
+            {
+                t.Space = -1;
+                return;
+            }
+            t.Slots[slot] = id;
+            if (id == CardId.Phantom && slot >= 5) t.Arrows[slot] = slot == 5 ? 5 : 20;
+            t.Field.Add(id);
+            if (slot < 5) t.Space--;
+            t.Summons++;
+            if (special && t.Tax) t.Exposure += 170;
+            if (t.Summons == 5 && t.EnemyHand > 0 && !t.Shield && !t.Protected) t.Exposure += 340;
+            if (t.Shield) t.Protected = true;
+        }
+
+        private static void Summon(Table t, int id)
+        {
+            t.Hand.Remove(id);
+            Put(t, id, false);
+            if (id == CardId.Armadillo) Take(t, SearchKnight(t));
+            if (id == CardId.Nepyrim && t.Open(id))
+            {
+                t.Used.Add(id * 16);
+                Take(t, SearchSpell(t));
+            }
+            if (id == Crimson && t.Deck.Remove(Engraver))
+                (t.Redirect ? t.Removed : t.Grave).Add(Engraver);
+        }
+
+        private static readonly int[] SendOrder =
+        {
+            CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion, CardId.HarpiesFeatherDuster, CardId.Raigeki,
+            CardId.EffectVeiler, CardId.AshBlossomJoyousSpring, CardId.InfiniteImpermanence, CardId.CalledByTheGrave
+        };
+
+        private static void ReviveNepyrim(Table t)
+        {
+            if (!t.Open(CardId.Nepyrim, 2) || t.Redirect || t.Space <= 0 || !t.Grave.Contains(CardId.Nepyrim)) return;
+            int sent = SendOrder.FirstOrDefault(t.Hand.Contains);
+            if (sent == 0) return;
+            t.Used.Add(CardId.Nepyrim * 16 + 2);
+            t.Hand.Remove(sent);
+            t.Grave.Add(sent);
+            t.Grave.Remove(CardId.Nepyrim);
+            Put(t, CardId.Nepyrim, true);
+            if (!t.Open(CardId.Nepyrim)) return;
+            t.Used.Add(CardId.Nepyrim * 16);
+            Take(t, SearchSpell(t));
+        }
+
+
+        private static bool GemMonster(int id)
+        {
+            return id == CardId.Armadillo || Knight(id) && id != CardId.Fusion && id != CardId.Dispersion;
+        }
+
+        // Master is a combat alternative. Do not spend a live Lady,
+        // Phantom or the extra normal. Its continuous gain counts Gem
+        // monsters still in the GY, including Armadillo but not spells.
+        private static Move Diamond(Table t)
+        {
+            if (!t.Battle || t.FreeSpells == 0 || !t.Hand.Contains(CardId.Fusion) || !t.Extra.Contains(CardId.Master) ||
+                t.EnemyCount > 0 && t.Wall < 2900) return null;
+            var materials = new List<int>();
+            foreach (int id in new[] { CardId.Garnet, CardId.Hollow, CardId.Lazuli, CardId.Quartz, CardId.Nepyrim })
+            {
+                materials.AddRange(t.Hand.Where(c => c == id));
+                if (!t.Original.Any(c => c.Id == id && !Knight(c.Name))) materials.AddRange(t.Field.Where(c => c == id));
+            }
+            if (materials.Count < 3) return null;
+            var three = materials.Take(3).ToArray();
+            if (t.Space == 0 && three.All(id => t.Hand.Count(c => c == id) >= three.Count(c => c == id))) return null;
+            int gems = t.Grave.Count(GemMonster) + (t.Redirect ? 0 : 3);
+            // Do not bank on attack that could leave via a material trigger.
+            if (!t.Redirect && three.Contains(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 2)) gems--;
+            if (!t.Redirect && three.Contains(CardId.Quartz) && t.Open(CardId.Quartz, 1)) gems--;
+            if (!t.Redirect && three.Contains(CardId.Lazuli) && (three.Contains(CardId.Garnet) || t.Grave.Contains(CardId.Garnet))) gems--;
+            int power = 2900 + Math.Max(0, gems) * 100;
+            int available = t.Original.Where(c => c.CanAttack && t.Field.Contains(c.Id)).Sum(c => c.Attack);
+            if (t.EnemyCount == 0 ? power < t.EnemyLife || available >= power : power <= t.Wall) return null;
+            return new Move(CardId.Fusion, CardLocation.Hand) { Monster = CardId.Master, Pair = three };
+        }
+
+        // Keep the material source with the action. Dispersion may use two
+        // non-Rock Knights from the deck only while Fusion is in the grave.
+        private static IEnumerable<Move> Lines(Table t)
+        {
+            if (t.Field.Contains(Requiem)) yield break;
+            if (t.Field.Contains(Moon))
+            {
+                // In the protected variant Moon puts Nepyrim into the
+                // grave first. A Phantom recycle can now keep Hollowcore.
+                if (t.Hand.Contains(CardId.Fusion) && t.Space > 0 && t.Active(CardId.Phantom) &&
+                    t.LP > 1000 && t.Open(CardId.Phantom, 1) &&
+                    t.Extra.Contains(CardId.Rose) && t.Grave.Contains(CardId.Nepyrim) && t.Grave.Contains(CardId.Quartz))
+                    yield return new Move(CardId.Phantom, CardLocation.MonsterZone, 1)
+                    {
+                        Monster = CardId.Rose, Pair = new[] { CardId.Nepyrim, CardId.Quartz }
+                    };
+                yield break;
+            }
+            Move diamond = Diamond(t);
+            if (diamond != null) yield return diamond;
+            bool phantom = t.Field.Contains(CardId.Phantom);
+            bool nep = t.Field.Contains(CardId.Nepyrim);
+            bool ser = t.Field.Contains(CardId.Seraphinite);
+            bool arm = t.Field.Contains(CardId.Armadillo);
+            bool hollow = t.Field.Contains(CardId.Hollow);
+            bool rose = t.Field.Contains(CardId.Rose);
+            bool deckFusion = t.Grave.Contains(CardId.Fusion);
+            bool inHand = t.Hand.Contains(CardId.Dispersion) && t.FreeSpells > 0;
+            bool readyHollow = t.Space > 0 && !t.Redirect && !hollow && t.Hand.Contains(CardId.Hollow) &&
+                t.Open(CardId.Hollow) && (t.Deck.Contains(CardId.Garnet) || !t.RedirectSpells && t.Deck.Contains(CardId.Fusion));
+            // An unopposed search for Armadillo adds a body, but here that
+            // puts the fifth summon ahead of the first live negate. The
+            // existing LIGHT body can bridge Hollowcore immediately.
+            bool shieldFirst = t.EnemyHand > 0 && t.Active(CardId.Crystal) && nep && !t.DispFusion &&
+                t.Summons <= 4 && !t.NoBanish && !t.Redirect && !t.RedirectSpells && t.Extra.Contains(CardId.Rose) &&
+                (deckFusion || t.Deck.Contains(CardId.Fusion) && t.Open(CardId.Hollow)) &&
+                (hollow || readyHollow || t.Deck.Contains(CardId.Hollow) && t.Search);
+            bool spareNormal = arm && ser && rose && phantom && t.CanLink && t.Extra.Contains(Moon) &&
+                !t.Field.Contains(CardId.Nepyrim) && t.Hand.Contains(CardId.Nepyrim);
+            if (readyHollow)
+            {
+                int cost = !deckFusion && !t.RedirectSpells && t.Deck.Contains(CardId.Fusion) ? CardId.Fusion :
+                    t.Deck.Contains(CardId.Garnet) ? CardId.Garnet : CardId.Fusion;
+                if (t.Deck.Contains(cost) && (cost != CardId.Fusion || !t.RedirectSpells))
+                    yield return new Move(CardId.Hollow, CardLocation.Hand) { Cost = cost };
+            }
+            if (!shieldFirst && t.Space > 0 && t.Active(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 1))
+            {
+                foreach (int id in new[] { CardId.Armadillo, CardId.Nepyrim, CardId.Quartz, CardId.Garnet })
+                    if (t.Hand.Contains(id) && (id == CardId.Armadillo || arm || !inHand))
+                        yield return new Move(CardId.Nepyrim, CardLocation.MonsterZone, 1) { Monster = id };
+            }
+            if (t.CanNormal)
+            {
+                foreach (int id in new[] { CardId.Armadillo, CardId.Nepyrim, CardId.Crystal, CardId.Quartz,
+                    CardId.Lurrie, Crimson, CardId.Garnet })
+                {
+                    if (!t.Hand.Contains(id) || id == CardId.Nepyrim && spareNormal ||
+                        id == CardId.Armadillo && shieldFirst) continue;
+                    if (id == CardId.Garnet && (ser || phantom) &&
+                        (t.Hand.Contains(CardId.Armadillo) || t.Hand.Contains(CardId.Nepyrim))) continue;
+                    // Keep the ordinary summon available while Nepyrim can
+                    // summon Armadillo immediately and still search.
+                    if (id == CardId.Armadillo && nep && t.Open(CardId.Nepyrim, 1) &&
+                        t.Search && t.Deck.Contains(CardId.Hollow) && !hollow && !arm) continue;
+                    if ((id == CardId.Quartz || id == CardId.Garnet) && !nep && !hollow && !arm) continue;
+                    if ((id == Crimson || id == CardId.Lurrie) && !t.CanLink) continue;
+                    yield return new Move(id);
+                }
+            }
+            if (t.Active(CardId.Crystal) && !t.Copied && !t.Redirect &&
+                t.Deck.Contains(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 2))
+                yield return new Move(CardId.Crystal, CardLocation.MonsterZone) { Monster = CardId.Nepyrim };
+            if (inHand && !t.DispSearch)
+            {
+                foreach (int id in new[] { CardId.Armadillo, CardId.Hollow, CardId.Nepyrim, CardId.Quartz })
+                {
+                    if (shieldFirst && (readyHollow || hollow || id != CardId.Hollow)) continue;
+                    if (id == CardId.Hollow && (!t.Open(CardId.Hollow) || readyHollow || hollow)) continue;
+                    // With an available extra normal, Armadillo can obtain
+                    // the very same Knight while leaving an effect body.
+                    // Exclude the short route when it delays the shield.
+                    if (!shieldFirst && t.Active(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 1) &&
+                        !t.Copied && t.Search && t.Deck.Contains(CardId.Armadillo) && !arm && !t.Hand.Contains(CardId.Armadillo) &&
+                        (t.Active(CardId.Phantom) && t.Deck.Contains(CardId.Nepyrim) ||
+                         t.Space >= 2 && t.Open(CardId.Hollow) && t.Deck.Contains(CardId.Hollow)) &&
+                        t.Space > 0 && id != CardId.Armadillo) continue;
+                    if (t.Search && t.Deck.Contains(id) || t.Removed.Contains(id))
+                        yield return new Move(CardId.Dispersion, CardLocation.Hand) { Mode = 2, Add = id };
+                }
+            }
+            if (t.Space > 0 && t.Deck.Contains(CardId.Nepyrim))
+            {
+                if (t.Open(CardId.Brilliant) && (t.SetBrilliant || t.FreeSpells > 0 && t.Hand.Contains(CardId.Brilliant)) &&
+                    t.Deck.Contains(CardId.Hollow) && t.Extra.Contains(CardId.Seraphinite))
+                    yield return new Move(CardId.Brilliant, t.SetBrilliant ? CardLocation.SpellZone : CardLocation.Hand)
+                    {
+                        Monster = CardId.Seraphinite, Pair = new[] { CardId.Nepyrim, CardId.Hollow }
+                    };
+                if (inHand && !t.DispFusion && deckFusion && !t.Redirect && !(shieldFirst && hollow && !phantom))
+                {
+                    int result = ser || t.Copied ? CardId.Rose : CardId.Seraphinite;
+                    if (t.Extra.Contains(result))
+                    {
+                        int preferred = t.DispSearch && !arm && !ser && !t.Copied ? CardId.Hollow : CardId.Quartz;
+                        // Without a spare Gem, recycling the only Nepyrim
+                        // before its GY trigger strands the intended revival.
+                        int[] partners = preferred == CardId.Hollow && t.Deck.Contains(CardId.Hollow) &&
+                            !t.Grave.Contains(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 2)
+                            ? new[] { CardId.Hollow } : new[] { preferred, preferred == CardId.Hollow ? CardId.Quartz : CardId.Hollow };
+                        foreach (int partner in partners)
+                            if (t.Deck.Contains(partner) && !(arm && partner == CardId.Hollow && t.Grave.Contains(CardId.Hollow) &&
+                                t.Deck.Contains(CardId.Quartz) && t.Open(CardId.Quartz, 1) && t.Grave.Contains(CardId.Nepyrim)))
+                                yield return new Move(CardId.Dispersion, CardLocation.Hand)
+                                {
+                                    Mode = 1, Monster = result, Pair = new[] { CardId.Nepyrim, partner }
+                                };
+                    }
+                }
+            }
+            if (t.Hand.Contains(CardId.Fusion) && t.FreeSpells > 0 && !deckFusion && !t.Redirect)
+            {
+                if (arm && t.Hand.Contains(CardId.Nepyrim) && t.Extra.Contains(CardId.Zirconia))
+                    yield return new Move(CardId.Fusion, CardLocation.Hand)
+                    {
+                        Monster = CardId.Zirconia, Pair = new[] { CardId.Nepyrim, CardId.Armadillo }
+                    };
+                if (t.Hand.Contains(CardId.Nepyrim) && t.Hand.Contains(CardId.Quartz) &&
+                    t.Extra.Contains(CardId.Seraphinite) && t.Space > 0)
+                    yield return new Move(CardId.Fusion, CardLocation.Hand)
+                    {
+                        Monster = CardId.Seraphinite, Pair = new[] { CardId.Nepyrim, CardId.Quartz }
+                    };
+            }
+            if (!phantom && t.Extra.Contains(CardId.Phantom))
+            {
+                int[] options = { CardId.Hollow, CardId.Crystal, CardId.Nepyrim, CardId.Armadillo,
+                    CardId.Quartz, CardId.Garnet, CardId.Zirconia };
+                var bodies = options.Where(c => c != CardId.Crystal || t.Copied).Where(t.Field.Contains).ToList();
+                for (int i = 0; i < bodies.Count; i++)
+                    for (int j = i + 1; j < bodies.Count; j++)
+                    {
+                        // Armadillo is a Gem but not a Gem-Knight. Keep
+                        // this effect body for Moon when two Knights can
+                        // put both a DARK negate and a LIGHT Fairy in GY.
+                        if (arm && nep && (readyHollow || hollow) && t.CanLink && (bodies[i] == CardId.Armadillo ||
+                            bodies[j] == CardId.Armadillo)) continue;
+                        if (t.Copied && hollow && nep && (bodies[i] == CardId.Crystal || bodies[j] == CardId.Crystal)) continue;
+                        yield return new Move(CardId.Phantom, bodies[i], bodies[j]);
+                    }
+            }
+            // Paying for Lady too early consumes the live Hollowcore
+            // shield during the second search or occupies the linked zone
+            // needed by a partner. Resolve the free normal/search first.
+            bool waiting = ser && (inHand && t.Search && !t.DispSearch ||
+                t.CanNormal && t.Hand.Contains(CardId.Nepyrim) ||
+                nep && t.Open(CardId.Nepyrim, 1) && t.Hand.Contains(CardId.Armadillo) ||
+                nep && t.Field.Contains(CardId.Quartz) && t.CanLink);
+            if (!waiting && t.Active(CardId.Phantom) && t.LP > 1000 && t.Space > 0 &&
+                t.Open(CardId.Phantom, 1) && !(inHand && !t.DispFusion && deckFusion))
+            {
+                // A second Seraphinite does not grant another normal.
+                // Keep the linked space for Moon and let the first copy
+                // pay for it. The recycler is still live after Caesar.
+                int body = rose && ser && arm && t.CanLink && t.Extra.Contains(Moon)
+                    ? 0 : rose ? CardId.Seraphinite : CardId.Rose;
+                if (body == CardId.Rose && t.Extra.Contains(body) &&
+                    (t.Grave.Contains(CardId.Quartz) || t.Removed.Contains(CardId.Quartz)) &&
+                    (t.Grave.Contains(CardId.Hollow) || t.Removed.Contains(CardId.Hollow)))
+                    yield return new Move(CardId.Phantom, CardLocation.MonsterZone, 1)
+                    {
+                        Monster = body, Pair = new[] { CardId.Quartz, CardId.Hollow }
+                    };
+                if (t.Extra.Contains(body) && (t.Grave.Contains(CardId.Nepyrim) || t.Removed.Contains(CardId.Nepyrim)))
+                {
+                    foreach (int id in new[] { CardId.Quartz, CardId.Hollow, CardId.Garnet, CardId.Lazuli })
+                        if (t.Grave.Contains(id) || t.Removed.Contains(id))
+                            yield return new Move(CardId.Phantom, CardLocation.MonsterZone, 1)
+                            {
+                                Monster = body, Pair = new[] { CardId.Nepyrim, id }
+                            };
+                }
+            }
+            if (t.EnemyCount > 0 && t.Open(CardId.Quartz) && !t.GemOnly && !t.SetBrilliant && t.FreeSpells > 0 &&
+                !t.Hand.Contains(CardId.Brilliant) && t.Hand.Contains(CardId.Quartz) && t.Deck.Contains(CardId.Brilliant))
+                yield return new Move(CardId.Quartz, CardLocation.Hand);
+            bool lurrie = t.Hand.Contains(CardId.Lurrie) || t.Deck.Contains(CardId.Lurrie);
+            bool crimson = t.Deck.Contains(Crimson) || t.Hand.Contains(Crimson);
+            if ((!t.CanLink || !lurrie || !crimson || t.DeckLock) && t.Hand.Contains(CardId.Tract) &&
+                t.Hand.Contains(CardId.Nepyrim) && t.Space > 0 && t.Open(CardId.Nepyrim, 2) &&
+                t.Open(CardId.Tract) && t.Search && !t.Redirect && t.FreeSpells > 0)
+            {
+                int add = t.Deck.Contains(Engraver) ? Engraver : Crimson;
+                if (t.Deck.Contains(add))
+                    yield return new Move(CardId.Tract, CardLocation.Hand) { Add = add, Discard = CardId.Nepyrim };
+            }
+            if (!t.CanLink || t.Redirect || t.DeckLock || !crimson) yield break;
+            if (t.Search && t.FreeSpells > 0 && !t.RedirectSpells && !t.Grave.Contains(CardId.Tract) &&
+                !t.Field.Contains(CardId.Lurrie) && (t.Hand.Contains(CardId.Lurrie) || t.Deck.Contains(CardId.Lurrie)))
+            {
+                if (t.Hand.Contains(CardId.Tract) && t.Open(CardId.Tract))
+                {
+                    int add = t.Deck.Contains(CardId.Lurrie) ? CardId.Lurrie :
+                        t.Deck.Count(id => id == Engraver) > 1 || !t.Deck.Contains(Crimson) ? Engraver : Crimson;
+                    bool loadGrave = t.CanNormal && !t.Grave.Contains(Engraver) &&
+                        t.Deck.Count(id => id == Engraver) <= (add == Engraver ? 1 : 0) &&
+                        (t.Hand.Contains(Engraver) || add == Engraver);
+                    if (t.Deck.Contains(add) && t.Space > 0)
+                        yield return new Move(CardId.Tract, CardLocation.Hand)
+                        {
+                            Add = add, Discard = loadGrave ? Engraver : CardId.Lurrie
+                        };
+                }
+                else if (t.Hand.Contains(Engraver) && t.Deck.Contains(CardId.Tract) && t.Open(Engraver))
+                    yield return new Move(Engraver, CardLocation.Hand) { Add = CardId.Tract, Cost = Engraver };
+            }
+            foreach (int fiend in new[] { CardId.Lurrie, Crimson })
+            {
+                if (!t.Field.Contains(fiend) || fiend == Crimson && !t.Grave.Contains(Engraver)) continue;
+                if (t.Original.Any(c => c.Id == fiend && ((c.Race & (int)CardRace.Fiend) == 0 ||
+                    (c.Attribute & (int)CardAttribute.Light) == 0))) continue;
+                yield return new Move(Requiem, fiend);
+            }
+            if (!t.Extra.Contains(Moon) || !phantom && !(ser && rose)) yield break;
+            if (arm && nep && t.EffectBody(CardId.Armadillo) && t.EffectBody(CardId.Nepyrim))
+                yield return new Move(Moon, CardId.Armadillo, CardId.Nepyrim);
+            if (nep && t.Field.Contains(CardId.Quartz)) yield return new Move(Moon, CardId.Quartz, CardId.Nepyrim);
+            if (arm && ser) yield return new Move(Moon, CardId.Armadillo, CardId.Seraphinite);
+            if (!arm && nep && ser) yield return new Move(Moon, CardId.Seraphinite, CardId.Nepyrim);
+            if (!arm && phantom && ser && rose) yield return new Move(Moon, CardId.Seraphinite, CardId.Phantom);
+        }
+
+        // Spend costs even on a failed effect. All other sends, shuffles and
+        // trigger rewards belong exclusively to the success branch.
+        private static Table Advance(Table p, Move a, bool negate)
+        {
+            var t = p.Copy();
+            t.Depth++;
+            if (t.First == null) t.First = a;
+            if (a.Kind == ExecutorType.Summon)
+            {
+                if (t.Normals > 0) t.Normals--;
+                else t.SerSpent = true;
+                if (!negate) Summon(t, a.Id);
+                else
+                {
+                    t.Hand.Remove(a.Id);
+                    Put(t, a.Id, false);
+                    if (a.Id == CardId.Nepyrim) t.Used.Add(a.Id * 16);
+                }
+                return t;
+            }
+            if (a.Kind == ExecutorType.SpSummon)
+            {
+                foreach (int id in a.Pair)
+                {
+                    t.Field.Remove(id);
+                    (t.Redirect ? t.Removed : t.Grave).Add(id);
+                    t.Release(id);
+                }
+                t.Extra.Remove(a.Id);
+                if (negate)
+                {
+                    (t.Redirect ? t.Removed : t.Grave).Add(a.Id);
+                    return t;
+                }
+                // Moon temporarily occupies a linked main zone. If the
+                // field already supports Lady and a second normal, using
+                // them first protects the continuation from later locks.
+                if (a.Id == Moon && !p.Hand.Contains(CardId.Fusion) && p.Field.Contains(CardId.Phantom) && p.Open(CardId.Phantom, 1) &&
+                    p.LP > 1000 && !p.Field.Contains(CardId.Rose) && p.Extra.Contains(CardId.Rose) &&
+                    p.Grave.Contains(CardId.Quartz) && (p.Grave.Contains(CardId.Hollow) || p.Grave.Contains(CardId.Nepyrim)))
+                    t.Exposure += 120;
+                Put(t, a.Id, true);
+                if (a.Id == CardId.Phantom)
+                {
+                    t.Used.Add(a.Id * 16);
+                    Take(t, SearchSpell(t));
+                }
+                return t;
+            }
+            int source = a.Id;
+            if (source != CardId.Fusion && source != CardId.Dispersion) t.Used.Add(source * 16 + a.Offset);
+            if (source == CardId.Dispersion)
+            {
+                if (a.Mode == 1) t.DispFusion = true;
+                else
+                {
+                    t.DispSearch = true;
+                    t.FailedSearch = negate;
+                }
+            }
+            if (source == CardId.Phantom) t.LP -= 1000;
+            else if (source == CardId.Hollow)
+            {
+                t.Deck.Remove(a.Cost);
+                t.Grave.Add(a.Cost);
+            }
+            else if (a.Location == CardLocation.Hand)
+            {
+                t.Hand.Remove(source);
+                if (source == CardId.Brilliant && !negate) t.FreeSpells--;
+                else if (source != CardId.Brilliant || negate)
+                {
+                    bool replaced = source == Engraver || source == CardId.Quartz ? t.Redirect : t.RedirectSpells;
+                    (replaced ? t.Removed : t.Grave).Add(source);
+                }
+            }
+            if (source == CardId.Brilliant) t.SetBrilliant = false;
+            if (negate) return t;
+            if (source == CardId.Hollow)
+            {
+                t.Hand.Remove(source);
+                Put(t, source, true);
+            }
+            else if (source == CardId.Crystal)
+            {
+                t.Copied = true;
+                t.Deck.Remove(a.Monster);
+                t.Grave.Add(a.Monster);
+                ReviveNepyrim(t);
+            }
+            else if (source == CardId.Nepyrim) Summon(t, a.Monster);
+            else if (source == CardId.Quartz)
+            {
+                t.GemOnly = t.SetBrilliant = true;
+                t.Deck.Remove(CardId.Brilliant);
+                t.FreeSpells--;
+            }
+            else if (a.Add != 0)
+            {
+                if (source == CardId.Dispersion && t.Removed.Remove(a.Add)) t.Hand.Add(a.Add);
+                else Take(t, a.Add);
+                if (source == CardId.Tract && t.Hand.Remove(a.Discard))
+                {
+                    if (a.Discard == CardId.Lurrie) Put(t, CardId.Lurrie, true);
+                    else
+                    {
+                        t.Grave.Add(a.Discard);
+                        if (a.Discard == CardId.Nepyrim) ReviveNepyrim(t);
+                    }
+                }
+            }
+            else if (a.Pair.Length > 0)
+            {
+                bool recycle = source == CardId.Phantom;
+                foreach (int id in a.Pair)
+                {
+                    if (recycle)
+                    {
+                        if (!t.Removed.Remove(id)) t.Grave.Remove(id);
+                        t.Deck.Add(id);
+                    }
+                    else
+                    {
+                        if (source != CardId.Fusion) t.Deck.Remove(id);
+                        else if (!t.Hand.Remove(id) && t.Field.Remove(id)) t.Release(id);
+                        (t.Redirect ? t.Removed : t.Grave).Add(id);
+                    }
+                }
+                t.Extra.Remove(a.Monster);
+                Put(t, a.Monster, true);
+                bool trigger = !recycle && t.Hand.Count > 0 && a.Pair.Contains(CardId.Nepyrim);
+                if (!recycle && !t.Redirect && a.Pair.Contains(CardId.Quartz) && t.Open(CardId.Quartz, 1))
+                {
+                    int take = !t.DispSearch && !t.Field.Contains(CardId.Rose) && t.Grave.Contains(CardId.Hollow)
+                        ? CardId.Hollow : CardId.Nepyrim;
+                    if (t.Grave.Remove(take)) t.Hand.Add(take);
+                    t.Used.Add(CardId.Quartz * 16 + 1);
+                }
+                if (trigger) ReviveNepyrim(t);
+                if (a.Monster == CardId.Master)
+                {
+                    int gains = t.Grave.Count(GemMonster);
+                    if (a.Pair.Contains(CardId.Lazuli) && t.Grave.Contains(CardId.Garnet)) gains--;
+                    t.DiamondPower = 2900 + Math.Max(0, gains) * 100;
+                }
+            }
+            return t;
+        }
+
+
+        private static int Grade(Table t)
+        {
+            if (t.Space < 0) return -100000;
+            int v = t.Hand.Count * 28 + t.Field.Count * 65 - t.Exposure - t.Depth * 3;
+            if (t.Normals > 0) v += 28;
+            if (t.DiamondPower > 0 && t.Field.Contains(CardId.Master))
+            {
+                if (t.EnemyCount == 0 && t.DiamondPower >= t.EnemyLife) return 30000 - t.Depth;
+                if (t.Wall >= 2900 && t.DiamondPower > t.Wall) v += 1220;
+            }
+            if (t.Active(CardId.Phantom) && t.Open(CardId.Phantom, 1) && t.LP > 1000 && t.Field.Contains(CardId.Rose)) v += 45;
+            if (t.LP <= 1000) v -= 110;
+            if (t.Field.Contains(CardId.Phantom)) v += 240;
+            if (t.Field.Contains(CardId.Seraphinite)) v += t.SerSpent ? 85 : 130;
+            if (t.Field.Contains(CardId.Rose)) v += 410;
+            if (t.Shield) v += 330;
+            if (t.Grave.Contains(CardId.Fusion)) v += 90;
+            if (t.SetBrilliant) v += 150;
+            if (t.Hand.Contains(CardId.Dispersion) && !t.DispFusion && t.Grave.Contains(CardId.Fusion)) v += 160;
+            if (t.Field.Contains(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 1)) v += 70;
+            if (t.Field.Contains(CardId.Hollow) && !t.Field.Contains(CardId.Phantom)) v += 75;
+            // Do not score a future Caesar without the available targets,
+            // a shuffle pair and a legal path to Sequence. A direct LIGHT
+            // Fiend can instead bridge through Sprind into Crystal Rose.
+            bool bridge = t.Field.Contains(Moon) || t.Field.Contains(Requiem);
+            if (bridge && !t.GemOnly && !t.Redirect && !t.DeckLock && t.Extra.Contains(Sequence) &&
+                t.Extra.Contains(Lacrima) && (t.Deck.Contains(Engraver) || t.Grave.Contains(Engraver)) &&
+                (t.Deck.Contains(Crimson) || t.Hand.Contains(Crimson)) &&
+                t.Space >= (t.Field.Contains(CardId.Phantom) ? 1 : 2))
+            {
+                if (t.Extra.Contains(Caesar)) v += t.Tax ? 60 : 560;
+                if (t.Field.Contains(CardId.Rose) && t.Field.Contains(CardId.Phantom)) v += 160;
+                if (t.Field.Contains(CardId.Phantom) && t.Extra.Contains(CardId.Shadow)) v += 260;
+                // Two distinct remaining non-links support I:P after
+                // Engraver, including a spare Nepyrim beside Seraphinite.
+                if (t.Extra.Contains(CardId.Masquerena) && t.Field.Contains(CardId.Nepyrim) &&
+                    t.Field.Contains(CardId.Seraphinite)) v += 290;
+                if (t.Hand.Contains(CardId.Nepyrim) && t.CanNormal) v += 45;
+                if (t.Field.Contains(Requiem) && t.Deck.Contains(CardId.Crystal) && t.Extra.Contains(CardId.Sprind) &&
+                    t.Deck.Contains(CardId.Nepyrim) && t.Search && !t.NoBanish && t.Hand.Count > 0) v += 205;
+            }
+            return v;
+        }
+
+        // A single public interruption may remove the opening search,
+        // summon or effect. Preserve its paid cost, then measure the best
+        // independent one-step recovery from the remaining resources.
+        private static int Risk(Table t, Move a, int grade, Budget budget, Offers menu)
+        {
+            if (t.EnemyHand == 0 || t.Shield) return 0;
+            if (budget.Full) return 0;
+            Table stopped = Advance(t, a, true);
+            int best = Grade(stopped);
+            budget.Nodes++;
+            foreach (Move next in Lines(stopped).Take(9))
+            {
+                if (budget.Full) break;
+                if (a.Id == next.Id && a.Kind == next.Kind && a.Offset == next.Offset) continue;
+                best = Math.Max(best, Grade(Advance(stopped, next, false)));
+                budget.Nodes++;
+            }
+            int risk = Math.Min(150, Math.Max(0, grade - best) / 3);
+            // Negating the search on a normal summon still leaves Nepyrim
+            // and its independent extra-normal effect. Negating Dispersion
+            // first consumes that mode and leaves no free search in hand.
+            // Compare the cost of losing this second starter, including the
+            // actual Armadillo, Hollowcore and Fusion stock it can reach.
+            if (a.Id == CardId.Dispersion && a.Mode == 2 && t.CanNormal && t.Space >= 3 && !t.Redirect &&
+                !t.RedirectSpells && t.Open(CardId.Nepyrim) && t.Open(CardId.Nepyrim, 1) &&
+                t.Hand.Contains(CardId.Nepyrim) && !t.Field.Contains(CardId.Nepyrim) && t.Search &&
+                t.Open(CardId.Hollow) && !t.Hand.Contains(CardId.Hollow) && t.Deck.Contains(CardId.Hollow) &&
+                t.Deck.Contains(CardId.Armadillo) && t.Deck.Contains(CardId.Fusion) && t.Extra.Contains(CardId.Phantom) &&
+                !t.Hand.Contains(CardId.Brilliant) && !t.Hand.Contains(CardId.Armadillo) && !budget.Full &&
+                budget.Nodes <= Budget.MaxNodes - 4 && menu.Accepts(new Move(CardId.Nepyrim)))
+            {
+                var reserve = Advance(t, new Move(CardId.Nepyrim), true);
+                reserve = Advance(reserve, new Move(CardId.Dispersion, CardLocation.Hand)
+                    { Mode = 2, Add = CardId.Armadillo }, false);
+                reserve = Advance(reserve, new Move(CardId.Nepyrim, CardLocation.MonsterZone, 1)
+                    { Monster = CardId.Armadillo }, false);
+                budget.Nodes += 3;
+                if (reserve.Hand.Contains(CardId.Hollow) && reserve.Space > 0 && !budget.Full)
+                {
+                    reserve = Advance(reserve, new Move(CardId.Hollow, CardLocation.Hand) { Cost = CardId.Fusion }, false);
+                    budget.Nodes++;
+                    if (reserve.Zone(true, false, CardId.Hollow, CardId.Nepyrim) >= 0)
+                        risk += Math.Max(0, Grade(reserve) - best) + 240;
+                }
+            }
+            return risk;
+        }
+
+        private static Table Search(Table table, Offers menu, Budget budget)
+        {
+            var beam = new List<Table> { table };
+            Table best = null;
+            int floor = Grade(table);
+            for (int d = 0; d < 12 && beam.Count > 0 && !budget.Full; d++)
+            {
+                var visited = new Dictionary<string, Table>();
+                foreach (Table t in beam)
+                {
+                    if (budget.Full) break;
+                    foreach (Move a in Lines(t))
+                    {
+                        if (budget.Full) break;
+                        if (d == 0 && !menu.Accepts(a)) continue;
+                        if (a.Kind == ExecutorType.SpSummon && t.Zone(true, false, a.Pair) < 0) continue;
+                        var n = Advance(t, a, false);
+                        budget.Nodes++;
+                        if (n.Space < 0) continue;
+                        int grade = Grade(n);
+                        if (d == 0)
+                        {
+                            n.Expected = n.Visible();
+                            n.Risk = Risk(t, a, grade, budget, menu);
+                        }
+                        n.Value = grade - n.Risk;
+                        if (n.Value > floor && (best == null || best.Value < n.Value)) best = n;
+                        string k = n.Key();
+                        Table old;
+                        if (!visited.TryGetValue(k, out old) || old.Value < n.Value) visited[k] = n;
+                    }
+                }
+                beam = visited.Values.OrderByDescending(c => c.Value).Take(18).ToList();
+            }
+            return best;
+        }
+
+        [System.Diagnostics.Conditional("DEBUG")]
+        private static void Trace(string message)
+        {
+            Logger.DebugWriteLine("[GemKnight/PLAN] " + message);
+        }
+
+        private bool Decide()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (menu == null || Duel.Player != 0 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn ||
+                Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 || ReferenceEquals(menu, _menu)) return false;
+            _menu = menu;
+            _responding = _stop = false;
+            _chosen = null;
+            if (_lifetime.IsCancellationRequested || !Bot.DeckTrackingActive) return false;
+            var budget = new Budget { Token = _lifetime.Token };
+            Table now = ReadTable();
+            if (_committed != null)
+            {
+                Trace(_committed.Expected == now.Visible() ? "prediction matched" : "replan from changed resources");
+                _committed = null;
+            }
+            int damage = now.Original.Where(c => c.CanAttack).Sum(c => c.Attack);
+            bool lethal = !now.Redirect && !_allNoDirect && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 &&
+                menu.CanBattlePhase && now.EnemyCount == 0 && damage >= Enemy.LifePoints;
+            _stop = lethal || now.Tax && (now.Shield || Field(Caesar) || Field(CardId.Shadow));
+            if (_stop || Field(Moon) || Field(Requiem) || Field(Sequence) || Field(CardId.Sprind) ||
+                Field(CardId.Shadow) || Field(Caesar) || Field(CardId.Masquerena) ||
+                Field(Crimson) && Grave(Requiem)) return false;
+            bool entered = false;
+            try
+            {
+                entered = Capacity.Wait(Math.Max(0, Budget.Milliseconds - (int)budget.Clock.ElapsedMilliseconds), budget.Token);
+                if (!entered || budget.Expired) return false;
+                var result = Search(now, new Offers(menu), budget);
+                if (budget.Expired) return false;
+                _chosen = result;
+                Trace("nodes=" + budget.Nodes + (result == null ? " no improvement" : " value=" + result.Value +
+                    " risk=" + result.Risk + " depth=" + result.Depth + " first=" + result.First.Id +
+                    " pick=" + result.First.Add + " body=" + result.First.Monster));
+            }
+            catch (OperationCanceledException) { _chosen = null; }
+            finally { if (entered) Capacity.Release(); }
+            return false;
+        }
+
+        private bool TryPlan()
+        {
+            Decide();
+            if (_responding || _chosen == null || _lifetime.IsCancellationRequested || AI.SelectingEffectYn ||
+                Duel.CurrentChain.Count != 0 || !ReferenceEquals(_menu, Duel.MainPhase)) return false;
+            Move a = _chosen.First;
+            if (a.Kind != Type || !a.Match(Card) || !new Offers(Duel.MainPhase).Accepts(a)) return false;
+            if (Type == ExecutorType.Activate && (!Ready() || Index(a.Id, ActivateDescription) != a.Offset)) return false;
+            if (Type == ExecutorType.SpSummon && !Spend(a.Pair)) return false;
+            if (a.Id == CardId.Hollow && Type == ExecutorType.Activate) AI.SelectCard(a.Cost);
+            if (a.Id == CardId.Quartz && Type == ExecutorType.Activate) _quartz = Card;
+            if (a.Id == CardId.Dispersion) _mode = a.Mode;
+            _committed = _chosen;
+            _chosen = null;
+            return true;
+        }
+
+        private ClientCard _quartz;
+        private ClientCard _tractLurrie;
+
+        private void Disconnect(Exception error)
+        {
+            _lifetime.Cancel();
+            _chosen = _committed = null;
+        }
+
+        public override void OnSelectChain(IList<ClientCard> cards)
+        {
+            base.OnSelectChain(cards);
+            _responding = true;
+            _chosen = null;
+            _menu = Duel.MainPhase;
+        }
+
+        // Shangri-Ira hints its target at activation, before the next
+        // chain link exists. Only install it if that exact link resolves.
+        private const int ShangriIra = 73542331; // Kashtira Shangri-Ira
+        private int _announcedZones;
+        private readonly Dictionary<ClientCard, int> _sealed = new Dictionary<ClientCard, int>();
+        private readonly Dictionary<int, int> _zoneLinks = new Dictionary<int, int>();
+
+        public override void OnHintZone(int player, int zone)
+        {
+            base.OnHintZone(player, zone);
+            if (player == 1) _announcedZones = (zone >> 16) & 0x1f1f;
+        }
+
+        public override void OnChaining(int player, ClientCard card)
+        {
+            base.OnChaining(player, card);
+            if (player == 1 && card != null && card.IsFaceup() && card.Id == ShangriIra && _announcedZones != 0)
+                _zoneLinks[Duel.CurrentChainInfo.Count + 1] = _announcedZones;
+            _announcedZones = 0;
+            _responding = true;
+            _pending = _targetStage = 0;
+            _chosen = null;
+            if (player == 1) _committed = null;
+        }
+
+        public override void OnChainSolved(int chainIndex)
+        {
+            base.OnChainSolved(chainIndex);
+            var link = Duel.GetCurrentSolvingChainInfo();
+            int mask;
+            if (link != null && link.ActivatePlayer == 1 && link.ActivateId == ShangriIra &&
+                _zoneLinks.TryGetValue(chainIndex, out mask) && !Duel.IsCurrentSolvingChainNegated() &&
+                link.RelatedCard != null && link.RelatedCard.IsFaceup() && Enemy.MonsterZone.Contains(link.RelatedCard))
+            {
+                int previous;
+                _sealed.TryGetValue(link.RelatedCard, out previous);
+                _sealed[link.RelatedCard] = previous | mask;
+            }
+            if (link == null || link.ActivatePlayer != 0) return;
+            int id = link.ActivateId, offset = Index(id, link.ActivateDescription);
+            bool set = id == CardId.Quartz && (_quartz != null && link.RelatedCard == _quartz ||
+                link.ActivateLocation == CardLocation.Hand);
+            if (id == CardId.Quartz && !set) offset = 1;
+            if (offset >= 0 && id != CardId.Fusion && id != CardId.Dispersion) _uses.Add(id * 16 + offset);
+            if (id == CardId.Dispersion)
+            {
+                if (_mode == 1) _dispersionFusion = true;
+                if (_mode == 2)
+                {
+                    _dispersionSearch = true;
+                    _failedSearch = Duel.IsCurrentSolvingChainNegated();
+                }
+                _mode = 0;
+            }
+            if (Duel.IsCurrentSolvingChainNegated())
+            {
+                _committed = null;
+                return;
+            }
+            if (set) _gemOnly = true;
+            if (id == CardId.LittleKnight && offset == 0) _allNoDirect = true;
+            if (id == CardId.Crystal && link.ActivateLocation == CardLocation.MonsterZone &&
+                link.RelatedCard != null && link.RelatedCard.IsFaceup() && Bot.MonsterZone.Contains(link.RelatedCard) &&
+                (_sentForCopy == link.RelatedCard || Knight(link.RelatedCard.CurrentCode))) _copy = link.RelatedCard;
+        }
+
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.LastSummonPlayer != 0) return;
+            _summons++;
+            if (Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.ActivateId == CardId.Nepyrim &&
+                Index(c.ActivateId, c.ActivateDescription) == 1)) return;
+            if (_normalUsed) _serSpent = true;
+            _normalUsed = true;
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            if (Duel.LastSummonPlayer == 0) _summons += Math.Max(1, Duel.LastSummonedCards.Count);
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            _chosen = null;
+            if (card == null) return;
+            if ((CardLocation)previousLocation == CardLocation.MonsterZone)
+            {
+                _sealed.Remove(card);
+                _noDirect.Remove(card);
+                if (_copy == card) _copy = null;
+            }
+            if (currentControler == 0 && card.Id == CardId.Lurrie &&
+                (CardLocation)previousLocation == CardLocation.Deck && (CardLocation)currentLocation == CardLocation.Hand)
+            {
+                ChainInfo search = RouteLink();
+                if (search != null && search.ActivateId == CardId.Tract &&
+                    Index(CardId.Tract, search.ActivateDescription) == 0) _tractLurrie = card;
+            }
+            if (currentControler == 0 && (CardLocation)currentLocation == CardLocation.Grave && Knight(card.Id) &&
+                ((CardLocation)previousLocation == CardLocation.Deck || (CardLocation)previousLocation == CardLocation.Hand))
+            {
+                ChainInfo mill = RouteLink();
+                if (mill != null && mill.ActivateId == CardId.Crystal && mill.ActivateLocation == CardLocation.MonsterZone)
+                    _sentForCopy = mill.RelatedCard;
+            }
+            if (currentControler != 0 || (CardLocation)currentLocation != CardLocation.MonsterZone ||
+                (CardLocation)previousLocation != CardLocation.Extra) return;
+            ChainInfo link = RouteLink();
+            if (link != null && link.ActivateId == CardId.Phantom && Index(link.ActivateId, link.ActivateDescription) == 1)
+                _noDirect.Add(card);
+        }
+
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0)
+            {
+                _sealed.Remove(card);
+                _noDirect.Remove(card);
+                if (card == _copy) _copy = null;
+            }
+        }
+
+        public override void OnNewPhase()
+        {
+            base.OnNewPhase();
+            _menu = Duel.MainPhase;
+            _chosen = _committed = null;
+            _responding = _stop = false;
+        }
+
+        // Costs and targets precede OnChaining. Keep only the pending
+        // source, then intersect each request with the actual candidates.
+        private int _pending, _targetStage;
+
+        private bool Payment(int id)
+        {
+            _targetStage = 0;
+            _pending = id;
+            return true;
+        }
+
+        private bool LittleKnightEffect()
+        {
+            if (!Ready()) return false;
+            if (Index(Card.Id, ActivateDescription) == 1)
+                return Respond() && Enemy.GetFaceupMonsters().Count > 0 && Payment(Card.Id);
+            return (EnemyBoard() || Enemy.Graveyard.Count > 0) && Payment(Card.Id);
+        }
+
+        private bool SprindEffect()
+        {
+            if (!Ready()) return false;
+            if (Index(Card.Id, ActivateDescription) == 1)
+                return Duel.LastSummonPlayer == 1 && Enemy.GetFaceupMonsters().Count > 0 &&
+                    Bot.GetFaceupMonsters().Any(c => c.RawOverlays.Count > 0) && Payment(CardId.Sprind);
+            return Bot.HasInDeck(CardId.Crystal);
+        }
+
+        private bool QuartzEffect()
+        {
+            if (Card.Location != CardLocation.Hand) return true;
+            if (_gemOnly || Field(CardId.Brilliant) || Hand(CardId.Brilliant) || Field(Moon) || Field(Sequence) ||
+                !Bot.HasInDeck(CardId.Brilliant) || Enemy.GetMonsterCount() == 0) return false;
+            _quartz = Card;
+            return true;
+        }
+
+        private static IList<ClientCard> SelectFuel(IList<ClientCard> cards, int count)
+        {
+            var fuel = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Grave && Knight(c.Id))
+                .Distinct().OrderBy(c => c.Id == CardId.Dispersion ? 0 : c.Id == CardId.Hollow ? 4 :
+                    c.Id == CardId.Fusion ? 3 : c.Id == CardId.Nepyrim || c.Id == CardId.Quartz ? 2 : 1)
+                .Take(count).ToList();
+            return fuel.Count == count ? fuel : null;
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            // Native payment can arrive after the link has been announced,
+            // while an effect-YN client may request it before OnChaining.
+            ChainInfo link = RouteLink();
+            if (_pending == 0 && hint == HintMsg.Remove && link != null && max > 0 &&
+                (link.ActivateId == CardId.Hollow && min == 2 && max == 2 ||
+                 link.ActivateId == CardId.Rose && min == 1 && max == 1))
+            {
+                var cost = SelectFuel(cards, min);
+                if (cost != null) return cost;
+            }
+            if (_pending != 0 && max > 0 && !AI.HaveSelectedCards())
+            {
+                IList<ClientCard> result = null;
+                if ((_pending == CardId.Rose || _pending == CardId.Hollow) && hint == HintMsg.Remove)
+                    result = SelectFuel(cards, Math.Max(1, min));
+                if (_pending == CardId.LittleKnight && hint == HintMsg.Remove)
+                {
+                    if (_targetStage == 0 && cards.All(c => c.Controller == 0))
+                        result = Prefer(cards, min, max, CardId.LittleKnight, CardId.Masquerena);
+                    else result = Threat(cards, min, max);
+                }
+                if (_pending == CardId.Sprind && hint == HintMsg.ReturnToHand ||
+                    _pending == CardId.Rose && hint == HintMsg.Destroy) result = Threat(cards, min, max);
+                if (_pending == CardId.Shadow && cards.All(c => c.Controller == 0 && c.Location == CardLocation.Hand))
+                    result = Prefer(cards, min, max, CardId.Fusion, CardId.Garnet, CardId.Lazuli);
+                if (result != null)
+                {
+                    _targetStage++;
+                    return result;
+                }
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
+
+        private IList<ClientCard> Intended(int source, IList<ClientCard> cards, int min, int max, int hint)
+        {
+            if (_committed == null || _lifetime.IsCancellationRequested || _committed.First.Id != source) return null;
+            Move a = _committed.First;
+            if (hint == HintMsg.AddToHand && a.Add != 0) return Prefer(cards, min, max, a.Add);
+            if (hint == HintMsg.Discard && a.Discard != 0) return Prefer(cards, min, max, a.Discard);
+            if (a.Monster != 0 && (hint == HintMsg.SpSummon || hint == HintMsg.Summon ||
+                source == CardId.Crystal && hint == HintMsg.ToGrave)) return Prefer(cards, min, max, a.Monster);
+            if (hint != HintMsg.FusionMaterial || a.Pair.Length < 2 || a.Kind != ExecutorType.Activate) return null;
+            if (a.Monster == CardId.Master)
+            {
+                var picks = new List<ClientCard>();
+                int countNeeded = Math.Max(1, min);
+                var remaining = a.Pair.ToList();
+                foreach (var existing in _diamondSelected) remaining.Remove(existing.Id);
+                foreach (var id in remaining)
+                {
+                    var offered = cards.FirstOrDefault(c => c.Controller == 0 && c.Id == id && Knight(c.CurrentCode) &&
+                        !_diamondSelected.Contains(c) && !picks.Contains(c) &&
+                        (c.Location == CardLocation.Hand || c.Location == CardLocation.MonsterZone));
+                    if (offered != null) picks.Add(offered);
+                    if (picks.Count == countNeeded && countNeeded <= max)
+                    {
+                        _diamondSelected.AddRange(picks);
+                        return picks;
+                    }
+                }
+                return null;
+            }
+            ChainInfo link = RouteLink();
+            if (_fusion != link)
+            {
+                _fusion = link;
+                _firstMaterial = 0;
+            }
+            var choice = new List<ClientCard>();
+            int count = Math.Max(1, min);
+            foreach (int id in a.Pair)
+            {
+                if (id == _firstMaterial) continue;
+                ClientCard card = cards.FirstOrDefault(c => c.Controller == 0 && c.Id == id && !choice.Contains(c) &&
+                    (source == CardId.Phantom ? c.Location == CardLocation.Grave || c.Location == CardLocation.Removed :
+                    source == CardId.Fusion ? c.Location == CardLocation.Hand || c.Location == CardLocation.MonsterZone :
+                    c.Location == CardLocation.Deck));
+                if (card != null) choice.Add(card);
+                if (choice.Count == count && count <= max)
+                {
+                    _firstMaterial = choice[0].Id;
+                    return choice;
+                }
+            }
+            return null;
+        }
+
+        private bool DirectAllowed(ClientCard attacker)
+        {
+            return !_allNoDirect && !_noDirect.Contains(attacker);
+        }
+
+        private ClientCard Lethal(ClientCard attacker, IEnumerable<ClientCard> targets)
+        {
+            foreach (var target in targets.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack()).OrderBy(c => c.Attack))
+            {
+                attacker.RealPower = attacker.GetAttackPower();
+                target.RealPower = GetBattleTargetPower(target);
+                if (OnPreBattleBetween(attacker, target) && Enemy.LifePoints > 0 &&
+                    attacker.RealPower - target.RealPower >= Enemy.LifePoints) return target;
+            }
+            return null;
+        }
+
+        public override ClientCard OnSelectAttacker(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            var finisher = attackers.FirstOrDefault(c => Lethal(c, defenders) != null);
+            if (finisher != null) return finisher;
+            // Spend a restricted attack on a blocker, keeping an unrestricted
+            // attacker for a later open lane.
+            return attackers.FirstOrDefault(c => !DirectAllowed(c) && defenders.Any(t => t.IsFaceup() &&
+                t.GetDefensePower() < c.GetAttackPower() && !t.IsMonsterDangerous()));
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker, ClientCard preferred,
+            IList<ClientCard> legalTargets, bool cancelable)
+        {
+            if (attacker == null || legalTargets == null) return null;
+            var target = Lethal(attacker, legalTargets);
+            return target == null ? null : new List<ClientCard> { target };
+        }
+
+        public override bool OnSelectBattleReplay()
+        {
+            if (Enemy.GetMonsterCount() == 0 && !DirectAllowed(Bot.BattlingMonster)) return false;
+            return base.OnSelectBattleReplay();
+        }
+
+        public override BattlePhaseAction OnSelectAttackTarget(ClientCard attacker, IList<ClientCard> defenders)
+        {
+            if (defenders.Count == 0 && !DirectAllowed(attacker)) return null;
+            var winner = Lethal(attacker, defenders);
+            return winner == null ? base.OnSelectAttackTarget(attacker, defenders) : AI.Attack(attacker, winner);
+        }
+
+        private const int KashtiraBirth = 69540484; // Kashtira Birth
+
+        private bool ClearRestriction()
+        {
+            if (!Ready()) return false;
+            return Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                (c.IsCode(_CardId.MacroCosmos, _CardId.SkillDrain, _CardId.ImperialIronWall,
+                    _CardId.DeckLockdown, _CardId.AntiSpellFragrance) ||
+                 c.Id == KashtiraBirth && Enemy.GetFaceupMonsters().Any(m => m.HasSetcode(0x189))));
+        }
+
+        private bool ExpendableBackrow()
+        {
+            if (!Respond()) return false;
+            var source = Duel.GetCurrentChainCard();
+            if (source == null || !source.IsFaceup() || source.Id != CardId.HarpiesFeatherDuster) return false;
+            // Do not exchange a monster negate or both Link bodies for
+            // an empty lane or a spent Brilliant with no attached body.
+            return !Bot.GetSpells().Any(c => !c.IsFaceup() || !c.IsDisabled() &&
+                (c.Id != CardId.Brilliant || c.OwnTargets.Any(t => Bot.MonsterZone.Contains(t)) ||
+                 Field(CardId.Seraphinite)));
+        }
+
+        private bool BoardAtRisk()
+        {
+            if (!Respond() || ExpendableBackrow()) return false;
+            var source = Duel.GetCurrentChainCard();
+            if (source == null || source.Controller != 1) return false;
+            if (Duel.ChainTargets.Any(c => c != null && c.Controller == 0 && c.Location == CardLocation.MonsterZone &&
+                c.IsFaceup() && c.IsCode(Caesar, CardId.Shadow, CardId.Masquerena, CardId.Rose, Sequence))) return true;
+            if (!source.IsFaceup() && source.Location != CardLocation.Grave) return false;
+            if (source.Id == CardId.HarpiesFeatherDuster) return Bot.GetSpellCount() >= 2;
+            return Bot.GetMonsterCount() > 0 && source.IsCode(_CardId.DarkHole, _CardId.Raigeki, _CardId.LightningStorm,
+                _CardId.TorrentialTribute, _CardId.MirrorForce, _CardId.InterruptedKaijuSlumber,
+                _CardId.NibiruThePrimalBeing, _CardId.EvenlyMatched, _CardId.BlackRoseDragon);
+        }
+
+        private bool HasLastingTarget()
+        {
+            if (ExpendableBackrow()) return false;
+            if (!Respond())
+            {
+                // A response already using our negate leaves no persistent
+                // target when only the original normal spell is visible.
+                if (Duel.LastChainPlayer == 0 && Duel.CurrentChainInfo.Any(link =>
+                    link.ActivatePlayer == 0 && link.ActivateId == CardId.Hollow) &&
+                    Enemy.GetMonsterCount() == 0 && Enemy.GetSpells().All(c => c.IsFaceup() &&
+                        !c.HasType(CardType.Field) && !c.HasType(CardType.Continuous) && !c.HasType(CardType.Equip) &&
+                        Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.RelatedCard == c)))
+                    return false;
+                return EnemyBoard();
+            }
+            ClientCard resolving = Duel.GetCurrentChainCard();
+            if (resolving == null || resolving.Location != CardLocation.SpellZone || !resolving.IsFaceup()) return EnemyBoard();
+            if (resolving.HasType(CardType.Field) || resolving.HasType(CardType.Continuous) ||
+                resolving.HasType(CardType.Equip)) return true;
+            return !BoardAtRisk() && (Enemy.GetMonsterCount() > 0 || Enemy.GetSpells().Any(c => c != resolving));
+        }
+
         private bool MasquerenaEffect()
         {
-            if (!Ready() || Duel.Player != 1 || !EnemyBoard() || !Bot.HasInExtra(CardId.LittleKnight)) return false;
+            if (!Ready() || Duel.Player != 1 || !HasLastingTarget() || !Bot.HasInExtra(CardId.LittleKnight)) return false;
             return Field(Sequence) || Field(CardId.Nepyrim) || Field(CardId.Hollow) || Field(CardId.Crystal);
         }
 
@@ -150,15 +1557,20 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectLinkMaterial(cards, min, max);
         }
 
+        private bool SmithStart()
+        {
+            return Grave(CardId.Tract) || !Field(CardId.Phantom) && !Grave(CardId.Phantom) && !Grave(Moon);
+        }
+
         private bool EngraverExtension()
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand)
                 return !Field(Sequence) && !Hand(CardId.Tract) && !Hand(CardId.Armadillo) && !Hand(CardId.Nepyrim) && !Hand(CardId.Dispersion)
-                    && Searchable(CardId.Tract) && Bot.HasInDeck(CardId.Lurrie);
+                    && Searchable(CardId.Tract) && Live(CardId.Lurrie);
             if (Card.Location != CardLocation.Grave || Field(Engraver) || !Field(Crimson)) return false;
-            if (!Grave(Moon) && !Grave(CardId.Lurrie)) return false;
-            AI.SelectCard(Moon, CardId.Lurrie);
+            if (!Grave(Moon) && !Grave(CardId.Lurrie) && !Grave(Crimson)) return false;
+            AI.SelectCard(Moon, CardId.Lurrie, Crimson);
             return true;
         }
 
@@ -168,7 +1580,42 @@ namespace WindBot.Game.AI.Decks
                 return Spend(Crimson, CardId.Nepyrim) || Spend(CardId.Nepyrim, CardId.Nepyrim);
             if (Field(Caesar) || (Field(CardId.Sprind) && !Field(CardId.Phantom) && Field(CardId.Rose)))
                 return Spend(CardId.Seraphinite, CardId.Nepyrim) || Spend(CardId.Seraphinite, CardId.Hollow) || Spend(CardId.Armadillo, CardId.Nepyrim)
-                    || Spend(CardId.Nepyrim, CardId.Nepyrim);
+                    || Spend(CardId.Nepyrim, CardId.Nepyrim) || Spend(CardId.Armadillo, CardId.Crystal)
+                    || Spend(CardId.Zirconia, CardId.Nepyrim) || Spend(CardId.Nepyrim, CardId.Crystal);
+            return false;
+        }
+
+        private bool ShadowLethal()
+        {
+            // This free-chain offer can precede the idle planner. A Bao
+            // returns in the End Phase, too late to make the visible attack.
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 ||
+                Enemy.GetMonsterCount() != 0 || Enemy.LifePoints <= 0 ||
+                Duel.MainPhase != null && !Duel.MainPhase.CanBattlePhase && !_responding && !AI.SelectingEffectYn)
+                return false;
+            return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && DirectAllowed(c))
+                .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints;
+        }
+
+        private bool ShadowRevival()
+        {
+            const int necrovalley = 47355498, chaosHunter = 97940434;
+            if (resolvedEffectIdList.Contains(_CardId.ArtifactLancea) ||
+                Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) ||
+                Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true) ||
+                Enemy.HasInMonstersZone(chaosHunter, true, false, true) ||
+                Enemy.HasInSpellZone(necrovalley, true, true) || Bot.HasInSpellZone(necrovalley, true, true))
+                return false;
+            int blocked = 0;
+            foreach (var source in _sealed)
+                if (Enemy.MonsterZone.Contains(source.Key) && source.Key.IsFaceup()) blocked |= source.Value;
+            // Only a main-zone A Bao frees one of the five revival slots.
+            for (int i = 0; i < 5; i++)
+            {
+                var body = Bot.MonsterZone[i];
+                if ((blocked & (1 << i)) == 0 && (body == null || body == Card && body.Id == CardId.Shadow))
+                    return true;
+            }
             return false;
         }
 
@@ -177,14 +1624,35 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Duel.Phase == DuelPhase.Standby)
                 return Bot.Deck.Count > Bot.Graveyard.Where(c => c.IsMonster()).Select(c => c.Race).Distinct().Count();
-            if (Duel.Player == 1) return EnemyBoard() && Duel.LastChainPlayer != 0 && Bot.Hand.Count > 0;
-            return Duel.CurrentChain.Count == 0 && Hand(CardId.Fusion) &&
-                ((Field(CardId.Masquerena) && Grave(Sequence)) || Grave(CardId.Nepyrim) || Grave(CardId.Crystal) || Grave(CardId.Hollow));
+            if (Duel.Player == 1) return HasLastingTarget() && Duel.LastChainPlayer != 0 && Bot.Hand.Count > 0 && Payment(CardId.Shadow);
+            if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
+                Duel.CurrentChain.Count != 0 || !Hand(CardId.Fusion) || ShadowLethal() || !ShadowRevival()) return false;
+            return (Field(CardId.Masquerena) && Grave(Sequence) || Grave(CardId.Nepyrim) ||
+                Grave(CardId.Crystal) || Grave(CardId.Hollow)) && Payment(CardId.Shadow);
+        }
+
+        private bool CopySeraphinite()
+        {
+            // In this Extra Deck only Seraphinite has an eligible level.
+            // Copying is optional and its banish lowers Master's own ATK.
+            if (Card.Location != CardLocation.MonsterZone || Index(Card.Id, ActivateDescription) != 0 ||
+                !Ready() || _serSpent || Field(CardId.Seraphinite) || !_normalUsed ||
+                !Bot.Hand.Any(c => c.IsCode(CardId.Armadillo, CardId.Nepyrim, CardId.Crystal)) ||
+                !Bot.MonsterZone.Take(5).Any(c => c == null) ||
+                Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && Enemy.GetMonsterCount() == 0 &&
+                Card.IsAttack() && Card.Attack >= Enemy.LifePoints) return false;
+            ClientCard copy = Bot.Graveyard.FirstOrDefault(c => c.Id == CardId.Seraphinite && c.CurrentCode == c.Id &&
+                c.Level > 0 && c.Level <= 7 && c.HasType(CardType.Fusion));
+            if (copy == null) return false;
+            AI.SelectCard(copy);
+            return true;
         }
 
         private bool HollowEffect()
         {
-            if (Card.Location == CardLocation.Grave) return Respond();
+            if (Card.Location == CardLocation.Grave)
+                return Respond() && Ready() && !ExpendableBackrow() && Bot.GetFaceupMonsters().Any(c => FusionBody(c.Id)) &&
+                    Bot.Graveyard.Count(c => c != Card && Knight(c.Id)) >= 2 && Payment(CardId.Hollow);
             if (Card.Location != CardLocation.Hand || Field(CardId.Hollow)) return false;
             AI.SelectCard(!Grave(CardId.Fusion) ? CardId.Fusion : CardId.Garnet, CardId.Garnet, CardId.Fusion);
             return true;
@@ -202,7 +1670,9 @@ namespace WindBot.Game.AI.Decks
         private bool MakePhantom()
         {
             if (Field(CardId.Phantom)) return false;
-            if (!Hand(CardId.Garnet) && Spend(CardId.Hollow, CardId.Nepyrim)) return true;
+            if (Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Crystal && (c == _copy || Knight(c.CurrentCode))) &&
+                Spend(CardId.Hollow, CardId.Crystal)) return true;
+            if (Spend(CardId.Hollow, CardId.Nepyrim)) return true;
             return Spend(CardId.Hollow, CardId.Armadillo) || Spend(CardId.Hollow, CardId.Nepyrim) || Spend(CardId.Armadillo, CardId.Nepyrim)
                 || Spend(CardId.Garnet, CardId.Hollow) || Spend(CardId.Quartz, CardId.Nepyrim) || Spend(CardId.Garnet, CardId.Nepyrim);
         }
@@ -218,11 +1688,36 @@ namespace WindBot.Game.AI.Decks
             return Bot.LifePoints > 1000 && !(Hand(CardId.Dispersion) && Grave(CardId.Fusion));
         }
 
+        private bool PreserveAttackBoard()
+        {
+            if (Duel.Turn <= 1 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null ||
+                !Duel.MainPhase.CanBattlePhase) return false;
+            var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked &&
+                Knight(c.CurrentCode) && c.Attack > 0 && (Enemy.GetMonsterCount() != 0 || DirectAllowed(c))).ToList();
+            int power = attackers.Sum(c => c.GetAttackPower());
+            if (Card.Location == CardLocation.Grave)
+            {
+                if (!attackers.Any(c => c.Id == CardId.Master && !c.IsDisabled())) return false;
+                // The recovery cost removes 100 ATK per live Master.
+                int reduced = power - 100 * attackers.Count(c => c.Id == CardId.Master && !c.IsDisabled());
+                return Enemy.GetMonsterCount() == 0 && power >= Enemy.LifePoints && reduced < Enemy.LifePoints ||
+                    !Hand(CardId.Hollow) && !Hand(CardId.Nepyrim) && !Field(CardId.Shadow);
+            }
+            if (attackers.Count < 2 || Bot.Hand.Any(c => c.IsMonster() && Knight(c.CurrentCode))) return false;
+            int ceiling = 2900 + (Bot.Graveyard.Count(c => GemMonster(c.Id)) + 3) * 100;
+            if (Enemy.GetFaceupMonsters().Any(c => c.GetDefensePower() >= attackers.Max(a => a.GetAttackPower()) &&
+                c.GetDefensePower() < ceiling)) return false;
+            return power > ceiling;
+        }
+
         private bool FusionEffect()
         {
+            if (PreserveAttackBoard()) return false;
             if (Card.Location != CardLocation.Grave)
                 return !Field(CardId.Shadow) && !Field(Caesar) && !Field(CardId.Masquerena) && !Field(CardId.Sprind) &&
                     (Bot.Hand.Count(c => c.IsCode(CardId.Garnet, CardId.Hollow, CardId.Nepyrim, CardId.Quartz, CardId.Lazuli)) >= 2 || !Field(CardId.Phantom));
+            if (Grave(CardId.Hollow) && Bot.GetFaceupMonsters().Any(c => FusionBody(c.Id)) &&
+                !_uses.Contains(CardId.Hollow * 16 + 1) && Bot.Graveyard.Count(c => Knight(c.Id)) <= 3) return false;
             if (Grave(CardId.Phantom) && !Hand(CardId.Fusion))
             {
                 AI.SelectCard(CardId.Phantom);
@@ -236,17 +1731,49 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectOption(IList<int> options)
         {
-            bool revive = Duel.Player == 0 || (Field(CardId.Masquerena) && Grave(Sequence) && Bot.HasInExtra(CardId.LittleKnight));
-            int mode = options.IndexOf(Util.GetStringId(CardId.Shadow, revive ? 3 : 2));
-            if (mode >= 0) return mode;
-            int option = Util.GetStringId(CardId.Dispersion, Grave(CardId.Fusion) ? 1 : 2);
-            if (options.Contains(option)) return options.IndexOf(option);
+            int destroy = options.IndexOf(Util.GetStringId(CardId.Shadow, 2));
+            int revive = options.IndexOf(Util.GetStringId(CardId.Shadow, 3));
+            if (revive >= 0 && (destroy < 0 || ShadowRevival() && (Duel.Player == 0 ||
+                Field(CardId.Masquerena) && Grave(Sequence) && Bot.HasInExtra(CardId.LittleKnight)))) return revive;
+            if (destroy >= 0) return destroy;
+            int choice = _mode == 0 ? (!_dispersionFusion && (_dispersionSearch || Grave(CardId.Fusion)) ? 1 : 2) : _mode;
+            foreach (int candidate in new[] { choice, 3 - choice })
+            {
+                int option = options.IndexOf(Util.GetStringId(CardId.Dispersion, candidate));
+                if (option < 0) continue;
+                _mode = candidate;
+                return option;
+            }
             return base.OnSelectOption(options);
         }
 
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
+            if (source == CardId.Dispersion)
+            {
+                if (hint == HintMsg.SpSummon) _mode = 1;
+                if (hint == HintMsg.AddToHand) _mode = 2;
+            }
+            var planned = Intended(source, cards, min, max, hint);
+            if (planned != null) return planned;
+            // Tract chooses the discard after the search. If the opening
+            // plan expired, use the actual newly added Lurrie and the
+            // offered hand to check that Crimson has no Engraver left to
+            // send. Keeping Lurrie here still requires the ordinary normal.
+            if (source == CardId.Tract && hint == HintMsg.Discard && min == 1 && max == 1 &&
+                _tractLurrie != null && cards.Contains(_tractLurrie) && Bot.Hand.Contains(_tractLurrie) &&
+                !_normalUsed && !_gemOnly && !_uses.Contains(Engraver * 16 + 2) &&
+                Bot.DeckTrackingActive && !Bot.HasInDeck(Engraver) && !Grave(Engraver) &&
+                Bot.HasInExtra(Requiem) && Live(Crimson) && Bot.MonsterZone.Take(5).Any(c => c == null) &&
+                !Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true) &&
+                !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
+            {
+                var drawn = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                    c.Id == Engraver && Bot.Hand.Contains(c)).Distinct().ToList();
+                if (drawn.Count >= 2) return new List<ClientCard> { drawn[0] };
+            }
+
             if (source == CardId.Masquerena && hint == HintMsg.SpSummon)
                 return Prefer(cards, min, max, CardId.LittleKnight);
             if (source == CardId.Brilliant && cards.All(c => c.Location == CardLocation.Hand) && hint != HintMsg.FusionMaterial)
@@ -262,7 +1789,7 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.LittleKnight && hint == HintMsg.Remove)
                 return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.LittleKnight);
-            if (source == CardId.Tract) return Prefer(cards, min, max, CardId.Lurrie);
+            if (source == CardId.Tract) return Prefer(cards, min, max, CardId.Lurrie, Engraver, Crimson);
             if (source == Engraver && hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Tract);
             if (source == CardId.Sprind && hint == HintMsg.ToGrave) return Prefer(cards, min, max, CardId.Crystal);
             if (source == CardId.Crystal && hint == HintMsg.Remove) return Prefer(cards, min, max, Lacrima);
@@ -275,13 +1802,16 @@ namespace WindBot.Game.AI.Decks
                 return !Field(CardId.Rose) && !_dispersionSearch ? Prefer(cards, min, max, CardId.Hollow, CardId.Nepyrim, CardId.Lazuli)
                     : Prefer(cards, min, max, CardId.Nepyrim, CardId.Hollow, CardId.Lazuli);
             if (source == CardId.Armadillo)
-                return Prefer(cards, min, max, Hand(CardId.Hollow) || Field(CardId.Hollow) || Grave(CardId.Fusion) ? CardId.Nepyrim : CardId.Hollow,
-                    CardId.Quartz, CardId.Garnet);
+                return Prefer(cards, min, max, SearchKnight(ReadTable()), CardId.Hollow, CardId.Nepyrim, CardId.Quartz, CardId.Garnet);
             if (source == CardId.Nepyrim && hint == HintMsg.ToGrave)
                 return Prefer(cards, min, max, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion, _CardId.HarpiesFeatherDuster,
                     _CardId.EffectVeiler, _CardId.AshBlossom);
             if (source == CardId.Nepyrim && hint == HintMsg.Summon)
                 return Prefer(cards, min, max, CardId.Armadillo, CardId.Nepyrim, CardId.Quartz, CardId.Garnet);
+            if (source == CardId.Nepyrim && hint == HintMsg.AddToHand && _failedSearch &&
+                !Grave(CardId.Fusion) && !Field(CardId.Phantom) && !Hand(CardId.Hollow) &&
+                !_uses.Contains(CardId.Hollow * 16) && Bot.HasInDeck(CardId.Fusion))
+                return Prefer(cards, min, max, CardId.Hollow, CardId.Dispersion);
             if (source == CardId.Nepyrim && hint == HintMsg.AddToHand && _dispersionSearch && Field(CardId.Phantom))
                 return Prefer(cards, min, max, CardId.Quartz, CardId.Hollow, CardId.Fusion);
             if ((source == CardId.Nepyrim || source == CardId.Phantom) && hint == HintMsg.AddToHand)
