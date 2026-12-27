@@ -7,6 +7,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | Deck or topic | What you can check |
 | --- | --- |
 | [The Crimson King](#the-crimson-king) | RDA planner scheduling, fixed hands and frozen memory settings |
+| [Toon](#toon) | FTK priority, Ultimate damage, Mind Scan and Link decisions |
 | [Rush Duel](#rush-duel) | Eight registrations, card effects, prompt allocations and rematch cleanup |
 | [Metalmorph and Odion](#personal-executor-checks) | Effect selection, prompt ownership and the rejected Odion candidate |
 | [Witchcraft 2026](#witchcraft-2026-executor) | Planner, graveyard effects and fixed-opening guide |
@@ -16,6 +17,243 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | [Blue-Eyes 2025](#blue-eyes-2025) | Spirit revival targets, Tyrant Dragon trap selection and callback checks |
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
+
+## Toon
+
+Use the experimental `Toon` registration with the supplied three-Table
+`AI_Toon.ydk`. Build with Visual Studio MSBuild for .NET Framework 4.8.
+The isolated smoke runner needs 64-bit Python 3.11+, a compatible Windows
+x64 MDPro4 server and its matching Data directory, including `script.zip`
+and `locales/en-US/cards.cdb`. From the workspace root, run the following
+commands with a fresh output directory and your installed game paths.
+
+```powershell
+msbuild WindBot/WindBot.sln /p:Configuration=Debug /p:Platform="Any CPU"
+msbuild WindBot/WindBot.sln /p:Configuration=Release /p:Platform="Any CPU"
+WindBot/Tools/Executors/Toon/Test-ToonFTK.bat "D:/YourGame/Data/locales/en-US/cards.cdb"
+python WindBot/Tools/Executors/Toon/toon_native_smoke.py --server "D:/YourGame/MDPro4_Data/Plugins/x86_64/ygoserver.dll" --data-root "D:/YourGame/Data" --output-dir Artifacts/toon-validation
+```
+
+The executor keeps the opening burn plan first. If Ash stops Funny Dark
+Rabbit, the next idle menu determines whether Rabbit can still place
+Perfect Toon World. With no placement available, the bot can spend a
+search spell such as Toon Bookmark to get World and use the extra Normal
+Summon on Animimicat. Only a confirmed placement counts toward the loop.
+
+When World is missing, the current summon and activation menu determines
+whether Rabbit can place it. The bot tries available burn, revival and
+search actions before spending Cat to bring out a fresh Rabbit. That
+fallback needs a Rabbit in hand or deck and a World still in the deck.
+It can replace a spent Rabbit to keep Cat for the opponent's turn.
+Restoring World enables Box and Terror even after the last World search.
+A disabled Perfect Toon World no longer counts as a working field. If
+the first search was stopped, the next menu determines whether the field
+can still find a starter. When it cannot, Eyes and Box can switch to
+control. Before committing Cat or Magician to the burn route, the bot
+checks for remaining access to spells after exhausting the World searches.
+It preserves pending searches and possible recoveries. This check is
+conservative and does not prove that the remaining line can win.
+
+If the burn planner predicts only partial damage and its final step is
+Table for the first Blue, Toon can take an offered Terror instead when it
+can set and support it and battle is unavailable. The rule leaves lethal
+lines and the second Blue for fusion intact.
+The bot checks the next offer after each resolution. Opposing effects
+can still interrupt the recovery.
+
+When the last World is already face up, control checks what Rabbit could
+do next before World or Bookmark spends a search. If there is a monster
+to tribute, Toon can take Cat first. Rabbit still has value if Box can
+recycle World, the extra summon enables Cat or Cannon can finish. Cat
+can bring out Blue when Rabbit has no follow-up and Box is unavailable.
+With two other materials including Blue, an already used Cat can become
+Ultimate before battle if Terror is in hand or recoverable from the
+graveyard. The script must still offer the summon and recovery.
+
+On battle turns the bot checks whether Ultimate and the remaining
+attackers can finish, including an available Cannon line. Outside the burn
+route, Toon checks whether an offered deck search can supply the missing
+material before taking Rabbit. It rebuilds the recipe at the next actual
+summon offer. A recipe that spends Cannon must finish with battle damage
+alone. The bot prefers to retain Cannon when another recipe deals enough
+battle damage. The battle estimate also pairs non-direct attackers with
+weaker face-up attack-position monsters, using each target once and
+applying the usual battle safety checks. This greedy estimate excludes
+Blue from attacks over blockers, ignores piercing and does not anticipate
+responses. Battle selection checks the board again before targeting.
+
+The 16:04 observed-state fixture checks a second Blue from World, keeping
+Cannon through the fusion, Ultimate attacking directly for 4500 and Dark
+Magician of Destruction attacking Cross-Sheep for 2100. Cannon needs an
+actual Main Phase 2 summon offer and three bodies including itself to
+cover the remaining 1400 LP. The fixture checks that decision. The native
+suite does not reproduce this particular board.
+
+A newly summoned Blue-Eyes Toon Dragon contributes no attack damage that turn, even with
+Ultimate on the field. When a fresh Blue, a spent Rabbit and Cat would
+otherwise have to fuse together, Table can search a second Blue to keep
+Cat. The next idle menu must still offer Ultimate. When a direct attack
+or useful battle is unavailable, Toon can make a Link before battle.
+After checking other actions it can skip battle against known blockers.
+Debug logs list the attackers passed to Toon when the battle AI receives
+a nonempty attacker list. It checks LP and the actual summon offers again in
+Main Phase 2. Control can spend Rabbit while retaining Cat, recover Eyes
+for Mind Scan, or set a drawn Mind Scan. I:P can turn spare monsters into
+S:P on the opposing turn. If World is lost, I:P can use an unused Cat
+as material for S:P.
+Without that play, Cat can escape targeting by tributing itself for Blue
+when offered. Dharc requires a visible DARK revival prospect.
+Ultimate can dodge successive attacks even when the server asks a generic
+yes/no question on the second attack. That fallback requires an opposing
+battle phase and a face-up Toon defender. These local decisions cannot
+predict future responses or guarantee the projected damage.
+
+Mind Scan ranks revealed hand cards, face-up effect monsters and
+face-up continuous, field and equip cards by turn, phase and resources.
+It can preempt repeatable removal or a search before the opponent's Main
+Phase. The checks distinguish activation-only searches, some equip and
+monster requirements, and hand-only discard effects. Mind Scan can cover
+an opening spell during the opponent's Standby Phase. It skips names
+already on the chain and tracks
+some once-per-turn uses separately from other effects on the same card.
+If Cat can tribute the lone opposing starter, Mind can cover another name.
+Debug logs show the priority and the subsequent legal declaration.
+
+Use the English card database for effect recognition. Toon looks for
+wording that indicates searches, removal, Fusion Summons and quick
+negates. It checks some costs such as Xyz materials. It also keeps
+explicit rules for familiar hand traps and the bot's own cards. These
+estimates can miss alternate wording, conditions or modes. Unrecognized
+text alone does not trigger a Mind Scan declaration. The opposing deck
+name and unknown hand identities play no part in these choices.
+
+On the first turn, Toon can hold Ash against an opening search when the
+opponent has several cards left and Toon has Impermanence. It considers
+whether spending a monster would strand One for One. Against a search
+on summon it can prefer an offered negate over Ghost Ogre because
+destroying the source may still let the opponent search.
+
+On its own turn Toon can save World's dodge against a targeted return
+of Rabbit. It tracks Rabbit's extra Normal Summon and looks for a visible
+targeted negate or a way to summon Cat with One for One. The next legal
+menu determines whether it can replay Rabbit or use the backup. The
+16:52 position with Dramatic Rescue and Swordmaster and a second version
+with Compulsory Evacuation Device and Chixiao are executor fixtures.
+These checks cover the decisions before and after the return. The native
+games below do not recreate either chain.
+
+The declaration takes effect only after that copy resolves successfully.
+A higher chain link can still require a response. While the same Mind
+Scan remains active this turn, Toon saves Terror and Ash against the
+covered name, and saves Impermanence when it would target that name.
+Other chain links and different targets remain eligible. The declaration
+also affects our own cards. Cat can chain above a pending declaration,
+but Toon skips the matching activation after resolution. Removing or
+setting Mind Scan clears the declaration. The bot cannot predict whether
+a later chain link will remove protection.
+
+The native runner uses isolated no-shuffle, no-deck-check games, alternating
+the requested seats in each pair. The single fresh-Blue game uses reduced
+decks padded to 40 cards with Blue-Eyes White Dragons. The opponent
+summons a single Rabbit. On turn two Cat trades it for Blue. The runner
+checks that Table finds the second Blue, Ultimate uses both Blues plus
+Rabbit and deals 4500 while Cat remains. This isolates the play from the
+12:31 duel. The observed-state checks include that duel's three blockers.
+
+The first pair recreates the 09:53
+opening of December 19. Both Toon clients start with Rabbit, Bookmark,
+Animimicat, Ash and Terror in different orders. The runner checks the first
+player's log for Ash stopping Rabbit, Bookmark finding World, Cat entering
+play, Rabbit returning and activating again, and lethal damage before the
+next Draw Phase. The opponent is another Toon client with the same build.
+
+The second pair uses the 10:05 opening of Table, Animimicat, Ash,
+Blue-Eyes Toon Dragon and Evil Box against a fixed Toon opponent holding
+Ghost Ogre, Rabbit, Animimicat, Terror and Bookmark. Only the game where
+Table goes first reproduces the interruption. The runner checks that
+Ogre removes World, Cat brings out Rabbit, World returns and Dark-Eyes
+restores Cat. It then checks Box and Terror, the three responses on turn
+two and Ultimate's finishing attack on turn three. The opposing hand and
+subsequent draws are fixture choices. This recreates the decision point
+without replaying the entire live duel.
+
+The Rabbit and December 19 replay openings
+face a passive deck of Blue-Eyes White Dragons. The replay case reproduces
+the opening hand only. The pressure and control decks replace Warlock with
+a vanilla monster, and the Link opponent also replaces Box. Those changes
+exist only in generated fixtures. The runner checks that Mind Scan names
+Table in Standby in one game and opposing Cat in the other. Our Cat
+removes Rabbit in both. In the second game it verifies the held negates
+and a later Terror response.
+
+The last-World game uses a single World, a Blue and Terror in hand
+against one opposing Rabbit. The runner checks that World searches Cat,
+Cat tributes Rabbit and summons a second Blue, Ultimate attacks directly
+for 4500 and Terror is set. In the observed 14:46 Bookmark position,
+the first Blue and Terror were in the graveyard. The executor checks
+cover the choice of Cat, the tribute of Georgius, the three materials
+and the recovery of Terror. They assume no further interruption.
+
+The Cannon pair uses a reduced deck against the passive opponent. The
+first player starts with Cannon, two Blues, Toon Dark Magician and World.
+The runner checks that World retrieves a Blue on turn three, Cannon goes
+back to the deck as material, and both Ultimates attack directly for the
+win. The December 19 live position at 14:21 had an Ultimate in the graveyard
+and three opposing monsters. That specific search and fusion, the repeat
+dodge and the Swordmaster decisions are observed-state checks only.
+
+The last pair uses the original deck order
+against the replay opening. Check each `result.json` for completion and
+input hashes, then inspect the client logs for turn order and actual plays.
+The core RNG seed is unknown.
+
+On 2026-12-19 Debug and Release built successfully. Both builds
+passed 169/169 observed-state checks. All seventeen Debug games completed
+without forced cleanup, with twelve wins and five losses for the tested
+seat. In the last-World game, build 378bd8da searched Rabbit, traded it
+in battle and lost. The new build searched Cat and won on turn four.
+In the Cannon opening going first, the pre-Cannon build dealt 5600
+on turn three and won on turn five. The updated bot won on turn three
+with two Ultimate attacks. In the reduced fresh-Blue game the prior bot dealt
+1100 with Rabbit on turn two. The updated bot dealt 4500 with Ultimate
+and kept Cat. Both Ash openings recovered through Bookmark
+and dealt 8000 on turn one. With Table going first against Ogre, the prior
+build passed with Cat alone and lost. The updated bot ended with World,
+Rabbit, Cat, Box and set Terror, held Ash, then won on turn three with
+Ultimate. With seats reversed the Ogre hand won by turn-one burn.
+Against the passive opponent each of the two
+openings burned 8000 on turn one going first and on turn two going second.
+The pressure case won after converting a spent Rabbit into Ultimate.
+Control split its two games against Link. In the first game, Link used
+Mind Scan for Table and Cat for Rabbit. In the reverse opening Control
+named opposing Cat and tributed Rabbit. The previous build spent Terror
+on the already covered Cat. The updated build kept Terror and Ash, then
+used Terror against the opponent's Mind Scan on turn three.
+The original order lost twice against the replay opening. I:P into S:P,
+Dharc and Formation protection were checked with observed-state fixtures
+only in this run. These fixed games do not measure
+competitive strength.
+
+A separate shuffled run on December 19 used the same Toon executor on
+the development branch before integration with upstream. It used the
+same server and English database, with deck checks off and normal
+rock-paper-scissors decisions.
+It used one game per LV3, LV4 and LV5 entry in `BotWrapper/bot.conf`,
+including the Toon mirror. The runner was a local copy of
+`SKYNET/Tools/Skynet/native_smoke.py` with the server arguments
+`0 0 0 0 5 T F 8000 5 1 0 0`, `noShuffle` set to false and `Hand=0`.
+The fixed runner above still uses its original no-shuffle settings.
+The final Debug build won 14/14, 25/31 and 4/4 respectively. It won
+34/35 going first with 25 turn-one wins, and 9/14 going second.
+Opening hands and turn order differed across builds. A single game
+per matchup cannot establish an improvement in win rate.
+
+In the Archfiend game, Toon switched to control after Ash stopped World.
+Against Rank 8 it abandoned burn and used Mind Scan on a face-up field
+spell. It lost both games. The precise last-Table choice, replacement of
+a disabled World, equip removal and I:P with an unused Cat after losing
+World were checked with executor fixtures. These checks verify choices
+on supplied menus and do not predict the rest of a duel.
 
 ## Rush Duel
 

@@ -61,9 +61,21 @@ regression harness with the matching database:
 Tools\Executors\Toon\Test-ToonFTK.bat "PATH_TO_CARDS.CDB"
 ```
 
-These fixtures are not native duel tests. The original experimental branch
-was tested in Arena; the isolated integration into current main requires
-a fresh build and regression/duel validation.
+The limited-Table #320 fixture holds the remaining Table and checks the
+Bookmark search. The World reset checks distinguish the limited route
+from the three-Table #43 route, which saves the reset during Magician's
+search. See [Toon routes and validation](Guides/DeckReference.md#toon)
+for the native scenarios, test results and limits.
+
+### Toon Extra Deck options
+
+The normal burn line takes priority. With battle available the bot projects
+direct damage, including Ultimate and a possible Main Phase 2 Cannon finish.
+Control can turn a spent Rabbit into Ultimate for pressure or recovery while
+retaining an interruption. Spare bodies can make I:P into S:P or Dharc.
+The last-resort Tornado, Exciton, S:P and Zeus lines retain their separate
+resource checks. The bot has no dedicated Karmael, Ophion or Dark Rebellion
+route and does not plan Zeus's optional overlay refill.
 
 ## Duel traces
 
