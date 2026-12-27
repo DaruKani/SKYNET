@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [3a1084d](https://github.com/IceYGO/windbot/commit/3a1084d22df4132210dc168d7bcf2efdb03c562b) · Improve Rank V targeting and classic Solo plays.
 - [5d764a2](https://github.com/IceYGO/windbot/commit/5d764a26e65860fdceddfa10fd6e481cb891e581) · Refine Book of Moon, Torrential Tribute and Dark Hole timing.
 - [19fd9a3](https://github.com/IceYGO/windbot/commit/19fd9a3549bbfae040eca93926d3c196a4a421a7) · Recognize targeting protection from other cards on the field.
 - [cf3983d](https://github.com/IceYGO/windbot/commit/cf3983dfb90b5dd823df97de1e8ae00474276986) · Preserve activation indexes in both action menus.
