@@ -334,6 +334,114 @@ internal static class YummyChecks
         Check(Accept(bot.MonsterZone[0], 0), "Herald answers opposing Ash");
     }
 
+    private static MainPhase Idle(bool battle = false)
+    {
+        return duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
+    }
+
+    private static void ArenaDecisions()
+    {
+        // A fast-effect window arrives before the first idle Mignon offer.
+        Start(Snatchy);
+        var mignon = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+        bot.Graveyard.Add(Card(Cooky, CardLocation.Grave));
+        var surprise = Card(Surprise, CardLocation.Hand);
+        bot.Hand.Add(surprise);
+        Check(ai.OnSelectChain(new[] { surprise }, new[] { Surprise * 16 }, new[] { false }, 32768) < 0,
+            "wait through the field-placement window");
+        var main = Idle();
+        foreach (var card in new[] { surprise, mignon })
+        {
+            main.ActivableIndexes.Add(main.ActivableCards.Count);
+            main.ActivableCards.Add(card);
+            main.ActivableDescs.Add(card.Id * 16 + (card == mignon ? 1 : 0));
+        }
+        var choice = ai.OnSelectIdleCmd(main);
+        Check(choice.Action == MainPhaseAction.MainAction.Activate && choice.Index == 1, "Mignon before Surprise");
+        Chain(mignon, 1);
+        Finish(true);
+        Check(Accept(surprise, 0), "idle recovery after Mignon is negated");
+
+        Start(Herald, CupsyWay);
+        bot.Graveyard.Add(Card(Marshmao, CardLocation.Grave));
+        var spare = Card(4215180, CardLocation.Hand);
+        bot.Hand.Add(spare);
+        main = Idle();
+        main.SpecialSummonableCards.Add(spare);
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon, "post-Herald extension");
+        bot.Hand.Add(surprise);
+        main.ActivableIndexes.Add(0);
+        main.ActivableCards.Add(surprise);
+        main.ActivableDescs.Add(Surprise * 16);
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate, "save spare if Marshmao is live");
+
+        Start(Herald, LollipoWay, Cupsy, Snatchy);
+        bot.Graveyard.Add(Card(Marshmao, CardLocation.Grave));
+        Check(Special(CookyWay, Elf) == Elf, "Striker line saves Snatchy and makes Elf before Surprise");
+        Start(Herald, Elf, LollipoWay, Marshmao, Snatchy);
+        bot.Graveyard.Add(Card(Cupsy, CardLocation.Grave));
+        Chain(Card(CupsyWay, CardLocation.MonsterZone), 0);
+        Finish();
+        Check(Special(CookyWay, Masquerena) == Masquerena, "I:P before an empty-board Cooky Way");
+        Check(Select(HintMsg.LinkMaterial, 2, 2, bot.GetMonsters().ToArray()).All(c => c.IsCode(Marshmao, LollipoWay)),
+            "I:P leaves Snatchy as a Quick Synchro");
+
+        Start(Masquerena, Elf, Marshmao, Cupsy);
+        duel.Player = 1;
+        var duster = duel.Fields[1].SpellZone[0] = Card(5318639, CardLocation.SpellZone, 1);
+        Chain(duster, 0);
+        Check(!Accept(bot.MonsterZone[0], 0), "I:P waits for a lasting target");
+        duel.Fields[1].MonsterZone[0] = Card(Marcher, CardLocation.MonsterZone, 1);
+        Chain(bot.MonsterZone[1], 0);
+        Check(!Accept(bot.MonsterZone[0], 0), "I:P waits for Elf material");
+        Check(!Accept(Card(Assist, CardLocation.SpellZone), 1), "Assist preserves pending materials");
+        Check(!Accept(Card(Surprise, CardLocation.SpellZone), 0), "no double bounce on own chain");
+        Finish();
+        Check(Accept(bot.MonsterZone[0], 0), "I:P live after resolution");
+
+        Start();
+        bot.ExtraDeck.Clear();
+        var spent = new[] { Snatchy, Snatchy, LollipoWay, CupsyWay, CookyWay }.Select(id => Card(id, CardLocation.Grave)).ToArray();
+        foreach (var card in spent)
+            bot.Graveyard.Add(card);
+        var recycle = Card(Mignon, CardLocation.Grave);
+        Check(Accept(recycle, 2), "recycle spent Extra Deck");
+        Chain(recycle, 2);
+        var pair = Select(HintMsg.ToDeck, 2, 2, spent);
+        Check(pair.Any(c => c.Id == CupsyWay) && pair.Any(c => c.Id == Snatchy), "restore both halves of a Synchro");
+        bot.MonsterZone[0] = Card(Snatchy, CardLocation.MonsterZone);
+        pair = Select(HintMsg.ToDeck, 2, 2, spent);
+        Check(pair.Any(c => c.Id == CupsyWay) && pair.Any(c => c.Id == LollipoWay), "two Ways with a live Link-1");
+
+        Start(Marshmao, LittleKnight);
+        duel.Turn = 3;
+        bot.SpellZone[5] = mignon;
+        main = Idle(true);
+        main.SummonableCards.Add(spare);
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon, "add Mignon damage despite a Level 1");
+        main.CanBattlePhase = false;
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToEndPhase, "hold spare without battle");
+        main.CanBattlePhase = true;
+        duel.Fields[1].LifePoints = 2000;
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToBattlePhase, "lethal first");
+        Chain(surprise, 0);
+        duel.SolvingChainIndex = 1;
+        ai.OnMove(bot.MonsterZone[0], 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        Finish();
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Summon, "revived Marshmao cannot attack directly");
+        ai.OnNewTurn();
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToBattlePhase, "direct attack restriction retires");
+
+        Start();
+        main = Idle();
+        bot.Hand.Add(Card(42141493, CardLocation.Hand));
+        main.SpellSetableCards.Add(surprise);
+        main.SpellSetableCards.Add(Card(10045474, CardLocation.Hand));
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.ToEndPhase, "keep Fuwalos and Impermanence live");
+        bot.Hand.Clear();
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SetSpell, "set as usual without Fuwalos");
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -343,6 +451,7 @@ internal static class YummyChecks
             Routes();
             Interruptions();
             Recovery();
+            ArenaDecisions();
             Console.WriteLine("Yummy synthetic decisions and prompt checks passed: " + checkedCount);
             return 0;
         }

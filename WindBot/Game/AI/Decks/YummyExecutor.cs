@@ -24,6 +24,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _usedTriggers = new HashSet<int>();
         private bool _surpriseRevived, _surpriseBounced, _surpriseReturned;
         private int _surpriseOption;
+        private ClientCard _noDirectAttack;
 
         public YummyExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -47,7 +48,8 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, Assist, AssistEffect);
             AddExecutor(ExecutorType.Activate, Gravity, () => Ready() && Enemy.GetMonstersInExtraZone().Count > 0);
             AddExecutor(ExecutorType.GoToBattlePhase, () => Enemy.GetMonsterCount() == 0
-                && Util.GetTotalAttackingMonsterAttack(0) >= Enemy.LifePoints);
+                && Bot.GetFaceupMonsters().Where(c => c != _noDirectAttack && c.IsAttack())
+                    .Sum(c => c.GetAttackPower()) >= Enemy.LifePoints);
 
             // The token line keeps the normal summon available if Kagari is stopped.
             AddExecutor(ExecutorType.Activate, Engage, () => !Hand(Drones) && Searchable(Drones) && Bot.HasInExtra(Kagari));
@@ -58,6 +60,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, Drones, UseDrones);
             AddExecutor(ExecutorType.SpSummon, CupsyWay, MakeWay);
             AddExecutor(ExecutorType.SpSummon, LollipoWay, MakeWay);
+            AddExecutor(ExecutorType.SpSummon, Masquerena, MakeMasquerena);
             AddExecutor(ExecutorType.SpSummon, CookyWay, MakeWay);
             AddExecutor(ExecutorType.SpSummon, Cupsy, Extend);
             AddExecutor(ExecutorType.SpSummon, Cooky, Extend);
@@ -74,14 +77,22 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, Herald, MakeHerald);
             AddExecutor(ExecutorType.Activate, Surprise, UseSurprise);
             AddExecutor(ExecutorType.SpSummon, Snatchy, MakeSnatchy);
-            AddExecutor(ExecutorType.SpSummon, Masquerena, MakeMasquerena);
             AddExecutor(ExecutorType.SpSummon, LittleKnight, MakeLittleKnight);
             foreach (int starter in Starters)
                 AddExecutor(ExecutorType.Summon, starter, NormalStarter);
             AddExecutor(ExecutorType.Activate, OneForOne, OneForOneRecovery);
-            AddExecutor(ExecutorType.SpellSet, Surprise, () => !Bot.HasInSpellZone(Surprise));
+            // After the combo, each extra Beast also boosts every other Yummy.
+            foreach (int starter in Starters)
+            {
+                if (starter == Marshmao)
+                    AddExecutor(ExecutorType.Activate, Marshmao, () => Ready() && PushForBattle());
+                else
+                    AddExecutor(ExecutorType.SpSummon, starter, PushForBattle);
+                AddExecutor(ExecutorType.Summon, starter, PushForBattle);
+            }
+            AddExecutor(ExecutorType.SpellSet, Surprise, () => !KeepFieldEmpty() && !Bot.HasInSpellZone(Surprise));
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
-            AddExecutor(ExecutorType.SpellSet, () => DefaultSpellSet()
+            AddExecutor(ExecutorType.SpellSet, () => !KeepFieldEmpty() && DefaultSpellSet()
                 && (Card.IsTrap() || Card.Id == _CardId.CalledByTheGrave || DefaultSpellMustSetFirst()));
         }
 
@@ -97,6 +108,8 @@ namespace WindBot.Game.AI.Decks
                 _surpriseRevived |= _surpriseOption == 2;
                 _surpriseReturned |= _surpriseOption == 3;
             }
+            if (link.IsActivateCode(Mignon) && link.ActivateDescription == Util.GetStringId(Mignon, 1))
+                _usedTriggers.Add(Mignon);
             if (link.ActivateLocation != CardLocation.MonsterZone)
                 return;
             if (link.IsActivateCode(Starters) || ((link.IsActivateCode(Ways) || link.IsActivateCode(Snatchy))
@@ -115,8 +128,21 @@ namespace WindBot.Game.AI.Decks
         {
             _surpriseBounced = _surpriseRevived = _surpriseReturned = false;
             _surpriseOption = 0;
+            _noDirectAttack = null;
             _usedTriggers.Clear();
             base.OnNewTurn();
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation,
+            int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card == _noDirectAttack && currentLocation != (int)CardLocation.MonsterZone)
+                _noDirectAttack = null;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
+                && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(Surprise))
+                _noDirectAttack = card;
         }
 
         // Re-evaluate the next step from current monsters and actual offers.
@@ -193,8 +219,20 @@ namespace WindBot.Game.AI.Decks
 
         private bool Extend()
         {
-            if (Card.Location != CardLocation.Hand || !OwnMain() || Field(Herald) || Field(Masquerena))
+            if (Card.Location != CardLocation.Hand || !OwnMain() || Field(Masquerena))
                 return false;
+            if (Field(Herald))
+            {
+                // Keep the planned Marshmao revival, but let a spare hand summon
+                // replace it after an interruption or a spent Surprise.
+                if (Ones().Count != 0 || (!_surpriseRevived && Hand(Surprise) && Grave(Marshmao)
+                    && !_usedTriggers.Contains(Marshmao)))
+                    return false;
+                if (Field(Elf) && Body(Ways) != null)
+                    return Bot.HasInExtra(Masquerena) && Bot.HasInExtra(LittleKnight);
+                return (Field(Snatchy) || (Field(CupsyWay) && Bot.HasInExtra(Snatchy)))
+                    && Bot.HasInExtra(LollipoWay) && !_usedTriggers.Contains(LollipoWay);
+            }
             if (Body(Snatchy, Kagari, Gravity) != null && Body(Ways) == null)
                 return Ones().Count == 0;
             if (Body(Ways) == null || Field(Elf) || Field(Marcher))
@@ -202,6 +240,19 @@ namespace WindBot.Game.AI.Decks
             // Keep the second slot for Marshmao, who cannot come out after Elf or Marcher.
             int count = Ones().Count;
             return count == 0 || (count == 1 && (Field(Marshmao) || !Hand(Marshmao)));
+        }
+
+        private bool PushForBattle()
+        {
+            return Card.Location == CardLocation.Hand && OwnMain() && Duel.Phase == DuelPhase.Main1
+                && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase
+                && Bot.HasInSpellZone(Mignon, true, true) && Bot.GetMonstersInMainZone().Count < 5;
+        }
+
+        private bool KeepFieldEmpty()
+        {
+            return Hand(Fuwalos) && Bot.GetFieldCount() == 0 && !Bot.HasInHand(Starters)
+                && !Bot.HasInGraveyard(Starters) && !Bot.HasInGraveyard(Ways);
         }
 
         private bool SummonMarshmao()
@@ -220,7 +271,10 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
                 return CanRecycle();
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
-                return !Field(Mignon) && (Field(Snatchy) || Field(Gravity) || _usedTriggers.Contains(Snatchy));
+                return !Field(Mignon) && (Field(Snatchy) || Field(Gravity) || _usedTriggers.Contains(Snatchy)
+                    || (Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase
+                        && (Body(Ways) != null || Body(Starters) != null)
+                        && (!Bot.HasInExtra(Snatchy) || Bot.GetMonstersInExtraZone().Count > 0)));
             return Bot.HasInGraveyard(Starters) && (Body(Snatchy, Gravity, Kagari) != null);
         }
 
@@ -237,8 +291,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanRecycle()
         {
-            // Preserve the live Elf, Surprise and Way targets. Recycle banished
-            // copies, or used Link-1s when the Extra Deck has run out.
+            // Preserve the live Elf and Surprise targets while restocking
+            // exhausted Extra Deck lines.
             return Bot.Banished.Concat(Bot.Graveyard).Count(ReserveForRecycling) >= 2;
         }
 
@@ -246,7 +300,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (c.Location == CardLocation.Removed)
                 return c.IsFaceup() && (c.IsCode(Starters) || c.IsCode(Ways) || c.Id == Snatchy);
-            return c.Location == CardLocation.Grave && c.Id == Snatchy && !Bot.HasInExtra(Snatchy);
+            if (c.Location != CardLocation.Grave)
+                return false;
+            if (c.Id == Snatchy)
+                return !Bot.HasInExtra(Snatchy);
+            return c.IsCode(Ways) && !Bot.HasInExtra(Ways)
+                && (!Field(Elf) || Bot.Graveyard.Count(g => g.IsCode(Ways)) > 2);
         }
 
         private bool MakeSnatchy()
@@ -257,10 +316,15 @@ namespace WindBot.Game.AI.Decks
             {
                 if (_usedTriggers.Contains(LollipoWay) || !Bot.HasInExtra(LollipoWay))
                     return false;
-                bool canRevive = !_usedTriggers.Contains(Snatchy) && Live(Mignon) && Bot.HasInGraveyard(Starters);
+                bool canRevive = !_usedTriggers.Contains(Mignon) && Bot.HasInGraveyard(Starters)
+                    && (Bot.HasInSpellZone(Mignon, true, true) || Hand(Mignon)
+                        || (!_usedTriggers.Contains(Snatchy) && Bot.HasInDeck(Mignon)));
                 return (Ones().Count > 0 || canRevive) && Materials(Body(CupsyWay));
             }
             if (Field(CookyWay) || ((Field(Herald) || Field(Masquerena)) && !FreshLine()))
+                return false;
+            if (!Bot.HasInExtra(Ways) && Field(Mignon) && (_usedTriggers.Contains(Mignon)
+                || !Bot.HasInGraveyard(Starters)))
                 return false;
             return Materials(One(Cupsy, Cooky, Lollipo, Marshmao));
         }
@@ -284,7 +348,8 @@ namespace WindBot.Game.AI.Decks
                 if (incoming + stored < 2 || Bot.GetMonstersInMainZone().Count >= 5)
                     return false;
             }
-            else if (!CanFlip() && !Bot.HasInGraveyard(Starters))
+            else if (!CanFlip() && (!Bot.HasInGraveyard(Starters) || (Field(Herald)
+                && Field(LollipoWay) && Bot.HasInExtra(Elf))))
                 return false;
             return Materials(link, partner);
         }
@@ -352,6 +417,7 @@ namespace WindBot.Game.AI.Decks
         private bool MakeMasquerena()
         {
             return Field(Elf) && Field(Herald) && !Field(Masquerena) && Bot.HasInExtra(LittleKnight)
+                && !(CanFlip() && Field(Snatchy) && Bot.HasInExtra(CookyWay))
                 && Materials(Body(LollipoWay, CupsyWay, CookyWay), One(Marshmao, Cupsy, Lollipo, Cooky));
         }
 
@@ -376,8 +442,8 @@ namespace WindBot.Game.AI.Decks
                 return !Field(Mignon) && (Live(Mignon) || (!Field(Acroquey) && Live(Acroquey)));
             if (ActivateDescription != Util.GetStringId(Snatchy, 1) || Bot.LifePoints <= 100 || Ones().Count == 0)
                 return false;
-            return (Respond() && Duel.LastChainTargets.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone))
-                || (Duel.Player == 1 && (CanFlip() || (Respond() && Body(Ways) == null)));
+            return RemovalWindow() && ((Respond() && Duel.LastChainTargets.Any(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone))
+                || (Duel.Player == 1 && (CanFlip() || (Respond() && Body(Ways) == null))));
         }
 
         private bool CanFlip()
@@ -413,9 +479,23 @@ namespace WindBot.Game.AI.Decks
                 && (Bot.HasInGraveyard(Ways) || (Enemy.GetMonsterCount() > 0 && Grave(Masquerena)));
         }
 
+        // Wait for our own chain to resolve before spending another removal
+        // on the same board or consuming a pending effect's materials.
+        private bool RemovalWindow()
+        {
+            return Duel.CurrentChain.Count == 0 || Respond();
+        }
+
+        private bool LastingTarget()
+        {
+            return Enemy.GetMonsterCount() > 0 || Enemy.SpellZone.Any(c => c != null
+                && (c.IsFacedown() || c.HasType(CardType.Field | CardType.Continuous | CardType.Equip)));
+        }
+
         private bool MasquerenaEffect()
         {
-            return Ready() && Duel.Player == 1 && EnemyBoard() && Bot.HasInExtra(LittleKnight)
+            return Ready() && Duel.Player == 1 && RemovalWindow() && Bot.HasInExtra(LittleKnight)
+                && (LastingTarget() || (Respond() && Duel.LastChainTargets.Contains(Card)))
                 && Bot.GetFaceupMonsters().Any(c => c != Card && c.Id != Herald && c.HasType(CardType.Effect));
         }
 
@@ -435,7 +515,7 @@ namespace WindBot.Game.AI.Decks
                         || (Hand(Marshmao) && !Bot.HasInHandOrInSpellZone(Surprise) && !Grave(Surprise) && Bot.HasInDeck(Surprise)));
             if (Card.IsFacedown() || Duel.Phase == DuelPhase.Standby)
                 return true;
-            return EnemyBoard() && (Respond() || Enemy.GetMonsterCount() > 0 || Duel.Player == 0);
+            return RemovalWindow() && LastingTarget() && (Respond() || Enemy.GetMonsterCount() > 0 || Duel.Player == 0);
         }
 
         private bool BounceAvailable()
@@ -454,7 +534,7 @@ namespace WindBot.Game.AI.Decks
                 _surpriseOption = 3;
                 return true;
             }
-            if (BounceAvailable() && (Duel.Player == 1 || Respond() || (OwnMain() && Field(Herald)
+            if (RemovalWindow() && BounceAvailable() && (Duel.Player == 1 || Respond() || (OwnMain() && Field(Herald)
                 && (_surpriseRevived || !Grave(Marshmao)))))
             {
                 _surpriseOption = 1;
@@ -468,7 +548,9 @@ namespace WindBot.Game.AI.Decks
                 _surpriseOption = 2;
                 return true;
             }
-            if (!OwnMain())
+            // A fast-effect window after Snatchy or Cupsy Way precedes the
+            // idle offer for Mignon and hand summons. Let them act first.
+            if (!OwnMain() || CurrentTiming != -1)
                 return false;
             // Keep the Striker line's last free body for I:P. Its first
             // Snatchy can still recover Cupsy via Mignon after making Herald.
@@ -645,7 +727,12 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.Destroy)
                         return Threat(cards, min, max);
                     if (hint == HintMsg.ToDeck)
-                        return Names(cards.Where(ReserveForRecycling).ToList(), min, max, Snatchy, CupsyWay);
+                    {
+                        int[] restock = Body(Snatchy, Gravity, Kagari) == null && !Bot.HasInExtra(Snatchy)
+                            ? new[] { Snatchy, CupsyWay, LollipoWay, CookyWay }
+                            : new[] { CupsyWay, LollipoWay, CookyWay, Snatchy };
+                        return Names(cards.Where(ReserveForRecycling).ToList(), min, max, restock);
+                    }
                     return Prefer(cards, min, max, Cupsy, Cooky, Lollipo, Marshmao);
                 case Marcher:
                 case Elf:
@@ -701,7 +788,7 @@ namespace WindBot.Game.AI.Decks
                 // the middle free for Herald and the other arrow for I:P.
                 int[] order;
                 if (cardId == Elf || cardId == Kagari || cardId == Snatchy || cardId == Sorrowcat)
-                    order = new[] { Zones.z5, Zones.z6 };
+                    order = new[] { Zones.z5, Zones.z6, Zones.z1, Zones.z3, Zones.z4, Zones.z0, Zones.z2 };
                 else if (cardId == Herald || cardId == Masquerena || (Field(Elf) && Ways.Contains(cardId)))
                     order = new[] { Zones.z2, Zones.z0, Zones.z4 };
                 else

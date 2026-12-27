@@ -24,6 +24,10 @@ namespace WindBot.Game.AI.Decks
             public const int PumpkingTheKingOfGraveGhosts = 81684048;
             public const int StareOfTheSnakeHair = 54077752;
 
+            public const int UniZombie = 49959355;
+            public const int GlowUpBloom = 92964816;
+            public const int Linkuriboh = 41999284;
+            public const int CallOfTheForgotten = 80749819;
             public const int Hublot = 29081251;
 
             public const int Mezuki = 92826944;
@@ -328,6 +332,18 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Hublot, HublotSummon);
 
 
+            AddExecutor(ExecutorType.Summon, CardId.UniZombie, () => UniZombieSend() != 0);
+            AddExecutor(ExecutorType.Activate, CardId.UniZombie, () => !IsCardEffectNegated()
+                && ActivateDescription == Util.GetStringId(CardId.UniZombie, 1)
+                && UniZombieSend() != 0);
+            AddExecutor(ExecutorType.Summon, CardId.GlowUpBloom, () => (CanOpenWithBloom() || CanExtendWithBloom())
+                && Bot.HasInExtra(CardId.Linkuriboh));
+            AddExecutor(ExecutorType.SpSummon, CardId.Linkuriboh, LinkBloom);
+            AddExecutor(ExecutorType.Activate, CardId.Linkuriboh, () => Card.Location == CardLocation.MonsterZone
+                && !IsCardEffectNegated() && Enemy.BattlingMonster != null && Enemy.BattlingMonster.Attack > 0);
+            AddExecutor(ExecutorType.Activate, CardId.GlowUpBloom, () => Card.Location == CardLocation.Grave
+                && !IsCardEffectNegated() && DefaultCheckWhetherBotCanSearch());
+
             AddExecutor(ExecutorType.Summon, CardId.Mezuki, BrickZombieNormalSummon);
             AddExecutor(ExecutorType.Summon, CardId.AshBlossom, BrickZombieNormalSummon);
             AddExecutor(ExecutorType.Activate, CardId.Hublot, HublotActivate);
@@ -369,6 +385,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.FlyingMary, FlyingMarySummon);
 
 
+            AddExecutor(ExecutorType.Activate, CardId.CallOfTheForgotten, ForgottenActivate);
             AddExecutor(ExecutorType.Activate, CardId.DhampirVampireSheridan, DhampirVampireSheridanActivate);
             AddExecutor(ExecutorType.Activate, CardId.WollowFounderOfTheDrudgeDragons, WollowActivate);
             AddExecutor(ExecutorType.Activate, CardId.FallenAngelOfTheGoldenLand, FallenAngelActivate);
@@ -1356,7 +1373,8 @@ namespace WindBot.Game.AI.Decks
 
             if (IsUnlinkedFaceupCall(card))
                 return 0;
-            if (IsSpentDeltaFieldCost(card))
+            if (IsSpentDeltaFieldCost(card) || (card.IsCode(CardId.DeltaOfInvitation)
+                && card.IsFaceup() && Bot.GetMonsterCount() == 0 && !Enemy.GetFaceupMonsters().Any(IsZombie)))
                 return 10;
             if (card.IsCode(CardId.FlyingMary))
                 return 20;
@@ -1641,7 +1659,8 @@ namespace WindBot.Game.AI.Decks
                     && c.IsFaceup()
                     && c.IsCode(CardId.CallOfTheHaunted))
                 .ToList();
-            if (faceupCalls.Count >= 2)
+            if (faceupCalls.Count >= 2 || !ArmyBridge() && !SaveCallForEldlich() && (HasForgotten()
+                || Bot.HasInHand(CardId.StareOfTheSnakeHair) && Bot.HasInDeck(CardId.CallOfTheForgotten)))
             {
 
 
@@ -2017,6 +2036,10 @@ namespace WindBot.Game.AI.Decks
         private int GetEctoplasmicSearchTargetId()
         {
 
+
+            if (!HasPumpkingInHand() && !HasDeltaAccess() && Bot.HasInDeck(CardId.PumpkingTheKingOfGraveGhosts)
+                && Bot.HasInGraveyard(CardId.StareOfTheSnakeHair))
+                return CardId.PumpkingTheKingOfGraveGhosts;
 
             if (!HasHublotInHand())
             {
@@ -2849,6 +2872,17 @@ namespace WindBot.Game.AI.Decks
                 return CardId.EldlichTheGoldenLord;
             }
 
+            if (!HasHublotOnField() && HasSmallPumpkingOnField() && HasFaceupCall()
+                && !HasGreatPumpkingOnField() && !HasSamuelOnField())
+            {
+                if (!HasDeltaAccess() && !Bot.HasInGraveyard(CardId.StareOfTheSnakeHair) && !Bot.HasInBanished(CardId.GlowUpBloom)
+                    && DefaultCheckWhetherBotCanSearch() && available(CardId.GlowUpBloom)
+                    && Bot.HasInDeck(CardId.StareOfTheSnakeHair))
+                    return CardId.GlowUpBloom;
+                if (available(CardId.ArmyOfTheHaunted))
+                    return CardId.ArmyOfTheHaunted;
+            }
+
             if (ShouldStartAshReplayLine(available(CardId.AshBlossom)))
             {
                 if (logDecision)
@@ -3602,6 +3636,18 @@ namespace WindBot.Game.AI.Decks
                 DebugRoute("Great Pumpking search: Army first for immediate Samuel");
             }
 
+            if (HasFaceupCall() && !HasHublotOnField() && pumpkingSummonEffectAttempted)
+            {
+                if (!HasForgotten() && (ectoplasmicSearchUsed || Bot.HasInGraveyard(CardId.StareOfTheSnakeHair)))
+                    priority.Add(CardId.CallOfTheForgotten);
+                if (!HasForgotten() && !Bot.HasInHand(CardId.StareOfTheSnakeHair)
+                    && Bot.HasInDeck(CardId.CallOfTheForgotten))
+                    priority.Add(CardId.StareOfTheSnakeHair);
+                if (!Bot.HasInHand(CardId.VortexOfTime) && !Bot.HasInSpellZone(CardId.VortexOfTime))
+                    priority.Add(CardId.VortexOfTime);
+                priority.Add(CardId.CallOfTheForgotten);
+            }
+
             if (Duel.Turn == 1)
             {
                 priority.Add(CardId.ArmyOfTheHaunted);
@@ -3675,6 +3721,13 @@ namespace WindBot.Game.AI.Decks
                 ClientCard ownUtility = GetGreatPumpkingOwnUtilityBounceTarget(cards);
                 if (ownUtility != null)
                     result.Add(ownUtility);
+            }
+
+            if (result.Count < max && result.Any(c => c.Controller == 0 && c.IsCode(CardId.CallOfTheHaunted)))
+            {
+                var tuner = cards.FirstOrDefault(c => c.Controller == 0 && c.IsFaceup() && c.IsCode(CardId.UniZombie));
+                if (tuner != null)
+                    result.Add(tuner);
             }
 
             if (result.Count < min)
@@ -4046,13 +4099,29 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard GetBestInfiniteImpermanenceTarget()
         {
+            if (Duel.Player == 0 && Duel.CurrentChain.Count == 0
+                && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && Bot.HasInHand(new[] { CardId.UniZombie, CardId.GlowUpBloom, CardId.EctoplasmicFortification,
+                    CardId.StareOfTheSnakeHair, CardId.Terraforming, CardId.PumpkingTheKingOfGraveGhosts }))
+            {
+                ClientCard blocker = Enemy.GetFaceupMonsters().FirstOrDefault(c =>
+                    c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh)
+                    && !c.IsDisabled() && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget());
+                if (blocker != null)
+                    return blocker;
+            }
             ClientCard last = Util.GetLastChainCard();
+            if (last != null && (last.IsCode(_CardId.GalaxySoldier) && Enemy.Hand.Count >= 3
+                || last.IsCode(_CardId.EffectVeiler, _CardId.InfiniteImpermanence)))
+                return null;
+            if (DefaultGetDisableMonsterTarget() == null)
+                return null;
             if (last != null
                 && last.Controller == 1
                 && last.Location == CardLocation.MonsterZone
                 && last.IsFaceup()
                 && !last.IsDisabled()
-                && !last.IsShouldNotBeTarget())
+                && !last.IsShouldNotBeTarget() && !last.IsShouldNotBeSpellTrapTarget())
             {
                 return last;
             }
@@ -4064,7 +4133,7 @@ namespace WindBot.Game.AI.Decks
                     && c.IsFaceup()
                     && !c.IsDisabled()
                     && !c.IsShouldNotBeTarget()
-                    && !currentNegateCardList.Contains(c))
+                    && !c.IsShouldNotBeSpellTrapTarget() && !currentNegateCardList.Contains(c))
                 .OrderBy(c => IsKnownLiveNegateMonster(c) ? 0 : 1)
                 .ThenBy(c => c.IsMonsterShouldBeDisabledBeforeItUseEffect() ? 0 : 1)
                 .ThenByDescending(c => c.IsMonsterDangerous())
@@ -4921,6 +4990,9 @@ namespace WindBot.Game.AI.Decks
             if (ashReplayLineActive || materials == null || materials.Count != 2)
                 return ashReplayLineActive;
 
+            if (ArmyBridge() && materials.Any(c => c.IsCode(CardId.PumpkingTheKingOfGraveGhosts)))
+                return true;
+
             int remainingLevel6 = Bot.GetMonsters().Count(c =>
                 IsLevel6Zombie(c) && !materials.Contains(c));
             if (remainingLevel6 <= 0)
@@ -5133,7 +5205,7 @@ namespace WindBot.Game.AI.Decks
 
         private bool InfiniteImpermanenceActivate()
         {
-            if (!DefaultInfiniteImpermanence())
+            if (IsCardEffectNegated())
                 return false;
 
             ClientCard target = GetBestInfiniteImpermanenceTarget();
@@ -5196,7 +5268,7 @@ namespace WindBot.Game.AI.Decks
 
 
             if (Card.Location == CardLocation.Grave)
-                return HasFaceupFieldSpell() && HasOpenMainMonsterZone();
+                return DoomkingField() && HasOpenMainMonsterZone();
 
             ClientCard last = Util.GetLastChainCard();
             if (last == null || last.IsCode(CardId.DoomkingBalerdroch))
@@ -5311,12 +5383,108 @@ namespace WindBot.Game.AI.Decks
         }
 
 
+        // Living Dead openings use the same Pumpking/Call engine.
+        // Leave the Hublot and Eldlich continuations to their own planners.
+        private bool CanOpenWithBloom()
+        {
+            return Duel.Player == 0 && !pumpkingHandEffectAttempted && !HasPumpkingInHand()
+                && !HasHublotInHand() && !HasSmallPumpkingOnField() && HasSettableCallForPumpking()
+                && DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.PumpkingTheKingOfGraveGhosts);
+        }
+
+        private bool DoomkingField()
+        {
+            return HasFaceupFieldSpell() || (Enemy.SpellZone[5] != null && Enemy.SpellZone[5].IsFaceup());
+        }
+
+        private bool HasDeltaAccess()
+        {
+            return !zombieLockedThisTurn && !dominusImpulseHandLock
+                && Bot.HasInHandOrInSpellZone(CardId.DeltaOfInvitation)
+                && HasEldlichRouteExtraDeck() && (Bot.HasInDeck(CardId.EldlichTheGoldenLord)
+                    || Bot.HasInGraveyard(CardId.EldlichTheGoldenLord));
+        }
+
+        private bool SaveCallForEldlich()
+        {
+            return HasDeltaAccess() || (Bot.HasInGraveyard(CardId.EldlichTheGoldenLord)
+                && CanUseLightMonsterEffects() && !activatedThisTurn.Contains(CardId.EldlichTheGoldenLord));
+        }
+
+        private bool CanExtendWithBloom()
+        {
+            return Duel.Player == 0 && HasCorePumpkingEndboard() && !zombieLockedThisTurn
+                && !HasDeltaAccess() && !eldlichRouteRank10CommitPending && DefaultCheckWhetherBotCanSearch()
+                && !activatedThisTurn.Contains(CardId.GlowUpBloom) && Bot.GetMonstersInExtraZone().Count == 0
+                && Bot.HasInDeck(CardId.StareOfTheSnakeHair);
+        }
+
+        private int UniZombieSend()
+        {
+            if (CanOpenWithBloom() && Bot.HasInDeck(CardId.GlowUpBloom))
+                return CardId.GlowUpBloom;
+            if (Duel.Player != 0 || HasImmediatePumpkingActionPending())
+                return 0;
+            if (HasCorePumpkingEndboard() && HasForgotten() && !HasDeltaAccess()
+                && Bot.HasInDeck(CardId.DoomkingBalerdroch))
+                return CardId.DoomkingBalerdroch;
+            if (!DefaultCheckWhetherBotCanSearch())
+            {
+                if (DoomkingField() && Bot.HasInDeck(CardId.DoomkingBalerdroch))
+                    return CardId.DoomkingBalerdroch;
+                if (Bot.HasInHandOrInSpellZone(CardId.CallOfTheHaunted) && Bot.HasInDeck(CardId.StareOfTheSnakeHair))
+                    return CardId.StareOfTheSnakeHair;
+            }
+            return 0;
+        }
+
+        private bool LinkBloom()
+        {
+            ClientCard bloom = Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.GlowUpBloom)
+                && c.Level == 1);
+            if (bloom == null || !(CanOpenWithBloom() || CanExtendWithBloom()))
+                return false;
+            AI.SelectMaterials(new List<ClientCard> { bloom });
+            return true;
+        }
+
+        private bool HasForgotten()
+        {
+            return Bot.HasInHand(CardId.CallOfTheForgotten) || Bot.HasInSpellZone(CardId.CallOfTheForgotten);
+        }
+
+        private bool ForgottenActivate()
+        {
+            if (IsCardEffectNegated())
+                return false;
+            if (ActivateDescription == Util.GetStringId(CardId.CallOfTheForgotten, 1))
+                return Enemy.GetMonsterCount() > 0;
+            if (Bot.HasInSpellZone(CardId.CallOfTheForgotten, faceUp: true) || !HasOpenSpellZone())
+                return false;
+            if (eldlichRouteRank10CommitPending || (Bot.HasInSpellZone(CardId.DeltaOfInvitation, faceUp: true)
+                && CanContinueEldlichRouteFromCurrentBoard()))
+                return false;
+            // Do not set every copy before the hand effect can set its live Call.
+            return HasSettableCallForPumpking() && (pumpkingHandEffectAttempted || HasGreatPumpkingOnField()
+                || Bot.HasInMonstersZone(CardId.TheUndyingLegion, faceUp: true)
+                || (!HasPumpkingInHand() && Bot.Graveyard.Any(c => IsZombie(c) && c.IsCanRevive())));
+        }
+
+        private bool ArmyBridge()
+        {
+            return HasFaceupCall() && !HasHublotOnField() && !ashReplayLineActive
+                && !armySpecialSummonEffectCommittedThisTurn && Bot.HasInGraveyard(CardId.ArmyOfTheHaunted)
+                && !HasGreatPumpkingOnField() && pumpkingSummonEffectAttempted;
+        }
+
         private bool TerraformingActivate()
         {
             if (IsCardEffectNegated() || !DefaultCheckWhetherBotCanSearch())
                 return false;
-            if (Bot.HasInHand(CardId.DeltaOfInvitation)
+            if ((Bot.HasInHand(CardId.DeltaOfInvitation)
                 || Bot.HasInSpellZone(CardId.DeltaOfInvitation, faceUp: true))
+                && (HasForgotten() || !Bot.HasInDeck(CardId.CallOfTheForgotten)
+                    || !HasPumpkingInHand() && !HasFaceupCall()))
             {
                 return false;
             }
@@ -5389,6 +5557,10 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.Hand || IsCardEffectNegated())
                 return false;
 
+
+            if ((HasPumpkingInHand() || pumpkingHandEffectAttempted || HasGreatPumpkingOnField())
+                && !HasForgotten() && Bot.HasInDeck(CardId.CallOfTheForgotten))
+                return DefaultCheckWhetherBotCanSearch();
 
             if (ectoplasmicSearchUsed
                 || Bot.HasInHand(CardId.EctoplasmicFortification)
@@ -6003,6 +6175,10 @@ namespace WindBot.Game.AI.Decks
                     && NeedsAdditionalLevel6BodyForCurrentPlan();
             }
 
+            // Samuel needs a Zombie in the GY before paying the detach cost.
+            if (ArmyBridge() && HasSmallPumpkingOnField() && HasChangshiOnField() && !HasSamuelOnField()
+                && Bot.HasInExtra(CardId.OfficiatorOfDoomSamuel))
+                return false;
             return !HasImmediatePumpkingActionPending()
                 && NeedsAdditionalLevel6BodyForCurrentPlan();
         }
@@ -6036,7 +6212,8 @@ namespace WindBot.Game.AI.Decks
             {
 
 
-                bool pumpkingComboRevive = callSetByPumpking
+                bool pumpkingComboRevive = (callSetByPumpking || (Duel.CurrentChain.Count == 0
+                    && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)))
                     && Card.IsFacedown()
                     && HasPumpkingInGrave()
                     && !pumpkingSummonEffectAttempted
@@ -6071,6 +6248,17 @@ namespace WindBot.Game.AI.Decks
                 return false;
             }
 
+
+            if (Bot.HasInSpellZone(CardId.CallOfTheForgotten, notDisabled: true, faceUp: true)
+                && Enemy.GetMonsterCount() > 0 && !activatedThisTurn.Contains(CardId.CallOfTheForgotten))
+            {
+                ClientCard revive = revivable.OrderByDescending(c => c.IsCode(CardId.StareOfTheSnakeHair)
+                    && Enemy.GetFaceupMonsters().Any(m => m.IsAttack())).ThenByDescending(c =>
+                    c.IsCode(CardId.GreatMammothOfTheNetherworld)).ThenByDescending(c => c.Attack).First();
+                plannedCallReviveId = revive.Id;
+                callReviveSelectionPending = true;
+                return true;
+            }
 
             if (Duel.CurrentChain.Count == 0 || Duel.LastChainPlayer != 1)
             {
@@ -7062,6 +7250,15 @@ namespace WindBot.Game.AI.Decks
 
             ClientCard ownTurnValueTarget = null;
 
+            if (ArmyBridge() && Card.Overlays.Contains(CardId.PumpkingTheKingOfGraveGhosts))
+            {
+                plannedSamuelReviveId = CardId.PumpkingTheKingOfGraveGhosts;
+                samuelOwnTurnValueRevivePending = true;
+                samuelReviveSelectionPending = true;
+                samuelFieldEffectCommittedThisTurn = true;
+                return true;
+            }
+
             if (changshiHandRescueRouteActive
                 && !changshiHandRescueEldlichLoaded)
             {
@@ -7340,6 +7537,30 @@ namespace WindBot.Game.AI.Decks
 
             ChainInfo chain = Duel.GetCurrentSolvingChainInfo();
             int activateId = chain != null ? chain.ActivateId : 0;
+
+            int source = chain == null
+                ? (current != null && current.Controller == 0 ? current.Id : 0)
+                : (chain.ActivatePlayer == 0 ? chain.ActivateId : 0);
+            if (source == CardId.CallOfTheForgotten && hint == HintMsg.Set)
+            {
+                var calls = cards.Where(c => c.Controller == 0 && c.IsCode(CardId.CallOfTheHaunted))
+                    .Distinct().OrderByDescending(c => c.Location == CardLocation.Grave)
+                    .Take(Math.Min(3, max)).ToList();
+                return calls.Count >= Math.Max(1, min) ? calls : null;
+            }
+            if (source == CardId.CallOfTheForgotten && hint == HintMsg.ToGrave)
+                return SelectEnemyField(cards, min, max);
+            if (source == CardId.UniZombie && hint == HintMsg.Faceup)
+                return SelectByIdPriority(cards, min, max, CardId.UniZombie);
+            if (source == CardId.UniZombie && hint == HintMsg.ToGrave)
+                return SelectByIdPriority(cards, min, max, UniZombieSend(), CardId.Mezuki, CardId.GlowUpBloom);
+            if (source == CardId.GlowUpBloom && hint == HintMsg.AddToHand)
+                return SelectByIdPriority(cards, min, max, pumpkingHandEffectAttempted || HasPumpkingInHand()
+                    ? CardId.StareOfTheSnakeHair : CardId.PumpkingTheKingOfGraveGhosts,
+                    CardId.PumpkingTheKingOfGraveGhosts, CardId.StareOfTheSnakeHair, CardId.ArmyOfTheHaunted);
+            if (source == CardId.Terraforming && hint == HintMsg.AddToHand)
+                return SelectByIdPriority(cards, min, max, HasDeltaAccess()
+                    ? CardId.CallOfTheForgotten : CardId.DeltaOfInvitation, CardId.CallOfTheForgotten);
 
             bool keyPrompt = pumpkingHandSelectionPending
                 || eldlichHandSelectionPending
@@ -7852,6 +8073,10 @@ namespace WindBot.Game.AI.Decks
                     {
 
 
+                        if ((HasPumpkingInHand() || pumpkingHandEffectAttempted || HasGreatPumpkingOnField())
+                            && !HasForgotten())
+                            return SelectByIdPriority(cards, min, max, CardId.CallOfTheForgotten,
+                                CardId.EctoplasmicFortification, CardId.VortexOfTime);
                         DebugRoute("Snakehair search target: Ectoplasmic first");
                         return SelectByIdPriority(cards, min, max,
                             CardId.EctoplasmicFortification,
@@ -8407,6 +8632,9 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnSelectYesNo(int desc)
         {
+            if (desc == Util.GetStringId(CardId.CallOfTheForgotten, 2))
+                return HasOpenSpellZone() && HasSettableCallForPumpking();
+
             if (desc == Util.GetStringId(CardId.DeltaOfInvitation, 3))
             {
                 return Bot.HasInDeck(CardId.EldlichTheGoldenLord)
@@ -8920,6 +9148,8 @@ namespace WindBot.Game.AI.Decks
             if (chain != null && chain.ActivateController == 0 && !solvingChainNegated)
             {
                 activatedThisTurn.Add(chain.ActivateId);
+                if (chain.IsActivateCode(CardId.GlowUpBloom))
+                    zombieLockedThisTurn = true;
 
                 if (chain.ActivateId == CardId.StareOfTheSnakeHair
                     && chain.ActivateLocation == CardLocation.MonsterZone)
