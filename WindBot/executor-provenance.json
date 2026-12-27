@@ -16,6 +16,20 @@
       "Decks/AI_Voiceless.ydk"
     ],
     "name_map": "Tools/Sync/rosters.py#RENAMED_DECKS",
+    "reconsidered": {
+      "be31ca0d56582f41c1144804dc470664c8d3a6ff": {
+        "skynet": "6213fec357d46dd8a8e5d96aede0386dc7268f47",
+        "scope": "HTTP roster discovery and launch compatibility for Arena"
+      },
+      "6702f8e53de94c16cb3837b9812512ace9ad12da": {
+        "skynet": "d0fd49493091c636bced20fa941d15c3f6dce1c1",
+        "scope": "Local Arena decision inspection and replay comparison with masked traces"
+      },
+      "f4b11a57fb124a5384839d65f99fffbdb8c4fb49": {
+        "skynet": "6202a746dcbe0480a66380c7dac709d17afabb5a",
+        "scope": "Explicit in-memory deck for one challenger, with capability check"
+      }
+    },
     "reviews": [
       {
         "date": "2026-12-27",
