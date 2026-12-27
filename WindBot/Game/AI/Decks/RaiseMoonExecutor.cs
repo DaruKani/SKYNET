@@ -3723,7 +3723,7 @@ public class RaiseMoonExecutor : DefaultExecutor
         if (baseXyz == null)
         {
             if (roar != null)
-                Log("反物质龙 → 光子咆哮素材只有 " + roar.Overlays.Count + " 个，不够 3 个，不勉强出");
+                Log("反物质龙 → 光子咆哮素材只有 " + roar.OverlayCount + " 个，不够 3 个，不勉强出");
             return false;
         }
 
@@ -4890,7 +4890,7 @@ public class RaiseMoonExecutor : DefaultExecutor
 
         // ★ v5.68：每次「要不要发」的询问都落一行 —— 复盘时能直接区分
         //   「引擎根本没问（素材已拔光 / 一回合一次已用掉）」和「问了但 AI 答不发」。
-        Log("[千金大奖] 触发询问：素材 " + Card.Overlays.Count + "，对方场上 " + threat
+        Log("[千金大奖] 触发询问：素材 " + Card.OverlayCount + "，对方场上 " + threat
             + " 张（怪 " + Enemy.GetMonsters().Count + " / 魔陷 " + Enemy.GetSpells().Count + "）"
             + (ShouldBountyBounce() ? "，直接弹" : "，CanFinish=" + CanFinish()));
 
@@ -4948,7 +4948,7 @@ public class RaiseMoonExecutor : DefaultExecutor
         _bountySpentCard = Card;   // ★ v5.86：按卡记账，别的千金不受影响
         // cost = c:RemoveOverlayCard(tp,1,rt)，rt = 对方场上卡数；
         // 不显式指定就是**随机**拔（WindBot 的 OnAnnounceNumber 默认随机），必须自己算满。
-        int n = Math.Min(threat, Math.Max(1, Card.Overlays.Count));
+        int n = Math.Min(threat, Math.Max(1, Card.OverlayCount));
         AI.SelectNumber(n);
         // ★ v5.15 用户口径（优化8）：弹卡对象要挑「对方场上的高价值怪兽、或者盖放的后场」——
         //   v5.14 及以前这一步落到 OnSelectCard 的兜底 `cards.Take(want)`，等于按引擎给的顺序瞎弹，
@@ -5088,7 +5088,7 @@ public class RaiseMoonExecutor : DefaultExecutor
             {
                 return false;
             }
-            Log("天霆号 ①清场（自己回合解场，剩 " + Math.Max(0, Card.Overlays.Count - 2) + " 素材留对方回合）");
+            Log("天霆号 ①清场（自己回合解场，剩 " + Math.Max(0, Card.OverlayCount - 2) + " 素材留对方回合）");
             return true;
         }
 
@@ -5178,7 +5178,7 @@ public class RaiseMoonExecutor : DefaultExecutor
         List<ClientCard> targets = Enemy.GetMonsters()
             .Where(c => !c.IsShouldNotBeTarget())
             .OrderByDescending(c => c.Attack)
-            .Take(Card.Overlays.Count)
+            .Take(Card.OverlayCount)
             .ToList();
         if (targets.Count == 0) return false;
         _omegaTargets = targets;
@@ -7999,7 +7999,7 @@ public class RaiseMoonExecutor : DefaultExecutor
             if (mine && JackpotImmune(c)) continue;
             total += Math.Max(c.Attack, 0) + 800;
             if (Bot.ExtraDeck.Any(x => x != null && x.Id == c.Id)) total += 1200;
-            total += c.Overlays.Count * 600;
+            total += c.OverlayCount * 600;
         }
         return total;
     }

@@ -870,7 +870,7 @@ namespace WindBot.Game
             int selector_selected = m_place;
             m_place = 0;
 
-            int executor_selected = Executor.OnSelectPlace(cardId, player, location, filter);
+            int executor_selected = Executor.OnSelectPlace(CardIdentity.GetNonAltartCode(cardId), player, location, filter);
 
             if ((executor_selected & filter) > 0)
                 filter &= executor_selected;
@@ -972,7 +972,7 @@ namespace WindBot.Game
         /// <returns>Selected position.</returns>
         public CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
         {
-            CardPosition executor_selected = Executor.OnSelectPosition(cardId, positions);
+            CardPosition executor_selected = Executor.OnSelectPosition(CardIdentity.GetNonAltartCode(cardId), positions);
 
             CardPosition selector_selected = GetSelectedPosition();
 
@@ -1732,7 +1732,7 @@ namespace WindBot.Game
                     return false;
             }
             bool result = card != null && exec.Type == type &&
-                (exec.CardId == -1 || card.IsOriginalCode(exec.CardId)) &&
+                (exec.CardId == -1 || card.Id == exec.CardId) &&
                 (exec.Func == null || exec.Func());
             if (card.Id != 0 && type == ExecutorType.Activate && result)
             {

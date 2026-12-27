@@ -3688,7 +3688,7 @@ namespace WindBot.Game.AI
 
         private static bool PublicCondition(OpponentEffect effect, ClientCard card)
         {
-            return (!effect.OverlayCost || card.Overlays.Count > 0) &&
+            return (!effect.OverlayCost || card.OverlayCount > 0) &&
                 (effect.RequiredOverlay == 0 || card.Overlays.Contains(effect.RequiredOverlay));
         }
 

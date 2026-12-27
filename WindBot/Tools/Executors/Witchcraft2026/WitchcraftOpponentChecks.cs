@@ -74,7 +74,7 @@ internal static partial class WitchcraftOpponentChecks
         Check("activation oath availability marked uncertain after combined protocol negation", m.Usage(m.Identify(Link(spell, 0)), spell, 1).ConsumptionUncertain);
         var c104 = Card(49456901);
         Check("C104 without specific material cannot threaten a negate", m.VisibleResponses(new[] { c104 }) == OpponentResponse.None);
-        c104.Overlays.Add(2061963);
+        c104.RawOverlays.Add(2061963);
         Check("C104 with observed Number104 material exposes only field-monster response", m.VisibleResponses(new[] { c104 }) == OpponentResponse.FieldMonster);
         var cLink = Link(c104, 1); m.Observe(new[] { cLink }); m.Solved(new[] { cLink }, 1, false); m.EndChain();
         Check("used C104 response no longer counted", m.VisibleResponses(new[] { c104 }) == OpponentResponse.None);

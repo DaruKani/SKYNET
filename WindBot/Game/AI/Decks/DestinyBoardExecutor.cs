@@ -503,7 +503,7 @@ namespace WindBot.Game.AI.Decks
         }
         private bool CanUseDariusBattle(ClientCard attacker, ClientCard defender)
         {
-            if (attacker.Id != CardId.Darius || attacker.IsDisabled() || attacker.Overlays.Count == 0 || !attacker.IsAttack()
+            if (attacker.Id != CardId.Darius || attacker.IsDisabled() || attacker.OverlayCount == 0 || !attacker.IsAttack()
                 || defender == null || !defender.IsFaceup() || defender.IsMonsterHasPreventActivationEffectInBattle()) return false;
             attacker.RealPower = attacker.GetAttackPower();
             defender.RealPower = defender.GetDefensePower();

@@ -4518,7 +4518,7 @@ namespace WindBot.Game.AI.Decks
 
             // Prefer overlaying on the least-valuable Xyz that still has at least 1 material.
             ClientCard pick = xyz
-                .Where(m => m.Overlays != null && m.Overlays.Count >= 1)
+                .Where(m => m.Overlays != null && m.OverlayCount >= 1)
                 .OrderBy(m => ScoreOurXyzForZeusOverlay(m))
                 .FirstOrDefault() ?? xyz.OrderBy(m => ScoreOurXyzForZeusOverlay(m)).First();
 
@@ -4526,7 +4526,7 @@ namespace WindBot.Game.AI.Decks
 
             ODLog("[OD.Zeus.SS]",
                 "overlay=" + pick.Id +
-                " ov=" + (pick.Overlays?.Count ?? 0) +
+                " ov=" + (pick.OverlayCount) +
                 " enemy=" + GetEnemyFieldCount());
             return true;
         }
@@ -4538,7 +4538,7 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
 
             // Cost is "detach 2 materials". Overlays are card IDs (List<int>).
-            if (Card.Overlays == null || Card.Overlays.Count < 2) return false;
+            if (Card.Overlays == null || Card.OverlayCount < 2) return false;
 
             if (!ShouldZeusResetBoard()) return false;
 
@@ -4551,7 +4551,7 @@ namespace WindBot.Game.AI.Decks
 
             ODLog("[OD.Zeus.Wipe]",
                 "detach=" + string.Join(",", detach) +
-                " ov=" + Card.Overlays.Count +
+                " ov=" + Card.OverlayCount +
                 " enemy=" + GetEnemyFieldCount());
             return true;
         }
@@ -4605,7 +4605,7 @@ namespace WindBot.Game.AI.Decks
 
             // Lower ATK / fewer materials => more expendable.
             int atk = Math.Max(0, xyz.Attack);
-            int ov = xyz.Overlays?.Count ?? 0;
+            int ov = xyz.OverlayCount;
             return atk + (ov * 2000);
         }
 
@@ -4625,7 +4625,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (typhon == null) return false;
 
-            int ov = typhon.Overlays?.Count ?? 0;
+            int ov = typhon.OverlayCount;
 
             // If we still have 3+ overlays, detaching 1 keeps ZEUS wipe online (needs 2).
             if (ov >= 3) return false;
@@ -4654,7 +4654,7 @@ namespace WindBot.Game.AI.Decks
             if (DefaultCheckWhetherCardIsNegated(Card)) return false;
 
             // Effect: detach 1 material to return 1 monster on the field to the hand (non-targeting in Lua).
-            if (Card.Overlays == null || Card.Overlays.Count == 0) return false;
+            if (Card.Overlays == null || Card.OverlayCount == 0) return false;
 
             // Never fire if there are no enemy monsters (prevents accidental self/own bounces).
             if (!Enemy.MonsterZone.Any(c => c != null)) return false;
@@ -4662,7 +4662,7 @@ namespace WindBot.Game.AI.Decks
             // Preserve overlays for potential ZEUS wipe when we only have <=2 materials.
             if (ShouldHoldTyphonMaterialsForZeus(Card))
             {
-                ODLog("[OD.Typhon.Effect]", "skip: preserve overlays for Zeus (ov=" + (Card.Overlays?.Count ?? 0) + ")");
+                ODLog("[OD.Typhon.Effect]", "skip: preserve overlays for Zeus (ov=" + (Card.OverlayCount) + ")");
                 return false;
             }
 
@@ -4678,12 +4678,12 @@ namespace WindBot.Game.AI.Decks
             bool worth = best.IsFloodgate() || best.IsMonsterShouldBeDisabledBeforeItUseEffect() || bestPower >= 2800;
 
             // If we still have only 1 overlay, be extra conservative (ZEUS would be offline after detaching).
-            if ((Card.Overlays?.Count ?? 0) <= 1 && !best.IsFloodgate() && bestPower < 3200)
+            if ((Card.OverlayCount) <= 1 && !best.IsFloodgate() && bestPower < 3200)
                 worth = false;
 
             if (!worth)
             {
-                ODLog("[OD.Typhon.Effect]", "skip: low impact bounce (best=" + best.Id + " defp=" + bestPower + " ov=" + (Card.Overlays?.Count ?? 0) + ")");
+                ODLog("[OD.Typhon.Effect]", "skip: low impact bounce (best=" + best.Id + " defp=" + bestPower + " ov=" + (Card.OverlayCount) + ")");
                 return false;
             }
 
@@ -4691,7 +4691,7 @@ namespace WindBot.Game.AI.Decks
             _selectCtx = SelectCtx.TyphonBounceTarget;
 
             AI.SelectCard(best);
-            ODLog("[OD.Typhon.Effect]", "activate -> preselect enemy=" + best.Id + " (defp=" + bestPower + ", ov=" + (Card.Overlays?.Count ?? 0) + ")");
+            ODLog("[OD.Typhon.Effect]", "activate -> preselect enemy=" + best.Id + " (defp=" + bestPower + ", ov=" + (Card.OverlayCount) + ")");
             return true;
         }
 

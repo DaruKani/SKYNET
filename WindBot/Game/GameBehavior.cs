@@ -617,12 +617,12 @@ namespace WindBot.Game
                 if (card.IsExtraCard())
                 {
                     _duel.AddCard(CardLocation.Extra, card, player, extraSequence++,
-                        (int)CardPosition.FaceDownDefence, card.Id);
+                        (int)CardPosition.FaceDownDefence, card.RawId);
                 }
                 else
                 {
                     _duel.AddCard(CardLocation.Deck, card, player, deckSequence++,
-                        (int)CardPosition.FaceDownDefence, card.Id);
+                        (int)CardPosition.FaceDownDefence, card.RawId);
                 }
             }
 
@@ -631,7 +631,7 @@ namespace WindBot.Game
             {
                 card.LastLocation = CardLocation.Deck;
                 _duel.AddCard(CardLocation.Grave, card, player, graveSequence++,
-                    (int)CardPosition.FaceUp, card.Id);
+                    (int)CardPosition.FaceUp, card.RawId);
             }
             ValidateBotDeckCount();
         }
@@ -820,7 +820,7 @@ namespace WindBot.Game
             }
             int trackedCardId = cardId;
             if (trackedCardId == 0 && card != null)
-                trackedCardId = card.Id;
+                trackedCardId = card.RawId;
             TrackDeckMove(trackedCardId, previousControler, previousLocation, currentControler, currentLocation);
             if ((previousLocation & (int)CardLocation.Overlay) != 0)
             {
@@ -828,11 +828,11 @@ namespace WindBot.Game
                 // with the same card ID. GetCard reconstructed the material object above.
                 int overlayTargetLocation = previousLocation & 0x7f;
                 ClientCard overlayTarget = _duel.GetCard(previousControler, (CardLocation)overlayTargetLocation, previousSequence);
-                if (overlayTarget != null && previousPosition < overlayTarget.Overlays.Count)
+                if (overlayTarget != null && previousPosition < overlayTarget.RawOverlays.Count)
                 {
                     if (_debug)
                         Logger.WriteLine("(" + previousControler.ToString() + " 's " + (overlayTarget.Name ?? "UnKnowCard") + " deattach " + (NamedCard.Get(cardId)?.Name) + ")");
-                    overlayTarget.Overlays.RemoveAt(previousPosition);
+                    overlayTarget.RawOverlays.RemoveAt(previousPosition);
                 }
                 if (card == null)
                     card = new ClientCard(cardId, CardLocation.Overlay, 0, 0);
@@ -854,7 +854,7 @@ namespace WindBot.Game
                 {
                     if (_debug)
                         Logger.WriteLine("(" + previousControler.ToString() + " 's " + (overlayTarget.Name ?? "UnKnowCard") + " overlay " + (NamedCard.Get(cardId)?.Name) + ")");
-                    overlayTarget.Overlays.Add(cardId);
+                    overlayTarget.RawOverlays.Add(cardId);
                 }
                 if (card != null)
                 {
@@ -911,8 +911,8 @@ namespace WindBot.Game
             ClientCard card1 = _duel.GetCard(controler1, (CardLocation)location1, sequence1);
             ClientCard card2 = _duel.GetCard(controler2, (CardLocation)location2, sequence2);
             if (card1 == null || card2 == null) return;
-            int trackedCardId1 = cardId1 != 0 ? cardId1 : card1.Id;
-            int trackedCardId2 = cardId2 != 0 ? cardId2 : card2.Id;
+            int trackedCardId1 = cardId1 != 0 ? cardId1 : card1.RawId;
+            int trackedCardId2 = cardId2 != 0 ? cardId2 : card2.RawId;
             TrackDeckMove(trackedCardId1, controler1, location1, controler2, location2);
             TrackDeckMove(trackedCardId2, controler2, location2, controler1, location1);
             _duel.RemoveCard((CardLocation)location1, card1, controler1, sequence1);
@@ -1006,7 +1006,7 @@ namespace WindBot.Game
             int pcs = packet.ReadSByte();
             int subs = packet.ReadSByte();
             ClientCard card = _duel.GetCard(pcc, pcl, pcs, subs);
-            if (card.Id == 0)
+            if (card.RawId == 0)
                 card.SetId(cardId);
             int cc = GetLocalPlayer(packet.ReadByte());
             packet.ReadInt16(); // trigger location + trigger sequence
@@ -1300,7 +1300,7 @@ namespace WindBot.Game
                         card = new ClientCard(id, loc, seq);
                 }
                 card.Controller = player;
-                if (card.Id == 0 || card.Location == CardLocation.Deck)
+                if (card.RawId == 0 || card.Location == CardLocation.Deck)
                     card.SetId(id);
                 if (isTribute)
                 {
@@ -1431,7 +1431,7 @@ namespace WindBot.Game
                         card = new ClientCard(id, loc, seq);
                 }
                 card.Controller = player;
-                if (card.Id == 0 || card.Location == CardLocation.Deck)
+                if (card.RawId == 0 || card.Location == CardLocation.Deck)
                     card.SetId(id);
                 cards.Add(card);
                 candidateIndexes.Add(i);
@@ -1454,7 +1454,7 @@ namespace WindBot.Game
                 else
                     card = _duel.GetCard(player, loc, seq);
                 if (card == null) continue;
-                if (card.Id == 0 || card.Location == CardLocation.Deck)
+                if (card.RawId == 0 || card.Location == CardLocation.Deck)
                     card.SetId(id);
             }
 
@@ -1516,7 +1516,7 @@ namespace WindBot.Game
                 int desc = wireDescription == 221 ? 0 : wireDescription; // trigger effect
 
                 ClientCard card = _duel.GetCard(con, loc, seq, sseq);
-                if (card.Id == 0)
+                if (card.RawId == 0)
                     card.SetId(id);
 
                 _trace.AddSelectionCandidate(traceCandidates, i, id, con, loc, seq,
@@ -1615,7 +1615,7 @@ namespace WindBot.Game
                 return;
             }
             
-            if (card.Id == 0)
+            if (card.RawId == 0)
                 card.SetId(cardId);
 
             int reply = _ai.OnSelectEffectYn(card, desc) ? (1) : (0);
@@ -1800,7 +1800,7 @@ namespace WindBot.Game
                             card = new ClientCard(cardId, loc, seq);
                     }
                     card.Controller = player;
-                    if (cardId != 0 && card.Id != cardId)
+                    if (cardId != 0 && card.RawId != cardId)
                         card.SetId(cardId);
                     card.SelectSeq = i;
                     uint opParam = packet.ReadUInt32();

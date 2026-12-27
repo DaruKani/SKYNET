@@ -648,8 +648,8 @@ internal static class MikankoChecks
             Fixture f = new Fixture();
             ClientCard noble = f.Add(NobleTwins, CardLocation.Grave);
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
-            uzu.Overlays.Add(Sanaki);
-            uzu.Overlays.Add(HaRe);
+            uzu.RawOverlays.Add(Sanaki);
+            uzu.RawOverlays.Add(HaRe);
             Require(f.Score("ScoreActivation", noble, Util.GetStringId(NobleTwins, 1)) > 0,
                 "Noble GY follow-up refused");
             f.Resolve(noble);
@@ -815,8 +815,8 @@ internal static class MikankoChecks
             Fixture f = new Fixture();
             f.Duel.Turn = 4;
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
-            uzu.Overlays.Add(Sanaki);
-            uzu.Overlays.Add(HaRe);
+            uzu.RawOverlays.Add(Sanaki);
+            uzu.RawOverlays.Add(HaRe);
             ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
             ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
             MainPhase main = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
@@ -828,7 +828,7 @@ internal static class MikankoChecks
             Set(uzu, "Attack", 2000);
             Require((int)ExecutorClass.GetMethod("DirectDamage", Flags).Invoke(f.Executor, null) == 12000,
                 "Direct Sword damage or attack count incorrect");
-            uzu.Overlays.RemoveAt(0);
+            uzu.RawOverlays.RemoveAt(0);
             Require((int)ExecutorClass.GetMethod("DirectDamage", Flags).Invoke(f.Executor, null) == 8000,
                 "Remaining material count not reflected");
         });
@@ -841,7 +841,7 @@ internal static class MikankoChecks
             ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.SpellZone);
             sword.SetEquipTarget(uzu);
             Set(uzu, "Attack", 2000);
-            uzu.Overlays.Add(Sanaki);
+            uzu.RawOverlays.Add(Sanaki);
             uzu.CanDirectAttack = true;
             Require(f.AI.OnSelectEffectYn(uzu, Util.GetStringId(Uzuhime, 2)),
                 "Direct repeat attack was rejected on an empty field");
@@ -850,7 +850,7 @@ internal static class MikankoChecks
         {
             Fixture f = new Fixture();
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
-            uzu.Overlays.Add(Sanaki);
+            uzu.RawOverlays.Add(Sanaki);
             ClientCard sword = f.Add(DoubleEdgedSword, CardLocation.Hand);
             Require(f.Score("ScoreActivation", sword, 0) == 0, "Spent Sword with no battle window");
         });
@@ -872,8 +872,8 @@ internal static class MikankoChecks
             Fixture f = new Fixture();
             f.Duel.Turn = 3;
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
-            uzu.Overlays.Add(Sanaki);
-            uzu.Overlays.Add(HaRe);
+            uzu.RawOverlays.Add(Sanaki);
+            uzu.RawOverlays.Add(HaRe);
             ClientCard enemy = f.Add(85692042, CardLocation.MonsterZone, 1);
             Set(enemy, "Attack", 2000);
             ClientCard roar = f.Add(36361633, CardLocation.SpellZone, 1);
@@ -909,8 +909,8 @@ internal static class MikankoChecks
             Fixture f = new Fixture();
             f.Duel.Turn = 5;
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
-            uzu.Overlays.Add(Sanaki);
-            uzu.Overlays.Add(HaRe);
+            uzu.RawOverlays.Add(Sanaki);
+            uzu.RawOverlays.Add(HaRe);
             ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
             f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
             f.Add(Promise, CardLocation.SpellZone);
@@ -967,8 +967,8 @@ internal static class MikankoChecks
         {
             Fixture f = new Fixture();
             ClientCard uzu = f.Add(Uzuhime, CardLocation.MonsterZone);
-            uzu.Overlays.Add(Sanaki);
-            uzu.Overlays.Add(HaRe);
+            uzu.RawOverlays.Add(Sanaki);
+            uzu.RawOverlays.Add(HaRe);
             ClientCard huli = f.Add(HuLi, CardLocation.MonsterZone);
             f.Add(WaterArabesque, CardLocation.SpellZone).SetEquipTarget(huli);
             ClientCard trap = f.Add(Spiritwalk, CardLocation.Hand);
@@ -1541,7 +1541,7 @@ internal static class MikankoChecks
             ClientCard ohime = f.Add(Ohime, CardLocation.Hand);
             ClientCard noble = f.Add(NobleTwins, CardLocation.Hand);
             ClientCard xyz = f.Add(62709239, CardLocation.MonsterZone);
-            xyz.Overlays.Add(Sanaki);
+            xyz.RawOverlays.Add(Sanaki);
             while (f.Bot.HasInDeck(FireDance))
                 f.Add(FireDance, CardLocation.Removed);
             while (f.Bot.HasInDeck(WaterArabesque))

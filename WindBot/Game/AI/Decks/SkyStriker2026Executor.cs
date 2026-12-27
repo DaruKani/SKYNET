@@ -2458,10 +2458,10 @@ namespace WindBot.Game.AI.Decks
 
         private bool SuperStarslayerTyphonEffect()
         {
-            if (DefaultCheckWhetherCardIsNegated(Card) || Card.Overlays.Count == 0 ||
+            if (DefaultCheckWhetherCardIsNegated(Card) || Card.OverlayCount == 0 ||
                 !Enemy.GetMonsters().Any())
                 return false;
-            AI.SelectCard(Card.Overlays);
+            AI.SelectCard(Card.Overlays.ToList());
             return true;
         }
 

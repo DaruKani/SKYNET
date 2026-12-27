@@ -852,7 +852,7 @@ namespace WindBot.Game.AI.Decks
             return RescueWindow() && Duel.Phase == DuelPhase.Main2 &&
                 Bot.GetSpellCount() == 0 && EnemyFieldCount() >= 2 && bodies.Count == 1 &&
                 bodies[0].IsFaceup() && bodies[0].IsCode(6983839, 46772449) &&
-                bodies[0].Overlays.Count >= 1 && AcceptSummon(90448279);
+                bodies[0].OverlayCount >= 1 && AcceptSummon(90448279);
         }
 
         private bool RescueExcitonEffect()
@@ -862,7 +862,7 @@ namespace WindBot.Game.AI.Decks
             return Card.Location == CardLocation.MonsterZone && Usable() &&
                 RescueResourcesExhausted() && Bot.GetMonsterCount() == 1 &&
                 Bot.GetSpellCount() == 0 && EnemyFieldCount() >= 2 &&
-                Card.Overlays.Count >= 1 &&
+                Card.OverlayCount >= 1 &&
                 (!OwnMain() || DirectDamage() < Enemy.LifePoints) &&
                 Accept(46772449);
         }
@@ -870,7 +870,7 @@ namespace WindBot.Game.AI.Decks
         private bool RescueTornadoEffect()
         {
             if (Card.Location != CardLocation.MonsterZone || !Usable() ||
-                Card.Overlays.Count < 1) return false;
+                Card.OverlayCount < 1) return false;
             // On the opponent's turn prioritize persistent cards, not a Normal
             // Spell which will normally resolve even if destroyed in chain.
             return Enemy.GetSpells().Any(c => !c.IsShouldNotBeTarget() &&
@@ -989,7 +989,7 @@ namespace WindBot.Game.AI.Decks
         {
             return ActivateDescription == Util.GetStringId(90448279, 1) &&
                 Card.Location == CardLocation.MonsterZone && Usable() &&
-                Card.Overlays.Count >= 2 && RescueResourcesExhausted() &&
+                Card.OverlayCount >= 2 && RescueResourcesExhausted() &&
                 Bot.GetMonsterCount() == 1 && Bot.GetSpellCount() == 0 &&
                 EnemyFieldCount() >= 2 && Accept(90448279);
         }
@@ -1205,7 +1205,7 @@ namespace WindBot.Game.AI.Decks
         {
             // Mind Scan negates the original name on both sides. We may
             // still chain our own copy above a pending declaration.
-            bool allowed = base.OnPreActivate(card) && !MindBlocksActivation(card.GetNonAltartCode());
+            bool allowed = base.OnPreActivate(card) && !MindBlocksActivation(card.Id);
             // MyCard World search=1/reset=3; Rabbit ignition=2.
             if (card.IsCode(CardId.World) &&
                 (ActivateDescription == Util.GetStringId(CardId.World, 1) && !AI.SelectingEffectYn ||

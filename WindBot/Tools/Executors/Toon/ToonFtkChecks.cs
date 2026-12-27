@@ -1377,9 +1377,9 @@ internal static class ToonFtkChecks
                 var boss = OpposingCard(f, id, CardLocation.MonsterZone);
                 if (id == 90448279)
                 {
-                    boss.Overlays.Add(0);
+                    boss.RawOverlays.Add(0);
                     if (f.Handler("MindEffect", mind, C.Mind * 16 + 1)) return false;
-                    boss.Overlays.Add(0);
+                    boss.RawOverlays.Add(0);
                 }
                 OpposingCard(f, C.Ash, CardLocation.Hand);
                 if (!f.Handler("MindEffect", mind, C.Mind * 16 + 1) ||

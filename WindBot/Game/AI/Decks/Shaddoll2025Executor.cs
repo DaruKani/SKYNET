@@ -3047,7 +3047,7 @@ namespace WindBot.Game.AI.Decks
                     int attacks = 1;
                     if (!enemy.IsDisabled() && Clauses(EffectText(enemy)).Any(t =>
                         t.Contains("detach 1 material") && t.Contains("attack again") && !t.Contains("once per turn")))
-                        attacks += enemy.Overlays.Count;
+                        attacks += enemy.OverlayCount;
                     damage = Math.Max(damage, Math.Max(0, power - enemy.Attack) * attacks * (sharedDamage ? 2 : 1));
                 }
                 worst = Math.Max(worst, damage);
@@ -5072,9 +5072,9 @@ namespace WindBot.Game.AI.Decks
             int end = clause.IndexOf(';');
             if (end < 0) return true;
             string cost = clause.Substring(0, end);
-            if (cost.Contains("detach 1 material") && card.Overlays.Count < 1) return false;
-            if (cost.Contains("detach 2 materials") && card.Overlays.Count < 2) return false;
-            if (cost.Contains("detach 3 materials") && card.Overlays.Count < 3) return false;
+            if (cost.Contains("detach 1 material") && card.OverlayCount < 1) return false;
+            if (cost.Contains("detach 2 materials") && card.OverlayCount < 2) return false;
+            if (cost.Contains("detach 3 materials") && card.OverlayCount < 3) return false;
             return true;
         }
 

@@ -401,7 +401,7 @@ namespace WindBot.Game.AI.Trace
                     snapshot.Attack = card.Attack;
                     snapshot.Defense = card.Defense;
                     snapshot.Type = card.Type;
-                    snapshot.OverlayCount = card.Overlays.Count;
+                    snapshot.OverlayCount = card.OverlayCount;
                     if (snapshot.OverlayCount > 0)
                         AddUnsupported(record, "overlay-state-incomplete");
                     if (card.EquipTarget != null || card.EquipCards.Count > 0

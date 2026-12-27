@@ -352,9 +352,9 @@ namespace WindBot.Game.AI.Decks
                 Enemies = Enemy.GetFaceupMonsters(),
                 FreeMonster = Bot.MonsterZone.Take(5).Count(c => c == null),
                 FreeSpell = FreeSpellSlots(),
-                Materials = Bot.GetMonsters().Sum(c => c.Overlays.Count),
-                MaterialHosts = Bot.GetMonsters().Where(c => c.Overlays.Count > 0)
-                    .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Sum(c => c.Overlays.Count)),
+                Materials = Bot.GetMonsters().Sum(c => c.OverlayCount),
+                MaterialHosts = Bot.GetMonsters().Where(c => c.OverlayCount > 0)
+                    .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.Sum(c => c.OverlayCount)),
                 Normal = !_normalCommitted && !_armoryNormalLock,
                 Summons = !_allSummonsLocked,
                 Xyz = !_extraDeckLocked && Bot.ExtraDeck.Any(c => c.Id == CardId.Uzuhime),
@@ -1224,7 +1224,7 @@ namespace WindBot.Game.AI.Decks
             {
                 bool battle = effect == 2 || (effect < 0 &&
                     (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2));
-                accept = battle ? !_attacksBlocked && Duel.Player == 0 && Card.Overlays.Count > 0 &&
+                accept = battle ? !_attacksBlocked && Duel.Player == 0 && Card.OverlayCount > 0 &&
                     (Enemy.GetMonsterCount() == 0 && DirectHit(Card) > 0 ||
                      Enemy.GetMonsters().Any(c => c.IsFaceup() && ReflectedDamage(Card, c) > 0))
                     : !Used(CardId.Uzuhime, 0);
@@ -1409,7 +1409,7 @@ namespace WindBot.Game.AI.Decks
             if (end)
                 Logger.DebugWriteLine("[Mikanko] end audit: no improving offered action; reflector=" + HasReflector() +
                     " normal=" + (!_normalCommitted && !_armoryNormalLock) +
-                    " overlay=" + Bot.GetMonsters().Sum(c => c.Overlays.Count) +
+                    " overlay=" + Bot.GetMonsters().Sum(c => c.OverlayCount) +
                     " live equip removal=" + HasLiveEquipRemoval() +
                     " hand=" + string.Join(",", Bot.Hand.Select(c => c.Name)));
             return end;
@@ -1698,7 +1698,7 @@ namespace WindBot.Game.AI.Decks
                             (Bot.HasInHand(CardId.DoubleEdgedSword) ||
                              Bot.HasInHandOrInSpellZone(CardId.GreatCeremony) ||
                              Bot.Graveyard.Any(c => c.Id == CardId.NobleTwins) &&
-                             Bot.GetMonsters().Any(c => c.Overlays.Count > 0)))
+                             Bot.GetMonsters().Any(c => c.OverlayCount > 0)))
                         {
                             reason = "hold Ohime search: established board and banked follow-up";
                             return 0;
@@ -2256,7 +2256,7 @@ namespace WindBot.Game.AI.Decks
         private int DirectAttackCount(ClientCard attacker)
         {
             return attacker.Id == CardId.Uzuhime && IsLiveReflector(attacker) ?
-                1 + attacker.Overlays.Count : 1;
+                1 + attacker.OverlayCount : 1;
         }
 
         private int DirectDamage()
@@ -2276,7 +2276,7 @@ namespace WindBot.Game.AI.Decks
         private int SwordDirectGain(ClientCard c)
         {
             if (!CanReceiveDirectSword(c) || HasLiveSword(c)) return 0;
-            int hits = c.Id == CardId.Uzuhime ? 1 + c.Overlays.Count : 1;
+            int hits = c.Id == CardId.Uzuhime ? 1 + c.OverlayCount : 1;
             return 2 * (Math.Max(0, c.Attack) + 2000) * hits - DirectHit(c) * DirectAttackCount(c);
         }
 
@@ -2379,7 +2379,7 @@ namespace WindBot.Game.AI.Decks
                     return Duel.Phase == DuelPhase.Main2 && urgent &&
                         enemyMonsters + enemySpells >= 2 && !ProtectedControl() &&
                         Bot.GetMonsters().Any(c => c.HasType(CardType.Xyz) &&
-                            (c.Id == CardId.DownerdMagician || c.Overlays.Count >= 1)) ? 9700 : 0;
+                            (c.Id == CardId.DownerdMagician || c.OverlayCount >= 1)) ? 9700 : 0;
                 case CardId.DownerdMagician:
                     reason = "only add material for a justified Zeus wipe";
                     return Duel.Phase == DuelPhase.Main2 && urgent &&
@@ -3128,7 +3128,7 @@ namespace WindBot.Game.AI.Decks
                         from d in defenders.Where(c => c.IsFaceup())
                         let damage = ReflectedDamage(a, d)
                         where damage > 0
-                        orderby damage descending, (a.Id == CardId.Uzuhime ? a.Overlays.Count : 0) descending
+                        orderby damage descending, (a.Id == CardId.Uzuhime ? a.OverlayCount : 0) descending
                         select new { Attacker = a, Defender = d, Damage = damage }).FirstOrDefault();
             if (pair != null)
             {
@@ -3625,7 +3625,7 @@ namespace WindBot.Game.AI.Decks
             if (card.Id == CardId.HuLi) return 2000 + equipLoss;
             if (card.Id == CardId.Ohime || card.Id == CardId.Uzuhime ||
                 card.Id == CardId.LittleKnight || card.Id == CardId.Zeus)
-                return 1500 + equipLoss + card.Overlays.Count * 100;
+                return 1500 + equipLoss + card.OverlayCount * 100;
             if (card.Id == CardId.Nini) return 100 + equipLoss + (IsLiveReflector(card) ? 1000 : 0);
             if (card.Id == CardId.Sanaki) return equipLoss + (Used(CardId.Sanaki, 1) ? 0 : 60);
             if (card.Id == CardId.HaRe) return 10 + equipLoss + (Used(CardId.HaRe, 0) ? 0 : 80);
@@ -3745,7 +3745,7 @@ namespace WindBot.Game.AI.Decks
             if (defenders.Count == 0) return 0;
             return Bot.GetMonsters().Where(c => IsLiveReflector(c) && c.IsAttack()).Sum(c =>
                 defenders.Max(d => ReflectedDamage(c, d)) *
-                (c.Id == CardId.Uzuhime ? 1 + c.Overlays.Count : 1));
+                (c.Id == CardId.Uzuhime ? 1 + c.OverlayCount : 1));
         }
 
         private bool MonsterRepos()
@@ -4137,7 +4137,7 @@ namespace WindBot.Game.AI.Decks.MikankoSupport
 
         private static bool PublicCondition(OpponentEffect effect, ClientCard card)
         {
-            return (!effect.OverlayCost || card.Overlays.Count > 0) &&
+            return (!effect.OverlayCost || card.OverlayCount > 0) &&
                 (effect.RequiredOverlay == 0 || card.Overlays.Contains(effect.RequiredOverlay));
         }
 

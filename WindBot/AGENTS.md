@@ -139,6 +139,23 @@ arguments, chain snapshots or narrowly maintained prompt state.
   Do not clear `CurrentChain`, chain targets or other protocol-owned collections
   merely to hide stale callback context.
 
+## Card identity and names
+
+Use the non-alternate artwork ID for executor registrations, effect IDs,
+card constants and deck counts. Use these comparisons for different questions.
+
+| Question | Comparison |
+| --- | --- |
+| Which card implements this effect? | ClientCard.Id or IsCode(id). Alternate art shares the ID. Tokens also match their rule name via IsCode. |
+| Does this material currently have the required name? | CurrentCode, including temporary renaming. Lua Card.IsCode generally asks this question. |
+| What is the original name for a negate? | OriginalCodeRule, or ActivateOriginalCodeRule on the chain snapshot. Use HasInDeckByOriginalCodeRule to check the deck by that name. |
+| Which card activated? | ChainInfo.IsActivateCode(id) uses ActivateId. RelatedCard can change after activation. |
+| Which exact printing was sent? | RawId, ActivateRawId and RawOverlays preserve the wire values. Prefer OverlayCount and Overlays for decisions. |
+
+An alias can represent artwork or a distinct script with the same rule name.
+Use Game/CardIdentity.cs and the configured database. Keep Alias and
+IsOriginalCode available for older local executors.
+
 ## Selection ownership
 
 Selection queues are not inherently bound to a unique effect/chain link. Their
@@ -212,5 +229,7 @@ The detailed architecture and callback guidance above is translated and adapted
 from the user-selected `D:/Programs/GitHub/windbot/AGENTS.md` (last recorded file
 commit `3ac567cad95d0b2d3cedaefa14937e1660e72e33`, imported file SHA-256
 `6261d7e4c834ae8bc96a2af3bf20c0140ddad1b2a4e04cad6a1567cfd6c15d27`).
+Reviewed the changes through IceYGO/windbot
+444050497e72df91b46ffc71a1144f19290faa46 for callback timing and card identity.
 This version retains our RDA planning, separate SKYNET/Arena ownership, explicit
 resource imports, validation tools and repository commit/push requirements.

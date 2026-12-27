@@ -340,14 +340,14 @@ internal static class DestinyBoardChecks
             var f = new Fixture();
             f.Duel.Phase = DuelPhase.Standby;
             var machinex = f.Add(Machinex, CardLocation.MonsterZone);
-            machinex.Overlays.AddRange(new[] { Darius, Tour, Doomdog });
+            machinex.RawOverlays.AddRange(new[] { Darius, Tour, Doomdog });
             Require(!f.Activate(machinex, 3), "Machinex moved itself to an unusable Pendulum Zone");
         });
         Run("Machinex accepts its actual absorption description on an enemy activation", () =>
         {
             var f = new Fixture();
             var machinex = f.Add(Machinex, CardLocation.MonsterZone);
-            machinex.Overlays.AddRange(new[] { Darius, Tour, Doomdog });
+            machinex.RawOverlays.AddRange(new[] { Darius, Tour, Doomdog });
             var enemy = f.Add(Baronne, CardLocation.MonsterZone, 1);
             f.Chain(enemy, Desc(Baronne, 0));
             Require(f.Activate(machinex, 2), "Machinex absorption rejected");
@@ -493,7 +493,7 @@ internal static class DestinyBoardChecks
             f.Bot.MonsterZone[dog.Sequence] = null;
             f.AI.OnSpSummoning();
             var darius = f.Add(Darius, CardLocation.MonsterZone);
-            darius.Overlays.AddRange(new[] { Tour, Doomdog });
+            darius.RawOverlays.AddRange(new[] { Tour, Doomdog });
             Require(f.Summon(Machinex), "Darius failed to become Machinex");
             Is(f.Select(HintMsg.XyzMaterial, darius), darius, "Machinex material was not its D/D/D bridge");
         });
@@ -762,7 +762,7 @@ internal static class DestinyBoardChecks
             f.Duel.Phase = DuelPhase.Battle;
             f.Bot.LifePoints = 8000;
             var darius = f.Add(Darius, CardLocation.MonsterZone);
-            darius.Overlays.AddRange(new[] { Tour, Doomdog });
+            darius.RawOverlays.AddRange(new[] { Tour, Doomdog });
             f.Add(89631139, CardLocation.MonsterZone, 1);
             var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
             battle.AttackableCards.Add(darius);
@@ -777,7 +777,7 @@ internal static class DestinyBoardChecks
             f.Duel.Phase = DuelPhase.Battle;
             f.Bot.LifePoints = 500;
             var darius = f.Add(Darius, CardLocation.MonsterZone);
-            darius.Overlays.AddRange(new[] { Tour, Doomdog });
+            darius.RawOverlays.AddRange(new[] { Tour, Doomdog });
             f.Add(89631139, CardLocation.MonsterZone, 1);
             var battle = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
             battle.AttackableCards.Add(darius);
@@ -791,7 +791,7 @@ internal static class DestinyBoardChecks
             f.Duel.Turn = 3;
             f.Bot.LifePoints = 500;
             var darius = f.Add(Darius, CardLocation.MonsterZone);
-            darius.Overlays.AddRange(new[] { Tour, Doomdog });
+            darius.RawOverlays.AddRange(new[] { Tour, Doomdog });
             f.Add(89631139, CardLocation.MonsterZone, 1);
             Require(f.Summon(Machinex), "Machinex waited for an unusable lethal-damage Darius battle");
         });
