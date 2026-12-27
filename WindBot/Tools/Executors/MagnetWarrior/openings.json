@@ -1,0 +1,505 @@
+[
+  {
+    "name": "Linear into Naturia Beast, Flux and Baronne",
+    "hand": [
+      "Conduction Warrior Linear Magnum Plus Minus",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Epsilon The Magnet Warrior",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Sigma Plus",
+        "Grave"
+      ],
+      [
+        "Conduction Warrior Linear Magnum Plus Minus",
+        "MonsterZone"
+      ],
+      [
+        "Epsilon The Magnet Warrior",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Warrior Omega Plus",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Sigma Plus",
+        "MonsterZone"
+      ],
+      [
+        "Gallant Granite",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "Hand"
+      ],
+      [
+        "Reprodocus",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Omega Plus",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Curious, the Lightsworn Dominion",
+        "MonsterZone"
+      ],
+      [
+        "Dragon's Mind",
+        "Grave"
+      ],
+      [
+        "Beta The Electromagnet Warrior",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Warrior Sigma Minus",
+        "Hand"
+      ],
+      [
+        "Conduction Warrior Plasma Magnum",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Bonding",
+        "Hand"
+      ],
+      [
+        "Tellusion the Magna Warrior",
+        "Grave"
+      ],
+      [
+        "Adamancipator Researcher",
+        "MonsterZone"
+      ],
+      [
+        "Naturia Beast",
+        "MonsterZone"
+      ],
+      [
+        "Cross-Sheep",
+        "MonsterZone"
+      ],
+      [
+        "Flux Ochsenfeld",
+        "MonsterZone"
+      ],
+      [
+        "Dogurad, the Stonetrooper",
+        "MonsterZone"
+      ],
+      [
+        "Baronne de Fleur",
+        "MonsterZone"
+      ],
+      [
+        "Dragon's Mind",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Flux Ochsenfeld",
+      "Baronne de Fleur",
+      "Naturia Beast",
+      "Dogurad, the Stonetrooper",
+      "Tellusion the Magna Warrior"
+    ],
+    "spells": [
+      "Dragon's Mind"
+    ]
+  },
+  {
+    "name": "Beta into Plasma and Dogurad",
+    "hand": [
+      "Beta The Electromagnet Warrior",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Beta The Electromagnet Warrior",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Warrior Sigma Minus",
+        "Hand"
+      ],
+      [
+        "Magnet Warrior Sigma Minus",
+        "Grave"
+      ],
+      [
+        "Conduction Warrior Plasma Magnum",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Bonding",
+        "Hand"
+      ],
+      [
+        "Conduction Warrior Linear Magnum Plus Minus",
+        "Hand"
+      ],
+      [
+        "Epsilon The Magnet Warrior",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Sigma Plus",
+        "Grave"
+      ],
+      [
+        "Conduction Warrior Linear Magnum Plus Minus",
+        "MonsterZone"
+      ],
+      [
+        "Epsilon The Magnet Warrior",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Warrior Omega Plus",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Sigma Plus",
+        "MonsterZone"
+      ],
+      [
+        "Gallant Granite",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "Hand"
+      ],
+      [
+        "Reprodocus",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Omega Plus",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Curious, the Lightsworn Dominion",
+        "MonsterZone"
+      ],
+      [
+        "Dragon's Mind",
+        "Grave"
+      ],
+      [
+        "Cross-Sheep",
+        "MonsterZone"
+      ],
+      [
+        "Naturia Beast",
+        "MonsterZone"
+      ],
+      [
+        "Dogurad, the Stonetrooper",
+        "MonsterZone"
+      ],
+      [
+        "Dragon's Mind",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Conduction Warrior Plasma Magnum",
+      "Naturia Beast",
+      "Dogurad, the Stonetrooper",
+      "Tellusion the Magna Warrior"
+    ],
+    "spells": [
+      "Dragon's Mind"
+    ]
+  },
+  {
+    "name": "Bonding finds Linear",
+    "hand": [
+      "Magnet Bonding",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Conduction Warrior Linear Magnum Plus Minus",
+        "Hand"
+      ],
+      [
+        "Epsilon The Magnet Warrior",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Sigma Plus",
+        "Grave"
+      ],
+      [
+        "Conduction Warrior Linear Magnum Plus Minus",
+        "MonsterZone"
+      ],
+      [
+        "Epsilon The Magnet Warrior",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Warrior Omega Plus",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Sigma Plus",
+        "MonsterZone"
+      ],
+      [
+        "Gallant Granite",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "Hand"
+      ],
+      [
+        "Reprodocus",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Omega Plus",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Curious, the Lightsworn Dominion",
+        "MonsterZone"
+      ],
+      [
+        "Dragon's Mind",
+        "Grave"
+      ],
+      [
+        "Beta The Electromagnet Warrior",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Warrior Sigma Minus",
+        "Hand"
+      ],
+      [
+        "Conduction Warrior Plasma Magnum",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Bonding",
+        "Hand"
+      ],
+      [
+        "Tellusion the Magna Warrior",
+        "Grave"
+      ],
+      [
+        "Adamancipator Researcher",
+        "MonsterZone"
+      ],
+      [
+        "Naturia Beast",
+        "MonsterZone"
+      ],
+      [
+        "Cross-Sheep",
+        "MonsterZone"
+      ],
+      [
+        "Flux Ochsenfeld",
+        "MonsterZone"
+      ],
+      [
+        "Dogurad, the Stonetrooper",
+        "MonsterZone"
+      ],
+      [
+        "Baronne de Fleur",
+        "MonsterZone"
+      ],
+      [
+        "Dragon's Mind",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Flux Ochsenfeld",
+      "Baronne de Fleur",
+      "Naturia Beast",
+      "Dogurad, the Stonetrooper",
+      "Tellusion the Magna Warrior"
+    ],
+    "spells": [
+      "Dragon's Mind"
+    ]
+  },
+  {
+    "name": "Linear preserves the Beta normal summon",
+    "hand": [
+      "Conduction Warrior Linear Magnum Plus Minus",
+      "Beta The Electromagnet Warrior",
+      "Ash Blossom & Joyous Spring",
+      "Maxx \"C\"",
+      "Infinite Impermanence"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Epsilon The Magnet Warrior",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Sigma Plus",
+        "Grave"
+      ],
+      [
+        "Conduction Warrior Linear Magnum Plus Minus",
+        "MonsterZone"
+      ],
+      [
+        "Epsilon The Magnet Warrior",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Warrior Omega Plus",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Sigma Plus",
+        "MonsterZone"
+      ],
+      [
+        "Gallant Granite",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "Hand"
+      ],
+      [
+        "Reprodocus",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "Grave"
+      ],
+      [
+        "Magnet Warrior Omega Plus",
+        "MonsterZone"
+      ],
+      [
+        "Block Dragon",
+        "MonsterZone"
+      ],
+      [
+        "Curious, the Lightsworn Dominion",
+        "MonsterZone"
+      ],
+      [
+        "Dragon's Mind",
+        "Grave"
+      ],
+      [
+        "Beta The Electromagnet Warrior",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Warrior Sigma Minus",
+        "Hand"
+      ],
+      [
+        "Conduction Warrior Plasma Magnum",
+        "MonsterZone"
+      ],
+      [
+        "Magnet Bonding",
+        "Hand"
+      ],
+      [
+        "Tellusion the Magna Warrior",
+        "Grave"
+      ],
+      [
+        "Adamancipator Researcher",
+        "MonsterZone"
+      ],
+      [
+        "Naturia Beast",
+        "MonsterZone"
+      ],
+      [
+        "Cross-Sheep",
+        "MonsterZone"
+      ],
+      [
+        "Flux Ochsenfeld",
+        "MonsterZone"
+      ],
+      [
+        "Dogurad, the Stonetrooper",
+        "MonsterZone"
+      ],
+      [
+        "Baronne de Fleur",
+        "MonsterZone"
+      ],
+      [
+        "Dragon's Mind",
+        "SpellZone"
+      ]
+    ],
+    "board": [
+      "Flux Ochsenfeld",
+      "Baronne de Fleur",
+      "Naturia Beast",
+      "Dogurad, the Stonetrooper",
+      "Tellusion the Magna Warrior"
+    ],
+    "spells": [
+      "Dragon's Mind"
+    ]
+  }
+]
