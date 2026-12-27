@@ -35,6 +35,7 @@ internal sealed class LunalightChecks
         new LunalightChecks().Interruption();
         new LunalightChecks().Defense();
         new LunalightChecks().Recovery();
+        Extensions();
         Console.WriteLine("Passed " + _passed + " Lunalight dispatcher checks.");
     }
 
@@ -62,6 +63,7 @@ internal sealed class LunalightChecks
     {
         if (!success) throw new InvalidOperationException(test);
         ++_passed;
+        Console.WriteLine("PASS " + test);
     }
 
     private void Link(ClientCard c, int effect = -1, bool solving = false)
@@ -223,7 +225,10 @@ internal sealed class LunalightChecks
         Check(_ai.OnSelectYesNo(C.Masquerade * 16 + 2), "Pay spare for grave fusion");
         Check(Pick(HintMsg.Discard, poly, spare) == spare, "Preserve the Fusion Spell");
         _own.Hand.Remove(spare);
-        _ai.Executor.OnMove(spare, 0, (int)L.Hand, 0, (int)L.Grave);
+        spare.Location = L.Grave;
+        _own.Graveyard.Add(spare);
+        _ai.OnMove(spare, 0, (int)L.Hand, 0, (int)L.Grave);
+        _ai.OnChainSolved(1);
         End();
         _own.Graveyard.Remove(chick);
         _own.Graveyard.Remove(gold);
@@ -430,10 +435,7 @@ internal sealed class LunalightChecks
         Check(Pick(HintMsg.SpSummon, Card(C.Sabre, L.Extra), Card(C.Liger, L.Extra)).Id == C.Liger,
             "Wolf prioritizes Liger");
         End();
-        var enemy = _duel.Fields[1].MonsterZone[0] = Card(0, L.MonsterZone);
-        enemy.Controller = 1;
-        enemy.IsSpecialSummoned = true;
-        typeof(ClientCard).GetProperty("Type").SetValue(enemy, (int)(CardType.Monster | CardType.Synchro));
+        Deploy(C.Dancer, 1, L.Extra);
         _own.Hand.Clear();
         _own.Hand.Add(Card(C.Hound, L.Hand));
         _own.Hand.Add(Card(C.Sheep, L.Hand));
@@ -445,5 +447,351 @@ internal sealed class LunalightChecks
             "Take the offered named material");
         End();
     }
-}
 
+    private static void Extensions()
+    {
+        int failures = 0;
+        var tests = new Action<LunalightChecks>[]
+        {
+            f => f.ChickCopy(false), f => f.ChickCopy(true),
+            f => f.ExtraMaterial(L.Extra), f => f.ExtraMaterial(L.Grave), f => f.ExtraMaterial((L)0),
+            f => f.HoundLock("move"), f => f.HoundLock("flip"), f => f.HoundLock("control"),
+            f => f.HoundLock("negated"), f => f.ScaleReset(), f => f.DrollPerfume(),
+            f => f.LanceaWolf(false), f => f.LanceaWolf(true),
+            f => f.ChickBridge(), f => f.ChickPerfume(false), f => f.ChickPerfume(true),
+            f => f.TigerNegation(), f => f.DoubleStrike()
+        };
+        foreach (var test in tests)
+        {
+            try
+            {
+                test(new LunalightChecks());
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("FAIL " + ex);
+                ++failures;
+            }
+        }
+        if (failures != 0) throw new InvalidOperationException("Failed Lunalight scenarios " + failures);
+    }
+
+    private void Hold(params int[] ids)
+    {
+        _own.LifePoints = _duel.Fields[1].LifePoints = 8000;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        foreach (int id in ids)
+            _own.Hand.Add(new ClientCard(id, L.Hand, _own.Hand.Count, (int)CardPosition.FaceDownDefence));
+    }
+
+    private ClientCard Deploy(int id, int controller, L from, int sequence = 0)
+    {
+        var card = Card(id, L.MonsterZone);
+        card.Controller = controller;
+        card.Sequence = sequence;
+        card.LastLocation = from;
+        _duel.Fields[controller].MonsterZone[sequence] = card;
+        if (from != 0) _ai.OnMove(card, controller, (int)from, controller, (int)L.MonsterZone);
+        _duel.LastSummonedCards.Clear();
+        if (from != L.Hand) _ai.CleanSelectMaterials();
+        _duel.SummoningCards.Add(card);
+        _duel.LastSummonPlayer = controller;
+        if (from == L.Hand) _ai.OnSummoning();
+        else _ai.OnSpSummoning();
+        _duel.LastSummonedCards.Add(card);
+        if (from != L.Hand)
+        {
+            card.IsSpecialSummoned = true;
+            _ai.OnSpSummoned();
+        }
+        _duel.SummoningCards.Clear();
+        return card;
+    }
+
+    private void Finish(bool negated = false)
+    {
+        _duel.SolvingChainIndex = 1;
+        if (negated) _duel.NegatedChainIndexList.Add(1);
+        _ai.OnChainSolved(1);
+        End();
+    }
+
+    // Negative capability checks avoid issuing offers the engine would never make.
+    private int Forecast(int id)
+    {
+        var method = typeof(LunalightExecutor).GetMethod("ForecastFusion",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        return (int)method.Invoke(_ai.Executor, new object[] { id });
+    }
+
+    private void ExtraMaterial(L from)
+    {
+        Hold(C.Hound, C.Sheep);
+        Deploy(C.Dancer, 1, from);
+        Check(Forecast(C.Fusion) == (from == L.Extra ? C.LeoDancer : C.Dancer),
+            "Use one Extra material only against a confirmed Extra summon from " + from);
+        if (from != L.Extra) return;
+        _own.Hand.Add(Card(C.Marten, L.Hand));
+        Check(Forecast(C.Fusion) == C.Liger, "The fourth material can be Leo Dancer from Extra");
+        var fusion = Card(C.Fusion, L.SpellZone);
+        Link(fusion, -1, true);
+        Check(Pick(HintMsg.SpSummon, Card(C.LeoDancer, L.Extra), Card(C.Liger, L.Extra)).Id == C.Liger,
+            "Take the offered Liger with exactly three ordinary materials");
+        Check(Pick(HintMsg.FusionMaterial, Card(C.LeoDancer, L.Extra), _own.Hand[0]).Id == C.LeoDancer,
+            "Use Leo Dancer as the single Extra material");
+        End();
+    }
+
+    private void HoundLock(string release)
+    {
+        Hold();
+        var hound = Card(C.Hound, L.Grave);
+        _own.Graveyard.Add(hound);
+        Link(hound, 0, true);
+        ClientCard body = release == "negated" ? null : Deploy(C.Chick, 0, L.Deck);
+        Finish(body == null);
+        var field = typeof(LunalightExecutor).GetField("_houndBody",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Check(field != null && field.GetValue(_ai.Executor) == body,
+            "Hound tracks the actual body before " + release);
+        if (body == null) return;
+        ++_duel.Turn;
+        _duel.Player = 1;
+        _ai.OnNewTurn();
+        Check(field.GetValue(_ai.Executor) == body, "Hound remains across turns before " + release);
+        if (release == "flip")
+        {
+            int before = body.Position;
+            body.Position = (int)CardPosition.FaceDownDefence;
+            _ai.OnPosChange(body, before, body.Position);
+        }
+        else
+        {
+            _own.MonsterZone[0] = null;
+            if (release == "control")
+            {
+                body.Controller = 1;
+                _duel.Fields[1].MonsterZone[0] = body;
+            }
+            else
+            {
+                body.Location = L.Grave;
+                _own.Graveyard.Add(body);
+            }
+            _ai.OnMove(body, 0, (int)L.MonsterZone, body.Controller, (int)body.Location);
+        }
+        Check(field.GetValue(_ai.Executor) == null, "Hound releases the tracked body on " + release);
+    }
+
+    private void ChickCopy(bool negated)
+    {
+        Hold(C.Hound, C.Sheep, C.Marten, C.Poly);
+        var chick = Deploy(C.Chick, 0, L.Hand);
+        Check(_ai.OnSelectEffectYn(chick, C.Chick * 16), "Accept the offered Chick copy");
+        var leo = _own.ExtraDeck.First(c => c.Id == C.LeoDancer);
+        Check(Pick(HintMsg.ToGrave, leo, Card(C.Panther, L.Extra)) == leo, "Choose the actual Leo Dancer copy cost");
+        _own.ExtraDeck.Remove(leo);
+        leo.LastLocation = L.Extra;
+        leo.Location = L.Grave;
+        _own.Graveyard.Add(leo);
+        // The observed client reports CHAINING before the paid card changes location.
+        Link(chick, 0);
+        _ai.OnMove(leo, 0, (int)L.Extra, 0, (int)L.Grave);
+        Finish(negated);
+        Check(_own.Graveyard.Contains(leo), "Keep the paid Extra cost after resolution");
+        Check((Forecast(C.Poly) == C.Liger) == !negated, "Chick name follows successful resolution, negated=" + negated);
+        int before = chick.Position;
+        chick.Position = (int)CardPosition.FaceDownDefence;
+        _ai.OnPosChange(chick, before, chick.Position);
+        chick.Position = before;
+        _ai.OnPosChange(chick, (int)CardPosition.FaceDownDefence, before);
+        Check(Forecast(C.Poly) != C.Liger, "Chick loses its copied name after flipping down");
+    }
+
+    private void ScaleReset()
+    {
+        Hold();
+        var tiger = _own.SpellZone[0] = Card(C.Tiger, L.SpellZone);
+        _own.Graveyard.Add(Card(C.Chick, L.Grave));
+        _own.Graveyard.Add(Card(C.Sheep, L.Grave));
+        Check(_ai.OnSelectEffectYn(tiger, C.Tiger * 16), "Use a fresh Tiger scale");
+        Link(tiger, 0, true);
+        _own.Graveyard.RemoveAt(0);
+        Deploy(C.Chick, 0, L.Grave);
+        Finish();
+        var spent = typeof(LunalightExecutor).GetField("_usedScales",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Check(spent != null && ((HashSet<ClientCard>)spent.GetValue(_ai.Executor)).Contains(tiger),
+            "Count the activated Tiger scale once");
+        _own.SpellZone[0] = null;
+        _own.Hand.Add(tiger);
+        tiger.Location = L.Hand;
+        _ai.OnMove(tiger, 0, (int)L.SpellZone, 0, (int)L.Hand);
+        _own.Hand.Remove(tiger);
+        _own.SpellZone[4] = tiger;
+        tiger.Sequence = 4;
+        tiger.Location = L.SpellZone;
+        _ai.OnMove(tiger, 0, (int)L.Hand, 0, (int)L.SpellZone);
+        Check(!((HashSet<ClientCard>)spent.GetValue(_ai.Executor)).Contains(tiger),
+            "Returning the same scale to hand resets the soft once per turn");
+        Check(_ai.OnSelectEffectYn(tiger, C.Tiger * 16), "An offered replay can now revive Sheep");
+        Check(_ai.Executor.OnSelectPlace(C.Wolf, 0, L.SpellZone, 0x09) == 1, "Place Wolf in the free scale");
+        Check((_ai.Executor.OnSelectPlace(C.Poly, 0, L.SpellZone, 0x1f) & 0x11) == 0,
+            "Keep both outer zones available for Pendulum scales");
+    }
+
+    private void DrollPerfume()
+    {
+        Hold(C.Perfume, C.AshBlossomJoyousSpring);
+        var chick = Card(C.Chick, L.Grave);
+        _own.Graveyard.Add(chick);
+        var droll = Card(94145021, L.Hand);
+        droll.Controller = 1;
+        Link(droll, 0);
+        Finish();
+        var perfume = _own.Hand[0];
+        var menu = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableCards.Add(perfume);
+        menu.ActivableDescs.Add(0);
+        menu.ActivableIndexes.Add(0);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "Resolved Droll still allows the targeted Perfume revival");
+        _own.Hand.Remove(perfume);
+        perfume.Location = L.SpellZone;
+        _own.SpellZone[1] = perfume;
+        Check(Pick(HintMsg.SpSummon, chick) == chick, "Take the actual Perfume revival target");
+        Link(perfume, 0, true);
+        _own.Graveyard.Remove(chick);
+        Deploy(C.Chick, 0, L.Grave);
+        Finish();
+        _own.SpellZone[1] = null;
+        perfume.Location = L.Grave;
+        _own.Graveyard.Add(perfume);
+        _ai.OnMove(perfume, 0, (int)L.SpellZone, 0, (int)L.Grave);
+        Check(!_ai.OnSelectEffectYn(perfume, C.Perfume * 16 + 1), "Droll prevents the subsequent Perfume search");
+    }
+
+    private void LanceaWolf(bool negated)
+    {
+        Hold();
+        var lancea = Card(34267821, L.Hand);
+        lancea.Controller = 1;
+        Link(lancea, 1);
+        Finish(negated);
+        var wolf = _own.SpellZone[0] = Card(C.Wolf, L.SpellZone);
+        foreach (var id in new[] { C.LeoDancer, C.Marten, C.Sheep, C.Chick })
+            _own.Graveyard.Add(Card(id, L.Grave));
+        Check(Forecast(C.Wolf) == (negated ? C.Liger : 0), "Wolf needs legal banish materials, Lancea negated=" + negated);
+        if (!negated)
+        {
+            _duel.Turn = 3;
+            _ai.OnNewTurn();
+            Check(Forecast(C.Wolf) == C.Liger, "Wolf can use the same material after the turn expires");
+        }
+        Check(_ai.OnSelectEffectYn(wolf, 0), "Take Wolf with the banish restriction absent");
+    }
+
+    private void TigerNegation()
+    {
+        Hold();
+        var tiger = _own.SpellZone[0] = Card(C.Tiger, L.SpellZone);
+        Link(tiger, 0, true);
+        var gold = Deploy(C.GoldLeo, 0, L.Grave);
+        typeof(ClientCard).GetProperty("Disabled").SetValue(gold, 1);
+        Finish();
+        Check(!_ai.OnSelectEffectYn(gold, C.GoldLeo * 16),
+            "Do not credit a search from a Gold Leo negated by Tiger");
+    }
+
+    private void ChickBridge()
+    {
+        Hold(C.Poly, C.AshBlossomJoyousSpring, C.InfiniteImpermanence, C.CalledByTheGrave);
+        _own.Graveyard.Add(Card(C.Sheep, L.Grave));
+        var chick = Deploy(C.Chick, 0, L.Hand);
+        var menu = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableCards.Add(chick);
+        menu.ActivableDescs.Add(C.Chick * 16);
+        menu.ActivableIndexes.Add(0);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "Use Chick after Sheep searched Polymerization");
+        var selected = Pick(HintMsg.ToGrave, Card(C.LeoDancer, L.Extra), Card(C.Marten, L.Deck),
+            Card(C.Hound, L.Deck), Card(C.GoldLeo, L.Deck));
+        Check(selected.Id == C.Marten, "Send Marten to return Chick for the Perfume Dancer line");
+    }
+
+    private void DoubleStrike()
+    {
+        _duel.Turn = 3;
+        Hold();
+        var liger = Deploy(C.Liger, 0, L.Extra);
+        typeof(ClientCard).GetProperty("Attack").SetValue(liger, 3800);
+        _duel.Fields[1].LifePoints = 7600;
+        liger.CanDirectAttack = true;
+        for (int strike = 1; strike <= 2; strike++)
+        {
+            _duel.Phase = DuelPhase.BattleStep;
+            _ai.OnNewPhase();
+            var menu = new BattlePhase { CanEndPhase = true, CanMainPhaseTwo = true };
+            menu.AttackableCards.Add(liger);
+            Check(_ai.OnSelectBattleCmd(menu).Action == BattlePhaseAction.BattleAction.Attack,
+                "Take legal direct attack number " + strike);
+            liger.Attacked = true;
+            _duel.Fields[1].LifePoints -= liger.Attack;
+        }
+        Check(_duel.Fields[1].LifePoints == 0, "Both offered Liger attacks cover the public life total");
+    }
+
+
+    private void ChickPerfume(bool negated)
+    {
+        Hold(C.Perfume, C.AshBlossomJoyousSpring, C.InfiniteImpermanence, C.CalledByTheGrave);
+        var perfume = _own.Hand[0];
+        var decoy = Card(C.Hound, L.Grave);
+        if (negated) _own.Graveyard.Add(decoy);
+        var chick = Deploy(C.Chick, 0, L.Hand);
+        var menu = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(perfume);
+        menu.SpellSetableCards.Add(_own.Hand[2]);
+        menu.SpellSetableCards.Add(_own.Hand[3]);
+        menu.ActivableCards.Add(chick);
+        menu.ActivableDescs.Add(C.Chick * 16);
+        menu.ActivableIndexes.Add(0);
+        Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "Start Chick with Perfume before the revival, negated=" + negated);
+        var ids = new[] { C.Sheep, C.Sheep, C.Tiger, C.Tiger, C.Hound, C.Hound, C.Marten, C.Marten,
+            C.Bird, C.GoldLeo, C.GoldLeo, C.GoldLeo, C.Wolf };
+        var remaining = ids.ToList();
+        if (negated) remaining.Remove(C.Hound);
+        var costs = remaining.Select(id => Card(id, L.Deck))
+            .Concat(_own.ExtraDeck.Where(c => c.Id != C.Granite)).ToArray();
+        var gold = Pick(HintMsg.ToGrave, costs);
+        Check(gold.Id == C.GoldLeo && gold.Location == L.Deck,
+            "Send Gold Leo for a live Perfume revival before spending the search");
+        gold.Location = L.Grave;
+        gold.LastLocation = L.Deck;
+        _own.Graveyard.Add(gold);
+        _ai.OnMove(gold, 0, (int)L.Deck, 0, (int)L.Grave);
+        Link(chick, 0);
+        Finish(negated);
+        _ai.CleanSelectMaterials();
+        menu = _duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableCards.Add(perfume);
+        menu.ActivableDescs.Add(0);
+        menu.ActivableIndexes.Add(0);
+        menu.SpellSetableCards.Add(_own.Hand[2]);
+        menu.SpellSetableCards.Add(_own.Hand[3]);
+        var move = _ai.OnSelectIdleCmd(menu);
+        Check(move.Action == MainPhaseAction.MainAction.Activate && move.Index == 0,
+            "Recheck the legal Perfume offer after the Chick cost");
+        _own.Hand.Remove(perfume);
+        _own.SpellZone[0] = perfume;
+        perfume.Location = L.SpellZone;
+        _ai.OnMove(perfume, 0, (int)L.Hand, 0, (int)L.SpellZone);
+        Link(perfume);
+        var targets = negated ? new[] { decoy, gold } : new[] { gold };
+        Check(Pick(HintMsg.SpSummon, targets) == gold,
+            "Target the paid Gold Leo even after a negated Chick, negated=" + negated);
+        End();
+    }
+}
