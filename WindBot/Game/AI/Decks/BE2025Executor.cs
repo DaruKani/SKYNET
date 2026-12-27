@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using WindBot;
@@ -164,8 +164,18 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.MaidenOfWhite, MaidenGY);
             AddExecutor(ExecutorType.Activate, CardId.DeepEyes, DeepEyes);
             AddExecutor(ExecutorType.Activate, CardId.Wishes, WishesEff);
+            // After Rumble, target Maiden before the Synchro offer can spend Tyrant.
+            AddExecutor(ExecutorType.Activate, CardId.MausoleumOfWhite, () => !maidenRebornThisTurn
+                && Card.Location == CardLocation.SpellZone && Card.IsFaceup()
+                && Bot.HasInMonstersZone(CardId.BlueEyesTyrantDragon, faceUp: true)
+                && Bot.HasInMonstersZone(CardId.MaidenOfWhite, notDisabled: true, faceUp: true)
+                && !Bot.HasInMonstersZone(CardId.BlueEyesWhiteDragon) && MausoleumOfWhiteEff());
             AddExecutor(ExecutorType.SpSummon, CardId.BlueEyesSpiritDragon, BlueEyesSpiritDragonSummon);
             AddExecutor(ExecutorType.Activate, CardId.MausoleumOfWhite, FieldSpellFromHandOnly);
+            AddExecutor(ExecutorType.Activate, CardId.RoarOfTheBlueEyedDragons, RoarBeforeMausoleum);
+            AddExecutor(ExecutorType.SpSummon, CardId.BlueEyesTyrantDragon, () =>
+                Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue, notDisabled: true, faceUp: true)
+                && Bot.HasInSpellZone(CardId.NeoBlueEyesUltimateDragon, faceUp: true));
             AddExecutor(ExecutorType.Activate, CardId.MausoleumOfWhite, MausoleumOfWhiteEff);
             AddExecutor(ExecutorType.Activate, CardId.MaidenOfWhite, MaidenSearch);
             AddExecutor(ExecutorType.Summon, CardId.SageWithEyesOfBlue, SageWithEyesOfBlueSummon);
@@ -1345,6 +1355,14 @@ namespace WindBot.Game.AI.Decks
 
         private bool BlueEyesSpiritDragonSummon()
         {
+            if ((Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && Bot.HasInMonstersZone(CardId.BlueEyesTyrantDragon, faceUp: true))
+            {
+                var pair = Util.GetSynchroMaterials(Bot.GetFaceupMonsters(), 9, 1, 1, false, false,
+                    c => c.Level == 1, c => c.CurrentCode == CardId.BlueEyesWhiteDragon).FirstOrDefault();
+                if (pair != null)
+                    AI.SelectMaterials(pair, HintMsg.SynchroMaterial);
+            }
             if (Duel.Phase == DuelPhase.Main1)
             {
                 if (Duel.Turn == 1)
@@ -1572,6 +1590,27 @@ namespace WindBot.Game.AI.Decks
             }
             return false;
         }
+        // The Link prevents Maiden from returning on the first summon. Equip
+        // that Dragon with Wishes and tribute it for Tyrant. The Link can now
+        // revive it with Maiden, leaving Mausoleum available after Rumble.
+        private bool RoarBeforeMausoleum()
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Card.Location != CardLocation.Hand
+                || SSMaiden || ActivateSpiritWithEyesOfBlue || DefaultCheckWhetherCardIsNegated(Card)
+                || !Bot.HasInMonstersZone(CardId.SpiritWithEyesOfBlue, notDisabled: true, faceUp: true)
+                || !Bot.HasInSpellZone(CardId.MausoleumOfWhite, notDisabled: true, faceUp: true)
+                || !Bot.HasInSpellZone(CardId.TrueLight, notDisabled: true, faceUp: true)
+                || !Bot.HasInGraveyard(CardId.MaidenOfWhite) || !Bot.HasInGraveyard(CardId.Wishes)
+                || !Bot.HasInDeck(CardId.BlueEyesWhiteDragon) || Bot.HasInHandOrInMonstersZoneOrInGraveyard(CardId.BlueEyesWhiteDragon)
+                || Bot.HasInHandOrInSpellZone(CardId.UltimateFusion) || Bot.GetSpellCountWithoutField() >= 4
+                || !Bot.HasInExtra(CardId.BlueEyesTyrantDragon) || !Bot.HasInExtra(CardId.NeoBlueEyesUltimateDragon)
+                || Bot.MonsterZone.Take(5).Count(c => c == null) < 3)
+                return false;
+            AI.SelectCard(CardId.BlueEyesWhiteDragon);
+            SelectSTPlace(null, true);
+            return true;
+        }
+
         private bool RoarOfTheBlueEyedDragonsEff()
         {
             if (Bot.GetMonsterCount() >= 5) return false;

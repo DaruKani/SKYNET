@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Blue-Eyes 2025** · The Wishes hand can add Tyrant and set Majesty for the first opposing turn.
 - **Rikka** · Test the Petal, Moonlit Waters and Black Princess continuations across eight hands.
 - **Ancient Gear** · Extend the existing Fortress and Tanker routes with Ballista and Babeldecker decisions.
 - **Vanquish Soul** · Preserve the last FIRE reveal through the Mad Love opening.

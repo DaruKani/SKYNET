@@ -36,7 +36,7 @@ internal static class BE2025Checks
         duel.Fields[0].Init(deck.Cards.Count, 0, 0);
         duel.Fields[0].SetInitialDeck(deck.Cards);
         duel.Fields[1].Init(40, 0, 1);
-        var ai = new GameAI(new GameClient(new WindBotInfo { Deck = "BE2025", Dialog = "default" }), duel);
+        var ai = new GameAI(new GameClient(new WindBotInfo { Deck = "BE2025", Dialog = "default", Chat = false }), duel);
         ai.Executor = DecksManager.Instantiate(ai, duel);
         return ai;
     }
@@ -187,6 +187,80 @@ internal static class BE2025Checks
         Check("No search queue survives interruption", !ai.HaveSelectedCards());
     }
 
+    private static void RoarChecks(Deck deck)
+    {
+        const int mausoleum = 24382602, maiden = 17947697, wishes = 80326401;
+        const int roar = 17725109, neo = 56532353, fusion = 71143015;
+        Duel duel;
+        GameAI ai = CreateBot(deck, out duel);
+        ClientField bot = duel.Fields[0];
+        var spell = Card(roar, CardLocation.Hand);
+        var field = Card(mausoleum, CardLocation.SpellZone);
+        var dragon = Card(BlueEyes, CardLocation.Deck);
+        var link = Card(Spirit, CardLocation.MonsterZone);
+        var equip = Card(neo, CardLocation.Extra);
+        var tyrant = Card(Tyrant, CardLocation.Extra);
+        bot.Hand.Add(spell);
+        bot.SpellZone[5] = field;
+        bot.SpellZone[0] = Card(TrueLight, CardLocation.SpellZone);
+        bot.MonsterZone[5] = link;
+        bot.Graveyard.Add(Card(maiden, CardLocation.Grave));
+        bot.Graveyard.Add(Card(wishes, CardLocation.Grave));
+        bot.ExtraDeck.Add(tyrant);
+        bot.ExtraDeck.Add(equip);
+        int desc = ai.Executor.Util.GetStringId(roar, 0);
+        Check("Roar can preserve Mausoleum while Spirit holds Maiden in the GY", ai.OnSelectEffectYn(spell, desc));
+        Check("Select the offered normal Dragon", Choose(ai, HintMsg.SpSummon, dragon) == dragon);
+        bot.ExtraDeck.Remove(tyrant);
+        Check("Missing Tyrant preserves Roar", !ai.OnSelectEffectYn(spell, desc));
+        bot.ExtraDeck.Add(tyrant);
+        bot.ExtraDeck.Remove(equip);
+        Check("No equip leaves the original revival available", !ai.OnSelectEffectYn(spell, desc));
+        bot.ExtraDeck.Add(equip);
+        var ultimate = Card(fusion, CardLocation.Hand);
+        bot.Hand.Add(ultimate);
+        Check("Keep the Ultimate Fusion line intact", !ai.OnSelectEffectYn(spell, desc));
+        bot.Hand.Remove(ultimate);
+        bot.SpellZone[0] = null;
+        Check("No True Light means no early Roar", !ai.OnSelectEffectYn(spell, desc));
+        bot.SpellZone[0] = Card(TrueLight, CardLocation.SpellZone);
+        bot.Graveyard.Add(Card(BlueEyes, CardLocation.Grave));
+        Check("Do not spend Roar if Spirit already has a revival", !ai.OnSelectEffectYn(spell, desc));
+        bot.Graveyard.RemoveAt(2);
+        bot.SpellZone[5] = null;
+        Check("Interrupted Link search skips the extension", !ai.OnSelectEffectYn(spell, desc));
+        bot.SpellZone[5] = field;
+        Check("No stale target survives rejected offers", !ai.HaveSelectedCards());
+        bot.Hand.Remove(spell);
+        bot.Graveyard.Add(Card(roar, CardLocation.Grave));
+        Check("When Roar loses its summon, use Mausoleum on the Link",
+            ai.OnSelectEffectYn(field, ai.Executor.Util.GetStringId(mausoleum, 0))
+            && Choose(ai, HintMsg.Faceup, link) == link);
+
+        ai = CreateBot(deck, out duel);
+        duel.IsNewRule = true;
+        duel.IsNewRule2020 = true;
+        bot = duel.Fields[0];
+        ClientCard tuner = Card(maiden, CardLocation.MonsterZone);
+        ClientCard body = Card(BlueEyes, CardLocation.MonsterZone);
+        ClientCard boss = Card(Tyrant, CardLocation.MonsterZone);
+        ClientCard[] monsters = { boss, tuner, body };
+        for (int i = 0; i < monsters.Length; ++i)
+        {
+            bot.MonsterZone[i] = monsters[i];
+            monsters[i].Sequence = i;
+            typeof(ClientCard).GetProperty("Level").SetValue(monsters[i], monsters[i].Data.Level, null);
+        }
+        duel.MainPhase = new MainPhase { CanEndPhase = true };
+        duel.MainPhase.SpecialSummonableCards.Add(Card(59822133, CardLocation.Extra));
+        Check("A Spirit Synchro is offered with two Level 8 options",
+            ai.OnSelectIdleCmd(duel.MainPhase).Action == MainPhaseAction.MainAction.SpSummon);
+        IList<ClientCard> material = ai.OnSelectCard(monsters, 2, 2, HintMsg.SynchroMaterial, false);
+        Check("Spend Blue-Eyes and Maiden before Tyrant",
+            material.Count == 2 && material.Contains(tuner) && material.Contains(body));
+        ai.CleanSelectMaterials();
+    }
+
     private static void PrimiteChecks(Deck deck)
     {
         const int beryl = 63198739, lode = 56506740, beam = 29095457;
@@ -333,6 +407,7 @@ internal static class BE2025Checks
             SpiritChecks(deck);
             TyrantChecks(deck);
             GuideChecks(deck);
+            RoarChecks(deck);
             PrimiteChecks(deck);
         }
         catch (Exception exception)
