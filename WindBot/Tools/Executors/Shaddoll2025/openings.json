@@ -1,0 +1,114 @@
+[
+  {
+    "name": "Lev",
+    "hand": [
+      "Lev Shaddoll Fusion",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Lev Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Apkallone", "Grave"],
+      ["Shaddoll Squamata", "Grave"],
+      ["Tohushaddoll Grysta", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["Void Unleashing", "Hand"],
+      ["El Shaddoll Meshachrer", "Grave"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Shaddoll Hedgehog", "Grave"],
+      ["Reeshaddoll Wendi", "Hand"],
+      ["Void Unleashing", "SpellZone"],
+      ["Shaddoll Schism", "Hand"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Naelshaddoll Ariel", "MonsterZone"],
+      ["Shaddoll Squamata", "MonsterZone"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Shaddoll Schism", "SpellZone"]
+    ],
+    "board": [
+      "Reeshaddoll Wendikuruhu",
+      "Naelshaddoll Ariel",
+      "Shaddoll Squamata"
+    ]
+  },
+  {
+    "name": "Armageddon Knight",
+    "hand": [
+      "Armageddon Knight",
+      "Ash Blossom & Joyous Spring",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Armageddon Knight", "MonsterZone"],
+      ["Shaddoll Squamata", "Grave"],
+      ["Tohushaddoll Grysta", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["Lev Shaddoll Fusion", "Hand"],
+      ["Infernoid Evil", "Grave"],
+      ["Void Unleashing", "Hand"],
+      ["El Shaddoll Meshachrer", "Grave"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Shaddoll Hedgehog", "Grave"],
+      ["Reeshaddoll Wendi", "Hand"],
+      ["Void Unleashing", "SpellZone"],
+      ["Shaddoll Schism", "Hand"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Naelshaddoll Ariel", "MonsterZone"],
+      ["Shaddoll Squamata", "MonsterZone"],
+      ["Infernoid Evil", "Extra"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Shaddoll Schism", "SpellZone"]
+    ],
+    "board": [
+      "Reeshaddoll Wendikuruhu",
+      "Naelshaddoll Ariel",
+      "Shaddoll Squamata"
+    ]
+  },
+  {
+    "name": "Void and Dragon",
+    "hand": [
+      "Void Unleashing",
+      "Shaddoll Dragon",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler"
+    ],
+    "moves": [
+      ["Void Unleashing", "SpellZone"],
+      ["Lev Shaddoll Fusion", "Hand"],
+      ["Shaddoll Dragon", "Grave"],
+      ["Lev Shaddoll Fusion", "SpellZone"],
+      ["El Shaddoll Apkallone", "Grave"],
+      ["Shaddoll Squamata", "Grave"],
+      ["Tohushaddoll Grysta", "Grave"],
+      ["El Shaddoll Meshachrer", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["El Shaddoll Meshachrer", "Grave"],
+      ["El Shaddoll Construct", "MonsterZone"],
+      ["Shaddoll Hedgehog", "Grave"],
+      ["Reeshaddoll Wendi", "Hand"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Reeshaddoll Wendikuruhu", "MonsterZone"],
+      ["El Shaddoll Fusion", "Hand"],
+      ["Naelshaddoll Ariel", "MonsterZone"],
+      ["Shaddoll Squamata", "MonsterZone"],
+      ["El Shaddoll Fusion", "SpellZone"],
+      ["Shaddoll Schism", "SpellZone"]
+    ],
+    "board": [
+      "Reeshaddoll Wendikuruhu",
+      "Naelshaddoll Ariel",
+      "Shaddoll Squamata",
+      "Shaddoll Dragon"
+    ]
+  }
+]

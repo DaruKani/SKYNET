@@ -1,0 +1,107 @@
+[
+  {
+    "name": "Elfnote Lucina",
+    "hand": [
+      "Elfnote Lucina",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler",
+      "Effect Veiler"
+    ],
+    "draw": "Mulcharmy Fuwalos",
+    "moves": [
+      ["Elfnote Lucina", "MonsterZone"],
+      ["Elfnote Power Patron", "Hand"],
+      ["Elfnote Power Patron", "MonsterZone"],
+      ["Elfnote Seraphim Strelitzia", "MonsterZone"],
+      ["Elfnote Tinia", "Hand"],
+      ["Elfnote Power Patron", "MonsterZone"],
+      ["Crystal Wing Synchro Dragon", "MonsterZone"],
+      ["Elfnote Tinia", "MonsterZone"],
+      ["Elfnotes: Welcome Home", "SpellZone"],
+      ["Elfnote Tinia", "Grave"],
+      ["Elfnote Regina", "MonsterZone"],
+      ["Elfnote Fortuna", "MonsterZone"],
+      ["Elfnotes: Rhapsodia of Madness", "SpellZone"],
+      ["Elfnote Fortuna", "Grave"],
+      ["Elfnote Power Patron", "MonsterZone"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Elfnote Regina", "Hand"]
+    ],
+    "board": [
+      "Crystal Wing Synchro Dragon",
+      "Baronne de Fleur"
+    ],
+    "spells": [
+      "Elfnotes: Welcome Home",
+      "Elfnotes: Rhapsodia of Madness"
+    ]
+  },
+  {
+    "name": "Elfnote Tinia",
+    "hand": [
+      "Elfnote Tinia",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Effect Veiler",
+      "Effect Veiler"
+    ],
+    "draw": "Mulcharmy Fuwalos",
+    "moves": [
+      ["Elfnote Tinia", "MonsterZone"],
+      ["Elfnotes: Welcome Home", "SpellZone"],
+      ["Elfnote Tinia", "Grave"],
+      ["Elfnote Regina", "MonsterZone"],
+      ["Elfnote Lucina", "MonsterZone"],
+      ["Elfnote Power Patron", "Hand"],
+      ["Elfnote Power Patron", "MonsterZone"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Elfnote Regina", "Hand"],
+      ["Elfnote Fortuna", "Hand"],
+      ["Elfnote Fortuna", "MonsterZone"],
+      ["Elfnotes: Rhapsodia of Madness", "SpellZone"],
+      ["Elfnote Fortuna", "Grave"],
+      ["Elfnote Power Patron", "MonsterZone"],
+      ["Elfnote Seraphim Strelitzia", "MonsterZone"],
+      ["Elfnote Power Patron", "MonsterZone"],
+      ["Crystal Wing Synchro Dragon", "MonsterZone"]
+    ],
+    "board": [
+      "Crystal Wing Synchro Dragon",
+      "Baronne de Fleur"
+    ],
+    "spells": [
+      "Elfnotes: Welcome Home",
+      "Elfnotes: Rhapsodia of Madness"
+    ]
+  },
+  {
+    "name": "Medius the Pure",
+    "hand": [
+      "Medius the Pure",
+      "Ash Blossom & Joyous Spring",
+      "Droll & Lock Bird",
+      "Mulcharmy Fuwalos",
+      "Mulcharmy Purulia"
+    ],
+    "draw": "Effect Veiler",
+    "moves": [
+      ["Medius the Pure", "MonsterZone"],
+      ["Elfnote Power Patron", "MonsterZone"],
+      ["T.G. Hyper Librarian", "MonsterZone"],
+      ["Elfnote Tinia", "Hand"],
+      ["Elfnote Tinia", "MonsterZone"],
+      ["Elfnotes: Welcome Home", "SpellZone"],
+      ["Elfnote Regina", "MonsterZone"],
+      ["Elfnote Power Patron", "MonsterZone"],
+      ["Elfnote June Pride", "MonsterZone"],
+      ["Elfnote Regina", "Hand"]
+    ],
+    "board": [
+      "T.G. Hyper Librarian"
+    ],
+    "spells": [
+      "Elfnotes: Welcome Home"
+    ]
+  }
+]

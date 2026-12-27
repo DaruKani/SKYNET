@@ -32,6 +32,7 @@ internal static class Shaddoll2025Checks
     private const int Granguignol = 24915933;
     private const int BlueEyes = 89631139, BlueEyesAlternative = 38517737;
     private const int BlueEyesSpiritDragon = 59822133;
+    private const int DimensionShifter = 91800273, Beelze = 34408491;
     private const int CyberDragon = 70095154;
     private const int TradeIn = 38120068;
     private const int DarkMagician = 46986414;
@@ -2036,6 +2037,227 @@ internal static class Shaddoll2025Checks
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
     }
 
+    // Some tests deliberately repeat a spent or blocked offer. A rejected
+    // action must leave the next target and response available.
+    private static void InterruptedOpenings()
+    {
+        Run("Resolved Shifter delays Lev until the following turn ends", () =>
+        {
+            var f = new Fixture();
+            ResolveHandTrap(f, DimensionShifter, false);
+            var lev = f.Add(Lev, CardLocation.Hand);
+            Require(!f.AI.OnSelectEffectYn(lev, Desc(Lev, 0)), "Lev sent into Shifter");
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            var knight = f.Add(Armageddon, CardLocation.MonsterZone);
+            Require(!f.AI.OnSelectEffectYn(knight, 0), "Shifter expired early");
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.AI.OnSelectEffectYn(lev, Desc(Lev, 0)), "Lev remained blocked");
+        });
+
+        Run("Negated Shifter and Droll leave the starter and Mesh search live", () =>
+        {
+            var f = new Fixture();
+            ResolveHandTrap(f, DimensionShifter, true);
+            ResolveHandTrap(f, Droll, true);
+            Require(f.AI.OnSelectEffectYn(f.Add(Lev, CardLocation.Hand), Desc(Lev, 0)), "Lev refused");
+            f.EndChain();
+            Require(f.AI.OnSelectEffectYn(f.Add(Mesh, CardLocation.MonsterZone), Desc(Mesh, 1)),
+                "Negated Droll blocked Mesh");
+        });
+
+        Run("Droll stops deck searches but preserves Void grave recovery", () =>
+        {
+            var f = new Fixture();
+            ResolveHandTrap(f, Droll, false);
+            var mesh = f.Add(Mesh, CardLocation.MonsterZone);
+            var hedge = f.Add(Hedgehog, CardLocation.Grave);
+            var recovery = f.Add(Void, CardLocation.Grave);
+            f.Add(Evil, CardLocation.Grave);
+            f.Add(Dragon, CardLocation.Hand);
+            Require(!f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Paid for a blocked search");
+            Require(!f.AI.OnSelectEffectYn(hedge, Desc(Hedgehog, 1)), "Hedgehog searched under Droll");
+            Require(!f.AI.OnSelectEffectYn(f.Add(Void, CardLocation.Hand), Desc(Void, 0)), "Revealed into Droll");
+            Require(f.AI.OnSelectEffectYn(recovery, Desc(Void, 1)), "Droll blocked grave recovery");
+            f.EndChain();
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Droll survived turn end");
+        });
+
+        Run("Void resolves Infernoid Evil recovery without a leftover selection", () =>
+        {
+            var f = new Fixture();
+            var recovery = f.Add(Void, CardLocation.Grave);
+            var evil = f.Add(Evil, CardLocation.Grave);
+            Require(f.AI.OnSelectEffectYn(recovery, Desc(Void, 1)), "Recovery refused");
+            f.Chain(recovery, true);
+            Is(f.Select(HintMsg.AddToHand, evil), Evil, "Wrong recovery");
+            Require(!f.AI.HaveSelectedCards(), "Void left a queued selector");
+        });
+
+        Run("Disabled Mesh keeps its search until enabled", () =>
+        {
+            var f = new Fixture();
+            var mesh = f.Add(Mesh, CardLocation.MonsterZone);
+            Set(mesh, "Disabled", 1);
+            Require(!f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Paid 800 while disabled");
+            Set(mesh, "Disabled", 0);
+            Require(f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Search spent on rejection");
+        });
+
+        Run("Setting Mesh during resolution resets that field copy's search", () =>
+        {
+            var f = new Fixture();
+            var mesh = f.Add(Mesh, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "First search refused");
+            f.Chain(mesh, true);
+            mesh.Position = (int)CardPosition.FaceDownDefence;
+            f.AI.OnPosChange(mesh, (int)CardPosition.FaceUpAttack, mesh.Position);
+            Is(f.Select(HintMsg.AddToHand, Card(Lev, CardLocation.Deck)), Lev, "Old link lost its search");
+            f.EndChain();
+            mesh.Position = (int)CardPosition.FaceUpAttack;
+            f.AI.OnPosChange(mesh, (int)CardPosition.FaceDownDefence, mesh.Position);
+            Require(f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Reset copy kept its spent flag");
+            f.EndChain();
+            Require(!f.AI.OnSelectEffectYn(mesh, Desc(Mesh, 1)), "Search repeated without another reset");
+        });
+
+        Run("Beast draws into its discard with no starting hand", () =>
+        {
+            var f = new Fixture();
+            var beast = f.Add(Beast, CardLocation.MonsterZone);
+            Require(f.AI.OnSelectEffectYn(beast, Desc(Beast, 0)), "Empty hand blocked the draw");
+        });
+
+        Run("The resolving Beast discards live Squamata over Ash", () =>
+        {
+            var f = new Fixture();
+            var beast = f.Add(Beast, CardLocation.MonsterZone);
+            var ash = f.Add(Ash, CardLocation.Hand);
+            var squamata = f.Add(Squamata, CardLocation.Hand);
+            f.Chain(beast, true);
+            Is(f.Select(HintMsg.Discard, ash, squamata), Squamata, "Lost a live trigger");
+        });
+
+        Run("Disabled Beast keeps its shared use until enabled", () =>
+        {
+            var f = new Fixture();
+            var beast = f.Add(Beast, CardLocation.MonsterZone);
+            f.Add(Squamata, CardLocation.Hand);
+            Set(beast, "Disabled", 1);
+            Require(!f.AI.OnSelectEffectYn(beast, Desc(Beast, 0)), "Disabled Beast accepted");
+            Set(beast, "Disabled", 0);
+            Require(f.AI.OnSelectEffectYn(beast, Desc(Beast, 0)), "Use spent on rejection");
+            f.EndChain();
+            var grave = f.Add(Beast, CardLocation.Grave);
+            Require(!f.AI.OnSelectEffectYn(grave, Desc(Beast, 1)), "Beast used both effects");
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.AI.OnSelectEffectYn(grave, Desc(Beast, 1)), "Beast stayed spent");
+        });
+
+        Run("Droll stops Beast and copying Beast until turn end", () =>
+        {
+            var f = new Fixture();
+            ResolveHandTrap(f, Droll, false);
+            var beast = f.Add(Beast, CardLocation.Grave);
+            var grysta = f.Add(Grysta, CardLocation.MonsterZone);
+            Require(!f.AI.OnSelectEffectYn(beast, Desc(Beast, 1)), "Beast accepted under Droll");
+            Require(!f.AI.OnSelectEffectYn(grysta, Desc(Grysta, 0)), "Copied an unusable draw");
+            f.Duel.Turn++;
+            f.AI.OnNewTurn();
+            Require(f.AI.OnSelectEffectYn(grysta, Desc(Grysta, 0)), "Draw remained blocked");
+            Is(f.Select(HintMsg.Target, beast), Beast, "Missed copy");
+        });
+
+        Run("Grysta follows the restricted copy offer before its chain link", () =>
+        {
+            var f = new Fixture();
+            var grysta = f.Add(Grysta, CardLocation.MonsterZone);
+            f.Add(Hedgehog, CardLocation.Grave);
+            var squamata = f.Add(Squamata, CardLocation.Grave);
+            var protectedMonster = f.Add(Beelze, CardLocation.MonsterZone, 1);
+            var target = f.Add(CyberDragon, CardLocation.MonsterZone, 1);
+            Require(f.AI.OnSelectEffectYn(grysta, Desc(Grysta, 0)), "Copy refused");
+            Is(f.Select(HintMsg.Target, squamata), Squamata, "Copy ignored the offer");
+            Is(f.Select(HintMsg.Destroy, protectedMonster, grysta, target), CyberDragon,
+                "Copied Squamata missed the vulnerable monster");
+            Require(!f.AI.HaveSelectedCards(), "Copy left a queued selector");
+        });
+
+        Run("Grysta selects a copy once when the link is already visible", () =>
+        {
+            var f = new Fixture();
+            var grysta = f.Add(Grysta, CardLocation.MonsterZone);
+            var squamata = f.Add(Squamata, CardLocation.Grave);
+            f.Add(BlueEyes, CardLocation.MonsterZone, 1);
+            Require(f.AI.OnSelectEffectYn(grysta, Desc(Grysta, 0)), "Copy refused");
+            f.Chain(grysta, false);
+            Is(f.Select(HintMsg.Target, squamata), Squamata, "Copy target mismatch");
+            Require(!f.AI.HaveSelectedCards(), "Grysta selected the same card twice");
+        });
+
+        Run("Squamata avoids a protected enemy in a mixed field offer", () =>
+        {
+            var f = new Fixture();
+            var squamata = f.Add(Squamata, CardLocation.MonsterZone);
+            var protectedMonster = f.Add(Beelze, CardLocation.MonsterZone, 1);
+            var target = f.Add(CyberDragon, CardLocation.MonsterZone, 1);
+            Require(f.AI.OnSelectEffectYn(squamata, Desc(Squamata, 0)), "Flip refused");
+            Is(f.Select(HintMsg.Destroy, protectedMonster, squamata, target), CyberDragon, "Wrong target");
+        });
+
+        Run("Spent Lev cannot queue a second tribute", () =>
+        {
+            var f = new Fixture();
+            var construct = f.Add(Construct, CardLocation.MonsterZone);
+            var lev = f.Add(Lev, CardLocation.SpellZone);
+            Require(f.AI.OnSelectEffectYn(lev, Desc(Lev, 1)), "First tribute rejected");
+            Is(f.Select(HintMsg.Release, construct), Construct, "Wrong tribute");
+            f.EndChain();
+            Require(!f.AI.OnSelectEffectYn(lev, Desc(Lev, 1)), "Accepted twice");
+            Require(!f.AI.HaveSelectedCards(), "Queued tribute on refusal");
+        });
+
+        foreach (bool disabled in new[] { false, true })
+        {
+            Run((disabled ? "Disabled" : "Spent") + " Shekhinaga keeps Veiler live", () =>
+            {
+                var f = new Fixture();
+                f.Duel.Player = 1;
+                var shekhinaga = f.Add(Shekhinaga, CardLocation.MonsterZone);
+                f.Add(Wendi, CardLocation.Hand);
+                if (disabled)
+                    Set(shekhinaga, "Disabled", 1);
+                else
+                {
+                    var first = f.Add(20001443, CardLocation.MonsterZone, 1);
+                    first.IsSpecialSummoned = true;
+                    f.Chain(first, false);
+                    Require(f.AI.OnSelectEffectYn(shekhinaga, 0), "First negate declined");
+                    f.EndChain();
+                }
+                var enemy = f.Add(20001443, CardLocation.MonsterZone, 1);
+                enemy.IsSpecialSummoned = true;
+                f.Chain(enemy, false);
+                var veiler = f.Add(Veiler, CardLocation.Hand);
+                Require(!f.AI.OnSelectEffectYn(shekhinaga, 0), "Unavailable negate accepted");
+                Require(f.AI.OnSelectEffectYn(veiler, 0), "Veiler suppressed on rejection");
+            });
+        }
+    }
+
+    private static void ResolveHandTrap(Fixture f, int id, bool negated)
+    {
+        f.Chain(f.Add(id, CardLocation.Hand, 1), true);
+        if (negated)
+            f.Duel.NegatedChainIndexList.Add(1);
+        f.AI.OnChainSolved(1);
+        f.EndChain();
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 3) return 2;
@@ -2047,6 +2269,7 @@ internal static class Shaddoll2025Checks
             NamedCardsManager.Init(Path.GetFullPath(args[0]));
             ParseDeck(args[1]);
             Decisions();
+            InterruptedOpenings();
             report["databaseSha256"] = Hash(args[0]);
             report["deckSha256"] = Hash(args[1]);
             report["executableSha256"] = Hash(typeof(Executor).Assembly.Location);

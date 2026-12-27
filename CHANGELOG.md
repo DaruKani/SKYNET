@@ -13,6 +13,7 @@
 Try Cat Synchro with Rescue Cat, bring out Amazoness Augusta, or take the rebuilt Blackwing deck for a spin. All eleven menus include the new opponents. Level VIII, Time Thief and Zexal Weapons have moved up to level 3.
 
 <!-- newest first -->
+- **Shaddoll and Elfnote** · Account for spent actions and interruption timing, and preserve the materials for paired Synchro threats.
 - **Clown Crew and GMX** · Add a Culinary Confrontation opening and a checked I:P to S:P continuation.
 - **Invoked** · Aleister can reach Baronne, Madness, Aeon, I:P and a set Book of the Law.
 - **Vampire** · Ghost can set up Voivode and tribute two opposing Zombies while keeping Sucker.
