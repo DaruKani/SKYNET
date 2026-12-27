@@ -152,7 +152,7 @@ Use the local name for `Deck=`, `<Name>Executor.cs` and `AI_<Name>.ydk` when app
 
 Keep [launch aliases](Game/AI/DecksManager.cs) and [sync migrations](Tools/Sync/rosters.py) together. The sync replaces old Solo entries, keeps the Unity asset GUID and retires known copies of the old source and deck files. Preview reports locally edited files or conflicting metadata for manual reconciliation. The sync tests above check the aliases against the shipped registrations and resources.
 
-Bakura's Destiny Board list uses unrestricted rules and prerelease card `100268007`. The game checkout's `Expansions/ygopro-super-pre.ypk` supplies its card data and script. A standalone host needs compatible data as well. [Bakura setup](Guides/DeckReference.md#bakura--destiny-board)
+Bakura's Destiny Board list uses unrestricted rules. The bundled Standard database and scripts now include Dark Necrofear, the Ruler of Demise (`90249148`). Use the same Standard snapshot on the bot and duel host. [Bakura setup](Guides/DeckReference.md#bakura--destiny-board)
 
 ## BotWrapper
 

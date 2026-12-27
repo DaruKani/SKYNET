@@ -12,7 +12,7 @@ Look up a deck by its exact registration. Commands on this page run from the **w
 | [Witchcraft 2026](#witchcraft-2026-executor) | Planner, graveyard effects and fixed-opening guide |
 | [Voiceless](#voiceless-voice-routes-and-recovery) | Ritual setup and recovery after interruption |
 | [Sky Striker 2026](#sky-striker-2026-executor) | Planner, battle, recovery and mirror fixtures |
-| [Destiny Board](#bakura--destiny-board) | Bakura's prerelease database overlay and native scenarios |
+| [Destiny Board](#bakura--destiny-board) | Bakura's Standard data and native scenarios |
 | [Blue-Eyes 2025](#blue-eyes-2025) | Spirit revival targets, Tyrant Dragon trap selection and callback checks |
 | [Shaddoll 2025](#shaddoll-2025-executor) | Lev/Void routes, quick Fusions, suite and match records |
 | [Import provenance](#executor-origins) · [Recorded comparisons](#recorded-validation-and-arena-results) | Revisions, tested binaries and opponent-specific results |
@@ -58,7 +58,7 @@ These imports use the English `Universal.EN` dialog. Dark Magician the Dragon Kn
 | Raise Moon (development only) | `RaiseMoon` | [PR #297](https://github.com/IceYGO/windbot/pull/297), pinned `12a1d1b` |
 | Metalmorph | `Metalmorph` | Supplied personal source and deck |
 | Odion | `Odion` | Supplied personal source and deck |
-| Bakura - Destiny Board | `DestinyBoard` | Workspace implementation; unrestricted, selected prerelease Necrofear |
+| Bakura - Destiny Board | `DestinyBoard` | Workspace implementation with unrestricted rules and released Necrofear |
 
 For Solo random draft, Bakura and Dragon Knight start at `AI_LV2`. Bakura won four of its 80 recorded final-version matches. Dragon Knight has a recorded completion against OldSchool and limited matchup evidence. Metalmorph and Odion start at `AI_LV3` based on their mixed results against RDA and Swordsoul. These are provisional menu tiers. [Recorded match comparisons](#recorded-validation-and-arena-results)
 
@@ -427,26 +427,25 @@ validation receipts are retained in [Voiceless provenance](../voiceless-provenan
 
 `Deck=DestinyBoard` loads `Decks/AI_DestinyBoard.ydk`: the selected Bakura-focused
 40-card Main / 15-card Extra Deck, using unrestricted/custom rules. It includes
-three Pot of Greed and Graceful Charity, two Evil Lord - Zorc (`73320394`), and
-two prerelease Dark Necrofear, the Ruler of Demise (`100268007`). This list is not
+three copies each of Pot of Greed and Graceful Charity, two Dark Lord Zorc
+(`73320394`) and two Dark Necrofear, the Ruler of Demise (`90249148`). This list is not
 legal under ordinary tournament banlists. The original Necrofear, Curse, both
 Dark Spirits, Spirit Shield and full Board package retain the Bakura theme.
 
-Prepare the selected prerelease data without changing your installed game:
+Prepare matching Standard data and check the executor from the workspace root.
 
 ```sh
-python DeckWorkshop/prepare_runtime.py --expansion DeckWorkshop/Expansions/bakura-prerelease --output Artifacts/bakura-data
+python DeckWorkshop/prepare_runtime.py --output Artifacts/bakura-data
 python WindBot/Tools/bot_tool.py build
 python WindBot/Tools/bot_tool.py check --suite runtime --database Artifacts/bakura-data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --registration DestinyBoard --output Artifacts/bakura-runtime-check
 python WindBot/Tools/bot_tool.py check --suite destiny-board --database Artifacts/bakura-data/locales/en-US/cards.cdb --deck WindBot/Decks/AI_DestinyBoard.ydk --output Artifacts/bakura-decision-check
 ```
 
 Use `python3` on Linux and follow the Mono prerequisites above. Output directories
-must be new. The bot and duel host must load the same prepared CDB; the host must
-also load the prepared `script.zip`. The base Workshop catalog remains released
-Standard; the optional prerelease snapshot and its provenance are under
-`DeckWorkshop/Expansions/bakura-prerelease/`. The exporter refuses future ID
-collisions rather than silently replacing a released card.
+must be new. The bot and duel host must load the same prepared CDB. Load the
+prepared `script.zip` on the host as well. If you have an older custom Bakura
+list, replace both copies of the prerelease Ruler with `90249148`. Leave Dark
+Lord Zorc at `73320394`. Skip the former Bakura expansion when preparing data.
 
 For an explicitly configured compatible duel server, replace host/port/version
 with its actual settings:
@@ -525,14 +524,15 @@ checks establish specified decisions, native scenarios establish those observed
 routes, and Arena results measure only the recorded matchups. Exact validation
 and source identities are recorded in `destiny-board-provenance.json`.
 
-Validated the final executor with Debug/Release and C# 6 builds, 63 focused
-checks, and 10 real-script native scenarios containing 66 assertions. These
+On 2026-12-27 the released Ruler migration passed isolated Debug and Release
+builds, 63 focused checks and 10 native scenarios containing 66 assertions. These
 include actual natural/accelerated Board wins, Muckraker revival and Fiend lock,
 Darius into Machinex, four interruption cases, and Ruler control plus 1000 burn.
 Windows runtime checks loaded the database, all 55 deck copies and registration.
 
-The frozen Arena comparison completed 20 best-of-three matches per opponent
-for each version. Scores below are match wins-losses:
+The November 2026 Arena comparison used the prerelease card. It completed 20
+best-of-three matches per opponent for each version. The table shows match
+wins and losses. The released ID migration did not repeat this comparison.
 
 | Frozen opponent | Initial v7 | Final v8 |
 | --- | --- | --- |

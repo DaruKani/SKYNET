@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "deck": "DestinyBoard",
   "registration": "AI_DestinyBoard",
-  "rules": "Unrestricted/custom; Master Rule 2020; prerelease support selected by the user",
+  "rules": "Unrestricted/custom, Master Rule 2020, released Standard card data",
   "mainCards": 40,
   "extraCards": 15,
   "sources": {
@@ -11,7 +11,7 @@
     "frameworkTemplate": "WindBot/Templates/RdaPlannerExecutor.cs.template",
     "baselineRevision": "7b1c1f253b86b8e9c5ce11276da29e69300a2ad9",
     "standardSnapshot": "DeckWorkshop/data-provenance.json",
-    "prerelease": "DeckWorkshop/Expansions/bakura-prerelease/provenance.json"
+    "rulerScript": "DeckWorkshop/Data/standard/scripts/c90249148.lua"
   },
   "validation": {
     "status": "Completed; observed routes and bounded matchup evidence, not competitive-strength certification",
@@ -252,7 +252,38 @@
       "Synthetic focused decisions, fixed-hand real-script scenarios, builds, and shuffled Arena outcomes are separate evidence.",
       "Native tests use fixed fixture decks rather than the full production deck order; Arena uses the unchanged 40/15 production list.",
       "Linux requires Mono and a compatible platform-native duel host; Linux execution was not performed.",
-      "Prerelease Ruler is pinned local support; future official card or script revisions require revalidation."
+      "These original November 2026 measurements used the prerelease Ruler overlay at e6e94916544bb87bcf5ccb909e3c19e331319b9e. See releaseMigration for the subsequent Standard checks."
     ]
+  },
+  "releaseMigration": {
+    "date": "2026-12-27",
+    "dataRevision": "2f7690a3f5417f5d2c90056e6f1ed33eb6a66ad7",
+    "card": "Dark Necrofear, the Ruler of Demise",
+    "previousId": 100268007,
+    "standardId": 90249148,
+    "alternatePrinting": 90249149,
+    "scriptSha256": "accfd75531e7b6d3cdab403e05df11178342f5d145999b1416381703672b074a",
+    "review": "The released Lua is byte-identical to the prerelease script. Dark Lord Zorc retains 73320394. The 40/15 list changes only the two Ruler IDs.",
+    "validation": {
+      "build": "Isolated Windows Debug and Release builds of af05bf323ccd5bab3620cb6778f2905a204f763e with only the Ruler migration applied.",
+      "debugSha256": "ee5ba748eaaba7b0c8e2df8dfac71fcdd041ac6f411279e91384e6f7ca350e45",
+      "releaseSha256": "bb743f2f08b9a0ca3b67f96e4bf1bfc31c1daa5a22de8cf3287fbea767f87653",
+      "deckSha256": "58aa638bcb52a3754eada24ab40b98f5aa3a33dec58f6c04c4d5b7a6a0e7e1e3",
+      "databaseSha256": "7aaff9e9bcd71cee6f0b7804daf3babfd96b45d65d1745895e20ea7d1013d9f6",
+      "archiveSha256": "f854ff916d6382c1a2d2298df41f1de5c99a86f50f4596f102f1950ff8cf231a",
+      "serverSha256": "283cc04f3b9504d9b4b587ebfff8b575e1adc4c29d0126808d8939574f9fc45e",
+      "opponentSha256": "6da48c53f80687c6f2aa35de5b5cf5dee897770284aa79d0b92ab9cf7dee09ca",
+      "runtimeDeckCopies": 55,
+      "focusedChecksPassed": 63,
+      "nativeScenariosPassed": 10,
+      "nativeAssertionsPassed": 66,
+      "receipts": [
+        "Artifacts/bakura-released-20261227/runtime/report.json",
+        "Artifacts/bakura-released-20261227/release-runtime/report.json",
+        "Artifacts/bakura-released-20261227/focused/report.json",
+        "Artifacts/bakura-released-20261227/native/result.json"
+      ],
+      "limits": "Native checks used the original Standard CDB and script.zip with fixed fixture hands and no deck check. No new Arena comparison or Linux run."
+    }
   }
 }

@@ -316,7 +316,7 @@
       "source_sha256": "4a851e97ba05be6fd72d8a803f5c986438c025fcd540e3ed638788e96807bd99",
       "changes": [
         "Add SirokamiDarkMagician, RaiseMoon, Metalmorph and Odion with Universal.EN; no unmeasured difficulty assignment.",
-        "Add SkyStriker2026, Witchcraft2026, DestinyBoard and Shaddoll2025. Bakura requires unrestricted duels with prerelease card support."
+        "Add SkyStriker2026, Witchcraft2026, DestinyBoard and Shaddoll2025. Bakura now uses the released Ruler of Demise in unrestricted duels."
       ]
     }
   }

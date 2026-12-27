@@ -55,43 +55,35 @@ A successful receipt verifies native SQLite, the deck's card IDs and the compile
 
 | Snapshot | Cards | Lua files, including helpers | Original inputs |
 | --- | ---: | ---: | --- |
-| Standard | 15,019 | 13,575 | `locales/en-US/cards.cdb`, `script.zip` |
-| Rush | 4,224 | 3,920 | `locales/en-US/rush_cards.cdb`, `rush_scripts.zip` |
+| Standard | 15,250 | 13,719 | `locales/en-US/cards.cdb`, `script.zip` |
+| Rush | 4,264 | 3,972 | `locales/en-US/rush_cards.cdb`, `rush_scripts.zip` |
 
 The inputs came from the explicitly selected
-`D:/Programs/GitHub/MDPro4_Data/Data`. **Both CDBs and all extracted scripts are
+`D:/Programs/GitHub/MDPro4_Data/Data` at [revision `2f7690a3`](https://github.com/ElderLich/MDPro4_Data/commit/2f7690a3f5417f5d2c90056e6f1ed33eb6a66ad7) on 2026-12-27. **Both CDBs and all extracted scripts are
 tracked in Git.** `Data/standard/cards.cdb` and `Data/rush/cards.cdb` are the local
 database paths. Edison is excluded. Archive licenses and metadata are retained;
 `script/` archive members appear under each snapshot's `scripts/` directory.
 The data remains subject to its original attribution and licenses.
 
-### Optional Bakura prerelease overlay
+### Prepare Standard data for the duel host
 
-The optional `Expansions/bakura-prerelease/` snapshot contains only the selected
-**Dark Necrofear, the Ruler of Demise** (`100268007`) database rows and unchanged
-Lua from `D:/Games/MDPro4/Expansions/ygopro-super-pre.ypk`. Its provenance records
-the source archive, source database and imported hashes. Evil Lord - Zorc
-(`73320394`) and Spirit Shield (`8324284`) already belong to Standard. This
-overlay does not replace the released Standard/Rush snapshots or their relation
-indexes. Workshop's Standard catalog therefore remains the released snapshot.
+The Standard snapshot includes **Dark Necrofear, the Ruler of Demise**
+(`90249148`), Dark Lord Zorc (`73320394`) and Spirit Shield (`8324284`).
+[Bakura's Destiny Board](../WindBot/Guides/DeckReference.md#bakura--destiny-board)
+now uses the released Ruler. The old prerelease overlay has been retired.
 
-Prepare matching bot/duel-host inputs on Windows or Linux (use `python3` on Linux):
+From the workspace root, choose a new output directory. Use `python3` on Linux.
 
 ```sh
-python DeckWorkshop/prepare_runtime.py --expansion DeckWorkshop/Expansions/bakura-prerelease --output Artifacts/bakura-data
-```
-
-Run this from the workspace root and choose a new output directory each time.
-The result contains `locales/en-US/cards.cdb`, `script.zip`, and a hash receipt.
-Point WindBot at that CDB and the duel host at the same CDB and script archive.
-No external installation is modified. Shared Lua helpers stay at the Standard
-snapshot; unrelated prerelease cards are excluded. The exporter rejects changed
-overlay hashes and collisions with released IDs, so a future released Necrofear
-requires an explicit ID/data migration. Omit `--expansion` for Standard alone.
-
-```sh
+python DeckWorkshop/prepare_runtime.py --output Artifacts/bakura-data
 python -m unittest discover -s DeckWorkshop -p test_prepare_runtime.py -v
 ```
+
+The exporter creates `locales/en-US/cards.cdb`, `script.zip` and a hash receipt
+without changing an installed game. Point WindBot at this CDB and the duel host
+at the same CDB and script archive. SQLite backup and ZIP packaging can change
+file hashes. Compare database rows and archive member contents when checking
+the exported data against the snapshot.
 
 ### Verify or refresh the snapshots
 
@@ -118,7 +110,9 @@ python DeckWorkshop/import_data.py import --data-root 'D:/YourGame/Data' --outpu
 ```
 
 Optional `--compiler-root` records reference hashes without copying that compiler.
-Compare the files and provenance before replacing the tracked snapshots. Restart
+Compare the files and provenance before replacing the tracked snapshots. Preserve the historical
+`compilerReference` if its inputs are unavailable and record the clean Data checkout's
+commit in `sourceRevision` after confirming the source hashes. Restart
 Arena after refreshing data and rebuild the related indexes using the command below.
 Runtime lookup stays inside these workspace snapshots, never external game paths.
 
@@ -131,8 +125,8 @@ It recognizes named IDs, aliases, static archetype/type/race/level predicates,
 and supported Rush Maximum/Fusion/material/filter/alternate helpers.
 
 `Relations/standard.json.gz` and `Relations/rush.json.gz` are versioned indexes
-generated from the imported snapshots. They contain 13,852 and 3,943 indexed
-cards respectively, with 4,094,243 categorized edges in total. Edges can be
+generated from the imported snapshots. They contain 14,077 and 3,983 indexed
+cards respectively, with 4,194,778 categorized edges in total. Edges can be
 inverse links or overlapping categories, not unique combos. The UI prioritizes
 deck members, then named-ID and archetype relationships, and shows at most 24
 related cards per selected card. These are research leads, not ranked deck edits.

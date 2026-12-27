@@ -18,7 +18,7 @@ internal static class DestinyBoardChecks
 {
     private const int Board = 94212438, Sanctuary = 16625614, Sentence = 40771118, Mastery = 14386013;
     private const int LetterI = 31893528, LetterN = 67287533, LetterA = 94772232, LetterL = 30170981;
-    private const int Ruler = 100268007, Zorc = 73320394, Rhino = 81035362, Tour = 10802915, Doomdog = 58616392;
+    private const int Ruler = 90249148, Zorc = 73320394, Rhino = 81035362, Tour = 10802915, Doomdog = 58616392;
     private const int Necrofear = 31829185, Curse = 14509651, Malice = 87988305, Banishment = 51993760;
     private const int Cherubini = 58699500, Muckraker = 71607202, Dharc = 8264361, Phoenix = 2857636;
     private const int Unicorn = 38342335, Rage = 21419436, Abomination = 29479265, Goddess = 98127546;

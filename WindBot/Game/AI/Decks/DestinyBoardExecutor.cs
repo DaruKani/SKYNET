@@ -15,7 +15,7 @@ namespace WindBot.Game.AI.Decks
         public static class CardId
         {
             public const int TourGuide = 10802915, Rhino = 81035362, Octhros = 58616392;
-            public const int Ruler = 100268007, Zorc = 73320394, Necrofear = 31829185, Curse = 14509651;
+            public const int Ruler = 90249148, Zorc = 73320394, Necrofear = 31829185, Curse = 14509651;
             public const int Banishment = 51993760, Malice = 87988305;
             public const int Mastery = 14386013, Sanctuary = 16625614, Board = 94212438;
             public const int I = 31893528, N = 67287533, A = 94772232, L = 30170981;
