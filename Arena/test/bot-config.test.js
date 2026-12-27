@@ -133,6 +133,43 @@ test('parseBotConfig marks Rush profiles and Standard challenge rejects them', (
     );
 });
 
+test('WindBot regression pairs every known rename in both directions and keeps endpoint deck names', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../WindBot/Game/AI/DecksManager.cs'), 'utf8');
+    const table = source.match(/DeckAliases\s*=[^{]*\{([\s\S]*?)\};/)[1];
+    const pairs = [...table.matchAll(/\{\s*"([^"]+)",\s*"([^"]+)"\s*\}/g)].map(([, from, to]) => [from, to]);
+    assert.ok(pairs.some(([from, to]) => from === 'Neko' && to === 'Yummy'));
+    const settings = createDefaultArenaSettings();
+    Object.assign(settings.windbots.current, {
+        mode: 'remote', host: 'new.lan', botConfText: JSON.stringify({ windbots: pairs.map(([, deck]) => ({ deck })) }),
+    });
+    Object.assign(settings.windbots.old, {
+        mode: 'remote', host: 'old.lan',
+        botConfText: pairs.map(([deck]) => '!' + deck + '\nName=Bot Deck=' + deck + ' Dialog=default').join('\n'),
+    });
+    const forward = buildRegressionMatchups(settings);
+    assert.equal(forward.length, pairs.length);
+    for (const [from, to] of pairs) {
+        assert.deepEqual(forward.find(m => m.label === to).competitors.map(c => c.deck), [to, from]);
+    }
+    const { current, old } = settings.windbots;
+    settings.windbots = { current: old, old: current };
+    const reverse = buildRegressionMatchups(settings, ['Neko']);
+    assert.deepEqual(reverse[0].competitors.map(c => [c.deck, c.endpointHost]), [['Neko', 'old.lan'], ['Yummy', 'new.lan']]);
+});
+
+test('WindBot regression reserves exact names and keeps Rush decks out of renamed pairs', () => {
+    const settings = createDefaultArenaSettings();
+    const { current, old } = settings.windbots;
+    Object.assign(current, { mode: 'remote', host: 'new.lan',
+        botConfText: '{"windbots":[{"deck":"Yummy"},{"deck":"Neko"},{"deck":"Agents"}]}' });
+    Object.assign(old, { mode: 'remote', host: 'old.lan',
+        botConfText: '{"windbots":[{"deck":"Neko"},{"deck":"Agents1103","format":"rush"}]}' });
+    assert.deepEqual(buildRegressionMatchups(settings).map(m => m.label), ['Neko']);
+    assert.throws(() => buildRegressionMatchups(settings, ['Agents']), /Rush Duel/);
+    old.botConfText = current.botConfText;
+    assert.deepEqual(buildRegressionMatchups(settings, ['Yummy'])[0].competitors.map(c => c.deck), ['Yummy', 'Yummy']);
+});
+
 test('buildRegressionMatchups creates generalized competitors', (context) => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'windbot-arena-bots-'));
     context.after(() => fs.rmSync(tempDir, { force: true, recursive: true }));

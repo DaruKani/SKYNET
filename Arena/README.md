@@ -253,6 +253,12 @@ includes queueing and the entire match.
 | Ranking | Repeatedly samples candidate deck pairs until stopped. |
 | Tag smoke test | WindBot-only tag duels. Counts track launches and per-deck appearances. |
 
+For two WindBot runtimes, Regression checks exact deck names first and then
+matches [known renames](../WindBot/Game/AI/DecksManager.cs) in either direction.
+For example, select **Yummy** on the candidate and Arena can launch **Neko** on
+the older baseline. Each runtime receives its own registered name. SKYNET
+profile IDs always require an exact match.
+
 Standard runs exclude `AI_RD*` Rush profiles. Each dedicated SRVPro accepts one
 experiment at a time. Different instances can run in parallel. Regression,
 Challenge and Ranking use best-of-three `M#` rooms. API fields such as

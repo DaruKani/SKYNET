@@ -94,17 +94,39 @@ function loadBotsFromInstance(instance, label) {
     return parseBotConfig(loadBotConfigText(instance, label));
 }
 
+// Mirrors WindBot's DecksManager.DeckAliases. Each endpoint must still receive
+// the exact deck string from its own roster, even when testing a rollback.
+const renamedDecks = new Map([
+    ['Agents1103', 'Agents'],
+    ['Chaos408', 'Chaos'],
+    ['GoodStuff506', 'ClassicGoodStuff'],
+    ['HeroBeat1103', 'HeroBeat'],
+    ['LSixSamurai', 'LegendarySixSamurai'],
+    ['Monarch506', 'Monarch'],
+    ['Neko', 'Yummy'],
+    ['RitualArt506', 'AdvancedRitualArt'],
+    ['SirokamiDarkMagician', 'DarkMagicianTheDragonKnight'],
+    ['SixSamurai506', 'SixSamurai'],
+    ['Zombie506', 'ZombieSwarm'],
+    ['ST1732', 'Cyberse'],
+].flatMap(([from, to]) => [[from, to], [to, from]]));
+
 function getRegressionCatalog(settings) {
     const currentBots = loadBotsFromInstance(settings.windbots.current, 'Current');
     const oldBots = loadBotsFromInstance(settings.windbots.old, 'Baseline');
+    const windBotsOnly = settings.windbots.current.mode !== 'skynet' && settings.windbots.old.mode !== 'skynet';
     return [...currentBots.values()]
-        .filter((bot) => oldBots.has(bot.deck))
-        .map((current) => ({
-            current,
-            deck: current.deck,
-            format: current.format === 'rush' || oldBots.get(current.deck).format === 'rush' ? 'rush' : 'standard',
-            old: oldBots.get(current.deck),
-        }))
+        .flatMap((current) => {
+            let old = oldBots.get(current.deck);
+            if (!old && windBotsOnly) {
+                const other = renamedDecks.get(current.deck);
+                // Reserve exact pairs before attempting a rename, regardless of roster order.
+                if (other && !currentBots.has(other)) old = oldBots.get(other);
+            }
+            if (!old) return [];
+            const format = current.format === 'rush' || old.format === 'rush' ? 'rush' : 'standard';
+            return [{ current, old, deck: current.deck, format }];
+        })
         .sort((left, right) => {
             if (left.current.aiLevel === null) {
                 return right.current.aiLevel === null ? left.deck.localeCompare(right.deck) : 1;

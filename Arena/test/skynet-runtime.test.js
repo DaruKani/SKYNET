@@ -38,6 +38,17 @@ function settingsFixture(t) {
     return { directory, settings, deckPath };
 }
 
+test('WindBot aliases never match unrelated SKYNET profile IDs', (t) => {
+    const { settings } = settingsFixture(t);
+    settings.windbots.current.skynet.profiles[0].id = 'Yummy';
+    Object.assign(settings.windbots.old, {
+        mode: 'remote', host: 'old.lan', botConfText: '{"windbots":[{"deck":"Neko"}]}',
+    });
+    assert.throws(() => buildRegressionMatchups(settings), /no shared runnable decks/);
+    settings.windbots.old.botConfText = '{"windbots":[{"deck":"Yummy"}]}';
+    assert.deepEqual(buildRegressionMatchups(settings)[0].competitors.map(c => c.deck), ['Yummy', 'Yummy']);
+});
+
 function contextFixture(id = 'run') {
     return {
         id, abortController: new AbortController(),
