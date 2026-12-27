@@ -1,17 +1,24 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
 using WindBot;
 using WindBot.Game;
 using WindBot.Game.AI;
 using WindBot.Game.AI.Decks;
+using YGOSharp.Network;
 using YGOSharp.OCGWrapper;
 using YGOSharp.OCGWrapper.Enums;
+using Action = WindBot.Game.MainPhaseAction.MainAction;
 using Id = WindBot.Game.AI.Decks.VanquishSoulExecutor.CardId;
 
 internal static class VanquishSoulChecks
 {
     private const int Droll = 94145021;
     private static int passed;
+    private static Deck deck;
 
     private static void Check(bool success, string detail)
     {
@@ -24,9 +31,20 @@ internal static class VanquishSoulChecks
         internal readonly Duel Duel = new Duel { Turn = 3, Player = 0, Phase = DuelPhase.Main1 };
         internal readonly GameAI AI;
 
-        internal Fixture()
+        internal Fixture(params int[] hand)
         {
-            Duel.Fields[0].Init(40, 0, 0);
+            var remaining = deck.Cards.ToList();
+            Duel.IsNewRule = Duel.IsNewRule2020 = true;
+            Duel.Fields[0].Init(remaining.Count - hand.Length, 0, 0);
+            foreach (int id in hand)
+            {
+                NamedCard card = remaining.First(c => c.Id == id);
+                remaining.Remove(card);
+                Put(id, CardLocation.Hand);
+            }
+            Duel.Fields[0].SetInitialDeck(remaining);
+            foreach (NamedCard card in deck.ExtraCards)
+                Put(card.Id, CardLocation.Extra, Duel.Fields[0].ExtraDeck.Count);
             Duel.Fields[1].Init(40, 0, 1);
             Duel.Fields[0].LifePoints = Duel.Fields[1].LifePoints = 8000;
             AI = new GameAI(new GameClient(new WindBotInfo { Chat = false, Deck = "VanquishSoul" }), Duel);
@@ -42,6 +60,56 @@ internal static class VanquishSoulChecks
                 typeof(ClientCard).GetProperty(field).SetValue(card, card.Data.GetType().GetProperty(field).GetValue(card.Data));
             Duel.AddCard(location, card, player, sequence, card.Position, id);
             return card;
+        }
+
+        internal ClientCard InHand(int id)
+        {
+            return Duel.Fields[0].Hand.First(c => c.Id == id);
+        }
+
+        internal MainPhaseAction Open(int spell, params int[] normals)
+        {
+            var menu = Duel.MainPhase = new MainPhase { CanEndPhase = true };
+            foreach (int id in normals)
+            {
+                ClientCard card = InHand(id);
+                card.ActionIndex[(int)Action.Summon] = menu.SummonableCards.Count;
+                menu.SummonableCards.Add(card);
+            }
+            if (spell != 0)
+            {
+                menu.ActivableCards.Add(InHand(spell));
+                menu.ActivableIndexes.Add(0);
+                menu.ActivableDescs.Add(0);
+            }
+            return AI.OnSelectIdleCmd(menu);
+        }
+
+        internal void StartSpell(ClientCard card)
+        {
+            Duel.Fields[0].Hand.Remove(card);
+            Duel.AddCard(CardLocation.SpellZone, card, 0, 0, card.Position, card.Id);
+            AI.OnMove(card, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        }
+
+        internal void Begin(ClientCard card, int desc = 0)
+        {
+            Duel.LastChainLocation = card.Location;
+            AI.OnChaining(card, 0);
+            Duel.LastChainPlayer = 0;
+            Duel.CurrentChain.Add(card);
+            Duel.CurrentChainInfo.Add(new ChainInfo(card, 0, desc));
+        }
+
+        internal void End()
+        {
+            AI.OnChainEnd();
+            Duel.CurrentChain.Clear();
+            Duel.CurrentChainInfo.Clear();
+            Duel.NegatedChainIndexList.Clear();
+            Duel.LastChainLocation = 0;
+            Duel.SolvingChainIndex = 0;
+            Duel.LastChainPlayer = -1;
         }
 
         internal void OpponentLink(ClientCard source, ClientCard target = null)
@@ -69,12 +137,7 @@ internal static class VanquishSoulChecks
             Duel.SolvingChainIndex = 1;
             if (negated) Duel.NegatedChainIndexList.Add(1);
             AI.OnChainSolved(1);
-            AI.OnChainEnd();
-            Duel.CurrentChain.Clear();
-            Duel.CurrentChainInfo.Clear();
-            Duel.NegatedChainIndexList.Clear();
-            Duel.SolvingChainIndex = 0;
-            Duel.LastChainPlayer = -1;
+            End();
         }
     }
 
@@ -113,10 +176,369 @@ internal static class VanquishSoulChecks
         }
     }
 
+    private static Fixture StakeMenu()
+    {
+        return new Fixture(Id.Stake, Id.Mad, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.CalledByTheGrave);
+    }
+
+    private static void Stake(bool negated, bool costFirst = false)
+    {
+        var f = StakeMenu();
+        Check(f.Open(Id.Stake, Id.Mad).Action == Action.Activate, "Start with Stake to preserve Mad Love's normal summon");
+        ClientCard stake = f.InHand(Id.Stake);
+        ClientCard ash = f.InHand(Id.AshBlossomJoyousSpring);
+        f.StartSpell(stake);
+        if (!costFirst) f.Begin(stake);
+        var reveal = f.AI.OnSelectCard(new[] { f.InHand(Id.Mad), ash }, 1, 1, HintMsg.Confirm, false);
+        Check(reveal.Single() == ash, "Reveal FIRE for Razen as the cost of Stake before resolution");
+        if (costFirst) f.Begin(stake);
+        if (negated)
+        {
+            f.OpponentLink(f.Put(Id.AshBlossomJoyousSpring, CardLocation.Grave, player: 1));
+            f.Duel.SolvingChainIndex = 2;
+            f.Duel.NegatedChainIndexList.Add(1);
+            f.AI.OnChainSolved(2);
+        }
+        f.Duel.SolvingChainIndex = 1;
+        if (!negated)
+        {
+            var jiao = new ClientCard(Id.Jiao, CardLocation.Deck, 0, 0) { Controller = 0 };
+            var razen = new ClientCard(Id.Razen, CardLocation.Deck, 1, 0) { Controller = 0 };
+            var recruit = f.AI.OnSelectCard(new[] { jiao, razen }, 1, 1, HintMsg.SpSummon, false);
+            Check(recruit.Single() == razen, "Use the offered FIRE starter and leave the extender in Deck");
+        }
+        f.AI.OnChainSolved(1);
+        f.End();
+        f.Duel.Fields[0].SpellZone[0] = null;
+        f.Duel.AddCard(CardLocation.Grave, stake, 0, 0, stake.Position, Id.Stake);
+        f.AI.OnMove(stake, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        if (negated)
+            Check(f.Open(0, Id.Mad).Action == Action.Summon && f.InHand(Id.AshBlossomJoyousSpring) == ash,
+                "Recover from negated Stake with Mad Love and retain the revealed FIRE");
+        Check(!f.AI.HaveSelectedCards(), "No pending Stake reveal or recruit remains");
+    }
+
+    private static void SetStake()
+    {
+        var f = new Fixture(Id.Stake, Id.AshBlossomJoyousSpring);
+        ClientCard stake = f.InHand(Id.Stake);
+        f.Duel.Fields[0].Hand.Remove(stake);
+        f.Duel.AddCard(CardLocation.SpellZone, stake, 0, 3, (int)CardPosition.FaceDownDefence, Id.Stake);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.ActivableCards.Add(stake);
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableDescs.Add(0);
+        Check(f.AI.OnSelectIdleCmd(menu).Action == Action.Activate, "Activate a previously set Stake with a legal FIRE reveal");
+        stake.Position = (int)CardPosition.FaceUpAttack;
+        f.Begin(stake);
+        ClientCard ash = f.InHand(Id.AshBlossomJoyousSpring);
+        Check(f.AI.OnSelectCard(new[] { ash }, 1, 1, HintMsg.Confirm, false).Single() == ash,
+            "Pay the set Stake reveal from hand");
+        f.Duel.SolvingChainIndex = 1;
+        var jiao = new ClientCard(Id.Jiao, CardLocation.Deck, 0, 0) { Controller = 0 };
+        var razen = new ClientCard(Id.Razen, CardLocation.Deck, 1, 0) { Controller = 0 };
+        Check(f.AI.OnSelectCard(new[] { jiao, razen }, 1, 1, HintMsg.SpSummon, false).Single() == razen,
+            "Use the set spell's offered Razen instead of the extender");
+        f.AI.OnChainSolved(1);
+        f.End();
+    }
+
+    private static void StakeWithoutPlan()
+    {
+        var f = new Fixture(Id.Stake, Id.MaxxC, Id.InfiniteImpermanence, Id.CalledByTheGrave);
+        // Start at the chain callback with no preceding planned idle command.
+        ClientCard stake = f.InHand(Id.Stake);
+        f.StartSpell(stake);
+        f.Begin(stake);
+        ClientCard earth = f.InHand(Id.MaxxC);
+        var reveal = f.AI.OnSelectCard(new[] { earth }, 1, 1, HintMsg.Confirm, false);
+        Check(reveal.Single() == earth, "Use the only offered EARTH reveal without a cached plan");
+        f.Duel.SolvingChainIndex = 1;
+        var cards = new[] { Id.Pantera, Id.Caesar, Id.Sue }
+            .Select((id, i) => new ClientCard(id, CardLocation.Deck, i, 0) { Controller = 0 }).ToArray();
+        var pick = f.AI.OnSelectCard(cards, 1, 1, HintMsg.SpSummon, false);
+        Check(pick.Single() == cards[2], "Take Sue for Rock to recover when Stake has no other Vanquish Soul in hand");
+        f.AI.OnChainSolved(1);
+        f.End();
+    }
+
+    private static void NormalChoice()
+    {
+        var dark = new Fixture(Id.Mad, Id.Razen, Id.Crow, Id.InfiniteImpermanence, Id.CalledByTheGrave);
+        MainPhaseAction play = dark.Open(0, Id.Mad, Id.Razen);
+        Check(play.Action == Action.Summon && play.Index == 1, "Use Razen with a DARK reveal even when Mad Love is listed first");
+        var fire = new Fixture(Id.Mad, Id.Razen, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.CalledByTheGrave);
+        play = fire.Open(0, Id.Razen, Id.Mad);
+        Check(play.Action == Action.Summon && play.Index == 1, "Use Mad Love to find Start and make a DARK reveal available alongside FIRE");
+    }
+
+    private static void ContinueOptions(bool drawTax, bool empty, bool reverse)
+    {
+        var f = new Fixture(Id.Continue, Id.AshBlossomJoyousSpring);
+        if (drawTax)
+        {
+            f.OpponentLink(f.Put(Id.MaxxC, CardLocation.Grave, player: 1));
+            f.Duel.SolvingChainIndex = 1;
+            f.AI.OnChainSolved(1);
+            f.End();
+        }
+        if (!empty) f.Put(Id.Sue, CardLocation.MonsterZone);
+        ClientCard razen = f.Put(Id.Razen, CardLocation.Grave);
+        ClientCard spell = f.InHand(Id.Continue);
+        f.StartSpell(spell);
+        f.Duel.Fields[0].LifePoints -= 500;
+        f.Begin(spell);
+        f.Duel.CurrentChainInfo[0].Targets.Add(razen);
+        f.Duel.LastChainTargets.Add(razen);
+        f.Duel.ChainTargets.Add(razen);
+        f.Duel.SolvingChainIndex = 1;
+        int[] options = reverse ? new[] { 1152, 1190 } : new[] { 1190, 1152 };
+        int pick = f.AI.OnSelectOption(options);
+        Check(options[pick] == (drawTax || empty ? 1190 : 1152),
+            drawTax ? "Recover Razen to hand under Maxx C" : empty ? "Keep the normal summon available for recovered Razen"
+            : "Extend in defense with a live Razen search");
+        f.AI.OnChainSolved(1);
+        f.End();
+    }
+
+    private static void SnowReveals(bool costFirst)
+    {
+        var f = new Fixture(Id.AshBlossomJoyousSpring, Id.Crow, Id.MaxxC);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.Duel.Fields[1].LifePoints = 1800;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard snow = f.Put(Id.Snow, CardLocation.SpellZone);
+        Check(f.Offer(snow, 0) == 0, "Take Snow Devil's three-attribute finish at 1800 life points");
+        if (!costFirst) f.Begin(snow);
+        var candidates = f.Duel.Fields[0].Hand.ToList();
+        for (int i = 0; i < 3; i++)
+        {
+            // The Lua subgroup selection offers an optional stop after the first reveal.
+            var pick = f.AI.OnSelectCard(candidates, i == 0 ? 1 : 0, 1, HintMsg.Confirm, i > 0);
+            Check(pick.Count == 1 && candidates.Remove(pick[0]), "Continue the Snow Devil reveal through attribute " + (i + 1));
+        }
+        Check(!f.AI.HaveSelectedCards(), "Snow Devil does not queue an extra reveal");
+        f = new Fixture(Id.Razen, Id.AshBlossomJoyousSpring, Id.Crow);
+        f.Duel.Fields[1].LifePoints = 1800;
+        snow = f.Put(Id.Snow, CardLocation.SpellZone);
+        Check(f.Offer(snow, 0) < 0, "Two FIRE monsters cannot supply three distinct Snow Devil attributes");
+    }
+
+    private static void Columns()
+    {
+        var f = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring, Id.MaxxC);
+        f.Put(Id.Borger, CardLocation.MonsterZone, 0, 1);
+        f.Put(Id.CalledByTheGrave, CardLocation.SpellZone, 4, 1);
+        Check(f.AI.OnSelectPlace(Id.Razen, 1, 0x1fu) == 0x10u, "Place Razen opposite the visible monster");
+        Check(f.AI.OnSelectPlace(Id.Pantera, 1, 0x1fu) == 1u, "Place Pantera opposite the revealed back row");
+        Check(f.AI.OnSelectPlace(Id.Razen, 1, 2u) == 2u, "Respect the only offered monster zone");
+    }
+
+    private static void RazenColumns(int enemySlot, int column, int ownExtraSlot)
+    {
+        var f = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring);
+        f.Put(enemySlot >= 5 ? Id.Rock : Id.Borger, CardLocation.MonsterZone, enemySlot, 1);
+        Check(f.AI.OnSelectPlace(Id.Razen, 1, 0x1fu) == (1u << column),
+            "Align Razen with the monster in opposing slot " + enemySlot);
+        ClientCard razen = f.Put(Id.Razen, CardLocation.MonsterZone, column);
+        Check(f.Offer(razen, 2) == 0, "Take the aligned FIRE and DARK effect against opposing slot " + enemySlot);
+        if (enemySlot >= 5) return;
+        // Test a friendly Link above the target column with the opposing monster in a main zone.
+        var blocked = new Fixture(Id.Crow, Id.AshBlossomJoyousSpring);
+        blocked.Put(Id.Borger, CardLocation.MonsterZone, enemySlot, 1);
+        blocked.Put(Id.Rock, CardLocation.MonsterZone, ownExtraSlot);
+        Check(blocked.AI.OnSelectPlace(Id.Razen, 1, 0x1fu) != (1u << column),
+            "Avoid a column shared with our own Extra Monster Zone");
+        razen = blocked.Put(Id.Razen, CardLocation.MonsterZone, column);
+        Check(blocked.Offer(razen, 2) < 0, "Hold the destruction effect when it would remove our own Rock");
+    }
+
+    private static void SueColumns()
+    {
+        var f = new Fixture(Id.Sue, Id.Mad, Id.AshBlossomJoyousSpring);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Put(Id.Borger, CardLocation.MonsterZone, 2, 1);
+        uint place = f.AI.OnSelectPlace(Id.Sue, 1, 0x1fu);
+        Check((place & 0x1bu) != 0 && (place & 4u) == 0,
+            "Leave the opposing monster's column open for Sue's FIRE and DARK recruit");
+        Check(f.AI.OnSelectPlace(Id.Razen, 1, 0x1fu & ~place) == 4u,
+            "Place the recruited Razen in the reserved column");
+        f.Put(Id.Pantera, CardLocation.MonsterZone, 0);
+        f.Put(Id.Jiao, CardLocation.MonsterZone, 1);
+        f.Put(Id.Borger, CardLocation.MonsterZone, 3);
+        Check(f.AI.OnSelectPlace(Id.Sue, 1, 0x14u) == 0x10u,
+            "Use the only other offered column on a crowded board");
+        f.Put(Id.Caesar, CardLocation.MonsterZone, 4);
+        Check(f.AI.OnSelectPlace(Id.Sue, 1, 4u) == 4u,
+            "Use the last offered zone when no column can be reserved");
+    }
+
+    private static void MixedResponses(bool reverse)
+    {
+        var f = new Fixture(Id.Sue, Id.Caesar, Id.Razen);
+        ClientCard mad = f.Put(Id.Mad, CardLocation.MonsterZone, 0);
+        ClientCard razen = f.Put(Id.Razen, CardLocation.MonsterZone, 1);
+        ClientCard sue = f.InHand(Id.Sue);
+        ClientCard caesar = f.InHand(Id.Caesar);
+        f.OpponentLink(f.Put(Id.InfiniteImpermanence, CardLocation.SpellZone, player: 1), razen);
+        var offers = reverse ? new[] { caesar, sue } : new[] { sue, caesar };
+        int index = f.AI.OnSelectChain(offers, offers.Select(c => c.Id * 16).ToArray(), new bool[2]);
+        Check(index >= 0 && offers[index] == caesar, "Protect the targeted starter with Caesar before extending with Sue");
+        var target = f.AI.OnSelectCard(new[] { mad, razen }, 1, 1, HintMsg.ReturnToHand, false);
+        Check(target.Single() == razen && !f.AI.HaveSelectedCards(), "Return the exact Imperm target and clear the pending tag");
+    }
+
+    private static void OpponentTurn()
+    {
+        var draw = new Fixture(Id.Razen, Id.Crow);
+        draw.Duel.Turn++;
+        draw.Duel.Player = 1;
+        draw.Duel.Phase = DuelPhase.Draw;
+        draw.AI.OnNewTurn();
+        draw.AI.OnNewPhase();
+        ClientCard sue = draw.Put(Id.Sue, CardLocation.MonsterZone);
+        Check(draw.Offer(sue, 2) < 0, "Hold the FIRE and DARK recruit during the opposing Draw Phase");
+
+        var main = new Fixture(Id.Razen, Id.Crow, Id.MaxxC);
+        main.Duel.Turn++;
+        main.Duel.Player = 1;
+        main.AI.OnNewTurn();
+        main.AI.OnNewPhase();
+        sue = main.Put(Id.Sue, CardLocation.MonsterZone);
+        main.Put(Id.Caesar, CardLocation.MonsterZone, 0, 1);
+        Check(main.Offer(sue, 2, 1) == 1, "Use EARTH and DARK to take control of a visible threat before recruiting");
+
+        foreach (int id in new[] { Id.Borger, Id.Caesar })
+        {
+            var quiet = new Fixture(id);
+            quiet.Put(Id.Mad, CardLocation.MonsterZone);
+            quiet.OpponentLink(quiet.Put(Id.MaxxC, CardLocation.Grave, player: 1));
+            Check(quiet.Offer(quiet.InHand(id), 0) < 0 && !quiet.AI.HaveSelectedCards(),
+                "Keep the tag against an untargeted draw effect with " + quiet.InHand(id).Name);
+        }
+    }
+
+    private static void StartEndPhase(bool alreadySet)
+    {
+        var f = new Fixture();
+        ClientCard field = f.Put(Id.Start, CardLocation.SpellZone, 5);
+        f.Put(Id.Sue, CardLocation.MonsterZone);
+        f.Put(Id.Jiao, CardLocation.MonsterZone, 1);
+        if (alreadySet)
+            f.Put(Id.Snow, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        f.Duel.Phase = DuelPhase.End;
+        f.AI.OnNewPhase();
+        Check(f.AI.OnSelectEffectYn(field, -1) == !alreadySet, alreadySet
+            ? "Decline the generic End Phase prompt with Snow Devil already set"
+            : "Accept the generic Start prompt with two Vanquish Soul monsters and no Snow Devil");
+    }
+
+    private static void RestoreEarth()
+    {
+        var f = new Fixture(Id.AshBlossomJoyousSpring, Id.Razen, Id.Crow);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.Draw;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard jiao = f.Put(Id.Jiao, CardLocation.MonsterZone);
+        f.Put(Id.Sue, CardLocation.MonsterZone, 1);
+        f.Put(Id.Snow, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        Check(f.Offer(jiao, 2) == 0, "Take the Jiaolong search in the opposing Draw Phase");
+        f.Begin(jiao, Id.Jiao * 16 + 2);
+        var fire = new[] { f.InHand(Id.AshBlossomJoyousSpring), f.InHand(Id.Razen) };
+        var reveal = f.AI.OnSelectCard(fire, 2, 2, HintMsg.Confirm, false);
+        Check(reveal.Count == 2 && fire.All(reveal.Contains), "Reveal the two offered FIRE monsters for Jiaolong");
+        f.Duel.SolvingChainIndex = 1;
+        var choices = new[] { Id.Borger, Id.Sue, Id.Caesar }
+            .Select((id, i) => new ClientCard(id, CardLocation.Deck, i, 0) { Controller = 0 }).ToArray();
+        var pick = f.AI.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false);
+        Check(pick.Single() == choices[2], "Recover EARTH for the set Snow Devil with Caesar while Sue is face-up");
+        f.AI.OnChainSolved(1);
+        f.End();
+    }
+
+    private static void Battle()
+    {
+        var f = new Fixture();
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.Duel.Fields[1].LifePoints = 2000;
+        f.AI.OnNewPhase();
+        ClientCard small = f.Put(Id.Mad, CardLocation.MonsterZone);
+        ClientCard big = f.Put(Id.Caesar, CardLocation.MonsterZone, 1);
+        small.CanDirectAttack = big.CanDirectAttack = true;
+        big.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+        var battle = f.Duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        battle.AttackableCards.Add(small);
+        battle.AttackableCards.Add(big);
+        BattlePhaseAction attack = f.AI.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1,
+            "Take the direct finish with Caesar at the second offered battle index");
+        ClientCard blocker = f.Put(Id.Borger, CardLocation.MonsterZone, 0, 1);
+        ClientCard lethal = f.Put(Id.Crow, CardLocation.MonsterZone, 1, 1);
+        big.CanDirectAttack = false;
+        var pick = f.AI.OnSelectCard(new[] { blocker, lethal }, 1, 1, HintMsg.AttackTarget, true);
+        Check(pick.Count == 1 && pick[0] == lethal, "Recompute lethal from the offered replay defenders");
+    }
+
+    private static void Budget()
+    {
+        var f = StakeMenu();
+        Type type = f.AI.Executor.GetType();
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        var gate = (SemaphoreSlim)type.GetField("SearchSlots", flags).GetValue(null);
+        int limit = (int)type.GetField("DeadlineMs", flags).GetRawConstantValue();
+        int permits = gate.CurrentCount;
+        int held = 0;
+        try
+        {
+            while (gate.Wait(0)) held++;
+            var watch = Stopwatch.StartNew();
+            Action fallback = f.Open(Id.Stake, Id.Mad).Action;
+            watch.Stop();
+            Check(held > 0 && watch.ElapsedMilliseconds >= limit / 2 && watch.ElapsedMilliseconds < limit + 500
+                && type.GetField("choice", flags).GetValue(f.AI.Executor) == null
+                && (fallback == Action.Activate || fallback == Action.Summon),
+                "A saturated search respects its deadline and chooses an offered starter");
+            Check(gate.CurrentCount == 0, "A timeout does not release another search's permit");
+        }
+        finally
+        {
+            if (held > 0) gate.Release(held);
+        }
+        Check(f.Open(Id.Stake, Id.Mad).Action == Action.Activate && gate.CurrentCount == permits
+            && type.GetField("choice", flags).GetValue(f.AI.Executor) != null,
+            "A successful search returns the permit and selects a plan");
+        var connection = new YGOClient();
+        typeof(GameClient).GetProperty("Connection").SetValue(f.AI.Game, connection, null);
+        f.AI.Executor = DecksManager.Instantiate(f.AI, f.Duel);
+        f.AI.OnNewTurn();
+        Check(f.Open(Id.Stake, Id.Mad).Action == Action.Activate, "Plan before the connection retires");
+        connection.Close();
+        connection.Update();
+        var cancellation = (CancellationTokenSource)type.GetField("disconnected", flags).GetValue(f.AI.Executor);
+        Check(cancellation.IsCancellationRequested && f.AI.OnSelectIdleCmd(f.Duel.MainPhase).Action == Action.ToEndPhase
+            && !f.AI.HaveSelectedCards() && gate.CurrentCount == permits,
+            "Disconnect retires the cached opener without leaking selections or permits");
+        f = StakeMenu();
+        Check(f.Open(Id.Stake, Id.Mad).Action == Action.Activate && gate.CurrentCount == permits,
+            "The next duel plans independently of the disconnected one");
+    }
+
     public static void Main(string[] args)
     {
         WindBot.Config.Load(new string[0]);
         NamedCardsManager.Init(args[0]);
+        DecksManager.Init();
+        deck = Deck.Load(Path.Combine("Decks", "AI_VanquishSoul.ydk"));
+        Check(deck != null && deck.Cards.Count == 41 && deck.ExtraCards.Count == 15
+            && DecksManager.HasDeck("VanquishSoul"), "Registered VanquishSoul deck and Extra Deck");
         foreach (int id in new[] { Id.Borger, Id.Caesar })
         {
             Dodge(id, false, true);
@@ -125,6 +547,33 @@ internal static class VanquishSoulChecks
         }
         Borger(false);
         Borger(true);
+        Stake(false);
+        Stake(false, true);
+        Stake(true);
+        SetStake();
+        StakeWithoutPlan();
+        NormalChoice();
+        foreach (bool reverse in new[] { false, true })
+        {
+            MixedResponses(reverse);
+            ContinueOptions(false, true, reverse);
+            ContinueOptions(false, false, reverse);
+            ContinueOptions(true, false, reverse);
+        }
+        SnowReveals(false);
+        SnowReveals(true);
+        OpponentTurn();
+        StartEndPhase(false);
+        StartEndPhase(true);
+        RestoreEarth();
+        Columns();
+        RazenColumns(3, 1, 5);
+        RazenColumns(1, 3, 6);
+        RazenColumns(6, 1, 5);
+        RazenColumns(5, 3, 6);
+        SueColumns();
+        Battle();
+        Budget();
         Console.WriteLine("PASS " + passed + " Vanquish Soul checks.");
     }
 }

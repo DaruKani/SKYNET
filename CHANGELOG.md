@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Made [VanquishSoul](WindBot/Guides/DeckReference.md#vanquishsoul) plan around the attributes left in hand and align Razen with an opposing Extra Monster Zone without sacrificing a friendly monster.
+
 - Saved Cubic Vajra’s Infinity removal when the only target is an expiring spell or trap. Added regression checks for Feather Duster, persistent cards, a second target and a later threat.
 
 - Gave [WhiteForest](WindBot/Guides/DeckReference.md#whiteforest) and [WhiteForestAzamina](WindBot/Guides/DeckReference.md#whiteforestazamina) independent cost and route decisions with shared Filia checks for hand and set copies. Both suites now run with the Standard scenarios.

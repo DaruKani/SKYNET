@@ -1,3 +1,6 @@
+using System;
+using System.Diagnostics;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using YGOSharp.OCGWrapper.Enums;
@@ -46,9 +49,718 @@ namespace WindBot.Game.AI.Decks
 
         private static readonly int[] Starters = { CardId.Razen, CardId.Mad, CardId.Pantera };
 
+        private static readonly int[] MainList =
+        {
+            CardId.Razen, CardId.AshBlossomJoyousSpring, CardId.InfiniteImpermanence, CardId.MaxxC, CardId.CalledByTheGrave,
+            CardId.Razen, CardId.Razen, CardId.Mad, CardId.Mad, CardId.Mad,
+            CardId.Sue, CardId.Sue, CardId.Sue, CardId.Jiao, CardId.Jiao,
+            CardId.Borger, CardId.Borger, CardId.Borger, CardId.Caesar, CardId.Caesar,
+            CardId.Pantera, CardId.Pantera, CardId.Start, CardId.Start, CardId.Start,
+            CardId.Stake, CardId.Stake, CardId.Stake, CardId.Snow, CardId.Snow,
+            CardId.Continue, CardId.AshBlossomJoyousSpring, CardId.AshBlossomJoyousSpring, CardId.InfiniteImpermanence, CardId.InfiniteImpermanence,
+            CardId.MaxxC, CardId.HarpiesFeatherDuster, CardId.Raigeki, CardId.Terraforming, CardId.Crow,
+            CardId.Crow
+        };
+
+        private static readonly int[] ExtraList =
+        {
+            CardId.Rock, CardId.Rock, CardId.Rock, CardId.Rocks, CardId.Rocks,
+            CardId.Rocks, CardId.Castel, CardId.Castel, CardId.Exciton, CardId.Exciton,
+            CardId.Utopia, CardId.Utopia, CardId.Lightning, CardId.Lightning, CardId.Dweller
+        };
+
+        private static readonly int[] Fighters =
+        {
+            CardId.Razen, CardId.Mad, CardId.Sue, CardId.Jiao, CardId.Borger, CardId.Caesar, CardId.Pantera
+        };
+
+        private const int DeadlineMs = 100;
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+        private readonly CancellationTokenSource disconnected = new CancellationTokenSource();
+        private MainPhase prepared;
+        private List<Offer> observedOffers;
+        private Plan choice;
+        private Step expected;
+        private bool normalSpent, usedRazen, usedMad, usedStart, usedStake, usedSue, usedRecruit;
+        private bool usedRock, usedPantera, usedJiao, usedJiaoSearch, usedBorger;
+        private int summons;
+        private bool revealStake, detachingRocks;
+        private bool MaxxActive { get { return enemyResolvedEffectIdList.Contains(_CardId.MaxxC); } }
+        private bool FuwalosActive { get { return enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos); } }
+        private ClientCard borrowed;
+        private readonly HashSet<int> snowReveals = new HashSet<int>();
+
+        private void CheckList()
+        {
+            if (!Bot.DeckTrackingActive) return;
+            bool main = Bot.Deck.Count + Bot.Hand.Count == MainList.Length
+                && MainList.GroupBy(id => id).All(group => group.Count() ==
+                    Bot.GetCardCountInDeck(group.Key) + Bot.Hand.Count(c => c.Id == group.Key));
+            bool extra = Bot.ExtraDeck.Count == ExtraList.Length
+                && Bot.ExtraDeck.Select(c => c.Id).OrderBy(id => id).SequenceEqual(ExtraList.OrderBy(id => id));
+            if (!main || !extra)
+                Logger.DebugWriteLine("VanquishSoul list differs or is incomplete. Planning with observed resources only.");
+        }
+
+        private sealed class Position
+        {
+            public List<int> Hand, Field, Grave, Deck;
+            public Dictionary<int, int> Attributes;
+            public bool Normal, Razen, Mad, Start, Stake, Sue, Recruit, Rock, Pantera, Jiao, JiaoSearch, Borger;
+            public bool CanLink, ToGrave, CanSearch, CanDraw, Maxx, Fuwalos, ActiveStart, Snow, Battle;
+            public int Free, Spells, Summons, Exposure, Borrowed, Power, OpposingPower, Enemies, EnemyLP, Backrow;
+            public int DrawChances, Burn;
+
+            public Position Copy()
+            {
+                Position p = (Position)MemberwiseClone();
+                p.Hand = new List<int>(Hand);
+                p.Field = new List<int>(Field);
+                p.Grave = new List<int>(Grave);
+                p.Deck = new List<int>(Deck);
+                return p;
+            }
+
+            public int Attribute(int id)
+            {
+                int value;
+                if (Attributes.TryGetValue(id, out value)) return value;
+                if (id == CardId.Razen || id == CardId.Jiao) return (int)CardAttribute.Fire;
+                if (id == CardId.Borger || id == CardId.Mad) return (int)CardAttribute.Dark;
+                return Fighters.Contains(id) ? (int)CardAttribute.Earth : 0;
+            }
+
+            public int Reveals(CardAttribute attribute)
+            {
+                return Hand.Count(id => (Attribute(id) & (int)attribute) != 0);
+            }
+
+            public int Add(params int[] order)
+            {
+                int id = CanSearch ? order.FirstOrDefault(Deck.Contains) : 0;
+                if (id != 0)
+                {
+                    Deck.Remove(id);
+                    Hand.Add(id);
+                }
+                return id;
+            }
+
+            public void Summon(int id, bool special, bool fromDeck)
+            {
+                Field.Add(id);
+                if (id != CardId.Rock) Free--;
+                Summons++;
+                Power += BasePower(id);
+                if (special && Maxx) Exposure++;
+                if ((fromDeck || id == CardId.Rock) && Fuwalos) Exposure++;
+            }
+
+            public void Leave(int id)
+            {
+                Field.Remove(id);
+                if (Borrowed == id) Borrowed = 0;
+                Power -= BasePower(id);
+                Free++;
+            }
+        }
+
+        private sealed class Offer
+        {
+            public ExecutorType Kind;
+            public int Id, Description, Index;
+            public CardLocation Location;
+        }
+
+        private sealed class Step
+        {
+            public Offer Offer;
+            public int Reveal, Target;
+            public Position After;
+        }
+
+        private sealed class Plan
+        {
+            public Step First;
+            public Position State;
+            public int Score, Preference;
+        }
+
+        private static int BasePower(int id)
+        {
+            switch (id)
+            {
+                case CardId.Razen: return 1800;
+                case CardId.Mad: return 1200;
+                case CardId.Sue: return 500;
+                case CardId.Pantera: return 1700;
+                case CardId.Jiao: return 2400;
+                case CardId.Borger: return 2500;
+                case CardId.Caesar: return 3000;
+                default: return 0;
+            }
+        }
+
+        private Position Observe()
+        {
+            var bodies = Bot.GetFaceupMonsters();
+            var state = new Position
+            {
+                Hand = Bot.Hand.Select(c => c.Id).ToList(),
+                Attributes = Bot.Hand.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Attribute),
+                Field = bodies.Select(c => c.CurrentCode).ToList(),
+                Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
+                Deck = new List<int>(),
+                Normal = normalSpent && !Duel.MainPhase.SummonableCards.Any(c => Starters.Contains(c.Id)),
+                Razen = usedRazen || DefaultCheckWhetherCardIdIsNegated(CardId.Razen),
+                Mad = usedMad || DefaultCheckWhetherCardIdIsNegated(CardId.Mad),
+                Sue = usedSue,
+                Recruit = usedRecruit || DefaultCheckWhetherCardIdIsNegated(CardId.Sue),
+                Rock = usedRock || DefaultCheckWhetherCardIdIsNegated(CardId.Rock),
+                Start = usedStart || DefaultCheckWhetherCardIdIsNegated(CardId.Start),
+                Jiao = usedJiao,
+                JiaoSearch = usedJiaoSearch || DefaultCheckWhetherCardIdIsNegated(CardId.Jiao),
+                Borger = usedBorger,
+                Stake = usedStake,
+                Pantera = usedPantera,
+                CanLink = Bot.HasInExtra(CardId.Rock) && !Field(CardId.Rock)
+                    && Util.GetBotAvailZonesFromExtraDeck(new List<ClientCard>(), CardType.Link) != 0,
+                ToGrave = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                CanSearch = DefaultCheckWhetherBotCanSearch(),
+                CanDraw = DefaultCheckWhetherBotCanDraw(),
+                Maxx = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
+                Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
+                ActiveStart = Field(CardId.Start),
+                Snow = Bot.HasInSpellZone(CardId.Snow),
+                Free = Bot.MonsterZone.Take(5).Count(c => c == null),
+                Spells = Bot.SpellZone.Take(5).Count(c => c == null),
+                Summons = summons,
+                Borrowed = bodies.Contains(borrowed) ? borrowed.Id : 0,
+                Battle = Duel.MainPhase.CanBattlePhase,
+                Power = bodies.Where(c => c.IsAttack() && !c.Attacked).Sum(c => Math.Max(0, c.Attack)),
+                OpposingPower = Enemy.GetFaceupMonsters().Select(c => c.GetDefensePower()).DefaultIfEmpty().Max(),
+                Enemies = Enemy.GetMonsterCount(),
+                EnemyLP = Enemy.LifePoints,
+                Backrow = Enemy.GetSpellCount()
+            };
+            foreach (int id in MainList.Distinct())
+                state.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
+            return state;
+        }
+
+        // Resolve only the immediate summon and its eligible trigger. Reveals keep
+        // their attribute in hand. A subsequent tag, retrieval or draw is a new edge.
+        private static void Arrive(Position p, int id, bool special, bool fromDeck)
+        {
+            p.Summon(id, special, fromDeck);
+            if (id == CardId.Razen && !p.Razen && p.CanSearch)
+            {
+                p.Razen = true;
+                if (p.Maxx && !p.Battle)
+                    p.Add(p.Hand.Contains(CardId.Sue) || p.Hand.Contains(CardId.Jiao)
+                        ? CardId.Borger : CardId.Sue, CardId.Borger, CardId.Mad);
+                else if ((p.Hand.Contains(CardId.Stake) && !p.Stake && !p.Mad && p.Deck.Contains(CardId.Mad)
+                        || p.ActiveStart && !p.Start) && p.Reveals(CardAttribute.Dark) == 0
+                    && p.Reveals(CardAttribute.Fire) == 0)
+                    p.Add(CardId.Borger, CardId.Sue, CardId.Mad);
+                else if (p.ActiveStart && p.Field.Contains(CardId.Rock) && !p.Hand.Contains(CardId.Borger))
+                    p.Add(CardId.Borger, CardId.Jiao, CardId.Caesar);
+                else if (p.Reveals(CardAttribute.Fire) > 0 && (!p.Hand.Contains(CardId.Jiao) || p.Reveals(CardAttribute.Fire) == 1)
+                    && !p.Field.Contains(CardId.Jiao))
+                    p.Add(CardId.Jiao, CardId.Sue, CardId.Borger);
+                else if (!p.Hand.Contains(CardId.Sue) && !p.Field.Contains(CardId.Sue))
+                    p.Add(CardId.Sue, CardId.Borger, CardId.Mad);
+                else
+                    p.Add(CardId.Borger, CardId.Mad, CardId.Caesar);
+            }
+            if (id == CardId.Mad && !p.Mad && p.CanSearch)
+            {
+                p.Mad = true;
+                p.Add(!p.ActiveStart && !p.Hand.Contains(CardId.Start) ? CardId.Start
+                    : p.Snow || p.Hand.Contains(CardId.Snow) ? CardId.Continue : CardId.Snow,
+                    CardId.Snow, CardId.Continue);
+            }
+        }
+
+        private static IEnumerable<Step> Open(Position p, Offer offer)
+        {
+            int id = offer.Id;
+            if (p.Free <= 0 || !p.Hand.Contains(id)) yield break;
+            if (offer.Kind == ExecutorType.Activate && p.Maxx && !p.Battle
+                && p.Field.Any(c => c == CardId.Mad || c == CardId.Rock || c == CardId.Razen)) yield break;
+            if (offer.Kind == ExecutorType.Summon)
+            {
+                if (p.Normal || p.Field.Contains(id)) yield break;
+                var normal = p.Copy();
+                normal.Normal = true;
+                normal.Hand.Remove(id);
+                Arrive(normal, id, false, false);
+                yield return new Step { Offer = offer, After = normal };
+            }
+            else if (id == CardId.Stake && !p.Stake && p.Spells > 0)
+            {
+                foreach (int reveal in p.Hand.Distinct())
+                {
+                    if (p.Attribute(reveal) == 0) continue;
+                    foreach (int target in Fighters)
+                    {
+                        if (target == reveal || (p.Attribute(target) & p.Attribute(reveal)) == 0
+                            || p.Field.Contains(target) || !p.Deck.Contains(target)) continue;
+                        var stake = p.Copy();
+                        stake.Hand.Remove(id);
+                        stake.Grave.Add(id);
+                        stake.Stake = true;
+                        stake.Deck.Remove(target);
+                        stake.Borrowed = target;
+                        Arrive(stake, target, true, true);
+                        yield return new Step { Offer = offer, Reveal = reveal, Target = target, After = stake };
+                    }
+                }
+            }
+            else if (id == CardId.Pantera && !p.Pantera && p.Free == 5)
+            {
+                var pantera = p.Copy();
+                pantera.Hand.Remove(id);
+                pantera.Pantera = true;
+                Arrive(pantera, id, true, false);
+                yield return new Step { Offer = offer, After = pantera };
+            }
+            else if (id == CardId.Sue && !p.Sue && !p.Field.Contains(id))
+            {
+                int reveal = p.Hand.FirstOrDefault(c => c != id && Fighters.Contains(c));
+                if (reveal == 0 && p.Hand.Count(c => c == id) < 2) yield break;
+                var sue = p.Copy();
+                sue.Hand.Remove(id);
+                sue.Sue = true;
+                Arrive(sue, id, true, false);
+                yield return new Step { Offer = offer, Reveal = reveal == 0 ? id : reveal, After = sue };
+            }
+        }
+
+        private static IEnumerable<Position> Extend(Position p)
+        {
+            if (!p.ActiveStart && p.Hand.Contains(CardId.Start))
+            {
+                var start = p.Copy();
+                start.Hand.Remove(CardId.Start);
+                start.ActiveStart = true;
+                yield return start;
+            }
+            if (p.ActiveStart && !p.Start && p.CanSearch)
+            {
+                foreach (int target in p.Field.Where(Fighters.Contains).Distinct())
+                {
+                    var search = p.Copy();
+                    search.Start = true;
+                    int[] order = !p.Field.Contains(CardId.Razen) && !p.Hand.Contains(CardId.Razen) && !p.Razen
+                        && (p.Field.Contains(CardId.Mad) && p.Reveals(CardAttribute.Fire) == 0
+                            || !p.Normal && (target == CardId.Pantera || target == CardId.Sue))
+                        ? new[] { CardId.Razen, CardId.Sue, CardId.Jiao }
+                        : new[] { p.Hand.Contains(CardId.Sue) || p.Field.Contains(CardId.Sue)
+                            ? CardId.Caesar : CardId.Sue, CardId.Borger, CardId.Razen, CardId.Jiao };
+                    if (search.Add(order.Where(c => p.Attribute(c) != p.Attribute(target)).ToArray()) != 0)
+                        yield return search;
+                }
+            }
+            foreach (int id in p.Hand.Distinct())
+            {
+                if (id == CardId.Sue || id == CardId.Pantera || id == CardId.Stake)
+                {
+                    foreach (Step step in Open(p, new Offer { Id = id, Kind = ExecutorType.Activate }))
+                        yield return step.After;
+                }
+                if (!Starters.Contains(id)) continue;
+                foreach (Step step in Open(p, new Offer { Id = id, Kind = ExecutorType.Summon }))
+                    yield return step.After;
+            }
+            if (p.CanLink)
+            {
+                foreach (int material in p.Field.Where(Fighters.Contains).Distinct())
+                {
+                    var link = p.Copy();
+                    link.CanLink = false;
+                    link.Leave(material);
+                    if (link.ToGrave) link.Grave.Add(material);
+                    link.Summon(CardId.Rock, true, false);
+                    yield return link;
+                }
+            }
+            if (p.Field.Contains(CardId.Rock) && !p.Rock)
+            {
+                foreach (int id in p.Grave.Where(Fighters.Contains).Distinct())
+                {
+                    var recover = p.Copy();
+                    recover.Rock = true;
+                    recover.Grave.Remove(id);
+                    recover.Hand.Add(id);
+                    yield return recover;
+                }
+                if (p.Free > 0)
+                {
+                    foreach (int id in p.Hand.Where(Fighters.Contains).Distinct())
+                    {
+                        var play = p.Copy();
+                        play.Hand.Remove(id);
+                        play.Rock = true;
+                        Arrive(play, id, true, false);
+                        yield return play;
+                    }
+                }
+            }
+            bool fire = p.Reveals(CardAttribute.Fire) > 0;
+            bool dark = p.Reveals(CardAttribute.Dark) > 0;
+            if (p.Free > 0 && fire && dark && !p.Recruit && p.Field.Contains(CardId.Sue))
+            {
+                foreach (int id in new[] { CardId.Mad, CardId.Razen, CardId.Borger, CardId.Caesar })
+                {
+                    if (p.Field.Contains(id) || !p.Deck.Contains(id)) continue;
+                    var recruit = p.Copy();
+                    recruit.Recruit = true;
+                    recruit.Deck.Remove(id);
+                    Arrive(recruit, id, true, true);
+                    yield return recruit;
+                }
+            }
+            if ((!p.Maxx || p.Battle) && !p.Jiao && p.Free > 0 && p.Hand.Contains(CardId.Jiao)
+                && (p.Field.Contains(CardId.Razen) && fire || p.Field.Contains(CardId.Mad) && dark && p.Enemies > 0))
+            {
+                var jiao = p.Copy();
+                jiao.Jiao = true;
+                jiao.Hand.Remove(CardId.Jiao);
+                Arrive(jiao, CardId.Jiao, true, false);
+                yield return jiao;
+            }
+            if (!p.JiaoSearch && p.Field.Contains(CardId.Jiao) && p.CanSearch && p.Reveals(CardAttribute.Fire) >= 2)
+            {
+                var add = p.Copy();
+                add.JiaoSearch = true;
+                int search = !p.ActiveStart && !p.Hand.Contains(CardId.Start)
+                    ? (!p.Normal && !p.Mad && !p.Hand.Contains(CardId.Mad) ? CardId.Mad : CardId.Start)
+                    : CardId.Borger;
+                if (add.Add(search, CardId.Sue, CardId.Caesar, CardId.Snow) != 0) yield return add;
+            }
+            if (!p.Borger && p.Hand.Contains(CardId.Borger) && !p.Field.Contains(CardId.Borger))
+            {
+                foreach (int id in p.Field.Where(Fighters.Contains).Distinct())
+                {
+                    var tag = p.Copy();
+                    tag.Borger = true;
+                    tag.Hand.Remove(CardId.Borger);
+                    tag.Leave(id);
+                    tag.Hand.Add(id);
+                    Arrive(tag, CardId.Borger, true, false);
+                    if (tag.Reveals(CardAttribute.Earth) > 0 && tag.Reveals(CardAttribute.Fire) > 0
+                        && (p.EnemyLP <= 1500 || !p.CanDraw || tag.Reveals(CardAttribute.Dark) == 0))
+                        tag.Burn += 1500;
+                    else if (p.CanDraw && tag.Reveals(CardAttribute.Dark) > 0 && p.Deck.Count > 0)
+                        tag.DrawChances++;
+                    yield return tag;
+                }
+            }
+        }
+
+        private static int Evaluate(Position p)
+        {
+            bool fire = p.Reveals(CardAttribute.Fire) > 0;
+            bool dark = p.Reveals(CardAttribute.Dark) > 0;
+            bool earth = p.Reveals(CardAttribute.Earth) > 0;
+            int colors = (fire ? 1 : 0) + (dark ? 1 : 0) + (earth ? 1 : 0);
+            int bodies = p.Field.Count(Fighters.Contains) - (p.Borrowed == 0 ? 0 : 1);
+            bool set = p.Spells > 0 && (p.Hand.Contains(CardId.Snow)
+                || p.ActiveStart && bodies >= 2 && p.Deck.Contains(CardId.Snow));
+            int score = 9 * bodies + 3 * p.Hand.Count + 5 * colors + (p.ActiveStart ? 10 : 0)
+                + (p.Field.Contains(CardId.Rock) ? 13 : 0) + (p.Normal ? 0 : 5)
+                + (set || p.Snow ? 6 + colors * 6 : 0) + p.DrawChances * 4 + p.Burn / 300;
+            if (p.Field.Contains(CardId.Sue) && dark && (earth || fire)) score += 12;
+            if (p.Field.Contains(CardId.Razen) && fire && dark && p.Enemies > 0) score += 8;
+            if (p.Field.Contains(CardId.Mad) && earth && dark && p.Enemies > 0) score += 7;
+            if (p.Field.Contains(CardId.Pantera) && earth && fire && p.Backrow > 0) score += 10;
+            if (p.Hand.Contains(CardId.Borger) || p.Hand.Contains(CardId.Caesar)) score += 5;
+            if (p.Hand.Contains(CardId.Sue) && dark && fire) score += 7;
+            score -= p.Exposure * 19;
+            if (p.Summons >= 5 && bodies >= 2) score -= 7;
+            int clear = p.Battle && p.Enemies == 0 ? Math.Max(0, p.Power) : 0;
+            if (p.Battle) score += Math.Max(0, p.Power - p.OpposingPower) / 550;
+            if (p.Burn + clear >= p.EnemyLP) score += 300;
+            return score;
+        }
+
+        private static int Preference(Position p, Step step)
+        {
+            int id = step.Offer.Id;
+            if (id == CardId.Stake)
+            {
+                if (step.Target == CardId.Razen && !p.Razen) return 17;
+                if (step.Target == CardId.Mad && !p.Mad) return 13;
+                if (step.Target == CardId.Sue && p.Reveals(CardAttribute.Fire) > 0
+                    && p.Reveals(CardAttribute.Dark) > 0) return 8;
+                if (step.Target == CardId.Sue && !p.Hand.Any(Fighters.Contains)) return 4;
+                return -5;
+            }
+            if (id == CardId.Mad)
+                return p.Reveals(CardAttribute.Fire) > (p.Hand.Contains(CardId.Razen) ? 1 : 0)
+                    && !p.ActiveStart && !p.Mad ? 14 : 1;
+            if (id == CardId.Razen && !p.Razen && !p.Stake && !p.Mad && p.Hand.Contains(CardId.Stake)
+                && p.CanSearch && p.Reveals(CardAttribute.Dark) == 0 && p.Reveals(CardAttribute.Fire) == 1
+                && p.Deck.Contains(CardId.Borger) && p.Deck.Contains(CardId.Mad)) return 18;
+            if (id == CardId.Razen) return !p.Razen ? 7 : 0;
+            if (id == CardId.Sue && !p.Maxx && p.Reveals(CardAttribute.Fire) > 0
+                && p.Reveals(CardAttribute.Dark) > 0 && p.Deck.Contains(CardId.Mad)) return 12;
+            if (id == CardId.Sue && p.Maxx) return -4;
+            if (id == CardId.Pantera && step.Offer.Kind == ExecutorType.Activate) return 2;
+            return 0;
+        }
+
+        private static Plan Search(Position root, IList<Offer> offers, Stopwatch elapsed, CancellationToken stop)
+        {
+            const int nodeLimit = 384, width = 16, depthLimit = 9, layerLimit = 72;
+            var best = new Plan { State = root, Score = Evaluate(root) };
+            var layer = new List<Plan>();
+            int nodes = 0;
+            foreach (Offer offer in offers)
+            {
+                foreach (Step step in Open(root, offer))
+                {
+                    if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    int bonus = Preference(root, step);
+                    var plan = new Plan { First = step, State = step.After,
+                        Preference = bonus, Score = Evaluate(step.After) + bonus };
+                    if (plan.Score > best.Score) best = plan;
+                    layer.Add(plan);
+                    nodes++;
+                    if (layer.Count >= layerLimit) break;
+                }
+                if (layer.Count >= layerLimit) break;
+            }
+            for (int depth = 1; depth < depthLimit && layer.Count > 0 && nodes < nodeLimit; depth++)
+            {
+                var next = new List<Plan>();
+                foreach (Plan line in layer.OrderByDescending(c => c.Score).Take(width))
+                {
+                    if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    foreach (Position state in Extend(line.State))
+                    {
+                        if (stop.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                        var child = new Plan { First = line.First, State = state,
+                            Preference = line.Preference, Score = Evaluate(state) + line.Preference };
+                        if (child.Score > best.Score) best = child;
+                        next.Add(child);
+                        if (++nodes >= nodeLimit || next.Count >= layerLimit) break;
+                    }
+                    if (nodes >= nodeLimit || next.Count >= layerLimit) break;
+                }
+                layer = next;
+            }
+            return best;
+        }
+
+        private void ObserveOffers(MainPhase menu)
+        {
+            observedOffers = new List<Offer>();
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                ClientCard card = menu.ActivableCards[i];
+                int desc = menu.ActivableDescs[i];
+                if (card.Controller != 0 || card.Location != CardLocation.Hand
+                    || !card.IsCode(CardId.Stake, CardId.Sue, CardId.Pantera)
+                    || desc != 0 && desc != -1 && desc != Util.GetStringId(card.Id, 0)
+                    || DefaultCheckWhetherCardIsNegated(card) || card.IsSpell() && DefaultCheckWhetherSpellActivateWillBeNegated(card))
+                    continue;
+                observedOffers.Add(new Offer { Kind = ExecutorType.Activate, Id = card.Id,
+                    Description = desc, Index = i, Location = card.Location });
+            }
+            for (int i = 0; i < menu.SummonableCards.Count; i++)
+            {
+                ClientCard card = menu.SummonableCards[i];
+                if (card.Controller != 0 || card.Location != CardLocation.Hand || !Starters.Contains(card.Id)
+                    || card.Level > 4 || !card.IsMonster()) continue;
+                observedOffers.Add(new Offer { Kind = ExecutorType.Summon, Id = card.Id,
+                    Description = -1, Index = i, Location = card.Location });
+            }
+        }
+
+        private Plan Decide(MainPhase menu)
+        {
+            var elapsed = Stopwatch.StartNew();
+            using (var budget = CancellationTokenSource.CreateLinkedTokenSource(disconnected.Token))
+            {
+                budget.CancelAfter(DeadlineMs);
+                bool entered = false;
+                try
+                {
+                    ObserveOffers(menu);
+                    if (observedOffers.Count == 0 || !Bot.DeckTrackingActive) return null;
+                    int remaining = DeadlineMs - (int)elapsed.ElapsedMilliseconds;
+                    if (remaining <= 0 || !(entered = SearchSlots.Wait(remaining, budget.Token))) return null;
+                    var root = Observe();
+                    Plan plan = Search(root, observedOffers, elapsed, budget.Token);
+                    if (budget.IsCancellationRequested || elapsed.ElapsedMilliseconds >= DeadlineMs) return null;
+                    return plan;
+                }
+                catch (OperationCanceledException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    if (entered) SearchSlots.Release();
+                }
+            }
+        }
+
+        private bool Planned(bool fallback)
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (disconnected.IsCancellationRequested) return false;
+            if (Duel.Player == 0 && MaxxActive && Card.Location == CardLocation.Hand
+                && Type == ExecutorType.Activate && !LiveBattle()
+                && (Field(CardId.Mad) || Field(CardId.Rock) || Field(CardId.Razen))) return false;
+            if (Duel.Player != 0 || menu == null || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || CurrentTiming != -1 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                return fallback;
+            if (!ReferenceEquals(prepared, menu))
+            {
+                Reconcile();
+                prepared = menu;
+                choice = Decide(menu);
+            }
+            if (choice == null) return fallback;
+            Step step = choice.First;
+            if (step == null) return false;
+            Offer offer = step.Offer;
+            if (offer.Id != Card.Id || offer.Kind != Type || offer.Location != Card.Location
+                || offer.Description != ActivateDescription) return false;
+            IList<ClientCard> cards = Type == ExecutorType.Summon ? menu.SummonableCards : menu.ActivableCards;
+            if (offer.Index >= cards.Count || !ReferenceEquals(cards[offer.Index], Card)) return false;
+            revealStake = offer.Id == CardId.Stake;
+            expected = step;
+            return true;
+        }
+
+        private void Reconcile()
+        {
+            if (expected == null) return;
+            Position after = expected.After;
+            if (!after.Hand.OrderBy(id => id).SequenceEqual(Bot.Hand.Select(card => card.Id).OrderBy(id => id))
+                || !after.Field.OrderBy(id => id).SequenceEqual(Bot.GetFaceupMonsters().Select(card => card.CurrentCode).OrderBy(id => id)))
+                Logger.DebugWriteLine("VanquishSoul observed a different outcome for " + expected.Offer.Id + ". Replanning.");
+            expected = null;
+        }
+
+        private void RetireMenu()
+        {
+            prepared = null;
+            choice = null;
+            observedOffers = null;
+        }
+
+        public override void OnNewTurn()
+        {
+            base.OnNewTurn();
+            RetireMenu();
+            expected = null;
+            borrowed = null;
+            snowReveals.Clear();
+            revealingSnow = revealStake = detachingRocks = false;
+            normalSpent = usedRazen = usedMad = usedStart = usedStake = usedSue = usedRecruit = false;
+            usedRock = usedPantera = usedJiao = usedJiaoSearch = usedBorger = false;
+            summons = 0;
+            if (Duel.Turn == 1) CheckList();
+        }
+
+        public override void OnNewPhase()
+        {
+            base.OnNewPhase();
+            Reconcile();
+            RetireMenu();
+            snowReveals.Clear();
+            revealingSnow = revealStake = detachingRocks = false;
+        }
+
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.LastSummonPlayer == 0)
+            {
+                normalSpent = true;
+                summons++;
+            }
+        }
+
+        public override void OnSpSummoned()
+        {
+            base.OnSpSummoned();
+            if (Duel.LastSummonPlayer != 0) return;
+            summons += Duel.LastSummonedCards.Count;
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Stake))
+                borrowed = Duel.LastSummonedCards.FirstOrDefault();
+        }
+
+        public override void OnChaining(int player, ClientCard card)
+        {
+            base.OnChaining(player, card);
+            RetireMenu();
+            revealStake = false;
+            revealingSnow = player == 0 && card != null && card.Id == CardId.Snow;
+            detachingRocks = player == 0 && card != null && card.Id == CardId.Rocks;
+        }
+
+        public override void OnChainSolved(int chainIndex)
+        {
+            base.OnChainSolved(chainIndex);
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0) return;
+            if (link.IsActivateCode(CardId.Snow)) revealingSnow = false;
+            if (link.IsActivateCode(CardId.Rocks)) detachingRocks = false;
+            bool first = link.ActivateDescription == Util.GetStringId(link.ActivateId, 0);
+            bool hand = link.ActivateLocation == CardLocation.Hand;
+            // "Use" counts include interruptions. No predicted additions or bodies
+            // are committed. The next menu must independently offer them.
+            if (link.IsActivateCode(CardId.Razen) && first) usedRazen = true;
+            if (link.IsActivateCode(CardId.Mad) && first) usedMad = true;
+            if (link.IsActivateCode(CardId.Start) && first) usedStart = true;
+            if (link.IsActivateCode(CardId.Rock)) usedRock = true;
+            if (link.IsActivateCode(CardId.Jiao))
+            {
+                if (hand) usedJiao = true;
+                else usedJiaoSearch = true;
+            }
+            if (link.IsActivateCode(CardId.Sue))
+            {
+                if (hand) usedSue = true;
+                else usedRecruit = true;
+            }
+            if (link.IsActivateCode(CardId.Borger) && hand) usedBorger = true;
+            if (link.IsActivateCode(CardId.Pantera) && hand) usedPantera = true;
+            if (Duel.IsCurrentSolvingChainNegated())
+            {
+                if (expected != null && expected.Offer.Id == link.ActivateId) expected = null;
+                return;
+            }
+            if (link.IsActivateCode(CardId.Stake)) usedStake = true;
+        }
+
+        public override void OnChainEnd()
+        {
+            base.OnChainEnd();
+            RetireMenu();
+            snowReveals.Clear();
+            revealingSnow = revealStake = detachingRocks = false;
+        }
+
         public VanquishSoulExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
+            if (AI.Game != null && AI.Game.Connection != null)
+                AI.Game.Connection.Disconnected += error => disconnected.Cancel();
+            AddExecutor(ExecutorType.GoToBattlePhase, () => Enemy.GetMonsterCount() == 0
+                && Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Id != CardId.Rock)
+                    .Sum(c => Math.Max(0, c.GetAttackPower())) >= Enemy.LifePoints);
+            // A live tag must precede Sue and the other free-chain effects.
+            // Otherwise a targeted summon trigger can be negated before we save it.
+            AddExecutor(ExecutorType.Activate, CardId.Caesar, () => Card.Location == CardLocation.Hand && Respond() && TagOut(true));
+            AddExecutor(ExecutorType.Activate, CardId.Borger, () => Card.Location == CardLocation.Hand && Respond() && TagOut(false));
             AddExecutor(ExecutorType.Activate, CardId.Crow, CrowEffect);
             AddExecutor(ExecutorType.Activate, CardId.Razen, RazenEffect);
             AddExecutor(ExecutorType.Activate, CardId.Mad, MadEffect);
@@ -59,18 +771,15 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Rock, RockEffect);
             AddExecutor(ExecutorType.Activate, CardId.Snow, SnowEffect);
             AddExecutor(ExecutorType.Activate, CardId.Start, StartEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Stake, () => !Field(CardId.Razen) || !Field(CardId.Mad));
-            AddExecutor(ExecutorType.Activate, CardId.Continue, () => Bot.LifePoints > 500 && !Respond());
-            AddExecutor(ExecutorType.Activate, CardId.Pantera, () => Card.Location == CardLocation.Hand
-                || (Hand(CardId.Jiao) && Duel.Player == 0) || Enemy.BattlingMonster != null);
-            AddExecutor(ExecutorType.Summon, CardId.Mad, () => Field(CardId.Jiao) && !Field(CardId.Mad) && !Field(CardId.Start));
-            AddExecutor(ExecutorType.Summon, CardId.Razen, () => !Field(CardId.Razen));
-            AddExecutor(ExecutorType.Summon, CardId.Mad, () => !Field(CardId.Mad));
-            AddExecutor(ExecutorType.Summon, CardId.Pantera);
+            AddExecutor(ExecutorType.Activate, CardId.Stake, StakeEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Continue, ContinueEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Pantera, PanteraEffect);
+            AddExecutor(ExecutorType.Summon, CardId.Razen, () => Planned(!Field(CardId.Razen)));
+            AddExecutor(ExecutorType.Summon, CardId.Mad, () => Planned(!Field(CardId.Mad)));
+            AddExecutor(ExecutorType.Summon, CardId.Pantera, () => Planned(!Field(CardId.Pantera)));
             AddExecutor(ExecutorType.SpSummon, CardId.Rock, LinkStarter);
-            AddExecutor(ExecutorType.Activate, CardId.Rocks, () => Ready() && EnemyBoard());
-            AddExecutor(ExecutorType.SpSummon, CardId.Rocks, () => Duel.Phase == DuelPhase.Main2 && !Field(CardId.Rocks)
-                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Rock, CardId.Pantera)));
+            AddExecutor(ExecutorType.Activate, CardId.Rocks, RocksEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Rocks, SummonRocks);
             AddExecutor(ExecutorType.Activate, CardId.Castel, DefaultCastelTheSkyblasterMusketeerEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Castel, () => DefaultCastelTheSkyblasterMusketeerSummon() && Pair(4, CardId.Mad, CardId.Pantera));
             AddExecutor(ExecutorType.SpSummon, CardId.Exciton, () => DefaultEvilswarmExcitonKnightSummon() && Pair(4));
@@ -81,6 +790,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Dweller, () => Util.IsTurn1OrMain2() && !Field(CardId.Dweller) && Pair(4, CardId.Mad, CardId.Pantera));
             AddExecutor(ExecutorType.Activate, CardId.Dweller, () => Duel.Player == 1 && Duel.LastChainPlayer != 0);
             FinishRoutes();
+        }
+
+        private bool LiveBattle()
+        {
+            return Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase;
         }
 
         private int RevealCount(CardAttribute attribute)
@@ -106,13 +820,32 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Columns 1 and 3 include a shared Extra Monster Zone. The
+        // opponent sees those zones in reverse order. Protect our own
+        // occupant even when the opposite main zone is also occupied.
+        private int RazenColumn(int column)
+        {
+            if (column < 0 || column >= 5) return -1;
+            int extra = column == 1 ? 5 : column == 3 ? 6 : -1;
+            if (extra >= 0 && Bot.MonsterZone[extra] != null) return -1;
+            ClientCard main = Enemy.MonsterZone[4 - column];
+            ClientCard shared = extra < 0 ? null : Enemy.MonsterZone[11 - extra];
+            if (main == null && shared == null) return -1;
+            return ColumnValue(main) + ColumnValue(shared);
+        }
+
+        private static int ColumnValue(ClientCard card)
+        {
+            return card == null || !card.IsFaceup() ? 0 : 1 + Math.Max(0, card.Attack);
+        }
+
         private bool RazenEffect()
         {
             if (!Ready()) return false;
             if (AI.SelectingEffectYn || Offset(0)) return DefaultCheckWhetherBotCanSearch();
-            if (Offset(1)) return Hand(CardId.Jiao) || DefaultOnBecomeTarget();
-            return Offset(2) && Card.Sequence >= 0 && Card.Sequence < 5
-                && Enemy.MonsterZone[4 - Card.Sequence] != null;
+            if (Offset(1)) return DefaultOnBecomeTarget() || Hand(CardId.Jiao) && Duel.Player == 0 && !MaxxActive
+                && (RevealCount(CardAttribute.Dark) == 0 || !EnemyBoard());
+            return Offset(2) && RazenColumn(Card.Sequence) >= 0;
         }
 
         private bool MadEffect()
@@ -129,6 +862,9 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Hand)
             {
+                if (MaxxActive && Duel.Player == 0 && !LiveBattle()) return false;
+                if (Duel.Player == 1 && Bot.HasInSpellZone(CardId.Snow) && RevealCount(CardAttribute.Fire) == 1)
+                    return false;
                 // Rock can recover Mad Love for the DARK reveal. Keep our only FIRE
                 // until Sue can reveal both and summon Razen from the Deck.
                 return !(Duel.Player == 0 && Field(CardId.Sue) && Field(CardId.Mad) &&
@@ -142,35 +878,85 @@ namespace WindBot.Game.AI.Decks
         private bool SueEffect()
         {
             if (!Ready()) return false;
-            if (Card.Location == CardLocation.Hand) return true;
-            if (Offset(2)) return !Field(CardId.Mad) || !Field(CardId.Razen);
-            return Offset(1) && Enemy.GetFaceupMonsters().Any() && (Duel.Player == 0 || Respond());
+            bool dark = RevealCount(CardAttribute.Dark) > 0;
+            bool fire = RevealCount(CardAttribute.Fire) > 0;
+            bool earth = RevealCount(CardAttribute.Earth) > 0;
+            if (Card.Location == CardLocation.Hand)
+            {
+                if (Duel.Player == 1)
+                    return dark && (earth && RevealCount(CardAttribute.Earth) > 1 || fire)
+                        && (Enemy.GetMonsterCount() > 0 || Duel.Phase == DuelPhase.Main1 && Respond());
+                // Without DARK neither quick effect is live. Let their chain
+                // finish before exposing Sue to non-targeting removal.
+                if (Respond() && !dark) return false;
+                if (MaxxActive && (Field(CardId.Mad) || Field(CardId.Rock))) return false;
+                return Planned(true);
+            }
+            if (Offset(1))
+            {
+                if (!Enemy.GetFaceupMonsters().Any()) return false;
+                if (Duel.Player == 1 || !fire || !DefaultCheckWhetherBotCanSearch()) return true;
+                return Enemy.GetFaceupMonsters().Min(c => c.Attack) >= 1800 || Respond();
+            }
+            if (!Offset(2) || MaxxActive && Duel.Player == 0 && !Duel.MainPhase.CanBattlePhase) return false;
+            if (Duel.Player == 1 && (earth || Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby))
+                return false;
+            if (earth && Enemy.GetFaceupMonsters().Any() && Enemy.GetFaceupMonsters().Min(c => c.Attack) >= 1800)
+                return false;
+            return !Field(CardId.Mad) || !Field(CardId.Razen);
         }
 
         private bool TagOut(bool requireEnemyBoard)
         {
             if (!Respond())
-                return (!requireEnemyBoard || EnemyBoard()) && Duel.Player == 0 && Field(CardId.Rock)
-                    && (Field(CardId.Pantera) || Field(CardId.Mad) || Field(CardId.Razen));
+            {
+                if (Duel.Player != 0 || !Field(CardId.Rock) || requireEnemyBoard && !EnemyBoard()
+                    || MaxxActive && !Duel.MainPhase.CanBattlePhase) return false;
+                if (!usedRecruit && Field(CardId.Sue) && !Field(CardId.Mad)
+                    && (RevealCount(CardAttribute.Fire) > 0 || !usedRock && Grave(CardId.Razen))
+                    && RevealCount(CardAttribute.Dark) > 0 && Bot.HasInDeck(CardId.Mad)) return false;
+                if (borrowed != null && Bot.GetFaceupMonsters().Contains(borrowed)
+                    && borrowed.Id != Card.Id && !WaitingForTarget(borrowed))
+                {
+                    AI.SelectCard(borrowed);
+                    return true;
+                }
+                var target = Bot.GetFaceupMonsters().Where(c => Starters.Contains(c.Id)
+                    && !WaitingForTarget(c)).OrderByDescending(c => c.IsDisabled()).ThenByDescending(c => c.Id == CardId.Razen)
+                    .FirstOrDefault();
+                if (target == null) return false;
+                AI.SelectCard(target);
+                return true;
+            }
 
             // Both tag-outs target at activation, before their own link is recorded.
             // Prefer the threatened copy only if the server offers it for this tag-out.
             var targets = Duel.CurrentChainInfo.LastOrDefault()?.Targets ?? Duel.LastChainTargets;
             var threatened = targets.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone
                 && c.IsFaceup()).ToList();
-            if (threatened.Count > 0) AI.SelectCard(threatened);
+            threatened.RemoveAll(c => !Fighters.Contains(c.Id) || c.Id == Card.Id);
+            if (threatened.Count == 0) return false;
+            AI.SelectCard(threatened);
             return true;
+        }
+
+        private bool WaitingForTarget(ClientCard monster)
+        {
+            return Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
+                && (link.IsActivateCode(CardId.Start) && link.Targets.Contains(monster)
+                    || link.RelatedCard == monster && monster.IsCode(CardId.Razen, CardId.Pantera)
+                    && link.ActivateDescription == Util.GetStringId(monster.Id, 2)));
         }
 
         private bool CaesarEffect()
         {
-            if (Card.Location == CardLocation.Hand) return TagOut(requireEnemyBoard: true);
+            if (Card.Location == CardLocation.Hand) return !Respond() && TagOut(requireEnemyBoard: true);
             return Ready() && (Offset(1) ? Respond() && DefaultOnBecomeTarget() : Offset(2) && EnemyBoard());
         }
 
         private bool BorgerEffect()
         {
-            if (Card.Location == CardLocation.Hand) return TagOut(requireEnemyBoard: false);
+            if (Card.Location == CardLocation.Hand) return !Respond() && TagOut(requireEnemyBoard: false);
             return Ready() && (Offset(1) ? DefaultCheckWhetherBotCanDraw() && Enemy.LifePoints > 1500
                 : Offset(2) && (Enemy.LifePoints <= 1500 || !DefaultCheckWhetherBotCanDraw()
                     || RevealCount(CardAttribute.Dark) == 0));
@@ -179,27 +965,70 @@ namespace WindBot.Game.AI.Decks
         private bool RockEffect()
         {
             if (!Ready()) return false;
-            if (Hand(CardId.Razen) && Grave(CardId.Mad) && !Field(CardId.Razen) && !Hand(CardId.Sue)) return Offset(0);
-            if (Offset(1)) return Grave(CardId.Razen) || Grave(CardId.Mad) || Grave(CardId.Sue);
+            if (Duel.Player == 1 && Offset(0))
+            {
+                if (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby) return false;
+                if (Bot.HasInSpellZone(CardId.Snow) && RevealCount(CardAttribute.Fire) == 1
+                    && Hand(CardId.Razen) && RevealCount(CardAttribute.Earth) > 0 && RevealCount(CardAttribute.Dark) > 0)
+                    return false;
+            }
+            if (Hand(CardId.Razen) && Grave(CardId.Mad) && !Field(CardId.Razen) && !Hand(CardId.Sue))
+            {
+                bool recruit = Field(CardId.Sue) && !usedRecruit && !usedRazen && Bot.HasInDeck(CardId.Razen)
+                    && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Sue && !c.IsDisabled());
+                return Offset(recruit ? 1 : 0);
+            }
+            if (Offset(1)) return Bot.Graveyard.Any(c => Fighters.Contains(c.Id));
             return Offset(0) && (!Grave(CardId.Razen) && !Grave(CardId.Mad) || Duel.Player == 1);
         }
 
         private bool LinkStarter()
         {
             if (Field(CardId.Rock)) return false;
-            ClientCard starter = Bot.GetFaceupMonsters().Where(c => Starters.Contains(c.Id))
-                .OrderByDescending(c => c.Id == CardId.Razen).FirstOrDefault();
+            if (MaxxActive && Field(CardId.Mad) && !Field(CardId.Razen) && Field(CardId.Start)) return false;
+            bool needFire = (Hand(CardId.Sue) || Field(CardId.Sue)) && RevealCount(CardAttribute.Fire) == 0
+                && RevealCount(CardAttribute.Dark) > 0 && !usedRecruit;
+            ClientCard starter = Bot.GetFaceupMonsters().Where(c => Starters.Contains(c.Id) || c == borrowed
+                || c.Id == CardId.Sue && FuwalosActive && Field(CardId.Mad) && usedRecruit)
+                .Where(c => Util.GetBotAvailZonesFromExtraDeck(new List<ClientCard> { c }, CardType.Link) != 0)
+                .OrderByDescending(c => needFire && c.Id == CardId.Razen)
+                .ThenByDescending(c => c == borrowed || c.Id == CardId.Sue)
+                .ThenByDescending(c => c.Id == CardId.Razen).FirstOrDefault();
             if (starter == null || (!Hand(CardId.Sue) && !Field(CardId.Jiao) && !Hand(CardId.Borger)
                 && !Util.IsTurn1OrMain2() && !starter.IsDisabled())) return false;
             AI.SelectMaterials(starter);
             return true;
         }
 
+        private bool StakeEffect()
+        {
+            if (!Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            bool starter = !Field(CardId.Razen) || !Field(CardId.Mad);
+            if (Card.Location == CardLocation.SpellZone)
+                return starter && !Card.IsFaceup() && Duel.Player == 0 && Duel.CurrentChain.Count == 0;
+            return Planned(starter);
+        }
+
+        private bool ContinueEffect()
+        {
+            if (Bot.LifePoints <= 500 || !Ready() || Respond()) return false;
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
+                && link.IsActivateCode(CardId.Rock) && link.ActivateDescription == Util.GetStringId(CardId.Rock, 1)))
+                return false;
+            return true;
+        }
+
         private bool StartEffect()
         {
             if (Card.Location == CardLocation.Hand) return !Field(CardId.Start);
+            // The server can ask for a phase trigger with a generic YES/NO
+            // description even though the recorded chain link has offset 1.
+            if ((Offset(1) || Duel.Phase == DuelPhase.End) && Bot.HasInSpellZone(CardId.Snow)) return false;
+            if (Offset(0) && !DefaultCheckWhetherBotCanSearch()) return false;
             if (Offset(0) && Field(CardId.Jiao) && Field(CardId.Mad))
                 AI.SelectCard(CardId.Jiao); // A FIRE target leaves the DARK Borger eligible.
+            else if (Offset(0) && Field(CardId.Mad) && Field(CardId.Sue))
+                AI.SelectCard(CardId.Mad);
             return true;
         }
 
@@ -207,34 +1036,233 @@ namespace WindBot.Game.AI.Decks
         {
             int types = Bot.Hand.Where(c => c.HasAttribute(CardAttribute.Fire | CardAttribute.Dark | CardAttribute.Earth))
                 .Select(c => c.Attribute).Distinct().Count();
-            return Enemy.LifePoints <= (types == 3 ? 1800 : types == 2 ? 1000 : 400)
-                || (types == 3 && Enemy.GetMonsterCount() > 0) || (Respond() && types >= 2 && DefaultOnBecomeTarget());
+            revealingSnow = Enemy.LifePoints <= (types == 3 ? 1800 : types == 2 ? 1000 : 400)
+                || types == 3 && (Enemy.GetMonsterCount() >= 2
+                    || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2400) && !Field(CardId.Sue)
+                    || Enemy.GetMonsterCount() > 0 && (Duel.Player == 0 || Enemy.BattlingMonster != null))
+                || Respond() && types >= 2 && DefaultOnBecomeTarget();
+            snowReveals.Clear();
+            return revealingSnow;
+        }
+
+        private bool SummonRocks()
+        {
+            if (Field(CardId.Rocks) || !EnemyBoard()) return false;
+            var fighters = Bot.GetFaceupMonsters().Where(c => Fighters.Contains(c.CurrentCode)).ToList();
+            var pairs = Util.GetXyzMaterials(fighters, 4, 2);
+            var pair = pairs.Where(m => m.Any(c => c.HasAttribute(CardAttribute.Earth)))
+                .OrderByDescending(m => m.Contains(borrowed)).ThenBy(m => m.Sum(c => c.Attack)).FirstOrDefault();
+            if (pair != null)
+            {
+                AI.SelectMaterials(pair);
+                return true;
+            }
+            if (Duel.Phase != DuelPhase.Main2 || pairs.Count > 0) return false;
+            var earth = fighters.Where(c => c.HasAttribute(CardAttribute.Earth))
+                .OrderByDescending(c => c == borrowed).ThenBy(c => c.Attack).FirstOrDefault();
+            // The one-card procedure is offered only after a VS battle. Rock
+            // alone supplies DARK and would trade recovery for a stat change.
+            if (earth == null || earth.Id == CardId.Caesar && earth != borrowed) return false;
+            AI.SelectMaterials(earth);
+            return true;
+        }
+
+        private bool RocksEffect()
+        {
+            if (!Ready() || !EnemyBoard() || !Offset(1)) return false;
+            detachingRocks = true;
+            return true;
+        }
+
+        private bool PanteraEffect()
+        {
+            if (!Ready()) return false;
+            if (Card.Location == CardLocation.Hand) return Planned(true);
+            if (Offset(2) && Card.Sequence >= 0 && Card.Sequence < 5)
+                return Enemy.SpellZone[4 - Card.Sequence] != null && Bot.SpellZone[Card.Sequence] == null;
+            return Offset(1) && (DefaultOnBecomeTarget() || Hand(CardId.Jiao) && Duel.Player == 0);
+        }
+
+        public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
+        {
+            // Leave a clear column for Sue's subsequent FIRE + DARK recruit.
+            // A lone available zone still belongs to the ordinary placement path.
+            if (player == 0 && location == CardLocation.MonsterZone && cardId == CardId.Sue
+                && Duel.Player == 1 && !usedRecruit && !usedRazen && !Field(CardId.Razen)
+                && Bot.HasInDeck(CardId.Razen) && !DefaultCheckWhetherCardIdIsNegated(CardId.Razen)
+                && RevealCount(CardAttribute.Fire) > 0 && RevealCount(CardAttribute.Dark) > 0)
+            {
+                var open = Enumerable.Range(0, 5).Where(i => Bot.MonsterZone[i] == null
+                    && (available & 1 << i) != 0).ToList();
+                if (open.Any(i => RazenColumn(i) >= 0))
+                    foreach (int i in open)
+                        if (RazenColumn(i) < 0) return 1 << i;
+            }
+            if (player == 0 && location == CardLocation.MonsterZone
+                && (cardId == CardId.Razen || cardId == CardId.Pantera))
+            {
+                bool monster = cardId == CardId.Razen;
+                int best = 0, priority = -1;
+                for (int i = 0; i < 5; i++)
+                {
+                    if ((available & 1 << i) == 0 || !monster && Bot.SpellZone[i] != null) continue;
+                    ClientCard spell = Enemy.SpellZone[4 - i];
+                    int score = monster ? RazenColumn(i) : spell == null ? -1 : spell.IsFaceup() ? 1 : 0;
+                    if (score <= priority) continue;
+                    priority = score;
+                    best = 1 << i;
+                }
+                if (best != 0) return best;
+            }
+            return base.OnSelectPlace(cardId, player, location, available);
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            if (defenders.Count == 0)
+            {
+                ClientCard finisher = attackers.FirstOrDefault(c => c.GetAttackPower() >= Enemy.LifePoints);
+                if (finisher != null) return AI.Attack(finisher, null);
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker,
+            ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
+        {
+            if (attacker == null) return null;
+            foreach (var target in legalTargets.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack())
+                .OrderBy(c => c.GetDefensePower()))
+            {
+                attacker.RealPower = attacker.GetAttackPower();
+                target.RealPower = GetBattleTargetPower(target);
+                if (OnPreBattleBetween(attacker, target) && attacker.RealPower - target.RealPower >= Enemy.LifePoints
+                    && attacker.Attack - target.Attack >= Enemy.LifePoints)
+                    return new List<ClientCard> { target };
+            }
+            return base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable);
+        }
+
+        public override int OnSelectOption(IList<int> options)
+        {
+            ChainInfo link = RouteLink();
+            if (link != null && link.IsActivateCode(CardId.Continue))
+            {
+                ClientCard target = link.Targets.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave);
+                bool recoverColor = target != null && (Hand(CardId.Sue) || Field(CardId.Sue)) && !usedRecruit
+                    && (target.HasAttribute(CardAttribute.Dark) && RevealCount(CardAttribute.Dark) == 0
+                        && RevealCount(CardAttribute.Fire) > 0
+                        || target.HasAttribute(CardAttribute.Fire) && RevealCount(CardAttribute.Fire) == 0
+                        && RevealCount(CardAttribute.Dark) > 0);
+                bool add = recoverColor || Bot.MonsterZone.Take(5).All(c => c != null)
+                    || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                    || Duel.Player == 0 && Bot.GetMonsterCount() == 0 && !normalSpent && target != null
+                        && target.Level <= 4 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2);
+                int index = options.IndexOf(add ? 1190 : 1152);
+                if (index >= 0) return index;
+            }
+            return base.OnSelectOption(options);
+        }
+
+        private bool revealingSnow;
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            if (hint == HintMsg.RemoveXyz && detachingRocks && Duel.SolvingChainIndex == 0 && !AI.HaveSelectedCards())
+            {
+                detachingRocks = false;
+                var detach = Prefer(cards, min, max, CardId.Mad, CardId.Razen, CardId.Pantera, CardId.Sue, CardId.Caesar);
+                if (detach != null) return detach;
+            }
+            if (hint == HintMsg.Confirm && !AI.HaveSelectedCards())
+            {
+                if (revealingSnow && Duel.SolvingChainIndex == 0)
+                {
+                    var reveal = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                        && c.HasAttribute(CardAttribute.Fire | CardAttribute.Dark | CardAttribute.Earth)
+                        && !snowReveals.Contains(c.Attribute)).GroupBy(c => c.Attribute)
+                        .Select(g => g.First()).Take(Math.Min(max, 3 - snowReveals.Count)).ToList();
+                    if (reveal.Count >= min && (reveal.Count > 0 || cancelable))
+                    {
+                        foreach (var card in reveal) snowReveals.Add(card.Attribute);
+                        if (snowReveals.Count >= 3 || reveal.Count == 0) revealingSnow = false;
+                        return reveal;
+                    }
+                }
+                if (revealStake && expected != null && expected.Reveal != 0 && Duel.CurrentChain.Count == 0)
+                {
+                    revealStake = false;
+                    var pick = Prefer(cards, min, max, expected.Reveal);
+                    if (pick != null) return pick;
+                    expected = null;
+                }
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
         public override bool OnSelectYesNo(int desc)
         {
-            if (desc == Util.GetStringId(CardId.Snow, 2)) return Enemy.GetMonsterCount() > 0;
+            if (desc == Util.GetStringId(CardId.Snow, 1)) return true;
+            if (desc == Util.GetStringId(CardId.Snow, 2))
+                return Enemy.GetMonsterCount() > 0 && (Enemy.GetMonsterCount() > 1 || !Field(CardId.Rock)
+                    || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2000) || Enemy.BattlingMonster != null);
             return base.OnSelectYesNo(desc);
         }
 
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
+            if (source == CardId.Stake && expected != null && expected.Offer.Id == source
+                && (hint == HintMsg.Confirm || hint == HintMsg.SpSummon))
+            {
+                int id = hint == HintMsg.Confirm ? expected.Reveal : expected.Target;
+                var pick = Prefer(cards, min, max, id);
+                if (pick != null) return pick;
+                expected = null;
+            }
             if (source == CardId.Stake && hint == HintMsg.Confirm)
-                return Prefer(cards, min, max, _CardId.AshBlossom, CardId.Crow, CardId.Jiao, CardId.Borger, CardId.Mad, CardId.Razen);
+                return Prefer(cards, min, max, _CardId.AshBlossom, CardId.Crow, CardId.Jiao, CardId.Borger,
+                    CardId.Mad, CardId.Razen, CardId.MaxxC, CardId.Caesar, CardId.Pantera, CardId.Sue);
+            if (Duel.Player == 1 && hint == HintMsg.AddToHand && Bot.HasInSpellZone(CardId.Snow)
+                && (source == CardId.Jiao || source == CardId.Razen))
+            {
+                // In the Draw Phase Maxx "C" can be the only EARTH and may
+                // already be leaving as a cost. Rebuild the three-attribute hand.
+                bool dark = RevealCount(CardAttribute.Dark) > 0;
+                bool earth = Bot.Hand.Any(c => c.HasAttribute(CardAttribute.Earth) && c.Id != CardId.MaxxC);
+                if (dark && !earth)
+                    return Prefer(cards, min, max, Field(CardId.Sue) ? CardId.Caesar : CardId.Sue,
+                        CardId.Caesar, CardId.Pantera, CardId.Borger);
+                if (!dark) return Prefer(cards, min, max, CardId.Borger, CardId.Mad, CardId.Sue);
+                if (RevealCount(CardAttribute.Fire) == 0)
+                    return Prefer(cards, min, max, CardId.Razen, CardId.Jiao, CardId.Caesar);
+            }
             if (source == CardId.Razen && hint == HintMsg.AddToHand)
             {
-                if (Field(CardId.Start) && Field(CardId.Rock) && !Hand(CardId.Borger)) return Prefer(cards, min, max, CardId.Borger, CardId.Jiao, CardId.Caesar);
-                bool twoFires = RevealCount(CardAttribute.Fire) > 0 && !Field(CardId.Jiao) && !Hand(CardId.Jiao);
+                if (MaxxActive && Duel.Player == 0 && !LiveBattle())
+                    return Prefer(cards, min, max, Hand(CardId.Sue) || Hand(CardId.Jiao)
+                        ? CardId.Borger : CardId.Sue, CardId.Borger, CardId.Mad);
+                int fires = RevealCount(CardAttribute.Fire);
+                if (fires == 0 && RevealCount(CardAttribute.Dark) == 0 && (Field(CardId.Start) && !usedStart
+                    || Bot.HasInHandOrInSpellZone(CardId.Stake) && !usedStake && !usedMad && Bot.HasInDeck(CardId.Mad)))
+                    return Prefer(cards, min, max, CardId.Borger, CardId.Sue, CardId.Mad);
+                if (Field(CardId.Start) && Field(CardId.Rock) && !Hand(CardId.Borger))
+                    return Prefer(cards, min, max, CardId.Borger, CardId.Jiao, CardId.Caesar);
+                bool twoFires = fires > 0 && !Field(CardId.Jiao) && (!Hand(CardId.Jiao)
+                    || fires == 1 && Bot.HasInDeck(CardId.Jiao));
                 return Prefer(cards, min, max, twoFires ? CardId.Jiao : !Hand(CardId.Sue) && !Field(CardId.Sue) ? CardId.Sue : CardId.Borger,
                     CardId.Mad, CardId.Caesar, CardId.Pantera);
             }
+            if (source == CardId.Jiao && hint == HintMsg.AddToHand && !Bot.HasInHandOrInSpellZone(CardId.Start)
+                && !Bot.HasInDeck(CardId.Start) && !Bot.HasInHandOrInSpellZone(CardId.Snow))
+                return Prefer(cards, min, max, CardId.Snow, CardId.Sue, CardId.Borger);
             if (source == CardId.Jiao && hint == HintMsg.AddToHand && Field(CardId.Borger) && !Field(CardId.Sue) && !Hand(CardId.Sue))
                 return Prefer(cards, min, max, CardId.Sue, CardId.Caesar, CardId.Mad);
             if (source == CardId.Jiao && hint == HintMsg.AddToHand && Grave(CardId.Stake) && !Field(CardId.Start) && !Hand(CardId.Mad))
                 return Prefer(cards, min, max, CardId.Mad, CardId.Start);
             if ((source == CardId.Mad || source == CardId.Jiao) && hint == HintMsg.AddToHand)
-                return Prefer(cards, min, max, !Field(CardId.Start) && !Hand(CardId.Start) ? CardId.Start : source == CardId.Mad ? CardId.Snow : CardId.Borger,
+                return Prefer(cards, min, max, !Field(CardId.Start) && !Hand(CardId.Start) ? CardId.Start
+                    : source != CardId.Mad ? CardId.Borger : Bot.HasInHandOrInSpellZone(CardId.Snow) ? CardId.Continue : CardId.Snow,
                     CardId.Sue, CardId.Caesar, CardId.Snow, CardId.Continue);
             if (source == CardId.Start)
             {
@@ -244,20 +1272,44 @@ namespace WindBot.Game.AI.Decks
                 {
                     if (Field(CardId.Mad) && Field(CardId.Jiao) && !Hand(CardId.Borger))
                         return Prefer(cards, min, max, CardId.Borger, CardId.Sue, CardId.Caesar);
-                    if (Field(CardId.Mad) && !Field(CardId.Razen) && RevealCount(CardAttribute.Fire) == 0)
+                    if (!usedRazen && !Field(CardId.Razen) && !Hand(CardId.Razen)
+                        && (Field(CardId.Mad) && RevealCount(CardAttribute.Fire) == 0
+                            || !normalSpent && (Field(CardId.Sue) || Field(CardId.Pantera))))
                         return Prefer(cards, min, max, CardId.Razen, CardId.Sue, CardId.Jiao);
                     return Prefer(cards, min, max, !Hand(CardId.Sue) && !Field(CardId.Sue) ? CardId.Sue : CardId.Caesar, CardId.Borger, CardId.Razen, CardId.Jiao);
                 }
             }
+            if (source == CardId.Sue && hint == HintMsg.SpSummon && Duel.Player == 1
+                && !usedRazen && !Field(CardId.Razen) && !DefaultCheckWhetherCardIdIsNegated(CardId.Razen)
+                && RevealCount(CardAttribute.Fire) > 0 && RevealCount(CardAttribute.Dark) > 0
+                && Enumerable.Range(0, 5).Any(i => Bot.MonsterZone[i] == null && RazenColumn(i) >= 0))
+                return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Borger);
+            if (source == CardId.Sue && hint == HintMsg.SpSummon && !usedMad && !Field(CardId.Mad)
+                && (usedRazen || !normalSpent && Hand(CardId.Razen)))
+                return Prefer(cards, min, max, CardId.Mad, CardId.Razen, CardId.Borger);
             if (source == CardId.Sue && hint == HintMsg.SpSummon && Field(CardId.Rock) && Field(CardId.Mad) && Field(CardId.Start))
                 return Prefer(cards, min, max, CardId.Borger, CardId.Razen, CardId.Caesar);
             if (source == CardId.Stake && hint == HintMsg.SpSummon)
+            {
+                // In the absence of a retained plan, an EARTH-only reveal
+                // still makes Sue recoverable through Rock. Preserve Pantera
+                // for hands that can already put another fighter into play.
+                if (Bot.GetMonsterCount() == 0 && !Bot.Hand.Any(c => Fighters.Contains(c.Id))
+                    && !usedRock && Bot.HasInExtra(CardId.Rock)
+                    && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone))
+                {
+                    var sue = Prefer(cards, min, max, CardId.Sue);
+                    if (sue != null) return sue;
+                }
                 return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue);
+            }
             if (hint == HintMsg.SpSummon && (source == CardId.Sue || source == CardId.Rock || source == CardId.Snow))
                 return Prefer(cards, min, max, !Field(CardId.Mad) && !Field(CardId.Start) && source == CardId.Sue ? CardId.Mad : CardId.Razen,
                     CardId.Mad, CardId.Sue, CardId.Caesar, CardId.Borger, CardId.Jiao);
+            if (source == CardId.Rock && hint == HintMsg.AddToHand && FuwalosActive && Grave(CardId.Sue))
+                return Prefer(cards, min, max, CardId.Sue);
             if (source == CardId.Rock || source == CardId.Continue || ((source == CardId.Caesar || source == CardId.Borger) && hint == HintMsg.ReturnToHand))
-                return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue, CardId.Jiao);
+                return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue, CardId.Jiao, CardId.Borger, CardId.Caesar);
             if ((source == CardId.Caesar && hint == HintMsg.Destroy) || (source == CardId.Sue && hint == HintMsg.Control)
                 || (source == CardId.Rocks && hint == HintMsg.Destroy) || (source == CardId.Jiao && hint == HintMsg.PosChange)
                 || (source == CardId.Mad && (hint == HintMsg.Faceup || hint == HintMsg.ReturnToHand)))

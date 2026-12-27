@@ -12,9 +12,11 @@
       ["Vanquish Soul Razen", "MonsterZone"],
       ["Vanquish Soul Jiaolong", "Hand"],
       ["Vanquish Soul Jiaolong", "MonsterZone"],
+      ["Vanquish Soul Razen", "Grave"],
       ["Rock of the Vanquisher", "MonsterZone"],
       ["Vanquish Soul Razen", "Hand"],
       ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
       ["Vanquish Soul Hollie Sue", "Hand"],
       ["Vanquish Soul Hollie Sue", "MonsterZone"]
     ],
@@ -41,15 +43,19 @@
       ["Vanquish Soul Razen", "MonsterZone"],
       ["Vanquish Soul Hollie Sue", "Hand"],
       ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Vanquish Soul Razen", "Grave"],
       ["Rock of the Vanquisher", "MonsterZone"],
       ["Vanquish Soul Razen", "Hand"],
       ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul Dr. Mad Love", "Hand"],
       ["Vanquish Soul Heavy Borger", "MonsterZone"],
-      ["Vanquish Soul, Start!", "Hand"]
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"]
     ],
     "board": [
       "Rock of the Vanquisher",
-      "Vanquish Soul Hollie Sue"
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Heavy Borger"
     ],
     "spells": [
       "Vanquish Soul, Start!",
@@ -68,11 +74,13 @@
     "moves": [
       ["Vanquish Soul Razen", "MonsterZone"],
       ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Vanquish Soul Razen", "Grave"],
       ["Rock of the Vanquisher", "MonsterZone"],
       ["Vanquish Soul Razen", "Hand"],
       ["Vanquish Soul Hollie Sue", "MonsterZone"],
       ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
       ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
       ["Vanquish Soul Caesar Valius", "Hand"]
     ],
     "board": [
@@ -97,12 +105,15 @@
     "moves": [
       ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
       ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
       ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "Grave"],
       ["Rock of the Vanquisher", "MonsterZone"],
       ["Vanquish Soul Dr. Mad Love", "Hand"],
       ["Vanquish Soul Hollie Sue", "MonsterZone"],
       ["Vanquish Soul Razen", "MonsterZone"],
       ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Razen", "Hand"],
       ["Vanquish Soul Heavy Borger", "MonsterZone"]
     ],
     "board": [
@@ -127,10 +138,13 @@
     "moves": [
       ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
       ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
       ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "Grave"],
       ["Rock of the Vanquisher", "MonsterZone"],
       ["Vanquish Soul Razen", "MonsterZone"],
       ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Razen", "Hand"],
       ["Vanquish Soul Heavy Borger", "MonsterZone"]
     ],
     "board": [
@@ -153,14 +167,18 @@
     "moves": [
       ["Stake your Soul!", "SpellZone"],
       ["Vanquish Soul Razen", "MonsterZone"],
+      ["Stake your Soul!", "Grave"],
       ["Vanquish Soul Jiaolong", "Hand"],
       ["Vanquish Soul Jiaolong", "MonsterZone"],
+      ["Vanquish Soul Razen", "Grave"],
       ["Rock of the Vanquisher", "MonsterZone"],
       ["Vanquish Soul Razen", "Hand"],
       ["Vanquish Soul Dr. Mad Love", "Hand"],
       ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
       ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
       ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "Hand"],
       ["Vanquish Soul Heavy Borger", "MonsterZone"]
     ],
     "board": [
@@ -185,10 +203,13 @@
     "moves": [
       ["Stake your Soul!", "SpellZone"],
       ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Stake your Soul!", "Grave"],
       ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
       ["Vanquish Soul Razen", "Hand"],
       ["Vanquish Soul Razen", "MonsterZone"],
       ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Vanquish Soul Razen", "Grave"],
       ["Rock of the Vanquisher", "MonsterZone"],
       ["Vanquish Soul Razen", "Hand"],
       ["Vanquish Soul Hollie Sue", "MonsterZone"],
@@ -214,58 +235,19 @@
       "Infinite Impermanence"
     ],
     "moves": [
-      [
-        "Vanquish Soul Dr. Mad Love",
-        "MonsterZone"
-      ],
-      [
-        "Vanquish Soul, Start!",
-        "Hand"
-      ],
-      [
-        "Vanquish Soul, Start!",
-        "SpellZone"
-      ],
-      [
-        "Vanquish Soul Hollie Sue",
-        "Hand"
-      ],
-      [
-        "Vanquish Soul Hollie Sue",
-        "MonsterZone"
-      ],
-      [
-        "Vanquish Soul Dr. Mad Love",
-        "Grave"
-      ],
-      [
-        "Rock of the Vanquisher",
-        "MonsterZone"
-      ],
-      [
-        "Vanquish Soul Dr. Mad Love",
-        "Hand"
-      ],
-      [
-        "Vanquish Soul Razen",
-        "MonsterZone"
-      ],
-      [
-        "Vanquish Soul Jiaolong",
-        "MonsterZone"
-      ],
-      [
-        "Vanquish Soul Heavy Borger",
-        "Hand"
-      ],
-      [
-        "Vanquish Soul Razen",
-        "Hand"
-      ],
-      [
-        "Vanquish Soul Heavy Borger",
-        "MonsterZone"
-      ]
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
+      ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Vanquish Soul Dr. Mad Love", "Grave"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Dr. Mad Love", "Hand"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Jiaolong", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
     ],
     "board": [
       "Rock of the Vanquisher",
@@ -277,5 +259,219 @@
       "Vanquish Soul Snow Devil"
     ],
     "draw": "Infinite Impermanence"
+  },
+  {
+    "name": "Pantera with Mad Love and no FIRE",
+    "hand": [
+      "Vanquish Soul Dr. Mad Love",
+      "Vanquish Soul Pantera",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Vanquish Soul Pantera", "MonsterZone"],
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "Grave"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Pantera",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Hollie Sue with Razen and Heavy Borger",
+    "hand": [
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Razen",
+      "Vanquish Soul Heavy Borger",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
+      ["Vanquish Soul Caesar Valius", "Hand"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Razen", "Grave"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Razen with Hollie Sue and no DARK",
+    "hand": [
+      "Vanquish Soul Razen",
+      "Vanquish Soul Hollie Sue",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Vanquish Soul Razen", "Grave"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul Dr. Mad Love", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Stake with only Maxx C to reveal",
+    "hand": [
+      "Stake your Soul!",
+      "Maxx \"C\"",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Stake your Soul!", "SpellZone"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Stake your Soul!", "Grave"],
+      ["Vanquish Soul Hollie Sue", "Grave"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Hollie Sue", "Hand"]
+    ],
+    "board": [
+      "Rock of the Vanquisher"
+    ]
+  },
+  {
+    "name": "Razen with only Jiaolong as the second FIRE",
+    "hand": [
+      "Vanquish Soul Razen",
+      "Vanquish Soul Jiaolong",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Harpie's Feather Duster"
+    ],
+    "moves": [
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Jiaolong", "Hand"],
+      ["Vanquish Soul Jiaolong", "MonsterZone"],
+      ["Vanquish Soul Razen", "Grave"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul, Start!", "Hand"],
+      ["Vanquish Soul, Start!", "SpellZone"],
+      ["Vanquish Soul Hollie Sue", "Hand"],
+      ["Vanquish Soul Hollie Sue", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Jiaolong",
+      "Vanquish Soul Hollie Sue"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Start with Hollie Sue and Heavy Borger",
+    "hand": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Heavy Borger",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vanquish Soul Hollie Sue", "MonsterZone"],
+      ["Vanquish Soul, Start!", "SpellZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "MonsterZone"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Razen", "Grave"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Dr. Mad Love", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Hollie Sue",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
+  },
+  {
+    "name": "Start with Pantera and Ash Blossom",
+    "hand": [
+      "Vanquish Soul Pantera",
+      "Vanquish Soul, Start!",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Vanquish Soul, Start!", "SpellZone"],
+      ["Vanquish Soul Pantera", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Razen", "MonsterZone"],
+      ["Vanquish Soul Jiaolong", "Hand"],
+      ["Vanquish Soul Jiaolong", "MonsterZone"],
+      ["Vanquish Soul Razen", "Grave"],
+      ["Rock of the Vanquisher", "MonsterZone"],
+      ["Vanquish Soul Razen", "Hand"],
+      ["Vanquish Soul Heavy Borger", "Hand"],
+      ["Vanquish Soul Pantera", "Hand"],
+      ["Vanquish Soul Heavy Borger", "MonsterZone"]
+    ],
+    "board": [
+      "Rock of the Vanquisher",
+      "Vanquish Soul Jiaolong",
+      "Vanquish Soul Heavy Borger"
+    ],
+    "spells": [
+      "Vanquish Soul, Start!",
+      "Vanquish Soul Snow Devil"
+    ]
   }
 ]

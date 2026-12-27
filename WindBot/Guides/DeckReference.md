@@ -128,6 +128,7 @@ Individual matchups are small samples. Review actual play order in
 | SacredBeastFiendsmith | 18 → 20 | 7 → 10 | 3 → 9 | 8 → 12 |
 | WhiteForest | 20 → 20 | 2 → 6 | 9 → 6 | 9 → 14 |
 | WhiteForestAzamina | 18 → 19 | 2 → 2 | 3 → 10 | 6 → 11 |
+| VanquishSoul | 16 → 17 | 0 → 2 | 2 → 4 | 4 → 5 |
 
 ### Yummy
 
@@ -223,6 +224,18 @@ include the same set Filia decision as WhiteForest. Five indexed lines
 and one additional Witch line were verified on the combined build. Some
 cold starts used the tactical fallback. The revised executor still managed
 only two wins against Sacred Beast. The deck and Solo level are unchanged.
+
+### VanquishSoul
+
+The [Vanquish Soul routes](https://ygotac.com/vanquish-soul_combo/)
+balance the attributes left to reveal against damage and tag choices.
+Razen now checks opposing Extra Monster Zones as well as Main Monster
+Zones before committing to a column. The [checks](../Tools/Executors/VanquishSoul/)
+also protect friendly monsters. Eight branches have adapted evidence.
+Twelve ended differently, eight need other lists, ten were inaccessible
+and eight are untested. The version before the column correction won
+33 of 80, compared with 28 here and 22 before the new planner. Keep
+the current level. The K9 packages still need separate testing.
 
 ## Existing bot comparisons in Arena
 
