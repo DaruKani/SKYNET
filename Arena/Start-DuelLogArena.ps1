@@ -26,7 +26,7 @@ function Get-ExplicitTraceDirectory {
 
     $candidate = $RequestedDirectory
     if ([string]::IsNullOrWhiteSpace($candidate)) {
-        $candidate = Join-Path $workspaceRoot 'Artifacts\windbot-duel-traces'
+        $candidate = Join-Path $workspaceRoot ('Artifacts\WindBot\traces-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'))
     }
     if ($candidate -notmatch '^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)') {
         throw 'TraceDirectory must be an absolute non-root directory.'

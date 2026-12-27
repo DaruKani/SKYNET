@@ -47,7 +47,7 @@ try {
     }
 
     if (-not $SkipChecks) {
-        $receiptRoot = Join-Path $workspaceRoot ('Artifacts\shaddoll-2025-launcher-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        $receiptRoot = Join-Path $workspaceRoot ('Artifacts\Shaddoll2025\launcher-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'))
         Write-Host "Writing Shaddoll receipts under $receiptRoot"
         Invoke-CheckedCommand python @(
             $botTool, 'check', '--suite', 'runtime',

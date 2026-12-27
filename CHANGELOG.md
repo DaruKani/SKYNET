@@ -8,6 +8,7 @@
 
 ### 27 December 2026
 
+- **Arena launchers** · Each Duel Log session and Shaddoll check now gets a fresh trace or receipt folder.
 - **Deck Workshop** · [Starter instructions](DeckWorkshop/README.md#integrate-a-standard-starter) now group analysis and runtime checks by executor and cover every Solo locale.
 - **SKYNET** · Find [build outputs and run commands](SKYNET/README.md#build-and-run) under `SKYNET/`. Package staging and evaluation examples use `Artifacts/SKYNET/`.
 - **WindBot** · The [quick start](WindBot/README.md) covers playing and launching bots. Find RDA authoring, diagnostics and the import workflow through its guide links.
