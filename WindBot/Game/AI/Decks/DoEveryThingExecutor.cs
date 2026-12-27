@@ -31,6 +31,11 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet);
         }
 
+        public override bool OnSelectHand()
+        {
+            return Program.Rand.Next(2) > 0;
+        }
+
         private bool DemiseEffect()
         {
             if (demiseActivated || Bot.LifePoints <= 2000)

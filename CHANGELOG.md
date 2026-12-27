@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [c11d08b](https://github.com/IceYGO/windbot/commit/c11d08b55be99dcccd20a2e460c193c863f8571f) · Choose first by default and honor deck-specific opening choices.
 - [8c432e4](https://github.com/IceYGO/windbot/commit/8c432e437f75056f543b9b447ece0e04d740279b) · Order fallback selections by hint and card location.
 - [1f77b51](https://github.com/IceYGO/windbot/commit/1f77b51eedb62b2d12340e64e8981fd93ded780f) · Clarify WindBot chain timing and activation checks.
 - [082e259](https://github.com/IceYGO/windbot/commit/082e259c40c1534fcda4c1bfafe3bd6dcd184422) · Align Solo rule compatibility for the updated deck lists.
