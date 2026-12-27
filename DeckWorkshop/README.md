@@ -29,6 +29,20 @@ Open [Deck Workshop on localhost](http://127.0.0.1:3000/#workshop). Deck analysi
 
 ![The Crimson King example showing Power Vice Dragon, its effect callbacks and the card inspector](Images/rda-workshop.png)
 
+## Preferred Standard printings
+
+[The overframe map](overframes.json) pairs each base ID with a preferred
+printing. It comes from `MDPro4_Data/Data/CID_Data/Overframe_Art.json` at
+`2f7690a3f5417f5d2c90056e6f1ed33eb6a66ad7`. All 103 pairs point back to the
+base card in the bundled Standard database. Use the printing number in new or
+revised YDKs, keep executor comparisons on the underlying card, and keep the
+host's raw IDs in protocol messages. Never infer a printing by adding one to
+a number. Art availability depends on the client installation.
+
+When refreshing Standard data, load the new map's `id` values and verify each
+against `SELECT alias FROM datas WHERE id = ?`. An alternate art must meet
+WindBot's `NamedCard.IsAltartAlias` test. Resolve ambiguous variants explicitly.
+
 ## Integrate a Standard starter
 
 Enter a unique executor name and select **Generate starter**. Preview or download the source, deck, analysis, instructions and manifest. The generator leaves installation and compilation to you.

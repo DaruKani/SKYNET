@@ -24,6 +24,7 @@ executors remain supported and do not need wholesale rewrites for narrow fixes.
   valid. Query remaining own-deck cards with `HasInDeck`/`GetCardCountInDeck`.
 - Use the server's offered cards and response indices. Respect selection bounds,
   cancellation, chain activation/resolution context, and per-duel reset events.
+- For Standard decks being added or revised, prefer [Overframe printings](../DeckWorkshop/README.md#preferred-standard-printings) in the YDK when available. Compare the effective card identity in decisions.
 - For Rush decks, use English card identifiers from the matching card ID in
   `DeckWorkshop/Data/rush/cards.cdb` and write comments in English. Alternate
   printings can delegate to the original card in their Rush Lua script. Keep
