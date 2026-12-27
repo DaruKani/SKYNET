@@ -53,7 +53,7 @@ namespace WindBot.Game.AI.Decks
         public SacredBeastFiendsmithExecutor(GameAI ai, Duel duel)
             : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, CardId.Varudras, () => Respond() || EnemyBoard() && Duel.Player == 0);
+            AddExecutor(ExecutorType.Activate, CardId.Varudras, VarudrasEffect);
             AddExecutor(ExecutorType.Activate, CardId.Chaos, () => Ready() && Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled())
                 && (Duel.Player == 0 || Respond() || Enemy.BattlingMonster != null));
             AddExecutor(ExecutorType.Activate, CardId.Colossus);
@@ -137,6 +137,13 @@ namespace WindBot.Game.AI.Decks
             if (!Ready() || !Grave(Sequence) || !Grave(CardId.Summoner)) return false;
             AI.SelectCard(Sequence, CardId.Summoner);
             return true;
+        }
+
+        private bool VarudrasEffect()
+        {
+            // The delayed destruction trigger can also open a new chain on the opposing turn.
+            if (ActivateDescription == Util.GetStringId(CardId.Varudras, 2)) return EnemyBoard();
+            return Ready() && (Respond() || Duel.Player == 0 && EnemyBoard());
         }
 
         private bool BaronneEffect()
@@ -231,6 +238,9 @@ namespace WindBot.Game.AI.Decks
                 if (max > 0 && min <= max && min <= cards.Count)
                     return cards.OrderBy(DiscardRank).Take(min > 0 ? min : 1).ToList();
             }
+            // After the second detach the script offers both fields without a destroy hint.
+            if (source == CardId.Varudras && min == 1 && max == 1 && cards.All(c => c.IsOnField()))
+                return Threat(cards, min, max);
             if (hint == HintMsg.Disable || hint == HintMsg.Destroy) return Threat(cards, min, max);
             return base.SelectRoute(source, cards, min, max, hint, cancelable);
         }
