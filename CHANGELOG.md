@@ -23,6 +23,7 @@
 <summary>WindBot imports · Open the individual changes and source commits</summary>
 
 <!-- WindBot imports -->
+- [5d764a2](https://github.com/IceYGO/windbot/commit/5d764a26e65860fdceddfa10fd6e481cb891e581) · Refine Book of Moon, Torrential Tribute and Dark Hole timing.
 - [19fd9a3](https://github.com/IceYGO/windbot/commit/19fd9a3549bbfae040eca93926d3c196a4a421a7) · Recognize targeting protection from other cards on the field.
 - [cf3983d](https://github.com/IceYGO/windbot/commit/cf3983dfb90b5dd823df97de1e8ae00474276986) · Preserve activation indexes in both action menus.
 - [75c37c2](https://github.com/IceYGO/windbot/commit/75c37c24cdb77f784d061405ac72901863c951a5) · Document the bundled SQLite sources and YGOSharp boundaries.
