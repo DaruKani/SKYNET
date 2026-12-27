@@ -60,5 +60,121 @@
       "Hyperinvoked Aeon",
       "Virakam, the Divine Spirit of Artifice"
     ]
+  },
+  {
+    "name": "Aleister and Law",
+    "hand": [
+      "Aleister the Invoker",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "The Book of the Law",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Aleister the Invoker", "MonsterZone"],
+      ["Invoked Sorath", "MonsterZone"],
+      ["Magistus Chorozo", "MonsterZone"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Invoked Magistus Omega", "MonsterZone"],
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Invoked Baybarron", "MonsterZone"],
+      ["Virakam, the Divine Spirit of Artifice", "MonsterZone"],
+      ["Aleister the Invoker of Madness", "MonsterZone"],
+      ["Hyperinvoked Aeon", "MonsterZone"],
+      ["Invoked Mechaba", "MonsterZone"],
+      ["Invoked Oceanus", "MonsterZone"]
+    ],
+    "board": [
+      "Invoked Oceanus",
+      "Baronne de Fleur",
+      "Hyperinvoked Aeon",
+      "Invoked Mechaba",
+      "Virakam, the Divine Spirit of Artifice"
+    ]
+  },
+  {
+    "name": "Reminiscent and Law",
+    "hand": [
+      "Aleister the Reminiscent",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "The Book of the Law",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Invoked Baybarron", "MonsterZone"],
+      ["Virakam, the Divine Spirit of Artifice", "MonsterZone"],
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Magistus Chorozo", "MonsterZone"],
+      ["Aleister the Invoker of Madness", "MonsterZone"],
+      ["Hyperinvoked Aeon", "MonsterZone"],
+      ["The Book of the Law", "SpellZone"],
+      ["Invoked Mechaba", "MonsterZone"],
+      ["Invoked Oceanus", "MonsterZone"]
+    ],
+    "board": [
+      "Invoked Oceanus",
+      "Invoked Mechaba"
+    ]
+  },
+  {
+    "name": "Aleister with a spare discard",
+    "hand": [
+      "Aleister the Invoker",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Aleister the Invoker", "MonsterZone"],
+      ["Invoked Sorath", "MonsterZone"],
+      ["Magistus Chorozo", "MonsterZone"],
+      ["Baronne de Fleur", "MonsterZone"],
+      ["Invoked Magistus Omega", "MonsterZone"],
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Invoked Baybarron", "MonsterZone"],
+      ["Virakam, the Divine Spirit of Artifice", "MonsterZone"],
+      ["Aleister the Invoker of Madness", "MonsterZone"],
+      ["Hyperinvoked Aeon", "MonsterZone"],
+      ["Invocation", "Hand"],
+      ["Invoked Mechaba", "MonsterZone"],
+      ["Invoked Oceanus", "MonsterZone"]
+    ],
+    "board": [
+      "Invoked Oceanus",
+      "Baronne de Fleur",
+      "Hyperinvoked Aeon",
+      "Invoked Mechaba",
+      "Virakam, the Divine Spirit of Artifice"
+    ]
+  },
+  {
+    "name": "Reminiscent with a spare discard",
+    "hand": [
+      "Aleister the Reminiscent",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Ash Blossom & Joyous Spring",
+      "Called by the Grave"
+    ],
+    "moves": [
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Invoked Baybarron", "MonsterZone"],
+      ["Virakam, the Divine Spirit of Artifice", "MonsterZone"],
+      ["Aleister the Reminiscent", "MonsterZone"],
+      ["Magistus Chorozo", "MonsterZone"],
+      ["Aleister the Invoker of Madness", "MonsterZone"],
+      ["Hyperinvoked Aeon", "MonsterZone"],
+      ["The Book of the Law", "Hand"],
+      ["The Book of the Law", "SpellZone"],
+      ["Invoked Mechaba", "MonsterZone"],
+      ["Invoked Oceanus", "MonsterZone"]
+    ],
+    "board": [
+      "Invoked Oceanus",
+      "Invoked Mechaba"
+    ]
   }
 ]

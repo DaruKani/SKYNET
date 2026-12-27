@@ -66,12 +66,26 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Aleister);
             AddExecutor(ExecutorType.SpSummon, CardId.Almiraj, () => Hand(CardId.Invocation) && UseBody(CardId.Aleister));
             AddExecutor(ExecutorType.SpSummon, CardId.Gardna, () => Hand(CardId.Invocation) && UseBody(CardId.Almiraj));
+            // Use Sorath from the graveyard when Law is available or searchable.
+            // Save Invocation to put Oceanus in the vacated Extra Monster Zone.
+            AddExecutor(ExecutorType.SpSummon, CardId.Chorozo, () => ShortOceanus()
+                && Field(CardId.Virakam) && UseBody(CardId.Reminiscent, CardId.Baybarron));
+            AddExecutor(ExecutorType.SpSummon, CardId.Madness, () => ShortOceanus()
+                && UseBody(CardId.Chorozo, CardId.Virakam));
+            AddExecutor(ExecutorType.Activate, CardId.Sorath, () => ShortOceanus()
+                && Card.Location == CardLocation.Grave && Field(CardId.Madness));
+            AddExecutor(ExecutorType.Activate, CardId.Law, () => ShortOceanus()
+                && Field(CardId.Aeon) && Field(CardId.Madness) && Duel.Player == 0);
+            AddExecutor(ExecutorType.Activate, CardId.Sword, () => ShortOceanus() && Card.Location == CardLocation.Grave
+                && Grave(CardId.Reminiscent) && Field(CardId.Virakam));
+            AddExecutor(ExecutorType.Activate, CardId.Reminiscent, () => ShortOceanus()
+                && Card.Location == CardLocation.Hand && Field(CardId.Baybarron) && Field(CardId.Virakam));
             // Convert both bodies before the set Invocation can banish Baybarron.
             // Sword returns Reminiscent, leaving three graveyard materials for Aeon.
             AddExecutor(ExecutorType.SpSummon, CardId.Madness, () => Grave(CardId.Sword) && Field(CardId.Virakam)
                 && UseBody(CardId.Reminiscent, CardId.Baybarron));
             AddExecutor(ExecutorType.Activate, CardId.Sword, () => Card.Location == CardLocation.Grave && Grave(CardId.Reminiscent)
-                && Field(CardId.Virakam) && Bot.HasInMonstersZone(CardId.Madness));
+                && Field(CardId.Virakam) && Bot.HasInMonstersZone(CardId.Madness) && !OceanusPlan());
             AddExecutor(ExecutorType.Activate, CardId.Reminiscent, () => Card.Location == CardLocation.Hand
                 && Field(CardId.Virakam) && Field(CardId.Baronne) && !Field(CardId.Aeon));
             AddExecutor(ExecutorType.Activate, CardId.Invocation, () => Card.Location == CardLocation.Grave
@@ -85,8 +99,10 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Reminiscent);
             AddExecutor(ExecutorType.Activate, CardId.Virakam, Ready);
             AddExecutor(ExecutorType.Activate, CardId.Baybarron, () => Card.Location != CardLocation.Grave || Enemy.GetMonsterCount() > 0);
-            AddExecutor(ExecutorType.Activate, CardId.Sword);
-            AddExecutor(ExecutorType.Activate, CardId.Madness, () => Bot.Hand.Count >= 2 && DefaultCheckWhetherBotCanSearch());
+            AddExecutor(ExecutorType.Activate, CardId.Sword, () => Card.Location != CardLocation.Grave
+                || !OceanusPlan() || !Field(CardId.Baronne));
+            AddExecutor(ExecutorType.Activate, CardId.Madness, () => (!ShortOceanus() || !Hand(CardId.Law)) && !Field(CardId.Mechaba)
+                && Bot.Hand.Count >= 2 && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Law, () => DefaultOnBecomeTarget()
                 || Duel.Player == 0 && Duel.Phase == DuelPhase.BattleStep && Bot.GetFaceupMonsters().Any(c => c.Attacked));
             // On the shorter opening Virakam is the only protection for Aeon.
@@ -98,6 +114,28 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Oceanus, OceanusEffect);
             AddExecutor(ExecutorType.SpellSet, CardId.Law);
             FinishRoutes();
+        }
+
+        private bool OceanusPlan()
+        {
+            // Madness spends a discard to find the missing Spell. Preserve the
+            // cheaper opening unless we have Law or a spare copy to discard.
+            return Bot.HasInExtra(CardId.Mechaba) && Bot.HasInExtra(CardId.Oceanus)
+                && (Hand(CardId.Law) || Field(CardId.Madness) && Field(CardId.Aeon)
+                    || Bot.Hand.GroupBy(c => c.Id).Any(group => group.Count() > 1));
+        }
+
+        private bool ShortOceanus()
+        {
+            return OceanusPlan() && !Field(CardId.Baronne)
+                && (Grave(CardId.Sorath) || Field(CardId.Madness));
+        }
+
+        public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
+        {
+            if (cardId == CardId.Oceanus && player == 0 && location == CardLocation.MonsterZone)
+                return available & 0x60;
+            return base.OnSelectPlace(cardId, player, location, available);
         }
 
         private bool OceanusEffect()
@@ -153,7 +191,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool SorathEffect()
         {
-            if (Card.Location == CardLocation.Grave) return true;
+            if (Card.Location == CardLocation.Grave)
+                return !ShortOceanus() || Field(CardId.Madness);
             if (!Ready() || !Grave(CardId.Aleister) && Duel.Player == 0) return false;
             AI.SelectCard(CardId.Aleister, CardId.Reminiscent, CardId.Virakam);
             return true;
@@ -185,6 +224,38 @@ namespace WindBot.Game.AI.Decks
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
+            // The long line already banished Sorath to make Omega. Sword
+            // recycles that LIGHT material, so keep Mechaba in the Extra Deck.
+            if (source == CardId.Reminiscent && hint == HintMsg.Remove && OceanusPlan())
+                return Prefer(cards, min, max, Field(CardId.Baronne) ? CardId.Raidjin : CardId.Sorath);
+            if (source == CardId.Sorath && hint == HintMsg.SpSummon && ShortOceanus())
+                return Prefer(cards, min, max, CardId.Aeon);
+            if (source == CardId.Sword && hint == HintMsg.ReturnToHand && Field(CardId.Mechaba) && Field(CardId.Madness))
+                return Prefer(cards, min, max, CardId.Invocation);
+            if (source == CardId.Invocation && Field(CardId.Mechaba) && Field(CardId.Madness))
+            {
+                if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Oceanus);
+                if (hint == HintMsg.FusionMaterial) return Prefer(cards, min, max,
+                    CardId.Madness, CardId.Reminiscent, CardId.Omega, CardId.Aleister);
+            }
+            if (source == CardId.Invocation && OceanusPlan() && Field(CardId.Madness) && Field(CardId.Aeon))
+            {
+                if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Mechaba);
+                if (hint == HintMsg.FusionMaterial)
+                    return Prefer(cards, min, max, CardId.Aleister, CardId.Gardna, CardId.Reminiscent, CardId.Sorath);
+            }
+            if (source == CardId.Madness && OceanusPlan())
+            {
+                if (cards.Any(c => c.Location == CardLocation.Deck))
+                    return Prefer(cards, min, max, ShortOceanus() ? CardId.Law : CardId.Invocation);
+                if (min == 1 && max == 1)
+                {
+                    ClientCard spare = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
+                        .OrderByDescending(c => Bot.Hand.Count(other => other.Id == c.Id))
+                        .ThenBy(c => c.IsCode(CardId.Law, CardId.Invocation)).FirstOrDefault();
+                    if (spare != null) return new List<ClientCard> { spare };
+                }
+            }
             if (source == CardId.Invocation || source == CardId.Sword || source == CardId.Sorath)
             {
                 if (hint == HintMsg.SpSummon)
