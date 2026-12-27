@@ -8,6 +8,8 @@
 
 ### 27 December 2026
 
+- Made [SacredBeastFiendsmith](WindBot/Guides/DeckReference.md#sacredbeastfiendsmith) compare setup costs, preserve lethal attacks and distinguish a live destruction target from a negated activation before detaching again with Varudras.
+
 - Added [CyberDragonFusion](WindBot/Guides/DeckReference.md#cyberdragonfusion) route comparison, two recovery plays found in Arena losses and regression hands for Repair Plant and Regulus.
 
 - Updated [Shaddoll2025](WindBot/Guides/DeckReference.md#shaddoll2025) to remember successful Extra Deck summons and avoid planning illegal Grysta or Lev follow-ups after the summoned card leaves play.

@@ -22,6 +22,719 @@ internal static class SacredBeastFiendsmithChecks
         return new ClientCard(id, location, 0, (int)CardPosition.FaceUpAttack) { Controller = controller };
     }
 
+    private sealed class Fixture
+    {
+        internal readonly Duel Duel;
+        internal readonly GameAI AI;
+        internal ClientField Bot { get { return Duel.Fields[0]; } }
+        internal ClientField Enemy { get { return Duel.Fields[1]; } }
+
+        internal Fixture()
+        {
+            var deck = Deck.Load("AI_SacredBeastFiendsmith");
+            if (deck == null || deck.Cards.Count != 40 || deck.ExtraCards.Count != 15)
+                throw new Exception("Run with the supplied SacredBeastFiendsmith YDK");
+            Duel = new Duel { Turn = 1, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
+            Bot.Init(deck.Cards.Count, 0, 0);
+            Enemy.Init(40, 0, 1);
+            Bot.LifePoints = Enemy.LifePoints = 8000;
+            Bot.SetInitialDeck(deck.Cards);
+            foreach (var card in deck.ExtraCards) Bot.ExtraDeck.Add(Card(card.Id, CardLocation.Extra, 0));
+            AI = new GameAI(new GameClient(new WindBotInfo
+            {
+                Chat = false,
+                Deck = "SacredBeastFiendsmith",
+                Dialog = "default"
+            }), Duel);
+            AI.Executor = new SacredBeastFiendsmithExecutor(AI, Duel);
+            AI.Executor.Deck = "AI_SacredBeastFiendsmith";
+            AI.OnNewTurn();
+            AI.OnNewPhase();
+        }
+
+        internal ClientCard Add(int id, CardLocation zone, int slot = 0)
+        {
+            var extra = Bot.ExtraDeck.FirstOrDefault(c => c.IsCode(id));
+            var card = extra ?? Card(id, zone, 0);
+            if (extra != null)
+                Bot.ExtraDeck.Remove(extra);
+            else
+            {
+                if (!Bot.HasInDeck(id)) throw new Exception("Missing fixture card " + id);
+                typeof(ClientField).GetMethod("TrackRemoveFromDeck", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic).Invoke(Bot, new object[] { id });
+                Bot.Deck.RemoveAt(Bot.Deck.Count - 1);
+            }
+            card.Location = zone;
+            card.Sequence = slot;
+            card.Position = (int)(zone == CardLocation.Hand ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack);
+            if (zone == CardLocation.Hand) Bot.Hand.Add(card);
+            if (zone == CardLocation.Grave) Bot.Graveyard.Add(card);
+            if (zone == CardLocation.MonsterZone) Bot.MonsterZone[slot] = card;
+            if (zone == CardLocation.SpellZone) Bot.SpellZone[slot] = card;
+            foreach (string key in new[] { "Type", "Level", "Attribute", "Race", "Attack", "Defense" })
+            {
+                object value = card.Data.GetType().GetProperty(key).GetValue(card.Data, null);
+                typeof(ClientCard).GetProperty(key).SetValue(card, value, null);
+            }
+            return card;
+        }
+
+        internal ClientCard Hand(int id) { return Add(id, CardLocation.Hand); }
+
+        internal ClientCard Extra(int id) { return Bot.ExtraDeck.First(c => c.IsCode(id)); }
+
+        internal static void Offer(MainPhase menu, ClientCard card, int desc)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            menu.ActivableDescs.Add(desc);
+        }
+
+        internal ClientCard Select(MainPhase menu, params int[] summons)
+        {
+            foreach (int id in summons)
+            {
+                var card = Extra(id);
+                card.ActionIndex[(int)MainPhaseAction.MainAction.SpSummon] = menu.SpecialSummonableCards.Count;
+                menu.SpecialSummonableCards.Add(card);
+            }
+            menu.CanEndPhase = true;
+            Duel.MainPhase = menu;
+            var action = AI.OnSelectIdleCmd(menu);
+            if (action.Action == MainPhaseAction.MainAction.Activate)
+                return menu.ActivableCards[action.Index];
+            if (action.Action == MainPhaseAction.MainAction.SpSummon)
+                return menu.SpecialSummonableCards[action.Index];
+            return null;
+        }
+
+        internal void Link(ClientCard card, int desc, bool solving)
+        {
+            AI.OnChaining(card, card.Controller);
+            Duel.CurrentChain.Add(card);
+            Duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
+            Duel.LastChainPlayer = card.Controller;
+            Duel.LastChainLocation = card.Location;
+            Duel.SolvingChainIndex = solving ? Duel.CurrentChain.Count : 0;
+        }
+
+        internal void End(bool negated)
+        {
+            int index = Duel.CurrentChain.Count;
+            Duel.SolvingChainIndex = index;
+            if (negated) Duel.NegatedChainIndexList.Add(index);
+            AI.OnChainSolved(index);
+            AI.OnChainEnd();
+            Duel.CurrentChain.Clear();
+            Duel.CurrentChainInfo.Clear();
+            Duel.NegatedChainIndexList.Clear();
+            Duel.SolvingChainIndex = 0;
+            Duel.LastChainPlayer = -1;
+        }
+    }
+
+    private static void RankTenLines()
+    {
+        foreach (int life in new[] { 2000, 2001 })
+        {
+            var f = new Fixture();
+            f.Enemy.LifePoints = life;
+            var a = f.Add(C.Hamon, CardLocation.MonsterZone, 0);
+            var b = f.Add(C.Raviel, CardLocation.MonsterZone, 1);
+            var selected = f.Select(new MainPhase(), C.Varudras, C.Gustav);
+            Check(selected != null && selected.IsCode(life == 2000 ? C.Gustav : C.Varudras),
+                "Compare lethal burn and Varudras at " + life + " LP");
+            var pair = f.AI.OnSelectCard(new[] { b, a }, 2, 2, HintMsg.XyzMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(a) && pair.Contains(b),
+                "Return exactly the two offered rank materials at " + life + " LP");
+        }
+    }
+
+    private static void LinkPlacement()
+    {
+        foreach (bool blocked in new[] { false, true })
+        {
+            var f = new Fixture();
+            var a = f.Add(C.Martyr, CardLocation.MonsterZone, 0);
+            var keep = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+            var b = f.Add(C.Martyr, CardLocation.MonsterZone, 2);
+            f.Add(C.Summoner, CardLocation.MonsterZone, 4);
+            if (blocked)
+                f.Enemy.MonsterZone[6] = Card(C.MoonOfTheClosedHeaven, CardLocation.MonsterZone, 1);
+            var chosen = f.Select(new MainPhase(), C.MoonOfTheClosedHeaven, C.Reprodocus);
+            Check(chosen != null && chosen.IsCode(blocked ? C.MoonOfTheClosedHeaven : C.Reprodocus),
+                blocked ? "Use Moon when the useful linked zone is blocked" : "Choose Reprodocus over Moon");
+            var pair = f.AI.OnSelectCard(new[] { keep, b, a }, 2, 2, HintMsg.LinkMaterial, false);
+            Check(pair.Count == 2 && pair.Distinct().Count() == 2 &&
+                (blocked || !pair.Contains(keep)), "Conserve the linked Martyr when available");
+            if (blocked) continue;
+            Check(f.AI.Executor.OnSelectPlace(C.Reprodocus, 0, CardLocation.MonsterZone,
+                Zones.z5 | Zones.z6) == Zones.z5, "Select the legal zone over the retained Martyr");
+        }
+    }
+
+    private static void ReleasedBeforeLinks()
+    {
+        // Public idle offers immediately after Martyr summoned its other two copies.
+        var f = new Fixture();
+        f.Add(C.Released, CardLocation.Grave);
+        f.Add(C.AshBlossomJoyousSpring, CardLocation.Grave);
+        f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+        f.Add(C.EffectVeiler, CardLocation.Grave);
+        f.Add(C.Summoner, CardLocation.Grave);
+        var uria = f.Hand(C.Uria);
+        f.Hand(C.CalledByTheGrave);
+        f.Add(C.Martyr, CardLocation.MonsterZone, 0);
+        f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+        f.Add(C.Raviel, CardLocation.MonsterZone, 2);
+        f.Add(C.Martyr, CardLocation.MonsterZone, 3);
+        var clap = f.Add(C.Thunderclap, CardLocation.SpellZone, 2);
+        var menu = new MainPhase();
+        Fixture.Offer(menu, uria, C.Uria * 16);
+        Fixture.Offer(menu, clap, C.Thunderclap * 16);
+        var selected = f.Select(menu, C.Quartet, C.Reprodocus, C.MoonOfTheClosedHeaven);
+        Check(selected == clap, "Resolve Thunderclap before spending Martyrs on Link materials");
+    }
+
+    private static void RecoverSummoner()
+    {
+        // Summoner revived Hamon by banishing itself. Varudras has consumed both Level 10s.
+        var f = new Fixture();
+        var banished = f.Add(C.Summoner, CardLocation.Removed);
+        f.Bot.Banished.Add(banished);
+        f.Add(C.Varudras, CardLocation.MonsterZone, 2);
+        f.Add(C.Martyr, CardLocation.MonsterZone, 0);
+        f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+        f.Add(C.Martyr, CardLocation.MonsterZone, 3);
+        f.Hand(C.Uria);
+        f.Hand(C.Assault);
+        var field = f.Add(C.Paradise, CardLocation.SpellZone, 5);
+        var claps = Enumerable.Range(0, 3).Select(i => f.Add(C.Thunderclap, CardLocation.SpellZone, i)).ToArray();
+        var menu = new MainPhase();
+        Fixture.Offer(menu, field, C.Paradise * 16);
+        Check(f.Select(menu, C.Reprodocus, C.MoonOfTheClosedHeaven) == field,
+            "Convert Thunderclaps while the banished Summoner still has a free zone");
+        f.Link(field, C.Paradise * 16, true);
+        var sends = f.AI.OnSelectCard(claps, 3, 3, HintMsg.ToGrave, false);
+        Check(sends.Distinct().Count() == 3 && sends.All(claps.Contains),
+            "Preserve Paradise when selecting the three conversion sends");
+        foreach (var clap in claps)
+        {
+            f.Bot.SpellZone[clap.Sequence] = null;
+            clap.Location = CardLocation.Grave;
+            f.Bot.Graveyard.Add(clap);
+            f.AI.OnMove(clap, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        }
+        var choices = new[] { Card(C.Raviel, CardLocation.Deck, 0),
+            Card(C.Summoner, CardLocation.Deck, 0), banished };
+        Check(f.AI.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single() == banished,
+            "Recover the banished Summoner before taking a fresh copy from the deck");
+    }
+
+    private static void ProtectMartyr()
+    {
+        foreach (bool assault in new[] { false, true })
+        {
+            var f = new Fixture();
+            f.Add(C.Released, CardLocation.Grave);
+            var paid = f.Add(C.Summoner, CardLocation.Removed);
+            f.Bot.Banished.Add(paid);
+            var raviel = f.Add(C.Raviel, CardLocation.MonsterZone, 2);
+            var hamon = f.Add(C.Hamon, CardLocation.MonsterZone, 0);
+            hamon.Position = (int)CardPosition.FaceUpDefence;
+            var martyr = f.Hand(C.Martyr);
+            var uria = f.Hand(C.Uria);
+            f.Hand(assault ? C.Assault : C.CalledByTheGrave);
+            var menu = new MainPhase();
+            menu.SummonableCards.Add(martyr);
+            Fixture.Offer(menu, uria, C.Uria * 16);
+            var selected = f.Select(menu, C.Reprodocus, C.MoonOfTheClosedHeaven, C.Gustav, C.Colossus, C.Varudras);
+            Check(selected != null && selected.IsCode(C.Varudras),
+                "Protect the Martyr normal summon with Varudras when Assault is " + (assault ? "held" : "absent"));
+            var pair = f.AI.OnSelectCard(new[] { raviel, hamon }, 2, 2, HintMsg.XyzMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(raviel) && pair.Contains(hamon),
+                "Overlay the two offered Level 10s without spending the normal summon");
+        }
+    }
+
+    private static void PreserveLinkColumns()
+    {
+        foreach (var id in new[] { C.Hamon, C.Raviel, C.Varudras })
+        {
+            var f = new Fixture();
+            const int offered = Zones.z1 | Zones.z3 | Zones.z4;
+            int place = f.AI.Executor.OnSelectPlace(id, 0, CardLocation.MonsterZone, offered);
+            Check(place == Zones.z4, "Reserve both Reprodocus columns when placing " + id);
+        }
+    }
+
+    private static void InterruptedStarters()
+    {
+        var f = new Fixture();
+        var released = f.Hand(C.Released);
+        var summoner = f.Add(C.Summoner, CardLocation.Grave);
+        var uria = f.Add(C.Uria, CardLocation.Grave);
+        var start = new MainPhase();
+        Fixture.Offer(start, released, C.Released * 16);
+        Check(f.Select(start) == released, "Start with the three-card search while it is offered");
+        f.Bot.Hand.Remove(released);
+        released.Location = CardLocation.SpellZone;
+        f.Bot.SpellZone[0] = released;
+        f.Link(released, C.Released * 16, true);
+        f.End(true);
+        f.Bot.SpellZone[0] = null;
+        released.Location = CardLocation.Grave;
+        f.Bot.Graveyard.Add(released);
+        f.AI.Executor.OnMove(released, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        var next = new MainPhase();
+        Fixture.Offer(next, summoner, C.Summoner * 16 + 2);
+        Check(f.Select(next) == summoner && f.Bot.Hand.Count == 0,
+            "An interrupted Released leaves no fictitious searches or discards and replans to Summoner");
+        f.Link(summoner, C.Summoner * 16 + 2, false);
+        f.Bot.Graveyard.Remove(summoner);
+        summoner.Location = CardLocation.Removed;
+        f.Bot.Banished.Add(summoner);
+        f.AI.Executor.OnMove(summoner, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        f.End(true);
+        Check(f.Bot.Banished.Contains(summoner) && f.Bot.Graveyard.Contains(uria) &&
+            f.Bot.GetMonsterCount() == 0 && !f.AI.HaveSelectedCards(), "A negated revival preserves the paid banish");
+        var replacement = f.Hand(C.Hamon);
+        var recovery = new MainPhase();
+        Fixture.Offer(recovery, replacement, C.Hamon * 16);
+        var other = f.Hand(C.Raviel);
+        Fixture.Offer(recovery, other, C.Raviel * 16);
+        Check(f.Select(recovery) == other, "Replan after the lost Summoner without repeating Released");
+    }
+
+    private static void SearchLock()
+    {
+        var f = new Fixture();
+        var released = f.Hand(C.Released);
+        var summon = f.Hand(C.Summoner);
+        var raviel = f.Hand(C.Raviel);
+        var droll = Card(94145021, CardLocation.Hand, 1);
+        f.Link(droll, 94145021 * 16, true);
+        f.End(false);
+        var menu = new MainPhase();
+        Fixture.Offer(menu, summon, C.Summoner * 16);
+        Check(f.Select(menu) == summon, "Summoner still extends after the opponent resolves Droll");
+        Check(!f.AI.OnSelectEffectYn(released, C.Released * 16) &&
+            !f.AI.OnSelectEffectYn(raviel, C.Raviel * 16), "Reject searches during the lock");
+        f.Duel.Turn += 2;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        Check(f.AI.OnSelectEffectYn(released, C.Released * 16), "Retire the search lock on a new turn");
+    }
+
+    private static void ParadiseLines()
+    {
+        var basic = new Fixture();
+        var paradise = basic.Add(C.Paradise, CardLocation.SpellZone, 5);
+        var claps = Enumerable.Range(0, 3).Select(i => basic.Add(C.Thunderclap, CardLocation.SpellZone, i)).ToArray();
+        basic.Add(C.Martyr, CardLocation.MonsterZone, 1);
+        var menu = new MainPhase();
+        Fixture.Offer(menu, paradise, C.Paradise * 16);
+        Check(basic.Select(menu) == paradise, "Convert three face-up Thunderclaps");
+        basic.Link(paradise, C.Paradise * 16, true);
+        var sends = basic.AI.OnSelectCard(claps.Reverse().ToList(), 3, 3, HintMsg.ToGrave, false);
+        Check(sends.Distinct().Count() == 3 && sends.All(claps.Contains),
+            "Paradise sends exactly three offered spells on resolution");
+        foreach (var c in claps) basic.Bot.SpellZone[c.Sequence] = null;
+        var targets = new[] { Card(C.Raviel, CardLocation.Deck, 0), Card(C.Summoner, CardLocation.Deck, 0) };
+        Check(basic.AI.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == targets[1],
+            "Keep the first Paradise summon for Summoner");
+
+        foreach (bool assault in new[] { false, true })
+        {
+            var f = new Fixture();
+            var field = f.Add(C.Paradise, CardLocation.SpellZone, 5);
+            f.Add(C.Quartet, CardLocation.MonsterZone, 5);
+            f.Add(C.FiendsmithsSequence, CardLocation.MonsterZone, 0);
+            f.Add(C.FiendsmithEngraver, CardLocation.MonsterZone, 1);
+            f.Add(C.FiendsmithsLacrima, CardLocation.MonsterZone, 2);
+            f.Add(C.Summoner, CardLocation.MonsterZone, 3);
+            f.Hand(C.Uria);
+            if (assault) f.Hand(C.Assault);
+            var options = new MainPhase();
+            Fixture.Offer(options, field, C.Paradise * 16);
+            var chosen = f.Select(options, C.Chorozo);
+            Check(chosen != null && chosen.IsCode(assault ? C.Paradise : C.Chorozo),
+                assault ? "Prefer the second Paradise conversion with Combined Assault" :
+                    "Leave the Chorozo and Baronne line available without Combined Assault");
+        }
+    }
+
+    private static void PreserveCrimson()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = new Fixture();
+            f.Add(C.LacrimaTheCrimsonTears, CardLocation.Grave);
+            var held = f.Hand(C.LacrimaTheCrimsonTears);
+            var imperm = f.Hand(C.InfiniteImpermanence);
+            var raviel = f.Hand(C.Raviel);
+            var summoner = f.Hand(C.Summoner);
+            var martyr = f.Hand(C.Martyr);
+            var uria = f.Hand(C.Uria);
+            f.Link(raviel, C.Raviel * 16, true);
+            var discard = new[] { held, martyr, summoner, raviel, uria, imperm };
+            var offered = reversed ? discard.Reverse().ToList() : discard.ToList();
+            Check(f.AI.OnSelectCard(offered, 1, 1, HintMsg.Discard, false).Single() == imperm,
+                "Preserve Requiem's last reachable Crimson after the Raviel search");
+        }
+    }
+
+    private static void PaidSummoner()
+    {
+        var f = new Fixture();
+        var summoner = f.Add(C.Summoner, CardLocation.MonsterZone);
+        var uria = f.Add(C.Uria, CardLocation.Grave);
+        var expendable = f.Hand(C.Thunderclap);
+        var trap = f.Hand(C.Assault);
+        var start = new MainPhase();
+        Fixture.Offer(start, summoner, C.Summoner * 16 + 1);
+        Check(f.Select(start) == summoner, "Use a field Summoner when Uria can be revived");
+        f.Link(summoner, C.Summoner * 16 + 1, false);
+        var chosen = f.AI.OnSelectCard(new[] { trap, expendable }, 1, 1, HintMsg.Discard, false).Single();
+        Check(chosen == expendable, "Do not discard Combined Assault for a summon");
+        f.Bot.Hand.Remove(chosen);
+        chosen.Location = CardLocation.Grave;
+        f.Bot.Graveyard.Add(chosen);
+        f.AI.Executor.OnMove(chosen, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+        f.End(true);
+        var remaining = f.Select(new MainPhase(), C.Colossus);
+        Check(remaining == f.Extra(C.Colossus) && f.Bot.Hand.Single() == trap &&
+            f.Bot.Graveyard.Contains(uria) && f.Bot.Graveyard.Contains(expendable),
+            "After negation retain the paid discard and use the fresh Colossus offer");
+    }
+
+    private static void NegatedCardOrEffect()
+    {
+        var f = new Fixture();
+        var field = Card(C.Paradise, CardLocation.SpellZone, 1);
+        f.Enemy.SpellZone[5] = field;
+        var boss = f.Add(C.Varudras, CardLocation.MonsterZone);
+        boss.RawOverlays.Add(C.Uria);
+        f.Link(field, C.Paradise * 16 + 1, false);
+        f.Link(boss, C.Varudras * 16 + 1, true);
+        Check(f.AI.Executor.OnSelectYesNo(C.Varudras * 16 + 3),
+            "An established Paradise remains destructible after negating its draw effect");
+        Check(f.AI.OnSelectCard(new[] { boss, field }, 1, 1, 0, false).Single() == field,
+            "An unhinted destruction selects the established field spell rather than Varudras");
+    }
+
+    private static Fixture OpponentBattle(int attackers, int life)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 2;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.BattleStart;
+        f.Bot.LifePoints = life;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        for (int i = 0; i < attackers; i++)
+        {
+            // Public boosted ATK. Neither Normal Monster has a live battle effect.
+            var card = Card(i == 3 ? 46986414 : 89631139, CardLocation.MonsterZone, 1);
+            card.Sequence = i;
+            typeof(ClientCard).GetProperty("Type").SetValue(card, card.Data.Type, null);
+            typeof(ClientCard).GetProperty("Attack").SetValue(card, 4500, null);
+            typeof(ClientCard).GetProperty("Defense").SetValue(card, card.Data.Defense, null);
+            f.Enemy.MonsterZone[i] = card;
+        }
+        return f;
+    }
+
+    private static void HamonEmergency()
+    {
+        foreach (int attackers in new[] { 1, 4 })
+        {
+            var f = OpponentBattle(attackers, 1000);
+            var boss = f.Add(C.Varudras, CardLocation.MonsterZone, 0);
+            boss.RawOverlays.Add(C.Uria);
+            var hamon = f.Add(C.Hamon, CardLocation.MonsterZone, 2);
+            var spell = Card(14087893, CardLocation.SpellZone, 1);
+            f.Enemy.SpellZone[0] = spell;
+            f.Link(spell, 0, false);
+            f.Link(boss, C.Varudras * 16 + 1, true);
+            Check(f.AI.Executor.OnSelectYesNo(C.Varudras * 16 + 3),
+                "Use the remaining Varudras material against " + attackers + " live attackers");
+            var enemies = f.Enemy.GetFaceupMonsters().ToList();
+            var candidates = enemies.Concat(new[] { boss, hamon }).ToArray();
+            var chosen = f.AI.OnSelectCard(candidates, 1, 1, 0, false).Single();
+            Check(attackers == 4 ? chosen == hamon : enemies.Contains(chosen),
+                attackers == 4 ? "Destroy Hamon to stop otherwise lethal battle damage" :
+                    "Remove a single lethal attacker without sacrificing Hamon");
+        }
+
+        var limited = OpponentBattle(4, 1000);
+        var xyz = limited.Add(C.Varudras, CardLocation.MonsterZone, 0);
+        xyz.RawOverlays.Add(C.Uria);
+        limited.Add(C.Hamon, CardLocation.MonsterZone, 2);
+        var quick = Card(14087893, CardLocation.SpellZone, 1);
+        limited.Enemy.SpellZone[0] = quick;
+        limited.Link(quick, 0, false);
+        limited.Link(xyz, C.Varudras * 16 + 1, true);
+        limited.AI.Executor.OnSelectYesNo(C.Varudras * 16 + 3);
+        var offers = limited.Enemy.GetFaceupMonsters().ToList();
+        var result = limited.AI.OnSelectCard(offers.Concat(new[] { xyz }).ToList(), 1, 1, 0, false);
+        Check(result.Count == 1 && offers.Contains(result.Single()), "Never return an unoffered Hamon");
+    }
+
+    private static void RavielCost()
+    {
+        var f = OpponentBattle(2, 8000);
+        var raviel = f.Add(C.Raviel, CardLocation.MonsterZone, 0);
+        var a = f.Add(C.Martyr, CardLocation.MonsterZone, 1);
+        var b = f.Add(C.Martyr, CardLocation.MonsterZone, 2);
+        var keep = f.Add(C.Summoner, CardLocation.MonsterZone, 3);
+        Check(f.AI.OnSelectEffectYn(raviel, C.Raviel * 16 + 1), "Accept Raviel against two boosted attackers");
+        var chosen = f.AI.OnSelectCard(new[] { keep, b, a }, 2, 2, HintMsg.Release, false);
+        Check(chosen.Count == 2 && chosen.Contains(a) && chosen.Contains(b),
+            "Release two distinct Martyrs and preserve the live Summoner");
+    }
+
+    private static void GraveAssault()
+    {
+        var f = OpponentBattle(2, 8000);
+        var trap = f.Add(C.Assault, CardLocation.Grave);
+        var live = f.Add(C.Hamon, CardLocation.MonsterZone, 2);
+        var hand = new[] { f.Hand(C.Hamon), f.Hand(C.Uria), f.Hand(C.Raviel) };
+        Check(f.AI.OnSelectEffectYn(trap, C.Assault * 16 + 1),
+            "Use the graveyard Fusion against multiple live attackers");
+        f.Link(trap, C.Assault * 16 + 1, true);
+        f.Bot.Graveyard.Remove(trap);
+        trap.Location = CardLocation.Removed;
+        f.Bot.Banished.Add(trap);
+        f.AI.OnMove(trap, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        var chaos = f.Extra(C.Chaos);
+        Check(f.AI.OnSelectCard(new[] { chaos }, 1, 1, HintMsg.SpSummon, false).Single() == chaos,
+            "Choose the offered Chaos Fusion after banishing Combined Assault");
+        var offers = new[] { live }.Concat(hand).ToArray();
+        var materials = f.AI.OnSelectCard(offers, 3, 3, HintMsg.FusionMaterial, false);
+        Check(materials.Distinct().Count() == 3 && materials.All(hand.Contains),
+            "Spend the three Level 10s in hand and keep the on-field Hamon");
+    }
+
+    private static void ColossusTribute()
+    {
+        // The summon procedure offers both Thunder monsters, with Hamon first.
+        var f = new Fixture();
+        f.Hand(C.CalledByTheGrave);
+        f.Hand(C.Assault);
+        var hamon = f.Add(C.Hamon, CardLocation.MonsterZone, 0);
+        hamon.Position = (int)CardPosition.FaceUpDefence;
+        f.Add(C.Baronne, CardLocation.MonsterZone, 1);
+        f.Add(C.Varudras, CardLocation.MonsterZone, 2);
+        f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 3);
+        var summoner = f.Add(C.Summoner, CardLocation.MonsterZone, 4);
+        f.Add(C.Paradise, CardLocation.SpellZone, 5);
+        var selected = f.Select(new MainPhase(), C.Colossus);
+        Check(selected == f.Extra(C.Colossus), "Take the offered Colossus summon");
+        var cost = f.AI.OnSelectCard(new[] { hamon, summoner }, 1, 1, HintMsg.Release, true);
+        Check(cost != null && cost.Count == 1 && cost.Single() == summoner,
+            "Tribute Summoner before a freshly revived Hamon for Colossus");
+    }
+
+    private static void HamonBattleDamage()
+    {
+        foreach (var state in new[]
+        {
+            // After one removal the other 4500 ATK attacker can deal 1500 over Varudras.
+            new { Count = 2, Life = 1501, Defend = false, NeedHamon = false },
+            new { Count = 2, Life = 1000, Defend = true, NeedHamon = false },
+            new { Count = 3, Life = 1000, Defend = true, NeedHamon = false },
+            new { Count = 2, Life = 1000, Defend = false, NeedHamon = true },
+            new { Count = 2, Life = 1500, Defend = false, NeedHamon = true },
+            new { Count = 3, Life = 1000, Defend = false, NeedHamon = true }
+        })
+        {
+            var f = OpponentBattle(state.Count, state.Life);
+            var boss = f.Add(C.Varudras, CardLocation.MonsterZone, 0);
+            boss.RawOverlays.Add(C.Uria);
+            var hamon = f.Add(C.Hamon, CardLocation.MonsterZone, 2);
+            if (state.Defend) boss.Position = hamon.Position = (int)CardPosition.FaceUpDefence;
+            var spell = Card(14087893, CardLocation.SpellZone, 1);
+            f.Enemy.SpellZone[0] = spell;
+            f.Link(spell, 0, false);
+            f.Link(boss, C.Varudras * 16 + 1, true);
+            Check(f.AI.Executor.OnSelectYesNo(C.Varudras * 16 + 3),
+                "A legal opposing attacker is available for the second detach");
+            var enemies = f.Enemy.GetFaceupMonsters().ToList();
+            var options = enemies.Concat(new[] { boss, hamon }).ToArray();
+            var chosen = f.AI.OnSelectCard(options, 1, 1, 0, false).Single();
+            Check(state.NeedHamon ? chosen == hamon : enemies.Contains(chosen),
+                "Recheck surviving battle damage against " + state.Count + " attackers at " +
+                state.Life + " LP in " + (state.Defend ? "defense" : "attack"));
+        }
+    }
+
+    private static void IslandEffects()
+    {
+        const int islandId = 57554544;
+        foreach (int desc in new[] { 0, islandId * 16, islandId * 16 + 1 })
+        {
+            var f = new Fixture();
+            f.Duel.Turn = 2;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            var spell = Card(islandId, CardLocation.SpellZone, 1);
+            spell.Sequence = 5;
+            f.Enemy.SpellZone[5] = spell;
+            var boss = f.Add(C.Varudras, CardLocation.MonsterZone);
+            boss.RawOverlays.Add(C.Raviel);
+            f.Link(spell, desc, false);
+            f.Link(boss, C.Varudras * 16 + 1, true);
+            Check(f.AI.Executor.OnSelectYesNo(C.Varudras * 16 + 3) == (desc != 0),
+                desc == 0 ? "Keep the second material after negating a fresh Island activation" :
+                    "An established Island remains after negating ignition " + (desc - islandId * 16));
+            if (desc == 0) continue;
+            var target = f.AI.OnSelectCard(new[] { boss, spell }, 1, 1, 0, false);
+            Check(target.Count == 1 && target.Single() == spell,
+                "Destroy the offered face-up Island instead of Varudras");
+        }
+    }
+
+    private static void NegatedIslandWithAttacker()
+    {
+        var f = OpponentBattle(1, 8000);
+        f.Duel.Phase = DuelPhase.Main1;
+        var boss = f.Add(C.Varudras, CardLocation.MonsterZone);
+        boss.RawOverlays.Add(C.Uria);
+        var spell = Card(57554544, CardLocation.SpellZone, 1);
+        spell.Sequence = 5;
+        f.Enemy.SpellZone[5] = spell;
+        var enemy = f.Enemy.MonsterZone[0];
+        f.Link(spell, 0, false);
+        f.Link(boss, C.Varudras * 16 + 1, true);
+        Check(f.AI.Executor.OnSelectYesNo(C.Varudras * 16 + 3),
+            "An opposing monster remains even though the fresh Island activation was negated");
+        var target = f.AI.OnSelectCard(new[] { boss, enemy }, 1, 1, 0, false);
+        Check(target.Count == 1 && target.Single() == enemy, "Use only the remaining legal destruction choices");
+    }
+
+    private static void VarudrasBattle(int power, int life, bool replay, bool withMaterial)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 3;
+        f.Duel.Player = 0;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.Enemy.LifePoints = life;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        var boss = f.Add(C.Varudras, CardLocation.MonsterZone, 0);
+        if (withMaterial) boss.RawOverlays.Add(C.Uria);
+        var target = Card(power == 500 ? 3573512 : 89631139, CardLocation.MonsterZone, 1);
+        typeof(ClientCard).GetProperty("Type").SetValue(target, target.Data.Type, null);
+        typeof(ClientCard).GetProperty("Attack").SetValue(target, power, null);
+        typeof(ClientCard).GetProperty("Defense").SetValue(target, target.Data.Defense, null);
+        f.Enemy.MonsterZone[0] = target;
+        var battle = new BattlePhase { CanEndPhase = true, CanMainPhaseTwo = true };
+        battle.AttackableCards.Add(boss);
+        var reply = f.AI.OnSelectBattleCmd(battle);
+        if (!withMaterial)
+        {
+            Check(reply.Action != BattlePhaseAction.BattleAction.Attack,
+                "Avoid crashing an empty Varudras into the stronger attacker");
+            return;
+        }
+        Check(reply.Action == BattlePhaseAction.BattleAction.Attack,
+            "Declare Varudras against an opposing " + power + " ATK monster");
+        var selected = f.AI.OnSelectCard(new[] { target }, 1, 1, HintMsg.AttackTarget, false);
+        Check(selected.Count == 1 && selected.Single() == target, "Use the actual attack target prompt");
+        f.Bot.BattlingMonster = boss;
+        f.Enemy.BattlingMonster = target;
+        if (replay)
+        {
+            f.Enemy.MonsterZone[0] = null;
+            Check(f.AI.OnSelectBattleReplay(), "Allow an actual replay on an empty opposing field");
+            return;
+        }
+        f.Duel.Phase = DuelPhase.Damage;
+        f.AI.OnNewPhase();
+        bool remove = f.AI.OnSelectEffectYn(boss, C.Varudras * 16 + 1);
+        if (power < boss.Attack)
+        {
+            Check(!remove, "Preserve lethal battle damage without relying on a replay in the Damage Step");
+            return;
+        }
+        Check(remove, "Use the battle trigger against the stronger monster");
+        f.Link(boss, C.Varudras * 16 + 1, true);
+        var destroy = f.AI.OnSelectCard(new[] { boss, target }, 1, 1, HintMsg.Destroy, false);
+        Check(destroy.Count == 1 && destroy.Single() == target, "Destroy the opposing 3500 ATK monster");
+    }
+
+    private static void LethalBattle() { VarudrasBattle(500, 1000, false, true); }
+    private static void RemoveBlocker() { VarudrasBattle(3500, 8000, false, true); }
+    private static void ActualReplay() { VarudrasBattle(500, 1000, true, true); }
+    private static void EmptyMaterial() { VarudrasBattle(3500, 8000, false, false); }
+
+    private static void TrackedIsland()
+    {
+        const int id = 57554544;
+        foreach (bool resolved in new[] { false, true })
+        {
+            var f = new Fixture();
+            f.Duel.Player = 1;
+            var boss = f.Add(C.Varudras, CardLocation.MonsterZone);
+            boss.RawOverlays.Add(C.Uria);
+            var field = Card(id, CardLocation.SpellZone, 1);
+            field.Sequence = 5;
+            field.LastLocation = CardLocation.Hand;
+            typeof(ClientCard).GetProperty("Type").SetValue(field, field.Data.Type, null);
+            f.Enemy.SpellZone[5] = field;
+            f.AI.OnMove(field, 1, (int)CardLocation.Hand, 1, (int)CardLocation.SpellZone);
+            f.Link(field, 0, resolved);
+            if (resolved)
+            {
+                f.End(false);
+                f.Link(field, id * 16, false);
+            }
+            f.Link(boss, C.Varudras * 16 + 1, true);
+            Check(f.AI.Executor.OnSelectYesNo(C.Varudras * 16 + 3) == resolved,
+                "Observe whether Fire King Island resolved before this chain");
+        }
+    }
+
+    private static void ExactOffer()
+    {
+        var f = new Fixture();
+        var hamon = f.Hand(C.Hamon);
+        var wrong = new MainPhase();
+        Fixture.Offer(wrong, hamon, C.Hamon * 16 + 1);
+        Check(f.Select(wrong) == null && !f.AI.HaveSelectedCards(),
+            "A damage-effect description cannot activate a hand search");
+        var right = new MainPhase();
+        Fixture.Offer(right, hamon, C.Hamon * 16);
+        Check(f.Select(right) == hamon, "A rejected description did not consume the live search");
+    }
+
+
+    private static void CheckPlans()
+    {
+        int failures = 0;
+        foreach (var test in new Action[]
+        {
+            RankTenLines, LinkPlacement, ReleasedBeforeLinks, RecoverSummoner,
+              ProtectMartyr, PreserveLinkColumns, InterruptedStarters, SearchLock, ParadiseLines,
+            PreserveCrimson, PaidSummoner, NegatedCardOrEffect, ExactOffer,
+              HamonEmergency, RavielCost, GraveAssault, ColossusTribute,
+              HamonBattleDamage, IslandEffects, NegatedIslandWithAttacker, TrackedIsland,
+              LethalBattle, RemoveBlocker, ActualReplay, EmptyMaterial
+        })
+        {
+            try { test(); }
+            catch (Exception ex)
+            {
+                Console.WriteLine("FAIL " + test.Method.Name + " " + ex);
+                failures++;
+            }
+        }
+        if (failures != 0) throw new Exception("Failed groups: " + failures);
+    }
+
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -74,5 +787,6 @@ internal static class SacredBeastFiendsmithChecks
             Check(ai.Executor.OnSelectYesNo(description + 3), "Keep an opposing monster eligible");
             duel.Fields[1].MonsterZone[0] = null;
         }
+        CheckPlans();
     }
 }

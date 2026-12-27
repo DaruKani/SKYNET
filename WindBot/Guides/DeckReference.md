@@ -113,6 +113,7 @@ Individual matchups are small samples. Review actual play order in
 | RaiseMoon | 20 → 20 | 14 → 12 | 14 → 13 | 16 → 19 |
 | Shaddoll2025 | 18 → 20 | 4 → 8 | 7 → 15 | 7 → 8 |
 | CyberDragonFusion | 1 → 5 | 1 → 3 | 3 → 2 | 1 → 6 |
+| SacredBeastFiendsmith | 18 → 20 | 7 → 10 | 3 → 9 | 8 → 12 |
 
 ### Yummy
 
@@ -171,6 +172,21 @@ card data. Treat summon limits, column-dependent plays and exposure to
 contact Fusion as unresolved. The previous revision won 18 of 80 matches.
 This one won 16, up from six on the frozen predecessor. Keep the current
 level and review further losses before drawing conclusions.
+
+### SacredBeastFiendsmith
+
+The [Sacred Beast lines](https://ygotac.com/sacred-beasts_combo/) and
+Fiendsmith package compete for material, a Normal Summon and free zones.
+The executor weighs early protection against a longer setup. Varudras
+can save its second material when a negated activation will already leave
+the field. An established field spell can remain worth removing. During
+battle, Varudras keeps a weak attack target for lethal and can destroy a
+stronger blocker. The [dispatcher checks](../Tools/Executors/SacredBeastFiendsmith/)
+also exercise Hamon protection and attack replays. The review counted
+16 adapted branches, three different results, seven list conflicts and
+one untested branch. The revision won 51 matches against the four frozen
+opponents. An earlier build won 55 but missed the battle decisions above.
+Keep the existing Solo level.
 
 ## Existing bot comparisons in Arena
 
