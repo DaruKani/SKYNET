@@ -163,7 +163,9 @@ Required query parameters are `name`, `host` and `port`. Optional parameters inc
 
 With ServerMode running, open `http://127.0.0.1:2399/bots.json` or `/bots` on
 the configured listener. GET returns the normal registrations in a `windbots`
-array with deck, dialog, name and format. HEAD checks availability. Neither
+array with deck, dialog, name and format. Rated decks also include an integer
+`aiLevel` from the English Solo roster embedded at build time. Rebuild and restart
+the server after changing the roster. HEAD checks availability. Neither
 starts a client. Use GET on `/runbot` or `/` to launch a bot. Success confirms
 launch acceptance only. [Remote Arena setup](../Arena/README.md#remote-roster-discovery)
 

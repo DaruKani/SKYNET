@@ -9,6 +9,7 @@ using System.Net.Sockets;
 using System.Web;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 using WindBot.Game;
 using WindBot.Game.AI;
 using YGOSharp.OCGWrapper;
@@ -134,6 +135,8 @@ namespace WindBot
             public string Dialog;
             [DataMember(Name = "format")]
             public string Format;
+            [DataMember(Name = "aiLevel", EmitDefaultValue = false)]
+            public int? AiLevel;
         }
 
         [DataContract]
@@ -143,18 +146,51 @@ namespace WindBot
             public readonly List<BotEntry> Bots = new List<BotEntry>();
         }
 
+        private static Dictionary<string, int> ReadSoloLevels()
+        {
+            // The four-line Solo entries carry the difficulty. DeckAttribute.Level
+            // controls registration eligibility and has a different purpose.
+            var levels = new Dictionary<string, int>(StringComparer.Ordinal);
+            using (var stream = typeof(Program).Assembly.GetManifestResourceStream("WindBot.SoloRoster"))
+            {
+                if (stream == null) return levels;
+                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    string heading;
+                    while ((heading = reader.ReadLine()) != null)
+                    {
+                        if (!heading.TrimStart().StartsWith("!", StringComparison.Ordinal)) continue;
+                        string command = reader.ReadLine();
+                        reader.ReadLine(); // Description
+                        string flags = reader.ReadLine();
+                        if (flags == null) break;
+                        if (Regex.IsMatch(flags, @"\bSELECT_DECKFILE\b")) continue;
+                        var deck = Regex.Match(command, @"(?:^|\s)Deck=('[^']+'|""[^""]+""|\S+)(?=\s|$)");
+                        var rating = Regex.Match(flags, @"(?:^|\s)AI_(?:LV|RD)([1-9][0-9]*)(?=\s|$)");
+                        int level;
+                        if (deck.Success && rating.Success && int.TryParse(rating.Groups[1].Value, out level))
+                            levels[deck.Groups[1].Value.Trim('\'', '"')] = level;
+                    }
+                }
+            }
+            return levels;
+        }
+
         private static byte[] BuildBotCatalog()
         {
             var defaults = new WindBotInfo();
             var catalog = new BotCatalog();
+            var levels = ReadSoloLevels();
             foreach (string deck in DecksManager.NormalDeckNames)
             {
+                int level;
                 catalog.Bots.Add(new BotEntry
                 {
                     Name = defaults.Name,
                     Deck = deck,
                     Dialog = defaults.Dialog,
-                    Format = DecksManager.IsRushDeck(deck) ? "rush" : "standard"
+                    Format = DecksManager.IsRushDeck(deck) ? "rush" : "standard",
+                    AiLevel = levels.TryGetValue(deck, out level) ? level : (int?)null
                 });
             }
             using (var buffer = new MemoryStream())

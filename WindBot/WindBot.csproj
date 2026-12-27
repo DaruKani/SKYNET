@@ -180,6 +180,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />
+    <EmbeddedResource Include="BotWrapper\bot.conf">
+      <LogicalName>WindBot.SoloRoster</LogicalName>
+    </EmbeddedResource>
     <Content Include="ThirdParty\sqlite\x86\sqlite3.dll">
       <TargetPath>x86\sqlite3.dll</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

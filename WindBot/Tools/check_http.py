@@ -15,6 +15,8 @@ import time
 import unittest
 from urllib.parse import urlencode
 
+from Sync import rosters
+
 
 class ServerChecks(unittest.TestCase):
     @classmethod
@@ -77,6 +79,22 @@ class ServerChecks(unittest.TestCase):
         self.assertEqual(decks["RaiseMoon"]["format"], "standard")
         self.assertIn("Yummy", decks)
         self.assertNotIn("Neko", decks)
+        self.assertIn("Level VIII", decks)
+        self.assertNotIn("Lucky", decks)
+        self.assertNotIn("Test", decks)
+        self.assertNotIn("MokeyMokey", decks)
+
+        # Discovery publishes only Normal registrations, including unrated specialty decks.
+        roster = rosters._read(Path(__file__).resolve().parents[1] / "BotWrapper" / "bot.conf")
+        for deck, bot in decks.items():
+            with self.subTest(deck=deck):
+                flags = roster.entries["deck:" + deck].flags
+                rating = next((flag for flag in flags if re.fullmatch(r"AI_(?:LV|RD)\d+", flag)), None)
+                if rating is None:
+                    self.assertNotIn("aiLevel", bot)
+                else:
+                    self.assertEqual(bot["aiLevel"], int(rating[5:]))
+                    self.assertEqual(bot["format"], "rush" if rating.startswith("AI_RD") else "standard")
 
     def assert_deck_packet(self, host, payload):
         with host.accept()[0] as client:

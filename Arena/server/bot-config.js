@@ -32,16 +32,17 @@ function parseBotCatalog(content) {
     }
     const bots = new Map();
     for (const [index, bot] of catalog.windbots.entries()) {
-        const { deck, name, dialog = 'default', format = 'standard' } = bot || {};
+        const { deck, name, dialog = 'default', format = 'standard', aiLevel = null } = bot || {};
         const valid = (value) => typeof value === 'string' && value.trim() && !/[\x00-\x1f]/.test(value);
         if (!valid(deck) || deck === 'SELECT_DECKFILE' || !valid(dialog) || /[/\\:]/.test(dialog)
             || ['.', '..'].includes(dialog) || !['standard', 'rush'].includes(format)
+            || (aiLevel !== null && (!Number.isSafeInteger(aiLevel) || aiLevel < 1))
             || (name !== undefined && !valid(name)) || bots.has(deck)) {
             throw new Error(`Invalid or duplicate bot in bots.json at position ${index + 1}.`);
         }
         // Generated upstream entries all use the same nickname.
         const label = name && name !== 'WindBot' ? name : deck;
-        bots.set(deck, { aiLevel: null, deck, dialog, format, label });
+        bots.set(deck, { aiLevel, deck, dialog, format, label });
     }
     return bots;
 }
@@ -60,8 +61,9 @@ function parseBotConfig(content) {
         }
 
         const deck = match[2] || match[3];
-        const aiLevel = block.match(/\bAI_LV(\d+)\b/);
-        const format = /\bAI_RD\d+\b/.test(block) ? 'rush' : 'standard';
+        const rushLevel = block.match(/\bAI_RD(\d+)\b/);
+        const aiLevel = rushLevel || block.match(/\bAI_LV(\d+)\b/);
+        const format = rushLevel ? 'rush' : 'standard';
         bots.set(deck, {
             aiLevel: aiLevel ? Number(aiLevel[1]) : null,
             deck,

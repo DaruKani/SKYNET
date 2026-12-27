@@ -129,8 +129,11 @@ In **Settings → Agents**, choose Remote WindBot. Supply the server host and po
 then enter its roster URL, for example `http://127.0.0.1:2399/bots.json` for a
 server on the Arena host. Save to load the list. **Refresh catalog** repeats the
 request after a bot upgrade. You can paste the JSON instead. The generated list
-identifies Standard and Rush registrations. Use the original `bot.conf` for
-translated names, custom dialogs and difficulty groups.
+identifies Standard and Rush registrations and includes each rated deck's Solo
+level when the server provides it. Unrated decks and older catalogs still work.
+After a roster update, rebuild and restart WindBot, then refresh the catalog
+or replace the pasted JSON. Use the original `bot.conf` for translated names
+and custom dialogs.
 
 ### Structured duel traces
 
