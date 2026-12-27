@@ -107,6 +107,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard properMerry;
         private bool properHost, cheatedHost, payingTally;
         private ClientCard cheatedMerry;
+        private ClientCard hammerForShuraig;
 
         private void CheckList()
         {
@@ -939,6 +940,7 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = rockeyUsed = springUsed = payingTally = false;
             summons = 0;
+            hammerForShuraig = null;
             spent.Clear();
             hosts.Clear();
             expected = null;
@@ -1032,12 +1034,39 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            hammerForShuraig = null;
             payingTally = false;
             RetireMenu();
         }
 
+        private bool RecoveryMerry()
+        {
+            // The Gold route normally pairs Broadbull with Gung-Ho. If an
+            // earlier interrupted Ratpier line already lost Broadbull, the
+            // second Merrymaker is another Rank 4 and frees space for Regulus.
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1
+                || Duel.MainPhase == null || !Duel.MainPhase.SpecialSummonableCards.Contains(Card)
+                || Card.Location != CardLocation.Extra || bearLock || hammerLock || disconnected.IsCancellationRequested
+                // Regulus can have the first Merrymaker equipped in its spell zone.
+                || !Grave(CardId.Broadbull) || Bot.HasInExtra(CardId.Broadbull) || Body(CardId.Merrymaker) != null
+                || !Bot.HasInExtra(CardId.Zexal) || Field(CardId.Zexal)
+                || !Hand(CardId.Regulus) && !Field(CardId.Regulus)
+                || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                || enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            ClientCard gung = Body(CardId.GungHo);
+            if (gung == null || gung.OverlayCount != 0 || gung.Rank != 4 || gung.IsMonsterNotBeXyzMaterial()) return false;
+            var pair = Util.GetXyzMaterials(Bot.GetFaceupMonsters(), 4, 2).FirstOrDefault(group =>
+                group.All(LevelFourMaterial) && group.Any(c => c.IsCode(CardId.Rockey))
+                    && group.Any(c => c.IsCode(CardId.SpringKitt)));
+            if (pair == null) return false;
+            AI.SelectMaterials(pair);
+            return true;
+        }
+
         private bool Promote()
         {
+            if (Card.Id == CardId.Merrymaker && Field(CardId.Champion) && Field(CardId.GungHo)
+                && spent.Contains(CardId.GungHo) && spent.Contains(CardId.Tally)) return RecoveryMerry();
             if (!Committed() && Duel.MainPhase != null && CurrentTiming == -1)
             {
                 if (Planned(false)) return true;
@@ -1048,13 +1077,45 @@ namespace WindBot.Game.AI.Decks
                 : Pair(4, CardId.Fraktall, CardId.Ratpier, CardId.Rockey, CardId.Brothers, CardId.SpringKitt);
         }
 
+        // With one exposed attacker, Champion can clear the way for Rockey.
+        // Recheck the board at Watch, the normal summon and the battle offer.
+        private bool RockeyFinishes(int power)
+        {
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || !Duel.MainPhase.CanBattlePhase || Duel.CurrentChain.Count != 0
+                || Enemy.GetMonsterCount() != 1 || Enemy.GetSpellCount() != 0) return false;
+            ClientCard champion = Body(CardId.Champion);
+            ClientCard blocker = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (champion == null || !champion.IsAttack() || champion.Attacked || blocker == null
+                || !blocker.IsAttack() || blocker.IsMonsterInvincible() || blocker.IsMonsterDangerous()) return false;
+            champion.RealPower = champion.GetAttackPower();
+            blocker.RealPower = GetBattleTargetPower(blocker);
+            if (!OnPreBattleBetween(champion, blocker)) return false;
+            int damage = champion.RealPower - blocker.RealPower;
+            return damage > 0 && damage < Enemy.LifePoints && damage + power >= Enemy.LifePoints;
+        }
+
+        private bool WatchFinish()
+        {
+            if (normalUsed || Hand(CardId.Rockey) || !RockeyFinishes(Attack(CardId.Rockey))
+                || !Ready() || !Bot.DeckTrackingActive || !Bot.MonsterZone.Take(5).Any(c => c == null)
+                || !Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.Level <= 4)
+                || !Bot.HasInSpellZone(CardId.Golgonda, true, true) || !Searchable(CardId.Rockey)
+                || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;
+            // Watch's alternate effect needs a second Springans to send.
+            return Bot.GetCardCountInDeck(CardId.Rockey) > 1
+                || Bot.HasInDeck(CardId.SpringKitt, CardId.Brothers, CardId.Captain);
+        }
+
         private bool CanClose()
         {
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
                 || !Duel.MainPhase.CanBattlePhase) return false;
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
             if (Enemy.GetMonsterCount() == 0) return attackers.Sum(c => c.Attack) >= Enemy.LifePoints;
-            return attackers.Any(c => BestVictim(c, Enemy.GetFaceupMonsters()) != null);
+            return attackers.Any(c => c.IsCode(CardId.Rockey) && RockeyFinishes(c.GetAttackPower()))
+                || attackers.Any(c => BestVictim(c, Enemy.GetFaceupMonsters()) != null);
         }
 
         private ClientCard BestVictim(ClientCard attacker, IList<ClientCard> legal)
@@ -1166,12 +1227,14 @@ namespace WindBot.Game.AI.Decks
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += error => disconnected.Cancel();
             AddExecutor(ExecutorType.GoToBattlePhase, CanClose);
+            AddExecutor(ExecutorType.Summon, CardId.Rockey, () => RockeyFinishes(Card.Attack));
+            AddExecutor(ExecutorType.Activate, CardId.Watch, WatchFinish);
             AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.MonsterZone && Respond());
             AddExecutor(ExecutorType.Activate, CardId.Zexal, () => Ready() && Respond() && Enemy.GetMonsterCount() > 0);
             AddExecutor(ExecutorType.Activate, CardId.Hammer, HammerAmbush);
             AddExecutor(ExecutorType.Activate, CardId.Shuraig, () => Ready() && (Card.Location == CardLocation.Grave
-                ? DefaultCheckWhetherBotCanSearch() : EnemyBoard()));
-            AddExecutor(ExecutorType.Activate, CardId.Elf, () => Ready() && Duel.Player == 1 && Enemy.GetMonsterCount() > 0);
+                ? DefaultCheckWhetherBotCanSearch() : RemovalAvailable(CardId.Champion)));
+            AddExecutor(ExecutorType.Activate, CardId.Elf, ElfRevival);
 
             // Ratpier confers a separate ignition effect on each Beast-Warrior
             // Xyz host. A native Drident pop must not consume the first Rat.
@@ -1204,8 +1267,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Broadbull, () => Field(CardId.GungHo) && !Field(CardId.Merrymaker)
                 && !Field(CardId.Bearbrumm) && Pair(4, CardId.SpringKitt, CardId.Rockey));
             AddExecutor(ExecutorType.SpSummon, CardId.Twins, TwinsSummon);
-            AddExecutor(ExecutorType.Activate, CardId.Twins, () => Ready() && (Card.Location == CardLocation.Grave
-                || Enemy.GetMonsterCount() > 1 && !Field(CardId.GungHo) && !Field(CardId.Merrymaker)));
+            AddExecutor(ExecutorType.Activate, CardId.Twins, TwinsEffect);
 
             AddExecutor(ExecutorType.Activate, CardId.Golgonda, GolgondaEffect);
             AddExecutor(ExecutorType.Activate, CardId.Booty, BootyEffect);
@@ -1314,6 +1376,105 @@ namespace WindBot.Game.AI.Decks
             return Card.Location == CardLocation.Hand ? Planned(use) : use;
         }
 
+        private bool PendingMonster(int id)
+        {
+            return Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
+                && link.ActivateLocation == CardLocation.MonsterZone && link.IsActivateCode(id)
+                && (id != CardId.Champion || TargetedRemoval(link)));
+        }
+
+        // Shuraig must banish a card at resolution. Leave it the last enemy
+        // card when both its trigger and Champion's detach trigger are offered.
+        private bool RemovalAvailable(int other)
+        {
+            int count = Enemy.GetFieldCount();
+            return count > 1 || count == 1 && !PendingMonster(other);
+        }
+
+        private bool TakingLastMonster()
+        {
+            return Enemy.GetMonsterCount() == 1 && PendingMonster(CardId.Zexal);
+        }
+
+        private bool ReserveHammerZone()
+        {
+            int zones = Util.GetBotAvailZonesFromExtraDeck(CardType.Link);
+            if (zones == 0 || (zones & Zones.ExtraMonsterZones) != 0) return false;
+            return Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Hammer))
+                || Bot.GetSpells().Any(c => c.IsCode(CardId.Hammer) && c.IsFacedown())
+                    && Bot.Graveyard.Count(IsTri) >= 4 && Bot.HasInExtra(CardId.Shuraig);
+        }
+
+        private bool TwinsEffect()
+        {
+            if (!Ready()) return false;
+            if (Card.Location != CardLocation.Grave)
+                return Enemy.GetMonsterCount() > 1 && !Field(CardId.GungHo) && !Field(CardId.Merrymaker);
+            if (Duel.Player != 1) return true;
+            int room = Bot.MonsterZone.Take(5).Count(c => c == null);
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.GungHo)
+                && link.ActivateLocation == CardLocation.Grave)) room--;
+            return room > 1 || room == 1 && !ReserveHammerZone();
+        }
+
+        private bool ElfRevival()
+        {
+            if (!Ready() || Duel.Player != 1 || Enemy.GetMonsterCount() == 0) return false;
+            // Elf resolves before the control change. Zexal needs a free
+            // main zone, and Hammer may also need one of Elf's arrows.
+            int room = Bot.MonsterZone.Take(5).Count(c => c == null);
+            if (PendingMonster(CardId.Zexal))
+            {
+                room--;
+                if (Grave(CardId.Twins) && Bot.Graveyard.Count(c => c.Rank == 4 && !c.IsCode(CardId.Twins)) >= 2)
+                    room--;
+            }
+            return room > 1 || room == 1 && !ReserveHammerZone();
+        }
+
+        private bool TargetedRemoval(ChainInfo link)
+        {
+            return link.ActivatePlayer == 0 && link.ActivateLocation == CardLocation.MonsterZone
+                && (link.IsActivateCode(CardId.Champion) && link.ActivateDescription != Util.GetStringId(CardId.Champion, 1)
+                    || link.IsActivateCode(CardId.Captain) && link.ActivateDescription != Util.GetStringId(CardId.Captain, 0)
+                    || link.IsActivateCode(CardId.Drident) && link.ActivateDescription != Util.GetStringId(CardId.Ratpier, 1));
+        }
+
+        private bool CanDestroyEnemy(ClientCard card)
+        {
+            if (card.Controller != 1 || !card.IsFaceup()
+                || Duel.CurrentChainInfo.Any(link => TargetedRemoval(link) && link.Targets.Contains(card))) return false;
+            if (card.Location == CardLocation.MonsterZone) return !TakingLastMonster();
+            // Destroying a resolving Normal Spell does not stop its effect.
+            return card.Location == CardLocation.SpellZone && (!Duel.CurrentChain.Contains(card)
+                || card.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum));
+        }
+
+        private int PendingRemovals()
+        {
+            int pending = Duel.CurrentChainInfo.Count(TargetedRemoval);
+            if (PendingMonster(CardId.Shuraig)) pending++;
+            if (PendingMonster(CardId.Zexal)) pending++;
+            return pending;
+        }
+
+        private bool FaceupRemoval()
+        {
+            // Reserve untargeted choices too. Shuraig would be forced to
+            // banish our own card if every opposing card left the field.
+            if (Enemy.GetFieldCount() == 1 && hammerForShuraig != null && Bot.HasInExtra(CardId.Shuraig)
+                && Util.GetBotAvailZonesFromExtraDeck(CardType.Link) != 0
+                && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Hammer)
+                    && ReferenceEquals(link.RelatedCard, hammerForShuraig))) return false;
+            return Enemy.GetFieldCount() > PendingRemovals()
+                && Enemy.GetFaceupMonsters().Concat(Enemy.GetSpells()).Any(CanDestroyEnemy);
+        }
+
+        private IList<ClientCard> DestroyTarget(IList<ClientCard> cards, int min, int max)
+        {
+            return Threat(cards.Where(CanDestroyEnemy).ToList(), min, max) ?? Threat(cards, min, max);
+        }
+
         private bool ZooEffect()
         {
             if (!Ready()) return false;
@@ -1323,7 +1484,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.IsCode(CardId.Broadbull)) return DefaultCheckWhetherBotCanSearch();
             if (Card.IsCode(CardId.Drident))
                 return (!Card.Overlays.Contains(CardId.Ratpier) || !Live(CardId.Ratpier) || Duel.Player == 1)
-                    && (Enemy.GetFaceupMonsters().Count > 0 || Enemy.GetSpells().Any(c => c.IsFaceup()));
+                    && FaceupRemoval();
             return false;
         }
 
@@ -1362,7 +1523,7 @@ namespace WindBot.Game.AI.Decks
             if (Card.IsCode(CardId.Brothers) && (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Brothers, 0)))
                 return !Field(CardId.Merrymaker) || Field(CardId.Champion);
             if (Card.IsCode(CardId.Captain) && ActivateDescription == Util.GetStringId(CardId.Captain, 1))
-                return Duel.Player == 1 && (Enemy.GetFaceupMonsters().Count > 0 || Enemy.GetSpells().Any(c => c.IsFaceup()));
+                return Duel.Player == 1 && FaceupRemoval();
             if (Card.Location == CardLocation.MonsterZone || Field(CardId.Champion)) return false;
             if (ShortSetup() && MachineReady() && (Hand(CardId.Regulus) || Searchable(CardId.Regulus))) return false;
             ClientCard merry = Body(CardId.Merrymaker);
@@ -1376,7 +1537,7 @@ namespace WindBot.Game.AI.Decks
             // The detach trigger can arrive as a generic effect question.
             // Accepting it as the ignition search can bounce our freshly summoned Kitt.
             if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Champion, 2))
-                return EnemyBoard() || Duel.Player == 0 && Field(CardId.Golgonda);
+                return EnemyBoard() ? RemovalAvailable(CardId.Shuraig) : Duel.Player == 0 && Field(CardId.Golgonda);
             return ActivateDescription == Util.GetStringId(CardId.Champion, 1) && Card.OverlayCount > 0
                 && DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Tally, CardId.Regulus, CardId.SpringKitt);
         }
@@ -1385,8 +1546,10 @@ namespace WindBot.Game.AI.Decks
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave)
-                return Enemy.GetFaceupMonsters().Any(c => c.OverlayCount > 0) || Field(CardId.Champion) && EnemyBoard();
-            if (!DefaultCheckWhetherBotCanSearch() || Duel.GetCurrentChainCard() != null) return false;
+                return Enemy.GetFaceupMonsters().Any(c => c.OverlayCount > 0)
+                    || Field(CardId.Champion) && EnemyBoard() && Bot.GetFaceupMonsters().Any(c => c.OverlayCount > 0);
+            if (!DefaultCheckWhetherBotCanSearch() || Duel.GetCurrentChainCard() != null
+                || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             if (Card.Location == CardLocation.Hand && !Committed() && CurrentTiming == -1
                 && Duel.MainPhase != null && Duel.Player == 0 && Bot.DeckTrackingActive) return Planned(false);
             ClientCard champion = Body(CardId.Champion);
@@ -1484,20 +1647,34 @@ namespace WindBot.Game.AI.Decks
         private bool HammerAmbush()
         {
             if (!Ready() || Duel.Player != 1 || !EnemyBoard()) return false;
-            // Shuraig triggers after the chain. Save Hammer if Regulus already
-            // answered the only opposing cards and they will leave the field.
+            if (!Util.IsChainTarget(Card) && (TakingLastMonster() || Enemy.GetFieldCount() <= PendingRemovals())) return false;
+            // Shuraig triggers after the chain. With other interruptions up,
+            // wait for a card that will still be on the field at that point.
             if (Enemy.GetMonsterCount() == 0 && !Util.IsChainTarget(Card)
-                && Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Regulus))
+                && (Field(CardId.Zexal) && Field(CardId.Champion)
+                    || Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Regulus)))
                 && Enemy.GetSpells().All(c => c.IsFaceup() && Duel.CurrentChain.Contains(c)
                     && !c.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum))) return false;
             int fuel = Bot.Graveyard.Count(IsTri);
             // Standard demands the exact Link Rating, four for Shuraig.
-            return fuel >= 4 && Bot.HasInExtra(CardId.Shuraig)
-                || fuel >= 2 && (Util.IsChainTarget(Card) || Duel.Phase == DuelPhase.End);
+            // The four cards leave the graveyard as cost before Captain's
+            // response window. Remember this exact Hammer through this chain.
+            hammerForShuraig = fuel >= 4 && Bot.HasInExtra(CardId.Shuraig) ? Card : null;
+            return hammerForShuraig != null || fuel >= 2 && (Util.IsChainTarget(Card) || Duel.Phase == DuelPhase.End);
         }
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
+            if (player == 0 && location == CardLocation.SpellZone)
+            {
+                // OnHintZone already maps either player's resolved Impermanence
+                // to our columns. Keep GameAI's usual order within the offer.
+                int offered = available & Zones.SpellZones;
+                int safe = offered;
+                foreach (int column in infiniteImpermanenceNegatedColumns)
+                    safe &= ~(1 << column);
+                if (safe != 0 && safe != offered) return safe;
+            }
             if (player == 0 && location == CardLocation.MonsterZone)
             {
                 if (cardId == CardId.Elf || cardId == CardId.Ferrijit || cardId == CardId.Bearbrumm || cardId == CardId.Shuraig)
@@ -1516,6 +1693,24 @@ namespace WindBot.Game.AI.Decks
         {
             if (desc == Util.GetStringId(CardId.Tally, 1))
             {
+                // The server can restrict placement further than the idle
+                // menu showed. Recheck the actual spell before detaching.
+                ChainInfo link = RouteLink();
+                int column = -1;
+                if (link != null && link.ActivateController == 0 && link.IsActivateCode(CardId.Tally)
+                    && link.ActivateLocation == CardLocation.SpellZone)
+                    column = link.ActivateSequence;
+                else if (Duel.CurrentChain.Count == 0)
+                {
+                    var active = Bot.GetSpells().Where(c => c.Controller == 0 && c.IsFaceup()
+                        && c.IsCode(CardId.Tally)).ToList();
+                    if (active.Count == 1) column = active[0].Sequence;
+                }
+                if (infiniteImpermanenceNegatedColumns.Contains(column))
+                {
+                    payingTally = false;
+                    return false;
+                }
                 ClientCard champion = Body(CardId.Champion);
                 payingTally = champion != null && champion.OverlayCount > 0
                     && Bot.MonsterZone.Take(5).Any(c => c == null)
@@ -1644,7 +1839,7 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Tigermortar:
                 case CardId.Broadbull:
                     if (hint == Util.GetStringId(CardId.Tigermortar, 2)) return Prefer(cards, min, max, CardId.Broadbull, CardId.Drident, CardId.Tigermortar);
-                    if (hint == HintMsg.Destroy) return Threat(cards, min, max);
+                    if (hint == HintMsg.Destroy) return DestroyTarget(cards, min, max);
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Fraktall, CardId.Ratpier);
                     return Prefer(cards, min, max, CardId.Ratpier);
                 case CardId.Golgonda:
@@ -1661,7 +1856,7 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Brothers:
                 case CardId.Captain:
                     if (hint == HintMsg.Target) return Prefer(cards, min, max, CardId.Merrymaker, CardId.GungHo);
-                    if (hint == HintMsg.Destroy) return Threat(cards, min, max);
+                    if (hint == HintMsg.Destroy) return DestroyTarget(cards, min, max);
                     return Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Golgonda, CardId.Brothers, CardId.Captain);
                 case CardId.Champion:
                     if (hint == HintMsg.AddToHand && ShortSetup() && MachineReady() && !Hand(CardId.Regulus))
@@ -1671,13 +1866,14 @@ namespace WindBot.Game.AI.Decks
                             : Prefer(cards, min, max, CardId.Tally, CardId.Regulus, CardId.SpringKitt);
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Golgonda);
                 case CardId.Tally:
-                    // Duplicate copies of Kitt must not crowd out Merrymaker.
-                    // Keep the Rank 4 and both different bodies for Gung-Ho.
-                    if (min >= 2 && cards.All(c => c.Location == CardLocation.Hand || c.Location == CardLocation.Grave))
+                    // Prefer a graveyard copy even on a one-body revival. With
+                    // more room keep distinct bodies for Gung-Ho and Merrymaker.
+                    if (min >= 1 && cards.All(c => c.Location == CardLocation.Hand || c.Location == CardLocation.Grave))
                     {
                         var distinct = cards.Where(c => c.Controller == 0).GroupBy(c => c.CurrentCode)
                             .Select(g => g.OrderBy(c => c.Location == CardLocation.Grave ? 0 : 1).First()).ToList();
-                        var group = Prefer(distinct, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Merrymaker, CardId.Brothers);
+                        var group = Prefer(distinct, min, max, CardId.SpringKitt, CardId.Rockey,
+                            CardId.Merrymaker, CardId.Brothers, CardId.Captain);
                         if (group != null) return group;
                     }
                     if (hint == HintMsg.AddToHand)
@@ -1722,10 +1918,31 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.SpSummon)
                         return Field(CardId.Champion) ? Prefer(cards, min, max, CardId.SpringKitt, CardId.Kerass, CardId.Kitt, CardId.Fraktall)
                             : Prefer(cards, min, max, CardId.Fraktall, CardId.Ratpier, CardId.SpringKitt, CardId.Kerass, CardId.Kitt);
+                    if (source == CardId.Bearbrumm && hint == HintMsg.Discard && min == 2 && max == 2)
+                    {
+                        // Only one Tally and one Hammer can summon this turn.
+                        // Preserve the last of each before spending a hand trap.
+                        var payable = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
+                            .Distinct().GroupBy(c => c.Id)
+                            .SelectMany(g => g.Skip(g.Key == CardId.Hammer || g.Key == CardId.Tally ? 1 : 0)).ToList();
+                        if (payable.Count >= 2 && payable.Any(c => c.IsCode(CardId.Hammer, CardId.Tally)))
+                            return Prefer(payable, min, max, CardId.Brothers, CardId.Golgonda, CardId.Kerass,
+                                CardId.Booty, CardId.Tenki, CardId.Watch, CardId.Barrage, CardId.Ratpier, CardId.Kitt,
+                                CardId.Nervall, CardId.Captain, CardId.Rockey, CardId.Hammer, CardId.Tally,
+                                CardId.InfiniteImpermanence, CardId.AshBlossomJoyousSpring);
+                    }
                     return Prefer(cards, min, max, CardId.Brothers, CardId.Golgonda, CardId.Kerass, CardId.Booty, CardId.Tenki, CardId.Watch, CardId.Barrage,
                         CardId.Ratpier, CardId.Kitt, CardId.Nervall, CardId.Captain, CardId.Rockey, _CardId.InfiniteImpermanence, _CardId.AshBlossom);
                 case CardId.Shuraig:
-                    if (hint == HintMsg.Remove) return Threat(cards, min, max);
+                    if (hint == HintMsg.Remove)
+                    {
+                        // Only lower links still need their targets. Shuraig
+                        // chooses now, after all higher links have resolved.
+                        var reserved = Duel.CurrentChainInfo.Take(Math.Max(0, Duel.SolvingChainIndex - 1))
+                            .Where(TargetedRemoval).SelectMany(link => link.Targets).ToList();
+                        return Threat(cards.Where(c => !reserved.Contains(c)).ToList(), min, max)
+                            ?? Threat(cards, min, max);
+                    }
                     return Field(CardId.Champion) ? Prefer(cards, min, max, CardId.Kerass, CardId.SpringKitt, CardId.Kitt)
                         : Prefer(cards, min, max, CardId.SpringKitt, CardId.Fraktall, CardId.Kerass);
                 case CardId.Elf:

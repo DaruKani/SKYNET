@@ -734,6 +734,848 @@ internal static class SpringansChecks
             "A new duel plans independently of the disconnected one");
     }
 
+    private static bool ChainOffer(ClientCard card, int offset)
+    {
+        return ai.OnSelectChain(new[] { card }, new[] { card.Id * 16 + offset }, new[] { false }) == 0;
+    }
+
+    private static void TallySingleRevival()
+    {
+        Start(2, Id.Tally, Id.SpringKitt, Id.SpringKitt);
+        ClientCard grave = LeaveHand(Id.SpringKitt, CardLocation.Grave);
+        ClientCard hand = bot.Hand.Single(c => c.Id == Id.SpringKitt);
+        ClientCard champion = Body(Id.Champion, 0);
+        champion.RawOverlays.Add(Id.Ratpier);
+        BeginLink(LeaveHand(Id.Tally, CardLocation.SpellZone), Id.Tally * 16);
+        Check(ai.OnSelectYesNo(Id.Tally * 16 + 1), "Accept a one-material Tally payment");
+        ClientCard material = Make(Id.Ratpier, CardLocation.Overlay);
+        Check(ai.OnSelectCard(new[] { material }, 1, 1, HintMsg.RemoveXyz, false).Single() == material,
+            "Pay exactly one material on the one-body line");
+        champion.RawOverlays.Clear();
+        material.Location = CardLocation.Grave;
+        bot.Graveyard.Add(material);
+        duel.SolvingChainIndex = 1;
+        ClientCard search = ai.OnSelectCard(new[] { DeckCard(Id.Rockey), DeckCard(Id.Brothers) },
+            1, 1, HintMsg.AddToHand, false).Single();
+        duel.AddCard(CardLocation.Hand, search, 0, bot.Hand.Count, search.Position, search.Id);
+        ai.OnMove(search, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        Check(ai.OnSelectYesNo(Id.Tally * 16 + 2), "Take the paid one-body revival");
+        Check(ai.OnSelectCard(new[] { hand, grave, search }, 1, 1, 0, false).Single() == grave,
+            "Keep the hand Springans Kitt when Tally can revive its graveyard copy");
+    }
+
+    private static void TallyRecovery()
+    {
+        foreach (int loaded in new[] { 1, 2, 0 })
+        {
+            Start(3, Id.Tally);
+            ClientCard spell = LeaveHand(Id.Tally, CardLocation.Grave);
+            ClientCard champion = Body(Id.Champion, 0);
+            ClientCard enemy = Opponent(loaded == 2 ? Id.Drident : Id.Fraktall, 1);
+            if (loaded == 1) champion.RawOverlays.Add(Id.Merrymaker);
+            if (loaded == 2) enemy.RawOverlays.Add(Id.Ratpier);
+            if (loaded == 0)
+            {
+                // No legal activation in this state. Check the predicate without offering a packet.
+                ai.Executor.SetCard(ExecutorType.Activate, spell, Id.Tally * 16 + 3);
+                MethodInfo predicate = ai.Executor.GetType().GetMethod("TallyEffect", BindingFlags.NonPublic | BindingFlags.Instance);
+                Check(!(bool)predicate.Invoke(ai.Executor, null), "Do not count a spent Champion as a Tally recovery target");
+                continue;
+            }
+            MainPhase menu = Menu();
+            OfferEffect(menu, spell, Id.Tally * 16 + 3);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, loaded == 2
+                ? "Recover Tally by detaching an opposing Xyz material"
+                : "Recover Tally and enable the Champion detach trigger");
+        }
+    }
+
+    private static void OpposingMain()
+    {
+        duel.Player = 1;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+    }
+
+    private static void PreserveZexal(int count, bool targeted)
+    {
+        Start(2, Id.Hammer, Id.Nervall, Id.Kitt, Id.SpringKitt, Id.Fraktall);
+        OpposingMain();
+        ClientCard hammer = LeaveHand(Id.Hammer, CardLocation.SpellZone);
+        hammer.Position = (int)CardPosition.FaceDownDefence;
+        foreach (int id in new[] { Id.Nervall, Id.Kitt, Id.SpringKitt, Id.Fraktall })
+            LeaveHand(id, CardLocation.Grave);
+        ClientCard zexal = Body(Id.Zexal, 0);
+        zexal.RawOverlays.Add(Id.Twins);
+        ClientCard captain = Body(Id.Captain, 1);
+        ClientCard drident = Body(Id.Drident, 2);
+        drident.RawOverlays.Add(Id.Ratpier);
+        ClientCard martyr = Opponent(59138498, 0);
+        if (count > 1) Opponent(Id.Fraktall, 1);
+        BeginLink(martyr, martyr.Id * 16);
+        zexal.RawOverlays.Clear();
+        BeginLink(zexal, Id.Zexal * 16 + 1);
+        if (targeted)
+        {
+            ClientCard removal = Make(5318639, CardLocation.SpellZone);
+            UpdateStats(removal);
+            removal.Controller = 1;
+            duel.Fields[1].SpellZone[0] = removal;
+            BeginLink(removal, 0);
+            duel.ChainTargets.Add(hammer);
+            duel.LastChainTargets.Add(hammer);
+        }
+        Check(ChainOffer(hammer, 0) == (targeted || count > 1),
+            "Preserve Hammer during a Zexal steal unless targeted or another enemy remains");
+        if (targeted) return;
+        Check(ChainOffer(captain, 1) == (count > 1), "Captain leaves the last monster for Zexal");
+        Check(ChainOffer(drident, 0) == (count > 1), "Drident leaves the last monster for Zexal");
+    }
+
+    private static void PreserveRemoval(bool championFirst, int count)
+    {
+        Start(2);
+        OpposingMain();
+        ClientCard champion = Body(Id.Champion, 0);
+        ClientCard shuraig = Body(Id.Shuraig, 1);
+        ClientCard backrow = Make(Id.Tenki, CardLocation.SpellZone);
+        UpdateStats(backrow);
+        backrow.Controller = 1;
+        duel.Fields[1].SpellZone[0] = backrow;
+        if (count > 1) Opponent(Id.Fraktall, 0);
+        if (championFirst)
+        {
+            BeginLink(champion, Id.Champion * 16 + 2);
+            duel.ChainTargets.Add(backrow);
+            Check(ChainOffer(shuraig, 0) == (count > 1), "Shuraig avoids competing with Champion for the last opposing card");
+        }
+        else
+        {
+            BeginLink(shuraig, Id.Shuraig * 16);
+            Check(ChainOffer(champion, 2) == (count > 1), "Champion leaves the last opposing card for Shuraig");
+        }
+    }
+
+    private static void DridentTiming(int id, bool worthwhile)
+    {
+        Start(2);
+        OpposingMain();
+        ClientCard drident = Body(Id.Drident, 0);
+        drident.RawOverlays.Add(Id.Ratpier);
+        if (id == 0)
+            Opponent(Id.Fraktall, 0);
+        else
+        {
+            ClientCard spell = Make(id, CardLocation.SpellZone);
+            UpdateStats(spell);
+            spell.Controller = 1;
+            duel.Fields[1].SpellZone[0] = spell;
+            BeginLink(spell);
+        }
+        Check(ChainOffer(drident, 0) == worthwhile, "Drident checks whether the face-up card will stay on the field " + id);
+    }
+
+    private static void InterruptionTiming()
+    {
+        PreserveZexal(1, false);
+        PreserveZexal(1, true);
+        PreserveZexal(2, false);
+        PreserveRemoval(false, 1);
+        PreserveRemoval(false, 2);
+        PreserveRemoval(true, 1);
+        PreserveRemoval(true, 2);
+        DridentTiming(56465981, false);
+        DridentTiming(Id.Tenki, true);
+        DridentTiming(0, true);
+    }
+
+    private static void ElfRoom(int empty, bool stealing, bool reserveHammer)
+    {
+        Start(2, Id.Hammer, Id.Nervall, Id.Kitt, Id.SpringKitt);
+        OpposingMain();
+        ClientCard elf = Body(Id.Elf, 5);
+        ClientCard zexal = Body(Id.Zexal, 1);
+        Body(Id.Champion, 2);
+        Body(Id.Regulus, 3);
+        if (empty == 1) Body(Id.Captain, 4);
+        ClientCard ferrijit = Make(Id.Ferrijit, CardLocation.Grave);
+        UpdateStats(ferrijit);
+        bot.Graveyard.Add(ferrijit);
+        if (reserveHammer)
+        {
+            LeaveHand(Id.Hammer, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            foreach (int id in new[] { Id.Nervall, Id.Kitt, Id.SpringKitt })
+                LeaveHand(id, CardLocation.Grave);
+        }
+        ClientCard martyr = Opponent(59138498, 0);
+        BeginLink(martyr, martyr.Id * 16);
+        if (stealing) BeginLink(zexal, Id.Zexal * 16 + 1);
+        bool room = empty > (stealing ? 1 : 0) + (reserveHammer ? 1 : 0);
+        Check(ChainOffer(elf, 0) == room,
+            "Elf reserves main zones for pending Zexal and a live Hammer, empty " + empty
+            + ", stealing " + stealing + ", Hammer " + reserveHammer);
+    }
+
+    private static void DistinctRemoval(int pending, int monsters)
+    {
+        Start(2);
+        OpposingMain();
+        ClientCard champion = Body(Id.Champion, 0);
+        champion.RawOverlays.Add(Id.Merrymaker);
+        ClientCard shuraig = Body(Id.Shuraig, 1);
+        ClientCard captain = Body(Id.Captain, 2);
+        ClientCard drident = Body(Id.Drident, 3);
+        drident.RawOverlays.Add(Id.Ratpier);
+        ClientCard high = Opponent(Id.Regulus, 0);
+        ClientCard low = monsters == 2 ? Opponent(Id.Kitt, 1) : null;
+        if (pending != Id.Champion)
+            BeginLink(shuraig, Id.Shuraig * 16);
+        if (pending != Id.Shuraig)
+        {
+            BeginLink(champion, Id.Champion * 16 + 2);
+            duel.CurrentChainInfo.Last().Targets.Add(high);
+            duel.ChainTargets.Add(high);
+            duel.LastChainTargets.Add(high);
+        }
+        bool spare = monsters == 2 && pending != 0;
+        Check(ChainOffer(drident, 0) == spare, "Drident counts removal already committed " + pending + " vs " + monsters);
+        Check(ChainOffer(captain, 1) == spare, "Captain counts removal already committed " + pending + " vs " + monsters);
+        if (!spare || pending != Id.Champion) return;
+        BeginLink(captain, Id.Captain * 16 + 1);
+        Check(ai.OnSelectCard(new[] { high, low }, 1, 1, HintMsg.Destroy, false).Single() == low,
+            "Captain takes the other face-up monster instead of Champion's stronger target");
+    }
+
+    private static void ZexalAndBackrow()
+    {
+        Start(2);
+        OpposingMain();
+        ClientCard zexal = Body(Id.Zexal, 0);
+        ClientCard drident = Body(Id.Drident, 1);
+        drident.RawOverlays.Add(Id.Ratpier);
+        ClientCard enemy = Opponent(59138498, 0);
+        ClientCard spell = Make(Id.Tenki, CardLocation.SpellZone);
+        UpdateStats(spell);
+        spell.Controller = 1;
+        duel.Fields[1].SpellZone[0] = spell;
+        BeginLink(enemy, enemy.Id * 16);
+        BeginLink(zexal, Id.Zexal * 16 + 1);
+        Check(ChainOffer(drident, 0), "Allow destruction of a persistent spell during Zexal");
+        BeginLink(drident, Id.Drident * 16);
+        Check(ai.OnSelectCard(new[] { enemy, spell }, 1, 1, HintMsg.Destroy, false).Single() == spell,
+            "Destroy the continuous spell and leave the lone monster for Zexal");
+    }
+
+    private static void ReserveInteractions()
+    {
+        ElfRoom(1, true, false);
+        ElfRoom(1, false, false);
+        ElfRoom(2, true, false);
+        ElfRoom(2, true, true);
+        DistinctRemoval(Id.Champion, 1);
+        DistinctRemoval(Id.Shuraig, 1);
+        DistinctRemoval(Id.Champion, 2);
+        DistinctRemoval(0, 2);
+        ZexalAndBackrow();
+        BearbrummDiscard(true, false);
+        BearbrummDiscard(false, true);
+        BearbrummDiscard(false, false);
+        BearbrummDiscard(true, true);
+    }
+
+
+    private static void BearbrummDiscard(bool tally, bool hammer)
+    {
+        int first = tally ? Id.Tally : Id.Hammer;
+        int second = hammer ? Id.Hammer : Id.Tally;
+        int[] hand = tally && hammer
+            ? new[] { first, second, first, second, Id.AshBlossomJoyousSpring }
+            : new[] { first, second, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring };
+        Start(1, hand);
+        ClientCard bear = Body(Id.Bearbrumm, 5);
+        bot.Banished.Add(Make(Id.Fraktall, CardLocation.Removed));
+        BeginLink(bear, Id.Bearbrumm * 16);
+        var offered = bot.Hand.AsEnumerable().Reverse().ToArray();
+        var picks = ai.OnSelectCard(offered, 2, 2, HintMsg.Discard, false);
+        var expected = new[] { tally ? Id.Tally : hammer ? Id.Hammer : Id.AshBlossomJoyousSpring,
+            tally && hammer ? Id.Hammer : Id.InfiniteImpermanence };
+        Check(picks.Count == 2 && picks.Distinct().Count() == 2 && picks.All(offered.Contains)
+            && picks.Select(c => c.Id).OrderBy(id => id).SequenceEqual(expected.OrderBy(id => id)),
+            "Bearbrumm retains singletons and spends duplicate Tally " + tally + " and Hammer " + hammer);
+    }
+
+    private static void ResolveShuraig(bool lowerChampion, bool onlyTarget)
+    {
+        Start(2);
+        OpposingMain();
+        ClientCard champion = Body(Id.Champion, 0);
+        ClientCard shuraig = Body(Id.Shuraig, 1);
+        ClientCard high = Opponent(Id.Regulus, 0);
+        ClientCard low = Opponent(Id.Kitt, 1);
+        if (!lowerChampion) BeginLink(shuraig, Id.Shuraig * 16);
+        BeginLink(champion, Id.Champion * 16 + 2);
+        duel.CurrentChainInfo.Last().Targets.Add(high);
+        duel.ChainTargets.Add(high);
+        if (lowerChampion) BeginLink(shuraig, Id.Shuraig * 16);
+        if (!lowerChampion) duel.NegatedChainIndexList.Add(2);
+        duel.SolvingChainIndex = lowerChampion ? 2 : 1;
+        if (onlyTarget) duel.Fields[1].MonsterZone[1] = null;
+        var offers = onlyTarget ? new[] { high, champion, shuraig } : new[] { high, low, champion, shuraig };
+        var chosen = ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single();
+        Check(chosen == (lowerChampion && !onlyTarget ? low : high),
+            "Shuraig avoids only unresolved lower links and can still banish the last opposing card");
+    }
+
+    private static ClientCard ExtraGrave(int id)
+    {
+        ClientCard card = bot.ExtraDeck.First(c => c.Id == id);
+        bot.ExtraDeck.Remove(card);
+        card.Location = CardLocation.Grave;
+        bot.Graveyard.Add(card);
+        return card;
+    }
+
+    private static void FollowUpRoom(bool testElf, bool hammer, bool gung)
+    {
+        Start(2, Id.Hammer, Id.Nervall, Id.Kitt, Id.SpringKitt);
+        OpposingMain();
+        ClientCard elf = Body(Id.Elf, 5);
+        ClientCard zexal = Body(Id.Zexal, 1);
+        ClientCard champion = Body(Id.Champion, 2);
+        ClientCard enemy = Opponent(59138498, 0);
+        ClientCard twins = ExtraGrave(Id.Twins);
+        ExtraGrave(Id.Ferrijit);
+        ExtraGrave(Id.Merrymaker);
+        ClientCard rank = ExtraGrave(Id.GungHo);
+        ClientCard trap = null;
+        if (hammer)
+        {
+            trap = LeaveHand(Id.Hammer, CardLocation.SpellZone);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            foreach (int id in new[] { Id.Nervall, Id.Kitt, Id.SpringKitt })
+                LeaveHand(id, CardLocation.Grave);
+        }
+        if (testElf)
+        {
+            BeginLink(enemy, enemy.Id * 16);
+            BeginLink(zexal, Id.Zexal * 16 + 1);
+            Check(ChainOffer(elf, 0) == !hammer, "Elf accounts for Zexal and the detached Twins before taking Hammer's space");
+            return;
+        }
+        Body(Id.Regulus, 3);
+        Body(Id.Ratpier, 4);
+        if (gung) BeginLink(rank, Id.GungHo * 16);
+        Check(ChainOffer(twins, 1) == (!hammer && !gung), "Twins leaves one zone for Gung-Ho or a live Hammer");
+        if (hammer)
+        {
+            FinishChain();
+            BeginLink(champion, Id.Champion * 16 + 2);
+            duel.CurrentChainInfo.Last().Targets.Add(enemy);
+            duel.ChainTargets.Add(enemy);
+            Check(!ChainOffer(trap, 0), "Hammer waits when Champion claims the only opposing card");
+        }
+    }
+
+    private static void WatchBattle(string condition, int life)
+    {
+        Start(7, Id.Kitt, Id.Watch, Id.Golgonda, Id.Tally, Id.Hammer);
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ClientCard tally = LeaveHand(Id.Tally, CardLocation.SpellZone);
+        tally.Position = (int)CardPosition.FaceDownDefence;
+        LeaveHand(Id.Hammer, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        ClientCard champion = Body(Id.Champion, 0);
+        ClientCard enemy = Opponent(20001443, 0, condition == "defense");
+        if (condition == "hidden")
+        {
+            enemy = new ClientCard(0, CardLocation.MonsterZone, 0, (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            duel.Fields[1].MonsterZone[0] = enemy;
+        }
+        if (condition == "Droll")
+        {
+            ClientCard droll = Make(94145021, CardLocation.Grave);
+            droll.Controller = 1;
+            duel.Fields[1].Graveyard.Add(droll);
+            BeginLink(droll);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (condition == "last Rockey")
+        {
+            bot.SetInitialDeck(new[] { NamedCard.Get(Id.Rockey), NamedCard.Get(Id.Golgonda) });
+            while (bot.Deck.Count > 2) bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        }
+        duel.Fields[1].LifePoints = life;
+        var menu = Menu();
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        OfferHandEffect(menu, Id.Watch);
+        OfferEffect(menu, tally, Id.Tally * 16);
+        if (condition != "spent normal") Normal(menu, Id.Kitt);
+        if (condition != "lethal")
+        {
+            // A different nonlethal search may still be useful. Isolate the finish predicate.
+            ai.Executor.SetCard(ExecutorType.Activate, bot.Hand.Single(c => c.Id == Id.Watch), 0);
+            var predicate = ai.Executor.GetType().GetMethod("WatchFinish", BindingFlags.NonPublic | BindingFlags.Instance);
+            Check(predicate != null && !(bool)predicate.Invoke(ai.Executor, null), "Watch does not claim lethal with " + condition);
+            return;
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && move.Index == 1, "Use Watch before spending the normal summon on Kitt");
+        ClientCard watch = LeaveHand(Id.Watch, CardLocation.SpellZone, 2);
+        BeginLink(watch);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectYesNo(Id.Watch * 16), "Use Watch's alternate effect with Golgonda");
+        ClientCard rockey = DeckCard(Id.Rockey);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Captain), rockey }, 1, 1, HintMsg.AddToHand, false).Single() == rockey,
+            "Watch finds Rockey for its 1800 attack");
+        duel.AddCard(CardLocation.Hand, rockey, 0, bot.Hand.Count, rockey.Position, rockey.Id);
+        ai.OnMove(rockey, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        ClientCard captain = DeckCard(Id.Captain);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Brothers), captain }, 1, 1, HintMsg.ToGrave, false).Single() == captain,
+            "Send Captain after adding Rockey");
+        duel.AddCard(CardLocation.Grave, captain, 0, bot.Graveyard.Count, captain.Position, captain.Id);
+        ai.OnMove(captain, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        Normal(menu, Id.Kitt, Id.Rockey);
+        OfferEffect(menu, tally, Id.Tally * 16);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Summon && move.Index == 1, "Spend the normal summon on Rockey");
+        rockey = LeaveHand(Id.Rockey, CardLocation.MonsterZone, 1);
+        duel.SummoningCards.Add(rockey);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        menu = Menu();
+        OfferEffect(menu, tally, Id.Tally * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase, "Enter battle through a lone attack-position Mo Ye");
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        duel.BattlePhase.CanMainPhaseTwo = true;
+        champion.ActionIndex[1] = 0;
+        rockey.ActionIndex[1] = 1;
+        duel.BattlePhase.AttackableCards.Add(champion);
+        duel.BattlePhase.AttackableCards.Add(rockey);
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(duel.BattlePhase);
+        var target = ai.OnSelectCard(new[] { enemy }, 1, 1, HintMsg.AttackTarget, true);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && target.Single() == enemy,
+            "Use the offered blocker as the first attack target");
+        ClientCard attacker = attack.Index == 0 ? champion : rockey;
+        ClientCard direct = attack.Index == 0 ? rockey : champion;
+        Check(attacker.Attack > enemy.Attack, "First attacker clears Mo Ye");
+        duel.Fields[1].LifePoints -= attacker.Attack - enemy.Attack;
+        duel.Fields[1].MonsterZone[0] = null;
+        duel.BattlePhase.AttackableCards.Remove(attacker);
+        direct.CanDirectAttack = true;
+        direct.ActionIndex[1] = 0;
+        attack = ai.OnSelectBattleCmd(duel.BattlePhase);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0
+            && direct.Attack >= duel.Fields[1].LifePoints, "Finish with the remaining direct attacker");
+    }
+
+    private static void LateDecisions()
+    {
+        ResolveShuraig(true, false);
+        ResolveShuraig(true, true);
+        ResolveShuraig(false, false);
+        FollowUpRoom(true, true, false);
+        FollowUpRoom(true, false, false);
+        FollowUpRoom(false, true, false);
+        FollowUpRoom(false, false, true);
+        FollowUpRoom(false, false, false);
+        WatchBattle("lethal", 1900);
+        WatchBattle("lethal", 2900);
+        WatchBattle("insufficient damage", 2901);
+        foreach (string condition in new[] { "defense", "hidden", "Droll", "spent normal", "last Rockey" })
+            WatchBattle(condition, 1900);
+    }
+
+    private static void ChampionDuringBanish(bool search)
+    {
+        Start(3);
+        ClientCard champion = Body(Id.Champion, 0);
+        champion.RawOverlays.Add(Id.Merrymaker);
+        ClientCard drident = Body(Id.Drident, 1);
+        drident.RawOverlays.Add(Id.Broadbull);
+        ClientCard arise = Opponent(48626373, 0);
+        BeginLink(champion, Id.Champion * 16 + (search ? 1 : 2));
+        if (!search)
+        {
+            duel.CurrentChainInfo.Last().Targets.Add(arise);
+            duel.ChainTargets.Add(arise);
+        }
+        BeginLink(arise, arise.Id * 16 + 2);
+        duel.CurrentChainInfo.Last().Targets.Add(drident);
+        duel.ChainTargets.Add(drident);
+        duel.LastChainTargets.Add(drident);
+        Check(ChainOffer(drident, 0) == search, search
+            ? "Drident can destroy Arise-Heart while Champion is only searching"
+            : "Champion's removal already targets the sole Arise-Heart");
+        if (!search) return;
+        BeginLink(drident, Id.Drident * 16);
+        Check(ai.OnSelectCard(new[] { champion, drident, arise }, 1, 1, HintMsg.Destroy, false).Single() == arise,
+            "Drident spends its intervention on the opposing chain link");
+    }
+
+    private static void HammerReservation(int count, int enemies)
+    {
+        Start(2, Id.Hammer, Id.Nervall, Id.Kitt, Id.SpringKitt, Id.Fraktall);
+        OpposingMain();
+        ClientCard hammer = LeaveHand(Id.Hammer, CardLocation.SpellZone);
+        hammer.Position = (int)CardPosition.FaceDownDefence;
+        foreach (int id in new[] { Id.Nervall, Id.Kitt, Id.SpringKitt, Id.Fraktall }.Take(count))
+            LeaveHand(id, CardLocation.Grave);
+        ClientCard captain = Body(Id.Captain, 0);
+        ClientCard drident = Body(Id.Drident, 1);
+        drident.RawOverlays.Add(Id.Ratpier);
+        Opponent(Id.Fraktall, 1);
+        if (enemies == 2) Opponent(Id.Nervall, 0);
+        if (count < 4)
+        {
+            duel.Phase = DuelPhase.End;
+            ai.OnNewPhase();
+        }
+        Check(ChainOffer(hammer, 0), "Hammer commits with the required Tri-Brigade fuel " + count);
+        hammer.Position = (int)CardPosition.FaceUpAttack;
+        BeginLink(hammer, Id.Hammer * 16);
+        foreach (ClientCard material in bot.Graveyard.ToList())
+        {
+            bot.Graveyard.Remove(material);
+            material.Location = CardLocation.Removed;
+            bot.Banished.Add(material);
+            ai.OnMove(material, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+        }
+        bool spare = count < 4 || enemies > 1;
+        Check(ChainOffer(captain, 1) == spare, "Captain checks the paid Hammer link for a pending Shuraig");
+        Check(ChainOffer(drident, 0) == spare, "Drident checks the paid Hammer link for a pending Shuraig");
+        FinishChain();
+        Check(ChainOffer(captain, 1), "Captain is available again after the Hammer chain ends");
+    }
+
+    private static void PendingResponses()
+    {
+        ChampionDuringBanish(true);
+        ChampionDuringBanish(false);
+        HammerReservation(4, 1);
+        HammerReservation(4, 2);
+        HammerReservation(2, 1);
+    }
+
+    private static void ResolveImperm(int player, int slot, bool hint, bool negated)
+    {
+        ClientCard spell = Make(Id.InfiniteImpermanence, CardLocation.SpellZone);
+        UpdateStats(spell);
+        spell.Sequence = slot;
+        spell.Controller = player;
+        duel.Fields[player].SpellZone[slot] = spell;
+        BeginLink(spell);
+        duel.CurrentChainInfo.Last().Targets.Add(duel.Fields[1 - player].MonsterZone[0]);
+        duel.SolvingChainIndex = 1;
+        if (negated) duel.NegatedChainIndexList.Add(1);
+        if (hint) ai.OnHintZone(player, 0x100 << slot);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.Fields[player].SpellZone[slot] = null;
+        spell.Location = CardLocation.Grave;
+        duel.Fields[player].Graveyard.Add(spell);
+        ai.OnMove(spell, player, (int)CardLocation.SpellZone, player, (int)CardLocation.Grave);
+    }
+
+    private static void ColumnChoices()
+    {
+        foreach (int side in new[] { 0, 1 })
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                Start(3);
+                Body(Id.Fraktall, 0);
+                Opponent(Id.Fraktall, 0);
+                ResolveImperm(side, i, true, false);
+                int local = side == 0 ? i : 4 - i;
+                int unsafeBit = 1 << local;
+                int other = 1 << ((local + 1) % 5);
+                uint mask = (uint)((unsafeBit | other) << 8);
+                Check(ai.Executor.OnSelectPlace(Id.Tally, 0, CardLocation.SpellZone, 31) == (31 & ~unsafeBit),
+                    "Translate resolved Impermanence to our spell columns " + side + " slot " + i);
+                ai.SelectPlace(unsafeBit);
+                Check(ai.OnSelectPlace(Id.Tally, 1, mask) == (uint)(other << 8),
+                    "GameAI intersects the Tally offer with a safe spell column before a queued placement");
+                Check(ai.OnSelectPlace(Id.Watch, 1, mask) == (uint)(other << 8),
+                    "The same turn's second spell avoids the same blocked column");
+                Check(ai.OnSelectPlace(Id.Tally, 1, (uint)(unsafeBit << 8)) == (uint)(unsafeBit << 8),
+                    "A mandatory singleton placement stays inside the offered mask");
+                Check(ai.OnSelectPlace(Id.Golgonda, 1, 0x2000u) == 0x2000u
+                    && ai.OnSelectPlace(Id.Elf, 1, 0x60u) == 0x20u
+                    && ai.OnSelectPlace(Id.Watch, 1, 0x1f000000u) == 0x04000000u,
+                    "Do not change field, monster or opposing spell placements");
+                duel.Turn++;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                Check(ai.OnSelectPlace(Id.Watch, 1, 0x1f00u) == 0x400u
+                    && ai.Executor.OnSelectPlace(Id.Watch, 0, CardLocation.SpellZone, 31) == 0,
+                    "Turn reset restores normal center preference without stale selection");
+            }
+        }
+        foreach (bool negated in new[] { true, false })
+        {
+            Start(3);
+            Body(Id.Fraktall, 0);
+            Opponent(Id.Fraktall, 0);
+            ResolveImperm(1, 2, false, negated);
+            Check(ai.OnSelectPlace(Id.Watch, 1, 0x1f00u) == 0x400u,
+                "Without a zone hint, a negated or hand-activated Impermanence marks no column");
+        }
+        Start(3);
+        Body(Id.Fraktall, 0);
+        Opponent(Id.Fraktall, 0);
+        ResolveImperm(0, 2, true, false);
+        ResolveImperm(1, 3, true, false);
+        Check(ai.OnSelectPlace(Id.Tally, 1, 0x1f00u) == 0x800u,
+            "Avoid own center and mirrored opposing slot three on the same turn");
+        Check(ai.OnSelectPlace(Id.Tally, 1, 0x400u) == 0x400u
+            && ai.OnSelectPlace(Id.Tally, 1, 0x1f00u) == 0x800u,
+            "Forced placement consumes no later safe choice");
+    }
+
+    private static void TallyColumn(string placement)
+    {
+        Start(3, Id.Tally, Id.Watch, Id.Booty, Id.InfiniteImpermanence, Id.Hammer);
+        Body(Id.Fraktall, 0);
+        ClientCard champion = Body(Id.Champion, 1);
+        champion.RawOverlays.Add(Id.Merrymaker);
+        champion.RawOverlays.Add(Id.Rockey);
+        ClientCard enemy = Opponent(Id.Drident, 0);
+        enemy.RawOverlays.Add(Id.Ratpier);
+        ClientCard tally = bot.Hand.First(c => c.Id == Id.Tally);
+        if (placement == "grave") tally = LeaveHand(Id.Tally, CardLocation.Grave);
+        if (placement == "set" || placement == "safe")
+        {
+            tally = LeaveHand(Id.Tally, CardLocation.SpellZone, placement == "set" ? 2 : 1);
+            tally.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (placement == "trapped")
+        {
+            int[] slots = { 0, 1, 3, 4 };
+            int i = 0;
+            foreach (int id in new[] { Id.Watch, Id.Booty, Id.InfiniteImpermanence, Id.Hammer })
+                LeaveHand(id, CardLocation.SpellZone, slots[i++]).Position = (int)CardPosition.FaceDownDefence;
+        }
+        ResolveImperm(1, 2, true, false);
+        MainPhase menu = Menu();
+        OfferEffect(menu, tally, Id.Tally * 16 + (placement == "grave" ? 3 : 0));
+        bool expected = placement != "set" && placement != "trapped";
+        Check((ai.OnSelectIdleCmd(menu).Action == Action.Activate) == expected,
+            "Tally activation checks its actual location and free columns " + placement);
+        if (placement == "set")
+        {
+            BeginLink(tally, Id.Tally * 16);
+            Check(!ai.OnSelectYesNo(Id.Tally * 16 + 1), "Avoid optional Tally payment in the blocked column");
+        }
+    }
+
+    private static void ColumnTiming()
+    {
+        ColumnChoices();
+        foreach (string placement in new[] { "set", "safe", "trapped", "grave" })
+            TallyColumn(placement);
+    }
+
+    private static void TallyPromptContext(bool blocked, bool chained, bool moved)
+    {
+        Start(3, Id.Tally, Id.Tally);
+        Body(Id.Fraktall, 0);
+        ClientCard champion = Body(Id.Champion, 1);
+        champion.RawOverlays.Add(Id.Merrymaker);
+        champion.RawOverlays.Add(Id.Rockey);
+        Opponent(Id.Fraktall, 0);
+        ClientCard stale = LeaveHand(Id.Tally, CardLocation.SpellZone, blocked ? 1 : 2);
+        stale.Position = (int)CardPosition.FaceDownDefence;
+        ResolveImperm(1, 2, true, false);
+        ClientCard active = LeaveHand(Id.Tally, CardLocation.SpellZone, blocked ? 2 : 1);
+        if (chained) BeginLink(active, Id.Tally * 16);
+        if (moved)
+        {
+            // Isolate snapshot ownership when a live reference no longer has its activation sequence.
+            bot.SpellZone[active.Sequence] = null;
+            active.Location = CardLocation.Grave;
+            active.Sequence = bot.Graveyard.Count;
+            bot.Graveyard.Add(active);
+        }
+        ai.Executor.SetCard(ExecutorType.Activate, stale, Id.Tally * 16);
+        bool pay = ai.OnSelectYesNo(Id.Tally * 16 + 1);
+        Check(pay == !blocked && !ai.HaveSelectedCards(), "Tally uses its own prompt column despite a stale opposite copy"
+            + ", blocked " + blocked + ", chained " + chained + ", moved " + moved);
+    }
+
+    private static void TallyPromptOwnership()
+    {
+        foreach (bool blocked in new[] { true, false })
+        {
+            TallyPromptContext(blocked, false, false);
+            TallyPromptContext(blocked, true, false);
+            TallyPromptContext(blocked, true, true);
+        }
+        Start(3, Id.Tally, Id.Tally);
+        Body(Id.Fraktall, 0);
+        Body(Id.Champion, 1).RawOverlays.Add(Id.Rockey);
+        Opponent(Id.Fraktall, 0);
+        ClientCard stale = LeaveHand(Id.Tally, CardLocation.SpellZone, 2);
+        stale.Position = (int)CardPosition.FaceDownDefence;
+        ResolveImperm(1, 2, true, false);
+        ai.Executor.SetCard(ExecutorType.Activate, stale, Id.Tally * 16);
+        Check(ai.OnSelectYesNo(Id.Tally * 16 + 1),
+            "An early cost without a visible activation does not inherit a stale set Tally's column");
+    }
+
+    private static void ResolveSetup(ClientCard card, int offset)
+    {
+        BeginLink(card, card.Id * 16 + offset);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void OfferExtra(MainPhase menu, ClientCard extra)
+    {
+        extra.ActionIndex[(int)Action.SpSummon] = menu.SpecialSummonableCards.Count;
+        menu.SpecialSummonableCards.Add(extra);
+    }
+
+    private static void LostBroadbull(string condition)
+    {
+        bool full = condition == "full";
+        bool firstRegulus = condition == "Regulus first";
+        bool allowed = full || firstRegulus || condition == "equipped" || condition == "deployed";
+        if (condition == "no Regulus") Start(1, Id.Tally);
+        else Start(1, Id.Tally, Id.Regulus);
+        ClientCard tally = LeaveHand(Id.Tally, CardLocation.SpellZone);
+        ResolveSetup(tally, 0);
+        bot.SpellZone[0] = null;
+        tally.Location = CardLocation.Grave;
+        bot.Graveyard.Add(tally);
+        ai.OnMove(tally, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        ExtraGrave(Id.Drident);
+        if (condition != "live Broadbull") ExtraGrave(Id.Broadbull);
+        if (condition == "no Zexal") ExtraGrave(Id.Zexal);
+        ClientCard firstMerry = ExtraGrave(Id.Merrymaker);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Champion));
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.GungHo));
+        ClientCard champion = Body(Id.Champion, full ? 1 : 3);
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(champion);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        ClientCard gung = Body(Id.GungHo, full ? 4 : 1);
+        duel.LastSummonedCards.Add(gung);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        ResolveSetup(gung, 1);
+        if (condition == "loaded Gung-Ho") gung.RawOverlays.Add(Id.Brothers);
+        ClientCard rockey = Body(condition == "no Rockey" ? Id.Brothers : Id.Rockey, full ? 2 : 4);
+        ClientCard kitt = Body(Id.SpringKitt, full ? 0 : 2);
+        if (full) Body(Id.Ratpier, 3);
+        else if (condition == "first Merry on field")
+        {
+            bot.Graveyard.Remove(firstMerry);
+            Body(Id.Merrymaker, 0);
+        }
+        else if (!firstRegulus && condition != "no Regulus")
+        {
+            LeaveHand(Id.Regulus, CardLocation.MonsterZone, 0);
+            if (condition == "equipped")
+            {
+                bot.Graveyard.Remove(firstMerry);
+                firstMerry.Location = CardLocation.SpellZone;
+                firstMerry.Sequence = 0;
+                bot.SpellZone[0] = firstMerry;
+            }
+        }
+        if (condition == "Maxx C" || condition == "Fuwalos")
+        {
+            ClientCard tax = Make(condition == "Maxx C" ? 23434538 : 42141493, CardLocation.Grave);
+            tax.Controller = 1;
+            duel.Fields[1].Graveyard.Add(tax);
+            ResolveSetup(tax, 0);
+        }
+        if (condition == "Bear lock") ResolveSetup(ExtraGrave(Id.Bearbrumm), 1);
+        if (condition == "Hammer lock") ResolveSetup(Make(Id.Hammer, CardLocation.SpellZone), 0);
+        ClientCard extra = bot.ExtraDeck.Single(c => c.Id == Id.Merrymaker);
+        MainPhase menu = Menu();
+        OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Twins));
+        OfferExtra(menu, extra);
+        if (full)
+        {
+            OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Ferrijit));
+            OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Tigermortar));
+        }
+        if (condition == "Bear lock" || condition == "Hammer lock" || condition == "first Merry on field")
+        {
+            // Isolate the helper for locked summons or an existing Rank 4 that enables Twins instead.
+            ai.Executor.SetCard(ExecutorType.SpSummon, extra, 0);
+            var predicate = ai.Executor.GetType().GetMethod("RecoveryMerry", BindingFlags.NonPublic | BindingFlags.Instance);
+            Check(predicate != null && !(bool)predicate.Invoke(ai.Executor, null), "Reject a second Merrymaker under " + condition);
+            return;
+        }
+        if (firstRegulus)
+        {
+            OfferHandEffect(menu, Id.Regulus);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Keep Regulus first when a main zone is available");
+            ClientCard regulus = bot.Hand.Single(c => c.Id == Id.Regulus);
+            ResolveSetup(regulus, 0);
+            LeaveHand(Id.Regulus, CardLocation.MonsterZone, 0);
+            bot.Graveyard.Remove(firstMerry);
+            firstMerry.Location = CardLocation.SpellZone;
+            firstMerry.Sequence = 0;
+            bot.SpellZone[0] = firstMerry;
+            menu = Menu();
+            OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.Twins));
+            OfferExtra(menu, extra);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check((move.Action == Action.SpSummon && move.Index == 1) == allowed,
+            "Second Merrymaker after the interrupted Broadbull line with " + condition);
+        if (!allowed || move.Action != Action.SpSummon) return;
+        var level4 = bot.GetFaceupMonsters().Where(c => c.Level == 4).Reverse().ToArray();
+        var pair = ai.OnSelectCard(level4, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(rockey) && pair.Contains(kitt), "Spare Merrymaker takes Rockey and Springans Kitt");
+        foreach (var material in pair)
+        {
+            bot.MonsterZone[material.Sequence] = null;
+            material.Location = CardLocation.Overlay;
+            ai.OnMove(material, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Overlay);
+        }
+        bot.ExtraDeck.Remove(extra);
+        ClientCard merry = Body(Id.Merrymaker, 2);
+        merry.RawOverlays.AddRange(new[] { Id.Rockey, Id.SpringKitt });
+        ai.OnMove(merry, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        menu = Menu();
+        ClientCard zexal = bot.ExtraDeck.Single(c => c.Id == Id.Zexal);
+        OfferExtra(menu, zexal);
+        if (full) OfferHandEffect(menu, Id.Regulus);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon, "Use both Rank 4 monsters for Future Zexal");
+        pair = ai.OnSelectCard(new[] { merry, gung }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(gung) && pair.Contains(merry), "Keep Champion outside the Zexal stack");
+        if (!full) return;
+        bot.MonsterZone[gung.Sequence] = bot.MonsterZone[merry.Sequence] = null;
+        bot.ExtraDeck.Remove(zexal);
+        Body(Id.Zexal, 2).RawOverlays.AddRange(new[] { Id.GungHo, Id.Merrymaker });
+        menu = Menu();
+        OfferHandEffect(menu, Id.Regulus);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "The freed zone permits Regulus after Zexal");
+        BeginLink(bot.Hand.Single(c => c.Id == Id.Regulus));
+        Check(ai.OnSelectCard(new[] { firstMerry }, 1, 1, HintMsg.Equip, false).Single() == firstMerry,
+            "Use the first Merrymaker from the grave for Regulus");
+    }
+
+    private static void SpareMerrymaker()
+    {
+        foreach (string condition in new[] { "full", "Regulus first", "equipped", "deployed",
+            "first Merry on field", "live Broadbull",
+            "no Zexal", "Maxx C", "Fuwalos", "Bear lock", "Hammer lock", "no Rockey", "no Regulus", "loaded Gung-Ho" })
+            LostBroadbull(condition);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 2) return 2;
@@ -767,6 +1609,15 @@ internal static class SpringansChecks
         LaterElf(true);
         DrawnRockey();
         BudgetChecks();
+        TallySingleRevival();
+        TallyRecovery();
+        InterruptionTiming();
+        ReserveInteractions();
+        LateDecisions();
+        PendingResponses();
+        ColumnTiming();
+        TallyPromptOwnership();
+        SpareMerrymaker();
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
