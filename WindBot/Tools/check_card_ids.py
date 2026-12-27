@@ -13,6 +13,12 @@ CONSTANT = re.compile(r"public const int (\w+) = (\d+); // (.+)")
 BLOCK = re.compile(r"\bclass CardId\s*\{([^{}]*)\}")
 
 
+def identity(code, cards):
+    # Match NamedCard's alternate artwork rule, including its exception.
+    alias = cards[code][0]
+    return alias if code != 5405695 and alias and abs(code - alias) < 20 else code
+
+
 def expected(path, cards, prints):
     section = None
     result = {}
@@ -23,9 +29,8 @@ def expected(path, cards, prints):
             section = "Side Deck"
         elif line.strip().isdigit():
             code = int(line)
-            alias, kind, _ = cards[code]
-            # Match NamedCard's alternate artwork rule, including its exception.
-            base = alias if code != 5405695 and alias and abs(code - alias) < 20 else code
+            kind = cards[code][1]
+            base = identity(code, cards)
             if base in prints and code != prints[base]:
                 raise ValueError(f"{code} has an available Overframe {prints[base]}")
             group = section or ("Monsters" if kind & 1 else "Spell Cards" if kind & 2 else "Trap Cards")
@@ -51,6 +56,9 @@ def check(source, entries, cards):
             if not match:
                 raise ValueError(f"Expected one named card constant per line at {line}")
             code = int(match[2])
+            base = identity(code, cards)
+            if code != base:
+                raise ValueError(f"{match[1]} should use {base}. Reserve printing {code} for the YDK.")
             if code in seen:
                 raise ValueError(f"Duplicate card {code}")
             seen.add(code)
@@ -79,7 +87,7 @@ def main():
         try:
             source = file.read_text("utf-8-sig")
             block = BLOCK.search(source)
-            if not args.decks and (not block or "// Monsters" not in block[1] or "// Spell Cards" not in block[1]):
+            if not args.decks and (not block or not any("// " + group in block[1] for group in GROUPS[:3])):
                 continue
             entries = expected(BOT / f"Decks/AI_{deck}.ydk", cards, prints)
             check(source, entries, cards)
