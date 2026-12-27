@@ -284,15 +284,7 @@ internal static class AncientGearChecks
     {
         Start(2, Id.Fusion, Id.Tanker, Id.AshBlossomJoyousSpring);
         ClientCard dark = Body(Id.Dark, 0);
-        using (var stream = new MemoryStream())
-        using (var writer = new BinaryWriter(stream))
-        using (var reader = new BinaryReader(stream))
-        {
-            writer.Write((int)Query.Alias);
-            writer.Write(Id.Golem);
-            stream.Position = 0;
-            dark.Update(reader, duel);
-        }
+        UpdateValue(dark, Query.Alias, Id.Golem);
         ClientCard tanker = bot.Hand.First(c => c.Id == Id.Tanker);
         BeginLink(LeaveHand(Id.Fusion, CardLocation.SpellZone));
         duel.SolvingChainIndex = 1;
@@ -461,6 +453,561 @@ internal static class AncientGearChecks
             "Take the direct finish with the second attacker");
     }
 
+    private static void UpdateValue(ClientCard card, Query query, int value)
+    {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        using (var reader = new BinaryReader(stream))
+        {
+            writer.Write((int)query);
+            writer.Write(value);
+            stream.Position = 0;
+            card.Update(reader, duel);
+        }
+    }
+
+    private enum MegatonBoard
+    {
+        ZeroAttack,
+        ExactDamage,
+        ShortByOne,
+        FullPower,
+        FaceDown,
+        Defense,
+        MissingGolem,
+        ShortDeck,
+        Backrow,
+        ReducedAttack,
+        MachineLock,
+        ProtectedColossus,
+        SoulResonator
+    }
+
+    private static void MegatonChecks(MegatonBoard board, string direct = null)
+    {
+        bool missing = board == MegatonBoard.MissingGolem;
+        bool shortDeck = board == MegatonBoard.ShortDeck;
+        bool resonator = board == MegatonBoard.SoulResonator;
+        bool lethal = board == MegatonBoard.ZeroAttack || board == MegatonBoard.ExactDamage || resonator;
+        Start(2, Id.Fusion, Id.Dark, Id.Fortress, missing ? Id.Golem : Id.Hound);
+        if (missing) LeaveHand(Id.Golem, CardLocation.Grave);
+        if (board == MegatonBoard.MachineLock)
+        {
+            BeginLink(Make(Id.Urgent, CardLocation.SpellZone));
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        LeaveHand(Id.Fortress, CardLocation.SpellZone);
+        ClientCard dark = LeaveHand(Id.Dark, CardLocation.MonsterZone);
+        UpdateValue(dark, Query.Alias, Id.Golem);
+        ClientCard spare;
+        if (resonator)
+        {
+            spare = Body(Id.Tanker, 1);
+            Body(Id.Wyvern, 2);
+            if (direct == null)
+            {
+                BeginLink(spare, Id.Tanker * 16 + 1);
+                duel.SolvingChainIndex = 1;
+                UpdateValue(spare, Query.Attack, 1900);
+                UpdateValue(dark, Query.Attack, 3600);
+                ai.OnChainSolved(1);
+                FinishChain();
+            }
+        }
+        else if (shortDeck)
+        {
+            // With just the original Golem in the Deck, at least one attacker must be spent.
+            bot.SetInitialDeck(new[] { NamedCard.Get(Id.Golem) });
+            spare = LeaveHand(Id.Hound, CardLocation.MonsterZone, 1);
+            Body(Id.Hound, 2);
+        }
+        else
+        {
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Ballista));
+            spare = Body(Id.Ballista, 5);
+            if (board == MegatonBoard.ReducedAttack) UpdateValue(spare, Query.Attack, 1000);
+            if (board == MegatonBoard.MachineLock) UpdateValue(spare, Query.Race, (int)CardRace.Zombie);
+        }
+        ClientCard target = null;
+        if (resonator)
+        {
+            if (direct == null) target = Opponent(62991792, 0); // Soul Resonator
+        }
+        else if (board == MegatonBoard.ProtectedColossus)
+        {
+            target = Opponent(15291624, 0); // Thunder Dragon Colossus
+            ClientCard thunder = Make(31786629, CardLocation.Grave);
+            thunder.Controller = 1;
+            UpdateStats(thunder);
+            duel.Fields[1].Graveyard.Add(thunder);
+            duel.Fields[1].LifePoints = 5500;
+        }
+        else if (board == MegatonBoard.FaceDown)
+            duel.AddCard(CardLocation.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else
+        {
+            target = Opponent(69248256, 0, board == MegatonBoard.Defense); // Swordsoul Grandmaster - Chixiao
+            int attack = board == MegatonBoard.ExactDamage ? 100 : board == MegatonBoard.ShortByOne ? 101 : 0;
+            if (board != MegatonBoard.FullPower)
+            {
+                UpdateValue(target, Query.Attack, attack);
+                UpdateValue(target, Query.Defence, 0);
+            }
+        }
+        if (board == MegatonBoard.Backrow)
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Fusion);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Activate Ancient Gear Fusion for " + board);
+        BeginLink(LeaveHand(Id.Fusion, CardLocation.SpellZone, 1));
+        duel.SolvingChainIndex = 1;
+        ClientCard megaton = bot.ExtraDeck.First(c => c.Id == Id.Megaton);
+        ClientCard giant = bot.ExtraDeck.First(c => c.Id == Id.Giant);
+        var fusion = ai.OnSelectCard(new[] { giant, megaton }, 1, 1, HintMsg.SpSummon, false);
+        Check(fusion.Single() == (lethal ? megaton : giant), "Evaluate Megaton's two attacks for " + board);
+        if (!lethal) return;
+
+        ClientCard hound = bot.Hand.Single(c => c.Id == Id.Hound);
+        var first = ai.OnSelectCard(new[] { hound, spare, dark }, 1, 1, HintMsg.FusionMaterial, false);
+        Check(first.Single() == dark && dark.CurrentCode == Id.Golem, "Use the field name to unlock Deck materials");
+        ClientCard golem = DeckCard(Id.Golem);
+        ClientCard box = DeckCard(Id.Box);
+        ClientCard secondDark = DeckCard(Id.Dark);
+        var second = ai.OnSelectCard(new[] { hound, secondDark, box, golem, spare }, 1, 1, HintMsg.FusionMaterial, false);
+        Check(second.Single() == golem && secondDark.CurrentCode != Id.Golem,
+            "The original Golem in the Deck enables a second attack");
+        var third = ai.OnSelectCard(new[] { spare, hound, secondDark, box }, 1, 1, HintMsg.FusionMaterial, false);
+        Check(third.Single() == box, "Pay the remaining cost from the Deck and keep the other attackers");
+        bot.MonsterZone[dark.Sequence] = null;
+        foreach (ClientCard material in new[] { dark, golem, box })
+        {
+            int from = (int)material.Location;
+            duel.AddCard(CardLocation.Grave, material, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, material.RawId);
+            // Withhold one observation to test incomplete evidence without inventing a summon.
+            if (direct != "missing movement" || material != box)
+                ai.OnMove(material, 0, from, 0, (int)CardLocation.Grave);
+        }
+        bot.ExtraDeck.Remove(megaton);
+        duel.AddCard(CardLocation.MonsterZone, megaton, 0, 0, (int)CardPosition.FaceUpAttack, megaton.RawId);
+        ai.OnMove(megaton, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(megaton);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (direct != null)
+        {
+            DirectMegaton(direct, megaton, menu);
+            return;
+        }
+        Check(ObservedAttacker() == megaton, "Bind both attacks to the summoned Megaton instance");
+        if (resonator)
+        {
+            menu.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == Id.Gigant));
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase && !ai.HaveSelectedCards(),
+                "Keep Tanker and Wyvern for lethal after both Golem materials reached the graveyard");
+            bot.MonsterZone[megaton.Sequence] = null;
+            duel.AddCard(CardLocation.Grave, megaton, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, megaton.RawId);
+            ai.OnMove(megaton, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+            Check(ObservedAttacker() == null, "Leaving the field retires the observed attacker");
+            return;
+        }
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.ToBattlePhase, "Enter battle with both attackers");
+        MegatonBattle(megaton, spare, target);
+        duel.Turn++;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        Check(ObservedAttacker() == null, "A new turn retires the previous damage prediction");
+    }
+
+    private static ClientCard ObservedAttacker()
+    {
+        FieldInfo field = ai.Executor.GetType().GetField("doubleAttacker", BindingFlags.Instance | BindingFlags.NonPublic);
+        return field == null ? null : (ClientCard)field.GetValue(ai.Executor);
+    }
+
+    private static void SingleAttack()
+    {
+        Start(2);
+        // No qualifying Fusion was observed. This Megaton has only one known attack.
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Megaton));
+        Body(Id.Megaton, 0);
+        ClientCard tanker = Body(Id.Tanker, 1);
+        UpdateValue(tanker, Query.Attack, 1900);
+        ClientCard wyvern = Body(Id.Wyvern, 2);
+        Opponent(62991792, 0);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == Id.Gigant));
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon,
+            "Do not grant a second attack without observing both Golem materials");
+        var pair = ai.OnSelectCard(new[] { tanker, wyvern }, 2, 2, HintMsg.XyzMaterial, false);
+        Check(pair.Count == 2 && pair.Contains(tanker) && pair.Contains(wyvern),
+            "Use the two offered Level 4 Machines for Gigant when the lethal attack is unavailable");
+    }
+
+    private static void MegatonBattle(ClientCard megaton, ClientCard spare, ClientCard target)
+    {
+        // A dispatcher test can replay repeated legal attack offers. Only the core grants the extra attack.
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        BattlePhase battle = duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        int hits = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            battle.AttackableCards.Clear();
+            if (!spare.Attacked) battle.AttackableCards.Add(spare);
+            if (hits < 2) battle.AttackableCards.Add(megaton);
+            for (int j = 0; j < battle.AttackableCards.Count; j++)
+            {
+                ClientCard attacker = battle.AttackableCards[j];
+                attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = j;
+                attacker.CanDirectAttack = i > 0;
+            }
+            BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index >= 0
+                && attack.Index < battle.AttackableCards.Count, "Accept the offered attack " + (i + 1));
+            ClientCard chosen = battle.AttackableCards[attack.Index];
+            int damage = chosen.Attack;
+            if (i == 0)
+            {
+                var selected = ai.OnSelectCard(new[] { target }, 1, 1, HintMsg.AttackTarget, true);
+                Check(selected.Single() == target, "Clear Chixiao on the first attack");
+                damage -= target.Attack;
+                duel.Fields[1].MonsterZone[0] = null;
+            }
+            if (chosen == megaton) hits++;
+            chosen.Attacked = true;
+            duel.Fields[1].LifePoints -= damage;
+        }
+        Check(hits == 2 && spare.Attacked && duel.Fields[1].LifePoints <= 0,
+            "Both Megaton attacks and Ballista reach lethal");
+    }
+
+    private static void ResolveSearchLock(int id, bool negated)
+    {
+        bool monster = id == 94145021; // Droll & Lock Bird
+        ClientCard card = Make(id, monster ? CardLocation.Grave : CardLocation.SpellZone);
+        card.Controller = 1;
+        UpdateStats(card);
+        if (monster) duel.Fields[1].Graveyard.Add(card);
+        else duel.Fields[1].SpellZone[0] = card;
+        BeginLink(card);
+        duel.SolvingChainIndex = 1;
+        if (negated) duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (monster) return;
+        duel.Fields[1].SpellZone[0] = null;
+        card.Location = CardLocation.Grave;
+        duel.Fields[1].Graveyard.Add(card);
+    }
+
+    private static void SearchLock(string condition, bool spend)
+    {
+        const int colossus = 15291624;
+        bool statue = condition == "Statue" || condition == "no Dark Golem";
+        int starter = statue ? Id.Statue : condition == "no search" ? Id.Hound : Id.Wyvern;
+        Start(2, Id.Box, Id.Town, Id.Catapult, starter, Id.Advance, Id.InfiniteImpermanence);
+        if (condition == "Droll") ResolveSearchLock(94145021, false);
+        if (condition == "Arrest" || condition == "negated Arrest")
+            ResolveSearchLock(4227096, condition == "negated Arrest");
+        if (condition == "no Dark Golem" || condition == "no Gear spell")
+        {
+            bot.SetInitialDeck(new[] { NamedCard.Get(statue ? Id.Fusion : Id.Statue) });
+            while (bot.Deck.Count > 1) bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        }
+        ClientCard target = Opponent(colossus, 0);
+        if (condition == "disabled") Disable(target);
+        if (condition == "hidden")
+        {
+            duel.Fields[1].MonsterZone[0] = null;
+            duel.AddCard(CardLocation.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        }
+        if (condition == "two active") Opponent(colossus, 1);
+        if (condition == "another lock") Opponent(71564252, 1); // Thunder King Rai-Oh
+        ClientCard other = Opponent(62991792, 2); // Soul Resonator
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Town);
+        if (condition != "no Impermanence offer") OfferHandEffect(menu, Id.InfiniteImpermanence);
+        ClientCard body = bot.Hand.Single(c => c.Id == starter);
+        if (condition != "no starter offer") menu.SummonableCards.Add(body);
+        if (statue) menu.SpecialSummonableCards.Add(body);
+
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool chosen = move.Action == Action.Activate && move.Index == 1;
+        Check(chosen == spend, "Check hand Impermanence before committing a starter under " + condition);
+        if (!chosen || !spend) return;
+        Check(!ai.HaveSelectedCards(), "Wait for the actual negation prompt under " + condition);
+        ClientCard trap = LeaveHand(Id.InfiniteImpermanence, CardLocation.SpellZone);
+        if (condition == "linked") BeginLink(trap);
+        ClientCard[] offered = condition == "unavailable target" ? new[] { other } : new[] { other, target };
+        var chosenTarget = ai.OnSelectCard(offered, 1, 1, HintMsg.Disable, false);
+        Check(chosenTarget.Single() == (offered.Length == 1 ? other : target) && !ai.HaveSelectedCards(),
+            "Use the offered live Colossus or respect the remaining legal target under " + condition);
+    }
+
+    private static void ImpermanenceChecks()
+    {
+        foreach (string condition in new[] { "Wyvern", "linked", "Statue", "unavailable target", "negated Arrest" })
+            SearchLock(condition, true);
+        foreach (string condition in new[] { "disabled", "hidden", "two active", "another lock", "Droll",
+            "Arrest", "no search", "no Dark Golem", "no Gear spell", "no starter offer", "no Impermanence offer" })
+            SearchLock(condition, false);
+    }
+
+    private static MainPhase Ignition(ClientCard card, int offset)
+    {
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.ActivableCards.Add(card);
+        menu.ActivableDescs.Add(card.Id * 16 + offset);
+        menu.ActivableIndexes.Add(0);
+        return menu;
+    }
+
+    private static void ClearStatue(string condition)
+    {
+        bool recover = condition == "open" || condition == "Maxx C";
+        Start(2, Id.Advance, Id.Statue, condition == "no Catapult" ? Id.Box : Id.Catapult);
+        if (condition == "Droll") ResolveSearchLock(94145021, false);
+        if (condition == "Maxx C")
+        {
+            ClientCard maxx = Make(23434538, CardLocation.Grave);
+            maxx.Controller = 1;
+            duel.Fields[1].Graveyard.Add(maxx);
+            BeginLink(maxx);
+            duel.SolvingChainIndex = 1;
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        ClientCard advance = LeaveHand(Id.Advance, CardLocation.SpellZone);
+        if (condition == "spent")
+        {
+            ClientCard prior = Make(Id.Catapult, CardLocation.SpellZone);
+            bot.SpellZone[1] = prior;
+            NegateWithAsh(prior, Id.Catapult * 16);
+            bot.SpellZone[1] = null;
+            prior.Location = CardLocation.Grave;
+            bot.Graveyard.Add(prior);
+        }
+        ClientCard statue = LeaveHand(Id.Statue, CardLocation.MonsterZone);
+        if (condition != "live Statue") Disable(statue);
+        if (condition == "disabled Advance") Disable(advance);
+        if (condition == "second body") Body(Id.Box, 1);
+        if (condition == "no Dark")
+        {
+            bot.SetInitialDeck(new[] { NamedCard.Get(Id.Fusion), NamedCard.Get(Id.Tanker) });
+            while (bot.Deck.Count > 2) bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(Ignition(advance, 0));
+        Check((move.Action == Action.Activate) == recover && !ai.HaveSelectedCards(),
+            "Use Advance to clear a sole disabled Statue with " + condition);
+        if (!recover) return;
+
+        BeginLink(advance, Id.Advance * 16);
+        Check(ai.OnSelectCard(new[] { statue }, 1, 1, HintMsg.Release, false).Single() == statue,
+            "Release the actual disabled Statue");
+        bot.MonsterZone[statue.Sequence] = null;
+        duel.AddCard(CardLocation.Grave, statue, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, statue.RawId);
+        ai.OnMove(statue, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Catapult, Id.Catapult * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Recheck the Catapult offer after release");
+        BeginLink(LeaveHand(Id.Catapult, CardLocation.SpellZone, 1), Id.Catapult * 16);
+        Check(ai.OnSelectCard(new[] { advance }, 1, 1, HintMsg.Destroy, false).Single() == advance,
+            "Use the remaining Advance as Catapult's destruction target");
+        duel.SolvingChainIndex = 1;
+        ClientCard dark = DeckCard(Id.Dark);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Tanker), dark }, 1, 1, HintMsg.SpSummon, false).Single() == dark,
+            "Recover Dark Golem through the new offer");
+    }
+
+    private static void HoundWithGiant(string condition)
+    {
+        bool extra = condition == "four others";
+        bool burn = condition == "burn";
+        Start(2, Id.Hound, Id.Box, Id.Wyvern, extra ? Id.Tanker : Id.AshBlossomJoyousSpring);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Giant));
+        ClientCard giant = Body(Id.Giant, 0);
+        ClientCard hound = LeaveHand(Id.Hound, CardLocation.MonsterZone, 1);
+        ClientCard tanker = null;
+        if (extra)
+        {
+            tanker = LeaveHand(Id.Tanker, CardLocation.MonsterZone, 2);
+            tanker.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (condition == "disabled Giant") Disable(giant);
+        if (burn)
+        {
+            duel.Fields[1].LifePoints = 1000;
+            Opponent(99267150, 0); // Five-Headed Dragon
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 1, (int)CardPosition.FaceDownDefence);
+        }
+        if (condition == "three others")
+            Check(ai.OnSelectChain(new[] { hound }, new[] { Id.Hound * 16 }, new[] { true }) == 0,
+                "Preserve Hunting Hound's mandatory burn");
+        MainPhaseAction action = ai.OnSelectIdleCmd(Ignition(hound, 1));
+        Check((action.Action == Action.Activate) == (condition != "three others"),
+            "Recheck Hunting Hound's Fusion while controlling Giant with " + condition);
+        if (!extra && !burn) return;
+        BeginLink(hound, Id.Hound * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard fresh = bot.ExtraDeck.First(c => c.Id == Id.Giant);
+        ClientCard howitzer = bot.ExtraDeck.First(c => c.Id == Id.Howitzer);
+        Check(ai.OnSelectCard(new[] { fresh, howitzer }, 1, 1, HintMsg.SpSummon, false).Single() == (burn ? howitzer : fresh),
+            "Use Howitzer for burn or another Giant with four independent materials");
+        if (!extra) return;
+        var offered = new[] { giant, hound, tanker, bot.Hand.Single(c => c.Id == Id.Box),
+            bot.Hand.Single(c => c.Id == Id.Wyvern) }.ToList();
+        for (int i = 0; i < 4; i++)
+        {
+            var picked = ai.OnSelectCard(offered, 1, 1, HintMsg.FusionMaterial, false).Single();
+            Check(picked != giant && offered.Remove(picked), "Keep Giant while selecting offered Hound material " + (i + 1));
+        }
+        Check(offered.Single() == giant, "The face-down Tanker paid for the new Giant");
+    }
+
+    private static void RecoveryChecks()
+    {
+        foreach (string condition in new[] { "open", "Maxx C", "Droll", "disabled Advance", "no Catapult",
+            "spent", "no Dark", "second body", "live Statue" }) ClearStatue(condition);
+        foreach (string condition in new[] { "three others", "four others", "disabled Giant", "burn" })
+            HoundWithGiant(condition);
+    }
+
+    private static void DirectMegaton(string condition, ClientCard megaton, MainPhase menu)
+    {
+        if (condition == "disabled") Disable(megaton);
+        if (condition == "spent") megaton.Attacked = true;
+        if (condition == "backrow")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (condition == "reset")
+        {
+            int attack = (int)CardPosition.FaceUpAttack;
+            int set = (int)CardPosition.FaceDownDefence;
+            megaton.Position = set;
+            ai.OnPosChange(megaton, attack, set);
+            megaton.Position = attack;
+            ai.OnPosChange(megaton, set, attack);
+        }
+        menu.SpecialSummonableCards.Add(bot.ExtraDeck.First(c => c.Id == Id.Gigant));
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == (condition == "paid" ? Action.ToBattlePhase : Action.SpSummon),
+            "Check spare attackers before replacing both with Gigant against an empty field, " + condition);
+        if (condition != "paid") return;
+
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        BattlePhase battle = duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        battle.CanEndPhase = true;
+        int attacks = 0;
+        for (int turn = 0; turn < 4 && duel.Fields[1].LifePoints > 0; turn++)
+        {
+            battle.AttackableCards.Clear();
+            foreach (var card in bot.GetFaceupMonsters().Where(c => !c.Attacked || c == megaton && attacks < 2))
+            {
+                card.CanDirectAttack = true;
+                card.ActionIndex[1] = battle.AttackableCards.Count;
+                battle.AttackableCards.Add(card);
+                card.Attacked = false;
+            }
+            BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index >= 0
+                && attack.Index < battle.AttackableCards.Count, "Accept the new direct attack offer");
+            ClientCard chosen = battle.AttackableCards[attack.Index];
+            chosen.Attacked = true;
+            if (chosen == megaton) attacks++;
+            duel.Fields[1].LifePoints -= chosen.Attack;
+        }
+        Check(attacks == 2 && duel.Fields[1].LifePoints <= 0, "Take both offered Megaton strikes with enough support");
+    }
+
+    private static void DirectOffer()
+    {
+        Start(2);
+        duel.Phase = DuelPhase.BattleStep;
+        duel.Fields[1].LifePoints = 3000;
+        ai.OnNewPhase();
+        BattlePhase battle = duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        ClientCard first = Body(Id.Wyvern, 0);
+        ClientCard second = Body(Id.Giant, 1);
+        second.ActionIndex[1] = 1;
+        battle.AttackableCards.Add(first);
+        battle.AttackableCards.Add(second);
+        first.CanDirectAttack = true;
+        second.CanDirectAttack = false;
+        BattlePhaseAction action = ai.OnSelectBattleCmd(battle);
+        Check(action.Action == BattlePhaseAction.BattleAction.Attack && action.Index == 0,
+            "Do not use a larger monster without a direct attack offer");
+        first.CanDirectAttack = false;
+        Check(ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+            "Enter Main Phase 2 if neither attacker has a direct attack");
+        battle.CanMainPhaseTwo = false;
+        battle.CanEndPhase = true;
+        Check(ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.ToEndPhase,
+            "Use End Phase when that is the only remaining command");
+    }
+
+    private static void TankerAfterGiant(string condition)
+    {
+        Start(2, Id.Hound, Id.Statue, Id.Tanker, Id.Catapult, Id.Dark);
+        ClientCard dark = LeaveHand(Id.Dark, condition == "no revival" ? CardLocation.Removed : CardLocation.Grave);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Giant));
+        Body(Id.Giant, 0);
+        ClientCard core = Opponent(23893227, 0); // Cyber Dragon Core
+        if (condition == "too little damage") UpdateValue(core, Query.Attack, 801);
+        if (condition == "backrow")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (int id in new[] { Id.Hound, Id.Statue, Id.Tanker })
+        {
+            var next = bot.Hand.Single(c => c.Id == id);
+            next.ActionIndex[(int)Action.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(next);
+        }
+        ClientCard tanker = menu.SummonableCards[2];
+        if (condition != "open")
+        {
+            // Other legal lines can still begin with Tanker. Isolate the finish condition.
+            ai.Executor.SetCard(ExecutorType.Summon, tanker, 0);
+            MethodInfo finish = ai.Executor.GetType().GetMethod("TankerAfterGiant", BindingFlags.Instance | BindingFlags.NonPublic);
+            Check(finish != null && !(bool)finish.Invoke(ai.Executor, null), "Do not predict the Tanker finish with " + condition);
+            return;
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Summon && move.Index == 2, "Prefer Tanker beside Giant against Core");
+        LeaveHand(Id.Tanker, CardLocation.MonsterZone, 1);
+        duel.SummoningCards.Add(tanker);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        Check(ai.OnSelectChain(new[] { tanker }, new[] { Id.Tanker * 16 }, new[] { false }) == 0,
+            "Accept Tanker to restore the missing attack");
+        BeginLink(tanker, Id.Tanker * 16);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { bot.Hand.Single(c => c.Id == Id.Hound), dark }, 1, 1,
+            HintMsg.SpSummon, false).Single() == dark, "Revive the actual Dark Golem over hand Hound");
+    }
+
+    private static void FinishChecks()
+    {
+        foreach (string condition in new[] { "paid", "missing movement", "disabled", "spent", "backrow", "reset" })
+            MegatonChecks(MegatonBoard.SoulResonator, condition);
+        DirectOffer();
+        foreach (string condition in new[] { "open", "no revival", "too little damage", "backrow" })
+            TankerAfterGiant(condition);
+    }
+
     private static void BudgetChecks()
     {
         StartAdvance();
@@ -537,6 +1084,12 @@ internal static class AncientGearChecks
         CatapultWithDark(false);
         CatapultWithDark(true);
         BattleChecks();
+        foreach (MegatonBoard board in Enum.GetValues(typeof(MegatonBoard)))
+            MegatonChecks(board);
+        SingleAttack();
+        ImpermanenceChecks();
+        RecoveryChecks();
+        FinishChecks();
         BudgetChecks();
         Console.WriteLine("Passed {0} AncientGear checks.", checks);
         return 0;

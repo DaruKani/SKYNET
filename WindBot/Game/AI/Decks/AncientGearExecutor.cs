@@ -81,7 +81,18 @@ namespace WindBot.Game.AI.Decks
         private bool _normalUsed, statueUsed, statueSpecial, catapultUsed, darkUsed, wyvernUsed, tankerUsed;
         private bool advanceUsed, freeGolem, urgentUsed, gearOnly, machineAttacks, setLocked, noAdvance, boostUsed;
         private int summons, fusionTarget, fusionSource;
-        private ClientCard ballistaTarget;
+        private ClientCard ballistaTarget, doubleAttacker;
+        private MegatonPayment payment;
+        private ClientCard handImpermanence;
+        private int searchLockedThrough;
+
+        private sealed class MegatonPayment
+        {
+            public ChainInfo Link;
+            public ClientCard Dark;
+            public bool SentDark, SentGolem;
+            public int Materials;
+        }
 
         private void CheckList()
         {
@@ -103,7 +114,7 @@ namespace WindBot.Game.AI.Decks
             public bool Urgent, Pair, MachineAttacks, CanLink, Battle, Tax, Fuwalos, GolemName;
             public int Free, Slots, Enemies, Backrow, EnemyLP, Defense, Piercing, MinPower;
             public int Power, Summons, Exposure, Burn, Draws, Protected, Fusion, Hits, Pop;
-            public bool Cleared, Unknown, Zero, Boost, OpposingEffects;
+            public bool Cleared, Unknown, Zero, Boost, OpposingEffects, SingleAttackTarget, DoubleStrike;
 
             public Position Copy()
             {
@@ -235,6 +246,7 @@ namespace WindBot.Game.AI.Decks
                 Enemies = Enemy.GetMonsterCount(),
                 Unknown = enemy.Count() != Enemy.GetMonsterCount(),
                 EnemyLP = Enemy.LifePoints,
+                SingleAttackTarget = OpenAttackTarget() != null,
                 Piercing = enemy.Sum(c => Math.Max(0, 4500 - c.GetDefensePower())),
                 Cleared = enemy.All(c => c.GetDefensePower() < 4500 && !c.IsShouldNotBeTarget()),
                 Zero = enemy.Any(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()),
@@ -449,6 +461,8 @@ namespace WindBot.Game.AI.Decks
                 next.Extra.Remove(fusion);
                 next.Fusion = fusion;
                 next.Hits = fusion == CardId.Megaton ? Math.Max(1, golems) : 1;
+                next.DoubleStrike = fusion == CardId.Megaton && deck && p.FieldToGrave && p.Field.Contains(CardId.Dark)
+                    && p.Deck.Contains(CardId.Golem) && p.Deck.Count(Gears.Contains) >= 2 && golems >= 2;
                 next.Summon(fusion, true, true);
                 if (fusion == CardId.Howitzer) next.Burn += 1000;
                 yield return next;
@@ -586,6 +600,8 @@ namespace WindBot.Game.AI.Decks
                     damage += p.Power + (p.Fusion == CardId.Megaton ? 3300 * (p.Hits - 1) : 0);
                 else if (p.Fusion == CardId.Giant)
                     damage += p.Piercing + (p.Cleared ? Math.Max(0, p.Power - 4500) : 0);
+                else if (p.DoubleStrike && p.SingleAttackTarget && p.Enemies == 1 && p.MinPower < 3300)
+                    damage += p.Power + 3300 - p.MinPower;
                 else if (p.Fusion == CardId.Ultimate)
                     damage += Math.Max(0, 4400 - p.MinPower);
             }
@@ -768,6 +784,10 @@ namespace WindBot.Game.AI.Decks
             _normalUsed = statueUsed = statueSpecial = catapultUsed = darkUsed = wyvernUsed = tankerUsed = false;
             advanceUsed = freeGolem = urgentUsed = gearOnly = machineAttacks = setLocked = noAdvance = boostUsed = false;
             summons = fusionTarget = fusionSource = 0;
+            payment = null;
+            handImpermanence = null;
+            if (Duel.Turn == 1) searchLockedThrough = 0;
+            doubleAttacker = null;
             ballistaTarget = null;
             expected = null;
             RetireMenu();
@@ -777,9 +797,12 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewPhase()
         {
             base.OnNewPhase();
+            if (Duel.Phase != DuelPhase.Main1) doubleAttacker = null;
             Reconcile();
             RetireMenu();
             fusionTarget = fusionSource = 0;
+            payment = null;
+            handImpermanence = null;
             ballistaTarget = null;
         }
 
@@ -798,6 +821,9 @@ namespace WindBot.Game.AI.Decks
             base.OnSpSummoned();
             if (Duel.LastSummonPlayer != 0) return;
             summons += Duel.LastSummonedCards.Count;
+            if (payment != null && payment.Link == Duel.GetCurrentSolvingChainInfo() && !Duel.IsCurrentSolvingChainNegated()
+                && payment.SentDark && payment.SentGolem && payment.Materials == 3)
+                doubleAttacker = Duel.LastSummonedCards.FirstOrDefault(c => c.Id == CardId.Megaton && c.Controller == 0);
             if (Duel.GetCurrentSolvingChainInfo() == null && Duel.LastSummonedCards.Any(c => c.Id == CardId.Statue))
                 statueSpecial = true;
         }
@@ -806,14 +832,34 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card != null && card == doubleAttacker && previousLocation == (int)CardLocation.MonsterZone)
+                doubleAttacker = null;
+            // Bind the field name to the selected card before it moves. Dark
+            // also has the Golem name in the GY, even when sent from the Deck.
+            if (card != null && payment != null && payment.Link == Duel.GetCurrentSolvingChainInfo()
+                && previousControler == 0 && currentControler == 0 && currentLocation == (int)CardLocation.Grave
+                && Gears.Contains(card.Id))
+            {
+                if (previousLocation == (int)CardLocation.MonsterZone && card == payment.Dark) payment.SentDark = true;
+                if (previousLocation == (int)CardLocation.Deck && card.Id == CardId.Golem) payment.SentGolem = true;
+                payment.Materials++;
+            }
             if (currentControler == 0 && currentLocation == (int)CardLocation.SpellZone
                 && card != null && card.IsFacedown()) noAdvance = true;
+        }
+
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if (card == doubleAttacker && (currentPosition & (int)CardPosition.FaceDown) != 0)
+                doubleAttacker = null;
         }
 
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
             RetireMenu();
+            if (player != 0 || card != handImpermanence) handImpermanence = null;
             if (player != 0 || card == null) return;
             if (card.Id == CardId.Catapult) catapultUsed = true;
             if (card.Id == CardId.Statue) statueUsed = true;
@@ -825,6 +871,8 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.IsActivateCode(_CardId.MistakenArrest) && !Duel.IsCurrentSolvingChainNegated())
+                searchLockedThrough = Duel.Turn + 1;
             if (link == null || link.ActivatePlayer != 0) return;
             if (link.IsActivateCode(CardId.Tanker) && link.ActivateDescription == Util.GetStringId(CardId.Tanker, 0))
                 tankerUsed = true;
@@ -851,6 +899,8 @@ namespace WindBot.Game.AI.Decks
             base.OnChainEnd();
             RetireMenu();
             ballistaTarget = null;
+            payment = null;
+            handImpermanence = null;
             fusionTarget = fusionSource = 0;
         }
 
@@ -860,6 +910,7 @@ namespace WindBot.Game.AI.Decks
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += error => disconnected.Cancel();
             AddExecutor(ExecutorType.GoToBattlePhase, HasLethal);
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, UnlockSearch);
             AddExecutor(ExecutorType.Activate, CardId.Dark, () => Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Wyvern, () => Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Box, () => DefaultCheckWhetherBotCanSearch());
@@ -882,6 +933,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpSummon, CardId.Ballista, ScheduleBallista);
             AddExecutor(ExecutorType.SpSummon, CardId.Knight, RecoverStatue);
             AddExecutor(ExecutorType.Activate, CardId.Knight, () => Grave(CardId.Statue) && (Field(CardId.Babel) || SpentDark()));
+            AddExecutor(ExecutorType.Summon, CardId.Tanker, TankerAfterGiant);
             AddExecutor(ExecutorType.Summon, CardId.Babel, () => Planned(BabelSummon()));
             AddExecutor(ExecutorType.Activate, CardId.Babel, () => Ready() && !Card.IsDisabled()
                 && Card.Location == CardLocation.MonsterZone && ActivateDescription != Util.GetStringId(CardId.Babel, 2)
@@ -901,6 +953,60 @@ namespace WindBot.Game.AI.Decks
         }
 
         public override bool OnSelectHand() { return false; }
+
+        private bool SearchStarter(MainPhase menu)
+        {
+            bool gearSpell = Bot.HasInDeck(CardId.Fusion) || Bot.HasInDeck(CardId.Fortress)
+                || Bot.HasInDeck(CardId.Catapult);
+            if (!gearSpell) return false;
+            if (!wyvernUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Wyvern)
+                && menu.SummonableCards.Any(c => c.Id == CardId.Wyvern)) return true;
+            if (darkUsed || !Live(CardId.Dark) || DefaultCheckWhetherCardIdIsNegated(CardId.Dark)) return false;
+            return !statueUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Statue)
+                && (menu.SpecialSummonableCards.Any(c => c.Id == CardId.Statue)
+                    || menu.SummonableCards.Any(c => c.Id == CardId.Statue));
+        }
+
+        private static bool ActiveColossus(ClientCard card)
+        {
+            return card != null && card.Controller == 1 && card.Location == CardLocation.MonsterZone
+                && card.IsFaceup() && card.Id == _CardId.ThunderDragonColossus && !card.IsDisabled();
+        }
+
+        // Once we commit a starter, Impermanence can no longer be played from hand.
+        // Spend it only if the one public search lock would stop a live offer.
+        private bool UnlockSearch()
+        {
+            MainPhase menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || menu == null || CurrentTiming != -1
+                || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || Card.Location != CardLocation.Hand
+                || !menu.ActivableCards.Contains(Card) || !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || Bot.GetMonsterCount() != 0 || Bot.GetSpellCount() != 0 || !Bot.DeckTrackingActive
+                || Duel.Turn <= searchLockedThrough || resolvedEffectIdList.Contains(_CardId.LockBird)
+                || Enemy.HasInMonstersZone(_CardId.ThunderKingRaiOh, notDisabled: true, faceUp: true)
+                || Enemy.HasInSpellZone(_CardId.DeckLockdown, notDisabled: true, faceUp: true)
+                || Enemy.HasInSpellZone(_CardId.Mistake, notDisabled: true, faceUp: true)
+                || Enemy.HasInSpellZone(_CardId.DoomZDestruction, notDisabled: true, faceUp: true)) return false;
+            var locks = Enemy.GetFaceupMonsters().Where(ActiveColossus).ToList();
+            if (locks.Count != 1 || locks[0].IsShouldNotBeTarget() || locks[0].IsShouldNotBeSpellTrapTarget()
+                || !SearchStarter(menu)) return false;
+            handImpermanence = Card;
+            return true;
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            // Targets can be requested before the first link is appended.
+            if (handImpermanence != null && hint == HintMsg.Disable && min == 1 && max == 1
+                && Duel.GetCurrentSolvingChainInfo() == null
+                && (Duel.CurrentChain.Count == 0 || Duel.GetCurrentChainCard() == handImpermanence))
+            {
+                handImpermanence = null;
+                ClientCard target = cards.FirstOrDefault(ActiveColossus);
+                if (target != null) return new List<ClientCard> { target };
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
 
         private bool LiveBattle()
         {
@@ -942,11 +1048,31 @@ namespace WindBot.Game.AI.Decks
             return Planned(true);
         }
 
+        private static bool ActiveGiant(ClientCard card)
+        {
+            return card.Id == CardId.Giant && card.Location == CardLocation.MonsterZone
+                && card.IsFaceup() && card.IsAttack() && !card.Attacked && card.Attack >= 4500 && !card.IsDisabled();
+        }
+
+        private bool HoundCanKeepGiant()
+        {
+            if (!Bot.GetFaceupMonsters().Any(ActiveGiant)) return true;
+            if (Enemy.LifePoints <= 1000 && Bot.HasInExtra(CardId.Howitzer)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Howitzer)) return true;
+            // Hound can only pay with hand and field cards. Count our own
+            // face-down materials too, then let the actual offers decide.
+            int needed = Bot.HasInExtra(CardId.Giant) ? 4
+                : Bot.HasInExtra(CardId.Megaton) || Bot.HasInExtra(CardId.Ultimate) ? 3 : 2;
+            return Bot.Hand.Concat(Bot.GetMonsters()).Count(c => c.IsMonster() && c.HasSetcode(0x7)
+                && !ActiveGiant(c)) >= needed;
+        }
+
         private bool FuseNow()
         {
             if (!Ready()) return false;
             if (Card.Id == CardId.Hound && (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Hound, 0)))
                 return true;
+            if (Card.Id == CardId.Hound && LiveBattle() && !HoundCanKeepGiant()) return false;
             if (Card.Id == CardId.Fusion && DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             if (!LiveBattle() && Field(CardId.Giant) && Enemy.LifePoints > 1000) return false;
             fusionSource = Card.Id;
@@ -954,11 +1080,45 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanClear(ClientCard target)
+        {
+            if (target == null || target.IsMonsterDangerous() || target.IsMonsterInvincible()
+                || target.IsShouldNotBeTarget()) return false;
+            return target.Id != _CardId.ThunderDragonColossus || target.IsDisabled()
+                || !Enemy.Graveyard.Any(c => c.HasRace(CardRace.Thunder));
+        }
+
+        // The extra attack only converts to a direct hit if the first
+        // battle can clear the sole opposing monster. Megaton cannot pierce.
+        private ClientCard OpenAttackTarget()
+        {
+            if (Enemy.GetMonsterCount() != 1 || Enemy.GetSpellCount() != 0
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Megaton)) return null;
+            ClientCard target = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (!CanClear(target) || !target.IsAttack() || target.Attack < 0 || target.Attack >= 3300) return null;
+            if (Bot.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack < Math.Max(c.BaseAttack, Attack(c.Id))))
+                return null;
+            return target;
+        }
+
+        private bool MegatonCloses(int spare)
+        {
+            ClientCard target = OpenAttackTarget();
+            if (target == null || !Bot.DeckTrackingActive || Gears.Sum(id => Bot.GetCardCountInDeck(id)) < 2
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)) return false;
+            ClientCard dark = Bot.GetFaceupMonsters().FirstOrDefault(c =>
+                c.Id == CardId.Dark && c.CurrentCode == CardId.Golem && !c.IsDisabled());
+            if (dark == null || Util.GetBotAvailZonesFromExtraDeck(dark, CardType.Fusion) == 0) return false;
+            int needed = Enemy.LifePoints + target.Attack - spare;
+            return needed > 4500 && needed <= 6600;
+        }
+
         private int ChooseFusion(IList<ClientCard> cards)
         {
             bool deck = fusionSource == CardId.Fusion && Bot.GetFaceupMonsters().Any(c => c.CurrentCode == CardId.Golem)
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck);
-            var reserve = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.CurrentCode != CardId.Golem);
+            var reserve = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.CurrentCode != CardId.Golem
+                && (!machineAttacks || c.HasRace(CardRace.Machine)));
             int spare = reserve.Sum(c => Math.Max(0, c.Attack));
             bool boost = !boostUsed && reserve.Any(c => c.Id == CardId.Tanker && !c.IsDisabled())
                 && (Field(CardId.Town) || Field(CardId.Fortress));
@@ -966,9 +1126,11 @@ namespace WindBot.Game.AI.Decks
                 return CardId.Howitzer;
             // Megaton counts materials with a live Golem name. A second Dark
             // from the Deck does not qualify as another copy of the original.
-            if (LiveBattle() && Enemy.GetMonsterCount() == 0 && deck && Bot.HasInDeck(CardId.Golem)
-                && Enemy.LifePoints > 4500 + spare && Enemy.LifePoints <= 6600 + spare + (boost ? 1800 : 0)
-                && cards.Any(c => c.Id == CardId.Megaton)) return CardId.Megaton;
+            if (LiveBattle() && deck && Bot.HasInDeck(CardId.Golem)
+                && cards.Any(c => c.Controller == 0 && c.Id == CardId.Megaton)
+                && (Enemy.GetMonsterCount() == 0 && Enemy.LifePoints > 4500 + spare
+                    && Enemy.LifePoints <= 6600 + spare + (boost ? 1800 : 0) || MegatonCloses(spare)))
+                return CardId.Megaton;
             if (!LiveBattle() && !deck && cards.Any(c => c.Id == CardId.Howitzer)
                 && !cards.Any(c => c.Id == CardId.Giant)) return CardId.Howitzer;
             return CardId.Giant;
@@ -995,7 +1157,19 @@ namespace WindBot.Game.AI.Decks
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0
                 && (!machineAttacks || c.HasRace(CardRace.Machine))).ToList();
             int power = attackers.Sum(c => c.Attack);
-            if (Enemy.GetMonsterCount() == 0) return power >= Enemy.LifePoints;
+            bool extra = doubleAttacker != null && attackers.Contains(doubleAttacker) && !doubleAttacker.IsDisabled()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Megaton) && Enemy.GetSpellCount() == 0;
+            // Direct attack flags are first supplied by the battle command.
+            // This estimate is used only to preserve the bodies in Main Phase 1.
+            if (Enemy.GetMonsterCount() == 0)
+                return power + (extra ? doubleAttacker.Attack : 0) >= Enemy.LifePoints;
+            // Preserve the remaining attackers instead of overlaying for Gigant.
+            if (extra)
+            {
+                ClientCard target = OpenAttackTarget();
+                if (target != null && doubleAttacker.Attack > target.Attack
+                    && power + doubleAttacker.Attack - target.Attack >= Enemy.LifePoints) return true;
+            }
             ClientCard giant = attackers.FirstOrDefault(c => c.Id == CardId.Giant && !c.IsDisabled());
             if (giant == null) return false;
             power -= giant.Attack;
@@ -1026,8 +1200,12 @@ namespace WindBot.Game.AI.Decks
         {
             if (defenders.Count == 0)
             {
-                var finisher = attackers.FirstOrDefault(c => c.GetAttackPower() >= Enemy.LifePoints);
+                var direct = attackers.Where(c => c.CanDirectAttack && (!machineAttacks || c.HasRace(CardRace.Machine))).ToList();
+                var finisher = direct.FirstOrDefault(c => c.GetAttackPower() >= Enemy.LifePoints);
                 if (finisher != null) return AI.Attack(finisher, null);
+                if (direct.Count > 0) return AI.Attack(direct.Last(), null);
+                if (Duel.BattlePhase.CanMainPhaseTwo) return AI.ToMainPhase2();
+                if (Duel.BattlePhase.CanEndPhase) return AI.ToEndPhase();
                 return base.OnBattle(attackers, defenders);
             }
             foreach (var attacker in attackers.OrderByDescending(c => c.Id == CardId.Giant))
@@ -1071,8 +1249,16 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location == CardLocation.Hand || !Card.IsFaceup() || ActivateDescription != Util.GetStringId(CardId.Advance, 0))
                 return OfferSpell(!Field(CardId.Advance) && DefaultCheckWhetherBotCanSearch());
-            if (!_normalUsed && Hand(CardId.Dark) && DefaultCheckWhetherBotCanDraw()
-                && Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Statue && c.IsDisabled())) return true;
+            if (Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Statue && c.IsDisabled()) && DefaultCheckWhetherBotCanDraw())
+            {
+                if (!_normalUsed && Hand(CardId.Dark)) return true;
+                // Release the disabled body for Advance. Only a later idle
+                // offer can confirm that Catapult is legal on the empty field.
+                if (Bot.GetMonsterCount() == 1 && Ready() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                    && !catapultUsed && Hand(CardId.Catapult) && !DefaultCheckWhetherCardIdIsNegated(CardId.Catapult)
+                    && Bot.HasInDeck(CardId.Dark) && (Hand(CardId.Fusion) || !darkUsed
+                        && !DefaultCheckWhetherCardIdIsNegated(CardId.Dark) && Searchable(CardId.Fusion))) return true;
+            }
             // The Wyvern line clears our only body so Catapult becomes legal.
             return Bot.GetMonsterCount() == 1 && (Field(CardId.Wyvern) || Field(CardId.Box) || Field(CardId.Tanker))
                 && (Hand(CardId.Catapult) || Hand(CardId.Dark) || Hand(CardId.Golem)) && DefaultCheckWhetherBotCanDraw();
@@ -1131,6 +1317,22 @@ namespace WindBot.Game.AI.Decks
             if (spent.Count < 2 || DefaultCanDealMoreDamageSeparately(spent)) return false;
             AI.SelectMaterials(spent);
             return true;
+        }
+
+        private bool TankerAfterGiant()
+        {
+            // The Giant is already on board. Convert the remaining normal
+            // summon into two direct attackers before considering another Fusion.
+            if (!LiveBattle() || _normalUsed || tankerUsed || !Ready() || Card.Location != CardLocation.Hand
+                || !Duel.MainPhase.SummonableCards.Contains(Card) || !Grave(CardId.Dark)
+                || Bot.GetMonsterCount() != 1 || Enemy.GetMonsterCount() != 1 || Enemy.GetSpellCount() != 0
+                || Bot.MonsterZone.Take(5).Count(c => c == null) < 2) return false;
+            ClientCard giant = Bot.GetFaceupMonsters().FirstOrDefault(ActiveGiant);
+            ClientCard target = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (giant == null || !CanClear(target) || target.GetDefensePower() < 0
+                || giant.Attack <= target.GetDefensePower()) return false;
+            int first = giant.Attack - target.GetDefensePower();
+            return first < Enemy.LifePoints && first + Attack(CardId.Tanker) + Attack(CardId.Dark) >= Enemy.LifePoints;
         }
 
         private bool TankerFinish()
@@ -1244,7 +1446,12 @@ namespace WindBot.Game.AI.Decks
                 if (hint == HintMsg.SpSummon)
                 {
                     fusionTarget = ChooseFusion(cards);
-                    return Prefer(cards, min, max, fusionTarget, CardId.Giant, CardId.Ultimate, CardId.Megaton, CardId.Howitzer);
+                    var selected = Prefer(cards, min, max, fusionTarget, CardId.Giant, CardId.Ultimate, CardId.Megaton, CardId.Howitzer);
+                    ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                    if (selected != null && selected.Count == 1 && selected[0].Id == CardId.Megaton
+                        && link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Fusion))
+                        payment = new MegatonPayment { Link = link };
+                    return selected;
                 }
                 // Fusion needs an on-field Golem to unlock deck materials. Leave the
                 // Tanker in hand for the follow-up summon after the Fusion resolves.
@@ -1254,6 +1461,7 @@ namespace WindBot.Game.AI.Decks
                         .OrderByDescending(c => c.Location == CardLocation.MonsterZone && c.CurrentCode == CardId.Golem)
                         .ThenByDescending(c => fusionTarget == CardId.Megaton && c.Id == CardId.Golem)
                         .ThenByDescending(c => c.Location == CardLocation.Deck)
+                        .ThenBy(c => source == CardId.Hound && ActiveGiant(c))
                         .ThenBy(c => c.IsCode(CardId.Tanker, CardId.Dark))
                         .ThenByDescending(c => c.IsCode(CardId.Box))
                         .ThenByDescending(c => c.IsCode(CardId.Statue, CardId.Wyvern))
@@ -1261,7 +1469,11 @@ namespace WindBot.Game.AI.Decks
                         .ThenByDescending(c => cards.Count(other => other.Id == c.Id))
                         .ThenByDescending(c => Grave(c.Id))
                         .ThenBy(c => c.Attack).Take(Math.Max(1, min)).ToList();
-                    return materials.Count >= min && materials.Count <= max ? materials : null;
+                    if (materials.Count < min || materials.Count > max) return null;
+                    if (payment != null && payment.Link == Duel.GetCurrentSolvingChainInfo() && payment.Dark == null)
+                        payment.Dark = materials.FirstOrDefault(c => c.Location == CardLocation.MonsterZone
+                            && c.Id == CardId.Dark && c.CurrentCode == CardId.Golem && !c.IsDisabled());
+                    return materials;
                 }
             }
             return null;
