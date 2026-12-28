@@ -1552,6 +1552,8 @@ python WindBot/Tools/bot_tool.py check --suite shaddoll-2025 --configuration Rel
 
 The first check verifies SQLite, the card IDs and the compiled registration. The second exercises the executor through synthetic choices and callbacks. Read its `report.json` for individual decisions, failures and the state reached by the Lev fixture. A shuffled match can end before the bot sees the opening that a fixed-hand fixture tests.
 
+The saturation check holds both planner slots until the wait times out. Later phases of that decision must skip the search even if a slot becomes available. The next decision gets a fresh budget.
+
 ### Routes covered by the review
 
 | Decision | What to look for in a replay |

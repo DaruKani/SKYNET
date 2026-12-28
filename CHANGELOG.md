@@ -8,6 +8,7 @@
 
 ### 28 December 2026
 
+- **WindBot** · [Shaddoll 2025](WindBot/Guides/DeckReference.md#shaddoll-2025-executor) now respects the search deadline when both planner slots are busy, even if a slot opens just after the wait times out.
 - **WindBot checks** · The [standard scenario suite](WindBot/Guides/DeckReference.md#run-the-checks) now checks PhantomKnights opening choices and responses to disruption.
 - **WindBot** · [Pumpking](WindBot/Guides/DeckReference.md#pumpking) detaches Eldlich the Golden Lord first for Varudras. Stare of the Snake Hair now targets pending monster effects first, then monsters that have yet to activate on the field this turn.
 - **Pull requests** · [Release note checks](CONTRIBUTING.md#record-each-change) now warn when a passing PR would fail on `main` if merged with a merge commit.

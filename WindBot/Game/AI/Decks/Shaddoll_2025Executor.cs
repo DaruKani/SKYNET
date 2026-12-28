@@ -449,6 +449,7 @@ namespace WindBot.Game.AI.Decks
             private readonly CancellationToken _token;
             private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
             private int _remainingNodes = 16000;
+            private bool _slotTimedOut;
 
             public PlanningBudget(CancellationToken token)
             {
@@ -463,7 +464,7 @@ namespace WindBot.Game.AI.Decks
 
             public bool Expired
             {
-                get { return _token.IsCancellationRequested || _clock.ElapsedMilliseconds >= 450 || _remainingNodes <= 0; }
+                get { return _slotTimedOut || _token.IsCancellationRequested || _clock.ElapsedMilliseconds >= 450 || _remainingNodes <= 0; }
             }
 
             public bool Visit()
@@ -480,7 +481,14 @@ namespace WindBot.Game.AI.Decks
                 try
                 {
                     entered = SearchSlots.Wait(Math.Max(0, 450 - (int)_clock.ElapsedMilliseconds), _token);
-                    if (!entered || Expired) return null;
+                    // The semaphore can time out just before the stopwatch reaches
+                    // the deadline. Close this decision even if a slot opens meanwhile.
+                    if (!entered)
+                    {
+                        _slotTimedOut = true;
+                        return null;
+                    }
+                    if (Expired) return null;
                     T result = search();
                     return _token.IsCancellationRequested ? null : result;
                 }
