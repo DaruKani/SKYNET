@@ -652,6 +652,98 @@ internal static class PumpkingDeltaChecks
         Check(!ai.OnSelectBattleReplay(), "decline a losing replay when Eldlich appears");
     }
 
+    private static void ResetDiscardedCall(bool valley)
+    {
+        Start();
+        var uni = Put(Uni, M);
+        var ghost = Put(Ghost, H);
+        var first = Put(Call, H);
+        var second = Put(Call, H);
+        var third = Put(Call, H);
+        if (valley)
+            Put(Necrovalley, S, 5, 1);
+        var menu = Menu();
+        Offer(menu, uni, 9, Uni * 16);
+        menu.SpellSetableCards.Add(first);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (valley)
+        {
+            Check(action.Action != MainPhaseAction.MainAction.Activate,
+                "do not discard Call for a revival blocked by Necrovalley");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 9,
+            "use the offered Uni discard when Pumpking has no Call to set");
+        AddLink(uni);
+        Check(Select(HintMsg.Faceup, 1, 1, uni).Single() == uni,
+            "target the offered Uni before discarding");
+        duel.SolvingChainIndex = 1;
+        var chosen = Select(HintMsg.Discard, 1, 1, ghost, third, second, first).Single();
+        Check(chosen.Id == Call, "retain Pumpking and discard a Call on resolution");
+        Move(chosen, G);
+        Solve(1);
+        menu = Menu();
+        Offer(menu, ghost, 5, Ghost * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5,
+            "recover the discarded Call with Pumpking");
+    }
+
+    private static void StrandedStare(bool lethal, bool response = false, bool offered = true)
+    {
+        Start();
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        var fort = Put(Fortification, S);
+        AddLink(fort);
+        Solve(1);
+        Move(fort, CardLocation.Removed);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        Put(CardId.DarkMagician, M, 0, 1);
+        bot.LifePoints = lethal ? 2500 : 2501;
+        var stare = Put(Snake, H);
+        var other = Put(Snake, H);
+        Put(Reverie, H);
+        var menu = Menu();
+        Offer(menu, other, 3, Snake * 16);
+        Offer(menu, stare, 7, Snake * 16);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (!lethal)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.ToEndPhase,
+                "preserve Stare when the exposed board is not lethal");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 3,
+            "search after spending Fortification and the Normal Summon against lethal");
+        AddLink(other);
+        Move(other, G);
+        if (response)
+        {
+            AddLink(Put(CardId.MaxxC, G, 0, 1));
+            Solve(2);
+            Check(CostObserved(), "the opposing response does not return the discarded Stare");
+        }
+        duel.SolvingChainIndex = 1;
+        if (!offered)
+        {
+            Pick(Call, HintMsg.AddToHand, D, Call);
+            Solve(1);
+            return;
+        }
+        Pick(Forgotten, HintMsg.AddToHand, D, Call, Fortification, Forgotten);
+        var field = Put(Forgotten, H);
+        Solve(1);
+        menu = Menu();
+        Offer(menu, field, 8, Forgotten * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 8,
+            "use Forgotten while Stare is a live revival target");
+    }
+
     private static void UniDiscard()
     {
         Start();
@@ -1124,6 +1216,12 @@ internal static class PumpkingDeltaChecks
         DirectAttackCall(2000, false, true, false, 0x1000, true);
         DirectAttackCall(500, false, false, false, 0x4000000);
         DirectAttackCall(500, false, false, false, 0x10);
+        StrandedStare(true);
+        StrandedStare(false);
+        StrandedStare(true, true);
+        StrandedStare(true, true, false);
+        ResetDiscardedCall(false);
+        ResetDiscardedCall(true);
         StareWithoutSearchSlot();
         DirectAttackCall(SkillDrain, 1);
         DirectAttackCall(SkillDrain, 0);

@@ -603,6 +603,17 @@ namespace WindBot.Game.AI.Decks
                 yield return Stare;
         }
 
+        private static bool CanDefendWithForgotten(Position p)
+        {
+            // Even after the starter and Normal Summon are exhausted,
+            // the discarded Stare can defend through Forgotten's Calls.
+            return p.Spent(Use.Fortify) && p.Spent(Use.Normal)
+                && p.Field.Count == 0 && p.Life > 0 && p.Rules.EnemyPower >= p.Life
+                && p.Backrow > 0 && p.SetCalls == 0 && p.Calls == 0 && p.Settable() > 0
+                && !p.Spent(Use.ForgottenField) && !p.DeltaActive && !p.Rules.Banish
+                && p.CanUse(Forgotten) && p.CanUse(Haunted) && p.CanSpecial(Stare, Grave);
+        }
+
         private static IEnumerable<Step> Expand(Position p)
         {
             if (p.Events != Use.None)
@@ -642,7 +653,8 @@ namespace WindBot.Game.AI.Decks
                         && p.Deck.Contains(Fort) && !p.Spent(Use.PumpkinHand))
                         yield return new Step(Stare, Hand, Use.StareHand, Fort, DrawPile) { Pay = Stare, PayFrom = Hand };
                     if (!p.Available(Forgotten) && !p.ForgottenActive && p.Deck.Contains(Forgotten)
-                        && (p.Spent(Use.PumpkinHand) || p.Hand.Contains(Pumpkin) || p.Has(Great)))
+                        && (p.Spent(Use.PumpkinHand) || p.Hand.Contains(Pumpkin) || p.Has(Great)
+                            || CanDefendWithForgotten(p)))
                         yield return new Step(Stare, Hand, Use.StareHand, Forgotten, DrawPile) { Pay = Stare, PayFrom = Hand };
                 }
                 if (p.CanActivate(Terra))
@@ -809,9 +821,17 @@ namespace WindBot.Game.AI.Decks
                     foreach (int id in Mills(p, b.Id))
                         yield return new Step(b.Id, Monster, e, id, DrawPile) { Slot = b.Zone };
                 if (b.Id == Uni && !p.Spent(Use.UniDiscard) && !p.Rules.Banish)
+                {
+                    // With no Call left in the Deck or GY, discarding one on
+                    // resolution makes it available to Pumpking's set effect.
+                    if (p.Hand.Contains(Haunted) && p.Hand.Contains(Pumpkin) && p.Settable() == 0
+                        && !p.Spent(Use.PumpkinHand) && !p.Rules.BanishSpell && p.Backrow > 0
+                        && p.CanUse(Pumpkin) && p.CanUse(Haunted) && p.CanSpecial(Pumpkin, Grave))
+                        yield return new Step(Uni, Monster, Use.UniDiscard) { Pay = Haunted, PayFrom = Hand, Slot = b.Zone };
                     foreach (int id in p.Hand.Distinct().Where(i => i == Bloom || i == Mezuki || i == King
                         || i == Lord || i == Grace || (i == Army && p.Calls > 0)))
                         yield return new Step(Uni, Monster, Use.UniDiscard) { Pay = id, PayFrom = Hand, Slot = b.Zone };
+                }
             }
             if (b.Id == Mary && !p.Spent(Use.MaryRevive) && p.Backrow > 0)
                 foreach (int id in Revivals.Where(i => p.Rules.Printed[i].Level >= 5))
@@ -1965,6 +1985,12 @@ namespace WindBot.Game.AI.Decks
                 result = cards.FirstOrDefault(c => c.Controller == 0 && c.Id == m.Target && c.Location == m.TargetFrom);
                 if (result != null && m.Source == Samuel) selectedSamuelReviveId = result.Id;
             }
+            // An opposing response invalidates the simulated board, even when
+            // Stare still resolves. Recheck the live defense before searching.
+            if (solving && _pending.Predicted == null && m.Effect == Use.StareHand
+                && hint == HintMsg.AddToHand && _pending.CostObserved && !HasForgotten()
+                && Bot.Graveyard.Any(c => c.IsCode(Stare)) && CanDefendWithForgotten(Capture(null)))
+                result = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == DrawPile && c.Id == Forgotten);
             if (solving && _pending.Predicted != null && m.TargetFrom == DrawPile
                 && ((hint == HintMsg.ToGrave && (m.Source == Changshi || m.Source == Uni || m.Source == Burial || m.Source == Delta))
                     || (hint == HintMsg.AddToHand && (m.Source == Terra || m.Source == Stare || m.Source == Fort))))
