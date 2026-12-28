@@ -390,6 +390,27 @@ mill resolves, Varudras cannot contribute to a direct attack unless it
 is a Zombie. Samuel can take Attack Position to finish the duel. The
 negated-mill control leaves Varudras available.
 
+**28 December 2026** · When Varudras detaches a material, it prefers
+Eldlich the Golden Lord over the Fusion so Eldlich can use its Graveyard
+effect. Stare of the Snake Hair checks the offered targets again after
+revival. In the Daru replay position it can negate Archfiend's Origin
+at chain link one even though Regenesis Sage was the earlier target.
+Without a pending effect, it favors an Effect Monster that has yet to
+activate on the field this turn. Each copy is tracked separately.
+
+After a Release build, run the prompt checks from the repository root
+with the Visual Studio C# compiler and the bundled Standard database.
+
+```powershell
+python WindBot/Tools/check_executor_scenarios.py --configuration Release --deck Pumpking
+```
+
+In shuffled Arena matches, the baseline (`22a22184`) went 2–0 against
+`CyberDragon` and 1–1 against `SacredBeast`. The revision went 1–1 and
+2–0 respectively. Both completed runs recorded all four matches without
+disconnects. An interrupted baseline run was excluded and repeated.
+This small sample supports keeping the existing Solo difficulty.
+
 ### Chimera
 
 The planner weighs Mirror, Gazelle and Patchwork routes, including

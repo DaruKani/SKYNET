@@ -8,6 +8,7 @@
 
 ### 28 December 2026
 
+- **WindBot** · [Pumpking](WindBot/Guides/DeckReference.md#pumpking) detaches Eldlich the Golden Lord first for Varudras. Stare of the Snake Hair now targets pending monster effects first, then monsters that have yet to activate on the field this turn.
 - **Pull requests** · [Release note checks](CONTRIBUTING.md#record-each-change) now warn when a passing PR would fail on `main` if merged with a merge commit.
 - **WindBot** · Merged [PR #14](https://github.com/ElderLich/SKYNET/pull/14) for ongoing work on SkyStriker2026 battle planning and response timing.
 
