@@ -367,6 +367,8 @@ namespace WindBot.Game.AI.Decks
 
         private const int KashtiraBirth = 69540484;
         private bool _birthUsed;
+        private readonly Dictionary<ClientCard, int> _flippedImpermanence = new Dictionary<ClientCard, int>();
+        private int _avoidColumns;
 
         private bool LastSpell(ClientCard card)
         {
@@ -982,9 +984,27 @@ namespace WindBot.Game.AI.Decks
             if (Duel.LastSummonPlayer == 0) _summons += Math.Max(1, Duel.LastSummonedCards.Count);
         }
 
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if (card == null || card.Controller != 0 || card.Location != CardLocation.SpellZone ||
+                card.Id != CardId.InfiniteImpermanence) return;
+            _flippedImpermanence.Remove(card);
+            if ((previousPosition & (int)CardPosition.FaceDown) != 0 && (currentPosition & (int)CardPosition.FaceUp) != 0)
+                _flippedImpermanence[card] = card.Sequence;
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card != null) _flippedImpermanence.Remove(card);
+        }
+
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            _flippedImpermanence.Clear();
+            _avoidColumns = 0;
             _uses.Clear();
             _summons = 0;
             _normalAleister = null;
@@ -1009,6 +1029,22 @@ namespace WindBot.Game.AI.Decks
                 return;
             }
             if (id == CardId.LittleKnight && offset == 0) _noDirect = true;
+            if (id == CardId.InfiniteImpermanence) RememberSetColumn(link);
+        }
+
+        private void RememberSetColumn(ChainInfo link)
+        {
+            // The host may omit our own zone hint and refresh target status after
+            // this callback. Treat the column as a placement preference only.
+            ClientCard source = link.RelatedCard;
+            int column;
+            if (source == null || !_flippedImpermanence.TryGetValue(source, out column) ||
+                column < 0 || column >= 5 || link.ActivateController != 0 || link.ActivateLocation != CardLocation.SpellZone ||
+                link.ActivateSequence != column || Bot.SpellZone[column] != source || !source.IsFaceup() ||
+                source.IsDisabled() || link.Targets.Count != 1) return;
+            ClientCard target = link.Targets[0];
+            if (target != null && Enemy.MonsterZone.Contains(target) && target.IsFaceup())
+                _avoidColumns |= 1 << column;
         }
 
         private bool AvailableBoost(ClientCard attacker, ClientCard target)
@@ -1202,6 +1238,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            _flippedImpermanence.Clear();
             _payRem = false;
             _lawAttribute = 0;
             if (_committed != null && _committed.First != null) _committed.First = null;
@@ -1277,6 +1314,25 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
         {
+            // Invocation can be activated from hand or set by Virakam.
+            // Prefer confirmed zone hints over our inferred placement risk.
+            if (player == 0 && location == CardLocation.SpellZone &&
+                (_avoidColumns != 0 || infiniteImpermanenceNegatedColumns.Count != 0))
+            {
+                // Traps and Quick-Play Spells wait a turn. A Normal Spell set
+                // under Diabellze can still be activated in this column now.
+                if (Type == ExecutorType.SpellSet && Card != null && Card.Location == CardLocation.Hand &&
+                    (Card.IsTrap() || Card.HasType(CardType.QuickPlay)) && (cardId == 0 || cardId == Card.Id) &&
+                    Duel.GetCurrentSolvingChainInfo() == null)
+                    return base.OnSelectPlace(cardId, player, location, available);
+                int offered = available & Zones.SpellZones;
+                int safe = offered;
+                foreach (int column in infiniteImpermanenceNegatedColumns)
+                    safe &= ~(1 << column);
+                int preferred = safe & ~_avoidColumns;
+                if (preferred != 0 && preferred != offered) return preferred;
+                if (safe != 0 && safe != offered) return safe;
+            }
             if (cardId == CardId.Oceanus && player == 0 && location == CardLocation.MonsterZone)
                 return (available & 0x60) != 0 ? available & 0x60 : available & 31;
             return base.OnSelectPlace(cardId, player, location, available);

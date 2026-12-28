@@ -867,6 +867,201 @@ internal static class InvokedChecks
         }
     }
 
+    private static Fixture ColumnTurn()
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 3;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        return f;
+    }
+
+    private static void ResolveImperm(Fixture f, int side, int slot, bool hint, string mode)
+    {
+        var infinity = side == 0 ? f.Threat(10443957) : f.Add(C.Mechaba, CardLocation.MonsterZone);
+        var trap = side == 0 ? f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, slot)
+            : Card(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
+        trap.Sequence = slot;
+        f.Duel.Fields[side].SpellZone[slot] = trap;
+        if (mode == "hand")
+        {
+            trap.LastLocation = CardLocation.Hand;
+            f.AI.OnMove(trap, side, (int)CardLocation.Hand, side, (int)CardLocation.SpellZone);
+        }
+        else
+        {
+            if (mode == "infinity")
+            {
+                var field = f.Add(C.Meltdown, CardLocation.SpellZone, 5);
+                f.Link(field, 0, false);
+                f.Link(infinity, 10443957 * 16 + 2, false);
+            }
+            f.AI.OnPosChange(trap, (int)CardPosition.FaceDownDefence, trap.Position);
+        }
+        f.Link(trap, 0, true);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(infinity);
+        if (mode == "source left") f.Pay(trap, CardLocation.Grave);
+        if (mode == "target left")
+        {
+            f.Enemy.MonsterZone[infinity.Sequence] = null;
+            infinity.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(infinity);
+            f.AI.OnMove(infinity, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        }
+        if (hint) f.AI.OnHintZone(side, 0x100 << slot);
+        if (mode == "infinity")
+        {
+            f.AI.OnChainSolved(3);
+            f.Duel.SolvingChainIndex = 2;
+            f.Duel.NegatedChainIndexList.Add(2);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            f.AI.OnChainSolved(1);
+            f.AI.OnChainEnd();
+            f.Duel.CurrentChain.Clear();
+            f.Duel.CurrentChainInfo.Clear();
+            f.Duel.NegatedChainIndexList.Clear();
+            f.Duel.SolvingChainIndex = 0;
+            f.Duel.LastChainPlayer = -1;
+        }
+        else f.End(mode == "negated");
+        if (trap.Location == CardLocation.SpellZone)
+        {
+            if (side == 0) f.Pay(trap, CardLocation.Grave);
+            else
+            {
+                f.Enemy.SpellZone[slot] = null;
+                trap.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(trap);
+                f.AI.OnMove(trap, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+            }
+        }
+    }
+
+    private static void InvocationAfterInfinity()
+    {
+        var f = ColumnTurn();
+        f.Add(C.Sword, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.Law, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        ResolveImperm(f, 0, 3, false, "infinity");
+        Check(f.AI.OnSelectPlace(C.Invocation, 1, 0x1900u) == 0x100u,
+            "After Meltdown, Infinity and a set Impermanence, Invocation avoids column three without a hint");
+        var virakam = f.Add(C.Virakam, CardLocation.MonsterZone, 1);
+        f.Link(virakam, C.Virakam * 16 + 1, true);
+        Check(f.AI.OnSelectPlace(0, 1, 0x1900u) == 0x100u,
+            "An unnamed placement from Virakam avoids the same blocked column");
+        f.End(false);
+        Check(f.AI.OnSelectPlace(C.Invocation, 1, 0x800u) == 0x800u
+            && f.AI.OnSelectPlace(C.Invocation, 1, 0x1800u) == 0x1000u,
+            "A mandatory singleton cannot redirect a later safe placement");
+        Check(f.AI.OnSelectPlace(C.Meltdown, 1, 0x2000u) == 0x2000u
+            && f.AI.OnSelectPlace(C.Oceanus, 1, 0x61u) == 0x40u
+            && f.AI.OnSelectPlace(0, 1, 0x19000000u) == 0x08000000u,
+            "Preserve field, Oceanus Extra Monster Zone and opposing spell placements");
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        Check(f.AI.OnSelectPlace(C.Invocation, 1, 0x1900u) == 0x800u,
+            "The column expires on the next turn");
+    }
+
+    private static void HintedColumns()
+    {
+        foreach (int side in new[] { 0, 1 })
+        {
+            for (int slot = 0; slot < 5; slot++)
+            {
+                var f = ColumnTurn();
+                ResolveImperm(f, side, slot, true, "resolved");
+                int local = side == 0 ? slot : 4 - slot;
+                int other = 1 << ((local + 1) % 5);
+                uint mask = (uint)((other | (1 << local)) << 8);
+                f.AI.SelectPlace(1 << local);
+                Check(f.AI.OnSelectPlace(C.Invocation, 1, mask) == (uint)(other << 8),
+                    "Translate zone hints for player " + side + " slot " + slot + " before a queued placement");
+            }
+        }
+        var both = ColumnTurn();
+        ResolveImperm(both, 0, 2, true, "resolved");
+        ResolveImperm(both, 1, 3, true, "resolved");
+        Check(both.AI.OnSelectPlace(0, 1, 0x1f00u) == 0x800u
+            && both.AI.OnSelectPlace(0, 1, 0x600u) == 0x400u,
+            "Track multiple columns and preserve the offered mask if all are blocked");
+    }
+
+    private static void PlacementScope()
+    {
+        var f = ColumnTurn();
+        ResolveImperm(f, 0, 1, false, "resolved");
+        ResolveImperm(f, 1, 2, true, "resolved");
+        Check(f.AI.OnSelectPlace(C.Invocation, 1, 0x700u) == 0x100u,
+            "Use the open alternative to both a hinted column and our own inferred column");
+        Check(f.AI.OnSelectPlace(C.Invocation, 1, 0x600u) == 0x200u,
+            "Prefer the inferred risk if the only other offered column is confirmed disabled");
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(f.Hand(C.SolemnJudgment));
+        Check(f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SetSpell
+            && f.AI.OnSelectPlace(0, 1, 0x700u) == 0x400u
+            && f.AI.OnSelectPlace(C.SolemnJudgment, 1, 0x700u) == 0x400u,
+            "Preserve manual placement when setting a trap for a later turn");
+    }
+
+    private static void RequiredSet()
+    {
+        var f = ColumnTurn();
+        ResolveImperm(f, 1, 2, true, "resolved");
+        f.Threat(53765052); // Diabellze of the Original Sin
+        f.Link(Card(C.MaxxC, CardLocation.Hand, 1), C.MaxxC * 16, true);
+        f.End(false);
+        f.Add(C.Aleister, CardLocation.MonsterZone, 1);
+        f.Hand(C.EffectVeiler);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(f.Hand(C.Invocation));
+        Check(f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.SetSpell,
+            "Set Invocation first when Diabellze requires it");
+        Check(f.AI.OnSelectPlace(C.Invocation, 1, 0x700u) == 0x200u
+            && f.AI.OnSelectPlace(0, 1, 0x700u) == 0x200u,
+            "Keep a same-turn Invocation out of the negated column");
+    }
+
+    private static void NoColumn()
+    {
+        foreach (var mode in new[] { "hand", "negated", "source left", "target left" })
+        {
+            var f = ColumnTurn();
+            ResolveImperm(f, 0, 2, false, mode);
+            Check(f.AI.OnSelectPlace(C.Invocation, 1, 0x1f00u) == 0x400u,
+                "No column inferred after Impermanence when " + mode);
+        }
+    }
+
+    private static void EmergencyChoices()
+    {
+        foreach (var mode in new[] { "lethal", "one short", "defense", "covered", "starter", "not offered" })
+        {
+            var f = ColumnTurn();
+            f.Bot.LifePoints = mode == "one short" ? 3001 : 3000;
+            var attacker = f.Threat();
+            if (mode == "defense") attacker.Position = (int)CardPosition.FaceUpDefence;
+            if (mode == "covered") f.Add(C.Mechaba, CardLocation.MonsterZone);
+            var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+            var spare = f.Hand(C.GhostBelleHauntedMansion);
+            if (mode != "not offered") menu.MonsterSetableCards.Add(spare);
+            if (mode == "starter")
+            {
+                var aleister = f.Hand(C.Aleister);
+                menu.SummonableCards.Add(aleister);
+                aleister.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = 1;
+                menu.MonsterSetableCards.Add(aleister);
+            }
+            var choice = f.AI.OnSelectIdleCmd(menu);
+            Check((choice.Action == MainPhaseAction.MainAction.SetMonster) == (mode == "lethal")
+                && (mode != "starter" || choice.Action == MainPhaseAction.MainAction.Summon),
+                "Check an offered blocker after productive summons, " + mode);
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -875,6 +1070,7 @@ internal static class InvokedChecks
         int failures = 0;
         foreach (var test in new Action[]
         {
+            EmergencyChoices, InvocationAfterInfinity, HintedColumns, PlacementScope, RequiredSet, NoColumn,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,
             MechabaSend, MechabaNoCost, AleisterBattle, LawDodge, SpareInvocation,
