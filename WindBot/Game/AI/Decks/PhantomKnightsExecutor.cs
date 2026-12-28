@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Threading;
 using System.Collections.Generic;
 using System.Linq;
 using YGOSharp.OCGWrapper.Enums;
@@ -51,6 +53,10 @@ namespace WindBot.Game.AI.Decks
             public const int FourDragons = 90091224; // Dark Rebellion Xyz Dragon, Four Heavenly Dragons (Overframe 90091225)
             public const int Karmael = 77675029; // Exosister Karmael
             public const int Ophion = 91279700; // Evilswarm Ophion
+
+            // Other card references
+            public const int Winda = 94977269; // El Shaddoll Winda
+            public const int Necrovalley = 47355498; // Necrovalley
         }
 
         private static readonly int[] Knights = { CardId.Decayed, CardId.Soleret, CardId.Scales, CardId.Boots, CardId.Ancient, CardId.Greaves };
@@ -66,6 +72,862 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _rankAsLevel;
         private int _summon;
 
+        private static readonly int[] MainList =
+        {
+            CardId.Eldam, CardId.Eldam, CardId.Eldam, CardId.Swen, CardId.Decayed, CardId.Decayed, CardId.Decayed, CardId.Soleret, CardId.Soleret, CardId.Soleret,
+            CardId.Scales, CardId.Scales, CardId.Scales, CardId.Boots, CardId.Boots, CardId.Ancient, CardId.Ancient, CardId.Greaves, CardId.Greaves,
+            CardId.AshBlossomJoyousSpring, CardId.AshBlossomJoyousSpring, CardId.AshBlossomJoyousSpring, CardId.MaxxC, CardId.MaxxC,
+            CardId.Reinforcement, CardId.Reinforcement, CardId.Foolish, CardId.RankUp, CardId.CalledByTheGrave, CardId.CalledByTheGrave, CardId.Typhoon, CardId.Raigeki,
+            CardId.HarpiesFeatherDuster, CardId.Fog, CardId.Fog, CardId.Fog, CardId.Veil, CardId.Veil, CardId.InfiniteImpermanence, CardId.InfiniteImpermanence
+        };
+        private static readonly int[] ExtraList =
+        {
+            CardId.Cherubini, CardId.Cherubini, CardId.Bardiche, CardId.Masquerena, CardId.LittleKnight, CardId.Scythe, CardId.Scythe, CardId.Shaman,
+            CardId.BreakSword, CardId.BreakSword, CardId.Rebellion, CardId.Requiem, CardId.FourDragons, CardId.Karmael, CardId.Ophion
+        };
+        private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
+        private const int BudgetMilliseconds = 210;
+        private readonly CancellationTokenSource _disconnect = new CancellationTokenSource();
+        private readonly HashSet<int> _used = new HashSet<int>();
+        private MainPhase _window;
+        private ClientCard _source;
+        private Forecast _decision;
+        private Step _committed;
+        private bool _stock, _normal, _darkOnly;
+        private int _lastTurn, _specials;
+
+        private bool ValidateList()
+        {
+            if (!Bot.DeckTrackingActive || Bot.Hand.Count + Bot.Deck.Count != MainList.Length ||
+                ExtraList.Length != Bot.ExtraDeck.Count || ExtraList.Distinct().Any(id =>
+                Bot.ExtraDeck.Count(c => c.IsCode(id)) != ExtraList.Count(x => x == id)))
+                return false;
+            return MainList.Distinct().All(id => Bot.GetCardCountInDeck(id) + Bot.Hand.Count(c => c.Id == id)
+                == MainList.Count(x => x == id));
+        }
+
+        private struct Body
+        {
+            public int Id, Level, Rank, Attack, Links;
+            public bool Live, Dark, Redirect, Spent, NoXyz;
+            // Each overlay stack is immutable. Payments replace the array on
+            // this copy only. Fog Blade must leave the banished pool to attach.
+            public int[] Overlay;
+        }
+
+        private static int Power(int id)
+        {
+            switch (id)
+            {
+                case CardId.Decayed: return 1000;
+                case CardId.Soleret: return 400;
+                case CardId.Scales: return 600;
+                case CardId.Boots: return 200;
+                case CardId.Ancient: return 800;
+                case CardId.Greaves: return 1200;
+                case CardId.Eldam: return 1300;
+                case CardId.Swen: return 1600;
+                case CardId.Cherubini: return 500;
+                case CardId.Bardiche: return 2100;
+                case CardId.Masquerena: return 800;
+                case CardId.Scythe: return 1900;
+                case CardId.Shaman: return 1700;
+                case CardId.Rebellion:
+                case CardId.FourDragons: return 2500;
+                case CardId.Requiem: return 3000;
+                case CardId.BreakSword: return 2000;
+                default: return 0;
+            }
+        }
+
+        private static bool Member(int id)
+        {
+            return Knights.Contains(id) || id == CardId.Veil || id == CardId.Bardiche || id == CardId.Scythe || id == CardId.BreakSword || id == CardId.FourDragons;
+        }
+
+        private static bool Link(int id)
+        {
+            return id == CardId.Cherubini || id == CardId.Bardiche || id == CardId.LittleKnight || id == CardId.Masquerena;
+        }
+
+        private static int PreferredZone(int id, int available, int arrows, bool shamanPresent)
+        {
+            int main = available & Zones.MainMonsterZones;
+            int choices = main;
+            if (id == CardId.Cherubini || id == CardId.Bardiche)
+                choices = available & Zones.ExtraMonsterZones;
+            else if (arrows != 0 && (id == CardId.BreakSword || id == CardId.Shaman || id == CardId.Masquerena))
+                choices &= arrows;
+            else if (id == CardId.Scythe) choices &= Zones.z0;
+            else if (id == CardId.Rebellion || id == CardId.Requiem || id == CardId.Shaman) choices &= Zones.z1;
+            else if (id == CardId.Ancient && shamanPresent) choices &= Zones.z2;
+            else if (id == CardId.Greaves && shamanPresent) choices &= Zones.z3;
+            else if (arrows != 0 && id != CardId.Soleret) choices &= ~arrows;
+            if (choices == 0) choices = main != 0 ? main : available;
+            foreach (int i in new[] { 5, 6, 0, 1, 2, 3, 4 })
+                if ((choices & (1 << i)) != 0) return i;
+            return -1;
+        }
+
+        private sealed class Position
+        {
+            public List<int> Hand, Deck, Extra, Grave, Removed, Back;
+            public HashSet<int> Used;
+            public Body[] Board = new Body[7];
+            public bool Normal, Search, Banish, Redirect, DarkOnly, Wind, UnderPressure, Valley, Recruit;
+            public int Free, Blocked, Special, Remaining, Threats, Tax, DeckTax, HandTax, GraveTax, Paid, Exposed;
+
+            public Position Copy()
+            {
+                var copy = (Position)MemberwiseClone();
+                copy.Hand = new List<int>(Hand);
+                copy.Deck = new List<int>(Deck);
+                copy.Extra = new List<int>(Extra);
+                copy.Grave = new List<int>(Grave);
+                copy.Removed = new List<int>(Removed);
+                copy.Back = new List<int>(Back);
+                copy.Board = (Body[])Board.Clone();
+                copy.Used = new HashSet<int>(Used);
+                return copy;
+            }
+
+            public int Slot(int id, int skip = -1)
+            {
+                for (int i = 0; i < Board.Length; i++)
+                    if (i != skip && Board[i].Id == id)
+                        return i;
+                return -1;
+            }
+
+            public bool Has(int id) { return Slot(id) >= 0; }
+            public bool Active(int id) { return Board.Any(c => c.Id == id && c.Live); }
+            public bool Access(int id) { return Hand.Contains(id) || Back.Contains(id); }
+            public bool Gone(int id) { return Grave.Contains(id) || Removed.Contains(id); }
+            public bool Open(int id) { return !Used.Contains(id); }
+
+            public bool Add(int id)
+            {
+                if (!Search || !Deck.Remove(id)) return false;
+                Hand.Add(id);
+                return true;
+            }
+
+            public void Send(int id) { (Redirect ? Removed : Grave).Add(id); }
+
+            public bool Mill(int id)
+            {
+                if (!Deck.Remove(id)) return false;
+                Send(id);
+                return true;
+            }
+
+            public bool Set(int id)
+            {
+                if (Back.Count >= 5 || !Deck.Remove(id)) return false;
+                Back.Add(id);
+                return true;
+            }
+
+            public void Pay(int slot, bool attach = false)
+            {
+                Body body = Board[slot];
+                Board[slot] = default(Body);
+                if (slot < 5) ++Free;
+                if (!attach)
+                {
+                    if (body.Redirect) Removed.Add(body.Id);
+                    else Send(body.Id);
+                }
+                if (body.Overlay != null)
+                    foreach (int id in body.Overlay) Send(id);
+            }
+
+            public int Place(int id, CardLocation from, int level = 3, bool normal = false)
+            {
+                bool dark = id != CardId.Eldam && id != CardId.Swen;
+                if (!normal && (Remaining <= 0 || !dark && DarkOnly)) return -1;
+                int available = 0;
+                for (int i = 0; i < Board.Length; ++i)
+                    if (Board[i].Id == 0 && (Blocked & (1 << i)) == 0) available |= 1 << i;
+                if (Link(id) && from == CardLocation.Extra)
+                {
+                    int linked = Board.Aggregate(0, (m, b) => m | b.Links) & Zones.MainMonsterZones;
+                    available &= (Board[5].Id == 0 && Board[6].Id == 0 ? Zones.ExtraMonsterZones : 0) | linked;
+                }
+                else available &= Zones.MainMonsterZones;
+                int arrows = Has(CardId.Bardiche) ? Board[Slot(CardId.Bardiche)].Links : 0;
+                int slot = PreferredZone(id, available, arrows, Has(CardId.Shaman));
+                if (slot < 0) return -1;
+                bool extra = ExtraList.Contains(id);
+                Board[slot] = new Body
+                {
+                    Id = id, Dark = dark, Live = true, Level = extra ? 0 : level, Attack = Power(id),
+                    Rank = !extra || Link(id) ? 0 : id == CardId.Requiem ? 5 : id == CardId.Rebellion || id == CardId.FourDragons ? 4 : 3,
+                    Links = !Link(id) ? 0 : slot == 5 ? Zones.z0 | Zones.z2 : slot == 6 ? Zones.z2 | Zones.z4 : 0,
+                    Spent = id == CardId.Veil, Overlay = new int[0]
+                };
+                if (slot < 5) --Free;
+                if (from == CardLocation.Hand) Paid += HandTax;
+                if (!normal)
+                {
+                    --Remaining;
+                    ++Special;
+                    Paid += Tax + (from == CardLocation.Deck || from == CardLocation.Extra ? DeckTax :
+                        from == CardLocation.Grave || from == CardLocation.Removed ? GraveTax : 0);
+                    if (Special >= 5 && !Active(CardId.Requiem)) ++Exposed;
+                }
+                return slot;
+            }
+        }
+
+        private Position Capture()
+        {
+            bool winda = Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters()).Any(c => c.Id == CardId.Winda && !c.IsDisabled());
+            var p = new Position
+            {
+                Hand = Bot.Hand.Select(c => c.Id).ToList(),
+                Deck = MainList.Distinct().SelectMany(id => Enumerable.Repeat(id, Math.Max(0,
+                    Math.Min(3, Bot.GetCardCountInDeck(id))))).ToList(),
+                Extra = Bot.ExtraDeck.Select(c => c.IsCode(CardId.FourDragons) ? CardId.FourDragons : c.Id).ToList(),
+                Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
+                Back = Bot.SpellZone.Take(5).Where(c => c != null).Select(c => c.Id).ToList(),
+                Removed = Bot.Banished.Where(c => c.IsFaceup()).Select(c => c.Id).ToList(),
+                Used = new HashSet<int>(_used), Normal = !_normal,
+                Wind = Enemy.GetSpellCount() == 0 || Grave(CardId.Typhoon),
+                Free = Bot.MonsterZone.Take(5).Count(c => c == null),
+                Blocked = (Enemy.MonsterZone[6] != null ? Zones.z5 : 0) | (Enemy.MonsterZone[5] != null ? Zones.z6 : 0),
+                DarkOnly = _darkOnly, Search = DefaultCheckWhetherBotCanSearch(),
+                Redirect = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                Valley = Bot.HasInSpellZone(CardId.Necrovalley, true, true) || Enemy.HasInSpellZone(CardId.Necrovalley, true, true),
+                Recruit = !Bot.HasInSpellZone(_CardId.DeckLockdown, true, true) && !Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
+                Banish = !resolvedEffectIdList.Contains(_CardId.ArtifactLancea) &&
+                    !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) &&
+                    !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true),
+                Threats = Enemy.GetFieldCount(), Special = _specials,
+                Remaining = winda ? Math.Max(0, 1 - _specials) : 26,
+                Tax = enemyResolvedEffectIdList.Contains(CardId.MaxxC) ? 1 : 0,
+                DeckTax = enemyResolvedEffectIdList.Count(id => id == _CardId.MulcharmyFuwalos),
+                HandTax = enemyResolvedEffectIdList.Count(id => id == _CardId.MulcharmyPurulia),
+                GraveTax = enemyResolvedEffectIdList.Count(id => id == _CardId.MulcharmyNyalus)
+            };
+            p.Banish &= !p.Valley;
+            p.UnderPressure = p.Tax + p.DeckTax + p.GraveTax + p.HandTax != 0;
+            for (int i = 0; i < Bot.MonsterZone.Length; ++i)
+            {
+                ClientCard c = Bot.MonsterZone[i];
+                if (c == null) continue;
+                if (!c.IsFaceup())
+                {
+                    p.Blocked |= 1 << i;
+                    continue;
+                }
+                p.Board[i] = new Body
+                {
+                    Id = c.IsCode(CardId.FourDragons) ? CardId.FourDragons : c.Id, Rank = c.Rank,
+                    Level = c == _rankAsLevel ? c.Rank : c.HasType(CardType.Xyz | CardType.Link) ? 0 : c.Level,
+                    Attack = Math.Max(0, c.Attack), Live = !c.IsDisabled(), Dark = c.HasAttribute(CardAttribute.Dark),
+                    Links = c.GetLinkedZones() & Zones.MainMonsterZones, Spent = c.Attacked || !c.IsAttack(),
+                    Overlay = c.Overlays.ToArray(), NoXyz = c.IsMonsterNotBeXyzMaterial()
+                };
+            }
+            if (_cherubiniUsed) p.Used.Add(CardId.Cherubini);
+            if (_scytheUsed) p.Used.Add(CardId.Scythe);
+            if (_veilActivated) p.Used.Add(CardId.Veil);
+            if (_scalesDiscard) p.Used.Add(CardId.Scales);
+            foreach (int id in _graveUses) p.Used.Add(-id);
+            return p;
+        }
+
+        // Positive keys track field effects, negative keys track grave effects.
+        // Hand summons and on-summon effects have independent limits.
+        private const int HandUse = 100000000;
+        private const int Trigger = 200000000;
+        private const int Width = 8, MaxNodes = 1800, MaxDepth = 23;
+
+        private struct Step
+        {
+            public ExecutorType Type;
+            public CardLocation Zone;
+            public int Id, A, B;
+
+            public Step(int id, CardLocation zone, int a = 0, int b = 0, ExecutorType type = ExecutorType.Activate)
+            {
+                Id = id;
+                Zone = zone;
+                A = a;
+                B = b;
+                Type = type;
+            }
+        }
+
+        private sealed class Forecast
+        {
+            public int Roots, Nodes, Depth, Score;
+            public bool TimedOut, Stop;
+            public Step Choice;
+            public int Description;
+        }
+
+        private sealed class Path
+        {
+            public Position State;
+            public Step First;
+            public int Value, Bias;
+        }
+
+        private static int Available(Position p, params int[] ids)
+        {
+            return ids.FirstOrDefault(id => p.Deck.Contains(id));
+        }
+
+        private static int[] Levels(Position p, int level, bool dark = true)
+        {
+            return Enumerable.Range(0, 7).Where(i => p.Board[i].Level == level && p.Board[i].Rank == 0
+                && (!dark || p.Board[i].Dark) && !p.Board[i].NoXyz).ToArray();
+        }
+
+        private static bool CanBanish(Position p, int id)
+        {
+            return p.Banish && p.Grave.Contains(id) && p.Open(-id);
+        }
+
+        private static bool CanRevive(Position p, int id)
+        {
+            return p.Free > 0 && p.Grave.Contains(id) && p.Open(-id) && p.Remaining > 0 && !p.Valley;
+        }
+
+        private static int DiscardValue(Position p, int id)
+        {
+            if (id == CardId.Fog && p.Banish && p.Open(-id)) return 0;
+            if (p.Hand.Count(c => c == id) > 1) return 1;
+            if (id == CardId.Greaves || id == CardId.Ancient) return 2;
+            if (id == CardId.Fog || id == CardId.Boots || id == CardId.Veil || id == CardId.Decayed || id == CardId.RankUp) return 6;
+            if (id == CardId.CalledByTheGrave || id == CardId.AshBlossomJoyousSpring || id == CardId.InfiniteImpermanence) return 5;
+            return 3;
+        }
+
+        private static IEnumerable<Step> Moves(Position p)
+        {
+            int[] three = Levels(p, 3), four = Levels(p, 4);
+            bool cherub = p.Has(CardId.Cherubini);
+            bool scythe = p.Has(CardId.Scythe);
+            bool bard = p.Has(CardId.Bardiche);
+            bool shaman = p.Has(CardId.Shaman);
+            bool rank = p.Access(CardId.RankUp);
+            bool typhoon = p.Grave.Contains(CardId.Eldam) && p.Grave.Contains(CardId.Swen);
+            bool room = p.Back.Count < 5;
+            bool empty = p.Board.All(b => b.Id == 0) && (p.Blocked & Zones.MainMonsterZones) == 0;
+            if (p.Has(CardId.Requiem)) yield break;
+            if (rank && p.Has(CardId.Rebellion) && p.Open(CardId.RankUp) && p.Extra.Contains(CardId.Requiem))
+            {
+                int target = (shaman ? new[] { CardId.Greaves, CardId.Soleret, CardId.Decayed } : Revival.OrderByDescending(c => c == CardId.Soleret).ToArray())
+                    .FirstOrDefault(c => (p.Grave.Contains(c) && !p.Valley) || p.Removed.Contains(c));
+                if (target != 0 && p.Free > 0 && p.Remaining >= 2)
+                {
+                    if (p.Back.Contains(CardId.RankUp)) yield return new Step(CardId.RankUp, CardLocation.SpellZone, target);
+                    if (room && p.Hand.Contains(CardId.RankUp)) yield return new Step(CardId.RankUp, CardLocation.Hand, target);
+                }
+            }
+
+            if (cherub && p.Open(CardId.Cherubini) && !p.Redirect)
+            {
+                int mill = p.Grave.Contains(CardId.Scales) ? Available(p, CardId.Greaves, CardId.Ancient, CardId.Boots)
+                    : p.Grave.Contains(CardId.Boots) ? Available(p, CardId.Scales, CardId.Ancient, CardId.Greaves)
+                    : Available(p, CardId.Ancient, CardId.Boots, CardId.Scales);
+                if (mill != 0) yield return new Step(CardId.Cherubini, CardLocation.MonsterZone, mill);
+            }
+            if (p.Active(CardId.Scythe) && p.Open(CardId.Scythe) && p.Free > 0 && p.Recruit)
+            {
+                int[] stack = p.Board[p.Slot(CardId.Scythe)].Overlay;
+                int detach = new[] { CardId.Boots, CardId.Decayed, CardId.Scales, CardId.Soleret, CardId.Veil, CardId.Ancient, CardId.Greaves }
+                    .FirstOrDefault(id => stack.Contains(id));
+                int target = typhoon || (!p.Open(CardId.Veil) && p.Grave.Contains(CardId.Soleret))
+                    ? Available(p, CardId.Scales, CardId.Soleret, CardId.Decayed)
+                    : p.Open(CardId.Veil) ? Available(p, CardId.Soleret, CardId.Decayed, CardId.Scales)
+                    : Available(p, CardId.Decayed, CardId.Soleret, CardId.Scales);
+                if (detach != 0 && target != 0)
+                    yield return new Step(CardId.Scythe, CardLocation.MonsterZone, detach, target);
+            }
+            if (p.Active(CardId.Shaman) && p.Open(CardId.Shaman) && p.Free > 0)
+            {
+                int[] stack = p.Board[p.Slot(CardId.Shaman)].Overlay;
+                if (stack.Length == 3)
+                {
+                    int target = new[] { CardId.Ancient, CardId.Boots, CardId.Scales, CardId.Decayed, CardId.Greaves, CardId.Soleret }
+                        .FirstOrDefault(id => p.Removed.Contains(id) || (!p.Valley && (p.Grave.Contains(id) || stack.Contains(id))));
+                    if (target != 0) yield return new Step(CardId.Shaman, CardLocation.MonsterZone, target);
+                }
+            }
+            if (p.Active(CardId.Bardiche) && p.Open(CardId.Bardiche) && room && !p.Redirect)
+            {
+                int mill = typhoon ? Available(p, CardId.Greaves, CardId.Scales, CardId.Decayed)
+                    : !scythe ? Available(p, CardId.Soleret, CardId.Scales, CardId.Boots)
+                    : p.Grave.Contains(CardId.Scales) && p.Open(-CardId.Scales) && p.Grave.Contains(CardId.Decayed)
+                    ? Available(p, CardId.Scales, CardId.Decayed, CardId.Boots)
+                    : Available(p, CardId.Decayed, CardId.Scales, CardId.Soleret, CardId.Boots);
+                int set = Available(p, CardId.Fog, CardId.Veil, CardId.RankUp);
+                if (mill != 0 && set != 0) yield return new Step(CardId.Bardiche, CardLocation.MonsterZone, mill, set);
+            }
+            if (p.Active(CardId.Scales) && p.Open(CardId.Scales) && p.Hand.Count > 0 && !p.Redirect)
+            {
+                foreach (int discard in p.Hand.Distinct().OrderBy(id => DiscardValue(p, id)).Take(2))
+                {
+                    int mill = typhoon ? Available(p, CardId.Soleret, CardId.Decayed, CardId.Ancient)
+                        : !p.Open(-CardId.Ancient) || p.Grave.Contains(CardId.Ancient) || discard == CardId.Ancient
+                        ? Available(p, CardId.Decayed, CardId.Soleret, CardId.Fog)
+                        : Available(p, CardId.Ancient, CardId.Decayed, CardId.Boots);
+                    if (mill != 0) yield return new Step(CardId.Scales, CardLocation.MonsterZone, discard, mill);
+                }
+            }
+
+            if (p.Search && CanBanish(p, CardId.Boots))
+            {
+                int trap = !p.Open(CardId.Scales) && p.Open(CardId.Veil) && !p.Access(CardId.Veil)
+                    ? Available(p, CardId.Veil, CardId.Fog, CardId.RankUp) : Available(p, CardId.Fog, CardId.RankUp, CardId.Veil);
+                if (trap != 0) yield return new Step(CardId.Boots, CardLocation.Grave, trap);
+            }
+            if (p.Search && CanBanish(p, CardId.Ancient))
+            {
+                int target = cherub && p.Has(CardId.Scales) ? Available(p, CardId.Greaves, CardId.Decayed, CardId.Soleret)
+                    : three.Length > 0 && !p.Access(CardId.Boots) && !p.Has(CardId.Boots) ? Available(p, CardId.Boots, CardId.Decayed)
+                    : Available(p, CardId.Decayed, CardId.Soleret, CardId.Scales, CardId.Boots);
+                if (target != 0) yield return new Step(CardId.Ancient, CardLocation.Grave, target);
+            }
+            if (CanBanish(p, CardId.Fog) && !p.Valley && p.Free > 0 && three.Length <= 1
+                && (!shaman || (bard && !scythe)) && (!cherub || p.Has(CardId.Scales)))
+            {
+                int target = (shaman ? new[] { CardId.Scales, CardId.Decayed, CardId.Soleret }
+                    : scythe ? new[] { CardId.Soleret, CardId.Decayed, CardId.Scales, CardId.Ancient, CardId.Boots }
+                    : Revival).FirstOrDefault(id => p.Grave.Contains(id));
+                if (target != 0) yield return new Step(CardId.Fog, CardLocation.Grave, target);
+            }
+            if (CanBanish(p, CardId.Greaves) && p.Free > 0 && (p.Hand.Contains(CardId.Soleret) || three.Length == 1))
+            {
+                int target = new[] { CardId.Soleret, CardId.Decayed, CardId.Scales, CardId.Ancient, CardId.Boots }.FirstOrDefault(id => p.Hand.Contains(id));
+                if (target != 0) yield return new Step(CardId.Greaves, CardLocation.Grave, target);
+            }
+            if (CanBanish(p, CardId.Decayed) && scythe && bard && three.Length == 1 && CanRevive(p, CardId.Scales))
+                yield return new Step(CardId.Decayed, CardLocation.Grave, CardId.Scythe);
+            if (CanBanish(p, CardId.Soleret) && three.Length > 0 && four.Length < 2 && three.Length + four.Length >= 2
+                && (!cherub || !shaman) && (bard || scythe || shaman || rank))
+                yield return new Step(CardId.Soleret, CardLocation.Grave, three[0], four.Length == 0 ? three[1] : -1);
+
+            if (p.Free > 0 && three.Length < 2 && !p.Has(CardId.Rebellion))
+            {
+                if (empty && p.Hand.Contains(CardId.Soleret) && p.Open(HandUse + CardId.Soleret))
+                    yield return new Step(CardId.Soleret, CardLocation.Hand, type: ExecutorType.SpSummon);
+                if (p.Wind && !p.DarkOnly)
+                {
+                    foreach (int id in new[] { CardId.Eldam, CardId.Swen })
+                        if (p.Hand.Contains(id) && p.Open(HandUse + id) && (!cherub && !scythe || p.Has(CardId.Eldam)))
+                            yield return new Step(id, CardLocation.Hand, type: ExecutorType.SpSummon);
+                }
+                if (p.Hand.Contains(CardId.Boots) && p.Open(HandUse + CardId.Boots) && three.Length == 1 && p.Board.Any(b => Member(b.Id)))
+                    yield return new Step(CardId.Boots, CardLocation.Hand, type: ExecutorType.SpSummon);
+                if (three.Length == 1 && p.Open(CardId.Veil) && !(cherub && shaman))
+                {
+                    if (p.Back.Contains(CardId.Veil) && (p.Board.Any(b => Member(b.Id)) || p.Grave.Any(Member)))
+                        yield return new Step(CardId.Veil, CardLocation.SpellZone);
+                    else if (p.Hand.Contains(CardId.Veil) && room)
+                        yield return new Step(CardId.Veil, CardLocation.Hand, type: ExecutorType.SpellSet);
+                }
+                if (p.Normal)
+                    foreach (int id in Knights)
+                        if (p.Hand.Contains(id))
+                            yield return new Step(id, CardLocation.Hand, type: ExecutorType.Summon);
+                if (p.Hand.Contains(CardId.Decayed) && p.Open(HandUse + CardId.Decayed))
+                {
+                    int reveal = new[] { CardId.Boots, CardId.Soleret, CardId.Ancient, CardId.Veil, CardId.Greaves, CardId.Scales, CardId.RankUp, CardId.Decayed }
+                        .FirstOrDefault(id => p.Hand.Count(c => c == id) > (id == CardId.Decayed ? 1 : 0));
+                    if (reveal != 0) yield return new Step(CardId.Decayed, CardLocation.Hand, reveal);
+                }
+            }
+            if (room && three.Length < 2 && !p.Has(CardId.Rebellion))
+            {
+                if (p.Hand.Contains(CardId.Reinforcement) && p.Search)
+                {
+                    int id = three.Length == 1 && !p.Hand.Contains(CardId.Boots) ? Available(p, CardId.Boots, CardId.Decayed)
+                        : cherub || p.Hand.Contains(CardId.Soleret) ? Available(p, CardId.Decayed, CardId.Scales) : Available(p, CardId.Soleret, CardId.Decayed);
+                    if (id != 0) yield return new Step(CardId.Reinforcement, CardLocation.Hand, id);
+                }
+                if (p.Hand.Contains(CardId.Foolish) && !p.Redirect)
+                {
+                    int id = p.Grave.Contains(CardId.Boots) || p.Grave.Contains(CardId.Ancient)
+                        ? Available(p, CardId.Scales, CardId.Greaves) : Available(p, CardId.Ancient, CardId.Boots);
+                    if (id != 0) yield return new Step(CardId.Foolish, CardLocation.Hand, id);
+                }
+            }
+            foreach (Step extra in ExtraMoves(p, three, four))
+                yield return extra;
+        }
+
+        private static IEnumerable<Step> ExtraMoves(Position p, int[] three, int[] four)
+        {
+            if (p.Remaining == 0) yield break;
+            bool cherub = p.Has(CardId.Cherubini);
+            bool bard = p.Has(CardId.Bardiche);
+            bool scythe = p.Has(CardId.Scythe);
+            bool shaman = p.Has(CardId.Shaman);
+            int[] all = Levels(p, 3, false);
+            if (all.Length >= 2 && !cherub && !bard && !scythe && p.Open(CardId.Cherubini) && (p.Search || three.Length < 2))
+                yield return PairStep(CardId.Cherubini, all[0], all[1]);
+            if (three.Length >= 2 && !scythe && !shaman && p.Open(CardId.Scythe))
+                yield return PairStep(CardId.Scythe, three[0], three[1]);
+            if (three.Length >= 2 && !shaman && (p.Removed.Contains(CardId.Fog) || bard && p.Back.Contains(CardId.Fog)))
+                yield return PairStep(CardId.Shaman, three[0], three[1]);
+            if (cherub && !bard)
+            {
+                if (shaman) yield return PairStep(CardId.Bardiche, p.Slot(CardId.Cherubini), p.Slot(CardId.Shaman));
+                else if (scythe && (p.Access(CardId.RankUp) && three.Length >= 2
+                    || three.Length == 0 && (!p.Open(CardId.Scythe) || !p.Active(CardId.Scythe))))
+                    yield return PairStep(CardId.Bardiche, p.Slot(CardId.Cherubini), p.Slot(CardId.Scythe));
+                else if (!scythe && three.Length == 1 && !p.Hand.Contains(CardId.Decayed))
+                    yield return PairStep(CardId.Bardiche, p.Slot(CardId.Cherubini), three[0]);
+            }
+            if (four.Length >= 2 && !p.Has(CardId.Rebellion) && (scythe || p.Access(CardId.RankUp)))
+                yield return PairStep(CardId.Rebellion, four[0], four[1]);
+        }
+
+        private static Step PairStep(int id, int a, int b)
+        {
+            return new Step(id, CardLocation.Extra, a, b, ExecutorType.SpSummon);
+        }
+
+        // Optional summons are projected only on the triggering transition.
+        // Each live trigger is still answered by the tactical handlers.
+        private static bool Summon(Position p, int id, CardLocation from, bool normal = false)
+        {
+            int slot = p.Place(id, from, normal: normal);
+            if (slot < 0) return false;
+            if (from == CardLocation.Grave) p.Board[slot].Redirect = true;
+            if (p.Used.Add(Trigger + id))
+            {
+                if (id == CardId.Decayed)
+                {
+                    int target = p.Has(CardId.Scythe) && p.Grave.Contains(CardId.Greaves) ? Available(p, CardId.Soleret, CardId.Boots)
+                        : p.Hand.Contains(CardId.Boots) ? Available(p, CardId.Greaves, CardId.Soleret) : Available(p, CardId.Boots, CardId.Greaves);
+                    p.Add(target);
+                }
+                if (id == CardId.Soleret)
+                    p.Set(!p.Open(CardId.Veil) || p.Access(CardId.Veil) ? Available(p, CardId.RankUp, CardId.Veil) : Available(p, CardId.Veil, CardId.RankUp));
+                if (id == CardId.Eldam) p.Add(p.Hand.Contains(CardId.Swen) ? CardId.Typhoon : Available(p, CardId.Swen, CardId.Typhoon));
+                if (id == CardId.Swen) p.Add(CardId.Typhoon);
+            }
+            return true;
+        }
+
+        private static void AttachFog(Position p)
+        {
+            if (p.Active(CardId.Shaman) && p.Removed.Contains(CardId.Fog) && p.Used.Add(Trigger + CardId.Shaman))
+            {
+                int slot = p.Slot(CardId.Shaman);
+                p.Removed.Remove(CardId.Fog);
+                p.Board[slot].Overlay = p.Board[slot].Overlay.Concat(new[] { CardId.Fog }).ToArray();
+            }
+        }
+
+        private static bool Apply(Position p, Step s)
+        {
+            int id = s.Id;
+            if (s.Zone == CardLocation.Extra)
+            {
+                if (!p.Extra.Remove(id)) return false;
+                int[] stack = { p.Board[s.A].Id, p.Board[s.B].Id };
+                p.Pay(s.A, !Link(id));
+                p.Pay(s.B, !Link(id));
+                int slot = p.Place(id, CardLocation.Extra);
+                if (slot < 0) return false;
+                if (!Link(id)) p.Board[slot].Overlay = stack;
+                if (id == CardId.Rebellion && p.Active(CardId.Scythe) && !p.Access(CardId.RankUp)) p.Add(CardId.RankUp);
+                if (id == CardId.Shaman)
+                {
+                    if (p.Active(CardId.Bardiche) && !p.Has(CardId.Scythe) && !p.Grave.Contains(CardId.Fog)
+                        && p.Grave.Contains(CardId.Scales) && (p.Board[p.Slot(CardId.Bardiche)].Links & (1 << slot)) != 0
+                        && p.Open(Trigger + CardId.Bardiche) && p.Back.Remove(CardId.Fog))
+                    {
+                        p.Used.Add(Trigger + CardId.Bardiche);
+                        p.Send(CardId.Fog);
+                    }
+                    AttachFog(p);
+                }
+                return true;
+            }
+            if (s.Zone == CardLocation.MonsterZone)
+            {
+                p.Used.Add(id);
+                int slot = p.Slot(id);
+                if (id == CardId.Cherubini) return p.Mill(s.A);
+                if (id == CardId.Bardiche) return p.Mill(s.A) && p.Set(s.B);
+                if (id == CardId.Scales)
+                {
+                    if (!p.Hand.Remove(s.A)) return false;
+                    p.Send(s.A);
+                    return p.Mill(s.B);
+                }
+                if (id == CardId.Scythe)
+                {
+                    var stack = p.Board[slot].Overlay.ToList();
+                    if (!stack.Remove(s.A)) return false;
+                    p.Board[slot].Overlay = stack.ToArray();
+                    p.Send(s.A);
+                    return p.Deck.Remove(s.B) && Summon(p, s.B, CardLocation.Deck);
+                }
+                if (id != CardId.Shaman) return false;
+                foreach (int material in p.Board[slot].Overlay) p.Send(material);
+                p.Board[slot].Overlay = new int[0];
+                bool fromRemoved = p.Removed.Remove(s.A);
+                if (!fromRemoved && !p.Grave.Remove(s.A)) return false;
+                if (!Summon(p, s.A, fromRemoved ? CardLocation.Removed : CardLocation.Grave)) return false;
+                p.Board[p.Slot(s.A)].Redirect = false;
+                if (p.Open(HandUse + CardId.Greaves) && p.Free > 0 && p.Remaining > 0 && p.Hand.Remove(CardId.Greaves))
+                {
+                    p.Used.Add(HandUse + CardId.Greaves);
+                    return Summon(p, CardId.Greaves, CardLocation.Hand);
+                }
+                return true;
+            }
+            if (s.Zone == CardLocation.Grave)
+            {
+                if (!p.Grave.Remove(id)) return false;
+                p.Removed.Add(id);
+                p.Used.Add(-id);
+                if (id == CardId.Ancient || id == CardId.Boots)
+                {
+                    if (!p.Add(s.A)) return false;
+                }
+                if (id == CardId.Soleret)
+                {
+                    ++p.Board[s.A].Level;
+                    if (s.B >= 0) ++p.Board[s.B].Level;
+                }
+                if (id == CardId.Greaves && (!p.Hand.Remove(s.A) || !Summon(p, s.A, CardLocation.Hand))) return false;
+                if (id == CardId.Fog)
+                {
+                    if (!p.Grave.Remove(s.A) || !Summon(p, s.A, CardLocation.Grave)) return false;
+                    AttachFog(p);
+                }
+                if (CanRevive(p, CardId.Scales) && (!p.Has(CardId.Shaman) || p.Has(CardId.Bardiche)))
+                {
+                    p.Grave.Remove(CardId.Scales);
+                    p.Used.Add(-CardId.Scales);
+                    return Summon(p, CardId.Scales, CardLocation.Grave);
+                }
+                return true;
+            }
+            if (!(s.Zone == CardLocation.Hand ? p.Hand : p.Back).Remove(id)) return false;
+            if (s.Type == ExecutorType.SpellSet)
+            {
+                p.Back.Add(id);
+                return true;
+            }
+            if (id == CardId.Veil)
+            {
+                p.Used.Add(id);
+                return Summon(p, id, CardLocation.SpellZone);
+            }
+            if (id == CardId.Reinforcement || id == CardId.Foolish || id == CardId.RankUp)
+            {
+                p.Send(id);
+                if (id == CardId.Reinforcement) return p.Add(s.A);
+                if (id == CardId.Foolish) return p.Mill(s.A);
+                int baseSlot = p.Slot(CardId.Rebellion);
+                bool removed = p.Removed.Remove(s.A);
+                if (!removed && !p.Grave.Remove(s.A)) return false;
+                int revived = p.Place(s.A, removed ? CardLocation.Removed : CardLocation.Grave);
+                if (revived < 0 || !p.Extra.Remove(CardId.Requiem)) return false;
+                p.Board[revived].Live = false;
+                int[] stack = p.Board[baseSlot].Overlay.Concat(new[] { CardId.Rebellion }).ToArray();
+                p.Board[baseSlot].Overlay = new int[0];
+                p.Pay(baseSlot, true);
+                int slot = p.Place(CardId.Requiem, CardLocation.Extra);
+                if (slot < 0) return false;
+                p.Board[slot].Overlay = stack;
+                return true;
+            }
+            bool normal = s.Type == ExecutorType.Summon;
+            if (normal) p.Normal = false;
+            else p.Used.Add(HandUse + id);
+            return Summon(p, id, CardLocation.Hand, normal);
+        }
+
+        private static int Evaluate(Position p)
+        {
+            int damage = p.Board.Where(b => !b.Spent).Sum(b => b.Attack);
+            int score = p.Hand.Count * 28 + p.Back.Count * 35 + (p.Normal ? 10 : 0);
+            score += p.Board.Count(b => b.Id != 0) * 55 + damage / 80;
+            if (p.Active(CardId.Requiem)) score += 1900;
+            if (p.Active(CardId.Bardiche)) score += 375;
+            if (p.Active(CardId.Scythe)) score += 235;
+            if (p.Active(CardId.Shaman)) score += 140;
+            if (p.Active(CardId.Cherubini)) score += 160;
+            if (p.Active(CardId.Rebellion) && p.Access(CardId.RankUp)) score += 440;
+            if (p.Access(CardId.Fog)) score += 135;
+            if (p.Access(CardId.Veil)) score += 30;
+            if (p.Grave.Contains(CardId.Scales) && p.Open(-CardId.Scales)) score += 42;
+            if (p.Grave.Contains(CardId.Ancient) && p.Open(-CardId.Ancient)) score += 50;
+            if (p.Grave.Contains(CardId.Boots) && p.Open(-CardId.Boots)) score += 55;
+            return score - p.Paid * (p.Threats > 0 ? 135 : 340) - p.Exposed * 3;
+        }
+
+        private ClientCard Offered(Step move, out int desc)
+        {
+            desc = -1;
+            if (move.Type == ExecutorType.Activate)
+            {
+                for (int i = 0; i < _window.ActivableCards.Count && i < _window.ActivableDescs.Count; ++i)
+                {
+                    ClientCard card = _window.ActivableCards[i];
+                    if (card.Id != move.Id || card.Location != move.Zone || card.Controller != 0) continue;
+                    int d = _window.ActivableDescs[i];
+                    if (move.Id == CardId.Cherubini ? d == 96 : DefaultCheckWhetherCardIsNegated(card)) continue;
+                    if ((move.Id == CardId.Scythe && d == Util.GetStringId(move.Id, 1))
+                        || (move.Id == CardId.Shaman && d == Util.GetStringId(move.Id, 0))
+                        || (move.Id == CardId.Bardiche && d == Util.GetStringId(move.Id, 0))) continue;
+                    desc = d;
+                    return card;
+                }
+                return null;
+            }
+            var offers = move.Type == ExecutorType.SpSummon ? _window.SpecialSummonableCards
+                : move.Type == ExecutorType.Summon ? _window.SummonableCards : _window.SpellSetableCards;
+            return offers.FirstOrDefault(c => c.Controller == 0 && c.Id == move.Id && c.Location == move.Zone);
+        }
+
+        private bool Expired(Stopwatch watch)
+        {
+            return watch.ElapsedMilliseconds >= BudgetMilliseconds || _disconnect.IsCancellationRequested;
+        }
+
+        private void Search(Position start, Stopwatch watch)
+        {
+            _decision.Score = Evaluate(start);
+            _decision.Stop = start.UnderPressure;
+            if (Complete()) return;
+            var frontier = new List<Path> { new Path { State = start } };
+            for (int depth = 1; depth <= MaxDepth && frontier.Count > 0; ++depth)
+            {
+                var next = new List<Path>();
+                foreach (Path parent in frontier)
+                {
+                    foreach (Step move in Moves(parent.State))
+                    {
+                        if (Expired(watch) || _decision.Nodes >= MaxNodes) return;
+                        int desc;
+                        if (depth == 1 && Offered(move, out desc) == null) continue;
+                        Position state = parent.State.Copy();
+                        ++_decision.Nodes;
+                        if (!Apply(state, move)) continue;
+                        if (depth == 1) ++_decision.Roots;
+                        _decision.Depth = depth;
+                        int bias = parent.Bias - 1;
+                        if (move.Id == CardId.Scales && move.Zone == CardLocation.MonsterZone)
+                            bias -= DiscardValue(parent.State, move.A) * 30;
+                        if (move.Id == CardId.Scythe && move.Zone == CardLocation.Extra
+                            && state.Search && state.Open(CardId.Cherubini) && !state.Has(CardId.Cherubini)) bias -= 250;
+                        var path = new Path { State = state, Value = Evaluate(state) + bias, Bias = bias,
+                            First = depth == 1 ? move : parent.First };
+                        if (path.Value > _decision.Score)
+                        {
+                            _decision.Score = path.Value;
+                            _decision.Choice = path.First;
+                            _decision.Stop = false;
+                        }
+                        next.Add(path);
+                    }
+                }
+                frontier = next.OrderByDescending(n => n.Value).Take(Width).ToList();
+            }
+        }
+
+        // Compare openers which can preserve the Normal Summon, and replan
+        // when a draw tax or Droll changes the value of the remaining line.
+        // Leave established boards and going-second combat to the tactical
+        // handlers. Their material and removal choices use the live opponent.
+        private bool NeedsOpeningSearch()
+        {
+            if (Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || Duel.CurrentChain.Count != 0
+                || Duel.SolvingChainIndex != 0 || AI.SelectingEffectYn || Complete())
+                return false;
+            if (enemyResolvedEffectIdList.Contains(CardId.MaxxC) || resolvedEffectIdList.Contains(_CardId.LockBird))
+                return true;
+            if (Bot.GetMonsterCount() == 0 && !_normal)
+                return Hand(CardId.Foolish) || Hand(CardId.Soleret);
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Soleret) && c.IsDisabled());
+        }
+
+        // GameBehavior creates a fresh MainPhase for each idle prompt. A
+        // projected suffix never survives to compete with the next live menu.
+        private bool Prepare()
+        {
+            if (_window == Duel.MainPhase || !OwnMain()) return false;
+            _window = Duel.MainPhase;
+            _source = null;
+            _committed = default(Step);
+            _decision = new Forecast();
+            if (_window == null || !_stock || !Bot.DeckTrackingActive || _disconnect.IsCancellationRequested
+                || !NeedsOpeningSearch()) return false;
+            var watch = Stopwatch.StartNew();
+            bool entered = false;
+            try
+            {
+                entered = SearchSlots.Wait(BudgetMilliseconds, _disconnect.Token);
+                if (entered && !Expired(watch)) Search(Capture(), watch);
+                if (!entered || Expired(watch))
+                {
+                    _decision.TimedOut = true;
+                    _decision.Stop = false;
+                }
+                else if (_decision.Choice.Id != 0)
+                    _source = Offered(_decision.Choice, out _decision.Description);
+            }
+            catch (OperationCanceledException)
+            {
+                _decision.Stop = false;
+                _decision.TimedOut = true;
+            }
+            finally
+            {
+                if (entered) SearchSlots.Release();
+            }
+            return false;
+        }
+
+        private bool Commit()
+        {
+            if (_source == null || _source != Card || _window != Duel.MainPhase || AI.SelectingEffectYn
+                || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || _disconnect.IsCancellationRequested) return false;
+            Step s = _decision.Choice;
+            if (s.Type != Type || s.Zone != Card.Location || s.Id != Card.Id || ActivateDescription != _decision.Description) return false;
+            if (s.Zone == CardLocation.Extra)
+            {
+                ClientCard a = Bot.MonsterZone[s.A], b = Bot.MonsterZone[s.B];
+                if (a == null || b == null || a == b || !a.IsFaceup() || !b.IsFaceup()) return false;
+                AI.SelectMaterials(new[] { a, b });
+                _summon = s.Id;
+            }
+            if (s.Id == CardId.Shaman && Type == ExecutorType.Activate) AI.SelectNumber(3);
+            _committed = s;
+            _source = null;
+            return true;
+        }
+
+        private bool Hold()
+        {
+            return OwnMain() && _window == Duel.MainPhase && _decision != null && _decision.Stop && !_disconnect.IsCancellationRequested;
+        }
+
+        private static ClientCard PlannedPick(Step s, IList<ClientCard> cards, CardLocation zone, int hint)
+        {
+            int id = 0;
+            if (s.Id == CardId.Scales) id = zone == CardLocation.Hand ? s.A : zone == CardLocation.Deck ? s.B : 0;
+            else if (s.Id == CardId.Scythe) id = zone == CardLocation.Overlay ? s.A : zone == CardLocation.Deck ? s.B : 0;
+            else if (s.Id == CardId.Bardiche && zone == CardLocation.Deck) id = hint == HintMsg.Set ? s.B : s.A;
+            else if (s.Id == CardId.Shaman || s.Id == CardId.RankUp)
+                id = zone == CardLocation.Grave || zone == CardLocation.Removed ? s.A : 0;
+            else if (s.Id != CardId.Soleret && s.Id != CardId.Veil) id = s.A;
+            return id == 0 ? null : cards.FirstOrDefault(c => c.Controller == 0 && c.Id == id);
+        }
+
         public PhantomKnightsExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
             AddExecutor(ExecutorType.Activate, CardId.Requiem, RequiemEffect);
@@ -77,6 +939,22 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Typhoon, DefaultMysticalSpaceTyphoon);
             AddExecutor(ExecutorType.Activate, CardId.Typhoon, ClearForEldam);
             AddExecutor(ExecutorType.Activate, _CardId.HarpiesFeatherDuster, ClearForEldam);
+            if (AI != null && AI.Game != null && AI.Game.Connection != null)
+                AI.Game.Connection.Disconnected += error => _disconnect.Cancel();
+            // Sending Greaves is a cost. Pay it before banishing Boots so
+            // that Scales can revive and Decayed finds Soleret on the new board.
+            AddExecutor(ExecutorType.Activate, CardId.Cherubini, () => OwnMain() && Card.Location == CardLocation.MonsterZone
+                && Grave(CardId.Scales) && Grave(CardId.Boots) && Bot.HasInDeck(CardId.Greaves) && CherubiniCost());
+            AddExecutor(ExecutorType.GoToEndPhase, Prepare);
+            AddExecutor(ExecutorType.GoToBattlePhase, Prepare);
+            AddExecutor(ExecutorType.Activate, Commit);
+            AddExecutor(ExecutorType.Summon, Commit);
+            AddExecutor(ExecutorType.SpSummon, Commit);
+            AddExecutor(ExecutorType.SpellSet, Commit);
+            AddExecutor(ExecutorType.SpellSet, () => Hold() && DefaultSpellSet());
+            AddExecutor(ExecutorType.GoToBattlePhase, Hold);
+            AddExecutor(ExecutorType.GoToEndPhase, Hold);
+
             AddExecutor(ExecutorType.Activate, CardId.Eldam, () => Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Swen, () => Ready() && Searchable(CardId.Typhoon));
 
@@ -126,6 +1004,16 @@ namespace WindBot.Game.AI.Decks
                 return;
             if (card.Location == CardLocation.Grave)
                 _graveUses.Add(card.Id);
+            if (card.Location == CardLocation.Hand)
+                _used.Add(HandUse + card.Id);
+            if (card.Location == CardLocation.MonsterZone)
+            {
+                if (card.IsCode(CardId.Eldam, CardId.Swen, CardId.Soleret, CardId.Decayed))
+                    _used.Add(Trigger + card.Id);
+                else if (card.IsCode(CardId.Bardiche, CardId.Shaman))
+                    _used.Add(_committed.Id == card.Id && _committed.Type == ExecutorType.Activate
+                        || card.IsCode(CardId.Shaman) && card.OverlayCount >= 3 ? card.Id : Trigger + card.Id);
+            }
             if (card.IsCode(CardId.Veil) && card.Location == CardLocation.SpellZone)
                 _veilActivated = true;
             if (card.IsCode(CardId.Scales) && card.Location == CardLocation.MonsterZone)
@@ -142,6 +1030,11 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && !Duel.IsCurrentSolvingChainNegated())
+            {
+                if (link.ActivatePlayer == 0 && link.IsActivateCode(CardId.BreakSword) && link.ActivateLocation == CardLocation.Grave)
+                    _darkOnly = true;
+            }
             if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Decayed)
                 && link.ActivateLocation == CardLocation.Grave && !Duel.IsCurrentSolvingChainNegated())
                 _rankAsLevel = link.Targets.FirstOrDefault(c => c.Controller == 0 && c.IsFaceup()
@@ -168,21 +1061,46 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewTurn()
         {
             base.OnNewTurn();
+            if (_lastTurn == 0 || Duel.Turn <= _lastTurn) _stock = ValidateList();
+            _lastTurn = Duel.Turn;
+            _window = null;
+            _source = null;
+            _decision = null;
+            _committed = default(Step);
+            _normal = _darkOnly = false;
+            _specials = 0;
+            _used.Clear();
             _graveUses.Clear();
             _veilActivated = _scalesDiscard = _cherubiniUsed = _scytheUsed = _fourSelectedOwn = _madeRequiem = false;
             _rankAsLevel = null;
             _summon = 0;
         }
 
+        public override void OnSummoning()
+        {
+            base.OnSummoning();
+            if (Duel.LastSummonPlayer == 0) _normal = true;
+        }
+
         public override void OnSpSummoning()
         {
             base.OnSpSummoning();
+            if (Duel.LastSummonPlayer == 0)
+            {
+                ++_specials;
+                if (Duel.CurrentChain.Count == 0)
+                    foreach (ClientCard c in Duel.SummoningCards)
+                        if (c != null && c.IsCode(CardId.Eldam, CardId.Swen, CardId.Soleret, CardId.Boots))
+                            _used.Add(HandUse + c.Id);
+            }
+            if (_committed.Type == ExecutorType.SpSummon) _committed = default(Step);
             _summon = 0;
         }
 
         public override void OnChainEnd()
         {
             base.OnChainEnd();
+            _committed = default(Step);
             _fourSelectedOwn = false;
             _summon = 0;
         }
@@ -343,7 +1261,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool ScalesEffect()
         {
-            if (!Ready() || Complete())
+            if (!Ready() || Complete() || (InGrave() && (Bot.HasInSpellZone(CardId.Necrovalley, true, true)
+                || Enemy.HasInSpellZone(CardId.Necrovalley, true, true))))
                 return false;
             if (InGrave())
                 return !Field(CardId.Shaman) || Field(CardId.Bardiche);
@@ -437,9 +1356,11 @@ namespace WindBot.Game.AI.Decks
             {
                 ClientCard opponent = Respond() ? Duel.GetCurrentChainCard() : Enemy.BattlingMonster;
                 return opponent != null && opponent.Controller == 1 && opponent.Location == CardLocation.MonsterZone
+                    && !opponent.IsShouldNotBeTarget() && !opponent.IsShouldNotBeSpellTrapTarget()
                     && opponent.IsFaceup() && opponent.HasType(CardType.Effect) && !opponent.IsDisabled();
             }
-            if (Duel.LastChainPlayer == 0)
+            if (Duel.LastChainPlayer == 0 || Bot.HasInSpellZone(CardId.Necrovalley, true, true)
+                || Enemy.HasInSpellZone(CardId.Necrovalley, true, true))
                 return false;
             if (Duel.Player == 1)
                 return EnemyBoard() && ((Field(CardId.Bardiche) && (Grave(CardId.BreakSword) || Grave(CardId.Scythe))) || Grave(CardId.Bardiche));
@@ -581,6 +1502,11 @@ namespace WindBot.Game.AI.Decks
             if (cards.Count == 0 || max < 1)
                 return null;
             CardLocation zone = cards[0].Location;
+            if (_committed.Id == source && _committed.Type == ExecutorType.Activate && min <= 1)
+            {
+                ClientCard pick = PlannedPick(_committed, cards, zone, hint);
+                if (pick != null) return new[] { pick };
+            }
             if (zone == CardLocation.Overlay)
             {
                 if (source == CardId.Scythe)
