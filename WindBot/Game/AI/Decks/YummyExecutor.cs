@@ -51,6 +51,8 @@ namespace WindBot.Game.AI.Decks
             public const int LittleKnight = 29301450; // S:P Little Knight
 
             // Other card references
+            public const int EtudeOfTheBranded = 45675980; // Etude of the Branded
+            public const int Beelzeus = 8763963; // Beelzeus of the Diabolic Dragons
             public const int Phantasmal = 7894706; // The Chaotic Phantasmal Sacred Beasts
             public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
             public const int Kristya = 59509952; // Archlord Kristya
@@ -64,10 +66,11 @@ namespace WindBot.Game.AI.Decks
 
         // Uses, including negated uses, are different from successful resolutions.
         // Never assume a search, placement or revival succeeded.
+        private readonly HashSet<int> _returnedWays = new HashSet<int>();
         private readonly HashSet<int> _usedTriggers = new HashSet<int>();
         private bool _surpriseRevived, _surpriseBounced, _surpriseReturned;
         private int _surpriseOption;
-        private ClientCard _noDirectAttack;
+        private ClientCard _noDirectAttack, _battleCooky;
 
         public YummyExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -75,6 +78,7 @@ namespace WindBot.Game.AI.Decks
                 AI.Game.Connection.Disconnected += error =>
                 {
                     _lifetime.Cancel();
+                    _battleCooky = null;
                     Retire(false);
                 };
             AddExecutor(ExecutorType.Activate, CardId.Fuwalos, DefaultMaxxC);
@@ -145,6 +149,7 @@ namespace WindBot.Game.AI.Decks
                 AddLine(ExecutorType.Summon, starter, PushForBattle);
             }
             AddExecutor(ExecutorType.SpellSet, CardId.Surprise, () => !KeepFieldEmpty() && !Bot.HasInSpellZone(CardId.Surprise));
+            AddExecutor(ExecutorType.Repos, CardId.Nibiru, NibiruCanAttack);
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
             AddExecutor(ExecutorType.SpellSet, () => !KeepFieldEmpty() && DefaultSpellSet()
                 && (Card.IsTrap() || Card.Id == _CardId.CalledByTheGrave || DefaultSpellMustSetFirst()));
@@ -180,6 +185,10 @@ namespace WindBot.Game.AI.Decks
             }
             if (link.IsActivateCode(CardId.Mignon) && link.ActivateDescription == Util.GetStringId(CardId.Mignon, 1))
                 _usedTriggers.Add(CardId.Mignon);
+            // A Way returns to the Extra Deck as its cost. Its two limits
+            // are independent, and a negated activation still consumes a use.
+            if (link.IsActivateCode(Ways) && link.ActivateDescription == Util.GetStringId(link.ActivateId, 1))
+                _returnedWays.Add(link.ActivateId);
             if (link.ActivateLocation != CardLocation.MonsterZone)
                 return;
             if (link.IsActivateCode(Starters) || ((link.IsActivateCode(Ways) || link.IsActivateCode(CardId.Snatchy))
@@ -202,8 +211,9 @@ namespace WindBot.Game.AI.Decks
             _handSpecials.Clear();
             _surpriseBounced = _surpriseRevived = _surpriseReturned = false;
             _surpriseOption = 0;
-            _noDirectAttack = null;
+            _noDirectAttack = _battleCooky = null;
             _usedTriggers.Clear();
+            _returnedWays.Clear();
             base.OnNewTurn();
         }
 
@@ -211,8 +221,19 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (card == _battleCooky && (currentControler != 0 || previousLocation != currentLocation
+                || currentLocation != (int)CardLocation.MonsterZone))
+                _battleCooky = null;
             if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone && previousLocation != currentLocation)
+            {
                 _summonCount++;
+                // A Synchro effect can give Cooky a destruction choice.
+                // Only a proven ordinary hand summon gets the ATK-only plan.
+                if (card != null && card.Id == CardId.Cooky && previousControler == 0
+                    && previousLocation == (int)CardLocation.Hand && Duel.SolvingChainIndex == 0
+                    && Duel.CurrentChain.Count == 0)
+                    _battleCooky = card;
+            }
             if (card == _noDirectAttack && currentLocation != (int)CardLocation.MonsterZone)
                 _noDirectAttack = null;
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
@@ -222,13 +243,14 @@ namespace WindBot.Game.AI.Decks
         }
 
         // Imperm loses its from-hand window as soon as the first starter is placed.
-        // A public summon lock or repeatable negate can otherwise stop both it and
-        // Snatchy. The ordinary reactive handler still owns chains and set copies.
+        // The search locks stop both Cupsy and Cupsy Way. The ordinary
+        // reactive handler still owns chains and set copies.
         private static bool BlocksStarter(ClientCard c)
         {
             return c.Controller == 1 && c.Location == CardLocation.MonsterZone && c.IsFaceup() && !c.IsDisabled()
                 && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()
-                && c.IsCode(CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend);
+                && c.IsCode(CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend,
+                    _CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh);
         }
 
         private bool ClearSummonThreat()
@@ -365,6 +387,19 @@ namespace WindBot.Game.AI.Decks
             CardId.LittleKnight
         };
 
+        // Etude redirects our Link and Synchro materials only while a
+        // Bystial is face-up. Discards and sent spells use their own checks.
+        private bool BanishMaterials()
+        {
+            if (DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone))
+                return true;
+            return Enemy.HasInSpellZone(CardId.EtudeOfTheBranded, true, true)
+                && Enemy.GetFaceupMonsters().Any(c => c.HasSetcode(0x188))
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
         // Card data validates the active list, never the order of hidden deck slots. An
         // unfamiliar engine or missing script identity leaves the reactive policy available.
         private Position Observe()
@@ -423,7 +458,7 @@ namespace WindBot.Game.AI.Decks
                 Normal = !_normalSpent, Summons = _summonCount, Revived = _surpriseRevived, Bounced = _surpriseBounced,
                 CatReturned = _catReturned, ElfUsed = _elfUsed, DirectLocked = _directLocked,
                 Search = DefaultCheckWhetherBotCanSearch(), Battle = Duel.MainPhase.CanBattlePhase,
-                NoGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                NoGrave = BanishMaterials(),
                 NoSpellGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
                 NoHandGrave = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
                 GraveLocked = Enemy.HasInSpellZone(CardId.Necrovalley, true, true),
@@ -1071,6 +1106,11 @@ namespace WindBot.Game.AI.Decks
         {
             const int limitMs = 110, maxNodes = 320, maxDepth = 14, width = 6, maxCandidates = 48;
             var watch = Stopwatch.StartNew();
+            // The previous packet cannot own any more prompts, even if
+            // this search fails to acquire a slot or observe a new board.
+            Position prior = _expected;
+            _expected = null;
+            _pending = null;
             using (var budget = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token))
             {
                 budget.CancelAfter(limitMs);
@@ -1078,15 +1118,13 @@ namespace WindBot.Game.AI.Decks
                 try
                 {
                     entered = SearchSlots.Wait(Math.Max(0, limitMs - (int)watch.ElapsedMilliseconds), budget.Token);
-                    if (!entered)
+                    if (!entered || budget.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs)
                         return null;
                     Position root = Observe();
-                    if (root == null)
+                    if (root == null || budget.IsCancellationRequested || watch.ElapsedMilliseconds >= limitMs)
                         return null;
-                    if (_expected != null && !_expected.Reconciles(root))
+                    if (prior != null && !prior.Reconciles(root))
                         _divergences++;
-                    _expected = null;
-                    _pending = null;
                     _searchCount++;
                     var offers = ReadOffers(packet);
                     var best = new Decision { Score = Evaluate(root) };
@@ -1264,7 +1302,13 @@ namespace WindBot.Game.AI.Decks
         public override void OnSummoning()
         {
             if (Duel.LastSummonPlayer == 0)
+            {
                 _normalSpent = true;
+                ClientCard summoned = Duel.SummoningCards.LastOrDefault();
+                if (summoned != null && summoned.Controller == 0 && summoned.Id == CardId.Cooky
+                    && summoned.Location == CardLocation.MonsterZone)
+                    _battleCooky = summoned;
+            }
             base.OnSummoning();
         }
 
@@ -1288,8 +1332,19 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewPhase()
         {
             Retire(false);
+            _battleCooky = null;
             _linkAfterResolution = false;
             base.OnNewPhase();
+        }
+
+        private bool NibiruCanAttack()
+        {
+            // In defense Nibiru shows only 600 to the usual comparison.
+            // A larger defender need not prevent attacking a weaker attacker.
+            return OwnMain() && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase
+                && Card.IsFaceup() && Card.IsDefense() && Card.Attack > Card.Defense
+                && Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.GetAttackPower() < Card.Attack
+                    && !c.IsMonsterInvincible() && !c.IsMonsterDangerous());
         }
 
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
@@ -1557,8 +1612,9 @@ namespace WindBot.Game.AI.Decks
             }
             else if (Card.Id == CardId.LollipoWay)
             {
-                // Both materials go to the GY before the trigger checks its pair.
-                int incoming = (link.Id == CardId.Snatchy ? 1 : 0) + (partner.Id == CardId.Token ? 0 : 1);
+                // Count incoming materials only when they will reach the GY.
+                int incoming = BanishMaterials() ? 0
+                    : (link.Id == CardId.Snatchy ? 1 : 0) + (partner.Id == CardId.Token ? 0 : 1);
                 int stored = Bot.Graveyard.Count(c => c.IsCode(Starters) || c.IsCode(Ways) || c.Id == CardId.Snatchy);
                 if (incoming + stored < 2 || Bot.GetMonstersInMainZone().Count >= 5)
                     return false;
@@ -1578,7 +1634,7 @@ namespace WindBot.Game.AI.Decks
         {
             // The Sorrowcat route recycles a Synchro and turns Gravity into
             // a spare Link-1. Fall back to Marcher if the EMZ is occupied.
-            return CanClimb() && Field(CardId.CupsyWay) && Bot.HasInExtra(CardId.Gravity)
+            return CanClimb() && Field(CardId.CupsyWay) && Bot.HasInExtra(CardId.Gravity) && !BanishMaterials()
                 && Bot.GetMonstersInExtraZone().Count == 0 && Hand(CardId.Surprise)
                 && (!Bot.HasInExtra(CardId.Marcher) || (Grave(CardId.Snatchy) && !Field(CardId.Mignon)))
                 && Materials(Body(CardId.CupsyWay), One(CardId.Cooky, CardId.Cupsy, CardId.Lollipo, CardId.Marshmao));
@@ -1835,11 +1891,21 @@ namespace WindBot.Game.AI.Decks
         public override bool OnSelectYesNo(int desc)
         {
             if (desc == Util.GetStringId(CardId.Cupsy, 2))
-                return Bot.HasInHandOrInSpellZone(CardId.Surprise) && !Bot.HasInDeck(CardId.Assist);
+                return (CookyFollowUp() && Bot.HasInMonstersZone(CardId.Snatchy, notDisabled: true, faceUp: true) && Grave(CardId.Cooky))
+                    || (Bot.HasInHandOrInSpellZone(CardId.Surprise) && !Bot.HasInDeck(CardId.Assist));
             if (desc == Util.GetStringId(CardId.Marshmao, 2))
                 return (Duel.Player == 1 && !Field(CardId.Assist) && (Bot.HasInDeck(CardId.Assist) || Bot.HasInBanished(CardId.Assist)))
                     || !Grave(CardId.Surprise);
-            if (desc == Util.GetStringId(CardId.Cooky, 2) || desc == Util.GetStringId(CardId.Lollipo, 2)
+            if (desc == Util.GetStringId(CardId.Cooky, 2))
+            {
+                // This question itself confirms destruction is available.
+                // Recheck the live target instead of relying on the earlier offer.
+                ChainInfo cooky = Duel.GetCurrentSolvingChainInfo();
+                return cooky == null || !cooky.IsActivateCode(CardId.Cooky)
+                    || !cooky.Targets.Any(t => t.Controller == 1 && t.Location == CardLocation.MonsterZone
+                        && t.IsFaceup() && !t.IsDisabled() && t.Id == CardId.Beelzeus);
+            }
+            if (desc == Util.GetStringId(CardId.Lollipo, 2)
                 || desc == Util.GetStringId(CardId.Engage, 0) || desc == Util.GetStringId(CardId.Surprise, 4))
                 return true;
             return base.OnSelectYesNo(desc);
@@ -1857,8 +1923,42 @@ namespace WindBot.Game.AI.Decks
             return own.GroupBy(c => c.Id).Select(g => g.First()).Concat(own).Distinct().Take(amount).ToList();
         }
 
+        private bool CookyFollowUp()
+        {
+            // Snatchy can only Synchro during a Main Phase or the opponent's
+            // Battle Phase. Don't reserve Cooky for a line that has expired.
+            if (Duel.Player != 1 || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                && Duel.Phase != DuelPhase.BattleStart && Duel.Phase != DuelPhase.BattleStep && Duel.Phase != DuelPhase.Battle))
+                return false;
+            return Bot.LifePoints > 100 && Bot.HasInExtra(CardId.CookyWay)
+                && !_usedTriggers.Contains(CardId.Cooky) && !_usedTriggers.Contains(CardId.CookyWay)
+                && !_returnedWays.Contains(CardId.CookyWay)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Snatchy)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Cupsy)
+                && DefaultCheckWhetherBotCanSearch() && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.CookyWay)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Cooky)
+                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true);
+        }
+
+        // After the short Snatchy opening, Cupsy Way can supply both
+        // revivals on the opponent's turn. The discard is part of resolution.
+        private int WayDiscard()
+        {
+            if (!CookyFollowUp() || !Field(CardId.CupsyWay) || !Grave(CardId.Snatchy)
+                || _returnedWays.Contains(CardId.CupsyWay) || _usedTriggers.Contains(CardId.Cupsy)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
+                return 0;
+            if (!Grave(CardId.Cupsy))
+                return CardId.Cupsy;
+            return Grave(CardId.Cooky) ? 0 : CardId.Cooky;
+        }
+
         private IList<ClientCard> SearchPair(IList<ClientCard> cards, int min, int max)
         {
+            int discard = WayDiscard();
+            if (discard != 0 && !Hand(discard))
+                return Names(cards, min, max, discard, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Cupsy);
             bool needCupsy = !_usedTriggers.Contains(CardId.Cupsy) && !Hand(CardId.Cupsy) && !Hand(CardId.Surprise);
             List<int> desired = new List<int>();
             if (needCupsy)
@@ -1918,6 +2018,13 @@ namespace WindBot.Game.AI.Decks
             }
             if (link != null && link.IsActivateCode(CardId.CupsyWay) && Duel.Player == 0 && cards.Any(c => c.Id == CardId.Snatchy))
                 return Names(cards, min, max, CardId.Snatchy, CardId.Cooky, CardId.Cupsy, CardId.Marshmao, CardId.Lollipo);
+            // The first return supplies Cupsy's draw and Snatchy's quick
+            // Synchro. Cooky stays in the grave for Cooky Way's return.
+            if (link != null && link.IsActivateCode(CardId.CupsyWay) && max >= 2 && CookyFollowUp() && CanFlip()
+                && Grave(CardId.Cooky) && !_usedTriggers.Contains(CardId.Cupsy)
+                && cards.Any(c => c.Controller == 0 && c.Id == CardId.Cupsy)
+                && cards.Any(c => c.Controller == 0 && c.Id == CardId.Snatchy))
+                return Names(cards, min, max, CardId.Cupsy, CardId.Snatchy);
             List<int> live = new List<int>();
             if (Enemy.GetFaceupMonsters().Count > 0 && !_usedTriggers.Contains(CardId.Cooky))
                 live.Add(CardId.Cooky);
@@ -1931,6 +2038,31 @@ namespace WindBot.Game.AI.Decks
             return Names(cards, min, max, live.ToArray());
         }
 
+        private ClientCard CookyTarget(IList<ClientCard> cards)
+        {
+            var offered = cards.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone
+                && c.IsFaceup() && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()).ToList();
+            bool ordinary = _battleCooky != null && RouteLink()?.RelatedCard == _battleCooky;
+            if (ordinary && Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                && Duel.MainPhase != null && Duel.MainPhase.CanBattlePhase)
+            {
+                // Lowering a defender's ATK does not lower its DEF. Convert
+                // a tie or a small deficit into a winning attack this turn.
+                int power = Bot.GetFaceupMonsters().Where(c => c.IsAttack()
+                    || (c.Id == CardId.Nibiru && Duel.MainPhase.ReposableCards.Contains(c)))
+                    .Select(c => c.GetAttackPower()).DefaultIfEmpty().Max();
+                var beatable = offered.Where(c => power > 0 && c.IsAttack() && !c.IsMonsterInvincible()
+                    && !c.IsMonsterDangerous() && c.Attack >= power && c.Attack - 1000 < power)
+                    .OrderByDescending(c => c.Attack).FirstOrDefault();
+                if (beatable != null)
+                    return beatable;
+            }
+            // Phantasmal's remaining protection count is unknown. Prefer a
+            // vulnerable offer, without disqualifying the only legal target.
+            return offered.OrderBy(c => !ordinary && !c.IsDisabled() && c.IsCode(CardId.Beelzeus, CardId.Phantasmal))
+                .ThenByDescending(c => c.Attack).FirstOrDefault();
+        }
+
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
@@ -1941,7 +2073,9 @@ namespace WindBot.Game.AI.Decks
             {
                 case CardId.InfiniteImpermanence:
                     if (hint == HintMsg.Disable && min == 1 && max == 1 && cards.Any(BlocksStarter))
-                        return cards.Where(BlocksStarter).OrderByDescending(c => c.Id != CardId.Phantasmal).Take(1).ToList();
+                        return cards.Where(BlocksStarter)
+                            .OrderBy(c => c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh) ? 2
+                                : c.Id == CardId.Phantasmal ? 1 : 0).Take(1).ToList();
                     break;
                 case CardId.Engage:
                 case CardId.Kagari:
@@ -1955,6 +2089,13 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, CardId.Surprise, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Mignon);
                     return Prefer(cards, min, max, Hand(CardId.Marshmao) ? CardId.Cooky : CardId.Marshmao, CardId.Lollipo, CardId.Assist, CardId.Surprise);
                 case CardId.Cooky:
+                    if (hint == HintMsg.Target && min == 1 && max == 1)
+                    {
+                        ClientCard target = CookyTarget(cards);
+                        if (target != null)
+                            return new[] { target };
+                    }
+                    return Threat(cards, min, max);
                 case CardId.Lollipo:
                     return Threat(cards, min, max);
                 case CardId.Marshmao:
@@ -1966,7 +2107,18 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, Duel.Player == 1 && EnemyBoard() ? CardId.Acroquey : CardId.Mignon,
                             CardId.Mignon, CardId.Acroquey);
                     if (hint == HintMsg.SpSummon)
-                        return Prefer(cards, min, max, CanFlip() ? CardId.CookyWay : CardId.CupsyWay, CardId.LollipoWay, CardId.CupsyWay, CardId.Herald);
+                    {
+                        int preferred = CanFlip() ? CardId.CookyWay : CardId.CupsyWay;
+                        // If both effects were spent, another copy only offers a body.
+                        // Take a fresh pair from the GY when the board already permits it.
+                        if (_usedTriggers.Contains(preferred) && _returnedWays.Contains(preferred)
+                            && !_usedTriggers.Contains(CardId.LollipoWay) && !DefaultCheckWhetherCardIdIsNegated(CardId.LollipoWay)
+                            && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
+                            && Bot.GetMonstersInMainZone().Count <= 3 && Bot.Graveyard.Count(c => YummyMonster(c.Id)) >= 2
+                            && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Extra && c.Id == CardId.LollipoWay))
+                            preferred = CardId.LollipoWay;
+                        return Prefer(cards, min, max, preferred, CardId.LollipoWay, CardId.CupsyWay, CardId.Herald);
+                    }
                     if (hint == HintMsg.SynchroMaterial)
                         return Prefer(cards, min, max, CardId.Snatchy, CardId.Cooky, CardId.Lollipo, CardId.Marshmao, CardId.Cupsy);
                     break;
@@ -1977,6 +2129,9 @@ namespace WindBot.Game.AI.Decks
                         return SearchPair(cards, min, max);
                     if (hint == HintMsg.Discard)
                     {
+                        int discard = source == CardId.CupsyWay && min == 1 ? WayDiscard() : 0;
+                        if (discard != 0 && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.Id == discard))
+                            return Prefer(cards, min, max, discard);
                         if (source == CardId.CupsyWay && min == 1 && CanSaveInteraction(cards))
                             return Prefer(cards, min, max, CardId.Marshmao);
                         List<ClientCard> picks = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
@@ -1991,7 +2146,17 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Acroquey:
                 case CardId.Mignon:
                     if (hint == HintMsg.Destroy)
+                    {
+                        if (source == CardId.Acroquey)
+                        {
+                            var flips = Duel.CurrentChainInfo.Where(c => c.ActivatePlayer == 0
+                                && c.IsActivateCode(CardId.CookyWay)).SelectMany(c => c.Targets).ToList();
+                            if (flips.Count > 0)
+                                return Threat(cards.Where(c => !flips.Contains(c)).ToList(), min, max)
+                                    ?? Threat(cards, min, max);
+                        }
                         return Threat(cards, min, max);
+                    }
                     if (hint == HintMsg.ToDeck)
                     {
                         int[] restock = Body(CardId.Snatchy, CardId.Gravity, CardId.Kagari) == null && !Bot.HasInExtra(CardId.Snatchy)
@@ -2015,7 +2180,21 @@ namespace WindBot.Game.AI.Decks
                         return Prefer(cards, min, max, CardId.Marshmao, CardId.Cupsy, CardId.Cooky, CardId.Lollipo, CardId.LollipoWay, CardId.CupsyWay);
                     }
                     if (cards.Any(c => c.Controller == 1))
+                    {
+                        // After Cooky Way, leave harmless 0/0 bodies for
+                        // battle. A set defender needs no inferred identity.
+                        if (Duel.Player == 0 && hint == HintMsg.ReturnToHand && min == 2 && max == 2
+                            && _usedTriggers.Contains(CardId.CookyWay))
+                        {
+                            var picks = cards.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone)
+                                .Distinct().OrderByDescending(c => c.IsFacedown() ? 1
+                                    : c.Attack > 0 || c.Defense > 0 || c.IsFloodgate() ? 2 : 0)
+                                .ThenByDescending(c => c.IsFaceup() ? c.Attack : 0).Take(2).ToList();
+                            if (picks.Count == 2)
+                                return picks;
+                        }
                         return Threat(cards, min, max);
+                    }
                     if (hint == HintMsg.ReturnToHand && min == 2)
                         return Names(cards, min, max, CardId.Cupsy, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Snatchy);
                     if (hint == HintMsg.ReturnToHand)

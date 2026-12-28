@@ -645,7 +645,7 @@ internal static class YummyChecks
 
     private static void ClearVisibleLock()
     {
-        foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486 })
+        foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486, 15291624, 71564252 })
         {
             for (int scenario = 0; scenario < 3; scenario++)
             {
@@ -682,6 +682,509 @@ internal static class YummyChecks
                 Chain(bot.SpellZone[0] = Card(10045474, CardLocation.SpellZone), 0);
                 Check(Select(HintMsg.Disable, 1, 1, other, target).Single() == target,
                     "target the visible lock before Linkuriboh");
+                Finish();
+            }
+        }
+    }
+
+    private static void CompetingLocks()
+    {
+        const int Colossus = 15291624, RaiOh = 71564252, Phantasmal = 7894706, Kristya = 59509952;
+        foreach (int search in new[] { Colossus, RaiOh })
+        {
+            foreach (int blocker in new[] { Phantasmal, Kristya })
+            {
+                Start();
+                duel.Turn = 2;
+                DrawHand(Cupsy, 10045474, 24224830, 14558127, 97268402);
+                var lockCard = duel.Fields[1].MonsterZone[0] = Card(search, CardLocation.MonsterZone, 1);
+                var danger = duel.Fields[1].MonsterZone[1] = Card(blocker, CardLocation.MonsterZone, 1);
+                danger.Sequence = 1;
+                var main = Idle(true);
+                main.SummonableCards.Add(bot.Hand[0]);
+                main.ActivableIndexes.Add(0);
+                main.ActivableCards.Add(bot.Hand[1]);
+                main.ActivableDescs.Add(0);
+                Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                    "use the hand trap before losing its window");
+                bot.Hand.RemoveAt(1);
+                Chain(bot.SpellZone[0] = Card(10045474, CardLocation.SpellZone), 0);
+                Check(Select(HintMsg.Disable, 1, 1, lockCard, danger).Single() == danger,
+                    "prioritize a Special Summon lock or Phantasmal over a search lock");
+                Finish();
+            }
+        }
+    }
+
+    private static void EtudeMaterials()
+    {
+        const int Etude = 45675980, DisPater = 27572350, IronWall = 30459350;
+        for (int scenario = 0; scenario < 6; scenario++)
+        {
+            Start(Snatchy, Cooky);
+            var enemy = duel.Fields[1];
+            if (scenario != 0)
+                enemy.SpellZone[0] = Card(Etude, CardLocation.SpellZone, 1);
+            if (scenario != 1)
+                enemy.MonsterZone[0] = Card(DisPater, CardLocation.MonsterZone, 1);
+            if (scenario == 2)
+                enemy.MonsterZone[0].Position = (int)CardPosition.FaceDownDefence;
+            if (scenario == 3)
+                bot.SpellZone[0] = Card(IronWall, CardLocation.SpellZone);
+            if (scenario == 4)
+            {
+                bot.Graveyard.Add(Card(Cupsy, CardLocation.Grave));
+                bot.Graveyard.Add(Card(Marshmao, CardLocation.Grave));
+            }
+            Check((Special(LollipoWay) == LollipoWay) == (scenario != 5),
+                "Lollipo needs two real graveyard targets after Etude redirects materials in case " + scenario);
+        }
+    }
+
+    private static object PlannerField(string name)
+    {
+        return typeof(YummyExecutor).GetField(name,
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(ai.Executor);
+    }
+
+    private static void ExpireAfterCommit()
+    {
+        var slots = (System.Threading.SemaphoreSlim)typeof(YummyExecutor).GetField("SearchSlots",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+        int available = slots.CurrentCount;
+        foreach (bool cancel in new[] { false, true })
+        {
+            Start();
+            DrawHand(Cupsy, 27204311, 14558127, 97268402, 24224830);
+            var first = Idle();
+            first.SummonableCards.Add(bot.Hand[0]);
+            Check(ai.OnSelectIdleCmd(first).Action == MainPhaseAction.MainAction.Summon
+                && PlannerField("_expected") != null && PlannerField("_pending") != null,
+                "a planned Cupsy summon precedes the blocked packet");
+            bot.Hand.RemoveAt(0);
+            var cupsy = bot.MonsterZone[0] = Card(Cupsy, CardLocation.MonsterZone);
+            ai.OnMove(cupsy, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            Chain(cupsy, 0);
+            var surprise = Card(Surprise, CardLocation.Deck);
+            Check(Select(HintMsg.AddToHand, 1, 1, surprise).Single() == surprise, "resolve Cupsy before the next packet");
+            surprise.Location = CardLocation.Hand;
+            bot.Hand.Add(surprise);
+            Finish();
+            int searches = PlannerCounter("_searchCount");
+            var second = Idle();
+            foreach (var snatchy in bot.ExtraDeck.Where(c => c.Id == Snatchy))
+            {
+                snatchy.ActionIndex[1] = second.SpecialSummonableCards.Count;
+                second.SpecialSummonableCards.Add(snatchy);
+            }
+            var lifetime = (System.Threading.CancellationTokenSource)PlannerField("_lifetime");
+            int held = 0;
+            try
+            {
+                while (slots.Wait(0))
+                    held++;
+                if (cancel)
+                    lifetime.CancelAfter(10);
+                var pick = ai.OnSelectIdleCmd(second);
+                Check(pick.Action == MainPhaseAction.MainAction.SpSummon && PlannerCounter("_searchCount") == searches,
+                    "use the offered Snatchy through the tactical fallback");
+                Check(PlannerField("_expected") == null && PlannerField("_pending") == null,
+                    "an expired packet cannot keep Cupsy's predicted board or prompts");
+                if (cancel)
+                    Check(lifetime.IsCancellationRequested, "cancel while waiting for capacity");
+            }
+            finally
+            {
+                if (held > 0)
+                    slots.Release(held);
+            }
+            Check(slots.CurrentCount == available, "restore every held search slot");
+        }
+    }
+
+    private static void OpponentTurnSearch()
+    {
+        const int Nibiru = 27204311;
+        foreach (int starter in new[] { Cooky, Cupsy })
+        {
+            Start(CupsyWay);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            var snatchy = Card(Snatchy, CardLocation.Grave);
+            var spent = Card(starter, CardLocation.Grave);
+            bot.Graveyard.Add(snatchy);
+            bot.Graveyard.Add(spent);
+            DrawHand(Nibiru, 97268402);
+            var way = bot.MonsterZone[0];
+            Chain(way, 0);
+            duel.SolvingChainIndex = 1;
+            int missing = starter == Cooky ? Cupsy : Cooky;
+            var pair = Select(HintMsg.AddToHand, 2, 2, Card(Cupsy, CardLocation.Deck),
+                Card(Cooky, CardLocation.Deck), Card(Marshmao, CardLocation.Deck));
+            Check(pair.Any(c => c.Id == missing) && pair.Any(c => c.Id == Marshmao),
+                "find the missing name and Marshmao during the opposing Main Phase");
+            foreach (var card in pair)
+            {
+                card.Location = CardLocation.Hand;
+                bot.Hand.Add(card);
+            }
+            var payment = Select(HintMsg.Discard, 1, 1, bot.Hand.ToArray()).Single();
+            Check(payment.Id == missing, "prepare a live graveyard pair without discarding Nibiru");
+            bot.Hand.Remove(payment);
+            payment.Location = CardLocation.Grave;
+            bot.Graveyard.Add(payment);
+            Finish();
+
+            // The first return enables Cupsy's draw and another quick Synchro.
+            var threat = duel.Fields[1].MonsterZone[0] = Card(20001443, CardLocation.MonsterZone, 1);
+            Chain(threat, 0);
+            Chain(way, 1);
+            bot.MonsterZone[0] = null;
+            way.Location = CardLocation.Extra;
+            duel.SolvingChainIndex = 2;
+            var revive = Select(HintMsg.SpSummon, 1, 2, bot.Graveyard.ToArray());
+            Check(revive.Count == 2 && revive.Contains(snatchy) && revive.Any(c => c.Id == Cupsy),
+                "first revive Snatchy and Cupsy with Cooky available for the next return");
+            foreach (var card in revive)
+                bot.Graveyard.Remove(card);
+            var cupsy = bot.MonsterZone[0] = Card(Cupsy, CardLocation.MonsterZone);
+            bot.MonsterZone[1] = Card(Snatchy, CardLocation.MonsterZone);
+            bot.MonsterZone[1].Sequence = 1;
+            ai.OnChainSolved(2);
+            Finish();
+            Chain(cupsy, 1);
+            duel.SolvingChainIndex = 1;
+            Check(ai.OnSelectYesNo(Cupsy * 16 + 2), "draw when the next Way can already return Cooky");
+            Finish();
+
+            bot.Graveyard.Add(Card(Cupsy, CardLocation.Grave));
+            bot.Graveyard.Add(snatchy);
+            bot.MonsterZone[1] = null;
+            var next = bot.MonsterZone[0] = Card(CookyWay, CardLocation.MonsterZone);
+            var search = duel.Fields[1].MonsterZone[0] = Card(69248256, CardLocation.MonsterZone, 1);
+            Chain(search, 0);
+            Chain(next, 1);
+            bot.MonsterZone[0] = null;
+            next.Location = CardLocation.Extra;
+            duel.SolvingChainIndex = 2;
+            revive = Select(HintMsg.SpSummon, 1, 2, bot.Graveyard.ToArray());
+            Check(revive.Count == 2 && revive.Contains(snatchy) && revive.Any(c => c.Id == Cooky),
+                "keep a Quick Synchro alongside Cooky's removal");
+            ai.OnChainSolved(2);
+            Finish();
+        }
+
+        for (int unavailable = 0; unavailable < 4; unavailable++)
+        {
+            Start(CupsyWay);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            bot.Graveyard.Add(Card(Cooky, CardLocation.Grave));
+            if (unavailable != 0)
+            {
+                bot.Graveyard.Add(Card(Snatchy, CardLocation.Grave));
+            }
+            if (unavailable == 2)
+                bot.LifePoints = 100;
+            if (unavailable == 3)
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == CookyWay));
+            if (unavailable == 1)
+            {
+                Chain(Card(91800273, CardLocation.Grave, 1), 0);
+                Finish();
+            }
+            DrawHand(Nibiru, Cupsy, Marshmao);
+            Chain(bot.MonsterZone[0], 0);
+            duel.SolvingChainIndex = 1;
+            Check(Select(HintMsg.Discard, 1, 1, bot.Hand.ToArray()).Single().Id != Cupsy,
+                "do not abandon Cupsy if its graveyard return is unavailable");
+            Finish();
+        }
+    }
+
+    private static void QuickSynchroWindow()
+    {
+        foreach (string state in new[] { "main", "battle", "main 2", "end", "search lock", "spent Cupsy", "spent flip", "token" })
+        {
+            Start(CupsyWay);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            duel.Phase = state == "end" ? DuelPhase.End : state == "battle" ? DuelPhase.BattleStep
+                : state == "main 2" ? DuelPhase.Main2 : DuelPhase.Main1;
+            ai.OnNewPhase();
+            if (state == "spent Cupsy" || state == "spent flip")
+            {
+                Chain(Card(state == "spent Cupsy" ? Cupsy : CookyWay, CardLocation.MonsterZone), 0);
+                Finish(true);
+            }
+            int enemy = state == "search lock" ? 71564252 : state == "token" ? 27204312 : 20001443;
+            duel.Fields[1].MonsterZone[0] = Card(enemy, CardLocation.MonsterZone, 1);
+            foreach (int name in new[] { Cooky, Snatchy, Cupsy })
+                bot.Graveyard.Add(Card(name, CardLocation.Grave));
+            var way = bot.MonsterZone[0];
+            Chain(Card(23434538, CardLocation.Grave, 1), 0);
+            Chain(way, 1);
+            bot.MonsterZone[0] = null;
+            way.Location = CardLocation.Extra;
+            duel.SolvingChainIndex = 2;
+            var picks = Select(HintMsg.SpSummon, 1, 2, bot.Graveyard.ToArray());
+            bool window = state == "main" || state == "battle" || state == "main 2";
+            Check(window ? picks.Any(c => c.Id == Cupsy) && picks.Any(c => c.Id == Snatchy)
+                : picks.Any(c => c.Id == Cooky), "use Cooky immediately when Quick Synchro is unavailable in " + state);
+            ai.OnChainSolved(2);
+            Finish();
+        }
+    }
+
+    private static void SimultaneousRemoval()
+    {
+        const int Acroquey = 93360904;
+        foreach (bool alternate in new[] { true, false })
+        {
+            Start(CookyWay);
+            duel.Turn = 2;
+            duel.Player = 1;
+            var field = bot.SpellZone[5] = Card(Acroquey, CardLocation.SpellZone);
+            var threat = duel.Fields[1].MonsterZone[0] = Card(20001443, CardLocation.MonsterZone, 1);
+            var target = alternate ? Card(Mignon, CardLocation.SpellZone, 1) : threat;
+            if (alternate)
+                duel.Fields[1].SpellZone[5] = target;
+            Chain(bot.MonsterZone[0], 0);
+            duel.ChainTargets.Add(threat);
+            duel.CurrentChainInfo.Last().Targets.Add(threat);
+            Chain(field, 0);
+            var offered = alternate ? new[] { threat, target } : new[] { threat };
+            Check(Select(HintMsg.Destroy, 1, 1, offered).Single() == target,
+                "Acroquey chooses a separate target if Cooky Way will flip the monster");
+            Finish();
+        }
+    }
+
+    private static void BounceAfterCookyWay()
+    {
+        const int Martyr = 59138498, FallenParadise = 65861210;
+        Start(CookyWay, Marshmao, Snatchy);
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        var enemy = duel.Fields[1];
+        var first = enemy.MonsterZone[0] = Card(Martyr, CardLocation.MonsterZone, 1);
+        var second = enemy.MonsterZone[2] = Card(Martyr, CardLocation.MonsterZone, 1);
+        var third = enemy.MonsterZone[3] = Card(Martyr, CardLocation.MonsterZone, 1);
+        first.Position = third.Position = (int)CardPosition.FaceUpDefence;
+        second.Sequence = 2;
+        third.Sequence = 3;
+        Chain(bot.MonsterZone[0], 0);
+        Finish();
+        // Only the two face-down positions remain visible after the flip.
+        var left = enemy.MonsterZone[1] = new ClientCard(0, CardLocation.MonsterZone, 1,
+            (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        var right = enemy.MonsterZone[4] = new ClientCard(0, CardLocation.MonsterZone, 4,
+            (int)CardPosition.FaceDownDefence) { Controller = 1 };
+        var back = enemy.SpellZone[5] = Card(FallenParadise, CardLocation.SpellZone, 1);
+        back.Sequence = 5;
+        Chain(bot.SpellZone[0] = Card(Surprise, CardLocation.SpellZone), 0);
+        duel.SolvingChainIndex = 1;
+        var chosen = Select(HintMsg.ReturnToHand, 2, 2, first, left, second, third, right, back);
+        Check(chosen.Contains(left) && chosen.Contains(right),
+            "return the flipped monsters before the three face-up zero-attack Martyrs");
+        Finish();
+    }
+
+    private static void ObservedStats(ClientCard card, int attack, int defense)
+    {
+        using (var stream = new MemoryStream())
+        {
+            var writer = new BinaryWriter(stream);
+            writer.Write((int)(Query.Attack | Query.Defence));
+            writer.Write(attack);
+            writer.Write(defense);
+            stream.Position = 0;
+            card.Update(new BinaryReader(stream), duel);
+        }
+    }
+
+    private static void CookyAttackTarget()
+    {
+        const int Nibiru = 27204311, PrimalToken = 27204312, DracoBerserker = 5041348;
+        foreach (bool canBattle in new[] { false, true })
+        {
+            Start(Nibiru, Cooky);
+            duel.Turn = 2;
+            var nibiru = bot.MonsterZone[0];
+            nibiru.Position = (int)CardPosition.FaceUpDefence;
+            var defender = duel.Fields[1].MonsterZone[0] = Card(PrimalToken, CardLocation.MonsterZone, 1);
+            defender.Position = (int)CardPosition.FaceUpDefence;
+            ObservedStats(defender, 4000, 3300);
+            var attacker = duel.Fields[1].MonsterZone[1] = Card(DracoBerserker, CardLocation.MonsterZone, 1);
+            attacker.Sequence = 1;
+            var main = Idle(canBattle);
+            main.ReposableCards.Add(nibiru);
+            ai.OnMove(bot.MonsterZone[1], 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            Chain(bot.MonsterZone[1], 1);
+            var picked = Select(HintMsg.Target, 1, 1, defender, attacker).Single();
+            Check(picked == (canBattle ? attacker : defender),
+                "prefer an attack-position target when Cooky can break the tie for Nibiru");
+            ObservedStats(picked, picked.Attack - 1000, picked.Defense);
+            Finish();
+            if (canBattle)
+            {
+                Check(nibiru.Attack > attacker.Attack && defender.Defense > nibiru.Attack,
+                    "lowering ATK opens only the attacking monster");
+                Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Repos,
+                    "turn Nibiru to attack after Cooky weakens Draco Berserker");
+            }
+        }
+    }
+
+    private static void CookySummonSources()
+    {
+        const int Nibiru = 27204311, DracoBerserker = 5041348, UltimateDragon = 23995346;
+        const int ChaosMax = 55410871;
+        foreach (string source in new[] { "normal", "hand", "Way", "unknown", "different copy", "left field", "untargetable" })
+        {
+            Start(Nibiru, Cooky, Snatchy);
+            duel.Turn = 2;
+            var cooky = bot.MonsterZone[1];
+            var small = duel.Fields[1].MonsterZone[0] = Card(DracoBerserker, CardLocation.MonsterZone, 1);
+            var large = duel.Fields[1].MonsterZone[1] = Card(source == "untargetable" ? ChaosMax : UltimateDragon,
+                CardLocation.MonsterZone, 1);
+            large.Sequence = 1;
+            Check(bot.MonsterZone[0].Attack == small.Attack && small.Attack == 3000
+                && (source == "untargetable" || large.Attack == 4500), "observed Cooky target powers");
+            Idle(true);
+            if (source == "normal")
+            {
+                duel.SummoningCards.Add(cooky);
+                duel.LastSummonPlayer = 0;
+                ai.OnSummoning();
+                duel.SummoningCards.Clear();
+            }
+            if (source == "hand" || source == "different copy" || source == "left field")
+            {
+                ai.OnMove(cooky, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+                if (source != "hand")
+                {
+                    cooky.Location = CardLocation.Grave;
+                    ai.OnMove(cooky, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+                    if (source == "different copy")
+                    {
+                        bot.Graveyard.Add(cooky);
+                        cooky = bot.MonsterZone[1] = Card(Cooky, CardLocation.MonsterZone);
+                        cooky.Sequence = 1;
+                    }
+                }
+            }
+            bool revived = source == "Way" || source == "left field" || source == "untargetable";
+            if (revived)
+            {
+                var way = bot.MonsterZone[1] = Card(CupsyWay, CardLocation.MonsterZone);
+                way.Sequence = 1;
+                Chain(Card(23434538, CardLocation.Grave, 1), 0);
+                Chain(way, 1);
+                way.Location = CardLocation.Extra;
+                bot.MonsterZone[1] = cooky;
+                cooky.Location = CardLocation.MonsterZone;
+                cooky.IsSpecialSummoned = true;
+                duel.SolvingChainIndex = 2;
+                ai.OnMove(cooky, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+                ai.OnChainSolved(2);
+                Finish();
+            }
+            Chain(cooky, 1);
+            // Chaos MAX cannot be targeted. The actual prompt omits it.
+            var offers = source == "untargetable" ? new[] { small } : new[] { large, small };
+            var target = Select(HintMsg.Target, 1, 1, offers).Single();
+            bool attackOnly = source == "normal" || source == "hand";
+            Check(target == (attackOnly || offers.Length == 1 ? small : large),
+                "distinguish Cooky's attack reduction from destruction after " + source);
+            if (revived)
+            {
+                duel.SolvingChainIndex = 1;
+                Check(ai.OnSelectYesNo(Cooky * 16 + 2), "destroy the vulnerable target after " + source);
+            }
+            Finish();
+        }
+    }
+
+    private static void CookyProtection()
+    {
+        const int Phantasmal = 7894706, Beelzeus = 8763963, UltimateFalcon = 86221741;
+        foreach (int id in new[] { Phantasmal, Beelzeus, UltimateFalcon })
+        {
+            foreach (bool disabled in new[] { false, true })
+            {
+                Start(Cooky);
+                duel.Turn = 2;
+                duel.Player = 1;
+                var large = duel.Fields[1].MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1, disabled);
+                var other = duel.Fields[1].MonsterZone[1] = Card(27204311, CardLocation.MonsterZone, 1);
+                other.Sequence = 1;
+                Check(large.Attack > other.Attack, "the protected target has more ATK than Nibiru");
+                Chain(bot.MonsterZone[0], 1);
+                var target = Select(HintMsg.Target, 1, 1, large, other).Single();
+                Check(target == (disabled ? large : other), "Cooky prefers an exposed monster against " + id);
+                Finish();
+
+                Start(Cooky);
+                ai.OnNewPhase();
+                large = duel.Fields[1].MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1, disabled);
+                Chain(bot.MonsterZone[0], 1);
+                Check(Select(HintMsg.Target, 1, 1, large).Single() == large, "keep a lone legal Cooky offer");
+                duel.CurrentChainInfo.Last().Targets.Add(large);
+                duel.SolvingChainIndex = 1;
+                Check(ai.OnSelectYesNo(Cooky * 16 + 2) == (disabled || id != Beelzeus),
+                    "reduce ATK against active destruction immunity, without assuming Phantasmal has charges");
+                Finish();
+            }
+        }
+    }
+
+    private static void SpentWay()
+    {
+        foreach (int id in new[] { CupsyWay, CookyWay })
+        {
+            foreach (string state in new[] { "only trigger", "spent", "negated", "no pair", "unoffered", "new turn" })
+            {
+                Start(Snatchy, Cupsy, id);
+                duel.Turn = 2;
+                duel.Player = 1;
+                if (id == CookyWay)
+                    duel.Fields[1].MonsterZone[0] = Card(27204311, CardLocation.MonsterZone, 1);
+                bot.Graveyard.Add(Card(Marshmao, CardLocation.Grave));
+                if (state != "no pair")
+                    bot.Graveyard.Add(Card(Cooky, CardLocation.Grave));
+                var way = bot.MonsterZone[2];
+                Chain(way, 0);
+                Finish(state == "negated");
+                if (state != "only trigger")
+                {
+                    Chain(Card(23434538, CardLocation.Grave, 1), 0);
+                    Chain(way, 1);
+                    bot.MonsterZone[2] = null;
+                    way.Location = CardLocation.Extra;
+                    duel.SolvingChainIndex = 2;
+                    ai.OnChainSolved(2);
+                    Finish();
+                }
+                if (state == "new turn")
+                {
+                    duel.Turn++;
+                    duel.Player = 0;
+                    ai.OnNewTurn();
+                }
+                Chain(bot.MonsterZone[0], 1);
+                duel.SolvingChainIndex = 1;
+                var first = Card(id, CardLocation.Extra);
+                var offers = state == "unoffered" ? new[] { first } : new[] { first, Card(LollipoWay, CardLocation.Extra) };
+                int pick = Select(HintMsg.SpSummon, 1, 1, offers).Single().Id;
+                Check(pick == (state == "spent" || state == "negated" ? LollipoWay : id),
+                    "quick Synchro considers both limits and offered replacements for " + id + " " + state);
                 Finish();
             }
         }
@@ -792,6 +1295,17 @@ internal static class YummyChecks
             SpentLinkMaterial();
             DirectAttackLocks();
             PlanAndRecover();
+            ExpireAfterCommit();
+            EtudeMaterials();
+            CompetingLocks();
+            OpponentTurnSearch();
+            QuickSynchroWindow();
+            SimultaneousRemoval();
+            BounceAfterCookyWay();
+            CookyAttackTarget();
+            CookySummonSources();
+            CookyProtection();
+            SpentWay();
             ClearVisibleLock();
             SearchBudget();
             ConserveUnderDrawTax();
