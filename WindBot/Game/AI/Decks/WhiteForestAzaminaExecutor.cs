@@ -61,6 +61,8 @@ namespace WindBot.Game.AI.Decks
             public const int Necrovalley = 47355498; // Necrovalley
             public const int MaxxC = 23434538; // Maxx "C"
             public const int CrimsonGaia = 98173209; // Crimson Gaia
+            public const int Abyss = 9753964; // Hot Red Dragon Archfiend Abyss
+            public const int DisPater = 27572350; // Bystial Dis Pater
         }
 
         // Witch's DARK lock applies only after actually adding a monster.
@@ -103,7 +105,7 @@ namespace WindBot.Game.AI.Decks
             // Fallback when no normal Forest route is available or the engine
             // was interrupted. Only spend unused starters after trying them.
             AddExecutor(ExecutorType.Activate, CardId.Wanted, () => Card.Location != CardLocation.Grave &&
-                Duel.CurrentChain.Count == 0 && Duel.Player == 0 && CanSearch() && !ReserveWanted());
+                Duel.CurrentChain.Count == 0 && Duel.Player == 0 && Ready() && CanAddWanted() && !ReserveWanted());
             AddExecutor(ExecutorType.SpSummon, CardId.BlackWitch, SummonBlackWitch);
             AddExecutor(ExecutorType.Activate, CardId.AzaminaElzette, () => Ready() &&
                 Card.Location == CardLocation.MonsterZone && CanFuse());
@@ -138,6 +140,7 @@ namespace WindBot.Game.AI.Decks
             _darkLocked = _spellPlayed = _witchTuner = _deceptionSpent = _fusionSpent = false;
             _normalSpent = _blackSummoned = _magicianSummoned = _vengeanceUsed = false;
             _summons = 0;
+            _abyssSpent = _disPaterSpent = false;
             if (Duel.Turn <= 1)
             {
                 _morrianReset = false;
@@ -180,6 +183,7 @@ namespace WindBot.Game.AI.Decks
         private bool _normalSpent, _spellPlayed, _witchTuner, _deceptionSpent, _fusionSpent;
         private bool _blackSummoned, _magicianSummoned, _morrianReset, _vengeanceUsed;
         private ClientCard _spentOmni;
+        private bool _abyssSpent, _disPaterSpent;
 
         private struct Body
         {
@@ -199,6 +203,8 @@ namespace WindBot.Game.AI.Decks
             public bool Maxx, Fuwalos, Purulia, Nyalus, SpentBaronne;
             public bool SpellPlayed, DeceptionUp, TributeSpent, BlackSummoned, MagicianSummoned, FusionSpent;
             public bool GazeSet, SpoilsSet, WantedSet, DeceptionReturns;
+            public bool SolCanClear, LockDisplaced;
+            public int SearchBlockers;
             public int DefendingAttack;
             public int Turn, Summons, EnemyLife, EnemyCards, EnemyMonsters, FlipTargets, Life;
             public int Risk, RivalDraws, UnknownDraws, RemovedThreats;
@@ -300,19 +306,38 @@ namespace WindBot.Game.AI.Decks
             public int Score, Alternatives, Depth;
         }
 
+        private static bool SearchBlocker(ClientCard card)
+        {
+            return card.Controller == 1 && card.Location == CardLocation.MonsterZone && card.IsFaceup()
+                && !card.IsDisabled() && card.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh);
+        }
+
+        private static bool SolCanSend(ClientCard card)
+        {
+            return SearchBlocker(card) && !card.IsShouldNotBeTarget() && !card.IsShouldNotBeMonsterTarget();
+        }
+
+        private bool GraveLocked()
+        {
+            return Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
+                || Bot.HasInSpellZone(CardId.Necrovalley, true, true);
+        }
+
         private Position Observe()
         {
             if (!Bot.DeckTrackingActive || Bot.Hand.Count > 60 || Bot.ExtraDeck.Count > 15
                 || Bot.Hand.Any(c => c == null || !MainNames.Contains(c.Id))
                 || Bot.ExtraDeck.Any(c => c == null || !ExtraNames.Contains(c.Id)))
                 return null;
+            var opposing = Enemy.GetFaceupMonsters();
             var state = new Position
             {
                 Turn = Duel.Turn, Life = Bot.LifePoints, EnemyLife = Enemy.LifePoints,
                 EnemyCards = Enemy.GetFieldCount(), EnemyMonsters = Enemy.GetMonsterCount(),
-                DefendingAttack = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.IsMonsterDangerous())
+                DefendingAttack = opposing.Where(c => c.IsAttack() && !c.IsMonsterDangerous())
                     .Select(c => c.GetAttackPower()).DefaultIfEmpty(-1).First(),
-                FlipTargets = Enemy.GetFaceupMonsters().Count(c => !c.HasType(CardType.Link | CardType.Token)),
+                FlipTargets = opposing.Count(c => !c.HasType(CardType.Link | CardType.Token)),
+                SearchBlockers = opposing.Count(SearchBlocker), SolCanClear = opposing.Any(SolCanSend),
                 Hand = Bot.Hand.Select(c => c.Id).ToList(), Extra = Bot.ExtraDeck.Select(c => c.Id).ToList(),
                 Grave = Bot.Graveyard.Select(c => c.Id).ToList(),
                 Removed = Bot.Banished.Where(c => c.IsFaceup()).Select(c => c.Id).ToList(),
@@ -330,9 +355,9 @@ namespace WindBot.Game.AI.Decks
                 WantedSet = Bot.HasInSpellZone(CardId.Wanted),
                 NoSpellCost = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Hand),
                 BanishMonsters = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
-                GraveLock = Enemy.HasInSpellZone(CardId.Necrovalley, true, true),
+                GraveLock = GraveLocked(),
                 SkillDrain = Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
-                NoSpecial = Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled()
+                NoSpecial = opposing.Any(c => !c.IsDisabled()
                     && c.IsCode(CardId.FossilDyna, CardId.Kristya, CardId.VanityFiend)),
                 Maxx = enemyResolvedEffectIdList.Contains(CardId.MaxxC),
                 Fuwalos = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos),
@@ -403,6 +428,23 @@ namespace WindBot.Game.AI.Decks
         private static int Available(Position s, params int[] order)
         {
             return order.FirstOrDefault(id => s.Deck.Contains(id) && !s.Access(id) && !s.Has(id));
+        }
+
+        // A Deck search lock does not stop WANTED returning a released
+        // Diabellstar from the GY. Necrovalley filters that source separately.
+        private static bool CanTakeWanted(Position s, int id)
+        {
+            return !s.Hand.Contains(id) && !s.Has(id)
+                && (s.Search && s.Deck.Contains(id) || !s.GraveLock && s.Grave.Contains(id));
+        }
+
+        private static int WantedTarget(Position s)
+        {
+            // WANTED may return the Black Witch just released for Deception.
+            foreach (int id in new[] { CardId.BlackWitch, CardId.Vengeance })
+                if (CanTakeWanted(s, id))
+                    return id;
+            return 0;
         }
 
         private static int CostPrice(Position s, int id)
@@ -501,7 +543,7 @@ namespace WindBot.Game.AI.Decks
                         pay.Payment = payment;
                         pay.Target = fusion;
                         pay.ChainWanted = payment == CardId.Wanted && s.Hand.Contains(payment) && s.Fresh(payment)
-                            && s.Search && s.BackRoom && Available(s, CardId.BlackWitch, CardId.Vengeance) != 0;
+                            && s.Back.Count(i => i != CardId.Witch) <= 3 && WantedTarget(s) != 0;
                         yield return pay;
                     }
                     continue;
@@ -528,11 +570,11 @@ namespace WindBot.Game.AI.Decks
                 && !s.GraveUsed.Contains(CardId.Hallowed) && (s.Grave.Contains(CardId.Mu) || s.Has(CardId.Mu));
             bool holdWanted = !s.DarkLock && s.Extra.Contains(CardId.Ilia)
                 && (canRecycle || s.Access(CardId.Hallowed));
-            if (s.Search && s.Hand.Contains(CardId.Wanted) && s.Fresh(CardId.Wanted) && s.BackRoom && !holdWanted)
+            if (s.Hand.Contains(CardId.Wanted) && s.Fresh(CardId.Wanted) && s.BackRoom && !holdWanted)
             {
                 foreach (int id in new[] { CardId.BlackWitch, CardId.Vengeance })
                 {
-                    if (s.Hand.Contains(id) || s.Has(id) || !s.Deck.Contains(id) && (s.GraveLock || !s.Grave.Contains(id)))
+                    if (!CanTakeWanted(s, id))
                         continue;
                     Step search = Act(CardId.Wanted, CardLocation.Hand);
                     search.Target = id;
@@ -853,7 +895,11 @@ namespace WindBot.Game.AI.Decks
                 AddFromDeck(s, play, id, target);
             }
             if (id == CardId.Sol && s.EnemyCards > 0)
+            {
                 s.RemovedThreats++;
+                if (s.SearchBlockers == 1 && s.SolCanClear)
+                    s.LockDisplaced = true;
+            }
             if (id == CardId.Diabellze)
             {
                 int target = s.Deck.Contains(CardId.Filia) && !s.Access(CardId.Filia) && !s.Access(CardId.Vengeance)
@@ -940,6 +986,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     s.RemovedThreats += s.FlipTargets;
                     s.FlipTargets = 0;
+                    if (s.SearchBlockers > 0)
+                        s.LockDisplaced = true;
                 }
             }
             if (!s.BanishMonsters && (other.Id == CardId.AzaminaElzette || tuner.Id == CardId.AzaminaElzette)
@@ -1099,7 +1147,7 @@ namespace WindBot.Game.AI.Decks
                 play.Pick(CardId.Wanted, HintMsg.AddToHand, id, CardLocation.Grave);
                 return true;
             }
-            return AddFromDeck(s, play, CardId.Wanted, id);
+            return s.Search && AddFromDeck(s, play, CardId.Wanted, id);
         }
 
         private static bool ResolveSpoils(Position s, Step play)
@@ -1218,7 +1266,7 @@ namespace WindBot.Game.AI.Decks
                 // the field at CL1 and is sent only once, during resolution.
                 if (play.ChainWanted)
                 {
-                    int wanted = Available(s, CardId.BlackWitch, CardId.Vengeance);
+                    int wanted = WantedTarget(s);
                     if (wanted == 0 || !s.Hand.Remove(CardId.Wanted) || !TakeWanted(s, play, wanted))
                         return false;
                     s.Back.Add(CardId.Wanted);
@@ -1326,6 +1374,11 @@ namespace WindBot.Game.AI.Decks
                 value += 20;
             if (s.EnemyCards != 0)
                 value += 37 * s.RemovedThreats + (omni ? 14 : 0) + (revenge ? 17 : 0);
+            // Sol sends without destroying, while Silvera can flip multiple
+            // search blockers. Do not actually allow any new search until the
+            // next observed packet confirms the restriction has gone away.
+            if (s.LockDisplaced && !s.Search && s.Draw)
+                value += 86;
             if (s.Battle && s.EnemyMonsters == 0)
                 value += damage >= s.EnemyLife ? 3000 - s.Summons : Math.Min(50, damage / 250);
             return value - s.Risk - 89 * s.RivalDraws;
@@ -1412,9 +1465,19 @@ namespace WindBot.Game.AI.Decks
             {
                 if (p.From == CardLocation.Grave)
                     return p.Target == CardId.Mu ? 72 : 0;
+                // With search blocked, exposing Deception gains no tribute
+                // search and offers a removal window before Hallowed resolves.
+                if (p.Target == CardId.Sol && s.SolCanClear && !s.Search && p.Payment == CardId.Deception
+                    && s.Hand.Contains(CardId.Deception) && !s.Back.Contains(CardId.Deception))
+                    return 36;
                 if (p.Target == CardId.Mu && s.Grave.Contains(CardId.Rciela)
                     && s.Grave.Contains(CardId.Silvy) && !s.GraveUsed.Contains(CardId.Silvy))
                     return 52;
+                // WANTED resolves before either Fusion. Keep its timing
+                // bonus on Sol when Sol can remove the only search blocker.
+                if (p.ChainWanted && !s.Search && s.Draw && !s.SkillDrain && s.SolCanClear
+                    && s.SearchBlockers == 1 && s.Extra.Contains(CardId.Sol) && !s.Negated.Contains(CardId.Sol))
+                    return p.Target == CardId.Sol ? 80 : 0;
                 if (p.Target == CardId.Ilia && (p.ChainWanted || p.Payment == CardId.Vengeance && s.Has(CardId.Diabellze)))
                     return 80;
                 if (p.Payment == CardId.Morrian && s.Hand.Contains(CardId.Diabellze))
@@ -1422,6 +1485,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (id == CardId.Wanted)
             {
+                if (p.From == CardLocation.Hand && !s.Search && !s.GraveLock && s.Grave.Contains(p.Target))
+                    return 5;
                 if (p.From == CardLocation.Grave)
                     return s.Has(CardId.Vengeance) && p.Target == CardId.Deception ? 14 : -18;
                 if (s.Access(CardId.Hallowed) || s.Has(CardId.Mu) || s.Grave.Contains(CardId.Hallowed)
@@ -1513,6 +1578,10 @@ namespace WindBot.Game.AI.Decks
         {
             const int limitMs = 145, maxDepth = 22, maxNodes = 680, maxCandidates = 56, width = 8;
             Stopwatch watch = Stopwatch.StartNew();
+            // A prediction belongs only to the next offer, even when waiting
+            // for a planner slot exhausts that offer's budget.
+            Position prior = _expected;
+            _expected = null;
             using (var budget = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token))
             {
                 budget.CancelAfter(limitMs);
@@ -1525,9 +1594,8 @@ namespace WindBot.Game.AI.Decks
                     Position root = Observe();
                     if (root == null)
                         return null;
-                    if (_expected != null && !_expected.Matches(root))
+                    if (prior != null && !prior.Matches(root))
                         _divergences++;
-                    _expected = null;
                     _searchCount++;
                     List<Offer> offers = Offers(main);
                     var best = new Choice { Score = Evaluate(root) };
@@ -1611,11 +1679,17 @@ namespace WindBot.Game.AI.Decks
             if (!IsIdleOffer() || !Ready() || Card.Location != CardLocation.Hand || Bot.GetFieldCount() != 0
                 || !Bot.Hand.Any(c => ForestNames.Contains(c.Id) || c.Id == CardId.Witch || c.Id == CardId.Filia))
                 return false;
-            ClientCard target = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()
-                && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()
-                && c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh, CardId.Phantasmal,
-                    CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend))
+            var targets = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()
+                && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()).ToList();
+            ClientCard target = targets.Where(c => c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh,
+                CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend))
                 .OrderBy(c => c.IsCode(CardId.Phantasmal) ? 1 : 0).FirstOrDefault();
+            // Abyss can stop a face-up starter. Dis Pater needs a banished
+            // card to answer a monster effect. Only the public count matters.
+            if (target == null && !_abyssSpent)
+                target = targets.FirstOrDefault(c => c.IsCode(CardId.Abyss));
+            if (target == null && !_disPaterSpent && Bot.Banished.Count + Enemy.Banished.Count > 0)
+                target = targets.FirstOrDefault(c => c.IsCode(CardId.DisPater));
             if (target == null)
                 return false;
             AI.SelectCard(target);
@@ -1784,6 +1858,15 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone)
+            {
+                // Both disruption effects are once per turn, even if stopped.
+                if (link.IsActivateCode(CardId.Abyss) && link.ActivateDescription == Util.GetStringId(CardId.Abyss, 0))
+                    _abyssSpent = true;
+                if (link.IsActivateCode(CardId.DisPater) && (link.ActivateDescription == Util.GetStringId(CardId.DisPater, 0)
+                    || link.ActivateDescription == Util.GetStringId(CardId.DisPater, 1)))
+                    _disPaterSpent = true;
+            }
             if (link == null || link.ActivatePlayer != 0)
                 return;
             if (link.IsActivateCode(CardId.Deception) && link.ActivateDescription == Util.GetStringId(CardId.Deception, 0))
@@ -1940,6 +2023,12 @@ namespace WindBot.Game.AI.Decks
             return !Field(CardId.Mu) && CanPayHallowed() && (!Field(CardId.Ilia) || EnemyBoard());
         }
 
+        private bool CanAddWanted()
+        {
+            return !GraveLocked() && (Grave(CardId.BlackWitch) || Grave(CardId.Vengeance))
+                || DefaultCheckWhetherBotCanSearch() && (Bot.HasInDeck(CardId.BlackWitch) || Bot.HasInDeck(CardId.Vengeance));
+        }
+
         private bool WantedEffect()
         {
             if (!Ready())
@@ -1947,15 +2036,28 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Grave)
                 return DefaultCheckWhetherBotCanDraw() && !Field(CardId.Mu) &&
                     (Field(CardId.Ilia) || _darkLocked || !Backrow(CardId.Hallowed) && !Grave(CardId.Hallowed));
+            // Baronne's destruction targets one card. Preserve a set WANTED
+            // for Hallowed unless this particular copy is about to be lost.
+            if (Card.Controller == 0 && Card.Location == CardLocation.SpellZone && Card.IsFacedown()
+                && Duel.LastChainPlayer == 1 && Duel.CurrentChain.Count != 0)
+            {
+                ChainInfo last = Duel.CurrentChainInfo.LastOrDefault();
+                if (last != null && last.ActivatePlayer == 1 && last.ActivateLocation == CardLocation.MonsterZone
+                    && last.IsActivateCode(CardId.Baronne) && last.ActivateDescription == Util.GetStringId(CardId.Baronne, 0)
+                    && last.RelatedCard != null && last.RelatedCard == Duel.GetCurrentChainCard()
+                    && last.RelatedCard.IsFaceup() && !last.RelatedCard.IsDisabled()
+                    && last.Targets.Contains(Card) && !Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count))
+                    return CanAddWanted();
+            }
             // Resolve WANTED first. It remains on the field as the one Sinful
             // Spoils needed to make Ilia while Hallowed is resolving.
             if (Duel.CurrentChain.Count != 0)
                 return (_committed == null || _committed.Id != CardId.Hallowed || _committed.ChainWanted)
                     && Duel.LastChainPlayer == 0 && Duel.GetCurrentChainCard() != null &&
                     Duel.GetCurrentChainCard().IsCode(CardId.Hallowed) &&
-                    Duel.GetCurrentChainCard().Location != CardLocation.Grave && DefaultCheckWhetherBotCanSearch();
+                    Duel.GetCurrentChainCard().Location != CardLocation.Grave && CanAddWanted();
             return Duel.Player == 0 && Field(CardId.Diabell) && !ReserveWanted() && !Backrow(CardId.Deception) &&
-                !Backrow(CardId.Hallowed) && !Field(CardId.Baronne) && DefaultCheckWhetherBotCanSearch();
+                !Backrow(CardId.Hallowed) && !Field(CardId.Baronne) && CanAddWanted();
         }
 
         private bool SummonMagician()
@@ -2082,6 +2184,9 @@ namespace WindBot.Game.AI.Decks
 
         private IList<ClientCard> SelectFusion(IList<ClientCard> cards, int min, int max)
         {
+            if (Enemy.GetFaceupMonsters().Any(SolCanSend) && DefaultCheckWhetherBotCanDraw()
+                && cards.Any(c => c.Id == CardId.Sol) && !Used(CardId.Sol))
+                return Prefer(cards, min, max, CardId.Sol);
             bool tuner = Bot.GetFaceupMonsters().Any(c => c.Level == 4 && c.IsTuner())
                 || Bot.MonsterZone.Take(5).Count(c => c == null) >= 2
                     && (Grave(CardId.Silvy) && !UsedGrave(CardId.Silvy) || Grave(CardId.Rucia) && !UsedGrave(CardId.Rucia))
@@ -2114,6 +2219,12 @@ namespace WindBot.Game.AI.Decks
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
+            if (source == CardId.Wanted && hint == HintMsg.AddToHand)
+            {
+                bool deck = DefaultCheckWhetherBotCanSearch(), grave = !GraveLocked();
+                cards = cards.Where(c => c.Controller == 0 && c.IsCode(CardId.BlackWitch, CardId.Vengeance)
+                    && (deck && c.Location == CardLocation.Deck || grave && c.Location == CardLocation.Grave)).ToList();
+            }
             IList<ClientCard> intent = Intent(source, cards, min, max, hint);
             if (intent != null)
                 return intent;
@@ -2157,8 +2268,26 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.BlackWitch && hint == HintMsg.ToGrave)
                 return Pick(BlackWitchCosts().Where(cards.Contains), min, max);
             if (source == CardId.Dragoon && hint == HintMsg.Discard)
-                return Pick(cards.Where(c => c.Controller == 0).OrderBy(c => CostRank(CardId.Dragoon, c)), min, max);
-            if (source == CardId.Sol && hint == HintMsg.ToGrave || source == CardId.Dragoon && hint == HintMsg.Destroy)
+            {
+                var costs = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand)
+                    .Distinct().OrderBy(c => CostRank(source, c)).ToList();
+                ClientCard first = costs.FirstOrDefault();
+                // One Ash remains usable this turn. Break a rank tie before
+                // losing the only available Witch search or Vengeance.
+                if (min == 1 && max == 1 && first != null
+                    && (first.Id == CardId.Witch && !Used(CardId.Witch) || first.Id == CardId.Vengeance && !_vengeanceUsed)
+                    && costs.Count(c => c.Id == first.Id) == 1
+                    && costs.Count(c => c.Id == CardId.AshBlossomJoyousSpring) >= 2)
+                {
+                    ClientCard spare = costs.First(c => c.Id == CardId.AshBlossomJoyousSpring);
+                    if (CostRank(source, spare) == CostRank(source, first))
+                        return new[] { spare };
+                }
+                return Pick(costs, min, max);
+            }
+            if (source == CardId.Sol && hint == HintMsg.ToGrave)
+                return Threat(cards.Where(SolCanSend).ToList(), min, max) ?? Threat(cards, min, max);
+            if (source == CardId.Dragoon && hint == HintMsg.Destroy)
                 return Threat(cards, min, max);
             if (hint == HintMsg.AddToHand)
             {

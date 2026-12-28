@@ -33,7 +33,8 @@ internal static class WhiteForestAzaminaChecks
     private static ClientCard Card(int id, CardLocation location, int player = 0, bool disabled = false)
     {
         var card = new ClientCard(id, location, 0, (int)CardPosition.FaceUpAttack) { Controller = player };
-        if (card.Data == null || location != CardLocation.MonsterZone && location != CardLocation.Hand)
+        if (card.Data == null || location != CardLocation.MonsterZone && location != CardLocation.Hand
+            && location != CardLocation.SpellZone)
             return card;
         var data = card.Data;
         using (var stream = new MemoryStream())
@@ -680,6 +681,364 @@ internal static class WhiteForestAzaminaChecks
         }
     }
 
+    private static void ResolveSearchLock()
+    {
+        const int colossus = 15291624;
+        const int hamon = 50251045;
+        foreach (bool negate in new[] { false, true })
+        {
+            Start();
+            duel.Turn = 2;
+            DrawHand(Hallowed, Tales, Witch, AshBlossomJoyousSpring, Deception);
+            var deception = bot.SpellZone[0] = bot.Hand.Last();
+            bot.Hand.Remove(deception);
+            deception.Location = CardLocation.SpellZone;
+            var blocker = duel.Fields[1].MonsterZone[0] = Card(colossus, CardLocation.MonsterZone, 1);
+            var larger = duel.Fields[1].MonsterZone[1] = Card(hamon, CardLocation.MonsterZone, 1);
+            larger.Sequence = 1;
+            var main = Idle(true);
+            var spell = bot.Hand[0];
+            OfferActivation(main, bot.Hand[2], 0);
+            OfferActivation(main, spell, Hallowed * 16);
+            OfferNormal(main, bot.Hand[3]);
+            var action = ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 1,
+                "Hallowed before a blocked Witch search");
+            Check(Predicts(Sol, true) && !Predicts(Ilia, true), "plan a send past destruction protection");
+            bot.Hand.Remove(spell);
+            spell.Location = CardLocation.SpellZone;
+            bot.SpellZone[1] = spell;
+            Chain(spell, 0);
+            duel.SolvingChainIndex = 1;
+            var sol = bot.ExtraDeck.Single(c => c.Id == Sol);
+            Check(Select(HintMsg.SpSummon, 1, 1, Card(Ilia, CardLocation.Extra),
+                Card(Mu, CardLocation.Extra), sol).Single() == sol, "commit the offered Sol");
+            Check(Select(HintMsg.ToGrave, 1, 1, deception).Single() == deception, "pay the face-up Deception");
+            bot.SpellZone[0] = bot.SpellZone[1] = null;
+            foreach (var paid in new[] { spell, deception })
+            {
+                paid.Location = CardLocation.Grave;
+                bot.Graveyard.Add(paid);
+            }
+            bot.ExtraDeck.Remove(sol);
+            bot.MonsterZone[0] = sol = Card(Sol, CardLocation.MonsterZone);
+            Finish();
+            Check(Accept(sol, 0), "take the summon trigger against Colossus");
+            Chain(sol, 0);
+            Check(Select(HintMsg.ToGrave, 1, 1, larger, sol, blocker).Single() == blocker,
+                "remove the live blocker before the larger attacker");
+            int searches = PlannerCounter("_searchCount");
+            if (!negate)
+                duel.Fields[1].MonsterZone[0] = null;
+            Finish(negate);
+            main = Idle(true);
+            OfferActivation(main, bot.Hand.Single(c => c.Id == Witch), 0);
+            var follow = ai.OnSelectIdleCmd(main);
+            Check((follow.Action == MainPhaseAction.MainAction.Activate) == !negate,
+                "search only after observing that Sol cleared the restriction");
+            Check(PlannerCounter("_searchCount") > searches && !ai.HaveSelectedCards(),
+                "rebuild after the target prompt without an old selection");
+        }
+
+        Start(Sol);
+        duel.Fields[1].MonsterZone[0] = Card(colossus, CardLocation.MonsterZone, 1, true);
+        duel.Fields[1].MonsterZone[1] = Card(hamon, CardLocation.MonsterZone, 1);
+        Chain(bot.MonsterZone[0], 0);
+        Check(Select(HintMsg.ToGrave, 1, 1, duel.Fields[1].MonsterZone[0],
+            duel.Fields[1].MonsterZone[1]).Single().Id == hamon, "no priority for a disabled blocker");
+        Finish();
+        duel.Player = 1;
+        duel.Turn++;
+        duel.Phase = DuelPhase.Standby;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Chain(bot.MonsterZone[0], 1);
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(Deception, CardLocation.Grave),
+            Card(Hallowed, CardLocation.Grave)).Single().Id == Hallowed, "Sol standby recovery uses its own prompt");
+        Finish();
+    }
+
+    private static void SetValley(bool disabled)
+    {
+        var valley = Card(Necrovalley, CardLocation.SpellZone, 1, disabled);
+        valley.Sequence = 5;
+        duel.Fields[1].SpellZone[5] = valley;
+    }
+
+    private static void GraveWanted()
+    {
+        const int colossus = 15291624;
+        foreach (int mode in new[] { 0, 1, 2, 3 })
+        {
+            Start();
+            duel.Turn = 2;
+            DrawHand(Hallowed, Wanted, BlackWitch);
+            var hallowed = bot.Hand[0];
+            var wanted = bot.Hand[1];
+            var witch = bot.Hand[2];
+            bot.Hand.Remove(witch);
+            witch.Location = CardLocation.Grave;
+            bot.Graveyard.Add(witch);
+            if (mode == 3)
+            {
+                Chain(Card(94145021, CardLocation.Grave, 1), 0);
+                Finish();
+            }
+            else
+                duel.Fields[1].MonsterZone[0] = Card(colossus, CardLocation.MonsterZone, 1);
+            if (mode == 1 || mode == 2)
+                SetValley(mode == 2);
+            var main = Idle(true);
+            OfferActivation(main, hallowed, Hallowed * 16);
+            OfferActivation(main, wanted, Wanted * 16);
+            var action = ai.OnSelectIdleCmd(main);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[action.Index] == hallowed,
+                "Hallowed can still use the Quick-Play as payment");
+            Check(Predicts(BlackWitch, false) == (mode != 1) && !Predicts(Vengeance, false),
+                "only forecast the grave add when available " + mode);
+            bot.Hand.Remove(hallowed);
+            hallowed.Location = CardLocation.SpellZone;
+            bot.SpellZone[0] = hallowed;
+            Chain(hallowed, 0);
+            Check(Accept(wanted, 0) == (mode != 1), "respond to Hallowed only with live recovery " + mode);
+            if (mode == 1)
+            {
+                Finish(true);
+                continue;
+            }
+            bot.Hand.Remove(wanted);
+            wanted.Location = CardLocation.SpellZone;
+            wanted.Sequence = 1;
+            bot.SpellZone[1] = wanted;
+            Chain(wanted, 0);
+            duel.SolvingChainIndex = 2;
+            Check(Select(HintMsg.AddToHand, 1, 1, witch).Single() == witch,
+                "recover the offered grave copy under a Deck lock");
+            bot.Graveyard.Remove(witch);
+            witch.Location = CardLocation.Hand;
+            bot.Hand.Add(witch);
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            var fusions = bot.ExtraDeck.Where(c => c.IsCode(Mu, Ilia, Sol)).ToArray();
+            var chosen = Select(HintMsg.SpSummon, 1, 1, fusions).Single();
+            if (mode != 3)
+                Check(chosen.Id == Sol, "send the visible Colossus with Sol");
+            Check(Select(HintMsg.ToGrave, 1, 1, wanted).Single() == wanted,
+                "pay with the resolved WANTED on the field");
+            Finish();
+        }
+
+        Start();
+        DrawHand(Wanted, BlackWitch);
+        var target = bot.Hand[1];
+        bot.Hand.Remove(target);
+        target.Location = CardLocation.Grave;
+        bot.Graveyard.Add(target);
+        duel.Fields[1].MonsterZone[0] = Card(colossus, CardLocation.MonsterZone, 1);
+        var idle = Idle();
+        OfferActivation(idle, bot.Hand[0], Wanted * 16);
+        Check(ai.OnSelectIdleCmd(idle).Action == MainPhaseAction.MainAction.Activate
+            && Predicts(BlackWitch, false), "standalone WANTED recovers Black Witch from the grave");
+    }
+
+    private static void TargetedWanted()
+    {
+        foreach (bool threatened in new[] { false, true })
+        foreach (int lockMode in new[] { 0, 1, 2 })
+        {
+            Start();
+            duel.Turn = 3;
+            duel.Player = 1;
+            DrawHand(Wanted, Curse, Hallowed, BlackWitch);
+            var wanted = bot.SpellZone[1] = bot.Hand[0];
+            var curse = bot.SpellZone[2] = bot.Hand[1];
+            bot.Hand.Remove(wanted);
+            bot.Hand.Remove(curse);
+            wanted.Location = curse.Location = CardLocation.SpellZone;
+            wanted.Position = curse.Position = (int)CardPosition.FaceDownDefence;
+            wanted.Sequence = 1;
+            curse.Sequence = 2;
+            bool blocked = lockMode == 2;
+            var witch = bot.Hand.Last();
+            bot.Hand.Remove(witch);
+            witch.Location = CardLocation.Grave;
+            bot.Graveyard.Add(witch);
+            if (lockMode != 0)
+                duel.Fields[1].MonsterZone[1] = Card(15291624, CardLocation.MonsterZone, 1);
+            if (blocked)
+                SetValley(false);
+            var baronne = duel.Fields[1].MonsterZone[0] = Card(Baronne, CardLocation.MonsterZone, 1);
+            Chain(baronne, 0);
+            var target = threatened ? wanted : curse;
+            duel.CurrentChainInfo.Last().Targets.Add(target);
+            duel.ChainTargets.Add(target);
+            duel.LastChainTargets.Add(target);
+            duel.ChainTargetOnly.Add(target);
+            Check(Accept(wanted, 0) == (threatened && !blocked), "save WANTED only when it is the target of removal");
+            if (!threatened || blocked)
+                continue;
+            Chain(wanted, 0);
+            duel.SolvingChainIndex = 2;
+            Check(Select(HintMsg.AddToHand, 1, 1, witch).Single().Id == BlackWitch, "retrieve a live Black Witch");
+            ai.OnChainSolved(2);
+            Finish();
+        }
+    }
+
+    private static void DragoonPayment()
+    {
+        foreach (int first in new[] { Vengeance, Witch, AshBlossomJoyousSpring })
+        {
+            Start(Dragoon);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Dragoon));
+            DrawHand(Witch, Vengeance, AshBlossomJoyousSpring, AshBlossomJoyousSpring);
+            var cards = bot.Hand.OrderByDescending(c => c.Id == first).ToArray();
+            const int Nibiru = 27204311;
+            var nibiru = Card(Nibiru, CardLocation.Hand, 1);
+            duel.Fields[1].Hand.Add(nibiru);
+            Chain(nibiru, 0);
+            Check(Accept(bot.MonsterZone[0], 1), "respond to Nibiru with Dragoon");
+            Chain(bot.MonsterZone[0], 1);
+            Check(duel.SolvingChainIndex == 0, "Dragoon discards before chain resolution");
+            Check(Select(HintMsg.Discard, 1, 1, cards).Single().Id == AshBlossomJoyousSpring,
+                "keep both engine pieces when a second Ash is offered");
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            Finish(true);
+        }
+    }
+
+    private static void ExpirePriorPrediction()
+    {
+        Start();
+        DrawHand(Wanted, AshBlossomJoyousSpring);
+        var wanted = bot.Hand[0];
+        var main = Idle();
+        OfferActivation(main, wanted, Wanted * 16);
+        Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate && Predicts(BlackWitch, false),
+            "first packet predicts a Black Witch search");
+        bot.Hand.Remove(wanted);
+        wanted.Location = CardLocation.SpellZone;
+        Chain(bot.SpellZone[0] = wanted, 0);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(BlackWitch, CardLocation.Deck),
+            Card(Vengeance, CardLocation.Deck)).Single().Id == BlackWitch, "fulfil the prediction");
+        Finish();
+        bot.SpellZone[0] = null;
+        wanted.Location = CardLocation.Grave;
+        bot.Graveyard.Add(wanted);
+        bot.Hand.Clear();
+        DrawHand(AshBlossomJoyousSpring, BlackWitch, Wanted);
+        bot.Hand.RemoveAt(2);
+        var witch = bot.Hand[1];
+        main = Idle();
+        witch.ActionIndex[1] = 0;
+        main.SpecialSummonableCards.Add(witch);
+        var slots = (System.Threading.SemaphoreSlim)typeof(WhiteForestAzaminaExecutor).GetField("AzaminaSlots",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+        int held = 0;
+        try
+        {
+            while (slots.Wait(0))
+                held++;
+            Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.SpSummon,
+                "fall back to the offered Witch after admission timeout");
+            Check(!Predicts(BlackWitch, false) && PlannerCounter("_divergences") == 0,
+                "retire a fulfilled forecast even if the second packet timed out");
+        }
+        finally
+        {
+            if (held > 0)
+                slots.Release(held);
+        }
+    }
+
+
+    private static void EarlyNibiru()
+    {
+        Start(Diabell);
+        var queen = bot.MonsterZone[0];
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Diabell));
+        DrawHand(Witch, InfiniteImpermanence, AshBlossomJoyousSpring, AshBlossomJoyousSpring);
+        var spell = bot.SpellZone[5] = bot.Hand[0];
+        bot.Hand.Remove(spell);
+        spell.Sequence = 5;
+        spell.Location = CardLocation.SpellZone;
+        var elzette = Card(AzaminaElzette, CardLocation.Grave);
+        bot.Graveyard.Add(elzette);
+        bot.Graveyard.Add(Card(Silvy, CardLocation.Grave));
+        bot.Graveyard.Add(Card(Tales, CardLocation.Grave));
+        Chain(queen, 0);
+        Chain(elzette, 2);
+        var nibiru = Card(27204311, CardLocation.Hand, 1);
+        Chain(nibiru, 0);
+        Check(Accept(queen, 1), "respond to Nibiru before Magician or Gaze is available");
+        Chain(queen, 1);
+        var cost = Select(HintMsg.ToGrave, 1, 1, spell).Single();
+        Check(cost == spell, "pay with the offered field spell while the chain is pending");
+        bot.SpellZone[5] = null;
+        spell.Location = CardLocation.Grave;
+        bot.Graveyard.Add(spell);
+        duel.SolvingChainIndex = 4;
+        var tuner = Select(HintMsg.SpSummon, 1, 1, bot.ExtraDeck.Where(c => c.IsCode(Rciela, Silvera)).ToArray()).Single();
+        Check(tuner.Id == Rciela, "put Rciela in reach of Silvy before the tribute");
+        ai.OnChainSolved(4);
+        bot.ExtraDeck.Remove(tuner);
+        bot.MonsterZone[0] = null;
+        queen.Location = tuner.Location = CardLocation.Grave;
+        bot.Graveyard.Add(queen);
+        bot.Graveyard.Add(tuner);
+        duel.SolvingChainIndex = 3;
+        duel.Fields[1].MonsterZone[0] = Card(27204311, CardLocation.MonsterZone, 1);
+        bot.MonsterZone[0] = Card(27204312, CardLocation.MonsterZone);
+        ai.OnChainSolved(3);
+        duel.SolvingChainIndex = 2;
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(Morrian, CardLocation.Deck),
+            Card(Deception, CardLocation.Deck)).Single().Id == Deception,
+            "rebuild with Deception after Nibiru, despite the later Queen link");
+        ai.OnChainSolved(2);
+        Finish();
+        Check(!ai.HaveSelectedCards(), "the interrupted Queen chain leaves no pending picks");
+    }
+
+    private static void ClearInterruption(int target, bool fuel, bool used)
+    {
+        Start();
+        duel.Turn = 2;
+        DrawHand(Silvy, InfiniteImpermanence);
+        var enemy = duel.Fields[1];
+        var blocker = enemy.MonsterZone[0] = Card(target, CardLocation.MonsterZone, 1);
+        if (fuel)
+            enemy.Banished.Add(Card(0, CardLocation.Removed, 1));
+        if (used)
+        {
+            Chain(blocker, 0);
+            Finish(true);
+        }
+        var main = Idle(true);
+        OfferNormal(main, bot.Hand[0]);
+        OfferActivation(main, bot.Hand[1], 0);
+        var choice = ai.OnSelectIdleCmd(main);
+        bool act = !used && (target == Abyss || fuel);
+        Check((choice.Action == MainPhaseAction.MainAction.Activate) == act,
+            "use hand Imperm before committing Silvy only against live disruption " + target);
+        if (act)
+        {
+            Check(Select(HintMsg.Disable, 1, 1, blocker).Single() == blocker, "choose the offered disruption");
+            Check(!ai.HaveSelectedCards(), "consume the Imperm target");
+        }
+        if (used)
+        {
+            duel.Turn += 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            main = Idle(true);
+            OfferActivation(main, bot.Hand[1], 0);
+            Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                "enemy disruption is available again on a new turn");
+        }
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -698,6 +1057,17 @@ internal static class WhiteForestAzaminaChecks
             FiliaOptions();
             SetFilia();
             FiliaSource();
+            EarlyNibiru();
+            DragoonPayment();
+            TargetedWanted();
+            ResolveSearchLock();
+            GraveWanted();
+            ExpirePriorPrediction();
+            ClearInterruption(Abyss, false, false);
+            ClearInterruption(Abyss, false, true);
+            ClearInterruption(DisPater, false, false);
+            ClearInterruption(DisPater, true, false);
+            ClearInterruption(DisPater, true, true);
             Console.WriteLine("WhiteForestAzamina synthetic decisions and prompt checks passed: " + checkedCount);
             return 0;
         }
