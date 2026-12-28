@@ -361,13 +361,18 @@ internal static class PhantomKnightsChecks
         Check(Bot.HasInGraveyard(C.Scales), "The paid mill survives effect negation");
     }
 
-    private static void TornScalesMill(bool reverse, bool disabled)
+    private static void TornScalesMill(bool reverse, bool disabled, bool taxed = false)
     {
         Start(C.AshBlossomJoyousSpring, C.MaxxC, C.InfiniteImpermanence);
         var link = Put(C.Cherubini, L.MonsterZone, 5);
         var scales = Put(C.Scales, L.Grave);
         var boots = Put(C.Boots, L.Grave);
         Put(C.Ancient, L.Removed);
+        if (taxed)
+        {
+            Link(Put(C.MaxxC, L.Grave, 0, 1));
+            Resolve();
+        }
         if (disabled) Stat(link, "Disabled", 1);
         var main = Menu();
         if (reverse) Offer(main, boots, A.Activate, C.Boots * 16 + 1);
@@ -382,6 +387,7 @@ internal static class PhantomKnightsChecks
         Put(cost.Id, L.Grave);
         Check(Pick(HintMsg.Faceup, link) == link, "Use the offered Cherubini target after the mill");
         Resolve(disabled);
+        if (taxed) return;
         main = Menu();
         Offer(main, boots, A.Activate, C.Boots * 16 + 1);
         action = _ai.OnSelectIdleCmd(main);
@@ -450,6 +456,7 @@ internal static class PhantomKnightsChecks
         CherubiniPayment();
         TornScalesMill(true, false);
         TornScalesMill(false, true);
+        TornScalesMill(true, false, taxed: true);
         PaidDetach();
         Console.WriteLine("Passed " + _checks + " Phantom Knights synthetic checks");
     }
