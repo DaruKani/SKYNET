@@ -53,12 +53,47 @@ namespace WindBot.Game.AI.Decks
             public const int FiendsmithsSequence = 49867899; // Fiendsmith's Sequence
             public const int FiendsmithsLacrima = 46640168; // Fiendsmith's Lacrima
             public const int DDDWaveHighKingCaesar = 79559912; // D/D/D Wave High King Caesar
+
+            // Other card references
+            public const int Kristya = 59509952; // Archlord Kristya
+            public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
+            public const int VanitysFiend = 47084486; // Vanity's Fiend
+            public const int VanitysEmptiness = 5851097; // Vanity's Emptiness
+            public const int EndOfAnubis = 65403020; // The End of Anubis
+            public const int Kycoo = 88240808; // Kycoo the Ghost Destroyer
+            public const int ChaosHunter = 97940434; // Chaos Hunter
+            public const int Necrovalley = 47355498; // Necrovalley
+            public const int SoulDrain = 73599290; // Soul Drain
         }
 
         private bool _dispersionSearch, _failedSearch;
         private ChainInfo _fusion;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
+
+        private static readonly int[] CrystalFuel =
+        {
+            Lacrima, CardId.Zirconia, CardId.Seraphinite, CardId.Master, CardId.Rose
+        };
+
+        // This last resort follows all offered emergency sets. Keep Lady
+        // for a later revival instead of spending her as the only cost.
+        private bool EmergencyCrystal()
+        {
+            if (Card.Location != CardLocation.Grave || !EmergencyBlock() || !Ready() || Card.IsDisabled() ||
+                Duel.Player != 0 || Duel.MainPhase == null || !Duel.MainPhase.ActivableCards.Contains(Card) ||
+                Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || _lifetime.IsCancellationRequested ||
+                Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
+                Index(CardId.Crystal, ActivateDescription) != 0 || _uses.Contains(CardId.Crystal * 16 + 1))
+                return false;
+            if (Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
+                c.IsCode(CardId.FossilDyna, CardId.VanitysFiend, CardId.Kristya, CardId.EndOfAnubis, CardId.Kycoo, CardId.ChaosHunter)) ||
+                Enemy.GetSpells().Concat(Bot.GetSpells()).Any(c => c.IsFaceup() && !c.IsDisabled() &&
+                c.IsCode(CardId.Necrovalley, CardId.SoulDrain, CardId.VanitysEmptiness))) return false;
+            Table now = ReadTable();
+            return !now.NoBanish && now.Space > 0 && Bot.Graveyard.Contains(Card) &&
+                CrystalFuel.Any(id => id != CardId.Rose && now.Grave.Contains(id)) && Payment(CardId.Crystal);
+        }
 
         private bool EmergencyBlock()
         {
@@ -102,7 +137,7 @@ namespace WindBot.Game.AI.Decks
                 && Spend(Sequence, Lacrima));
             AddExecutor(ExecutorType.Activate, CardId.Sprind, SprindEffect);
             AddExecutor(ExecutorType.Activate, CardId.Crystal, () => Ready() && (Card.Location == CardLocation.Grave
-                ? Grave(Lacrima) : Bot.HasInDeck(CardId.Nepyrim, CardId.Hollow)));
+                ? Grave(Lacrima) && Payment(CardId.Crystal) : Bot.HasInDeck(CardId.Nepyrim, CardId.Hollow)));
             AddExecutor(ExecutorType.Activate, CardId.Hollow, HollowEffect);
             AddExecutor(ExecutorType.Activate, CardId.Master, CopySeraphinite);
             AddExecutor(ExecutorType.Activate, CardId.Rose, () => Duel.Player == 0 && Ready() && Respond() && EnemyBoard() && Payment(CardId.Rose));
@@ -131,8 +166,11 @@ namespace WindBot.Game.AI.Decks
                 && !_uses.Contains(CardId.Nepyrim * 16 + 2));
             AddExecutor(ExecutorType.Summon, CardId.Lurrie, () => !_gemOnly && Bot.HasInExtra(Requiem) && Live(Crimson));
             AddExecutor(ExecutorType.Summon, CardId.Garnet);
+            AddExecutor(ExecutorType.Activate, CardId.Fusion, RestoreLady);
+            AddExecutor(ExecutorType.SpSummon, CardId.Shadow, FinishShadow);
             AddExecutor(ExecutorType.MonsterSet, CardId.Lazuli, EmergencyBlock);
             AddExecutor(ExecutorType.MonsterSet, EmergencyBlock);
+            AddExecutor(ExecutorType.Activate, CardId.Crystal, EmergencyCrystal);
             FinishRoutes();
         }
 
@@ -1219,6 +1257,7 @@ namespace WindBot.Game.AI.Decks
             bool set = id == CardId.Quartz && (_quartz != null && link.RelatedCard == _quartz ||
                 link.ActivateLocation == CardLocation.Hand);
             if (id == CardId.Quartz && !set) offset = 1;
+            if (id == CardId.Crystal && link.ActivateLocation == CardLocation.Grave) offset = 1;
             if (offset >= 0 && id != CardId.Fusion && id != CardId.Dispersion) _uses.Add(id * 16 + offset);
             if (id == CardId.Dispersion)
             {
@@ -1361,6 +1400,15 @@ namespace WindBot.Game.AI.Decks
             // Native payment can arrive after the link has been announced,
             // while an effect-YN client may request it before OnChaining.
             ChainInfo link = RouteLink();
+            if (hint == HintMsg.Remove && min == 1 && max == 1 && !AI.HaveSelectedCards() &&
+                Duel.SolvingChainIndex == 0 && (_pending == CardId.Crystal && Duel.CurrentChain.Count == 0 ||
+                link != null && link.ActivateId == CardId.Crystal && link.ActivateLocation == CardLocation.Grave))
+            {
+                _pending = 0;
+                var cost = Prefer(cards.Where(c => c.Location == CardLocation.Grave &&
+                    c.HasType(CardType.Fusion)).ToList(), min, max, CrystalFuel);
+                if (cost != null) return cost;
+            }
             if (_pending == 0 && hint == HintMsg.Remove && link != null && max > 0 &&
                 (link.ActivateId == CardId.Hollow && min == 2 && max == 2 ||
                  link.ActivateId == CardId.Rose && min == 1 && max == 1))
@@ -1669,13 +1717,42 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Re-evaluate only an actual fallback offer. Do not divert the
+        // opening planner or commit both blockers into an established board.
+        private bool CanRecoverPhantom(bool lazuli)
+        {
+            if (_stop || _lifetime.IsCancellationRequested || Duel.Player != 0 || Duel.MainPhase == null ||
+                Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || EnemyBoard() ||
+                !Bot.HasInExtra(CardId.Phantom) || Field(CardId.Phantom) ||
+                DefaultCheckWhetherCardIdIsNegated(CardId.Phantom) ||
+                enemyResolvedEffectIdList.Contains(_CardId.MaxxC) ||
+                enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+            Table t = ReadTable();
+            if (t.Search && t.Open(CardId.Phantom) && t.Deck.Any(Knight)) return true;
+            if (!CanRecyclePhantom(lazuli ? 1 : 2) || !t.Open(CardId.Phantom, 1) ||
+                !t.Redirect && Bot.HasInSpellZone(CardId.Necrovalley, true, true)) return false;
+            return t.Extra.Contains(CardId.Rose) || t.Extra.Contains(CardId.Seraphinite) ||
+                lazuli && t.Extra.Contains(CardId.Zirconia);
+        }
+
+        private bool LazuliExtension()
+        {
+            if (ActivateDescription != Util.GetStringId(CardId.Nepyrim, 1) || Card.Location != CardLocation.MonsterZone ||
+                Bot.GetMonsterCount() != 1 || !Hand(CardId.Lazuli) || _uses.Contains(CardId.Nepyrim * 16 + 1) ||
+                Bot.Hand.Any(c => c.IsCode(CardId.Armadillo, CardId.Hollow, CardId.Quartz, CardId.Garnet, CardId.Nepyrim)) ||
+                !CanRecoverPhantom(true)) return false;
+            Table t = ReadTable();
+            return t.Space > 0 && t.Active(CardId.Nepyrim) && t.Zone(true, false, CardId.Nepyrim) >= 0;
+        }
+
         private bool NepyrimEffect()
         {
             if (Card.Location == CardLocation.Grave)
                 return Bot.Hand.Any(c => !c.IsCode(CardId.Dispersion, CardId.Armadillo));
             if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Nepyrim, 0))
                 return Ready() && DefaultCheckWhetherBotCanSearch();
-            return Ready() && (Hand(CardId.Armadillo) || Hand(CardId.Nepyrim) && Field(CardId.Armadillo) || Hand(CardId.Garnet) && !Hand(CardId.Dispersion) && !Field(CardId.Phantom));
+            return Ready() && (Hand(CardId.Armadillo) || Hand(CardId.Nepyrim) && Field(CardId.Armadillo) || Hand(CardId.Garnet) && !Hand(CardId.Dispersion) && !Field(CardId.Phantom)
+                || LazuliExtension());
         }
 
         private bool MakePhantom()
@@ -1685,7 +1762,17 @@ namespace WindBot.Game.AI.Decks
                 Spend(CardId.Hollow, CardId.Crystal)) return true;
             if (Spend(CardId.Hollow, CardId.Nepyrim)) return true;
             return Spend(CardId.Hollow, CardId.Armadillo) || Spend(CardId.Hollow, CardId.Nepyrim) || Spend(CardId.Armadillo, CardId.Nepyrim)
-                || Spend(CardId.Garnet, CardId.Hollow) || Spend(CardId.Quartz, CardId.Nepyrim) || Spend(CardId.Garnet, CardId.Nepyrim);
+                || Spend(CardId.Garnet, CardId.Hollow) || Spend(CardId.Quartz, CardId.Nepyrim) || Spend(CardId.Garnet, CardId.Nepyrim)
+                || RecoverWithPhantom();
+        }
+
+        private bool RecoverWithPhantom()
+        {
+            if (_lifetime.IsCancellationRequested || !Field(CardId.Nepyrim)) return false;
+            bool lazuli = Bot.HasInMonstersZone(CardId.Lazuli, faceUp: true);
+            if (!lazuli && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Nepyrim) < 2) return false;
+            if (!CanRecoverPhantom(lazuli)) return false;
+            return Spend(lazuli ? CardId.Lazuli : CardId.Nepyrim, CardId.Nepyrim);
         }
 
         private bool PhantomEffect()
@@ -1693,8 +1780,15 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (AI.SelectingEffectYn || ActivateDescription == Util.GetStringId(CardId.Phantom, 0))
                 return DefaultCheckWhetherBotCanSearch();
+            return CanRecyclePhantom(0);
+        }
+
+        private bool CanRecyclePhantom(int spentNepyrim)
+        {
+            // Before linking, check only the bodies that would remain on the field.
             if (Field(CardId.Sprind) && Field(CardId.Rose)) return false;
-            if (Field(CardId.Nepyrim) && Field(CardId.Quartz)) return false;
+            if (Field(CardId.Quartz) && Bot.GetFaceupMonsters().Count(c => c.Id == CardId.Nepyrim) > spentNepyrim)
+                return false;
             if (Field(CardId.Rose) && !Field(Caesar)) return false;
             return Bot.LifePoints > 1000 && !(Hand(CardId.Dispersion) && Grave(CardId.Fusion));
         }
@@ -1719,6 +1813,38 @@ namespace WindBot.Game.AI.Decks
             if (Enemy.GetFaceupMonsters().Any(c => c.GetDefensePower() >= attackers.Max(a => a.GetAttackPower()) &&
                 c.GetDefensePower() < ceiling)) return false;
             return power > ceiling;
+        }
+
+        // A stopped Phantom can strand two Link-2s after Sequence and
+        // Sprind have resolved. Keep their ordinary continuations first.
+        private bool StrandedPhantom()
+        {
+            return Duel.Player == 0 && Duel.MainPhase != null && Duel.CurrentChain.Count == 0 &&
+                (Duel.Turn == 1 && Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
+                !_lifetime.IsCancellationRequested && !_stop && !AI.SelectingEffectYn &&
+                !_gemOnly && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC) &&
+                !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos) &&
+                !Field(CardId.Shadow) && !Field(CardId.Masquerena) && !Field(Caesar) &&
+                Field(CardId.Sprind) && Field(Sequence) && _uses.Contains(Sequence * 16) &&
+                Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Phantom && c.IsDisabled());
+        }
+
+        private bool RestoreLady()
+        {
+            // Fusion uses the two cards in hand. A face-up Fusion also
+            // restores Hollowcore's graveyard interaction.
+            return Card.Location == CardLocation.Hand && Ready() && StrandedPhantom() &&
+                !Field(CardId.Rose) && Bot.HasInExtra(CardId.Rose) && ReadTable().Space > 0 &&
+                !DefaultCheckWhetherSpellActivateWillBeNegated(Card) && Hand(CardId.Nepyrim) &&
+                Bot.Hand.Count(c => c.IsCode(CardId.Nepyrim, CardId.Quartz, CardId.Garnet, CardId.Lazuli)) >= 2;
+        }
+
+        private bool FinishShadow()
+        {
+            // Do not spend the newly summoned Sprind. Sequence supplies
+            // the required Fiend and both spent Links contribute two.
+            return StrandedPhantom() && Field(CardId.Rose) && Bot.Hand.Count > 0 &&
+                Spend(Sequence, CardId.Phantom);
         }
 
         private bool FusionEffect()
@@ -1818,7 +1944,7 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, CardId.Hollow, CardId.Garnet, CardId.Lazuli, CardId.Fusion, _CardId.HarpiesFeatherDuster,
                     _CardId.EffectVeiler, _CardId.AshBlossom);
             if (source == CardId.Nepyrim && hint == HintMsg.Summon)
-                return Prefer(cards, min, max, CardId.Armadillo, CardId.Nepyrim, CardId.Quartz, CardId.Garnet);
+                return Prefer(cards, min, max, CardId.Armadillo, CardId.Nepyrim, CardId.Quartz, CardId.Garnet, CardId.Lazuli);
             if (source == CardId.Nepyrim && hint == HintMsg.AddToHand && _failedSearch &&
                 !Grave(CardId.Fusion) && !Field(CardId.Phantom) && !Hand(CardId.Hollow) &&
                 !_uses.Contains(CardId.Hollow * 16) && Bot.HasInDeck(CardId.Fusion))

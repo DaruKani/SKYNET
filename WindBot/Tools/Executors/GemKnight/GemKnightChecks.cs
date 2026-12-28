@@ -956,6 +956,367 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void LazuliAfterSearch()
+    {
+        foreach (string state in new[] { "Ash", "Droll", "disabled", "lock", "disabled lock", "missing", "no LP" })
+        {
+            var f = new Fixture();
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 2);
+            var lazuli = f.Hand(C.Lazuli);
+            f.Hand(C.EffectVeiler);
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            if (state == "Droll" || state == "no LP")
+            {
+                f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+                f.End(false);
+            }
+            else
+            {
+                f.Link(nep, C.Nepyrim * 16, true);
+                f.End(true);
+            }
+            if (state == "lock" || state == "disabled lock")
+            {
+                var blocker = f.Threat(C.FossilDyna);
+                typeof(ClientCard).GetProperty("Disabled").SetValue(blocker, state == "disabled lock" ? 1 : 0, null);
+            }
+            if (state == "disabled")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(nep, 1, null);
+            if (state == "missing")
+                f.Bot.ExtraDeck.Remove(f.Extra(C.Phantom));
+            if (state == "no LP")
+                f.Bot.LifePoints = 1000;
+            var selected = f.Select(Activate(nep, C.Nepyrim * 16 + 1));
+            bool extend = state == "Ash" || state == "Droll";
+            Check(extend ? selected == nep : selected == null, "Lazuli extension after " + state);
+            if (!extend)
+                continue;
+            f.Link(nep, C.Nepyrim * 16 + 1, true);
+            Check(f.AI.OnSelectCard(new[] { lazuli }, 1, 1, HintMsg.Summon, false).Single() == lazuli,
+                "Use the offered Lazuli for the additional Normal Summon");
+            f.Bot.Hand.Remove(lazuli);
+            lazuli.Location = CardLocation.MonsterZone;
+            lazuli.Sequence = 3;
+            lazuli.Position = (int)CardPosition.FaceUpAttack;
+            f.Bot.MonsterZone[3] = lazuli;
+            f.AI.OnMove(lazuli, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            f.AI.OnSummoning();
+            f.End(false);
+            Check(f.Select(new MainPhase(), C.Phantom) == f.Extra(C.Phantom),
+                "Link Nepyrim and Lazuli after the interrupted search");
+            var pair = f.AI.OnSelectCard(new[] { lazuli, nep }, 2, 2, HintMsg.LinkMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(lazuli) && pair.Contains(nep), "Use both offered material identities");
+            f.AI.CleanSelectMaterials();
+            f.Pay(nep, CardLocation.Grave);
+            f.Pay(lazuli, CardLocation.Grave);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 5);
+            Check(f.Select(Activate(phantom, C.Phantom * 16 + 1)) == phantom,
+                "Pay Phantom when the recycle pair remains");
+            f.Bot.LifePoints -= 1000;
+            f.Link(phantom, C.Phantom * 16 + 1, true);
+            var rose = f.Extra(C.Rose);
+            var got = f.AI.OnSelectCard(new[] { f.Extra(C.Zirconia), rose }, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(got == rose,
+                "Use the legal Fairy plus Knight for Lady Rose " + got.Id);
+            var recycled = f.AI.OnSelectCard(new[] { nep, lazuli }, 2, 2, HintMsg.FusionMaterial, false);
+            Check(recycled.Count == 2 && recycled.Contains(nep) && recycled.Contains(lazuli),
+                "Recycle Nepyrim and Lazuli without counting a Lazuli trigger");
+        }
+    }
+
+    private static void StrandedPhantom()
+    {
+        foreach (string state in new[] { "Impermanence", "healthy", "tax", "battle", "no Lady", "no Quartz", "unspent", "Fusion negated", "Lazuli" })
+        {
+            var f = new Fixture();
+            var sequence = f.Add(C.FiendsmithsSequence, CardLocation.MonsterZone, 2);
+            var crystal = f.Add(C.Crystal, CardLocation.MonsterZone, 3);
+            var sprind = f.Add(C.Sprind, CardLocation.MonsterZone, 4);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 6);
+            f.Add(C.Hollow, CardLocation.Grave);
+            f.Add(C.Hollow, CardLocation.Grave);
+            f.Add(C.Dispersion, CardLocation.Grave);
+            var fusion = f.Hand(C.Fusion);
+            var nep = f.Hand(C.Nepyrim);
+            var quartz = state == "no Quartz" ? null : f.Hand(state == "Lazuli" ? C.Lazuli : C.Quartz);
+            f.Hand(C.EffectVeiler);
+            if (state != "healthy")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(phantom, 1, null);
+            if (state != "unspent")
+            {
+                f.Link(sequence, C.FiendsmithsSequence * 16, true);
+                f.End(false);
+            }
+            if (state == "tax")
+            {
+                f.Link(Card(C.MaxxC, CardLocation.Hand, 1), C.MaxxC * 16, true);
+                f.End(false);
+            }
+            if (state == "no Lady") f.Bot.ExtraDeck.Remove(f.Extra(C.Rose));
+            if (state == "battle") f.Duel.Turn = 3;
+            var menu = Activate(fusion, C.Fusion * 16);
+            menu.CanBattlePhase = state == "battle";
+            var choice = f.Select(menu, C.Shadow);
+            bool recover = state == "Impermanence" || state == "Fusion negated" || state == "Lazuli";
+            Check(recover ? choice == fusion : choice == null, "Use only the stranded Phantom recovery after " + state);
+            if (!recover) continue;
+            f.Link(fusion, C.Fusion * 16, true);
+            if (state == "Fusion negated")
+            {
+                f.End(true);
+                Check(f.Select(new MainPhase(), C.Shadow) == null, "Reassess after the Fusion failed");
+                continue;
+            }
+            var rose = f.Extra(C.Rose);
+            Check(f.AI.OnSelectCard(new[] { f.Extra(C.Seraphinite), rose }, 1, 1, HintMsg.SpSummon, false).Single() == rose,
+                "Restore the Fusion for Hollowcore");
+            var materials = f.AI.OnSelectCard(new[] { quartz, nep }, 2, 2, HintMsg.FusionMaterial, false);
+            Check(materials.Contains(nep) && materials.Contains(quartz), "Use the two held Knights");
+            f.Pay(quartz, CardLocation.Grave);
+            f.Pay(nep, CardLocation.Grave);
+            f.Pay(fusion, CardLocation.Grave);
+            f.Add(C.Rose, CardLocation.MonsterZone, 1);
+            f.End(false);
+            Check(f.Select(new MainPhase(), C.Shadow) == f.Extra(C.Shadow), "Finish with Shadow after Lady resolves");
+            var offered = new[] { sequence, crystal, phantom, rose }.ToList();
+            var first = f.AI.OnSelectCard(offered, 1, 1, HintMsg.LinkMaterial, false).Single();
+            offered.Remove(first);
+            var second = f.AI.OnSelectCard(offered, 1, 1, HintMsg.LinkMaterial, false).Single();
+            Check(first != second && new[] { first, second }.Contains(sequence) && new[] { first, second }.Contains(phantom) &&
+                f.Bot.MonsterZone[4] == sprind, "Use the Fiend and the disabled Phantom while preserving Sprind and Lady");
+        }
+    }
+
+    private static void TwoNepyrim()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = new Fixture();
+            var first = f.Add(C.Nepyrim, CardLocation.MonsterZone, 0);
+            typeof(ClientCard).GetProperty("Disabled").SetValue(first, 1, null);
+            var second = f.Add(C.Nepyrim, CardLocation.MonsterZone, 2);
+            var seraphinite = f.Add(C.Seraphinite, CardLocation.MonsterZone, 3);
+            f.Add(C.Hollow, CardLocation.Grave);
+            f.Hand(C.InfiniteImpermanence);
+            Check(f.Select(new MainPhase(), C.Masquerena, C.Phantom) == f.Extra(C.Phantom),
+                "Phantom remains possible after Impermanence on one Nepyrim");
+            var pool = new[] { first, seraphinite, second }.ToList();
+            if (reversed)
+                pool.Reverse();
+            var one = f.AI.OnSelectCard(pool, 1, 1, HintMsg.LinkMaterial, false).Single();
+            pool.Remove(one);
+            var two = f.AI.OnSelectCard(pool, 1, 1, HintMsg.LinkMaterial, false).Single();
+            Check(one != two && one.Id == C.Nepyrim && two.Id == C.Nepyrim,
+                "Keep Seraphinite by paying two distinct Nepyrim cards");
+        }
+    }
+
+    private static Fixture Crisis(int lp = 1900)
+    {
+        var f = new Fixture();
+        f.Duel.Turn = 11;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Bot.LifePoints = lp;
+        f.Threat(7894706, 2);
+        return f;
+    }
+
+    private static void CrystalPayment(bool linked, bool subset)
+    {
+        var f = Crisis();
+        var rose = f.Add(C.Rose, CardLocation.Grave);
+        var sera = f.Add(C.Seraphinite, CardLocation.Grave);
+        var zir = f.Add(C.Zirconia, CardLocation.Grave);
+        var crystal = f.Add(C.Crystal, CardLocation.Grave);
+        f.Add(C.FiendsmithsLacrima, CardLocation.Removed);
+        var hand = f.Hand(C.Fusion);
+        var gy = f.Add(C.Fusion, CardLocation.Grave);
+        var trap = f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.Brilliant, CardLocation.SpellZone, 2);
+        f.Enemy.SpellZone[5] = Card(65861210, CardLocation.SpellZone, 1);
+        var menu = Activate(crystal, 0);
+        menu.CanBattlePhase = true;
+        menu.CanEndPhase = true;
+        menu.SpellSetableCards.Add(hand);
+        Fixture.Offer(menu, gy, 0);
+        Fixture.Offer(menu, trap, 0);
+        f.Duel.MainPhase = menu;
+        var action = f.AI.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == crystal,
+            "Crystal under lethal after exhausted engine");
+        if (linked) f.Link(crystal, 0, false);
+        var offer = subset ? new[] { rose, sera } : new[] { rose, sera, zir };
+        var chosen = f.AI.OnSelectCard(offer, 1, 1, HintMsg.Remove, false).Single();
+        Check(chosen == (subset ? sera : zir), "cost drawn only from offered fuel, linked=" + linked + " subset=" + subset);
+        f.Pay(chosen, CardLocation.Removed);
+        if (!linked) f.Link(crystal, 0, true);
+        f.End(true);
+        Check(f.Select(Activate(crystal, 0)) == null, "negated revival cost paid, no second use");
+    }
+
+    private static void TestCrystal()
+    {
+        foreach (bool linked in new[] { false, true })
+        {
+            var f = new Fixture();
+            var crystal = f.Add(C.Crystal, CardLocation.Grave);
+            var lady = f.Add(C.Rose, CardLocation.Grave);
+            var lacrima = f.Add(C.FiendsmithsLacrima, CardLocation.Grave);
+            Check(f.Select(Activate(crystal, 0)) == crystal, "Ordinary Crystal revival with Lacrima available");
+            if (linked) f.Link(crystal, 0, false);
+            var chosen = f.AI.OnSelectCard(new[] { lady, lacrima }, 1, 1, HintMsg.Remove, false).Single();
+            Check(chosen == lacrima, "Preserve Lady on the ordinary Crystal revival, linked=" + linked);
+        }
+        foreach (bool linked in new[] { false, true })
+            foreach (bool subset in new[] { false, true }) CrystalPayment(linked, subset);
+        foreach (var fuel in new[] { C.Rose, C.Master, C.Seraphinite, C.Zirconia, C.FiendsmithsLacrima, C.Phantom, C.Fusion })
+        {
+            foreach (int lp in new[] { 5000, 5001 })
+            {
+                var f = Crisis(lp);
+                var rose = f.Add(C.Crystal, CardLocation.Grave);
+                f.Add(fuel, CardLocation.Grave);
+                var chosen = f.Select(Activate(rose, 0));
+                bool expect = fuel == C.FiendsmithsLacrima ||
+                    lp == 5000 && fuel != C.Phantom && fuel != C.Fusion && fuel != C.Rose;
+                Check((chosen == rose) == expect, "GY fuel " + fuel + " at LP " + lp);
+            }
+        }
+        foreach (int id in new[] { 47355498, 73599290, 5851097, 30459350, 34267821, 42009836, 47084486,
+            59509952, 65403020, 88240808, 97940434, 30241314 })
+        foreach (bool disabled in new[] { false, true })
+        {
+            var f = Crisis();
+            var crystal = f.Add(C.Crystal, CardLocation.Grave);
+            f.Add(C.Zirconia, CardLocation.Grave);
+            if (id == 34267821)
+            {
+                f.Link(Card(id, CardLocation.Hand, 1), id * 16 + 1, true);
+                f.End(disabled);
+            }
+            else
+            {
+                bool continuous = new[] { 47355498, 73599290, 5851097, 30459350, 30241314 }.Contains(id);
+                var card = continuous ? Card(id, CardLocation.SpellZone, 1) : f.Threat(id, 3);
+                if (continuous) f.Enemy.SpellZone[card.Sequence = id == 47355498 ? 5 : 1] = card;
+                typeof(ClientCard).GetProperty("Disabled").SetValue(card, disabled ? 1 : 0, null);
+            }
+            bool expect = (disabled || id == 30241314);
+            Check((f.Select(Activate(crystal, 0)) == crystal) == expect,
+                "active and disabled restriction " + id + " disabled=" + disabled);
+        }
+        foreach (string test in new[] { "wrong-desc", "monster", "def", "hidden", "blocked", "not-offered",
+            "used-field", "queue", "other-chain", "engine", "disabled", "set", "main2", "no-cost" })
+        {
+            var f = Crisis();
+            var crystal = f.Add(C.Crystal, CardLocation.Grave);
+            if (test != "no-cost") f.Add(C.Seraphinite, CardLocation.Grave);
+            var menu = test == "not-offered" ? new MainPhase() : Activate(crystal, test == "wrong-desc" ? C.Crystal * 16 + 1 : 0);
+            menu.CanEndPhase = true;
+            if (test == "monster") f.Add(C.Lazuli, CardLocation.MonsterZone, 1).Position = (int)CardPosition.FaceDownDefence;
+            if (test == "def") f.Enemy.MonsterZone[2].Position = (int)CardPosition.FaceUpDefence;
+            if (test == "hidden") f.Enemy.MonsterZone[2].Position = (int)CardPosition.FaceDownDefence;
+            if (test == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(crystal, 1, null);
+            if (test == "main2") f.Duel.Phase = DuelPhase.Main2;
+            if (test == "used-field")
+            {
+                crystal.Location = CardLocation.MonsterZone;
+                f.Link(crystal, 0, true);
+                f.End(false);
+                crystal.Location = CardLocation.Grave;
+            }
+            if (test == "other-chain") f.Link(Card(14558127, CardLocation.Hand, 1), 0, false);
+            if (test == "engine") Fixture.Offer(menu, f.Hand(C.Raigeki), 0);
+            if (test == "blocked")
+            {
+                var shangri = f.Threat(73542331, 1);
+                f.AI.Executor.OnHintZone(1, 31 << 16);
+                f.Link(shangri, 0, true);
+                f.End(false);
+            }
+            if (test == "set")
+            {
+                foreach (int id in new[] { C.EffectVeiler, C.Lazuli })
+                {
+                    var c = f.Hand(id);
+                    c.ActionIndex[(int)MainPhaseAction.MainAction.SetMonster] = menu.MonsterSetableCards.Count;
+                    menu.MonsterSetableCards.Add(c);
+                    menu.SummonableCards.Add(c);
+                }
+            }
+            f.Duel.MainPhase = menu;
+            var gate = (System.Threading.SemaphoreSlim)typeof(GemKnightExecutor).GetField("Capacity",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static).GetValue(null);
+            if (test == "queue")
+            {
+                gate.Wait();
+                gate.Wait();
+            }
+            MainPhaseAction action;
+            try
+            {
+                action = f.AI.OnSelectIdleCmd(menu);
+            }
+            finally
+            {
+                if (test == "queue") gate.Release(2);
+            }
+            if (test == "set")
+                Check(action.Action == MainPhaseAction.MainAction.SetMonster && menu.MonsterSetableCards[action.Index].Id == C.Lazuli,
+                    "Lazuli set before Veiler and recovery");
+            else if (test == "engine")
+                Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index].Id == C.Raigeki,
+                    "Board clear before revival");
+            else
+                Check((action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == crystal)
+                    == ((test == "queue" || test == "used-field" || test == "main2")), "gate " + test);
+        }
+    }
+
+    private static void PreservePhantomPair()
+    {
+        foreach (int partner in new[] { C.Nepyrim, C.Lazuli })
+        foreach (string state in new[] { "board", "Maxx C", "Fuwalos", "Droll", "short", "Dispersion", "Lady" })
+        {
+            var f = new Fixture();
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
+            f.Add(partner, CardLocation.MonsterZone, 2);
+            if (state == "board") f.Threat(15291624);
+            else
+            {
+                int id = state == "Maxx C" ? C.MaxxC : state == "Fuwalos" ? 42141493 : 94145021;
+                f.Link(Card(id, CardLocation.Hand, 1), id * 16, true);
+                f.End(false);
+            }
+            if (state == "Dispersion")
+            {
+                f.Hand(C.Dispersion);
+                f.Add(C.Fusion, CardLocation.Grave);
+            }
+            if (state == "Lady") f.Add(C.Rose, CardLocation.MonsterZone, 3);
+            f.Bot.LifePoints = state == "short" ? 1000 : 1001;
+            var choice = f.Select(new MainPhase(), C.Phantom);
+            Check((choice == f.Extra(C.Phantom)) == (state == "Droll"), "Recheck Phantom recovery under " + state);
+            if (choice == null) continue;
+            var second = f.Bot.MonsterZone[2];
+            var pair = f.AI.OnSelectCard(new[] { nep, second }, 2, 2, HintMsg.LinkMaterial, false);
+            Check(pair.Count == 2 && pair.Contains(nep) && pair.Contains(second), "Link with both offered cards");
+            f.AI.CleanSelectMaterials();
+            f.Pay(nep, CardLocation.Grave);
+            f.Pay(second, CardLocation.Grave);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 5);
+            Check(f.Select(Activate(phantom, C.Phantom * 16 + 1)) == phantom, "Recycle through Droll above 1000 LP");
+            f.Link(phantom, C.Phantom * 16 + 1, true);
+            var first = f.AI.OnSelectCard(new[] { second, nep }, 1, 1, HintMsg.FusionMaterial, false).Single();
+            var other = first == nep ? second : nep;
+            Check(f.AI.OnSelectCard(new[] { other }, 1, 1, HintMsg.FusionMaterial, false).Single() == other,
+                "Pay from the fresh second offer even with two matching names");
+        }
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -964,6 +1325,7 @@ internal static class GemKnightChecks
         int failures = 0;
         foreach (var test in new Action[]
         {
+            LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, StrandedPhantom, TestCrystal,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
