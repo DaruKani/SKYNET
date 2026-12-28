@@ -508,7 +508,7 @@ internal class OgdoadicChecks
         var own = f.Add(Murakumo, L.MonsterZone);
         var sp = f.Add(Knight, L.MonsterZone);
         f.duel.ChainTargets.Add(own);
-        f.Chain(opposing);
+        f.Chain(Card(10045474, L.SpellZone, 1));
         Assert(f.Accept(sp, 1), "S:P temporary response");
         Assert(f.Pick(HintMsg.Remove, sp, own) == Murakumo, "S:P saves targeted own ritual");
         Assert(f.ai.OnSelectCard(new[] { sp, opposing }, 1, 1, HintMsg.Remove, false).Single() == opposing,
@@ -1230,6 +1230,312 @@ internal class OgdoadicChecks
         f.Solve(1);
     }
 
+    private static void KnightWipe(int effect, bool allies, bool enemy)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var sp = f.Add(Knight, L.MonsterZone);
+        var first = f.Add(Murakumo, L.MonsterZone);
+        var second = sp;
+        if (allies)
+        {
+            f.Add(Aron, L.MonsterZone);
+            second = f.Add(Futsu, L.MonsterZone);
+        }
+        var threat = effect == Murakumo ? f.Add(Murakumo, L.MonsterZone, 1) : Card(effect, L.SpellZone, 1);
+        if (enemy && effect != Murakumo)
+            f.Add(46986414, L.MonsterZone, 1);
+        f.Chain(threat);
+        string label = " against " + effect + ", extra allies " + allies + ", opposing body " + enemy;
+        Assert(f.Accept(sp, 1), "S:P responds to untargeted removal" + label);
+        // The script asks for one friendly target, then any other eligible
+        // face-up monster. The second offer can include friendly cards only.
+        var mine = f.Bot.GetFaceupMonsters().ToList();
+        var selected = f.ai.OnSelectCard(mine, 1, 1, HintMsg.Remove, false).Single();
+        Assert(selected == first, "S:P saves Murakumo first" + label);
+        var remaining = f.duel.Fields[1].GetFaceupMonsters().Concat(mine.Where(c => c != selected)).ToArray();
+        var next = f.ai.OnSelectCard(remaining, 1, 1, HintMsg.Remove, false).Single();
+        Assert(next == second && next != selected, "S:P saves a distinct second ally" + label);
+    }
+
+    private static void KnightHold(bool token, bool wipe)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var sp = f.Add(Knight, L.MonsterZone);
+        if (token)
+            f.Add(Token, L.MonsterZone);
+        else if (wipe)
+            f.Add(46986414, L.MonsterZone, 1);
+        else
+            f.Add(Murakumo, L.MonsterZone);
+        f.Chain(Card(wipe ? 53129443 : 55144522, L.SpellZone, 1));
+        Assert(!f.Accept(sp, 1) && !f.ai.HaveSelectedCards(), "S:P avoids a wasted temporary pair, token " +
+            token + ", wipe " + wipe);
+    }
+
+    private static void KnightCombat(int life)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = life;
+        f.Menu().CanBattlePhase = true;
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var sp = f.Add(Knight, L.MonsterZone);
+        var target = f.Add(28279543, L.MonsterZone, 1);
+        f.duel.LastSummonedCards.Add(sp);
+        bool remove = life > boss.Attack - target.Attack;
+        Assert(f.Accept(sp) == remove, "S:P on-Link effect respects Murakumo's damage threshold at " + life);
+        if (remove)
+            Assert(f.Pick(HintMsg.Remove, sp, target) == target.Id, "S:P removes the offered defender above lethal range");
+    }
+
+    private static void KnightLock(bool negated, int life)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 3;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].LifePoints = life;
+        f.Menu().CanBattlePhase = true;
+        var sp = f.Add(Knight, L.MonsterZone);
+        f.Add(46986414, L.MonsterZone, 1);
+        f.Chain(sp);
+        f.Solve(1, negated);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        f.duel.LastSummonedCards.Add(boss);
+        string label = " after S:P, negated " + negated + ", " + life + " LP";
+        Assert(f.ai.Executor.OnSelectBattleDirectAttack(boss, true) == negated,
+            "only resolved S:P prevents direct attacks" + label);
+        Assert(f.Accept(boss) == (negated || life > 700), "Murakumo preserves a lethal battle target" + label);
+    }
+
+    private static void JointResponse(int count)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        for (int i = 0; i < count; ++i)
+            f.duel.Fields[1].Hand.Add(Card(0, L.Hand, 1));
+        var sp = f.Add(Knight, L.MonsterZone);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var other = f.Add(Futsu, L.MonsterZone);
+        f.Add(Saji, L.MonsterZone);
+        var prayers = f.Bot.SpellZone[0] = f.Add(Prayers, L.SpellZone);
+        prayers.Position = (int)CardPosition.FaceDownDefence;
+        f.Chain(Card(12580477, L.SpellZone, 1));
+        var choice = f.ai.OnSelectChain(new[] { boss, prayers, sp },
+            new[] { Murakumo * 16 + 1, Prayers * 16, Knight * 16 + 1 }, new[] { false, false, false });
+        Assert(choice == (count == 0 ? 0 : 2), "select the best wipe response with opposing hand count " + count);
+        if (count > 0)
+        {
+            f.Chain(sp, 1);
+            Assert(f.Pick(HintMsg.Remove, sp, other, boss) == Murakumo, "combined wipe offer saves Murakumo");
+            Assert(f.Pick(HintMsg.Remove, sp, other) == Futsu, "combined wipe offer saves Futsu second");
+        }
+    }
+
+    private static void ChainedWipe(int effect)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        var saji = f.Add(Saji, L.MonsterZone);
+        var sp = f.Add(Knight, L.MonsterZone);
+        f.Chain(Card(effect, L.SpellZone, 1));
+        Assert(f.Accept(sp, 1), "S:P answers wipe " + effect + " with two allies");
+        f.Chain(sp, 1);
+        Assert(f.Pick(HintMsg.Remove, sp, saji, futsu) == Futsu, "S:P at chain link two saves Futsu against " + effect);
+        Assert(f.Pick(HintMsg.Remove, sp, saji) == Saji, "the second S:P prompt saves Saji against " + effect);
+    }
+
+    private static void InterveningReply()
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Add(Futsu, L.MonsterZone);
+        var sp = f.Add(Knight, L.MonsterZone);
+        f.Chain(Card(12580477, L.SpellZone, 1));
+        f.Chain(Card(67723438, L.SpellZone, 1));
+        Assert(!f.Accept(sp, 1) && !f.ai.HaveSelectedCards(),
+            "a response to Emergency Teleport does not reuse an earlier Raigeki selector");
+    }
+
+    private static void PurificationPriority(bool set, int handCount)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        for (int i = 0; i < handCount; ++i)
+            f.duel.Fields[1].Hand.Add(Card(0, L.Hand, 1));
+        var sp = f.Add(Knight, L.MonsterZone);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var king = f.Add(King, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        var trap = f.Add(Purification, set ? L.SpellZone : L.Grave);
+        if (set)
+        {
+            f.Bot.SpellZone[0] = trap;
+            trap.Position = (int)CardPosition.FaceDownDefence;
+        }
+        f.Chain(Card(12580477, L.SpellZone, 1));
+        var choice = f.ai.OnSelectChain(new[] { trap, boss, sp },
+            new[] { set ? 0 : Purification * 16 + 1, Murakumo * 16 + 1, Knight * 16 + 1 }, new[] { false, false, false });
+        string label = " with Purification set " + set + " and opposing hand count " + handCount;
+        Assert(choice == (set ? 0 : handCount == 0 ? 1 : 2),
+            "prefer an actual negate or S:P over an exposed grave revival" + label);
+        if (choice == 0)
+            Assert(f.Pick(0, boss) == Murakumo, "only the Level 8 ritual can pay the set trap cost" + label);
+        if (choice == 2)
+        {
+            f.Chain(sp, 1);
+            Assert(f.Pick(HintMsg.Remove, king, sp, boss) == Murakumo, "S:P saves Murakumo before Raigeki");
+            Assert(f.Pick(HintMsg.Remove, king, sp) == Knight, "S:P keeps its body over a spent King");
+        }
+    }
+
+    private static void PurificationFallback(bool wipe)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var king = f.Add(King, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        var trap = f.Add(Purification, L.Grave);
+        trap.Sequence = 1;
+        f.Chain(Card(wipe ? 12580477 : 67723438, L.SpellZone, 1));
+        int choice;
+        if (wipe)
+            choice = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false });
+        else
+        {
+            var boss = f.Add(Murakumo, L.MonsterZone);
+            choice = f.ai.OnSelectChain(new[] { trap, boss },
+                new[] { Purification * 16 + 1, Murakumo * 16 + 1 }, new[] { false, false });
+        }
+        Assert(choice == 0, "grave Purification remains available without a competing wipe response, wipe " + wipe);
+        f.Chain(trap, 1);
+        f.Move(trap, L.Removed);
+        Assert(f.Pick(HintMsg.SpSummon, futsu) == Futsu, "grave Purification pays before targeting Futsu, wipe " + wipe);
+        f.duel.SolvingChainIndex = 2;
+        f.Move(futsu, L.MonsterZone, 2);
+        Assert(f.Pick(HintMsg.Release, king) == King, "release the spare King after Futsu returns, wipe " + wipe);
+    }
+
+    private static void PurificationChained()
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.duel.Fields[1].Hand.Add(Card(0, L.Hand, 1));
+        var sp = f.Add(Knight, L.MonsterZone);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        var king = f.Add(King, L.MonsterZone);
+        var futsu = f.Add(Futsu, L.Grave);
+        typeof(ClientCard).GetProperty("ProcCompleted").SetValue(futsu, 1);
+        var trap = f.Add(Purification, L.Grave);
+        trap.Sequence = 1;
+        f.Chain(Card(12580477, L.SpellZone, 1));
+        Assert(f.Accept(sp, 1), "S:P can cover the wipe");
+        f.Chain(sp, 1);
+        var first = f.ai.OnSelectCard(new[] { sp, king, boss }, 1, 1, HintMsg.Remove, false).Single();
+        var second = f.ai.OnSelectCard(new[] { sp, king }, 1, 1, HintMsg.Remove, false).Single();
+        Assert(first == boss && second == sp, "S:P marks Murakumo and itself");
+        f.duel.ChainTargets.Add(first);
+        f.duel.ChainTargets.Add(second);
+        var choice = f.ai.OnSelectChain(new[] { trap }, new[] { Purification * 16 + 1 }, new[] { false });
+        Assert(choice == -1, "hold grave Purification while Raigeki is pending beneath S:P");
+
+        // Isolate chain cleanup on the same board without inferring resolution.
+        f.End();
+        f.duel.ChainTargets.Clear();
+        Assert(f.Accept(trap, 1), "grave Purification is available again after chain cleanup");
+    }
+
+    private static void KnightOverlap(bool linked, bool alternative, bool negated)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Turn = 2;
+        f.duel.Player = 1;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var sp = f.Add(Knight, L.MonsterZone);
+        var boss = f.Add(7894706, L.MonsterZone, 1);
+        var other = f.Add(15291624, L.MonsterZone, 1);
+        f.Chain(sp);
+        f.duel.CurrentChainInfo[0].Targets.Add(boss);
+        if (negated) f.duel.NegatedChainIndexList.Add(1);
+        f.Chain(boss);
+        f.duel.ChainTargets.Add(sp);
+        Assert(f.Accept(sp, 1), "Respond to the opposing monster targeting S:P");
+        if (linked) f.Chain(sp, 1);
+        Assert(f.Pick(HintMsg.Remove, sp) == Knight, "Protect S:P first");
+        var offers = alternative ? new[] { boss, other } : new[] { boss };
+        Assert(f.Pick(HintMsg.Remove, offers) == (alternative && !negated ? other.Id : boss.Id),
+            "Preserve the unresolved permanent banish when a second enemy is legal");
+        f.End();
+    }
+
+    private static void SplitAttack(int life)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.Bot.LifePoints = life;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var sp = f.Add(Knight, L.MonsterZone);
+        var boss = f.Add(Futsu, L.MonsterZone);
+        var attacker = f.Add(46986414, L.MonsterZone, 1);
+        f.Add(89631139, L.MonsterZone, 1); // visible but absent from the target list
+        f.Chain(Card(12580477, L.SpellZone, 1));
+        Assert(f.Accept(sp, 1), "Answer a wipe with two visible attackers");
+        Assert(f.Pick(HintMsg.Remove, sp, boss) == Futsu, "Keep the first friendly target against split damage");
+        Assert(f.Pick(HintMsg.Remove, sp, attacker) == (life == 5500 ? attacker.Id : Knight),
+            "Count all visible attackers and choose only an offered attacker at " + life);
+    }
+
+    private static void KnightSurvival()
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.Bot.LifePoints = 2000;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var sp = f.Add(Knight, L.MonsterZone);
+        var boss = f.Add(Futsu, L.MonsterZone);
+        var attacker = f.Add(46986414, L.MonsterZone, 1);
+        f.Chain(Card(12580477, L.SpellZone, 1));
+        Assert(f.Accept(sp, 1), "Answer a one-sided wipe before lethal");
+        Assert(f.Pick(HintMsg.Remove, sp, boss) == Futsu, "Keep the first friendly target");
+        Assert(f.Pick(HintMsg.Remove, sp, attacker) == attacker.Id, "Remove the lethal attacker until the End Phase");
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -1284,6 +1590,37 @@ internal class OgdoadicChecks
             OptionalWipe(700, true);
             OptionalWipe(701, true);
             OptionalWipe(700, false);
+            KnightLock(false, 700);
+            KnightLock(false, 701);
+            KnightLock(true, 700);
+            KnightWipe(12580477, false, false);
+            KnightWipe(53129443, false, true);
+            KnightWipe(53129443, true, true);
+            KnightWipe(Murakumo, false, true);
+            KnightHold(false, true);
+            KnightHold(true, true);
+            KnightHold(false, false);
+            KnightCombat(1200);
+            KnightCombat(1201);
+            JointResponse(0);
+            JointResponse(1);
+            ChainedWipe(12580477);
+            ChainedWipe(53129443);
+            InterveningReply();
+            PurificationPriority(false, 0);
+            PurificationPriority(false, 1);
+            PurificationPriority(true, 0);
+            PurificationPriority(true, 1);
+            PurificationFallback(true);
+            PurificationFallback(false);
+            PurificationChained();
+            KnightOverlap(false, true, false);
+            KnightOverlap(true, true, false);
+            KnightOverlap(true, false, false);
+            KnightOverlap(true, true, true);
+            KnightSurvival();
+            SplitAttack(5500);
+            SplitAttack(5501);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }

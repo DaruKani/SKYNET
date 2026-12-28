@@ -68,13 +68,23 @@ namespace WindBot.Game.AI.Decks
         {
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += OnDisconnected;
-            // Reserve the trap's grave effect until a useful revival and tribute coexist.
-            Offer(CardId.Purification, UsePurification);
+            // Only the set trap negates. Give the direct responses to a
+            // wipe their chain window before considering a grave revival.
+            Offer(CardId.Purification, () => (Card.Location != CardLocation.Grave
+                || KnightWipeAt(Duel.CurrentChainInfo.Count - 1) == null) && UsePurification());
+            // A discard can let the wipe through. Reserve the certain
+            // Murakumo negate when the opponent has no cards to discard.
+            Offer(CardId.Knight, () => ActivateDescription == Util.GetStringId(Knight, 1)
+                && Respond() && Enemy.Hand.Count > 0 && !CannotBanish()
+                && KnightWipeAt(Duel.CurrentChainInfo.Count - 1) != null
+                && Bot.GetFaceupMonsters().Count(CanReturnAtEnd) >= 2);
             Offer(CardId.Murakumo, UseMurakumo);
             Offer(CardId.Futsu, () => Card.Location == CardLocation.MonsterZone || CanSearch());
             Offer(CardId.Aron, () => Card.Location == CardLocation.MonsterZone &&
                 (ActivateDescription != Util.GetStringId(CardId.Aron, 2) || CanSearch() || Bot.Graveyard.Count > 0));
             Offer(CardId.Knight, UseKnight);
+            Offer(CardId.Purification, () => Card.Location == CardLocation.Grave
+                && KnightWipeAt(Duel.CurrentChainInfo.Count - 1) != null && UsePurification());
             Offer(CardId.Masquerena, () => Duel.Player == 1 && EnemyBoard()
                 && (Bot.HasInExtra(CardId.Knight) && Bot.GetFaceupMonsters().Any(c => c != Card && c.HasType(CardType.Effect))
                     || Bot.HasInExtra(CardId.Unicorn) && Bot.Hand.Count > 0 && Bot.GetMonsterCount() >= 2));
@@ -2370,6 +2380,15 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location != CardLocation.Grave) return Respond();
             if (CannotBanish() || GraveLocked()) return false;
+            // A revival above S:P can tribute one of its targets and put
+            // the revived monster in the path of the pending wipe.
+            for (int i = 1; i < Duel.CurrentChainInfo.Count; ++i)
+            {
+                ChainInfo answer = Duel.CurrentChainInfo[i];
+                if (answer.ActivatePlayer == 0 && answer.IsActivateCode(Knight)
+                    && answer.ActivateDescription == Util.GetStringId(Knight, 1) && KnightWipeAt(i - 1) != null)
+                    return false;
+            }
             return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.King, CardId.Token, CardId.Saji, CardId.Aramasa, CardId.Zohah, CardId.NightSword))
                 && (UsefulRitualInGrave() || Grave(CardId.Aron) && Duel.Player == 1);
         }
@@ -2402,12 +2421,105 @@ namespace WindBot.Game.AI.Decks
             return reusable + spare >= 2 && (reusable > 0 || !Field(CardId.Murakumo) && !Field(CardId.Futsu));
         }
 
+        private bool SymmetricWipe(ChainInfo link)
+        {
+            return link.IsActivateCode(_CardId.DarkHole, _CardId.TorrentialTribute, _CardId.NibiruThePrimalBeing);
+        }
+
+        private ChainInfo KnightWipeAt(int index)
+        {
+            if (index < 0 || index >= Duel.CurrentChainInfo.Count || Duel.NegatedChainIndexList.Contains(index + 1))
+                return null;
+            ChainInfo link = Duel.CurrentChainInfo[index];
+            if (link.ActivatePlayer != 1)
+                return null;
+            if (SymmetricWipe(link) || link.IsActivateCode(_CardId.Raigeki)
+                || link.IsActivateCode(Murakumo) && link.ActivateDescription == Util.GetStringId(Murakumo, 0)
+                || link.IsActivateCode(_CardId.LightningStorm) && link.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 0))
+                    && Bot.GetFaceupMonsters().Any(c => c.IsAttack() && CanReturnAtEnd(c)))
+                return link;
+            return null;
+        }
+
+        private static bool CanReturnAtEnd(ClientCard c)
+        {
+            return c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsFaceup() && !c.HasType(CardType.Token);
+        }
+
         private bool UseKnight()
         {
-            if (ActivateDescription == Util.GetStringId(CardId.Knight, 1) || ActivateDescription == -1 && Respond())
-                return Respond() && Enemy.GetFaceupMonsters().Count > 0;
+            if (CannotBanish())
+                return false;
+            if (ActivateDescription == Util.GetStringId(Knight, 1) || ActivateDescription == -1 && Respond())
+            {
+                if (!Respond())
+                    return false;
+                ChainInfo wipe = KnightWipeAt(Duel.CurrentChainInfo.Count - 1);
+                if (wipe != null)
+                {
+                    if (Bot.GetFaceupMonsters().Count(CanReturnAtEnd) >= 2)
+                        return true;
+                    // Do not save an opposing attacker from its own Dark Hole.
+                    if (SymmetricWipe(wipe))
+                        return false;
+                }
+                return Enemy.GetFaceupMonsters().Count > 0;
+            }
+            // The on-summon banish also prevents every direct attack.
+            if (Duel.Player == 0 && Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null
+                && Duel.MainPhase.CanBattlePhase && Enemy.GetMonsterCount() == 1
+                && Bot.GetFaceupMonsters().Any(c => !c.Attacked && LethalDefender(c, Enemy.GetFaceupMonsters()) != null))
+                return false;
             return Enemy.GetMonsterCount() > 0 || (Duel.Player == 1 || Duel.Phase == DuelPhase.Main2)
                 && (Enemy.GetSpellCount() > 0 || Enemy.Graveyard.Count > 0);
+        }
+
+        private ClientCard KnightTarget(IList<ClientCard> cards)
+        {
+            // The server can report S:P's chain link before requesting
+            // either target. Only inspect the opposing link it answered.
+            int index = Duel.CurrentChainInfo.Count - 1;
+            ChainInfo last = index >= 0 ? Duel.CurrentChainInfo[index] : null;
+            bool chained = last != null && last.ActivatePlayer == 0 && last.IsActivateCode(Knight)
+                && last.ActivateDescription == Util.GetStringId(Knight, 1);
+            if (chained || _offered == Knight && (_offeredDesc == Util.GetStringId(Knight, 1) || _offeredDesc == -1 && Respond()))
+            {
+                ChainInfo wipe = KnightWipeAt(chained ? index - 1 : index);
+                if (wipe == null)
+                {
+                    // A temporary banish must not make our earlier permanent
+                    // banish lose its target when another enemy is offered.
+                    for (int i = 0; i < index; ++i)
+                    {
+                        ChainInfo pending = Duel.CurrentChainInfo[i];
+                        if (pending.ActivatePlayer != 0 || !pending.IsActivateCode(Knight)
+                            || pending.ActivateDescription != Util.GetStringId(Knight, 0)
+                            || Duel.NegatedChainIndexList.Contains(i + 1) || !cards.Any(pending.Targets.Contains)) continue;
+                        var other = Threat(cards.Where(c => !pending.Targets.Contains(c)).ToList(), 1, 1);
+                        if (other != null) return other[0];
+                    }
+                    return null;
+                }
+                // During the opponent's Main Phase, protect our LP too.
+                // A one-sided wipe leaves the opponent's attackers in play.
+                if (!SymmetricWipe(wipe) && Duel.Player == 1 && Duel.Phase == DuelPhase.Main1)
+                {
+                    var attackers = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0).ToList();
+                    if (attackers.Sum(c => c.Attack) >= Bot.LifePoints)
+                    {
+                        ClientCard target = attackers.Where(cards.Contains).OrderByDescending(c => c.Attack).FirstOrDefault();
+                        if (target != null) return target;
+                    }
+                }
+                // The second list excludes the first target. Keep a Mikoto
+                // for its next tribute or destruction replacement if possible.
+                bool attackOnly = wipe.IsActivateCode(_CardId.LightningStorm);
+                return cards.Where(CanReturnAtEnd).OrderByDescending(c => !attackOnly || c.IsAttack())
+                    .ThenByDescending(c => c.IsCode(Murakumo)).ThenByDescending(c => c.IsCode(Futsu))
+                    .ThenByDescending(c => c.IsCode(Bao, Aron)).ThenByDescending(c => c.IsCode(Mikoto))
+                    .ThenByDescending(c => c.IsCode(Knight)).ThenByDescending(c => c.Attack).FirstOrDefault();
+            }
+            return null;
         }
 
         private bool NeedsLevelFour()
@@ -2575,6 +2687,8 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Knight:
                     if (hint == HintMsg.Remove)
                     {
+                        ClientCard save = min == 1 && max == 1 ? KnightTarget(cards) : null;
+                        if (save != null) return new[] { save };
                         if (min == 1 && cards.All(c => c.Controller == 0))
                         {
                             ClientCard threatened = cards.FirstOrDefault(c => Duel.ChainTargets.Contains(c));
