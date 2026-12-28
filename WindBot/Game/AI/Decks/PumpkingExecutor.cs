@@ -9547,6 +9547,13 @@ namespace WindBot.Game.AI.Decks
             int source = chain == null
                 ? (current != null && current.Controller == 0 ? current.Id : 0)
                 : (chain.ActivatePlayer == 0 ? chain.ActivateId : 0);
+            // Both the negate cost and the optional destruction can put Eldlich back in the GY.
+            if (source == Varudras && min == 1 && max == 1)
+            {
+                ClientCard lord = cards.FirstOrDefault(c => c.Location == CardLocation.Overlay && c.IsCode(Lord));
+                if (lord != null)
+                    return new[] { lord };
+            }
             if (source == CardId.CallOfTheForgotten && hint == HintMsg.Set)
             {
                 var calls = cards.Where(c => c.Controller == 0 && c.IsCode(CardId.CallOfTheHaunted))

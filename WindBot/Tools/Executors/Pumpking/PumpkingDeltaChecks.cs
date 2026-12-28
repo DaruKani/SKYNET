@@ -89,6 +89,28 @@ internal static class PumpkingDeltaChecks
         duel.SolvingChainIndex=duel.CurrentChain.Count;
     }
 
+    private static void VarudrasDetach()
+    {
+        Start();
+        var boss = Put(CardId.Varudras, M);
+        var lord = C(Eldlich, CardLocation.Overlay);
+        var mad = C(CardId.EldlichTheMadGoldenLord, CardLocation.Overlay);
+        AddLink(boss, 1);
+        Check(Select(HintMsg.RemoveXyz, 1, 1, mad, lord).Single() == lord,
+            "Varudras detaches the main-deck Eldlich first for the negate");
+        Check(Select(HintMsg.DeattachFrom, 1, 1, lord, mad).Single() == lord,
+            "Varudras keeps the same priority in reversed overlay order");
+        duel.SolvingChainIndex = 1;
+        Check(Select(0, 1, 1, mad, lord).Single() == lord,
+            "Varudras also prefers Eldlich for its optional destruction payment");
+        Check(Select(HintMsg.RemoveXyz, 1, 1, mad).Single() == mad,
+            "Varudras can still detach Mad Golden Lord when it is the only offer");
+        Start();
+        AddLink(Put(Legion, M), 0);
+        Check(Select(HintMsg.RemoveXyz, 1, 1, lord, mad).Single() == mad,
+            "other Xyz monsters retain their detach priorities");
+    }
+
     private static void End(bool negated=false)
     {
         if(negated) duel.NegatedChainIndexList.Add(duel.SolvingChainIndex);
@@ -981,6 +1003,7 @@ internal static class PumpkingDeltaChecks
         Config.Load(new string[0]);
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
         DecksManager.Init();
+        VarudrasDetach();
         Prepare(true);
         Check(!Accept(Delta,H),"hold Delta against a disabled Colossus");
         Prepare();
