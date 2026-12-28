@@ -689,7 +689,7 @@ internal static class PumpkingDeltaChecks
             "recover the discarded Call with Pumpking");
     }
 
-    private static void StrandedStare(bool lethal, bool response = false, bool offered = true)
+    private static void StrandedStare(bool lethal, bool response = false, bool offered = true, bool macro = false)
     {
         Start();
         duel.Turn = 2;
@@ -723,7 +723,8 @@ internal static class PumpkingDeltaChecks
         Move(other, G);
         if (response)
         {
-            AddLink(Put(CardId.MaxxC, G, 0, 1));
+            AddLink(macro ? Put((int)WindBot.Game.AI.Enums.Floodgate.MacroCosmos, S, 0, 1)
+                : Put(CardId.MaxxC, G, 0, 1));
             Solve(2);
             Check(CostObserved(), "the opposing response does not return the discarded Stare");
         }
@@ -1220,6 +1221,7 @@ internal static class PumpkingDeltaChecks
         StrandedStare(false);
         StrandedStare(true, true);
         StrandedStare(true, true, false);
+        StrandedStare(true, true, macro: true);
         ResetDiscardedCall(false);
         ResetDiscardedCall(true);
         StareWithoutSearchSlot();

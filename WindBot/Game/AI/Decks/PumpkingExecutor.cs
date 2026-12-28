@@ -610,7 +610,7 @@ namespace WindBot.Game.AI.Decks
             return p.Spent(Use.Fortify) && p.Spent(Use.Normal)
                 && p.Field.Count == 0 && p.Life > 0 && p.Rules.EnemyPower >= p.Life
                 && p.Backrow > 0 && p.SetCalls == 0 && p.Calls == 0 && p.Settable() > 0
-                && !p.Spent(Use.ForgottenField) && !p.DeltaActive && !p.Rules.Banish
+                && !p.Spent(Use.ForgottenField) && !p.DeltaActive
                 && p.CanUse(Forgotten) && p.CanUse(Haunted) && p.CanSpecial(Stare, Grave);
         }
 
@@ -654,7 +654,7 @@ namespace WindBot.Game.AI.Decks
                         yield return new Step(Stare, Hand, Use.StareHand, Fort, DrawPile) { Pay = Stare, PayFrom = Hand };
                     if (!p.Available(Forgotten) && !p.ForgottenActive && p.Deck.Contains(Forgotten)
                         && (p.Spent(Use.PumpkinHand) || p.Hand.Contains(Pumpkin) || p.Has(Great)
-                            || CanDefendWithForgotten(p)))
+                            || (!p.Rules.Banish && CanDefendWithForgotten(p))))
                         yield return new Step(Stare, Hand, Use.StareHand, Forgotten, DrawPile) { Pay = Stare, PayFrom = Hand };
                 }
                 if (p.CanActivate(Terra))
