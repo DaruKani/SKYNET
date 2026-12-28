@@ -54,6 +54,10 @@ python Tools/check_changelog.py origin/main HEAD
 ```
 
 CI checks the first-parent history of PR branches and pushes to main.
+A deck-only `WIP:` branch can pass while its proposed merge lacks a release
+note. If CI warns about this, add a bullet to the PR before using **Create a
+merge commit**. **Rebase and merge** preserves the individual `WIP:` commits
+without creating a merge commit.
 
 ## Open the pull request and follow its checks
 

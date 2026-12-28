@@ -1,11 +1,13 @@
 """Exercise the release-note policy against temporary Git history."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 import os
 from pathlib import Path
 import tempfile
 import unittest
 
-from check_changelog import deck_only, git, recorded
+from check_changelog import deck_only, git, main, recorded
 
 
 class ChangelogTests(unittest.TestCase):
@@ -55,6 +57,28 @@ class ChangelogTests(unittest.TestCase):
         git("switch", "-q", "main")
         git("merge", "-q", "--no-ff", "deck", "-m", "WIP: merge")
         self.assertFalse(recorded("HEAD"))
+
+    def test_wip_pr_warns_before_merge_and_push_stays_strict(self):
+        base = git("rev-parse", "HEAD").strip()
+        git("switch", "-qc", "deck")
+        for change in ("plan", "battle"):
+            self.stage("WindBot/Game/AI/Decks/SkyStriker2026Executor.cs", change + "\n")
+            git("commit", "-qm", "WIP: " + change)
+        git("switch", "-q", "main")
+        git("merge", "-q", "--no-ff", "deck", "-m", "Merge pull request #14")
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main([base, "deck", "--pr-merge", "HEAD"]), 0)
+        self.assertIn("::warning file=CHANGELOG.md::", output.getvalue())
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main([base, "HEAD"]), 1)
+        self.assertIn("needs a new bullet", output.getvalue())
+
+        self.stage("CHANGELOG.md", "# Changes\n- Merge the SkyStriker work\n")
+        git("commit", "--amend", "--no-edit", "-q")
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main([base, "deck", "--pr-merge", "HEAD"]), 0)
+            self.assertEqual(main([base, "HEAD"]), 0)
+        self.assertEqual(output.getvalue(), "")
 
 
 if __name__ == "__main__":

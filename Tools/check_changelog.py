@@ -34,13 +34,14 @@ def recorded(sha):
             and "WindBot-Upstream:" not in message and deck_only(*revisions))
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--staged", action="store_true")
     parser.add_argument("--bot-wip", action="store_true", help="Check staged deck work for a WIP: commit")
+    parser.add_argument("--pr-merge", metavar="REV", help="Warn if the proposed PR merge lacks a release note")
     parser.add_argument("revisions", nargs="*", metavar="REV")
-    args = parser.parse_args()
-    if args.staged and not args.revisions:
+    args = parser.parse_args(argv)
+    if args.staged and not args.revisions and not args.pr_merge:
         if args.bot_wip:
             if not deck_only("--cached"):
                 parser.error("--bot-wip requires only executor, YDK, deck reference or deck-specific tool changes")
@@ -50,6 +51,9 @@ def main():
         base, tip = args.revisions
         commits = git("rev-list", "--first-parent", f"{base}..{tip}").splitlines()
         missing = [sha for sha in commits if not recorded(sha)]
+        if args.pr_merge and not missing and not has_entry(args.pr_merge + "^1", args.pr_merge):
+            print("::warning file=CHANGELOG.md::Creating a merge commit would fail validation on main. "
+                  "Add a CHANGELOG.md bullet before merging, or rebase the eligible WIP commits.")
     else:
         parser.error("use --staged [--bot-wip] or supply BASE HEAD")
     for label in missing:

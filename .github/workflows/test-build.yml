@@ -37,7 +37,12 @@ jobs:
         run: |
           python Tools/test_check_changelog.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python Tools/check_changelog.py "$env:BASE" "$env:TIP"
+          $preview = @()
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            # Checkout contains GitHub's proposed merge. TIP is the contributor's head.
+            $preview = @('--pr-merge', 'HEAD')
+          }
+          python Tools/check_changelog.py "$env:BASE" "$env:TIP" @preview
       - uses: microsoft/setup-msbuild@v3
       - name: Build WindBot Debug
         run: msbuild WindBot/WindBot.sln /t:Build /p:Configuration=Debug /p:Platform="Any CPU"

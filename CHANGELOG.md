@@ -8,6 +8,7 @@
 
 ### 28 December 2026
 
+- **Pull requests** · [Release note checks](CONTRIBUTING.md#record-each-change) now warn when a passing PR would fail on `main` if merged with a merge commit.
 - **WindBot** · Merged [PR #14](https://github.com/ElderLich/SKYNET/pull/14) for ongoing work on SkyStriker2026 battle planning and response timing.
 
 ### 27 December 2026
