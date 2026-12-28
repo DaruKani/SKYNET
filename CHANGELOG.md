@@ -6,6 +6,10 @@
 
 ## Latest changes
 
+### 28 December 2026
+
+- **WindBot** · Merged [PR #14](https://github.com/ElderLich/SKYNET/pull/14) for ongoing work on SkyStriker2026 battle planning and response timing.
+
 ### 27 December 2026
 
 - **WindBot checks** · The [scenario runner](WindBot/Tools/check_executor_scenarios.py) now runs the MagnetWarrior checks with the registered deck.
