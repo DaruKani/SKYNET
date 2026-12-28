@@ -1073,6 +1073,319 @@ internal static class WhiteForestChecks
         Finish();
     }
 
+    // WF6 astellar-fuwalos, idle packet 20. Keep all eleven Extra Deck offers
+    // and both trap slots so the decision must compete with a real Synchro.
+    private static MainPhase AfterSilvyMenu(bool offerWoes)
+    {
+        var main = Idle();
+        foreach (var card in bot.ExtraDeck.Reverse())
+        {
+            if (!card.IsCode(Coral, Malong, TriEdge, Silvera, Rciela))
+                continue;
+            card.ActionIndex[1] = main.SpecialSummonableCards.Count;
+            main.SpecialSummonableCards.Add(card);
+        }
+        for (int i = 0; i < bot.Hand.Count; i++)
+        {
+            var card = bot.Hand[i];
+            card.Sequence = i;
+            if (card.Id != InfiniteImpermanence && !(offerWoes && card.Id == Woes))
+                continue;
+            card.ActionIndex[4] = main.SpellSetableCards.Count;
+            main.SpellSetableCards.Add(card);
+        }
+        OfferActivation(main, bot.Hand[0], MaxxC * 16);
+        return main;
+    }
+
+    private static void RecheckWoesAfterRecruitment()
+    {
+        const int Fuwalos = 42141493;
+        foreach (var scenario in new[] { "absent", "negated", "disabled", "opposition", "unoffered", "resolved" })
+        {
+            Start();
+            // Reserve the recruit and search from stock, then expose them only
+            // as each effect resolves. One Impermanence stays in hand.
+            DrawHand(MaxxC, InfiniteImpermanence, Vengeance, Astellar, InfiniteImpermanence, Silvy, Woes);
+            var payment = bot.Hand[4];
+            var woes = bot.Hand[6];
+            while (bot.Hand.Count > 3)
+                bot.Hand.RemoveAt(3);
+            if (scenario != "absent")
+            {
+                Chain(Card(Fuwalos, CardLocation.Grave, 1), 0);
+                Finish(scenario == "negated");
+            }
+            var astellar = bot.MonsterZone[2] = Card(Astellar, CardLocation.MonsterZone);
+            astellar.Sequence = 2;
+            ai.OnMove(astellar, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            Chain(astellar, 0);
+            payment.Location = CardLocation.Grave;
+            payment.Sequence = 0;
+            bot.Graveyard.Add(payment);
+            ai.OnMove(payment, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+            duel.SolvingChainIndex = 1;
+            var silvy = bot.MonsterZone[1] = Card(Silvy, CardLocation.MonsterZone);
+            silvy.Sequence = 1;
+            silvy.IsSpecialSummoned = true;
+            ai.OnMove(silvy, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+            Finish();
+            Chain(silvy, 0);
+            duel.SolvingChainIndex = 1;
+            bot.Hand.Insert(1, woes);
+            woes.Sequence = 1;
+            ai.OnMove(woes, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            Finish();
+            if (scenario == "disabled")
+            {
+                bot.MonsterZone[2] = Card(Astellar, CardLocation.MonsterZone, 0, true);
+                bot.MonsterZone[2].Sequence = 2;
+            }
+            if (scenario == "opposition")
+                duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone, 1);
+
+            var main = AfterSilvyMenu(scenario != "unoffered");
+            var choice = ai.OnSelectIdleCmd(main);
+            if (scenario != "resolved")
+            {
+                Check(choice.Action == MainPhaseAction.MainAction.SpSummon,
+                    "continue with a Synchro after Silvy, control " + scenario);
+                continue;
+            }
+            Check(choice.Action == MainPhaseAction.MainAction.SetSpell && main.SpellSetableCards[choice.Index] == woes,
+                "set the searched Woes before another summon under resolved Fuwalos");
+            bot.Hand.Remove(woes);
+            bot.SpellZone[0] = woes;
+            woes.Location = CardLocation.SpellZone;
+            woes.Position = (int)CardPosition.FaceDownDefence;
+            woes.Sequence = 0;
+            ai.OnMove(woes, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            Check(ai.OnSelectIdleCmd(AfterSilvyMenu(false)).Action != MainPhaseAction.MainAction.SpSummon,
+                "keep Astellar and Silvy for the opponent's turn after setting Woes");
+        }
+    }
+
+    private static ClientCard[] ForestDeckOffer(params int[] ids)
+    {
+        var cards = new List<ClientCard>();
+        foreach (int id in ids)
+        {
+            for (int i = 0; i < bot.GetCardCountInDeck(id); i++)
+            {
+                var card = Card(id, CardLocation.Deck);
+                card.Sequence = cards.Count;
+                cards.Add(card);
+            }
+        }
+        return cards.ToArray();
+    }
+
+    // The subject's WF7 astellar-fuwalos packets 38-42 had a single face-up
+    // starter, Impermanence at link two and Woes at link three.
+    private static void ResolveWoesRecruit(string scenario)
+    {
+        Start();
+        var spent = new List<int> { Vengeance, InfiniteImpermanence, MaxxC, Silvy, InfiniteImpermanence, Woes };
+        if (scenario != "no pair")
+            spent.Add(Astellar);
+        if (scenario == "no Tales")
+            spent.AddRange(new[] { Tales, Tales, Tales });
+        if (scenario == "held Tales")
+            spent.Add(Tales);
+        DrawHand(spent.ToArray());
+        bot.Hand.Clear();
+        bot.Hand.Add(Card(Vengeance, CardLocation.Hand));
+        if (scenario == "held Tales")
+            bot.Hand.Add(Card(Tales, CardLocation.Hand));
+        bot.Graveyard.Add(Card(InfiniteImpermanence, CardLocation.Grave));
+        bot.Graveyard.Add(Card(MaxxC, CardLocation.Grave));
+        var old = bot.MonsterZone[1] = Card(Silvy, CardLocation.MonsterZone);
+        old.Sequence = 1;
+        old.IsSpecialSummoned = true;
+        if (scenario != "no pair")
+        {
+            bot.MonsterZone[2] = Card(Astellar, CardLocation.MonsterZone, 0, scenario == "disabled");
+            bot.MonsterZone[2].Sequence = 2;
+        }
+        var imperm = bot.SpellZone[1] = Card(InfiniteImpermanence, CardLocation.SpellZone);
+        var woes = bot.SpellZone[2] = Card(Woes, CardLocation.SpellZone);
+        imperm.Sequence = 1;
+        woes.Sequence = 2;
+        imperm.Position = woes.Position = (int)CardPosition.FaceDownDefence;
+        Chain(old, 0);
+        Finish();
+        duel.Player = scenario == "own turn" ? 0 : 1;
+        duel.Turn = duel.Player == 0 ? 3 : 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        if (scenario == "earlier Silvera")
+        {
+            var previous = bot.ExtraDeck.First(c => c.Id == Silvera);
+            bot.ExtraDeck.Remove(previous);
+            previous.Location = CardLocation.MonsterZone;
+            previous.Position = (int)CardPosition.FaceUpAttack;
+            previous.Sequence = 3;
+            bot.MonsterZone[3] = previous;
+            Chain(previous, 0);
+            Finish();
+            WoesToGrave(previous);
+        }
+        if (scenario == "spent Silvy")
+        {
+            Chain(old, 0);
+            Finish();
+        }
+        if (scenario == "Droll" || scenario == "negated Droll")
+        {
+            Chain(Card(94145021, CardLocation.Grave, 1), 0);
+            Finish(scenario == "negated Droll");
+        }
+        if (scenario == "Rai-Oh")
+            duel.Fields[1].MonsterZone[0] = Card(71564252, CardLocation.MonsterZone, 1);
+        if (scenario == "Skill Drain")
+            duel.Fields[1].SpellZone[0] = Card(82732705, CardLocation.SpellZone, 1);
+        if (scenario == "no Silvera")
+        {
+            foreach (var card in bot.ExtraDeck.Where(c => c.Id == Silvera).ToArray())
+                bot.ExtraDeck.Remove(card);
+        }
+
+        var starter = duel.Fields[1].MonsterZone[2] = Card(59138498, CardLocation.MonsterZone, 1);
+        starter.Sequence = 2;
+        Chain(starter, 0);
+        imperm.Position = (int)CardPosition.FaceUpAttack;
+        // The two trap activations in this packet both have description zero.
+        Chain(imperm, -imperm.Id * 16);
+        Target(starter);
+        if (scenario == "live")
+            Check(ai.OnSelectChain(new[] { woes }, new[] { 0 }, new[] { false }) == 0,
+                "accept the set Woes on the opponent's starter");
+        woes.Position = (int)CardPosition.FaceUpAttack;
+        Chain(woes, -woes.Id * 16);
+        duel.SolvingChainIndex = 3;
+        var offers = ForestDeckOffer(Elzette, AzaminaElzette, Astellar, Silvy, Rucia, Diabellze);
+        if (scenario == "no offer")
+            offers = offers.Where(c => c.Id != Silvy).ToArray();
+        if (scenario == "no flip")
+            starter.Position = (int)CardPosition.FaceDownDefence;
+        bool recruit = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera"
+            || scenario == "missed move" || scenario == "no Silvera offer" || scenario == "removed";
+        Check(Select(HintMsg.SpSummon, 1, 1, offers).Single().Id == (recruit ? Silvy : AzaminaElzette),
+            "Woes recruit against the live menu, " + scenario);
+    }
+
+    private static ClientCard WoesSummon(int id, int zone, CardLocation from, bool notify = true)
+    {
+        var card = bot.MonsterZone[zone] = Card(id, CardLocation.MonsterZone);
+        card.Sequence = zone;
+        if (from == CardLocation.Deck)
+            card.Position = (int)CardPosition.FaceUpDefence;
+        if (notify)
+            ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.MonsterZone);
+        duel.LastSummonedCards.Clear();
+        ai.CleanSelectMaterials();
+        duel.SummoningCards.Add(card);
+        duel.LastSummonPlayer = 0;
+        ai.OnSpSummoning();
+        card.IsSpecialSummoned = true;
+        duel.LastSummonedCards.Add(card);
+        ai.OnSpSummoned();
+        duel.SummoningCards.Clear();
+        return card;
+    }
+
+    private static void WoesToGrave(ClientCard card)
+    {
+        var from = card.Location;
+        if (from == CardLocation.MonsterZone)
+            bot.MonsterZone[card.Sequence] = null;
+        else
+            bot.SpellZone[card.Sequence] = null;
+        card.Location = CardLocation.Grave;
+        card.Sequence = bot.Graveyard.Count;
+        bot.Graveyard.Add(card);
+        ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
+    }
+
+    private static void WoesFollowUp()
+    {
+        foreach (string control in new[] { "no pair", "disabled", "Droll", "Rai-Oh", "Skill Drain", "no Tales",
+            "held Tales", "spent Silvy", "own turn", "no Silvera", "no offer", "no flip" })
+            ResolveWoesRecruit(control);
+
+        foreach (string scenario in new[] { "live", "negated Droll", "earlier Silvera", "missed move", "no Silvera offer", "removed" })
+        {
+            ResolveWoesRecruit(scenario);
+            var old = bot.MonsterZone[1];
+            var astellar = bot.MonsterZone[2];
+            var fresh = WoesSummon(Silvy, scenario == "negated Droll" ? 0 : 3,
+                CardLocation.Deck, scenario != "missed move");
+            Check(ai.OnSelectYesNo(Woes * 16 + 2), "take the optional Woes Synchro");
+            // Two level-four tuners and Astellar permit only the level-six Forest Synchros.
+            var extra = bot.ExtraDeck.Where(c => c.Id == Rciela || c.Id == Silvera
+                && scenario != "no Silvera offer").ToArray();
+            var pick = Select(HintMsg.SpSummon, 1, 1, extra).Single();
+            Check(pick.Id == (scenario == "no Silvera offer" ? Rciela : Silvera),
+                "take Silvera only when offered, " + scenario);
+            var tuners = new[] { fresh, old }.OrderBy(c => c.Sequence).ToArray();
+            Check(Select(HintMsg.SynchroMaterial, 1, 1, tuners).Single() == old,
+                "spend the original Silvy and preserve the recruit, " + scenario);
+            old.OpParam1 = old.Level;
+            astellar.OpParam1 = astellar.Level;
+            Check(ai.OnSelectSum(new[] { astellar }, new[] { old }, 6, 1, 1,
+                HintMsg.SynchroMaterial, true).Single() == astellar, "complete the level-six pair with Astellar");
+            WoesToGrave(old);
+            WoesToGrave(astellar);
+            bot.ExtraDeck.Remove(pick);
+            var boss = WoesSummon(pick.Id, 1, CardLocation.Extra);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            WoesToGrave(bot.SpellZone[1]);
+            WoesToGrave(bot.SpellZone[2]);
+            Finish();
+            duel.ChainTargets.Clear();
+            duel.LastChainTargets.Clear();
+
+            if (scenario == "removed")
+            {
+                WoesToGrave(fresh);
+                fresh = WoesSummon(Silvy, 3, CardLocation.Deck);
+            }
+            if (boss.Id == Silvera && scenario != "removed")
+            {
+                var triggers = new[] { fresh, boss };
+                int first = ai.OnSelectChain(triggers, triggers.Select(c => c.Id * 16).ToArray(),
+                    new[] { false, false });
+                Check(first == 0 || first == 1, "accept a simultaneous Silvera or fresh Silvy trigger");
+                Chain(triggers[first], 0);
+                Check(Accept(triggers[1 - first], 0), "accept the other simultaneous trigger");
+                Chain(triggers[1 - first], 0);
+                duel.SolvingChainIndex = 2;
+                if (first == 0)
+                {
+                    ai.OnChainSolved(2);
+                    duel.SolvingChainIndex = 1;
+                }
+            }
+            else
+            {
+                Check(Accept(fresh, 0), "take an independent Silvy search");
+                Chain(fresh, 0);
+                duel.SolvingChainIndex = 1;
+            }
+            var searches = ForestDeckOffer(Woes, Tales, Witch, Spoils);
+            bool recover = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera";
+            Check(Select(HintMsg.AddToHand, 1, 1, searches).Single().Id == (recover ? Tales : Witch),
+                "recover Tales only for the surviving Woes recruit, " + scenario);
+            if (duel.SolvingChainIndex == 2)
+                ai.OnChainSolved(2);
+            Finish();
+        }
+    }
+
     private static void CapacityAfterCommit()
     {
         Start();
@@ -1277,6 +1590,8 @@ internal static class WhiteForestChecks
             PlannerLimits();
             CompletedChoiceTimeout();
             ChainedDrawPressure();
+            RecheckWoesAfterRecruitment();
+            WoesFollowUp();
             CapacityAfterCommit();
             SimultaneousTriggers();
             SaveSecondAnswer();

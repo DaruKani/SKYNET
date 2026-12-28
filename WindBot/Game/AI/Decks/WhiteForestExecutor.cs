@@ -64,6 +64,8 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _spentBaronne;
         private ClientCard _answeredBody;
         private ClientCard _queenMaterialTrigger;
+        private WoesRecovery _woesRecovery;
+        private ClientCard _talesSilvy;
 
         public WhiteForestExecutor(GameAI ai, Duel duel) : this(ai, duel, true)
         {
@@ -168,6 +170,22 @@ namespace WindBot.Game.AI.Decks
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             if (_pure && card != null)
             {
+                if (card == _talesSilvy)
+                    _talesSilvy = null;
+                if (_woesRecovery != null)
+                {
+                    if (card == _woesRecovery.Recruit || card == _woesRecovery.Silvera
+                        || !_woesRecovery.ChoseSilvera && _woesRecovery.Pair.Contains(card))
+                        _woesRecovery = null;
+                    else if (Duel.GetCurrentSolvingChainInfo() == _woesRecovery.Link && previousControler == 0
+                        && currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone)
+                    {
+                        if (previousLocation == (int)CardLocation.Deck && card.Id == CardId.Silvy)
+                            _woesRecovery.Recruit = card;
+                        if (previousLocation == (int)CardLocation.Extra && card.Id == CardId.Silvera && _woesRecovery.ChoseSilvera)
+                            _woesRecovery.Silvera = card;
+                    }
+                }
                 if (currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone
                     && previousLocation != currentLocation && Duel.Player == 0)
                     _summons++;
@@ -191,6 +209,13 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
         {
             base.OnPosChange(card, previousPosition, currentPosition);
+            if (card != null && (currentPosition & (int)CardPosition.FaceDown) != 0)
+            {
+                if (card == _talesSilvy)
+                    _talesSilvy = null;
+                if (_woesRecovery != null && (card == _woesRecovery.Recruit || card == _woesRecovery.Silvera))
+                    _woesRecovery = null;
+            }
             if (card == _answeredBody)
                 _answeredBody = null;
             if (card == _spentBaronne && (currentPosition & (int)CardPosition.FaceDown) != 0)
@@ -1266,6 +1291,25 @@ namespace WindBot.Game.AI.Decks
             return completed;
         }
 
+        private bool CanWaitForSilvera(Position s, MainPhase main)
+        {
+            if (!s.Fuwalos || s.Maxx || s.Battle || s.EnemyCards != 0 || s.NoSpecial || s.SkillDrain
+                || !s.Room || !s.Extra.Contains(CardId.Silvera) || s.Negated.Contains(CardId.Silvera)
+                || s.Negated.Contains(CardId.Woes) || !s.Deck.Any(IsForest) && !s.Hand.Any(IsForest))
+                return false;
+            bool ready = Bot.GetSpells().Any(c => c.Id == CardId.Woes && c.IsFacedown() && !c.IsDisabled())
+                || main.SpellSetableCards.Any(c => c.Id == CardId.Woes && c.Location == CardLocation.Hand
+                    && c.Controller == 0 && Bot.Hand.Contains(c) && Bot.GetSpellCountWithoutField() < 4);
+            return ready && SilveraPair(Bot.GetFaceupMonsters()) != null;
+        }
+
+        private List<ClientCard> SilveraPair(IList<ClientCard> bodies)
+        {
+            return Util.GetSynchroMaterials(bodies, 6, 1, 1, false, false,
+                c => c.Id == CardId.Silvy && c.Level == 4 && !DefaultCheckWhetherCardIsNegated(c),
+                c => c.Id == CardId.Astellar && c.Level == 2 && !DefaultCheckWhetherCardIsNegated(c)).FirstOrDefault();
+        }
+
         private Choice Search(MainPhase main)
         {
             const int limitMs = 135, maxDepth = 16, maxNodes = 600, maxCandidates = 64, width = 8;
@@ -1295,6 +1339,10 @@ namespace WindBot.Game.AI.Decks
                 _searchCount++;
                 List<Offer> offers = Offers(main);
                 var best = new Choice { Score = Evaluate(root) };
+                // RivalDraws counts only future draws. Keep the one-draw Woes
+                // payoff when the recruited pair is already on the board.
+                if (CanWaitForSilvera(root, main))
+                    best.Score += 52;
                 var frontier = new List<Branch> { new Branch { Board = root } };
                 for (int d = 0; d < maxDepth && frontier.Count != 0 && _nodes < maxNodes; d++)
                 {
@@ -1505,6 +1553,8 @@ namespace WindBot.Game.AI.Decks
             _packet = null;
             _choice = null;
             _queenMaterialTrigger = null;
+            _woesRecovery = null;
+            _talesSilvy = null;
             _committed = null;
             _expected = null;
         }
@@ -2024,8 +2074,86 @@ namespace WindBot.Game.AI.Decks
             return picks.Count == need ? picks : null;
         }
 
+        // Woes can use the existing pair. The newly summoned Silvy must stay
+        // on the field for its delayed search in the immediately following chain.
+        private sealed class WoesRecovery
+        {
+            public ChainInfo Link;
+            public List<ClientCard> Pair;
+            public ClientCard Recruit, Silvera;
+            public bool ChoseSilvera;
+        }
+
+        private bool CanTakeTales()
+        {
+            return !Backrow(CardId.Tales) && Searchable(CardId.Tales) && !DefaultCheckWhetherCardIdIsNegated(CardId.Tales)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true);
+        }
+
+        private bool LiveSummon(ClientCard card)
+        {
+            return card != null && card.Controller == 0 && card.Location == CardLocation.MonsterZone
+                && card.IsSpecialSummoned && Bot.GetFaceupMonsters().Contains(card)
+                && !DefaultCheckWhetherCardIsNegated(card);
+        }
+
+        private bool CanUseOriginalPair(WoesRecovery route)
+        {
+            return route != null && Duel.GetCurrentSolvingChainInfo() == route.Link && !Duel.IsCurrentSolvingChainNegated()
+                && LiveSummon(route.Recruit) && !route.Pair.Contains(route.Recruit)
+                && route.Pair.All(Bot.GetFaceupMonsters().Contains) && SilveraPair(route.Pair) != null;
+        }
+
+        public override void OnChainEnd()
+        {
+            base.OnChainEnd();
+            _talesSilvy = _woesRecovery != null && LiveSummon(_woesRecovery.Recruit) && LiveSummon(_woesRecovery.Silvera)
+                && !_woesRecovery.Pair.Any(c => Bot.MonsterZone.Contains(c)) ? _woesRecovery.Recruit : null;
+            _woesRecovery = null;
+        }
+
+        public override IList<ClientCard> OnSelectSynchroMaterial(IList<ClientCard> cards,
+            IList<ClientCard> mandatoryCards, int sum, int min, int max)
+        {
+            WoesRecovery route = _woesRecovery;
+            if (route != null && route.ChoseSilvera && CanUseOriginalPair(route) && mandatoryCards.All(route.Pair.Contains))
+            {
+                var picks = route.Pair.Where(c => cards.Contains(c) && !mandatoryCards.Contains(c))
+                    .OrderByDescending(c => c.Id == CardId.Silvy).Take(max).ToList();
+                if (picks.Count >= min && picks.Count > 0)
+                    return picks;
+            }
+            return base.OnSelectSynchroMaterial(cards, mandatoryCards, sum, min, max);
+        }
+
         private IList<ClientCard> ChooseWoes(IList<ClientCard> cards, int min, int max)
         {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (_pure && Duel.Player == 1 && min == 1 && max == 1 && link != null && link.ActivatePlayer == 0
+                && link.IsActivateCode(CardId.Woes) && !Duel.IsCurrentSolvingChainNegated() && CanFlip()
+                && !Used(CardId.Silvy) && !DefaultCheckWhetherCardIdIsNegated(CardId.Silvera)
+                && CanTakeTales())
+            {
+                ClientCard recruit = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                    && c.Id == CardId.Silvy && !c.IsDisabled());
+                if (recruit != null && Bot.GetMonsterCount() == 2 && Bot.HasInDeck(CardId.Silvy) && Bot.HasInExtra(CardId.Silvera))
+                {
+                    var pair = SilveraPair(Bot.GetFaceupMonsters());
+                    if (pair != null)
+                    {
+                        _woesRecovery = new WoesRecovery { Link = link, Pair = pair };
+                        return new[] { recruit };
+                    }
+                }
+                ClientCard silvera = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Extra
+                    && c.Id == CardId.Silvera);
+                if (silvera != null && CanUseOriginalPair(_woesRecovery))
+                {
+                    _woesRecovery.ChoseSilvera = true;
+                    return new[] { silvera };
+                }
+            }
+            _woesRecovery = null;
             if (cards.Any(c => c.Location == CardLocation.Extra))
             {
                 IList<ClientCard> target = CanFlip() ? Prefer(cards, min, max, CardId.Silvera, CardId.Diabell, CardId.Rciela) :
@@ -2095,6 +2223,15 @@ namespace WindBot.Game.AI.Decks
             }
             if (hint == HintMsg.AddToHand)
             {
+                if (source == CardId.Silvy && _talesSilvy != null && Duel.Player == 1 && min == 1 && max == 1
+                    && Duel.GetCurrentSolvingChainInfo()?.RelatedCard == _talesSilvy && !Duel.IsCurrentSolvingChainNegated()
+                    && LiveSummon(_talesSilvy) && CanTakeTales())
+                {
+                    _talesSilvy = null;
+                    ClientCard tales = own.FirstOrDefault(c => c.Location == CardLocation.Deck && c.Id == CardId.Tales);
+                    if (tales != null)
+                        return new[] { tales };
+                }
                 if (source == CardId.Diabell)
                     return Prefer(cards, min, max, CardId.Tales, _CardId.CalledByTheGrave, CardId.Woes, CardId.Witch, CardId.Spoils, CardId.Filia);
                 int[] targets = SearchOrder(source);
