@@ -1811,6 +1811,8 @@ namespace WindBot.Game.AI.Decks
             RetireMenu();
             if (player != 0)
             {
+                if (IsLiveEnemyMonster(card))
+                    enemyMonstersActivatedThisTurn.Add(card);
                 _expected = null;
                 if (_pending != null)
                     _pending.Predicted = null;
@@ -2073,6 +2075,7 @@ namespace WindBot.Game.AI.Decks
         private bool enemyCommitmentWindow = false;
         private int enemyCommitmentTurn = -1;
         private ClientCard pendingSnakehairDisableTarget = null;
+        private readonly HashSet<ClientCard> enemyMonstersActivatedThisTurn = new HashSet<ClientCard>();
         private ClientCard pendingMammothDestroyTarget = null;
         private bool ectoplasmicSearchUsed = false;
         private bool pumpkingSearchSucceeded = false;
@@ -7535,6 +7538,22 @@ namespace WindBot.Game.AI.Decks
             return DefaultCheckWhetherBotCanSearch();
         }
 
+        private IList<ClientCard> SelectSnakehairTarget(IList<ClientCard> cards)
+        {
+            // A revival plan can predate the opponent's summon triggers. Stare can
+            // still negate a pending field effect, even though its source has activated.
+            ClientCard target = GetEnemyFieldPriority(cards, false)
+                .Where(c => IsLiveEnemyMonster(c) && c.IsAttack())
+                .OrderBy(c => c.IsDisabled() || c.IsShouldNotBeTarget())
+                .ThenByDescending(c => Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1
+                    && link.ActivateLocation == Monster && link.RelatedCard == c))
+                .ThenByDescending(c => c.HasType(CardType.Effect) && !enemyMonstersActivatedThisTurn.Contains(c))
+                .ThenByDescending(c => c == pendingSnakehairDisableTarget)
+                .FirstOrDefault();
+            pendingSnakehairDisableTarget = null;
+            return target == null ? null : new[] { target };
+        }
+
         private bool StareOfTheSnakeHairFieldActivate()
         {
             if (Card.Location != CardLocation.MonsterZone || IsCardEffectNegated())
@@ -9547,6 +9566,8 @@ namespace WindBot.Game.AI.Decks
             int source = chain == null
                 ? (current != null && current.Controller == 0 ? current.Id : 0)
                 : (chain.ActivatePlayer == 0 ? chain.ActivateId : 0);
+            if (source == Stare && hint == HintMsg.Disable && min == 1 && max == 1)
+                return SelectSnakehairTarget(cards);
             // Both the negate cost and the optional destruction can put Eldlich back in the GY.
             if (source == Varudras && min == 1 && max == 1)
             {
@@ -9828,22 +9849,6 @@ namespace WindBot.Game.AI.Decks
                 }
             }
 
-            if (pendingSnakehairDisableTarget != null
-                && hint == HintMsg.Disable
-                && cards != null
-                && cards.Count > 0)
-            {
-                ClientCard exact = FindMatchingCandidate(
-                    cards, pendingSnakehairDisableTarget);
-                if (exact != null)
-                {
-                    DebugRoute("Snakehair disable target=" + exact.Id);
-                    pendingSnakehairDisableTarget = null;
-                    return Util.CheckSelectCount(
-                        new List<ClientCard> { exact }, cards, min, max);
-                }
-            }
-
             if (pendingMammothDestroyTarget != null
                 && hint == HintMsg.Destroy
                 && cards != null
@@ -10096,18 +10101,6 @@ namespace WindBot.Game.AI.Decks
                             CardId.EctoplasmicFortification,
                             CardId.CallOfTheHaunted,
                             CardId.VortexOfTime);
-                    }
-                    if (hint == HintMsg.Disable
-                        && pendingSnakehairDisableTarget != null)
-                    {
-                        ClientCard exact = FindMatchingCandidate(
-                            cards, pendingSnakehairDisableTarget);
-                        if (exact != null)
-                        {
-                            pendingSnakehairDisableTarget = null;
-                            return Util.CheckSelectCount(
-                                new List<ClientCard> { exact }, cards, min, max);
-                        }
                     }
                     return SelectEnemyField(cards, min, max);
 
@@ -11074,6 +11067,8 @@ namespace WindBot.Game.AI.Decks
                 {
                     ClearEnemyCommitment("tracked card left opponent field");
                 }
+                if (!movedToEnemyMonsterZone)
+                    enemyMonstersActivatedThisTurn.Remove(card);
                 if (MatchesCard(card, pendingSnakehairDisableTarget)
                     && !remainsOnEnemyField)
                 {
@@ -11507,6 +11502,7 @@ namespace WindBot.Game.AI.Decks
                 dominusImpulseHandLock = false;
             }
             activatedThisTurn.Clear();
+            enemyMonstersActivatedThisTurn.Clear();
             currentNegateCardList.Clear();
             pumpkingComboState = PumpkingComboState.None;
             pumpkingHandEffectAttempted = false;

@@ -111,6 +111,68 @@ internal static class PumpkingDeltaChecks
             "other Xyz monsters retain their detach priorities");
     }
 
+    private static void StareTargets()
+    {
+        const int sageId = 22938501, originId = 79621896;
+        Start();
+        duel.Player = 1;
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        var sage = Put(sageId, M, 2, 1); // Regenesis Sage
+        AddLink(sage, 1);
+        Solve(1);
+        var origin = Put(originId, M, 0, 1); // Archfiend's Origin
+        var stare = Put(Snake, M);
+        var plan = typeof(PumpkingExecutor).GetField("pendingSnakehairDisableTarget", Hidden);
+        plan.SetValue(ai.Executor, sage);
+        AddLink(origin, 1);
+        AddLink(stare, 1);
+        Check(Select(HintMsg.Disable, 1, 1, sage, origin).Single() == origin,
+            "Stare interrupts Origin at chain link one instead of the previously planned Sage");
+        var fresh = Put(RaiOh, M, 1, 1);
+        Check(Select(HintMsg.Disable, 1, 1, fresh, origin).Single() == origin,
+            "Stare can stop an unresolved effect before covering an unused monster");
+        Solve(2);
+        Solve(1);
+
+        Start();
+        sage = Put(sageId, M, 2, 1);
+        var other = Put(sageId, M, 0, 1);
+        stare = Put(Snake, M);
+        AddLink(sage, 1);
+        Solve(1);
+        plan.SetValue(ai.Executor, sage);
+        AddLink(stare, 1);
+        Check(Select(HintMsg.Disable, 1, 1, sage, other).Single() == other,
+            "Stare prefers the unused copy even when an earlier plan names the spent copy");
+        Check(Select(HintMsg.Disable, 1, 1, sage).Single() == sage,
+            "Stare can still stop a spent monster when it is the only offer");
+        Solve(1);
+        duel.Turn++;
+        ai.OnNewTurn();
+        plan.SetValue(ai.Executor, sage);
+        AddLink(stare, 1);
+        Check(Select(HintMsg.Disable, 1, 1, other, sage).Single() == sage,
+            "Stare forgets field activations next turn and honors an equally live planned target");
+
+        Start();
+        origin = Put(originId, H, 0, 1);
+        AddLink(origin);
+        Move(origin, M);
+        Solve(1);
+        sage = Put(sageId, M, 2, 1);
+        AddLink(sage, 1);
+        Solve(1);
+        AddLink(Put(Snake, M), 1);
+        Check(Select(HintMsg.Disable, 1, 1, sage, origin).Single() == origin,
+            "Origin's hand effect does not spend its on-field effect");
+        Move(sage, G);
+        Move(sage, M, 2);
+        plan.SetValue(ai.Executor, sage);
+        Check(Select(HintMsg.Disable, 1, 1, origin, sage).Single() == sage,
+            "a monster that left the field no longer carries its previous activation history");
+    }
+
     private static void End(bool negated=false)
     {
         if(negated) duel.NegatedChainIndexList.Add(duel.SolvingChainIndex);
@@ -170,9 +232,10 @@ internal static class PumpkingDeltaChecks
     private static void Move(ClientCard card, CardLocation destination, int zone = 0)
     {
         var from = card.Location;
-        duel.RemoveCard(from, card, 0, card.Sequence);
-        duel.AddCard(destination, card, 0, zone, card.Position, card.Id);
-        ai.OnMove(card, 0, (int)from, 0, (int)destination);
+        int player = card.Controller;
+        duel.RemoveCard(from, card, player, card.Sequence);
+        duel.AddCard(destination, card, player, zone, card.Position, card.Id);
+        ai.OnMove(card, player, (int)from, player, (int)destination);
     }
 
     private static MainPhase Menu()
@@ -1004,6 +1067,7 @@ internal static class PumpkingDeltaChecks
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
         DecksManager.Init();
         VarudrasDetach();
+        StareTargets();
         Prepare(true);
         Check(!Accept(Delta,H),"hold Delta against a disabled Colossus");
         Prepare();
