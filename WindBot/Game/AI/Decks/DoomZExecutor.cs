@@ -45,6 +45,13 @@ namespace WindBot.Game.AI.Decks
             public const int Jupiter = 68231287; // Jupiter the Power Patron of Destruction
             public const int Knight = 41739381; // Clockwork Knight
             public const int Varudras = 70636044; // Varudras, the Final Bringer of the End Times
+
+            // Other card references
+            public const int Kristya = 59509952; // Archlord Kristya
+            public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
+            public const int VanityFiend = 47084486; // Vanity's Fiend
+            public const int Winda = 94977269; // El Shaddoll Winda
+            public const int VanityEmptiness = 5851097; // Vanity's Emptiness
         }
 
         private static readonly int[] MainList =
@@ -75,6 +82,8 @@ namespace WindBot.Game.AI.Decks
         private Step expected;
         private bool normalSpent, changeSpent, patronOnly, xyzOnly, afterBattle;
         private ClientCard commandTarget;
+        private ClientCard raidersStarter;
+        private ClientCard stoppedGraflareio;
         private int pendingSearch;
 
         private void CheckList()
@@ -117,7 +126,7 @@ namespace WindBot.Game.AI.Decks
         {
             public List<int> Hand, Field, Grave, Deck, Extra, Spells, Stack, Fours;
             public HashSet<int> Spent;
-            public bool Normal, Search, GraveLive, XyzOnly, PatronOnly, Battle, Direct;
+            public bool Normal, Search, GraveLive, XyzOnly, PatronOnly, Battle, Direct, RecoveryBlocked;
             public bool Tax, Fuwalos, Purulia, Hidden, SetTrap, Shield, LinkRoom;
             public int Room, Slots, LP, EnemyLP, EnemyPower, Threats, Broken, Exposed;
             public int Host, Equip, Equipped, Power, Pendulum;
@@ -256,6 +265,7 @@ namespace WindBot.Game.AI.Decks
                 Search = DefaultCheckWhetherBotCanSearch(),
                 GraveLive = !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
                     && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
+                RecoveryBlocked = RecoveryBlocked(),
                 LinkRoom = Util.GetBotAvailZonesFromExtraDeck(CardType.Link) != 0,
                 XyzOnly = xyzOnly,
                 PatronOnly = patronOnly,
@@ -336,7 +346,12 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Drastea)
             {
                 if (!p.Spent.Add(id)) return null;
-                if (target == CardId.Jupredo && p.Room > 0 && p.Spells.Remove(target))
+                if (target == CardId.Raiders && p.Room > 0 && p.Spells.Remove(target))
+                {
+                    p.Slots++;
+                    p.Send(target);
+                }
+                else if (target == CardId.Jupredo && p.Room > 0 && p.Spells.Remove(target))
                 {
                     p.Slots++;
                     p.Pendulum++;
@@ -372,7 +387,8 @@ namespace WindBot.Game.AI.Decks
                 else if (p.Field.Contains(target)) p.Break(target);
                 else return null;
                 if (p.Room < 1) return null;
-                int recruit = target == CardId.Amalthe || p.Grave.Contains(CardId.Medius) ? CardId.Elara : CardId.Amalthe;
+                int recruit = target == CardId.Drastea || target == CardId.Amalthe || p.Grave.Contains(CardId.Medius)
+                    ? CardId.Elara : CardId.Amalthe;
                 if (!p.Deck.Remove(recruit)) return null;
                 p.Body(recruit, true, true, false);
                 p.XyzOnly = true;
@@ -382,7 +398,9 @@ namespace WindBot.Game.AI.Decks
                     p.Body(CardId.Patron, true, true, false);
                 return step;
             }
-            if (p.Slots <= 0) return null;
+            // An already set Command can be activated in the last occupied slot.
+            if (p.Slots <= 0 && (offer.Location != CardLocation.SpellZone
+                || id != CardId.Adrasteia && id != CardId.Doomdurg)) return null;
             if (id == CardId.Raiders)
             {
                 if (p.Spells.Contains(id)) return null;
@@ -450,9 +468,11 @@ namespace WindBot.Game.AI.Decks
                     && (p.Deck.Contains(CardId.Medius) || p.Hand.Contains(CardId.Medius))
                     ? new[] { CardId.Patron } : new[] { CardId.Jupredo, CardId.Patron };
             else if (offer.Id == CardId.Raiders && offer.Location == CardLocation.SpellZone)
-                targets = new[] { CardId.Graflareio, CardId.Patron, CardId.Amalthe, CardId.Elara, CardId.Destruction, CardId.Raiders };
+                targets = RaidersStarter(p) ? new[] { CardId.Drastea }
+                    : new[] { CardId.Graflareio, CardId.Patron, CardId.Amalthe, CardId.Elara, CardId.Destruction, CardId.Raiders };
             else if (offer.Id == CardId.Drastea)
-                targets = new[] { CardId.Patron, CardId.Jupredo, CardId.Amalthe, CardId.Elara };
+                targets = RecoverDrastea(p) ? new[] { CardId.Raiders }
+                    : new[] { CardId.Patron, CardId.Jupredo, CardId.Amalthe, CardId.Elara };
             else if (offer.Id == CardId.Adrasteia || offer.Id == CardId.Doomdurg)
                 targets = new[] { CardId.Elara, CardId.Drastea, CardId.Amalthe };
             foreach (int id in targets)
@@ -912,6 +932,14 @@ namespace WindBot.Game.AI.Decks
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link == null || link.ActivatePlayer != 0) return;
+            if (raidersStarter != null && link.RelatedCard == raidersStarter)
+            {
+                raidersStarter = link.IsActivateCode(CardId.Raiders) && !Duel.IsCurrentSolvingChainNegated()
+                    && Grave(CardId.Drastea) ? Bot.GetFaceupMonsters().FirstOrDefault(c => c.IsCode(CardId.Elara)) : null;
+            }
+            if (link.IsActivateCode(CardId.Graflareio) && link.HasLocation(CardLocation.MonsterZone)
+                && link.ActivateDescription == Util.GetStringId(CardId.Graflareio, 1))
+                stoppedGraflareio = Duel.IsCurrentSolvingChainNegated() ? link.RelatedCard : null;
             if (link.ActivateDescription > 0) usedDescriptions.Add(link.ActivateDescription);
             if (link.IsActivateCode(CardId.Change) && !link.HasLocation(CardLocation.Grave)) changeSpent = true;
             if (Duel.IsCurrentSolvingChainNegated())
@@ -929,6 +957,8 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             if (Duel.Turn == 1) CheckList();
             usedDescriptions.Clear();
+            stoppedGraflareio = null;
+            raidersStarter = null;
             normalSpent = patronOnly = changeSpent = xyzOnly = afterBattle = false;
             commandTarget = null;
             pendingSearch = 0;
@@ -945,6 +975,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewPhase()
         {
             base.OnNewPhase();
+            raidersStarter = null;
             if (Duel.Phase == DuelPhase.Main2) afterBattle = true;
             Reconcile();
             RetireMenu();
@@ -952,12 +983,14 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChaining(int player, ClientCard card)
         {
+            if (Duel.CurrentChain.Count == 0 && card != raidersStarter) raidersStarter = null;
             base.OnChaining(player, card);
             RetireMenu();
         }
 
         public override void OnChainEnd()
         {
+            if (raidersStarter != null && !raidersStarter.IsCode(CardId.Elara)) raidersStarter = null;
             base.OnChainEnd();
             pendingSearch = 0;
             commandTarget = null;
@@ -1019,7 +1052,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Adrasteia, () => Planned(UseAdrasteia()));
             AddExecutor(ExecutorType.Activate, CardId.Patron, PatronEffect);
             AddExecutor(ExecutorType.Activate, CardId.Medius, () => Ready() && Card.Location == CardLocation.MonsterZone);
-            AddExecutor(ExecutorType.SpSummon, CardId.Knight, () => ClockworkLine() && !xyzOnly && !Monster(CardId.Patron)
+            AddExecutor(ExecutorType.SpSummon, CardId.Knight, () => (ClockworkLine() || VidoliaBridge()) && !xyzOnly && !Monster(CardId.Patron)
                 && !Used(CardId.Raiders, 0) && Overlay(CardId.Jupredo));
             AddExecutor(ExecutorType.Activate, CardId.Jupredo, () => Planned(JupredoEffect()));
             AddExecutor(ExecutorType.Activate, CardId.Vidolium, VidoliumEffect);
@@ -1054,7 +1087,8 @@ namespace WindBot.Game.AI.Decks
                 && Bot.Hand.Any(c => c.IsCode(CardId.Patron, CardId.Jupredo, CardId.Vidolium, CardId.Medius)));
             AddExecutor(ExecutorType.Activate, CardId.Knight, () => Ready() && ActivateDescription == Util.GetStringId(CardId.Knight, 1)
                 && Monster(CardId.Patron) && Grave(CardId.Jupredo) && Monster(CardId.Jupredo) && !Monster(CardId.Varudras));
-            AddExecutor(ExecutorType.Summon, CardId.Patron, () => !Monster(CardId.Patron) && (Monster(CardId.Medius) || Monster(CardId.Elara)
+            AddExecutor(ExecutorType.Summon, CardId.Patron, () => !Monster(CardId.Patron) && (PatronWithJupredo(true)
+                || Monster(CardId.Medius) || Monster(CardId.Elara)
                 || Monster(CardId.Amalthe) || Hand(CardId.Drastea)));
             AddExecutor(ExecutorType.SpSummon, CardId.Diactorus, () => !Used(CardId.Graflareio, 1) && Pair(4, CardId.Medius, CardId.Elara, CardId.Amalthe));
             AddExecutor(ExecutorType.SpellSet, CardId.Destruction, () => !Bot.HasInSpellZone(CardId.Destruction));
@@ -1063,7 +1097,21 @@ namespace WindBot.Game.AI.Decks
                 && (EnemyMonster() || Bot.Hand.Count(c => c.IsCode(CardId.AshBlossomJoyousSpring,
                     CardId.CalledByTheGrave, CardId.InfiniteImpermanence))
                     + Bot.GetSpells().Count(c => c.IsCode(CardId.CalledByTheGrave, CardId.InfiniteImpermanence)) < 2));
+            AddExecutor(ExecutorType.SpellSet, CardId.InfiniteImpermanence, FifthZone);
             FinishRoutes();
+        }
+
+        // Destruction equips from its existing slot. Drastea can take the
+        // Command as material, freeing space when the Xyz summon resolves.
+        private bool FifthZone()
+        {
+            return Util.IsTurn1OrMain2() && Bot.GetSpellCountWithoutField() == 4
+                && Bot.GetSpells().Any(c => c.IsCode(CardId.Destruction) && c.IsFacedown())
+                && !Bot.HasInSpellZone(CardId.InfiniteImpermanence) && !RecoveryBlocked()
+                && !Monster(CardId.Drastrius) && Bot.HasInExtra(CardId.Drastrius) && !Used(CardId.Drastea, 1)
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Drastea) && !c.IsDisabled()
+                    && c.Level == 8 && c.EquipCards.Any(e => e.IsCode(CardId.Doomdurg)
+                        && e.Controller == 0 && e.IsFaceup() && e.Location == CardLocation.SpellZone));
         }
 
         private bool DrawPressure()
@@ -1215,9 +1263,96 @@ namespace WindBot.Game.AI.Decks
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave || Card.Location == CardLocation.Removed)
                 return DefaultCheckWhetherBotCanSearch();
+            if (Card.Location == CardLocation.MonsterZone && PatronWithJupredo(false)) return true;
+            // After the Vidolia Link, Medius is the body the revived Patron
+            // can convert. Jupredo has already moved to the Extra Deck.
+            if (Card.Location == CardLocation.MonsterZone && Monster(CardId.Knight) && Monster(CardId.Medius)
+                && Field(CardId.Vidolia) && Used(CardId.Vidolia, 1) && Used(CardId.Jupredo, 2)
+                && Used(CardId.Terminus, 0) && !Monster(CardId.Jupredo) && !DrawPressure()
+                && !RecoveryBlocked() && Bot.HasInExtra(CardId.Diactorus)) return true;
             if (Monster(CardId.Knight) || Monster(CardId.Champion)) return Monster(CardId.Jupredo);
             return Monster(CardId.Medius) || !Monster(CardId.Graflareio) && !Grave(CardId.Adrasteia)
                 && (Monster(CardId.Elara) || Monster(CardId.Amalthe) || Monster(CardId.Drastea));
+        }
+
+        private bool RecoveryBlocked()
+        {
+            return Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
+                    c.IsCode(CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend, CardId.Winda))
+                || Enemy.HasInSpellZone(CardId.VanityEmptiness, true, true)
+                || Enemy.HasInSpellZone(_CardId.ImperialOrder, true, true)
+                || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true);
+        }
+
+        private static bool OtherStarter(int id)
+        {
+            return IsFour(id) || id == CardId.Patron || id == CardId.Jupredo || id == CardId.Change
+                || id == CardId.Terminus || id == CardId.Vidolia || id == CardId.Raiders || id == CardId.Destruction;
+        }
+
+        // A stranded Drastea is a legal destruction at resolution. Elara sets
+        // the equip from Deck, so leave a regular S/T zone after placing Raiders.
+        private static bool RaidersStarter(Position p)
+        {
+            return p.Field.Count == 0 && p.Room == 5 && p.Slots > 0 && p.Spells.Contains(CardId.Raiders)
+                && p.Hand.Contains(CardId.Drastea) && !p.Hand.Any(OtherStarter)
+                && !p.Tax && !p.Fuwalos && p.Search && p.GraveLive && !p.RecoveryBlocked
+                && !p.Spent.Contains(CardId.Elara) && !p.Spent.Contains(CardId.Graflareio)
+                && !p.Spent.Contains(CardId.Raiders) && p.Deck.Contains(CardId.Elara)
+                && !p.Spells.Contains(CardId.Adrasteia) && p.Deck.Contains(CardId.Adrasteia)
+                && p.Extra.Contains(CardId.Diactorus) && p.Extra.Contains(CardId.Graflareio);
+        }
+
+        // If Vidolia supplied our only monster, convert it before any Xyz
+        // restriction. The face-up Extra Deck trigger can then find Terminus.
+        private bool VidoliaBridge()
+        {
+            bool depleted = DepletedPatronLine() && !changeSpent && Searchable(CardId.Change)
+                && Bot.HasInDeck(CardId.Amalthe) && !DefaultCheckWhetherCardIdIsNegated(CardId.Change);
+            return !disconnected.IsCancellationRequested && Util.IsTurn1OrMain2()
+                && Bot.GetMonsterCount() == 1 && Monster(CardId.Jupredo) && Field(CardId.Vidolia)
+                && Used(CardId.Vidolia, 1) && !Used(CardId.Jupredo, 2) && !Used(CardId.Terminus, 0)
+                && !Used(CardId.Medius, 0) && !normalSpent && !DrawPressure() && !RecoveryBlocked()
+                && !Bot.Hand.Any(c => OtherStarter(c.Id) && !(depleted && c.IsCode(CardId.Patron, CardId.Destruction)))
+                && Bot.SpellZone.Take(5).Any(c => c == null)
+                && !DefaultSpellMustSetFirst() && !DefaultCheckWhetherCardIdIsNegated(CardId.Jupredo)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                && (depleted || Searchable(CardId.Terminus) && Bot.HasInDeck(CardId.Medius) && Bot.HasInDeck(CardId.Patron));
+        }
+
+        // Jupiter alone cannot equip Destruction. If Vidolia spent one
+        // Patron and the last is in hand, Terminus cannot send another.
+        // Jupredo can find Change instead. Amalthe then searches Elara.
+        private bool DepletedPatronLine()
+        {
+            return !normalSpent && Bot.DeckTrackingActive && Field(CardId.Vidolia) && Used(CardId.Vidolia, 1)
+                && Hand(CardId.Patron) && !Bot.HasInDeck(CardId.Patron) && !Grave(CardId.Patron)
+                && Accessible(CardId.Destruction) && !Used(CardId.Amalthe, 0) && !Used(CardId.Elara, 0)
+                && Searchable(CardId.Elara) && Bot.HasInDeck(CardId.Adrasteia) && Bot.HasInExtra(CardId.Diactorus)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Amalthe) && !DefaultCheckWhetherCardIdIsNegated(CardId.Elara)
+                && !DrawPressure() && !RecoveryBlocked();
+        }
+
+        private bool PatronWithJupredo(bool summon)
+        {
+            if (disconnected.IsCancellationRequested || !Util.IsTurn1OrMain2() || !Field(CardId.Vidolia) || !Used(CardId.Vidolia, 1)
+                || Used(CardId.Patron, 0) || Bot.HasInDeck(CardId.Patron) || !Bot.DeckTrackingActive
+                || DrawPressure() || RecoveryBlocked() || DefaultCheckWhetherCardIdIsNegated(CardId.Patron)
+                || !Bot.HasInExtra(CardId.Jupiter) || !Bot.SpellZone.Take(5).Any(c => c == null)
+                || Bot.GetMonsterCount() != (summon ? 1 : 2) || summon && normalSpent) return false;
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Jupredo) && c.Level == 10
+                && !c.IsMonsterNotBeXyzMaterial());
+        }
+
+        // A stopped Raiders ignition leaves the face-up Spell in place.
+        // Destroy it with Drastea, but do not grant its shared trigger again.
+        private static bool RecoverDrastea(Position p)
+        {
+            return p.Room == 5 && p.Field.Count == 0 && p.Spells.Contains(CardId.Raiders)
+                && p.Spent.Contains(CardId.Raiders) && !p.Spent.Contains(CardId.Drastea)
+                && !p.Tax && !p.Fuwalos && !p.RecoveryBlocked && p.Deck.Contains(CardId.Doomdurg)
+                && p.Extra.Contains(CardId.Drastrius);
         }
 
         private bool UseRaiders()
@@ -1227,6 +1362,15 @@ namespace WindBot.Game.AI.Decks
             if (DrawPressure() && (Monster(CardId.Graflareio) || Monster(CardId.Drastrius) || Monster(CardId.Diactorus)))
                 return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown()) return !Field(CardId.Raiders);
+            if (Hand(CardId.Drastea) && Bot.GetMonsterCount() == 0 && Card.Location == CardLocation.SpellZone
+                && Bot.DeckTrackingActive && Util.IsTurn1OrMain2() && !DefaultSpellMustSetFirst()
+                && ActivateDescription == Util.GetStringId(CardId.Raiders, 0) && Duel.Player == 0
+                && Duel.MainPhase != null && Duel.CurrentChain.Count == 0 && CurrentTiming == -1
+                && !AI.SelectingEffectYn && !disconnected.IsCancellationRequested && RaidersStarter(Observe()))
+            {
+                raidersStarter = Card;
+                return true;
+            }
             if (Monster(CardId.Knight)) return Monster(CardId.Jupiter) && Field(CardId.Patron);
             if (Monster(CardId.Jupiter) && Monster(CardId.Jupredo) && Field(CardId.Graflareio))
                 return !Field(CardId.Patron) && Bot.HasInDeck(CardId.Jupredo);
@@ -1304,12 +1448,26 @@ namespace WindBot.Game.AI.Decks
             return Duel.Player == 1 && (Monster(CardId.Drastrius) || Monster(CardId.Diactorus) || Monster(CardId.Graflareio));
         }
 
+        // A stopped search has already paid Adrasteia. Destroy Patron
+        // from the Deck to find Raiders, which can destroy the spent Xyz on resolution.
+        private bool RecoverGraflareio()
+        {
+            return stoppedGraflareio != null && Bot.GetMonsterCount() == 1 && Bot.GetFaceupMonsters().Contains(stoppedGraflareio)
+                && Grave(CardId.Adrasteia) && !Used(CardId.Patron, 1) && !Used(CardId.Raiders, 0)
+                && !Accessible(CardId.Raiders) && Searchable(CardId.Raiders) && Bot.HasInDeck(CardId.Patron)
+                && Bot.HasInDeck(CardId.Amalthe) && !DefaultCheckWhetherCardIdIsNegated(CardId.Patron)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Raiders) && !DefaultSpellMustSetFirst()
+                && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                && !RecoveryBlocked() && !DrawPressure();
+        }
+
         private bool UseChange()
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave) return true;
             if (Duel.Player == 1 || Duel.GetCurrentChainCard() != null) return false;
             if (CommandPair()) return true;
+            if (!changeSpent && Card.Location == CardLocation.Hand && Util.IsTurn1OrMain2() && RecoverGraflareio()) return true;
             if (Monster(CardId.Drastea) || Monster(CardId.Drastrius))
                 return (Field(CardId.Doomdurg) || Bot.GetFaceupMonsters().Any(c => c.Overlays.Contains(CardId.Doomdurg)))
                     && !Accessible(CardId.Destruction);
@@ -1456,6 +1614,9 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Elara:
                     if (hint == HintMsg.Set)
                     {
+                        if (raidersStarter != null && link != null && link.RelatedCard == raidersStarter
+                            && Monster(CardId.Elara) && Grave(CardId.Drastea) && !Accessible(CardId.Adrasteia))
+                            return Prefer(cards, min, max, CardId.Adrasteia, CardId.Doomdurg, CardId.Destruction);
                         if (Grave(CardId.Drastea) && !Accessible(CardId.Doomdurg)) return Prefer(cards, min, max, CardId.Doomdurg, CardId.Destruction);
                         if (!Accessible(CardId.Adrasteia)) return Prefer(cards, min, max, CardId.Adrasteia, CardId.Raiders, CardId.Destruction);
                         return Prefer(cards, min, max, CardId.Destruction, CardId.Raiders, CardId.Change);
@@ -1464,10 +1625,13 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Amalthe:
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Diactorus);
                     if (link != null && link.HasLocation(CardLocation.Grave) && Grave(CardId.Change)
-                        && Bot.GetMonsterCount() == 0) return Prefer(cards, min, max, CardId.Elara, CardId.Drastea);
+                        && (Bot.GetMonsterCount() == 0 || Monster(CardId.Knight) && DepletedPatronLine())) return Prefer(cards, min, max, CardId.Elara, CardId.Drastea);
                     if (Hand(CardId.Drastea)) return Prefer(cards, min, max, CardId.Jupredo, CardId.Elara, CardId.Patron);
                     return Prefer(cards, min, max, CardId.Drastea, CardId.Elara, CardId.Jupredo);
                 case CardId.Drastea:
+                    if (hint == HintMsg.Destroy && Used(CardId.Raiders, 0) && Bot.GetMonsterCount() == 0
+                        && Field(CardId.Raiders) && cards.Any(c => c.IsCode(CardId.Raiders) && c.IsFaceup()))
+                        return Prefer(cards.Where(c => c.IsFaceup()).ToList(), min, max, CardId.Raiders);
                     if (hint == HintMsg.Destroy && Monster(CardId.Knight) && Monster(CardId.Jupiter))
                         return Prefer(cards, min, max, CardId.Adrasteia, CardId.Patron, CardId.Graflareio);
                     if (hint == HintMsg.Destroy)
@@ -1496,6 +1660,12 @@ namespace WindBot.Game.AI.Decks
                     if (Used(CardId.Patron, 1) || ClockworkLine()) return Prefer(cards, min, max, CardId.Jupredo, CardId.Amalthe, CardId.Elara);
                     return Prefer(cards, min, max, CardId.Patron, CardId.Jupredo, CardId.Elara, CardId.Amalthe);
                 case CardId.Adrasteia:
+                    if (hint == HintMsg.SpSummon && Field(CardId.Raiders) && Used(CardId.Raiders, 0)
+                        && Used(CardId.Elara, 0) && !Used(CardId.Patron, 1) && Hand(CardId.Change)
+                        && Grave(CardId.Graflareio) && Grave(CardId.Drastea) && Grave(CardId.Patron)
+                        && !Grave(CardId.Amalthe) && Bot.HasInExtra(CardId.Drastrius)
+                        && (Accessible(CardId.Doomdurg) || Searchable(CardId.Doomdurg)))
+                        return Prefer(cards, min, max, CardId.Drastea, CardId.Elara);
                     if (hint == HintMsg.SpSummon && (ClockworkLine() || Grave(CardId.Graflareio) && Grave(CardId.Drastea)
                         && Hand(CardId.Change) && !Monster(CardId.Elara))) return Prefer(cards, min, max, CardId.Amalthe, CardId.Elara);
                     if (hint == HintMsg.SpSummon)
@@ -1514,6 +1684,10 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Drastea, CardId.Drastrius, CardId.Elara);
                 case CardId.Patron:
                     if (hint == HintMsg.Target) return Prefer(cards, min, max, CardId.Medius, CardId.Jupredo, CardId.Elara, CardId.Amalthe, CardId.Drastea);
+                    if (hint == HintMsg.AddToHand && Monster(CardId.Drastea) && Hand(CardId.Change)
+                        && Field(CardId.Raiders) && Used(CardId.Raiders, 0) && Used(CardId.Elara, 0)
+                        && Grave(CardId.Graflareio) && !Grave(CardId.Amalthe) && !Accessible(CardId.Doomdurg))
+                        return Prefer(cards, min, max, CardId.Doomdurg, CardId.Destruction);
                     if (Monster(CardId.Knight) && hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Destruction, CardId.Change);
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Diactorus, CardId.Drastrius, CardId.Jupiter);
                     if (Monster(CardId.Graflareio) || Monster(CardId.Jupiter) && Monster(CardId.Jupredo))
@@ -1525,6 +1699,13 @@ namespace WindBot.Game.AI.Decks
                     return Prefer(cards, min, max, CardId.Change, CardId.Destruction, CardId.Drastea);
                 case CardId.Raiders:
                     if (link != null && link.HasLocation(CardLocation.Grave)) return Threat(cards, min, max);
+                    if (raidersStarter != null && link != null && link.RelatedCard == raidersStarter)
+                    {
+                        if (hint == HintMsg.Destroy)
+                            return Prefer(cards.Where(c => c.Location == CardLocation.Hand).ToList(), min, max, CardId.Drastea);
+                        if (hint == HintMsg.OperateCard && Grave(CardId.Drastea))
+                            return Prefer(cards, min, max, CardId.Elara, CardId.Amalthe);
+                    }
                     if (hint == HintMsg.Destroy && Monster(CardId.Knight) && Monster(CardId.Jupiter))
                         return Prefer(cards.Where(c => c.Location == CardLocation.SpellZone).ToList(), min, max, CardId.Patron);
                     if (hint == HintMsg.Destroy)
@@ -1538,7 +1719,12 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.SpSummon && Monster(CardId.Drastea) && Grave(CardId.Adrasteia))
                         return Prefer(cards, min, max, CardId.Jupredo, CardId.Amalthe, CardId.Elara);
                     if (hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Amalthe, CardId.Elara, CardId.Drastea);
-                    var deck = cards.Where(c => c.Location == CardLocation.Deck).ToList();
+                    var deck = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Deck).ToList();
+                    if (hint == HintMsg.Destroy && RecoverGraflareio() && deck.Any(c => c.IsCode(CardId.Patron)))
+                        return Prefer(deck, min, max, CardId.Patron);
+                    if (hint == HintMsg.Destroy && Monster(CardId.Knight) && DepletedPatronLine()
+                        && deck.Any(c => c.IsCode(CardId.Amalthe)))
+                        return Prefer(deck, min, max, CardId.Amalthe);
                     int[] order = Monster(CardId.Drastea) || Monster(CardId.Drastrius) || CommandPair()
                         ? new[] { CardId.Destruction, CardId.Patron, CardId.Elara, CardId.Amalthe } : new[] { CardId.Patron, CardId.Amalthe, CardId.Elara };
                     if (!CommandPair() && !Monster(CardId.Drastea) && !Monster(CardId.Drastrius) && Bot.Hand.Count > 0 && Bot.HasInExtra(CardId.Knight)
@@ -1558,6 +1744,10 @@ namespace WindBot.Game.AI.Decks
                     if (hint == HintMsg.AddToHand) return Prefer(cards, min, max, CardId.Regulus);
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Doomdurg);
                 case CardId.Terminus:
+                    if (hint == HintMsg.AddToHand && !normalSpent && Monster(CardId.Knight) && Field(CardId.Vidolia)
+                        && Used(CardId.Vidolia, 1) && Used(CardId.Jupredo, 2) && Grave(CardId.Patron)
+                        && !Used(CardId.Medius, 0) && !Hand(CardId.Medius))
+                        return Prefer(cards, min, max, CardId.Medius, CardId.Vidolium);
                     if (hint == HintMsg.AddToHand)
                         return Grave(CardId.Jupredo) || Monster(CardId.Knight) || Monster(CardId.Champion) ? Prefer(cards, min, max, CardId.Vidolium, CardId.Medius)
                             : Prefer(cards, min, max, CardId.Medius, CardId.Vidolium);
@@ -1577,6 +1767,9 @@ namespace WindBot.Game.AI.Decks
                     return Monster(CardId.Jupredo) || Monster(CardId.Knight) || Monster(CardId.Champion) ? Prefer(cards, min, max, CardId.Vidolia, CardId.Jupredo) : Prefer(cards, min, max, CardId.Jupredo, CardId.Vidolia);
                 case CardId.Vidolia:
                 case CardId.Jupredo:
+                    if (source == CardId.Jupredo && hint == HintMsg.AddToHand && link != null && link.HasLocation(CardLocation.Extra)
+                        && Monster(CardId.Knight) && !changeSpent && DepletedPatronLine() && Bot.HasInDeck(CardId.Amalthe))
+                        return Prefer(cards, min, max, CardId.Change, CardId.Terminus);
                     if (hint == HintMsg.Confirm || hint == HintMsg.SpSummon) return Prefer(cards, min, max, CardId.Jupiter);
                     if (hint == HintMsg.OperateCard) return Prefer(cards, min, max, CardId.Jupredo, CardId.Patron);
                     if (hint == HintMsg.Remove || hint == HintMsg.XyzMaterial)

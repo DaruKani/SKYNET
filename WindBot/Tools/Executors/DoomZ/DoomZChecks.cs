@@ -467,6 +467,338 @@ internal static class DoomZChecks
             "Preserve the sole interaction instead of paying it for a stranded Jupredo");
     }
 
+    private static MainPhase RaidersMenu(ClientCard raiders)
+    {
+        MainPhase menu = Menu();
+        OfferHandEffect(menu, Id.Drastea, Id.Drastea * 16);
+        OfferEffect(menu, raiders, Id.Raiders * 16);
+        return menu;
+    }
+
+    private static void RaidersRecovery(bool negated)
+    {
+        Start(1, Id.Raiders, Id.Drastea, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.CalledByTheGrave);
+        ClientCard raiders = LeaveHand(Id.Raiders, CardLocation.SpellZone);
+        BeginLink(raiders);
+        Resolve();
+        MainPhaseAction move = ai.OnSelectIdleCmd(RaidersMenu(raiders));
+        Check(move.Action == Action.Activate && move.Index == 1 && !ai.HaveSelectedCards(),
+            "Use Raiders to recruit a starter before sacrificing it to Drastea");
+        if (negated)
+        {
+            NegateWithAsh(raiders, Id.Raiders * 16);
+            Check(bot.HasInHand(Id.Drastea) && !ai.HaveSelectedCards(),
+                "Ash stops Raiders before its destruction at resolution");
+            MainPhase menu = Menu();
+            OfferHandEffect(menu, Id.Drastea, Id.Drastea * 16);
+            MainPhaseAction response = ai.OnSelectIdleCmd(menu);
+            Check(response.Action == Action.Activate && response.Index == 0,
+                "After Ash the unused Drastea can still target Raiders");
+            BeginLink(bot.Hand.Single(c => c.Id == Id.Drastea), Id.Drastea * 16);
+            Check(ai.OnSelectCard(new[] { raiders }, 1, 1, HintMsg.Destroy, false).Single() == raiders,
+                "Select the offered face-up Raiders at activation before Drastea resolves");
+            return;
+        }
+
+        BeginLink(raiders, Id.Raiders * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard drastea = bot.Hand.Single(c => c.Id == Id.Drastea);
+        Check(ai.OnSelectCard(new[] { drastea }, 1, 1, HintMsg.Destroy, false).Single() == drastea,
+            "Destroy Drastea from hand during Raiders resolution");
+        LeaveHand(Id.Drastea, CardLocation.Grave);
+        var elara = DeckCard(Id.Elara);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Amalthe), elara, DeckCard(Id.Patron) },
+            1, 1, HintMsg.OperateCard, false).Single() == elara,
+            "With Drastea in the graveyard recruit Elara from the actual options");
+        Check(ai.OnSelectOption(new[] { 1152, 1190 }) == 0, "Take the special summon over adding Elara");
+        duel.AddCard(CardLocation.MonsterZone, elara, 0, 0, (int)CardPosition.FaceUpAttack, elara.Id);
+        ai.OnMove(elara, 0, (int)CardLocation.Deck, 0, (int)CardLocation.MonsterZone);
+        Resolve();
+        Check(ai.OnSelectEffectYn(elara, Id.Elara * 16), "Use Elara after the Raiders summon");
+        BeginLink(elara, Id.Elara * 16);
+        duel.SolvingChainIndex = 1;
+        var equip = DeckCard(Id.Adrasteia);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Doomdurg), DeckCard(Id.Destruction), equip },
+            1, 1, HintMsg.Set, false).Single() == equip,
+            "Elara sets the equip that can revive the destroyed Drastea");
+        Resolve();
+
+        // Graflareio detached the equip, found Change and floated into
+        // Patron. The recovered equip destroys Patron before the selection.
+        duel.RemoveCard(CardLocation.MonsterZone, elara, 0, 0);
+        duel.AddCard(CardLocation.Grave, elara, 0, 0, (int)CardPosition.FaceUpAttack, elara.Id);
+        Grave(Id.Graflareio);
+        ClientCard change = DeckCard(Id.Change);
+        duel.AddCard(CardLocation.Hand, change, 0, bot.Hand.Count, change.Position, change.Id);
+        var patron = Body(Id.Patron, 0);
+        var command = Spell(Id.Adrasteia, 1);
+        command.SetEquipTarget(patron);
+        BeginLink(command, Id.Adrasteia * 16);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.MonsterZone, patron, 0, 0);
+        duel.AddCard(CardLocation.Grave, patron, 0, 0, (int)CardPosition.FaceUpAttack, patron.Id);
+        Check(ai.OnSelectCard(new[] { elara, drastea }, 1, 1, HintMsg.SpSummon, false).Single() == drastea,
+            "Return Drastea instead of the spent Elara after Raiders");
+        duel.RemoveCard(CardLocation.Grave, drastea, 0, drastea.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, drastea, 0, 0, (int)CardPosition.FaceUpDefence, drastea.Id);
+        Resolve();
+        BeginLink(patron, Id.Patron * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        var doomdurg = DeckCard(Id.Doomdurg);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Change), doomdurg }, 1, 1, HintMsg.AddToHand, false).Single() == doomdurg,
+            "Get the missing Command over a duplicate Change for the recovered Drastea");
+        Resolve();
+    }
+
+    private static void ResolveOpposingDrawEffect(int id)
+    {
+        var draw = Make(id, CardLocation.Grave);
+        draw.Controller = 1;
+        duel.Fields[1].Graveyard.Add(draw);
+        BeginLink(draw);
+        Resolve();
+    }
+
+    private static void VidoliaLink(int block)
+    {
+        Start(1, Id.Vidolia, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.CalledByTheGrave, Id.AshBlossomJoyousSpring);
+        if (block == 1) ResolveDroll();
+        if (block == 2) ResolveOpposingDrawEffect(23434538);
+        if (block == 3) ResolveOpposingDrawEffect(42141493);
+        if (block == 4) Opponent(15291624, 0);
+        ClientCard field = LeaveHand(Id.Vidolia, CardLocation.SpellZone, 5);
+        BeginLink(field, Id.Vidolia * 16);
+        Resolve();
+        BeginLink(field, Id.Vidolia * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        var spent = LeaveHand(Id.AshBlossomJoyousSpring, CardLocation.Removed);
+        spent.Position = (int)CardPosition.FaceDownDefence;
+        ClientCard jupredo = Body(Id.Jupredo, 0);
+        Resolve();
+        var menu = Menu();
+        OfferEffect(menu, jupredo, Id.Jupredo * 16 + 1);
+        var knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        menu.SpecialSummonableCards.Add(knight);
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        if (block != 0)
+        {
+            Check(action.Action == Action.ToEndPhase && !ai.HaveSelectedCards(),
+                "Keep Jupredo when a search lock or a draw effect cuts off the Link route " + block);
+            return;
+        }
+        Check(action.Action == Action.SpSummon && action.Index == 0,
+            "Bridge through Clockwork Knight before spending the normal summon");
+        Check(ai.OnSelectCard(new[] { jupredo }, 1, 1, HintMsg.LinkMaterial, false).Single() == jupredo,
+            "Use the actual Jupredo as the Link material");
+        // The special summon packet retires the material selector before the next trigger.
+        ai.CleanSelectMaterials();
+        duel.RemoveCard(CardLocation.MonsterZone, jupredo, 0, 0);
+        duel.RemoveCard(CardLocation.Extra, knight, 0, knight.Sequence);
+        duel.AddCard(CardLocation.Extra, jupredo, 0, bot.ExtraDeck.Count, (int)CardPosition.FaceUpAttack, jupredo.Id);
+        duel.AddCard(CardLocation.MonsterZone, knight, 0, 5, (int)CardPosition.FaceUpAttack, knight.Id);
+        Check(ai.OnSelectChain(new[] { jupredo }, new[] { Id.Jupredo * 16 + 2 }, new[] { false }) == 0,
+            "Use the Jupredo search from the face-up Extra Deck");
+        BeginLink(jupredo, Id.Jupredo * 16 + 2);
+        duel.SolvingChainIndex = 1;
+        ClientCard portal = DeckCard(Id.Terminus);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Change), portal }, 1, 1, HintMsg.AddToHand, false).Single() == portal,
+            "Find Terminus with the normal summon available");
+        duel.AddCard(CardLocation.Hand, portal, 0, bot.Hand.Count, portal.Position, portal.Id);
+        Resolve();
+        menu = Menu();
+        OfferHandEffect(menu, Id.Terminus, Id.Terminus * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Extend after the successful Link search");
+        BeginLink(LeaveHand(Id.Terminus, CardLocation.SpellZone), Id.Terminus * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard patron = DeckCard(Id.Patron);
+        Check(ai.OnSelectCard(new[] { jupredo, patron }, 1, 1, HintMsg.ToGrave, false).Single() == patron,
+            "Send Patron while preserving the face-up Pendulum");
+        Grave(Id.Patron);
+        Check(ai.OnSelectYesNo(Id.Terminus * 16 + 2), "Take the optional Fairy when the normal summon is unspent");
+        var medius = DeckCard(Id.Medius);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Vidolium), medius }, 1, 1, HintMsg.AddToHand, false).Single() == medius,
+            "Prefer the live Medius normal to the scale with Clockwork Knight on the field");
+        Resolve();
+
+        // After the Medius normal, Vidolium has revived Patron from the GY.
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        var body = Body(Id.Medius, 0);
+        var revived = bot.Graveyard.Single(c => c.Id == Id.Patron);
+        duel.RemoveCard(CardLocation.Grave, revived, 0, revived.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, revived, 0, 1, (int)CardPosition.FaceUpDefence, revived.Id);
+        menu = Menu();
+        OfferEffect(menu, revived, Id.Patron * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Convert Medius beside Knight after the Vidolia Link");
+        BeginLink(revived, Id.Patron * 16);
+        Check(ai.OnSelectCard(new[] { body }, 1, 1, HintMsg.Target, false).Single() == body,
+            "Target the actual Medius before selecting an Xyz");
+        duel.SolvingChainIndex = 1;
+        ClientCard[] ranks = bot.ExtraDeck.Where(x => x.Id == Id.Diactorus).ToArray();
+        Check(ranks.Contains(ai.OnSelectCard(ranks, 1, 1, HintMsg.SpSummon, false).Single()),
+            "Choose a physical Diactorus for the level four");
+        Resolve();
+    }
+
+    private static void PatronBridge(int block)
+    {
+        Start(1, Id.Patron, Id.Patron, Id.Vidolia, Id.Destruction, Id.AshBlossomJoyousSpring);
+        if (block == 1) ResolveOpposingDrawEffect(23434538);
+        var field = LeaveHand(Id.Vidolia, CardLocation.SpellZone, 5);
+        BeginLink(field, Id.Vidolia * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        var payment = LeaveHand(Id.Patron, CardLocation.Removed);
+        payment.Position = (int)CardPosition.FaceDownDefence;
+        var jupredo = Body(Id.Jupredo, 0);
+        Resolve();
+        if (block == 2)
+        {
+            for (int i = 0; i < 5; i++)
+                Spell(i < 3 ? Id.InfiniteImpermanence : Id.CalledByTheGrave, i).Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (block == 3 || block == 4)
+        {
+            ClientCard kristya = Opponent(Id.Kristya, 0);
+            if (block == 4) typeof(ClientCard).GetProperty("Disabled").SetValue(kristya, 1, null);
+        }
+        MainPhase menu = Menu();
+        Normal(menu, Id.Patron);
+        var knight = bot.ExtraDeck.Single(c => c.Id == Id.Knight);
+        if (block == 5 || block == 6)
+        {
+            menu.SpecialSummonableCards.Add(knight);
+            if (block == 6) ResolveDroll();
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        if (block == 5)
+        {
+            Check(move.Action == Action.SpSummon && move.Index == 0,
+                "With no Patron left in the Deck, find a compatible host for Destruction");
+            Check(ai.OnSelectCard(new[] { jupredo }, 1, 1, HintMsg.LinkMaterial, false).Single() == jupredo,
+                "Spend only the offered Jupredo");
+            ai.CleanSelectMaterials();
+            duel.RemoveCard(CardLocation.MonsterZone, jupredo, 0, 0);
+            duel.RemoveCard(CardLocation.Extra, knight, 0, knight.Sequence);
+            duel.AddCard(CardLocation.Extra, jupredo, 0, bot.ExtraDeck.Count, (int)CardPosition.FaceUpAttack, jupredo.Id);
+            duel.AddCard(CardLocation.MonsterZone, knight, 0, 5, (int)CardPosition.FaceUpAttack, knight.Id);
+            BeginLink(jupredo, Id.Jupredo * 16 + 2);
+            duel.SolvingChainIndex = 1;
+            var change = DeckCard(Id.Change);
+            Check(ai.OnSelectCard(new[] { DeckCard(Id.Terminus), change }, 1, 1, HintMsg.AddToHand, false).Single() == change,
+                "Find Change rather than a Terminus without a Patron to send");
+            duel.AddCard(CardLocation.Hand, change, 0, bot.Hand.Count, change.Position, change.Id);
+            Resolve();
+            menu = Menu();
+            OfferHandEffect(menu, Id.Change);
+            Normal(menu, Id.Patron);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Change before committing the normal summon");
+            BeginLink(LeaveHand(Id.Change, CardLocation.SpellZone));
+            duel.SolvingChainIndex = 1;
+            var amalthe = DeckCard(Id.Amalthe);
+            Check(ai.OnSelectCard(new[] { DeckCard(Id.Elara), amalthe }, 1, 1, HintMsg.Destroy, false).Single() == amalthe,
+                "Destroy Amalthe in the Deck to enable its search");
+            Resolve();
+            Grave(Id.Change);
+            BeginLink(Grave(Id.Amalthe), Id.Amalthe * 16);
+            duel.SolvingChainIndex = 1;
+            var elara = DeckCard(Id.Elara);
+            Check(ai.OnSelectCard(new[] { DeckCard(Id.Drastea), elara }, 1, 1, HintMsg.AddToHand, false).Single() == elara,
+                "Find Elara while the normal summon is intact");
+            Resolve();
+            return;
+        }
+        if (block > 0 && block < 4)
+        {
+            Check(move.Action == Action.ToEndPhase && !ai.HaveSelectedCards(),
+                "Keep Patron with a draw effect, no equip slot or a live summon lock " + block);
+            return;
+        }
+
+        Check(move.Action == Action.Summon && move.Index == 0,
+            "With both Patrons drawn, normal the survivor beside Jupredo");
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        var patron = LeaveHand(Id.Patron, CardLocation.MonsterZone, 1);
+        menu = Menu();
+        OfferEffect(menu, patron, Id.Patron * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use the remaining Patron for a live Jupiter");
+        BeginLink(patron, Id.Patron * 16);
+        Check(ai.OnSelectCard(new[] { jupredo }, 1, 1, HintMsg.Target, false).Single() == jupredo,
+            "Target level ten Jupredo before resolving Patron");
+        duel.SolvingChainIndex = 1;
+        var options = bot.ExtraDeck.Where(c => c.Id == Id.Jupiter).ToArray();
+        Check(options.Contains(ai.OnSelectCard(options, 1, 1, HintMsg.SpSummon, false).Single()),
+            "Use one of the offered physical Jupiters");
+        Resolve();
+    }
+
+    private static void GraflareioRecovery(int block)
+    {
+        Start(1, Id.Change, Id.Change, Id.InfiniteImpermanence, Id.InfiniteImpermanence);
+        var rank = Body(Id.Graflareio, 0);
+        Grave(Id.Adrasteia);
+        if (block == 1)
+        {
+            BeginLink(rank, Id.Graflareio * 16 + 1);
+            Resolve();
+        }
+        else NegateWithAsh(rank, Id.Graflareio * 16 + 1);
+        if (block == 2) ResolveDroll();
+        if (block == 3) ResolveOpposingDrawEffect(23434538);
+        if (block == 4) Opponent(Id.FossilDyna, 0);
+        var menu = Menu();
+        OfferHandEffect(menu, Id.Change);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (block > 0)
+        {
+            Check(action.Action != Action.Activate && !ai.HaveSelectedCards(),
+                "Keep Change after a successful search or an interrupted recovery " + block);
+            return;
+        }
+        Check(action.Action == Action.Activate, "Recover after Ash negates the paid Graflareio search");
+        BeginLink(LeaveHand(Id.Change, CardLocation.SpellZone));
+        duel.SolvingChainIndex = 1;
+        var patron = DeckCard(Id.Patron);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Amalthe), rank, patron }, 1, 1, HintMsg.Destroy, false).Single() == patron,
+            "Preserve Graflareio and destroy Patron from the actual deck choices");
+        Resolve();
+        BeginLink(Grave(Id.Patron), Id.Patron * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        var raiders = DeckCard(Id.Raiders);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Change), raiders }, 1, 1, HintMsg.AddToHand, false).Single() == raiders,
+            "Recover the missing Raiders after paying Patron");
+        Resolve();
+    }
+
+    private static void FifthZone(int state)
+    {
+        Start(1, Id.CalledByTheGrave, Id.InfiniteImpermanence);
+        var drastea = Body(Id.Drastea, 0);
+        var regulus = Body(Id.Regulus, 1);
+        Spell(Id.Vidolia, 5);
+        Spell(Id.Raiders, 0);
+        Spell(Id.Adrasteia, 1).SetEquipTarget(regulus);
+        Spell(Id.Doomdurg, 2).SetEquipTarget(state == 1 ? regulus : drastea);
+        Spell(state == 2 ? Id.CalledByTheGrave : Id.Destruction, 3).Position = (int)CardPosition.FaceDownDefence;
+        if (state == 3) typeof(ClientCard).GetProperty("Disabled").SetValue(drastea, 1, null);
+        if (state == 4)
+        {
+            foreach (var rank in bot.ExtraDeck.Where(c => c.Id == Id.Drastrius).ToList())
+                bot.ExtraDeck.Remove(rank);
+        }
+        if (state == 5) Opponent(Id.Kristya, 0);
+        if (state == 6) Body(Id.Drastrius, 2);
+        var menu = Menu();
+        foreach (var card in bot.Hand)
+        {
+            card.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        MainPhaseAction action = ai.OnSelectIdleCmd(menu);
+        Check(state == 0 ? action.Action == Action.SetSpell && action.Index == 1 : action.Action == Action.ToEndPhase,
+            "Use the last ordinary zone for Imperm only behind Destruction and a live equipped Drastea " + state);
+    }
+
     private static void DirectLethal()
     {
         Start(3, Id.Terminus, Id.Change);
@@ -647,6 +979,12 @@ internal static class DoomZChecks
         LifeBoundary(true, true);
         for (int state = 0; state < 4; ++state) NegateAndDetach(state);
         VidoliaCost();
+        RaidersRecovery(false);
+        RaidersRecovery(true);
+        for (int state = 0; state < 5; ++state) VidoliaLink(state);
+        for (int state = 0; state < 7; ++state) PatronBridge(state);
+        for (int state = 0; state < 5; ++state) GraflareioRecovery(state);
+        for (int state = 0; state < 7; ++state) FifthZone(state);
         DirectLethal();
         GrantedAttack(false);
         GrantedAttack(true);
