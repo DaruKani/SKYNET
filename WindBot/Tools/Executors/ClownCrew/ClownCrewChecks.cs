@@ -422,6 +422,254 @@ internal static class ClownCrewChecks
             "Discard duplicate starters at the hand limit and retain each distinct response");
     }
 
+    private static void BackrowSpace()
+    {
+        Start();
+        var cap = Put(Cappello, L.SpellZone);
+        Link(cap);
+        Resolve(false);
+        _duel.RemoveCard(L.SpellZone, cap, 0, 0);
+        _duel.AddCard(L.Extra, cap, 0, _duel.Fields[0].ExtraDeck.Count, cap.Position, cap.Id);
+        _ai.OnMove(cap, 0, (int)L.SpellZone, 0, (int)L.Extra);
+        var matinee = Put(Matinee, L.SpellZone, 1);
+        Put(10045474, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        Put(24224830, L.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        Put(Soiree, L.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+        var duplicate = Put(Matinee, L.Hand);
+        var spare = Put(Cappello, L.Hand, 1);
+        var main = Offer(duplicate, spare);
+        main.ActivableDescs[0] = 0;
+        var action = _ai.OnSelectIdleCmd(main);
+        Check(action.Action != MainPhaseAction.MainAction.Activate,
+            "Keep the last spell slot open after using Cappello with Matinee already live");
+        var fiends = Put(Fiends, L.Grave);
+        Check(_ai.OnSelectEffectYn(fiends, Fiends * 16),
+            "Fiends can still supply an available Rehearsal or Malabarisme");
+        var cards = File.ReadAllLines("Decks/AI_ClownCrew.ydk").SkipWhile(line => line != "#main").Skip(1)
+            .TakeWhile(line => line != "#extra").Select(int.Parse).Where(id => id != Mala && id != Rehearsal).ToList();
+        var bot = _duel.Fields[0];
+        while (bot.Deck.Count > cards.Count)
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        bot.SetInitialDeck(cards.Select(id => NamedCard.Get(id)));
+        Check(!bot.HasInDeck(Mala) && !bot.HasInDeck(Rehearsal)
+            && !_ai.OnSelectEffectYn(fiends, Fiends * 16),
+            "Do not fill the last spell slot from Fiends without a live continuation");
+        _duel.RemoveCard(L.SpellZone, matinee, 0, 1);
+        main = Offer(duplicate);
+        main.ActivableDescs[0] = 0;
+        Check(_ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+            "Resume Matinee when the first copy leaves");
+    }
+
+    private static void SoireePreservesBoss()
+    {
+        Start();
+        Put(Bianco, L.Hand);
+        Put(Cappello, L.Hand, 1);
+        Put(Bianco, L.MonsterZone);
+        var grave = Put(Soiree, L.Grave);
+        Check(!_ai.OnSelectEffectYn(grave, Soiree * 16 + 1),
+            "Decline an immediate Tribute Summon paid only by the live Biancaviso");
+        Put(Flair, L.MonsterZone, 1);
+        Check(_ai.OnSelectEffectYn(grave, Soiree * 16 + 1),
+            "Allow a one-release Biancaviso after a Ritual monster becomes available");
+    }
+
+    private static void NewFaceTargets()
+    {
+        Start();
+        const int newFace = 6547248;
+        var trap = Put(newFace, L.SpellZone);
+        var own = Put(Mala, L.SpellZone, 1);
+        own.Position = (int)CardPosition.FaceDownDefence;
+        var boss = Put(Bianco, L.MonsterZone);
+        _ai.OnMove(boss, 0, (int)L.Hand, 0, (int)L.MonsterZone);
+        Check(!_ai.OnSelectEffectYn(trap, newFace * 16 + 1),
+            "Do not destroy our own set Malabarisme after a Tribute Summon");
+        Check(!_ai.OnSelectEffectYn(trap, 0),
+            "A zero-description trigger on face-up New Face still needs an enemy target");
+        var enemy = Put(Matinee, L.SpellZone, 0, 1);
+        var protector = Put(41721210, L.MonsterZone, 0, 1);
+        Check(!_ai.OnSelectEffectYn(trap, newFace * 16 + 1),
+            "Respect Dark Magician the Dragon Knight's protection of the opponent's spells");
+        typeof(ClientCard).GetProperty("Disabled").SetValue(protector, 1);
+        Check(_ai.OnSelectEffectYn(trap, newFace * 16 + 1),
+            "Use the destruction effect when that protection is disabled");
+        Link(trap, 1);
+        Check(_ai.OnSelectCard(new[] { own, enemy }, 1, 2, HintMsg.Destroy, false).Single() == enemy,
+            "Take only the opposing target when the prompt allows a second destruction");
+        End();
+    }
+
+    private static void FlairReserve(int remaining)
+    {
+        Start();
+        _duel.Turn = 9;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var bot = _duel.Fields[0];
+        while (bot.Deck.Count > remaining)
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        bot.SetInitialDeck(new[] { Rehearsal, Mala }.Take(remaining).Select(id => NamedCard.Get(id)));
+        var flair = Put(Flair, L.Hand);
+        Put(10045474, L.Hand, 1);
+        Check(_ai.OnSelectEffectYn(flair, Flair * 16) == (remaining > 1),
+            "Reserve the next draw on the fallback Flair search with " + remaining + " left");
+
+        var menu = Offer(flair);
+        var action = _ai.OnSelectIdleCmd(menu);
+        Check((action.Action == MainPhaseAction.MainAction.Activate) == (remaining > 1),
+            "Apply the draw reserve to the live Flair menu with " + remaining + " left");
+        Check(bot.Deck.Count == remaining && bot.Hand.Contains(flair),
+            "Evaluating Flair leaves the actual deck and hand intact");
+        _duel.RemoveCard(L.Hand, flair, 0, flair.Sequence);
+        _duel.AddCard(L.Grave, flair, 0, 0, flair.Position, flair.Id);
+        Put(Bianco, L.MonsterZone, 0, 1);
+        Check(_ai.OnSelectEffectYn(flair, Flair * 16 + 1),
+            "The release trigger stays available without searching the Deck");
+    }
+
+    private static void MatineeDraw(int remaining, int second, int description, bool expected)
+    {
+        Start();
+        _duel.Turn = 9;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var bot = _duel.Fields[0];
+        while (bot.Deck.Count > remaining)
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        bot.SetInitialDeck(new[] { Flair, Mala, Rehearsal }.Take(remaining).Select(id => NamedCard.Get(id)));
+        var matinee = Put(Matinee, L.SpellZone);
+        if (description == Matinee * 16)
+        {
+            Check(_ai.OnSelectEffectYn(matinee, description), "Keep the Main Phase recruit at one card");
+            return;
+        }
+
+        // Two releases of the same kind draw one. Record actual moves after the tribute prompt.
+        var meteor = Put(Meteor, L.MonsterZone);
+        var other = Put(second == 0 ? Meteor : second, L.MonsterZone, 1);
+        var pair = new[] { meteor, other };
+        meteor.OpParam1 = other.OpParam1 = 1;
+        // Zero models a release observed without the preceding selection callback.
+        if (second != 0)
+            Check(_ai.OnSelectTribute(pair, 2, 2, HintMsg.Release, false).Count == 2,
+                "Record both tributes before the End Phase");
+        foreach (var card in pair)
+        {
+            _duel.RemoveCard(L.MonsterZone, card, 0, card.Sequence);
+            _duel.AddCard(L.Grave, card, 0, bot.Graveyard.Count, card.Position, card.Id);
+            _ai.OnMove(card, 0, (int)L.MonsterZone, 0, (int)L.Grave);
+        }
+        _duel.Phase = DuelPhase.End;
+        _ai.OnNewPhase();
+        Check(_ai.OnSelectEffectYn(matinee, description) == expected,
+            "Reserve the next draw with deck " + remaining + ", second " + second + ", desc " + description);
+    }
+
+    private static void LinkuribohDraw(int remaining, bool activate, bool negated)
+    {
+        Start();
+        _duel.Player = 1;
+        _duel.Turn = 8;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var bot = _duel.Fields[0];
+        while (bot.Deck.Count > remaining)
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        bot.SetInitialDeck(new[] { Flair, Mala, Rehearsal }.Take(remaining).Select(id => NamedCard.Get(id)));
+        var matinee = Put(Matinee, L.SpellZone);
+        var meteor = Put(Meteor, L.MonsterZone);
+        meteor.OpParam1 = 1;
+        Check(_ai.OnSelectTribute(new[] { meteor }, 1, 1, HintMsg.Release, false).Single() == meteor,
+            "Track a Synchro tribute before the attack");
+        _duel.RemoveCard(L.MonsterZone, meteor, 0, meteor.Sequence);
+        _duel.AddCard(L.Grave, meteor, 0, 0, meteor.Position, meteor.Id);
+        _ai.OnMove(meteor, 0, (int)L.MonsterZone, 0, (int)L.Grave);
+        _duel.Phase = DuelPhase.BattleStep;
+        _ai.OnNewPhase();
+        var link = Put(Kuriboh, L.MonsterZone, 5);
+        if (activate) _duel.Fields[1].BattlingMonster = Put(Bianco, L.MonsterZone, 0, 1);
+        Check(_ai.OnSelectEffectYn(link, 0) == activate, "Linkuriboh needs an incoming attack");
+        if (activate) Link(link, -Kuriboh * 16);
+        // Linkuriboh releases itself without a selection prompt. A Link
+        // leaving for another reason must not add a second tribute type.
+        _duel.RemoveCard(L.MonsterZone, link, 0, link.Sequence);
+        _duel.AddCard(L.Grave, link, 0, 1, link.Position, link.Id);
+        _ai.OnMove(link, 0, (int)L.MonsterZone, 0, (int)L.Grave);
+        if (activate) Resolve(negated);
+        _duel.Phase = DuelPhase.End;
+        _ai.OnNewPhase();
+        Check(_ai.OnSelectEffectYn(matinee, Matinee * 16 + 1) == (!activate || remaining > 2),
+            "Count the paid Linkuriboh even through negation, remaining " + remaining
+                + ", activated " + activate + ", negated " + negated);
+    }
+
+    private static void MatineeEndSet(bool useful, int hint)
+    {
+        Start();
+        _duel.Phase = DuelPhase.End;
+        _ai.OnNewPhase();
+        var matinee = Put(Matinee, L.SpellZone);
+        Put(10045474, L.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        Put(24224830, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        Put(Soiree, L.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        var duplicate = Put(Matinee, L.Hand);
+        var other = Put(useful ? 41420027 : Cappello, L.Hand, 1);
+        Link(matinee, 1);
+        _duel.SolvingChainIndex = 1;
+        Check(_ai.OnSelectYesNo(Matinee * 16 + 2) == useful,
+            "Reserve the final Matinee set for a useful spell or trap, useful " + useful);
+        if (useful)
+            Check(_ai.OnSelectCard(new[] { duplicate, other }, 1, 1, hint, false).Single() == other,
+                "Set Solemn Judgment over duplicate Matinee with hint " + hint);
+        End();
+    }
+
+    private static void FiendsReturn(bool reverse)
+    {
+        Start();
+        Put(Matinee, L.SpellZone);
+        Put(10045474, L.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        Put(24224830, L.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        Put(Soiree, L.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        var fiends = Put(Fiends, L.Grave);
+        Put(10443957, L.MonsterZone, 0, 1);
+        var cards = File.ReadAllLines("Decks/AI_ClownCrew.ydk").SkipWhile(line => line != "#main").Skip(1)
+            .TakeWhile(line => line != "#extra").Select(int.Parse).Where(id => id != Mala && id != Rehearsal).ToList();
+        var bot = _duel.Fields[0];
+        while (bot.Deck.Count > cards.Count)
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        bot.SetInitialDeck(cards.Select(id => NamedCard.Get(id)));
+        Check(_ai.OnSelectEffectYn(fiends, Fiends * 16), "Keep Fiends live against an opposing Xyz");
+        Link(fiends);
+        int[] options = { Fiends * 16 + 1, Fiends * 16 + 2 };
+        if (reverse) Array.Reverse(options);
+        Check(_ai.OnSelectOption(options) == (reverse ? 1 : 0),
+            "Return the opposing Xyz instead of setting a duplicate Matinee, reversed " + reverse);
+        End();
+    }
+
+    private static void NewFaceOtherEffects()
+    {
+        Start();
+        const int newFace = 6547248;
+        var trap = Put(newFace, L.Grave);
+        Check(_ai.OnSelectEffectYn(trap, newFace * 16 + 2), "Place New Face from the grave without an enemy target");
+        _duel.RemoveCard(L.Grave, trap, 0, 0);
+        _duel.AddCard(L.SpellZone, trap, 0, 0, trap.Position, trap.Id);
+        _ai.OnMove(trap, 0, (int)L.Grave, 0, (int)L.SpellZone);
+        Put(Rehearsal, L.Grave);
+        Put(Mala, L.Grave, 1);
+        Put(Bianco, L.Grave, 2);
+        _duel.Turn = 2;
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.Standby;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Check(_ai.OnSelectEffectYn(trap, newFace * 16), "Recycle three crew cards during Standby without an enemy spell");
+    }
+
     public static void Main(string[] args)
     {
         Config.Load(new string[0]);
@@ -553,6 +801,29 @@ internal static class ClownCrewChecks
         EndPhaseLimit(false);
         EndPhaseLimit(true);
         PreserveFlair();
+        FlairReserve(1);
+        FlairReserve(2);
+        BackrowSpace();
+        SoireePreservesBoss();
+        NewFaceTargets();
+        LinkuribohDraw(2, true, false);
+        LinkuribohDraw(2, true, true);
+        LinkuribohDraw(3, true, false);
+        LinkuribohDraw(2, false, false);
+        MatineeEndSet(false, HintMsg.Set);
+        MatineeEndSet(true, HintMsg.Set);
+        MatineeEndSet(true, 0);
+        FiendsReturn(false);
+        FiendsReturn(true);
+        NewFaceOtherEffects();
+        MatineeDraw(2, Diabolo, Matinee * 16 + 1, false);
+        MatineeDraw(2, Diabolo, 0, false);
+        MatineeDraw(3, Diabolo, Matinee * 16 + 1, true);
+        MatineeDraw(3, Diabolo, 0, true);
+        MatineeDraw(2, Meteor, Matinee * 16 + 1, true);
+        MatineeDraw(1, 0, Matinee * 16 + 1, false);
+        MatineeDraw(1, 0, 0, false);
+        MatineeDraw(1, 0, Matinee * 16, true);
         TributeChoices();
         DescriptionBoundary(Matinee, 0, false);
         DescriptionBoundary(Matinee, Matinee * 16, true);

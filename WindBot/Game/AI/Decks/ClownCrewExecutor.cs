@@ -65,32 +65,33 @@ namespace WindBot.Game.AI.Decks
             int start = Executors.Count;
             AddExecutor(ExecutorType.Activate, CardId.Bianco, () => Ready()
                 && (ActivateDescription != Util.GetStringId(CardId.Bianco, 2)
-                    || !TributePending() && (Hand(CardId.Bianco) || Hand(CardId.Cappello))));
+                    || !TributePending() && (Hand(CardId.Bianco) || Hand(CardId.Cappello))
+                        && (!LastBianco() || Bot.HasInSpellZone(CardId.Soiree) || Bot.HasInSpellZone(CardId.Malabarisme))));
             AddExecutor(ExecutorType.Activate, CardId.Meteor, Ready);
             AddExecutor(ExecutorType.Activate, CardId.Diabolo, Ready);
-            AddExecutor(ExecutorType.Activate, CardId.Fiends, Ready);
+            AddExecutor(ExecutorType.Activate, CardId.Fiends, FiendsEffect);
             AddExecutor(ExecutorType.Activate, CardId.Dristy, () => Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Link)));
             AddExecutor(ExecutorType.Activate, CardId.Poissonniere, PoissonniereEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cuisine, CuisineEffect);
             AddExecutor(ExecutorType.Activate, CardId.Cappello, () => Card.Location != CardLocation.Hand
-                || (!Bot.HasInSpellZone(CardId.Cappello) && !PreparingRitual() && !EstablishedBoard()));
+                || ((!_used.Contains(CardId.Cappello) || Bot.GetSpellCountWithoutField() < 4)
+                    && !Bot.HasInSpellZone(CardId.Cappello)
+                    && !PreparingRitual() && !EstablishedBoard()));
             AddExecutor(ExecutorType.Activate, CardId.Finale, FinaleEffect);
             AddExecutor(ExecutorType.Activate, CardId.Flair, () => Card.Location == CardLocation.Hand
-                ? DefaultCheckWhetherBotCanSearch() : Enemy.GetFaceupMonsters().Any(c => !c.HasType(CardType.Link)));
+                ? Bot.Deck.Count > 1 && DefaultCheckWhetherBotCanSearch()
+                : Enemy.GetFaceupMonsters().Any(c => !c.HasType(CardType.Link)));
             AddExecutor(ExecutorType.Activate, CardId.Rehearsal, RehearsalEffect);
-            AddExecutor(ExecutorType.Activate, CardId.Matinee, () => ActivateDescription != Util.GetStringId(CardId.Matinee, 1)
-                || DefaultCheckWhetherBotCanDraw());
+            AddExecutor(ExecutorType.Activate, CardId.Matinee, MatineeEffect);
             AddExecutor(ExecutorType.Activate, CardId.Malabarisme, MalabarismeEffect);
             AddExecutor(ExecutorType.Activate, CardId.Soiree, SoireeEffect);
-            AddExecutor(ExecutorType.Activate, CardId.NewFace, () => ActivateDescription != Util.GetStringId(CardId.NewFace, 1)
-                || Enemy.GetSpellCount() > 0);
+            AddExecutor(ExecutorType.Activate, CardId.NewFace, NewFaceEffect);
             AddExecutor(ExecutorType.Summon, CardId.Bianco);
             AddExecutor(ExecutorType.Summon, CardId.Cappello, () => Bot.GetMonsterCount() > 0 && !Hand(CardId.Bianco));
             AddExecutor(ExecutorType.Summon, CardId.Poissonniere, () => Searchable(CardId.Flair)
                 && !Hand(CardId.Flair) && !Hand(CardId.Cappello) && !Field(CardId.Bianco));
             AddExecutor(ExecutorType.SpSummon, CardId.Kuriboh, LinkKuriboh);
-            AddExecutor(ExecutorType.Activate, CardId.Kuriboh, () => Card.Location == CardLocation.MonsterZone
-                && Enemy.BattlingMonster != null);
+            AddExecutor(ExecutorType.Activate, CardId.Kuriboh, LinkuribohDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.Malabarisme, () => Field(CardId.Bianco)
                 && !Bot.HasInSpellZone(CardId.Malabarisme) && DefaultSpellSet());
             LimitFallbacks(start);
@@ -146,6 +147,13 @@ namespace WindBot.Game.AI.Decks
             return id == CardId.Couverture ? 20 : 0;
         }
 
+        private static int ReleaseTypeCount(int mask)
+        {
+            int total = 0;
+            for (; mask > 0; mask &= mask - 1) ++total;
+            return total;
+        }
+
         private struct Unit
         {
             public int Id, Zone, Level, Attack;
@@ -171,15 +179,7 @@ namespace WindBot.Game.AI.Decks
             public bool AccessMatinee { get { return Matinee || Has(CardId.Matinee); } }
             public bool Open { get { return Field.Count(c => c.Zone < 5) < 5; } }
             public bool Pressure { get { return Maxx || Fuwalos; } }
-            public int Colors
-            {
-                get
-                {
-                    int total = 0;
-                    for (int mask = Types; mask > 0; mask &= mask - 1) ++total;
-                    return total;
-                }
-            }
+            public int Colors { get { return ReleaseTypeCount(Types); } }
 
             public Position Copy()
             {
@@ -439,7 +439,9 @@ namespace WindBot.Game.AI.Decks
                     }
                 }
             }
-            if (s.Hand.Contains(CardId.Flair) && s.Fresh(CardId.Flair) && s.Search)
+            // Flair must add and then discard. It cannot replace the last
+            // card in the Deck before the next Draw Phase.
+            if (s.Deck.Count > 1 && s.Hand.Contains(CardId.Flair) && s.Fresh(CardId.Flair) && s.Search)
             {
                 foreach (int target in new[] { CardId.Rehearsal, CardId.Malabarisme, CardId.Matinee, CardId.Bianco })
                 {
@@ -1691,11 +1693,80 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool LinkuribohDefense()
+        {
+            if (Card.Location != CardLocation.MonsterZone || Enemy.BattlingMonster == null)
+                return false;
+            // The attack effect releases itself without a selection prompt.
+            // Count its type only when the payment moves, even if negated.
+            _paid.Add(Card);
+            return true;
+        }
+
+        private bool LiveMatinee()
+        {
+            return Bot.HasInSpellZone(CardId.Matinee, notDisabled: true, faceUp: true);
+        }
+
+        private bool MatineeEffect()
+        {
+            // Both effects are once per name. A duplicate cannot recruit again
+            // and can block next turn's removal even after the planner stops.
+            if (Card.Location == CardLocation.Hand || Card.IsFacedown())
+                return !LiveMatinee();
+            if (ActivateDescription == Util.GetStringId(CardId.Matinee, 1)
+                || ActivateDescription == 0 && Duel.Phase == DuelPhase.End)
+            {
+                // Leave a card for our next Draw Phase. The trigger proves at
+                // least one type. Other releases can exceed our tracked payments.
+                int draws = Math.Max(1, ReleaseTypeCount(_types));
+                return Bot.Deck.Count > draws && DefaultCheckWhetherBotCanDraw();
+            }
+            return true;
+        }
+
+        private bool RedundantFiendsSet()
+        {
+            return Bot.GetSpellCountWithoutField() >= 4 && LiveMatinee()
+                && !Bot.HasInDeck(CardId.Malabarisme) && !Bot.HasInDeck(CardId.Rehearsal);
+        }
+
+        private bool FiendsEffect()
+        {
+            return Ready() && (!RedundantFiendsSet() || Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz)));
+        }
+
+        private bool NewFaceEffect()
+        {
+            // A face-up post-tribute trigger can have a zero description.
+            // Destruction requires at least one other target. Keep the
+            // Standby recycle and the placement from the grave independent.
+            if (ActivateDescription == Util.GetStringId(CardId.NewFace, 1)
+                || ActivateDescription == 0 && Card.Location == CardLocation.SpellZone
+                    && Card.IsFaceup() && Duel.Phase != DuelPhase.Standby && AI.SelectingEffectYn)
+                return BounceTargets(Enemy.GetSpells()).Any();
+            return true;
+        }
+
+        public override bool OnSelectYesNo(int desc)
+        {
+            if (desc == Util.GetStringId(CardId.Matinee, 2) && LiveMatinee()
+                && Bot.GetSpellCountWithoutField() >= 4
+                && !Bot.Hand.Any(c => (c.IsSpell() || c.IsTrap()) && c.Id != CardId.Matinee))
+                return false;
+            return base.OnSelectYesNo(desc);
+        }
+
+        private bool LastBianco()
+        {
+            return Bot.GetMonsterCount() == 1 && Bot.HasInMonstersZone(CardId.Bianco, faceUp: true);
+        }
+
         private bool SoireeEffect()
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave)
-                return Hand(CardId.Bianco) && !TributePending()
+                return Hand(CardId.Bianco) && !TributePending() && !LastBianco()
                     && !Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Bianco));
             if (Respond() && Duel.LastChainTargets.Contains(Card)) return true;
             if (BodiesPending() || Hand(CardId.Bianco) && ReadyReleases()) return false;
@@ -1732,6 +1803,8 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectOption(IList<int> options)
         {
+            if (options.Contains(Util.GetStringId(CardId.Fiends, 1)) && RedundantFiendsSet())
+                return options.IndexOf(Util.GetStringId(CardId.Fiends, 1));
             // The tribute triggers have two branches. Match descriptions, since the
             // core removes an unavailable branch instead of reserving its index.
             int[] preferred =
@@ -1862,7 +1935,15 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, CardId.Soiree, CardId.Finale, CardId.NewFace);
             if (source == CardId.Matinee)
             {
-                if (hint == HintMsg.Set) return Prefer(cards, min, max, CardId.Soiree, CardId.Finale, CardId.Malabarisme);
+                // Only the optional set after drawing can select from our hand.
+                if (hint == HintMsg.Set || Duel.Phase == DuelPhase.End && cards.All(c => c.Location == CardLocation.Hand))
+                {
+                    var useful = cards.Where(c => c.Controller == 0 && c.Id != CardId.Matinee).ToList();
+                    if (useful.Count >= min)
+                        return Prefer(useful, min, max, CardId.Soiree, CardId.Finale, CardId.Malabarisme)
+                            ?? useful.Take(min).ToList();
+                    return null;
+                }
                 // After Diabolo has set Soiree, prepare Meteor for the next Tribute Summon.
                 if (Field(CardId.Bianco) && Grave(CardId.Diabolo) && Bot.HasInSpellZone(CardId.Soiree))
                     return Prefer(cards, min, max, CardId.Meteor, CardId.Fiends, CardId.Diabolo);
