@@ -904,6 +904,33 @@ internal static class VanquishSoulChecks
             "Reveal the held color, searched fighter and returned Razen");
     }
 
+    private static void GraveLock(bool active, bool hidden, bool reverse)
+    {
+        var f = new Fixture(Id.Mad);
+        if (hidden)
+            f.Duel.AddCard(CardLocation.SpellZone, 0, 1, 5, (int)CardPosition.FaceDownDefence);
+        else
+        {
+            ClientCard valley = f.Put(47355498, CardLocation.SpellZone, 5, 1); // Necrovalley
+            if (!active) typeof(ClientCard).GetProperty("Disabled").SetValue(valley, 1);
+        }
+        ClientCard rock = f.Put(Id.Rock, CardLocation.MonsterZone, 5);
+        f.Put(Id.Razen, CardLocation.Grave);
+        ClientCard spell = f.Put(Id.Continue, CardLocation.SpellZone);
+        spell.Position = (int)CardPosition.FaceDownDefence;
+        Check((f.Offer(spell, 0) == 0) == !active, "Do not spend Continue's 500 LP under a live Necrovalley");
+        if (!active) return;
+        Check(!f.AI.HaveSelectedCards(), "Declining Continue must leave no graveyard selection");
+        int[] offsets = reverse ? new[] { 0, 1 } : new[] { 1, 0 };
+        Check(f.Offer(rock, offsets) == Array.IndexOf(offsets, 0),
+            "Use Rock's hand summon instead of a negated recovery");
+        f.Begin(rock, Id.Rock * 16);
+        f.Duel.SolvingChainIndex = 1;
+        ClientCard mad = f.InHand(Id.Mad);
+        Check(f.AI.OnSelectCard(new[] { mad }, 1, 1, HintMsg.SpSummon, false).Single() == mad,
+            "Necrovalley does not prevent summoning Mad Love from the hand");
+    }
+
     private static void SnowReveals(bool costFirst)
     {
         var f = new Fixture(Id.AshBlossomJoyousSpring, Id.Crow, Id.MaxxC);
@@ -1536,6 +1563,10 @@ internal static class VanquishSoulChecks
         SnowReveals(false);
         SnowReveals(true);
         ContinueGuard();
+        GraveLock(false, false, false);
+        GraveLock(false, true, false);
+        GraveLock(true, false, false);
+        GraveLock(true, false, true);
         foreach (bool reverse in new[] { false, true })
         {
             ContinueAfterAttack(Id.Borger, false, reverse);

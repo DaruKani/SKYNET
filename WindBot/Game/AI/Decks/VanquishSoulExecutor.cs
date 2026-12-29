@@ -162,7 +162,7 @@ namespace WindBot.Game.AI.Decks
             public Dictionary<int, int> Attributes;
             public bool Normal, Razen, Mad, Start, Stake, Sue, Recruit, Rock, Pantera, Jiao, JiaoSearch, Borger;
             public bool CanLink, ToGrave, CanSearch, CanDraw, CanBurn, Maxx, Fuwalos, ActiveStart, Snow, Battle;
-            public bool PrepareSnow;
+            public bool PrepareSnow, GraveLocked;
             public int Free, Spells, Summons, Exposure, Borrowed, Power, OpposingPower, Enemies, EnemyLP, Backrow;
             public int DrawChances, Burn;
 
@@ -289,6 +289,7 @@ namespace WindBot.Game.AI.Decks
                 ActiveStart = Field(CardId.Start),
                 Snow = Bot.HasInSpellZone(CardId.Snow),
                 PrepareSnow = CanPrepareSnow(),
+                GraveLocked = ValleyActive(),
                 Free = Bot.MonsterZone.Take(5).Count(c => c == null),
                 Spells = Bot.SpellZone.Take(5).Count(c => c == null),
                 Summons = summons,
@@ -448,13 +449,16 @@ namespace WindBot.Game.AI.Decks
             }
             if (p.Field.Contains(CardId.Rock) && !p.Rock)
             {
-                foreach (int id in p.Grave.Where(Fighters.Contains).Distinct())
+                if (!p.GraveLocked)
                 {
-                    var recover = p.Copy();
-                    recover.Rock = true;
-                    recover.Grave.Remove(id);
-                    recover.Hand.Add(id);
-                    yield return recover;
+                    foreach (int id in p.Grave.Where(Fighters.Contains).Distinct())
+                    {
+                        var recover = p.Copy();
+                        recover.Rock = true;
+                        recover.Grave.Remove(id);
+                        recover.Hand.Add(id);
+                        yield return recover;
+                    }
                 }
                 if (p.Free > 0)
                 {
@@ -1184,6 +1188,12 @@ namespace WindBot.Game.AI.Decks
                     notDisabled: true, faceUp: true);
         }
 
+        private bool ValleyActive()
+        {
+            return Bot.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true)
+                || Enemy.HasInSpellZone((int)Enums.Floodgate.Necrovalley, true, true);
+        }
+
         private bool RockEffect()
         {
             if (!Ready()) return false;
@@ -1194,6 +1204,8 @@ namespace WindBot.Game.AI.Decks
                     && Hand(CardId.Razen) && RevealCount(CardAttribute.Earth) > 0 && RevealCount(CardAttribute.Dark) > 0)
                     return false;
             }
+            // The GY choice is offered before the Necrovalley filter runs.
+            if (ValleyActive()) return Offset(0) && Bot.Hand.Any(c => Fighters.Contains(c.Id));
             if (Hand(CardId.Razen) && Grave(CardId.Mad) && !Field(CardId.Razen) && !Hand(CardId.Sue))
             {
                 bool recruit = Field(CardId.Sue) && !usedRecruit && !usedRazen && Bot.HasInDeck(CardId.Razen)
@@ -1270,7 +1282,7 @@ namespace WindBot.Game.AI.Decks
         private bool CanPrepareSnow()
         {
             return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
-                && SnowSet() && !MaxxActive && !usedRock && CanInflictEffectDamage()
+                && SnowSet() && !MaxxActive && !usedRock && !ValleyActive() && CanInflictEffectDamage()
                 && (Enemy.GetMonsterCount() >= 2 || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2400))
                 && !DefaultCheckWhetherCardIdIsNegated(CardId.Rock)
                 && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)
@@ -1292,7 +1304,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool ContinueEffect()
         {
-            if (Bot.LifePoints <= 500 || !Ready() || Respond()) return false;
+            if (Bot.LifePoints <= 500 || !Ready() || Respond() || ValleyActive()
+                || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
                 && link.IsActivateCode(CardId.Rock) && link.ActivateDescription == Util.GetStringId(CardId.Rock, 1)))
                 return false;
