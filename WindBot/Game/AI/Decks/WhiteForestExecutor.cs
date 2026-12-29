@@ -69,7 +69,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _graveEffects = new HashSet<int>();
         private ClientCard _spentBaronne;
         private ClientCard _answeredBody;
-        private ClientCard _queenMaterialTrigger;
+        private ClientCard _materialTrigger;
         private ClientCard _silvyBeforeWoes;
         private WoesRecovery _woesRecovery;
         private ClientCard _talesSilvy;
@@ -109,12 +109,12 @@ namespace WindBot.Game.AI.Decks
                     && c.Id == CardId.Woes && c.IsFacedown() && !c.IsDisabled()))
                 _silvyBeforeWoes = cards.FirstOrDefault(c => c.Controller == 0
                     && c.Location == CardLocation.Grave && c.Id == CardId.Silvy);
-            _queenMaterialTrigger = null;
-            // Put the Deck search below Queen's graveyard recovery. Rciela's
-            // simultaneous search has a different order and keeps its priority.
+            _materialTrigger = null;
+            // Put the material search below Queen's graveyard recovery or
+            // Silvera's flip. Rciela retains her own search priority.
             if (Duel.CurrentChain.Count == 0 && cards.Any(c => c.Controller == 0
-                && c.Location == CardLocation.MonsterZone && c.Id == CardId.Diabell))
-                _queenMaterialTrigger = cards.FirstOrDefault(c => c.Controller == 0
+                && c.Location == CardLocation.MonsterZone && (c.Id == CardId.Diabell || _pure && c.Id == CardId.Silvera)))
+                _materialTrigger = cards.FirstOrDefault(c => c.Controller == 0
                     && c.Location == CardLocation.Grave && c.Id == CardId.AzaminaElzette);
         }
 
@@ -122,7 +122,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChaining(player, card);
             _silvyBeforeWoes = null;
-            _queenMaterialTrigger = null;
+            _materialTrigger = null;
             if (_pure && player == 1)
             {
                 _answeredBody = null;
@@ -1628,7 +1628,7 @@ namespace WindBot.Game.AI.Decks
                 _divergences++;
             _packet = null;
             _choice = null;
-            _queenMaterialTrigger = null;
+            _materialTrigger = null;
             // The Woes summons are observations, independent of the idle plan.
             // Another link can be negated while the recruit still resolves.
             if (!interrupted)
@@ -1685,10 +1685,14 @@ namespace WindBot.Game.AI.Decks
             if (_pure)
                 RegisterAction(ExecutorType.Activate, CardId.Silvy, () => Card == _talesSilvy && Duel.CurrentChain.Count == 0
                     && ActivateDescription == Util.GetStringId(CardId.Silvy, 0) && LiveSummon(Card) && CanTakeTales());
+            Func<bool> materialSearch = () => !AI.SelectingEffectYn && Card == _materialTrigger
+                && Card.Location == CardLocation.Grave
+                && ActivateDescription == Util.GetStringId(CardId.AzaminaElzette, 2) && CanSearch();
+            if (_pure)
+                RegisterAction(ExecutorType.Activate, CardId.AzaminaElzette, materialSearch);
             RegisterAction(ExecutorType.Activate, CardId.Silvera, () => Ready() && CanFlip());
-            RegisterAction(ExecutorType.Activate, CardId.AzaminaElzette, () => !AI.SelectingEffectYn
-                && Card == _queenMaterialTrigger && Card.Location == CardLocation.Grave
-                && ActivateDescription == Util.GetStringId(CardId.AzaminaElzette, 2) && CanSearch());
+            if (!_pure)
+                RegisterAction(ExecutorType.Activate, CardId.AzaminaElzette, materialSearch);
             RegisterAction(ExecutorType.Activate, CardId.Diabell, QueenEffect);
             RegisterAction(ExecutorType.Activate, CardId.Morrian, MorrianEffect);
             RegisterAction(ExecutorType.Activate, CardId.Curse, CurseEffect);

@@ -1079,6 +1079,36 @@ internal static class WhiteForestChecks
         Check(gate.CurrentCount == permits, "timeout and cancellation do not leak search permits");
     }
 
+    private static void ProtectSilveraMaterial()
+    {
+        foreach (bool reversed in new[] { false, true })
+        {
+            Start(Diabell, Silvera);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            duel.Fields[1].MonsterZone[0] = Card(62991792, CardLocation.MonsterZone, 1);
+            var boss = bot.MonsterZone[1];
+            var material = Card(AzaminaElzette, CardLocation.Grave);
+            bot.Graveyard.Add(material);
+            var triggers = reversed ? new[] { material, boss } : new[] { boss, material };
+            int index = ai.OnSelectChain(triggers, triggers.Select(c => c == boss ? Silvera * 16
+                : AzaminaElzette * 16 + 2).ToArray(), new[] { false, false });
+            Check(index == Array.IndexOf(triggers, material), "protect the Sinful Spoils search below Silvera");
+            Chain(material, 2);
+            Check(Accept(boss, 0), "take the flip after the material search");
+            Chain(boss, 0);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            var reward = Card(Spoils, CardLocation.Deck);
+            Check(Select(HintMsg.AddToHand, 1, 1, Card(Vengeance, CardLocation.Deck), reward).Single() == reward,
+                "take Spoils when Morrian is already out of the Deck");
+            Finish();
+        }
+    }
+
     private static void SimultaneousTriggers()
     {
         foreach (bool reverse in new[] { false, true })
@@ -2332,6 +2362,7 @@ internal static class WhiteForestChecks
             SecondSilveraFromWoes();
             CapacityAfterCommit();
             SimultaneousTriggers();
+            ProtectSilveraMaterial();
             SaveSecondAnswer();
             DrawPressure();
             EmergencyDefense();
