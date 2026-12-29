@@ -2261,6 +2261,155 @@ internal static class GemKnightChecks
         }
     }
 
+    private static Fixture AfterMudoraMaster(bool bare)
+    {
+        // Agido milled two Knights and three other cards before turn two.
+        var f = new Fixture();
+        f.GoSecond(65957473);
+        var mudora = f.Threat(99937011, 1);
+        var quartz = f.Add(C.Quartz, CardLocation.Grave);
+        var third = f.Add(bare ? C.Hollow : C.Garnet, CardLocation.Grave);
+        foreach (int id in new[] { C.Tract, C.HarpiesFeatherDuster, C.CalledByTheGrave })
+            f.Add(bare ? C.AshBlossomJoyousSpring : id, CardLocation.Grave);
+        var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 2);
+        var lazuli = f.Hand(C.Lazuli);
+        f.Hand(C.InfiniteImpermanence);
+        f.Hand(C.InfiniteImpermanence);
+        f.Hand(bare ? C.InfiniteImpermanence : C.EffectVeiler);
+        f.Hand(bare ? C.HarpiesFeatherDuster : C.EffectVeiler);
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        f.Link(nep, C.Nepyrim * 16, true);
+        var held = f.Hand(C.Dispersion);
+        f.End(false);
+        f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+        f.End(false);
+        f.Link(nep, C.Nepyrim * 16 + 1, true);
+        f.Pay(lazuli, CardLocation.MonsterZone);
+        f.Bot.MonsterZone[lazuli.Sequence = 1] = lazuli;
+        f.AI.OnSummoning();
+        f.End(false);
+        f.Pay(nep, CardLocation.Grave);
+        f.Pay(lazuli, CardLocation.Grave);
+        var phantom = SmithBody(f, C.Phantom, 6);
+        var menu = Activate(held, C.Dispersion * 16);
+        Fixture.Offer(menu, phantom, C.Phantom * 16 + 1);
+        menu.CanBattlePhase = true;
+        Check(f.Select(menu) == phantom, "Use Phantom before spending the held Dispersion");
+        f.Bot.LifePoints -= 1000;
+        f.Link(phantom, C.Phantom * 16 + 1, false);
+        f.Link(mudora, 0, true);
+        f.Duel.CurrentChainInfo.Last().Targets.Add(lazuli);
+        f.Enemy.MonsterZone[1] = null;
+        mudora.Location = CardLocation.Removed;
+        f.Enemy.Banished.Add(mudora);
+        f.AI.OnMove(mudora, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+        f.Pay(lazuli, CardLocation.Deck);
+        f.AI.OnChainSolved(2);
+        f.Duel.SolvingChainIndex = 1;
+        var offers = new[] { f.Extra(C.Rose), f.Extra(C.Seraphinite), f.Extra(C.Master) };
+        Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == f.Extra(C.Master),
+            "Choose Master after Mudora shuffles Lazuli");
+        var pair = f.AI.OnSelectCard(new[] { third, quartz, nep }, 3, 3, HintMsg.FusionMaterial, false);
+        Check(pair.Distinct().Count() == 3 && pair.Contains(third), "Use both milled Knights and Nepyrim");
+        foreach (var card in pair) f.Pay(card, CardLocation.Deck);
+        SmithBody(f, C.Master, 2);
+        f.End(false, 1);
+        return f;
+    }
+
+    private static void HoldMaster(bool bare)
+    {
+        var f = AfterMudoraMaster(bare);
+        var held = f.Bot.Hand.Single(c => c.Id == C.Dispersion);
+        var master = f.Bot.MonsterZone[2];
+        var phantom = f.Bot.MonsterZone[6];
+        var menu = Activate(held, C.Dispersion * 16);
+        menu.CanBattlePhase = true;
+        Check(f.Select(menu, C.Sprind, C.LittleKnight, C.MoonOfTheClosedHeaven) == null && !f.AI.HaveSelectedCards(),
+            "Preserve Master and Phantom before battle " + (bare ? "without a LIGHT" : "with two Veilers"));
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        var battle = f.Duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        battle.AttackableCards.Add(phantom);
+        battle.AttackableCards.Add(master);
+        master.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+        var wall = f.Enemy.MonsterZone[0];
+        var attack = f.AI.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1 &&
+            f.AI.OnSelectCard(new[] { wall }, 1, 1, HintMsg.AttackTarget, true).Single() == wall,
+            "Spend Master's restricted attack on Metal Armored Bug");
+        f.Enemy.LifePoints -= master.Attack - wall.Attack;
+        f.Enemy.MonsterZone[0] = null;
+        wall.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(wall);
+        f.Bot.BattlingMonster = master;
+        Check(!f.AI.OnSelectBattleReplay(), "Master cannot redirect its attack to the opponent");
+        f.Bot.BattlingMonster = null;
+        master.Attacked = true;
+        battle.AttackableCards.Remove(master);
+        attack = f.AI.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0,
+            "Attack directly with Phantom after clearing the blocker");
+        phantom.Attacked = true;
+        f.Enemy.LifePoints -= phantom.Attack;
+        f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewPhase();
+        Check(f.Select(Activate(held, C.Dispersion * 16)) == null &&
+            f.Enemy.LifePoints == 6450 && f.Bot.LifePoints == 7000, "Keep Dispersion through Main Phase 2 at 7000 to 6450");
+        f.Duel.Turn += 2;
+        f.Duel.Phase = DuelPhase.Main1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        Check(f.Select(Activate(held, C.Dispersion * 16)) == held &&
+            f.AI.OnSelectOption(new[] { C.Dispersion * 16 + 1, C.Dispersion * 16 + 2 }) == 1,
+            "Use the saved search when Droll expires");
+    }
+
+    private static void HoldMasterWithVeilers() { HoldMaster(false); }
+    private static void HoldMasterWithoutLight() { HoldMaster(true); }
+
+    private static void MasterDispersionFinish()
+    {
+        foreach (int life in new[] { 3750, 3400, 2900, 3751, 2901 })
+        {
+            bool bare = life <= 2901;
+            var f = AfterMudoraMaster(bare);
+            f.Enemy.MonsterZone[0] = null;
+            f.Enemy.LifePoints = life;
+            var held = f.Bot.Hand.Single(c => c.Id == C.Dispersion);
+            var master = f.Bot.MonsterZone[2];
+            var phantom = f.Bot.MonsterZone[6];
+            var menu = Activate(held, C.Dispersion * 16);
+            menu.CanBattlePhase = true;
+            var choice = f.Select(menu);
+            bool lethal = life <= (bare ? 2900 : 3750);
+            Check(lethal ? choice == held : choice == null, "Reassess the open lane after Master at " + life + " LP");
+            if (!lethal) continue;
+            f.Pay(held, CardLocation.SpellZone);
+            f.Bot.SpellZone[held.Sequence = 1] = held;
+            f.Link(held, C.Dispersion * 16, true);
+            var offers = new[] { f.Extra(C.Zirconia) }.ToList();
+            if (!bare) offers.Add(f.Extra(C.Seraphinite));
+            Check(f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == offers.Last(),
+                "Make the Fusion that can deliver the remaining damage");
+            if (life == 3750)
+            {
+                var knights = new[] { phantom, master };
+                var lights = f.Bot.Hand.Where(c => c.Id == C.EffectVeiler).ToList();
+                Check(f.AI.OnSelectCard(knights, 1, 1, HintMsg.FusionMaterial, false).Single() == master &&
+                    lights.Contains(f.AI.OnSelectCard(lights, 1, 1, HintMsg.FusionMaterial, false).Single()),
+                    "Keep Phantom for its 1450 direct attack with split material prompts");
+                continue;
+            }
+            var pool = f.Bot.Hand.Where(c => c.Id == C.EffectVeiler).Concat(new[] { phantom, master }).ToList();
+            var pair = f.AI.OnSelectCard(pool, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Contains(master) && (bare ? pair.Contains(phantom) : pair.Count(c => c.Id == C.EffectVeiler) == 1),
+                "Spend Master with exactly one compatible partner");
+        }
+    }
+
     private static Fixture AfterPhantom(int fusion)
     {
         // Route 02 after Droll. Lycoris dealt 200 on the draw and 200 on
@@ -2810,6 +2959,7 @@ internal static class GemKnightChecks
             ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, MasterAfterRemoval, MasterWithSeraphinite,
             StrandedPhantom, TestCrystal,
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
+            HoldMasterWithVeilers, HoldMasterWithoutLight, MasterDispersionFinish,
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
             LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
             ReturnedNepyrimLady, ReturnedNepyrimZirconia, ShuffledNepyrimLady, ShuffledNepyrimZirconia,

@@ -1946,12 +1946,14 @@ namespace WindBot.Game.AI.Decks
             return Bot.LifePoints > 1000 && !(Hand(CardId.Dispersion) && Grave(CardId.Fusion));
         }
 
-        // With the search locked and no deck materials, the fallback can
-        // otherwise trade Lady and Veiler for an unused extra normal.
+        // Keep Phantom and its recovered attacker when Dispersion would
+        // spend them for the same ATK or an unused extra normal.
         private bool PreservePhantomPair()
         {
             return Duel.Player == 0 && !DefaultCheckWhetherBotCanSearch() && !Grave(CardId.Fusion) &&
-                Bot.GetMonsterCount() == 2 && Field(CardId.Phantom) && (Field(CardId.Rose) || Field(CardId.Zirconia)) &&
+                Bot.GetMonsterCount() == 2 && Field(CardId.Phantom) &&
+                (Field(CardId.Rose) || Field(CardId.Zirconia) ||
+                    Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Master && _noDirect.Contains(c))) &&
                 !Bot.Hand.Any(c => GemMonster(c.Id) || c.IsCode(CardId.Crystal, CardId.Lurrie, Crimson, Engraver)) &&
                 (_dispersionSearch || !Bot.Banished.Any(c => c.IsFaceup() && GemMonster(c.CurrentCode) && !c.IsExtraCard()));
         }
@@ -2173,8 +2175,8 @@ namespace WindBot.Game.AI.Decks
                     int body = DispersionFinisher();
                     if (body != 0 && hint == HintMsg.SpSummon) return Prefer(cards, min, max, body);
                     if (body == CardId.Seraphinite)
-                        return Prefer(cards, min, max, CardId.EffectVeiler, CardId.Rose, CardId.Zirconia);
-                    if (body == CardId.Zirconia) return Prefer(cards, min, max, CardId.Rose, CardId.Phantom);
+                        return Prefer(cards, min, max, CardId.Master, CardId.EffectVeiler, CardId.Rose, CardId.Zirconia);
+                    if (body == CardId.Zirconia) return Prefer(cards, min, max, CardId.Rose, CardId.Master, CardId.Phantom);
                 }
             }
             if (source == CardId.Phantom || source == CardId.Nepyrim)
