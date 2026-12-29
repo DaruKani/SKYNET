@@ -2046,6 +2046,75 @@ internal static class MillenniumEXODChecks
             "Use both direct attacks without spending Blaze and half our life");
     }
 
+    private static void TempleWithSetAnkh(int material, bool reverse)
+    {
+        Start(2, Temple, Ankh, material);
+        Make(58921041, CardLocation.SpellZone, 0, 1);
+        var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+        var set = Move(InHand(Ankh), CardLocation.SpellZone);
+        set.Position = (int)CardPosition.FaceDownDefence;
+        var monster = InHand(material);
+        Check(!Picks(temple, temple) && !ai.HaveSelectedCards(),
+            "Keep " + monster.Name + " while the newly Set Ankh waits for its legal turn");
+        NextOwnTurn();
+        var offers = new[] { temple, set };
+        if (reverse) Array.Reverse(offers);
+        Check(Picks(set, offers) && bot.Hand.Contains(monster),
+            "Use the Set Ankh before a redundant Temple placement, reverse=" + reverse);
+        set.Position = (int)CardPosition.FaceUpAttack;
+        Link(set);
+        Link(Make(41420027, CardLocation.SpellZone, 1, 1));
+        duel.Fields[1].LifePoints /= 2;
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        Move(set, CardLocation.Grave);
+        ai.OnChainSolved(2);
+        EndChain();
+        Check(Picks(temple, temple) && !ai.HaveSelectedCards(),
+            "Reconsider Temple once Judgment has removed the only Set Ankh");
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { monster }, 1, 1, HintMsg.ToField, false).Single() == monster,
+            "The saved monster can now fund the recovery");
+        Move(monster, CardLocation.SpellZone);
+        var shield = FromDeck(Shield);
+        Check(ai.OnSelectCard(new[] { FromDeck(Golem), shield }, 1, 1, HintMsg.ToField, false).Single() == shield,
+            "Place a live Shield for a replacement Ankh");
+    }
+
+    private static void TempleWithReveal(int material)
+    {
+        Start(4, Temple, Ankh, Ankh, material);
+        Make(58921041, CardLocation.SpellZone, 0, 1);
+        var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+        var set = Move(InHand(Ankh), CardLocation.SpellZone);
+        set.Position = (int)CardPosition.FaceDownDefence;
+        NextOwnTurn();
+        if (material == Ash)
+        {
+            Check(Picks(set, temple, set), "Even with a reveal, keep the only Ash instead of placing it");
+            return;
+        }
+        Check(Picks(temple, set, temple), "A separate hand Ankh makes the free Temple route live");
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        var piece = InHand(material);
+        Check(ai.OnSelectCard(new[] { piece }, 1, 1, HintMsg.ToField, false).Single() == piece,
+            "Use the spare piece when a hand reveal is possible");
+        Move(piece, CardLocation.SpellZone, 1);
+        var body = FromDeck(Sengenjin);
+        Check(ai.OnSelectCard(new[] { FromDeck(Shield), body }, 1, 1, HintMsg.ToField, false).Single() == body,
+            "Place Sengenjin for the free summon");
+        TakeFromDeck(body, CardLocation.SpellZone, 2);
+        EndChain();
+        Check(Picks(body, set, body), "Use the free body before Ankh locks summons");
+        Link(body, Desc(Sengenjin, 1));
+        var held = InHand(Ankh);
+        Check(ai.OnSelectYesNo(Desc(Sengenjin, 2)) &&
+            ai.OnSelectCard(new[] { held }, 1, 1, HintMsg.Confirm, false).Single() == held,
+            "Reveal the offered hand Ankh while the other copy stays Set");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2238,6 +2307,12 @@ internal static class MillenniumEXODChecks
         }
         BlazeDuringHeart(false, "targeted");
         BlazeDuringHeart(false, "revival");
+        foreach (int material in new[] { Ash, 44519536 })
+        {
+            TempleWithSetAnkh(material, false);
+            TempleWithSetAnkh(material, true);
+            TempleWithReveal(material);
+        }
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

@@ -321,6 +321,10 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (!Bot.HasInHand(CardId.Ankh))
             {
+                // A Set Ankh cannot pay the reveal. Our placed starter would
+                // wait for that Ankh anyway, so save the hand material until
+                // an interruption actually leaves us needing a replacement.
+                if (Bot.HasInSpellZone(CardId.Ankh)) return false;
                 Opening line = ObserveOpening(Card);
                 return line.TempleTarget != 0 && line.CanReachAnkh(line.TempleTarget);
             }
