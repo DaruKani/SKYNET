@@ -204,7 +204,7 @@ namespace WindBot.Game.AI.Decks
             return !Bot.DeckTrackingActive || Bot.HasInDeck(id);
         }
 
-        private bool CanPayTowardAnkh()
+        private bool CanPayTowardAnkh(int proposedRecovery)
         {
             // Ankh reveals the five original Monster Cards. Temple's face-up
             // Continuous Spells count. A face-down, lost or stolen limb does not.
@@ -213,7 +213,7 @@ namespace WindBot.Game.AI.Decks
             var field = Bot.GetMonsters().Concat(Bot.GetSpells()).ToList();
             foreach (int id in Pieces)
             {
-                if (Bot.HasInHand(id)) continue;
+                if (id == proposedRecovery || Bot.HasInHand(id)) continue;
                 ClientCard placed = field.FirstOrDefault(c => c.IsCode(id));
                 if (placed != null)
                 {
@@ -227,18 +227,18 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
-        private Opening ObserveOpening()
+        private Opening ObserveOpening(ClientCard source, int proposedRecovery = 0)
         {
-            bool add = DefaultCheckWhetherBotCanSearch() && InDeck(CardId.Ankh) && CanPayTowardAnkh();
+            bool add = DefaultCheckWhetherBotCanSearch() && InDeck(CardId.Ankh) && CanPayTowardAnkh(proposedRecovery);
             bool heart = !_heartUsed && InDeck(CardId.Heart) && !DefaultCheckWhetherCardIdIsNegated(CardId.Heart);
             bool shield = LiveStarter(CardId.Shield) && InDeck(CardId.Shield);
             bool sengenjin = LiveStarter(CardId.Sengenjin) && InDeck(CardId.Sengenjin);
             int occupied = Bot.GetSpellCountWithoutField();
-            if (Card.IsCode(CardId.Golem) && Card.Location == CardLocation.SpellZone) occupied--;
+            if (source.IsCode(CardId.Golem) && source.Location == CardLocation.SpellZone) occupied--;
             bool temple = !_templeUsed && occupied <= 3
                 && (Bot.HasInHandOrInSpellZone(CardId.Temple) || InDeck(CardId.Temple));
             return new Opening(Bot.HasInHand(CardId.Ankh), add, heart, shield, sengenjin, temple,
-                Bot.Hand.Any(c => c != Card && c.IsMonster()), Bot.LifePoints, Bot.MonsterZone.Take(5).Count(c => c == null));
+                Bot.Hand.Any(c => c != source && c.IsMonster()), Bot.LifePoints, Bot.MonsterZone.Take(5).Count(c => c == null));
         }
 
         private bool FreeGolem()
@@ -258,7 +258,7 @@ namespace WindBot.Game.AI.Decks
             else if (Card.Location != CardLocation.SpellZone || !Matches(1) || DefaultSpellWillBeNegated(Card)
                 || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
 
-            Opening line = ObserveOpening();
+            Opening line = ObserveOpening(Card);
             if (line.Reveal && enemyResolvedEffectIdList.Contains(CardId.MaxxC)) return false;
             if (!line.Reveal && (Bot.HasInSpellZone(CardId.Ankh) || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)))
                 return false;
@@ -294,7 +294,7 @@ namespace WindBot.Game.AI.Decks
             var monsters = Bot.Hand.Where(c => c.IsMonster()).ToList();
             if (monsters.Count != 1 || !monsters[0].IsCode(CardId.Shield, CardId.Sengenjin)) return false;
             int partner = monsters[0].IsCode(CardId.Shield) ? CardId.Sengenjin : CardId.Shield;
-            Opening line = ObserveOpening();
+            Opening line = ObserveOpening(Card);
             return line.Temple && line.CanAdd && line.Heart && line.Life > 5000 && line.FreeZones >= 2
                 && LiveStarter(monsters[0].Id) && LiveStarter(partner) && InDeck(partner) && TempleEffect();
         }
@@ -307,7 +307,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (!Bot.HasInHand(CardId.Ankh))
             {
-                Opening line = ObserveOpening();
+                Opening line = ObserveOpening(Card);
                 return line.TempleTarget != 0 && line.CanReachAnkh(line.TempleTarget);
             }
             if (enemyResolvedEffectIdList.Contains(CardId.MaxxC)) return false;
@@ -379,11 +379,32 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool NeedPieceForTemple()
+        {
+            if (Duel.Player != 0 || _ankhLock || _templeUsed || Bot.Hand.Any(c => c.IsMonster())
+                || Bot.HasInHandOrInSpellZone(CardId.Ankh) || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true))
+                return false;
+            ClientCard temple = Bot.GetFieldSpellCard() ?? Bot.Hand.FirstOrDefault(c => c.IsCode(CardId.Temple));
+            if (temple == null || !temple.IsCode(CardId.Temple) || DefaultSpellWillBeNegated(temple)) return false;
+
+            // Only project this one add for Fires' choice. If another piece
+            // would still be stranded, recover them together instead.
+            ClientCard piece = Bot.Graveyard.FirstOrDefault(c => c.IsCode(Pieces));
+            Opening line = ObserveOpening(temple, piece == null ? 0 : piece.Id);
+            return line.Temple && line.TempleTarget != 0 && line.CanReachAnkh(line.TempleTarget);
+        }
+
         private bool FiresEffect()
         {
             if (Card.Location == CardLocation.Grave)
-                return Bot.Graveyard.Concat(Bot.Banished).Any(c => c.IsCode(Pieces) && (c.Location == CardLocation.Grave || c.IsFaceup()))
-                    || Bot.Hand.Count(c => c.IsCode(Pieces)) == 4;
+            {
+                if (Bot.Hand.Count(c => c.IsCode(Pieces)) == 4) return true;
+                // Wait to see our hand before choosing between Temple and a
+                // shuffle, unless an opponent is about to remove this trap.
+                if (Duel.Player != 0 && !Util.IsChainTarget(Card)) return false;
+                return Bot.Graveyard.Concat(Bot.Banished).Any(c => c.IsCode(Pieces)
+                    && (c.Location == CardLocation.Grave || c.IsFaceup())) || NeedPieceForTemple();
+            }
             if (DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             if (Enemy.IsFieldEmpty()) return false;
             if (Util.IsChainTarget(Card)) return true;
@@ -425,7 +446,7 @@ namespace WindBot.Game.AI.Decks
                 // A missing piece in the GY makes both options legal. Complete
                 // the hand now instead of shuffling away the winning name.
                 int[] missing = Pieces.Where(id => !Bot.HasInHand(id)).ToArray();
-                if (missing.Length == 1 && Bot.HasInGraveyard(missing[0]))
+                if (missing.Length == 1 && Bot.HasInGraveyard(missing[0]) || NeedPieceForTemple())
                     return add;
             }
             int recover = options.IndexOf(Util.GetStringId(CardId.Fires, 2));

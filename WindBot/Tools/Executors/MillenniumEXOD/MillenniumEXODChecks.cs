@@ -1047,6 +1047,78 @@ internal static class MillenniumEXODChecks
             "Choose " + NamedCard.Get(expected).Name + " at " + life + " LP with " + gate + ", reverse=" + reverse);
     }
 
+    // Fires may recover a single piece straight into the hand. With no
+    // other monster this is also the card that makes Temple's ignition live.
+    private static void FiresForTemple(bool faceUpTemple, bool allInDeck, bool reverse)
+    {
+        StartWithGrave(3, allInDeck ? new[] { Fires } : new[] { Fires, Arm }, Temple);
+        var temple = InHand(Temple);
+        if (faceUpTemple) Move(temple, CardLocation.SpellZone, 5);
+        var trap = bot.Graveyard.Single(c => c.Id == Fires);
+        Check(ai.OnSelectEffectYn(trap, 0), "Use Fires to supply the missing monster for Temple, all in deck=" + allInDeck);
+        Link(trap);
+        Move(trap, CardLocation.Removed);
+        var options = allInDeck ? new[] { Desc(Fires, 1) } : new[] { Desc(Fires, 2), Desc(Fires, 1) };
+        if (reverse) Array.Reverse(options);
+        Check(options[ai.OnSelectOption(options)] == Desc(Fires, 1),
+            "Take the add option for a live Temple, face up=" + faceUpTemple + ", reverse=" + reverse);
+        duel.SolvingChainIndex = 1;
+        var offers = Pieces.Select(id => !allInDeck && id == Arm
+            ? bot.Graveyard.Single(c => c.Id == Arm) : FromDeck(id)).ToArray();
+        if (reverse) Array.Reverse(offers);
+        var piece = ai.OnSelectCard(offers, 1, 1, HintMsg.AddToHand, false).Single();
+        Check(offers.Contains(piece) && (allInDeck || piece.Location == CardLocation.Grave && piece.Id == Arm),
+            "Restore the sole lost limb first or take one offered piece from deck");
+        if (allInDeck) TakeFromDeck(piece, CardLocation.Hand);
+        else Move(piece, CardLocation.Hand);
+        EndChain();
+        if (!faceUpTemple)
+        {
+            Check(Picks(temple, temple), "Activate Temple after recovering its hand material");
+            Link(Move(temple, CardLocation.SpellZone, 5));
+            EndChain();
+        }
+        Check(Picks(temple, temple), "Temple's ignition is live after Fires resolves");
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { piece }, 1, 1, HintMsg.ToField, false).Single() == piece,
+            "Place the piece recovered by Fires");
+        Move(piece, CardLocation.SpellZone);
+        var shield = FromDeck(Shield);
+        Check(ai.OnSelectCard(new[] { FromDeck(Golem), shield }, 1, 1, HintMsg.ToField, false).Single() == shield,
+            "Reach Shield from Temple using the recovered piece");
+        TakeFromDeck(shield, CardLocation.SpellZone, 1);
+        EndChain();
+        Check(Picks(shield, shield) && !ai.HaveSelectedCards(), "The restored piece now counts toward Ankh");
+    }
+
+    private static void FiresShuffle(string reason)
+    {
+        int count = reason == "four lost" ? 4 : 1;
+        int[] grave = Pieces.Take(count).Concat(new[] { Fires }).ToArray();
+        int[] hand = reason == "no Temple" ? new int[0] :
+            reason == "spare monster" ? new[] { Temple, Ash } : new[] { Temple };
+        StartWithGrave(3, grave, hand);
+        var lost = bot.Graveyard.Where(c => c.Id != Fires).ToArray();
+        if (reason == "banished") Move(lost[0], CardLocation.Removed);
+        if (reason == "low LP") bot.LifePoints = 3000;
+        if (reason == "Droll")
+        {
+            Link(Make(94145021, CardLocation.Grave, 0, 1));
+            EndChain();
+        }
+        var trap = bot.Graveyard.Single(c => c.Id == Fires);
+        Link(trap);
+        Move(trap, CardLocation.Removed);
+        // Droll still permits the GY add, but it shuts off Shield's later Deck search.
+        var options = new[] { Desc(Fires, 1), Desc(Fires, 2) };
+        Check(options[ai.OnSelectOption(options)] == Desc(Fires, 2),
+            "Keep the shuffle route when Temple does not need or cannot use the add, " + reason);
+        duel.SolvingChainIndex = 1;
+        var returned = ai.OnSelectCard(lost, 1, 5, HintMsg.ToDeck, false);
+        Check(returned.Count == count && lost.All(returned.Contains), "Return all offered pieces, " + reason);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1143,6 +1215,14 @@ internal static class MillenniumEXODChecks
                 }
             }
         }
+        foreach (bool reverse in new[] { false, true })
+        {
+            FiresForTemple(false, false, reverse);
+            FiresForTemple(true, false, reverse);
+            FiresForTemple(false, true, reverse);
+        }
+        foreach (string reason in new[] { "no Temple", "spare monster", "banished", "four lost", "low LP", "Droll" })
+            FiresShuffle(reason);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
