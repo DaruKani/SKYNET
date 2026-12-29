@@ -2390,6 +2390,92 @@ internal static class MillenniumEXODChecks
             "Do not retain a previous Ankh Set decision when it leaves the menu, " + label);
     }
 
+    // Both graveyard triggers mill five cards from each deck. Protect the
+    // pieces still in ours even when a draw or search covers the mill.
+    private static void CalledByMill(int id, bool reverse, string scenario)
+    {
+        const int called = 24224830, agido = 62320425, kelbek = 25926710, beast = 3717252, scream = 6767771;
+        Start(1, Ankh, called, called, Arm, scenario == "hand effect" ? Sengenjin : 23434538);
+        string label = id + ", " + scenario + ", reverse=" + reverse;
+        if (scenario == "missing piece") Move(InHand(Arm), CardLocation.Grave);
+        if (scenario == "established") Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        if (scenario == "locked")
+        {
+            Link(Move(InHand(Ankh), CardLocation.SpellZone));
+            EndChain();
+        }
+
+        var enemy = duel.Fields[1];
+        var draw = Make(beast, CardLocation.Grave, 0, 1);
+        var mill = Make(id, CardLocation.Grave, 1, 1);
+        var search = Make(scream, CardLocation.Grave, 2, 1);
+        if (scenario == "both")
+        {
+            var other = Make(id == agido ? kelbek : agido, CardLocation.Grave, 3, 1);
+            Link(other, Desc(other.Id, 1));
+            Link(search);
+        }
+        if (scenario == "hand effect")
+        {
+            // Same name already in the GY, but the public trigger is the
+            // Special Summon from hand, not the graveyard mill.
+            var body = Move(InHand(Sengenjin), CardLocation.MonsterZone);
+            Link(Make(id, CardLocation.Hand, 0, 1), Desc(id, 0));
+            if (id == kelbek) Target(body);
+        }
+        else
+            Link(mill, Desc(id, 1));
+        if (scenario == "disabled") Update(mill, true);
+        if (scenario == "negated") duel.NegatedChainIndexList.Add(1);
+        if (scenario == "removed")
+        {
+            duel.RemoveCard(CardLocation.Grave, mill, 1, mill.Sequence);
+            duel.AddCard(CardLocation.Removed, mill, 1, 0, (int)CardPosition.FaceUpAttack, mill.RawId);
+            ai.OnMove(mill, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            Make(BlueEyes, CardLocation.Grave, 2, 1);
+        }
+
+        ClientCard expected = draw;
+        if (scenario == "Ash")
+        {
+            Link(Move(InHand(23434538), CardLocation.Grave));
+            expected = Make(Ash, CardLocation.Grave, enemy.Graveyard.Count, 1);
+            Link(expected);
+        }
+        else if (scenario == "pending")
+        {
+            var first = Move(InHand(called), CardLocation.SpellZone);
+            Link(first);
+            Target(mill);
+            Link(Make(8267140, CardLocation.SpellZone, 0, 1)); // Cosmic Cyclone
+            Target(first);
+            expected = null;
+        }
+        else if (scenario == "reset")
+        {
+            EndChain();
+            Link(search);
+            expected = null;
+        }
+        else
+        {
+            if (scenario == "search") Link(search);
+            else Link(draw, Desc(beast, 1));
+            if (scenario == "both" || scenario == "search" || scenario == "draw") expected = mill;
+        }
+
+        var reply = InHand(called);
+        bool activate = ai.OnSelectChain(new[] { reply }, new[] { 0 }, new[] { false }) == 0;
+        Check(activate == (expected != null) && (activate || !ai.HaveSelectedCards()),
+            "Called by the Grave activation against a covered mill, " + label);
+        if (!activate) return;
+        Move(reply, CardLocation.SpellZone);
+        var offers = enemy.Graveyard.Where(c => c.IsMonster()).ToArray();
+        if (reverse) Array.Reverse(offers);
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Remove, false).Single() == expected && !ai.HaveSelectedCards(),
+            "Banish the live threat from the offered graveyard monsters, " + label);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2620,6 +2706,18 @@ internal static class MillenniumEXODChecks
         FragranceAnkhFallback(1, false, false);
         FragranceAnkhFallback(1, true, true);
         FragranceAnkhFallback(2, false, true);
+        foreach (int id in new[] { 62320425, 25926710 })
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                CalledByMill(id, reverse, "draw");
+                CalledByMill(id, reverse, "search");
+                CalledByMill(id, reverse, "both");
+            }
+            foreach (string scenario in new[] { "Ash", "removed", "disabled", "negated", "hand effect",
+                "missing piece", "established", "locked", "pending", "reset" })
+                CalledByMill(id, false, scenario);
+        }
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

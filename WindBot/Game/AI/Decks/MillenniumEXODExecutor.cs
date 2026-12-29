@@ -40,6 +40,9 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int Phantom = 80453041; // Phantom of Yubel
+            public const int Agido = 62320425; // Agido the Ancient Sentinel
+            public const int Kelbek = 25926710; // Kelbek the Ancient Vanguard
+            public const int ShaddollBeast = 3717252; // Shaddoll Beast
         }
 
         private static readonly int[] Pieces = { CardId.LeftArm, CardId.RightArm, CardId.LeftLeg, CardId.RightLeg, CardId.Head };
@@ -442,11 +445,40 @@ namespace WindBot.Game.AI.Decks
         {
             ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
             if (link == null || link.ActivatePlayer != 1 || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
-                || (link.ActivateType & (int)CardType.Monster) == 0) return false;
-            ClientCard target = Enemy.Graveyard.FirstOrDefault(c => c.OriginalCodeRule == link.ActivateOriginalCodeRule);
-            if (target == null || target.Id == 0 || DefaultCheckWhetherCardIdIsNegated(target.Id)) return false;
+                || DefaultSpellWillBeNegated(Card)) return false;
+            ClientCard target = CalledByTarget(Duel.CurrentChainInfo.Count - 1);
+            // A GY draw or a Spell can sit above either five-card mill. Keep
+            // a direct answer to other monsters (e.g. Ash) ahead of this line.
+            if ((target == null || link.IsActivateCode(CardId.ShaddollBeast) && link.ActivateLocation == CardLocation.Grave)
+                && !_ankhLock && !Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)
+                && Bot.HasInDeck(Pieces) && (Bot.HasInHandOrInSpellZone(CardId.Ankh) || InDeck(CardId.Ankh))
+                && CanPayTowardAnkh(0))
+            {
+                for (int i = Duel.CurrentChainInfo.Count - 2; i >= 0; i--)
+                {
+                    ChainInfo lower = Duel.CurrentChainInfo[i];
+                    if (!lower.IsActivateCode(CardId.Agido, CardId.Kelbek) || lower.ActivateLocation != CardLocation.Grave
+                        || lower.ActivateDescription != Util.GetStringId(lower.ActivateId, 1)) continue;
+                    ClientCard miller = CalledByTarget(i);
+                    if (miller == null) continue;
+                    target = miller;
+                    break;
+                }
+            }
+            if (target == null) return false;
             AI.SelectCard(target);
             return true;
+        }
+
+        private ClientCard CalledByTarget(int index)
+        {
+            ChainInfo link = Duel.CurrentChainInfo[index];
+            int name = link.ActivateOriginalCodeRule;
+            if (link.ActivatePlayer != 1 || name == 0 || (link.ActivateType & (int)CardType.Monster) == 0
+                || Duel.NegatedChainIndexList.Contains(index + 1) || DefaultCheckWhetherCardIdIsNegated(name)
+                || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.CalledBy)
+                    && c.Targets.Any(t => t.OriginalCodeRule == name))) return null;
+            return Enemy.Graveyard.FirstOrDefault(c => c.OriginalCodeRule == name && !c.IsDisabled());
         }
 
         private bool NeedPieceForTemple()
