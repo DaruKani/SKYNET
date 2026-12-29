@@ -1220,17 +1220,20 @@ internal static class WhiteForestChecks
         duel.Turn = duel.Player == 0 ? 3 : 2;
         ai.OnNewTurn();
         ai.OnNewPhase();
-        if (scenario == "earlier Silvera")
+        if (scenario == "earlier Silvera" || scenario == "second Silvera")
         {
             var previous = bot.ExtraDeck.First(c => c.Id == Silvera);
             bot.ExtraDeck.Remove(previous);
             previous.Location = CardLocation.MonsterZone;
             previous.Position = (int)CardPosition.FaceUpAttack;
-            previous.Sequence = 3;
-            bot.MonsterZone[3] = previous;
+            previous.Sequence = 4;
+            bot.MonsterZone[4] = previous;
+            var firstTarget = duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone, 1);
             Chain(previous, 0);
+            firstTarget.Position = (int)CardPosition.FaceDownDefence;
             Finish();
-            WoesToGrave(previous);
+            if (scenario == "earlier Silvera")
+                WoesToGrave(previous);
         }
         if (scenario == "spent Silvy")
         {
@@ -1271,6 +1274,7 @@ internal static class WhiteForestChecks
         if (scenario == "no flip")
             starter.Position = (int)CardPosition.FaceDownDefence;
         bool recruit = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera"
+            || scenario == "second Silvera"
             || scenario == "missed move" || scenario == "no Silvera offer" || scenario == "removed";
         Check(Select(HintMsg.SpSummon, 1, 1, offers).Single().Id == (recruit ? Silvy : AzaminaElzette),
             "Woes recruit against the live menu, " + scenario);
@@ -1315,7 +1319,7 @@ internal static class WhiteForestChecks
             "held Tales", "spent Silvy", "own turn", "no Silvera", "no offer", "no flip" })
             ResolveWoesRecruit(control);
 
-        foreach (string scenario in new[] { "live", "negated Droll", "earlier Silvera", "missed move", "no Silvera offer", "removed" })
+        foreach (string scenario in new[] { "live", "negated Droll", "earlier Silvera", "second Silvera", "missed move", "no Silvera offer", "removed" })
         {
             ResolveWoesRecruit(scenario);
             var old = bot.MonsterZone[1];
@@ -1323,9 +1327,11 @@ internal static class WhiteForestChecks
             var fresh = WoesSummon(Silvy, scenario == "negated Droll" ? 0 : 3,
                 CardLocation.Deck, scenario != "missed move");
             Check(ai.OnSelectYesNo(Woes * 16 + 2), "take the optional Woes Synchro");
-            // Two level-four tuners and Astellar permit only the level-six Forest Synchros.
+            // A prior Silvera also enables Queen using the same Astellar.
             var extra = bot.ExtraDeck.Where(c => c.Id == Rciela || c.Id == Silvera
-                && scenario != "no Silvera offer").ToArray();
+                && scenario != "no Silvera offer" || c.Id == Diabell && scenario == "second Silvera").ToArray();
+            if (scenario == "second Silvera")
+                Array.Reverse(extra);
             var pick = Select(HintMsg.SpSummon, 1, 1, extra).Single();
             Check(pick.Id == (scenario == "no Silvera offer" ? Rciela : Silvera),
                 "take Silvera only when offered, " + scenario);
@@ -1377,7 +1383,8 @@ internal static class WhiteForestChecks
                 duel.SolvingChainIndex = 1;
             }
             var searches = ForestDeckOffer(Woes, Tales, Witch, Spoils);
-            bool recover = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera";
+            bool recover = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera"
+                || scenario == "second Silvera";
             Check(Select(HintMsg.AddToHand, 1, 1, searches).Single().Id == (recover ? Tales : Witch),
                 "recover Tales only for the surviving Woes recruit, " + scenario);
             if (duel.SolvingChainIndex == 2)

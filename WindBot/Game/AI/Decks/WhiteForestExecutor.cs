@@ -2136,7 +2136,9 @@ namespace WindBot.Game.AI.Decks
             {
                 ClientCard recruit = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
                     && c.Id == CardId.Silvy && !c.IsDisabled());
-                if (recruit != null && Bot.GetMonsterCount() == 2 && Bot.HasInDeck(CardId.Silvy) && Bot.HasInExtra(CardId.Silvera))
+                // An earlier Silvera can stay on the field. Only the original
+                // material pair needs to be available for the next Synchro.
+                if (recruit != null && Bot.HasInDeck(CardId.Silvy) && Bot.HasInExtra(CardId.Silvera))
                 {
                     var pair = SilveraPair(Bot.GetFaceupMonsters());
                     if (pair != null)
