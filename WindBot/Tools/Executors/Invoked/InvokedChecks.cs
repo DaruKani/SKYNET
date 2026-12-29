@@ -1568,6 +1568,199 @@ internal static class InvokedChecks
         }
     }
 
+    private static void PressureControls()
+    {
+        var noTrap = SwordsoulHand();
+        noTrap.Pay(noTrap.Bot.Hand.Single(c => c.Id == C.InfiniteImpermanence), CardLocation.Grave);
+        Check(noTrap.Select(SwordsoulMenu(noTrap, false)) == noTrap.Bot.Hand.Single(c => c.Id == C.Aleister) &&
+            !noTrap.AI.HaveSelectedCards(), "Keep Called by when there is no hand Impermanence to follow it");
+        foreach (bool reverse in new[] { false, true })
+        {
+            var f = SwordsoulHand();
+            var taia = f.Enemy.Graveyard.Single(c => c.Id == 56495147);
+            foreach (var card in f.Enemy.Graveyard.Where(c => c != taia).ToArray())
+            {
+                f.Enemy.Graveyard.Remove(card);
+                card.Location = CardLocation.Removed;
+                f.Enemy.Banished.Add(card);
+            }
+            f.Enemy.Graveyard.Add(Fixture.OpponentCard(C.AshBlossomJoyousSpring, CardLocation.Grave));
+            var called = f.Bot.Hand.Single(c => c.Id == C.CalledByTheGrave);
+            Check(f.Select(SwordsoulMenu(f, reverse)) == called, "Pressure Baronne with Taia as the only Swordsoul target");
+            PlaceSpell(f, called, 2, false);
+            var targets = f.Enemy.Graveyard.ToArray();
+            if (reverse) Array.Reverse(targets);
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == taia &&
+                !f.AI.HaveSelectedCards(), "Select the live Taia in either order after Mo Ye leaves");
+        }
+    }
+
+    private static void SacredBeastOpening()
+    {
+        // M_513157087 duel 2, turn 2 after Meltdown resolved. Reproduce prompts 36–48.
+        foreach (bool reverse in new[] { false, true })
+        {
+            var f = ColumnTurn(2);
+            var invocation = f.Hand(C.Invocation);
+            var first = f.Hand(C.Aleister);
+            var judgment = f.Hand(C.SolemnJudgment);
+            var called = f.Hand(C.CalledByTheGrave);
+            var second = f.Hand(C.Aleister);
+            var maxx = f.Add(C.MaxxC, CardLocation.Grave);
+            f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+            f.Add(C.Meltdown, CardLocation.SpellZone, 5);
+            f.Threat(7894706, 2); // The Chaotic Phantasmal Sacred Beasts
+            f.Threat(41999284, 6); // Linkuriboh
+            foreach (int slot in new[] { 1, 2, 4 })
+            {
+                var spell = Fixture.OpponentCard(1259915, CardLocation.SpellZone);
+                spell.Sequence = slot;
+                f.Enemy.SpellZone[slot] = spell;
+            }
+            foreach (int id in new[] { 65861210, 65861210, 38776201, 42141493, 65861210, 59138498, 50251045, 23856331, 96345184 })
+                f.Enemy.Graveyard.Add(Fixture.OpponentCard(id, CardLocation.Grave));
+            f.Enemy.Banished.Add(Fixture.OpponentCard(50147815, CardLocation.Removed));
+            var menu = new MainPhase { CanBattlePhase = true };
+            foreach (var normal in reverse ? new[] { second, first } : new[] { first, second })
+            {
+                normal.ActionIndex[(int)MainPhaseAction.MainAction.Summon] = menu.SummonableCards.Count;
+                menu.SummonableCards.Add(normal);
+                menu.MonsterSetableCards.Add(normal);
+            }
+            foreach (var spell in new[] { invocation, judgment, called }) menu.SpellSetableCards.Add(spell);
+            if (reverse) Fixture.Offer(menu, called, 0);
+            Fixture.Offer(menu, invocation, C.Invocation * 16);
+            if (!reverse) Fixture.Offer(menu, called, 0);
+            Check(f.Select(menu) == invocation, "Use the drawn Invocation against SacredBeast before either normal summon");
+            PlaceSpell(f, invocation, 2, false);
+            f.Link(invocation, C.Invocation * 16, false);
+            Check(!Chain(f, called, 0), "Leave the opposing graveyard available to Invocation");
+            f.Duel.SolvingChainIndex = 1;
+            var fusions = new[] { C.Sorath, C.Mechaba, C.Baybarron, C.Raidjin, C.Oceanus }.Select(f.Extra).ToArray();
+            if (reverse) Array.Reverse(fusions);
+            var sorath = f.Extra(C.Sorath);
+            Check(f.AI.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single() == sorath,
+                "Choose Sorath from the five offered Fusions with two Aleisters in hand");
+            var uria = f.Enemy.Graveyard[7];
+            var fuwalos = f.Enemy.Graveyard[3];
+            var options = new[] { first, second, uria, fuwalos };
+            if (reverse) Array.Reverse(options);
+            var used = f.AI.OnSelectCard(options, 1, 1, HintMsg.FusionMaterial, false).Single();
+            Check(used == first || used == second, "Send one actual Aleister from hand for Sorath");
+            var spare = used == first ? second : first;
+            var partners = reverse ? new[] { fuwalos, uria } : new[] { uria, fuwalos };
+            var partner = f.AI.OnSelectCard(partners, 1, 1, HintMsg.FusionMaterial, false).Single();
+            Check(partners.Contains(partner), "Use an offered opposing FIRE or WIND from the public graveyard");
+            f.Pay(used, CardLocation.Grave);
+            f.Enemy.Graveyard.Remove(partner);
+            partner.Location = CardLocation.Removed;
+            f.Enemy.Banished.Add(partner);
+            f.AI.OnMove(partner, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            f.Add(C.Sorath, CardLocation.MonsterZone, 2);
+            f.End(false);
+            f.Pay(invocation, CardLocation.Grave);
+            var effects = reverse ? new[] { sorath, spare, called } : new[] { called, spare, sorath };
+            int choice = f.AI.OnSelectChain(effects, effects.Select(c => c == called ? 0 : c.Id * 16).ToArray(), new bool[3]);
+            Check(choice >= 0 && effects[choice] == sorath, "Revive the spent Aleister before spending the spare");
+            f.Link(sorath, C.Sorath * 16, false);
+            var targets = new[] { used, maxx }.Concat(f.Enemy.Graveyard.Where(c => c.IsMonster() && c.Level <= 6)).ToArray();
+            if (reverse) Array.Reverse(targets);
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == used,
+                "Sorath targets the exact Aleister just sent to the graveyard");
+            f.Duel.CurrentChainInfo.Last().Targets.Add(used);
+            var responses = new[] { called, spare };
+            var descs = new[] { 0, C.Aleister * 16 };
+            Check(f.AI.OnSelectChain(responses, descs, new bool[2]) == -1, "Do not chain the spare Aleister to Sorath");
+            f.Bot.Graveyard.Remove(used);
+            used.Location = CardLocation.MonsterZone;
+            used.Position = (int)CardPosition.FaceUpDefence;
+            used.Sequence = 1;
+            typeof(ClientCard).GetProperty("Disabled").SetValue(used, 1, null);
+            f.Bot.MonsterZone[1] = used;
+            f.AI.OnMove(used, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+            f.End(false);
+            Check(f.AI.OnSelectChain(responses, descs, new bool[2]) == -1 && f.Bot.Hand.Contains(spare),
+                "Preserve the second Aleister after Sorath revives the first in Defense Position");
+        }
+    }
+
+    private static void DiabellzeDestroysSet()
+    {
+        foreach (string mode in new[] { "destroyed", "negated", "self", "no spare" })
+        {
+            bool negated = mode == "negated";
+            var f = ColumnTurn(2);
+            var diabellze = f.Threat(Diabellze);
+            var other = diabellze;
+            if (mode != "self")
+            {
+                other = Fixture.OpponentCard(C.Meltdown, CardLocation.SpellZone);
+                other.Sequence = 5;
+                f.Enemy.SpellZone[5] = other;
+            }
+            f.Add(C.Aleister, CardLocation.Grave);
+            f.Add(C.EffectVeiler, CardLocation.Grave);
+            var first = f.Hand(C.Invocation);
+            var spare = mode == "no spare" ? null : f.Hand(C.Invocation);
+            var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+            menu.SpellSetableCards.Add(first);
+            if (spare != null)
+            {
+                menu.SpellSetableCards.Add(spare);
+                spare.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = 1;
+            }
+            var action = f.AI.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && action.Index == 0,
+                "Set one Invocation before Diabellze's optional destruction");
+            PlaceSpell(f, first, 2, true);
+            f.Link(diabellze, 0, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(other);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(first);
+            if (!negated)
+            {
+                f.Pay(first, CardLocation.Grave);
+                if (other == diabellze) f.Enemy.MonsterZone[other.Sequence] = null;
+                else f.Enemy.SpellZone[other.Sequence] = null;
+                other.LastLocation = other.Location;
+                other.Location = CardLocation.Grave;
+                f.Enemy.Graveyard.Add(other);
+                f.AI.OnMove(other, 1, (int)other.LastLocation, 1, (int)CardLocation.Grave);
+            }
+            f.End(negated);
+            var next = f.Duel.MainPhase = negated ? Activate(first, C.Invocation * 16) : new MainPhase();
+            next.CanEndPhase = true;
+            if (spare == null)
+            {
+                Check(f.AI.OnSelectIdleCmd(next).Action == MainPhaseAction.MainAction.ToEndPhase &&
+                    f.Bot.Graveyard.Contains(first) && f.Bot.Banished.Count == 0 && !f.AI.HaveSelectedCards(),
+                    "Stop cleanly after losing the only Invocation without a banished Aleister to recover");
+                continue;
+            }
+            if (other == diabellze) Fixture.Offer(next, spare, C.Invocation * 16);
+            spare.ActionIndex[(int)MainPhaseAction.MainAction.SetSpell] = 0;
+            next.SpellSetableCards.Add(spare);
+            var follow = f.AI.OnSelectIdleCmd(next);
+            if (other == diabellze)
+            {
+                Check(follow.Action == MainPhaseAction.MainAction.Activate && next.ActivableCards[follow.Index] == spare &&
+                    spare.Location == CardLocation.Hand && f.Bot.Graveyard.Contains(first),
+                    "Activate the remaining Invocation from hand after Diabellze destroys itself and the set copy");
+                continue;
+            }
+            if (negated)
+            {
+                Check(follow.Action == MainPhaseAction.MainAction.Activate && next.ActivableCards[follow.Index] == first &&
+                    f.Bot.Hand.Contains(spare), "When destruction is negated, activate the surviving set copy");
+                continue;
+            }
+            Check(follow.Action == MainPhaseAction.MainAction.SetSpell && next.SpellSetableCards[follow.Index] == spare &&
+                f.Bot.Graveyard.Contains(first), "Replace the destroyed set Invocation with the remaining hand copy");
+            PlaceSpell(f, spare, 2, true);
+            Check(f.Select(Activate(spare, C.Invocation * 16)) == spare && !f.AI.HaveSelectedCards(),
+                "Only the fresh set copy can activate after Diabellze destroys the first one");
+        }
+    }
+
     private static void OmegaRoute(int enemyId, bool oceanus, bool reverse, bool negated)
     {
         var f = ColumnTurn(2);
@@ -1747,6 +1940,7 @@ internal static class InvokedChecks
             DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
             BaitBaronne, RaigekiFirst, BaronneWindows,
             DenyBaronneRevival, RevivalControls,
+            PressureControls, SacredBeastOpening, DiabellzeDestroysSet,
             SpentChixiao, ClearDiabellze, BaronneControl,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,
