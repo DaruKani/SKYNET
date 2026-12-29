@@ -1238,12 +1238,43 @@ namespace WindBot.Game.AI.Decks
             return Planned(starter);
         }
 
+        private bool SnowSet()
+        {
+            return Bot.SpellZone.Take(5).Any(c => c != null && c.Id == CardId.Snow && c.IsFacedown());
+        }
+
+        private bool MissingReveal(ClientCard card)
+        {
+            return card != null && Fighters.Contains(card.Id)
+                && card.HasAttribute(CardAttribute.Dark | CardAttribute.Fire | CardAttribute.Earth)
+                && RevealCount((CardAttribute)card.Attribute) == 0;
+        }
+
+        private bool RecoverForSnow()
+        {
+            return Duel.Player == 1 && Bot.GetMonsterCount() == 0 && SnowSet()
+                && (Duel.Phase == DuelPhase.Main2 || Duel.Phase == DuelPhase.End);
+        }
+
         private bool ContinueEffect()
         {
             if (Bot.LifePoints <= 500 || !Ready() || Respond()) return false;
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
                 && link.IsActivateCode(CardId.Rock) && link.ActivateDescription == Util.GetStringId(CardId.Rock, 1)))
                 return false;
+
+            // Wait for a new attack before committing the only blocker. Once
+            // battle ends, the missing attribute can fuel the next Snow Devil.
+            if (Duel.Player == 1 && Bot.GetMonsterCount() == 0 && SnowSet()
+                && (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep)
+                && IncomingAttacker() == null && Bot.Graveyard.Any(MissingReveal)) return false;
+            if (RecoverForSnow())
+            {
+                int[] order = { CardId.Borger, CardId.Caesar, CardId.Mad, CardId.Razen,
+                    CardId.Sue, CardId.Pantera, CardId.Jiao };
+                var recover = Bot.Graveyard.Where(MissingReveal).OrderBy(c => Array.IndexOf(order, c.Id)).ToList();
+                if (recover.Count > 0) AI.SelectCard(recover);
+            }
             return true;
         }
 
@@ -1436,8 +1467,9 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectOption(IList<int> options)
         {
-            ChainInfo link = RouteLink();
-            if (link != null && link.IsActivateCode(CardId.Continue))
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Continue)
+                && !Duel.IsCurrentSolvingChainNegated())
             {
                 ClientCard target = link.Targets.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Grave);
                 bool recoverColor = target != null && (Hand(CardId.Sue) || Field(CardId.Sue)) && !usedRecruit
@@ -1445,10 +1477,10 @@ namespace WindBot.Game.AI.Decks
                         && RevealCount(CardAttribute.Fire) > 0
                         || target.HasAttribute(CardAttribute.Fire) && RevealCount(CardAttribute.Fire) == 0
                         && RevealCount(CardAttribute.Dark) > 0);
-                bool add = recoverColor || Bot.MonsterZone.Take(5).All(c => c != null)
-                    || enemyResolvedEffectIdList.Contains(_CardId.MaxxC)
+                bool add = !LethalDirectAttack() && (recoverColor || RecoverForSnow() && MissingReveal(target)
+                    || Bot.MonsterZone.Take(5).All(c => c != null) || MaxxActive
                     || Duel.Player == 0 && Bot.GetMonsterCount() == 0 && !normalSpent && target != null
-                        && target.Level <= 4 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2);
+                        && target.Level <= 4 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2));
                 int index = options.IndexOf(add ? 1190 : 1152);
                 if (index >= 0) return index;
             }

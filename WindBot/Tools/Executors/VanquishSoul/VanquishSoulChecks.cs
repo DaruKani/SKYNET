@@ -753,6 +753,97 @@ internal static class VanquishSoulChecks
         f.End();
     }
 
+    private static Fixture AfterSnowBlock(int boss, bool spareSnow, bool maxx)
+    {
+        // After the third direct attack, Snow has put a defender into battle and it has fallen.
+        var f = new Fixture(Id.HarpiesFeatherDuster);
+        f.Duel.Turn = 2;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.Duel.Fields[0].LifePoints = 2000;
+        f.Duel.Fields[1].LifePoints = 7600;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        for (int i = 0; i < 3; i++)
+            f.Put(89631139, CardLocation.MonsterZone, i, 1); // Blue-Eyes White Dragon
+        f.Put(Id.Snow, CardLocation.Grave);
+        f.Put(boss, CardLocation.Grave);
+        f.Put(Id.Continue, CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        if (spareSnow)
+            f.Put(Id.Snow, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        if (maxx)
+        {
+            f.OpponentLink(f.Put(Id.MaxxC, CardLocation.Grave, player: 1));
+            f.Duel.SolvingChainIndex = 1;
+            f.AI.OnChainSolved(1);
+            f.End();
+        }
+        return f;
+    }
+
+    private static void ContinueAfterAttack(int boss, bool attackedAgain, bool reverse)
+    {
+        var f = AfterSnowBlock(boss, true, attackedAgain);
+        ClientCard spell = f.Duel.Fields[0].SpellZone[0];
+        ClientCard target = f.Duel.Fields[0].Graveyard.Single(c => c.Id == boss);
+        Check(f.Offer(spell, 0) < 0 && !f.AI.HaveSelectedCards(),
+            "Wait for another attack before spending Continue after a Snow Devil block");
+        if (attackedAgain)
+        {
+            f.Duel.Fields[0].UnderAttack = true;
+            f.Duel.Fields[1].BattlingMonster = f.Put(Baronne, CardLocation.MonsterZone, 3, 1);
+        }
+        else
+        {
+            f.Duel.Phase = reverse ? DuelPhase.End : DuelPhase.Main2;
+            f.AI.OnNewPhase();
+        }
+        Check(f.Offer(spell, 0) == 0, "Use Continue at the next attack or after battle");
+        spell.Position = (int)CardPosition.FaceUpAttack;
+        f.Begin(spell);
+        f.Duel.Fields[0].LifePoints -= 500;
+        Check(f.AI.OnSelectCard(new[] { target }, 1, 1, HintMsg.Target, false).Single() == target,
+            "Target the fighter that blocked the previous attack");
+        f.Duel.CurrentChainInfo[0].Targets.Add(target);
+        f.Duel.SolvingChainIndex = 1;
+        int[] options = reverse ? new[] { 1152, 1190 } : new[] { 1190, 1152 };
+        Check(options[f.AI.OnSelectOption(options)] == (attackedAgain ? 1152 : 1190),
+            attackedAgain ? "Revive in defense against lethal despite Maxx C" : "Return the missing color for the set Snow Devil");
+        f.AI.OnChainSolved(1);
+        f.End();
+        Check(f.Duel.Fields[0].LifePoints == 1500 && !f.AI.HaveSelectedCards(), "No extra selection after Continue resolves");
+    }
+
+    private static void ContinueColors(bool haveDark, bool reverse)
+    {
+        var f = AfterSnowBlock(Id.Borger, true, false);
+        f.Duel.Phase = DuelPhase.Main2;
+        f.AI.OnNewPhase();
+        if (haveDark) f.Put(Id.Crow, CardLocation.Hand);
+        ClientCard spell = f.Duel.Fields[0].SpellZone[0];
+        ClientCard borger = f.Duel.Fields[0].Graveyard.Single(c => c.Id == Id.Borger);
+        ClientCard caesar = f.Put(Id.Caesar, CardLocation.Grave);
+        Check(f.Offer(spell, 0) == 0, "Take the post-battle Continue with two available colors");
+        spell.Position = (int)CardPosition.FaceUpAttack;
+        f.Begin(spell);
+        f.Duel.Fields[0].LifePoints -= 500;
+        var choices = reverse ? new[] { borger, caesar } : new[] { caesar, borger };
+        var pick = f.AI.OnSelectCard(choices, 1, 1, HintMsg.Target, false);
+        Check(pick.Single() == (haveDark ? caesar : borger) && !f.AI.HaveSelectedCards(),
+            "Prefer Borger unless Crow already provides DARK, then recover EARTH");
+    }
+
+    private static void ContinueGuard()
+    {
+        var f = AfterSnowBlock(Id.Borger, false, false);
+        Check(f.Offer(f.Duel.Fields[0].SpellZone[0], 0) == 0, "Without a second Snow Devil the ordinary revival remains available");
+        f = AfterSnowBlock(Id.Caesar, true, false);
+        f.Duel.Fields[0].LifePoints = 500;
+        f.Duel.Fields[0].UnderAttack = true;
+        f.Duel.Fields[1].BattlingMonster = f.Put(Baronne, CardLocation.MonsterZone, 3, 1);
+        Check(f.Offer(f.Duel.Fields[0].SpellZone[0], 0) < 0, "Never pay the last 500 LP for Continue");
+    }
+
     private static void SnowReveals(bool costFirst)
     {
         var f = new Fixture(Id.AshBlossomJoyousSpring, Id.Crow, Id.MaxxC);
@@ -1384,6 +1475,15 @@ internal static class VanquishSoulChecks
         }
         SnowReveals(false);
         SnowReveals(true);
+        ContinueGuard();
+        foreach (bool reverse in new[] { false, true })
+        {
+            ContinueAfterAttack(Id.Borger, false, reverse);
+            ContinueAfterAttack(Id.Caesar, false, reverse);
+            ContinueAfterAttack(Id.Borger, true, reverse);
+            ContinueColors(false, reverse);
+            ContinueColors(true, reverse);
+        }
         SnowDefense(false, true);
         SnowDefense(false, false);
         SnowDefense(true, true);
