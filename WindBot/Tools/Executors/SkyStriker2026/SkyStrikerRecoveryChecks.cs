@@ -110,6 +110,19 @@ internal static class SkyStrikerRecoveryChecks
     }
     private static void Run()
     {
+        Check("Face-down battle projections use only the blocker reference", "unknown monster with synthetic stale stats", "True", () =>
+        {
+            var f = new Fixture(2, 0);
+            var blocker = new ClientCard(0, CardLocation.MonsterZone, 0,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            Set(blocker, "Attack", 2500);
+            Set(blocker, "Defense", 1500);
+            object body = Call(f.Bot, "ObserveBattleBody", blocker);
+            var type = body.GetType();
+            return ReferenceEquals(type.GetField("Card").GetValue(body), blocker)
+                && (int)type.GetField("Attack").GetValue(body) == 0
+                && (int)type.GetField("Defense").GetValue(body) == int.MaxValue;
+        });
         Check("Called by loses a departed target", "Droll at CL1, Called by at CL2, Snow banishes Droll as cost", "True/False/False", () =>
         {
             var f = new Fixture(2, 0);

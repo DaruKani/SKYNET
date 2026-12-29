@@ -17667,6 +17667,9 @@ namespace WindBot.Game.AI.Decks
 
         private BattleBody ObserveBattleBody(ClientCard c)
         {
+            // Preserve the reference for projected removal without assuming we can beat a set monster.
+            if (c.Controller == 1 && !c.IsFaceup())
+                return new BattleBody { Card = c, Defense = int.MaxValue, Spent = true };
             return new BattleBody { Card = c, Id = SkyCardCode(c), Attack = Math.Max(0, c.Attack),
                 Defense = Math.Max(0, c.Defense), Attribute = c.Attribute,
                 Extra = c.Sequence >= 5, Spent = c.Attacked || !c.IsAttack() ||
