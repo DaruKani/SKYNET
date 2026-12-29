@@ -701,6 +701,101 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void LapiAfterTwoFusions()
+    {
+        const int beasts = 7894706, mudragon = 54757758;
+        foreach (string state in new[] { "WATER", "LIGHT", "no Fallen", "other threat", "no JACKPOT",
+            "controlled", "spent return", "attachment only", "spent Beasts", "pending search" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            bool set = state != "no Fallen" && state != "spent Beasts";
+            Open(set ? new[] { Fallen } : new int[0]);
+            duel.Turn = 3;
+            if (set)
+                SetSpellAt(bot.Hand.Single(), 0);
+            NextTurn();
+            // The five public Fusion materials are Raviel, Hamon, Uria,
+            // Dark Magician and Red-Eyes Black Dragon.
+            foreach (int id in new[] { 69890967, 32491822, 6007213, Magician, 74677422 })
+                enemy.Graveyard.Add(Card(id, CardLocation.Grave, 1));
+            var boss = EnemyFieldCard(state == "other threat" ? BlueEyes : beasts, CardLocation.MonsterZone, 0);
+            var fusion = EnemyFieldCard(mudragon, CardLocation.MonsterZone, 1);
+            if (state == "LIGHT")
+                ObservedAttribute(fusion, CardAttribute.Light);
+            if (state == "spent Beasts")
+            {
+                int slot = 0;
+                foreach (int id in new[] { 14558127, 59438930, 97268402 })
+                {
+                    var target = Monster(id, slot);
+                    slot += 2;
+                    Link(boss, 0);
+                    duel.CurrentChainInfo[0].Targets.Add(target);
+                    Disable(target);
+                    Finish();
+                }
+            }
+            if (state == "no JACKPOT")
+                while (bot.HasInExtra(Jackpot))
+                    Dump(Jackpot);
+            if (state == "controlled" || state == "spent return" || state == "attachment only")
+            {
+                var old = Extra(Jackpot);
+                bot.ExtraDeck.Remove(old);
+                Move(old, CardLocation.MonsterZone);
+                bot.MonsterZone[0] = old;
+                if (state != "controlled")
+                {
+                    // Prior trigger after a summon from hand or a non-draw
+                    // departure from the opponent's Deck. Only the return
+                    // spends its shared use when Solemn Strike negates it.
+                    if (state == "spent return")
+                        old.RawOverlays.Add(Carol);
+                    Link(old, state == "spent return" ? 1 : 2);
+                    if (state == "spent return")
+                    {
+                        old.RawOverlays.Clear();
+                        bot.Graveyard.Add(Card(Carol, CardLocation.Grave));
+                    }
+                    var strike = enemy.SpellZone[0] = Card(40605147, CardLocation.SpellZone, 1);
+                    Link(strike, null, true);
+                    enemy.LifePoints -= 1500;
+                    duel.NegatedChainIndexList.Add(1);
+                    bot.MonsterZone[0] = null;
+                    Move(old, CardLocation.Grave);
+                    Finish();
+                    enemy.SpellZone[0] = null;
+                    strike.Location = CardLocation.Grave;
+                    enemy.Graveyard.Add(strike);
+                }
+            }
+            var lapi = Monster(Lapi, 1);
+            Link(lapi, 1, true);
+            ai.OnDraw(0);
+            Finish();
+            var cielo = Monster(Cielo, 3);
+            Link(cielo, 2, true);
+            ai.OnDraw(0);
+            Finish();
+            if (state == "pending search")
+                Link(enemy.SpellZone[0] = Card(32807846, CardLocation.SpellZone, 1), null);
+            string label = state + " reverse=" + reverse;
+            Check("Lapi after two Fusions " + label, enemy.Graveyard.Count(c => c.IsMonster()) == 5 &&
+                bot.HasInExtra(Ecclesia) && ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+            Link(lapi, 2, true);
+            var offers = state == "no JACKPOT" ? new[] { Extra(Number76), Extra(Bets) } :
+                new[] { Extra(Number76), Extra(Bets), Extra(Jackpot) };
+            if (reverse)
+                Array.Reverse(offers);
+            int expected = state == "LIGHT" || state == "no Fallen" || state == "pending search" ? Bets :
+                state == "WATER" || state == "spent Beasts" || state == "attachment only" ? Jackpot : Number76;
+            Check("Prefer a live Beasts return over Gradielle " + label, Pick(HintMsg.SpSummon, offers) == Extra(expected));
+            var pair = ai.OnSelectCard(new[] { cielo, lapi }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Use the two drawn Level 7s " + label, pair.Count == 2 && pair.Contains(lapi) && pair.Contains(cielo));
+            Finish();
+        }
+    }
+
     private static void LapiReturnWindow()
     {
         const int falcon = 86221741, baronne = 84815190, infinity = 10443957, beasts = 7894706;
@@ -3746,6 +3841,7 @@ internal static class RaiseMoonChecks
         OpponentXyz();
         LapiSearchWindow();
         LapiReturnWindow();
+        LapiAfterTwoFusions();
         DeniedDrawConversion();
         CieloRecovery();
         CostAndTarget();

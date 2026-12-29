@@ -3084,6 +3084,20 @@ namespace WindBot.Game.AI.Decks
                 c.IsFaceup() && c.HasType(CardType.Normal) && c.IsAttack() && c.Attack <= jackpot.Data.Defense);
         }
 
+        private bool CanReturnBeastsWithJackpot(IList<ClientCard> extra)
+        {
+            if (!_stockMoon || HasJackpot || (_drawUses & Bit(CardId.Jackpot)) != 0 ||
+                !extra.Any(c => c.IsCode(CardId.Jackpot) && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            // A lower return already spends the shared use, even if its
+            // source has left the field before Lapi resolves.
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Jackpot) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Jackpot, 1)))
+                return false;
+            return Unreserved(Enemy.GetFaceupMonsters()).Any(c => c.IsCode(CardId.SacredBeasts)) &&
+                !CanNegateJackpot();
+        }
+
         private ClientCard ChooseXyz(IEnumerable<ClientCard> cards, bool lights)
         {
             var extra = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Extra).ToList();
@@ -3109,7 +3123,9 @@ namespace WindBot.Game.AI.Decks
                 order.Add(CardId.NoMoreBets);
             if (!lights && Enemy.GetMonsterCount() >= 3)
                 order.Add(CardId.Ptolemy);
-            if (!lights && Enemy.Graveyard.Count(c => c.IsMonster()) >= 4)
+            // A large Graveyard alone does not let Gradielle survive
+            // Beasts. Keep the immediate return when it can resolve.
+            if (!lights && Enemy.Graveyard.Count(c => c.IsMonster()) >= 4 && !CanReturnBeastsWithJackpot(extra))
                 order.Add(CardId.Gradielle);
             if (!HasJackpot)
                 order.Add(CardId.Jackpot);
