@@ -610,6 +610,91 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void LapiReturnWindow()
+    {
+        const int falcon = 86221741, baronne = 84815190, infinity = 10443957, beasts = 7894706;
+        foreach (string state in new[] { "Falcon", "no Bets", "ordinary", "two negates", "spent",
+            "Fallen in hand", "Fallen set", "Crow resolved", "no banishes" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Start();
+            if (state == "no Bets")
+                while (bot.HasInExtra(Bets))
+                    Dump(Bets);
+            if (state == "Fallen in hand")
+                bot.Hand.Add(Card(Fallen, CardLocation.Hand));
+            if (state == "Fallen set")
+            {
+                var set = bot.SpellZone[0] = Card(Fallen, CardLocation.SpellZone);
+                set.Position = (int)CardPosition.FaceDownDefence;
+            }
+            NextTurn();
+            var lapi = Monster(Lapi, 0);
+            var carol = Monster(Carol, 1);
+            if (state == "two negates" || state == "spent")
+            {
+                var fleur = Monster(baronne, 0, 1);
+                var dragon = Monster(infinity, 1, 1);
+                if (state == "two negates")
+                    dragon.RawOverlays.Add(58069384);
+                if (state == "spent")
+                {
+                    // Baronne answered an earlier Ash. Infinity has no
+                    // material left. Neither can answer the next return.
+                    var search = enemy.SpellZone[0] = Card(32807846, CardLocation.SpellZone, 1);
+                    Link(search, null);
+                    var ash = Card(14558127, CardLocation.Hand);
+                    Link(ash, null);
+                    ash.Location = CardLocation.Grave;
+                    bot.Graveyard.Add(ash);
+                    Link(fleur, 1);
+                    duel.NegatedChainIndexList.Add(2);
+                    Finish();
+                    enemy.SpellZone[0] = null;
+                    search.Location = CardLocation.Grave;
+                    enemy.Graveyard.Add(search);
+                }
+            }
+            else
+            {
+                duel.Phase = DuelPhase.End;
+                Monster(state.StartsWith("Fallen", StringComparison.Ordinal) ? beasts :
+                    state == "Crow resolved" || state == "no banishes" ? 27572350 :
+                    state == "ordinary" ? BlueEyes : falcon, 0, 1);
+            }
+            var stars = Card(Stars, CardLocation.Grave);
+            if (state == "Crow resolved" || state == "no banishes")
+                bot.Graveyard.Add(stars);
+            string label = state + " reverse=" + reverse;
+            Check("Lapi takes the opponent-turn window " + label,
+                ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+            Link(lapi, 2);
+            if (state == "Crow resolved")
+            {
+                // A higher link supplies Dis Pater with our banished card.
+                var crow = Card(24508238, CardLocation.Hand, 1);
+                Link(crow, null, true);
+                crow.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(crow);
+                duel.CurrentChainInfo[1].Targets.Add(stars);
+                bot.Graveyard.Remove(stars);
+                Move(stars, CardLocation.Removed);
+                Executor.OnChainSolved(2);
+            }
+            duel.SolvingChainIndex = 1;
+            var offers = state == "no Bets" ? new[] { Extra(Jackpot) } :
+                reverse ? new[] { Extra(Bets), Extra(Jackpot) } : new[] { Extra(Jackpot), Extra(Bets) };
+            bool protect = state == "Falcon" || state == "two negates" || state == "Fallen in hand" || state == "Crow resolved";
+            Check("Recheck the offered Xyz at resolution " + label,
+                Pick(HintMsg.SpSummon, offers) == Extra(protect ? Bets : Jackpot));
+            var materials = ai.OnSelectCard(new[] { carol, lapi }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Commit only Lapi and Carol " + label, materials.Count == 2 &&
+                materials.Contains(lapi) && materials.Contains(carol) &&
+                Executor.OnSelectPlace(protect ? Bets : Jackpot, 0, CardLocation.MonsterZone, 0x41) == (protect ? 64 : 1));
+            Finish(remaining: 1);
+        }
+    }
+
     private static void LapiSearchWindow()
     {
         const int rota = 32807846, sage = 8240199, wishes = 80326401;
@@ -2780,6 +2865,7 @@ internal static class RaiseMoonChecks
         DrawRestrictions();
         OpponentXyz();
         LapiSearchWindow();
+        LapiReturnWindow();
         DeniedDrawConversion();
         CostAndTarget();
         PhotonLine();

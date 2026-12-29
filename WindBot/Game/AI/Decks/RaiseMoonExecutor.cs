@@ -517,7 +517,17 @@ namespace WindBot.Game.AI.Decks
                 else if (ScriptHints.Negates(card.Id))
                     return true;
             }
-            return targeted && (stopsFallen || !CanSendExtraCost() || !Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous));
+            // Lapi converts on their turn, when a Quick-Play in hand
+            // cannot protect the activation.
+            return targeted && (stopsFallen || !CanSendExtraCost() ||
+                !(OwnTurn && Bot.HasInHand(CardId.FallenVirtuous) ||
+                Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous))));
+        }
+
+        private bool CanNegateJackpot()
+        {
+            var threats = Enemy.GetFaceupMonsters();
+            return OtherJackpotNegate(threats) || Bot.Banished.Count != 0 && threats.Any(ReadyDisPater);
         }
 
         private Position Capture()
@@ -2595,8 +2605,7 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // Keep the protected EMZ body against a live multi-negate. An
             // exposed Jackpot can lose its material without clearing anything.
-            var threats = Enemy.GetFaceupMonsters();
-            bool multipleNegates = OtherJackpotNegate(threats) || Bot.Banished.Count != 0 && threats.Any(ReadyDisPater);
+            bool multipleNegates = CanNegateJackpot();
             if (!multipleNegates && UrgentRemoval() && Bot.HasInExtra(CardId.Jackpot) && !HasJackpot &&
                 Unreserved(Enemy.GetMonsters().Concat(Enemy.GetSpells())).Any())
                 return false;
@@ -2948,6 +2957,11 @@ namespace WindBot.Game.AI.Decks
             int planned;
             bool needBets = lights ? !_lightsSummons.TryGetValue(Duel.GetCurrentSolvingChainCard(), out planned) ||
                 planned == CardId.NoMoreBets : !EnemyDeployed() || PendingLapiSearch();
+            // Recheck Lapi's actual Extra Deck list after any higher links.
+            // Keep the protected draw if JACKPOT cannot clear a single card.
+            if (!lights && _stockMoon && canBets && !needBets && extra.Any(c => c.IsCode(CardId.NoMoreBets)) &&
+                extra.Any(c => c.IsCode(CardId.Jackpot)))
+                needBets = CanNegateJackpot() || !Unreserved(Enemy.GetMonsters().Concat(Enemy.GetSpells())).Any();
             var order = new List<int>();
             if (lights && _lightsSummons.TryGetValue(Duel.GetCurrentSolvingChainCard(), out planned) && planned == ExpansionCardId.Showdown)
                 order.Add(ExpansionCardId.Showdown);
