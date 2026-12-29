@@ -528,6 +528,182 @@ internal static class GemKnightChecks
         }
     }
 
+    private static Fixture AfterAccusation(int opponent)
+    {
+        // Turn four after Phantom returned Nepyrim and Lazuli, then Lady fell in battle.
+        var f = new Fixture();
+        f.Duel.Turn = 4;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        f.Bot.LifePoints = 6700;
+        f.Enemy.LifePoints = 6350;
+        f.Threat(opponent);
+        f.Enemy.Graveyard.Add(Card(72270339, CardLocation.Grave, 1)); // Diabellstar
+        var trap = f.Enemy.SpellZone[0] = Card(0, CardLocation.SpellZone, 1);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 6);
+        typeof(ClientCard).GetProperty("LinkMarker").SetValue(phantom, phantom.Data.LinkMarker, null);
+        f.Add(C.Rose, CardLocation.Grave);
+        f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+        f.Add(C.InfiniteImpermanence, CardLocation.Grave);
+        f.Hand(C.EffectVeiler);
+        f.Hand(C.EffectVeiler);
+        var held = f.Hand(C.Dispersion);
+        var arm = f.Add(C.Armadillo, CardLocation.MonsterZone, 2);
+        f.Duel.LastSummonPlayer = 0;
+        f.AI.OnSummoning();
+        f.Link(arm, C.Armadillo * 16, true);
+        var hollow = f.Hand(C.Hollow);
+        f.End(false);
+        var fusion = f.Add(C.Fusion, CardLocation.Grave);
+        f.AI.OnMove(fusion, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        f.Link(hollow, C.Hollow * 16, true);
+        f.Pay(hollow, CardLocation.MonsterZone);
+        hollow.Position = (int)CardPosition.FaceUpDefence;
+        f.Bot.MonsterZone[hollow.Sequence = 1] = hollow;
+        f.End(false);
+        var before = Activate(held, C.Dispersion * 16);
+        Fixture.Offer(before, fusion, C.Fusion * 16 + 1);
+        before.CanBattlePhase = true;
+        Check(f.Select(before, C.LittleKnight, C.Masquerena, C.MoonOfTheClosedHeaven) == held &&
+            f.AI.OnSelectOption(new[] { C.Dispersion * 16 + 1, C.Dispersion * 16 + 2 }) == 0,
+            "Prefer the live Dispersion Deck Fusion to S:P before the interruption");
+        f.Pay(held, CardLocation.SpellZone);
+        f.Bot.SpellZone[held.Sequence = 1] = held;
+        f.Link(held, C.Dispersion * 16, false);
+        trap.SetId(78114463);
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        f.Enemy.LifePoints -= 1500;
+        f.Link(trap, trap.Id * 16, true);
+        f.Pay(held, CardLocation.Grave);
+        f.AI.OnChainSolved(2);
+        f.End(true, 1);
+        f.Enemy.SpellZone[0] = null;
+        trap.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(trap);
+        return f;
+    }
+
+    private static void LittleKnightGuards()
+    {
+        foreach (string state in new[] { "2500", "2900", "Chaos MAX", "Iron Wall", "Maxx C", "two monsters", "no offer" })
+        {
+            var f = AfterAccusation(state == "2500" ? 46986414 : state == "2900" ? 32626733 :
+                state == "Chaos MAX" ? 55410871 : 38331244);
+            if (state == "Iron Wall") f.Enemy.SpellZone[0] = Card(30459350, CardLocation.SpellZone, 1);
+            if (state == "Maxx C")
+            {
+                f.Link(Card(C.MaxxC, CardLocation.Hand, 1), C.MaxxC * 16, true);
+                f.End(false);
+            }
+            if (state == "two monsters") f.Threat(89631139, 2);
+            var menu = new MainPhase { CanBattlePhase = true };
+            if (state != "Iron Wall")
+                Fixture.Offer(menu, f.Bot.Graveyard.Single(c => c.Id == C.Fusion), C.Fusion * 16 + 1);
+            var links = new[] { C.Masquerena, C.MoonOfTheClosedHeaven, C.LittleKnight };
+            if (state == "no offer") f.Add(C.LittleKnight, CardLocation.Removed);
+            Check(f.Select(menu, links.Where(id => f.Bot.HasInExtra(id)).ToArray()) == null &&
+                !f.AI.HaveSelectedCards(), "Decline the S:P fallback with " + state);
+        }
+    }
+
+    private static void LittleKnightAfterAccusation()
+    {
+        foreach (bool late in new[] { false, true })
+        {
+            var f = AfterAccusation(38331244); // Akasuna the Battle Ashtra, 3000 ATK
+            if (late)
+            {
+                f.Duel.Phase = DuelPhase.Main2;
+                f.AI.OnNewPhase();
+            }
+            var phantom = f.Bot.MonsterZone[6];
+            var arm = f.Bot.MonsterZone[2];
+            var hollow = f.Bot.MonsterZone[1];
+            var lady = f.Bot.Graveyard.Single(c => c.Id == C.Rose);
+            var fusion = f.Bot.Graveyard.Single(c => c.Id == C.Fusion);
+            var menu = Activate(fusion, C.Fusion * 16 + 1);
+            menu.CanBattlePhase = !late;
+            var links = new[] { C.MoonOfTheClosedHeaven, C.Masquerena, C.LittleKnight };
+            var bodies = new[] { hollow, arm, phantom }.ToList();
+            if (late)
+            {
+                Array.Reverse(links);
+                bodies.Reverse();
+            }
+            Check(f.Select(menu, links) == f.Extra(C.LittleKnight),
+                "Link into S:P after Solemn Accusation stops Dispersion in " + f.Duel.Phase);
+            var first = f.AI.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, false).Single();
+            bodies.Remove(first);
+            var second = f.AI.OnSelectCard(bodies, 1, 1, HintMsg.LinkMaterial, false).Single();
+            Check(first != second && first != hollow && second != hollow,
+                "Use Phantom to enable the banish and Armadillo to preserve Hollowcore");
+            f.AI.CleanSelectMaterials();
+            f.Pay(first, CardLocation.Grave);
+            f.Pay(second, CardLocation.Grave);
+            var little = f.Add(C.LittleKnight, CardLocation.MonsterZone, 6);
+            f.Duel.LastSummonedCards.Clear();
+            f.Duel.LastSummonedCards.Add(little);
+            f.AI.OnSpSummoned();
+            var wall = f.Enemy.MonsterZone[0];
+            var targets = f.Enemy.Graveyard.Concat(f.Bot.Graveyard).Concat(new[] { hollow, little, wall }).ToList();
+            Check(f.AI.OnSelectEffectYn(little, C.LittleKnight * 16) &&
+                f.AI.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == wall,
+                "Target Akasuna ahead of either Graveyard or our own monsters");
+            f.Link(little, C.LittleKnight * 16, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(wall);
+            f.Enemy.MonsterZone[0] = null;
+            wall.Location = CardLocation.Removed;
+            f.Enemy.Banished.Add(wall);
+            f.AI.OnMove(wall, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+            f.End(false);
+            if (late) continue;
+
+            var recover = Activate(fusion, C.Fusion * 16 + 1);
+            recover.CanBattlePhase = true;
+            Check(f.Select(recover) == fusion &&
+                f.AI.OnSelectCard(new[] { lady, phantom }, 1, 1, HintMsg.Remove, false).Single() == phantom,
+                "Recover Fusion by banishing the spent Phantom");
+            f.Pay(phantom, CardLocation.Removed);
+            f.Link(fusion, C.Fusion * 16 + 1, true);
+            f.Pay(fusion, CardLocation.Hand);
+            f.End(false);
+            var cast = Activate(fusion, C.Fusion * 16);
+            cast.CanBattlePhase = true;
+            Check(f.Select(cast) == fusion, "Fuse Hollowcore with a LIGHT from hand");
+            f.Pay(fusion, CardLocation.SpellZone);
+            f.Bot.SpellZone[fusion.Sequence = 1] = fusion;
+            f.Link(fusion, C.Fusion * 16, true);
+            var choices = f.Bot.ExtraDeck.Where(c => c.Id == C.Seraphinite).ToList();
+            var sera = f.AI.OnSelectCard(choices, 1, 1, HintMsg.SpSummon, false).Single();
+            var pool = f.Bot.Hand.Concat(new[] { hollow }).ToList();
+            var pair = f.AI.OnSelectCard(pool, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Contains(hollow) && pair.Count(c => c.Id == C.EffectVeiler && f.Bot.Hand.Contains(c)) == 1,
+                "Use the field Hollowcore and only one of the two offered Veilers");
+            foreach (var card in pair) f.Pay(card, CardLocation.Grave);
+            f.Bot.ExtraDeck.Remove(sera);
+            sera.Location = CardLocation.MonsterZone;
+            f.Bot.MonsterZone[sera.Sequence = 2] = sera;
+            f.AI.OnMove(sera, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+            f.Pay(fusion, CardLocation.Grave);
+            f.End(false);
+            f.Bot.BattlingMonster = sera;
+            Check(!f.AI.OnSelectBattleReplay() && f.Bot.Hand.Single().Id == C.EffectVeiler,
+                "S:P also prevents the newly summoned Seraphinite from attacking directly");
+            f.Bot.BattlingMonster = null;
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var wipe = f.Enemy.SpellZone[0] = Card(12580477, CardLocation.SpellZone, 1);
+            f.Link(wipe, 0, false);
+            var dispersion = f.Bot.Graveyard.Single(c => c.Id == C.Dispersion);
+            Check(f.AI.OnSelectEffectYn(hollow, C.Hollow * 16 + 1) &&
+                !f.AI.OnSelectCard(new[] { fusion, lady, dispersion }, 2, 2, HintMsg.Remove, false).Contains(fusion),
+                "Negate Raigeki with Hollowcore, Lady and Dispersion while retaining Fusion");
+        }
+    }
+
     private static void Disconnect()
     {
         var f = new Fixture();
@@ -2246,7 +2422,8 @@ internal static class GemKnightChecks
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
-            LittleKnightReplay, Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
+            LittleKnightReplay, LittleKnightGuards, LittleKnightAfterAccusation,
+            Disconnect, GarnetLink, GarnetSearch, BrilliantSearch,
             DrawnEngravers, MasterDiamond, AshProtection, DarkHoleResponse, RaigekiResponse,
             MinorSearchResponse, SpentBrilliant, HollowPayment, HoldAfterHollow, ColdTract,
             ShadowIdleLethal, ShadowQuickLethal, ShadowLive, ShadowQuickLive, ShadowMainSlot,

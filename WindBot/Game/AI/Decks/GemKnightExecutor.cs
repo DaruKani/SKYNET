@@ -168,6 +168,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Summon, CardId.Garnet);
             AddExecutor(ExecutorType.Activate, CardId.Fusion, RestoreLady);
             AddExecutor(ExecutorType.SpSummon, CardId.Shadow, FinishShadow);
+            AddExecutor(ExecutorType.SpSummon, CardId.LittleKnight, ClearPhantomBlocker);
             AddExecutor(ExecutorType.MonsterSet, CardId.Lazuli, EmergencyBlock);
             AddExecutor(ExecutorType.MonsterSet, EmergencyBlock);
             AddExecutor(ExecutorType.Activate, CardId.Crystal, EmergencyCrystal);
@@ -2040,6 +2041,36 @@ namespace WindBot.Game.AI.Decks
             // the required Fiend and both spent Links contribute two.
             return StrandedPhantom() && Field(CardId.Rose) && Bot.Hand.Count > 0 &&
                 Spend(Sequence, CardId.Phantom);
+        }
+
+        private bool ClearPhantomBlocker()
+        {
+            if (Duel.Player != 0 || Duel.Turn <= 1 || Duel.MainPhase == null || Duel.CurrentChain.Count != 0 ||
+                Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 || AI.SelectingEffectYn ||
+                _lifetime.IsCancellationRequested || _stop || _gemOnly || DrawTax(includeFuwalos: true) ||
+                !Duel.MainPhase.SpecialSummonableCards.Contains(Card) || DefaultCheckWhetherCardIdIsNegated(CardId.LittleKnight) ||
+                Bot.GetMonsterCount() != 3 || !Field(CardId.Phantom) || !Field(CardId.Armadillo) || !Field(CardId.Hollow) ||
+                Enemy.GetMonsterCount() != 1 || Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.Phantom) ||
+                Bot.Hand.Any(c => GemMonster(c.Id) || c.IsCode(CardId.Fusion, CardId.Dispersion, CardId.Brilliant))) return false;
+
+            var target = Enemy.GetFaceupMonsters().FirstOrDefault();
+            if (target == null || target.IsShouldNotBeTarget() || target.IsShouldNotBeMonsterTarget() ||
+                !target.IsDisabled() && target.Id == CardId.ChaosHunter ||
+                Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true))
+                return false;
+
+            // Armadillo cannot supply the third Knight for Master. Keep
+            // ordinary combat and Zirconia ahead of S:P's direct attack lock.
+            int wall = target.GetDefensePower();
+            Table t = ReadTable();
+            if (t.NoBanish || !t.Open(CardId.LittleKnight) || !t.EffectBody(CardId.Phantom) ||
+                !t.EffectBody(CardId.Armadillo) || t.Zone(true, false, CardId.Phantom, CardId.Armadillo) < 0 ||
+                t.Original.Any(c => c.Attack >= wall) ||
+                Bot.ExtraDeck.Any(c => c.Id == CardId.Zirconia && c.Data != null && c.Data.Attack >= wall)) return false;
+
+            // Phantom enables the banish and can then pay for Fusion.
+            // Hollowcore plus a LIGHT in hand can restore the negate via Seraphinite.
+            return Spend(CardId.Phantom, CardId.Armadillo);
         }
 
         private bool FusionEffect()
