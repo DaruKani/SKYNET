@@ -1735,6 +1735,69 @@ internal static class MillenniumEXODChecks
             "Avoid replacing an existing Temple with a new Set under Fragrance, face up=" + faceUp);
     }
 
+    // Three ordinary S/T slots filled, but Temple needs both remaining
+    // slots before Shield can summon itself and free one for Ankh.
+    private static void ReserveTempleZones(bool reverse)
+    {
+        Start(2, Temple, Fires, Fires, 24224830, Blaze, Arm);
+        Make(58921041, CardLocation.SpellZone, 0, 1);
+        int slot = 0;
+        foreach (int id in new[] { Fires, Fires, 24224830 })
+            Move(InHand(id), CardLocation.SpellZone, slot++).Position = (int)CardPosition.FaceDownDefence;
+        var temple = InHand(Temple);
+        var blaze = InHand(Blaze);
+        var choices = new[] { blaze, temple };
+        if (reverse) Array.Reverse(choices);
+        var action = ai.OnSelectIdleCmd(SetOffers(choices));
+        Check(action.Action == Command.SetSpell && choices[action.Index] == temple,
+            "Set Temple in the Field Zone without spending either remaining S/T slot, reverse=" + reverse);
+        Move(temple, CardLocation.SpellZone, 5).Position = (int)CardPosition.FaceDownDefence;
+        Check(ai.OnSelectIdleCmd(SetOffers(blaze)).Action != Command.SetSpell,
+            "Preserve two lanes for the already Set Temple instead of setting Blaze");
+        NextOwnTurn();
+        var menu = SetOffers(blaze);
+        OfferActivation(menu, temple, 0);
+        Check(ai.OnSelectIdleCmd(menu).Action == Command.Activate, "Activate Temple on the next legal turn");
+        temple.Position = (int)CardPosition.FaceUpAttack;
+        Link(temple);
+        EndChain();
+        Check(Picks(temple, temple), "Take the placement offer with exactly two S/T slots left");
+        FinishDelayedTemple(temple, InHand(Arm), 3);
+    }
+
+    private static void TempleZoneControl(string scenario)
+    {
+        var hand = new List<int> { Temple, Fires, Fires, 24224830, Imperm };
+        if (scenario != "no material") hand.Add(Arm);
+        if (scenario == "missing piece") hand.Add(Ash);
+        if (scenario == "direct Ankh") hand.Add(Ankh);
+        Start(4, hand.ToArray());
+        if (scenario != "no Fragrance")
+            Update(Make(58921041, CardLocation.SpellZone, 0, 1), scenario == "disabled");
+        var temple = InHand(Temple);
+        if (scenario != "hand Temple")
+            Move(temple, CardLocation.SpellZone, 5).Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == "missing piece") Move(InHand(Arm), CardLocation.Grave);
+        if (scenario == "3000 LP") bot.LifePoints = 3000;
+        if (scenario == "3001 LP") bot.LifePoints = 3001;
+        if (scenario == "established") Move(bot.ExtraDeck[0], CardLocation.MonsterZone).Position =
+            (int)CardPosition.FaceUpDefence;
+        Move(InHand(Fires), CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        Move(InHand(24224830), CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == "duplicate")
+            Move(InHand(Imperm), CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        else if (scenario != "three open")
+            Move(InHand(Fires), CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        var candidate = InHand(scenario == "duplicate" ? Fires : Imperm);
+        bool direct = scenario == "direct Ankh";
+        var menu = direct ? SetOffers(candidate, InHand(Ankh)) : SetOffers(candidate);
+        var action = ai.OnSelectIdleCmd(menu);
+        bool hold = scenario == "hand Temple" || scenario == "duplicate" || scenario == "3001 LP";
+        Check((hold ? action.Action != Command.SetSpell : action.Action == Command.SetSpell &&
+            menu.SpellSetableCards[action.Index] == (direct ? InHand(Ankh) : candidate)) && !ai.HaveSelectedCards(),
+            "Reserve two slots only for a live delayed Temple, " + scenario);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1904,6 +1967,11 @@ internal static class MillenniumEXODChecks
         DelayedTemple(false, true);
         KeepExistingTemple(false);
         KeepExistingTemple(true);
+        ReserveTempleZones(false);
+        ReserveTempleZones(true);
+        foreach (string scenario in new[] { "hand Temple", "duplicate", "3001 LP", "3000 LP", "no material",
+            "missing piece", "disabled", "no Fragrance", "three open", "direct Ankh", "established" })
+            TempleZoneControl(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

@@ -86,7 +86,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Fires, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.Imperm, SetDefense);
             AddExecutor(ExecutorType.SpellSet, CardId.CalledBy, SetDefense);
-            AddExecutor(ExecutorType.SpellSet, () => (!Card.IsCode(CardId.Temple) || DefaultField()) && DefaultSpellMustSetFirst());
+            AddExecutor(ExecutorType.SpellSet, SetUnderFragrance);
         }
 
         // All observed flags are per duel. A placement is not a summon attempt.
@@ -479,18 +479,40 @@ namespace WindBot.Game.AI.Decks
                 || monsters.Any(c => c.IsFaceup() && c.IsTuner()));
         }
 
+        private bool FragranceActive()
+        {
+            return Enemy.HasInSpellZone(_CardId.AntiSpellFragrance, true, true)
+                || Bot.HasInSpellZone(_CardId.AntiSpellFragrance, true, true);
+        }
+
         private bool SetDelayedAnkh()
         {
             // Fragrance still permits revealing Ankh for free summons first.
             // Reserve a lane before other Sets so it can resolve next turn.
-            return (Enemy.HasInSpellZone(_CardId.AntiSpellFragrance, true, true)
-                    || Bot.HasInSpellZone(_CardId.AntiSpellFragrance, true, true))
-                && !Bot.HasInSpellZone(CardId.Ankh) && CanPayTowardAnkh(0);
+            return FragranceActive() && !Bot.HasInSpellZone(CardId.Ankh) && CanPayTowardAnkh(0);
+        }
+
+        private bool ReserveTempleSpace()
+        {
+            // Temple needs two slots to start placing cards. The starter can then
+            // vacate its slot for the Ankh it finds under Fragrance.
+            if (Bot.GetSpellCountWithoutField() < 3 || Bot.HasInHandOrInSpellZone(CardId.Ankh)
+                || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)) return false;
+            ClientCard temple = Bot.GetFieldSpellCard() ?? Bot.Hand.FirstOrDefault(c => c.IsCode(CardId.Temple));
+            if (temple == null || !temple.IsCode(CardId.Temple) || DefaultSpellWillBeNegated(temple)) return false;
+            Opening line = ObserveOpening(temple);
+            return line.Spare && line.Temple && line.TempleTarget != 0 && line.CanReachAnkh(line.TempleTarget);
+        }
+
+        private bool SetUnderFragrance()
+        {
+            return FragranceActive() && (Card.IsCode(CardId.Temple) ? DefaultField() : !ReserveTempleSpace());
         }
 
         private bool SetDefense()
         {
-            return Bot.GetSpellCountWithoutField() < 4 && !Bot.HasInSpellZone(Card.Id);
+            return Bot.GetSpellCountWithoutField() < 4 && !Bot.HasInSpellZone(Card.Id)
+                && (!FragranceActive() || !ReserveTempleSpace());
         }
 
         // Offer-specific prompts. Never keep a queue of predicted Temple targets.
