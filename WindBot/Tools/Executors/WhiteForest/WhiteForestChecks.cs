@@ -550,6 +550,100 @@ internal static class WhiteForestChecks
         }
     }
 
+    // Second own turn after Woes. Rciela paid Tales and was stopped by
+    // Combined Assault. Astellar revived and Tales set itself from the GY.
+    private static void RecoverResetTales()
+    {
+        foreach (string scenario in new[] { "live", "reverse", "Ash", "Droll", "disabled", "unoffered" })
+        {
+            Start();
+            duel.Turn = 3;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Vengeance, Astellar, Astellar, Tales, InfiniteImpermanence, MaxxC, Silvy,
+                InfiniteImpermanence, Woes, Astellar, Silvy);
+            var tales = bot.Hand[3];
+            foreach (var card in bot.Hand.Skip(4))
+            {
+                card.Location = CardLocation.Grave;
+                card.Sequence = bot.Graveyard.Count;
+                bot.Graveyard.Add(card);
+            }
+            while (bot.Hand.Count > 2)
+                bot.Hand.RemoveAt(2);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Silvera));
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Rciela));
+            var rciela = Card(Rciela, CardLocation.MonsterZone);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            Chain(rciela, 0);
+            Finish(true);
+            rciela.Location = CardLocation.Grave;
+            bot.Graveyard.Add(rciela);
+            tales.Location = CardLocation.Grave;
+            Chain(tales, 1);
+            Chain(Card(Astellar, CardLocation.Grave), 1);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            Finish();
+            var astellar = bot.MonsterZone[1] = Card(Astellar, CardLocation.MonsterZone);
+            astellar.Sequence = 1;
+            astellar.Position = (int)CardPosition.FaceUpDefence;
+            bot.MonsterZone[2] = Card(Silvera, CardLocation.MonsterZone);
+            bot.MonsterZone[2].Sequence = 2;
+            bot.SpellZone[2] = tales;
+            tales.Location = CardLocation.SpellZone;
+            tales.Sequence = 2;
+            tales.Position = (int)CardPosition.FaceDownDefence;
+            duel.Fields[1].MonsterZone[0] = Card(Phantasmal, CardLocation.MonsterZone, 1, scenario == "disabled");
+            if (scenario == "Droll")
+            {
+                Chain(Card(94145021, CardLocation.Grave, 1), 0);
+                Finish();
+            }
+            var main = Idle(true);
+            if (scenario == "reverse")
+                OfferActivation(main, astellar, Astellar * 16);
+            if (scenario != "unoffered" && scenario != "Droll")
+                OfferActivation(main, tales, 0);
+            if (scenario != "reverse")
+                OfferActivation(main, astellar, Astellar * 16);
+            var action = ai.OnSelectIdleCmd(main);
+            bool search = scenario == "live" || scenario == "reverse" || scenario == "Ash";
+            Check(action.Action == MainPhaseAction.MainAction.Activate
+                && main.ActivableCards[action.Index] == (search ? tales : astellar),
+                "preserve the reset Tales search against Phantasmal, " + scenario);
+            if (!search)
+                continue;
+            tales.Position = (int)CardPosition.FaceUpAttack;
+            Chain(tales, -Tales * 16);
+            if (scenario == "Ash")
+            {
+                Chain(Card(AshBlossomJoyousSpring, CardLocation.Grave, 1), 0);
+                duel.SolvingChainIndex = 2;
+                ai.OnChainSolved(2);
+                Finish(true);
+                WoesToGrave(tales);
+                Check(!bot.HasInHand(Rucia) && !ai.HaveSelectedCards(), "Ash leaves no extension queued");
+                continue;
+            }
+            duel.SolvingChainIndex = 1;
+            var options = ForestDeckOffer(AzaminaElzette, Elzette, Silvy, Rucia);
+            if (scenario == "reverse")
+                Array.Reverse(options);
+            var target = Select(HintMsg.AddToHand, 1, 1, options).Single();
+            Check(target.Id == Rucia, "find the level-four hand extender after Rciela is stopped");
+            target.Location = CardLocation.Hand;
+            bot.Hand.Add(target);
+            Finish();
+            WoesToGrave(tales);
+            main = Idle(true);
+            OfferActivation(main, target, Rucia * 16);
+            Check(ai.OnSelectIdleCmd(main).Action == MainPhaseAction.MainAction.Activate,
+                "use the offered hand summon without another payment");
+        }
+    }
+
     private static void PlanAndRecover()
     {
         Start();
@@ -1599,6 +1693,7 @@ internal static class WhiteForestChecks
             MorrianCost();
             ConserveReplies();
             ClearBlockers();
+            RecoverResetTales();
             PlanAndRecover();
             FiliaOptions();
             SetFilia();

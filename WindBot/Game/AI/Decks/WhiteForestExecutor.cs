@@ -83,6 +83,7 @@ namespace WindBot.Game.AI.Decks
                         Retire(false);
                     };
                 AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ClearBlocker);
+                AddExecutor(ExecutorType.Activate, CardId.Tales, ProtectResetTales);
                 AddExecutor(ExecutorType.Activate, PlanOffer);
                 AddExecutor(ExecutorType.SpSummon, PlanOffer);
                 AddExecutor(ExecutorType.Summon, PlanOffer);
@@ -1472,6 +1473,23 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        // Phantasmal can negate Astellar on the field. A reset Tales has
+        // already spent its grave effect, so search the hand extender first.
+        private bool ProtectResetTales()
+        {
+            return IsIdleOffer() && Card.Location == CardLocation.SpellZone && UsedGrave(CardId.Tales)
+                && !Used(CardId.Tales) && CanSearch() && !Costs().Any(c => c != Card)
+                && Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.Astellar && c.Location == CardLocation.MonsterZone)
+                && CanExtendWithRucia();
+        }
+
+        private bool CanExtendWithRucia()
+        {
+            return _pure && HasLevel(2, false) && !HasLevel(4, true) && !Hand(CardId.Rucia) && !Used(CardId.Rucia)
+                && Bot.HasInDeck(CardId.Rucia) && !DefaultCheckWhetherCardIdIsNegated(CardId.Rucia)
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Phantasmal && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool EmergencySet()
         {
             // Last resort after all engine actions. Count only visible attack
@@ -2035,6 +2053,8 @@ namespace WindBot.Game.AI.Decks
                         return new[] { CardId.Elzette, CardId.Woes, CardId.AzaminaElzette, CardId.Diabellze };
                     return new[] { CardId.AzaminaElzette, CardId.Diabellze, CardId.Woes, CardId.Tales };
                 case CardId.Tales:
+                    if (UsedGrave(CardId.Tales) && CanExtendWithRucia())
+                        return new[] { CardId.Rucia, CardId.AzaminaElzette, CardId.Silvy, CardId.Elzette };
                     if (Used(CardId.Elzette) && !Used(CardId.AzaminaElzette) && !Hand(CardId.AzaminaElzette))
                         return new[] { CardId.AzaminaElzette, CardId.Rucia, CardId.Diabellze, CardId.Astellar };
                     if (!Used(CardId.Elzette) && !Hand(CardId.Elzette) && (Costs().Any(c => c.Id != CardId.Tales) ||
