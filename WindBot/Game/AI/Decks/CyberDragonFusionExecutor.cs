@@ -63,6 +63,7 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int FinalStrike = 30275298; // Cyber End Dragon, the Final Strike Dragon
             public const int Limiter = 23171610; // Limiter Removal
+            public const int Linkuriboh = 41999284; // Linkuriboh
         }
 
         // Only identity counts and observed values cross the planning boundary.
@@ -1179,12 +1180,37 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }
 
+        private bool CanDealBattleDamage(ClientCard attacker, ClientCard target, int damage)
+        {
+            attacker.RealPower = attacker.GetAttackPower();
+            target.RealPower = GetBattleTargetPower(target);
+            return OnPreBattleBetween(attacker, target) && attacker.RealPower - target.RealPower >= damage
+                && attacker.Attack - target.Attack >= damage;
+        }
+
         public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
         {
             if (defenders.Count == 0)
             {
                 var finisher = attackers.FirstOrDefault(c => c.GetAttackPower() >= Enemy.LifePoints);
                 if (finisher != null) return AI.Attack(finisher, null);
+            }
+            else if (!noDamage && attackers.Count > 1 && attackers[0].Id == CardId.Rampage)
+            {
+                // Linkuriboh can zero every swing by the first attacker. Let S:P
+                // clear it or draw its tribute before committing the stronger Rampage.
+                ClientCard rampage = attackers[0];
+                ClientCard little = attackers.FirstOrDefault(c => c.Id == CardId.Little && c.IsFaceup() && c.IsAttack());
+                if (little != null && rampage.GetAttackPower() > little.GetAttackPower()
+                    && !DefaultCheckWhetherCardIsNegated(little))
+                {
+                    var targets = defenders.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack()).ToList();
+                    ClientCard kuriboh = targets.FirstOrDefault(c => c.IsCode(CardId.Linkuriboh)
+                        && !DefaultCheckWhetherCardIsNegated(c) && CanDealBattleDamage(little, c, 1));
+                    if (kuriboh != null && !(rampage.CanDirectAttack && rampage.GetAttackPower() >= Enemy.LifePoints)
+                        && !targets.Any(c => CanDealBattleDamage(rampage, c, Enemy.LifePoints)))
+                        return AI.Attack(little, kuriboh);
+                }
             }
             return base.OnBattle(attackers, defenders);
         }
@@ -1196,10 +1222,7 @@ namespace WindBot.Game.AI.Decks
             foreach (var target in legalTargets.Where(c => c.Controller == 1 && c.IsFaceup() && c.IsAttack())
                 .OrderBy(c => c.GetDefensePower()))
             {
-                attacker.RealPower = attacker.GetAttackPower();
-                target.RealPower = GetBattleTargetPower(target);
-                if (OnPreBattleBetween(attacker, target) && attacker.RealPower - target.RealPower >= Enemy.LifePoints
-                    && attacker.Attack - target.Attack >= Enemy.LifePoints)
+                if (CanDealBattleDamage(attacker, target, Enemy.LifePoints))
                     return new List<ClientCard> { target };
             }
             return base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable);

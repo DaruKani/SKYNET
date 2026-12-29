@@ -1849,6 +1849,104 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private enum LinkuribohBattle
+    {
+        Tribute, Reversed, MissingTarget, Disabled, DisabledLittle, NoLittle, NoRampage, Lethal
+    }
+
+    private static void LittleBeforeRampage(LinkuribohBattle test)
+    {
+        // end-lock 05, prompts 108-111. A Linkuriboh tribute zeros the
+        // declared attacker for the whole turn, including subsequent attacks.
+        Start(2);
+        duel.Phase = DuelPhase.BattleStart;
+        ai.OnNewPhase();
+        ClientField enemy = duel.Fields[1];
+        ClientCard rampage = Body(Id.Rampage, 2);
+        UpdateStats(rampage, 4200);
+        ClientCard little = Body(Id.Little, 6);
+        duel.AddCard(CardLocation.MonsterZone, 41685633, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 15291624, 1, 2, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 41999284, 1, 6, (int)CardPosition.FaceUpAttack);
+        ClientCard titan = enemy.MonsterZone[1];
+        ClientCard colossus = enemy.MonsterZone[2];
+        ClientCard link = enemy.MonsterZone[6];
+        UpdateStats(titan);
+        UpdateStats(colossus, 3100);
+        Disable(colossus);
+        UpdateStats(link);
+        if (test == LinkuribohBattle.Disabled) Disable(link);
+        if (test == LinkuribohBattle.DisabledLittle) Disable(little);
+        if (test == LinkuribohBattle.Lethal) enemy.LifePoints = 3800;
+
+        BattlePhase battle = duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        ClientCard first = test == LinkuribohBattle.NoRampage ? Body(Id.Dragon, 0) : rampage;
+        ClientCard second = test == LinkuribohBattle.NoLittle ? Body(Id.Dragon, 0) : little;
+        bool reverse = test == LinkuribohBattle.Reversed;
+        foreach (ClientCard card in reverse ? new[] { second, first } : new[] { first, second })
+        {
+            card.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(card);
+        }
+        bool leadLittle = reverse || test == LinkuribohBattle.Tribute || test == LinkuribohBattle.MissingTarget;
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack
+            && battle.AttackableCards[attack.Index] == (leadLittle ? little : first),
+            "Choose the offered " + (leadLittle ? "S:P" : first.Name) + " attacker with " + test);
+        if (test == LinkuribohBattle.MissingTarget)
+        {
+            Check(ai.OnSelectCard(new[] { titan, colossus }, 1, 1, HintMsg.AttackTarget, true).Count == 0,
+                "Cancel S:P's attack when only the stronger defenders are legal");
+            attack = ai.OnSelectBattleCmd(battle);
+            Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == rampage,
+                "Use Rampage instead of repeating the canceled S:P attack");
+            return;
+        }
+        var offers = reverse ? new[] { link, colossus, titan } : new[] { titan, colossus, link };
+        ClientCard target = ai.OnSelectCard(offers, 1, 1, HintMsg.AttackTarget, true).Single();
+        if (!leadLittle)
+        {
+            Check(offers.Contains(target) && (test != LinkuribohBattle.Lethal || target == link),
+                "Keep legal battle targets and the available 3900 damage line with " + test);
+            return;
+        }
+        Check(target == link && !ai.HaveSelectedCards(), "Attack the offered 300 ATK Linkuriboh with S:P");
+        if (reverse) return;
+
+        bot.BattlingMonster = little;
+        enemy.BattlingMonster = link;
+        ai.OnAttack();
+        BeginLink(link);
+        duel.RemoveCard(CardLocation.MonsterZone, link, 1, link.Sequence);
+        duel.AddCard(CardLocation.Grave, link, 1, -1, link.Position, link.RawId);
+        ai.OnMove(link, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        int dodge = Id.Little * 16 + 1;
+        Check(ai.OnSelectChain(new[] { little }, new[] { dodge }, new[] { false }, 0) == 0,
+            "Chain S:P after Linkuriboh tributes itself");
+        BeginLink(little, dodge);
+        Check(ai.OnSelectCard(new[] { rampage, little }, 1, 1, HintMsg.Remove, false).Single() == little
+            && ai.OnSelectCard(new[] { rampage, titan, colossus }, 1, 1, HintMsg.Remove, false).Single() == titan
+            && !ai.HaveSelectedCards(), "Temporarily banish S:P and Titan, preserving Rampage");
+        duel.SolvingChainIndex = 2;
+        foreach (ClientCard card in new[] { little, titan })
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, card, card.Controller, card.Sequence);
+            duel.AddCard(CardLocation.Removed, card, card.Controller, 0, card.Position, card.RawId);
+            ai.OnMove(card, card.Controller, (int)CardLocation.MonsterZone, card.Controller, (int)CardLocation.Removed);
+        }
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        bot.BattlingMonster = enemy.BattlingMonster = null;
+        battle.AttackableCards.Remove(little);
+        attack = ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && battle.AttackableCards[attack.Index] == rampage
+            && ai.OnSelectCard(new[] { colossus }, 1, 1, HintMsg.AttackTarget, true).Single() == colossus,
+            "Continue with the offered 4200 ATK Rampage against disabled Colossus");
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1973,6 +2071,8 @@ internal static class CyberDragonFusionChecks
         WindaBeforeWurm(true, false);
         foreach (DragonChoice test in Enum.GetValues(typeof(DragonChoice)))
             CoreBeforeDragon(test);
+        foreach (LinkuribohBattle test in Enum.GetValues(typeof(LinkuribohBattle)))
+            LittleBeforeRampage(test);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;
