@@ -955,6 +955,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Ultimate);
             AddExecutor(ExecutorType.Activate, CardId.Town, () => Card.Location == CardLocation.Grave || !Field(CardId.Town));
             AddExecutor(ExecutorType.Activate, CardId.Ballista, BallistaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, ClearBeforeBoost);
             AddExecutor(ExecutorType.Activate, CardId.Tanker, TankerEffect);
             AddExecutor(ExecutorType.Activate, CardId.Statue, () => Ready() && (Live(CardId.Dark) || Live(CardId.Golem)));
             AddExecutor(ExecutorType.Activate, CardId.Advance, () => (Field(CardId.Dark) || Field(CardId.Golem))
@@ -1358,15 +1359,35 @@ namespace WindBot.Game.AI.Decks
             return !boostUsed || !Bot.GetFaceupMonsters().Any(ActiveGiant) || !HasLethal();
         }
 
-        private bool TankerBoostCloses()
+        private bool ClearBeforeBoost()
         {
-            if (boostUsed || !LiveBattle() || !Duel.MainPhase.ActivableCards.Contains(Card)
+            // Clear a lone set while Fortress still protects our attackers.
+            // If another Spell can pay for Tanker, keep that protection instead.
+            MainPhase menu = Duel.MainPhase;
+            if (!LiveBattle() || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || Card.Location != CardLocation.Hand || !menu.ActivableCards.Contains(Card)
+                || DefaultSpellWillBeNegated(Card) || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || Enemy.GetSpellCount() != 1 || !Enemy.SpellZone.Any(c => c != null && c.IsFacedown())
+                || Field(CardId.Town) || Field(CardId.Advance)) return false;
+            for (int i = 0; i < menu.ActivableCards.Count; i++)
+            {
+                ClientCard tanker = menu.ActivableCards[i];
+                if (tanker.Id == CardId.Tanker && menu.ActivableDescs[i] == Util.GetStringId(CardId.Tanker, 1)
+                    && TankerBoostCloses(tanker)) return true;
+            }
+            return false;
+        }
+
+        private bool TankerBoostCloses(ClientCard tanker)
+        {
+            if (boostUsed || !LiveBattle() || !Duel.MainPhase.ActivableCards.Contains(tanker)
+                || DefaultCheckWhetherCardIsNegated(tanker)
                 || !Bot.HasInSpellZone(CardId.Fortress, true, true) || Enemy.GetSpellCount() > 1
                 || Enemy.SpellZone.Any(c => c != null && c.IsFaceup())) return false;
             var attackers = Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0
                 && (!machineAttacks || c.HasRace(CardRace.Machine))).ToList();
             var giant = attackers.FirstOrDefault(ActiveGiant);
-            if (giant == null || !attackers.Contains(Card)
+            if (giant == null || !attackers.Contains(tanker)
                 || !attackers.Any(c => c.CurrentCode == CardId.Golem && !c.IsDisabled())
                 || Enemy.GetMonsters().Any(c => !c.IsFaceup() || !CanClear(c, true))) return false;
             // Tanker lists Golem, and the second attacker has its current name.
@@ -1381,7 +1402,7 @@ namespace WindBot.Game.AI.Decks
             if (ActivateDescription == Util.GetStringId(CardId.Tanker, 1))
             {
                 if (Field(CardId.Town)) return true;
-                if (TankerBoostCloses())
+                if (TankerBoostCloses(Card))
                 {
                     finishingTanker = Card;
                     return true;

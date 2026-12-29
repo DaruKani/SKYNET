@@ -1458,11 +1458,59 @@ internal static class AncientGearChecks
             HintMsg.SpSummon, false).Single() == dark, "Revive the actual Dark Golem over hand Hound");
     }
 
-    private static void TankerBoost(string condition, bool activate)
+    private static void DusterBeforeBoost(ClientCard tanker, string condition, bool clear)
+    {
+        if (condition == "negated Duster")
+        {
+            ClientCard crossout = Make(65681983, CardLocation.SpellZone);
+            crossout.Controller = 1;
+            BeginLink(crossout);
+            duel.SolvingChainIndex = 1;
+            duel.AddCard(CardLocation.Removed, Id.HarpiesFeatherDuster, 1, 0, (int)CardPosition.FaceUpAttack);
+            ai.OnMove(duel.Fields[1].Banished.Single(), 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (condition == "reversed") OfferHandEffect(menu, Id.HarpiesFeatherDuster);
+        if (condition != "no boost offer")
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(tanker);
+            menu.ActivableDescs.Add(Id.Tanker * 16 + 1);
+        }
+        if (condition != "reversed") OfferHandEffect(menu, Id.HarpiesFeatherDuster);
+        if (condition == "set Duster")
+            LeaveHand(Id.HarpiesFeatherDuster, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        ClientCard selected = move.Action == Action.Activate ? menu.ActivableCards[move.Index] : null;
+        Check((selected != null && selected.Id == Id.HarpiesFeatherDuster) == clear && !ai.HaveSelectedCards(),
+            "Check Duster before giving up Fortress against one unknown set with " + condition);
+        if (!clear)
+        {
+            if (condition == "set Duster" || condition == "negated Duster" || condition == "spare Advance")
+                Check(selected == tanker, "Keep Tanker's live boost with " + condition);
+            return;
+        }
+        BeginLink(LeaveHand(Id.HarpiesFeatherDuster, CardLocation.SpellZone, 2));
+        duel.SolvingChainIndex = 1;
+        duel.Fields[1].SpellZone[0] = null;
+        ai.OnChainSolved(1);
+        FinishChain();
+        bot.SpellZone[2] = null;
+        duel.AddCard(CardLocation.Grave, selected, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, selected.RawId);
+        ai.OnMove(selected, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        Check(ai.OnSelectIdleCmd(Ignition(tanker, 1)).Action == Action.Activate,
+            "Recheck the offered Tanker boost after the set card leaves");
+    }
+
+    private static void TankerBoost(string condition, bool activate, bool duster = false)
     {
         bool spare = condition == "spare Advance" || condition == "Advance unavailable";
-        if (spare) Start(2, Id.Fortress, Id.Statue, Id.Tanker, Id.Dark, Id.Advance);
-        else Start(2, Id.Fortress, Id.Statue, Id.Tanker, Id.Dark);
+        var resources = new[] { Id.Fortress, Id.Statue, Id.Tanker, Id.Dark }.ToList();
+        if (spare) resources.Add(Id.Advance);
+        if (duster) resources.Add(Id.HarpiesFeatherDuster);
+        Start(2, resources.ToArray());
         LeaveHand(Id.Statue, CardLocation.Grave);
         ClientCard fortress = LeaveHand(Id.Fortress, CardLocation.SpellZone);
         ClientCard advance = spare ? LeaveHand(Id.Advance, CardLocation.SpellZone, 1) : null;
@@ -1491,6 +1539,11 @@ internal static class AncientGearChecks
         // Giant deals 1700 + 1500. Dark and Tanker add 4300, or 5500 after the boost.
         duel.Fields[1].LifePoints = condition == "already lethal" ? 7500 : condition == "one short" ? 8701
             : condition == "exact" ? 8700 : 8000;
+        if (duster)
+        {
+            DusterBeforeBoost(tanker, condition, activate);
+            return;
+        }
         MainPhaseAction move = ai.OnSelectIdleCmd(Ignition(tanker, 1));
         Check((move.Action == Action.Activate) == activate, "Check Tanker's attack boost with " + condition);
         if (!activate) return;
@@ -1546,6 +1599,10 @@ internal static class AncientGearChecks
             TankerBoost(condition, false);
         foreach (string condition in new[] { "Swordsoul", "exact", "spare Advance", "Advance unavailable", "missing update" })
             TankerBoost(condition, true);
+        foreach (string condition in new[] { "one short", "disabled Giant", "set Duster", "negated Duster", "spare Advance", "no boost offer" })
+            TankerBoost(condition, false, true);
+        TankerBoost("Swordsoul", true, true);
+        TankerBoost("reversed", true, true);
     }
 
     private static void FortressFallback(string condition)
