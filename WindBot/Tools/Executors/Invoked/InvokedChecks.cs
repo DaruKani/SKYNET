@@ -11,6 +11,8 @@ using C = WindBot.Game.AI.Decks.InvokedExecutor.CardId;
 
 internal static class InvokedChecks
 {
+    private const int Diabellze = 53765052; // Diabellze the Original Sinkeeper
+
     private static void Check(bool success, string message)
     {
         if (!success) throw new Exception(message);
@@ -81,15 +83,21 @@ internal static class InvokedChecks
             return card;
         }
 
-        internal ClientCard Threat(int id = 89631139, int slot = 0)
+        internal static ClientCard OpponentCard(int id, CardLocation zone)
         {
-            var c = Card(id, CardLocation.MonsterZone, 1);
-            c.Sequence = slot;
+            var c = Card(id, zone, 1);
             foreach (string key in new[] { "Type", "Level", "Attribute", "Race", "Attack", "Defense" })
             {
                 object value = c.Data.GetType().GetProperty(key).GetValue(c.Data, null);
                 typeof(ClientCard).GetProperty(key).SetValue(c, value, null);
             }
+            return c;
+        }
+
+        internal ClientCard Threat(int id = 89631139, int slot = 0)
+        {
+            var c = OpponentCard(id, CardLocation.MonsterZone);
+            c.Sequence = slot;
             Enemy.MonsterZone[slot] = c;
             return c;
         }
@@ -550,14 +558,20 @@ internal static class InvokedChecks
         Check(f.Select(menu) == invocation, "Recover Aleister for Sorath before spending the held Reminiscent");
     }
 
+    private static void PlaceSpell(Fixture f, ClientCard card, int slot, bool set)
+    {
+        f.Bot.Hand.Remove(card);
+        card.LastLocation = CardLocation.Hand;
+        card.Location = CardLocation.SpellZone;
+        card.Sequence = slot;
+        card.Position = (int)(set ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack);
+        f.Bot.SpellZone[slot] = card;
+        f.AI.OnMove(card, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+    }
+
     private static void ActivateInvocation(Fixture f, ClientCard invocation)
     {
-        f.Bot.Hand.Remove(invocation);
-        invocation.Location = CardLocation.SpellZone;
-        invocation.Sequence = 2;
-        invocation.Position = (int)CardPosition.FaceUpAttack;
-        f.Bot.SpellZone[2] = invocation;
-        f.AI.OnMove(invocation, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        PlaceSpell(f, invocation, 2, false);
         f.Link(invocation, C.Invocation * 16, true);
     }
 
@@ -1011,7 +1025,7 @@ internal static class InvokedChecks
     {
         var f = ColumnTurn();
         ResolveImperm(f, 1, 2, true, "resolved");
-        f.Threat(53765052); // Diabellze of the Original Sin
+        f.Threat(Diabellze);
         f.Link(Card(C.MaxxC, CardLocation.Hand, 1), C.MaxxC * 16, true);
         f.End(false);
         f.Add(C.Aleister, CardLocation.MonsterZone, 1);
@@ -1028,7 +1042,7 @@ internal static class InvokedChecks
     private static Fixture DiabellzeColumn(bool negated = false)
     {
         var f = ColumnTurn(2);
-        f.Threat(53765052); // Diabellze of the Original Sin
+        f.Threat(Diabellze);
         f.Add(C.EffectVeiler, CardLocation.Grave);
         // Opposing slot 3 mirrors to our slot 1. The negated Aleister is still Fusion material.
         ResolveImperm(f, 1, 3, !negated, negated ? "negated" : "resolved", C.Aleister);
@@ -1048,6 +1062,29 @@ internal static class InvokedChecks
         menu.SpellSetableCards.Add(invocation);
         Check(f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToEndPhase,
             "Keep Invocation in hand when Diabellze would force a set in the only disabled column");
+    }
+
+    private static void NoSafeReplacement()
+    {
+        var f = ColumnTurn(4);
+        f.Threat(53765052); // Diabellze the Original Sinkeeper
+        ResolveImperm(f, 1, 3, true, "resolved", C.Aleister);
+        f.Pay(f.Bot.MonsterZone[0], CardLocation.Grave);
+        ResolveImperm(f, 1, 1, true, "resolved", C.Virakam);
+        f.Add(C.Law, CardLocation.SpellZone, 0).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.SolemnJudgment, CardLocation.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+        var blocked = f.Add(C.Invocation, CardLocation.SpellZone, 1);
+        blocked.Position = (int)CardPosition.FaceDownDefence;
+        var spare = f.Hand(C.Invocation);
+        var spent = f.Add(C.Invocation, CardLocation.Grave);
+        var banished = f.Add(C.Aleister, CardLocation.Removed);
+        var menu = Activate(blocked, C.Invocation * 16);
+        Fixture.Offer(menu, spent, C.Invocation * 16 + 1);
+        menu.SpellSetableCards.Add(spare);
+        Check(f.Select(menu) == spent && f.AI.OnSelectCard(new[] { banished }, 1, 1,
+            HintMsg.ReturnToHand, false).Single() == banished && f.Bot.Hand.Contains(spare),
+            "Use the graveyard copy when both the set Invocation and the last empty column are disabled");
     }
 
     private static void BlockedActivation()
@@ -1101,12 +1138,7 @@ internal static class InvokedChecks
             uint place = f.AI.OnSelectPlace(C.Invocation, 1, 0x1d00u);
             Check((place & 0x1d00u) == place && place != 0 && (place & (place - 1)) == 0,
                 "Return exactly one open column for the new copy");
-            f.Bot.Hand.Remove(live);
-            live.Sequence = Enumerable.Range(0, 5).Single(i => place == (0x100u << i));
-            live.Location = CardLocation.SpellZone;
-            live.Position = (int)CardPosition.FaceDownDefence;
-            f.Bot.SpellZone[live.Sequence] = live;
-            f.AI.OnMove(live, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            PlaceSpell(f, live, Enumerable.Range(0, 5).Single(i => place == (0x100u << i)), true);
             var offers = Activate(reverse ? live : blocked, C.Invocation * 16);
             Fixture.Offer(offers, reverse ? blocked : live, C.Invocation * 16);
             Check(f.Select(offers) == live, "Activate only the safe copy in either offer order");
@@ -1123,11 +1155,63 @@ internal static class InvokedChecks
             }
             Check(f.AI.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single() == mechaba,
                 "Choose Mechaba over Baybarron when Aleister will be banished and Virakam has no enabler");
-            var pair = f.AI.OnSelectCard(materials, 2, 2, HintMsg.FusionMaterial, false);
-            Check(pair.Count == 2 && materials.All(pair.Contains) && f.Bot.SpellZone[1] == blocked && blocked.IsFacedown(),
+            Check(FusionPair(f, materials) && f.Bot.SpellZone[1] == blocked && blocked.IsFacedown(),
                 "Fuse Aleister with the spent LIGHT monster and leave the blocked copy set");
         }
     }
+
+    private static bool FusionPair(Fixture f, ClientCard[] materials)
+    {
+        // FOperationMix uses SelectSubGroup and offers one forward choice per prompt.
+        var first = f.AI.OnSelectCard(materials, 1, 1, HintMsg.FusionMaterial, false).Single();
+        var rest = materials.Where(c => c != first).ToArray();
+        return rest.Length == 1 && f.AI.OnSelectCard(rest, 1, 1, HintMsg.FusionMaterial, false).Single() == rest[0];
+    }
+
+    private static void DiabellzeFusion(bool taxed)
+    {
+        var f = ColumnTurn(2);
+        f.Threat(Diabellze);
+        f.Hand(C.MaxxC);
+        f.Hand(C.Law);
+        f.Hand(C.SolemnJudgment);
+        f.Hand(C.CalledByTheGrave);
+        f.Hand(C.InfiniteImpermanence);
+        var aleister = f.Add(C.Aleister, CardLocation.MonsterZone, 2);
+        NormalSummon(f, aleister);
+        var invocation = f.Add(C.Invocation, CardLocation.SpellZone, 2);
+        invocation.Position = (int)CardPosition.FaceDownDefence;
+        Check(f.Select(Activate(invocation, C.Invocation * 16), C.Almiraj) == f.Extra(C.Almiraj),
+            "Use Almiraj before flipping a usable set Invocation under Diabellze");
+        var almiraj = LinkSummon(f, aleister, C.Almiraj);
+        Check(f.Select(Activate(invocation, C.Invocation * 16), C.Gardna) == f.Extra(C.Gardna),
+            "Build the LIGHT and FIRE options with Gardna under Diabellze");
+        var gardna = LinkSummon(f, almiraj, C.Gardna);
+        if (taxed)
+        {
+            var tax = Fixture.OpponentCard(C.MaxxC, CardLocation.Hand);
+            f.Link(tax, C.MaxxC * 16, true);
+            tax.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(tax);
+            f.End(false);
+        }
+        Check(f.Select(Activate(invocation, C.Invocation * 16)) == invocation,
+            "Use the set Invocation after both Links");
+        invocation.Position = (int)CardPosition.FaceUpAttack;
+        f.AI.OnPosChange(invocation, (int)CardPosition.FaceDownDefence, invocation.Position);
+        f.Link(invocation, C.Invocation * 16, true);
+        var fusions = new[] { f.Extra(C.Baybarron), f.Extra(C.Mechaba), f.Extra(C.Omega), f.Extra(C.Sorath) };
+        if (taxed) Array.Reverse(fusions);
+        var expected = f.Extra(taxed ? C.Mechaba : C.Sorath);
+        Check(f.AI.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single() == expected,
+            taxed ? "Shorten to Mechaba under Maxx C after Gardna" : "Choose Sorath to continue Aleister routes 01 and 02");
+        var materials = new[] { taxed ? gardna : almiraj, aleister };
+        Check(FusionPair(f, materials),
+            taxed ? "Banish Gardna with Aleister for Mechaba" : "Banish Almiraj with Aleister and preserve Gardna");
+    }
+
+    private static void DiabellzeSorath() { DiabellzeFusion(false); }
+    private static void DiabellzeMechaba() { DiabellzeFusion(true); }
 
     private static void NoColumn()
     {
@@ -1175,7 +1259,8 @@ internal static class InvokedChecks
         foreach (var test in new Action[]
         {
             EmergencyChoices, InvocationAfterInfinity, HintedColumns, PlacementScope, RequiredSet, NoColumn,
-            BlockedSet, BlockedActivation, InterruptedColumn, ReplacementInvocation,
+            BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
+            DiabellzeSorath, DiabellzeMechaba,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,
             MechabaSend, MechabaNoCost, AleisterBattle, LawDodge, SpareInvocation,
