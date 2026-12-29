@@ -892,21 +892,14 @@ internal static class GateGuardianChecks
         Choose(Action.Summon, 1, "Preserve Tank's removal when both normal summons compete");
     }
 
-    // At 6800 LP in both observed going-second openings, paying half before a
-    // fresh Qixing banish left 2200 LP and no face-up Prisma for its ignition.
-    private static void QixingWindow(string state, bool reverse)
+    private static void QixingHistory(string state)
     {
-        Start(2, DarkGuardian, Ghoul, Prisma, HeroLives, Wall);
-        bot.LifePoints = 6800;
-        Opponent(Chixiao, Zone.MonsterZone);
-        Opponent(MoYe, Zone.Grave);
         ClientCard qixing = Opponent(Qixing, Zone.MonsterZone, 1);
         if (state == "disabled")
             Update(qixing, Query.Status, 1);
         if (state == "monster" || state == "new turn")
         {
-            // An earlier Deployment supplied a different Special Summon.
-            ClientCard victim = Move(Offer(Suijin), Zone.MonsterZone);
+            ClientCard victim = Move(Extra(WindWater), Zone.MonsterZone);
             victim.IsSpecialSummoned = true;
             Link(qixing, Qixing * 16 + 1);
             duel.SolvingChainIndex = 1;
@@ -940,6 +933,17 @@ internal static class GateGuardianChecks
             Link(qixing, Qixing * 16);
             Resolve();
         }
+    }
+
+    // At 6800 LP in both observed going-second openings, paying half before a
+    // fresh Qixing banish left 2200 LP and no face-up Prisma for its ignition.
+    private static void QixingWindow(string state, bool reverse)
+    {
+        Start(2, DarkGuardian, Ghoul, Prisma, HeroLives, Wall);
+        bot.LifePoints = 6800;
+        Opponent(Chixiao, Zone.MonsterZone);
+        Opponent(MoYe, Zone.Grave);
+        QixingHistory(state);
         Menu().SummonableCards.Add(Hand(Prisma));
         Activate(Hand(reverse ? HeroLives : Ghoul), reverse ? 0 : Ghoul * 16);
         Activate(Hand(Wall));
@@ -1000,6 +1004,46 @@ internal static class GateGuardianChecks
         duel.Fields[1].BattlingMonster = baxia;
         Check(ai.OnSelectChain(new[] { ghoul }, new[] { 0 }, new[] { false }) == 0,
             "Banish the saved Ghoul against Baxia's direct attack");
+    }
+
+    private static void QixingLead(string state, int life, bool reverse, int expected, bool tank = false, bool hero = true)
+    {
+        Start(4, Sanga, Suijin, hero ? HeroLives : Ash, Wall, tank ? Tank : Called, Deployment);
+        QixingHistory(state);
+        bot.LifePoints = life;
+        Menu();
+        if (tank) duel.MainPhase.SummonableCards.Add(Hand(Tank));
+        int[] order = reverse ? new[] { Deployment, Wall, HeroLives } : new[] { HeroLives, Wall, Deployment };
+        foreach (int id in order)
+            if (hero || id != HeroLives) Activate(Hand(id));
+        string initial = "Qixing " + state + " at " + life + " LP";
+        if (expected == 0)
+            Choose(Action.ToEndPhase, 0, initial + " leaves no safe spell line");
+        else
+            Choose(Action.Activate, duel.MainPhase.ActivableCards.IndexOf(Hand(expected)),
+                initial + " leads with " + Hand(expected).Name + (tank ? " with Tank offered" : " without a normal summon"));
+    }
+
+    private static void QixingDamage()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            QixingLead("disabled", 6800, reverse, HeroLives);
+            QixingLead("monster", 6800, reverse, HeroLives);
+            QixingLead("live", 6800, reverse, Deployment);
+            QixingLead("live", 2400, reverse, Wall);
+            QixingLead("live", 1200, reverse, 0);
+            QixingLead("spell", 1200, reverse, Wall);
+            QixingLead("live", 6800, reverse, Wall, true, false);
+            QixingLead("spell", 6800, reverse, Wall, true);
+            QixingLead("live", 6800, reverse, Deployment, true);
+        }
+        Start(2, Sanga, Suijin, HeroLives);
+        bot.LifePoints = 2400;
+        QixingHistory("live");
+        Menu();
+        Activate(Hand(HeroLives));
+        Choose(Action.ToEndPhase, 0, "Do not pay half into lethal banish damage even without an alternative");
     }
 
     private static int Main(string[] args)
@@ -1070,6 +1114,7 @@ internal static class GateGuardianChecks
             }
             foreach (string state in new[] { "empty", "disabled", "lethal", "protected" })
                 GhoulBattle(state);
+            QixingDamage();
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

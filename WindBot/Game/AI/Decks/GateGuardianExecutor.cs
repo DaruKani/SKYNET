@@ -62,6 +62,7 @@ namespace WindBot.Game.AI.Decks
         private int _heroAttempts;
         private bool _thunderSearchUsed;
         private bool _qixingMonsterUsed;
+        private bool _qixingSpellUsed;
 
         public GateGuardianExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
@@ -80,17 +81,18 @@ namespace WindBot.Game.AI.Decks
 
             // A Hero Lives needs the empty board. With a second Prisma, two
             // different names remain on field after Combined uses both GY costs.
+            AddExecutor(ExecutorType.Activate, CardId.Deployment, DeploymentBeforeHero);
             AddExecutor(ExecutorType.Activate, CardId.HeroLives, HeroLives);
             AddExecutor(ExecutorType.Activate, CardId.Prisma, () => Live() || Observe().All != Trio);
             AddExecutor(ExecutorType.Summon, CardId.Prisma, PrismaBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Ghoul, GhoulEffect);
             AddExecutor(ExecutorType.Activate, CardId.Wall, () => Card.Location == CardLocation.SpellZone
-                && Card.IsFaceup() && Live());
+                && Card.IsFaceup() && Live() && Bot.LifePoints > QixingDamage(false));
             AddExecutor(ExecutorType.Activate, CardId.Wall, PlayWall);
             AddExecutor(ExecutorType.Summon, CardId.Tank, () => Bot.MonsterZone.Take(5).Any(c => c == null));
             AddExecutor(ExecutorType.Activate, CardId.Tank, Live);
             AddExecutor(ExecutorType.Summon, CardId.Prisma);
-            AddExecutor(ExecutorType.Activate, CardId.Deployment);
+            AddExecutor(ExecutorType.Activate, CardId.Deployment, () => Bot.LifePoints > QixingDamage(true));
 
             // Resolve starters before choosing a mill or committing to a pair.
             // Each action considers only the current offer and observed zones.
@@ -160,11 +162,14 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            // The draw and spell/trap banish have separate limits. The monster
-            // effect is spent even if negated or Qixing left the field.
+            // The two banishes have separate limits. Each is spent even if
+            // negated or Qixing left the field. The draw spends neither.
             if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone
-                && link.IsActivateCode(CardId.Qixing) && link.ActivateDescription == Util.GetStringId(CardId.Qixing, 1))
-                _qixingMonsterUsed = true;
+                && link.IsActivateCode(CardId.Qixing))
+            {
+                if (link.ActivateDescription == Util.GetStringId(CardId.Qixing, 1)) _qixingMonsterUsed = true;
+                if (link.ActivateDescription == Util.GetStringId(CardId.Qixing, 2)) _qixingSpellUsed = true;
+            }
         }
 
         public override void OnNewTurn()
@@ -173,6 +178,7 @@ namespace WindBot.Game.AI.Decks
             _heroAttempts = 0;
             _thunderSearchUsed = false;
             _qixingMonsterUsed = false;
+            _qixingSpellUsed = false;
             base.OnNewTurn();
         }
 
@@ -308,6 +314,34 @@ namespace WindBot.Game.AI.Decks
             return starts;
         }
 
+        private bool QixingActive()
+        {
+            return !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Qixing) && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
+        private int QixingDamage(bool specialSummon)
+        {
+            if (!QixingActive()) return 0;
+            return (_qixingSpellUsed ? 0 : 1200) + (specialSummon && !_qixingMonsterUsed ? 1200 : 0);
+        }
+
+        private bool DeploymentBeforeHero()
+        {
+            // Deployment costs no LP. If its monster is banished we can still
+            // use Hero Lives, and Wall or Tank can retrieve the removed piece.
+            if (_qixingMonsterUsed || !QixingActive() || Bot.LifePoints <= QixingDamage(true)
+                || !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.HeroLives)
+                    && !DefaultSpellWillBeNegated(c))) return false;
+            // A surviving Wall lets a normal Tank destroy Qixing before either
+            // special summon. A single new Wall is exposed to its other banish.
+            return !Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Tank))
+                || !(Bot.HasInSpellZone(CardId.Wall, true, true) || _qixingSpellUsed && WallOffered()
+                    || Bot.Hand.Count(c => c.IsCode(CardId.Wall)) > 1);
+        }
+
         private bool HeroLives()
         {
             if (Bot.GetFaceupMonsters().Any() || !Bot.HasInDeck(CardId.Prisma) || !Bot.HasInDeck(Pieces))
@@ -316,10 +350,8 @@ namespace WindBot.Game.AI.Decks
             if (_heroAttempts > 0 && (_heroAttempts >= 2 || !CanFinish())) return false;
             // A special summoned Prisma can be banished before it can pay
             // its ignition cost. A normal summon avoids that trigger.
-            if (!_qixingMonsterUsed && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
-                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
-                && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
-                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Qixing) && !DefaultCheckWhetherCardIsNegated(c))
+            if ((Bot.LifePoints + 1) / 2 <= QixingDamage(true)) return false;
+            if (!_qixingMonsterUsed && QixingActive()
                 && Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Prisma, CardId.Tank)))
                 return false;
             Materials state = Observe();
@@ -383,6 +415,7 @@ namespace WindBot.Game.AI.Decks
         private bool PlayWall()
         {
             if (Card.Location == CardLocation.SpellZone && Card.IsFaceup()) return false;
+            if (Bot.LifePoints <= QixingDamage(false)) return false;
             if (!Bot.HasInSpellZone(CardId.Wall, true, true)) return true;
             return Bot.GetSpellCountWithoutField() < 5 && Observe().All != Trio;
         }
