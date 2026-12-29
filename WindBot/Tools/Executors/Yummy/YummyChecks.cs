@@ -1288,6 +1288,95 @@ internal static class YummyChecks
         }
     }
 
+    private static void SpareMignonBeforeHerald()
+    {
+        const int Imperm = 10045474, Called = 24224830, Veiler = 97268402, RaiOh = 71564252, Kristya = 59509952;
+        const int Necrovalley = 47355498, MacroCosmos = 30241314, AntiSpell = 58921041;
+        foreach (string state in new[] { "mirror", "reversed", "one Mignon", "empty hand", "Called", "Cooky",
+            "no normal", "no Snatchy", "Mignon spent", "Anti-Spell", "Macro Cosmos", "Necrovalley",
+            "occupied", "Rai-Oh", "Kristya" })
+        {
+            Start();
+            duel.Turn = 2;
+            ai.OnNewPhase();
+            DrawHand(state == "Cooky" ? Cooky : Cupsy, Mignon, state == "one Mignon" ? Veiler : Mignon,
+                state == "Called" ? Called : Assist, Imperm, Veiler);
+            var veiler = bot.Hand.Last();
+            bot.Hand.Remove(veiler);
+            duel.AddCard(CardLocation.Grave, veiler, 0, 0, (int)CardPosition.FaceUpAttack, Veiler);
+            var starter = bot.Hand[0];
+            var imperm = bot.Hand[4];
+            var enemy = duel.Fields[1];
+            // Only public counts and zones from the two mirrors before our first action.
+            if (state != "empty hand")
+                for (int i = 0; i < 3; i++)
+                    enemy.Hand.Add(new ClientCard(0, CardLocation.Hand, i, 0) { Controller = 1 });
+            enemy.SpellZone[0] = new ClientCard(0, CardLocation.SpellZone, 0,
+                (int)CardPosition.FaceDownDefence) { Controller = 1 };
+            enemy.SpellZone[5] = Card(state == "Necrovalley" ? Necrovalley : Mignon, CardLocation.SpellZone, 1);
+            enemy.Graveyard.Add(Card(Marcher, CardLocation.Grave, 1));
+            var herald = enemy.MonsterZone[0] = Card(Herald, CardLocation.MonsterZone, 1);
+            enemy.MonsterZone[1] = Card(LollipoWay, CardLocation.MonsterZone, 1, true);
+            if (state == "Anti-Spell" || state == "Macro Cosmos")
+                enemy.SpellZone[1] = Card(state == "Anti-Spell" ? AntiSpell : MacroCosmos, CardLocation.SpellZone, 1);
+            if (state == "no Snatchy")
+                foreach (var snatchy in bot.ExtraDeck.Where(c => c.Id == Snatchy).ToList())
+                    bot.ExtraDeck.Remove(snatchy);
+            if (state == "occupied")
+            {
+                enemy.MonsterZone[5] = Card(Snatchy, CardLocation.MonsterZone, 1);
+                enemy.MonsterZone[6] = Card(Kagari, CardLocation.MonsterZone, 1);
+                enemy.MonsterZone[5].Sequence = 5;
+                enemy.MonsterZone[6].Sequence = 6;
+            }
+            if (state == "Mignon spent")
+            {
+                // Surprise can return the field copy, but its revival remains spent.
+                Chain(Card(Mignon, CardLocation.SpellZone), 1);
+                Finish(true);
+            }
+            bool locked = state == "Rai-Oh" || state == "Kristya";
+            if (locked)
+                enemy.MonsterZone[2] = Card(state == "Rai-Oh" ? RaiOh : Kristya, CardLocation.MonsterZone, 1);
+            var main = Idle(true);
+            if (state != "no normal")
+                main.SummonableCards.Add(starter);
+            var spells = bot.Hand.Where(c => c.Id == Imperm || c.Id == Called
+                || (c.Id == Mignon && state != "Anti-Spell")).ToList();
+            if (state == "reversed")
+                spells.Reverse();
+            foreach (var spell in spells)
+            {
+                main.ActivableIndexes.Add(main.ActivableCards.Count);
+                main.ActivableCards.Add(spell);
+                main.ActivableDescs.Add(0);
+            }
+            var action = ai.OnSelectIdleCmd(main);
+            if (state == "mirror" || state == "reversed")
+            {
+                Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 0
+                    && !ai.HaveSelectedCards(), "lead with Cupsy while holding both Mignons in " + state);
+                bot.Hand.Remove(starter);
+                var cupsy = bot.MonsterZone[0] = Card(Cupsy, CardLocation.MonsterZone);
+                ai.OnMove(cupsy, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+                duel.LastSummonPlayer = 0;
+                ai.OnSummoning();
+                Chain(cupsy, 1);
+                Finish(true);
+                Check(Special(true, Snatchy) == Snatchy, "continue through Snatchy after Cupsy is negated in " + state);
+                continue;
+            }
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == spells.IndexOf(imperm),
+                "preserve the early Impermanence window in " + state);
+            bot.Hand.Remove(imperm);
+            duel.AddCard(CardLocation.SpellZone, imperm, 0, 0, (int)CardPosition.FaceUpAttack, Imperm);
+            ChainWithDescription(imperm, 0);
+            var offers = locked ? new[] { herald, enemy.MonsterZone[2] } : new[] { herald };
+            Check(Select(HintMsg.Disable, 1, 1, offers).Single() == offers.Last() && !ai.HaveSelectedCards(),
+                "target the relevant live threat in " + state);
+        }
+    }
+
     private static void ClearVisibleLock()
     {
         foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486, 15291624, 71564252 })
@@ -2278,6 +2367,7 @@ internal static class YummyChecks
             CalledAfterHandCost();
             CalledOnPaidHerald();
             ImpermBeforeHerald();
+            SpareMignonBeforeHerald();
             HeraldAfterCalled();
             ClearVisibleLock();
             SearchBudget();

@@ -350,11 +350,24 @@ namespace WindBot.Game.AI.Decks
                     _CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh, CardId.Herald);
         }
 
+        private bool SpareMignonForSnatchy()
+        {
+            // Leaving Herald up restricts send-to-GY hand costs until Snatchy.
+            // A spare Mignon can replace a negated Field Spell activation,
+            // but both copies share the once-per-turn revival.
+            return Enemy.GetHandCount() > 0 && !Hand(CardId.CalledByTheGrave)
+                && Bot.Hand.Count(c => c.Id == CardId.Mignon) >= 2 && !_usedTriggers.Contains(CardId.Mignon)
+                && Duel.MainPhase.ActivableCards.Any(c => c.Id == CardId.Mignon && c.Location == CardLocation.Hand)
+                && Duel.MainPhase.SummonableCards.Any(c => c.Id == CardId.Cupsy)
+                && Bot.HasInExtra(CardId.Snatchy) && Enemy.GetMonstersExtraZoneCount() < 2
+                && !SpecialSummonsBlocked() && !BanishMaterials() && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true);
+        }
+
         private bool ClearSummonThreat()
         {
             return IsIdleOffer() && Card.Location == CardLocation.Hand && Bot.GetFieldCount() == 0 && Ready()
                 && (Bot.HasInHand(Starters) || Bot.HasInHand(new[] { CardId.OneForOne, CardId.Drones, CardId.Engage }))
-                && Enemy.GetFaceupMonsters().Any(BlocksStarter);
+                && Enemy.GetFaceupMonsters().Any(c => BlocksStarter(c) && (c.Id != CardId.Herald || !SpareMignonForSnatchy()));
         }
 
         // The planner owns idle offers. Trigger chains and opponent-turn prompts keep their
