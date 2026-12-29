@@ -1351,6 +1351,101 @@ internal static class YummyChecks
         return card;
     }
 
+    private static void AssistBeforeMignon()
+    {
+        const int FossilDyna = 42009836;
+        foreach (string state in new[] { "51", "reversed", "spent", "negated", "reset", "pending", "no field",
+            "disabled Mignon", "disabled Link", "second Link", "lock", "no starter", "revivable Way",
+            "sent Way", "Link 2", "Link 2 live", "not offered", "left field" })
+        {
+            Start();
+            duel.Turn = 3;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Marshmao);
+            bot.LifePoints = 8100;
+            var enemy = duel.Fields[1];
+            enemy.LifePoints = 7900;
+            var assist = bot.SpellZone[2] = Card(Assist, CardLocation.SpellZone);
+            var cost = bot.SpellZone[5] = Card(Mignon, CardLocation.SpellZone);
+            var field = Card(Mignon, CardLocation.SpellZone, 1);
+            if (state != "no field")
+                enemy.SpellZone[5] = field;
+            if (state == "disabled Mignon")
+                DisableMonster(field);
+            var elf = Card(Elf, CardLocation.MonsterZone, 1);
+            var link = Card(Snatchy, CardLocation.MonsterZone, 1, state == "disabled Link");
+            duel.AddCard(CardLocation.MonsterZone, elf, 1, 5, (int)CardPosition.FaceUpAttack, Elf);
+            duel.AddCard(CardLocation.MonsterZone, link, 1, 0, (int)CardPosition.FaceUpAttack, Snatchy);
+            Check(link.IsShouldNotBeTarget(), "Assist returns even a Link protected by Elf");
+            if (state == "second Link" || state == "lock")
+            {
+                int id = state == "second Link" ? Kagari : FossilDyna;
+                duel.AddCard(CardLocation.MonsterZone, Card(id, CardLocation.MonsterZone, 1), 1, 1,
+                    (int)CardPosition.FaceUpAttack, id);
+            }
+            if (state != "no starter")
+            {
+                EnemyGrave(Cupsy);
+                EnemyGrave(Cooky);
+                EnemyGrave(Marshmao);
+            }
+            enemy.Graveyard.Add(RevivableExtraMonster(Snatchy));
+            enemy.Graveyard.Add(RevivableExtraMonster(Snatchy));
+            enemy.Graveyard.Add(RevivableExtraMonster(Marcher));
+            if (state == "revivable Way" || state == "sent Way")
+                enemy.Graveyard.Add(state == "sent Way" ? Card(CupsyWay, CardLocation.Grave, 1) : RevivableExtraMonster(CupsyWay));
+            if (state == "Link 2" || state == "Link 2 live")
+                enemy.Graveyard.Add(RevivableExtraMonster(Masquerena));
+            if (state == "Link 2 live")
+                bot.MonsterZone[0] = Card(Token, CardLocation.MonsterZone);
+            if (state == "spent" || state == "negated" || state == "reset" || state == "pending")
+            {
+                Chain(field, 1);
+                duel.CurrentChainInfo.Last().Targets.Add(enemy.Graveyard.First(c => c.Id == Cupsy));
+                if (state != "pending")
+                    Finish(state == "negated");
+                if (state == "reset")
+                {
+                    duel.Turn += 2;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+            }
+            Check(Accept(assist, 1), "Assist responds to the Link board in " + state);
+            Chain(assist, 1);
+            Check(Select(HintMsg.ToGrave, 1, 1, cost).Single() == cost, "pay with our active Mignon");
+            bot.SpellZone[2] = bot.SpellZone[5] = null;
+            foreach (var paid in new[] { assist, cost })
+            {
+                duel.AddCard(CardLocation.Grave, paid, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, paid.Id);
+                ai.OnMove(paid, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+            }
+            var own = Card(Snatchy, CardLocation.Grave);
+            bot.Graveyard.Add(own);
+            duel.SolvingChainIndex = duel.CurrentChainInfo.Count;
+            if (state == "left field")
+            {
+                enemy.MonsterZone[0] = null;
+                duel.AddCard(CardLocation.Grave, link, 1, enemy.Graveyard.Count, (int)CardPosition.FaceUpAttack, Snatchy);
+            }
+            // Mignon counts this single LIGHT Beast at resolution. Elf is the
+            // higher-ATK fallback but cannot revive either Link-1 or Marcher.
+            if (state != "left field")
+                ObservedStats(link, state == "no field" || state == "disabled Mignon" ? 600 : 1100, 0);
+            var offers = bot.Graveyard.Concat(enemy.Graveyard).Concat(enemy.GetFaceupMonsters())
+                .Concat(enemy.SpellZone.Where(c => c != null)).Where(c => state != "not offered" || c != link).ToList();
+            if (state == "reversed")
+                offers.Reverse();
+            bool interrupt = state == "51" || state == "reversed" || state == "reset" || state == "disabled Link"
+                || state == "sent Way" || state == "Link 2";
+            var expected = interrupt ? link : state == "second Link" ? enemy.MonsterZone[1] : elf;
+            Check(Select(HintMsg.ReturnToHand, 1, 1, offers.ToArray()).Single() == expected && !ai.HaveSelectedCards(),
+                "Assist returns the live Link only before an available Mignon revival in " + state);
+        }
+    }
+
     private static void CalledOnFusionChain()
     {
         const int Called = 24224830, Lollipo = 4215180, Kaleido = 28226490, Merrli = 74078255, Havnis = 37961969;
@@ -3084,6 +3179,7 @@ internal static class YummyChecks
             NibiruAfterDisable();
             CupsyWayReturnWindow();
             OtherWayReturnWindows();
+            AssistBeforeMignon();
             CalledAfterHandCost();
             CalledOnPaidHerald();
             CalledOnFusionChain();

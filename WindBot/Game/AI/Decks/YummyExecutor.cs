@@ -79,7 +79,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _enemyReturnedWays = new HashSet<int>();
         private readonly HashSet<int> _usedTriggers = new HashSet<int>();
         private bool _surpriseRevived, _surpriseBounced, _surpriseReturned;
-        private bool _mignonRecycleUsed;
+        private bool _mignonRecycleUsed, _enemyMignonRevivalUsed;
         private int _surpriseOption;
         private ClientCard _noDirectAttack, _battleCooky;
 
@@ -231,6 +231,7 @@ namespace WindBot.Game.AI.Decks
             // The return was paid even if its activation was negated.
             foreach (ChainInfo link in Duel.CurrentChainInfo.Where(EnemyWayReturn))
                 _enemyReturnedWays.Add(link.ActivateId);
+            _enemyMignonRevivalUsed |= EnemyMignonRevivalInChain();
             _surpriseOption = 0;
             base.OnChainEnd();
         }
@@ -242,7 +243,7 @@ namespace WindBot.Game.AI.Decks
             _summonCount = 0;
             _handSpecials.Clear();
             _surpriseBounced = _surpriseRevived = _surpriseReturned = false;
-            _mignonRecycleUsed = false;
+            _mignonRecycleUsed = _enemyMignonRevivalUsed = false;
             _surpriseOption = 0;
             _noDirectAttack = _battleCooky = null;
             _usedTriggers.Clear();
@@ -2104,6 +2105,47 @@ namespace WindBot.Game.AI.Decks
                 : Respond() && Enemy.GetFaceupMonsters().Count > 0);
         }
 
+        private bool EnemyMignonRevivalInChain()
+        {
+            return Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Mignon)
+                && link.ActivateLocation == CardLocation.SpellZone && link.ActivateDescription == Util.GetStringId(CardId.Mignon, 1));
+        }
+
+        private static bool ElfRevival(ClientCard c, bool opponentHasMonster)
+        {
+            if (!opponentHasMonster && c.HasType(CardType.Link | CardType.Xyz))
+                return false;
+            if (c.Type == 0 && c.Data != null)
+                return c.Data.Level == 2;
+            if (c.HasType(CardType.Link))
+                return c.LinkCount == 2;
+            return c.HasType(CardType.Xyz) ? c.Rank == 2 : c.Level == 2;
+        }
+
+        private ClientCard AssistAgainstMignon(IList<ClientCard> cards, ClientCard elf)
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivateLocation != CardLocation.SpellZone
+                || link.ActivateDescription != Util.GetStringId(CardId.Assist, 1) || Duel.Player != 1
+                || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
+                || _enemyMignonRevivalUsed || EnemyMignonRevivalInChain()
+                || !Enemy.HasInSpellZone(CardId.Mignon, true, true) || DefaultCheckWhetherCardIdIsNegated(CardId.Mignon)
+                || Enemy.GetMonstersInMainZone().Count >= 5 || SpecialSummonsBlocked() || Bot.GetFaceupMonsters().Any(BlocksSpecialSummons)
+                || Duel.Fields.Any(f => f.HasInSpellZone(CardId.Necrovalley, true, true)))
+                return null;
+            var grave = Enemy.Graveyard.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave
+                && c.IsMonster() && c.IsCanRevive()).ToList();
+            if (!grave.Any(c => c.IsCode(Starters) && IsOne(c)))
+                return null;
+            bool extended = Bot.GetMonsterCount() > 0;
+            if (!DefaultCheckWhetherCardIsNegated(elf) && grave.Any(c => ElfRevival(c, extended)))
+                return null;
+            // Mignon needs a Link-1 at activation. Assist chooses at resolution
+            // without targeting, even when Elf points to that Link-1.
+            var links = Enemy.GetFaceupMonsters().Where(c => c.HasType(CardType.Link) && c.LinkCount == 1).ToList();
+            return links.Count == 1 && cards.Contains(links[0]) ? links[0] : null;
+        }
+
         private bool AssistEffect()
         {
             if (!Ready())
@@ -2558,8 +2600,14 @@ namespace WindBot.Game.AI.Decks
                             return Prefer(cards, min, max, Hand(CardId.Surprise) ? CardId.Marshmao : CardId.Surprise, CardId.Marshmao);
                         return Prefer(cards, min, max, CardId.Marshmao, CardId.Cooky, CardId.Lollipo, CardId.Cupsy, CardId.Acroquey, CardId.Mignon);
                     }
-                    return Threat(cards.Where(c => c.IsOnField()).ToList(), min, max)
-                        ?? Prefer(cards, min, max, CardId.Surprise, CardId.Cupsy, CardId.Assist, CardId.Mignon);
+                    var threat = Threat(cards.Where(c => c.IsOnField()).ToList(), min, max);
+                    if (hint == HintMsg.ReturnToHand && min == 1 && max == 1 && threat != null && threat[0].IsCode(CardId.Elf))
+                    {
+                        ClientCard linkOne = AssistAgainstMignon(cards, threat[0]);
+                        if (linkOne != null)
+                            return new[] { linkOne };
+                    }
+                    return threat ?? Prefer(cards, min, max, CardId.Surprise, CardId.Cupsy, CardId.Assist, CardId.Mignon);
                 case CardId.Masquerena:
                     if (hint == HintMsg.SpSummon)
                         return Prefer(cards, min, max, CardId.LittleKnight);
