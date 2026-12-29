@@ -9799,14 +9799,6 @@ namespace WindBot.Game.AI.Decks
             }
 
 
-            if (greatPumpkingSearchAttempted && !greatPumpkingSearchResolved
-                && hint == HintMsg.AddToHand
-                && cards.Any(c => c.Location == CardLocation.Deck))
-            {
-                return SelectGreatPumpkingSearchTarget(cards, min, max);
-            }
-
-
             if (hint == HintMsg.RemoveXyz)
                 return SelectXyzDetachMaterial(cards, min, max);
 
@@ -10399,7 +10391,12 @@ namespace WindBot.Game.AI.Decks
                     break;
 
                 case CardId.PumpkingTheGreatGhostKing:
-                    if (hint == HintMsg.AddToHand)
+                    // A negated search stays spent, but cannot own a later
+                    // add-to-hand prompt from Stare or another effect.
+                    if (hint == HintMsg.AddToHand && min == 1 && max == 1
+                        && chain.ActivatePlayer == 0 && chain.ActivateLocation == Monster
+                        && !Duel.IsCurrentSolvingChainNegated()
+                        && cards.All(c => c.Controller == 0 && c.Location == DrawPile))
                         return SelectGreatPumpkingSearchTarget(cards, min, max);
                     if (hint == HintMsg.ReturnToHand)
                         return SelectGreatPumpkingBounceTargets(cards, min, max);

@@ -699,6 +699,42 @@ internal static class PumpkingDeltaChecks
         Solve(1);
     }
 
+    private static void StareAfterGreat(bool negated)
+    {
+        Start(Great);
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        Put(Ghost, H);
+        var great = bot.MonsterZone[0];
+        var stare = negated ? Put(Snake, H) : null;
+        Check(ai.OnSelectEffectYn(great, Great * 16 + 1), "accept Great before the later Stare search");
+        AddLink(great, 1);
+        if (negated)
+        {
+            AddLink(Put(Ash, G, 0, 1));
+            Solve(2);
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            Pick(Snake, HintMsg.AddToHand, D, Fortification, Snake, Call);
+            stare = Put(Snake, H);
+        }
+        Solve(1, negated);
+        var menu = Menu();
+        Offer(menu, stare, 7, Snake * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "use Stare on the next chain with Pumpking in hand");
+        AddLink(stare);
+        Move(stare, G);
+        AddLink(Put(CardId.MaxxC, G, 0, 1));
+        Solve(2);
+        duel.SolvingChainIndex = 1;
+        Check(Select(HintMsg.AddToHand, 1, 1, C(Fortification, D), C(Call, D), C(Forgotten, D)).Single().Id == Forgotten,
+            "Stare owns the search after Maxx C and a " + (negated ? "negated" : "resolved") + " Great search");
+        Solve(1);
+    }
+
     private static void DeltaStarter(bool withPumpking)
     {
         Start();
@@ -1555,6 +1591,8 @@ internal static class PumpkingDeltaChecks
         GreatSearch(false, 0, drawnForgotten: true);
         GreatSearch(false, Cyclone, spareCalls: H);
         GreatSearch(false, Cyclone, spareCalls: CardLocation.Removed);
+        StareAfterGreat(false);
+        StareAfterGreat(true);
         DeltaStarter(false);
         DeltaStarter(true);
         Finishers();
