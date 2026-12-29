@@ -358,9 +358,19 @@ namespace WindBot.Game.AI.Decks
                     || Bot.Hand.Count(c => c.IsCode(Pieces)) == 4;
             if (DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             if (Enemy.IsFieldEmpty()) return false;
-            return Duel.Player == 0 || Util.IsChainTarget(Card) || Enemy.GetMonsterCount() >= 2
-                || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2500 || c.IsFloodgate())
-                || Duel.Phase >= DuelPhase.BattleStart;
+            if (Util.IsChainTarget(Card)) return true;
+            // Destroying Impermanence's target first can let the monster's
+            // effect resolve. Wait for the negate and reassess the next offer.
+            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Imperm)))
+                return false;
+            if (Duel.Player == 0 || Duel.Phase >= DuelPhase.BattleStart) return true;
+            List<ClientCard> monsters = Enemy.GetMonsters();
+            if (monsters.Count >= 3 || monsters.Any(c => c.IsFaceup() && (c.Attack >= 2500 || c.IsFloodgate())))
+                return true;
+            // One small disabled body and a second non-Tuner can wait for
+            // another summon. Sweep a live pair or a Synchro setup immediately.
+            return monsters.Count == 2 && (monsters.All(c => !c.IsFaceup() || !c.IsDisabled())
+                || monsters.Any(c => c.IsFaceup() && c.IsTuner()));
         }
 
         private bool SetDefense()

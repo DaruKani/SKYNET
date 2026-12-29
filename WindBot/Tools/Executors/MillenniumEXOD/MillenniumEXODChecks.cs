@@ -120,6 +120,7 @@ internal static class MillenniumEXODChecks
     {
         duel.LastChainLocation = card.Location;
         ai.OnChaining(card, card.Controller);
+        duel.ChainTargetOnly.Clear();
         duel.CurrentChain.Add(card);
         duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
         duel.LastChainPlayer = card.Controller;
@@ -134,6 +135,9 @@ internal static class MillenniumEXODChecks
         duel.LastChainLocation = 0;
         duel.CurrentChain.Clear();
         duel.CurrentChainInfo.Clear();
+        duel.ChainTargets.Clear();
+        duel.LastChainTargets.Clear();
+        duel.ChainTargetOnly.Clear();
         duel.NegatedChainIndexList.Clear();
         duel.SolvingChainIndex = 0;
     }
@@ -553,6 +557,89 @@ internal static class MillenniumEXODChecks
             "Show the five offered pieces across Spell Zone, hand and deck");
     }
 
+    private static void Target(ClientCard card)
+    {
+        duel.CurrentChainInfo.Last().Targets.Add(card);
+        duel.ChainTargets.Add(card);
+        duel.LastChainTargets.Clear();
+        duel.LastChainTargets.Add(card);
+        duel.ChainTargetOnly.Add(card);
+    }
+
+    private static bool ChainFires(ClientCard trap)
+    {
+        return ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }) == 0;
+    }
+
+    // Mo Ye still summons its Token if Fires removes Imperm's target first.
+    private static void FiresTiming(bool reverse, bool threatened, bool battle)
+    {
+        Start(2, Imperm, Fires);
+        duel.Player = 1;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var imperm = Move(InHand(Imperm), CardLocation.SpellZone);
+        var fires = Move(InHand(Fires), CardLocation.SpellZone, 1);
+        imperm.Position = fires.Position = (int)CardPosition.FaceDownDefence;
+        var ashuna = Make(87052196, CardLocation.MonsterZone, 0, 1);
+        var moYe = Make(20001443, CardLocation.MonsterZone, 1, 1);
+        Link(moYe, Desc(moYe.Id, 0));
+        var offers = new[] { fires, imperm };
+        if (reverse) Array.Reverse(offers);
+        int index = ai.OnSelectChain(offers, new[] { 0, 0 }, new[] { false, false });
+        Check(index == Array.IndexOf(offers, imperm), "Imperm answers Mo Ye first, reverse=" + reverse);
+        imperm.Position = (int)CardPosition.FaceUpAttack;
+        Link(imperm);
+        var target = ai.OnSelectCard(new[] { ashuna, moYe }, 1, 1, HintMsg.Disable, false);
+        Check(target.Single() == moYe && !ai.HaveSelectedCards(), "Imperm targets the exact Mo Ye on chain");
+        Target(moYe);
+        if (threatened)
+        {
+            Link(Make(8267140, CardLocation.SpellZone, 0, 1)); // Cosmic Cyclone
+            duel.Fields[1].LifePoints -= 1000;
+            Target(fires);
+            Check(ChainFires(fires), "Use Fires before Cosmic Cyclone banishes it");
+            return;
+        }
+        Check(!ChainFires(fires) && !ai.HaveSelectedCards(),
+            "Keep Mo Ye on the field for Imperm to negate before wiping");
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        Update(moYe, true);
+        ai.OnHintZone(0, 0x100);
+        ai.OnChainSolved(2);
+        Move(imperm, CardLocation.Grave);
+        EndChain();
+        Check(!ChainFires(fires), "Keep Fires for an extension against Ashuna and a disabled Mo Ye");
+        if (battle)
+        {
+            duel.Phase = DuelPhase.BattleStart;
+            ai.OnNewPhase();
+            Check(ChainFires(fires), "Wipe the two remaining bodies before attacks");
+        }
+        else
+        {
+            Make(93490856, CardLocation.MonsterZone, 2, 1); // Swordsoul Strategist Longyuan
+            Check(ChainFires(fires), "Wipe the third body after Imperm resolved in another column");
+        }
+    }
+
+    private static void UncontestedFires(bool enemyImperm)
+    {
+        Start(2, Fires);
+        duel.Player = 1;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var trap = Move(InHand(Fires), CardLocation.SpellZone);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        Make(87052196, CardLocation.MonsterZone, 0, 1);
+        Make(20001443, CardLocation.MonsterZone, 1, 1);
+        if (enemyImperm)
+        {
+            Link(Make(Imperm, CardLocation.SpellZone, 0, 1));
+            Target(bot.MonsterZone[0]);
+        }
+        Check(ChainFires(trap), "Wipe two live bodies without a pending friendly negate, enemy Imperm=" + enemyImperm);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -592,6 +679,11 @@ internal static class MillenniumEXODChecks
             PieceAvailability(zone, false);
         PieceAvailability(CardLocation.Removed, true);
         PlacedPiece();
+        FiresTiming(false, false, false);
+        FiresTiming(true, false, true);
+        FiresTiming(true, true, false);
+        UncontestedFires(false);
+        UncontestedFires(true);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
