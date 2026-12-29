@@ -105,7 +105,8 @@ namespace WindBot.Game.AI.Decks
             // Fallback when no normal Forest route is available or the engine
             // was interrupted. Only spend unused starters after trying them.
             AddExecutor(ExecutorType.Activate, CardId.Wanted, () => Card.Location != CardLocation.Grave &&
-                Duel.CurrentChain.Count == 0 && Duel.Player == 0 && Ready() && CanAddWanted() && !ReserveWanted());
+                Duel.CurrentChain.Count == 0 && Duel.Player == 0 && Ready() && CanAddWanted() && !ReserveWanted()
+                && !WaitForImperm());
             AddExecutor(ExecutorType.SpSummon, CardId.BlackWitch, SummonBlackWitch);
             AddExecutor(ExecutorType.Activate, CardId.AzaminaElzette, () => Ready() &&
                 Card.Location == CardLocation.MonsterZone && CanFuse());
@@ -1672,6 +1673,21 @@ namespace WindBot.Game.AI.Decks
             return Type == ExecutorType.Activate && main.ActivableCards.Contains(Card);
         }
 
+        private static bool ImpermTarget(ClientCard card)
+        {
+            return !card.IsDisabled() && !card.IsShouldNotBeTarget() && !card.IsShouldNotBeSpellTrapTarget();
+        }
+
+        // A Quick-Play offer can precede the first idle command. Wait for
+        // the actual Main Phase menu before committing WANTED into Abyss.
+        private bool WaitForImperm()
+        {
+            return Card.Location == CardLocation.Hand && !IsIdleOffer() && !_abyssSpent && Bot.GetFieldCount() == 0
+                && (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby || Duel.Phase == DuelPhase.Main1)
+                && Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Abyss && ImpermTarget(c))
+                && Bot.Hand.Any(c => c.Id == CardId.InfiniteImpermanence && !DefaultTrapWillBeNegated(c));
+        }
+
         // Imperm loses its from-hand window as soon as a starter is placed.
         // Prioritize restrictions that make both Witch and Tales unavailable.
         private bool ClearBlocker()
@@ -1685,8 +1701,7 @@ namespace WindBot.Game.AI.Decks
                 && c.Location == CardLocation.Hand && c.Id == CardId.Wanted && !DefaultCheckWhetherCardIsNegated(c))
                 || !CanAddWanted() || ReserveWanted()))
                 return false;
-            var targets = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()
-                && (forest || c.Id == CardId.Abyss) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()).ToList();
+            var targets = Enemy.GetFaceupMonsters().Where(c => (forest || c.Id == CardId.Abyss) && ImpermTarget(c)).ToList();
             ClientCard target = targets.Where(c => c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh,
                 CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend))
                 .OrderBy(c => c.IsCode(CardId.Phantasmal) ? 1 : 0).FirstOrDefault();

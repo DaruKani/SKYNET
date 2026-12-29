@@ -1138,6 +1138,64 @@ internal static class WhiteForestAzaminaChecks
             "do not spend Imperm for an unoffered WANTED");
     }
 
+    private static void FreeChainWanted()
+    {
+        // Draw Phase packet with WANTED, both Called by the Grave copies and the drawn Imperm.
+        foreach (bool reverse in new[] { false, true })
+        foreach (bool activeAbyss in new[] { false, true })
+        {
+            Start();
+            duel.Turn = 2;
+            DrawHand(Wanted, CalledByTheGrave, CalledByTheGrave, Gaze, Curse, InfiniteImpermanence);
+            var enemy = duel.Fields[1];
+            var pater = enemy.MonsterZone[0] = Card(DisPater, CardLocation.MonsterZone, 1);
+            enemy.Graveyard.Add(Card(13764881, CardLocation.Grave, 1)); // Chain Resonator
+            var wanted = bot.Hand[0];
+            var imperm = bot.Hand[5];
+            var offers = new[] { wanted, bot.Hand[1], bot.Hand[2], imperm };
+            if (reverse)
+                Array.Reverse(offers);
+            var descs = offers.Select(c => c == wanted ? Wanted * 16 : 0).ToArray();
+            duel.Phase = DuelPhase.Draw;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            if (!activeAbyss)
+            {
+                Check(ai.OnSelectChain(offers, descs, new bool[4], 0x210000) == Array.IndexOf(offers, wanted),
+                    "take the free WANTED search against Dis Pater alone");
+                continue;
+            }
+
+            var abyss = enemy.MonsterZone[1] = Card(Abyss, CardLocation.MonsterZone, 1);
+            abyss.Sequence = 1;
+            foreach (var phase in new[] { DuelPhase.Draw, DuelPhase.Standby, DuelPhase.Main1 })
+            {
+                duel.Phase = phase;
+                ai.OnNewPhase();
+                Check(ai.OnSelectChain(offers, descs, new bool[4], phase == DuelPhase.Draw ? 0x210000 : 0) == -1,
+                    "defer WANTED until Imperm can cover Abyss in Main Phase, " + phase);
+                Check(!Accept(wanted, 0) && !ai.HaveSelectedCards(), "a WANTED-only offer leaves no stale target");
+            }
+            Check(WantedOrImperm(wanted, imperm, reverse) == imperm,
+                "use the first idle command to draw out Abyss");
+            Check(Select(HintMsg.Disable, 1, 1, pater, abyss).Single() == abyss && !ai.HaveSelectedCards(),
+                "waiting for idle preserves the exact Imperm target");
+        }
+
+        foreach (bool haveImperm in new[] { false, true })
+        {
+            Start();
+            duel.Turn = 2;
+            duel.Phase = DuelPhase.Draw;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Wanted, CalledByTheGrave, CalledByTheGrave, Gaze, Curse,
+                haveImperm ? InfiniteImpermanence : AshBlossomJoyousSpring);
+            duel.Fields[1].MonsterZone[0] = Card(Abyss, CardLocation.MonsterZone, 1, haveImperm);
+            Check(Accept(bot.Hand[0], 0), "take WANTED with no Imperm or a disabled Abyss");
+        }
+    }
+
     private static void ClearInterruption(int target, bool fuel, bool used)
     {
         Start();
@@ -1202,6 +1260,7 @@ internal static class WhiteForestAzaminaChecks
             GraveWanted();
             ExpirePriorPrediction();
             ProtectWanted();
+            FreeChainWanted();
             ClearInterruption(Abyss, false, false);
             ClearInterruption(Abyss, false, true);
             ClearInterruption(DisPater, false, false);
