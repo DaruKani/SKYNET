@@ -638,9 +638,13 @@ namespace WindBot.Game.AI.Decks
         {
             if (!monster.IsAttack() || monster.IsDisabled()) return false;
             if (Enemy.GetSpellCountWithoutField() > 0) return true;
-            int power = ProjectedAttack(monster);
-            if (Enemy.GetMonsterCount() == 0) return power < Enemy.LifePoints;
-            return !Enemy.GetMonsters().Any(c => c.IsFaceup() && power - GetBattleTargetPower(c) >= Enemy.LifePoints);
+            // Only rely on combined attacks into an empty field. A live back
+            // row can still make clearing it worth the LP and equip cost.
+            if (Enemy.IsFieldEmpty())
+                return Bot.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked)
+                    .Sum(c => ProjectedAttack(c)) < Enemy.LifePoints;
+            if (Enemy.GetMonsterCount() == 0) return ProjectedAttack(monster) < Enemy.LifePoints;
+            return !Enemy.GetFaceupMonsters().Any(c => ProjectedAttack(monster, c) - GetBattleTargetPower(c) >= Enemy.LifePoints);
         }
 
         private bool SetBlazeFuel()
@@ -664,8 +668,10 @@ namespace WindBot.Game.AI.Decks
             return base.OnSelectPosition(cardId, positions);
         }
 
-        private int ProjectedAttack(ClientCard attacker)
+        private int ProjectedAttack(ClientCard attacker, ClientCard defender = null)
         {
+            if (defender != null && defender.IsMonsterHasPreventActivationEffectInBattle())
+                return attacker.GetAttackPower();
             return attacker.GetAttackPower() + (attacker.IsCode(CardId.Exodia) && !_boosted.Contains(attacker)
                 && !DefaultCheckWhetherCardIsNegated(attacker) ? Bot.LifePoints : 0);
         }
@@ -673,8 +679,8 @@ namespace WindBot.Game.AI.Decks
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
         {
             if (!base.OnPreBattleBetween(attacker, defender)) return false;
-            if (attacker.IsCode(CardId.Exodia) && !defender.IsMonsterHasPreventActivationEffectInBattle())
-                attacker.RealPower = ProjectedAttack(attacker);
+            if (attacker.IsCode(CardId.Exodia))
+                attacker.RealPower = ProjectedAttack(attacker, defender);
             return true;
         }
 

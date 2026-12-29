@@ -1119,6 +1119,56 @@ internal static class MillenniumEXODChecks
         Check(returned.Count == count && lost.All(returned.Contains), "Return all offered pieces, " + reason);
     }
 
+    private static MainPhaseAction GrantedBlaze(ClientCard body)
+    {
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.ActivableIndexes.Add(0);
+        menu.ActivableCards.Add(body);
+        menu.ActivableDescs.Add(Desc(Blaze, 1));
+        return ai.OnSelectIdleCmd(menu);
+    }
+
+    private static void CombinedDamage(bool defending, bool attacked)
+    {
+        Start(3, Sengenjin, Blaze, Imperm);
+        bot.LifePoints = 6000;
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var ally = Move(InHand(Sengenjin), CardLocation.MonsterZone, 1);
+        if (defending) ally.Position = (int)CardPosition.FaceUpDefence;
+        ally.Attacked = attacked;
+        var blaze = InHand(Blaze);
+        bool lethal = !defending && !attacked;
+        Check(Menu(blaze).Action == (lethal ? Command.ToBattlePhase : Command.Activate),
+            "Count Sengenjin toward direct lethal only if it can attack, defense=" + defending + ", attacked=" + attacked);
+
+        // A grant can persist from an earlier turn. Check the subsequent
+        // Set and ignition offers separately, even if a fresh grant would be skipped.
+        Link(Move(blaze, CardLocation.SpellZone));
+        duel.SolvingChainIndex = 1;
+        ai.OnSelectCard(new[] { body }, 1, 1, HintMsg.Faceup, false);
+        Move(blaze, CardLocation.Grave);
+        EndChain();
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        menu.SpellSetableCards.Add(InHand(Imperm));
+        Check(ai.OnSelectIdleCmd(menu).Action == (lethal ? Command.ToBattlePhase : Command.SetSpell),
+            "Avoid spending Imperm for Blaze when the attackers can already close, lethal=" + lethal);
+        Move(InHand(Imperm), CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        Check(GrantedBlaze(body).Action == (lethal ? Command.ToBattlePhase : Command.Activate)
+            && bot.LifePoints == 6000 && !ai.HaveSelectedCards(),
+            "Use the same damage check before paying half LP for the granted effect, lethal=" + lethal);
+    }
+
+    private static void BattleLock(bool disabled)
+    {
+        Start(3, Blaze, Imperm);
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        duel.Fields[1].LifePoints = 3000;
+        var armades = Make(88033975, CardLocation.MonsterZone, 0, 1);
+        Update(armades, disabled);
+        Check(Menu(InHand(Blaze)).Action == (disabled ? Command.ToBattlePhase : Command.Activate),
+            "Use Blaze before attacking only when Armades can block the damage-step boost, disabled=" + disabled);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1223,6 +1273,11 @@ internal static class MillenniumEXODChecks
         }
         foreach (string reason in new[] { "no Temple", "spare monster", "banished", "four lost", "low LP", "Droll" })
             FiresShuffle(reason);
+        CombinedDamage(false, false);
+        CombinedDamage(true, false);
+        CombinedDamage(false, true);
+        BattleLock(false);
+        BattleLock(true);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
