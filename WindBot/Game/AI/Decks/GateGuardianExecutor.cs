@@ -471,6 +471,54 @@ namespace WindBot.Game.AI.Decks
                     && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget());
         }
 
+        private ClientCard BattleTarget(ClientCard attacker, IList<ClientCard> defenders, bool lethalOnly)
+        {
+            ClientCard fallback = null;
+            ClientCard finisher = null;
+            int power = attacker.GetAttackPower();
+            foreach (ClientCard defender in defenders.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone)
+                .OrderByDescending(GetBattleTargetPower))
+            {
+                int defense = GetBattleTargetPower(defender);
+                bool lethal = defender.IsFaceup() && defender.IsAttack() && power - defense >= Enemy.LifePoints;
+                if (lethalOnly && !lethal) continue;
+                attacker.RealPower = power;
+                defender.RealPower = defense;
+                if (!OnPreBattleBetween(attacker, defender)) continue;
+                int margin = attacker.RealPower - defender.RealPower;
+                if (lethal && margin >= Enemy.LifePoints) finisher = defender;
+                if (fallback == null && (margin > 0 || margin == 0 && attacker.IsLastAttacker && defender.IsAttack()))
+                    fallback = defender;
+            }
+            return finisher ?? (lethalOnly ? null : fallback);
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            // After Riryoku, attacking a weaker monster can end the duel even
+            // when beating the opponent's strongest monster leaves them alive.
+            foreach (ClientCard attacker in attackers.Where(c => c.IsCode(Guardians)))
+            {
+                ClientCard target = BattleTarget(attacker, defenders, true);
+                if (target != null) return AI.Attack(attacker, target);
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+
+        public override IList<ClientCard> OnSelectLegalAttackTarget(ClientCard attacker,
+            ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
+        {
+            // The battle command only lists attackers. Reassess the actual
+            // offer in case a replay or attack restriction changed our target.
+            if (attacker != null && attacker.IsCode(Guardians))
+            {
+                ClientCard target = BattleTarget(attacker, legalTargets, false);
+                if (target != null) return new List<ClientCard> { target };
+                if (cancelable) return new List<ClientCard>();
+            }
+            return base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable);
+        }
+
         private bool Foolish()
         {
             if (DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)) return false;

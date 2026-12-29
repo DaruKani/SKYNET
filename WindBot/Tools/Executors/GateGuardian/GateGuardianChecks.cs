@@ -23,6 +23,7 @@ internal static class GateGuardianChecks
     private const int Ghoul = 62411811, Pot = 55144522, Called = 24224830;
     private const int Qixing = 47710198, Chixiao = 69248256, MoYe = 20001443;
     private const int Chengying = 96633955, Baxia = 83755611;
+    private const int ChaosMax = 55410871, Manju = 95492061, Warwolf = 69247929, Luster = 11091375, Yubel = 78371393;
     private static Deck deck;
     private static List<NamedCard> remaining;
     private static Duel duel;
@@ -1234,6 +1235,68 @@ internal static class GateGuardianChecks
             "Target the live Baxia from the lower chain link, independent of offer order");
     }
 
+    // The battle menu lists attackers. Recheck the defender list and current
+    // positions when the server subsequently requests this attack's target.
+    private static void RiryokuBattle(string state, bool reverse)
+    {
+        Start(2, Riryoku);
+        bot.LifePoints = 4000;
+        ClientCard attacker = Move(Extra(WindWater), Zone.MonsterZone);
+        ClientCard second = reverse ? Move(Offer(Sanga), Zone.MonsterZone, 1) : null;
+        ClientCard large = Opponent(state == "two weak" ? Warwolf : ChaosMax, Zone.MonsterZone, reverse ? 1 : 0);
+        int smallId = state == "two weak" ? Luster : state == "danger" ? Yubel : state == "hidden" ? 0 : Manju;
+        ClientCard small = Opponent(smallId, Zone.MonsterZone, reverse ? 0 : 1);
+        if (state == "defense") small.Position = (int)CardPosition.FaceUpDefence;
+        ClientCard only = null;
+        if (state == "cancel" || state == "forced") only = Opponent(Yubel, Zone.MonsterZone, 2);
+
+        Menu();
+        Activate(Hand(Riryoku), Riryoku * 16);
+        Choose(Action.Activate, 0, "Use held Riryoku on Wind and Water");
+        ClientCard boost = Move(Hand(Riryoku), Zone.SpellZone);
+        Link(boost, Riryoku * 16);
+        Check(Pick(HintMsg.Target, attacker) == attacker, "Use the actual Guardian as the boost target");
+        duel.SolvingChainIndex = 1;
+        duel.Fields[1].LifePoints = 4000;
+        Update(attacker, Query.Attack, attacker.Attack + 4000);
+        Resolve();
+        Move(boost, Zone.Grave);
+        if (state == "exact" || state == "short")
+            duel.Fields[1].LifePoints = attacker.Attack - small.Attack + (state == "short" ? 1 : 0);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        if (reverse) battle.AttackableCards.Add(second);
+        attacker.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+        battle.AttackableCards.Add(attacker);
+        BattlePhaseAction attack = ai.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == (reverse ? 1 : 0),
+            "Use the boosted offered attacker (" + state + ")");
+        if (only != null)
+        {
+            bool cancel = state == "cancel";
+            IList<ClientCard> result = ai.OnSelectCard(new[] { only }, 1, 1, HintMsg.AttackTarget, cancel);
+            Check(cancel ? result.Count == 0 : result.Count == 1 && result[0] == only,
+                "Respect the " + state + " response when only Yubel is offered");
+            return;
+        }
+        if (state == "changed") small.Position = (int)CardPosition.FaceUpDefence;
+        ClientCard[] offered = reverse ? new[] { small, large } : new[] { large, small };
+        ClientCard target = Pick(HintMsg.AttackTarget, state == "restricted" ? new[] { large } : offered);
+        if (state == "open" || state == "exact")
+        {
+            Check(target == small && attacker.Attack - target.Attack >= duel.Fields[1].LifePoints,
+                "Take lethal over Manju instead of leaving LP by attacking Chaos MAX");
+        }
+        else if (state == "two weak")
+        {
+            Check(target.IsAttack() && attacker.Attack - target.Attack >= duel.Fields[1].LifePoints,
+                "Either offered attacker is a valid lethal target");
+        }
+        else
+            Check(target == large, "Keep the safe ordinary target when Manju lethal is unavailable (" + state + ")");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1319,6 +1382,12 @@ internal static class GateGuardianChecks
             {
                 BaxiaWindow(state, false);
                 if (state == "pair" || state == "combined") BaxiaWindow(state, true);
+            }
+            foreach (string state in new[] { "defense", "hidden", "danger", "short", "restricted",
+                "open", "exact", "two weak", "changed", "cancel", "forced" })
+            {
+                RiryokuBattle(state, false);
+                RiryokuBattle(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
