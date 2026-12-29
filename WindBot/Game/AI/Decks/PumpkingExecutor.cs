@@ -1610,24 +1610,46 @@ namespace WindBot.Game.AI.Decks
         }
 
         // After Great finds Army, keep the linked pair for Samuel and the
-        // spent Call for Eldlich. Climb on Great before exposing the mill.
-        private static Decision LegionBeforeMill(Position p)
+        // spent Call for Eldlich. Recheck a single step on each busy menu.
+        private static Decision RankTenFallback(Position p)
         {
-            if (!p.Spent(Use.Find) || p.Spent(Use.Climb | Use.Mill | Use.SamuelRevive | Use.ArmySummon
-                | Use.LordGrave | Use.AngelSummon) || p.Enemies != 0 || p.Rules.EnemyBackrow != 0
+            if (!p.Spent(Use.Find) || p.Spent(Use.ArmySummon | Use.LordGrave | Use.AngelSummon)
+                || p.Enemies != 0 || p.Rules.EnemyBackrow != 0
                 || p.Rules.Maxx || p.Rules.Fuwalos || p.Rules.Meowls || p.Rules.Purulia
                 || p.Calls == 0 || !p.Hand.Contains(Army) || !p.CanUse(Army) || !p.CanSpecial(Army, Hand, true)
-                || !p.Field.Any(b => b.Id == Pumpkin && b.FaceUp && b.Level == 6)
-                || !p.Field.Any(b => b.Id == Changshi && b.Live && b.Level == 6)
-                || !p.Deck.Contains(Lord) || !CanReachVarudras(p) || !p.CanUse(Legion)
-                || !p.Extra.Contains(Angel) || !p.Extra.Contains(Mad) || !p.CanUse(Angel)
-                || !p.Extra.Contains(Samuel) || !p.CanUse(Samuel) || !p.CanSpecial(Samuel, Extra)
-                || !p.Rules.Offers.Any(o => o != null && o.Effect == Use.Mill))
+                || !CanReachVarudras(p) || !p.CanUse(Legion) || !p.CanUse(Samuel)
+                || !p.Extra.Contains(Angel) || !p.Extra.Contains(Mad) || !p.CanUse(Angel))
                 return null;
 
-            var great = p.Field.FirstOrDefault(b => b.Id == Great && b.FaceUp && b.Xyz && b.Zombie
-                && b.Materials.Length > 0);
-            Step step = great.Id == Great ? ExtraStep(p, Legion, great) : null;
+            Step step = null;
+            if (p.Has(Samuel))
+            {
+                if (!p.Has(Legion) || !p.Spent(Use.Mill) || p.OrphanCalls() <= 0)
+                    return null;
+                if (p.Grave.Contains(Lord) && !p.Spent(Use.SamuelRevive))
+                    step = p.Field.Where(b => b.Id == Samuel && b.Live).SelectMany(b => FieldChoices(p, b))
+                        .FirstOrDefault(m => m.Effect == Use.SamuelRevive && m.Pay == Pumpkin && m.Target == Lord);
+                else if (p.Has(Lord) && p.Spent(Use.SamuelRevive) && p.CanSpecial(Army, Hand))
+                    step = new Step(Army, Hand, Use.ArmySummon, Army, Hand);
+            }
+            else
+            {
+                var pumpkin = p.Field.FirstOrDefault(b => b.Id == Pumpkin && b.FaceUp && b.Level == 6);
+                var changshi = p.Field.FirstOrDefault(b => b.Id == Changshi && b.Live && b.Level == 6);
+                if (pumpkin.Id == 0 || changshi.Id == 0 || p.Spent(Use.SamuelRevive)
+                    || !p.Extra.Contains(Samuel) || !p.CanSpecial(Samuel, Extra))
+                    return null;
+                if (p.Spent(Use.Mill) && p.Has(Legion) && p.Grave.Contains(Lord))
+                    step = ExtraStep(p, Samuel, pumpkin, changshi);
+                else if (!p.Spent(Use.Climb | Use.Mill) && p.Deck.Contains(Lord)
+                    && p.Rules.Offers.Any(o => o != null && o.Effect == Use.Mill))
+                {
+                    var great = p.Field.FirstOrDefault(b => b.Id == Great && b.FaceUp && b.Xyz && b.Zombie
+                        && b.Materials.Length > 0);
+                    if (great.Id == Great)
+                        step = ExtraStep(p, Legion, great);
+                }
+            }
             return step != null && p.Rules.Offers.Any(step.Matches) ? new Decision { First = step } : null;
         }
 
@@ -1760,7 +1782,7 @@ namespace WindBot.Game.AI.Decks
                 Position root;
                 _decision = Plan(menu, out root);
                 if (_decision == null && root != null && _menu == menu && !_disconnected)
-                    _decision = LegionBeforeMill(root);
+                    _decision = RankTenFallback(root);
             }
             if (_decision == null)
             {

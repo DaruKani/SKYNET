@@ -1888,6 +1888,67 @@ internal static class PumpkingDeltaChecks
             "overlay Great with Legion before sending Eldlich or summoning Army");
         Check(Select(HintMsg.XyzMaterial, 1, 1, great).Single() == great,
             "use the offered Great as Legion's base");
+        ai.OnSpSummoning();
+        Move(great, CardLocation.Overlay);
+        bot.ExtraDeck.Remove(legion);
+        legion = Put(Legion, M, 5);
+        legion.RawOverlays.AddRange(new[] { Hubrow, CardId.VampireGrace, Great });
+        ai.OnSpSummoned();
+        menu = Menu();
+        OfferRanks(menu, reverse);
+        Offer(menu, army, 6, Army * 16);
+        Offer(menu, changshi, 5, Changshi * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5,
+            "mill for Samuel after climbing to Legion");
+        AddLink(changshi);
+        duel.SolvingChainIndex = 1;
+        Pick(Eldlich, HintMsg.ToGrave, D, Bloom, CardId.Mezuki, Eldlich, Ash);
+        var lord = Put(Eldlich, G);
+        Solve(1);
+
+        menu = Menu();
+        Offer(menu, army, 6, Army * 16);
+        Offer(menu, lord, 9, Eldlich * 16 + 1);
+        OfferRanks(menu, reverse);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 4,
+            "summon Samuel before using Army or spending Call on Eldlich");
+        var pair = Select(HintMsg.XyzMaterial, 2, 2, changshi, pumpkin);
+        ai.OnSpSummoning();
+        call.RemoveCardTarget(pumpkin);
+        foreach (var card in pair)
+            Move(card, CardLocation.Overlay);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Samuel));
+        var samuel = Put(Samuel, M);
+        samuel.RawOverlays.AddRange(pair.Select(c => c.Id));
+        ai.OnSpSummoned();
+
+        menu = Menu();
+        Offer(menu, army, 6, Army * 16);
+        Offer(menu, lord, 9, Eldlich * 16 + 1);
+        Offer(menu, samuel, 2, Samuel * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 2,
+            "activate Samuel with Eldlich in the graveyard");
+        AddLink(samuel);
+        Check(Select(HintMsg.RemoveXyz, 1, 1, changshi, pumpkin).Single() == pumpkin,
+            "detach Pumpking and retain Changshi under Samuel");
+        samuel.RawOverlays.Remove(Ghost);
+        Move(pumpkin, G);
+        Check(Select(HintMsg.SpSummon, 1, 1, pumpkin, lord).Single() == lord,
+            "revive Eldlich over the newly detached Pumpking");
+        duel.SolvingChainIndex = 1;
+        Move(lord, M, 1);
+        Solve(1);
+        menu = Menu();
+        var angel = bot.ExtraDeck.Single(c => c.Id == CardId.FallenAngelOfTheGoldenLand);
+        angel.ActionIndex[1] = 3;
+        menu.SpecialSummonableCards.Add(angel);
+        Offer(menu, army, 6, Army * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 6,
+            "summon Army after the Eldlich revival and before Fallen Angel");
     }
 
     private static void StareWithoutSearchSlot()
