@@ -1799,6 +1799,62 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
+    private static void HamonBelowDraw()
+    {
+        // A synthetic opponent uses Reckless Greed (outside the stock
+        // Swordsoul list) between Hamon's trigger and our response window.
+        foreach (string state in new[] { "live", "reversed", "1201", "spell spent" })
+        {
+            var f = DefensiveResponse(5);
+            var qixing = OpposingMonster(f, Qixing, 4);
+            if (state == "spell spent")
+            {
+                var called = f.Add(C.CalledByTheGrave, CardLocation.SpellZone);
+                var target = OpposingGrave(f, MoYe);
+                f.Link(called, 0, false);
+                f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+                f.Link(qixing, Qixing * 16 + 2, true);
+                f.Move(called, CardLocation.Removed);
+                f.AI.OnChainSolved(2);
+                f.Duel.SolvingChainIndex = 1;
+                f.Move(target, CardLocation.Removed);
+                f.End(false, 1);
+            }
+            f.Bot.LifePoints = state == "1201" ? 1201 : 1200;
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            var martyr = f.Add(C.Martyr, CardLocation.Grave);
+            var traps = new[] { f.Add(C.Assault, CardLocation.SpellZone, 3), f.Add(C.Assault, CardLocation.SpellZone, 1) };
+            foreach (var trap in traps) trap.Position = (int)CardPosition.FaceDownDefence;
+            if (state == "reversed") Array.Reverse(traps);
+            f.Link(hamon, C.Hamon * 16 + 2, false);
+            var draw = Card(37576645, CardLocation.SpellZone, 1);
+            ReadStats(draw);
+            draw.Sequence = 2;
+            f.Enemy.SpellZone[2] = draw;
+            f.Link(draw, 0, false);
+            Func<int> answer = () => f.AI.OnSelectChain(traps, new[] { C.Assault * 16, C.Assault * 16 }, new bool[2]);
+            bool hold = state == "live" || state == "reversed";
+            int choice = answer();
+            Check((hold ? choice == -1 : choice >= 0 && choice < traps.Length) && !f.AI.HaveSelectedCards(),
+                "Check the pending Hamon beneath Reckless Greed before exposing Assault (" + state + ")");
+            if (!hold) continue;
+            f.Duel.SolvingChainIndex = 2;
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            f.Move(draw, CardLocation.Grave);
+            f.End(false, 1);
+            choice = answer();
+            Check(choice >= 0 && choice < traps.Length, "Release the hold after Hamon's protection resolves");
+            traps[choice].Position = (int)CardPosition.FaceUpAttack;
+            f.Link(traps[choice], C.Assault * 16, true);
+            var options = state == "reversed" ? new[] { hamon, martyr } : new[] { martyr, hamon };
+            Check(f.AI.OnSelectCard(options, 1, 1, HintMsg.SpSummon, false).Single() == hamon &&
+                !f.AI.HaveSelectedCards(), "Select the offered Hamon after the intervening chain ends");
+        }
+    }
+
     private static void BlackoutDisable()
     {
         foreach (bool reversed in new[] { false, true })
@@ -2258,7 +2314,7 @@ internal static class SacredBeastFiendsmithChecks
               BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls,
               ReserveAssault, AssaultAfterBlackout, MirroredAssault, MoYeToken, MoYeTokenControls,
               QixingAfterBlackout, QixingControls, UriaBeforeQixing, UriaBeforeQixingControls,
-              QixingColumn, AssaultAfterHamon, PendingHamonProtection
+              QixingColumn, AssaultAfterHamon, PendingHamonProtection, HamonBelowDraw
         })
         {
             try { test(); }
