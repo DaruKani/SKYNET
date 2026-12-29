@@ -53,6 +53,8 @@ namespace WindBot.Game.AI.Decks
             public const int VanityTrap = 5851097; // Vanity's Emptiness
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
             public const int Taia = 56495147; // Swordsoul of Taia
+            public const int MoYe = 20001443; // Swordsoul of Mo Ye
+            public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
         }
 
         private const int FlyingBeast = 4796100; // Chimera the Flying Mythical Beast
@@ -66,6 +68,7 @@ namespace WindBot.Game.AI.Decks
 
         public ChimeraExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, AnswerBaxia);
             AddExecutor(ExecutorType.Activate, CardId.Coatl, () => Card.Location != CardLocation.Hand && Respond() && Ready());
             AddExecutor(ExecutorType.Activate, CardId.Mirror, MirrorNegate);
             AddExecutor(ExecutorType.Activate, CardId.Dragostapelia, () => NegateOnField(true));
@@ -152,6 +155,7 @@ namespace WindBot.Game.AI.Decks
             if (!base.OnPreActivate(card)) return false;
             if (card.Id == CardId.CalledByTheGrave && Duel.LastChainPlayer == 1)
             {
+                if (BaxiaTarget(card) != null) return true;
                 // A redirected discard may leave an unrelated legal target.
                 // Any copy of the activating monster's original name suffices.
                 var link = Duel.CurrentChainInfo.LastOrDefault();
@@ -160,6 +164,33 @@ namespace WindBot.Game.AI.Decks
                         c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule);
             }
             return card.Id != CardId.AshBlossomJoyousSpring || card.Location != CardLocation.Hand || !SaveAshForGuardian();
+        }
+
+        private ClientCard BaxiaTarget(ClientCard called)
+        {
+            // Both triggers can be ordered either way. Spend only the set copy
+            // Baxia will shuffle, leaving the other copy available for a revival.
+            var links = Duel.CurrentChainInfo;
+            if (links.Count != 2 || called.Location != CardLocation.SpellZone || !called.IsFacedown()) return null;
+            int index = links[0].IsActivateCode(CardId.Baxia) ? 0 : 1;
+            var shuffle = links[index];
+            var draw = links[1 - index];
+            if (shuffle.ActivatePlayer != 1 || !shuffle.IsActivateCode(CardId.Baxia) ||
+                shuffle.ActivateLocation != CardLocation.MonsterZone || shuffle.ActivateDescription != Util.GetStringId(CardId.Baxia, 0) ||
+                !shuffle.Targets.Contains(called) || draw.ActivatePlayer != 1 || !draw.IsActivateCode(CardId.MoYe) ||
+                draw.ActivateLocation != CardLocation.Grave || DefaultCheckWhetherCardIdIsNegated(CardId.MoYe)) return null;
+            var target = draw.RelatedCard;
+            return target.Controller == 1 && target.Location == CardLocation.Grave && Enemy.Graveyard.Contains(target) &&
+                target.OriginalCodeRule == draw.ActivateOriginalCodeRule ? target : null;
+        }
+
+        private bool AnswerBaxia()
+        {
+            if (!Respond() || !UniqueFaceupSpell()) return false;
+            var target = BaxiaTarget(Card);
+            if (target == null) return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         private bool SaveAshForGuardian()
