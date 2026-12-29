@@ -1080,6 +1080,46 @@ internal static class AncientGearChecks
             "Use Geartown and the offered Colossus to set up Giant's attack");
     }
 
+    private static void GiantBattleTrigger(string condition, bool attack)
+    {
+        Start(2);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        int id = condition == "Yubel" ? 78371393 : condition == "Mikanko" ? 81260679
+            : condition == "Construct" ? 20366274 : 63845230; // Eater of Millions
+        ClientCard defender = Opponent(id, 0, condition == "Construct");
+        if (id == 63845230)
+        {
+            int power = condition == "stronger" ? 4600 : condition == "equal" ? 4500 : 500;
+            UpdateValue(defender, Query.Attack, power);
+            UpdateValue(defender, Query.Defence, power);
+        }
+        if (condition == "Moon Mirror Shield")
+        {
+            duel.AddCard(CardLocation.SpellZone, 19508728, 1, 0, (int)CardPosition.FaceUpAttack);
+            defender.EquipCards.Add(duel.Fields[1].SpellZone[0]);
+        }
+        ClientCard giant = Body(Id.Giant, 0);
+        giant.IsSpecialSummoned = true;
+        giant.Attacked = condition == "another attack";
+        if (condition == "disabled") Disable(giant);
+        BattlePhase battle = duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        battle.AttackableCards.Add(giant);
+        BattlePhaseAction move = ai.OnSelectBattleCmd(battle);
+        Check(move.Action == (attack ? BattlePhaseAction.BattleAction.Attack : BattlePhaseAction.BattleAction.ToMainPhaseTwo),
+            "Check Giant's battle lock against " + defender.Name + " with " + condition);
+        if (!attack) return;
+        bool cancel = condition == "lost lock";
+        if (cancel || condition == "mandatory") Disable(giant);
+        var target = ai.OnSelectCard(new[] { defender }, 1, 1, HintMsg.AttackTarget, condition != "mandatory");
+        Check(cancel ? target.Count == 0 : target.Single() == defender,
+            "Recheck the offered target and cancellation after " + condition);
+        if (cancel)
+            Check(ai.OnSelectBattleCmd(battle).Action == BattlePhaseAction.BattleAction.ToMainPhaseTwo,
+                "Do not repeat a cancelled attack after Giant loses its effect");
+    }
+
     private static void ProtectedDirect(int attacker, string condition)
     {
         Start(2);
@@ -1183,6 +1223,10 @@ internal static class AncientGearChecks
         foreach (string condition in new[] { "no Thunder", "disabled", "Chengying", "piercing alone", "Thunder available" })
             GiantThroughProtection(condition);
         DirectOffer();
+        foreach (string condition in new[] { "disabled", "Yubel", "Mikanko", "stronger", "equal", "Moon Mirror Shield" })
+            GiantBattleTrigger(condition, false);
+        foreach (string condition in new[] { "Eater", "Construct", "another attack", "lost lock", "mandatory" })
+            GiantBattleTrigger(condition, true);
         foreach (string condition in new[] { "disabled", "no direct attack", "open field", "Giant only", "set backrow", "reversed" })
             ProtectedDirect(Id.Dark, condition);
         foreach (int id in new[] { Id.Dark, Id.Golem, Id.Ultimate, Id.Megaton, Id.Hound })

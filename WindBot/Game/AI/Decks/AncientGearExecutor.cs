@@ -251,8 +251,8 @@ namespace WindBot.Game.AI.Decks
                 EnemyLP = Enemy.LifePoints,
                 SingleAttackTarget = OpenAttackTarget() != null,
                 Piercing = enemy.Sum(c => Math.Max(0, 4500 - c.GetDefensePower())),
-                Cleared = enemy.All(c => c.GetDefensePower() < 4500 && CanClear(c)),
-                ClearAtZero = enemy.All(CanClear),
+                Cleared = enemy.All(c => c.GetDefensePower() < 4500 && CanClear(c, true)),
+                ClearAtZero = enemy.All(c => CanClear(c, true)),
                 Zero = enemy.Any(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()),
                 OpposingEffects = enemy.Any(c => c.HasType(CardType.Effect) && !c.IsDisabled()),
                 Backrow = Enemy.GetSpellCount()
@@ -1093,10 +1093,20 @@ namespace WindBot.Game.AI.Decks
             return ActiveColossus(target) && Enemy.Graveyard.Any(c => c.HasRace(CardRace.Thunder));
         }
 
-        private bool CanClear(ClientCard target)
+        // These two threats activate at battle start. Limit the exception to
+        // an exposed defender so other attack restrictions still use the base checks.
+        private bool GiantStopsTrigger(ClientCard target)
         {
-            if (target == null || target.IsMonsterDangerous() || target.IsMonsterInvincible()
-                || target.IsShouldNotBeTarget()) return false;
+            return target.Controller == 1 && target.IsFaceup() && target.Location == CardLocation.MonsterZone
+                && target.IsCode(_CardId.EaterOfMillions, _CardId.ElShaddollConstruct) && target.GetDefensePower() >= 0
+                && target.EquipCards.Count == 0 && target.OwnTargets.Count == 0
+                && Enemy.GetMonsterCount() == 1 && !Enemy.SpellZone.Any(c => c != null && c.IsFaceup());
+        }
+
+        private bool CanClear(ClientCard target, bool giant = false)
+        {
+            if (target == null || target.IsMonsterInvincible() || target.IsShouldNotBeTarget()
+                || target.IsMonsterDangerous() && !(giant && GiantStopsTrigger(target))) return false;
             return !ProtectedColossus(target);
         }
 
@@ -1105,11 +1115,11 @@ namespace WindBot.Game.AI.Decks
             int piercing = 0;
             foreach (ClientCard target in Enemy.GetMonsters())
             {
-                if (!target.IsFaceup() || target.GetDefensePower() < 0 || target.GetDefensePower() >= attack
-                    || target.IsShouldNotBeTarget() || target.IsMonsterDangerous() || target.IsMonsterInvincible()) return 0;
+                if (!target.IsFaceup() || target.GetDefensePower() < 0 || target.GetDefensePower() >= attack) return 0;
                 // Colossus can replace destruction after taking battle damage.
                 // This does not activate a monster effect, even under Giant.
                 if (ProtectedColossus(target)) followUp = 0;
+                else if (!CanClear(target, true)) return 0;
                 piercing += attack - target.GetDefensePower();
             }
             return piercing + followUp;
@@ -1202,6 +1212,13 @@ namespace WindBot.Game.AI.Decks
             return GiantDamage(giant.Attack, power - giant.Attack) >= Enemy.LifePoints;
         }
 
+        public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
+        {
+            if (attacker.Controller == 0 && attacker.Id == CardId.Giant && attacker.IsFaceup() && !attacker.IsDisabled()
+                && GiantStopsTrigger(defender) && attacker.GetAttackPower() > defender.GetDefensePower()) return true;
+            return base.OnPreBattleBetween(attacker, defender);
+        }
+
         private ClientCard BestVictim(ClientCard attacker, IList<ClientCard> legal)
         {
             bool piercing = !attacker.IsDisabled() && attacker.IsCode(CardId.Giant, CardId.Golem, CardId.Ultimate);
@@ -1250,6 +1267,9 @@ namespace WindBot.Game.AI.Decks
             ClientCard preferred, IList<ClientCard> legalTargets, bool cancelable)
         {
             var target = attacker == null ? null : BestVictim(attacker, legalTargets);
+            if (target == null && cancelable && attacker != null && attacker.Id == CardId.Giant
+                && preferred != null && legalTargets.Contains(preferred) && preferred.IsFaceup()
+                && preferred.IsCode(_CardId.EaterOfMillions, _CardId.ElShaddollConstruct)) return new List<ClientCard>();
             return target == null ? base.OnSelectLegalAttackTarget(attacker, preferred, legalTargets, cancelable)
                 : new List<ClientCard> { target };
         }
@@ -1373,7 +1393,7 @@ namespace WindBot.Game.AI.Decks
                 || Bot.MonsterZone.Take(5).Count(c => c == null) < 2) return false;
             ClientCard giant = Bot.GetFaceupMonsters().FirstOrDefault(ActiveGiant);
             ClientCard target = Enemy.GetFaceupMonsters().FirstOrDefault();
-            if (giant == null || !CanClear(target) || target.GetDefensePower() < 0
+            if (giant == null || !CanClear(target, true) || target.GetDefensePower() < 0
                 || giant.Attack <= target.GetDefensePower()) return false;
             int first = giant.Attack - target.GetDefensePower();
             return first < Enemy.LifePoints && first + Attack(CardId.Tanker) + Attack(CardId.Dark) >= Enemy.LifePoints;
