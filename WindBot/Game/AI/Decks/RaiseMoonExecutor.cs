@@ -271,7 +271,7 @@ namespace WindBot.Game.AI.Decks
             public int Monsters, Backrow, Life, Summons, SpecialLeft, Exposure;
             public int HandTax, NormalTax, ExtraTax, FreeSpells, Used;
             public bool LightOnly, RankOnly, Emz, Battle, Wipe, CanDraw, CanBanish, Redirect;
-            public bool City, CitySpent, Normal, Trap, Negate, Urgent, Dodge, GraveTarget, ReserveFallen;
+            public bool City, CitySpent, Normal, Trap, Negate, Urgent, GraveTarget, ReserveFallen;
             public bool Climb, OneSided, Protected, DrawReady, DrawLocked, JackpotUsed, Reserved;
             public bool TwinklingLive, ShowdownSpent, Settled;
             public int TwinklingUsed, ReturnZone, FinishScore, HostIndex;
@@ -475,9 +475,28 @@ namespace WindBot.Game.AI.Decks
             return !_usedDisPater && card.IsCode(CardId.DisPater) && !DefaultCheckWhetherCardIsNegated(card);
         }
 
-        private static bool OtherNegate(ClientCard card)
+        private bool OtherJackpotNegate(IEnumerable<ClientCard> monsters)
         {
-            return !card.IsCode(CardId.DisPater) && (card.IsCode(7894706) || ScriptHints.Negates(card.Id));
+            bool targeted = false, stopsFallen = false;
+            foreach (ClientCard card in monsters)
+            {
+                if (card.IsCode(CardId.DisPater) || DefaultCheckWhetherCardIsNegated(card))
+                    continue;
+                // Leaving the field defeats a targeted disable, not a negate
+                // of JACKPOT's activation. Check each remaining responder.
+                if (card.IsCode(CardId.Baronne, CardId.Infinity, CardId.Herald))
+                {
+                    if (AnswersTwinkling(card))
+                        return true;
+                }
+                else if (card.IsCode(CardId.Dragite))
+                    stopsFallen |= AnswersTwinkling(card);
+                else if (card.IsCode(7894706))
+                    targeted = true;
+                else if (ScriptHints.Negates(card.Id))
+                    return true;
+            }
+            return targeted && (stopsFallen || !CanSendExtraCost() || !Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous));
         }
 
         private Position Capture()
@@ -530,10 +549,9 @@ namespace WindBot.Game.AI.Decks
                 Backrow = Enemy.GetSpellCount(),
                 Life = Enemy.LifePoints,
                 Urgent = UrgentRemoval(),
-                Negate = threats.Any(OtherNegate),
+                Negate = OtherJackpotNegate(threats),
                 DisPater = threats.Any(ReadyDisPater),
                 OwnBanished = Bot.Banished.Count != 0,
-                Dodge = CanSendExtraCost() && Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous),
                 JackpotUsed = (_drawUses & Bit(CardId.Jackpot)) != 0
             };
             var protectedBodies = Enemy.GetFaceupMonsters().Where(c => !CanReturnByTarget(c)).ToList();
@@ -559,7 +577,7 @@ namespace WindBot.Game.AI.Decks
                     if (special <= 1)
                         state.SpecialsAfterReturn = forbids ? 0 : active.Any(c => c != target && c.IsCode(CardId.Winda))
                             ? Math.Max(0, 1 - _specials) : 20;
-                    state.NegateAfterReturn = threats.Any(c => c != target && OtherNegate(c));
+                    state.NegateAfterReturn = OtherJackpotNegate(threats.Where(c => c != target));
                     state.DisPaterAfterReturn = threats.Any(c => c != target && ReadyDisPater(c));
                 }
             }
@@ -918,14 +936,13 @@ namespace WindBot.Game.AI.Decks
                     // Dis Pater negates the link by returning our banished
                     // card. Removing JACKPOT with Fallen cannot dodge it.
                     // Returning their own card only destroys the monster.
-                    if (state.DisPater && state.OwnBanished)
+                    if (state.Negate || state.DisPater && state.OwnBanished)
                     {
-                        state.DisPater = false;
+                        if (!state.Negate)
+                            state.DisPater = false;
                         state.Exposure += 100;
                         detach = 0;
                     }
-                    else if (state.Negate && !state.Dodge)
-                        state.Exposure += 100;
                     int removed = Math.Min(detach, exposed);
                     state.Monsters -= removed;
                     state.Untargetable = Math.Max(state.ProtectedFromEffects, state.Untargetable - removed);
@@ -2547,9 +2564,8 @@ namespace WindBot.Game.AI.Decks
                 return false;
             // Keep the protected EMZ body against a live multi-negate. An
             // exposed Jackpot can lose its material without clearing anything.
-            bool canDodge = CanSendExtraCost() && Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous);
-            bool multipleNegates = Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
-                (ReadyDisPater(c) && Bot.Banished.Count != 0 || !canDodge && OtherNegate(c)));
+            var threats = Enemy.GetFaceupMonsters();
+            bool multipleNegates = OtherJackpotNegate(threats) || Bot.Banished.Count != 0 && threats.Any(ReadyDisPater);
             if (!multipleNegates && UrgentRemoval() && Bot.HasInExtra(CardId.Jackpot) && !HasJackpot &&
                 Unreserved(Enemy.GetMonsters().Concat(Enemy.GetSpells())).Any())
                 return false;

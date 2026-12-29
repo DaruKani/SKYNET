@@ -952,6 +952,92 @@ internal static class RaiseMoonChecks
         Check("New turn retires the unconfirmed summon " + threat, Prediction() == null);
     }
 
+    private static void NegateCity(ClientCard answer)
+    {
+        var city = bot.SpellZone[0] = Card(City, CardLocation.SpellZone);
+        Link(city, null);
+        Link(answer, answer.Id == 10443957 ? (int?)null : 1);
+        if (answer.Id == 10443957)
+            answer.RawOverlays.RemoveAt(0);
+        duel.NegatedChainIndexList.Add(1);
+        Move(city, CardLocation.Grave);
+        Finish();
+    }
+
+    private static void JackpotNegates()
+    {
+        const int baronne = 84815190, infinity = 10443957, nova = 58069384, herald = 79606837;
+        const int dragite = 9464441, moYe = 20001443, beasts = 7894706;
+        foreach (string state in new[] { "both", "spent Baronne", "empty Infinity", "disabled",
+            "spent both", "next turn", "Herald", "targeted", "dry Dragite", "live Dragite",
+            "spent Dragite", "Dragite alone" })
+        {
+            Start();
+            duel.Turn = 2;
+            bot.Hand.Add(Card(Fallen, CardLocation.Hand));
+            bool protect;
+            if (state == "Herald")
+            {
+                Monster(herald, 0, 1);
+                protect = true;
+            }
+            else if (state == "targeted" || state.Contains("Dragite"))
+            {
+                // Dragite cannot answer a monster, but can stop Fallen
+                // destroying JACKPOT to escape the Beasts' targeted negate.
+                if (state != "Dragite alone")
+                    Monster(beasts, 0, 1);
+                if (state != "targeted")
+                {
+                    var rock = Monster(dragite, 1, 1);
+                    if (state != "dry Dragite")
+                        enemy.Graveyard.Add(Card(moYe, CardLocation.Grave, 1));
+                    if (state == "spent Dragite")
+                        NegateCity(rock);
+                }
+                protect = state == "live Dragite";
+            }
+            else
+            {
+                var fleur = Monster(baronne, 0, 1);
+                var dragon = Monster(infinity, 1, 1);
+                if (state != "empty Infinity")
+                    dragon.RawOverlays.AddRange(new[] { nova, 70095154 });
+                if (state == "disabled")
+                {
+                    Disable(fleur);
+                    Disable(dragon);
+                }
+                if (state == "spent Baronne" || state == "spent both" || state == "next turn")
+                    NegateCity(fleur);
+                if (state == "spent both" || state == "next turn")
+                    NegateCity(dragon);
+                if (state == "next turn")
+                {
+                    NextTurn();
+                    NextTurn();
+                }
+                protect = state != "disabled" && state != "spent both";
+            }
+
+            var carol = Monster(Carol, 0);
+            var lapi = Monster(Lapi, 1);
+            Check("Fallback assesses every responder " + state, Summon(Bets) == protect);
+            ai.CleanSelectMaterials();
+            var main = Idle();
+            foreach (int id in new[] { Jackpot, Bets })
+            {
+                var boss = Extra(id);
+                boss.ActionIndex[1] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(boss);
+            }
+            Planned("Fallen against " + state, MainPhaseAction.MainAction.SpSummon, protect ? 1 : 0);
+            var pair = ai.OnSelectCard(new[] { lapi, carol }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Keep Fallen and use only the offered pair " + state,
+                pair.Contains(carol) && pair.Contains(lapi) && bot.Hand.Single().IsCode(Fallen));
+        }
+    }
+
     private static void DisPaterResponses()
     {
         const int disPater = 27572350;
@@ -2530,6 +2616,7 @@ internal static class RaiseMoonChecks
         MatchDecisions();
         PlannerDecisions();
         DisPaterResponses();
+        JackpotNegates();
         DrawBeforeJackpot();
         ReserveJackpotReturn();
         CompetingSwordDraws();
