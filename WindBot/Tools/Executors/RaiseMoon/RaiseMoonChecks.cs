@@ -866,6 +866,83 @@ internal static class RaiseMoonChecks
         Check("New turn retires the unconfirmed summon " + threat, Prediction() == null);
     }
 
+    private static void DisPaterResponses()
+    {
+        const int disPater = 27572350;
+        // Going second, Carol and Lapi have drawn. Stars in our banished
+        // pile enables Dis Pater's negate. Their own card only enables
+        // destruction, which cannot stop JACKPOT's non-targeting return.
+        foreach (string state in new[] { "live", "empty", "enemy only", "disabled", "Fallen",
+            "spent negate", "spent destroy", "negated", "other negate", "next turn" })
+        {
+            Start();
+            duel.Turn = 2;
+            var pater = Monster(disPater, 0, 1);
+            var carol = Monster(Carol, 0);
+            Link(carol, 2);
+            Finish();
+            var lapi = Monster(Lapi, 1);
+            Link(lapi, 1);
+            if (state != "empty" && state != "enemy only")
+                bot.Banished.Add(Card(Stars, CardLocation.Removed));
+            if (state == "enemy only")
+                enemy.Banished.Add(Card(Magician, CardLocation.Removed, 1));
+            if (state == "disabled")
+                Disable(pater);
+            if (state == "Fallen")
+                bot.Hand.Add(Card(Fallen, CardLocation.Hand));
+            if (state == "spent negate" || state == "negated" || state == "other negate" || state == "next turn")
+            {
+                var lights = Card(Lights, CardLocation.Removed);
+                bot.Banished.Add(lights);
+                Link(pater, 0);
+                duel.CurrentChainInfo[1].Targets.Add(lights);
+                if (state != "negated")
+                {
+                    bot.Banished.Remove(lights);
+                    duel.NegatedChainIndexList.Add(1);
+                }
+            }
+            Finish(state == "negated");
+            if (state == "spent destroy")
+            {
+                var cielo = Monster(Cielo, 2);
+                var target = Card(Magician, CardLocation.Removed, 1);
+                enemy.Banished.Add(target);
+                Link(cielo, 2);
+                Link(pater, 1);
+                duel.CurrentChainInfo[1].Targets.Add(target);
+                enemy.Banished.Remove(target);
+                bot.MonsterZone[2] = null;
+                Move(cielo, CardLocation.Grave);
+                Finish();
+            }
+            if (state == "other negate")
+                Monster(7894706, 1, 1);
+            if (state == "next turn")
+            {
+                NextTurn();
+                NextTurn();
+            }
+
+            bool protect = state == "live" || state == "Fallen" || state == "other negate" || state == "next turn";
+            var main = Idle();
+            main.CanBattlePhase = true;
+            foreach (int id in new[] { protect ? Jackpot : Bets, protect ? Bets : Jackpot })
+            {
+                var boss = Extra(id);
+                boss.ActionIndex[1] = main.SpecialSummonableCards.Count;
+                main.SpecialSummonableCards.Add(boss);
+            }
+            Planned("Dis Pater " + state, MainPhaseAction.MainAction.SpSummon, 1);
+            var pair = ai.OnSelectCard(new[] { lapi, carol }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Use the offered Carol and Lapi against Dis Pater " + state,
+                pair.Count == 2 && pair.Contains(lapi) && pair.Contains(carol));
+            Check("Dis Pater placement " + state,
+                Executor.OnSelectPlace(protect ? Bets : Jackpot, 0, CardLocation.MonsterZone, 0x41) == (protect ? 64 : 1));
+        }
+    }
+
     private static void PlannerDecisions()
     {
         CompareBosses(0, Bets);
@@ -2079,6 +2156,7 @@ internal static class RaiseMoonChecks
         GraveRecovery();
         MatchDecisions();
         PlannerDecisions();
+        DisPaterResponses();
         PlannerIsolation();
         DelayedChoices();
         BeastBattleForecast();

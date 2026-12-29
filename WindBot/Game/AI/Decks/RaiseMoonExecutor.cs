@@ -66,6 +66,7 @@ namespace WindBot.Game.AI.Decks
             public const int Destorbim = 94641726; // Storm-Bane Dragon Destorbim
             public const int RedDragon = 70902743; // Red Dragon Archfiend
             public const int KingsResonance = 17269895; // King's Resonance
+            public const int DisPater = 27572350; // Bystial Dis Pater
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
             public const int Infinity = 10443957; // Cyber Dragon Infinity
@@ -114,7 +115,7 @@ namespace WindBot.Game.AI.Decks
         private bool DamagePrevented { get { return _noBattleDamageUntil > 0 && Duel.Turn <= _noBattleDamageUntil; } }
         private int _resonanceUntil;
         private readonly HashSet<ClientCard> _spentHypernova = new HashSet<ClientCard>();
-        private bool _usedDragite, _usedBaronne;
+        private bool _usedDragite, _usedBaronne, _usedDisPater;
         private readonly HashSet<ClientCard> _spentBaronnes = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentInfinities = new HashSet<ClientCard>();
         private int _twinklingSpent, _twinklingMode, _detachMode;
@@ -254,6 +255,7 @@ namespace WindBot.Game.AI.Decks
             public bool LiveSweep, NoBattleDamage;
             public int[] ProtectedPower;
             public bool NegateAfterReturn;
+            public bool DisPater, DisPaterAfterReturn, OwnBanished;
             // Immutable snapshots. Zero in an overlay array is a blind attachment.
             public int[] Attached, Defenders;
 
@@ -422,6 +424,16 @@ namespace WindBot.Game.AI.Decks
                 !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true) && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
+        private bool ReadyDisPater(ClientCard card)
+        {
+            return !_usedDisPater && card.IsCode(CardId.DisPater) && !DefaultCheckWhetherCardIsNegated(card);
+        }
+
+        private static bool OtherNegate(ClientCard card)
+        {
+            return !card.IsCode(CardId.DisPater) && (card.IsCode(7894706) || ScriptHints.Negates(card.Id));
+        }
+
         private Position Capture()
         {
             var cities = Bot.SpellZone.Where(c => c != null && c.IsFaceup() && c.IsCode(CardId.City)).ToList();
@@ -472,7 +484,9 @@ namespace WindBot.Game.AI.Decks
                 Backrow = Enemy.GetSpellCount(),
                 Life = Enemy.LifePoints,
                 Urgent = UrgentRemoval(),
-                Negate = threats.Any(c => c.IsCode(7894706) || ScriptHints.Negates(c.Id)),
+                Negate = threats.Any(OtherNegate),
+                DisPater = threats.Any(ReadyDisPater),
+                OwnBanished = Bot.Banished.Count != 0,
                 Dodge = CanSendExtraCost() && Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous),
                 JackpotUsed = (_drawUses & Bit(CardId.Jackpot)) != 0
             };
@@ -499,7 +513,8 @@ namespace WindBot.Game.AI.Decks
                     if (special <= 1)
                         state.SpecialsAfterReturn = forbids ? 0 : active.Any(c => c != target && c.IsCode(CardId.Winda))
                             ? Math.Max(0, 1 - _specials) : 20;
-                    state.NegateAfterReturn = threats.Any(c => c != target && (c.IsCode(7894706) || ScriptHints.Negates(c.Id)));
+                    state.NegateAfterReturn = threats.Any(c => c != target && OtherNegate(c));
+                    state.DisPaterAfterReturn = threats.Any(c => c != target && ReadyDisPater(c));
                 }
             }
             if (state.Extra.Contains(ExpansionCardId.Showdown) || Bot.HasInMonstersZone(ExpansionCardId.Showdown))
@@ -594,6 +609,8 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Sharna && state.Monsters > state.Untargetable)
             {
                 --state.Monsters;
+                if (state.Monsters == 0)
+                    state.DisPater = false;
                 if (state.ReturnZone == 1)
                     state.ReturnZone = 0;
             }
@@ -850,16 +867,25 @@ namespace WindBot.Game.AI.Decks
                     // immunity to activated effects from King's Resonance.
                     int exposed = state.Monsters - state.ProtectedFromEffects;
                     detach = Math.Min(detach, exposed + state.Backrow);
+                    state.JackpotUsed = true;
+                    count -= detach;
+                    // Dis Pater negates the link by returning our banished
+                    // card. Removing JACKPOT with Fallen cannot dodge it.
+                    // Returning their own card only destroys the monster.
+                    if (state.DisPater && state.OwnBanished)
+                    {
+                        state.DisPater = false;
+                        state.Exposure += 100;
+                        detach = 0;
+                    }
+                    else if (state.Negate && !state.Dodge)
+                        state.Exposure += 100;
                     int removed = Math.Min(detach, exposed);
                     state.Monsters -= removed;
                     state.Untargetable = Math.Max(state.ProtectedFromEffects, state.Untargetable - removed);
                     state.Backrow -= detach - removed;
                     if (state.ReturnZone == 1 && removed > 0 || state.ReturnZone == 2 && detach > removed)
                         state.ReturnZone = 0;
-                    state.JackpotUsed = true;
-                    count -= detach;
-                    if (state.Negate && !state.Dodge)
-                        state.Exposure += 100;
                 }
                 else if (state.Climb && !state.RankOnly && state.SpecialLeft >= 3 && state.Monsters == 0)
                 {
@@ -908,6 +934,9 @@ namespace WindBot.Game.AI.Decks
         {
             Position state = source.Copy();
             int id = move.Source;
+            if (move.Action == MoonAction.StarsDraw || move.Action == MoonAction.LightsDraw ||
+                move.Action == MoonAction.Sword || move.Action == MoonAction.Desires)
+                state.OwnBanished = true;
             switch (move.Action)
             {
                 case MoonAction.BattleStart:
@@ -942,6 +971,7 @@ namespace WindBot.Game.AI.Decks
                         // before the draw, so its reveal can now be live.
                         state.SpecialLeft = Math.Max(state.SpecialLeft, state.SpecialsAfterReturn);
                         state.Negate = state.NegateAfterReturn;
+                        state.DisPater = state.DisPaterAfterReturn;
                         state.ReturnZone = 0;
                     }
                     else
@@ -2411,8 +2441,8 @@ namespace WindBot.Game.AI.Decks
             // Keep the protected EMZ body against a live multi-negate. An
             // exposed Jackpot can lose its material without clearing anything.
             bool canDodge = CanSendExtraCost() && Bot.HasInHandOrInSpellZone(CardId.FallenVirtuous);
-            bool multipleNegates = !canDodge && Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
-                (c.IsCode(7894706) || ScriptHints.Negates(c.Id)));
+            bool multipleNegates = Enemy.GetFaceupMonsters().Any(c => !c.IsDisabled() &&
+                (ReadyDisPater(c) && Bot.Banished.Count != 0 || !canDodge && OtherNegate(c)));
             if (!multipleNegates && UrgentRemoval() && Bot.HasInExtra(CardId.Jackpot) && !HasJackpot)
                 return false;
             var pair = LevelSevens().Take(2).ToList();
@@ -3259,7 +3289,7 @@ namespace WindBot.Game.AI.Decks
             _betsDrawn.Clear();
             _usedXyz.Clear();
             _showdownsUsed.Clear();
-            _usedBaronne = _usedDragite = false;
+            _usedBaronne = _usedDragite = _usedDisPater = false;
             _spentHypernova.Clear();
             _spentInfinities.Clear();
             _spentBaronnes.RemoveWhere(c => !c.IsFaceup() || c.Location != CardLocation.MonsterZone);
@@ -3337,6 +3367,12 @@ namespace WindBot.Game.AI.Decks
                 ChainInfo answer = Duel.CurrentChainInfo[chainIndex - 1];
                 if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.MonsterZone)
                 {
+                    // Both responses share a use, including a negated one.
+                    // The separate revival ignition has no description.
+                    if (answer.IsActivateCode(CardId.DisPater) &&
+                        (answer.ActivateDescription == Util.GetStringId(CardId.DisPater, 0) ||
+                        answer.ActivateDescription == Util.GetStringId(CardId.DisPater, 1)))
+                        _usedDisPater = true;
                     if (answer.IsActivateCode(CardId.Baronne) && answer.ActivateDescription == Util.GetStringId(CardId.Baronne, 1))
                     {
                         _usedBaronne = true;
