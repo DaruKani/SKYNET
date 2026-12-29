@@ -81,17 +81,22 @@ internal static class MillenniumEXODChecks
 
     private static void Start(int turn, params int[] hand)
     {
+        StartWithGrave(turn, new int[0], hand);
+    }
+
+    private static void StartWithGrave(int turn, int[] grave, params int[] hand)
+    {
         duel = new Duel { Turn = turn, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
         bot = duel.Fields[0];
-        bot.Init(deck.Cards.Count - hand.Length, 0, 0);
+        bot.Init(deck.Cards.Count - hand.Length - grave.Length, 0, 0);
         duel.Fields[1].Init(40, 0, 1);
         duel.Fields[1].LifePoints = bot.LifePoints = 8000;
         var remaining = deck.Cards.ToList();
-        foreach (int id in hand)
+        foreach (int id in hand.Concat(grave))
         {
             var printing = remaining.First(card => Code(card) == id);
             remaining.Remove(printing);
-            Make(printing.Id, CardLocation.Hand);
+            Make(printing.Id, bot.Hand.Count < hand.Length ? CardLocation.Hand : CardLocation.Grave);
         }
         bot.SetInitialDeck(remaining);
         foreach (var printing in deck.ExtraCards)
@@ -344,6 +349,38 @@ internal static class MillenniumEXODChecks
         Check(Offer(body, 0), "Use the same boost on defense in a fresh duel");
     }
 
+    private static void FiresRecovery(bool reverse)
+    {
+        StartWithGrave(4, new[] { Fires, Arm }, Pieces[1]);
+        var trap = bot.Graveyard.Single(c => c.Id == Fires);
+        var arm = bot.Graveyard.Single(c => c.Id == Arm);
+        var leg = Move(InHand(Pieces[1]), CardLocation.Removed);
+        Check(ai.OnSelectEffectYn(trap, 0), "Use Fires in the GY with two stranded pieces");
+        Link(trap);
+        Move(trap, CardLocation.Removed);
+        var options = new[] { Desc(Fires, 1), Desc(Fires, 2) };
+        if (reverse) Array.Reverse(options);
+        Check(options[ai.OnSelectOption(options)] == Desc(Fires, 2),
+            "Recover both pieces even if the add option comes first, reverse=" + reverse);
+        duel.SolvingChainIndex = 1;
+        var chosen = ai.OnSelectCard(new[] { leg, arm }, 1, 5, HintMsg.ToDeck, false);
+        Check(chosen.Count == 2 && chosen.Contains(arm) && chosen.Contains(leg),
+            "Recover all offered pieces from the GY and face-up banishment");
+        EndChain();
+
+        StartWithGrave(4, new[] { Fires, Pieces[4] }, Pieces.Take(4).ToArray());
+        var head = bot.Graveyard.Single(c => c.Id == Pieces[4]);
+        trap = bot.Graveyard.Single(c => c.Id == Fires);
+        Check(ai.OnSelectEffectYn(trap, 0), "Activate Fires with an obtainable fifth piece");
+        Link(trap);
+        Move(trap, CardLocation.Removed);
+        Check(options[ai.OnSelectOption(options)] == Desc(Fires, 1),
+            "With four pieces in hand, add the final piece from the GY for an immediate win, reverse=" + reverse);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { head }, 1, 1, HintMsg.AddToHand, false).Single() == head,
+            "Add the exact offered head");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -365,6 +402,8 @@ internal static class MillenniumEXODChecks
         Negation();
         Battle(false);
         Battle(true);
+        FiresRecovery(false);
+        FiresRecovery(true);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

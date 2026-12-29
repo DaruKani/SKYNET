@@ -338,6 +338,15 @@ namespace WindBot.Game.AI.Decks
 
         public override int OnSelectOption(IList<int> options)
         {
+            int add = options.IndexOf(Util.GetStringId(CardId.Fires, 1));
+            if (add >= 0)
+            {
+                // A missing piece in the GY makes both options legal. Complete
+                // the hand now instead of shuffling away the winning name.
+                int[] missing = Pieces.Where(id => !Bot.HasInHand(id)).ToArray();
+                if (missing.Length == 1 && Bot.HasInGraveyard(missing[0]))
+                    return add;
+            }
             int recover = options.IndexOf(Util.GetStringId(CardId.Fires, 2));
             if (recover >= 0) return recover;
             int noTribute = options.IndexOf(Util.GetStringId(CardId.Gaia, 0));
