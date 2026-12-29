@@ -425,9 +425,11 @@ internal static class ChimeraChecks
             && Pick(HintMsg.Disable, Card(Imp, CardLocation.MonsterZone, 1), active) == active, "Impermanence targets source");
         End();
         _duel.Player = 0;
-        Chain(Card(Ash, CardLocation.Grave, 1));
+        var enemyAsh = Card(Ash, CardLocation.Grave, 1);
+        _duel.Fields[1].Graveyard.Add(enemyAsh);
+        ChainDescription(enemyAsh, 0);
         Check(Accept(Card(Called, CardLocation.Hand))
-            && Pick(HintMsg.Remove, Card(Imp, CardLocation.Grave, 1), _duel.CurrentChain[0]).Id == Ash,
+            && Pick(HintMsg.Remove, Card(Imp, CardLocation.Grave, 1), enemyAsh) == enemyAsh,
             "Called by the Grave protects searches against Ash");
         End();
         Chain(Card(Patchwork, CardLocation.SpellZone));
@@ -1576,6 +1578,60 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void RedirectedAsh()
+    {
+        foreach (bool olderCopy in new[] { true, false })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Fresh(Called, Called);
+            var enemy = _duel.Fields[1];
+            var previous = Card(Ash, CardLocation.Grave, 1);
+            _duel.Player = 1;
+            if (olderCopy)
+            {
+                enemy.Graveyard.Add(Card(Vishuda, CardLocation.Grave, 1));
+                enemy.Graveyard.Add(previous);
+                enemy.SpellZone[0] = Card(30241314, CardLocation.SpellZone, 1); // Macro Cosmos
+            }
+            else
+            {
+                var shifter = Card(91800273, CardLocation.Hand, 1);
+                Chain(shifter);
+                shifter.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(shifter);
+                _ai.OnMove(shifter, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+                Resolve(false);
+            }
+            enemy.MonsterZone[5] = Card(Monk, CardLocation.MonsterZone, 1);
+            enemy.MonsterZone[5].Sequence = 5;
+            _duel.Player = 0;
+            _duel.Turn = 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            Chain(Deploy(Guardian, 0));
+            var ash = Card(Ash, CardLocation.Hand, 1);
+            ChainDescription(ash, 0);
+            ash.Location = CardLocation.Removed;
+            enemy.Banished.Add(ash);
+            _ai.OnMove(ash, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Removed);
+            var copies = _bot.Hand.ToArray();
+            if (reverse) Array.Reverse(copies);
+            int reply = _ai.OnSelectChain(copies, new int[2], new bool[2]);
+            if (!olderCopy)
+            {
+                Check(reply == -1 && !_ai.HaveSelectedCards(), "A banished Ash leaves only Shifter as a legal but useless target");
+                continue;
+            }
+            Check(reply >= 0 && reply < copies.Length, "Another copy in the graveyard still answers the banished Ash");
+            PlayFromHand(copies[reply]);
+            ChainDescription(copies[reply], 0);
+            var targets = enemy.Graveyard.ToList();
+            if (reverse) targets.Reverse();
+            Check(Pick(HintMsg.Remove, targets.ToArray()) == previous && !_ai.HaveSelectedCards(),
+                "Called by the Grave takes the matching physical copy, leaving no queued selection");
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -1585,7 +1641,7 @@ internal static class ChimeraChecks
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
-            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia
+            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh
         })
         {
             try { test(); }

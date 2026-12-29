@@ -133,8 +133,17 @@ namespace WindBot.Game.AI.Decks
 
         public override bool OnPreActivate(ClientCard card)
         {
-            return base.OnPreActivate(card) && !(card.Id == CardId.AshBlossomJoyousSpring &&
-                card.Location == CardLocation.Hand && SaveAshForGuardian());
+            if (!base.OnPreActivate(card)) return false;
+            if (card.Id == CardId.CalledByTheGrave && Duel.LastChainPlayer == 1)
+            {
+                // A redirected discard may leave an unrelated legal target.
+                // Any copy of the activating monster's original name suffices.
+                var link = Duel.CurrentChainInfo.LastOrDefault();
+                return link != null && link.ActivatePlayer == 1 && link.ActivateOriginalCodeRule > 0 &&
+                    Enemy.Graveyard.Any(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
+                        c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule);
+            }
+            return card.Id != CardId.AshBlossomJoyousSpring || card.Location != CardLocation.Hand || !SaveAshForGuardian();
         }
 
         private bool SaveAshForGuardian()
