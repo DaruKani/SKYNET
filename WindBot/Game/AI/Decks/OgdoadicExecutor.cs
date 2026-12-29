@@ -58,6 +58,7 @@ namespace WindBot.Game.AI.Decks
             public const int Token = 78789357; // Ogdoadic Token
             public const int PrimalToken = 27204312; // Primal Being Token
             public const int Raviel = 96345184; // Infinity of the Sacred Beasts - Raviel, Lord of Phantasms
+            public const int Hamon = 50251045; // Calamity of the Sacred Beasts - Hamon, Lord of Striking Thunder
         }
 
         private int _offered;
@@ -338,6 +339,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _immobile = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentKings = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _masquerenaLinks = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _spentHamon = new HashSet<ClientCard>();
         private ClientCard _firstWipeTarget;
         private int _ritualOption, _tokenCount;
         private readonly HashSet<ClientCard> _banishOnLeave = new HashSet<ClientCard>();
@@ -2174,6 +2176,10 @@ namespace WindBot.Game.AI.Decks
                 return;
             if (link.ActivatePlayer == 1)
             {
+                if (link.IsActivateCode(Hamon) && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(Hamon, 1)
+                    && link.RelatedCard.Location == CardLocation.MonsterZone && link.RelatedCard.IsFaceup())
+                    _spentHamon.Add(link.RelatedCard);
                 if (link.IsActivateCode((int)Floodgate.SwordsoulGrandmaster_Chixiao)
                     || (link.IsActivateCode((int)Floodgate.AdamancipatorRisenDragite, (int)Floodgate.BaronnedeFleur)
                         && link.ActivateDescription == Util.GetStringId(link.ActivateId, 1)))
@@ -2204,6 +2210,13 @@ namespace WindBot.Game.AI.Decks
             }
         }
 
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if ((currentPosition & (int)CardPosition.FaceDown) != 0)
+                _spentHamon.Remove(card);
+        }
+
         public override void OnMove(ClientCard card, int previousControler, int previousLocation,
             int currentControler, int currentLocation)
         {
@@ -2216,7 +2229,10 @@ namespace WindBot.Game.AI.Decks
             _immobile.Remove(card);
             _spentKings.Remove(card);
             if (currentLocation != (int)CardLocation.MonsterZone)
+            {
                 _masquerenaLinks.Remove(card);
+                _spentHamon.Remove(card);
+            }
             if (currentControler != 0 || previousControler != 0)
                 return;
             if (_pending != null && card.Id == _pending.First.Pay && (CardLocation)previousLocation == _pending.First.PayFrom
@@ -2260,6 +2276,7 @@ namespace WindBot.Game.AI.Decks
             _charged = _summons = _specials = 0;
             _spentNegates.Clear();
             _spentKings.Clear();
+            _spentHamon.Clear();
             _attempts.Clear();
             if (Duel.Turn <= 1)
             {
@@ -2593,9 +2610,16 @@ namespace WindBot.Game.AI.Decks
             var blockers = Bot.GetFaceupMonsters().Where(c => c != _firstWipeTarget && c != second && _masquerenaLinks.Contains(c))
                 .Select(c => Math.Max(0, c.Attack)).OrderBy(attack => attack).ToList();
             int exposed = Math.Max(0, Bot.GetMonsterCount() - 2 - blockers.Count);
-            int damage = attackers.Select(c => Math.Max(0, c.Attack) + (c == raviel ? 1000 * exposed : 0))
-                .OrderByDescending(attack => attack)
-                .Select((attack, i) => Math.Max(0, attack - blockers.ElementAtOrDefault(i))).Sum();
+            var power = attackers.Select(c => Math.Max(0, c.Attack) + (c == raviel ? 1000 * exposed : 0))
+                .OrderByDescending(attack => attack).ToList();
+            int damage = power.Select((attack, i) => Math.Max(0, attack - blockers.ElementAtOrDefault(i))).Sum();
+
+            // Hamon triggers once per face-up copy, whether Raviel sends
+            // several monsters to the grave or a protected Link falls in battle.
+            if (raviel != null && Bot.GetMonsters().Any(c => c != _firstWipeTarget && c != second
+                && !c.HasType(CardType.Token) && (!_masquerenaLinks.Contains(c) || power.Any(a => a > 0 && a >= c.Attack))
+                && (!_banishOnLeave.Contains(c) || CannotBanish()) && !DefaultCheckWhetherBotWillBeBanished(c)))
+                damage += 1000 * Enemy.GetFaceupMonsters().Count(c => c.IsCode(Hamon) && !c.IsDisabled() && !_spentHamon.Contains(c));
             if (damage < Bot.LifePoints)
                 return null;
 

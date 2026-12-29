@@ -2103,12 +2103,13 @@ internal class OgdoadicChecks
             "spend Lizardose before a ritual for S:P" + label);
     }
 
-    private static void ProtectedKnightDamage(int life, bool reverse, bool returned, int expected)
+    private static void ProtectedKnightDamage(int life, bool reverse, bool returned, int expected,
+        bool lateHamon = false, bool nextTurn = false, bool tokenOnly = false)
     {
         var f = new OgdoadicChecks();
         f.duel.Player = 1;
         f.duel.Turn = 2;
-        f.Bot.LifePoints = life + 1000;
+        f.Bot.LifePoints = life + (lateHamon ? 0 : 1000);
         f.ai.OnNewTurn();
         f.ai.OnNewPhase();
         var ip = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
@@ -2117,14 +2118,16 @@ internal class OgdoadicChecks
         f.Move(ip, L.MonsterZone, 5);
         f.Move(lizard, L.MonsterZone, 1);
         var boss = f.Add(Murakumo, L.MonsterZone);
-        var futsu = f.Add(Futsu, L.MonsterZone);
+        var futsu = tokenOnly ? null : f.Add(Futsu, L.MonsterZone);
         var token = f.Add(Token, L.MonsterZone);
-        var hamon = f.Add(Hamon, L.MonsterZone, 1);
-        string label = " at " + life + " LP, reversed " + reverse + ", returned " + returned;
+        var raviel = f.Add(Raviel, L.MonsterZone, 1);
+        var hamon = lateHamon ? null : f.Add(Hamon, L.MonsterZone, 1);
+        string label = " at " + life + " LP, reversed " + reverse + ", returned " + returned
+            + ", late Hamon " + lateHamon + ", next turn " + nextTurn + ", token only " + tokenOnly;
 
         // Observe an actual Link Summon during I:P's resolution. A copy
         // of I:P in the graveyard alone would not prove protection.
-        Assert(f.Accept(ip), "use I:P with Hamon on the field" + label);
+        Assert(f.Accept(ip), "use I:P with a Sacred Beast on the field" + label);
         f.Chain(ip);
         f.duel.SolvingChainIndex = 1;
         Assert(f.Pick(HintMsg.SpSummon, sp) == Knight, "choose S:P for I:P" + label);
@@ -2143,30 +2146,45 @@ internal class OgdoadicChecks
         f.ai.OnSpSummoned();
         f.duel.SummoningCards.Clear();
         f.Solve(1);
-        // Hamon's once-per-turn damage has already triggered on the materials.
-        f.Chain(hamon, 1);
-        f.Bot.LifePoints -= 1000;
-        f.Solve(1);
+        if (lateHamon)
+            hamon = f.Add(Hamon, L.MonsterZone, 1);
+        else
+        {
+            // Hamon's once-per-turn damage has already triggered on the materials.
+            f.Chain(hamon, 1);
+            f.Bot.LifePoints -= 1000;
+            f.Solve(1);
+        }
+        if (nextTurn)
+        {
+            f.duel.Player = 0;
+            f.duel.Turn = 3;
+            f.ai.OnNewTurn();
+            f.duel.Player = 1;
+            f.duel.Turn = 4;
+            f.ai.OnNewTurn();
+            f.ai.OnNewPhase();
+        }
         if (returned)
         {
             f.Move(sp, L.Removed);
             f.Move(sp, L.MonsterZone, 1);
         }
 
-        var raviel = f.Add(Raviel, L.MonsterZone, 1);
         f.Chain(raviel, 1);
         Assert(f.Accept(sp, 1), "respond to Raviel after I:P resolved" + label);
         if (reverse) f.Chain(sp, 1);
-        var first = new[] { sp, token, futsu, boss };
-        var second = new[] { hamon, sp, token, futsu };
+        var first = tokenOnly ? new[] { sp, token, boss } : new[] { sp, token, futsu, boss };
+        var second = tokenOnly ? new[] { hamon, sp, token } : new[] { hamon, sp, token, futsu };
         if (reverse)
         {
             Array.Reverse(first);
             Array.Reverse(second);
         }
         Assert(f.Pick(HintMsg.Remove, first) == Murakumo, "save Murakumo before Raviel" + label);
-        // Saving both rituals leaves one destroyed token and a protected
-        // 1600 ATK S:P. Raviel is absent from the offer but still attacks.
+        // The token gives Raviel 1000 ATK without reaching the graveyard.
+        // A protected S:P absorbs 1600, then goes to the graveyard in battle
+        // for 1000 damage if Hamon is still live. Saving S:P leaves no blocker.
         Assert(f.Pick(HintMsg.Remove, second) == expected, "account for S:P and the Daybreak token" + label);
     }
 
@@ -2335,6 +2353,13 @@ internal class OgdoadicChecks
             MasquerenaPartner(true, false);
             MasquerenaPartner(false, false);
             MasquerenaPartner(false, true);
+            ProtectedKnightDamage(8000, false, false, Hamon, lateHamon: true);
+            ProtectedKnightDamage(8001, true, false, Hamon, lateHamon: true);
+            ProtectedKnightDamage(8400, true, false, Hamon, lateHamon: true);
+            ProtectedKnightDamage(8401, false, false, Futsu, lateHamon: true);
+            ProtectedKnightDamage(8001, true, false, Hamon, nextTurn: true);
+            ProtectedKnightDamage(9000, false, false, Hamon, lateHamon: true, tokenOnly: true);
+            ProtectedKnightDamage(9001, true, false, Knight, lateHamon: true, tokenOnly: true);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }
