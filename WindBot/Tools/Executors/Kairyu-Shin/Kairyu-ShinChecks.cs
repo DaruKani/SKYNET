@@ -273,8 +273,10 @@ internal sealed class KairyuShinChecks
             "decline a Penguin discard after all three Dragon targets are exhausted");
     }
 
-    private void ChooseSupport(bool backrow)
+    private void ChooseSupport(bool backrow, bool valley = false)
     {
+        // Isolate the planner's first-turn recovery bonus in a synthetic loaded position.
+        if (valley) OpposingField(Valley.Active);
         var jelly = Place(Jelly, CardLocation.MonsterZone);
         var dragon = Place(Dragon, CardLocation.Hand);
         Place(Ash, CardLocation.Hand);
@@ -301,8 +303,9 @@ internal sealed class KairyuShinChecks
         _duel.SolvingChainIndex = 1;
         var ocean = Card(Ocean);
         var attack = Card(Stealth);
-        Check(Pick(HintMsg.AddToHand, attack, Card(Reef), ocean, Card(SeaII)) == (backrow ? attack : ocean),
-            backrow ? "delay recovery through Attack with Impermanence available" : "seek immediate Ocean without supporting backrow");
+        bool delay = backrow && !valley;
+        Check(Pick(HintMsg.AddToHand, attack, Card(Reef), ocean, Card(SeaII)) == (delay ? attack : ocean),
+            delay ? "delay recovery through Attack with Impermanence available" : "seek immediate Ocean without live recovery and cover");
         End();
     }
 
@@ -529,6 +532,80 @@ internal sealed class KairyuShinChecks
         var jelly = Card(Jelly);
         var group = _ai.OnSelectCard(new[] { Card(Giga), jelly, dragon }, 1, 2, HintMsg.SpSummon, false);
         Check(group.SequenceEqual(new[] { dragon, jelly }), "Reef takes the two missing names after removal");
+    }
+
+    private enum Valley { Active, Disabled, Set }
+
+    private void OpposingField(Valley state)
+    {
+        var field = state == Valley.Set
+            ? new ClientCard(0, CardLocation.SpellZone, 5, (int)CardPosition.FaceDownDefence) { Controller = 1 }
+            : Card(47355498, CardLocation.SpellZone, 1);
+        field.Sequence = 5;
+        if (state == Valley.Disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(field, 1);
+        _duel.Fields[1].SpellZone[5] = field;
+    }
+
+    private void ReefRecovery(Valley state, int field, int hand = 0, bool both = false)
+    {
+        _duel.Turn = 4;
+        _duel.Player = 1;
+        _duel.Phase = DuelPhase.Draw;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        OpposingField(state);
+        var umi = Place(field, CardLocation.SpellZone, field == Ocean ? 5 : 2);
+        var ocean = both ? Place(Ocean, CardLocation.SpellZone, 5) : null;
+        var held = hand == 0 ? null : Place(hand, CardLocation.Hand);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var reef = Place(Reef, CardLocation.SpellZone, 1);
+        trap.Position = reef.Position = (int)CardPosition.FaceDownDefence;
+        string label = " with opposing field " + state + ", Umi " + umi.Name + ", hand " + hand + ", both " + both;
+        Check(_ai.OnSelectChain(new[] { reef, trap }, new[] { 0, 0 }, new[] { false, false }) == 1,
+            "activate Stealth before Reef" + label);
+        trap.Position = (int)CardPosition.FaceUpAttack;
+        Chain(trap);
+        int choice = _ai.OnSelectChain(new[] { reef }, new[] { 0 }, new[] { false });
+        if (state == Valley.Active && !both && hand != Ocean)
+        {
+            Check(choice == -1 && !_ai.HaveSelectedCards(), "keep the last Umi under Necrovalley" + label);
+            return;
+        }
+        Check(choice == 0, "chain Reef with a surviving or restorable Umi" + label);
+        reef.Position = (int)CardPosition.FaceUpAttack;
+        Chain(reef);
+        var offers = both ? new[] { ocean, umi } : new[] { umi };
+        Check(Pick(HintMsg.ToGrave, offers) == umi, "pay the offered Umi and preserve any active Ocean" + label);
+        Move(umi, CardLocation.Grave);
+        _duel.SolvingChainIndex = 2;
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        if (!both)
+        {
+            var live = state == Valley.Active ? held : umi;
+            Check(_ai.OnSelectYesNo(Stealth * 16) && Pick(HintMsg.ToField, live) == live,
+                "restore only from an available zone" + label);
+        }
+        End();
+    }
+
+    private void StealthRecovery(Valley state, int grave, bool full = false, bool handOcean = false)
+    {
+        _duel.Turn = 5;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        OpposingField(state);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        if (full)
+            for (int i = 1; i < 5; ++i)
+                Place(i < 4 ? Imperm : 24224830, CardLocation.SpellZone, i).Position = (int)CardPosition.FaceDownDefence;
+        Place(grave, CardLocation.Grave);
+        if (handOcean) Place(Ocean, CardLocation.Hand);
+        bool live = handOcean || (state != Valley.Active && (grave == Ocean || !full));
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }) == (live ? 0 : -1)
+            && !_ai.HaveSelectedCards(), "check Stealth recovery with opposing field " + state
+            + ", grave " + grave + ", full backrow " + full + ", hand Ocean " + handOcean);
     }
 
     private void KrakenRevival()
@@ -1436,6 +1513,18 @@ internal sealed class KairyuShinChecks
                 new KairyuShinChecks().ReplaceLastUmi(Ocean, scenario);
         new KairyuShinChecks().ReplaceLastUmi(SeaII, LastUmi.SearchSeaII);
         new KairyuShinChecks().ReplaceLastUmi(SeaII, LastUmi.HeldSeaIIUnderDroll);
+        new KairyuShinChecks().ReefRecovery(Valley.Disabled, Ocean);
+        new KairyuShinChecks().ReefRecovery(Valley.Set, SeaII);
+        new KairyuShinChecks().ReefRecovery(Valley.Active, SeaII, both: true);
+        new KairyuShinChecks().ReefRecovery(Valley.Active, Ocean, Ocean);
+        new KairyuShinChecks().ReefRecovery(Valley.Active, Ocean);
+        new KairyuShinChecks().ReefRecovery(Valley.Active, SeaII, SeaII);
+        new KairyuShinChecks().StealthRecovery(Valley.Active, Ocean);
+        new KairyuShinChecks().StealthRecovery(Valley.Active, SeaII, handOcean: true);
+        new KairyuShinChecks().StealthRecovery(Valley.Disabled, SeaII);
+        new KairyuShinChecks().StealthRecovery(Valley.Set, SeaII, full: true);
+        new KairyuShinChecks().StealthRecovery(Valley.Set, Ocean, full: true);
+        new KairyuShinChecks().ChooseSupport(true, valley: true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

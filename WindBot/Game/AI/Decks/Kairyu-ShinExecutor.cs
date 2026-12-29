@@ -200,7 +200,7 @@ namespace WindBot.Game.AI.Decks
             public readonly Dictionary<int, int> Levels = new Dictionary<int, int>();
             public readonly HashSet<int> NonWater = new HashSet<int>();
             public readonly HashSet<int> Negated = new HashSet<int>();
-            public bool Search, Brionac, Ark, DarkArk, BanishSpell, BanishMonster, Drain;
+            public bool Search, Brionac, Ark, DarkArk, BanishSpell, BanishMonster, Drain, Necrovalley;
             public bool First, Battle, Maxx, Fuwalos, Purulia, OpposingUmi, OwnAttack, OwnReef;
             public bool Winda, NoSpecial, WaterOnly, NoDeckSummon, MonsterNegate, SpellNegate;
             public int EnemyLife, Life, EnemyPower, EnemyCount, NonWaterCount, EnemySets;
@@ -361,6 +361,7 @@ namespace WindBot.Game.AI.Decks
                 BanishSpell = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.Deck),
                 BanishMonster = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand),
                 Drain = Bot.HasInSpellZone(_CardId.SkillDrain, true, true) || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true),
+                Necrovalley = NecrovalleyActive(),
                 Winda = live.Any(c => c.IsCode((int)Floodgate.ElShaddollWinda)),
                 NoSpecial = live.Any(c => c.IsCode((int)Floodgate.FossilDynaPachycephalo, (int)Floodgate.VanitysFiend,
                     (int)Floodgate.BarrierStatueoftheDrought, (int)Floodgate.BarrierStatueoftheHeavens,
@@ -765,7 +766,7 @@ namespace WindBot.Game.AI.Decks
             bool attack = r.OwnAttack || (p.Hand.Contains(CardId.StealthAttack) && slots-- > 0);
             bool cover = slots > 0 && (p.Hand.Contains(CardId.InfiniteImpermanence)
                 || (p.Hand.Contains(CardId.CalledByTheGrave) && !r.BanishMonster));
-            bool recover = !p.Umi && attack && (p.Grave.Contains(CardId.Ocean)
+            bool recover = !p.Umi && attack && !r.Necrovalley && (p.Grave.Contains(CardId.Ocean)
                 || (p.Grave.Contains(CardId.SeaStealthII) && slots > 0));
             bool protectedStart = recover && cover && r.First && r.EnemyCount == 0 && r.EnemySets == 0;
             bool reef = r.OwnReef || (p.Hand.Contains(CardId.Reef) && slots > 0);
@@ -1135,9 +1136,16 @@ namespace WindBot.Game.AI.Decks
             return Bot.HasInDeck(CardId.Ocean) || Hand(CardId.Ocean) || Bot.GetSpells().Count(IsUmi) > 1;
         }
 
+        private bool NecrovalleyActive()
+        {
+            return Bot.HasInSpellZone(CardId.Necrovalley, true, true)
+                || Enemy.HasInSpellZone(CardId.Necrovalley, true, true);
+        }
+
         private bool CanRestore()
         {
-            return Grave(CardId.Ocean) || Grave(CardId.SeaStealthII) || Hand(CardId.Ocean);
+            return Hand(CardId.Ocean) || (!NecrovalleyActive() && (Grave(CardId.Ocean)
+                || (Grave(CardId.SeaStealthII) && Bot.GetSpellCountWithoutField() < 5)));
         }
 
         private bool SearchWithPenguin()
@@ -1366,7 +1374,14 @@ namespace WindBot.Game.AI.Decks
             // first, then Stealth Attack can activate the Umi just sent as cost.
             ChainInfo link = RouteLink();
             if (link != null && link.IsActivateCode(CardId.StealthAttack))
-                return link.ActivateDescription == 0;
+            {
+                if (link.ActivateDescription != 0)
+                    return false;
+                // Necrovalley excludes the paid Umi from Stealth's graveyard choices.
+                // Without a second Umi, only pay for an independent reason below.
+                if (waters.Count > 1 || Hand(CardId.Ocean) || !NecrovalleyActive())
+                    return true;
+            }
             if (waters.Any(DefaultOnBecomeTarget))
                 return true;
             if (waters.Count >= 2)
@@ -1761,8 +1776,7 @@ namespace WindBot.Game.AI.Decks
                 && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
                 && !Bot.HasInSpellZone(_CardId.ImperialIronWall, true, true)
                 && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
-                && !Bot.HasInSpellZone(CardId.Necrovalley, true, true)
-                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true);
+                && !NecrovalleyActive();
         }
 
         public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
