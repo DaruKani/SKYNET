@@ -1480,8 +1480,23 @@ namespace WindBot.Game.AI.Decks
                 || Bot.GetMonsterCount() != 0 || !Bot.HasInSpellZone(CardId.Fortress, true, true)
                 || DefaultCheckWhetherCardIdIsNegated(CardId.Fortress)
                 || Bot.SpellZone.Count(c => c != null && c.IsFaceup()) != 1) return false;
-            return menu.ActivableCards.Any(c => c.Id == CardId.Catapult && c.Location == CardLocation.Hand)
-                && Enemy.GetFaceupMonsters().Any(ActiveChixiao);
+            if (!menu.ActivableCards.Any(c => c.Id == CardId.Catapult && c.Location == CardLocation.Hand)) return false;
+            if (Enemy.GetFaceupMonsters().Any(ActiveChixiao)) return true;
+
+            // Save the normal summon for Tanker and the only Fortress for
+            // its boost. Catapult itself can pay Dark's discard after searching.
+            if (_normalUsed || !menu.SummonableCards.Contains(Card) || tankerUsed || boostUsed || catapultUsed
+                || Enemy.GetMonsterCount() != 1 || Enemy.GetSpellCount() != 2
+                || Enemy.SpellZone.Count(c => c != null && c.IsFacedown()) != 2
+                || Hand(CardId.Town) || Hand(CardId.Advance) || !CatapultCanFuse() || !Searchable(CardId.Tanker)
+                || !Bot.HasInExtra(CardId.Giant) || !TownCanRevive() || DefaultCheckAllAvailableSpellColumnNegated()
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Tanker) || DefaultCheckWhetherCardIdIsNegated(CardId.Fusion)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Giant)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone)
+                || DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || !CanClear(Enemy.GetFaceupMonsters().FirstOrDefault(), true)) return false;
+            int damage = GiantDamage(Attack(CardId.Giant), Attack(CardId.Tanker) + Attack(CardId.Dark));
+            return damage > 0 && damage < Enemy.LifePoints && damage + 1200 >= Enemy.LifePoints;
         }
 
         private static bool StatueDamageCloses(int damage, int life, bool spentBoost)

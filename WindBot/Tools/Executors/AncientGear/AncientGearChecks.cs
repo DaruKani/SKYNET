@@ -2179,6 +2179,56 @@ internal static class AncientGearChecks
             "Catapult uses " + fuel.Name + " instead of Fortress");
     }
 
+    private static void ProtectedMoYe(string condition, bool protect)
+    {
+        Start(2, Id.Statue, Id.InfiniteImpermanence, Id.Fortress, Id.Catapult, Id.CalledByTheGrave,
+            condition == "spent normal" ? Id.Wyvern : condition == "other fuel" ? Id.Advance : Id.Catapult);
+        LeaveHand(Id.InfiniteImpermanence, CardLocation.Grave);
+        if (condition == "hidden") duel.AddCard(CardLocation.MonsterZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        else Opponent(20001443, 0);
+        int sets = condition == "one set" ? 1 : condition == "three sets" ? 3 : 2;
+        for (int i = 0; i < sets; i++)
+            duel.AddCard(CardLocation.SpellZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        duel.AddCard(CardLocation.Removed, 23434538, 1, 0, (int)CardPosition.FaceUpAttack);
+        LeaveHand(Id.CalledByTheGrave, CardLocation.Grave, 1);
+        ClientCard fortress = LeaveHand(Id.Fortress, CardLocation.SpellZone);
+        BeginLink(fortress);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (condition == "disabled Fortress") Disable(fortress);
+        if (condition == "other fuel") LeaveHand(Id.Advance, CardLocation.SpellZone, 1);
+        if (condition == "spent normal") SpentWyvern();
+        if (condition == "one Catapult") LeaveHand(Id.Catapult, CardLocation.Grave, bot.Graveyard.Count);
+        if (condition == "no Tanker")
+        {
+            var remaining = new[] { Id.Dark, Id.Wyvern, Id.Box, Id.Statue, Id.Fusion, Id.Hound };
+            bot.SetInitialDeck(remaining.Select(id => NamedCard.Get(id)));
+            while (bot.Deck.Count > remaining.Length) bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        }
+        duel.Fields[1].LifePoints = condition == "exact" ? 8300 : condition == "short" ? 8301
+            : condition == "unboosted" ? 7100 : 8000;
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        ClientCard statue = bot.Hand.Single(c => c.Id == Id.Statue);
+        if (condition != "no special offer") menu.SpecialSummonableCards.Add(statue);
+        if (condition != "no normal offer" && condition != "spent normal")
+        {
+            menu.SummonableCards.Add(statue);
+            menu.MonsterSetableCards.Add(statue);
+        }
+        foreach (ClientCard catapult in bot.Hand.Where(c => c.Id == Id.Catapult))
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(catapult);
+            menu.ActivableDescs.Add(Id.Catapult * 16);
+            menu.SpellSetableCards.Add(catapult);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(protect ? move.Action == Action.SpSummon && menu.SpecialSummonableCards[move.Index] == statue
+            : move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Catapult,
+            "Preserve the normal summon for Tanker against Mo Ye with " + condition);
+    }
+
     private static void BudgetChecks()
     {
         StartAdvance();
@@ -2191,6 +2241,12 @@ internal static class AncientGearChecks
         try
         {
             while (gate.Wait(0)) held++;
+            Check(held > 0 && gate.CurrentCount == 0, "Hold every search slot during the Mo Ye fallback");
+            foreach (string condition in new[] { "two sets", "exact", "one Catapult" })
+                ProtectedMoYe(condition, true);
+            foreach (string condition in new[] { "short", "unboosted", "hidden", "one set", "three sets",
+                "no normal offer", "no special offer", "spent normal", "other fuel", "disabled Fortress", "no Tanker" })
+                ProtectedMoYe(condition, false);
             foreach (string condition in new[] { "no special offer", "spent Statue", "disabled Fortress", "disabled Chixiao",
                 "spent Chixiao", "no Dark", "Geartown", "Advance", "live", "reversed" })
                 FortressFallback(condition);
@@ -2327,6 +2383,7 @@ internal static class AncientGearChecks
         RecoveryChecks();
         FinishChecks();
         BudgetChecks();
+        ProtectedMoYe("ordinary search", true);
         Console.WriteLine("Passed {0} AncientGear checks.", checks);
         return 0;
     }
