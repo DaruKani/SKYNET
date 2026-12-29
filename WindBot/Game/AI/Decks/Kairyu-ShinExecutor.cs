@@ -1252,6 +1252,15 @@ namespace WindBot.Game.AI.Decks
                                 rescue = target;
                                 break;
                             }
+                            // Stealth also shields face-up backrow on resolution.
+                            // Let a direct threat to a WATER take priority if both are in the chain.
+                            if (rescue == null && Bot.GetSpells().Any(c => reply.Targets.Contains(c)
+                                && (IsUmi(c) || (c.IsFaceup() && c.IsCode(CardId.StealthAttack)))))
+                                rescue = Bot.GetFaceupMonsters().Where(c => c != link.RelatedCard
+                                    && c.HasAttribute(CardAttribute.Water))
+                                    .OrderByDescending(c => c == _temporaryMonster).ThenByDescending(Spare)
+                                    .ThenBy(c => c.IsCode(CardId.Kairyu)).ThenBy(c => c.Attack)
+                                    .FirstOrDefault(c => SafeShieldPayment(link.RelatedCard, c));
                         }
                         // A higher link targeting Kraken can stop the return.
                         if (reply.Targets.Contains(link.RelatedCard) && Bot.BattlingMonster != link.RelatedCard
@@ -1262,6 +1271,19 @@ namespace WindBot.Game.AI.Decks
                 }
             }
             return null;
+        }
+
+        private bool SafeShieldPayment(ClientCard kraken, ClientCard payment)
+        {
+            // Kraken returns to hand and stops only the current attacker. Reserve
+            // enough blockers for the other visible attacks after paying Stealth.
+            var hits = Enemy.GetFaceupMonsters().Where(c => c != Enemy.BattlingMonster
+                && c.IsAttack() && !c.Attacked && c.Attack > 0).Select(c => c.Attack).OrderBy(a => a).ToList();
+            var blocks = Bot.GetMonsters().Where(c => c != kraken && c != payment)
+                .Select(c => c.IsAttack() ? Math.Max(0, c.Attack) : int.MaxValue)
+                .OrderBy(a => a).Take(hits.Count).Reverse();
+            int damage = hits.Sum() - hits.Zip(blocks, (hit, block) => Math.Min(hit, block)).Sum();
+            return Bot.LifePoints <= 0 || damage < Bot.LifePoints;
         }
 
         private bool UseStealthAttack()
