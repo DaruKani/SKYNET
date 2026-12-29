@@ -110,7 +110,7 @@ namespace WindBot.Game.AI.Decks
         private Plan choice;
         private Step expected;
         private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
-        private readonly HashSet<ClientCard> spentTyrants = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> spentDragonEffects = new HashSet<ClientCard>();
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, springUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed, enemyChengyingUsed;
@@ -909,7 +909,7 @@ namespace WindBot.Game.AI.Decks
                 prepared = menu;
                 choice = Decide(menu);
             }
-            if (choice == null) return !disconnected.IsCancellationRequested && fallback && !DeferGolgonda(menu);
+            if (choice == null) return !disconnected.IsCancellationRequested && fallback && !PreferFraktallFirst(menu);
             Step step = choice.First;
             if (step == null) return false;
             Offer offer = step.Offer;
@@ -975,7 +975,7 @@ namespace WindBot.Game.AI.Decks
             pendingGolgondaCost = null;
             gungHoRegulus = null;
             spent.Clear();
-            spentTyrants.Clear();
+            spentDragonEffects.Clear();
             hosts.Clear();
             expected = null;
             RetireMenu();
@@ -1029,7 +1029,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             if (previousLocation == (int)CardLocation.MonsterZone
-                && currentLocation != (int)CardLocation.MonsterZone) spentTyrants.Remove(card);
+                && currentLocation != (int)CardLocation.MonsterZone) spentDragonEffects.Remove(card);
             if (previousControler != 0 || previousLocation != (int)CardLocation.MonsterZone || card == null
                 || currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone) return;
             hosts.Remove(card);
@@ -1041,7 +1041,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
         {
             base.OnPosChange(card, previousPosition, currentPosition);
-            if ((currentPosition & (int)CardPosition.FaceDown) != 0) spentTyrants.Remove(card);
+            if ((currentPosition & (int)CardPosition.FaceDown) != 0) spentDragonEffects.Remove(card);
         }
 
         public override void OnChaining(int player, ClientCard card)
@@ -1097,10 +1097,11 @@ namespace WindBot.Game.AI.Decks
                 int id = link.ActivateId;
                 if (link.ActivatePlayer == 0 && CanAttach(id)
                     && link.ActivateDescription == Util.GetStringId(id, id == CardId.Captain ? 0 : 1)) spent.Add(id);
-                if (link.ActivatePlayer == 1 && id == CardId.Tyrant && link.ActivateLocation == CardLocation.MonsterZone
+                if (link.ActivatePlayer == 1 && (id == CardId.Tyrant || id == CardId.Sifr)
+                    && link.ActivateLocation == CardLocation.MonsterZone
                     && link.ActivateDescription == Util.GetStringId(id, 0)
                     && link.RelatedCard.Location == CardLocation.MonsterZone && link.RelatedCard.IsFaceup())
-                    spentTyrants.Add(link.RelatedCard);
+                    spentDragonEffects.Add(link.RelatedCard);
             }
             hammerForShuraig = null;
             gungHoRegulus = null;
@@ -1201,7 +1202,7 @@ namespace WindBot.Game.AI.Decks
             // Sifr can keep Tyrant on the board through a winning attack.
             // Check the visible trap and its fuel before giving Tyrant a battle.
             return Duel.Player == 0 && defender != null && defender.Controller == 1 && defender.IsFaceup()
-                && defender.IsCode(CardId.Tyrant) && !spentTyrants.Contains(defender)
+                && defender.IsCode(CardId.Tyrant) && !spentDragonEffects.Contains(defender)
                 && !DefaultCheckWhetherCardIsNegated(defender) && !GraveLocked()
                 && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Sifr) && !DefaultCheckWhetherCardIsNegated(c))
                 && Enemy.SpellZone.Take(5).Any(c => c == null) && Enemy.HasInGraveyard(CardId.Majesty)
@@ -1443,16 +1444,31 @@ namespace WindBot.Game.AI.Decks
                 && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
         }
 
-        private bool DeferGolgonda(MainPhase menu)
+        private bool CanAnswerSifr(MainPhase menu)
         {
-            // The fallback reaches Booty before Fraktall. If a response
-            // banishes Fraktall, Chengying needs both a field and a GY card.
+            // Fraktall leaves our field empty for Impermanence if Sifr
+            // responds. Keep the payable field line for the next menu.
+            return Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Sifr) && !spentDragonEffects.Contains(c)
+                    && !DefaultCheckWhetherCardIsNegated(c) && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget())
+                && menu.ActivableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                    && c.IsCode(CardId.InfiniteImpermanence) && !DefaultTrapWillBeNegated(c))
+                && menu.ActivableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                    && OpensGolgonda(c) && !DefaultSpellWillBeNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c));
+        }
+
+        private bool PreferFraktallFirst(MainPhase menu)
+        {
             if (Type != ExecutorType.Activate || Card.Location != CardLocation.Hand
-                || !Card.IsCode(CardId.Booty, CardId.Golgonda) || !Bot.IsFieldEmpty()
-                || enemyChengyingUsed || !CanBanishOnEmptyField() || bearLock || hammerLock
-                || !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Chengying) && !DefaultCheckWhetherCardIsNegated(c))
-                || !OpensGolgonda(Card) || DefaultSpellWillBeNegated(Card) || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
-                || spent.Contains(CardId.Fraktall) || spent.Contains(CardId.Nervall)
+                || !Card.IsCode(CardId.Booty, CardId.Golgonda, CardId.Watch, CardId.Barrage)
+                || !Bot.IsFieldEmpty() || bearLock || hammerLock || !Hand(CardId.Fraktall)) return false;
+            // If a response banishes Fraktall, Chengying needs both a
+            // field and a GY card. Watch alone leaves the field empty.
+            bool chengying = Card.IsCode(CardId.Booty, CardId.Golgonda) && !enemyChengyingUsed
+                && CanBanishOnEmptyField() && OpensGolgonda(Card) && !DefaultSpellWillBeNegated(Card)
+                && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Chengying) && !DefaultCheckWhetherCardIsNegated(c));
+            if (!chengying && !CanAnswerSifr(menu)) return false;
+            if (spent.Contains(CardId.Fraktall) || spent.Contains(CardId.Nervall)
                 || !Bot.HasInDeck(CardId.Nervall) || DefaultCheckWhetherCardIdIsNegated(CardId.Nervall)
                 || Bot.HasInDeck(CardId.Kitt) && (spent.Contains(CardId.Kitt) || DefaultCheckWhetherCardIdIsNegated(CardId.Kitt))
                 || !DefaultCheckWhetherBotCanSearch() || !Bot.HasInDeck(CardId.Fraktall, CardId.SpringKitt)

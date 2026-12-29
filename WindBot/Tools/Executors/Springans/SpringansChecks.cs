@@ -752,11 +752,15 @@ internal static class SpringansChecks
         }
     }
 
-    private static MainPhase FraktallOpeningMenu(bool reverse)
+    private static MainPhase FraktallOpeningMenu(bool reverse, bool trapOffered = true)
     {
         MainPhase menu = Menu();
-        Normal(menu, Id.Fraktall);
-        menu.MonsterSetableCards.Add(menu.SummonableCards.Single());
+        foreach (ClientCard card in bot.Hand.Where(c => c.IsCode(Id.Fraktall, Id.Rockey, Id.Brothers)))
+        {
+            Normal(menu, card.Id);
+            card.ActionIndex[(int)Action.SetMonster] = menu.MonsterSetableCards.Count;
+            menu.MonsterSetableCards.Add(card);
+        }
         foreach (ClientCard card in bot.Hand.Where(c => c.IsSpell() || c.IsTrap()))
         {
             card.ActionIndex[(int)Action.SetSpell] = menu.SpellSetableCards.Count;
@@ -765,9 +769,82 @@ internal static class SpringansChecks
         foreach (ClientCard card in reverse ? bot.Hand.Reverse() : bot.Hand)
         {
             if (card.IsCode(Id.Fraktall)) OfferEffect(menu, card, Id.Fraktall * 16);
-            if (card.IsCode(Id.Golgonda, Id.Booty, Id.InfiniteImpermanence)) OfferEffect(menu, card, 0);
+            if (card.IsCode(Id.Golgonda, Id.Booty, Id.Watch, Id.Barrage)
+                || trapOffered && card.IsCode(Id.InfiniteImpermanence)) OfferEffect(menu, card, 0);
         }
         return menu;
+    }
+
+    private static void SifrOpening(string scenario)
+    {
+        // Blue-Eyes turn two. Fraktall pays from hand before Sifr can respond.
+        bool barrage = scenario == "Barrage" || scenario == "no field";
+        int body = scenario == "Watch" ? Id.Rockey : scenario == "Barrage" ? Id.Brothers : Id.Captain;
+        Start(2, Id.Golgonda, Id.Booty, Id.Fraktall, barrage ? Id.Barrage : Id.Watch, body,
+            scenario == "no trap" ? Id.Hammer : Id.InfiniteImpermanence);
+        ClientCard sifr = Opponent(scenario == "absent" ? 89631139 : Id.Sifr, 0, true);
+        ClientCard ultimate = Opponent(89604813, 1, true);
+        ClientCard magia = Opponent(Id.Magia, 2);
+        ClientCard tyrant = Opponent(Id.Tyrant, 3);
+        ClientCard white = Opponent(Id.BlueEyes, 4, true);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(sifr, 1, null);
+        if (scenario == "spent" || scenario == "reset") ResolveSetup(sifr, 0);
+        if (scenario == "other copy") ResolveSetup(Opponent(Id.Sifr, 5), 0);
+        if (scenario == "reset")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        if (scenario == "no Fraktall") LeaveHand(Id.Fraktall, CardLocation.Grave);
+        if (scenario == "no field" || scenario == "no discard") LeaveHand(Id.Booty, CardLocation.Grave);
+        if (scenario == "no field") LeaveHand(Id.Golgonda, CardLocation.Removed);
+        if (scenario == "no discard")
+        {
+            LeaveHand(Id.Watch, CardLocation.Grave);
+            LeaveHand(body, CardLocation.Removed);
+        }
+        bool protect = scenario == "Watch" || scenario == "Barrage" || scenario == "reversed"
+            || scenario == "admitted" || scenario == "reset" || scenario == "other copy";
+        MainPhase menu = FraktallOpeningMenu(scenario == "reversed", scenario != "unoffered");
+        MainPhaseAction move = scenario == "admitted" ? ai.OnSelectIdleCmd(menu) : WithoutPlanner(menu);
+        int spell = barrage ? Id.Barrage : Id.Golgonda;
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == (protect ? Id.Fraktall : spell)
+            && !ai.HaveSelectedCards(), (protect ? "Keep Impermanence live against Sifr" : "Keep the usual spell order")
+                + ", " + scenario);
+        if (scenario != "Watch" && scenario != "Barrage" && scenario != "reversed") return;
+        ClientCard fraktall = menu.ActivableCards[move.Index];
+        BeginLink(fraktall, Id.Fraktall * 16);
+        LeaveHand(Id.Fraktall, CardLocation.Grave);
+        BeginLink(sifr, Id.Sifr * 16);
+        ClientCard trap = bot.Hand.Single(c => c.Id == Id.InfiniteImpermanence);
+        Check(bot.IsFieldEmpty() && ai.OnSelectChain(new[] { trap }, new[] { 0 }, new[] { false }) == 0,
+            "Chain hand Impermanence after paying Fraktall, " + scenario);
+        LeaveHand(trap.Id, CardLocation.SpellZone);
+        var offers = new[] { white, magia, tyrant, sifr, ultimate };
+        if (scenario == "reversed") Array.Reverse(offers);
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single() == sifr && !ai.HaveSelectedCards(),
+            "Target Sifr exactly once, " + scenario);
+        BeginLink(trap);
+        duel.CurrentChainInfo.Last().Targets.Add(sifr);
+        BeginLink(ultimate, ultimate.Id * 16 + 1);
+        duel.SolvingChainIndex = 4;
+        duel.NegatedChainIndexList.Add(3);
+        ai.OnChainSolved(4);
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        duel.RemoveCard(CardLocation.SpellZone, trap, 0, 0);
+        duel.AddCard(CardLocation.Grave, trap, 0, bot.Graveyard.Count, trap.Position, trap.Id);
+        FinishChain();
+        menu = FraktallOpeningMenu(false);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == spell
+            && bot.Graveyard.Contains(fraktall) && bot.Graveyard.Contains(trap) && !ai.HaveSelectedCards(),
+            "Use " + NamedCard.Get(spell).Name + " after Ultimate stops Impermanence and Sifr stops Fraktall");
     }
 
     private static void ProtectGolgonda(string scenario)
@@ -2972,6 +3049,9 @@ internal static class SpringansChecks
             "Necrovalley", "lethal", "stock", "reversed", "survives", "grave", "other copy", "flip", "new turn",
             "replay", "cancel", "mandatory", "pass" })
             TyrantBattle(scenario);
+        foreach (string scenario in new[] { "absent", "disabled", "spent", "no trap", "unoffered", "no discard",
+            "no field", "no Fraktall", "admitted", "Watch", "Barrage", "reversed", "reset", "other copy" })
+            SifrOpening(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
