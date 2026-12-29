@@ -1087,6 +1087,95 @@ internal class OgdoadicChecks
         Assert(f.Accept(snake), "take the live Night Sword revival after Daybreak");
     }
 
+    // Nauya + drawn Zohah. Both Keurse effects have been spent on the
+    // Daybreak line and Zohah is the only Level 4 Bao can bring back.
+    private static void SaveZohah(bool direct, bool reverse, bool restricted)
+    {
+        var f = new OgdoadicChecks();
+        var nauya = f.Add(Nauya, L.Hand);
+        var zohah = f.Add(Zohah, L.Hand);
+        f.Add(14558127, L.Hand);
+        f.Add(23434538, L.Hand);
+        f.Add(24224830, L.Hand);
+        f.Chain(nauya);
+        f.Move(nauya, L.Grave);
+        var keurse = f.Add(Keurse, L.Grave);
+        f.Solve(1);
+        f.duel.LastSummonPlayer = 0;
+        f.ai.OnSummoning();
+        f.Move(zohah, L.MonsterZone);
+        f.Chain(keurse);
+        f.Move(zohah, L.Grave);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(keurse, L.MonsterZone);
+        f.Solve(1);
+        f.Chain(keurse, 1);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(nauya, L.MonsterZone, 1);
+        f.Solve(1);
+        f.Chain(nauya, 1);
+        var day = f.Add(Daybreak, L.Hand);
+        f.Solve(1);
+        f.Move(day, L.SpellZone);
+        f.Chain(day);
+        f.Move(keurse, L.Grave);
+        f.Solve(1);
+        f.Move(day, L.Grave);
+        var tokens = new[] { f.Add(Token, L.MonsterZone), f.Add(Token, L.MonsterZone) };
+        var liz = f.Bot.ExtraDeck.First(c => c.Id == Lizardose);
+        var unicorn = f.Bot.ExtraDeck.First(c => c.Id == Unicorn);
+        f.Move(f.Bot.ExtraDeck.First(c => c.Id == Spider), L.Grave);
+        f.Move(liz, L.MonsterZone, 5);
+        string label = ", direct " + direct + ", reversed " + reverse + ", restricted " + restricted;
+        if (direct)
+            Assert(f.Accept(liz), "accept Lizardose with spent Keurse" + label);
+        else
+        {
+            var menu = f.Menu();
+            menu.SpecialSummonableCards.Add(unicorn);
+            Offer(menu, liz, 6);
+            var action = f.ai.OnSelectIdleCmd(menu);
+            Assert(action.Action == A.Activate && action.Index == 6, "use Lizardose before Unicorn" + label);
+        }
+        var costs = new List<ClientCard> { nauya, zohah };
+        if (!restricted) costs.Add(keurse);
+        if (reverse) costs.Reverse();
+        var paid = f.ai.OnSelectCard(costs, 1, 1, HintMsg.Remove, false).Single();
+        Assert(paid == (restricted ? zohah : keurse), "preserve Zohah if spent Keurse is offered" + label);
+        if (restricted || reverse || direct) return;
+
+        f.Move(paid, L.Removed);
+        var targets = new[] { tokens[1], nauya, tokens[0], liz };
+        var target = f.ai.OnSelectCard(targets, 1, 1, HintMsg.Target, false).Single();
+        Assert(targets.Contains(target) && target.Attack != paid.Attack, "Lizardose targets a different ATK from Keurse");
+        f.Chain(liz);
+        f.duel.SolvingChainIndex = 1;
+        typeof(ClientCard).GetProperty("Attack").SetValue(target, paid.Attack);
+        f.Add(Nunu, L.Hand); // Observed only after the draw.
+        f.Solve(1);
+        var bao = f.Bot.ExtraDeck.First(c => c.Id == Bao);
+        f.duel.RemoveCard(L.MonsterZone, tokens[0], 0, tokens[0].Sequence);
+        f.Move(liz, L.Grave);
+        f.Move(unicorn, L.MonsterZone, 5);
+        f.duel.RemoveCard(L.MonsterZone, tokens[1], 0, tokens[1].Sequence);
+        f.Move(unicorn, L.Grave);
+        f.Move(bao, L.MonsterZone, 5);
+        Assert(f.Accept(bao), "Bao can revive the preserved Zohah");
+        var discard = f.ai.OnSelectCard(f.Bot.Hand.ToArray(), 1, 1, HintMsg.Discard, false).Single();
+        Assert(f.Bot.Hand.Contains(discard) && !discard.IsCode(Nunu), "Bao keeps the drawn Nunu available");
+        f.Move(discard, L.Grave);
+        Assert(f.ai.OnSelectOption(new[] { Bao * 16 + 2, Bao * 16 + 3 }) == 1, "choose Bao revival after discarding");
+        f.Chain(bao);
+        f.duel.SolvingChainIndex = 1;
+        f.Move(bao, L.Removed);
+        Assert(f.Pick(HintMsg.SpSummon, unicorn, zohah) == Zohah, "Bao revives Zohah over Knightmare Unicorn");
+        f.Move(zohah, L.MonsterZone);
+        f.Solve(1);
+        Assert(f.Bot.GetFaceupMonsters().Contains(nauya) && f.Bot.GetFaceupMonsters().Contains(zohah)
+            && f.Bot.Graveyard.Contains(day) && f.Bot.Banished.Contains(keurse),
+            "Nauya and Zohah can overlay without using the Daybreak grave effect");
+    }
+
     // Continue the Nibiru branch after Echidna reduces Nibiru to 0 ATK.
     private static void EchidnaRecovery(int life, bool negated = false, bool reset = false,
         bool restricted = false, bool direct = false)
@@ -2069,6 +2158,11 @@ internal class OgdoadicChecks
             EchidnaRecovery(8000, restricted: true);
             EchidnaRecovery(800, direct: true);
             EchidnaRecovery(8000, direct: true);
+            SaveZohah(true, false, false);
+            SaveZohah(false, false, false);
+            SaveZohah(false, true, false);
+            SaveZohah(true, true, true);
+            SaveZohah(false, false, true);
             RainBeforeSerpent(false);
             RainBeforeSerpent(true);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");

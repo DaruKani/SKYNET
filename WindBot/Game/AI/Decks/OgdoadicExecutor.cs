@@ -987,6 +987,17 @@ namespace WindBot.Game.AI.Decks
             return tokens >= 4 && p.Extra.Contains(Spider);
         }
 
+        private static bool SpendKeurseForBao(Position p)
+        {
+            // After Keurse revives Nauya and pays for Daybreak, Zohah
+            // may be Bao's only Level 4 partner for the next King.
+            return p.Spent(Use.KeurseRevive) && !p.Spent(Use.ShadowEffect) && p.Has(Nauya)
+                && p.Grave.Contains(Daybreak) && p.Grave.Contains(Keurse) && p.Grave.Contains(Zohah)
+                && !p.Grave.Any(i => i == Nunu || i == Nauya || i == NightSword || Mikoto.Contains(i))
+                && p.Hand.Count > 0 && p.Extra.Contains(King) && p.CanSpecial(Zohah, CardLocation.Grave, true)
+                && CanClimb(p) && p.Field.Any(b => b.FaceUp && b.Power != p.Rules.Printed[Keurse].Power);
+        }
+
         private static bool BridgeUnused(Position p)
         {
             return !p.Spent(Use.LightMill | Use.GetSpell | Use.KeurseRevive | Use.Dawn | Use.ReptileExtra)
@@ -1058,6 +1069,8 @@ namespace WindBot.Game.AI.Decks
                 else if (p.Spent(Use.Self) && p.Grave.Contains(Nunu) && p.Has(Nauya)
                     && p.Field.Any(b => b.FaceUp && b.Power != 0))
                     preferred = Nunu;
+                else if (SpendKeurseForBao(p))
+                    preferred = Keurse;
                 foreach (int id in new[] { Nunu, Zohah, NightSword, Saji, Aramasa, Kusanagi, Nauya, Keurse })
                 {
                     if (preferred != 0 && id != preferred || !p.Grave.Contains(id))
@@ -2741,9 +2754,11 @@ namespace WindBot.Game.AI.Decks
                 case CardId.Lizardose:
                     if (hint == HintMsg.Remove)
                     {
-                        bool recycle = (_used & (Use.Recycle | Use.Night)) == 0 && Grave(Daybreak) && CanMill();
-                        return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max,
-                            recycle ? NightSword : Nunu, Nunu, Zohah, NightSword, Saji, Aramasa, Kusanagi, Nauya, Keurse);
+                        var costs = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Grave).ToList();
+                        int preferred = (_used & (Use.Recycle | Use.Night)) == 0 && Grave(Daybreak) && CanMill() ? NightSword : Nunu;
+                        if (costs.Any(c => c.IsCode(Keurse)) && SpendKeurseForBao(Capture(null)))
+                            preferred = Keurse;
+                        return Prefer(costs, min, max, preferred, Nunu, Zohah, NightSword, Saji, Aramasa, Kusanagi, Nauya, Keurse);
                     }
                     if (hint == HintMsg.Target)
                         return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Token, CardId.Nauya, CardId.Lizardose);
