@@ -67,7 +67,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         private bool _dispersionSearch, _failedSearch;
-        private ChainInfo _fusion, _zirconia, _recycledMaster;
+        private ChainInfo _fusion, _zirconia, _recycledMaster, _returnedNepyrim;
         private int _firstMaterial;
         private readonly List<ClientCard> _diamondSelected = new List<ClientCard>();
 
@@ -184,7 +184,7 @@ namespace WindBot.Game.AI.Decks
             _menu = null;
             _chosen = _committed = null;
             _quartz = _copy = _sentForCopy = _tractLurrie = null;
-            _zirconia = _recycledMaster = null;
+            _zirconia = _recycledMaster = _returnedNepyrim = null;
             _summons = _pending = _targetStage = _mode = 0;
             _uses.Clear();
             _diamondSelected.Clear();
@@ -193,7 +193,7 @@ namespace WindBot.Game.AI.Decks
 
         public override void OnChainEnd()
         {
-            _fusion = _zirconia = _recycledMaster = null;
+            _fusion = _zirconia = _recycledMaster = _returnedNepyrim = null;
             _diamondSelected.Clear();
             _firstMaterial = 0;
             _quartz = _sentForCopy = _tractLurrie = null;
@@ -1329,6 +1329,12 @@ namespace WindBot.Game.AI.Decks
                 _sealed.Remove(card);
                 _noDirect.Remove(card);
                 if (_copy == card) _copy = null;
+                // A hand shuffle reassigns IDs to slots without moving
+                // LastLocation. Record the return against the pending spell.
+                if (previousControler == 0 && currentControler == 0 && card.Id == CardId.Nepyrim &&
+                    (CardLocation)currentLocation == CardLocation.Hand && Duel.SolvingChainIndex > 1)
+                    _returnedNepyrim = Duel.CurrentChainInfo.FirstOrDefault(c => c.ActivatePlayer == 0 &&
+                        c.ActivateLocation == CardLocation.SpellZone && c.IsActivateCode(CardId.Dispersion));
             }
             if (currentControler == 0 && card.Id == CardId.Lurrie &&
                 (CardLocation)previousLocation == CardLocation.Deck && (CardLocation)currentLocation == CardLocation.Hand)
@@ -1989,8 +1995,8 @@ namespace WindBot.Game.AI.Decks
             var starters = Bot.Hand.Where(c => GemMonster(c.Id) || c.IsCode(CardId.Crystal, CardId.Lurrie, Crimson)).ToList();
             if (starters.Any(c => !c.IsCode(CardId.Nepyrim, CardId.Lazuli))) return null;
             bool onField = Bot.GetMonsterCount() == 1 && Field(CardId.Nepyrim) && starters.Count == 1;
-            bool returned = Bot.GetMonsterCount() == 0 && starters.Count == 2 &&
-                starters.Any(c => c.Id == CardId.Nepyrim && c.LastLocation == CardLocation.MonsterZone);
+            bool returned = link == _returnedNepyrim && Bot.GetMonsterCount() == 0 && starters.Count == 2 &&
+                starters.Any(c => c.Id == CardId.Nepyrim);
             if (!onField && !returned) return null;
             int wall = BattleWall();
             if (Bot.ExtraDeck.Any(c => c.Id == CardId.Seraphinite && c.Data != null && c.Data.Attack > wall) ||

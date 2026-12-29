@@ -73,12 +73,17 @@ internal static class GemKnightChecks
             if (zone == CardLocation.Grave) Bot.Graveyard.Add(card);
             if (zone == CardLocation.MonsterZone) Bot.MonsterZone[slot] = card;
             if (zone == CardLocation.SpellZone) Bot.SpellZone[slot] = card;
+            RefreshStats(card);
+            return card;
+        }
+
+        internal static void RefreshStats(ClientCard card)
+        {
             foreach (string key in new[] { "Type", "Level", "Attribute", "Race", "Attack", "Defense" })
             {
                 object value = card.Data.GetType().GetProperty(key).GetValue(card.Data, null);
                 typeof(ClientCard).GetProperty(key).SetValue(card, value, null);
             }
-            return card;
         }
 
         internal ClientCard Threat(int id = 89631139, int slot = 0)
@@ -2593,7 +2598,7 @@ internal static class GemKnightChecks
         }
     }
 
-    private static void LowLifeDispersion(int opponent, int target, string state, bool bounced = false)
+    private static void LowLifeDispersion(int opponent, int target, string state, bool bounced = false, bool shuffled = false)
     {
         var f = new Fixture();
         f.GoSecond(opponent);
@@ -2601,9 +2606,15 @@ internal static class GemKnightChecks
         var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
         var spare = f.Hand(state == "duplicate" ? C.Nepyrim : C.Lazuli);
         var light = f.Hand(state == "extra normal" ? C.Crystal : C.EffectVeiler);
-        f.Hand(C.AshBlossomJoyousSpring);
+        f.Hand(shuffled ? C.EffectVeiler : C.AshBlossomJoyousSpring);
+        var slot = f.Hand(C.InfiniteImpermanence);
         f.Hand(C.InfiniteImpermanence);
-        f.Hand(C.InfiniteImpermanence);
+        if (shuffled)
+        {
+            f.Enemy.LifePoints = 1000;
+            f.Enemy.SpellZone[0] = Card(0, CardLocation.SpellZone, 1);
+            f.Enemy.SpellZone[0].Position = (int)CardPosition.FaceDownDefence;
+        }
         f.Duel.LastSummonPlayer = 0;
         f.AI.OnSummoning();
         f.Link(nep, C.Nepyrim * 16, true);
@@ -2623,11 +2634,33 @@ internal static class GemKnightChecks
         {
             // Compulsory returns the monster from the field, so Droll
             // permits the move and both Fusion materials remain in hand.
-            var trap = Card(94192409, CardLocation.SpellZone, 1);
+            var trap = f.Enemy.SpellZone[0] ?? Card(0, CardLocation.SpellZone, 1);
+            trap.SetId(94192409);
+            trap.Position = (int)CardPosition.FaceUpAttack;
             f.Enemy.SpellZone[0] = trap;
             f.Link(trap, 0, true);
             f.Duel.CurrentChainInfo.Last().Targets.Add(nep);
             f.Pay(nep, CardLocation.Hand);
+            if (shuffled)
+            {
+                // GameBehavior.OnShuffleHand assigns the new codes to the
+                // existing slots. LastLocation stays with the old slot.
+                nep.SetId(slot.RawId);
+                if (state == "reverse")
+                {
+                    slot.SetId(spare.RawId);
+                    spare.SetId(C.Nepyrim);
+                    nep = spare;
+                    spare = slot;
+                }
+                else
+                {
+                    slot.SetId(C.Nepyrim);
+                    nep = slot;
+                }
+                Check(f.Bot.Hand.Single(c => c.LastLocation == CardLocation.MonsterZone).Id == C.InfiniteImpermanence &&
+                    nep.LastLocation != CardLocation.MonsterZone, "The returning slot now holds Impermanence");
+            }
             f.AI.OnChainSolved(2);
             f.Duel.SolvingChainIndex = 1;
             Check(f.Bot.GetMonsterCount() == 0 && f.Bot.Hand.Contains(nep) && f.Bot.Hand.Contains(spare),
@@ -2672,17 +2705,64 @@ internal static class GemKnightChecks
         f.AI.OnMove(fusion, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
         f.Pay(held, CardLocation.Grave);
         f.End(false, 1);
+        if (shuffled)
+        {
+            Check(Read<ChainInfo>(f, "_returnedNepyrim") == null, "Discard the return record at chain end");
+            var trap = f.Enemy.SpellZone[0];
+            f.Enemy.SpellZone[0] = null;
+            trap.Location = CardLocation.Grave;
+            f.Enemy.Graveyard.Add(trap);
+            Fixture.RefreshStats(nep);
+            Fixture.RefreshStats(spare);
+        }
         Check(nep.LastLocation == CardLocation.Hand && f.AI.OnSelectEffectYn(nep, C.Nepyrim * 16 + 2),
             "The returned Nepyrim can revive after Dispersion sends it from hand");
         f.Link(nep, C.Nepyrim * 16 + 2, true);
         var sent = f.AI.OnSelectCard(f.Bot.Hand.ToList(), 1, 1, HintMsg.ToGrave, false).Single();
-        Check(sent == light, "Send the offered Veiler for Nepyrim at resolution");
+        Check(shuffled ? sent.Id == C.EffectVeiler && f.Bot.Hand.Contains(sent) : sent == light,
+            "Send the offered Veiler for Nepyrim at resolution");
         f.Pay(sent, CardLocation.Grave);
         Revive(f, nep, 2, CardPosition.FaceUpAttack);
         f.End(false);
         Check(f.Bot.MonsterZone[1] == fusion && f.Bot.MonsterZone[2] == nep &&
             f.Bot.Graveyard.Contains(spare) && f.Bot.LifePoints == 1000,
             "Keep both attackers, the other material in the Graveyard and all remaining LP");
+        if (!shuffled) return;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewPhase();
+        var battle = f.Duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        battle.AttackableCards.Add(nep);
+        battle.AttackableCards.Add(fusion);
+        fusion.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = 1;
+        var wall = f.Enemy.MonsterZone[0];
+        var attack = f.AI.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 1 && fusion.Attack > wall.Attack &&
+            f.AI.OnSelectCard(new[] { wall }, 1, 1, HintMsg.AttackTarget, true).Single() == wall,
+            "Clear the blocker with the Fusion after Compulsory");
+        f.Enemy.LifePoints -= fusion.Attack - wall.Attack;
+        f.Enemy.MonsterZone[0] = null;
+        wall.Location = CardLocation.Grave;
+        f.Enemy.Graveyard.Add(wall);
+        battle.AttackableCards.Remove(fusion);
+        fusion.Attacked = true;
+        attack = f.AI.OnSelectBattleCmd(battle);
+        Check(attack.Action == BattlePhaseAction.BattleAction.Attack && attack.Index == 0 && nep.Attack >= f.Enemy.LifePoints,
+            "Finish with the revived Nepyrim using its current hand identity");
+    }
+
+    private static void ShuffledNepyrimLady()
+    {
+        LowLifeDispersion(46986414, C.Seraphinite, "extra normal", true, true);
+        LowLifeDispersion(69247929, C.Seraphinite, "small", true, true);
+        foreach (string state in new[] { "live", "reverse", "duplicate" })
+            LowLifeDispersion(46986414, C.Rose, state, true, true);
+    }
+
+    private static void ShuffledNepyrimZirconia()
+    {
+        foreach (string state in new[] { "live", "reverse" })
+            LowLifeDispersion(65957473, C.Zirconia, state, true, true);
     }
 
     private static void ReturnedNepyrimLady()
@@ -2732,7 +2812,7 @@ internal static class GemKnightChecks
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
             LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
-            ReturnedNepyrimLady, ReturnedNepyrimZirconia,
+            ReturnedNepyrimLady, ReturnedNepyrimZirconia, ShuffledNepyrimLady, ShuffledNepyrimZirconia,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
