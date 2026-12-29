@@ -2476,6 +2476,66 @@ internal static class MillenniumEXODChecks
             "Banish the live threat from the offered graveyard monsters, " + label);
     }
 
+    // Gaia destroying Kelbek in hand enables its graveyard mill. With Ankh
+    // ready on turn one, let a sole spent starter return to hand instead.
+    private static void GaiaAgainstKelbek(int starter, string scenario)
+    {
+        const int kelbek = 25926710;
+        Start(scenario == "battle turn" ? 2 : 1, Gaia, starter, Heart, Arm, Shield);
+        var gaia = Move(InHand(Gaia), CardLocation.MonsterZone);
+        var body = InHand(starter);
+        if (scenario != "unspent")
+        {
+            Move(body, CardLocation.SpellZone);
+            Link(body, Desc(starter, 1));
+            bot.LifePoints -= 2000;
+            duel.SolvingChainIndex = 1;
+            Move(body, CardLocation.MonsterZone, 1);
+            EndChain();
+        }
+        else
+            Move(body, CardLocation.MonsterZone, 1);
+        var heart = InHand(Heart);
+        Link(heart, Desc(Heart, 0));
+        Move(heart, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        if (scenario == "no Ankh") duel.NegatedChainIndexList.Add(1);
+        else TakeFromDeck(FromDeck(Ankh), CardLocation.Hand);
+        EndChain();
+        if (scenario == "missing piece") Move(InHand(Arm), CardLocation.Grave);
+        if (scenario == "spare") Move(InHand(Shield), CardLocation.SpellZone);
+        var target = scenario == "boss" ? Move(bot.ExtraDeck[0], CardLocation.MonsterZone, 2) : body;
+
+        // OnChaining snapshots only what was public when the link started.
+        // Later changes to the hand card must not reveal or erase its name.
+        duel.AddCard(CardLocation.Hand, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        var source = duel.Fields[1].Hand.Last();
+        if (scenario != "unknown") source.SetId(kelbek);
+        Link(source, scenario == "no description" ? -1 : Desc(kelbek, 0));
+        if (scenario != "no target") Target(target);
+        if (scenario == "masked later") source.SetId(0);
+        if (scenario == "unknown") source.SetId(kelbek);
+        if (scenario == "other threat")
+            Link(Make(23434538, CardLocation.Grave, 0, 1));
+        bool hold = scenario == "spent" || scenario == "masked later";
+        string label = starter + ", " + scenario;
+        Check(Offer(gaia, 2) == !hold, "Gaia checks the public Kelbek link, target and available cost, " + label);
+        if (hold)
+        {
+            Check(!ai.HaveSelectedCards(), "Declining Gaia queues no cost, " + label);
+            duel.SolvingChainIndex = 1;
+            Move(body, CardLocation.Hand);
+            EndChain();
+            Check(Picks(InHand(Ankh), InHand(Ankh)), "Use the offered Ankh after the spent body returns, " + label);
+        }
+        else if (scenario == "boss")
+        {
+            Link(gaia, Desc(Gaia, 2));
+            Check(ai.OnSelectCard(new[] { target, body }, 1, 1, HintMsg.ToGrave, false).Single() == body
+                && !ai.HaveSelectedCards(), "Protect the targeted Incarnate and pay with Sengenjin");
+        }
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2718,6 +2778,12 @@ internal static class MillenniumEXODChecks
                 "missing piece", "established", "locked", "pending", "reset" })
                 CalledByMill(id, false, scenario);
         }
+        GaiaAgainstKelbek(Sengenjin, "spent");
+        GaiaAgainstKelbek(Shield, "spent");
+        GaiaAgainstKelbek(Golem, "protection");
+        foreach (string scenario in new[] { "masked later", "unknown", "no description", "no target", "boss",
+            "other threat", "unspent", "no Ankh", "missing piece", "battle turn", "spare" })
+            GaiaAgainstKelbek(Sengenjin, scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

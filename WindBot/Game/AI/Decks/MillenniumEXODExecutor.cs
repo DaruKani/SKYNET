@@ -420,10 +420,24 @@ namespace WindBot.Game.AI.Decks
 
         private bool GaiaNegate()
         {
-            return Card.Location == CardLocation.MonsterZone && Duel.LastChainPlayer == 1
-                && Matches(2) && !DefaultCheckWhetherCardIsNegated(Card)
-                && Bot.GetMonsters().Concat(Bot.GetSpells()).Any(c => c != Card && IsHighMonsterCard(c)
-                    && !c.IsCode(CardId.Exodia) && !PendingSummon(c) && !DefaultCheckWhetherBotWillBeBanished(c));
+            if (Card.Location != CardLocation.MonsterZone || Duel.LastChainPlayer != 1
+                || !Matches(2) || DefaultCheckWhetherCardIsNegated(Card)) return false;
+            var costs = Bot.GetMonsters().Concat(Bot.GetSpells()).Where(c => c != Card && IsHighMonsterCard(c)
+                && !c.IsCode(CardId.Exodia) && !PendingSummon(c) && !DefaultCheckWhetherBotWillBeBanished(c)).ToList();
+            return costs.Count > 1 || costs.Count == 1 && !LetKelbekReturnStarter(costs[0]);
+        }
+
+        private bool LetKelbekReturnStarter(ClientCard cost)
+        {
+            // Sending the same spent body loses our next-turn starter and
+            // destroying Kelbek enables its GY mill before Ankh can resolve.
+            if (Duel.Player != 0 || Duel.Turn != 1 || Duel.Phase != DuelPhase.Main1 || _ankhLock
+                || !Bot.HasInHand(CardId.Ankh) || cost.Location != CardLocation.MonsterZone
+                || !cost.IsCode(CardId.Shield, CardId.Sengenjin) || !_summonAttempts.Contains(cost.Id)) return false;
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            return link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Kelbek)
+                && link.ActivateLocation == CardLocation.Hand && link.ActivateDescription == Util.GetStringId(CardId.Kelbek, 0)
+                && link.Targets.Contains(cost) && CanPayTowardAnkh(0);
         }
 
         private bool PendingSummon(ClientCard card)
