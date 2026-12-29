@@ -215,9 +215,10 @@ def main():
                 command = ["Hand=3" if arg == "Hand=1" else arg for arg in command]
             return original_launch(command, cwd, log)
         smoke.launch = launch
+        # Level VIII activates the fixture's Raigeki. OldSchool leaves it in hand.
         settings = SimpleNamespace(server=inputs / "ygoserver.dll", timeout=90,
             bot_exe=root / "runtime" / args.bot_exe.name, opponent_exe=root / "runtime" / args.bot_exe.name,
-            policy="SkyStriker2026", opponent_policy="OldSchool" if name == "lemn-grave" else "SkyStriker2026", policy_seed=20261107,
+            policy="SkyStriker2026", opponent_policy="Level VIII" if name == "lemn-grave" else "SkyStriker2026", policy_seed=20261107,
             train=False, policy_group="skystriker-fixture:" + name, model=None,
             agent=None, opponent_agent=None, shadow=False, explain=False)
         duel = smoke.run_duel(settings, case, 1, target, other)
