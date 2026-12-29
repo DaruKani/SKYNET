@@ -114,7 +114,7 @@ namespace WindBot.Game.AI.Decks
             public bool Urgent, Pair, MachineAttacks, CanLink, Battle, Tax, Fuwalos, GolemName;
             public int Free, Slots, Enemies, Backrow, EnemyLP, Defense, Piercing, MinPower;
             public int Power, Summons, Exposure, Burn, Draws, Protected, Fusion, Hits, Pop;
-            public bool Cleared, Unknown, Zero, Boost, OpposingEffects, SingleAttackTarget, DoubleStrike;
+            public bool Cleared, ClearAtZero, Unknown, Zero, Boost, OpposingEffects, SingleAttackTarget, DoubleStrike;
 
             public Position Copy()
             {
@@ -248,7 +248,8 @@ namespace WindBot.Game.AI.Decks
                 EnemyLP = Enemy.LifePoints,
                 SingleAttackTarget = OpenAttackTarget() != null,
                 Piercing = enemy.Sum(c => Math.Max(0, 4500 - c.GetDefensePower())),
-                Cleared = enemy.All(c => c.GetDefensePower() < 4500 && !c.IsShouldNotBeTarget()),
+                Cleared = enemy.All(c => c.GetDefensePower() < 4500 && CanClear(c)),
+                ClearAtZero = enemy.All(CanClear),
                 Zero = enemy.Any(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()),
                 OpposingEffects = enemy.Any(c => c.HasType(CardType.Effect) && !c.IsDisabled()),
                 Backrow = Enemy.GetSpellCount()
@@ -549,7 +550,7 @@ namespace WindBot.Game.AI.Decks
                     link.Grave.Add(CardId.Town);
                     link.Piercing += Math.Min(4500, link.Defense);
                     link.Pop++;
-                    if (link.Enemies == 1) link.Cleared = true;
+                    if (link.Enemies == 1) link.Cleared = link.ClearAtZero;
                     if (link.Free > 0 && (link.Deck.Contains(CardId.Dark) || link.Hand.Contains(CardId.Dark)))
                     {
                         bool fromDeck = !link.Hand.Remove(CardId.Dark);
@@ -1083,12 +1084,31 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool ProtectedColossus(ClientCard target)
+        {
+            return ActiveColossus(target) && Enemy.Graveyard.Any(c => c.HasRace(CardRace.Thunder));
+        }
+
         private bool CanClear(ClientCard target)
         {
             if (target == null || target.IsMonsterDangerous() || target.IsMonsterInvincible()
                 || target.IsShouldNotBeTarget()) return false;
-            return target.Id != _CardId.ThunderDragonColossus || target.IsDisabled()
-                || !Enemy.Graveyard.Any(c => c.HasRace(CardRace.Thunder));
+            return !ProtectedColossus(target);
+        }
+
+        private int GiantDamage(int attack, int followUp)
+        {
+            int piercing = 0;
+            foreach (ClientCard target in Enemy.GetMonsters())
+            {
+                if (!target.IsFaceup() || target.GetDefensePower() < 0 || target.GetDefensePower() >= attack
+                    || target.IsShouldNotBeTarget() || target.IsMonsterDangerous() || target.IsMonsterInvincible()) return 0;
+                // Colossus can replace destruction after taking battle damage.
+                // This does not activate a monster effect, even under Giant.
+                if (ProtectedColossus(target)) followUp = 0;
+                piercing += attack - target.GetDefensePower();
+            }
+            return piercing + followUp;
         }
 
         // The extra attack only converts to a direct hit if the first
@@ -1175,13 +1195,7 @@ namespace WindBot.Game.AI.Decks
             }
             ClientCard giant = attackers.FirstOrDefault(c => c.Id == CardId.Giant && !c.IsDisabled());
             if (giant == null) return false;
-            power -= giant.Attack;
-            foreach (var target in Enemy.GetMonsters())
-            {
-                if (!target.IsFaceup() || target.GetDefensePower() >= giant.Attack || target.IsShouldNotBeTarget()) return false;
-                power += giant.Attack - target.GetDefensePower();
-            }
-            return power >= Enemy.LifePoints;
+            return GiantDamage(giant.Attack, power - giant.Attack) >= Enemy.LifePoints;
         }
 
         private ClientCard BestVictim(ClientCard attacker, IList<ClientCard> legal)
@@ -1342,16 +1356,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.Turn == 1
                 || !Bot.HasInExtra(CardId.Giant) || !Live(CardId.Tanker) || Enemy.GetSpellCount() != 0) return false;
-            // Giant pierces every visible defender once. Only count direct
-            // attacks if it can clear them all, without assuming set cards.
-            int damage = 1300 + 3000;
-            foreach (ClientCard target in Enemy.GetMonsters())
-            {
-                if (!target.IsFaceup() || target.GetDefensePower() >= 4500
-                    || target.IsShouldNotBeTarget()) return false;
-                damage += 4500 - target.GetDefensePower();
-            }
-            return damage >= Enemy.LifePoints;
+            return GiantDamage(Attack(CardId.Giant), Attack(CardId.Tanker) + Attack(CardId.Dark)) >= Enemy.LifePoints;
         }
 
         private IList<ClientCard> GolemSearch(IList<ClientCard> cards, int min, int max)

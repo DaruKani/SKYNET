@@ -995,6 +995,34 @@ internal static class AncientGearChecks
         Check(attacks == 2 && duel.Fields[1].LifePoints <= 0, "Take both offered Megaton strikes with enough support");
     }
 
+    private static void GiantThroughProtection(string condition)
+    {
+        Start(2, Id.Town);
+        ClientCard town = LeaveHand(Id.Town, CardLocation.SpellZone, 5);
+        foreach (int id in new[] { Id.Giant, Id.Ballista })
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == id));
+        ClientCard giant = Body(Id.Giant, 0);
+        ClientCard ballista = Body(Id.Ballista, 5);
+        bool piercing = condition == "piercing alone";
+        bool protectedTarget = condition == "Thunder available";
+        // Chengying only replaces effect destruction. Colossus also replaces battle destruction.
+        ClientCard target = Opponent(condition == "Chengying" ? 96633955 : 15291624, 0, piercing);
+        if (condition == "disabled") Disable(target);
+        ClientCard grave = Make(condition == "no Thunder" ? Id.AshBlossomJoyousSpring : 31786629, CardLocation.Grave);
+        grave.Controller = 1;
+        UpdateStats(grave);
+        duel.Fields[1].Graveyard.Add(grave);
+        duel.Fields[1].LifePoints = giant.Attack - target.GetDefensePower() + (piercing ? 0 : ballista.Attack);
+        MainPhaseAction move = ai.OnSelectIdleCmd(Ignition(ballista, 1));
+        Check(move.Action == (protectedTarget ? Action.Activate : Action.ToBattlePhase),
+            "Count Ballista's direct damage only after Giant can clear the field with " + condition);
+        if (!protectedTarget) return;
+        BeginLink(ballista, Id.Ballista * 16 + 1);
+        Check(ai.OnSelectCard(new[] { town }, 1, 1, 0, false).Single() == town
+            && ai.OnSelectCard(new[] { target }, 1, 1, 0, false).Single() == target,
+            "Use Geartown and the offered Colossus to set up Giant's attack");
+    }
+
     private static void DirectOffer()
     {
         Start(2);
@@ -1067,6 +1095,8 @@ internal static class AncientGearChecks
     {
         foreach (string condition in new[] { "paid", "missing movement", "disabled", "spent", "backrow", "reset" })
             MegatonChecks(MegatonBoard.SoulResonator, condition);
+        foreach (string condition in new[] { "no Thunder", "disabled", "Chengying", "piercing alone", "Thunder available" })
+            GiantThroughProtection(condition);
         DirectOffer();
         foreach (string condition in new[] { "open", "no revival", "too little damage", "backrow" })
             TankerAfterGiant(condition);
