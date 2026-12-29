@@ -1878,6 +1878,53 @@ internal static class MillenniumEXODChecks
         Check(Offer(maiden, 1), "Accept the placed Maiden trigger against an opposing activation");
     }
 
+    // Dragon Spirit of White will banish the targeted trap even if Fires
+    // is chained. When Spirit is alone, Heart can remove it and revive.
+    private static void SpiritTargetsFires(string scenario)
+    {
+        StartWithGrave(2, scenario == "no Heart" ? new int[0] : new[] { Heart }, Fires);
+        duel.Player = 1;
+        Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var fires = Move(InHand(Fires), CardLocation.SpellZone);
+        fires.Position = (int)CardPosition.FaceDownDefence;
+        var spirit = Make(45467446, CardLocation.MonsterZone, 0, 1);
+        if (scenario == "extra monster") Make(BlueEyes, CardLocation.MonsterZone, 1, 1);
+        if (scenario == "extra Set")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        Link(spirit);
+        Target(fires);
+        if (scenario == "no Heart")
+        {
+            Check(ChainFires(fires), "Without a revival, use the targeted trap before Spirit banishes it");
+            return;
+        }
+
+        // Heart's delayed trigger does not send MSG_BECOME_TARGET for Spirit.
+        // The target that is actually reported belongs to the lower link.
+        var heart = bot.Graveyard.Single();
+        Link(heart, Desc(Heart, 1));
+        bool extra = scenario != "alone";
+        Check(ChainFires(fires) == extra && !ai.HaveSelectedCards(),
+            "Weigh the targeted Fires against Heart's send and revival, Spirit " + scenario);
+        if (extra) return;
+
+        duel.SolvingChainIndex = 2;
+        duel.RemoveCard(CardLocation.MonsterZone, spirit, 1, 0);
+        duel.AddCard(CardLocation.Grave, spirit, 1, 0, (int)CardPosition.FaceUpAttack, spirit.RawId);
+        ai.OnMove(spirit, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+        Move(heart, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        Move(fires, CardLocation.Removed);
+        EndChain();
+        duel.Turn++;
+        duel.Player = 0;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Check(Menu().Action == Command.ToBattlePhase && bot.MonsterZone[1] == heart && bot.Banished.Contains(fires),
+            "Keep the revived attacker after Spirit removes the trap");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2056,6 +2103,8 @@ internal static class MillenniumEXODChecks
         DelayedMaiden(true);
         foreach (string scenario in new[] { "two open", "three open", "disabled", "low LP", "direct Ankh" })
             MaidenControl(scenario);
+        foreach (string scenario in new[] { "alone", "extra monster", "extra Set", "no Heart" })
+            SpiritTargetsFires(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

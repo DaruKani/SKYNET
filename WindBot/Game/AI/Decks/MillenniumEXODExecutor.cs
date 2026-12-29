@@ -461,13 +461,18 @@ namespace WindBot.Game.AI.Decks
             }
             if (DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             if (Enemy.IsFieldEmpty()) return false;
-            if (Util.IsChainTarget(Card)) return true;
-            // Impermanence needs its target to remain. Heart's once-per-duel
-            // revival also needs to send a summoned monster to the GY itself.
-            if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0
-                && (link.IsActivateCode(CardId.Imperm) || link.IsActivateCode(CardId.Heart)
-                    && link.ActivateLocation == CardLocation.Grave
-                    && link.ActivateDescription == Util.GetStringId(CardId.Heart, 1))))
+            bool revival = Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Heart)
+                && link.ActivateLocation == CardLocation.Grave && link.ActivateDescription == Util.GetStringId(CardId.Heart, 1));
+            if (Util.IsChainTarget(Card))
+            {
+                // Sweeping the only monster targeting Fires would still lose
+                // the trap and prevent Heart from sending that monster itself.
+                return !revival || Enemy.GetFieldCount() != 1 || !Duel.CurrentChainInfo.Any(link =>
+                    link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.Targets.Contains(Card) && Enemy.MonsterZone.Contains(link.RelatedCard));
+            }
+            // Both the revival and Impermanence need the monster to remain.
+            if (revival || Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Imperm)))
                 return false;
             if (Duel.Player == 0 || Duel.Phase >= DuelPhase.BattleStart) return true;
             List<ClientCard> monsters = Enemy.GetMonsters();
