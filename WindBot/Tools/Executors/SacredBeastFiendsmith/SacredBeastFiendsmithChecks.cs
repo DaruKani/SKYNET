@@ -1153,6 +1153,50 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
+    private static void BaronneAssault()
+    {
+        // Master Duel Meta #11. Baronne's negate does not refresh on a new turn.
+        foreach (string state in new[] { "live", "returned", "spare", "spent", "reversed" })
+        {
+            var f = DefensiveResponse(2);
+            var baronne = f.Add(C.Baronne, CardLocation.MonsterZone);
+            if (state != "live" && state != "spare")
+            {
+                f.Link(Card(C.Raigeki, CardLocation.SpellZone, 1), 0, false);
+                f.Link(baronne, C.Baronne * 16 + 1, true);
+                f.End(false);
+                if (state == "returned")
+                {
+                    f.Move(baronne, CardLocation.Grave);
+                    f.Move(baronne, CardLocation.MonsterZone);
+                    f.Summoned(baronne);
+                }
+            }
+            f.Duel.Turn = 4;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            OpposingMonster(f, MoYe, 0);
+            var hamon = f.Add(C.Hamon, CardLocation.MonsterZone, 1);
+            var raviel = f.Add(C.Raviel, CardLocation.MonsterZone, 2);
+            var trap = f.Add(C.Assault, CardLocation.Grave);
+            var offers = new List<ClientCard> { baronne, hamon, raviel };
+            if (state == "spare") offers.Add(f.Hand(C.Uria));
+            if (state == "reversed") offers.Reverse();
+            int desc = C.Assault * 16 + 1;
+            bool use = state != "live" && state != "returned";
+            Check(f.AI.OnSelectEffectYn(trap, desc) == use, "Assess graveyard Assault with Baronne " + state);
+            if (!use) continue;
+            f.Link(trap, desc, true);
+            f.Move(trap, CardLocation.Removed);
+            var chaos = f.Extra(C.Chaos);
+            Check(f.AI.OnSelectCard(new[] { chaos }, 1, 1, HintMsg.SpSummon, false).Single() == chaos,
+                "Select Chaos after paying the Assault banish cost");
+            var paid = f.AI.OnSelectCard(offers, 3, 3, HintMsg.FusionMaterial, false);
+            Check(paid.Distinct().Count() == 3 && paid.All(offers.Contains) &&
+                paid.Contains(baronne) == (state != "spare"), "Use spent Baronne and preserve a live negate");
+        }
+    }
+
     private static void EngraverPayment()
     {
         // Inspect both simulated outcomes of the same legal offer. A negated
@@ -1417,7 +1461,7 @@ internal static class SacredBeastFiendsmithChecks
               CaesarWithTributes, CaesarWithoutHamon, CaesarDuplicateHamon, CaesarAlternatives,
               CaesarSetup, CaesarLethal, LacrimaDamageCost, BlackoutTributes, BlackoutDisable,
               BlackoutColumn, BlackoutRequiem, BlackoutImmunity, EngraverPayment,
-              BlackoutRaviel, OtherDetach
+              BlackoutRaviel, BaronneAssault, OtherDetach
         })
         {
             try { test(); }

@@ -1090,6 +1090,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> _uses = new HashSet<int>();
         private readonly HashSet<ClientCard> _paradiseProtected = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _leftFieldThisChain = new HashSet<ClientCard>();
+        private ClientCard _spentBaronne;
         private MainPhase _seenMenu;
         private Position _candidate, _accepted;
         private bool _normalUsed, _requiemUsed, _thunderUsed, _inResponse, _taxStop, _directStop;
@@ -1317,6 +1318,11 @@ namespace WindBot.Game.AI.Decks
                 TracePlan("negated " + id + ", retain actual paid costs");
                 _accepted = null;
             }
+            else if (id == CardId.Baronne && link.ActivateLocation == CardLocation.MonsterZone &&
+                link.ActivateDescription == Util.GetStringId(CardId.Baronne, 1) &&
+                Bot.MonsterZone.Contains(link.RelatedCard) && link.RelatedCard.IsFaceup() &&
+                !_leftFieldThisChain.Contains(link.RelatedCard))
+                _spentBaronne = link.RelatedCard;
         }
 
         public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
@@ -1326,6 +1332,7 @@ namespace WindBot.Game.AI.Decks
             if ((CardLocation)previousLocation == CardLocation.MonsterZone && (CardLocation)currentLocation != CardLocation.MonsterZone)
             {
                 _paradiseProtected.Remove(card);
+                if (card == _spentBaronne) _spentBaronne = null;
             }
             if (card != null && Duel.CurrentChainInfo.Count != 0 && (previousLocation & (int)CardLocation.Onfield) != 0 &&
                 (currentLocation & (int)CardLocation.Onfield) == 0) _leftFieldThisChain.Add(card);
@@ -1771,13 +1778,23 @@ namespace WindBot.Game.AI.Decks
             return revive == null ? chosen : new List<ClientCard> { revive };
         }
 
+        private bool AssaultMaterial(ClientCard card)
+        {
+            if (card.Controller != 0 || card.Location != CardLocation.Hand && card.Location != CardLocation.MonsterZone ||
+                (card.Level > 0 ? card.Level : card.Data?.Level ?? 0) != 10) return false;
+            // Chaos requires Level 10 monsters that cannot be Normal Summoned.
+            // Keep Baronne's once-while-face-up negate until it is actually used.
+            return Beasts.Contains(card.Id) || card == _spentBaronne && card.IsCode(CardId.Baronne) &&
+                card.Location == CardLocation.MonsterZone && card.IsFaceup();
+        }
+
         private bool CombinedAssault()
         {
             if (Card.Location == CardLocation.Grave)
             {
                 if (EffectIndex(Card.Id, ActivateDescription) != 1 || !Bot.HasInExtra(CardId.Chaos) ||
                     resolvedEffectIdList.Contains(_CardId.ArtifactLancea)) return false;
-                var available = Bot.Hand.Concat(Bot.GetMonsters()).Where(c => Beasts.Contains(c.Id)).ToList();
+                var available = Bot.Hand.Concat(Bot.GetMonsters()).Where(AssaultMaterial).ToList();
                 if (available.Count < 3) return false;
                 // The trap banishes itself now. The three materials are
                 // selected at resolution and may have changed by then.
@@ -1811,6 +1828,7 @@ namespace WindBot.Game.AI.Decks
             if ((currentPosition & (int)CardPosition.FaceDown) != 0)
             {
                 _paradiseProtected.Remove(card);
+                if (card == _spentBaronne) _spentBaronne = null;
             }
             if (card == null || card.Controller != 1 || card.Location != CardLocation.SpellZone) return;
             _oldSpells.Remove(card);
@@ -2028,9 +2046,8 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Assault && hint == HintMsg.FusionMaterial)
             {
-                var materials = cards.Where(c => c.Controller == 0 && Beasts.Contains(c.Id) &&
-                    (c.Location == CardLocation.Hand || c.Location == CardLocation.MonsterZone))
-                    .Distinct().OrderBy(c => c.Location == CardLocation.Hand ? 0 : c.IsDisabled() ? 1 : 2)
+                var materials = cards.Where(AssaultMaterial).Distinct()
+                    .OrderBy(c => c.Location == CardLocation.Hand ? 0 : c.IsDisabled() ? 1 : c == _spentBaronne ? 3 : 2)
                     .ThenBy(c => c.Attack).Take(Math.Max(1, min)).ToList();
                 if (materials.Count >= Math.Max(1, min) && materials.Count <= max) return materials;
             }
