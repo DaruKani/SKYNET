@@ -6217,6 +6217,11 @@ namespace WindBot.Game.AI.Decks
             return result.Take(take).ToList();
         }
 
+        private bool HoldImpermanenceOnSoldier(ClientCard card)
+        {
+            return card.IsCode(_CardId.GalaxySoldier) && Enemy.Hand.Count >= 3;
+        }
+
         private ClientCard GetPendingImpermanenceTarget()
         {
             // A GY trigger above a field effect does not prevent Impermanence
@@ -6231,6 +6236,7 @@ namespace WindBot.Game.AI.Decks
                 var target = link.RelatedCard;
                 if (link.ActivatePlayer != 1 || link.ActivateLocation != Monster
                     || Duel.NegatedChainIndexList.Contains(i + 1) || !IsLiveEnemyMonster(target)
+                    || HoldImpermanenceOnSoldier(target)
                     || !Enemy.MonsterZone.Contains(target) || !IsOpponentChainWorthNegating(target)
                     || DefaultCheckWhetherCardIsNegated(target) || target.IsMonsterImmuneTrap()
                     || target.IsShouldNotBeTarget() || target.IsShouldNotBeSpellTrapTarget()
@@ -6260,7 +6266,7 @@ namespace WindBot.Game.AI.Decks
                     return blocker;
             }
             ClientCard last = Util.GetLastChainCard();
-            if (last != null && (last.IsCode(_CardId.GalaxySoldier) && Enemy.Hand.Count >= 3
+            if (last != null && (HoldImpermanenceOnSoldier(last)
                 || last.IsCode(_CardId.EffectVeiler, _CardId.InfiniteImpermanence)))
                 return null;
             if (earlierLink)

@@ -1554,6 +1554,52 @@ internal static class PumpkingDeltaChecks
             "prefer an actionable latest link or the exact earlier Kitkallos: " + window);
     }
 
+    private static void ImpermanenceUnderSoldier(int remaining, bool earlierKitkallos)
+    {
+        const int soldier = 46659709, kit = 92731385, mst = 5318639;
+        Start();
+        duel.Player = 1;
+        duel.Turn = 3;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var imperm = Put(CardId.InfiniteImpermanence, S, 4);
+        imperm.Position = (int)CardPosition.FaceDown;
+        var call = Put(Call, S, 2);
+        call.AddCardTarget(Put(Snake, M));
+        for (int i = 0; i < remaining + 1; i++)
+            enemy.Hand.Add(C(0, H, 1));
+        var galaxy = Put(soldier, M, 1, 1);
+        galaxy.Position = (int)CardPosition.FaceUpDefence;
+        var kitkallos = earlierKitkallos ? Put(kit, M, 3, 1) : null;
+        if (kitkallos != null)
+            AddLink(kitkallos);
+        AddLink(galaxy, 1);
+        Func<int> answer = () => ai.OnSelectChain(new[] { imperm }, new[] { 0 }, new[] { false }, 0);
+        Check(answer() == -1, "Hold Impermanence on Galaxy Soldier with " + enemy.Hand.Count + " cards in hand");
+
+        // MST targets Call outside Impermanence's column. Only the public
+        // hand count changed the value of stopping Soldier's search.
+        enemy.Hand.RemoveAt(enemy.Hand.Count - 1);
+        AddLink(Put(mst, S, 1, 1), description: 0);
+        duel.CurrentChainInfo.Last().Targets.Add(call);
+        duel.LastChainTargets.Add(call);
+        duel.ChainTargets.Add(call);
+        if (remaining >= 3 && kitkallos == null)
+        {
+            Check(answer() == -1 && !ai.HaveSelectedCards(),
+                "Keep holding Impermanence on Galaxy Soldier beneath an unrelated MST with three cards left");
+            return;
+        }
+        Check(answer() == 0, "Answer the pending monster effect below MST");
+        imperm.Position = (int)CardPosition.FaceUp;
+        AddLink(imperm, description: 0);
+        var choices = kitkallos == null ? new[] { galaxy } : new[] { galaxy, kitkallos };
+        var target = Select(HintMsg.Disable, 1, 1, choices).Single();
+        Check(target == (kitkallos ?? galaxy) && !ai.HaveSelectedCards(), kitkallos == null
+            ? "Stop Galaxy Soldier when MST reduces the opposing hand to two"
+            : "Skip Galaxy Soldier but still answer the earlier Kitkallos");
+    }
+
     private static void MirrorTargets(bool sendFirst)
     {
         Start();
@@ -2297,6 +2343,9 @@ internal static class PumpkingDeltaChecks
         StareBeforePendingSend();
         foreach (ImpermanenceWindow window in Enum.GetValues(typeof(ImpermanenceWindow)))
             ImpermanenceUnderTrigger(window);
+        ImpermanenceUnderSoldier(3, false);
+        ImpermanenceUnderSoldier(2, false);
+        ImpermanenceUnderSoldier(3, true);
         LastBlocker();
         NormalAfterReverie();
         DirectAttackCall(2300, false, false, false);
