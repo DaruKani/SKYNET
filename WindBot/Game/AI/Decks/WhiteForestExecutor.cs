@@ -70,6 +70,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _spentBaronne;
         private ClientCard _answeredBody;
         private ClientCard _queenMaterialTrigger;
+        private ClientCard _silvyBeforeWoes;
         private WoesRecovery _woesRecovery;
         private ClientCard _talesSilvy;
 
@@ -102,6 +103,12 @@ namespace WindBot.Game.AI.Decks
         public override void OnSelectChain(IList<ClientCard> cards)
         {
             base.OnSelectChain(cards);
+            _silvyBeforeWoes = null;
+            if (_pure && Duel.Player == 1 && Duel.CurrentChain.Count == 0
+                && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.SpellZone
+                    && c.Id == CardId.Woes && c.IsFacedown() && !c.IsDisabled()))
+                _silvyBeforeWoes = cards.FirstOrDefault(c => c.Controller == 0
+                    && c.Location == CardLocation.Grave && c.Id == CardId.Silvy);
             _queenMaterialTrigger = null;
             // Put the Deck search below Queen's graveyard recovery. Rciela's
             // simultaneous search has a different order and keeps its priority.
@@ -114,6 +121,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            _silvyBeforeWoes = null;
             _queenMaterialTrigger = null;
             if (_pure && player == 1)
             {
@@ -136,6 +144,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             Retire(false);
+            _silvyBeforeWoes = null;
             _normalSpent = _darkLock = _witchTuner = _vengeanceUsed = false;
             _summons = 0;
             _answeredBody = null;
@@ -1683,6 +1692,8 @@ namespace WindBot.Game.AI.Decks
             RegisterAction(ExecutorType.Activate, CardId.Diabell, QueenEffect);
             RegisterAction(ExecutorType.Activate, CardId.Morrian, MorrianEffect);
             RegisterAction(ExecutorType.Activate, CardId.Curse, CurseEffect);
+            if (_pure)
+                RegisterAction(ExecutorType.Activate, CardId.Silvy, RecycleBeforeWoes);
             RegisterAction(ExecutorType.Activate, CardId.Woes, WoesEffect);
             RegisterAction(ExecutorType.Activate, CardId.Rciela, () => CanSearch() && Costs().Any());
             RegisterAction(ExecutorType.Activate, CardId.TriEdge, () => Ready() && DefaultCheckWhetherBotCanDraw());
@@ -1958,6 +1969,21 @@ namespace WindBot.Game.AI.Decks
             return Ready() && (threats >= 2 || threats == 1 && (Bot.UnderAttack || Duel.ChainTargets.Contains(Card)));
         }
 
+        // With only Queen, Woes cannot make Silvera on its own. Recycle a
+        // graveyard Synchro for Silvy first, then recruit a level two.
+        private bool RecycleBeforeWoes()
+        {
+            return Card == _silvyBeforeWoes && !AI.SelectingEffectYn && Card.Location == CardLocation.Grave
+                && ActivateDescription == Util.GetStringId(CardId.Silvy, 1) && Ready()
+                && Field(CardId.Diabell) && Bot.GetMonsterCount() == 1 && CanFlip() && !AlreadyAnswered()
+                && CanReviveTuner() && !UsedGrave(CardId.Silvy) && SilveraEnabled() && Bot.HasInExtra(CardId.Silvera)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Woes)
+                && !enemyResolvedEffectIdList.Contains(CardId.MaxxC)
+                && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyNyalus)
+                && (Bot.HasInDeck(CardId.Astellar, CardId.Elzette, CardId.AzaminaElzette)
+                    || Hand(CardId.Astellar) || Hand(CardId.Elzette) || Hand(CardId.AzaminaElzette));
+        }
+
         private bool WoesEffect()
         {
             if (!Ready())
@@ -1981,6 +2007,12 @@ namespace WindBot.Game.AI.Decks
             if (_pure && (DefaultOnBecomeTarget(Card) || PendingBackrowWipe()))
                 return true;
             if (!CanFlip() || AlreadyAnswered())
+                return false;
+            // The recycled tuner has to reach the field before Woes resolves.
+            if (_pure && Duel.LastChainPlayer == 0 && Duel.CurrentChainInfo.Count == 1
+                && Duel.CurrentChainInfo[0].IsActivateCode(CardId.Silvy)
+                && Duel.CurrentChainInfo[0].ActivateLocation == CardLocation.Grave
+                && !Duel.NegatedChainIndexList.Contains(1))
                 return false;
             // Rciela and Astellar can trigger together after Queen pays.
             // Wait for the level two before Woes recruits the level four.

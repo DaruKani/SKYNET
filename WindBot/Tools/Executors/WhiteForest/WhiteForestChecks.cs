@@ -1722,6 +1722,62 @@ internal static class WhiteForestChecks
         }
     }
 
+    private static void RecycleForWoes()
+    {
+        foreach (string state in new[] { "live", "reverse", "no grave target", "no offer", "threatened" })
+        {
+            Start(Diabell);
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var woes = bot.SpellZone[0] = Card(Woes, CardLocation.SpellZone);
+            woes.Position = (int)CardPosition.FaceDownDefence;
+            var silvy = Card(Silvy, CardLocation.Grave);
+            var rciela = Card(Rciela, CardLocation.Grave);
+            bot.Graveyard.Add(silvy);
+            bot.Graveyard.Add(Card(Elzette, CardLocation.Grave));
+            if (state != "no grave target")
+                bot.Graveyard.Add(rciela);
+            duel.Fields[1].MonsterZone[0] = Card(62991792, CardLocation.MonsterZone, 1);
+            if (state == "no offer")
+            {
+                Check(Accept(woes, -Woes * 16), "do not wait for an unoffered recovery");
+                continue;
+            }
+            var options = state == "reverse" ? new[] { silvy, woes } : new[] { woes, silvy };
+            int index = ai.OnSelectChain(options, options.Select(c => c == silvy ? Silvy * 16 + 1 : 0).ToArray(),
+                new[] { false, false });
+            Check(index >= 0 && options[index] == (state == "no grave target" ? woes : silvy),
+                "recycle a graveyard Synchro before Woes without returning Queen, " + state);
+            if (state == "no grave target")
+                continue;
+            Chain(silvy, 1);
+            Check(Select(HintMsg.ToDeck, 1, 1, bot.MonsterZone[0], rciela).Single() == rciela,
+                "return the graveyard Rciela");
+            Target(rciela);
+            if (state == "threatened")
+            {
+                Chain(Card(5318639, CardLocation.SpellZone, 1), -5318639 * 16);
+                Target(woes);
+                Check(Accept(woes, -Woes * 16), "targeted Woes cannot wait for Silvy");
+                continue;
+            }
+            Check(!Accept(woes, -Woes * 16), "do not chain Woes above the tuner revival");
+            bot.Graveyard.Remove(rciela);
+            bot.Graveyard.Remove(silvy);
+            bot.MonsterZone[1] = Card(Silvy, CardLocation.MonsterZone, 0, true);
+            bot.MonsterZone[1].Sequence = 1;
+            Finish();
+            duel.ChainTargets.Clear();
+            Check(Accept(woes, -Woes * 16), "Woes is live once the negated tuner is on board");
+            Chain(woes, -Woes * 16);
+            duel.SolvingChainIndex = 1;
+            Check(Select(HintMsg.SpSummon, 1, 1, ForestDeckOffer(Rucia, Silvy, Astellar, AzaminaElzette))
+                .Single().Id == AzaminaElzette, "supply a level two with a material trigger");
+        }
+    }
+
     private static void ResetMorrianAfterRemoval()
     {
         foreach (int spell in new[] { 18144506, 19613556, 60600126 })
@@ -2206,6 +2262,7 @@ internal static class WhiteForestChecks
             SecureTunerBeforePayment();
             SearchVeilerWithRciela();
             RetainWoesForAstellar();
+            RecycleForWoes();
             ResetMorrianAfterRemoval();
             WaitForBaronneOnWipe();
             WoesUnderRemoval();
