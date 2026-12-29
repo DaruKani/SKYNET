@@ -840,11 +840,16 @@ namespace WindBot.Game.AI.Decks
                 && !p.Rules.Winda && !p.Rules.Banish && !p.Rules.Drain && p.Rules.Search;
         }
 
+        private static bool CanReachVarudras(Position p)
+        {
+            return !p.Rules.NoGrave && !p.Rules.Banish && !p.Rules.Drain && !p.Rules.Winda && !p.Rules.DarkOnly
+                && p.Extra.Contains(Varudras) && p.CanUse(Lord) && p.CanSpecial(Varudras, Extra)
+                && !p.Has(Varudras) && p.CanSpecial(Lord, Grave, true);
+        }
+
         private static bool RankTenOpen(Position p)
         {
-            if (p.Rules.NoGrave || p.Rules.Banish || p.Rules.Drain || p.Rules.Winda || p.Rules.DarkOnly
-                || !p.Extra.Contains(Varudras) || !p.CanUse(Lord) || !p.CanSpecial(Varudras, Extra)
-                || p.Has(Varudras) || !p.CanSpecial(Lord, Grave, true))
+            if (!CanReachVarudras(p))
                 return false;
             if (p.Has(Mad) || p.Has(Angel) || p.Has(Lord) || p.Active(Mary) && p.Grave.Contains(Lord))
                 return true;
@@ -1604,8 +1609,31 @@ namespace WindBot.Game.AI.Decks
             return best;
         }
 
-        private Decision Plan(MainPhase menu)
+        // After Great finds Army, keep the linked pair for Samuel and the
+        // spent Call for Eldlich. Climb on Great before exposing the mill.
+        private static Decision LegionBeforeMill(Position p)
         {
+            if (!p.Spent(Use.Find) || p.Spent(Use.Climb | Use.Mill | Use.SamuelRevive | Use.ArmySummon
+                | Use.LordGrave | Use.AngelSummon) || p.Enemies != 0 || p.Rules.EnemyBackrow != 0
+                || p.Rules.Maxx || p.Rules.Fuwalos || p.Rules.Meowls || p.Rules.Purulia
+                || p.Calls == 0 || !p.Hand.Contains(Army) || !p.CanUse(Army) || !p.CanSpecial(Army, Hand, true)
+                || !p.Field.Any(b => b.Id == Pumpkin && b.FaceUp && b.Level == 6)
+                || !p.Field.Any(b => b.Id == Changshi && b.Live && b.Level == 6)
+                || !p.Deck.Contains(Lord) || !CanReachVarudras(p) || !p.CanUse(Legion)
+                || !p.Extra.Contains(Angel) || !p.Extra.Contains(Mad) || !p.CanUse(Angel)
+                || !p.Extra.Contains(Samuel) || !p.CanUse(Samuel) || !p.CanSpecial(Samuel, Extra)
+                || !p.Rules.Offers.Any(o => o != null && o.Effect == Use.Mill))
+                return null;
+
+            var great = p.Field.FirstOrDefault(b => b.Id == Great && b.FaceUp && b.Xyz && b.Zombie
+                && b.Materials.Length > 0);
+            Step step = great.Id == Great ? ExtraStep(p, Legion, great) : null;
+            return step != null && p.Rules.Offers.Any(step.Matches) ? new Decision { First = step } : null;
+        }
+
+        private Decision Plan(MainPhase menu, out Position root)
+        {
+            root = null;
             var clock = Stopwatch.StartNew();
             using (var request = new CancellationTokenSource())
             {
@@ -1621,7 +1649,7 @@ namespace WindBot.Game.AI.Decks
                     request.CancelAfter(BudgetMs);
                     if (!ValidateDeck())
                         return null;
-                    Position root = Capture(menu);
+                    root = Capture(menu);
                     if (_expected != null)
                     {
                         bool matched = SameOutcome(_expected, root);
@@ -1729,7 +1757,10 @@ namespace WindBot.Game.AI.Decks
             if (_menu != menu)
             {
                 _menu = menu;
-                _decision = Plan(menu);
+                Position root;
+                _decision = Plan(menu, out root);
+                if (_decision == null && root != null && _menu == menu && !_disconnected)
+                    _decision = LegionBeforeMill(root);
             }
             if (_decision == null)
             {

@@ -1671,6 +1671,96 @@ internal static class PumpkingDeltaChecks
         Solve(1);
     }
 
+    // Opening 10. Grace and Hubrow are already on Great when the next
+    // idle menu offers both the Legion overlay and Changshi's mill.
+    private static void GraceOpening(bool reverse, bool offerLegion = true, bool ashSearch = false)
+    {
+        Start();
+        var pumpkin = Put(Ghost, H);
+        var hubrow = Put(Hubrow, H);
+        Put(CardId.GhostBelle, H);
+        Put(CardId.MaxxC, H);
+        Put(CardId.InfiniteImpermanence, H);
+        var menu = Menu();
+        Offer(menu, pumpkin, 9, Ghost * 16);
+        hubrow.ActionIndex[0] = 3;
+        menu.SummonableCards.Add(hubrow);
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == MainPhaseAction.MainAction.Summon && action.Index == 3,
+            "summon Hubrow before spending the drawn Pumpking");
+        Move(hubrow, M, 2);
+        duel.LastSummonPlayer = 0;
+        ai.OnSummoning();
+        AddLink(hubrow, 1);
+        duel.SolvingChainIndex = 1;
+        Pick(CardId.VampireGrace, HintMsg.ToGrave, D, Ghost, Army, CardId.VampireGrace, Eldlich);
+        var grace = Put(CardId.VampireGrace, G);
+        Check(!ai.OnSelectYesNo(Hubrow * 16 + 3), "leave Grace in the graveyard for the paid revival");
+        Solve(1);
+        AddLink(pumpkin);
+        var call = Put(Call, S);
+        Move(pumpkin, G);
+        Solve(1);
+        AddLink(call);
+        Move(pumpkin, M);
+        call.AddCardTarget(pumpkin);
+        Solve(1);
+        Check(ai.OnSelectEffectYn(pumpkin, Ghost * 16 + 1), "accept Pumpking to recruit Changshi before Grace");
+        AddLink(pumpkin, 1);
+        var changshi = Put(Changshi, M, 1);
+        Solve(1);
+        Check(ai.OnSelectEffectYn(grace, CardId.VampireGrace * 16), "accept the Vampire Grace revival");
+        AddLink(grace);
+        bot.LifePoints -= 2000;
+        Move(grace, M, 3);
+        Solve(1);
+        AddLink(hubrow, 2);
+        Move(grace, CardLocation.Overlay);
+        Move(hubrow, CardLocation.Overlay);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Great));
+        var great = Put(Great, M, 5);
+        great.RawOverlays.AddRange(new[] { Hubrow, CardId.VampireGrace });
+        Solve(1);
+        Check(ai.OnSelectEffectYn(great, Great * 16 + 1), "accept Great's search on the Grace line");
+        AddLink(great, 1);
+        ClientCard army = null;
+        if (ashSearch)
+        {
+            AddLink(Put(Ash, G, 0, 1));
+            Solve(2);
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            Pick(Army, HintMsg.AddToHand, D, Snake, Ghost, Call, Army, Forgotten);
+            army = Put(Army, H);
+        }
+        Solve(1, ashSearch);
+        menu = Menu();
+        var legion = bot.ExtraDeck.First(c => c.Id == Legion);
+        legion.ActionIndex[1] = 8;
+        if (offerLegion && reverse)
+            menu.SpecialSummonableCards.Add(legion);
+        OfferRanks(menu, reverse);
+        if (offerLegion && !reverse)
+            menu.SpecialSummonableCards.Add(legion);
+        if (army != null)
+            Offer(menu, army, 6, Army * 16);
+        Offer(menu, great, 7, Great * 16 + 2);
+        Offer(menu, changshi, 5, Changshi * 16);
+        action = ai.OnSelectIdleCmd(menu);
+        if (!offerLegion || ashSearch)
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == 5,
+                "retain Changshi's mill when the Legion offer or searched Army is missing");
+            return;
+        }
+        Check(action.Action == MainPhaseAction.MainAction.SpSummon && action.Index == 8,
+            "overlay Great with Legion before sending Eldlich or summoning Army");
+        Check(Select(HintMsg.XyzMaterial, 1, 1, great).Single() == great,
+            "use the offered Great as Legion's base");
+    }
+
     private static void StareWithoutSearchSlot()
     {
         Start();
@@ -1697,6 +1787,9 @@ internal static class PumpkingDeltaChecks
             ChangshiOpening(false, true);
             ChangshiOpening(true, false, true);
             ChangshiOpening(false, false, true);
+            GraceOpening(true);
+            GraceOpening(false, offerLegion: false);
+            GraceOpening(false, ashSearch: true);
         }
         finally
         {
@@ -1882,6 +1975,7 @@ internal static class PumpkingDeltaChecks
         StareAfterUni(UniInterruption.Macro);
         ChangshiOpening(true, false);
         ChangshiOpening(false, false);
+        GraceOpening(false);
         StareWithoutSearchSlot();
         DirectAttackCall(SkillDrain, 1);
         DirectAttackCall(SkillDrain, 0);
