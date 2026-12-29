@@ -54,6 +54,8 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int SpiritDragon = 59822133; // Blue-Eyes Spirit Dragon
             public const int Necrovalley = 47355498; // Necrovalley
+            public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
+            public const int Dragite = 9464441; // Adamancipator Risen - Dragite
         }
 
         private static readonly int[] MainList =
@@ -103,6 +105,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> hosts = new HashSet<ClientCard>();
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, rockeyUsed, springUsed;
+        private bool enemyChixiaoUsed, enemyDragiteUsed;
         private int summons;
         private ClientCard properMerry;
         private bool properHost, cheatedHost, payingTally;
@@ -954,6 +957,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewTurn();
             normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = rockeyUsed = springUsed = payingTally = false;
+            enemyChixiaoUsed = enemyDragiteUsed = false;
             summons = 0;
             hammerForShuraig = null;
             spent.Clear();
@@ -1026,6 +1030,14 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone)
+            {
+                // Both Chixiao effects share a use. Only Dragite's negate
+                // spends its response, even if the effect is then negated.
+                if (link.IsActivateCode(CardId.Chixiao)) enemyChixiaoUsed = true;
+                if (link.IsActivateCode(CardId.Dragite) && link.ActivateDescription == Util.GetStringId(CardId.Dragite, 1))
+                    enemyDragiteUsed = true;
+            }
             if (link == null || link.ActivatePlayer != 0) return;
             int id = link.ActivateId;
             if (id == CardId.Golgonda && link.ActivateDescription == Util.GetStringId(id, 0)) fieldUsed = true;
@@ -1250,6 +1262,7 @@ namespace WindBot.Game.AI.Decks
             if (AI.Game != null && AI.Game.Connection != null)
                 AI.Game.Connection.Disconnected += error => disconnected.Cancel();
             AddExecutor(ExecutorType.GoToBattlePhase, CanClose);
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, OpeningImpermanence);
             AddExecutor(ExecutorType.Summon, CardId.Rockey, () => RockeyFinishes(Card.Attack));
             AddExecutor(ExecutorType.Activate, CardId.Watch, WatchFinish);
             AddExecutor(ExecutorType.Activate, CardId.Regulus, () => Ready() && Card.Location == CardLocation.MonsterZone && Respond());
@@ -1321,6 +1334,55 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.MonsterSet, CardId.Kitt, RecoverySet);
             AddExecutor(ExecutorType.MonsterSet, CardId.Nervall, RecoverySet);
             FinishRoutes();
+        }
+
+        private bool HasOpeningPlay(MainPhase menu)
+        {
+            bool zoo = Bot.HasInExtra(CardId.Drident) && (Bot.HasInDeck(CardId.Ratpier)
+                || Bot.Hand.Count(c => c.IsCode(CardId.Ratpier)) > 1);
+            if (menu.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand
+                && (zoo && c.IsCode(CardId.Ratpier) || Hand(CardId.SpringKitt)
+                    && c.IsCode(CardId.Rockey, CardId.Brothers, CardId.Kitt, CardId.Nervall)))) return true;
+            foreach (ClientCard card in menu.ActivableCards)
+            {
+                if (card.Controller != 0 || card.Location != CardLocation.Hand || !Starters.Contains(card.Id)
+                    || DefaultCheckWhetherCardIsNegated(card) || card.IsSpell() && (DefaultSpellWillBeNegated(card)
+                        || DefaultCheckWhetherSpellActivateWillBeNegated(card))) continue;
+                if (card.IsCode(CardId.Fraktall) && Bot.HasInDeck(CardId.Kitt, CardId.Nervall)
+                    || card.IsCode(CardId.Kerass) && Bot.Hand.Any(c => c.IsCode(CardId.Kitt, CardId.Nervall))
+                    || card.IsCode(CardId.Barrage) && zoo && Bot.HasInDeck(CardId.Ratpier)
+                    || card.IsCode(CardId.Tenki) && DefaultCheckWhetherBotCanSearch()
+                        && Bot.HasInDeck(CardId.Ratpier, CardId.Fraktall)) return true;
+                if (!fieldUsed && Bot.HasInExtra(CardId.Merrymaker) && Bot.Hand.Any(c => c != card && SpringCost.Contains(c.Id))
+                    && (card.IsCode(CardId.Golgonda) || card.IsCode(CardId.Watch) && Searchable(CardId.Golgonda)
+                        || card.IsCode(CardId.Booty) && (Bot.HasInDeck(CardId.Golgonda) || Grave(CardId.Golgonda)))) return true;
+            }
+            return false;
+        }
+
+        private bool OpeningImpermanence()
+        {
+            // The first summon or Field Spell closes the hand window.
+            // Leave all reactive offers to the existing chain handler.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 || Duel.MainPhase == null
+                || Duel.CurrentChain.Count != 0 || CurrentTiming != -1 || AI.SelectingEffectYn
+                || Card.Location != CardLocation.Hand || !Duel.MainPhase.ActivableCards.Contains(Card)
+                || !Bot.IsFieldEmpty() || !Ready() || AI.HaveSelectedCards() || !HasOpeningPlay(Duel.MainPhase)) return false;
+            var targets = Enemy.GetFaceupMonsters().Where(c => !DefaultCheckWhetherCardIsNegated(c)
+                && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()).ToList();
+            ClientCard target = null;
+            if (!enemyChixiaoUsed && !GraveLocked() && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+                && Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) || c.IsMonster() && c.HasRace(CardRace.Wyrm)))
+                target = targets.FirstOrDefault(c => c.IsCode(CardId.Chixiao));
+            if (target == null) target = targets.FirstOrDefault(c => c.IsCode(CardId.SpiritDragon));
+            if (target == null && !enemyDragiteUsed && Enemy.Graveyard.Any(c => c.HasAttribute(CardAttribute.Water))
+                && (Duel.MainPhase.ActivableCards.Any(c => c.IsSpell() && Starters.Contains(c.Id))
+                    || !spent.Contains(CardId.Tally) && DefaultCheckWhetherBotCanSearch() && Live(CardId.Tally)))
+                target = targets.FirstOrDefault(c => c.IsCode(CardId.Dragite));
+            if (target == null) return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         private ClientCard Body(int id)

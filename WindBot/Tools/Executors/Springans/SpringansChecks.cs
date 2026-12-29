@@ -421,6 +421,107 @@ internal static class SpringansChecks
             && !ai.HaveSelectedCards(), "Search Fraktall after the independent Ratpier effect, " + scenario);
     }
 
+    private static MainPhase OpeningMenu(bool trapsFirst)
+    {
+        MainPhase menu = Menu();
+        if (bot.HasInHand(Id.Ratpier)) Normal(menu, Id.Ratpier);
+        foreach (ClientCard card in bot.Hand.OrderBy(c => c.Id == Id.InfiniteImpermanence ? (trapsFirst ? -1 : 1) : 0))
+            if (card.IsCode(Id.Golgonda, Id.Booty, Id.InfiniteImpermanence)) OfferEffect(menu, card, 0);
+        return menu;
+    }
+
+    private static void ProtectOpening(string scenario)
+    {
+        const int chixiao = 69248256, chengying = 96633955, dragite = 9464441, moYe = 20001443, taia = 56495147;
+        bool rat = scenario == "Ratpier" || scenario == "reset";
+        bool reverse = rat || scenario == "Spirit";
+        bool use = scenario == "Golgonda" || scenario == "Spirit" || scenario == "Dragite" || rat;
+        if (scenario == "Golgonda")
+            Start(2, Id.Golgonda, Id.Booty, Id.Hammer, Id.Hammer, Id.Captain, Id.InfiniteImpermanence);
+        else if (scenario == "no starter")
+            Start(2, Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring, Id.AshBlossomJoyousSpring,
+                Id.Hammer, Id.Hammer, Id.InfiniteImpermanence);
+        else if (rat)
+            Start(2, Id.Ratpier, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring,
+                Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence);
+        else Start(2, Id.Golgonda, Id.Booty, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring,
+            Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence);
+
+        int targetId = scenario == "Spirit" ? Id.SpiritDragon
+            : scenario == "Dragite" || scenario == "no WATER" ? dragite : chixiao;
+        ClientCard target = Opponent(targetId, reverse ? 1 : 0);
+        ClientCard other = Opponent(chengying, reverse ? 0 : 1);
+        ClientField enemy = duel.Fields[1];
+        if (scenario == "unknown hand") enemy.Hand.Add(new ClientCard(0, CardLocation.Hand, 0, 0) { Controller = 1 });
+        else
+        {
+            foreach (int id in scenario == "no WATER" ? new[] { taia } : new[] { taia, moYe })
+            {
+                ClientCard fuel = Make(id, CardLocation.Grave);
+                UpdateStats(fuel);
+                fuel.Controller = 1;
+                enemy.Graveyard.Add(fuel);
+            }
+        }
+        if (scenario == "Necrovalley")
+            duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
+        if (scenario == "shared search" || scenario == "reset") ResolveSetup(target, 0);
+        if (scenario == "spent negate")
+        {
+            ClientCard cost = enemy.Graveyard.First();
+            enemy.Graveyard.Remove(cost);
+            duel.AddCard(CardLocation.Removed, cost, 1, 0, cost.Position, cost.Id);
+            BeginLink(target, chixiao * 16 + 1);
+            duel.CurrentChainInfo.Last().Targets.Add(other);
+            duel.SolvingChainIndex = 1;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (scenario == "reset")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        MainPhase menu = OpeningMenu(reverse);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool trap = move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.InfiniteImpermanence;
+        Check(trap == use && (use || !ai.HaveSelectedCards()),
+            (use ? "Spend" : "Keep") + " hand Impermanence before committing to the board, " + scenario);
+        if (!use) return;
+
+        ClientCard imperm = menu.ActivableCards[move.Index];
+        duel.RemoveCard(CardLocation.Hand, imperm, 0, imperm.Sequence);
+        duel.AddCard(CardLocation.SpellZone, imperm, 0, 2, (int)CardPosition.FaceUpAttack, imperm.Id);
+        ai.OnMove(imperm, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+        var offers = reverse ? new[] { target, other } : new[] { other, target };
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single() == target && !ai.HaveSelectedCards(),
+            "Target the live interruption exactly once over Chengying, " + scenario);
+        BeginLink(imperm);
+        duel.CurrentChainInfo.Last().Targets.Add(target);
+        if (targetId == dragite)
+        {
+            BeginLink(target, dragite * 16 + 1);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+        }
+        else typeof(ClientCard).GetProperty("Disabled").SetValue(target, 1, null);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.RemoveCard(CardLocation.SpellZone, imperm, 0, imperm.Sequence);
+        duel.AddCard(CardLocation.Grave, imperm, 0, bot.Graveyard.Count, imperm.Position, imperm.Id);
+        ai.OnMove(imperm, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        menu = OpeningMenu(!reverse);
+        move = ai.OnSelectIdleCmd(menu);
+        Check(rat ? move.Action == Action.Summon && menu.SummonableCards[move.Index].Id == Id.Ratpier
+            : move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.Golgonda,
+            "Continue the actual starter without spending a second trap, " + scenario);
+    }
+
     private static void FraktallLine(bool interrupted)
     {
         Start(1, Id.Fraktall, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring,
@@ -1876,6 +1977,9 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "exhausted", "full", "disabled", "one material", "summon only",
             "drawn", "search first", "Ash", "reversed single" })
             InterruptedDrident(scenario);
+        foreach (string scenario in new[] { "unknown hand", "no WATER", "Necrovalley", "disabled",
+            "shared search", "spent negate", "no starter", "Golgonda", "Ratpier", "Spirit", "Dragite", "reset" })
+            ProtectOpening(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
