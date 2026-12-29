@@ -1932,6 +1932,66 @@ internal class OgdoadicChecks
         f.End();
     }
 
+    private static void MasquerenaTiming(bool purification, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var ip = f.Bot.ExtraDeck.First(c => c.Id == Masquerena);
+        f.Move(ip, L.MonsterZone, 5);
+        var futsu = f.Add(Futsu, L.MonsterZone);
+        var released = f.duel.Fields[1].SpellZone[0] = Card(38776201, L.SpellZone, 1);
+        string label = ", Purification " + purification + ", reversed " + reverse;
+        if (purification)
+        {
+            var boss = f.Add(Murakumo, L.MonsterZone);
+            var trap = f.Bot.SpellZone[0] = f.Add(Purification, L.SpellZone);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            f.Add(0, L.Hand, 1);
+            f.Chain(released);
+            var offers = reverse ? new[] { ip, boss, trap } : new[] { trap, boss, ip };
+            int choice = f.ai.OnSelectChain(offers,
+                offers.Select(c => c == trap ? 0 : c.Id * 16 + (c == boss ? 1 : 0)).ToArray(), new bool[3]);
+            Assert(choice == Array.IndexOf(offers, trap), "negate Released with the set trap" + label);
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            Assert(f.Pick(0, reverse ? new[] { boss, futsu } : new[] { futsu, boss }) == Murakumo,
+                "tribute Murakumo for Purification" + label);
+            f.Move(boss, L.Grave);
+            f.Chain(trap);
+            Assert(f.ai.OnSelectChain(new[] { ip }, new[] { Masquerena * 16 }, new[] { false }) == -1
+                && !f.ai.HaveSelectedCards(), "keep I:P and Futsu above Purification answering Released" + label);
+            f.Solve(2);
+            f.Solve(1, true);
+            f.Move(trap, L.Grave);
+        }
+        else
+        {
+            f.Chain(released);
+            Assert(!f.Accept(ip) && !f.ai.HaveSelectedCards(), "hold I:P against Released alone" + label);
+            f.Solve(1);
+        }
+        f.duel.RemoveCard(L.SpellZone, released, 1, 0);
+        f.duel.AddCard(L.Grave, released, 1, 0, released.Position, released.Id);
+        if (reverse)
+        {
+            var thunderclap = f.duel.Fields[1].SpellZone[0] = Card(1259915, L.SpellZone, 1);
+            f.Chain(thunderclap);
+        }
+        else
+            f.Chain(f.Add(Raviel, L.MonsterZone, 1), 1);
+        Assert(f.Accept(ip), "I:P remains available for " + (reverse ? "Thunderclap" : "Raviel") + label);
+        f.Chain(ip);
+        f.duel.SolvingChainIndex = 2;
+        var knight = f.Bot.ExtraDeck.First(c => c.Id == Knight);
+        var unicorn = f.Bot.ExtraDeck.First(c => c.Id == Unicorn);
+        Assert(f.Pick(HintMsg.SpSummon, reverse ? new[] { knight, unicorn } : new[] { unicorn, knight }) == Knight,
+            "link into S:P on resolution" + label);
+        var materials = f.ai.OnSelectCard(reverse ? new[] { ip, futsu } : new[] { futsu, ip }, 2, 2, HintMsg.LinkMaterial, false);
+        Assert(materials.Contains(ip) && materials.Contains(futsu), "use I:P and Futsu as the two effect monsters" + label);
+    }
+
     private static void RavielResponse(bool discard, bool reverse)
     {
         var f = new OgdoadicChecks();
@@ -2165,6 +2225,10 @@ internal class OgdoadicChecks
             SaveZohah(false, false, true);
             RainBeforeSerpent(false);
             RainBeforeSerpent(true);
+            MasquerenaTiming(true, false);
+            MasquerenaTiming(true, true);
+            MasquerenaTiming(false, false);
+            MasquerenaTiming(false, true);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }

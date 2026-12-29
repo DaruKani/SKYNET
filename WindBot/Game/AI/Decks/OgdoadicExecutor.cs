@@ -86,9 +86,7 @@ namespace WindBot.Game.AI.Decks
             Offer(CardId.Knight, UseKnight);
             Offer(CardId.Purification, () => Card.Location == CardLocation.Grave
                 && KnightWipeAt(Duel.CurrentChainInfo.Count - 1) != null && UsePurification());
-            Offer(CardId.Masquerena, () => Duel.Player == 1 && EnemyBoard()
-                && (Bot.HasInExtra(CardId.Knight) && Bot.GetFaceupMonsters().Any(c => c != Card && c.HasType(CardType.Effect))
-                    || Bot.HasInExtra(CardId.Unicorn) && Bot.Hand.Count > 0 && Bot.GetMonsterCount() >= 2));
+            Offer(CardId.Masquerena, UseMasquerena);
             Offer(CardId.Unicorn, () => EnemyBoard() && Bot.Hand.Count > 0);
             Offer(CardId.Bao, UseBao);
 
@@ -2523,6 +2521,20 @@ namespace WindBot.Game.AI.Decks
         private static bool CanReturnAtEnd(ClientCard c)
         {
             return c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsFaceup() && !c.HasType(CardType.Token);
+        }
+
+        private bool UseMasquerena()
+        {
+            if (Duel.Player != 1 || !(Bot.HasInExtra(Knight) && Bot.GetFaceupMonsters().Any(c => c != Card && c.HasType(CardType.Effect))
+                || Bot.HasInExtra(Unicorn) && Bot.Hand.Count > 0 && Bot.GetMonsterCount() >= 2))
+                return false;
+            if (KnightWipeAt(Duel.CurrentChainInfo.Count - 1) != null || Duel.ChainTargets.Contains(Card))
+                return true;
+
+            // The Link's summon trigger starts a new chain. Do not spend a
+            // partner just for a departing Spell, even above our own negate.
+            return Enemy.GetMonsterCount() > 0 || Enemy.GetSpells().Any(c => !Duel.CurrentChain.Contains(c)
+                || !c.IsSpell() || c.HasType(CardType.Continuous | CardType.Field | CardType.Equip | CardType.Pendulum));
         }
 
         private bool UseKnight()
