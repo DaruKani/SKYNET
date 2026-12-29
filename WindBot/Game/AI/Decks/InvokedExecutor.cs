@@ -51,6 +51,9 @@ namespace WindBot.Game.AI.Decks
             public const int Augoeides = 97300502; // Invoked Augoeides
             public const int Raidjin = 49513164; // Invoked Raidjin
             public const int Oceanus = 6772168; // Invoked Oceanus
+
+            // Other card references
+            public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
         }
 
         private bool EmergencyBlock()
@@ -100,6 +103,7 @@ namespace WindBot.Game.AI.Decks
                 UseBody(CardId.Reminiscent, CardId.Baybarron));
             AddExecutor(ExecutorType.Activate, CardId.Sorath, () => Card.Location == CardLocation.Grave &&
                 LockedRecovery() && Field(CardId.Chorozo) && Grave(CardId.Baybarron));
+            AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ProtectAleister);
             AddExecutor(ExecutorType.Activate, TryPlan);
             AddExecutor(ExecutorType.Summon, TryPlan);
             AddExecutor(ExecutorType.SpSummon, TryPlan);
@@ -359,7 +363,7 @@ namespace WindBot.Game.AI.Decks
         }
 
         private const int KashtiraBirth = 69540484;
-        private bool _birthUsed;
+        private bool _birthUsed, _chixiaoUsed;
         private readonly Dictionary<ClientCard, int> _flippedImpermanence = new Dictionary<ClientCard, int>();
         private int _avoidColumns;
 
@@ -389,6 +393,28 @@ namespace WindBot.Game.AI.Decks
             return Ready() && (LiveBirth() || Enemy.GetSpells().Any(c => c.IsFaceup() && !c.IsDisabled() &&
                 c.IsCode(_CardId.ImperialIronWall, _CardId.MacroCosmos, _CardId.DeckLockdown,
                     _CardId.SkillDrain, _CardId.AntiSpellFragrance, 47355498)));
+        }
+
+        private bool ProtectAleister()
+        {
+            // Summoning Aleister closes the hand trap window. Spend it only
+            // for a live search and an opposing negate with a visible cost.
+            var menu = Duel.MainPhase;
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2 ||
+                Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn || menu == null ||
+                _responding && ReferenceEquals(menu, _menu) || Card.Location != CardLocation.Hand ||
+                !menu.ActivableCards.Contains(Card) || Bot.GetFieldCount() != 0 ||
+                DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            if (_chixiaoUsed || CannotBanish() || Hand(CardId.Invocation) || !Searchable(CardId.Invocation) ||
+                !menu.SummonableCards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                    c.Id == CardId.Aleister && !DefaultCheckWhetherCardIsNegated(c))) return false;
+            var target = Enemy.GetFaceupMonsters().FirstOrDefault(c => c.Id == CardId.Chixiao &&
+                !DefaultCheckWhetherCardIsNegated(c) && !c.IsShouldNotBeTarget() &&
+                !c.IsShouldNotBeSpellTrapTarget() && !c.IsMonsterImmuneTrap());
+            if (target == null || !Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) ||
+                c.IsMonster() && c.HasRace(CardRace.Wyrm))) return false;
+            AI.SelectCard(target);
+            return true;
         }
 
         private bool CannotBanish()
@@ -1003,9 +1029,16 @@ namespace WindBot.Game.AI.Decks
             _uses.Clear();
             _summons = 0;
             _normalAleister = null;
-            _birthUsed = _normalUsed = _noDirect = _responding = _stop = false;
+            _birthUsed = _chixiaoUsed = _normalUsed = _noDirect = _responding = _stop = false;
             _chosen = _committed = null;
             _menu = null;
+        }
+
+        public override void OnChaining(int player, ClientCard card)
+        {
+            base.OnChaining(player, card);
+            // Chixiao's search and negate share one use, even on a negated link.
+            if (player == 1 && card != null && card.Id == CardId.Chixiao) _chixiaoUsed = true;
         }
 
         public override void OnChainSolved(int chainIndex)

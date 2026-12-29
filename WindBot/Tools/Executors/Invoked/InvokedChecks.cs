@@ -12,6 +12,7 @@ using C = WindBot.Game.AI.Decks.InvokedExecutor.CardId;
 internal static class InvokedChecks
 {
     private const int Diabellze = 53765052; // Diabellze the Original Sinkeeper
+    private const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
 
     private static void Check(bool success, string message)
     {
@@ -1213,6 +1214,75 @@ internal static class InvokedChecks
     private static void DiabellzeSorath() { DiabellzeFusion(false); }
     private static void DiabellzeMechaba() { DiabellzeFusion(true); }
 
+    private static void ProtectAleister()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            var f = ColumnTurn(2);
+            var chixiao = f.Threat(Chixiao, reverse ? 1 : 0);
+            var other = f.Threat(96633955, reverse ? 0 : 1); // Swordsoul Supreme Sovereign - Chengying
+            // Mo Ye or Tenyi Spirit - Ashuna provides a visible cost in the opposing GY.
+            f.Enemy.Graveyard.Add(Fixture.OpponentCard(reverse ? 87052196 : 20001443, CardLocation.Grave));
+            var trap = f.Hand(C.InfiniteImpermanence);
+            var aleister = f.Hand(C.Aleister);
+            var menu = Activate(trap, 0);
+            menu.SummonableCards.Add(aleister);
+            menu.SpellSetableCards.Add(trap);
+            Check(f.Select(menu) == trap, "Protect the lone Aleister search before losing the hand Impermanence window");
+            PlaceSpell(f, trap, 2, false);
+            var targets = reverse ? new[] { chixiao, other } : new[] { other, chixiao };
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single() == chixiao &&
+                !f.AI.HaveSelectedCards(), "Target the live Chixiao exactly once in either target order");
+            f.Link(trap, 0, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(chixiao);
+            f.End(reverse);
+            f.Pay(trap, CardLocation.Grave);
+            if (!reverse) typeof(ClientCard).GetProperty("Disabled").SetValue(chixiao, 1, null);
+            var next = new MainPhase();
+            next.SummonableCards.Add(aleister);
+            Check(f.Select(next) == aleister && f.Bot.Graveyard.Contains(trap),
+                reverse ? "Continue with the actual starter after Impermanence was negated" :
+                    "Normal Summon Aleister after disabling Chixiao");
+        }
+    }
+
+    private static void SaveImpermanence()
+    {
+        foreach (var reason in new[] { "no public cost", "disabled", "backup Invocation", "no summon", "spent", "search" })
+        {
+            var f = ColumnTurn(2);
+            var chixiao = f.Threat(Chixiao);
+            var aleister = f.Hand(C.Aleister);
+            var trap = f.Hand(C.InfiniteImpermanence);
+            if (reason == "no public cost") f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+            else f.Enemy.Graveyard.Add(Fixture.OpponentCard(20001443, CardLocation.Grave));
+            if (reason == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(chixiao, 1, null);
+            if (reason == "backup Invocation") f.Hand(C.Invocation);
+            if (reason == "spent" || reason == "search")
+            {
+                var target = reason == "spent" ? f.Threat(96633955, 1) : null;
+                f.Link(chixiao, Chixiao * 16 + (reason == "spent" ? 1 : 0), true);
+                if (reason == "spent")
+                {
+                    f.Enemy.Banished.Add(Fixture.OpponentCard(56495147, CardLocation.Removed));
+                    f.Duel.CurrentChainInfo.Last().Targets.Add(target);
+                }
+                f.End(reason == "spent");
+            }
+            var menu = Activate(trap, 0);
+            if (reason != "no summon") menu.SummonableCards.Add(aleister);
+            Check(f.Select(menu) == (reason == "no summon" ? null : aleister) && !f.AI.HaveSelectedCards(),
+                "Keep Impermanence without a vulnerable Aleister search against Chixiao, " + reason);
+            if (reason != "spent") continue;
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            var retry = Activate(trap, 0);
+            retry.SummonableCards.Add(aleister);
+            Check(f.Select(retry) == trap, "Respect Chixiao's refreshed negate on a new turn");
+        }
+    }
+
     private static void NoColumn()
     {
         foreach (var mode in new[] { "hand", "negated", "source left", "target left" })
@@ -1260,7 +1330,7 @@ internal static class InvokedChecks
         {
             EmergencyChoices, InvocationAfterInfinity, HintedColumns, PlacementScope, RequiredSet, NoColumn,
             BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
-            DiabellzeSorath, DiabellzeMechaba,
+            DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,
             MechabaSend, MechabaNoCost, AleisterBattle, LawDodge, SpareInvocation,
