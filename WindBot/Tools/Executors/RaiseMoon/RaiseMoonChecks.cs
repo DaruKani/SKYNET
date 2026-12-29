@@ -1799,6 +1799,184 @@ internal static class RaiseMoonChecks
         }
     }
 
+    private static void VeilerForJackpot()
+    {
+        const int veiler = 97268402, ash = 14558127, beasts = 7894706;
+        foreach (string state in new[] { "Denko", "Rod", "Canceller", "Main2", "End", "Ash", "no Fallen",
+            "Macro", "disabled Macro", "Fissure", "DARK Mudragon", "WATER Mudragon", "second Beasts",
+            "Baronne", "Village", "Fallen only", "JACKPOT spent" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            bool ashOnly = state == "Ash" || state == "Fallen only";
+            Open(state == "no Fallen" ? new[] { veiler } : new[] { Fallen, ashOnly ? ash : veiler });
+            // A second Beasts must have been summoned on a previous turn.
+            duel.Turn = state == "second Beasts" ? 4 : 2;
+            if (state != "no Fallen")
+                SetSpellAt(bot.Hand.First(), 2);
+            NextTurn();
+            var boss = EnemyFieldCard(beasts, CardLocation.MonsterZone, 1);
+            int lockId = state == "Denko" || state == "Fissure" ? 13974207 : state == "Rod" ? 40672993 : 84636823;
+            var other = EnemyFieldCard(state == "Village" || state == "Fallen only" ? Magician : lockId,
+                CardLocation.MonsterZone, 0);
+            if (state == "Village")
+                EnemyFieldCard(68462976, CardLocation.SpellZone, 5);
+            if (state == "Macro" || state == "disabled Macro")
+            {
+                var macro = EnemyFieldCard(30241314, CardLocation.SpellZone, 1);
+                if (state == "disabled Macro")
+                    Disable(macro);
+            }
+            if (state == "Fissure")
+                EnemyFieldCard(81674782, CardLocation.SpellZone, 1);
+            if (state.EndsWith("Mudragon"))
+            {
+                var mud = EnemyFieldCard(54757758, CardLocation.MonsterZone, 2);
+                if (state == "DARK Mudragon")
+                    ObservedAttribute(mud, CardAttribute.Dark);
+            }
+            if (state == "second Beasts" || state == "Baronne")
+                EnemyFieldCard(state == "Baronne" ? 84815190 : beasts, CardLocation.MonsterZone, 2);
+            if (state == "JACKPOT spent")
+            {
+                var prior = Extra(Jackpot);
+                bot.ExtraDeck.Remove(prior);
+                bot.MonsterZone[0] = prior;
+                Move(prior, CardLocation.MonsterZone);
+                prior.RawOverlays.Add(Carol);
+                Link(prior, 1);
+                prior.RawOverlays.Clear();
+                bot.Graveyard.Add(Card(Carol, CardLocation.Grave));
+                var strike = EnemyFieldCard(40605147, CardLocation.SpellZone, 0);
+                Link(strike, null, true);
+                enemy.LifePoints -= 1500;
+                duel.NegatedChainIndexList.Add(1);
+                bot.MonsterZone[0] = null;
+                Move(prior, CardLocation.Grave);
+                Finish();
+                enemy.SpellZone[0] = null;
+                strike.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(strike);
+            }
+            var lapi = Monster(Lapi, 0);
+            var cielo = Monster(Cielo, 1);
+            if (state == "End" || state == "Main2")
+            {
+                duel.Phase = state == "End" ? DuelPhase.End : DuelPhase.Main2;
+                ai.OnNewPhase();
+            }
+            bool protect = state == "End" || state == "Ash" || state == "Macro" || state == "Fissure" ||
+                state == "DARK Mudragon" || state == "second Beasts" || state == "Baronne" || state == "JACKPOT spent";
+            string label = state + " reverse=" + reverse;
+            Check("Use Lapi before assessing Veiler " + label,
+                ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+            Link(lapi, 2, true);
+            var jackpot = Extra(Jackpot);
+            var offers = reverse ? new[] { Extra(Bets), jackpot } : new[] { jackpot, Extra(Bets) };
+            Check("Check Beasts answers before overlay " + label,
+                Pick(HintMsg.SpSummon, offers) == (protect ? Extra(Bets) : jackpot));
+            Finish();
+            if (state != "Denko" && state != "Rod" && state != "Canceller")
+                continue;
+
+            // Reproduce the two-material return and the CL3 Veiler
+            // response while the Set Quick-Play Spell is unavailable.
+            var pair = ai.OnSelectCard(new[] { lapi, cielo }, 2, 2, HintMsg.XyzMaterial, false);
+            foreach (var card in pair)
+            {
+                bot.MonsterZone[card.Sequence] = null;
+                Move(card, CardLocation.Overlay);
+                jackpot.RawOverlays.Add(card.Id);
+            }
+            bot.ExtraDeck.Remove(jackpot);
+            Move(jackpot, CardLocation.MonsterZone);
+            bot.MonsterZone[0] = jackpot;
+            Check("Use JACKPOT with Veiler available " + label, Offer(jackpot, 1));
+            Link(jackpot, 1);
+            var cost = ai.OnSelectCard(pair, 1, 2, HintMsg.RemoveXyz, false);
+            Check("Pay for both returns " + label, cost.Count == 2 && cost.Contains(lapi) && cost.Contains(cielo));
+            jackpot.RawOverlays.Clear();
+            foreach (var card in cost)
+                Move(card, CardLocation.Grave);
+            Link(boss, 0);
+            duel.CurrentChainInfo[1].Targets.Add(jackpot);
+            duel.ChainTargets.Add(jackpot);
+            var response = bot.Hand.Single();
+            Check("Chain Veiler to Beasts " + label, response.IsCode(veiler) &&
+                ai.OnSelectChain(new[] { response }, new[] { Desc(veiler, 0) }, new[] { false }, 0) == 0);
+            Link(response, 0);
+            Move(response, CardLocation.Grave);
+            var targets = reverse ? new[] { boss, other } : new[] { other, boss };
+            Check("Veiler targets Beasts and preserves Fallen " + label,
+                Pick(HintMsg.Disable, targets) == boss && bot.SpellZone[2].IsFacedown() && bot.HasInExtra(Albion));
+            duel.CurrentChainInfo[2].Targets.Add(boss);
+            duel.SolvingChainIndex = 3;
+            Disable(boss);
+            ai.OnChainSolved(3);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(2);
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            var returns = ai.OnSelectCard(targets, 2, 2, HintMsg.ToDeck, false);
+            Check("Return Beasts and the lock " + label, returns.Contains(boss) && returns.Contains(other));
+            Finish(remaining: 1);
+        }
+
+        Open(veiler);
+        duel.Turn = 2;
+        EnemyFieldCard(beasts, CardLocation.MonsterZone, 0);
+        Monster(Lapi, 0);
+        Monster(Cielo, 1);
+        Check("A hand Veiler cannot answer Beasts on our turn", Summon(Bets));
+    }
+
+    private static void VeilerMindDrain()
+    {
+        const int drain = 68937720, veiler = 97268402;
+        foreach (string state in new[] { "active", "disabled", "restored", "gone", "hidden",
+            "our active", "our disabled", "Set Fallen", "live Fallen" })
+        {
+            bool set = state == "Set Fallen" || state == "live Fallen";
+            Open(set ? new[] { Fallen, veiler } : new[] { veiler });
+            duel.Turn = 2;
+            if (set)
+                SetSpellAt(bot.Hand.First(), 3);
+            NextTurn();
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+            EnemyFieldCard(7894706, CardLocation.MonsterZone, 3);
+            EnemyFieldCard(state == "live Fallen" ? Magician : 13974207, CardLocation.MonsterZone, 2);
+            // Exchange can give us the opponent's Trap. A hidden opposing
+            // Set has no known identity and no active continuous effect.
+            bool ours = state.StartsWith("our ");
+            var trap = ours ? Card(drain, CardLocation.SpellZone) :
+                EnemyFieldCard(state == "hidden" ? 0 : drain, CardLocation.SpellZone, 1);
+            if (ours)
+                bot.SpellZone[0] = trap;
+            if (state != "hidden")
+                duel.Fields[trap.Controller].LifePoints -= 1000;
+            if (state.EndsWith("disabled") || state == "restored")
+                Disable(trap);
+            if (state == "restored")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(trap, 0, null);
+            if (state == "gone")
+            {
+                enemy.SpellZone[1] = null;
+                trap.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(trap);
+                ai.OnMove(trap, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
+            }
+            var lapi = Monster(Lapi, 2);
+            Monster(Cielo, 1);
+            Check("Mind Drain leaves field Lapi available " + state,
+                ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+            Link(lapi, 2, true);
+            bool blocked = state == "active" || state == "restored" || state == "our active" || state == "Set Fallen";
+            Check("Mind Drain blocks only the hand response " + state,
+                Pick(HintMsg.SpSummon, Extra(Bets), Extra(Jackpot)) == Extra(blocked ? Bets : Jackpot));
+            Finish();
+        }
+    }
+
     private static void FallenSpellLocks()
     {
         const int order = 61740673, fragrance = 58921041;
@@ -4199,6 +4377,8 @@ internal static class RaiseMoonChecks
         VillagePlanner();
         VillageDelayedMaterials();
         FallenMonsterLocks();
+        VeilerForJackpot();
+        VeilerMindDrain();
         OgreOrFallen();
         GraveRecovery();
         MatchDecisions();

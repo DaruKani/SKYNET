@@ -84,6 +84,7 @@ namespace WindBot.Game.AI.Decks
             public const int DragonKnight = 41721210; // Dark Magician the Dragon Knight
             public const int SacredBeasts = 7894706; // The Chaotic Phantasmal Sacred Beasts
             public const int SecretVillage = 68462976; // Secret Village of the Spellcasters
+            public const int MindDrain = 68937720; // Mind Drain
             public const int DenkoSekka = 13974207; // Denko Sekka
             public const int SpellCanceller = 84636823; // Spell Canceller
             public const int LightningRodLord = 40672993; // Lightning Rod Lord
@@ -683,11 +684,23 @@ namespace WindBot.Game.AI.Decks
             return other ?? (sevens.Count > 2 ? sevens.LastOrDefault(c => c.HasRace(CardRace.SpellCaster)) : null);
         }
 
-        private bool CanNegateJackpot()
+        private bool CanNegateJackpot(bool allowVeiler = false)
         {
             var threats = Enemy.GetFaceupMonsters();
-            return OtherJackpotNegate(threats) || Bot.Banished.Count != 0 && threats.Any(ReadyDisPater) ||
-                VillageLimitsFallen() && VillageCasterToKeep() == null;
+            if (Bot.Banished.Count != 0 && threats.Any(ReadyDisPater))
+                return true;
+            if (!OtherJackpotNegate(threats) && (!VillageLimitsFallen() || VillageCasterToKeep() != null))
+                return false;
+            // After Lapi resolves, Veiler can answer one Beasts on the
+            // next chain even when a Spell lock stops Fallen.
+            if (!allowVeiler || OwnTurn || (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2) ||
+                LiveSpellLock(CardId.MindDrain) || !Bot.Hand.Any(c => c.IsCode(CardId.Veiler) && Usable(c)) ||
+                DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand))
+                return true;
+            var ready = threats.Where(c => c.IsCode(CardId.SacredBeasts) &&
+                !DefaultCheckWhetherCardIsNegated(c) && ReadyBeasts(c)).ToList();
+            return ready.Count != 1 || BlocksTargeting(ready[0]) || ready[0].IsShouldNotBeMonsterTarget() ||
+                OtherJackpotNegate(threats.Where(c => c != ready[0]));
         }
 
         private ClientCard KeepCasterForFallen()
@@ -3140,7 +3153,7 @@ namespace WindBot.Game.AI.Decks
                 c.IsFaceup() && c.HasType(CardType.Normal) && c.IsAttack() && c.Attack <= jackpot.Data.Defense);
         }
 
-        private bool CanReturnBeastsWithJackpot(IList<ClientCard> extra)
+        private bool HasJackpotReturnOnBeasts(IList<ClientCard> extra)
         {
             if (!_stockMoon || HasJackpot || (_drawUses & Bit(CardId.Jackpot)) != 0 ||
                 !extra.Any(c => c.IsCode(CardId.Jackpot) && !DefaultCheckWhetherCardIsNegated(c)))
@@ -3150,8 +3163,7 @@ namespace WindBot.Game.AI.Decks
             if (Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Jackpot) &&
                 link.ActivateDescription == Util.GetStringId(CardId.Jackpot, 1)))
                 return false;
-            return Unreserved(Enemy.GetFaceupMonsters()).Any(c => c.IsCode(CardId.SacredBeasts)) &&
-                !CanNegateJackpot();
+            return Unreserved(Enemy.GetFaceupMonsters()).Any(c => c.IsCode(CardId.SacredBeasts));
         }
 
         private ClientCard ChooseXyz(IEnumerable<ClientCard> cards, bool lights)
@@ -3161,11 +3173,13 @@ namespace WindBot.Game.AI.Decks
             int planned;
             bool needBets = lights ? !_lightsSummons.TryGetValue(Duel.GetCurrentSolvingChainCard(), out planned) ||
                 planned == CardId.NoMoreBets : !EnemyDeployed() || PendingLapiSearch();
+            bool returnBeasts = !lights && HasJackpotReturnOnBeasts(extra);
+            bool negate = !lights && _stockMoon && CanNegateJackpot(returnBeasts);
             // Recheck Lapi's actual Extra Deck list after any higher links.
             // Keep the protected draw if JACKPOT cannot clear a single card.
             if (!lights && _stockMoon && canBets && !needBets && extra.Any(c => c.IsCode(CardId.NoMoreBets)) &&
                 extra.Any(c => c.IsCode(CardId.Jackpot)))
-                needBets = CanNegateJackpot() || !Unreserved(Enemy.GetMonsters().Concat(Enemy.GetSpells())).Any();
+                needBets = negate || !Unreserved(Enemy.GetMonsters().Concat(Enemy.GetSpells())).Any();
             var order = new List<int>();
             if (lights && _lightsSummons.TryGetValue(Duel.GetCurrentSolvingChainCard(), out planned) && planned == ExpansionCardId.Showdown)
                 order.Add(ExpansionCardId.Showdown);
@@ -3181,7 +3195,7 @@ namespace WindBot.Game.AI.Decks
                 order.Add(CardId.Ptolemy);
             // A large Graveyard alone does not let Gradielle survive
             // Beasts. Keep the immediate return when it can resolve.
-            if (!lights && Enemy.Graveyard.Count(c => c.IsMonster()) >= 4 && !CanReturnBeastsWithJackpot(extra))
+            if (!lights && Enemy.Graveyard.Count(c => c.IsMonster()) >= 4 && (!returnBeasts || negate))
                 order.Add(CardId.Gradielle);
             if (!HasJackpot)
                 order.Add(CardId.Jackpot);
