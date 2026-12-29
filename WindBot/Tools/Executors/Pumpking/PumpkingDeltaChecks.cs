@@ -570,6 +570,135 @@ internal static class PumpkingDeltaChecks
             "use Samuel before Great to preserve both Rank 6 summons");
     }
 
+    private const int Typhoon = 5318639, Cyclone = 8267140;
+
+    private static void GreatSearch(bool uniRoute, int removal, bool drawnForgotten = false, CardLocation spareCalls = D)
+    {
+        Start();
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        if (uniRoute)
+        {
+            var uni = Put(Uni, M, 1);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            AddLink(uni, 1);
+            var bloom = Put(Bloom, G);
+            typeof(ClientCard).GetProperty("Level").SetValue(uni, 4);
+            Solve(1);
+            AddLink(bloom);
+            Move(bloom, CardLocation.Removed);
+            Solve(1);
+        }
+        else
+        {
+            var stare = Put(Snake, H);
+            AddLink(stare);
+            Move(stare, G);
+            Solve(1);
+            var fort = Put(Fortification, S);
+            AddLink(fort);
+            Solve(1);
+            Move(fort, G);
+        }
+        var pumpkin = Put(Ghost, H);
+        var menu = Menu();
+        Offer(menu, pumpkin, 4, Ghost * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "commit Pumpking before Great's search");
+        AddLink(pumpkin);
+        var call = Put(Call, S);
+        Move(pumpkin, G);
+        Solve(1);
+        AddLink(call);
+        Move(pumpkin, M);
+        Solve(1);
+        Check(ai.OnSelectEffectYn(pumpkin, Ghost * 16 + 1), "accept Pumpking's summon trigger");
+        AddLink(pumpkin, 1);
+        Solve(1);
+
+        // Resume at the second Rank 6 summon. Call lost its target when
+        // Pumpking became material, so removing Call leaves both Xyz intact.
+        Move(pumpkin, CardLocation.Overlay);
+        var samuel = bot.ExtraDeck.First(c => c.Id == Samuel);
+        Move(samuel, M, 5);
+        samuel.RawOverlays.Add(Put(Changshi, CardLocation.Overlay).Id);
+        var great = bot.ExtraDeck.First(c => c.Id == Great);
+        Move(great, M);
+        great.RawOverlays.AddRange(new[] { Ghost, Put(Army, CardLocation.Overlay).Id });
+        if (drawnForgotten)
+            Put(Forgotten, H);
+        if (spareCalls != D)
+        {
+            Put(Call, spareCalls);
+            Put(Call, spareCalls);
+        }
+        Check(ai.OnSelectEffectYn(great, Great * 16 + 1), "accept the Great Ghost King search");
+        AddLink(great, 1);
+        if (removal != 0)
+        {
+            var reply = Put(removal, S, 0, 1);
+            AddLink(reply);
+            if (removal == Cyclone)
+                enemy.LifePoints -= 1000;
+            duel.SolvingChainIndex = 2;
+            Move(call, removal == Typhoon ? G : CardLocation.Removed);
+            Solve(2);
+        }
+        duel.SolvingChainIndex = 1;
+        int expected = drawnForgotten ? CardId.VortexOfTime : uniRoute ? Snake : Forgotten;
+        var choices = new[] { Fortification, Ghost, CardId.VortexOfTime, Snake, Forgotten, Call }
+            .Where(id => bot.HasInDeck(id)).Select(id => C(id, D)).ToArray();
+        var target = Select(HintMsg.AddToHand, 1, 1, uniRoute ? choices.Reverse().ToArray() : choices).Single();
+        if (spareCalls == CardLocation.Removed)
+        {
+            Check(target.Id != Forgotten, "do not search Forgotten with all three Calls banished");
+            Solve(1);
+            return;
+        }
+        Check(target.Id == expected,
+            "Great search on " + (uniRoute ? "Uni" : "Stare") + " route after " + removal + " expects " + expected);
+        var result = Put(expected, H);
+        Solve(1);
+        if (spareCalls == H)
+        {
+            var held = bot.Hand.Where(c => c.Id == Call).ToArray();
+            menu = Menu();
+            Offer(menu, result, 4, Forgotten * 16);
+            foreach (var card in held)
+                menu.SpellSetableCards.Add(card);
+            Check(ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+                "activate Forgotten for the Calls that can be set from hand");
+            Move(result, S, 5);
+            AddLink(result);
+            Check(held.Length == 2 && !bot.HasInDeck(Call) && !bot.HasInGraveyard(Call),
+                "Forgotten skips the optional Set prompt with no Call in deck or graveyard");
+            Solve(1);
+            for (int i = 0; i < held.Length; i++)
+            {
+                menu = Menu();
+                held[i].ActionIndex[4] = i + 2;
+                menu.SpellSetableCards.Add(held[i]);
+                var action = ai.OnSelectIdleCmd(menu);
+                Check(action.Action == MainPhaseAction.MainAction.SetSpell && action.Index == i + 2,
+                    "set the offered Call from hand alongside Forgotten");
+                held[i].Position = (int)CardPosition.FaceDown;
+                Move(held[i], S, i);
+            }
+        }
+        if (expected != Snake)
+            return;
+        menu = Menu();
+        Offer(menu, result, 6, Snake * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+            "use the live Stare from Great for Forgotten");
+        AddLink(result);
+        Move(result, G);
+        duel.SolvingChainIndex = 1;
+        Pick(Forgotten, HintMsg.AddToHand, D, Fortification, Forgotten, Call);
+        Solve(1);
+    }
+
     private static void DeltaStarter(bool withPumpking)
     {
         Start();
@@ -1419,6 +1548,13 @@ internal static class PumpkingDeltaChecks
         RankSix(false, false);
         RankSix(false, false, true);
         RankSix(true, true);
+        GreatSearch(false, Typhoon);
+        GreatSearch(true, Cyclone);
+        GreatSearch(false, 0);
+        GreatSearch(true, 0);
+        GreatSearch(false, 0, drawnForgotten: true);
+        GreatSearch(false, Cyclone, spareCalls: H);
+        GreatSearch(false, Cyclone, spareCalls: CardLocation.Removed);
         DeltaStarter(false);
         DeltaStarter(true);
         Finishers();

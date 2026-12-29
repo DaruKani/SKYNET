@@ -635,9 +635,23 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (stopped && p.Active(Uni) && CanDiscardBloomForPumpking(p))
                 return false;
-            return p.Backrow > 0 && p.SetCalls == 0 && p.Calls == 0 && p.Settable() > 0
+            return p.SetCalls == 0 && p.Calls == 0 && p.Settable() > 0 && CanSupportStare(p);
+        }
+
+        private static bool CanSupportStare(Position p)
+        {
+            return (p.SetCalls > 0 || (p.Backrow > 0 && (p.Hand.Contains(Haunted) || p.Settable() > 0)))
                 && !p.Spent(Use.ForgottenField) && !p.DeltaActive
                 && p.CanUse(Forgotten) && p.CanUse(Haunted) && p.CanSpecial(Stare, Grave);
+        }
+
+        private static bool CanUseForgotten(Position p)
+        {
+            // Its Set is optional. On the completed Rank 6 line Forgotten
+            // also supports a Call set normally from hand, without a new lock.
+            return (p.Backrow > 0 && p.Settable() > 0)
+                || (p.Spent(Use.PumpkinHand) && p.Has(Samuel) && (p.Has(Great) || p.Has(Legion))
+                    && p.Calls == 0 && p.Grave.Contains(Stare) && CanSupportStare(p));
         }
 
         private static IEnumerable<Step> Expand(Position p)
@@ -710,7 +724,7 @@ namespace WindBot.Game.AI.Decks
                 yield return new Step(Delta, Spell, Use.MakeToken, DeltaToken);
             if (p.CanActivate(Forgotten) && !p.Spent(Use.ForgottenField) && !p.ForgottenActive
                 && !p.Has(Angel) && !(p.Has(Mary) && RankTenOpen(p))
-                && p.Settable() > 0 && p.Backrow > 0 && (p.Spent(Use.PumpkinHand)
+                && CanUseForgotten(p) && (p.Spent(Use.PumpkinHand)
                     || (!p.Hand.Contains(Pumpkin) && (recoverUni || p.Grave.Any(id => Revivals.Contains(id))))))
                 yield return SpellAction(p, Forgotten, Use.ForgottenField);
             if (p.Calls > 0 && !p.Spent(Use.ArmySummon) && p.CanUse(Army))
@@ -5600,9 +5614,10 @@ namespace WindBot.Game.AI.Decks
             IList<ClientCard> cards, int min, int max)
         {
             List<int> priority = new List<int>();
+            bool handSpent = pumpkingHandEffectAttempted || (_used & Use.PumpkinHand) != 0;
 
             if (changshiHandRescueRouteActive
-                && !pumpkingHandEffectAttempted
+                && !handSpent
                 && cards.Any(c => c != null
                     && c.IsCode(CardId.PumpkingTheKingOfGraveGhosts)))
             {
@@ -5611,7 +5626,7 @@ namespace WindBot.Game.AI.Decks
             }
 
 
-            bool needSmallPumpkingStarter = !pumpkingHandEffectAttempted
+            bool needSmallPumpkingStarter = !handSpent
                 && !HasPumpkingAccessible()
                 && cards.Any(c => c != null
                     && c.IsCode(CardId.PumpkingTheKingOfGraveGhosts));
@@ -5635,6 +5650,23 @@ namespace WindBot.Game.AI.Decks
             {
                 priority.Add(CardId.ArmyOfTheHaunted);
                 DebugRoute("Great Pumpking search: Army first for immediate Samuel");
+            }
+
+            // A response can remove the orphaned Call before this search.
+            // Forgotten can still set copies from the Deck or GY. If Stare
+            // has already paid for the starter, find the Field Spell directly.
+            if (!HasFaceupCall() && handSpent && HasSamuelOnField() && !HasForgotten()
+                && cards.Any(c => c.Controller == 0 && c.Location == DrawPile && c.IsCode(Forgotten)))
+            {
+                Position p = Capture(null);
+                if (CanSupportStare(p))
+                {
+                    if (!p.Spent(Use.StareHand) && !p.Hand.Contains(Stare) && !p.Rules.Banish
+                        && p.Rules.Search && p.CanUse(Stare))
+                        priority.Add(Stare);
+                    if (p.Grave.Contains(Stare))
+                        priority.Add(Forgotten);
+                }
             }
 
             if (HasFaceupCall() && !HasHublotOnField() && pumpkingSummonEffectAttempted)
@@ -7471,15 +7503,17 @@ namespace WindBot.Game.AI.Decks
                 _forgottenSend = Card;
                 return true;
             }
-            if (Bot.HasInSpellZone(CardId.CallOfTheForgotten, faceUp: true) || !HasOpenSpellZone())
+            if (Bot.HasInSpellZone(CardId.CallOfTheForgotten, faceUp: true))
                 return false;
             if (eldlichRouteRank10CommitPending || (Bot.HasInSpellZone(CardId.DeltaOfInvitation, faceUp: true)
                 && CanContinueEldlichRouteFromCurrentBoard()))
                 return false;
+            if (!HasOpenSpellZone() || !HasSettableCallForPumpking())
+                return CanUseForgotten(Capture(null));
             // Do not set every copy before the hand effect can set its live Call.
-            return HasSettableCallForPumpking() && (pumpkingHandEffectAttempted || HasGreatPumpkingOnField()
+            return pumpkingHandEffectAttempted || HasGreatPumpkingOnField()
                 || Bot.HasInMonstersZone(CardId.TheUndyingLegion, faceUp: true)
-                || (!HasPumpkingInHand() && Bot.Graveyard.Any(c => IsZombie(c) && c.IsCanRevive())));
+                || (!HasPumpkingInHand() && Bot.Graveyard.Any(c => IsZombie(c) && c.IsCanRevive()));
         }
 
         private bool ArmyBridge()
