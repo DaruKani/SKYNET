@@ -107,9 +107,7 @@ namespace WindBot.Game.AI.Decks
                 DefaultCheckWhetherBotCanSearch() && (!Hand(CardId.Aleister) || !Hand(CardId.Reminiscent)));
             AddExecutor(ExecutorType.Activate, CardId.Aleister, AleisterEffect);
             AddExecutor(ExecutorType.Summon, CardId.Aleister);
-            AddExecutor(ExecutorType.Activate, CardId.Invocation, () => Card.Location != CardLocation.Grave &&
-                DrawTax() && Field(CardId.Aleister) && Hand(CardId.EffectVeiler) && Bot.HasInExtra(CardId.Mechaba) &&
-                !CannotBanish() && Ready());
+            AddExecutor(ExecutorType.Activate, CardId.Invocation, QuickMechaba);
             AddExecutor(ExecutorType.SpSummon, CardId.Almiraj, () => Hand(CardId.Invocation) && UseBody(CardId.Aleister));
             AddExecutor(ExecutorType.SpSummon, CardId.Gardna, () => Hand(CardId.Invocation) && UseBody(CardId.Almiraj));
             // Use Sorath from the graveyard when Law is available or searchable.
@@ -144,12 +142,7 @@ namespace WindBot.Game.AI.Decks
                 Field(CardId.Mechaba) && !Field(CardId.Baronne) && Bot.HasInExtra(CardId.Sorath) &&
                 Bot.HasInExtra(CardId.Baybarron) && Bot.Banished.Any(c => c.IsFaceup() && c.Id == CardId.Aleister) &&
                 Searchable(CardId.Sword) && !CannotBanish() && ReminiscentEffect());
-            AddExecutor(ExecutorType.Activate, CardId.Invocation, () => Card.Location == CardLocation.Grave
-                || CanSpendInvocation() && !(Hand(CardId.Reminiscent) && !_normalUsed && !Hand(CardId.Aleister)
-                    && DefaultCheckWhetherBotCanSearch() && !CannotBanish())
-                && !(Field(CardId.Sorath) && Field(CardId.Gardna) && Field(CardId.Aleister) && Bot.HasInExtra(CardId.Chorozo))
-                && !(Field(CardId.Sorath) && Field(CardId.Chorozo) && Bot.HasInExtra(CardId.Baronne))
-                && (!Field(CardId.Aleister) || !Hand(CardId.Sword)));
+            AddExecutor(ExecutorType.Activate, CardId.Invocation, InvocationEffect);
             AddExecutor(ExecutorType.Activate, CardId.Sorath, SorathEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Chorozo, () => Field(CardId.Sorath) && UseBody(CardId.Gardna, CardId.Aleister));
             AddExecutor(ExecutorType.SpSummon, CardId.Baronne, () => Synchro(10, CardId.Chorozo, CardId.Sorath));
@@ -172,7 +165,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.SpellSet, CardId.Law, () => !LastSpell(Card));
             AddExecutor(ExecutorType.Activate, _CardId.MonsterReborn, DefaultMonsterReborn);
             AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
-            AddExecutor(ExecutorType.SpellSet, () => !LastSpell(Card) && DefaultSpellSet());
+            AddExecutor(ExecutorType.SpellSet, () => !LastSpell(Card) && !BlockedInvocation(Card) && DefaultSpellSet());
             AddExecutor(ExecutorType.MonsterSet, CardId.Virakam, EmergencyBlock);
             AddExecutor(ExecutorType.MonsterSet, EmergencyBlock);
         }
@@ -248,7 +241,7 @@ namespace WindBot.Game.AI.Decks
                 return (int)kind + "/" + id + "/" + (int)from + "/" + index;
             }
 
-            public Offers(MainPhase live)
+            public Offers(MainPhase live, Func<ClientCard, bool> blocked)
             {
                 foreach (ClientCard card in live.SummonableCards.Where(c => c != null && c.Controller == 0))
                     _entries.Add(Key(ExecutorType.Summon, card.Id, card.Location, 0));
@@ -257,7 +250,7 @@ namespace WindBot.Game.AI.Decks
                 for (int i = 0; i < live.ActivableCards.Count && i < live.ActivableDescs.Count; i++)
                 {
                     var c = live.ActivableCards[i];
-                    if (c == null || c.Controller != 0 || c.IsDisabled()) continue;
+                    if (c == null || c.Controller != 0 || c.IsDisabled() || blocked(c)) continue;
                     int offset = Index(c.Id, live.ActivableDescs[i]);
                     if (offset >= 0) _entries.Add(Key(ExecutorType.Activate, c.Id, c.Location, offset));
                 }
@@ -424,7 +417,8 @@ namespace WindBot.Game.AI.Decks
                 Uses = new HashSet<int>(_uses),
                 EnemyCards = Enemy.Hand.Count, EnemyLife = Enemy.LifePoints, EnemyBodies = Enemy.GetMonsterCount(),
                 Battle = Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase.CanBattlePhase && !_noDirect,
-                Spells = Enumerable.Range(0, 5).Count(i => Bot.SpellZone[i] == null),
+                Spells = Enumerable.Range(0, 5).Count(i => Bot.SpellZone[i] == null &&
+                    !infiniteImpermanenceNegatedColumns.Contains(i)),
                 Extra = Bot.ExtraDeck.Select(c => c.Id).ToList()
             };
             p.Tax = p.AllSpecials || p.FromExtra;
@@ -437,7 +431,8 @@ namespace WindBot.Game.AI.Decks
             }
             foreach (var c in Enemy.GetFaceupMonsters()) p.Links |= (c.GetLinkedZones() >> 16) & 31;
             foreach (var c in Bot.Hand) p.Cards.Add(new Piece(c.Id, CardLocation.Hand, 0, c));
-            foreach (var c in Bot.GetSpells()) p.Cards.Add(new Piece(c.Id, CardLocation.SpellZone, 0, c));
+            foreach (var c in Bot.GetSpells())
+                if (!BlockedInvocation(c)) p.Cards.Add(new Piece(c.Id, CardLocation.SpellZone, 0, c));
             foreach (int id in new[] { CardId.Aleister, CardId.Invocation, CardId.Sword, CardId.Virakam, CardId.Reminiscent })
                 p.Deck.AddRange(Enumerable.Repeat(id, Math.Max(0, Bot.GetCardCountInDeck(id))));
             foreach (int player in new[] { 0, 1 })
@@ -903,7 +898,7 @@ namespace WindBot.Game.AI.Decks
                 _stop = lethal || now.Tax && (now.Active(CardId.Mechaba) || now.Active(CardId.Baronne) ||
                     now.Active(CardId.Aeon) || now.Active(CardId.Raidjin));
                 if (_stop || Bridge(now) || Field(CardId.Oceanus) || Field(CardId.Mechaba)) return false;
-                var result = Search(now, new Offers(menu), budget);
+                var result = Search(now, new Offers(menu, BlockedInvocation), budget);
                 if (budget.Expired) return false;
                 _chosen = result;
                 Trace("nodes=" + budget.Nodes + " summons=" + _summons + (result == null ? " no improvement" :
@@ -922,7 +917,7 @@ namespace WindBot.Game.AI.Decks
                 Duel.CurrentChain.Count != 0 || !ReferenceEquals(_menu, Duel.MainPhase)) return false;
             Move a = _chosen.First;
             if (a.Kind != Type || Card == null || Card.Id != a.Id || Card.Location != a.Location || Card.Controller != 0 ||
-                !new Offers(Duel.MainPhase).Accepts(a)) return false;
+                !new Offers(Duel.MainPhase, BlockedInvocation).Accepts(a)) return false;
             if (Type == ExecutorType.Activate && (!Ready() || Index(a.Id, ActivateDescription) != a.Offset)) return false;
             if (Type == ExecutorType.SpSummon)
             {
@@ -1272,6 +1267,51 @@ namespace WindBot.Game.AI.Decks
             }
             _paidMaterials.AddRange(answer);
             return answer;
+        }
+
+        private bool BlockedInvocation(ClientCard card)
+        {
+            // Only a confirmed zone hint rules out activation. An inferred
+            // column remains a placement preference, and the GY effect is live.
+            return card.Id == CardId.Invocation &&
+                (card.Location == CardLocation.Hand || card.Location == CardLocation.SpellZone) &&
+                DefaultCheckWhetherSpellActivateWillBeNegated(card);
+        }
+
+        public override bool OnPreActivate(ClientCard card)
+        {
+            return !BlockedInvocation(card) && base.OnPreActivate(card);
+        }
+
+        protected override bool DefaultSetForDiabellze()
+        {
+            if (Card == null || Card.Id != CardId.Invocation || infiniteImpermanenceNegatedColumns.Count == 0)
+                return base.DefaultSetForDiabellze();
+            if (!OnPreActivate(Card)) return false;
+
+            // The offered blocked copy establishes that a Fusion is available.
+            // Replace it only if there is no usable set Spell to activate first.
+            var offered = Duel.MainPhase.ActivableCards.Where(c =>
+                c.Location == CardLocation.SpellZone && c.IsFacedown() && c.IsSpell());
+            if (!offered.Any(BlockedInvocation)) return base.DefaultSetForDiabellze();
+            return Enemy.HasInMonstersZone(_CardId.DiabellzeOfTheOriginalSin, true, faceUp: true) &&
+                !offered.Any(c => !BlockedInvocation(c)) && (QuickMechaba() || InvocationEffect());
+        }
+
+        private bool QuickMechaba()
+        {
+            return Card.Location != CardLocation.Grave && DrawTax() && Field(CardId.Aleister) &&
+                Hand(CardId.EffectVeiler) && Bot.HasInExtra(CardId.Mechaba) && !CannotBanish() && Ready();
+        }
+
+        private bool InvocationEffect()
+        {
+            return Card.Location == CardLocation.Grave
+                || CanSpendInvocation() && !(Hand(CardId.Reminiscent) && !_normalUsed && !Hand(CardId.Aleister)
+                    && DefaultCheckWhetherBotCanSearch() && !CannotBanish())
+                && !(Field(CardId.Sorath) && Field(CardId.Gardna) && Field(CardId.Aleister) && Bot.HasInExtra(CardId.Chorozo))
+                && !(Field(CardId.Sorath) && Field(CardId.Chorozo) && Bot.HasInExtra(CardId.Baronne))
+                && (!Field(CardId.Aleister) || !Hand(CardId.Sword));
         }
 
         private bool CanSpendInvocation()

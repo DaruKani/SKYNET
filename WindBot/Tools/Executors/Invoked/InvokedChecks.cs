@@ -867,18 +867,18 @@ internal static class InvokedChecks
         }
     }
 
-    private static Fixture ColumnTurn()
+    private static Fixture ColumnTurn(int turn = 3)
     {
         var f = new Fixture();
-        f.Duel.Turn = 3;
+        f.Duel.Turn = turn;
         f.AI.OnNewTurn();
         f.AI.OnNewPhase();
         return f;
     }
 
-    private static void ResolveImperm(Fixture f, int side, int slot, bool hint, string mode)
+    private static void ResolveImperm(Fixture f, int side, int slot, bool hint, string mode, int ownTarget = C.Mechaba)
     {
-        var infinity = side == 0 ? f.Threat(10443957) : f.Add(C.Mechaba, CardLocation.MonsterZone);
+        var infinity = side == 0 ? f.Threat(10443957) : f.Add(ownTarget, CardLocation.MonsterZone);
         var trap = side == 0 ? f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, slot)
             : Card(C.InfiniteImpermanence, CardLocation.SpellZone, 1);
         trap.Sequence = slot;
@@ -1025,6 +1025,110 @@ internal static class InvokedChecks
             "Keep a same-turn Invocation out of the negated column");
     }
 
+    private static Fixture DiabellzeColumn(bool negated = false)
+    {
+        var f = ColumnTurn(2);
+        f.Threat(53765052); // Diabellze of the Original Sin
+        f.Add(C.EffectVeiler, CardLocation.Grave);
+        // Opposing slot 3 mirrors to our slot 1. The negated Aleister is still Fusion material.
+        ResolveImperm(f, 1, 3, !negated, negated ? "negated" : "resolved", C.Aleister);
+        if (!negated) typeof(ClientCard).GetProperty("Disabled").SetValue(f.Bot.MonsterZone[0], 1, null);
+        return f;
+    }
+
+    private static void BlockedSet()
+    {
+        var f = DiabellzeColumn();
+        f.Add(C.Law, CardLocation.SpellZone, 0).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.CalledByTheGrave, CardLocation.SpellZone, 2).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.SolemnJudgment, CardLocation.SpellZone, 3).Position = (int)CardPosition.FaceDownDefence;
+        f.Add(C.InfiniteImpermanence, CardLocation.SpellZone, 4).Position = (int)CardPosition.FaceDownDefence;
+        var invocation = f.Hand(C.Invocation);
+        var menu = f.Duel.MainPhase = new MainPhase { CanEndPhase = true };
+        menu.SpellSetableCards.Add(invocation);
+        Check(f.AI.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.ToEndPhase,
+            "Keep Invocation in hand when Diabellze would force a set in the only disabled column");
+    }
+
+    private static void BlockedActivation()
+    {
+        var f = DiabellzeColumn();
+        var blocked = f.Add(C.Invocation, CardLocation.SpellZone, 1);
+        blocked.Position = (int)CardPosition.FaceDownDefence;
+        Check(f.Select(Activate(blocked, C.Invocation * 16)) == null,
+            "Decline the set Invocation in the confirmed disabled column even without card status");
+        var spent = f.Add(C.Invocation, CardLocation.Grave);
+        var banished = f.Add(C.Aleister, CardLocation.Removed);
+        var menu = Activate(blocked, C.Invocation * 16);
+        Fixture.Offer(menu, spent, C.Invocation * 16 + 1);
+        Check(f.Select(menu) == spent &&
+            f.AI.OnSelectCard(new[] { banished }, 1, 1, HintMsg.ReturnToHand, false).Single() == banished,
+            "The column does not prevent the graveyard Invocation from recovering Aleister");
+        f.Link(spent, C.Invocation * 16 + 1, true);
+        f.End(true);
+        f.Duel.Turn += 2;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        typeof(ClientCard).GetProperty("Disabled").SetValue(f.Bot.MonsterZone[0], 0, null);
+        Check(f.Select(Activate(blocked, C.Invocation * 16)) == blocked,
+            "The same set Invocation becomes usable on our next turn");
+    }
+
+    private static void InterruptedColumn()
+    {
+        var f = DiabellzeColumn(true);
+        var live = f.Add(C.Invocation, CardLocation.SpellZone, 1);
+        live.Position = (int)CardPosition.FaceDownDefence;
+        var menu = Activate(live, C.Invocation * 16);
+        menu.SpellSetableCards.Add(f.Hand(C.Invocation));
+        Check(f.Select(menu) == live, "A negated Impermanence leaves the original set Invocation usable");
+    }
+
+    private static void ReplacementInvocation()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            var f = DiabellzeColumn();
+            var blocked = f.Add(C.Invocation, CardLocation.SpellZone, 1);
+            blocked.Position = (int)CardPosition.FaceDownDefence;
+            var live = f.Hand(C.Invocation);
+            var menu = f.Duel.MainPhase = Activate(blocked, C.Invocation * 16);
+            menu.CanEndPhase = true;
+            menu.SpellSetableCards.Add(live);
+            var action = f.AI.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && menu.SpellSetableCards[action.Index] == live,
+                "Under Diabellze, set a fresh Invocation when the existing offer is in a disabled column");
+            uint place = f.AI.OnSelectPlace(C.Invocation, 1, 0x1d00u);
+            Check((place & 0x1d00u) == place && place != 0 && (place & (place - 1)) == 0,
+                "Return exactly one open column for the new copy");
+            f.Bot.Hand.Remove(live);
+            live.Sequence = Enumerable.Range(0, 5).Single(i => place == (0x100u << i));
+            live.Location = CardLocation.SpellZone;
+            live.Position = (int)CardPosition.FaceDownDefence;
+            f.Bot.SpellZone[live.Sequence] = live;
+            f.AI.OnMove(live, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            var offers = Activate(reverse ? live : blocked, C.Invocation * 16);
+            Fixture.Offer(offers, reverse ? blocked : live, C.Invocation * 16);
+            Check(f.Select(offers) == live, "Activate only the safe copy in either offer order");
+            live.Position = (int)CardPosition.FaceUpAttack;
+            f.AI.OnPosChange(live, (int)CardPosition.FaceDownDefence, live.Position);
+            f.Link(live, C.Invocation * 16, true);
+            var mechaba = f.Extra(C.Mechaba);
+            var fusions = new[] { f.Extra(C.Baybarron), mechaba };
+            var materials = new[] { f.Bot.MonsterZone[0], f.Bot.Graveyard.Single(c => c.IsCode(C.EffectVeiler)) };
+            if (reverse)
+            {
+                Array.Reverse(fusions);
+                Array.Reverse(materials);
+            }
+            Check(f.AI.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single() == mechaba,
+                "Choose Mechaba over Baybarron when Aleister will be banished and Virakam has no enabler");
+            var pair = f.AI.OnSelectCard(materials, 2, 2, HintMsg.FusionMaterial, false);
+            Check(pair.Count == 2 && materials.All(pair.Contains) && f.Bot.SpellZone[1] == blocked && blocked.IsFacedown(),
+                "Fuse Aleister with the spent LIGHT monster and leave the blocked copy set");
+        }
+    }
+
     private static void NoColumn()
     {
         foreach (var mode in new[] { "hand", "negated", "source left", "target left" })
@@ -1071,6 +1175,7 @@ internal static class InvokedChecks
         foreach (var test in new Action[]
         {
             EmergencyChoices, InvocationAfterInfinity, HintedColumns, PlacementScope, RequiredSet, NoColumn,
+            BlockedSet, BlockedActivation, InterruptedColumn, ReplacementInvocation,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
             OceanusZones, AeonSelection, RaidjinTargets, LittleKnight, LittleKnightReplay,
             MechabaSend, MechabaNoCost, AleisterBattle, LawDodge, SpareInvocation,
