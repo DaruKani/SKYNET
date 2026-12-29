@@ -136,13 +136,12 @@ namespace WindBot.Game.AI.Decks
 
         private bool ExposeSecondCalled()
         {
-            // Blackout needs two targets on our field. A protected Guardian
-            // leaves the first set copy as the only target.
+            // Blackout needs two targets. With Polymerization in the graveyard,
+            // each active Guardian leaves the first set copy as the only target.
             if (Card.Id != CardId.CalledByTheGrave || Bot.GetSpellCount() != 1 ||
                 !Bot.GetSpells().Any(c => c.Id == CardId.CalledByTheGrave && c.IsFacedown())) return false;
-            int monsters = Bot.GetMonsterCount();
-            if (monsters != 0 && (monsters != 1 || !Grave(CardId.Poly) ||
-                !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Guardian && !DefaultCheckWhetherCardIsNegated(c))))
+            if (Bot.GetMonsterCount() != 0 && (!Grave(CardId.Poly) ||
+                Bot.GetMonsters().Any(c => !c.IsFaceup() || c.Id != CardId.Guardian || DefaultCheckWhetherCardIsNegated(c))))
                 return false;
             return Enemy.GetFaceupMonsters().Any(c => Race(c, CardRace.Wyrm)) &&
                 Enemy.SpellZone.Take(5).Any(c => c != null && c.IsFacedown());

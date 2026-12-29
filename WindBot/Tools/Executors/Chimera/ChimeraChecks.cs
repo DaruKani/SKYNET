@@ -1677,7 +1677,8 @@ internal static class ChimeraChecks
     private static void DuplicateCalled()
     {
         foreach (string state in new[] { "no back row", "Wyrm only in grave", "unprotected Guardian",
-            "disabled Guardian", "empty", "protected Guardian", "disabled Wyrm" })
+            "disabled Guardian", "empty", "protected Guardian", "disabled Wyrm",
+            "two protected Guardians", "second Guardian disabled", "Guardian and King" })
         foreach (bool reverse in new[] { false, true })
         {
             bool guardian = state.Contains("Guardian");
@@ -1704,6 +1705,14 @@ internal static class ChimeraChecks
                 var body = Deploy(Guardian, 0);
                 if (state == "disabled Guardian")
                     typeof(ClientCard).GetProperty("Disabled").SetValue(body, 1, null);
+                if (state == "two protected Guardians" || state == "second Guardian disabled")
+                {
+                    var secondGuardian = Deploy(Guardian, 4);
+                    if (state == "second Guardian disabled")
+                        typeof(ClientCard).GetProperty("Disabled").SetValue(secondGuardian, 1, null);
+                }
+                if (state == "Guardian and King")
+                    Deploy(King, 4);
             }
             var menu = StarterMenu(reverse);
             var action = _ai.OnSelectIdleCmd(menu);
@@ -1715,7 +1724,8 @@ internal static class ChimeraChecks
             _ai.OnMove(first, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
             menu = StarterMenu(!reverse);
             action = _ai.OnSelectIdleCmd(menu);
-            bool hold = state == "empty" || state == "protected Guardian" || state == "disabled Wyrm";
+            bool hold = state == "empty" || state == "protected Guardian" ||
+                state == "two protected Guardians" || state == "disabled Wyrm";
             bool second = action.Action == MainPhaseAction.MainAction.SetSpell &&
                 menu.SpellSetableCards[action.Index] == _bot.Hand.Single(c => c.Id == Called);
             Check(hold ? action.Action == MainPhaseAction.MainAction.ToBattlePhase ||
