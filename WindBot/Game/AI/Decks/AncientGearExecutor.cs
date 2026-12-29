@@ -1017,6 +1017,22 @@ namespace WindBot.Game.AI.Decks
                 && (c.HasRace(CardRace.Wyrm) || c.Race == 0 && c.Data != null && c.Data.Race == (int)CardRace.Wyrm)));
         }
 
+        private bool CanExtendPastChixiao(MainPhase menu)
+        {
+            // A disabled special-summoned Statue still makes Ballista with
+            // Tanker. Keep the normal summon for Tanker and Wyvern's search.
+            if (_normalUsed || statueSpecial || statueUsed || tankerUsed || wyvernUsed || darkUsed
+                || !menu.SpecialSummonableCards.Any(c => c.Id == CardId.Statue && c.Location == CardLocation.Hand)
+                || !menu.SummonableCards.Any(c => c.Id == CardId.Tanker && c.Location == CardLocation.Hand)
+                || !Hand(CardId.Wyvern) && !(Grave(CardId.Wyvern) && TownCanRevive())
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Tanker) || DefaultCheckWhetherCardIdIsNegated(CardId.Wyvern)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Statue) || DefaultCheckWhetherCardIdIsNegated(CardId.Dark)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Ballista)) return false;
+            return !noAdvance && !advanceUsed && Live(CardId.Advance) && Searchable(CardId.Fortress)
+                && Bot.HasInExtra(CardId.Ballista) && Util.GetBotAvailZonesFromExtraDeck(new List<ClientCard>(), CardType.Link) != 0
+                && TownTarget() && TownCanTrigger() && Bot.HasInDeck(CardId.Dark) && Live(CardId.Fusion);
+        }
+
         // Once we commit a starter, Impermanence can no longer be played from hand.
         private bool UnlockSearch()
         {
@@ -1037,6 +1053,7 @@ namespace WindBot.Game.AI.Decks
                 if (!DefaultCheckWhetherBotCanSearch() || menu.ActivableCards.Any(c => c.Id == CardId.Fortress
                     && c.Location == CardLocation.Hand && !DefaultSpellWillBeNegated(c))) return false;
                 locks = Enemy.GetFaceupMonsters().Where(ActiveChixiao).ToList();
+                if (locks.Count == 1 && CanExtendPastChixiao(menu)) return false;
             }
             if (locks.Count != 1 || locks[0].IsShouldNotBeTarget() || locks[0].IsShouldNotBeSpellTrapTarget()) return false;
             handImpermanence = Card;

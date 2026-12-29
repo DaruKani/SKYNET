@@ -1054,6 +1054,75 @@ internal static class AncientGearChecks
             "Disable the offered " + expected.Name + " with " + condition);
     }
 
+    private static void ChixiaoRecovery(string condition)
+    {
+        Start(2, condition == "no Tanker" ? Id.Catapult : Id.Tanker, Id.Statue,
+            condition == "no Wyvern" ? Id.Catapult : Id.Wyvern, Id.CalledByTheGrave,
+            Id.HarpiesFeatherDuster, Id.InfiniteImpermanence);
+        LeaveHand(Id.CalledByTheGrave, CardLocation.Grave);
+        ClientCard chixiao = Opponent(69248256, 0);
+        ClientCard baronne = Opponent(84815190, 1);
+        duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        ClientCard taia = Make(56495147, CardLocation.Grave);
+        taia.Controller = 1;
+        UpdateStats(taia);
+        duel.Fields[1].Graveyard.Add(taia);
+        ClientCard maxx = Make(23434538, CardLocation.Grave);
+        maxx.Controller = 1;
+        duel.Fields[1].Graveyard.Add(maxx);
+        BeginLink(maxx);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (condition == "no Ballista")
+            foreach (var copy in bot.ExtraDeck.Where(c => c.Id == Id.Ballista).ToList()) bot.ExtraDeck.Remove(copy);
+        if (condition == "no target")
+            foreach (ClientCard target in new[] { chixiao, baronne })
+            {
+                UpdateValue(target, Query.Attack, 0);
+                UpdateValue(target, Query.Defence, 0);
+            }
+        bool recover = condition == "open" || condition == "reversed";
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.HarpiesFeatherDuster);
+        OfferHandEffect(menu, Id.InfiniteImpermanence);
+        var summons = bot.Hand.Where(c => c.IsCode(Id.Statue, Id.Wyvern, Id.Tanker)).ToList();
+        if (condition == "reversed") summons.Reverse();
+        foreach (ClientCard body in summons)
+        {
+            body.ActionIndex[(int)Action.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(body);
+            if (body.Id == Id.Statue && condition != "normal only") menu.SpecialSummonableCards.Add(body);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(recover ? move.Action == Action.SpSummon : move.Action == Action.Activate && move.Index == 1,
+            "Bypass Chixiao with the extra Statue summon only if recovery is live, " + condition);
+        if (!recover) return;
+        ClientCard statue = LeaveHand(Id.Statue, CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(statue);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        BeginLink(chixiao, chixiao.Id * 16 + 1);
+        duel.Fields[1].Graveyard.Remove(taia);
+        duel.AddCard(CardLocation.Removed, taia, 1, 0, (int)CardPosition.FaceUpAttack, taia.RawId);
+        ai.OnMove(taia, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+        duel.SolvingChainIndex = 1;
+        Disable(statue);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.HarpiesFeatherDuster);
+        foreach (ClientCard body in summons.Where(c => c != statue))
+        {
+            body.ActionIndex[(int)Action.Summon] = menu.SummonableCards.Count;
+            menu.SummonableCards.Add(body);
+        }
+        move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Summon && menu.SummonableCards[move.Index].Id == Id.Tanker
+            && bot.HasInHand(Id.InfiniteImpermanence), "Normal Summon Tanker after Chixiao disables Statue");
+    }
+
     private static MainPhase Ignition(ClientCard card, int offset)
     {
         var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
@@ -1511,6 +1580,8 @@ internal static class AncientGearChecks
             ChixiaoChecks(condition, false);
         foreach (string condition in new[] { "Colossus", "Wyvern", "Statue", "reversed", "linked", "unavailable", "new turn" })
             ChixiaoChecks(condition, true);
+        foreach (string condition in new[] { "no Tanker", "no Wyvern", "normal only", "no Ballista", "no target", "open", "reversed" })
+            ChixiaoRecovery(condition);
         RecoveryChecks();
         FinishChecks();
         BudgetChecks();
