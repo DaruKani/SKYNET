@@ -261,6 +261,12 @@ namespace WindBot.Game.AI.Decks
             return Enemy.GetFaceupMonsters().Any(c => !c.HasType(CardType.Link) && !c.HasType(CardType.Token));
         }
 
+        private bool SilveraEnabled()
+        {
+            return !DefaultCheckWhetherCardIdIsNegated(CardId.Silvera)
+                && !Enemy.HasInSpellZone(_CardId.SkillDrain, true, true);
+        }
+
         protected bool CanSearch()
         {
             return Ready() && DefaultCheckWhetherBotCanSearch();
@@ -571,8 +577,10 @@ namespace WindBot.Game.AI.Decks
                 foreach (int id in s.Extra.Distinct())
                 {
                     Body def = s.Definitions[id];
-                    if (def.Level != a.Level + b.Level || s.Has(id) || (def.Dark && s.DarkLock)
-                        || id == CardId.Silvera && s.FlipTargets == 0
+                    // Each new Silvera can flip a fresh board, even with the
+                    // previous copy still face-up. Climb consumes the targets.
+                    if (def.Level != a.Level + b.Level || (def.Dark && s.DarkLock)
+                        || (id == CardId.Silvera ? s.FlipTargets == 0 || s.SkillDrain || s.Negated.Contains(id) : s.Has(id))
                         || id == CardId.Coral || id == CardId.Malong)
                         continue;
                     if (id == CardId.Rciela && s.Fresh(id) && s.Search && !s.SkillDrain && s.HasCost)
@@ -1678,7 +1686,7 @@ namespace WindBot.Game.AI.Decks
             RegisterAction(ExecutorType.Activate, CardId.Spoils, SpoilsEffect);
             // Clear a face-up search restriction before trying to draw or
             // search. Silvera turns those monsters face-down without targeting.
-            RegisterAction(ExecutorType.SpSummon, CardId.Silvera, () => CanFlipSearchBlocker() &&
+            RegisterAction(ExecutorType.SpSummon, CardId.Silvera, () => CanFlipSearchBlocker() && (!_pure || SilveraEnabled()) &&
                 Synchro(6, CardId.Elzette, CardId.AzaminaElzette, CardId.Silvy, CardId.Astellar, CardId.Rucia));
             RegisterAction(ExecutorType.SpSummon, CardId.TriEdge, () => !Used(CardId.TriEdge) && !Field(CardId.TriEdge) &&
                 (HasLevel(4, true) && (Field(CardId.Diabell) || Used(CardId.Rciela) || CanReviveTuner() ||
@@ -1686,7 +1694,8 @@ namespace WindBot.Game.AI.Decks
                 // A 2+4 pair still draws when Rciela cannot pay for a search.
                 !Costs().Any() && !CanFlip() && HasLevel(2, false) && DefaultCheckWhetherBotCanDraw())) &&
                 Synchro(6, CardId.Elzette, CardId.Rucia, CardId.AzaminaElzette, CardId.Silvy, CardId.Astellar));
-            RegisterAction(ExecutorType.SpSummon, CardId.Silvera, () => !Field(CardId.Silvera) && CanFlip() &&
+            RegisterAction(ExecutorType.SpSummon, CardId.Silvera, () => CanFlip() &&
+                (_pure ? SilveraEnabled() : !Field(CardId.Silvera)) &&
                 Synchro(6, CardId.Elzette, CardId.AzaminaElzette, CardId.Silvy, CardId.Astellar, CardId.Rucia));
             RegisterAction(ExecutorType.SpSummon, CardId.Coral, () => EnemyBoard() && Bot.Hand.Count > 0 &&
                 !Field(CardId.Coral) && Synchro(6, CardId.AzaminaElzette, CardId.Silvy, CardId.Astellar, CardId.Elzette, CardId.Rucia));

@@ -294,6 +294,52 @@ internal static class WhiteForestChecks
         Check(Accept(bot.MonsterZone[0], 1), "Vengeance sees a lasting target");
     }
 
+    private static void FreshSilvera()
+    {
+        foreach (string scenario in new[] { "live", "reverse", "fallback", "no flip", "Skill Drain" })
+        {
+            Start(Astellar, Silvy);
+            DrawHand(Astellar, Silvy);
+            bot.Hand.Clear();
+            duel.Turn = 3;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Silvera));
+            var previous = WoesSummon(Silvera, 2, CardLocation.Extra);
+            var prior = duel.Fields[1].MonsterZone[0] = Card(46986414, CardLocation.MonsterZone, 1);
+            Chain(previous, 0);
+            prior.Position = (int)CardPosition.FaceDownDefence;
+            Finish();
+
+            // The first flip has resolved. A fresh wave is distinct from the
+            // existing face-down monster or a Link that cannot be turned set.
+            var enemy = duel.Fields[1].MonsterZone;
+            enemy[1] = Card(41999284, CardLocation.MonsterZone, 1);
+            if (scenario != "no flip")
+            {
+                enemy[2] = Card(89631139, CardLocation.MonsterZone, 1);
+                enemy[3] = Card(89631139, CardLocation.MonsterZone, 1);
+            }
+            if (scenario == "Skill Drain")
+                duel.Fields[1].SpellZone[0] = Card(82732705, CardLocation.SpellZone, 1);
+            if (scenario == "fallback")
+                bot.DeckTrackingActive = false;
+            var choice = scenario == "reverse" ? Special(Silvera, Rciela, TriEdge) : Special(TriEdge, Rciela, Silvera);
+            bool live = scenario != "no flip" && scenario != "Skill Drain";
+            Check((choice == Silvera) == live, "summon another Silvera only for a fresh board, " + scenario);
+            if (!live)
+                continue;
+            var tuner = bot.MonsterZone[1];
+            Check(Select(HintMsg.SynchroMaterial, 1, 1, tuner).Single() == tuner,
+                "spend the level-four tuner and preserve the first Silvera");
+            WoesToGrave(tuner);
+            WoesToGrave(bot.MonsterZone[0]);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Silvera));
+            var fresh = WoesSummon(Silvera, 0, CardLocation.Extra);
+            Check(Accept(fresh, 0) && bot.MonsterZone[2] == previous, "activate the new copy's flip on the same turn");
+        }
+    }
+
     private static void LocksAndTurnReset()
     {
         Start();
@@ -1716,6 +1762,7 @@ internal static class WhiteForestChecks
             NamedCardsManager.Init(args[0]);
             PromptOwnership();
             MaterialsAndInteraction();
+            FreshSilvera();
             PayThenRecover();
             LocksAndTurnReset();
             WitchLimits();
