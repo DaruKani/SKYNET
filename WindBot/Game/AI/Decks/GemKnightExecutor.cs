@@ -463,6 +463,14 @@ namespace WindBot.Game.AI.Decks
                 c.EquipCards.Count == 0).Select(c => c.GetDefensePower()).DefaultIfEmpty().Max();
         }
 
+        // Droll stops both players from drawing even if Maxx "C" or
+        // Fuwalos resolved earlier. A failed search alone does not.
+        private bool DrawTax(bool includeFuwalos)
+        {
+            return DefaultCheckWhetherEnemyCanDraw() && (enemyResolvedEffectIdList.Contains(_CardId.MaxxC) ||
+                includeFuwalos && enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos));
+        }
+
         private Table ReadTable()
         {
             int sealedZones = 0;
@@ -480,7 +488,7 @@ namespace WindBot.Game.AI.Decks
                 Redirect = DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.MonsterZone),
                 RedirectSpells = DefaultCheckWhetherBotWillBeBanished(CardType.Spell, CardLocation.SpellZone),
                 DeckLock = Enemy.HasInSpellZone(_CardId.DeckLockdown, true, true),
-                Tax = enemyResolvedEffectIdList.Contains(_CardId.MaxxC),
+                Tax = DrawTax(includeFuwalos: false),
                 EnemyCount = Enemy.GetMonsterCount(), EnemyHand = Enemy.Hand.Count,
                 Battle = Duel.Turn > 1 && Duel.Phase == DuelPhase.Main1 && Duel.MainPhase != null &&
                     Duel.MainPhase.CanBattlePhase && !_allNoDirect && !DefaultCheckWhetherCardIdIsNegated(CardId.Master),
@@ -1801,9 +1809,7 @@ namespace WindBot.Game.AI.Decks
             if (_stop || _lifetime.IsCancellationRequested || Duel.Player != 0 || Duel.MainPhase == null ||
                 Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn ||
                 !Bot.HasInExtra(CardId.Phantom) || Field(CardId.Phantom) ||
-                DefaultCheckWhetherCardIdIsNegated(CardId.Phantom) ||
-                enemyResolvedEffectIdList.Contains(_CardId.MaxxC) ||
-                enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)) return false;
+                DefaultCheckWhetherCardIdIsNegated(CardId.Phantom) || DrawTax(includeFuwalos: true)) return false;
             Table t = ReadTable();
             bool board = EnemyBoard();
             if (!board && t.Search && t.Open(CardId.Phantom) && t.Deck.Any(Knight)) return true;
@@ -1966,8 +1972,7 @@ namespace WindBot.Game.AI.Decks
             return Duel.Player == 0 && Duel.MainPhase != null && Duel.CurrentChain.Count == 0 &&
                 (Duel.Turn == 1 && Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
                 !_lifetime.IsCancellationRequested && !_stop && !AI.SelectingEffectYn &&
-                !_gemOnly && !enemyResolvedEffectIdList.Contains(_CardId.MaxxC) &&
-                !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos) &&
+                !_gemOnly && !DrawTax(includeFuwalos: true) &&
                 !Field(CardId.Shadow) && !Field(CardId.Masquerena) && !Field(Caesar) &&
                 Field(CardId.Sprind) && Field(Sequence) && _uses.Contains(Sequence * 16) &&
                 Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Phantom && c.IsDisabled());

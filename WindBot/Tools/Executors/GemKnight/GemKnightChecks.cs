@@ -1033,7 +1033,7 @@ internal static class GemKnightChecks
 
     private static void StrandedPhantom()
     {
-        foreach (string state in new[] { "Impermanence", "healthy", "tax", "battle", "no Lady", "no Quartz", "unspent", "Fusion negated", "Lazuli" })
+        foreach (string state in new[] { "Impermanence", "healthy", "tax", "tax then Droll", "battle", "no Lady", "no Quartz", "unspent", "Fusion negated", "Lazuli" })
         {
             var f = new Fixture();
             var sequence = f.Add(C.FiendsmithsSequence, CardLocation.MonsterZone, 2);
@@ -1054,17 +1054,22 @@ internal static class GemKnightChecks
                 f.Link(sequence, C.FiendsmithsSequence * 16, true);
                 f.End(false);
             }
-            if (state == "tax")
+            if (state == "tax" || state == "tax then Droll")
             {
                 f.Link(Card(C.MaxxC, CardLocation.Hand, 1), C.MaxxC * 16, true);
                 f.End(false);
+                if (state == "tax then Droll")
+                {
+                    f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+                    f.End(false);
+                }
             }
             if (state == "no Lady") f.Bot.ExtraDeck.Remove(f.Extra(C.Rose));
             if (state == "battle") f.Duel.Turn = 3;
             var menu = Activate(fusion, C.Fusion * 16);
             menu.CanBattlePhase = state == "battle";
             var choice = f.Select(menu, C.Shadow);
-            bool recover = state == "Impermanence" || state == "Fusion negated" || state == "Lazuli";
+            bool recover = state == "Impermanence" || state == "Fusion negated" || state == "Lazuli" || state == "tax then Droll";
             Check(recover ? choice == fusion : choice == null, "Use only the stranded Phantom recovery after " + state);
             if (!recover) continue;
             f.Link(fusion, C.Fusion * 16, true);
@@ -1376,6 +1381,97 @@ internal static class GemKnightChecks
             follow.CanBattlePhase = true;
             Check(f.Select(follow, C.Masquerena, C.Phantom) == f.Extra(C.Phantom),
                 "Follow the extra Normal Summon with Phantom despite held Dispersion");
+        }
+    }
+
+    private static void DrollAfterDrawEffect()
+    {
+        foreach (string state in new[] { "Ash", "negated Droll", "Necrovalley", "Maxx C", "Fuwalos" })
+        {
+            var f = new Fixture();
+            bool fuwalos = state == "Fuwalos";
+            if (!fuwalos) f.GoSecond(46986414); // Fuwalos requires an empty opposing field.
+            if (state == "Necrovalley")
+            {
+                var valley = Card(C.Necrovalley, CardLocation.SpellZone, 1);
+                f.Enemy.SpellZone[valley.Sequence = 5] = valley;
+            }
+            int tax = fuwalos ? 42141493 : C.MaxxC;
+            f.Link(Card(tax, CardLocation.Hand, 1), tax * 16, true);
+            f.End(false);
+            var nep = f.Add(C.Nepyrim, CardLocation.MonsterZone, 1);
+            var lazuli = f.Hand(C.Lazuli);
+            f.Hand(C.AshBlossomJoyousSpring);
+            f.Hand(C.EffectVeiler);
+            f.Hand(C.InfiniteImpermanence);
+            if (!fuwalos) f.Hand(C.InfiniteImpermanence);
+            f.Duel.LastSummonPlayer = 0;
+            f.AI.OnSummoning();
+            f.Link(nep, C.Nepyrim * 16, false);
+            var menu = new MainPhase { CanBattlePhase = !fuwalos };
+            if (state == "Ash")
+            {
+                f.Link(Card(C.AshBlossomJoyousSpring, CardLocation.Hand, 1), 0, true);
+                f.AI.OnChainSolved(2);
+                f.End(true, 1);
+            }
+            else
+            {
+                Fixture.Offer(menu, f.Hand(C.Dispersion), C.Dispersion * 16);
+                f.End(false);
+                f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+                f.End(state == "negated Droll");
+            }
+            Fixture.Offer(menu, nep, C.Nepyrim * 16 + 1);
+            bool extend = state == "Maxx C" || fuwalos;
+            Check((f.Select(menu) == nep) == extend, "Reassess the extra Normal Summon after " + state);
+            if (!extend) continue;
+            f.Link(nep, C.Nepyrim * 16 + 1, true);
+            Check(f.AI.OnSelectCard(new[] { lazuli }, 1, 1, HintMsg.Summon, false).Single() == lazuli,
+                "Use the offered Lazuli while both players cannot draw");
+            f.Bot.Hand.Remove(lazuli);
+            lazuli.Location = CardLocation.MonsterZone;
+            lazuli.Position = (int)CardPosition.FaceUpAttack;
+            f.Bot.MonsterZone[lazuli.Sequence = 2] = lazuli;
+            f.AI.OnMove(lazuli, 0, (int)CardLocation.Hand, 0, (int)CardLocation.MonsterZone);
+            f.AI.OnSummoning();
+            f.End(false);
+            var follow = Activate(f.Bot.Hand.Single(c => c.Id == C.Dispersion), C.Dispersion * 16);
+            follow.CanBattlePhase = !fuwalos;
+            Check(f.Select(follow, C.Phantom) == f.Extra(C.Phantom),
+                "Droll prevents the opposing draw on the Phantom Link under " + state);
+        }
+    }
+
+    private static void DrawEffectReset()
+    {
+        var f = new Fixture();
+        f.GoSecond(46986414);
+        f.Add(C.DDDWaveHighKingCaesar, CardLocation.MonsterZone, 2);
+        f.Add(C.Fusion, CardLocation.Grave);
+        foreach (bool locked in new[] { true, false })
+        {
+            f.Link(Card(C.MaxxC, CardLocation.Hand, 1), C.MaxxC * 16, true);
+            f.End(false);
+            var spell = f.Hand(C.Dispersion);
+            if (locked)
+            {
+                f.Link(Card(94145021, CardLocation.Hand, 1), 94145021 * 16, true);
+                f.End(false);
+            }
+            var menu = Activate(spell, C.Dispersion * 16);
+            menu.CanBattlePhase = true;
+            Check((f.Select(menu) == spell) == locked,
+                "With Caesar established, only stop for a live opposing draw effect, locked=" + locked);
+            if (!locked) continue;
+            f.Pay(spell, CardLocation.SpellZone);
+            f.Bot.SpellZone[spell.Sequence = 1] = spell;
+            f.Link(spell, C.Dispersion * 16, true);
+            f.End(true);
+            f.Pay(spell, CardLocation.Grave);
+            f.Duel.Turn += 2;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
         }
     }
 
@@ -2030,7 +2126,7 @@ internal static class GemKnightChecks
             ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, StrandedPhantom, TestCrystal,
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
-            LowLifeLady, LowLifeZirconia, LowLifeSeraphinite,
+            LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
             PhantomCost, DrollLock, PaidHollow, DispersionMode, BrilliantFirst, HollowNegate,
             SprindBounce, LittleKnight, RoseStart, QuartzResolution, PhantomResolution,
             TractWithLurrie, EngraverWithLurrie, ZoneAnnouncements, SeraphiniteNormal,
