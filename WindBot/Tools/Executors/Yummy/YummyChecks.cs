@@ -1232,6 +1232,127 @@ internal static class YummyChecks
         }
     }
 
+    private static void SurpriseBeforeHerald()
+    {
+        const int Typhoon = 5318639, Chant = 67115133, Bandit = 24203749, Imperm = 10045474;
+        const int Necrovalley = 47355498, Kristya = 59509952;
+        int revive = Surprise * 16 + 2, field = Surprise * 16 + 3;
+        foreach (string state in new[] { "02", "reversed", "Chant", "other copy", "gone", "omitted", "other target",
+            "dead column", "adjacent", "negated MST", "spent", "pending", "reset", "lock", "full", "Necrovalley",
+            "hand", "sent Way", "sent Link", "proper Link", "Way omitted" })
+        {
+            Start();
+            duel.Turn = 2;
+            duel.Player = 1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            DrawHand(Drones, Surprise, Mignon);
+            var enemy = duel.Fields[1];
+            enemy.MonsterZone[0] = Card(Bandit, CardLocation.MonsterZone, 1);
+            var herald = Card(Herald, CardLocation.MonsterZone);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Herald));
+            duel.AddCard(CardLocation.MonsterZone, herald, 0, 2, (int)CardPosition.FaceUpAttack, Herald);
+            var surprise = bot.Hand.Single(c => c.Id == Surprise);
+            var mignon = bot.Hand.Single(c => c.Id == Mignon);
+            bot.Hand.Remove(surprise);
+            bot.Hand.Remove(mignon);
+            duel.AddCard(CardLocation.SpellZone, surprise, 0, 2, (int)CardPosition.FaceDownDefence, Surprise);
+            duel.AddCard(CardLocation.SpellZone, mignon, 0, 5, (int)CardPosition.FaceUpAttack, Mignon);
+            // Bandit tributed S:P and Lollipo Way. A Way merely sent from
+            // the Extra Deck would not have the same revival permission.
+            int id = state == "sent Link" || state == "proper Link" ? Snatchy : LollipoWay;
+            var monster = state == "sent Link" || state == "sent Way" ? Card(id, CardLocation.Grave)
+                : RevivableExtraMonster(id);
+            bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == id));
+            duel.AddCard(CardLocation.Grave, monster, 0, 0, (int)CardPosition.FaceUpAttack, id);
+            SpentSynchro(LittleKnight);
+            var cooky = Card(Cooky, CardLocation.Grave);
+            if (state == "02" || state == "reversed" || state == "Chant" || state == "Way omitted")
+                bot.Graveyard.Add(cooky);
+            if (state == "lock")
+                enemy.MonsterZone[1] = Card(Kristya, CardLocation.MonsterZone, 1);
+            if (state == "full")
+                for (int i = 0; i < 5; i++)
+                    if (bot.MonsterZone[i] == null)
+                        bot.MonsterZone[i] = Card(Token, CardLocation.MonsterZone);
+            if (state == "Necrovalley" || state == "hand")
+                enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
+            if (state == "hand")
+                bot.Hand.Add(Card(Cupsy, CardLocation.Hand));
+            if (state == "dead column" || state == "adjacent")
+            {
+                ChainWithDescription(Card(Imperm, CardLocation.SpellZone, 1), 0);
+                duel.SolvingChainIndex = 1;
+                ai.OnHintZone(1, state == "dead column" ? 0x400 : 0x200);
+                Finish();
+            }
+            if (state == "spent" || state == "reset" || state == "pending")
+            {
+                Chain(Card(Surprise, CardLocation.SpellZone), 0);
+                Check(ai.OnSelectOption(new[] { field, revive }) == 1, "an earlier Surprise chose revival");
+                if (state != "pending")
+                    Finish(true);
+                if (state == "reset")
+                {
+                    duel.Turn += 2;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+            }
+            ChainWithDescription(enemy.SpellZone[0] = Card(Typhoon, CardLocation.SpellZone, 1), 0);
+            var target = state == "other target" ? mignon : surprise;
+            duel.CurrentChainInfo.Last().Targets.Add(target);
+            duel.LastChainTargets.Add(target);
+            duel.ChainTargets.Add(target);
+            if (state == "negated MST")
+                duel.NegatedChainIndexList.Add(1);
+            var offers = new List<ClientCard> { herald };
+            if (state == "other copy" || state == "gone")
+            {
+                var other = new ClientCard(Surprise, CardLocation.SpellZone, 1, (int)CardPosition.FaceDownDefence);
+                offers.Add(bot.SpellZone[1] = other);
+                if (state == "gone")
+                {
+                    bot.SpellZone[2] = null;
+                    duel.AddCard(CardLocation.Grave, surprise, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, Surprise);
+                }
+            }
+            if (state != "omitted" && state != "gone")
+                offers.Add(surprise);
+            if (state == "reversed")
+                offers.Reverse();
+            int index = ai.OnSelectChain(offers, offers.Select(c => c.Id * 16).ToArray(), new bool[offers.Count]);
+            bool save = state == "02" || state == "reversed" || state == "Chant" || state == "other copy"
+                || state == "adjacent" || state == "reset" || state == "hand" || state == "proper Link" || state == "Way omitted";
+            Check(index >= 0 && offers[index] == (save ? surprise : herald) && !ai.HaveSelectedCards(),
+                "preserve Herald only with an offered live Surprise revival in " + state);
+            if (!save)
+                continue;
+            surprise.Position = (int)CardPosition.FaceUpAttack;
+            Chain(surprise, 0);
+            int[] options = state == "reversed" ? new[] { revive, field } : new[] { field, revive };
+            Check(options[ai.OnSelectOption(options)] == revive, "choose revival over returning Mignon in " + state);
+            if (state == "Chant")
+            {
+                Chain(enemy.SpellZone[1] = Card(Chant, CardLocation.SpellZone, 1), 0);
+                Check(Accept(herald, 0) && !ai.HaveSelectedCards(), "Herald can stop Chant before Surprise resolves");
+                continue;
+            }
+            duel.SolvingChainIndex = 2;
+            var legal = state == "hand" ? new[] { bot.Hand.Single(c => c.Id == Cupsy) }
+                : state == "Way omitted" ? new[] { cooky } : bot.Graveyard.Contains(cooky) ? new[] { cooky, monster } : new[] { monster };
+            var revived = Select(HintMsg.SpSummon, 1, 1, legal).Single();
+            Check(revived == (state == "Way omitted" || state == "hand" ? legal[0] : monster),
+                "revive only from the actual offer in " + state);
+            ai.OnChainSolved(2);
+            Finish();
+            duel.LastChainTargets.Clear();
+            duel.ChainTargets.Clear();
+            Chain(enemy.SpellZone[1] = Card(Chant, CardLocation.SpellZone, 1), 0);
+            Check(Accept(herald, 0) && !ai.HaveSelectedCards(), "Herald still answers the next search in " + state);
+        }
+    }
+
     private static ClientCard RevivableExtraMonster(int id)
     {
         var card = Card(id, CardLocation.Grave, 1);
@@ -3528,6 +3649,7 @@ internal static class YummyChecks
             RescueAshOnCupsy();
             SecondVeilerBeforeCalled();
             NibiruAfterDisable();
+            SurpriseBeforeHerald();
             CupsyWayReturnWindow();
             OtherWayReturnWindows();
             AssistBeforeMignon();

@@ -118,6 +118,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Nibiru, () => Ready() && Duel.Player == 1
                 && Enemy.GetFaceupMonsters().Count >= Bot.GetFaceupMonsters().Count + 2 && !Field(CardId.Herald)
                 && !PendingFieldNegation());
+            AddExecutor(ExecutorType.Activate, CardId.Surprise, ReviveBeforeTyphoon);
             AddExecutor(ExecutorType.Activate, CardId.Herald, () => Card.Location == CardLocation.MonsterZone
                 && Respond() && !DefaultCheckWhetherCardIdIsNegated(CardId.Herald));
             AddExecutor(ExecutorType.Activate, CardId.LittleKnight, LittleKnightEffect);
@@ -2260,6 +2261,34 @@ namespace WindBot.Game.AI.Decks
         {
             return !_surpriseBounced && Enemy.GetFieldCount() >= 2 && Bot.GetFaceupMonsters().Count(c =>
                 c.HasAttribute(CardAttribute.Light) && c.HasRace(CardRace.Beast)) >= 2;
+        }
+
+        private bool ReviveBeforeTyphoon()
+        {
+            // Chain the targeted Quick-Play Spell while it can still revive
+            // a Yummy. Herald can then answer the opponent's next activation.
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (Duel.Player != 1 || !Respond() || Duel.SolvingChainIndex != 0 || link == null
+                || link.ActivatePlayer != 1 || !link.IsActivateCode(_CardId.MysticalSpaceTyphoon)
+                || link.ActivateLocation != CardLocation.SpellZone || link.ActivateDescription != 0
+                || Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count)
+                || DefaultCheckWhetherCardIsNegated(link.RelatedCard) || !link.Targets.Contains(Card)
+                || Card.Controller != 0 || Card.Location != CardLocation.SpellZone || !Card.IsFacedown()
+                || !Bot.SpellZone.Contains(Card) || ActivateDescription != Util.GetStringId(CardId.Surprise, 0)
+                || !Ready() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || !Bot.HasInMonstersZone(CardId.Herald, notDisabled: true, faceUp: true)
+                || DefaultCheckWhetherCardIdIsNegated(CardId.Herald)
+                || _surpriseRevived || _surpriseOption != 0
+                || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Surprise))
+                || Bot.GetMonstersInMainZone().Count >= 5 || SpecialSummonsBlocked()
+                || Bot.GetFaceupMonsters().Any(BlocksSpecialSummons))
+                return false;
+            if (!Bot.HasInHand(Starters) && (Duel.Fields.Any(f => f.HasInSpellZone(CardId.Necrovalley, true, true))
+                || !Bot.Graveyard.Any(c => c.Controller == 0 && c.Location == CardLocation.Grave
+                    && YummyMonster(c.Id) && c.IsCanRevive())))
+                return false;
+            _surpriseOption = 2;
+            return true;
         }
 
         private bool UseSurprise()
