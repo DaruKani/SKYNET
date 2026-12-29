@@ -54,6 +54,10 @@ namespace WindBot.Game.AI.Decks
             public const int CyberTwinDragon = 74157028; // Cyber Twin Dragon
             public const int Mataza = 22609617; // Mataza the Zapper
             public const int Hayabusa = 21015833; // Hayabusa Knight
+            public const int CyberEndDragon = 1546123; // Cyber End Dragon
+            public const int SpearDragon = 31553716; // Spear Dragon
+            public const int AncientGearGolem = 83104731; // Ancient Gear Golem
+            public const int OjamaToken = 29843092; // Ojama Token
         }
 
         private ClientCard _temporaryMonster;
@@ -1324,12 +1328,53 @@ namespace WindBot.Game.AI.Decks
 
         private bool SafeShieldPayment(ClientCard kraken, ClientCard payment)
         {
-            var hits = RemainingAttacksAfterKraken().Select(c => c.Attack).OrderBy(a => a).ToList();
-            var blocks = Bot.GetMonsters().Where(c => c != kraken && c != payment)
-                .Select(c => c.IsAttack() ? Math.Max(0, c.Attack) : int.MaxValue)
-                .OrderBy(a => a).Take(hits.Count).Reverse();
-            int damage = hits.Sum() - hits.Zip(blocks, (hit, block) => Math.Min(hit, block)).Sum();
-            return Bot.LifePoints <= 0 || damage < Bot.LifePoints;
+            var blockers = Bot.GetMonsters().Where(c => c != kraken && c != payment).ToList();
+            return Bot.LifePoints <= 0 || BattleDamageEstimate(RemainingAttacksAfterKraken().ToList(), blockers) < Bot.LifePoints;
+        }
+
+        private static int PiercingMultiplier(ClientCard attacker)
+        {
+            if (attacker.IsDisabled())
+                return 0;
+            if (attacker.IsCode(_CardId.BlueEyesChaosMAXDragon))
+                return 2;
+            return attacker.IsCode(CardId.CyberEndDragon, CardId.SpearDragon, CardId.AncientGearGolem,
+                _CardId.UltimateAncientGearGolem) ? 1 : 0;
+        }
+
+        private static int BattleDamageEstimate(IList<ClientCard> attackers, IList<ClientCard> blockers)
+        {
+            // Maximize damage over assignments of attacks to distinct blockers.
+            // Each mask records which blockers have absorbed a hit (at most seven).
+            int[] damage = Enumerable.Repeat(-1, 1 << blockers.Count).ToArray();
+            int[] used = new int[damage.Length];
+            damage[0] = 0;
+            foreach (ClientCard attacker in attackers)
+            {
+                int pierce = PiercingMultiplier(attacker);
+                for (int mask = damage.Length - 1; mask >= 0; --mask)
+                {
+                    if (damage[mask] < 0)
+                        continue;
+                    for (int i = 0; i < blockers.Count; ++i)
+                    {
+                        int next = mask | (1 << i);
+                        if (next == mask)
+                            continue;
+                        ClientCard blocker = blockers[i];
+                        int margin = attacker.Attack - Math.Max(0, blocker.GetDefensePower());
+                        int loss = Math.Max(0, margin) * (blocker.IsAttack() ? 1 : pierce);
+                        if (blocker.IsCode(CardId.OjamaToken) && (margin > 0 || (margin == 0 && blocker.IsAttack())))
+                            loss += 300;
+                        damage[next] = Math.Max(damage[next], damage[mask] + loss);
+                        used[next] = used[mask] + 1;
+                    }
+                    damage[mask] += attacker.Attack;
+                }
+            }
+            // Direct hits are possible only with enough attacks to clear every blocker first.
+            int required = Math.Min(attackers.Count, blockers.Count);
+            return damage.Where((value, mask) => used[mask] == required).Max();
         }
 
         private int PendingNibiru()

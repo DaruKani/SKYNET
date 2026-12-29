@@ -1863,6 +1863,74 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.Remove, kraken, warrior) == warrior, "protect Ocean without spending Kraken" + label);
     }
 
+    private void PiercingAttack(int attackerId, int life, int payment, bool disabled = false)
+    {
+        const int spear = 31553716, darkWitch = 35565537;
+        bool trio = attackerId == spear;
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStep;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var kraken = Place(Kraken, CardLocation.MonsterZone);
+        var warrior = Place(43797906, CardLocation.MonsterZone, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(warrior, warrior.Data.Attack + 200);
+        if (trio)
+        {
+            // Ojama Trio gives three LIGHT tokens. Their destruction burns the previous controller for 300.
+            for (int i = 0; i < 3; ++i)
+            {
+                var token = Card(29843092 + i, CardLocation.MonsterZone, 1);
+                token.Controller = 0;
+                token.Position = (int)CardPosition.FaceUpDefence;
+                token.Sequence = i + 2;
+                Bot.MonsterZone[token.Sequence] = token;
+            }
+        }
+        else
+        {
+            var jelly = Place(Jelly, CardLocation.MonsterZone, 2);
+            jelly.Position = (int)CardPosition.FaceUpDefence;
+            typeof(ClientCard).GetProperty("Defense").SetValue(jelly, jelly.Data.Defense + 200);
+        }
+        var first = Opponent(trio ? darkWitch : 89631139, 0);
+        var next = Opponent(attackerId, 1);
+        if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(next, 1);
+        _duel.Fields[1].BattlingMonster = first;
+        Bot.BattlingMonster = trio ? Bot.MonsterZone[2] : warrior;
+        Bot.UnderAttack = true;
+        Chain(kraken, Kraken * 16 + 1);
+        ThreatenBackrow(4178474, trio ? trap : ocean, 0);
+        int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 0);
+        string label = " against " + next.Name + " at " + life + " LP, disabled " + disabled;
+        Check(choice == (payment == 0 ? -1 : 0) && !_ai.HaveSelectedCards(), "assess the remaining piercing attack" + label);
+        if (payment != 0)
+        {
+            Chain(trap, Stealth * 16 + 1);
+            var offers = trio ? new[] { kraken, warrior } : new[] { warrior, Bot.MonsterZone[2], kraken };
+            Check(Pick(HintMsg.Remove, offers).Id == payment, "preserve a surviving defender" + label);
+            return;
+        }
+        if (!trio) return;
+        _duel.SolvingChainIndex = 2;
+        Move(trap, CardLocation.Grave);
+        _ai.OnChainSolved(2);
+        _duel.SolvingChainIndex = 1;
+        Move(kraken, CardLocation.Hand);
+        Bot.Hand.Add(kraken);
+        End();
+        _duel.ChainTargets.Clear();
+        Bot.BattlingMonster = _duel.Fields[1].BattlingMonster = null;
+        Bot.UnderAttack = false;
+        Check(_ai.OnSelectEffectYn(kraken, Kraken * 16), "retain Warrior to enable Kraken's hand effect" + label);
+        Chain(kraken, Kraken * 16);
+        Check(Pick(HintMsg.ReturnToHand, warrior) == warrior && Pick(HintMsg.Destroy, first, next) == next,
+            "return Warrior to remove Spear Dragon before the next attack");
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -2027,6 +2095,17 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().RepeatedAttack(74157028, 2800, false, current: true);
         new KairyuShinChecks().RepeatedAttack(74157028, 2801, true, current: true);
         new KairyuShinChecks().RepeatedAttack(74157028, 2800, true, current: true, disabled: true);
+        new KairyuShinChecks().PiercingAttack(31553716, 1201, 43797906);
+        new KairyuShinChecks().PiercingAttack(31553716, 900, 43797906, disabled: true);
+        new KairyuShinChecks().PiercingAttack(31553716, 900, 0);
+        new KairyuShinChecks().PiercingAttack(31553716, 1200, 0);
+        new KairyuShinChecks().PiercingAttack(1546123, 1900, 0);
+        new KairyuShinChecks().PiercingAttack(1546123, 1901, Jelly);
+        new KairyuShinChecks().PiercingAttack(1546123, 2100, Jelly);
+        new KairyuShinChecks().PiercingAttack(1546123, 2101, 43797906);
+        new KairyuShinChecks().PiercingAttack(1546123, 1900, 43797906, disabled: true);
+        new KairyuShinChecks().PiercingAttack(55410871, 4200, Jelly);
+        new KairyuShinChecks().PiercingAttack(55410871, 4201, 43797906);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
