@@ -2012,6 +2012,17 @@ namespace WindBot.Game.AI.Decks
                     || Hand(CardId.Astellar) || Hand(CardId.Elzette) || Hand(CardId.AzaminaElzette));
         }
 
+        private bool BaronneAnsweredFirstLink()
+        {
+            if (Duel.CurrentChainInfo.Count != 2)
+                return false;
+            ChainInfo answer = Duel.CurrentChainInfo[1];
+            return answer.ActivatePlayer == 0 && answer.ActivateLocation == CardLocation.MonsterZone
+                && answer.IsActivateCode(CardId.Baronne)
+                && answer.ActivateDescription == Util.GetStringId(CardId.Baronne, 1)
+                && !Duel.NegatedChainIndexList.Contains(2) && !DefaultCheckWhetherCardIsNegated(answer.RelatedCard);
+        }
+
         private bool WoesEffect()
         {
             if (!Ready())
@@ -2021,15 +2032,8 @@ namespace WindBot.Game.AI.Decks
                 return true;
             // With no target to flip, save Woes when our last link already
             // negates the wipe. Recheck if the opponent chains again.
-            if (_pure && !CanFlip() && Duel.CurrentChainInfo.Count == 2 && PendingBackrowWipe())
-            {
-                ChainInfo answer = Duel.CurrentChainInfo[1];
-                if (answer.ActivatePlayer == 0 && answer.ActivateLocation == CardLocation.MonsterZone
-                    && answer.IsActivateCode(CardId.Baronne)
-                    && answer.ActivateDescription == Util.GetStringId(CardId.Baronne, 1)
-                    && !Duel.NegatedChainIndexList.Contains(2) && !DefaultCheckWhetherCardIsNegated(answer.RelatedCard))
-                    return false;
-            }
+            if (_pure && !CanFlip() && BaronneAnsweredFirstLink() && PendingBackrowWipe())
+                return false;
             // Queen can be above a non-targeting back-row wipe. Woes must
             // resolve before that earlier link even if Silvera is on its way.
             if (_pure && (DefaultOnBecomeTarget(Card) || PendingBackrowWipe()))
@@ -2136,8 +2140,20 @@ namespace WindBot.Game.AI.Decks
                 Bot.HasInExtra(CardId.Silvera) && CanFlipSearchBlocker();
         }
 
+        private bool SilvyCanSearch()
+        {
+            return !Used(CardId.Silvy) && !DefaultCheckWhetherCardIdIsNegated(CardId.Silvy)
+                && DefaultCheckWhetherBotCanSearch() && Bot.HasInDeck(CardId.Witch, CardId.Tales, CardId.Woes);
+        }
+
         protected virtual bool SpoilsEffect()
         {
+            // A threatened Quick-Play can still earn a summon trigger. Leave
+            // Veiler in hand and keep Spoils if Baronne is stopping the removal.
+            if (_pure && Duel.Player == 1 && Card.Location == CardLocation.SpellZone)
+                return Ready() && (PendingBackrowWipe() || Duel.ChainTargets.Contains(Card))
+                    && !BaronneAnsweredFirstLink()
+                    && (Hand(CardId.Diabellze) || Hand(CardId.Silvy) && SilvyCanSearch());
             return Ready() && (Card.Location == CardLocation.Grave ||
                 Duel.Player == 0 && Duel.CurrentChain.Count == 0 &&
                 (NeedElzetteForSilvera() || Hand(CardId.Diabellze) || Hand(CardId.Astellar) && Costs().Any(c => c != Card) ||
@@ -2495,6 +2511,9 @@ namespace WindBot.Game.AI.Decks
                         : Prefer(cards, min, max, CardId.Silvy, CardId.Astellar, CardId.AzaminaElzette, CardId.Diabellze, CardId.Rucia);
                 if (source == CardId.Woes)
                     return ChooseWoes(cards, min, max);
+                if (_pure && source == CardId.Spoils && Duel.Player == 1)
+                    return SilvyCanSearch() ? Prefer(cards, min, max, CardId.Silvy, CardId.Diabellze)
+                        : Prefer(cards, min, max, CardId.Diabellze, CardId.Silvy);
                 if (source == CardId.Spoils && NeedElzetteForSilvera())
                     return Prefer(cards, min, max, CardId.Elzette, CardId.Astellar, CardId.AzaminaElzette, CardId.Diabellze);
                 if (source == CardId.Spoils)

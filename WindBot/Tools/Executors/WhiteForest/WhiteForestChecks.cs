@@ -1580,6 +1580,64 @@ internal static class WhiteForestChecks
         ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.Grave);
     }
 
+    private static void ChainSpoilsBeforeRemoval()
+    {
+        const int Duster = 18144506, HeavyStorm = 19613556, Typhoon = 5318639, Emergency = 60600126;
+        foreach (int spell in new[] { Duster, HeavyStorm, Typhoon, Emergency })
+        foreach (int recruit in new[] { Silvy, Diabellze, EffectVeiler })
+        {
+            Start(Silvy);
+            DrawHand(recruit, Astellar);
+            var spoils = bot.SpellZone[0] = Card(Spoils, CardLocation.SpellZone);
+            spoils.Position = (int)CardPosition.FaceDownDefence;
+            duel.Player = 1;
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var removal = duel.Fields[1].SpellZone[0] = Card(spell, CardLocation.SpellZone, 1);
+            Chain(removal, -spell * 16);
+            if (spell == Typhoon)
+                Target(spoils);
+            bool useful = spell != Emergency && recruit != EffectVeiler;
+            Check(Accept(spoils, 0) == useful, "use threatened Spoils for an on-summon trigger " + spell + " " + recruit);
+            if (!useful)
+                continue;
+            Chain(spoils, 0);
+            duel.SolvingChainIndex = 2;
+            Check(Select(HintMsg.SpSummon, 1, 1, bot.Hand[1], bot.Hand[0]).Single() == bot.Hand[0],
+                "prioritize the live trigger over Astellar on the opponent's turn");
+        }
+
+        foreach (bool disabled in new[] { false, true })
+        {
+            Start(Silvy, Baronne);
+            DrawHand(Silvy, EffectVeiler);
+            var spoils = bot.SpellZone[0] = Card(Spoils, CardLocation.SpellZone);
+            spoils.Position = (int)CardPosition.FaceDownDefence;
+            duel.Player = 1;
+            duel.Turn = 2;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var wipe = duel.Fields[1].SpellZone[0] = Card(Duster, CardLocation.SpellZone, 1);
+            Chain(wipe, -Duster * 16);
+            if (disabled)
+                bot.MonsterZone[1] = Card(Baronne, CardLocation.MonsterZone, 0, true);
+            Chain(bot.MonsterZone[1], 1);
+            Check(Accept(spoils, 0) == disabled, "hold Spoils only behind a live Baronne negate");
+        }
+
+        Start(Silvy);
+        DrawHand(EffectVeiler);
+        var set = bot.SpellZone[0] = Card(Spoils, CardLocation.SpellZone);
+        set.Position = (int)CardPosition.FaceDownDefence;
+        duel.Player = 1;
+        duel.Turn = 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        Chain(Card(Duster, CardLocation.SpellZone, 1), -Duster * 16);
+        Check(!Accept(set, 0), "keep the only Veiler in hand");
+    }
+
     private static void WaitForBaronneOnWipe()
     {
         foreach (int spell in new[] { 18144506, 19613556 })
@@ -2436,6 +2494,7 @@ internal static class WhiteForestChecks
             ResetMorrianAfterRemoval();
             StormModes();
             WaitForBaronneOnWipe();
+            ChainSpoilsBeforeRemoval();
             WoesUnderRemoval();
             SecondSilveraFromWoes();
             CapacityAfterCommit();
