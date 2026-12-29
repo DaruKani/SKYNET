@@ -1433,7 +1433,8 @@ internal static class CyberDragonFusionChecks
         duel.SolvingChainIndex = 1;
         ClientCard dawn = bot.ExtraDeck.Single(c => c.Id == Id.Dawn);
         ClientCard rampage = bot.ExtraDeck.First(c => c.Id == Id.Rampage);
-        var partners = new[] { herz }.Concat(bot.Hand.Where(c => c.Id == Id.Herz)).ToArray();
+        // The extra Herz in hand is offered before the already exposed field copy.
+        var partners = bot.Hand.Where(c => c.Id == Id.Herz).Concat(new[] { herz }).ToArray();
         Check(ai.OnSelectCard(new[] { rampage, dawn }, 1, 1, HintMsg.SpSummon, false).Single() == dawn
             && ai.OnSelectCard(new[] { luminous }, 1, 1, HintMsg.FusionMaterial, false).Single() == luminous
             && ai.OnSelectCard(partners, 1, 1, HintMsg.FusionMaterial, false).Single() == herz,
