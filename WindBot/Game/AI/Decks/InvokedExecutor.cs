@@ -106,6 +106,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Sorath, () => Card.Location == CardLocation.Grave &&
                 LockedRecovery() && Field(CardId.Chorozo) && Grave(CardId.Baybarron));
             AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, DenyBaronneRevival);
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, DenySwordsoulToken);
             AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, PressureBaronne);
             AddExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, ProtectAleister);
             AddExecutor(ExecutorType.Activate, TryPlan);
@@ -436,17 +437,37 @@ namespace WindBot.Game.AI.Decks
                 !DefaultCheckWhetherCardIsNegated(card);
         }
 
+        private ChainInfo LiveCalledByLink()
+        {
+            if (!Respond() || !Ready() || CannotBanish() || GraveLocked() ||
+                DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return null;
+            var link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link == null || link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone ||
+                Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count) ||
+                link.RelatedCard != Duel.GetCurrentChainCard() || !Enemy.MonsterZone.Contains(link.RelatedCard) ||
+                !link.RelatedCard.IsFaceup() || DefaultCheckWhetherCardIsNegated(link.RelatedCard)) return null;
+            return link;
+        }
+
+        private bool DenySwordsoulToken()
+        {
+            var link = LiveCalledByLink();
+            if (link == null || !link.IsActivateCode(CardId.MoYe, CardId.Taia) ||
+                link.ActivateDescription != Util.GetStringId(link.ActivateId, 0)) return false;
+            // Taia may have banished the only matching copy to pay for this effect.
+            var copies = Enemy.Graveyard.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave &&
+                c.IsMonster() && c.OriginalCodeRule == link.ActivateOriginalCodeRule).ToList();
+            if (copies.Count == 0) return false;
+            AI.SelectCard(copies);
+            return true;
+        }
+
         private bool DenyBaronneRevival()
         {
-            if (Duel.Phase != DuelPhase.Standby || !Respond() || !Ready() || CannotBanish() ||
-                GraveLocked() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
-            var link = Duel.CurrentChainInfo.LastOrDefault();
-            if (link == null || link.ActivatePlayer != 1 || !link.IsActivateCode(CardId.Baronne) ||
-                link.ActivateLocation != CardLocation.MonsterZone ||
-                link.ActivateDescription != Util.GetStringId(CardId.Baronne, 2) ||
-                link.RelatedCard != Duel.GetCurrentChainCard() || !Enemy.MonsterZone.Contains(link.RelatedCard) ||
-                !link.RelatedCard.IsFaceup() || DefaultCheckWhetherCardIsNegated(link.RelatedCard) ||
-                link.Targets.Count != 1) return false;
+            if (Duel.Phase != DuelPhase.Standby) return false;
+            var link = LiveCalledByLink();
+            if (link == null || !link.IsActivateCode(CardId.Baronne) ||
+                link.ActivateDescription != Util.GetStringId(CardId.Baronne, 2) || link.Targets.Count != 1) return false;
             // Baronne returns to the Extra Deck before checking that this exact target is still there.
             var target = link.Targets[0];
             if (target == null || target.Controller != 1 || target.Location != CardLocation.Grave ||

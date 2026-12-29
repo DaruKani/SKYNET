@@ -1659,6 +1659,55 @@ internal static class InvokedChecks
         }
     }
 
+    private static void SwordsoulToken()
+    {
+        // Stock-control 03 turn 5. The first Mo Ye returned to the GY as Synchro Material.
+        foreach (var mode in new[] { "disabled", "paid copy", "Mo Ye", "Taia" })
+        {
+            var f = ColumnTurn(4);
+            f.Bot.LifePoints = 1600;
+            f.Add(C.AshBlossomJoyousSpring, CardLocation.MonsterZone, 2).Position = (int)CardPosition.FaceDownDefence;
+            for (int i = 1; i <= 2; i++) PlaceSpell(f, f.Hand(C.Law), i, true);
+            var called = f.Hand(C.CalledByTheGrave);
+            PlaceSpell(f, called, 3, true);
+            f.Duel.Turn++;
+            f.Duel.Player = 1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            f.Threat(Chixiao, 3);
+            var id = mode == "Taia" || mode == "paid copy" ? C.Taia : C.MoYe;
+            var source = f.Threat(id, 2);
+            var copy = Fixture.OpponentCard(id, CardLocation.Grave);
+            var longyuan = Fixture.OpponentCard(93490856, CardLocation.Grave);
+            f.Enemy.Graveyard.Add(longyuan);
+            f.Enemy.Graveyard.Add(copy);
+            f.Enemy.Graveyard.Add(Fixture.OpponentCard(Chixiao, CardLocation.Grave));
+            if (id == C.Taia)
+            {
+                var cost = mode == "paid copy" ? copy : longyuan;
+                f.Enemy.Graveyard.Remove(cost);
+                cost.Location = CardLocation.Removed;
+                f.Enemy.Banished.Add(cost);
+                f.AI.OnMove(cost, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            }
+            else f.Enemy.Hand.Add(Card(0, CardLocation.Hand, 1)); // Mo Ye revealed a card and shuffled the hand.
+            if (mode == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(source, 1, null);
+            f.Link(source, id * 16, false);
+            if (mode == "disabled" || mode == "paid copy")
+            {
+                Check(!Chain(f, called, 0) && !f.AI.HaveSelectedCards(), "Hold Called by against token effect, " + mode);
+                continue;
+            }
+            Check(Chain(f, called, 0), "Answer the live token effect with Called by, " + mode);
+            called.Position = (int)CardPosition.FaceUpAttack;
+            f.AI.OnPosChange(called, (int)CardPosition.FaceDownDefence, called.Position);
+            var targets = f.Enemy.Graveyard.ToArray();
+            if (id == C.Taia) Array.Reverse(targets);
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.Remove, false).Single() == copy &&
+                !f.AI.HaveSelectedCards(), "Banish the matching public graveyard copy, " + mode);
+        }
+    }
+
     private static void PressureControls()
     {
         var noTrap = SwordsoulHand();
@@ -2116,7 +2165,7 @@ internal static class InvokedChecks
             BlockedSet, NoSafeReplacement, BlockedActivation, InterruptedColumn, ReplacementInvocation,
             DiabellzeSorath, DiabellzeMechaba, ProtectAleister, SaveImpermanence,
             BaitBaronne, RaigekiFirst, BaronneWindows, LastChixiaoCost, LoneBaronne, NecrovalleyCost,
-            DenyBaronneRevival, RevivalControls,
+            DenyBaronneRevival, RevivalControls, SwordsoulToken,
             PressureControls, SacredBeastOpening, DiabellzeDestroysSet,
             SpentChixiao, ClearDiabellze, BaronneControl, SpentPair, SpentBaronne, PressureLimits,
             SearchLock, MeltdownChoice, DuplicateStarter, MeltdownDroll, NormalPriority, PaidReminiscent,
