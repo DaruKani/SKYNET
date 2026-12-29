@@ -1096,6 +1096,40 @@ namespace WindBot.Game.AI.Decks
             return Planned(BystialEffect());
         }
 
+        // Regained and hand Bystials take their targets out of the GY only
+        // at resolution. Each earlier summon needs its own target and zone.
+        private HashSet<ClientCard> PendingBystialTargets()
+        {
+            var targets = new HashSet<ClientCard>();
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                if (link.ActivatePlayer != 0 || Duel.NegatedChainIndexList.Contains(i + 1))
+                    continue;
+                bool revive = link.IsActivateCode(CardId.Regained) && link.ActivateLocation == CardLocation.SpellZone
+                    && link.ActivateDescription != Util.GetStringId(CardId.Regained, 0);
+                if (!revive && !(Minor(link.ActivateId) && link.ActivateLocation == CardLocation.Hand))
+                    continue;
+                // The targeted zone distinguishes an unlabelled revival from a recycle.
+                ClientCard target = link.Targets.FirstOrDefault(c => c.Location == CardLocation.Grave
+                    && (!revive || c.Controller == 0 && Minor(c.Id))
+                    && (c.Controller == 0 ? Bot.Graveyard : Enemy.Graveyard).Contains(c));
+                if (target != null) targets.Add(target);
+            }
+            return targets;
+        }
+
+        private static ClientCard BystialAlternative(int source, IEnumerable<ClientCard> cards, HashSet<ClientCard> pending)
+        {
+            // Keep Satellite for battle and the Primal/Seyfert recovery line.
+            return cards.Where(c => !pending.Contains(c) && LightOrDark(c) && (c.Controller == 1
+                    || source == CardId.Baldrake && c.IsCode(CardId.Cloud, CardId.Infinity, CardId.EffectVeiler, CardId.Dragluxion,
+                        CardId.Lubellion, CardId.Druiswurm, CardId.Magnamhut)))
+                .OrderByDescending(c => c.Controller == 1)
+                .ThenBy(c => c.IsCode(CardId.Lubellion, CardId.Magnamhut, CardId.Druiswurm))
+                .FirstOrDefault();
+        }
+
         private bool BystialEffect()
         {
             if (!Ready())
@@ -1110,8 +1144,14 @@ namespace WindBot.Game.AI.Decks
                 return false;
             bool enemyCost = Enemy.Graveyard.Any(LightOrDark);
             if (Duel.Player == 1)
+            {
+                var pending = PendingBystialTargets();
+                if (pending.Count > 0)
+                    return Enemy.GetMonsterCount() > 0 && Bot.MonsterZone.Take(5).Count(c => c == null) > pending.Count
+                        && BystialAlternative(Card.Id, Enemy.Graveyard.Concat(Bot.Graveyard), pending) != null;
                 return enemyCost && (Respond() || Enemy.GetMonsterCount() > 0)
                     || Card.IsCode(CardId.Baldrake) && (Grave(CardId.Cloud) || Grave(CardId.Lubellion)) && Enemy.GetMonsterCount() > 0;
+            }
             if (Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2)
                 return false;
             if (Duel.CurrentChain.Count != 0 || Bot.GetMonsterCount() == 0 && Hand(CardId.Infinity))
@@ -1509,6 +1549,18 @@ namespace WindBot.Game.AI.Decks
         {
             if (cards.Count == 0 || max < 1)
                 return null;
+            if (Minor(source) && hint == HintMsg.Remove && min <= 1 && Duel.SolvingChainIndex == 0
+                && RouteLink().ActivateLocation == CardLocation.Hand && cards.All(c => c.Location == CardLocation.Grave))
+            {
+                var pending = PendingBystialTargets();
+                if (pending.Count > 0)
+                {
+                    ClientCard target = BystialAlternative(source, cards, pending);
+                    if (target != null) return new[] { target };
+                    if (cancelable) return new ClientCard[0];
+                    return new[] { cards.FirstOrDefault(c => !pending.Contains(c)) ?? cards[0] };
+                }
+            }
             // Detach before the summon. Recover Primal with Seyfert or Magnamhut,
             // or put Satellite in the GY before 107 declares its attack.
             if (cards.All(c => c.Location == CardLocation.Overlay))

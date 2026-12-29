@@ -21,7 +21,7 @@ internal static class TachyonChecks
     private const int Seventh = 7477101, Regained = 34090915, Counter = 8038143, Destruction = 71083002;
     private const int Dragluxion = 44698398, Tachyon = 88177324, Neo = 68396121, Harbinger = 63767246;
     private const int Draglubion = 28400508, Numeron = 57314798, Satellite = 92362073, Sentry = 49678559;
-    private const int Ash = 14558127, Droll = 94145021, Veiler = 97268402, Called = 24224830;
+    private const int Ash = 14558127, Droll = 94145021, Veiler = 97268402, Called = 24224830, Druiswurm = 6637331;
     private static Deck deck;
     private static int checks;
     private static Duel duel;
@@ -103,6 +103,16 @@ internal static class TachyonChecks
         duel.SolvingChainIndex = solving ? 1 : 0;
     }
 
+    private static void Target(ClientCard card)
+    {
+        duel.CurrentChainInfo.Last().Targets.Add(card);
+        duel.ChainTargets.Add(card);
+        duel.LastChainTargets.Clear();
+        duel.LastChainTargets.Add(card);
+        duel.ChainTargetOnly.Clear();
+        duel.ChainTargetOnly.Add(card);
+    }
+
     private static void Move(ClientCard card, CardLocation destination, int slot = 0)
     {
         CardLocation source = card.Location;
@@ -120,6 +130,9 @@ internal static class TachyonChecks
         ai.OnChainEnd();
         duel.CurrentChain.Clear();
         duel.CurrentChainInfo.Clear();
+        duel.ChainTargets.Clear();
+        duel.LastChainTargets.Clear();
+        duel.ChainTargetOnly.Clear();
         duel.NegatedChainIndexList.Clear();
         duel.SolvingChainIndex = 0;
         duel.LastChainPlayer = -1;
@@ -635,6 +648,125 @@ internal static class TachyonChecks
         Activate(menu, bot.Hand.First(c => c.Id == Seventh), 0);
         Activate(menu, bot.Hand.First(c => c.Id == Infinity), Infinity * 16);
         return ai.OnSelectIdleCmd(menu);
+    }
+
+    private static void OpposingSummon()
+    {
+        duel.LastSummonPlayer = 1;
+        duel.Fields[1].MonsterZone[0] = Make(Seyfert, CardLocation.MonsterZone, 1);
+        duel.LastSummonedCards.Add(duel.Fields[1].MonsterZone[0]);
+    }
+
+    // Route 03 follow-up after the opponent summons. Regained targets at
+    // activation, so Baldrake must leave both a monster and a zone for it.
+    private static ClientCard RegainedRevival(int spare = 0, int zones = 2, bool generic = false, bool neo = false)
+    {
+        int[] cards = { Baldrake, Regained, Magnamhut, spare, zones == 1 || neo ? Primal : 0 };
+        Start(2, cards.Where(id => id != 0).ToArray());
+        duel.Player = 1;
+        var regained = bot.Hand[1];
+        var mag = bot.Hand[2];
+        Move(regained, CardLocation.SpellZone);
+        Move(mag, CardLocation.Grave);
+        if (spare != 0) Move(bot.Hand[1], CardLocation.Grave);
+        Move(bot.ExtraDeck.First(c => c.Id == (neo ? Neo : Tachyon)), CardLocation.MonsterZone, 0);
+        Move(bot.ExtraDeck.First(c => c.Id == Draglubion), CardLocation.MonsterZone, 1);
+        if (neo)
+        {
+            Move(bot.Hand[1], CardLocation.MonsterZone, 2);
+            Move(bot.ExtraDeck.First(c => c.Id == Satellite), CardLocation.Grave);
+        }
+        else if (zones <= 2)
+            Move(bot.ExtraDeck.First(c => c.Id == Harbinger), CardLocation.MonsterZone, 2);
+        if (zones == 1) Move(bot.Hand[1], CardLocation.MonsterZone, 3);
+        OpposingSummon();
+        int desc = Regained * 16 + 1;
+        Check(ai.OnSelectEffectYn(regained, generic ? -1 : desc), "Accept Regained on the opposing summon");
+        Link(regained, generic ? 0 : desc, false);
+        var targets = bot.Graveyard.Where(c => c.Id == Magnamhut || c.Id == Druiswurm).Reverse().ToList();
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == mag,
+            "Regained targets the exact Magnamhut for its delayed search");
+        Target(mag);
+        return mag;
+    }
+
+    private static int OfferBaldrake()
+    {
+        return ai.OnSelectChain(new[] { bot.Hand.Single(c => c.Id == Baldrake) }, new[] { 0 }, new[] { false });
+    }
+
+    private static void RegainedTargets()
+    {
+        RegainedRevival();
+        Check(OfferBaldrake() == -1 && !ai.HaveSelectedCards(), "Hold Baldrake with only Regained's target");
+        RegainedRevival(Lubellion, neo: true);
+        Check(OfferBaldrake() == 0, "Opening six can deploy both Bystials alongside Neo");
+        Link(bot.Hand.Single(), 0, false);
+        Check(ai.OnSelectCard(bot.Graveyard.ToList(), 1, 1, HintMsg.Remove, false).Single().Id == Lubellion,
+            "Leave Magnamhut for Regained and Galaxy Satellite Dragon for battle");
+        foreach (int id in new[] { Magnamhut, Lubellion, Druiswurm, Veiler })
+        {
+            foreach (bool reverse in new[] { false, true })
+            {
+                var mag = RegainedRevival(id == Magnamhut ? 0 : id, generic: reverse);
+                var spare = id == Magnamhut ? Make(id, CardLocation.Grave, 1) : bot.Graveyard.Last();
+                if (spare.Controller == 1) duel.Fields[1].Graveyard.Add(spare);
+                if (reverse)
+                {
+                    // Book of Moon changes the latest target, not Regained's earlier one.
+                    Link(Make(14087893, CardLocation.SpellZone, 1), 0, false);
+                    Target(bot.MonsterZone[0]);
+                }
+                Check(OfferBaldrake() == 0, "Baldrake can use the independent " + spare.Name);
+                Link(bot.Hand.Single(), 0, false);
+                var offered = reverse ? new[] { spare, mag } : new[] { mag, spare };
+                Check(ai.OnSelectCard(offered, 1, 1, HintMsg.Remove, false).Single() == spare && !ai.HaveSelectedCards(),
+                    "Banish " + spare.Name + " without taking Regained's Magnamhut" + (reverse ? " across a later link" : ""));
+            }
+        }
+
+        var reserved = RegainedRevival(Lubellion, zones: 1);
+        Check(OfferBaldrake() == -1 && !ai.HaveSelectedCards(), "Reserve the final main zone for Regained");
+        Link(Make(Called, CardLocation.SpellZone, 1), 0, false);
+        Target(reserved);
+        duel.SolvingChainIndex = 2;
+        Move(reserved, CardLocation.Removed);
+        ai.OnChainSolved(2);
+        EndLink();
+        Check(OfferBaldrake() == 0 && !ai.HaveSelectedCards(), "After Called removes Magnamhut the last zone is free");
+        Link(bot.Hand.Single(), 0, false);
+        Check(ai.OnSelectCard(bot.Graveyard.ToList(), 1, 1, HintMsg.Remove, false).Single().Id == Lubellion,
+            "A fresh chain takes the surviving target after Regained lost its own");
+    }
+
+    private static void ThirdBystial(int zones, int spare)
+    {
+        var mag = RegainedRevival(spare == Lubellion ? Lubellion : 0, zones);
+        var baldrake = bot.Hand.Single();
+        var druis = Make(Druiswurm, CardLocation.Hand);
+        bot.Hand.Add(druis);
+        var enemy = duel.Fields[1].Graveyard;
+        enemy.Add(Make(Veiler, CardLocation.Grave, 1));
+        if (spare == Veiler) enemy.Add(Make(Veiler, CardLocation.Grave, 1));
+        Check(ai.OnSelectChain(new[] { baldrake, druis }, new[] { 0, 0 }, new[] { false, false }) == 1,
+            "Druiswurm can chain to Regained with an opposing target");
+        Link(druis, 0, false);
+        var offered = bot.Graveyard.Concat(enemy).ToList();
+        var booked = ai.OnSelectCard(offered, 1, 1, HintMsg.Remove, false).Single();
+        Check(enemy.Contains(booked), "Druiswurm targets the opposing graveyard");
+        Target(booked);
+        if (zones < 3 || spare == 0)
+        {
+            Check(OfferBaldrake() == -1 && !ai.HaveSelectedCards(), zones < 3
+                ? "Keep the last two zones for both earlier summons"
+                : "Decline the third link when both targets are spoken for");
+            return;
+        }
+        Check(OfferBaldrake() == 0, "Take the third link with three targets and three zones");
+        Link(baldrake, 0, false);
+        var selected = ai.OnSelectCard(offered, 1, 1, HintMsg.Remove, false).Single();
+        Check(selected == offered.Single(c => c != booked && c != mag) && !ai.HaveSelectedCards(),
+            "Baldrake leaves both earlier targets and takes the spare " + selected.Name);
     }
 
     private static void SeventhPayment(int[] opening, bool planned, bool reverse, params int[] allowed)
@@ -1191,8 +1323,13 @@ internal static class TachyonChecks
         Interruptions();
         RecoveryAndBattle();
         InterruptedStarterAndBystials();
+        RegainedTargets();
         SeventhReturn();
         SeventhInterruption();
+        ThirdBystial(3, 0);
+        ThirdBystial(2, Lubellion);
+        ThirdBystial(3, Lubellion);
+        ThirdBystial(3, Veiler);
         InterruptedMenu();
         CloudResources();
         CloudBridge();
