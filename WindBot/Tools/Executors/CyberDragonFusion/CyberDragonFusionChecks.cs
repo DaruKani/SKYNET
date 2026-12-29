@@ -1464,6 +1464,78 @@ internal static class CyberDragonFusionChecks
         Check(OfferLuminous(luminous) == Action.Activate, "Keep Dawn protection when the opponent has an unknown set");
     }
 
+    private static void LuminousDisable(int starter, int other, bool reverse, bool unlock)
+    {
+        Start(2, Id.Luminous, starter, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence,
+            Id.EffectVeiler, Id.CalledByTheGrave);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone, 2);
+        duel.AddCard(CardLocation.MonsterZone, 83104731, 1, 0, (int)CardPosition.FaceUpAttack); // Ancient Gear Golem
+        duel.AddCard(CardLocation.MonsterZone, other, 1, 1, (int)CardPosition.FaceUpAttack);
+        ClientCard golem = duel.Fields[1].MonsterZone[0];
+        ClientCard target = duel.Fields[1].MonsterZone[1];
+        UpdateStats(golem);
+        UpdateStats(target);
+        var offers = reverse ? new[] { target, golem } : new[] { golem, target };
+        int disable = Id.Luminous * 16;
+        Check(ai.OnSelectEffectYn(luminous, disable) && !ai.HaveSelectedCards(),
+            "Accept Luminous's summon trigger without guessing a target");
+        BeginLink(luminous, disable);
+        ClientCard chosen = ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single();
+        Check(chosen == (unlock ? target : golem) && !ai.HaveSelectedCards(),
+            unlock ? "Disable " + target.Name + " before searching with " + bot.Hand[0].Name
+                : "Keep the higher ATK target when disabling " + target.Name + " would not enable a search");
+        duel.SolvingChainIndex = 1;
+        Disable(chosen);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (starter != Id.Emergency || !unlock) return;
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Emergency);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Cyber Emergency after the search lock is disabled");
+        BeginLink(LeaveHand(Id.Emergency, CardLocation.SpellZone));
+        duel.SolvingChainIndex = 1;
+        ClientCard core = Make(Id.Core, CardLocation.Deck);
+        Check(ai.OnSelectCard(new[] { Make(Id.Dragon, CardLocation.Deck), core }, 1, 1, HintMsg.AddToHand, false).Single() == core,
+            "Resolve the newly available search for Core");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void LuminousDisableLimits()
+    {
+        const int raiOh = 71564252; // Thunder King Rai-Oh
+        const int colossus = 15291624; // Thunder Dragon Colossus
+        LuminousDisable(Id.Emergency, raiOh, false, true);
+        LuminousDisable(Id.Emergency, raiOh, true, true);
+        LuminousDisable(Id.Core, colossus, true, true);
+        LuminousDisable(Id.Realm, raiOh, false, true);
+        LuminousDisable(Id.Bond, raiOh, true, false);
+        LuminousDisable(Id.Emergency, 30190809, true, false); // Gear Golem the Moving Fortress
+
+        Start(2, Id.Luminous, Id.Emergency, Id.Herz);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone);
+        duel.AddCard(CardLocation.MonsterZone, 83104731, 1, 0, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, raiOh, 1, 1, (int)CardPosition.FaceUpAttack);
+        ClientCard golem = duel.Fields[1].MonsterZone[0];
+        ClientCard blocker = duel.Fields[1].MonsterZone[1];
+        UpdateStats(golem);
+        UpdateStats(blocker);
+        var offers = new[] { golem, blocker };
+        // Negative ownership checks. Only the trigger's targeting window may reprioritize the offer.
+        BeginLink(luminous, Id.Luminous * 16 + 1);
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single() == golem,
+            "Do not attach a disable preference to Luminous's Fusion ignition");
+        FinishChain();
+        BeginLink(luminous, Id.Luminous * 16);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single() == golem,
+            "The activation target policy does not run during resolution");
+        FinishChain();
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single() == golem && !ai.HaveSelectedCards(),
+            "Leave unrelated targets alone after the Luminous chain ends");
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1572,6 +1644,7 @@ internal static class CyberDragonFusionChecks
         BattleBeforeDawn(false);
         BattleBeforeDawn(true);
         DawnTimingLimits();
+        LuminousDisableLimits();
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

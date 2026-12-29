@@ -1632,6 +1632,18 @@ namespace WindBot.Game.AI.Decks
                     && (c.HasType(CardType.Normal) || c.IsDisabled()) && !c.IsMonsterInvincible());
         }
 
+        private bool StarterNeedsSearch()
+        {
+            // Removing one monster cannot lift a separate restriction on searching.
+            if (Duel.Player != 0 || !DefaultCheckWhetherBotCanDraw() || DefaultCheckAllAvailableSpellColumnNegated()
+                || Enemy.HasInSpellZone(new[] { _CardId.Mistake, _CardId.DeckLockdown, _CardId.DoomZDestruction }, true, true)
+                || !Bot.MonsterZone.Take(5).Any(c => c == null)) return false;
+            if (Hand(CardId.Realm) && !Field(CardId.Realm) && !Grave(CardId.Chimera)
+                && Bot.HasInDeck(CardId.Chimera)) return true;
+            return !usedCore && !normalSpent && !DefaultCheckWhetherCardIdIsNegated(CardId.Core)
+                && Bot.HasInDeck(CardId.Realm) && (Hand(CardId.Core) || Hand(CardId.Emergency) && Bot.HasInDeck(CardId.Core));
+        }
+
         private bool LuminousEffect()
         {
             if (!Ready()) return false;
@@ -1822,6 +1834,24 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Chimera && hint == HintMsg.ToGrave) return Prefer(cards, min, max, CardId.Wurm);
             if (source == CardId.Herz) return Prefer(cards, min, max, Grave(CardId.Core) && !Monster(CardId.Wurm) ? CardId.Core : CardId.Dragon, CardId.Dragon, CardId.Core);
             if (source == CardId.Wurm) return Prefer(cards, min, max, CardId.Realm, CardId.Emergency, CardId.Rev);
+            if (source == CardId.Luminous && hint == HintMsg.Disable)
+            {
+                ChainInfo link = RouteLink();
+                if (min != 1 || max != 1 || Duel.SolvingChainIndex != 0 || link == null
+                    || link.ActivateLocation != CardLocation.MonsterZone || link.RelatedCard != Duel.GetCurrentChainCard()
+                    || link.ActivateDescription != Util.GetStringId(CardId.Luminous, 0)) return null;
+                var targets = cards.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone
+                    && c.IsFaceup() && !c.IsDisabled() && (c.HasType(CardType.Effect) || c.HasOriginalType(CardType.Effect)))
+                    .ToList();
+                if (targets.Count > 1 && StarterNeedsSearch())
+                {
+                    var locks = Enemy.GetFaceupMonsters().Where(c => !c.IsDisabled()
+                        && c.IsCode(_CardId.ThunderKingRaiOh, _CardId.ThunderDragonColossus)).ToList();
+                    if (locks.Count == 1 && targets.Contains(locks[0]))
+                        return new List<ClientCard> { locks[0] };
+                }
+                return Threat(targets, min, max);
+            }
             if (source == CardId.Rampage && hint == HintMsg.Destroy)
             {
                 ChainInfo link = RouteLink();
