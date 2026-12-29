@@ -642,13 +642,16 @@ namespace WindBot.Game.AI.Decks
                     yield return SummonExtra(CardId.Masquerena, way, ones.OrderBy(c => c.Id == CardId.Marshmao ? 0 : 1).First());
                 // Only Sorrowcat can recover Herald from the GY. Save the
                 // second Level 1 to Synchro with Sorrowcat after Gravity.
-                bool cat = way.Id == CardId.CupsyWay && !herald && ones.Count >= 2 && canReturnCat && !s.NoGrave
+                Unit catWay = ways.FirstOrDefault(c => c.Zone >= 5 && c.Id == CardId.CupsyWay);
+                if (catWay.Id == 0)
+                    catWay = way;
+                bool cat = catWay.Id == CardId.CupsyWay && !herald && ones.Count >= 2 && canReturnCat && !s.NoGrave
                     && s.Extra.Contains(CardId.Gravity) && s.Extra.Contains(CardId.Sorrowcat)
-                    && s.BlockedExtra != 96 && s.Field.All(c => c.Zone < 5)
+                    && s.BlockedExtra != 96 && s.Field.All(c => c.Zone < 5 || c.Zone == catWay.Zone)
                     && (heraldAvailable ? s.Hand.Contains(CardId.Surprise)
                         && (!s.Extra.Contains(CardId.Marcher) || RecycleWay(s)) : recycle == CardId.Herald);
                 if (cat)
-                    yield return SummonExtra(CardId.Sorrowcat, way, partner);
+                    yield return SummonExtra(CardId.Sorrowcat, catWay, partner);
                 if (canClimb)
                 {
                     // Without another revival, linking first keeps Cupsy available for
@@ -1655,12 +1658,13 @@ namespace WindBot.Game.AI.Decks
 
         private bool MakeSorrowcat()
         {
-            // The Sorrowcat route recycles a Synchro and turns Gravity into
-            // a spare Link-1. Fall back to Marcher if the EMZ is occupied.
-            ClientCard way = Body(CardId.CupsyWay);
+            // Cupsy Way frees its own Extra Monster Zone as material. An
+            // unrelated occupant would leave Sorrowcat unable to make Gravity.
+            List<ClientCard> extra = Bot.GetMonstersInExtraZone();
+            ClientCard way = extra.FirstOrDefault(c => c.IsFaceup() && c.Id == CardId.CupsyWay) ?? Body(CardId.CupsyWay);
             if (way == null || !way.IsTuner() || (way.Type == 0 && way.Data != null ? way.Data.Level : way.Level) != 2
                 || Ones().Count < 2 || !Bot.HasInExtra(CardId.Gravity) || BanishMaterials() || !SorrowcatRevivalOpen()
-                || Bot.GetMonstersExtraZoneCount() != 0 || Enemy.GetMonstersExtraZoneCount() == 2)
+                || extra.Any(c => c != way) || Enemy.GetMonstersExtraZoneCount() == 2)
                 return false;
             bool climb = Bot.HasInExtra(CardId.Herald)
                 ? Hand(CardId.Surprise) && (!Bot.HasInExtra(CardId.Marcher) || (Grave(CardId.Snatchy) && !Field(CardId.Mignon)))

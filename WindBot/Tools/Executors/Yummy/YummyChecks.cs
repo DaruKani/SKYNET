@@ -353,6 +353,42 @@ internal static class YummyChecks
         }
     }
 
+    private static void SorrowcatFreesExtraZone()
+    {
+        foreach (bool plan in new[] { true, false })
+        {
+            foreach (bool duplicate in new[] { false, true })
+            {
+                Start(CupsyWay, Marshmao, Cooky);
+                duel.Turn = 3;
+                SpentSynchro(Herald);
+                int zone = plan ? 5 : 6;
+                var way = bot.MonsterZone[zone] = bot.MonsterZone[0];
+                way.Sequence = zone;
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == CupsyWay));
+                bot.MonsterZone[0] = duplicate ? Card(CupsyWay, CardLocation.MonsterZone) : null;
+                if (duplicate)
+                    bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == CupsyWay));
+                if (!plan)
+                    ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+
+                Check(Special(Marcher, Sorrowcat) == Sorrowcat, "Cupsy Way can free its own Extra Monster Zone");
+                Check(!plan || PlannerCounter("_alternatives") > 0, "the planner sees the vacated zone");
+                if (duplicate)
+                {
+                    var tuners = plan ? new[] { bot.MonsterZone[0], way } : new[] { way, bot.MonsterZone[0] };
+                    Check(Select(HintMsg.SynchroMaterial, 1, 1, tuners).Single() == way,
+                        "use the Extra Monster Zone copy of Cupsy Way");
+                }
+                Check(Select(HintMsg.SynchroMaterial, 1, 1, bot.MonsterZone[1], bot.MonsterZone[2]).Single().Id == Cooky,
+                    "keep Marshmao for Herald after freeing the zone");
+                uint released = (uint)(plan ? Zones.z5 : Zones.z6);
+                Check(ai.OnSelectPlace(Sorrowcat, 1, Zones.z3 | released) == released,
+                    "Sorrowcat occupies the released zone for Gravity");
+            }
+        }
+    }
+
     private static void Interruptions()
     {
         Start(Snatchy);
@@ -1692,6 +1728,7 @@ internal static class YummyChecks
             Routes();
             SorrowcatRecovery();
             SorrowcatEntry();
+            SorrowcatFreesExtraZone();
             Interruptions();
             Recovery();
             ArenaDecisions();
