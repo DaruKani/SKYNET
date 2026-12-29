@@ -1892,6 +1892,19 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.Remove, payments) == warrior, "protect Ocean without spending Kraken" + label);
     }
 
+    private void OjamaTrio()
+    {
+        // Ojama Trio gives three LIGHT tokens. Their destruction burns the previous controller for 300.
+        for (int i = 0; i < 3; ++i)
+        {
+            var token = Card(29843092 + i, CardLocation.MonsterZone, 1);
+            token.Controller = 0;
+            token.Position = (int)CardPosition.FaceUpDefence;
+            token.Sequence = i + 2;
+            Bot.MonsterZone[token.Sequence] = token;
+        }
+    }
+
     private void PiercingAttack(int attackerId, int life, int payment, bool disabled = false, bool current = false)
     {
         const int spear = 31553716, marauder = 40225398, darkWitch = 35565537, celticGuardian = 91152256;
@@ -1908,17 +1921,7 @@ internal sealed class KairyuShinChecks
         var warrior = Place(43797906, CardLocation.MonsterZone, 1);
         typeof(ClientCard).GetProperty("Attack").SetValue(warrior, warrior.Data.Attack + 200);
         if (trio)
-        {
-            // Ojama Trio gives three LIGHT tokens. Their destruction burns the previous controller for 300.
-            for (int i = 0; i < 3; ++i)
-            {
-                var token = Card(29843092 + i, CardLocation.MonsterZone, 1);
-                token.Controller = 0;
-                token.Position = (int)CardPosition.FaceUpDefence;
-                token.Sequence = i + 2;
-                Bot.MonsterZone[token.Sequence] = token;
-            }
-        }
+            OjamaTrio();
         else
         {
             var jelly = Place(Jelly, CardLocation.MonsterZone, 2);
@@ -1958,6 +1961,84 @@ internal sealed class KairyuShinChecks
         Chain(kraken, Kraken * 16);
         Check(Pick(HintMsg.ReturnToHand, warrior) == warrior && Pick(HintMsg.Destroy, first, next) == next,
             "return Warrior to remove " + next.Name + " before the next attack");
+    }
+
+    private enum AttackHistory { Spent, SecondCopy, NextTurn, Revived, Replay }
+
+    private void SpentAttack(AttackHistory history)
+    {
+        const int wyvern = 17663375, mataza = 22609617;
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = 600;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var kraken = Place(Kraken, CardLocation.MonsterZone);
+        var warrior = Place(43797906, CardLocation.MonsterZone, 1);
+        OjamaTrio();
+        var enemy = _duel.Fields[1];
+        var first = Opponent(history == AttackHistory.Replay ? mataza : wyvern, 0);
+        var blueEyes = Opponent(89631139, 1);
+        if (history == AttackHistory.SecondCopy) Opponent(wyvern, 2);
+        enemy.BattlingMonster = first;
+        Bot.BattlingMonster = Bot.MonsterZone[2];
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        // Wyvern prevents a monster response. Only the trap is offered here.
+        Check(_ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 4096) == -1,
+            "hold Stealth while the first attacker battles an Ojama Token, " + history);
+        if (history == AttackHistory.Replay)
+        {
+            // Compulsory Evacuation Device removes the target. Replaying into another token
+            // still uses only one of Mataza's two attacks.
+            var bounce = enemy.SpellZone[1] = Card(94192409, CardLocation.SpellZone, 1);
+            Chain(bounce);
+            _duel.CurrentChainInfo[0].Targets.Add(Bot.BattlingMonster);
+            _duel.SolvingChainIndex = 1;
+            Move(Bot.BattlingMonster, (CardLocation)0);
+            End();
+            Bot.BattlingMonster = Bot.MonsterZone[3];
+            _ai.OnAttack();
+            Check(_ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 0) == -1,
+                "hold Stealth through the replay against another token");
+        }
+        Bot.UnderAttack = false;
+        Move(Bot.BattlingMonster, (CardLocation)0);
+        Bot.LifePoints -= 300;
+        Bot.BattlingMonster = enemy.BattlingMonster = null;
+        if (history == AttackHistory.NextTurn)
+        {
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+        }
+        if (history == AttackHistory.Revived)
+        {
+            enemy.MonsterZone[0] = null;
+            first.Location = CardLocation.Grave;
+            enemy.Graveyard.Add(first);
+            _ai.OnMove(first, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            enemy.Graveyard.Remove(first);
+            first.Location = CardLocation.MonsterZone;
+            enemy.MonsterZone[0] = first;
+            _ai.OnMove(first, 1, (int)CardLocation.Grave, 1, (int)CardLocation.MonsterZone);
+        }
+        enemy.BattlingMonster = blueEyes;
+        Bot.BattlingMonster = Bot.MonsterZone[4];
+        Bot.UnderAttack = true;
+        _ai.OnAttack();
+        Check(_ai.OnSelectEffectYn(kraken, Kraken * 16 + 1), "return Kraken against Blue-Eyes, " + history);
+        Chain(kraken, Kraken * 16 + 1);
+        ThreatenBackrow(4178474, ocean, 0);
+        int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 0);
+        Check(choice == (history == AttackHistory.Spent ? 0 : -1) && !_ai.HaveSelectedCards(),
+            "shield Ocean only when no remaining attack can burn the last 300 LP, " + history);
+        if (choice != 0) return;
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, kraken, warrior) == warrior, "save Ocean after Wyvern's only attack");
     }
 
     private void TwinSwordBattle(int life, bool spend, int defense, int attack = 0, bool disabled = false)
@@ -2278,6 +2359,8 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().PiercingAttack(40225398, 300, 0, disabled: true);
         new KairyuShinChecks().PiercingAttack(40225398, 301, 43797906, disabled: true);
         new KairyuShinChecks().PiercingAttack(40225398, 300, 43797906, current: true);
+        foreach (AttackHistory history in Enum.GetValues(typeof(AttackHistory)))
+            new KairyuShinChecks().SpentAttack(history);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

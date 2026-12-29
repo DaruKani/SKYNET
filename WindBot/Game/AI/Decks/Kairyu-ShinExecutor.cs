@@ -285,6 +285,8 @@ namespace WindBot.Game.AI.Decks
         private bool _validated, _compatible;
         private bool _directAttack, _stealthUsed;
         private readonly HashSet<int> _spentNegates = new HashSet<int>();
+        private readonly Dictionary<ClientCard, int> _declaredAttacks = new Dictionary<ClientCard, int>();
+        private ClientCard _observedAttacker;
         private static readonly SemaphoreSlim SearchSlots = new SemaphoreSlim(2, 2);
         private readonly object _requestLock = new object();
         private CancellationTokenSource _request;
@@ -1025,6 +1027,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnNewPhase()
         {
             base.OnNewPhase();
+            if (Duel.Phase == DuelPhase.BattleStart)
+                ResetAttacks();
             ResetAction();
             _expected = null;
         }
@@ -1055,6 +1059,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChaining(int player, ClientCard card)
         {
             base.OnChaining(player, card);
+            ObserveAttack();
             RetireMenu();
             if (player != 0 || card == null)
                 return;
@@ -1312,6 +1317,35 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
+        private void ResetAttacks()
+        {
+            _declaredAttacks.Clear();
+            _observedAttacker = null;
+        }
+
+        private void ObserveAttack()
+        {
+            // The battle menu only updates Attacked for our monsters. Observe the
+            // opponent's public attacker once across chain prompts and target replays.
+            if (Duel.Player != 1 || Duel.Phase < DuelPhase.BattleStart || Duel.Phase > DuelPhase.Battle)
+                return;
+            ClientCard attacker = Enemy.BattlingMonster;
+            if (attacker == _observedAttacker)
+                return;
+            _observedAttacker = attacker;
+            if (attacker == null || attacker.Controller != 1 || attacker.Location != CardLocation.MonsterZone || !attacker.IsFaceup())
+                return;
+            int spent;
+            _declaredAttacks.TryGetValue(attacker, out spent);
+            _declaredAttacks[attacker] = spent + 1;
+        }
+
+        public override void OnSelectChain(IList<ClientCard> cards)
+        {
+            base.OnSelectChain(cards);
+            ObserveAttack();
+        }
+
         private static bool HasExtraAttack(ClientCard attacker)
         {
             return !attacker.IsDisabled() && attacker.IsCode(CardId.CyberTwinDragon, CardId.Mataza, CardId.Hayabusa);
@@ -1325,9 +1359,16 @@ namespace WindBot.Game.AI.Decks
             {
                 if (!attacker.IsAttack() || attacker.Attack <= 0)
                     continue;
-                if (!afterKraken || (attacker != Enemy.BattlingMonster && !attacker.Attacked))
-                    yield return attacker;
-                if (HasExtraAttack(attacker))
+                int attacks = HasExtraAttack(attacker) ? 2 : 1;
+                if (afterKraken)
+                {
+                    int spent;
+                    _declaredAttacks.TryGetValue(attacker, out spent);
+                    if (attacker == Enemy.BattlingMonster || attacker.Attacked)
+                        spent = Math.Max(1, spent);
+                    attacks -= spent;
+                }
+                for (int i = 0; i < attacks; ++i)
                     yield return attacker;
             }
         }
@@ -1900,6 +1941,10 @@ namespace WindBot.Game.AI.Decks
             int currentControler, int currentLocation)
         {
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            ObserveAttack();
+            if (card != null && previousLocation == (int)CardLocation.MonsterZone
+                && currentLocation != (int)CardLocation.MonsterZone)
+                _declaredAttacks.Remove(card);
             RetireMenu();
             if (_pending != null && card != null && previousControler == 0 && currentControler == 0
                 && card.Id == _pending.First.Payment && (CardLocation)previousLocation == _pending.First.PayFrom
@@ -1925,6 +1970,7 @@ namespace WindBot.Game.AI.Decks
             _directAttack = false;
             _stealthUsed = false;
             _spentNegates.Clear();
+            ResetAttacks();
             _used = Use.None;
             _summons = _specials = 0;
             _reefTurns = Duel.Turn <= 1 ? 0 : Math.Max(0, _reefTurns - 1);
