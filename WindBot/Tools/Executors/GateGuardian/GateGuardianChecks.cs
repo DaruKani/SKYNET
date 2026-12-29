@@ -2908,6 +2908,91 @@ internal static class GateGuardianChecks
             "Use Wind and Water against Crimson Gaia effect " + offset + ", reversed " + reverse);
     }
 
+    private static void Target(ClientCard card)
+    {
+        duel.CurrentChainInfo.Last().Targets.Add(card);
+        duel.ChainTargets.Add(card);
+        duel.LastChainTargets.Add(card);
+    }
+
+    private static void CalledAgainstRising(string state, bool reverse)
+    {
+        const int rising = 66141736, crimson = 34761841, vision = 98396890;
+        Start(1);
+        ClientCard called = Move(Offer(Called), Zone.SpellZone, 2);
+        ClientCard prey = Move(Offer(Prey), Zone.SpellZone, 4);
+        called.Position = prey.Position = (int)CardPosition.FaceDownDefence;
+        duel.Player = 1;
+        duel.Turn++;
+        ai.OnNewTurn();
+        Opponent(98173209, Zone.SpellZone, 2);
+        Opponent(92936364, Zone.Grave);
+        ClientCard other = Opponent(state == "covered" ? 25784595 : 56838842, Zone.Grave);
+        ClientCard duplicate = state == "duplicate" || state == "moved" ? Opponent(crimson, Zone.Grave) : null;
+        ClientCard tuner = Opponent(state == "Soul" ? 62991792 : crimson, Zone.Grave);
+        ClientCard dragon = Opponent(rising, state == "grave" ? Zone.Grave : Zone.MonsterZone, 5);
+        if (state == "grave")
+        {
+            Link(dragon, rising * 16 + 1);
+            Move(dragon, Zone.Removed);
+            Target(Opponent(77360173, Zone.Grave));
+            Target(Opponent(13764881, Zone.Grave));
+        }
+        else
+        {
+            dragon.IsSpecialSummoned = true;
+            Link(dragon, rising * 16);
+            if (state != "unmapped") Target(tuner);
+        }
+        if (state == "disabled") Update(dragon, Query.Status, 1);
+        if (state == "negated") duel.NegatedChainIndexList.Add(1);
+        if (state == "late")
+        {
+            Resolve();
+            Move(tuner, Zone.MonsterZone, 1);
+        }
+        if (state == "Imperm")
+        {
+            Link(Move(Offer(Imperm), Zone.SpellZone, 1));
+            Target(dragon);
+        }
+        if (state == "moved")
+        {
+            Link(Opponent(55623480, Zone.Grave), 55623480 * 16 + 1);
+            Move(tuner, Zone.Removed);
+            foreach (int id in new[] { Sanga, Suijin, Kazejin, Wall, Pot, Foolish })
+                Move(Opponent(id, Zone.Grave), Zone.Removed);
+        }
+        ClientCard cover = null;
+        if (state == "covered")
+        {
+            // Vision Resonator was used as Synchro Material. Its search is
+            // above the revival, which still targets the older Crimson copy.
+            cover = Opponent(vision, Zone.Grave);
+            Link(cover, vision * 16 + 1);
+        }
+        ClientCard[] cards = state == "no Called" ? new[] { prey } : new[] { called, prey };
+        int[] effects = cards.Select(c => c == called ? 0 : Prey * 16).ToArray();
+        if (reverse)
+        {
+            Array.Reverse(cards);
+            Array.Reverse(effects);
+        }
+        int result = ai.OnSelectChain(cards, effects, new bool[cards.Length]);
+        bool answer = state == "King" || state == "Soul" || state == "covered" || state == "duplicate";
+        if (!answer)
+        {
+            Check(result == -1 && !ai.HaveSelectedCards(), "Hold Called outside the Red Rising revival, " + state);
+            return;
+        }
+        Check(result == Array.IndexOf(cards, called), "Answer a live Red Rising revival, " + state + ", reversed " + reverse);
+        called.Position = (int)CardPosition.FaceUpAttack;
+        Link(called);
+        ClientCard[] targets = new[] { duplicate, other, cover, tuner }.Where(c => c != null).ToArray();
+        if (reverse) Array.Reverse(targets);
+        Check(Pick(HintMsg.Remove, targets) == tuner, "Banish the exact Resonator targeted by Red Rising");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3152,6 +3237,12 @@ internal static class GateGuardianChecks
             {
                 CrimsonGaia(state, false);
                 CrimsonGaia(state, true);
+            }
+            foreach (string state in new[] { "grave", "unmapped", "disabled", "negated", "late", "Imperm",
+                "moved", "no Called", "King", "Soul", "covered", "duplicate" })
+            {
+                CalledAgainstRising(state, false);
+                CalledAgainstRising(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;

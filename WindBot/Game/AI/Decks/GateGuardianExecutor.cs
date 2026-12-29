@@ -57,6 +57,7 @@ namespace WindBot.Game.AI.Decks
             public const int GravityBind = 85742772; // Gravity Bind
             public const int Mirrorjade = 44146295; // Mirrorjade the Iceblade Dragon
             public const int CrimsonGaia = 98173209; // Crimson Gaia
+            public const int RedRisingDragon = 66141736; // Red Rising Dragon
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -79,6 +80,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Combined, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.WindWater, GuardianEffect);
             AddExecutor(ExecutorType.Activate, CardId.Called, StopMirrorjadeWipe);
+            AddExecutor(ExecutorType.Activate, CardId.Called, StopRedRising);
             AddExecutor(ExecutorType.Activate, CardId.Called, DefaultCalledByTheGrave);
             AddExecutor(ExecutorType.Activate, CardId.Imperm, ProtectGuardian);
             AddExecutor(ExecutorType.Activate, CardId.Ash, DefaultAshBlossomAndJoyousSpring);
@@ -511,14 +513,19 @@ namespace WindBot.Game.AI.Decks
             return Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Prisma, CardId.Tank));
         }
 
+        private bool CanChainCalled()
+        {
+            return Duel.CurrentChainInfo.Count != 0 && Duel.SolvingChainIndex == 0 && !AI.HaveSelectedCards()
+                && CanBanish() && !Bot.HasInSpellZone(CardId.Necrovalley, true, true)
+                && !Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
+                && !Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Called));
+        }
+
         private bool StopMirrorjadeWipe()
         {
             // Called must resolve before Mirrorjade registers its End Phase
             // destruction. A pending Guardian trigger can rebuild an empty field.
-            if (Duel.CurrentChainInfo.Count == 0 || Duel.SolvingChainIndex > 0 || AI.HaveSelectedCards()
-                || !CanBanish() || DefaultCheckWhetherCardIdIsNegated(CardId.Mirrorjade)
-                || Bot.HasInSpellZone(CardId.Necrovalley, true, true) || Enemy.HasInSpellZone(CardId.Necrovalley, true, true)
-                || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Called))) return false;
+            if (!CanChainCalled() || DefaultCheckWhetherCardIdIsNegated(CardId.Mirrorjade)) return false;
             if (Bot.GetMonsterCount() == 0 && !Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0
                 && c.HasLocation(CardLocation.Grave | CardLocation.Removed)
                 && c.IsActivateCode(CardId.Combined, CardId.WindWater, CardId.ThunderWind, CardId.WaterThunder))) return false;
@@ -531,6 +538,30 @@ namespace WindBot.Game.AI.Decks
                 ClientCard target = link.RelatedCard;
                 if (target.Controller != 1 || target.Location != CardLocation.Grave || !target.IsCode(CardId.Mirrorjade)
                     || !Enemy.Graveyard.Contains(target)) continue;
+                AI.SelectCard(target);
+                return true;
+            }
+            return false;
+        }
+
+        private bool StopRedRising()
+        {
+            if (!CanChainCalled() || DefaultSpellWillBeNegated()) return false;
+            for (int i = 0; i < Duel.CurrentChainInfo.Count; i++)
+            {
+                ChainInfo link = Duel.CurrentChainInfo[i];
+                // The Synchro Summon trigger revives one specific Resonator.
+                // Red Rising's later Graveyard effect has two targets instead.
+                if (link.ActivatePlayer != 1 || link.ActivateLocation != CardLocation.MonsterZone
+                    || !link.IsActivateCode(CardId.RedRisingDragon)
+                    || link.ActivateDescription != Util.GetStringId(CardId.RedRisingDragon, 0)
+                    || link.Targets.Count != 1 || Duel.NegatedChainIndexList.Contains(i + 1)
+                    || DefaultCheckWhetherCardIsNegated(link.RelatedCard)
+                    || Duel.CurrentChainInfo.Any(c => c.ActivatePlayer == 0 && c.IsActivateCode(CardId.Imperm)
+                        && c.Targets.Contains(link.RelatedCard))) continue;
+                ClientCard target = link.Targets[0];
+                if (target.Controller != 1 || target.Location != CardLocation.Grave || !target.IsMonster()
+                    || !target.HasSetcode(0x57) || !Enemy.Graveyard.Contains(target)) continue;
                 AI.SelectCard(target);
                 return true;
             }
