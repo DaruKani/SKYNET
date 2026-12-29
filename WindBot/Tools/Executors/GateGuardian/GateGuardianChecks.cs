@@ -1749,6 +1749,143 @@ internal static class GateGuardianChecks
         Materials(HintMsg.FusionMaterial, new[] { cost, Hand(Suijin), Hand(Kazejin) }, Hand(Kazejin), Hand(Suijin), cost);
     }
 
+    // The opposing set card has no public identity until it flips. In the
+    // hold opening, three reserve names can protect Wall before it is played.
+    private static void WallExposure(string state, bool reverse)
+    {
+        Start(2, Wall, Sanga, Kazejin, Suijin);
+        if (state == "hold")
+        {
+            Move(Offer(DarkGuardian), Zone.Hand);
+            Move(Offer(DarkElement), Zone.Hand);
+        }
+        ClientCard unknown = state == "clear" ? null : Opponent(0, Zone.SpellZone, reverse ? 4 : 0);
+        if (state == "negated") Opponent(82732705, Zone.SpellZone, 2); // Skill Drain
+        if (state == "Qixing") Opponent(Qixing, Zone.MonsterZone);
+        if (state == "protected") Move(Extra(Combined), Zone.MonsterZone);
+        bool duo = state == "duo" || state == "lethal";
+        ClientCard wind = Hand(Kazejin);
+        ClientCard prisma = null;
+        if (duo)
+        {
+            prisma = Move(Offer(Prisma), Zone.MonsterZone);
+            wind = Move(Offer(Kazejin), Zone.Grave);
+            Update(prisma, Query.Alias, Kazejin);
+            if (state == "duo") Move(Offer(Foolish), Zone.Hand);
+            else
+            {
+                bot.LifePoints = 4000;
+                Move(Offer(Sanga), Zone.SpellZone);
+            }
+        }
+        if (state == "field") Move(Hand(Suijin), Zone.SpellZone);
+        if (state == "short") Move(Hand(Suijin), Zone.Removed);
+        Menu();
+        if (state != "short" && state != "unavailable") Special(Extra(Combined));
+        if (state == "lethal") Special(Extra(ThunderWind));
+        if (state == "duo" && reverse) Activate(Hand(Foolish));
+        Activate(Hand(Wall));
+        if (state == "duo" && !reverse) Activate(Hand(Foolish));
+        if (state != "hold" && state != "duo")
+        {
+            Choose(Action.Activate, 0, "Keep Wall first when early protection is unsuitable (" + state + ")");
+            if (state == "lethal")
+            {
+                Move(Hand(Wall), Zone.SpellZone, 5);
+                Menu();
+                Special(Extra(Combined), Extra(ThunderWind));
+                Choose(Action.SpSummon, 1, "Preserve the live Thunder and Wind finish");
+            }
+            return;
+        }
+        Choose(Action.SpSummon, 0, "Protect Wall with the offered Combined before revealing the set card (" + state + ")");
+        ClientCard[] pieces = { Hand(Sanga), wind, Hand(Suijin) };
+        var offered = pieces.ToList();
+        if (duo)
+        {
+            offered.Add(prisma);
+            offered.Add(Hand(Kazejin));
+        }
+        if (reverse) offered.Reverse();
+        Materials(HintMsg.FusionMaterial, pieces, offered.ToArray());
+        foreach (ClientCard piece in pieces) Move(piece, Zone.Removed);
+        ClientCard boss = Move(Extra(Combined), Zone.MonsterZone, 1);
+        boss.IsSpecialSummoned = true;
+        Menu();
+        if (duo) Activate(Hand(Foolish));
+        else Special(Hand(DarkGuardian));
+        Activate(Hand(Wall));
+        Choose(Action.Activate, duo ? 1 : 0, "Commit Wall once Combined can protect it");
+        ClientCard wall = Move(Hand(Wall), Zone.SpellZone, 5);
+        Link(wall);
+        unknown.SetId(5318639); // Mystical Space Typhoon is now public.
+        unknown.Position = (int)CardPosition.FaceUpAttack;
+        Update(unknown, Query.Type, unknown.Data.Type);
+        Link(unknown);
+        duel.CurrentChainInfo.Last().Targets.Add(wall);
+        duel.ChainTargets.Add(wall);
+        duel.LastChainTargets.Add(wall);
+        Check(ai.OnSelectChain(new[] { boss }, new[] { Combined * 16 }, new[] { false }) == 0
+            && !ai.HaveSelectedCards(), "Use Combined on the Quick-Play targeting Wall");
+        Link(boss, Combined * 16);
+        duel.SolvingChainIndex = 3;
+        duel.NegatedChainIndexList.Add(2);
+        Move(unknown, Zone.Grave);
+        ai.OnChainSolved(3);
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        Resolve();
+        Menu();
+        Activate(wall, Wall * 16 + 1);
+        Choose(Action.Activate, 0, "Wall survived and can place a piece");
+        Link(wall, Wall * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        ClientCard deckWind = duo ? null : Offer(Kazejin);
+        var choices = new List<ClientCard> { Offer(Suijin), Offer(Sanga), pieces[0], pieces[1], pieces[2] };
+        choices.Add(duo ? Hand(Kazejin) : deckWind);
+        if (reverse) choices.Reverse();
+        ClientCard placed = Pick(HintMsg.ToField, choices.ToArray());
+        Check(placed == (duo ? pieces[2] : deckWind), duo ? "Recover banished Suijin for Prisma's Kazejin"
+            : "Preserve the banished trio for Dark Guardian by placing the Deck copy");
+        Move(placed, Zone.SpellZone);
+        Resolve();
+        Menu();
+        Special(duo ? Extra(WindWater) : Hand(DarkGuardian));
+        Choose(Action.SpSummon, 0, "Follow protected placement with the offered second Guardian");
+        if (duo) Materials(HintMsg.FusionMaterial, new[] { placed, prisma }, prisma, placed);
+        else Materials(HintMsg.ToDeck, pieces, pieces);
+    }
+
+    private static void RetryRemovedWall()
+    {
+        Start(2, Wall, Wall, Tank, Sanga, Prey, DoubleAttack);
+        ClientCard set = Opponent(0, Zone.SpellZone);
+        ClientCard[] walls = bot.Hand.Where(c => c.Id == Wall).ToArray();
+        Menu().SummonableCards.Add(Hand(Tank));
+        Activate(walls[0]);
+        Activate(walls[1]);
+        Choose(Action.Activate, 0, "Without Combined, start the Wall and Tank line");
+        Link(Move(walls[0], Zone.SpellZone, 5));
+        set.SetId(5318639);
+        set.Position = (int)CardPosition.FaceUpAttack;
+        Update(set, Query.Type, set.Data.Type);
+        Link(set);
+        duel.CurrentChainInfo.Last().Targets.Add(walls[0]);
+        duel.SolvingChainIndex = 2;
+        Move(walls[0], Zone.Grave);
+        ai.OnChainSolved(2);
+        Resolve();
+        Move(set, Zone.Grave);
+        Menu().SummonableCards.Add(Hand(Tank));
+        Activate(walls[1]);
+        Choose(Action.Activate, 0, "After Typhoon removes the first Wall, activate the second copy");
+        Link(Move(walls[1], Zone.SpellZone, 5));
+        Resolve();
+        Menu().SummonableCards.Add(Hand(Tank));
+        Activate(walls[1], Wall * 16 + 1);
+        Choose(Action.Activate, 0, "The fresh Wall still owns a placement effect");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1893,6 +2030,13 @@ internal static class GateGuardianChecks
                     InterruptedPrisma(recovery, true, false, bystial);
                     InterruptedPrisma(recovery, true, true, bystial);
                 }
+            }
+            RetryRemovedWall();
+            foreach (string state in new[] { "clear", "negated", "Qixing", "protected", "field", "short",
+                "unavailable", "lethal", "hold", "duo" })
+            {
+                WallExposure(state, false);
+                WallExposure(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;

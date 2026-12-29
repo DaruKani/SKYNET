@@ -93,6 +93,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Prisma, () => Live() || Observe().All != Trio);
             AddExecutor(ExecutorType.Summon, CardId.Prisma, PrismaBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Ghoul, GhoulEffect);
+            AddExecutor(ExecutorType.SpSummon, CardId.Combined, CombinedBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Wall, () => Card.Location == CardLocation.SpellZone
                 && Card.IsFaceup() && Live() && Bot.LifePoints > QixingDamage(false));
             AddExecutor(ExecutorType.Activate, CardId.Wall, PlayWall);
@@ -288,6 +289,20 @@ namespace WindBot.Game.AI.Decks
         {
             return Bot.GetSpellCountWithoutField() < 5 && Duel.MainPhase.ActivableCards.Any(c =>
                 c.Controller == 0 && c.IsCode(CardId.Wall) && !DefaultSpellWillBeNegated(c));
+        }
+
+        private bool CombinedBeforeWall()
+        {
+            // A set spell/trap may target Wall as soon as it is activated.
+            // Summon its protection first when all three costs can be paid
+            // from hand or grave, keeping any field pair intact.
+            if (Card.Controller != 0 || Card.Location != CardLocation.Extra || Card.IsDisabled() || !Live()
+                || !Enemy.SpellZone.Take(5).Any(c => c != null && c.IsFacedown())
+                || !WallOffered() || Bot.HasInSpellZone(CardId.Wall, true, true)
+                || Bot.HasInMonstersZone(CardId.Combined, true, faceUp: true)
+                || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
+                || !_qixingMonsterUsed && QixingActive() || Observe().Reserve != Trio || CanFinish()) return false;
+            return StartProcedure();
         }
 
         private bool PrismaBeforeWall()
