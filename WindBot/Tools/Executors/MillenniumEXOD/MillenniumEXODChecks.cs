@@ -2270,6 +2270,96 @@ internal static class MillenniumEXODChecks
             "The remaining hand Ankh cannot justify delaying Blaze after the summon lock");
     }
 
+    private static void TempleBeforeBlaze(int material, bool reverse, string fuel)
+    {
+        bool set = fuel == "Fires";
+        bool granted = fuel == "grant";
+        var hand = new List<int> { Temple, Blaze, material };
+        if (set) hand.Add(Fires);
+        if (fuel == "hand" || granted) hand.Add(Imperm);
+        Start(1, hand.ToArray());
+        var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+        var boss = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var blaze = InHand(Blaze);
+        if (set)
+        {
+            Move(InHand(Fires), CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+            Move(blaze, CardLocation.SpellZone, 1).Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (fuel == "backrow")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        if (granted)
+        {
+            Link(Move(blaze, CardLocation.SpellZone));
+            duel.SolvingChainIndex = 1;
+            ai.OnSelectCard(new[] { boss }, 1, 1, HintMsg.Faceup, false);
+            Move(blaze, CardLocation.Grave);
+            EndChain();
+        }
+        NextOwnTurn();
+        bot.LifePoints = 7000;
+        var monster = InHand(material);
+        var menu = bot.HasInHand(Imperm) ? SetOffers(InHand(Imperm)) : SetOffers();
+        if (reverse && !granted) OfferActivation(menu, blaze, 0);
+        OfferActivation(menu, temple, Desc(Temple, 0));
+        if (!reverse && !granted) OfferActivation(menu, blaze, 0);
+        var action = ai.OnSelectIdleCmd(menu);
+        if (granted)
+        {
+            Check(action.Action == Command.SetSpell && menu.SpellSetableCards[action.Index] == InHand(Imperm),
+                "Preserve the limb and Set the offered fuel for the existing grant");
+        }
+        else
+        {
+            Check(action.Action == Command.Activate && menu.ActivableCards[action.Index] == blaze,
+                "Preserve " + monster.Name + " for Blaze before Temple, fuel=" + fuel + ", reverse=" + reverse);
+            if (set) blaze.Position = (int)CardPosition.FaceUpAttack;
+            else Move(blaze, CardLocation.SpellZone, 1);
+            Link(blaze);
+            duel.SolvingChainIndex = 1;
+            Check(ai.OnSelectCard(new[] { boss }, 1, 1, HintMsg.Faceup, false).Single() == boss,
+                "Give the offered fusion the Blaze ignition");
+            Move(blaze, CardLocation.Grave);
+            EndChain();
+            if (bot.HasInHand(Imperm))
+            {
+                menu = SetOffers(InHand(Imperm));
+                OfferActivation(menu, temple, Desc(Temple, 0));
+                Check(ai.OnSelectIdleCmd(menu).Action == Command.SetSpell, "Set fuel after the grant resolves");
+            }
+        }
+        if (bot.HasInHand(Imperm))
+            Move(InHand(Imperm), CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        Check(GrantedBlaze(boss).Action == Command.Activate && bot.Hand.Contains(monster) && !ai.HaveSelectedCards(),
+            "Use the granted ignition without spending the monster on Temple");
+    }
+
+    private static void TempleBlazeControl(string scenario)
+    {
+        var hand = new List<int> { Temple, scenario == "only fuel" ? Ash : Arm };
+        if (scenario != "no Blaze") hand.Add(Blaze);
+        if (scenario != "only fuel") hand.Add(Fires);
+        if (scenario == "reveal") hand.Add(Ankh);
+        Start(3, hand.ToArray());
+        bot.LifePoints = 7000;
+        var temple = InHand(Temple);
+        if (scenario != "initial") Move(temple, CardLocation.SpellZone, 5);
+        if (scenario != "no boss")
+        {
+            var boss = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+            if (scenario == "disabled") Update(boss, true);
+        }
+        if (bot.HasInHand(Fires)) Move(InHand(Fires), CardLocation.SpellZone).Position = (int)CardPosition.FaceDownDefence;
+        var menu = SetOffers();
+        if (scenario == "no battle") menu.CanBattlePhase = false;
+        if (scenario != "unoffered" && scenario != "no boss" && scenario != "no Blaze")
+            OfferActivation(menu, InHand(Blaze), 0);
+        OfferActivation(menu, temple, scenario == "initial" ? 0 : Desc(Temple, 0));
+        var action = ai.OnSelectIdleCmd(menu);
+        Check(action.Action == Command.Activate && menu.ActivableCards[action.Index] == temple && !ai.HaveSelectedCards(),
+            "Keep ordinary Temple access when the Blaze finish is not a substitute, " + scenario);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2480,6 +2570,17 @@ internal static class MillenniumEXODChecks
         BlazeAfterSearch(0, "Fragrance");
         BlazeAfterSearch(0, "targeted");
         BlazeAfterLock();
+        foreach (bool reverse in new[] { false, true })
+        {
+            TempleBeforeBlaze(Arm, reverse, "Fires");
+            TempleBeforeBlaze(Ash, reverse, "Fires");
+            TempleBeforeBlaze(Arm, reverse, "hand");
+            TempleBeforeBlaze(Arm, reverse, "backrow");
+        }
+        TempleBeforeBlaze(Arm, false, "grant");
+        foreach (string scenario in new[] { "only fuel", "no boss", "no Blaze", "disabled", "unoffered",
+            "initial", "reveal", "no battle" })
+            TempleBlazeControl(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

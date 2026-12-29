@@ -356,7 +356,7 @@ namespace WindBot.Game.AI.Decks
                 // A Set Ankh cannot pay the reveal. Our placed starter would
                 // wait for that Ankh anyway, so save the hand material until
                 // an interruption actually leaves us needing a replacement.
-                if (Bot.HasInSpellZone(CardId.Ankh)) return false;
+                if (Bot.HasInSpellZone(CardId.Ankh) || CanUseBlazeBeforeTemple()) return false;
                 Opening line = ObserveOpening(Card);
                 return line.TempleTarget != 0 && line.CanReachAnkh(line.TempleTarget);
             }
@@ -786,12 +786,33 @@ namespace WindBot.Game.AI.Decks
                 && (Enemy.HasDefendingMonster() || WorthEquipping(c) && CanEquipBlaze(Card)));
         }
 
-        private bool CanEquipBlaze(ClientCard source)
+        private bool CanUseBlazeBeforeTemple()
+        {
+            // Placing a limb removes it from Blaze's equip pool. Even a spare
+            // monster is wasted if the wipe already has fuel on this menu.
+            MainPhase menu = Duel.MainPhase;
+            if (!ReadyToBattle() || !menu.CanBattlePhase) return false;
+            foreach (ClientCard boss in Bot.GetFaceupMonsters())
+            {
+                if (!boss.IsCode(CardId.Exodia) || boss.Attacked || DefaultCheckWhetherCardIsNegated(boss)
+                    || !WorthEquipping(boss)) continue;
+                if (_piercing.Contains(boss))
+                {
+                    if (CanEquipBlaze(null, menu.SpellSetableCards)) return true;
+                }
+                else if (menu.ActivableCards.Any(c => c.IsCode(CardId.Blaze) && !DefaultSpellWillBeNegated(c)
+                    && !DefaultCheckWhetherSpellActivateWillBeNegated(c) && CanEquipBlaze(c, menu.SpellSetableCards)))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool CanEquipBlaze(ClientCard source, IList<ClientCard> setOffers = null)
         {
             // The Quick-Play Spell is gone by the time its granted ignition is
             // offered. Only slots 0-4 count, and all pieces must be in hand/deck.
             return (Enemy.GetSpellCountWithoutField() > 0 || Bot.SpellZone.Take(5).Any(c => c != null && c != source)
-                    || Bot.Hand.Any(c => c != source && IsBlazeFuel(c)))
+                    || (setOffers ?? Bot.Hand).Any(c => c != source && IsBlazeFuel(c)))
                 && Pieces.All(id => Bot.HasInHand(id) || Bot.DeckTrackingActive && Bot.HasInDeck(id));
         }
 
