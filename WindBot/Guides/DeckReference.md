@@ -116,7 +116,7 @@ outcome, interruption and recovery lines with native evidence.
 ## Planner comparisons in Arena
 
 From the repository root, run the [prompt and native opening checks](#guide-openings-and-prompt-checks)
-for the named deck. Arena rows below use 20 shuffled best-of-three matches
+for the named deck. The first table uses 20 shuffled best-of-three matches
 per opponent per version with both launch seats balanced. Scores are server
 match wins for the named executor against frozen opponents at `73048743`.
 The first number is the predecessor and the second is the revision. The
@@ -254,10 +254,13 @@ also exercise Hamon protection and attack replays. The review counted
 16 adapted branches, three different results, seven list conflicts and
 one untested branch. On the opposing turn Combined Assault now preserves
 a duplicate in hand when it can revive the same monster. Hamon can protect
-the field while Uria can answer an exposed permanent. The latest build and
+the field while Uria can answer an exposed permanent. That build and
 its immediate integrated predecessor each won 51 matches. It won three more
 against TheCrimsonKing and three fewer against SacredBeast. An earlier
-build won 55 but missed the battle decisions above. Keep the existing Solo level.
+build won 55 but missed the battle decisions above. In the
+[follow-up](#five-deck-follow-up), Caesar detaches Engraver first when
+Lacrima would lack another LIGHT Fiend to return. With another LIGHT Fiend
+in the Graveyard, detaching Lacrima first can deal 1,200 damage.
 
 ### WhiteForest
 
@@ -420,7 +423,10 @@ reviewed lines passed with adaptations. Eleven played differently, 39
 used other cards and one source was blocked. The trial gained a single
 match overall and fell against Sacred Beast. Follow-up battle checks
 require King, Lars, Dragostapelia, Guardian Chimera and Illusion Beast
-to choose lethal damage in either legal target order.
+to choose lethal damage in either legal target order. The
+[follow-up](#five-deck-follow-up) checks whether a second lock would
+still stop Mirror. When Guardian Chimera needs a monster on the
+field, the bot checks Patchwork before using its Normal Summon.
 
 ### Ogdoadic
 
@@ -428,7 +434,10 @@ The planner compares Reptile starters, tribute costs, revival targets
 and a stop before exposing another body. The 53-win trial preceded
 additional tests for lone Nauya when a search cannot finish, Murakumo
 attack targets and the post-damage window for Prayers. All 18 tracked
-openings passed on the follow-up. A separate S:P wipe case remains open.
+openings passed in that run. The [next build](#five-deck-follow-up)
+passed 19, including Nunu with Night Sword drawn. S:P now counts damage
+from attackers it cannot target. The restricted target offer against
+Raviel still needs a live duel.
 
 ### Tachyon
 
@@ -438,7 +447,9 @@ overall. Its largest drop came against TheCrimsonKing. Subsequent
 regressions cover two attacks that win without an overlay and an
 empty field where setting Ash can block lethal despite Regained.
 Draglubion's attack restriction still limits the damage estimate.
-Repeat the shuffled comparison before adjusting difficulty.
+In the [follow-up](#five-deck-follow-up), Seventh kept Destruction in
+opening six. Regained revived Magnamhut while Baldrake banished Lubellion.
+The bot checks both targets and free monster zones before chaining.
 
 ### Invoked
 
@@ -447,7 +458,11 @@ keeping resources for Mechaba. Aleister's combat boost checks the
 actual recipient. Twelve of 58 source rows passed with adaptations
 in an earlier review. The 39-win trial preceded a separate correction
 for imminent lethal. With the engine exhausted, the bot can set
-Virakam to block an attack while keeping Belle in hand.
+Virakam to block an attack while keeping Belle in hand. The
+[follow-up](#five-deck-follow-up) avoids confirmed negated columns
+for Invocation. In a fixed duel, using Impermanence before summoning
+Aleister protected the search against Chixiao. With Baronne also on
+the field, both versions lost.
 
 ### Springans
 
@@ -477,6 +492,29 @@ interruptions instead of duplicate engine cards. In the repeated
 supplied Flair and Meteor recovered Malabarisme. The intended board
 appeared in all four repeats, up from one. Two separate OldSchool
 cases regressed. Shuffled evaluation is still pending.
+
+### Five-deck follow-up
+
+**29 December 2026** · Arena compared `3dd9fc67` with `6dba24e9` against
+four opponents frozen at `3dd9fc67`. Each cell shows server-recorded
+match wins before and after the changes. Each build played 20 shuffled
+best-of-three matches per opponent with the same Standard card pool,
+scripts and deck lists. The two initial matchups with Crimson King
+memory enabled were replaced with fresh runs with memory disabled.
+
+| Registration | Total out of 80 | CyberDragon | SacredBeast | TheCrimsonKing | Swordsoul |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [SacredBeastFiendsmith](#sacredbeastfiendsmith) | 51 → 59 | 19 → 20 | 11 → 14 | 8 → 12 | 13 → 13 |
+| [Tachyon](#tachyon) | 41 → 43 | 20 → 20 | 5 → 6 | 8 → 6 | 8 → 11 |
+| [Invoked](#invoked) | 42 → 39 | 17 → 17 | 9 → 6 | 6 → 5 | 10 → 11 |
+| [Chimera](#chimera) | 36 → 43 | 19 → 18 | 6 → 6 | 3 → 8 | 8 → 11 |
+| [Ogdoadic](#ogdoadic) | 44 → 45 | 20 → 20 | 5 → 6 | 2 → 5 | 17 → 14 |
+
+All 800 matches scored. Across both builds the challengers played first
+in 1,228 duels and second in 779. They always went first against
+CyberDragon. Four traces hit the size limit before the duel ended. The server
+still recorded those matches. Independent shuffles and small samples
+limit what the changes in wins can tell us. Keep the current Solo levels.
 
 ## Existing bot comparisons in Arena
 
