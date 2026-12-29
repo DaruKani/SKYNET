@@ -63,6 +63,7 @@ namespace WindBot.Game.AI.Decks
             public const int CrimsonGaia = 98173209; // Crimson Gaia
             public const int Abyss = 9753964; // Hot Red Dragon Archfiend Abyss
             public const int DisPater = 27572350; // Bystial Dis Pater
+            public const int Quetzalcoatl = 29053656; // Crimson Dragon Quetzalcoatl
         }
 
         // Witch's DARK lock applies only after actually adding a monster.
@@ -141,7 +142,7 @@ namespace WindBot.Game.AI.Decks
             _darkLocked = _spellPlayed = _witchTuner = _deceptionSpent = _fusionSpent = false;
             _normalSpent = _blackSummoned = _magicianSummoned = _vengeanceUsed = false;
             _summons = 0;
-            _abyssSpent = _disPaterSpent = false;
+            _abyssSpent = _disPaterSpent = _quetzalcoatlSpent = false;
             if (Duel.Turn <= 1)
             {
                 _morrianReset = false;
@@ -184,7 +185,7 @@ namespace WindBot.Game.AI.Decks
         private bool _normalSpent, _spellPlayed, _witchTuner, _deceptionSpent, _fusionSpent;
         private bool _blackSummoned, _magicianSummoned, _morrianReset, _vengeanceUsed;
         private ClientCard _spentOmni;
-        private bool _abyssSpent, _disPaterSpent;
+        private bool _abyssSpent, _disPaterSpent, _quetzalcoatlSpent;
 
         private struct Body
         {
@@ -1716,15 +1717,26 @@ namespace WindBot.Game.AI.Decks
                 && c.Location == CardLocation.Hand && c.Id == CardId.Wanted && !DefaultCheckWhetherCardIsNegated(c))
                 || !CanAddWanted() || ReserveWanted()))
                 return false;
-            var targets = Enemy.GetFaceupMonsters().Where(ImpermTarget).ToList();
+            var monsters = Enemy.GetFaceupMonsters();
+            var targets = monsters.Where(ImpermTarget).ToList();
             ClientCard target = forest ? targets.Where(c => c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh,
                 CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend))
                 .OrderBy(c => c.IsCode(CardId.Phantasmal) ? 1 : 0).FirstOrDefault() : null;
             if (target == null && !_abyssSpent)
                 target = targets.FirstOrDefault(c => c.IsCode(CardId.Abyss));
-            if (target == null && (forest || blackWitch) && !_disPaterSpent
-                && (Bot.Banished.Count + Enemy.Banished.Count > 0 || blackWitch && BanishForGaze()))
-                target = targets.FirstOrDefault(c => c.IsCode(CardId.DisPater));
+            if (target == null && (forest || blackWitch))
+            {
+                // Dis Pater negates by returning our card, but only destroys
+                // with theirs. Quetzalcoatl must give up another Synchro.
+                var pater = _disPaterSpent ? null : targets.FirstOrDefault(c => c.Id == CardId.DisPater);
+                if (pater != null && (Bot.Banished.Count > 0 || blackWitch && BanishForGaze()))
+                    target = pater;
+                if (target == null && !_quetzalcoatlSpent)
+                    target = targets.FirstOrDefault(c => c.Id == CardId.Quetzalcoatl && monsters.Any(other =>
+                        other != c && other.HasRace(CardRace.Dragon) && other.HasType(CardType.Synchro)));
+                if (target == null && Enemy.Banished.Count > 0)
+                    target = pater;
+            }
             if (target == null)
                 return false;
             AI.SelectCard(target);
@@ -1895,9 +1907,11 @@ namespace WindBot.Game.AI.Decks
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
             if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone)
             {
-                // Both disruption effects are once per turn, even if stopped.
+                // These disruption effects are once per turn, even if stopped.
                 if (link.IsActivateCode(CardId.Abyss) && link.ActivateDescription == Util.GetStringId(CardId.Abyss, 0))
                     _abyssSpent = true;
+                if (link.IsActivateCode(CardId.Quetzalcoatl) && link.ActivateDescription == Util.GetStringId(CardId.Quetzalcoatl, 1))
+                    _quetzalcoatlSpent = true;
                 if (link.IsActivateCode(CardId.DisPater) && (link.ActivateDescription == Util.GetStringId(CardId.DisPater, 0)
                     || link.ActivateDescription == Util.GetStringId(CardId.DisPater, 1)))
                     _disPaterSpent = true;

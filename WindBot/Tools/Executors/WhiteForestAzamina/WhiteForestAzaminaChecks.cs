@@ -1197,7 +1197,7 @@ internal static class WhiteForestAzaminaChecks
     }
 
     private static void BlackWitchWindow(int threat, bool protect, int banishedBy = -1, bool searched = false,
-        int spare = AshBlossomJoyousSpring, bool offered = true, bool magician = true)
+        int spare = AshBlossomJoyousSpring, bool offered = true, bool magician = true, bool withQuetz = false)
     {
         Start();
         duel.Turn = 2;
@@ -1212,6 +1212,11 @@ internal static class WhiteForestAzaminaChecks
         var witch = bot.Hand[0];
         var imperm = bot.Hand[1];
         var blocker = duel.Fields[1].MonsterZone[0] = Card(threat, CardLocation.MonsterZone, 1);
+        if (withQuetz)
+        {
+            var quetz = duel.Fields[1].MonsterZone[1] = Card(29053657, CardLocation.MonsterZone, 1);
+            quetz.Sequence = 1;
+        }
         if (banishedBy >= 0)
             duel.Fields[banishedBy].Banished.Add(Card(banishedBy == 0 ? Tales : 0, CardLocation.Removed, banishedBy));
         if (!magician)
@@ -1243,7 +1248,8 @@ internal static class WhiteForestAzaminaChecks
         }
         if (protect)
         {
-            Check(Select(HintMsg.Disable, 1, 1, blocker).Single() == blocker && !ai.HaveSelectedCards(),
+            var targets = duel.Fields[1].GetFaceupMonsters().AsEnumerable().Reverse().ToArray();
+            Check(Select(HintMsg.Disable, 1, 1, targets).Single() == blocker && !ai.HaveSelectedCards(),
                 "Imperm covers the threat to Black Witch or Magician");
             bot.Hand.Remove(imperm);
             imperm.Location = CardLocation.Grave;
@@ -1257,6 +1263,105 @@ internal static class WhiteForestAzaminaChecks
         var payment = Select(HintMsg.ToGrave, 1, 1, bot.Hand.Where(c => c != witch).ToArray()).Single();
         Check((spare != 0 || payment == imperm) && !ai.HaveSelectedCards(),
             "use an offered payment, including Imperm when it is the only one");
+    }
+
+    private static void CoverSilvy(ClientCard target, params ClientCard[] offers)
+    {
+        var main = Idle(true);
+        OfferNormal(main, bot.Hand.Single(c => c.Id == Silvy));
+        OfferActivation(main, bot.Hand.Single(c => c.Id == InfiniteImpermanence), 0);
+        var action = ai.OnSelectIdleCmd(main);
+        if (target == null)
+            Check(action.Action == MainPhaseAction.MainAction.Summon, "keep Imperm for lack of a live negate");
+        else
+        {
+            Check(action.Action == MainPhaseAction.MainAction.Activate, "protect Silvy against " + target.Name);
+            Check(Select(HintMsg.Disable, 1, 1, offers).Single() == target,
+                "prioritize the live negate on " + target.Name);
+        }
+        Check(!ai.HaveSelectedCards(), "the Silvy decision leaves no pending targets");
+    }
+
+    private static void QuetzalcoatlWindows()
+    {
+        const int effective = 29053656, printing = 29053657, king = 67809530, lubellion = 32731036;
+        foreach (int id in new[] { printing, effective })
+        foreach (int fuel in new[] { -1, 0, 1 })
+        {
+            Start();
+            duel.Turn = 2;
+            DrawHand(Silvy, InfiniteImpermanence);
+            var enemy = duel.Fields[1];
+            var quetz = enemy.MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1);
+            Check(quetz.Id == effective && quetz.RawId == id, "recognize both Quetzalcoatl printings");
+            var pater = enemy.MonsterZone[1] = Card(DisPater, CardLocation.MonsterZone, 1);
+            pater.Sequence = 1;
+            if (fuel >= 0)
+                duel.Fields[fuel].Banished.Add(Card(fuel == 0 ? Tales : 0, CardLocation.Removed, fuel));
+            var targets = id == printing ? new[] { pater, quetz } : new[] { quetz, pater };
+            CoverSilvy(fuel == 0 ? pater : quetz, targets);
+        }
+
+        foreach (int partner in new[] { 0, lubellion, Baronne, king, Abyss })
+        {
+            Start();
+            duel.Turn = 2;
+            DrawHand(Silvy, InfiniteImpermanence);
+            var enemy = duel.Fields[1];
+            var quetz = enemy.MonsterZone[0] = Card(printing, CardLocation.MonsterZone, 1);
+            if (partner == 0)
+            {
+                CoverSilvy(null, quetz);
+                continue;
+            }
+            var other = enemy.MonsterZone[1] = Card(partner, CardLocation.MonsterZone, 1, partner == king);
+            other.Sequence = 1;
+            // A disabled Dragon Synchro can still be returned. Neither a Warrior Synchro nor a plain Dragon can.
+            if (partner == king)
+                CoverSilvy(quetz, quetz);
+            else
+                CoverSilvy(partner == Abyss ? other : null, quetz, other);
+        }
+
+        Start();
+        duel.Turn = 2;
+        DrawHand(Wanted, InfiniteImpermanence);
+        duel.Fields[1].MonsterZone[0] = Card(printing, CardLocation.MonsterZone, 1);
+        var synchro = duel.Fields[1].MonsterZone[1] = Card(king, CardLocation.MonsterZone, 1);
+        synchro.Sequence = 1;
+        Check(WantedOrImperm(bot.Hand[0], bot.Hand[1], true) == bot.Hand[0],
+            "WANTED can resolve before a monster-only negate");
+
+        Start();
+        duel.Turn = 2;
+        DrawHand(Silvy, InfiniteImpermanence);
+        var dragon = duel.Fields[1].MonsterZone[0] = Card(printing, CardLocation.MonsterZone, 1);
+        Chain(dragon, 0);
+        synchro = duel.Fields[1].MonsterZone[1] = Card(king, CardLocation.MonsterZone, 1);
+        synchro.Sequence = 1;
+        Finish();
+        CoverSilvy(dragon, synchro, dragon);
+
+        Start();
+        duel.Turn = 2;
+        DrawHand(Silvy, InfiniteImpermanence, AzaminaElzette);
+        dragon = duel.Fields[1].MonsterZone[0] = Card(printing, CardLocation.MonsterZone, 1);
+        synchro = duel.Fields[1].MonsterZone[1] = Card(king, CardLocation.MonsterZone, 1);
+        synchro.Sequence = 1;
+        var returned = duel.Fields[1].MonsterZone[2] = Card(DisPater, CardLocation.MonsterZone, 1);
+        returned.Sequence = 2;
+        Chain(bot.Hand[2], 0);
+        Chain(dragon, 1);
+        duel.SolvingChainIndex = 2;
+        duel.Fields[1].MonsterZone[2] = null;
+        returned.Location = CardLocation.Extra;
+        ai.OnChainSolved(2);
+        Finish(true);
+        CoverSilvy(null, dragon, synchro);
+        duel.Turn += 2;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        CoverSilvy(dragon, dragon, synchro);
     }
 
     private static void ClearInterruption(int target, bool fuel, bool used)
@@ -1333,6 +1438,8 @@ internal static class WhiteForestAzaminaChecks
             BlackWitchWindow(DisPater, false, searched: true, magician: false);
             BlackWitchWindow(Abyss, false, spare: 0);
             BlackWitchWindow(Abyss, false, offered: false);
+            BlackWitchWindow(DisPater, true, searched: true, withQuetz: true);
+            QuetzalcoatlWindows();
             ClearInterruption(Abyss, false, false);
             ClearInterruption(Abyss, false, true);
             ClearInterruption(DisPater, false, false);
