@@ -998,11 +998,11 @@ internal static class AncientGearChecks
             SearchLock(condition, false);
     }
 
-    private static void ChixiaoChecks(string condition, bool spend)
+    private static void ChixiaoChecks(string condition, bool spend, bool town = false)
     {
         // The Swordsoul trace reached Main Phase 1 after Baronne negated Called by the Grave.
         int starter = condition == "Statue" ? Id.Statue : Id.Wyvern;
-        Start(2, starter, Id.Catapult, condition == "Fortress" ? Id.Fortress : Id.Catapult,
+        Start(2, starter, Id.Catapult, condition == "Fortress" ? Id.Fortress : town ? Id.Town : Id.Catapult,
             Id.CalledByTheGrave, Id.HarpiesFeatherDuster, Id.InfiniteImpermanence);
         LeaveHand(Id.CalledByTheGrave, CardLocation.Grave);
         bot.LifePoints = 6800;
@@ -1052,6 +1052,55 @@ internal static class AncientGearChecks
         ClientCard expected = condition == "unavailable" ? baronne : colossus ?? chixiao;
         Check(ai.OnSelectCard(targets, 1, 1, HintMsg.Disable, false).Single() == expected && !ai.HaveSelectedCards(),
             "Disable the offered " + expected.Name + " with " + condition);
+    }
+
+    private static void EarlyDuster(string condition, bool clear)
+    {
+        bool town = condition == "Town first" || condition == "Town last";
+        bool statue = condition == "Statue";
+        ChixiaoChecks(statue ? "Statue" : "Wyvern", true, town);
+        ClientCard trap = bot.SpellZone[0];
+        BeginLink(trap);
+        duel.SolvingChainIndex = 1;
+        Disable(duel.Fields[1].MonsterZone[0]);
+        ai.OnChainSolved(1);
+        FinishChain();
+        bot.SpellZone[0] = null;
+        duel.AddCard(CardLocation.Grave, trap, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, trap.RawId);
+        ai.OnMove(trap, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        if (condition == "no Wyrm") duel.Fields[1].MonsterZone[0] = null;
+        if (condition == "face up")
+            duel.AddCard(CardLocation.SpellZone, Id.Fortress, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (condition == "negated Duster") NegateDuster();
+        if (condition == "Droll") ResolveSearchLock(94145021, false);
+
+        // A disabled Chixiao is still a Wyrm. With our field empty, Duster
+        // itself cannot supply both targets needed to activate Blackout.
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        if (condition == "Town first") OfferHandEffect(menu, Id.Town);
+        if (condition != "no Duster offer") OfferHandEffect(menu, Id.HarpiesFeatherDuster);
+        if (condition == "Town last") OfferHandEffect(menu, Id.Town);
+        ClientCard starter = bot.Hand.Single(c => c.Id == (statue ? Id.Statue : Id.Wyvern));
+        if (condition != "no starter") menu.SummonableCards.Add(starter);
+        if (statue) menu.SpecialSummonableCards.Add(starter);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool duster = move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.HarpiesFeatherDuster;
+        Check(duster == clear && !ai.HaveSelectedCards(), "Check Duster before exposing a second card with " + condition);
+        if (!clear || town) return;
+        ClientCard spell = LeaveHand(Id.HarpiesFeatherDuster, CardLocation.SpellZone);
+        BeginLink(spell);
+        duel.SolvingChainIndex = 1;
+        duel.Fields[1].SpellZone[0] = null;
+        ai.OnChainSolved(1);
+        FinishChain();
+        bot.SpellZone[0] = null;
+        duel.AddCard(CardLocation.Grave, spell, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, spell.RawId);
+        ai.OnMove(spell, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Grave);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SummonableCards.Add(starter);
+        if (statue) menu.SpecialSummonableCards.Add(starter);
+        Check(ai.OnSelectIdleCmd(menu).Action == (statue ? Action.SpSummon : Action.Summon),
+            "Resume the offered starter after Duster clears the set card");
     }
 
     private static void ChixiaoRecovery(string condition)
@@ -1458,19 +1507,21 @@ internal static class AncientGearChecks
             HintMsg.SpSummon, false).Single() == dark, "Revive the actual Dark Golem over hand Hound");
     }
 
+    private static void NegateDuster()
+    {
+        ClientCard crossout = Make(65681983, CardLocation.SpellZone);
+        crossout.Controller = 1;
+        BeginLink(crossout);
+        duel.SolvingChainIndex = 1;
+        duel.AddCard(CardLocation.Removed, Id.HarpiesFeatherDuster, 1, 0, (int)CardPosition.FaceUpAttack);
+        ai.OnMove(duel.Fields[1].Banished.Single(), 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void DusterBeforeBoost(ClientCard tanker, string condition, bool clear)
     {
-        if (condition == "negated Duster")
-        {
-            ClientCard crossout = Make(65681983, CardLocation.SpellZone);
-            crossout.Controller = 1;
-            BeginLink(crossout);
-            duel.SolvingChainIndex = 1;
-            duel.AddCard(CardLocation.Removed, Id.HarpiesFeatherDuster, 1, 0, (int)CardPosition.FaceUpAttack);
-            ai.OnMove(duel.Fields[1].Banished.Single(), 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
-            ai.OnChainSolved(1);
-            FinishChain();
-        }
+        if (condition == "negated Duster") NegateDuster();
         var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
         if (condition == "reversed") OfferHandEffect(menu, Id.HarpiesFeatherDuster);
         if (condition != "no boost offer")
@@ -1768,6 +1819,10 @@ internal static class AncientGearChecks
             ChixiaoChecks(condition, true);
         foreach (string condition in new[] { "no Tanker", "no Wyvern", "normal only", "no Ballista", "no target", "open", "reversed" })
             ChixiaoRecovery(condition);
+        foreach (string condition in new[] { "no Wyrm", "face up", "negated Duster", "Droll", "no starter", "no Duster offer" })
+            EarlyDuster(condition, false);
+        foreach (string condition in new[] { "Wyvern", "Statue", "Town first", "Town last" })
+            EarlyDuster(condition, true);
         RecoveryChecks();
         FinishChecks();
         BudgetChecks();

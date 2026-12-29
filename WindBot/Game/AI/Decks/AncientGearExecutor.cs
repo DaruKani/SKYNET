@@ -950,6 +950,7 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Wyvern, () => Ready() && DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Box, () => DefaultCheckWhetherBotCanSearch());
             AddExecutor(ExecutorType.Activate, CardId.Fortress, FortressEffect);
+            AddExecutor(ExecutorType.Activate, CardId.HarpiesFeatherDuster, ClearBeforeStarter);
             AddExecutor(ExecutorType.Activate, CardId.Howitzer);
             AddExecutor(ExecutorType.Activate, CardId.Megaton);
             AddExecutor(ExecutorType.Activate, CardId.Ultimate);
@@ -1357,6 +1358,20 @@ namespace WindBot.Game.AI.Decks
             // Recheck actual power after the boost before offering the opponent
             // another response or a Maxx "C" draw for an unnecessary revival.
             return !boostUsed || !Bot.GetFaceupMonsters().Any(ActiveGiant) || !HasLethal();
+        }
+
+        private bool ClearBeforeStarter()
+        {
+            // A face-up Wyrm can pay for Blackout even when disabled. Clear the
+            // unknown set while Duster itself would be our only target.
+            MainPhase menu = Duel.MainPhase;
+            if (!LiveBattle() || CurrentTiming != -1 || Duel.CurrentChain.Count != 0 || AI.SelectingEffectYn
+                || Card.Location != CardLocation.Hand || !menu.ActivableCards.Contains(Card)
+                || DefaultSpellWillBeNegated(Card) || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || Bot.GetMonsterCount() != 0 || Bot.GetSpellCount() != 0 || !Bot.DeckTrackingActive
+                || Enemy.GetSpellCount() != 1 || !Enemy.SpellZone.Any(c => c != null && c.IsFacedown())
+                || !Enemy.GetFaceupMonsters().Any(c => c.HasRace(CardRace.Wyrm))) return false;
+            return DefaultCheckWhetherBotCanSearch() && SearchStarter(menu) && !CanExtendPastChixiao(menu);
         }
 
         private bool ClearBeforeBoost()
