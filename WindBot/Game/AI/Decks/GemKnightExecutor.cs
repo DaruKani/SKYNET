@@ -1483,6 +1483,17 @@ namespace WindBot.Game.AI.Decks
             return power > wall;
         }
 
+        private bool KeepSeraphiniteRoute()
+        {
+            if (_gemOnly) return false;
+            // A spent Extra Deck card can already be on the field as
+            // part of the Fiendsmith line. Preserve that continuation.
+            if (Bot.GetFaceupMonsters().Any(c => c.IsCode(Moon, Requiem, Crimson, Engraver, Sequence, Lacrima,
+                Caesar, CardId.Sprind, CardId.Masquerena, CardId.Shadow))) return true;
+            return Bot.HasInExtra(Moon) && Bot.HasInExtra(Requiem) && Bot.HasInExtra(Sequence) && Bot.HasInExtra(Lacrima) &&
+                (!Bot.DeckTrackingActive || Live(Crimson) && (Live(Engraver) || Grave(Engraver)));
+        }
+
         // The extra Normal Summon and the Fusion resolve on separate links.
         // Recheck the wall and the actual Fusion choices after an interruption.
         private IList<ClientCard> SelectBattleFusion(int source, IList<ClientCard> cards, int min, int max, int hint)
@@ -1518,10 +1529,8 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(pool, min, max, CardId.Nepyrim, CardId.Lazuli, CardId.Armadillo, CardId.Crystal,
                     CardId.Quartz, CardId.Garnet, CardId.Hollow);
             }
-            // Seraphinite normally leads to Moon and the Fiendsmith line.
-            // After Quartz resolves its Extra Deck lock, only Knights remain.
             if (min != 1 || max != 1 || Field(CardId.Rose) ||
-                Field(CardId.Seraphinite) && (source != CardId.Phantom || !_gemOnly)) return null;
+                Field(CardId.Seraphinite) && (source != CardId.Phantom || KeepSeraphiniteRoute())) return null;
             if (source == CardId.Nepyrim && hint == HintMsg.Summon && Bot.GetMonsterCount() == 1 &&
                 !Hand(CardId.Armadillo) && PhantomBattleFusion(BattleWall()) == CardId.Zirconia)
                 return Prefer(cards.Where(c => c.Location == CardLocation.Hand).ToList(), min, max, CardId.Lazuli);

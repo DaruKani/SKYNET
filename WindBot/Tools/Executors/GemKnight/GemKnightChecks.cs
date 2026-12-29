@@ -2169,6 +2169,93 @@ internal static class GemKnightChecks
         }
     }
 
+    private static void MasterWithSeraphinite()
+    {
+        // A drawn Brilliant Fusion has no Quartz lock. Hollowcore is
+        // already banished, so it cannot negate Mudora from the GY.
+        foreach (string state in new[] { "live", "in progress", "GY Engraver", "2500", "2900", "no battle",
+            "no Requiem", "no Moon", "no Sequence", "no Lacrima", "no Crimson", "no Engraver" })
+        {
+            var f = new Fixture();
+            f.GoSecond(state == "2500" ? 46986414 : state == "2900" ? 32626733 : 65957473);
+            var phantom = f.Add(C.Phantom, CardLocation.MonsterZone, 6);
+            typeof(ClientCard).GetProperty("LinkMarker").SetValue(phantom, phantom.Data.LinkMarker, null);
+            var lazuli = f.Add(C.Lazuli, CardLocation.Grave);
+            var nep = f.Add(C.Nepyrim, CardLocation.Grave);
+            var quartz = f.Add(C.Quartz, CardLocation.Grave);
+            var hollow = f.Add(C.Hollow, CardLocation.Removed);
+            f.Add(C.Brilliant, CardLocation.SpellZone, 2);
+            var sera = f.Add(C.Seraphinite, CardLocation.MonsterZone, 1);
+            typeof(ClientCard).GetProperty("Attack").SetValue(sera, 0, null);
+            typeof(ClientCard).GetProperty("Defense").SetValue(sera, 0, null);
+            f.Add(C.Nepyrim, CardLocation.MonsterZone, 0);
+            if (state == "in progress")
+            {
+                f.Add(C.FiendsmithsRequiem, CardLocation.Grave);
+                f.Add(C.LacrimaTheCrimsonTears, CardLocation.MonsterZone, 4);
+                f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+            }
+            else if (state == "GY Engraver")
+            {
+                f.Add(C.FiendsmithEngraver, CardLocation.Grave);
+                f.Add(C.FiendsmithEngraver, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
+            }
+            else if (state != "live")
+            {
+                int lost = state == "no Moon" ? C.MoonOfTheClosedHeaven : state == "no Sequence" ? C.FiendsmithsSequence :
+                    state == "no Lacrima" ? C.FiendsmithsLacrima : state == "no Crimson" ? C.LacrimaTheCrimsonTears :
+                    state == "no Engraver" ? C.FiendsmithEngraver : C.FiendsmithsRequiem;
+                int copies = lost == C.LacrimaTheCrimsonTears || lost == C.FiendsmithEngraver ? 2 : 1;
+                for (int i = 0; i < copies; i++)
+                    f.Add(lost, CardLocation.Removed).Position = (int)CardPosition.FaceDownDefence;
+            }
+
+            var menu = f.Duel.MainPhase = Activate(phantom, C.Phantom * 16 + 1);
+            menu.CanBattlePhase = state != "no battle";
+            if (state == "no Requiem")
+                Check(f.Select(menu, C.Masquerena, C.MoonOfTheClosedHeaven, C.LittleKnight, C.Sprind) == phantom,
+                    "Pay for Phantom while the Rock and Knight are still available");
+            f.Bot.LifePoints -= 1000;
+            f.Link(phantom, C.Phantom * 16 + 1, false);
+            var mudora = Card(99937011, CardLocation.Grave, 1);
+            f.Link(mudora, 0, true);
+            f.Duel.CurrentChainInfo.Last().Targets.Add(lazuli);
+            mudora.Location = CardLocation.Removed;
+            f.Enemy.Banished.Add(mudora);
+            f.AI.OnMove(mudora, 1, (int)CardLocation.Grave, 1, (int)CardLocation.Removed);
+            f.Pay(lazuli, CardLocation.Deck);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            var offers = new[] { f.Extra(C.Rose), f.Extra(C.Seraphinite), f.Extra(C.Master) };
+            if (state == "no Moon" || state == "live") Array.Reverse(offers);
+            bool upgrade = state.StartsWith("no ") && state != "no battle";
+            var choice = f.AI.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(choice == f.Extra(upgrade ? C.Master : C.Rose) && f.Bot.LifePoints == 7000,
+                "After Mudora removes the Rock, reassess Seraphinite's Fiendsmith route with " + state);
+            if (!upgrade) continue;
+
+            var materials = new[] { quartz, hollow, nep };
+            var pool = materials.ToList();
+            while (pool.Count > 0)
+            {
+                pool.Reverse();
+                var picked = f.AI.OnSelectCard(pool, 1, 1, HintMsg.FusionMaterial, false).Single();
+                Check(pool.Remove(picked), "Recycle an offered Knight after losing the Rock, " + state);
+            }
+            foreach (var card in materials) f.Pay(card, CardLocation.Deck);
+            PhantomBattle(f, phantom, C.Master, 3);
+            f.Enemy.MonsterZone[0] = null;
+            f.Bot.BattlingMonster = choice;
+            Check(!f.AI.OnSelectBattleReplay(), "The recycled Master cannot attack directly this turn");
+            f.Duel.Turn += 2;
+            f.Duel.Phase = DuelPhase.Main1;
+            f.AI.OnNewTurn();
+            f.AI.OnNewPhase();
+            f.Bot.BattlingMonster = choice;
+            Check(f.AI.OnSelectBattleReplay(), "Master's attack restriction expires on the next turn");
+        }
+    }
+
     private static Fixture AfterPhantom(int fusion)
     {
         // Route 02 after Droll. Lycoris dealt 200 on the draw and 200 on
@@ -2640,7 +2727,8 @@ internal static class GemKnightChecks
         foreach (var test in new Action[]
         {
             LazuliAfterSearch, TwoNepyrim, PreservePhantomPair, DrollBattleNormal, DrollBattlePair,
-            ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, MasterAfterRemoval, StrandedPhantom, TestCrystal,
+            ArmadilloThroughDroll, ZirconiaNormal, ZirconiaLink, ZirconiaFusion, MasterAfterRemoval, MasterWithSeraphinite,
+            StrandedPhantom, TestCrystal,
             HoldBeforeBattle, HoldAfterBattle, LiveDispersion, DispersionFinish,
             SprindThroughDroll, CrystalPairGuards, QuartzAfterAsh,
             LowLifeLady, LowLifeZirconia, LowLifeSeraphinite, DrollAfterDrawEffect, DrawEffectReset,
