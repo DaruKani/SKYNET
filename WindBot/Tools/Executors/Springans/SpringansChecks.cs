@@ -522,6 +522,70 @@ internal static class SpringansChecks
             "Continue the actual starter without spending a second trap, " + scenario);
     }
 
+    private static void QixingWindow(string scenario, int expected)
+    {
+        bool rat = scenario == "no lasting spell" || scenario == "lethal burn" || scenario == "spent spell";
+        Start(2, rat ? Id.Ratpier : Id.Golgonda, rat ? Id.AshBlossomJoyousSpring : Id.Booty,
+            Id.Hammer, Id.Hammer, Id.Captain, Id.InfiniteImpermanence);
+        ClientCard qixing = Opponent(47710198, rat ? 0 : 1);
+        ClientCard chixiao = Opponent(69248256, rat ? 1 : 0);
+        if (scenario != "both spent" && scenario != "spell only" && scenario != "no lasting spell")
+        {
+            ClientCard moYe = Make(20001443, CardLocation.Grave);
+            moYe.Controller = 1;
+            UpdateStats(moYe);
+            duel.Fields[1].Graveyard.Add(moYe);
+        }
+        if (scenario == "Lancea")
+        {
+            ClientCard lancea = Make(34267821, CardLocation.Grave);
+            lancea.Controller = 1;
+            duel.Fields[1].Graveyard.Add(lancea);
+            ResolveSetup(lancea, 1);
+        }
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(qixing, 1, null);
+        if (scenario == "draw") ResolveSetup(qixing, 0);
+        if (scenario == "spent summon" || scenario == "both spent" || scenario == "spell only"
+            || scenario == "no lasting spell" || scenario == "new turn") ResolveSetup(qixing, 1);
+        if (scenario == "spent spell" || scenario == "both spent") ResolveSetup(qixing, 2);
+        if (scenario == "lethal burn" || scenario == "spent spell") bot.LifePoints = 1200;
+        if (scenario == "survive burn") bot.LifePoints = 1201;
+        if (scenario == "new turn")
+        {
+            duel.Turn = 4;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        MainPhase menu = OpeningMenu(rat);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        bool trap = move.Action == Action.Activate && menu.ActivableCards[move.Index].Id == Id.InfiniteImpermanence;
+        if (expected == 0)
+        {
+            Check(!trap && !ai.HaveSelectedCards(), "Hold Impermanence against Qixing, " + scenario);
+            return;
+        }
+        var offers = rat ? new[] { qixing, chixiao } : new[] { chixiao, qixing };
+        Check(trap && ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single().Id == expected
+            && !ai.HaveSelectedCards(), "Target " + NamedCard.Get(expected).Name + " before opening, " + scenario);
+    }
+
+    private static void QixingPriority()
+    {
+        const int qixing = 47710198, chixiao = 69248256;
+        QixingWindow("disabled", chixiao);
+        QixingWindow("spent summon", chixiao);
+        QixingWindow("Lancea", 0);
+        QixingWindow("both spent", 0);
+        QixingWindow("no lasting spell", 0);
+        QixingWindow("fresh", qixing);
+        QixingWindow("draw", qixing);
+        QixingWindow("spell only", qixing);
+        QixingWindow("lethal burn", 0);
+        QixingWindow("survive burn", qixing);
+        QixingWindow("spent spell", qixing);
+        QixingWindow("new turn", qixing);
+    }
+
     private static void FraktallLine(bool interrupted)
     {
         Start(1, Id.Fraktall, Id.AshBlossomJoyousSpring, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring,
@@ -2198,6 +2262,7 @@ internal static class SpringansChecks
         foreach (string scenario in new[] { "Maxx C", "Fuwalos", "lost Gung-Ho", "live Merry", "no Zexal",
             "Bear lock", "Hammer lock", "unspent", "only Kitt", "both", "only Brothers" })
             EquippedMerrymaker(scenario);
+        QixingPriority();
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }

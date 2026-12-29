@@ -56,6 +56,7 @@ namespace WindBot.Game.AI.Decks
             public const int Necrovalley = 47355498; // Necrovalley
             public const int Chixiao = 69248256; // Swordsoul Grandmaster - Chixiao
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
+            public const int Qixing = 47710198; // Swordsoul Sinister Sovereign - Qixing Longyuan
         }
 
         private static readonly int[] MainList =
@@ -106,6 +107,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<int> spent = new HashSet<int>();
         private bool normalUsed, fieldUsed, bearLock, hammerLock, bearUsed, rockeyUsed, springUsed;
         private bool enemyChixiaoUsed, enemyDragiteUsed;
+        private bool enemyQixingMonsterUsed, enemyQixingSpellUsed;
         private int summons;
         private ClientCard properMerry;
         private bool properHost, cheatedHost, payingTally;
@@ -959,6 +961,7 @@ namespace WindBot.Game.AI.Decks
             base.OnNewTurn();
             normalUsed = fieldUsed = bearLock = hammerLock = bearUsed = rockeyUsed = springUsed = payingTally = false;
             enemyChixiaoUsed = enemyDragiteUsed = false;
+            enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
             summons = 0;
             hammerForShuraig = null;
             gungHoRegulus = null;
@@ -1039,6 +1042,11 @@ namespace WindBot.Game.AI.Decks
                 if (link.IsActivateCode(CardId.Chixiao)) enemyChixiaoUsed = true;
                 if (link.IsActivateCode(CardId.Dragite) && link.ActivateDescription == Util.GetStringId(CardId.Dragite, 1))
                     enemyDragiteUsed = true;
+                if (link.IsActivateCode(CardId.Qixing))
+                {
+                    if (link.ActivateDescription == Util.GetStringId(CardId.Qixing, 1)) enemyQixingMonsterUsed = true;
+                    if (link.ActivateDescription == Util.GetStringId(CardId.Qixing, 2)) enemyQixingSpellUsed = true;
+                }
             }
             if (link == null || link.ActivatePlayer != 0) return;
             int id = link.ActivateId;
@@ -1376,13 +1384,22 @@ namespace WindBot.Game.AI.Decks
                 || Duel.CurrentChain.Count != 0 || CurrentTiming != -1 || AI.SelectingEffectYn
                 || Card.Location != CardLocation.Hand || !Duel.MainPhase.ActivableCards.Contains(Card)
                 || !Bot.IsFieldEmpty() || !Ready() || AI.HaveSelectedCards() || !HasOpeningPlay(Duel.MainPhase)) return false;
-            var targets = Enemy.GetFaceupMonsters().Where(c => !DefaultCheckWhetherCardIsNegated(c)
-                && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()).ToList();
-            ClientCard target = null;
-            if (!enemyChixiaoUsed && !GraveLocked() && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
-                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true)
+            var active = Enemy.GetFaceupMonsters().Where(c => !DefaultCheckWhetherCardIsNegated(c)).ToList();
+            bool canBanish = !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+            // Qixing can burn us for the trap before it resolves. Its other
+            // banish can remove Merrymaker before we can rank up.
+            if (canBanish && !enemyQixingSpellUsed && Bot.LifePoints <= 1200 && active.Any(c => c.IsCode(CardId.Qixing)))
+                return false;
+            var targets = active.Where(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()).ToList();
+            ClientCard qixing = canBanish ? targets.FirstOrDefault(c => c.IsCode(CardId.Qixing)) : null;
+            ClientCard target = enemyQixingMonsterUsed ? null : qixing;
+            if (target == null && canBanish && !enemyChixiaoUsed && !GraveLocked()
                 && Enemy.Graveyard.Any(c => c.HasSetcode(0x16b) || c.IsMonster() && c.HasRace(CardRace.Wyrm)))
                 target = targets.FirstOrDefault(c => c.IsCode(CardId.Chixiao));
+            if (target == null && qixing != null && !enemyQixingSpellUsed
+                && Duel.MainPhase.ActivableCards.Any(c => c.Location == CardLocation.Hand
+                    && c.IsCode(CardId.Golgonda, CardId.Booty, CardId.Tenki, CardId.Barrage))) target = qixing;
             if (target == null) target = targets.FirstOrDefault(c => c.IsCode(CardId.SpiritDragon));
             if (target == null && !enemyDragiteUsed && Enemy.Graveyard.Any(c => c.HasAttribute(CardAttribute.Water))
                 && (Duel.MainPhase.ActivableCards.Any(c => c.IsSpell() && Starters.Contains(c.Id))
