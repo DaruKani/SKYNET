@@ -52,7 +52,9 @@ namespace WindBot.Game.AI.Decks
 
             // Other card references
             public const int EtudeOfTheBranded = 45675980; // Etude of the Branded
+            public const int Beelze = 34408491; // Beelze of the Diabolic Dragons
             public const int Beelzeus = 8763963; // Beelzeus of the Diabolic Dragons
+            public const int RedSupernovaDragon = 99585850; // Red Supernova Dragon
             public const int Phantasmal = 7894706; // The Chaotic Phantasmal Sacred Beasts
             public const int FossilDyna = 42009836; // Fossil Dyna Pachycephalo
             public const int Kristya = 59509952; // Archlord Kristya
@@ -1902,8 +1904,7 @@ namespace WindBot.Game.AI.Decks
                 // Recheck the live target instead of relying on the earlier offer.
                 ChainInfo cooky = Duel.GetCurrentSolvingChainInfo();
                 return cooky == null || !cooky.IsActivateCode(CardId.Cooky)
-                    || !cooky.Targets.Any(t => t.Controller == 1 && t.Location == CardLocation.MonsterZone
-                        && t.IsFaceup() && !t.IsDisabled() && t.Id == CardId.Beelzeus);
+                    || !cooky.Targets.Any(ProtectedFromCookyDestruction);
             }
             if (desc == Util.GetStringId(CardId.Lollipo, 2)
                 || desc == Util.GetStringId(CardId.Engage, 0) || desc == Util.GetStringId(CardId.Surprise, 4))
@@ -2038,6 +2039,13 @@ namespace WindBot.Game.AI.Decks
             return Names(cards, min, max, live.ToArray());
         }
 
+        private static bool ProtectedFromCookyDestruction(ClientCard target)
+        {
+            return target.Controller == 1 && target.Location == CardLocation.MonsterZone
+                && target.IsFaceup() && !target.IsDisabled()
+                && target.IsCode(CardId.Beelze, CardId.Beelzeus, CardId.RedSupernovaDragon);
+        }
+
         private ClientCard CookyTarget(IList<ClientCard> cards)
         {
             var offered = cards.Where(c => c.Controller == 1 && c.Location == CardLocation.MonsterZone
@@ -2059,7 +2067,8 @@ namespace WindBot.Game.AI.Decks
             }
             // Phantasmal's remaining protection count is unknown. Prefer a
             // vulnerable offer, without disqualifying the only legal target.
-            return offered.OrderBy(c => !ordinary && !c.IsDisabled() && c.IsCode(CardId.Beelzeus, CardId.Phantasmal))
+            return offered.OrderBy(c => !ordinary && (ProtectedFromCookyDestruction(c)
+                    || (!c.IsDisabled() && c.Id == CardId.Phantasmal)))
                 .ThenByDescending(c => c.Attack).FirstOrDefault();
         }
 

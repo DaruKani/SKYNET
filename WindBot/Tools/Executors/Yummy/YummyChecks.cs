@@ -1145,6 +1145,59 @@ internal static class YummyChecks
         }
     }
 
+    private static void CookyDestructionChoice()
+    {
+        const int Beelze = 34408491, RedSupernova = 99585850, Borrelsword = 85289965;
+        foreach (int id in new[] { Borrelsword, Beelze, RedSupernova })
+        {
+            foreach (bool disabled in new[] { true, false })
+            {
+                foreach (bool reverse in new[] { false, true })
+                {
+                    Start(Cooky);
+                    var enemy = duel.Fields[1];
+                    var dragon = enemy.MonsterZone[4] = Card(id, CardLocation.MonsterZone, 1, disabled);
+                    var elf = enemy.MonsterZone[5] = Card(Elf, CardLocation.MonsterZone, 1);
+                    dragon.Sequence = 4;
+                    elf.Sequence = 5;
+                    Chain(bot.MonsterZone[0], 1);
+                    var offers = reverse ? new[] { elf, dragon } : new[] { dragon, elf };
+                    var target = Select(HintMsg.Target, 1, 1, offers).Single();
+                    Check(target == (disabled || id == Borrelsword ? dragon : elf),
+                        "Cooky distinguishes effect protection from battle protection against " + id);
+                    Finish();
+                }
+
+                foreach (bool changed in new[] { false, true })
+                {
+                    Start(Cooky);
+                    ai.OnNewPhase();
+                    var dragon = duel.Fields[1].MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1, disabled);
+                    Chain(bot.MonsterZone[0], 1);
+                    var picked = Select(HintMsg.Target, 1, 1, dragon).Single();
+                    duel.CurrentChainInfo.Last().Targets.Add(picked);
+                    if (changed)
+                    {
+                        // A higher chain link changed the target's negation status.
+                        using (var stream = new MemoryStream())
+                        {
+                            var writer = new BinaryWriter(stream);
+                            writer.Write((int)Query.Status);
+                            writer.Write(disabled ? 0 : 1);
+                            stream.Position = 0;
+                            dragon.Update(new BinaryReader(stream), duel);
+                        }
+                    }
+                    duel.SolvingChainIndex = 1;
+                    bool destroy = id == Borrelsword || disabled != changed;
+                    Check(ai.OnSelectYesNo(Cooky * 16 + 2) == destroy,
+                        "Cooky rechecks effect protection at resolution against " + id);
+                    Finish();
+                }
+            }
+        }
+    }
+
     private static void SpentWay()
     {
         foreach (int id in new[] { CupsyWay, CookyWay })
@@ -1305,6 +1358,7 @@ internal static class YummyChecks
             CookyAttackTarget();
             CookySummonSources();
             CookyProtection();
+            CookyDestructionChoice();
             SpentWay();
             ClearVisibleLock();
             SearchBudget();
