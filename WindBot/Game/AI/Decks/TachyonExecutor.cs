@@ -1506,12 +1506,24 @@ namespace WindBot.Game.AI.Decks
                 && cards.All(c => c.Controller == 0 && (c.Location == CardLocation.Deck || c.Location == CardLocation.Grave)))
             {
                 _magnamhutPending = false;
+                IList<ClientCard> preferred;
                 if (Duel.Player == 0 && Field(CardId.Magnamhut) && Bot.GetMonsterCount() == 1
                     && !Hand(CardId.Seyfert) && !Hand(CardId.Cloud) && CanRecruitPrimal())
-                    return Prefer(cards, min, max, CardId.Seyfert, CardId.Cloud, CardId.Infinity, CardId.Baldrake);
-                return Hand(CardId.Primal) || !TachyonReady()
-                    ? Prefer(cards, min, max, CardId.Baldrake, CardId.Infinity, CardId.Seyfert, CardId.Cloud, CardId.Lubellion, CardId.Primal)
-                    : Prefer(cards, min, max, CardId.Primal, CardId.Baldrake, CardId.Infinity, CardId.Seyfert, CardId.Cloud);
+                    preferred = Prefer(cards, min, max, CardId.Seyfert, CardId.Cloud, CardId.Infinity, CardId.Baldrake);
+                else if (Hand(CardId.Primal) || !TachyonReady())
+                    preferred = Prefer(cards, min, max, CardId.Baldrake, CardId.Infinity, CardId.Seyfert, CardId.Cloud, CardId.Lubellion, CardId.Primal);
+                else
+                    preferred = Prefer(cards, min, max, CardId.Primal, CardId.Baldrake, CardId.Infinity, CardId.Seyfert, CardId.Cloud);
+
+                // Spiral can summon itself from the GY. Recover Lubellion for its
+                // hand search after Droll expires only if a Bystial remains.
+                if (!DefaultCheckWhetherBotCanDraw() && cards.All(c => c.Location == CardLocation.Grave)
+                    && (preferred == null || preferred[0].IsCode(CardId.Lubellion)))
+                {
+                    bool search = !Hand(CardId.Lubellion) && Bot.HasInDeck(CardId.Magnamhut, CardId.Druiswurm, CardId.Baldrake);
+                    return Prefer(cards, min, max, search ? CardId.Lubellion : CardId.Spiral) ?? preferred;
+                }
+                return preferred;
             }
             return base.OnSelectCard(cards, min, max, hint, cancelable);
         }

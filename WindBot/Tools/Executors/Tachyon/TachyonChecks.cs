@@ -1114,6 +1114,55 @@ internal static class TachyonChecks
             label + (negated ? "a negated removal still spends the tribute" : "the tribute stays spent after removal"));
     }
 
+    private static void MagnamhutRecoveryOrder(int expected, params int[] extra)
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            Start(2, new[] { Magnamhut, Spiral, Lubellion }.Concat(extra).ToArray());
+            duel.Player = 1;
+            var mag = bot.Hand[0];
+            var spiral = bot.Hand[1];
+            var lubellion = bot.Hand[2];
+            Move(spiral, CardLocation.Grave);
+            Move(lubellion, CardLocation.Grave);
+            if (extra.Contains(Primal)) Move(bot.Hand.Single(c => c.Id == Primal), CardLocation.Grave);
+            Move(bot.ExtraDeck.First(c => c.Id == Tachyon), CardLocation.MonsterZone);
+            ResolveDroll();
+            Summoned(mag, 1);
+            Check(ai.OnSelectEffectYn(mag, -1), "Register a graveyard-only recovery beside 107");
+            Link(mag, 0, true);
+            EndLink();
+            duel.Phase = DuelPhase.End;
+            ai.OnNewPhase();
+            var offered = bot.Graveyard.ToList();
+            if (reverse) offered.Reverse();
+            var selected = ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single();
+            string reason = expected == Primal ? "keep Primal first with Tachyon ready"
+                : expected == Lubellion ? "recover Lubellion and leave Spiral usable from the GY"
+                : extra.Contains(Lubellion) ? "avoid a duplicate Lubellion" : "avoid Lubellion with no Bystials left to search";
+            Check(selected == offered.Single(c => c.Id == expected) && !ai.HaveSelectedCards(),
+                "Under Droll " + reason + (reverse ? " in reverse order" : ""));
+            if (expected != Lubellion) continue;
+
+            Move(selected, CardLocation.Hand);
+            duel.Turn++;
+            duel.Player = 0;
+            duel.Phase = DuelPhase.Main1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            var menu = Menu();
+            Activate(menu, lubellion, 0);
+            Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && spiral.Location == CardLocation.Grave,
+                "The recovered Lubellion can search on the next turn");
+            Link(lubellion, 0, false);
+            Move(lubellion, CardLocation.Grave);
+            duel.SolvingChainIndex = 1;
+            Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Baldrake, Druiswurm) == Druiswurm,
+                "Pay the recovered Lubellion to find Druiswurm");
+            EndLink();
+        }
+    }
+
     private static void SeventhPayment(int[] opening, bool planned, bool reverse, params int[] allowed)
     {
         // Account for the three known recruits before offering Seventh.
@@ -1688,6 +1737,10 @@ internal static class TachyonChecks
         SeyfertFollowUp(7, 1, false);
         SeyfertFollowUp(7, 2, true);
         SeyfertFollowUp(7, 1, true);
+        MagnamhutRecoveryOrder(Lubellion);
+        MagnamhutRecoveryOrder(Primal, Primal);
+        MagnamhutRecoveryOrder(Spiral, Lubellion);
+        MagnamhutRecoveryOrder(Spiral, Baldrake, Druiswurm);
         InterruptedMenu();
         CloudResources();
         CloudBridge();
