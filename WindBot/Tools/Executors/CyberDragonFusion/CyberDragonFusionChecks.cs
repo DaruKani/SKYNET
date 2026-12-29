@@ -2060,6 +2060,147 @@ internal static class CyberDragonFusionChecks
             "Restore the ordinary spell placement order next turn");
     }
 
+    private enum HerzRecovery
+    {
+        SaveDragon, DeckDragon, AnotherTarget, MissingNova, WrongLevel, SkillDrain
+    }
+
+    private static void HerzBeforeNova(HerzRecovery test, int spare, bool reverse)
+    {
+        // end-no 01-06, turn eight. Wurm just sent Herz and recovered Realm.
+        // Only the Ash hands have an original Cyber Dragon left in the deck.
+        bool deckDragon = test == HerzRecovery.DeckDragon;
+        Start(8, Id.Dragon, Id.Core, Id.Herz, Id.Wurm, Id.Luminous, Id.Night, Id.Bond, Id.Bond, Id.Realm,
+            spare, deckDragon ? Id.AshBlossomJoyousSpring : Id.Dragon);
+        bot.LifePoints = 2000;
+        duel.MainPhase.CanBattlePhase = true;
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard core = LeaveHand(Id.Core, test == HerzRecovery.AnotherTarget ? CardLocation.Grave : CardLocation.Removed);
+        ClientCard luminous = LeaveHand(Id.Luminous, CardLocation.MonsterZone, 2);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.Grave);
+        ClientCard wurm = LeaveHand(Id.Wurm, CardLocation.Grave);
+        BeginLink(wurm, Id.Wurm * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.Grave, wurm, 0, wurm.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, wurm, 0, 1, wurm.Position, wurm.RawId);
+        ai.OnMove(wurm, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        duel.AddCard(CardLocation.MonsterZone, 20366274, 1, 1, (int)CardPosition.FaceUpAttack);
+        duel.AddCard(CardLocation.MonsterZone, 94977269, 1, 2, (int)CardPosition.FaceUpAttack);
+        UpdateStats(duel.Fields[1].MonsterZone[1]);
+        UpdateStats(duel.Fields[1].MonsterZone[2]);
+        Disable(duel.Fields[1].MonsterZone[2]);
+        ClientCard nova = bot.ExtraDeck.Single(c => c.Id == Id.Nova);
+        if (test == HerzRecovery.MissingNova) bot.ExtraDeck.Remove(nova);
+        if (test == HerzRecovery.WrongLevel) UpdateStats(luminous, null, 4);
+        if (test == HerzRecovery.SkillDrain)
+            duel.AddCard(CardLocation.SpellZone, 82732705, 1, 0, (int)CardPosition.FaceUpAttack);
+
+        int recover = Id.Herz * 16 + 2;
+        // The native optional trigger arrives with -1. Its chain link still
+        // carries offset 2. Also exercise clients giving the explicit effect.
+        bool accepted = ai.OnSelectEffectYn(herz, reverse ? recover : -1);
+        Check(accepted == (test != HerzRecovery.SaveDragon) && !ai.HaveSelectedCards(),
+            "Choose whether to use Herz before Nova with " + test + " and spare " + spare);
+        if (accepted)
+        {
+            BeginLink(herz, recover);
+            duel.SolvingChainIndex = 1;
+            ClientCard wanted = deckDragon ? Make(Id.Dragon, CardLocation.Deck)
+                : test == HerzRecovery.AnotherTarget ? core : dragon;
+            var cards = wanted == dragon ? new[] { dragon }
+                : deckDragon && !reverse ? new[] { wanted, dragon } : new[] { dragon, wanted };
+            Check(ai.OnSelectCard(cards, 1, 1, HintMsg.AddToHand, false).Single() == wanted,
+                "Recover the offered " + wanted.Name + " from " + wanted.Location + " with " + test);
+            if (deckDragon)
+            {
+                duel.AddCard(CardLocation.Hand, wanted, 0, -1, wanted.Position, wanted.RawId);
+                ai.OnMove(wanted, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            }
+            ai.OnChainSolved(1);
+            FinishChain();
+        }
+        if (!deckDragon && test != HerzRecovery.SaveDragon) return;
+
+        Check(bot.Graveyard.Contains(dragon) && bot.Hand.Count(c => c.Id == Id.Dragon) == 1,
+            "Leave a Dragon in each zone before the Xyz summon");
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Night);
+        menu.SpecialSummonableCards.Add(nova);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Clockwork Night before Nova");
+        BeginLink(LeaveHand(Id.Night, CardLocation.SpellZone, 3));
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(nova);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.SpSummon, "Use the offered Nova with two Level 5 Machines");
+        var bodies = reverse ? new[] { luminous, wurm } : new[] { wurm, luminous };
+        var pair = ai.OnSelectCard(bodies, 2, 2, HintMsg.XyzMaterial, true);
+        Check(pair.Count == 2 && pair.Contains(luminous) && pair.Contains(wurm), "Overlay Luminous and Wurm for Nova");
+        ai.CleanSelectMaterials();
+        foreach (ClientCard body in bodies)
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, body, 0, body.Sequence);
+            nova.RawOverlays.Add(body.RawId);
+        }
+        bot.ExtraDeck.Remove(nova);
+        duel.AddCard(CardLocation.MonsterZone, nova, 0, 2, nova.Position, nova.RawId);
+        ai.OnMove(nova, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        menu.SpecialSummonableCards.Add(bot.ExtraDeck.Single(c => c.Id == Id.Infinity));
+        foreach (int effect in reverse ? new[] { 1, 0 } : new[] { 0, 1 })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(nova);
+            menu.ActivableDescs.Add(Id.Nova * 16 + effect);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableDescs[move.Index] == Id.Nova * 16,
+            "Use Nova's revival before its ATK boost or Infinity");
+        BeginLink(nova, Id.Nova * 16);
+        var overlays = nova.RawOverlays.Select(id => Make(id, CardLocation.Overlay)).ToArray();
+        ClientCard cost = ai.OnSelectCard(overlays, 1, 1, HintMsg.RemoveXyz, false).Single();
+        Check(cost.Id == Id.Wurm && nova.RawOverlays.Remove(cost.RawId), "Detach the offered Wurm for Nova");
+        duel.AddCard(CardLocation.Grave, wurm, 0, -1, wurm.Position, wurm.RawId);
+        var targets = reverse ? new[] { dragon, herz, wurm } : new[] { wurm, herz, dragon };
+        Check(ai.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == dragon && !ai.HaveSelectedCards(),
+            "Target the saved graveyard Dragon over Herz and the detached Wurm");
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.Grave, dragon, 0, dragon.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, dragon, 0, 1, dragon.Position, dragon.RawId);
+        ai.OnMove(dragon, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
+    private static void HerzMain2(int blocker, bool disabled, bool recover)
+    {
+        Start(6, Id.Luminous, Id.Wurm, Id.Dragon, Id.Dragon, Id.Herz);
+        duel.Phase = DuelPhase.Main2;
+        ai.OnNewPhase();
+        LeaveHand(Id.Luminous, CardLocation.MonsterZone, 3);
+        LeaveHand(Id.Wurm, CardLocation.MonsterZone, 4);
+        ClientCard dragon = LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard herz = LeaveHand(Id.Herz, CardLocation.Grave);
+        CardLocation zone = blocker == 82732705 ? CardLocation.SpellZone : CardLocation.MonsterZone;
+        duel.AddCard(zone, blocker, 1, 1, (int)(blocker == 0 ? CardPosition.FaceDownDefence : CardPosition.FaceUpAttack));
+        ClientCard card = duel.GetCard(1, zone, 1);
+        if (blocker != 0) UpdateStats(card);
+        if (disabled) Disable(card);
+        Check(ai.OnSelectEffectYn(herz, -1) == recover && !ai.HaveSelectedCards(),
+            (recover ? "Recover Dragon in Main Phase 2 against " : "Reserve Dragon for Nova in Main Phase 2 against ")
+            + (disabled ? "disabled " : "") + (blocker == 0 ? "an unknown set monster" : card.Name));
+        if (!recover) return;
+        BeginLink(herz, Id.Herz * 16 + 2);
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { dragon }, 1, 1, HintMsg.AddToHand, false).Single() == dragon,
+            "Take the only offered Dragon while " + card.Name + " prevents the Nova line");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -2188,6 +2329,35 @@ internal static class CyberDragonFusionChecks
             LittleBeforeRampage(test);
         foreach (WindaTrap test in Enum.GetValues(typeof(WindaTrap)))
             ImpermanenceAfterChimera(test);
+        foreach (int spare in new[] { Id.HarpiesFeatherDuster, Id.Switchyard, Id.Disablaster })
+        {
+            HerzBeforeNova(HerzRecovery.SaveDragon, spare, spare == Id.Switchyard);
+            HerzBeforeNova(HerzRecovery.DeckDragon, spare, spare == Id.Disablaster);
+        }
+        HerzBeforeNova(HerzRecovery.AnotherTarget, Id.HarpiesFeatherDuster, false);
+        HerzBeforeNova(HerzRecovery.MissingNova, Id.HarpiesFeatherDuster, false);
+        HerzBeforeNova(HerzRecovery.WrongLevel, Id.HarpiesFeatherDuster, false);
+        HerzBeforeNova(HerzRecovery.SkillDrain, Id.HarpiesFeatherDuster, false);
+        HerzMain2(42009836, false, true); // Fossil Dyna Pachycephalo
+        HerzMain2(47084486, false, true); // Vanity's Fiend
+        HerzMain2(59509952, false, true); // Archlord Kristya
+        HerzMain2(72634965, false, true); // Vanity's Ruler
+        HerzMain2(41855169, false, true); // Jowgen the Spiritualist
+        HerzMain2(86099788, false, true); // The Last Warrior from Another Planet
+        HerzMain2(12435193, false, true); // Koa'ki Meiru Drago
+        // Nova and Cyber Dragon are both LIGHT, so Heavens permits both summons.
+        HerzMain2(10963799, false, true); // Barrier Statue of the Torrent
+        HerzMain2(19740112, false, true); // Barrier Statue of the Drought
+        HerzMain2(47961808, false, true); // Barrier Statue of the Inferno
+        HerzMain2(73356503, false, true); // Barrier Statue of the Stormwinds
+        HerzMain2(84478195, false, true); // Barrier Statue of the Abyss
+        HerzMain2(46145256, false, false); // Barrier Statue of the Heavens
+        HerzMain2(94977269, false, true); // El Shaddoll Winda
+        HerzMain2(94977269, true, false);
+        HerzMain2(42009836, true, false);
+        HerzMain2(72634965, true, false);
+        HerzMain2(82732705, true, false); // Skill Drain
+        HerzMain2(0, false, false);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

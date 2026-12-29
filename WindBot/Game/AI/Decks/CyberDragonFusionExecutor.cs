@@ -1647,8 +1647,37 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool ReserveDragonForNova()
+        {
+            const int JowgenTheSpiritualist = 41855169;
+            // Both Nova and the Dragon it revives are LIGHT, so Heavens permits both.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                || Bot.GetMonsterCount() != 2 || !Monster(CardId.Wurm) || !Monster(CardId.Luminous)
+                || !Bot.HasInExtra(CardId.Nova) || DefaultCheckWhetherCardIdIsNegated(CardId.Nova)
+                || Enemy.GetFaceupMonsters().Any(c => c.IsCode((int)Enums.Floodgate.ElShaddollWinda,
+                    (int)Enums.Floodgate.FossilDynaPachycephalo, (int)Enums.Floodgate.VanitysFiend,
+                    (int)Enums.Floodgate.ArchlordKristya, (int)Enums.Floodgate.VanitysRuler, JowgenTheSpiritualist,
+                    (int)Enums.Floodgate.TheLastWarriorfromAnotherPlanet, (int)Enums.Floodgate.KoakiMeiruDrago,
+                    (int)Enums.Floodgate.BarrierStatueoftheTorrent, (int)Enums.Floodgate.BarrierStatueoftheDrought,
+                    (int)Enums.Floodgate.BarrierStatueoftheInferno, (int)Enums.Floodgate.BarrierStatueoftheStormwinds,
+                    (int)Enums.Floodgate.BarrierStatueoftheAbyss) && !DefaultCheckWhetherCardIsNegated(c))
+                || Enemy.HasInSpellZone(new[] { _CardId.SkillDrain, (int)Enums.Floodgate.Necrovalley,
+                    (int)Enums.Floodgate.VanitysEmptiness }, true, true)) return false;
+            return Bot.Graveyard.Count(c => c.Id == CardId.Dragon && c.IsCanRevive()) == 1
+                && Util.GetXyzMaterials(Bot.GetFaceupMonsters(), 5, 2, false, IsLevelFive).Any();
+        }
+
         private bool HerzEffect()
         {
+            // With the other Dragon already drawn, taking the only graveyard
+            // copy leaves Nova reviving Herz instead of a 2100 ATK attacker.
+            // The native yes/no prompt can omit the description before the link is recorded.
+            if (Card.Location == CardLocation.Grave && (ActivateDescription == Util.GetStringId(CardId.Herz, 2)
+                || AI.SelectingEffectYn && ActivateDescription == -1)
+                && Hand(CardId.Dragon) && Bot.DeckTrackingActive && !Bot.HasInDeck(CardId.Dragon)
+                && ReserveDragonForNova() && !Bot.Graveyard.Any(c => c != Card
+                    && c.IsCode(CardId.Core, CardId.Herz, CardId.Nachster, CardId.Wurm))) return false;
+
             // Herz used as the first Fusion material would add only Dragon.
             // Keep its once-per-turn retrieval for the second copy sent with Core.
             if (Card.Location == CardLocation.Grave)
@@ -1946,7 +1975,20 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max, CardId.Bond, CardId.Realm, CardId.Repair);
             if (source == CardId.Realm) return Prefer(cards, min, max, CardId.Chimera, CardId.Wurm);
             if (source == CardId.Chimera && hint == HintMsg.ToGrave) return Prefer(cards, min, max, CardId.Wurm);
-            if (source == CardId.Herz) return Prefer(cards, min, max, Grave(CardId.Core) && !Monster(CardId.Wurm) ? CardId.Core : CardId.Dragon, CardId.Dragon, CardId.Core);
+            if (source == CardId.Herz)
+            {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (hint == HintMsg.AddToHand && min == 1 && max == 1 && link != null
+                    && link.ActivateDescription == Util.GetStringId(CardId.Herz, 2) && ReserveDragonForNova())
+                {
+                    var alternate = cards.Where(c => c.Controller == 0 && (c.Location == CardLocation.Deck
+                        || c.Location == CardLocation.Grave && c.Id != CardId.Dragon)).ToList();
+                    var pick = Prefer(alternate, min, max, CardId.Dragon, CardId.Core, CardId.Nachster, CardId.Herz, CardId.Wurm);
+                    if (pick != null) return pick;
+                }
+                return Prefer(cards, min, max, Grave(CardId.Core) && !Monster(CardId.Wurm)
+                    ? CardId.Core : CardId.Dragon, CardId.Dragon, CardId.Core);
+            }
             if (source == CardId.Wurm) return Prefer(cards, min, max, CardId.Realm, CardId.Emergency, CardId.Rev);
             if (source == CardId.Luminous && hint == HintMsg.Disable)
             {
