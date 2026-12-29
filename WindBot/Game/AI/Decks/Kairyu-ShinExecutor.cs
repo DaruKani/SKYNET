@@ -51,6 +51,9 @@ namespace WindBot.Game.AI.Decks
             public const int Necrovalley = 47355498; // Necrovalley
             public const int Chaotic = 7894706; // The Chaotic Phantasmal Sacred Beasts
             public const int RaigekiBreak = 4178474; // Raigeki Break
+            public const int CyberTwinDragon = 74157028; // Cyber Twin Dragon
+            public const int Mataza = 22609617; // Mataza the Zapper
+            public const int Hayabusa = 21015833; // Hayabusa Knight
         }
 
         private ClientCard _temporaryMonster;
@@ -1304,12 +1307,24 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
+        private IEnumerable<ClientCard> RemainingAttacksAfterKraken()
+        {
+            // Kraken negates one attack. A public, unconditional second attack
+            // can still hit directly after the last blocker leaves.
+            foreach (ClientCard attacker in Enemy.GetFaceupMonsters())
+            {
+                if (!attacker.IsAttack() || attacker.Attack <= 0)
+                    continue;
+                if (attacker != Enemy.BattlingMonster && !attacker.Attacked)
+                    yield return attacker;
+                if (!attacker.IsDisabled() && attacker.IsCode(CardId.CyberTwinDragon, CardId.Mataza, CardId.Hayabusa))
+                    yield return attacker;
+            }
+        }
+
         private bool SafeShieldPayment(ClientCard kraken, ClientCard payment)
         {
-            // Kraken returns to hand and stops only the current attacker. Reserve
-            // enough blockers for the other visible attacks after paying Stealth.
-            var hits = Enemy.GetFaceupMonsters().Where(c => c != Enemy.BattlingMonster
-                && c.IsAttack() && !c.Attacked && c.Attack > 0).Select(c => c.Attack).OrderBy(a => a).ToList();
+            var hits = RemainingAttacksAfterKraken().Select(c => c.Attack).OrderBy(a => a).ToList();
             var blocks = Bot.GetMonsters().Where(c => c != kraken && c != payment)
                 .Select(c => c.IsAttack() ? Math.Max(0, c.Attack) : int.MaxValue)
                 .OrderBy(a => a).Take(hits.Count).Reverse();

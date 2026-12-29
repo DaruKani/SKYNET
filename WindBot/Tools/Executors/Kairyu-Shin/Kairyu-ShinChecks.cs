@@ -1834,6 +1834,35 @@ internal sealed class KairyuShinChecks
             "banish the targeted Jellyfish so its negate can stop Nibiru");
     }
 
+    private void RepeatedAttack(int attackerId, int life, bool protect, bool current = false, bool disabled = false)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStep;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var trap = Place(Stealth, CardLocation.SpellZone);
+        var kraken = Place(Kraken, CardLocation.MonsterZone);
+        var warrior = Place(43797906, CardLocation.MonsterZone, 1);
+        typeof(ClientCard).GetProperty("Attack").SetValue(warrior, warrior.Data.Attack + 200);
+        var repeated = Opponent(attackerId, current ? 0 : 1);
+        if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(repeated, 1);
+        _duel.Fields[1].BattlingMonster = current ? repeated : Opponent(89631139, 0);
+        Bot.BattlingMonster = warrior;
+        Bot.UnderAttack = true;
+        Chain(kraken, Kraken * 16 + 1);
+        ThreatenBackrow(4178474, ocean, 0);
+        int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 0);
+        string label = " against " + repeated.Name + " at " + life + " LP, current " + current + ", disabled " + disabled;
+        Check(choice == (protect ? 0 : -1) && !_ai.HaveSelectedCards(),
+            "count remaining attacks after Kraken stops the first strike" + label);
+        if (!protect) return;
+        Chain(trap, Stealth * 16 + 1);
+        Check(Pick(HintMsg.Remove, kraken, warrior) == warrior, "protect Ocean without spending Kraken" + label);
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -1989,6 +2018,15 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().DelayReefForNibiru(true);
         new KairyuShinChecks().DelayReefForNibiru(true, imperm: true);
         new KairyuShinChecks().DelayReefForNibiru(false, ash: true);
+        new KairyuShinChecks().RepeatedAttack(22609617, 2500, true, disabled: true);
+        new KairyuShinChecks().RepeatedAttack(22609617, 2601, true);
+        new KairyuShinChecks().RepeatedAttack(22609617, 2500, false);
+        new KairyuShinChecks().RepeatedAttack(22609617, 2600, false);
+        new KairyuShinChecks().RepeatedAttack(21015833, 2000, false);
+        new KairyuShinChecks().RepeatedAttack(21015833, 2001, true);
+        new KairyuShinChecks().RepeatedAttack(74157028, 2800, false, current: true);
+        new KairyuShinChecks().RepeatedAttack(74157028, 2801, true, current: true);
+        new KairyuShinChecks().RepeatedAttack(74157028, 2800, true, current: true, disabled: true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
