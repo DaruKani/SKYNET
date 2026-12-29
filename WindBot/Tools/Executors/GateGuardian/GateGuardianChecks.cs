@@ -1447,6 +1447,37 @@ internal static class GateGuardianChecks
         Choose(Action.ToEndPhase, 0, "Avoid paying for A Hero Lives after setting the blocker");
     }
 
+    private static ClientCard FrogField(string state)
+    {
+        bot.LifePoints = 4000;
+        Move(Extra(ThunderWind), Zone.MonsterZone);
+        Move(Offer(Wall), Zone.SpellZone, 5);
+        Opponent(9126351, Zone.MonsterZone); // Swap Frog
+        Opponent(46239604, Zone.MonsterZone, 1); // Dupe Frog
+        if (state == "absent") return null;
+        ClientCard trap = Opponent(state == "hidden" ? 0 : 85742772, Zone.SpellZone); // Gravity Bind
+        if (state == "disabled") Update(trap, Query.Status, 1);
+        return trap;
+    }
+
+    private static void ClearGravityBind(string state, bool reverse)
+    {
+        Start(2, DoubleAttack);
+        ClientCard trap = FrogField(state);
+        ClientCard swap = duel.Fields[1].MonsterZone[0];
+        ClientCard spell = Hand(DoubleAttack);
+        Check(ai.OnSelectChain(new[] { spell }, new[] { DoubleAttack * 16 }, new[] { false }) == 0,
+            "Double Attack is available after summoning Thunder and Wind");
+        Link(Move(spell, Zone.SpellZone), DoubleAttack * 16);
+        var targets = new List<ClientCard> { bot.MonsterZone[0], swap, duel.Fields[1].MonsterZone[1], bot.SpellZone[5] };
+        if (trap != null && state != "not offered") targets.Add(trap);
+        if (reverse) targets.Reverse();
+        ClientCard target = Pick(HintMsg.Destroy, targets.ToArray());
+        Check(target == (state == "active" ? trap : swap),
+            "Remove Gravity Bind only when offered and active (" + state + ")");
+        Resolve();
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1557,6 +1588,11 @@ internal static class GateGuardianChecks
             PrismaDefense(2901, "one LP survives", true);
             PrismaDefense(4000, "summon loses exactly", true);
             PrismaDefense(3500, "duplicate", true);
+            foreach (string state in new[] { "disabled", "hidden", "absent", "not offered", "active" })
+            {
+                ClearGravityBind(state, false);
+                ClearGravityBind(state, true);
+            }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

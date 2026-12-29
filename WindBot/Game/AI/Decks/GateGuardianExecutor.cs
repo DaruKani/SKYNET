@@ -54,6 +54,7 @@ namespace WindBot.Game.AI.Decks
             public const int Necrovalley = 47355498; // Necrovalley
             public const int MoYe = 20001443; // Swordsoul of Mo Ye
             public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
+            public const int GravityBind = 85742772; // Gravity Bind
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -648,6 +649,13 @@ namespace WindBot.Game.AI.Decks
             return Duel.LastChainPlayer == 1;
         }
 
+        private bool LiveGravityBind(ClientCard card)
+        {
+            return card.Controller == 1 && card.Location == CardLocation.SpellZone && card.IsFaceup()
+                && card.IsCode(CardId.GravityBind) && !DefaultCheckWhetherCardIsNegated(card)
+                && !card.IsShouldNotBeTarget() && !card.IsShouldNotBeSpellTrapTarget();
+        }
+
         private bool DoubleAttackEffect()
         {
             if (Card.Location == CardLocation.Grave) return Recover();
@@ -827,7 +835,10 @@ namespace WindBot.Game.AI.Decks
                 return SelectPiece(cards, source, true, true);
             if (hint == HintMsg.Destroy && source == CardId.Wall) return Threats(cards);
             if (hint == HintMsg.Destroy && source == CardId.DoubleAttack)
-                return Threats(cards).Concat(cards.Where(c => c.Controller == 0 && c.IsOnField())
+                // Every Guardian is Level 4 or higher. Clear the active trap
+                // before considering monsters we can already beat in battle.
+                return Threats(cards).OrderByDescending(LiveGravityBind)
+                    .Concat(cards.Where(c => c.Controller == 0 && c.IsOnField())
                     .OrderBy(c => c.IsCode(Guardians)).ThenByDescending(c => c.IsCode(CardId.Prey))
                     .ThenBy(c => c.Attack));
             if (hint == HintMsg.Target && source == CardId.WaterThunder)
