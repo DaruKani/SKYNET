@@ -46,6 +46,7 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _piercing = new HashSet<ClientCard>();
         private ClientCard _blazeTarget;
         private bool _heartUsed;
+        private bool _templeUsed;
         private bool _ankhLock;
 
         public MillenniumEXODExecutor(GameAI ai, Duel duel) : base(ai, duel)
@@ -101,6 +102,10 @@ namespace WindBot.Game.AI.Decks
             // in the GY. Only a confirmed search description proves use here.
             if (link.IsActivateCode(CardId.Heart) && link.ActivateDescription == Util.GetStringId(CardId.Heart, 0))
                 _heartUsed = true;
+            // Only Temple's placement ignition spends the shared use. The
+            // initial Field Spell activation has no such description.
+            if (link.IsActivateCode(CardId.Temple) && link.ActivateDescription == Util.GetStringId(CardId.Temple, 0))
+                _templeUsed = true;
             if (Duel.IsCurrentSolvingChainNegated()) return;
 
             if (link.IsActivateCode(CardId.Ankh)) _ankhLock = true;
@@ -144,6 +149,7 @@ namespace WindBot.Game.AI.Decks
             if (Duel.Turn <= 1) _piercing.Clear();
             _blazeTarget = null;
             _heartUsed = false;
+            _templeUsed = false;
             _ankhLock = false;
         }
 
@@ -228,7 +234,8 @@ namespace WindBot.Game.AI.Decks
             bool sengenjin = LiveStarter(CardId.Sengenjin) && InDeck(CardId.Sengenjin);
             int occupied = Bot.GetSpellCountWithoutField();
             if (Card.IsCode(CardId.Golem) && Card.Location == CardLocation.SpellZone) occupied--;
-            bool temple = occupied <= 3 && (Bot.HasInHandOrInSpellZone(CardId.Temple) || InDeck(CardId.Temple));
+            bool temple = !_templeUsed && occupied <= 3
+                && (Bot.HasInHandOrInSpellZone(CardId.Temple) || InDeck(CardId.Temple));
             return new Opening(Bot.HasInHand(CardId.Ankh), add, heart, shield, sengenjin, temple,
                 Bot.Hand.Any(c => c != Card && c.IsMonster()), Bot.LifePoints, Bot.MonsterZone.Take(5).Count(c => c == null));
         }
@@ -280,7 +287,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return DefaultField() && !_ankhLock;
-            if (_ankhLock || !Matches(0) || DefaultSpellWillBeNegated(Card) || Bot.GetSpellCountWithoutField() > 3)
+            if (_ankhLock || _templeUsed || !Matches(0) || DefaultSpellWillBeNegated(Card) || Bot.GetSpellCountWithoutField() > 3)
                 return false;
             if (!Bot.HasInHand(CardId.Ankh))
             {

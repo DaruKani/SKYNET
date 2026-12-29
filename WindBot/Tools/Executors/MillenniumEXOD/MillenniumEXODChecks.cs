@@ -704,6 +704,41 @@ internal static class MillenniumEXODChecks
         Check(Picks(InHand(Heart), InHand(Heart)), "Revival from the GY did not consume the discard, known=" + known);
     }
 
+    private static void TempleInterruption(bool placement, bool negate)
+    {
+        Start(3, Temple, Golem, Arm);
+        bot.LifePoints = 5001;
+        var golem = Move(InHand(Golem), CardLocation.SpellZone, 2);
+        var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+        Link(temple);
+        if (placement)
+        {
+            EndChain();
+            Check(Picks(temple, temple), "Temple's placement is available after field activation");
+            Link(temple, Desc(Temple, 0));
+        }
+        if (negate)
+        {
+            var baronne = Make(84815190, CardLocation.MonsterZone, 0, 1);
+            Link(baronne, Desc(baronne.Id, 1));
+            duel.NegatedChainIndexList.Add(1);
+        }
+        else
+        {
+            Link(Make(5318639, CardLocation.SpellZone, 0, 1)); // Mystical Space Typhoon
+            Target(temple);
+        }
+        duel.SolvingChainIndex = 2;
+        Move(temple, CardLocation.Grave);
+        ai.OnChainSolved(2);
+        EndChain();
+        Check(Picks(golem, golem) == !placement && !ai.HaveSelectedCards() && bot.LifePoints == 5001,
+            "Budget for Golem only if the placement was unspent, placement=" + placement + ", negate=" + negate);
+        if (!placement) return;
+        NextOwnTurn();
+        Check(Picks(golem, golem), "Golem may search a fresh Temple after the turn reset, negate=" + negate);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -755,6 +790,11 @@ internal static class MillenniumEXODChecks
         }
         HeartRevival(true);
         HeartRevival(false);
+        foreach (bool negate in new[] { false, true })
+        {
+            TempleInterruption(true, negate);
+            TempleInterruption(false, negate);
+        }
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
