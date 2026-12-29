@@ -787,7 +787,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Borger, () => Card.Location == CardLocation.Hand && Respond() && TagOut(false));
             AddExecutor(ExecutorType.Activate, CardId.Crow, CrowEffect);
             AddExecutor(ExecutorType.Activate, CardId.Razen, RazenEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Mad, MadStopAttack);
             AddExecutor(ExecutorType.Activate, CardId.Mad, MadEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Jiao, JiaoStopAttack);
             AddExecutor(ExecutorType.Activate, CardId.Jiao, JiaoEffect);
             AddExecutor(ExecutorType.Activate, CardId.Sue, SueEffect);
             AddExecutor(ExecutorType.Activate, CardId.Caesar, CaesarEffect);
@@ -889,6 +891,38 @@ namespace WindBot.Game.AI.Decks
             return Offset(1) && (Enemy.BattlingMonster != null || Hand(CardId.Jiao));
         }
 
+        private ClientCard IncomingAttacker()
+        {
+            ClientCard attacker = Enemy.BattlingMonster;
+            return Duel.Player == 1 && Bot.UnderAttack && attacker != null && Enemy.MonsterZone.Contains(attacker)
+                && attacker.IsFaceup() && attacker.IsAttack() ? attacker : null;
+        }
+
+        private int AttackDamage(ClientCard attacker)
+        {
+            ClientCard defender = Bot.BattlingMonster;
+            if (attacker == null || defender != null && !defender.IsAttack()) return 0;
+            return attacker.Attack - (defender == null ? 0 : defender.Attack);
+        }
+
+        private bool MadStopAttack()
+        {
+            if (Card.Location != CardLocation.MonsterZone || !Offset(1) || !Ready()) return false;
+            ClientCard attacker = IncomingAttacker();
+            int damage = AttackDamage(attacker);
+            if (attacker == null || damage < Bot.LifePoints || damage - 500 >= Bot.LifePoints) return false;
+            // A different minimum-DEF monster could be returned, leaving this attack intact.
+            return attacker.HasType(CardType.Link) || Bot.GetFaceupMonsters().Concat(Enemy.GetFaceupMonsters())
+                .Any(c => !c.HasType(CardType.Link) && c.Defense < attacker.Defense);
+        }
+
+        private bool JiaoStopAttack()
+        {
+            if (Card.Location != CardLocation.MonsterZone || !Offset(1) || !Ready()) return false;
+            ClientCard attacker = IncomingAttacker();
+            return attacker != null && !attacker.HasType(CardType.Link) && AttackDamage(attacker) >= Bot.LifePoints;
+        }
+
         private bool JiaoEffect()
         {
             if (!Ready()) return false;
@@ -904,7 +938,8 @@ namespace WindBot.Game.AI.Decks
                     RevealCount(CardAttribute.Fire) == 1);
             }
             if (Offset(2)) return DefaultCheckWhetherBotCanSearch();
-            return Offset(1) && Enemy.BattlingMonster != null && Enemy.BattlingMonster.IsAttack();
+            return Offset(1) && Enemy.BattlingMonster != null && Enemy.BattlingMonster.IsAttack()
+                && !Enemy.BattlingMonster.HasType(CardType.Link);
         }
 
         private bool SueEffect()
@@ -1133,11 +1168,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool LethalDirectAttack()
         {
-            ClientCard attacker = Enemy.BattlingMonster;
-            return Duel.Player == 1 && (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep)
-                && Bot.UnderAttack && Bot.GetMonsterCount() == 0 && Bot.LifePoints > 0
-                && attacker != null && Enemy.MonsterZone.Contains(attacker) && attacker.IsFaceup()
-                && attacker.IsAttack() && attacker.Attack >= Bot.LifePoints;
+            ClientCard attacker = IncomingAttacker();
+            return (Duel.Phase == DuelPhase.BattleStart || Duel.Phase == DuelPhase.BattleStep)
+                && Bot.GetMonsterCount() == 0 && Bot.LifePoints > 0 && attacker != null && attacker.Attack >= Bot.LifePoints;
         }
 
         // Even a single reveal can put a defender in the way. Snow must
@@ -1456,9 +1489,20 @@ namespace WindBot.Game.AI.Decks
                 return Prefer(cards, min, max, CardId.Sue);
             if (source == CardId.Rock || source == CardId.Continue || ((source == CardId.Caesar || source == CardId.Borger) && hint == HintMsg.ReturnToHand))
                 return Prefer(cards, min, max, CardId.Razen, CardId.Mad, CardId.Pantera, CardId.Sue, CardId.Jiao, CardId.Borger, CardId.Caesar);
+            if (source == CardId.Jiao && hint == HintMsg.PosChange
+                || source == CardId.Mad && (hint == HintMsg.Faceup || hint == HintMsg.ReturnToHand))
+            {
+                // Both choose on resolution. A stronger monster may already have attacked.
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                ClientCard attacker = IncomingAttacker();
+                if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(source)
+                    && link.ActivateLocation == CardLocation.MonsterZone && !Duel.IsCurrentSolvingChainNegated()
+                    && min <= 1 && max >= 1 && attacker != null && cards.Contains(attacker))
+                    return new List<ClientCard> { attacker };
+                return Threat(cards, min, max);
+            }
             if ((source == CardId.Caesar && hint == HintMsg.Destroy) || (source == CardId.Sue && hint == HintMsg.Control)
-                || (source == CardId.Rocks && hint == HintMsg.Destroy) || (source == CardId.Jiao && hint == HintMsg.PosChange)
-                || (source == CardId.Mad && (hint == HintMsg.Faceup || hint == HintMsg.ReturnToHand)))
+                || (source == CardId.Rocks && hint == HintMsg.Destroy))
                 return Threat(cards, min, max);
             return null;
         }

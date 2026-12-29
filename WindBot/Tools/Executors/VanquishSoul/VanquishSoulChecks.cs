@@ -908,6 +908,64 @@ internal static class VanquishSoulChecks
         f.End();
     }
 
+    private static void StopAttack(int source, int offset, bool reverse, bool removed = false)
+    {
+        bool jiao = source == Id.Jiao;
+        bool bounce = offset == 2;
+        var f = jiao ? new Fixture(Id.Razen, Id.AshBlossomJoyousSpring)
+            : bounce ? new Fixture(Id.Crow, Id.MaxxC) : new Fixture(Id.Crow);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard defender = f.Put(source, CardLocation.MonsterZone);
+        ClientCard attacker = f.Put(bounce ? Id.Borger : Chixiao, CardLocation.MonsterZone, 0, 1);
+        ClientCard spent = f.Put(bounce ? Id.Caesar : Baronne, CardLocation.MonsterZone, 1, 1);
+        spent.Attacked = true;
+        f.Duel.Fields[0].BattlingMonster = defender;
+        f.Duel.Fields[0].UnderAttack = true;
+        f.Duel.Fields[1].BattlingMonster = attacker;
+        f.Duel.Fields[0].LifePoints = attacker.Attack - defender.Attack;
+        int[] offsets = jiao ? (reverse ? new[] { 1, 2 } : new[] { 2, 1 })
+            : bounce ? new[] { 2, 1 } : new[] { 1 };
+        Check(f.Offer(defender, offsets) == Array.IndexOf(offsets, offset),
+            "Stop the lethal attack before searching with " + defender.Name);
+        ClientCard[] reveals = jiao ? new[] { f.InHand(Id.Razen), f.InHand(Id.AshBlossomJoyousSpring) }
+            : f.Duel.Fields[0].Hand.ToArray();
+        var reveal = f.AI.OnSelectCard(reveals, offset, offset, HintMsg.Confirm, false);
+        Check(reveal.Count == offset && reveal.All(reveals.Contains), "Pay the offered reveal for " + defender.Name);
+        f.Begin(defender, source * 16 + offset);
+        f.Duel.SolvingChainIndex = 1;
+        if (removed)
+            f.Duel.RemoveCard(CardLocation.MonsterZone, attacker, 1, attacker.Sequence);
+        var options = removed ? new[] { spent } : reverse ? new[] { attacker, spent } : new[] { spent, attacker };
+        int hint = jiao ? HintMsg.PosChange : bounce ? HintMsg.ReturnToHand : HintMsg.Faceup;
+        Check(f.AI.OnSelectCard(options, 1, 1, hint, false).Single() == (removed ? spent : attacker),
+            "Answer the actual attacker when offered, not the stronger spent monster, with " + defender.Name);
+    }
+
+    private static void MadReduction(bool reverse)
+    {
+        var f = new Fixture(Id.Crow, Id.MaxxC);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.Duel.Phase = DuelPhase.BattleStep;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard mad = f.Put(Id.Mad, CardLocation.MonsterZone);
+        ClientCard attacker = f.Put(Baronne, CardLocation.MonsterZone, 0, 1);
+        ClientCard spent = f.Put(Chixiao, CardLocation.MonsterZone, 1, 1);
+        spent.Attacked = true;
+        f.Duel.Fields[0].BattlingMonster = mad;
+        f.Duel.Fields[0].UnderAttack = true;
+        f.Duel.Fields[1].BattlingMonster = attacker;
+        f.Duel.Fields[0].LifePoints = 1800;
+        int[] offsets = reverse ? new[] { 1, 2 } : new[] { 2, 1 };
+        Check(f.Offer(mad, offsets) == Array.IndexOf(offsets, 1),
+            "Reduce Baronne's lethal attack by 500 when only Chixiao can be returned");
+    }
+
     private static void Battle()
     {
         var f = new Fixture();
@@ -1049,6 +1107,15 @@ internal static class VanquishSoulChecks
             RazenReveal(reverse, true);
         }
         SueColumns();
+        foreach (bool reverse in new[] { false, true })
+        {
+            StopAttack(Id.Mad, 1, reverse);
+            StopAttack(Id.Mad, 2, reverse);
+            StopAttack(Id.Jiao, 1, reverse);
+            MadReduction(reverse);
+        }
+        StopAttack(Id.Jiao, 1, true, true);
+        StopAttack(Id.Mad, 1, true, true);
         Battle();
         Budget();
         Console.WriteLine("PASS " + passed + " Vanquish Soul checks.");
