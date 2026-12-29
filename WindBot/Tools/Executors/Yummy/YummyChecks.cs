@@ -1143,6 +1143,90 @@ internal static class YummyChecks
         }
     }
 
+    private static void ImpermBeforeHerald()
+    {
+        const int Imperm = 10045474, Called = 24224830, RaiOh = 71564252, Kristya = 59509952;
+        foreach (string state in new[] { "09", "25", "15", "disabled", "under Elf", "outside Elf",
+            "Rai-Oh", "Kristya", "no starter", "already Called", "reactive" })
+        {
+            Start();
+            duel.Turn = 2;
+            ai.OnNewPhase();
+            DrawHand(state == "no starter" ? 97268402 : Cupsy,
+                state == "09" ? Marshmao : state == "15" ? Called : Assist, Imperm);
+            var imperm = bot.Hand[2];
+            var enemy = duel.Fields[1];
+            if (state == "already Called")
+            {
+                ChainWithDescription(Card(Called, CardLocation.SpellZone, 1), 0);
+                duel.SolvingChainIndex = 1;
+                var previous = SpentSynchro(Herald);
+                bot.Graveyard.Remove(previous);
+                duel.AddCard(CardLocation.Removed, previous, 0, 0, (int)CardPosition.FaceUpAttack, Herald);
+                ai.OnMove(previous, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+                Finish();
+            }
+            var herald = Card(Herald, CardLocation.MonsterZone, 1, state == "disabled");
+            duel.AddCard(CardLocation.MonsterZone, herald, 1, state == "outside Elf" ? 1 : 0,
+                (int)CardPosition.FaceUpAttack, Herald);
+            bool elf = state == "under Elf" || state == "outside Elf";
+            bool mirror = state == "09" || state == "25" || state == "15";
+            int otherId = elf ? Elf : state == "Rai-Oh" ? RaiOh : state == "Kristya" ? Kristya
+                : state == "reactive" ? Cupsy : mirror ? LollipoWay : CookyWay;
+            var other = Card(otherId, CardLocation.MonsterZone, 1, mirror);
+            duel.AddCard(CardLocation.MonsterZone, other, 1, elf ? 5 : 2, (int)CardPosition.FaceUpAttack, otherId);
+            if (elf)
+                Check(herald.IsShouldNotBeTarget() == (state == "under Elf"), "check Elf arrow in " + state);
+            if (state == "15")
+            {
+                enemy.Graveyard.Add(Card(Marcher, CardLocation.Grave, 1));
+                other = enemy.MonsterZone[3] = Card(CookyWay, CardLocation.MonsterZone, 1);
+                other.Sequence = 3;
+            }
+            if (state == "reactive")
+            {
+                duel.Player = 1;
+                Chain(other, 1);
+                Check(ai.OnSelectChain(new[] { imperm }, new[] { 0 }, new[] { false }) == 0,
+                    "react to opposing Cupsy while Herald is present");
+            }
+            else
+            {
+                var main = Idle(true);
+                if (state != "no starter")
+                    main.SummonableCards.Add(bot.Hand[0]);
+                if (state == "09" || state == "15")
+                {
+                    main.ActivableIndexes.Add(0);
+                    main.ActivableCards.Add(bot.Hand[1]);
+                    main.ActivableDescs.Add(state == "09" ? Marshmao * 16 : 0);
+                }
+                int index = main.ActivableCards.Count;
+                main.ActivableIndexes.Add(index);
+                main.ActivableCards.Add(imperm);
+                main.ActivableDescs.Add(0);
+                var action = ai.OnSelectIdleCmd(main);
+                if (state == "disabled" || state == "under Elf" || state == "no starter" || state == "already Called")
+                {
+                    Check(action.Action != MainPhaseAction.MainAction.Activate && !ai.HaveSelectedCards(),
+                        "preserve hand Impermanence in " + state);
+                    continue;
+                }
+                Check(action.Action == MainPhaseAction.MainAction.Activate && action.Index == index,
+                    "use hand Impermanence before committing Cupsy in " + state);
+            }
+            bot.Hand.Remove(imperm);
+            duel.AddCard(CardLocation.SpellZone, imperm, 0, 0, (int)CardPosition.FaceUpAttack, Imperm);
+            ChainWithDescription(imperm, 0);
+            // Marcher's revived Lollipo Way is disabled and is never offered.
+            bool preferOther = state == "Rai-Oh" || state == "Kristya" || state == "reactive";
+            var offers = other.IsDisabled() ? new[] { herald }
+                : preferOther ? new[] { herald, other } : new[] { other, herald };
+            Check(Select(HintMsg.Disable, 1, 1, offers).Single() == (preferOther ? other : herald)
+                && !ai.HaveSelectedCards(), "choose the live Impermanence target in " + state);
+        }
+    }
+
     private static void ClearVisibleLock()
     {
         foreach (int threat in new[] { 7894706, 42009836, 59509952, 47084486, 15291624, 71564252 })
@@ -2132,6 +2216,7 @@ internal static class YummyChecks
             SecondVeilerBeforeCalled();
             CalledAfterHandCost();
             CalledOnPaidHerald();
+            ImpermBeforeHerald();
             ClearVisibleLock();
             SearchBudget();
             ConserveUnderDrawTax();

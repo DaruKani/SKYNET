@@ -340,14 +340,14 @@ namespace WindBot.Game.AI.Decks
         }
 
         // Imperm loses its from-hand window as soon as the first starter is placed.
-        // The search locks stop both Cupsy and Cupsy Way. The ordinary
-        // reactive handler still owns chains and set copies.
-        private static bool BlocksStarter(ClientCard c)
+        // After the continuous locks, draw out Herald's tribute before Cupsy.
+        // The ordinary reactive handler still owns chains and set copies.
+        private bool BlocksStarter(ClientCard c)
         {
-            return c.Controller == 1 && c.Location == CardLocation.MonsterZone && c.IsFaceup() && !c.IsDisabled()
+            return c.Controller == 1 && c.Location == CardLocation.MonsterZone && c.IsFaceup() && !DefaultCheckWhetherCardIsNegated(c)
                 && !c.IsShouldNotBeTarget() && !c.IsShouldNotBeSpellTrapTarget()
                 && c.IsCode(CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend,
-                    _CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh);
+                    _CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh, CardId.Herald);
         }
 
         private bool ClearSummonThreat()
@@ -2250,7 +2250,8 @@ namespace WindBot.Game.AI.Decks
                 case CardId.InfiniteImpermanence:
                     if (hint == HintMsg.Disable && min == 1 && max == 1 && cards.Any(BlocksStarter))
                         return cards.Where(BlocksStarter)
-                            .OrderBy(c => c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh) ? 2
+                            .OrderBy(c => c.Id == CardId.Herald ? 3
+                                : c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh) ? 2
                                 : c.Id == CardId.Phantasmal ? 1 : 0).Take(1).ToList();
                     break;
                 case CardId.Engage:
