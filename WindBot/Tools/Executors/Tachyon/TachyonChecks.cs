@@ -925,12 +925,8 @@ internal static class TachyonChecks
         });
     }
 
-    // Real summon and chaining packets, then both normalized forms of 221
-    // at GameAI. Use opposite wire seats without opening a socket.
-    private static void RegainedPackets(string deckPath, int opening, bool droll, bool yesNo)
+    private static GameBehavior StartPackets(string deckPath, bool first, params int[] known)
     {
-        string label = "Opening " + opening + (droll ? " under Droll" : " with draws available")
-            + (yesNo ? " 221 yes/no - " : " 221 chain - ");
         var client = new GameClient(new WindBotInfo
         {
             Chat = false, Deck = "Tachyon", DeckFile = deckPath, Dialog = "default"
@@ -942,13 +938,22 @@ internal static class TachyonChecks
         duel.Turn = 2;
         duel.Player = 1;
         duel.Phase = DuelPhase.Main1;
-        duel.IsFirst = opening == 6;
+        duel.IsFirst = first;
         duel.IsNewRule = duel.IsNewRule2020 = true;
-        var known = new List<int> { Regained, Magnamhut, Lubellion, Primal };
-        known.Add(opening == 6 ? Baldrake : Primal);
-        SetupFields(known.ToArray());
+        SetupFields(known);
         ai.OnNewTurn();
         ai.OnNewPhase();
+        return behavior;
+    }
+
+    // Real summon and chaining packets, then both normalized forms of 221
+    // at GameAI. Use opposite wire seats without opening a socket.
+    private static void RegainedPackets(string deckPath, int opening, bool droll, bool yesNo)
+    {
+        string label = "Opening " + opening + (droll ? " under Droll" : " with draws available")
+            + (yesNo ? " 221 yes/no - " : " 221 chain - ");
+        var behavior = StartPackets(deckPath, opening == 6, Regained, Magnamhut, Lubellion, Primal,
+            opening == 6 ? Baldrake : Primal);
         var regained = bot.Hand[0];
         var mag = bot.Hand[1];
         var lubellion = bot.Hand[2];
@@ -1024,6 +1029,119 @@ internal static class TachyonChecks
             Move(bot.ExtraDeck.First(c => c.Id == id), CardLocation.MonsterZone, bot.GetMonsterCount());
         Check(ai.OnSelectChain(cards, generic, optional, 0) == -1 && !ai.HaveSelectedCards(),
             "No timed revival into a full main monster zone");
+    }
+
+    private static void BaldrakeAfterXyz(string deckPath, bool laterSummon)
+    {
+        var behavior = StartPackets(deckPath, true, Baldrake, Primal, Druiswurm);
+        var baldrake = bot.Hand[0];
+        var primal = bot.Hand[1];
+        var druis = bot.Hand[2];
+        var tachyon = bot.ExtraDeck.First(c => c.Id == Tachyon);
+        Move(baldrake, CardLocation.MonsterZone);
+        Move(tachyon, CardLocation.MonsterZone, 1);
+        Move(primal, CardLocation.MonsterZone, 2);
+        Move(druis, CardLocation.MonsterZone, 3);
+        var enemy = duel.Fields[1];
+        ClientCard xyz;
+        ClientCard mag;
+        if (laterSummon)
+        {
+            // CL1 Magnamhut targets Veiler. CL2 Destruction revives a
+            // properly summoned 107 first. Baldrake merges both summons.
+            xyz = Make(Tachyon, CardLocation.Grave, 1);
+            mag = Make(Magnamhut, CardLocation.Hand, 1);
+            var veiler = Make(Veiler, CardLocation.Grave, 1);
+            var destruction = Make(Destruction, CardLocation.SpellZone, 1);
+            enemy.Hand.Add(mag);
+            enemy.Graveyard.Add(xyz);
+            enemy.Graveyard.Add(veiler);
+            enemy.SpellZone[0] = destruction;
+            ChainPacket(behavior, 1, mag, 0);
+            Target(veiler);
+            ChainPacket(behavior, 1, destruction, Destruction * 16 + 2);
+            Target(xyz);
+            duel.SolvingChainIndex = 2;
+            duel.RemoveCard(CardLocation.Grave, xyz, 1, 0);
+            duel.AddCard(CardLocation.MonsterZone, xyz, 1, 0, (int)CardPosition.FaceUpDefence, xyz.Id);
+            Packet(behavior, GameMessage.SpSummoning, writer => WriteCard(writer, 1, xyz));
+            Packet(behavior, GameMessage.SpSummoned);
+            ai.OnChainSolved(2);
+            duel.SolvingChainIndex = 1;
+            duel.RemoveCard(CardLocation.Grave, veiler, 1, 0);
+            duel.AddCard(CardLocation.Removed, veiler, 1, 0, (int)CardPosition.FaceUpAttack, veiler.Id);
+            duel.RemoveCard(CardLocation.Hand, mag, 1, 0);
+            duel.AddCard(CardLocation.MonsterZone, mag, 1, 1, (int)CardPosition.FaceUpAttack, mag.Id);
+            Packet(behavior, GameMessage.SpSummoning, writer => WriteCard(writer, 1, mag));
+            Packet(behavior, GameMessage.SpSummoned);
+            EndLink();
+            duel.RemoveCard(CardLocation.SpellZone, destruction, 1, 0);
+            duel.AddCard(CardLocation.Grave, destruction, 1, 0, (int)CardPosition.FaceUpAttack, destruction.Id);
+            ChainPacket(behavior, 1, mag, 0);
+        }
+        else
+        {
+            mag = Make(Magnamhut, CardLocation.MonsterZone, 1);
+            mag.Sequence = 1;
+            mag.IsSpecialSummoned = true;
+            enemy.MonsterZone[1] = mag;
+            xyz = Make(Dragluxion, CardLocation.MonsterZone, 1);
+            enemy.MonsterZone[0] = xyz;
+            Packet(behavior, GameMessage.SpSummoning, writer => WriteCard(writer, 1, xyz));
+            Packet(behavior, GameMessage.SpSummoned);
+            ChainPacket(behavior, 1, xyz, Dragluxion * 16);
+        }
+        var cards = new[] { baldrake };
+        var generic = new[] { 0 };
+        var optional = new[] { false };
+        Check(ai.OnSelectChain(cards, generic, optional) == -1 && !ai.HaveSelectedCards(),
+            "An untimed zero does not authorize an on-field Baldrake activation");
+        Check(ai.OnSelectChain(cards, generic, optional, 0) == 0, laterSummon
+            ? "Baldrake accepts the delayed Xyz trigger even when another summon was last"
+            : "Baldrake accepts timed 221 after the opposing Dragluxion trigger");
+        ChainPacket(behavior, 0, baldrake, Baldrake * 16 + 1);
+        var costs = laterSummon ? new[] { druis, primal, tachyon } : new[] { tachyon, primal, druis };
+        Check(ai.OnSelectCard(costs, 1, 1, HintMsg.Release, false).Single() == druis,
+            "Tribute Druiswurm before Baldrake targets the Xyz");
+        Move(druis, CardLocation.Grave);
+        Target(xyz);
+        duel.SolvingChainIndex = 2;
+        if (laterSummon)
+            duel.NegatedChainIndexList.Add(2);
+        else
+        {
+            duel.RemoveCard(CardLocation.MonsterZone, xyz, 1, xyz.Sequence);
+            duel.AddCard(CardLocation.Removed, xyz, 1, 0, (int)CardPosition.FaceUpAttack, xyz.Id);
+            ai.OnMove(xyz, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+        }
+        ai.OnChainSolved(2);
+        EndLink();
+        Check(ai.OnSelectEffectYn(druis, -1) && !ai.HaveSelectedCards(), laterSummon
+            ? "Negating Baldrake does not undo the tribute or stop Druiswurm"
+            : "Druiswurm can remove the other Special Summon on the next chain");
+        ChainPacket(behavior, 0, druis, 0);
+        var targets = laterSummon ? new[] { mag, xyz } : new[] { mag };
+        var selected = ai.OnSelectCard(targets, 1, 1, HintMsg.ToGrave, false).Single();
+        Check(targets.Contains(selected) && selected.Location == CardLocation.MonsterZone
+            && selected.IsSpecialSummoned && !ai.HaveSelectedCards(),
+            "Druiswurm selects a surviving opposing Special Summon");
+        Target(selected);
+        EndLink();
+
+        Start(2, Baldrake, Druiswurm);
+        duel.Player = 1;
+        baldrake = bot.Hand[0];
+        druis = bot.Hand[1];
+        Move(baldrake, CardLocation.MonsterZone);
+        Move(bot.ExtraDeck.First(c => c.Id == Tachyon), CardLocation.MonsterZone, 1);
+        if (laterSummon)
+        {
+            Move(druis, CardLocation.MonsterZone, 2);
+            Set(druis, "Attribute", (int)CardAttribute.Water);
+        }
+        Check(ai.OnSelectChain(new[] { baldrake }, generic, optional, 0) == -1 && !ai.HaveSelectedCards(),
+            laterSummon ? "A WATER Druiswurm cannot pay Baldrake's LIGHT or DARK tribute"
+                : "Keep the sole Tachyon Xyz when Baldrake has no spare tribute");
     }
 
     private static void MagnamhutAfterDroll()
@@ -1961,6 +2079,8 @@ internal static class TachyonChecks
             RegainedPackets(args[1], opening, true, true);
         }
         RegainedChainControls();
+        BaldrakeAfterXyz(args[1], false);
+        BaldrakeAfterXyz(args[1], true);
         SeyfertFollowUp(6, 2, false);
         SeyfertFollowUp(6, 1, false);
         SeyfertFollowUp(6, 2, true);

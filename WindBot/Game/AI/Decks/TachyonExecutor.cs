@@ -1137,6 +1137,11 @@ namespace WindBot.Game.AI.Decks
                 .FirstOrDefault();
         }
 
+        private static readonly int[] BaldrakeTributes =
+        {
+            CardId.Druiswurm, CardId.Primal, CardId.Magnamhut, CardId.Cloud, CardId.Seyfert, CardId.Spiral
+        };
+
         private bool BystialEffect()
         {
             if (!Ready())
@@ -1156,7 +1161,13 @@ namespace WindBot.Game.AI.Decks
                         && (c.Data.Race & (int)CardRace.Dragon) != 0));
             }
             if (Card.IsCode(CardId.Baldrake) && Card.Location == CardLocation.MonsterZone)
-                return (Effect(1) || UnlabelledTrigger()) && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magnamhut, CardId.Druiswurm, CardId.Primal, CardId.Seyfert, CardId.Cloud, CardId.Spiral));
+            {
+                // Its only field trigger merges qualifying summons across the
+                // chain. The last summon alone cannot identify that event.
+                bool timedTrigger = ActivateDescription == 0 && CurrentTiming != -1;
+                return Card.IsFaceup() && (Effect(1) || UnlabelledTrigger() || timedTrigger)
+                    && Bot.GetFaceupMonsters().Any(c => c.IsCode(BaldrakeTributes) && LightOrDark(c));
+            }
             if (Card.IsCode(CardId.Druiswurm) && Card.Location == CardLocation.Grave)
                 return Enemy.GetMonsterCount() > 0;
             if (Card.Location != CardLocation.Hand || (Field(CardId.Magnamhut) && Duel.Player == 0))
@@ -1667,7 +1678,7 @@ namespace WindBot.Game.AI.Decks
                     if (cards.Any(c => c.Location == CardLocation.MonsterZone))
                     {
                         if (source == CardId.Baldrake && cards.Any(c => c.Controller == 0))
-                            return Prefer(cards, min, max, CardId.Druiswurm, CardId.Primal, CardId.Magnamhut, CardId.Cloud, CardId.Seyfert, CardId.Spiral);
+                            return Prefer(cards, min, max, BaldrakeTributes);
                         return Threat(cards, min, max);
                     }
                     return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Infinity, CardId.Cloud, _CardId.EffectVeiler,
