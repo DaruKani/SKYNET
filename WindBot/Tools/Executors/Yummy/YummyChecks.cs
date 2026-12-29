@@ -527,6 +527,145 @@ internal static class YummyChecks
         Check(Accept(bot.MonsterZone[0], 0), "Herald answers opposing Ash");
     }
 
+    private static void KagariReturnedByShiina()
+    {
+        const int Krosea = 16922142, Shiina = 12197223;
+        var enemy = duel.Fields[1];
+        enemy.MonsterZone[0] = Card(Krosea, CardLocation.MonsterZone, 1);
+        var kagari = Card(Kagari, CardLocation.MonsterZone);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Kagari));
+        duel.AddCard(CardLocation.MonsterZone, kagari, 0, 5, (int)CardPosition.FaceUpAttack, Kagari);
+        ai.OnMove(kagari, 0, (int)CardLocation.Extra, 0, (int)CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(kagari);
+        ai.OnSpSummoning();
+        kagari.IsSpecialSummoned = true;
+        duel.LastSummonedCards.Add(kagari);
+        ai.OnSpSummoned();
+        duel.SummoningCards.Clear();
+        Chain(kagari, 0);
+        duel.CurrentChainInfo.Last().Targets.Add(bot.Graveyard.Single(c => c.Id == Drones));
+        Chain(Card(Shiina, CardLocation.Hand, 1), 0);
+        duel.SolvingChainIndex = 2;
+        enemy.MonsterZone[0] = Card(Shiina, CardLocation.MonsterZone, 1);
+        bot.MonsterZone[5] = null;
+        duel.AddCard(CardLocation.Extra, kagari, 0, bot.ExtraDeck.Count, (int)CardPosition.FaceDownDefence, Kagari);
+        ai.OnMove(kagari, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Extra);
+        ai.OnChainSolved(2);
+        // Drones is recovered and replayed. Its final location is the GY.
+        Finish();
+        duel.LastSummonedCards.Clear();
+    }
+
+    private static void DronesAfterKagari()
+    {
+        const int OneForOne = 2295440, Kristya = 59509952;
+        foreach (bool plan in new[] { true, false })
+        {
+            foreach (string state in new[] { "02", "normal only", "spell only", "fresh", "reset",
+                "no Snatchy", "lock", "no starter", "other body" })
+            {
+                Start();
+                DrawHand(Drones, OneForOne, Marshmao, Drones, Cooky);
+                var drones = bot.Hand.First(c => c.Id == Drones);
+                bot.Hand.Remove(drones);
+                duel.AddCard(CardLocation.Grave, drones, 0, 0, (int)CardPosition.FaceUpAttack, Drones);
+                if (state != "fresh")
+                    KagariReturnedByShiina();
+                var token = bot.MonsterZone[0] = Card(Token, CardLocation.MonsterZone);
+                token.Position = (int)CardPosition.FaceUpDefence;
+                ai.OnMove(token, 0, 0, 0, (int)CardLocation.MonsterZone);
+                if (state == "reset")
+                {
+                    duel.Turn += 2;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+                if (state == "no Snatchy")
+                    foreach (var link in bot.ExtraDeck.Where(c => c.Id == Snatchy).ToList())
+                        bot.ExtraDeck.Remove(link);
+                if (state == "lock")
+                    duel.Fields[1].MonsterZone[1] = Card(Kristya, CardLocation.MonsterZone, 1);
+                if (state == "other body")
+                    bot.MonsterZone[0] = Card(Cupsy, CardLocation.MonsterZone);
+                if (!plan)
+                    ((System.Threading.CancellationTokenSource)PlannerField("_lifetime")).Cancel();
+                var main = Idle();
+                if (state == "fresh" || state == "reset")
+                    main.SpecialSummonableCards.Add(bot.ExtraDeck.Single(c => c.Id == Kagari));
+                if (state != "spell only" && state != "no starter")
+                    foreach (var card in bot.Hand.Where(c => c.IsCode(Marshmao, Cooky)))
+                    {
+                        card.ActionIndex[0] = main.SummonableCards.Count;
+                        main.SummonableCards.Add(card);
+                    }
+                var spell = bot.Hand.Single(c => c.Id == OneForOne);
+                if (state == "02" || state == "spell only")
+                {
+                    main.ActivableCards.Add(spell);
+                    main.ActivableIndexes.Add(0);
+                    main.ActivableDescs.Add(0);
+                }
+                var action = ai.OnSelectIdleCmd(main);
+                if (state == "fresh" || state == "reset")
+                {
+                    Check(action.Action == MainPhaseAction.MainAction.SpSummon
+                        && Select(HintMsg.LinkMaterial, 1, 1, token).Single() == token,
+                        "Kagari is still available in " + state);
+                    continue;
+                }
+                if (state != "02" && state != "normal only" && state != "spell only")
+                {
+                    Check(action.Action == MainPhaseAction.MainAction.ToEndPhase && !ai.HaveSelectedCards(),
+                        "avoid a stranded Token line in " + state);
+                    continue;
+                }
+                bool normal = action.Action == MainPhaseAction.MainAction.Summon;
+                Check(normal ? state != "spell only" : state != "normal only" && action.Action == MainPhaseAction.MainAction.Activate,
+                    "supply a Beast beside the second Drones Token after Kagari returns in " + state + " plan " + plan);
+                int id;
+                if (normal)
+                {
+                    var starter = main.SummonableCards[action.Index];
+                    id = starter.Id;
+                    bot.Hand.Remove(starter);
+                }
+                else
+                {
+                    bot.Hand.Remove(spell);
+                    duel.AddCard(CardLocation.SpellZone, spell, 0, 0, (int)CardPosition.FaceUpAttack, OneForOne);
+                    ChainWithDescription(spell, 0);
+                    var paid = Select(HintMsg.ToGrave, 1, 1, bot.Hand.Where(c => c.IsMonster()).ToArray()).Single();
+                    bot.Hand.Remove(paid);
+                    duel.AddCard(CardLocation.Grave, paid, 0, 1, (int)CardPosition.FaceUpAttack, paid.Id);
+                    duel.SolvingChainIndex = 1;
+                    id = Select(HintMsg.SpSummon, 1, 1, Card(Cooky, CardLocation.Deck),
+                        bot.Hand.Single(c => c.IsMonster()), Card(Cupsy, CardLocation.Deck)).Single().Id;
+                    Check(id == Cupsy, "One for One chooses an offered Cupsy after paying a monster");
+                    bot.SpellZone[0] = null;
+                    duel.AddCard(CardLocation.Grave, spell, 0, 2, (int)CardPosition.FaceUpAttack, OneForOne);
+                    Finish();
+                }
+                var beast = Card(id, CardLocation.MonsterZone);
+                duel.AddCard(CardLocation.MonsterZone, beast, 0, 1, (int)CardPosition.FaceUpAttack, id);
+                ai.OnMove(beast, 0, (int)(normal ? CardLocation.Hand : CardLocation.Deck), 0, (int)CardLocation.MonsterZone);
+                if (normal)
+                    ai.OnSummoning();
+                Check(Special(Snatchy) == Snatchy && Select(HintMsg.LinkMaterial, 1, 1, beast).Single() == beast,
+                    "only the LIGHT Beast is offered for Snatchy");
+                ai.CleanSelectMaterials();
+                bot.MonsterZone[1] = null;
+                duel.AddCard(CardLocation.Grave, beast, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, id);
+                var snatchy = Card(Snatchy, CardLocation.MonsterZone);
+                bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Snatchy));
+                duel.AddCard(CardLocation.MonsterZone, snatchy, 0, 5, (int)CardPosition.FaceUpAttack, Snatchy);
+                Check(Special(CupsyWay) == CupsyWay, "follow Snatchy with Cupsy Way");
+                Check(Select(HintMsg.SynchroMaterial, 2, 2, token, snatchy).Contains(token),
+                    "use the remaining Token as the non-Tuner for Cupsy Way");
+            }
+        }
+    }
+
     private static MainPhase Idle(bool battle = false)
     {
         return duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = battle };
@@ -3236,6 +3375,7 @@ internal static class YummyChecks
             SorrowcatFreesExtraZone();
             Interruptions();
             Recovery();
+            DronesAfterKagari();
             ArenaDecisions();
             ContinueWithCupsy();
             DynamicElfMaterials();

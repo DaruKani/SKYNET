@@ -143,7 +143,7 @@ namespace WindBot.Game.AI.Decks
 
             // The token line keeps the normal summon available if Kagari is stopped.
             AddLine(ExecutorType.Activate, CardId.Engage, () => !Hand(CardId.Drones) && Searchable(CardId.Drones) && Bot.HasInExtra(CardId.Kagari));
-            AddLine(ExecutorType.SpSummon, CardId.Kagari, () => Materials(Body(CardId.Token)));
+            AddLine(ExecutorType.SpSummon, CardId.Kagari, () => !_usedTriggers.Contains(CardId.Kagari) && Materials(Body(CardId.Token)));
             AddLine(ExecutorType.Activate, CardId.Kagari, () => Ready() && Grave(CardId.Drones));
             AddLine(ExecutorType.Activate, CardId.Mignon, MignonEffect);
             AddLine(ExecutorType.Activate, CardId.Acroquey, AcroqueyEffect);
@@ -795,7 +795,7 @@ namespace WindBot.Game.AI.Decks
             if (!s.NoSpecial && s.Room == 5 && s.Hand.Contains(CardId.Drones)
                 && (links.Count > 0 || s.Extra.Contains(CardId.Kagari)))
                 yield return Activate(CardId.Drones);
-            if (!s.NoSpecial && token.Id != 0 && s.Extra.Contains(CardId.Kagari))
+            if (!s.NoSpecial && token.Id != 0 && !s.Used.Contains(CardId.Kagari) && s.Extra.Contains(CardId.Kagari))
                 yield return SummonExtra(CardId.Kagari, token);
 
             if (!s.NoSpecial && s.Mignon && links.Count != 0 && s.Room > 0 && !s.GraveLocked
@@ -950,14 +950,20 @@ namespace WindBot.Game.AI.Decks
                 if (body.Id != 0 && ones.Any(c => c.Effect))
                     yield return SummonExtra(CardId.LittleKnight, body, ones.First(c => c.Effect));
             }
-            if (s.Normal && s.Room > 0 && (damage || (ones.Count == 0 && (!(herald || elf || ip) || (fresh && ways.Count == 0)))))
+            // After Kagari is bounced, the DARK Warrior Token can still pair
+            // with Snatchy, but only a LIGHT Beast can make that Link.
+            bool strandedToken = token.Id != 0 && s.Field.Count == 1 && s.Used.Contains(CardId.Kagari)
+                && !s.NoSpecial && s.Extra.Contains(CardId.Snatchy)
+                && (s.BlockedExtra != 96 || (s.EnemyArrows & Zones.MainMonsterZones & ~(1 << token.Zone)) != 0);
+            if (s.Normal && s.Room > 0 && (damage || strandedToken
+                || (ones.Count == 0 && (!(herald || elf || ip) || (fresh && ways.Count == 0)))))
             {
                 foreach (int id in Starters)
                     if (s.Hand.Contains(id))
                         yield return new Play(ExecutorType.Summon, id, CardLocation.Hand);
             }
             if (!s.NoSpecial && !s.NoHandGrave && !herald && s.Room > 0 && s.Hand.Contains(CardId.OneForOne)
-                && ones.Count == 0 && s.Deck.Any(Starters.Contains))
+                && (ones.Count == 0 || strandedToken) && s.Deck.Any(Starters.Contains))
             {
                 int cost = Available(s.Hand, CardId.Fuwalos, CardId.Lollipo, CardId.Marshmao, CardId.Nibiru,
                     CardId.Cooky, CardId.EffectVeiler, CardId.AshBlossomJoyousSpring, CardId.MaxxC);
@@ -1608,6 +1614,14 @@ namespace WindBot.Game.AI.Decks
             base.OnSpSummoning();
         }
 
+        public override void OnSpSummoned()
+        {
+            // The once-per-turn summon is spent even if the recovery effect fails.
+            if (Duel.LastSummonedCards.Any(c => c != null && c.Controller == 0 && c.Id == CardId.Kagari))
+                _usedTriggers.Add(CardId.Kagari);
+            base.OnSpSummoned();
+        }
+
         public override void OnChaining(int player, ClientCard card)
         {
             if (player == 1)
@@ -1765,9 +1779,16 @@ namespace WindBot.Game.AI.Decks
                 && Bot.HasInExtra(CardId.Snatchy) && Bot.HasInExtra(CardId.CupsyWay) && Bot.GetCardCountInDeck(Starters) >= 2;
         }
 
+        private bool StrandedToken()
+        {
+            return _usedTriggers.Contains(CardId.Kagari) && Bot.GetMonsterCount() == 1
+                && Ones().Any(c => c.Id == CardId.Token) && Bot.HasInExtra(CardId.Snatchy)
+                && !SpecialSummonsBlocked() && Util.GetBotAvailZonesFromExtraDeck(CardType.Link) != 0;
+        }
+
         private bool NormalStarter()
         {
-            if (!OwnMain() || Ones().Count > 0)
+            if (!OwnMain() || (Ones().Count > 0 && !StrandedToken()))
                 return false;
             if (Body(CardId.Herald, CardId.Masquerena, CardId.Elf) != null)
                 return FreshLine() && Body(Ways) == null;
@@ -1776,9 +1797,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool OneForOneRecovery()
         {
-            return OwnMain() && Ready() && !Field(CardId.Herald) && Ones().Count == 0
-                && Bot.HasInDeck(Starters) && (Bot.GetMonsterCount() == 0 || Body(CardId.Snatchy, CardId.Marcher, CardId.Gravity) != null
-                    || Body(Ways) != null);
+            return OwnMain() && Ready() && !Field(CardId.Herald) && Bot.HasInDeck(Starters)
+                && (StrandedToken() || (Ones().Count == 0 && (Bot.GetMonsterCount() == 0
+                    || Body(CardId.Snatchy, CardId.Marcher, CardId.Gravity) != null || Body(Ways) != null)));
         }
 
         private bool Extend()
