@@ -299,7 +299,10 @@ namespace WindBot.Game.AI.Decks
             if (id == CardId.Hound && !special) p.Burn += 600;
             if (id == CardId.Tanker && !p.Tanker && p.Free > 0)
             {
-                var targets = new[] { CardId.Dark, CardId.Golem, CardId.Statue, CardId.Wyvern, CardId.Hound, CardId.Box };
+                bool statue = !p.GolemName && !p.Statue && p.Deck.Contains(CardId.Dark) && p.Slots > 0
+                    && (p.Hand.Contains(CardId.Fusion) || !p.Dark && p.CanSearch && p.Deck.Contains(CardId.Fusion));
+                var targets = new[] { CardId.Dark, CardId.Golem, statue ? CardId.Statue : CardId.Wyvern,
+                    statue ? CardId.Wyvern : CardId.Statue, CardId.Hound, CardId.Box };
                 int target = targets.FirstOrDefault(c => p.Hand.Contains(c) || p.Enemies > 0 && p.Grave.Contains(c));
                 if (target != 0)
                 {
@@ -1435,6 +1438,15 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Town && Field(CardId.Dark))
                 return Prefer(cards, min, max, !wyvernUsed && DefaultCheckWhetherBotCanSearch()
                     ? CardId.Wyvern : CardId.Tanker, CardId.Wyvern, CardId.Dark);
+            // Wyvern and Tanker together cannot clear the field for Catapult
+            // with one Advance tribute. Statue trades its own zone for Dark.
+            if (source == CardId.Tanker && hint == HintMsg.SpSummon && min == 1 && max == 1
+                && !statueUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Statue)
+                && !Bot.GetFaceupMonsters().Any(c => c.CurrentCode == CardId.Golem)
+                && Bot.MonsterZone.Take(5).Any(c => c == null) && Bot.HasInDeck(CardId.Dark)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Dark) && !DefaultCheckAllAvailableSpellColumnNegated()
+                && (Hand(CardId.Fusion) || !darkUsed && Searchable(CardId.Fusion)))
+                return Prefer(cards, min, max, CardId.Dark, CardId.Golem, CardId.Statue, CardId.Wyvern);
             if ((source == CardId.Statue || source == CardId.Catapult) && hint == HintMsg.SpSummon
                 && Hand(CardId.Dark) && !tankerUsed && Bot.MonsterZone.Take(5).Count(c => c == null) >= 2)
                 return Prefer(cards, min, max, CardId.Tanker, CardId.Dark);

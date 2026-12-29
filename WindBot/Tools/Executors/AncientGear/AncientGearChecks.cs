@@ -416,6 +416,70 @@ internal static class AncientGearChecks
         FinishChain();
     }
 
+    private static void TankerStatue(string condition)
+    {
+        bool spent = condition == "Ash" || condition == "new turn";
+        bool missing = condition == "both Dark Golems banished";
+        Start(2, Id.Tanker, Id.Wyvern, Id.Statue, Id.AshBlossomJoyousSpring,
+            missing || condition == "Dark in hand" ? Id.Dark : Id.InfiniteImpermanence,
+            missing ? Id.Dark : Id.AshBlossomJoyousSpring);
+        if (missing)
+        {
+            LeaveHand(Id.Dark, CardLocation.Removed);
+            LeaveHand(Id.Dark, CardLocation.Removed, 1);
+        }
+        ClientCard statue = bot.Hand.Single(c => c.Id == Id.Statue);
+        if (spent)
+        {
+            Opponent(69248256, 0); // Chixiao enables Statue and a later Tanker revival.
+            LeaveHand(Id.Statue, CardLocation.MonsterZone);
+            Check(ai.OnSelectIdleCmd(Ignition(statue, 0)).Action == Action.Activate, "Try Statue before Ash");
+            TributeStatue(statue);
+            NegateWithAsh(statue, Id.Statue * 16);
+            Check(bot.Graveyard.Contains(statue) && !ai.HaveSelectedCards(), "Ash leaves the tribute paid");
+            if (condition == "new turn")
+            {
+                duel.Turn += 2;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        ClientCard tanker = LeaveHand(Id.Tanker, CardLocation.MonsterZone);
+        duel.LastSummonPlayer = 0;
+        duel.SummoningCards.Add(tanker);
+        ai.OnSummoning();
+        duel.SummoningCards.Clear();
+        Check(ai.OnSelectChain(new[] { tanker }, new[] { Id.Tanker * 16 }, new[] { false }) == 0,
+            "Accept Tanker's summon trigger with " + condition);
+        BeginLink(tanker, Id.Tanker * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard wyvern = bot.Hand.Single(c => c.Id == Id.Wyvern);
+        var offers = condition == "reversed" ? new[] { statue, wyvern }.ToList() : new[] { wyvern, statue }.ToList();
+        ClientCard dark = bot.Hand.FirstOrDefault(c => c.Id == Id.Dark);
+        if (dark != null) offers.Add(dark);
+        ClientCard expected = dark ?? (missing || condition == "Ash" ? wyvern : statue);
+        Check(ai.OnSelectCard(offers, 1, 1, HintMsg.SpSummon, false).Single() == expected && !ai.HaveSelectedCards(),
+            "Tanker selects " + expected.Name + " with " + condition);
+        if (expected != statue || spent) return;
+        LeaveHand(Id.Statue, CardLocation.MonsterZone, 1);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ai.OnSelectIdleCmd(Ignition(statue, 0)).Action == Action.Activate, "Use Statue beside Tanker");
+        TributeStatue(statue);
+        BeginLink(statue, Id.Statue * 16);
+        duel.SolvingChainIndex = 1;
+        dark = DeckCard(Id.Dark);
+        Check(ai.OnSelectCard(new[] { DeckCard(Id.Golem), dark }, 1, 1, HintMsg.SpSummon, false).Single() == dark
+            && bot.Graveyard.Contains(statue) && bot.MonsterZone[0] == tanker, "Keep Tanker and recruit Dark Golem");
+    }
+
+    private static void TributeStatue(ClientCard statue)
+    {
+        bot.MonsterZone[statue.Sequence] = null;
+        duel.AddCard(CardLocation.Grave, statue, 0, bot.Graveyard.Count, (int)CardPosition.FaceUpAttack, statue.RawId);
+        ai.OnMove(statue, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+    }
+
     private static void BattleChecks()
     {
         Start(2);
@@ -1083,6 +1147,8 @@ internal static class AncientGearChecks
         SearchAlternatives();
         CatapultWithDark(false);
         CatapultWithDark(true);
+        foreach (string condition in new[] { "Dark in hand", "both Dark Golems banished", "Ash", "open", "reversed", "new turn" })
+            TankerStatue(condition);
         BattleChecks();
         foreach (MegatonBoard board in Enum.GetValues(typeof(MegatonBoard)))
             MegatonChecks(board);
