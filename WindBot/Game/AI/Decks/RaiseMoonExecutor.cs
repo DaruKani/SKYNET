@@ -119,6 +119,7 @@ namespace WindBot.Game.AI.Decks
         private bool _cityReturnTop;
         private bool _squeezeSearchMode;
         private bool _reviveWithFallen;
+        private readonly HashSet<ClientCard> _setThisTurn = new HashSet<ClientCard>();
         private readonly Dictionary<ClientCard, int> _lightsSummons = new Dictionary<ClientCard, int>();
         private int _nibiruPower;
         private ClientCard _spentCielo;
@@ -517,11 +518,18 @@ namespace WindBot.Game.AI.Decks
                 else if (ScriptHints.Negates(card.Id))
                     return true;
             }
-            // Lapi converts on their turn, when a Quick-Play in hand
-            // cannot protect the activation.
-            return targeted && (stopsFallen || !CanSendExtraCost() ||
-                !(OwnTurn && Bot.HasInHand(CardId.FallenVirtuous) ||
-                Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous))));
+            return targeted && (stopsFallen || !CanDodgeWithFallen());
+        }
+
+        private bool CanDodgeWithFallen()
+        {
+            if (!CanSendExtraCost())
+                return false;
+            // Albion Sets directly from the Deck. Only an older Set can
+            // answer on their turn, even if both copies are face-down.
+            return Bot.SpellZone.Any(c => c != null && c.IsFacedown() && c.IsCode(CardId.FallenVirtuous) &&
+                !_setThisTurn.Contains(c) && Usable(c)) || OwnTurn && Bot.GetSpellCountWithoutField() < 5 &&
+                Bot.Hand.Any(c => c.IsCode(CardId.FallenVirtuous) && Usable(c));
         }
 
         private bool CanNegateJackpot()
@@ -3463,6 +3471,7 @@ namespace WindBot.Game.AI.Decks
             _lastTurn = Duel.Turn;
             _drawUses = _summons = _specials = 0;
             _normalUsed = _wipe = false;
+            _setThisTurn.Clear();
             _cityUsed.Clear();
             _betsDrawn.Clear();
             _usedXyz.Clear();
@@ -3637,6 +3646,11 @@ namespace WindBot.Game.AI.Decks
             base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
             if (card == null)
                 return;
+            // Moving a Set between columns keeps its original Set turn.
+            if (currentLocation != (int)CardLocation.SpellZone)
+                _setThisTurn.Remove(card);
+            else if (currentControler == 0 && previousLocation != (int)CardLocation.SpellZone && card.IsFacedown())
+                _setThisTurn.Add(card);
             if (previousLocation == (int)CardLocation.MonsterZone && currentLocation != previousLocation)
             {
                 _spentHypernova.Remove(card);

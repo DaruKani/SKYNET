@@ -975,6 +975,112 @@ internal static class RaiseMoonChecks
         Check("Negation does not refund the cost", !Offer(zeus, 1));
     }
 
+    private static void SetSpellAt(ClientCard card, int slot)
+    {
+        CardLocation from = card.Location;
+        if (from == CardLocation.Hand)
+            bot.Hand.Remove(card);
+        else if (from == CardLocation.Deck)
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+        else if (from == CardLocation.SpellZone)
+            bot.SpellZone[card.Sequence] = null;
+        card.Location = CardLocation.SpellZone;
+        card.Position = (int)CardPosition.FaceDownDefence;
+        card.Sequence = slot;
+        bot.SpellZone[slot] = card;
+        ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.SpellZone);
+    }
+
+    private static void LapiAgainstBeasts(string label, bool live, bool reverse)
+    {
+        var lapi = Monster(Lapi, 1);
+        var cielo = Monster(Cielo, 3);
+        Monster(7894706, 4, 1);
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        label += " reverse=" + reverse;
+        Check("Lapi takes the End Phase window " + label,
+            ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+        Link(lapi, 2, true);
+        var offers = reverse ? new[] { Extra(Bets), Extra(Jackpot) } : new[] { Extra(Jackpot), Extra(Bets) };
+        int expected = live ? Jackpot : Bets;
+        Check("JACKPOT needs an available Fallen " + label,
+            bot.HasInExtra(Ecclesia) && Pick(HintMsg.SpSummon, offers) == Extra(expected));
+        var materials = ai.OnSelectCard(new[] { cielo, lapi }, 2, 2, HintMsg.XyzMaterial, false);
+        Check("Use only Cielo and Lapi " + label, materials.Count == 2 && materials.Contains(lapi) &&
+            materials.Contains(cielo) && Executor.OnSelectPlace(expected, 0, CardLocation.MonsterZone, 0x41) ==
+            (live ? 1 : 64));
+        Finish();
+    }
+
+    private static void FallenSetTiming()
+    {
+        foreach (string state in new[] { "Albion", "older", "both", "none", "older moved",
+            "Albion moved", "replaced", "next turn" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            bool old = state == "older" || state == "both" || state == "older moved" || state == "replaced";
+            Open(old ? new[] { Fallen } : new int[0]);
+            if (old)
+                SetSpellAt(bot.Hand.Single(), 0);
+            NextTurn();
+            if (state == "older moved")
+                SetSpellAt(bot.SpellZone[0], 3);
+            if (state == "replaced")
+                Move(bot.SpellZone[0], CardLocation.Grave);
+            if (state != "none" && state != "older" && state != "older moved")
+            {
+                var albion = Dump(Albion);
+                duel.Phase = DuelPhase.End;
+                ai.OnNewPhase();
+                Check("Albion can set the remaining Fallen " + state, Offer(albion, 1));
+                Link(albion, 1, true);
+                var fresh = Card(Fallen, CardLocation.Deck);
+                var choices = reverse ? new[] { 1153, 1190 } : new[] { 1190, 1153 };
+                Check("Select the offered Set option " + state,
+                    Pick(HintMsg.OperateCard, fresh) == fresh && ai.OnSelectOption(choices) == (reverse ? 0 : 1));
+                SetSpellAt(fresh, state == "replaced" ? 0 : 3);
+                Finish();
+                if (state == "Albion moved")
+                    SetSpellAt(fresh, 1);
+                if (state == "next turn")
+                {
+                    NextTurn();
+                    NextTurn();
+                }
+            }
+            bool live = state == "older" || state == "older moved" || state == "both" || state == "next turn";
+            LapiAgainstBeasts(state, live, reverse);
+        }
+
+        foreach (string state in new[] { "new Set", "hand", "full back row" })
+        {
+            bool protect = state != "hand";
+            if (state == "full back row")
+            {
+                Open(Fallen, Lights, Lights, Lights, City, City);
+                for (int i = 0; i < 5; ++i)
+                    SetSpellAt(bot.Hand[1], i);
+            }
+            else
+                Open(Fallen);
+            duel.Turn = 2;
+            if (state == "new Set")
+                SetSpellAt(bot.Hand.Single(), 2);
+            Monster(7894706, 0, 1);
+            Monster(Carol, 0);
+            Monster(Lapi, 1);
+            Check("Own turn fallback checks Fallen availability " + state, Summon(Bets) == protect);
+            ai.CleanSelectMaterials();
+            var main = Idle();
+            main.SpecialSummonableCards.Add(Extra(Jackpot));
+            Extra(Bets).ActionIndex[1] = 1;
+            main.SpecialSummonableCards.Add(Extra(Bets));
+            Planned("Own turn planner checks Fallen availability " + state,
+                MainPhaseAction.MainAction.SpSummon, protect ? 1 : 0);
+        }
+    }
+
     private static void FallenLine()
     {
         Start();
@@ -2963,6 +3069,7 @@ internal static class RaiseMoonChecks
         PhotonLine();
         ZeusRecovery();
         FallenLine();
+        FallenSetTiming();
         GraveRecovery();
         MatchDecisions();
         PlannerDecisions();
