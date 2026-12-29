@@ -262,11 +262,12 @@ internal static class AncientGearChecks
         ai.OnMove(wyvern, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
     }
 
-    private static void CatapultAfterDraw(string condition, bool finish)
+    private static void CatapultAfterDraw(string condition, bool finish, bool schedule = false)
     {
         // The draw from Advance is now known. Wyvern has used the normal summon.
-        Start(2, Id.Wyvern, Id.Advance, Id.Fortress, Id.Statue, Id.Catapult,
-            condition == "Fusion held" ? Id.Fusion : Id.Catapult);
+        if (schedule) Start(2, Id.Wyvern, Id.Advance, Id.Fortress, Id.Urgent, Id.Catapult);
+        else Start(2, Id.Wyvern, Id.Advance, Id.Fortress, Id.Statue, Id.Catapult,
+                condition == "Fusion held" ? Id.Fusion : Id.Catapult);
         ClientCard fortress = LeaveHand(Id.Fortress, condition == "no Fortress" ? CardLocation.Grave : CardLocation.SpellZone);
         ClientCard advance = condition == "sole Fortress" ? LeaveHand(Id.Advance, CardLocation.Grave)
             : LeaveHand(Id.Advance, CardLocation.SpellZone, 1);
@@ -281,23 +282,28 @@ internal static class AncientGearChecks
         if (condition == "insufficient") duel.Fields[1].LifePoints = 8701;
         if (condition == "unboosted") duel.Fields[1].LifePoints = 7500;
         if (condition == "boost limit") duel.Fields[1].LifePoints = 8700;
+        if (condition == "Ballista exact") duel.Fields[1].LifePoints = 7700;
+        if (condition == "Ballista short") duel.Fields[1].LifePoints = 7701;
+        if (schedule && condition != "Macro Cosmos")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
         Disable(Opponent(69248256, 0));
         if (condition != "one defender") Opponent(84815190, 1);
-        ClientCard statue = bot.Hand.Single(c => c.Id == Id.Statue);
         var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
-        if (condition != "no Statue offer") menu.SpecialSummonableCards.Add(statue);
+        if (!schedule && condition != "no Statue offer") menu.SpecialSummonableCards.Add(bot.Hand.Single(c => c.Id == Id.Statue));
+        if (schedule && condition != "linked" && condition != "no Urgent offer") OfferHandEffect(menu, Id.Urgent, Id.Urgent * 16);
         OfferHandEffect(menu, Id.Catapult, Id.Catapult * 16);
-        ClientCard catapult = menu.ActivableCards[0];
+        ClientCard catapult = menu.ActivableCards.Last();
+        if (schedule && condition == "linked") OfferHandEffect(menu, Id.Urgent, Id.Urgent * 16);
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
         if (!finish)
         {
             // Catapult may still be selected for an unrelated route by the ordinary planner.
-            ai.Executor.SetCard(ExecutorType.Activate, catapult, Id.Catapult * 16);
-            MethodInfo route = ai.Executor.GetType().GetMethod("CatapultBeforeStatue", BindingFlags.Instance | BindingFlags.NonPublic);
-            Check(route != null && !(bool)route.Invoke(ai.Executor, null), "Do not count the Statue finish with " + condition);
+            FieldInfo bound = ai.Executor.GetType().GetField("finishingSource", BindingFlags.Instance | BindingFlags.NonPublic);
+            Check(bound != null && bound.GetValue(ai.Executor) == null, "Do not reserve Catapult for a finish with " + condition);
             return;
         }
-        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
-        Check(move.Action == Action.Activate && move.Index == 0, "Use Catapult before the drawn Statue with " + condition);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == catapult,
+            "Use Catapult before " + (schedule ? "Urgent Schedule" : "the drawn Statue") + " with " + condition);
         LeaveHand(Id.Catapult, CardLocation.SpellZone, 2);
         bool linked = condition == "linked";
         if (linked) BeginLink(catapult, Id.Catapult * 16);
@@ -317,7 +323,7 @@ internal static class AncientGearChecks
         UpdateValue(dark, Query.Alias, Id.Golem);
         ai.OnChainSolved(1);
         FinishChain();
-        if (condition == "Fusion held") return;
+        if (condition == "Fusion held" || schedule) return;
         BeginLink(dark, Id.Dark * 16);
         duel.SolvingChainIndex = 1;
         ClientCard fusion = DeckCard(Id.Fusion);
@@ -2000,6 +2006,11 @@ internal static class AncientGearChecks
             SearchStatueAfterDark(condition, false);
         SearchStatueAfterDark("open", true);
         SearchStatueAfterDark("reversed", true);
+        foreach (string condition in new[] { "Ballista exact", "insufficient", "no Urgent offer", "one defender",
+            "no Fortress", "sole Fortress", "normal available", "Macro Cosmos" })
+            CatapultAfterDraw(condition, false, true);
+        foreach (string condition in new[] { "open", "linked", "Ballista short" })
+            CatapultAfterDraw(condition, true, true);
         FusionChecks();
         foreach (string condition in new[] { "restricted offer", "repeated", "reversed", "together", "two Dark Golems" })
             GiantMaterials(condition);

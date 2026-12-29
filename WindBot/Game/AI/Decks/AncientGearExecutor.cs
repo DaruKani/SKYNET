@@ -1483,24 +1483,40 @@ namespace WindBot.Game.AI.Decks
             return StatueDamageCloses(GiantDamage(Attack(CardId.Giant), 0), Enemy.LifePoints, boostUsed);
         }
 
-        private bool CatapultBeforeStatue()
+        private bool CatapultBeforeSchedule(MainPhase menu)
+        {
+            // Ballista removes one defender's stats, but its body also stops
+            // Statue from joining Giant against two monsters.
+            if (Enemy.GetMonsterCount() != 2 || urgentUsed || gearOnly || darkUsed
+                || Hand(CardId.Fusion) || Hand(CardId.Statue) || Bot.Hand.Count < 2
+                || !menu.ActivableCards.Any(c => c.Id == CardId.Urgent && c.Location == CardLocation.Hand
+                    && !DefaultCheckWhetherCardIsNegated(c) && !DefaultCheckWhetherSpellActivateWillBeNegated(c))
+                || !Searchable(CardId.Statue) || !Bot.HasInDeck(CardId.Tanker)
+                || Gears.Where(id => id != CardId.Tanker).Sum(id => Bot.GetCardCountInDeck(id)) < 5) return false;
+            int zero = Enemy.GetFaceupMonsters().Where(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget())
+                .Select(c => c.GetDefensePower()).DefaultIfEmpty().Max();
+            return GiantDamage(Attack(CardId.Giant), Attack(CardId.Ballista)) + zero < Enemy.LifePoints;
+        }
+
+        private bool CatapultForStatue()
         {
             MainPhase menu = Duel.MainPhase;
             return !disconnected.IsCancellationRequested && CurrentTiming == -1 && Duel.CurrentChain.Count == 0
                 && !AI.SelectingEffectYn && menu != null && menu.ActivableCards.Contains(Card)
-                && menu.SpecialSummonableCards.Any(c => c.Id == CardId.Statue && c.Location == CardLocation.Hand)
                 && !catapultUsed && Ready() && !DefaultCheckWhetherSpellActivateWillBeNegated(Card)
                 && Field(CardId.Advance) && !Field(CardId.Town) && Bot.GetMonsterCount() == 0
                 && Bot.HasInDeck(CardId.Dark) && !Hand(CardId.Dark) && Bot.DeckTrackingActive
                 && Gears.Where(id => id != CardId.Tanker).Sum(id => Bot.GetCardCountInDeck(id)) >= 4
-                && (Hand(CardId.Fusion) || !darkUsed && Searchable(CardId.Fusion)) && StatueCanFinish();
+                && (Hand(CardId.Fusion) || !darkUsed && Searchable(CardId.Fusion)) && StatueCanFinish()
+                && (menu.SpecialSummonableCards.Any(c => c.Id == CardId.Statue && c.Location == CardLocation.Hand)
+                    || CatapultBeforeSchedule(menu));
         }
 
         private bool CatapultEffect()
         {
             if (Card.Location == CardLocation.Grave)
                 return Field(CardId.Town) && !Field(CardId.Dark) && (LiveBattle() || !Field(CardId.Giant));
-            if (Card.Location == CardLocation.Hand && CatapultBeforeStatue())
+            if (Card.Location == CardLocation.Hand && CatapultForStatue())
             {
                 finishingSource = Card;
                 return true;
