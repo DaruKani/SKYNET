@@ -769,6 +769,42 @@ internal static class TachyonChecks
             "Baldrake leaves both earlier targets and takes the spare " + selected.Name);
     }
 
+    private static void RegainedAfterDroll()
+    {
+        foreach (bool revive in new[] { false, true })
+        {
+            Start(2, Regained, Magnamhut);
+            duel.Player = 1;
+            var regained = bot.Hand[0];
+            var mag = bot.Hand[1];
+            Move(regained, CardLocation.SpellZone);
+            if (revive) Move(mag, CardLocation.Grave);
+            var droll = Make(Droll, CardLocation.Grave, 1);
+            duel.Fields[1].Graveyard.Add(droll);
+            Link(droll, Droll * 16, true);
+            EndLink();
+            OpposingSummon();
+            Check(!ai.OnSelectEffectYn(regained, Regained * 16), "Droll prevents Regained recycling for a draw");
+            Check(ai.OnSelectEffectYn(regained, -1) == revive && !ai.HaveSelectedCards(), revive
+                ? "Accept an unlabelled Regained revival under Droll" : "Droll leaves no trigger without a Bystial");
+            if (!revive) continue;
+            Link(regained, Regained * 16 + 1, false);
+            Check(ai.OnSelectCard(bot.Graveyard.ToList(), 1, 1, HintMsg.SpSummon, false).Single() == mag,
+                "The revival under Droll targets Magnamhut");
+            Target(mag);
+            Move(mag, CardLocation.MonsterZone);
+            EndLink();
+            duel.Turn++;
+            duel.Player = 0;
+            duel.LastSummonPlayer = -1;
+            duel.LastSummonedCards.Clear();
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            bot.Banished.Add(Make(Cloud, CardLocation.Removed));
+            Check(ai.OnSelectEffectYn(regained, Regained * 16), "Regained can recycle again after Droll expires");
+        }
+    }
+
     private static void SeventhPayment(int[] opening, bool planned, bool reverse, params int[] allowed)
     {
         // Account for the three known recruits before offering Seventh.
@@ -1330,6 +1366,7 @@ internal static class TachyonChecks
         ThirdBystial(2, Lubellion);
         ThirdBystial(3, Lubellion);
         ThirdBystial(3, Veiler);
+        RegainedAfterDroll();
         InterruptedMenu();
         CloudResources();
         CloudBridge();

@@ -1177,8 +1177,13 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return !Field(CardId.Regained);
-            return Effect(1) ? Grave(CardId.Magnamhut) || Grave(CardId.Druiswurm) || Grave(CardId.Baldrake)
-                : (Effect(0) || UnlabelledTrigger()) && Bot.Deck.Count > 1 && DefaultCheckWhetherBotCanDraw();
+            // Droll rules out the recycle trigger. A generic offer after the
+            // opponent summons can still revive a Bystial from our graveyard.
+            bool canDraw = DefaultCheckWhetherBotCanDraw();
+            if (Effect(1) || UnlabelledTrigger() && !canDraw && Duel.LastSummonPlayer == 1
+                && Duel.LastSummonedCards.Any(c => c != null && c.Controller == 1 && c.Location == CardLocation.MonsterZone))
+                return Bot.MonsterZone.Take(5).Any(c => c == null) && Bot.Graveyard.Any(c => Minor(c.Id));
+            return (Effect(0) || UnlabelledTrigger()) && canDraw && Bot.Deck.Count > 1;
         }
 
         private bool RankEightPair()
