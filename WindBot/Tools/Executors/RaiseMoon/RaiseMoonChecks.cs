@@ -502,6 +502,114 @@ internal static class RaiseMoonChecks
         Finish();
     }
 
+    private static void DeniedDrawConversion()
+    {
+        const int ash = 14558127;
+        foreach (int id in new[] { Lapi, Carol })
+        foreach (int turn in new[] { 1, 2, 3 })
+        foreach (bool denied in new[] { true, false })
+        {
+            Start();
+            duel.Turn = turn;
+            duel.Phase = turn == 1 ? DuelPhase.Main1 : DuelPhase.Main2;
+            Monster(Bets, 5);
+            var prior = Monster(id == Lapi ? Carol : Lapi, 0);
+            var cielo = Monster(Cielo, 1);
+            Link(prior, prior.Id == Carol ? 2 : 1);
+            if (denied)
+            {
+                var response = Card(ash, CardLocation.Hand, 1);
+                Link(response, null);
+                response.Location = CardLocation.Grave;
+                enemy.Graveyard.Add(response);
+                duel.NegatedChainIndexList.Add(1);
+            }
+            else
+            {
+                enemy.Graveyard.Add(Card(Magician, CardLocation.Grave, 1));
+                ai.OnDraw(0);
+            }
+            Finish();
+            Link(cielo, 2, true);
+            var third = Card(id, CardLocation.Hand);
+            bot.Hand.Add(third);
+            ai.OnDraw(0);
+            Finish();
+            string label = third.Name + " turn " + turn + " previous draw denied=" + denied;
+            Check("Take the fresh hand summon " + label, ai.OnSelectEffectYn(third, Desc(id, 0)));
+            Link(third, 0);
+            Move(third, CardLocation.MonsterZone);
+            third.Sequence = 2;
+            bot.MonsterZone[2] = third;
+            Finish();
+            int offset = id == Carol ? 2 : 1;
+            Check("Skip only for an unlocked Arise-Heart " + label,
+                ai.OnSelectChain(new[] { third }, new[] { Desc(id, offset) }, new[] { false }, 0) == (denied ? -1 : 0));
+            if (denied)
+            {
+                Check("Fallback still accepts Arise-Heart " + label, Summon(Arise));
+                ai.CleanSelectMaterials();
+                var main = Idle();
+                main.SpecialSummonableCards.Add(Extra(Jackpot));
+                Extra(Arise).ActionIndex[1] = 1;
+                main.SpecialSummonableCards.Add(Extra(Arise));
+                Planned("Convert after Ash " + label, MainPhaseAction.MainAction.SpSummon, 1);
+                var offered = new[] { third, cielo, prior };
+                var materials = ai.OnSelectCard(offered, 3, 3, HintMsg.XyzMaterial, false);
+                Check("Exactly three offered sevens " + label, materials.Count == 3 && offered.All(materials.Contains));
+            }
+            else
+            {
+                Link(third, offset);
+                Finish();
+            }
+            NextTurn();
+            var fresh = Monster(id, 3);
+            Check("Next turn accepts a fresh summon draw " + label, ai.OnSelectEffectYn(fresh, Desc(id, offset)));
+        }
+
+        foreach (int id in new[] { Lapi, Carol })
+        {
+            Open(id, ash, 97268402, 59438930);
+            duel.Turn = 3;
+            duel.Phase = DuelPhase.Main2;
+            Monster(Bets, 5);
+            Monster(Sharna, 0);
+            Monster(Cielo, 1);
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            enemy.Graveyard.Add(Card(ash, CardLocation.Grave, 1));
+            var city = bot.SpellZone[0] = Card(City, CardLocation.SpellZone);
+            Activate(Idle(), city, Desc(City, 0));
+            Planned("City redraws a third body " + id, MainPhaseAction.MainAction.Activate, 0);
+            var model = Prediction();
+            Check("City forecasts neither a LIGHT lock nor a bonus draw " + id,
+                !(bool)model.GetType().GetField("LightOnly").GetValue(model) &&
+                (int)model.GetType().GetField("Unknown").GetValue(model) == 0);
+        }
+
+        foreach (string state in new[] { "token", "no grave", "Fallen", "missing", "already summoned" })
+        {
+            Start();
+            Monster(Bets, 5);
+            Monster(state == "token" ? 28674153 : Sharna, 0);
+            Monster(Cielo, 1);
+            var lapi = Monster(Lapi, 2);
+            if (state != "no grave")
+                enemy.Graveyard.Add(Card(ash, CardLocation.Grave, 1));
+            if (state == "Fallen")
+                bot.Hand.Add(Card(Fallen, CardLocation.Hand));
+            if (state == "missing")
+                Dump(Arise);
+            if (state == "already summoned")
+            {
+                bot.ExtraDeck.Remove(Extra(Arise));
+                Monster(Arise, 3);
+            }
+            Check("Lapi keeps the draw with " + state, ai.OnSelectEffectYn(lapi, Desc(Lapi, 1)));
+        }
+    }
+
     private static void LapiSearchWindow()
     {
         const int rota = 32807846, sage = 8240199, wishes = 80326401;
@@ -2608,6 +2716,7 @@ internal static class RaiseMoonChecks
         DrawRestrictions();
         OpponentXyz();
         LapiSearchWindow();
+        DeniedDrawConversion();
         CostAndTarget();
         PhotonLine();
         ZeusRecovery();

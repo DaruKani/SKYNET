@@ -684,9 +684,8 @@ namespace WindBot.Game.AI.Decks
                 if (state.ReturnZone == 2)
                     state.ReturnZone = 0;
             }
-            if (id == CardId.Carol && SaveForArise(state))
-                return;
-            if ((id == CardId.Carol || id == CardId.Lapi) && state.Draw && !(state.Save && state.Top != 0))
+            if ((id == CardId.Carol || id == CardId.Lapi) && state.Draw &&
+                !(state.Save && state.Top != 0) && !SaveForArise(state))
             {
                 state.LightOnly = true;
                 DrawOne(state);
@@ -700,7 +699,8 @@ namespace WindBot.Game.AI.Decks
             return !state.LightOnly && state.SpecialLeft > 0 && !state.Battle && !state.Urgent &&
                 !state.Emz && state.GraveTarget && !state.ReserveFallen && !state.Redirect &&
                 state.Top == 0 && state.Stars == 0 && state.Lights == 0 && state.ExtraTax == 0 &&
-                state.Extra.Contains(CardId.AriseHeart) && state.Field.Count(b => b.Seven) >= 3;
+                state.Extra.Contains(CardId.AriseHeart) && !state.Controls(CardId.AriseHeart) &&
+                state.Available(CardId.AriseHeart) && state.Field.Count(b => b.Seven) >= 3;
         }
 
         private static bool ReserveLapi(Position state)
@@ -880,7 +880,7 @@ namespace WindBot.Game.AI.Decks
                 }
                 if (count == 3)
                 {
-                    if (!state.LightOnly && state.Extra.Contains(CardId.AriseHeart))
+                    if (!state.LightOnly && state.Extra.Contains(CardId.AriseHeart) && !state.Controls(CardId.AriseHeart))
                         yield return new Move(MoonAction.Overlay, CardId.AriseHeart, 0, mask);
                     if (state.Monsters >= 3 && state.Extra.Contains(CardId.Ptolemy))
                         yield return new Move(MoonAction.Overlay, CardId.Ptolemy, 0, mask);
@@ -2146,14 +2146,21 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private bool CanPreserveArise()
+        {
+            // The next idle window will supply the actual Xyz offers.
+            // A denied earlier draw leaves both bodies and no LIGHT lock.
+            return OwnTurn && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2) &&
+                _modelReady && Bot.DeckTrackingActive && LevelSevens().Count >= 3 && SaveForArise(Capture());
+        }
+
         private bool CarolEffect()
         {
             if (!Ready())
                 return false;
             if (Card.Location == CardLocation.Hand)
                 return !StopHandSummons();
-            return OnField() && CanDraw && !HoldStack && !(OwnTurn && _modelReady && Bot.DeckTrackingActive &&
-                LevelSevens().Count >= 3 && SaveForArise(Capture()));
+            return OnField() && CanDraw && !HoldStack && !CanPreserveArise();
         }
 
         private bool IsLapiSearch(ChainInfo link)
@@ -2205,7 +2212,7 @@ namespace WindBot.Game.AI.Decks
             if (!OnField())
                 return false;
             if (Effect(1) || (ActivateDescription == -1 && AI.SelectingEffectYn))
-                return CanDraw && !HoldStack;
+                return CanDraw && !HoldStack && !CanPreserveArise();
             if (OwnTurn || LevelSevens().Count < 2)
                 return false;
             if (!ProtectedBets && ExtraZoneOpen && Bot.HasInExtra(CardId.NoMoreBets) && (PendingLapiSearch() || Threatened()))
@@ -2529,7 +2536,7 @@ namespace WindBot.Game.AI.Decks
 
         private List<ClientCard> LevelSevens()
         {
-            return Bot.GetFaceupMonsters().Where(c => c.Level == 7 && !c.HasType(CardType.Xyz))
+            return Bot.GetFaceupMonsters().Where(c => c.Level == 7 && c.IsMonster() && !c.HasType(CardType.Xyz | CardType.Token))
                 .OrderBy(MaterialPriority).ToList();
         }
 
@@ -2547,9 +2554,9 @@ namespace WindBot.Game.AI.Decks
 
         private bool SummonAriseHeart()
         {
-            // An odd-numbered own turn means we went first.
-            return OwnTurn && Duel.Turn % 2 == 1 && !_lightXyzOnly && !DrawPenalty && !UrgentRemoval() &&
-                !Bot.HasInMonstersZone(CardId.AriseHeart) && UseSevens(3);
+            // Also honor a preserved Main Phase 2 conversion going second.
+            return OwnTurn && !_lightXyzOnly && !DrawPenalty && !UrgentRemoval() &&
+                !Bot.HasInMonstersZone(CardId.AriseHeart) && (Duel.Turn % 2 == 1 || CanPreserveArise()) && UseSevens(3);
         }
 
         private bool UrgentRemoval()
