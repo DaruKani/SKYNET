@@ -56,6 +56,7 @@ namespace WindBot.Game.AI.Decks
             public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
             public const int GravityBind = 85742772; // Gravity Bind
             public const int Mirrorjade = 44146295; // Mirrorjade the Iceblade Dragon
+            public const int CrimsonGaia = 98173209; // Crimson Gaia
         }
 
         private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
@@ -855,6 +856,14 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.MonsterZone)
                 return Card.Location == CardLocation.Grave || Card.Location == CardLocation.Removed;
             if (!Live()) return false;
+            if (Card.IsCode(CardId.WindWater))
+            {
+                // Crimson Gaia does nothing on activation. Negating that
+                // effect would leave it in play for its separate search.
+                ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+                if (link != null && link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.SpellZone
+                    && link.IsActivateCode(CardId.CrimsonGaia) && link.ActivateDescription == 0) return false;
+            }
             if (Card.IsCode(CardId.ThunderWind)) return DefaultCheckWhetherBotCanSearch();
             if (Card.IsCode(CardId.WaterThunder))
                 return Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack > 0)

@@ -2842,6 +2842,72 @@ internal static class GateGuardianChecks
             "The pair leaves Prisma on the field as Sanga");
     }
 
+    // Wind and Water negates just the current effect. The activation of
+    // Crimson Gaia itself does nothing, and its search is a separate link.
+    private static void CrimsonGaia(string state, bool reverse)
+    {
+        const int gaia = 98173209, archfiend = 70902743;
+        Start(1, Tank);
+        ClientCard pair = Move(Extra(WindWater), Zone.MonsterZone, 2);
+        pair.IsSpecialSummoned = true;
+        Move(Extra(Combined), Zone.MonsterZone, 3).IsSpecialSummoned = true;
+        ClientCard trap = Move(Offer(Prey), Zone.SpellZone, 1);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        duel.Player = 1;
+        duel.Turn++;
+        ai.OnNewTurn();
+        ClientCard[] cards = { pair, trap };
+        int[] effects = { WindWater * 16 + 1, Prey * 16 };
+        if (reverse)
+        {
+            Array.Reverse(cards);
+            Array.Reverse(effects);
+        }
+        int index = Array.IndexOf(cards, pair);
+        if (state == "King")
+        {
+            ClientCard burial = Opponent(Foolish, Zone.SpellZone);
+            Link(burial);
+            Check(ai.OnSelectChain(cards, effects, new bool[2]) == index, "Negate Foolish Burial with raw description zero");
+            Link(pair, WindWater * 16 + 1);
+            duel.SolvingChainIndex = 2;
+            ai.OnChainSolved(2);
+            duel.NegatedChainIndexList.Add(1);
+            Resolve();
+            Move(burial, Zone.Grave);
+        }
+        ClientCard spell = Opponent(state == "unknown" ? 0 : gaia, Zone.SpellZone);
+        spell.Position = (int)CardPosition.FaceUpAttack;
+        if (state == "King" || state == "unknown")
+        {
+            Link(spell);
+            int choice = ai.OnSelectChain(cards, effects, new bool[2]);
+            Check(choice == (state == "King" ? -1 : index) && !ai.HaveSelectedCards(),
+                "Pass only a known bare Crimson Gaia activation, " + state + ", reversed " + reverse);
+            if (state == "unknown") return;
+            Resolve();
+        }
+        int offset = 0;
+        if (state == "attack")
+        {
+            offset = 1;
+            duel.Phase = DuelPhase.Battle;
+            ai.OnNewPhase();
+            duel.Fields[1].BattlingMonster = Opponent(archfiend, Zone.MonsterZone);
+            bot.BattlingMonster = pair;
+        }
+        if (state == "revive")
+        {
+            offset = 2;
+            ClientCard dragon = Opponent(archfiend, Zone.MonsterZone);
+            dragon.IsSpecialSummoned = true;
+            Move(dragon, Zone.Grave);
+        }
+        Link(spell, gaia * 16 + offset);
+        Check(ai.OnSelectChain(cards, effects, new bool[2]) == index && !ai.HaveSelectedCards(),
+            "Use Wind and Water against Crimson Gaia effect " + offset + ", reversed " + reverse);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3081,6 +3147,11 @@ internal static class GateGuardianChecks
             {
                 SecondGuardian(state, false);
                 SecondGuardian(state, true);
+            }
+            foreach (string state in new[] { "unknown", "attack", "revive", "search", "King" })
+            {
+                CrimsonGaia(state, false);
+                CrimsonGaia(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
