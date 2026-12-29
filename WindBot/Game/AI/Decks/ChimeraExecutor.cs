@@ -55,6 +55,7 @@ namespace WindBot.Game.AI.Decks
             public const int Taia = 56495147; // Swordsoul of Taia
             public const int MoYe = 20001443; // Swordsoul of Mo Ye
             public const int Baxia = 83755611; // Baxia, Brightness of the Yang Zing
+            public const int Draco = 5041348; // Draco Berserker of the Tenyi
         }
 
         private const int FlyingBeast = 4796100; // Chimera the Flying Mythical Beast
@@ -372,7 +373,7 @@ namespace WindBot.Game.AI.Decks
             public int Open, Zones, EnemyCards, EnemyHand, EnemyLife, Weakest, EnemyCount, Specials, Draws;
             public bool Normal, FusionOnly, GraveIllusions, DarkOnly, CanSearch, CanDraw, DeckLock;
             public bool Redirect, RedirectHand, RedirectDeck, RedirectSpell, NoBanish, Battle, Maxx, Fuwalos;
-            public bool Rip, Procedure, GuardianBlocked;
+            public bool Rip, Procedure, GuardianBlocked, PreserveGazelle;
             public int PendingDraws, Removed, Depth, Value, Risk, Attacks;
             public Move First;
             public string Expected;
@@ -534,6 +535,25 @@ namespace WindBot.Game.AI.Decks
             return p;
         }
 
+        private bool KeepGazelleInHand(Position p, Offers offers)
+        {
+            if (!p.Normal || p.Open == 0 || p.Zones == 0 || p.Tax || p.NoBanish || p.Lock || p.DeckLock ||
+                p.GuardianBlocked || !p.CanSearch || !p.Can(CardId.Draco) || !p.Can(CardId.Mirror) || !p.Can(CardId.Wing) ||
+                !offers.Accepts(SummonMove(CardId.Gazelle)) || !offers.Accepts(SummonMove(CardId.Mirror)) ||
+                !Enemy.GetFaceupMonsters().Any(c => c.Id == CardId.Draco && !DefaultCheckWhetherCardIsNegated(c))) return false;
+            if (offers.Accepts(new Move(CardId.Apprentice, CardLocation.Hand, ExecutorType.SpSummon)) ||
+                Duel.MainPhase.ActivableCards.Any(c => c != null && c.Controller == 0 && !DefaultCheckWhetherCardIsNegated(c) &&
+                    c.IsCode(CardId.Coatl, CardId.Patchwork, CardId.Fusion, CardId.Poly))) return false;
+
+            // Mirror leaves as cost. Even if Draco banishes Wing, its search
+            // leaves the only Beast and a spare Illusion to fuse for Berfomet.
+            return Bot.GetMonsterCount() == 0 && Bot.Hand.Count(c => Race(c, CardRace.Beast | CardRace.Fiend)) == 1 &&
+                Bot.Hand.Count(c => Race(c, CardRace.Illusion)) >= 2 && p.Deck.Contains(CardId.Wing) &&
+                p.Deck.Contains(CardId.Fusion) && p.Extra.Contains(CardId.Berfomet) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Mirror) && !DefaultCheckWhetherCardIdIsNegated(CardId.Wing) &&
+                !DefaultCheckWhetherCardIdIsNegated(CardId.Fusion);
+        }
+
         private static Move SummonMove(int id, int add = 0)
         {
             return new Move(id, CardLocation.Hand, ExecutorType.Summon) { Search = add };
@@ -620,11 +640,10 @@ namespace WindBot.Game.AI.Decks
                 foreach (int id in GuardianBodies)
                     if (p.Hand.Contains(id)) yield return SummonMove(id);
             }
-            if (p.Open != 0 && p.Normal && gazelle) yield return SummonMove(CardId.Gazelle, GazellePick(p));
-            // A live Gazelle normal can access both fusion spells while
-            // keeping Mirror as a material. Do not lose that hand line to
-            // the Wing Extra lock unless the search is unavailable.
-            if (p.Open != 0 && p.Normal && mirror && (!gazelle || !p.CanSearch ||
+            if (p.Open != 0 && p.Normal && gazelle && !p.PreserveGazelle) yield return SummonMove(CardId.Gazelle, GazellePick(p));
+            // A safe Gazelle Normal keeps Mirror as material and avoids
+            // Wing's Extra Deck restriction.
+            if (p.Open != 0 && p.Normal && mirror && (p.PreserveGazelle || !gazelle || !p.CanSearch ||
                 !p.Can(CardId.Gazelle) || p.Tax || !p.Deck.Contains(CardId.Fusion)))
                 yield return SummonMove(CardId.Mirror);
             if (p.CanSearch && p.Hand.Contains(CardId.Coatl) && p.Can(CardId.Coatl))
@@ -1109,7 +1128,9 @@ namespace WindBot.Game.AI.Decks
                 _stop = direct || observed.Battle && BeastLethal() || observed.Tax && observed.Chimera && observed.Quick &&
                     (!observed.Can(CardId.Coatl) || !Hand(CardId.Coatl) || !observed.CanSearch);
                 if (_stop) return false;
-                var result = Search(observed, new Offers(menu), budget);
+                var offers = new Offers(menu);
+                observed.PreserveGazelle = KeepGazelleInHand(observed, offers);
+                var result = Search(observed, offers, budget);
                 if (budget.Expired) return false;
                 _chosen = result;
                 Trace("nodes=" + budget.Nodes + " locks=" + _fusionOnly + "/" + _graveIllusions +
@@ -1208,6 +1229,9 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 1 && link.IsActivateCode(CardId.Draco) &&
+                link.ActivateDescription == Util.GetStringId(CardId.Draco, 0))
+                _uses.Add(CardId.Draco * 16);
             if (link != null && link.IsActivateCode(_CardId.MistakenArrest) && !Duel.IsCurrentSolvingChainNegated())
                 _arrestThrough = Duel.Turn + 1;
             if (link == null || link.ActivatePlayer != 0) return;

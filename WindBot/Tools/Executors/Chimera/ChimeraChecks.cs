@@ -22,6 +22,7 @@ internal static class ChimeraChecks
     private const int Colossus = 15291624, RaiOh = 71564252, Jowgen = 41855169, VanityRuler = 72634965;
     private const int Chixiao = 69248256, Taia = 56495147, Monk = 32519092, Vishuda = 23431858;
     private const int Baxia = 83755611, MoYe = 20001443;
+    private const int Draco = 5041348, Chengying = 96633955;
     private static Deck _deck;
     private static GameAI _ai;
     private static Duel _duel;
@@ -458,10 +459,11 @@ internal static class ChimeraChecks
             card.Position = (int)CardPosition.FaceDownDefence;
     }
 
-    private static ClientCard Deploy(int id, int slot, bool normal = false)
+    private static ClientCard Deploy(int id, int slot, bool normal = false, ClientCard selected = null)
     {
-        var card = _bot.Hand.FirstOrDefault(c => c.Id == id) ?? _bot.ExtraDeck.First(c => c.Id == id);
+        var card = selected ?? _bot.Hand.FirstOrDefault(c => c.Id == id) ?? _bot.ExtraDeck.First(c => c.Id == id);
         var origin = card.Location;
+        if (origin == CardLocation.Deck) RemoveMain(card);
         _bot.Hand.Remove(card);
         _bot.ExtraDeck.Remove(card);
         card.Sequence = slot;
@@ -1388,16 +1390,22 @@ internal static class ChimeraChecks
         }
     }
 
-    private static void AddMainToHand(params ClientCard[] cards)
+    private static void RemoveMain(params ClientCard[] cards)
     {
         var remaining = _deck.Cards.GroupBy(c => c.Id).SelectMany(g => g.Take(_bot.GetCardCountInDeck(g.Key))).ToList();
         foreach (var card in cards)
         {
             remaining.Remove(remaining.First(c => c.Id == card.Id));
             _bot.Deck.RemoveAt(_bot.Deck.Count - 1);
-            _duel.AddCard(CardLocation.Hand, card, 0, -1, (int)CardPosition.FaceDownDefence, card.Id);
         }
         _bot.SetInitialDeck(remaining);
+    }
+
+    private static void AddMainToHand(params ClientCard[] cards)
+    {
+        RemoveMain(cards);
+        foreach (var card in cards)
+            _duel.AddCard(CardLocation.Hand, card, 0, -1, (int)CardPosition.FaceDownDefence, card.Id);
     }
 
     private static void DrawMain(params int[] ids)
@@ -2015,6 +2023,198 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void BanishOwn(ClientCard card)
+    {
+        var origin = card.Location;
+        _duel.RemoveCard(origin, card, 0, card.Sequence);
+        _duel.AddCard(CardLocation.Removed, card, 0, -1, (int)CardPosition.FaceUpAttack, card.Id);
+        _ai.OnMove(card, 0, (int)origin, 0, (int)CardLocation.Removed);
+    }
+
+    private static void DracoBoard(string state)
+    {
+        Fresh(Wing, Ash, Poly, MaxxC, Called, Mirror);
+        var enemy = _duel.Fields[1];
+        foreach (var card in _bot.Hand.Where(c => c.IsCode(Wing, Ash, Poly, MaxxC)).ToList()) Send(card);
+        var set = _bot.Hand.Single(c => c.Id == Called);
+        _bot.Hand.Remove(set);
+        _duel.AddCard(CardLocation.SpellZone, set, 0, 2, (int)CardPosition.FaceDownDefence, Called);
+        var mirror = _bot.Hand.Single();
+        Send(mirror);
+        // The historical turn-four Called expires before turn six. A turn-five copy still applies.
+        _duel.Turn = state == "Mirror negated" ? 5 : 4;
+        _duel.Player = _duel.Turn % 2;
+        _ai.OnNewTurn();
+        var called = enemy.SpellZone[0] = Card(Called, CardLocation.SpellZone, 1);
+        ChainDescription(called, 0);
+        RecordTarget(mirror);
+        _duel.SolvingChainIndex = 1;
+        BanishOwn(mirror);
+        Resolve(false);
+        EnemyToGrave(called, Called);
+        while (_duel.Turn < 6)
+        {
+            ++_duel.Turn;
+            _duel.Player = _duel.Turn % 2;
+            _ai.OnNewTurn();
+        }
+        _bot.LifePoints = 1200;
+        enemy.LifePoints = 5200;
+        foreach (int id in new[] { Baxia, Draco, Chengying })
+        {
+            int slot = enemy.GetMonsterCount();
+            var monster = enemy.MonsterZone[slot] = Card(id, CardLocation.MonsterZone, 1);
+            monster.Sequence = slot;
+            monster.IsSpecialSummoned = true;
+        }
+        enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+        _duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        foreach (int id in new[] { Chixiao, Monk, Taia, MoYe, Vishuda })
+            _duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        foreach (int id in new[] { 98159737, MoYe })
+            _duel.AddCard(CardLocation.Removed, id, 1, -1, (int)CardPosition.FaceUpAttack);
+        typeof(ClientCard).GetProperty("Attack").SetValue(enemy.MonsterZone[2], 3300, null);
+        DrawMain(Gazelle);
+        var guardian = Deploy(Guardian, 2);
+        if (state == "spent")
+        {
+            Chain(guardian);
+            Chain(enemy.MonsterZone[1]);
+            _duel.SolvingChainIndex = 2;
+            BanishOwn(guardian);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            DrawMain(Mirror, Mirror);
+            EnemyToGrave(enemy.SpellZone[0], 14821890);
+            _ai.OnChainSolved(1);
+            End();
+        }
+        else
+        {
+            Send(guardian);
+            int spare = state == "Tao" ? Tao : state == "Fiend" ? Imp : Mirror;
+            AddMainToHand(Card(Mirror), Card(spare));
+        }
+        if (state == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(enemy.MonsterZone[1], 1, null);
+        if (state == "Dyna") _duel.AddCard(CardLocation.MonsterZone, ChimeraExecutor.CardId.Dyna, 1, 3, (int)CardPosition.FaceUpAttack);
+        if (state == "Iron Wall") _duel.AddCard(CardLocation.SpellZone, 30459350, 1, 1, (int)CardPosition.FaceUpAttack);
+        if (state == "no Wing") RemoveMain(Card(Wing), Card(Wing));
+        if (state == "no spare") Send(_bot.Hand.First(c => c.Id == Mirror));
+        if (state == "Maxx C")
+        {
+            var maxx = Card(MaxxC, CardLocation.Hand, 1);
+            Chain(maxx);
+            EnemyToGrave(maxx, MaxxC);
+            Resolve(false);
+        }
+        _ai.OnNewPhase();
+    }
+
+    private static void DracoNormal()
+    {
+        foreach (string state in new[] { "disabled", "Mirror negated", "Iron Wall", "Dyna", "no Wing",
+            "no spare", "Fiend", "Maxx C", "live", "Tao", "spent" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            DracoBoard(state);
+            var menu = StarterMenu(reverse);
+            if (state != "Iron Wall") Offer(menu, _bot.SpellZone[2], 0);
+            var action = _ai.OnSelectIdleCmd(menu);
+            int expected = state == "live" || state == "Tao" || state == "Maxx C" ? Mirror : Gazelle;
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == expected,
+                "Choose " + Card(expected).Name + " for the Normal Summon against Draco with " + state);
+            if (state == "spent")
+            {
+                _duel.Turn += 2;
+                _ai.OnNewTurn();
+                _ai.OnNewPhase();
+                menu = StarterMenu(!reverse);
+                Offer(menu, _bot.SpellZone[2], 0);
+                action = _ai.OnSelectIdleCmd(menu);
+                Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Mirror,
+                    "Draco's banish is available again on a new turn");
+            }
+        }
+    }
+
+    private static void DracoRecovery()
+    {
+        foreach (bool reverse in new[] { false, true })
+        {
+            DracoBoard("live");
+            var enemy = _duel.Fields[1];
+            var menu = StarterMenu(reverse);
+            var called = _bot.SpellZone[2];
+            Offer(menu, called, 0);
+            var action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index].Id == Mirror,
+                "At 1200 LP keep the only Beast in hand against Draco");
+            var mirror = Deploy(Mirror, 2, true, menu.SummonableCards[action.Index]);
+            menu = ProbeMenu();
+            Offer(menu, called, 0);
+            Offer(menu, mirror, Mirror * 16);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == mirror,
+                "Tribute Mirror for cost before Draco can banish it");
+            Chain(mirror);
+            Send(mirror);
+            _duel.SolvingChainIndex = 1;
+            var pool = new[] { Card(Gazelle), Card(Wing), Card(Coatl) };
+            if (reverse) Array.Reverse(pool);
+            var wing = Pick(HintMsg.SpSummon, pool);
+            Check(wing.Id == Wing, "Select Wing from the Deck for the search");
+            Deploy(Wing, 2, false, wing);
+            Resolve(false);
+            Check(Accept(wing), "Use Wing's on-summon search");
+            Chain(wing);
+            Chain(enemy.MonsterZone[1]);
+            _duel.SolvingChainIndex = 2;
+            BanishOwn(wing);
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            var search = new[] { Card(Gazelle), Card(Gazelle), Card(Fusion), Card(Fusion), Card(Fusion) };
+            if (reverse) Array.Reverse(search);
+            var fusion = Pick(HintMsg.AddToHand, search);
+            Check(fusion.Id == Fusion, "Draco removes Wing without negating the Fusion search");
+            var extra = _ai.OnSelectCard(search.Where(c => c.Id == Gazelle).ToList(), 0, 1, HintMsg.AddToHand, true);
+            Check(extra.Count == 1 && extra[0].Id == Gazelle, "Add the second Gazelle on Wing's finishable prompt");
+            AddMainToHand(fusion, extra[0]);
+            _ai.OnChainSolved(1);
+            End();
+            Chain(enemy.MonsterZone[2]);
+            Check(_ai.OnSelectChain(new[] { called, fusion }, new[] { 0, Fusion * 16 }, new bool[2]) == -1,
+                "Keep Fusion in hand while Chengying can still banish from the field");
+            _duel.SolvingChainIndex = 1;
+            BanishOwn(called);
+            BanishOwn(_bot.Graveyard.Single(c => c.Id == Guardian));
+            Resolve(false);
+            menu = ProbeMenu();
+            Offer(menu, fusion, Fusion * 16);
+            menu.SpellSetableCards.Add(fusion);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == fusion,
+                "Use the fresh Fusion offer after Chengying resolves");
+            PlayFromHand(fusion);
+            Chain(fusion);
+            _duel.SolvingChainIndex = 1;
+            var boss = Pick(HintMsg.SpSummon, _bot.ExtraDeck.Where(c => c.Id == Berfomet).ToArray());
+            Check(boss.Id == Berfomet, "Fuse two different races for Berfomet");
+            var materials = _bot.Hand.ToList();
+            if (reverse) materials.Reverse();
+            var first = Pick(HintMsg.FusionMaterial, materials.ToArray());
+            var second = Pick(HintMsg.FusionMaterial, materials.Where(c => c.Id != first.Id).ToArray());
+            Check(new[] { first.Id, second.Id }.OrderBy(id => id).SequenceEqual(new[] { Gazelle, Mirror }),
+                "Use the surviving Mirror and a Gazelle from hand");
+            Send(first);
+            Send(second);
+            Deploy(Berfomet, 2, false, boss);
+            Resolve(false);
+            Send(fusion);
+            Check(_bot.Hand.Single().Id == Gazelle && _bot.Banished.Contains(wing) && Restriction("_fusionOnly"),
+                "Keep a Gazelle and the resolved Wing restriction after losing Wing");
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -2025,7 +2225,7 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            MoYeShuffle, BaxiaRevival, MoYeAshPriority
+            MoYeShuffle, BaxiaRevival, MoYeAshPriority, DracoNormal, DracoRecovery
         })
         {
             try { test(); }
