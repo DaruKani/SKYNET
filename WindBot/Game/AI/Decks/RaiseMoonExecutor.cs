@@ -273,7 +273,7 @@ namespace WindBot.Game.AI.Decks
             public int Monsters, Backrow, Life, Summons, SpecialLeft, Exposure;
             public int HandTax, NormalTax, ExtraTax, FreeSpells, Used;
             public bool LightOnly, RankOnly, Emz, Battle, Wipe, CanDraw, CanBanish, Redirect;
-            public bool City, CitySpent, Normal, Trap, Negate, Urgent, GraveTarget, ReserveFallen;
+            public bool City, CitySpent, Normal, NormalUsed, Trap, Negate, Urgent, GraveTarget, ReserveFallen;
             public bool Climb, OneSided, Protected, DrawReady, DrawLocked, JackpotUsed, Reserved;
             public bool TwinklingLive, ShowdownSpent, Settled;
             public int TwinklingUsed, ReturnZone, FinishScore, HostIndex;
@@ -560,6 +560,7 @@ namespace WindBot.Game.AI.Decks
                 DrawReady = cities.Any(c => !DefaultCheckWhetherCardIsNegated(c) && !_cityUsed.Contains(c)),
                 CitySpent = cities.Any(c => _cityUsed.Contains(c)),
                 Normal = !_normalUsed && _carolRefusedAt != Bot.GetMonsterCount(),
+                NormalUsed = _normalUsed,
                 Summons = _summons,
                 SpecialLeft = special,
                 HandTax = tax + _puruliaCount,
@@ -869,9 +870,16 @@ namespace WindBot.Game.AI.Decks
                 yield break;
             if (space && state.Has(CardId.Cielo) && !state.Save && !state.DrawReady && !state.Has(CardId.City))
             {
+                // After a spent Normal Summon, the last Carol in hand can
+                // pay for Cielo to complete a Rank 7 even if the draw failed.
+                // Refusing a tribute prompt alone does not spend the Normal.
+                bool spareCarol = state.NormalUsed && state.SpecialLeft >= 2 && state.Field.Count(b => b.Seven) == 1 &&
+                    (state.Emz && !state.Protected && state.Field.Any(b => b.Seven && b.Moon) && state.Extra.Contains(CardId.NoMoreBets) ||
+                    !state.Controls(CardId.Jackpot) && state.Extra.Contains(CardId.Jackpot));
                 foreach (int id in state.Hand.Distinct())
                 {
-                    if (state.Hand.Count(c => c == id) > 1 || (id != CardId.Cielo && id != CardId.Carol &&
+                    if (state.Hand.Count(c => c == id) > 1 || id == CardId.Carol && spareCarol ||
+                        (id != CardId.Cielo && id != CardId.Carol &&
                         id != CardId.Stars && id != CardId.BrightLights && id != CardId.FallenVirtuous))
                         yield return new Move(MoonAction.Cielo, CardId.Cielo, id);
                 }
@@ -1083,6 +1091,7 @@ namespace WindBot.Game.AI.Decks
                 case MoonAction.Normal:
                     state.Hand.Remove(id);
                     state.Normal = false;
+                    state.NormalUsed = true;
                     SummonBody(state, id, true);
                     break;
                 case MoonAction.Cielo:

@@ -502,6 +502,97 @@ internal static class RaiseMoonChecks
         Finish();
     }
 
+    private static void CieloRecovery()
+    {
+        foreach (string state in new[] { "last two cards", "Lights and Fallen", "Winda", "Baronne", "no Raise Moon Xyz" })
+        {
+            if (state == "Lights and Fallen")
+                Open(Carol, Carol, Cielo, Lights, Fallen);
+            else
+                Open(Carol, Carol, Cielo);
+            if (state == "Winda" || state == "Baronne")
+            {
+                duel.Turn = 2;
+                Monster(state == "Winda" ? 94977269 : 84815190, 0, 1);
+            }
+            if (state == "no Raise Moon Xyz")
+                foreach (var xyz in bot.ExtraDeck.Where(c => c.IsCode(Bets, Jackpot)).ToList())
+                    Dump(xyz.Id);
+            var prior = bot.Hand[0];
+            var spare = bot.Hand[1];
+            var cielo = bot.Hand[2];
+            // Enter at Carol's Normal Summon, independent of opening order.
+            duel.LastSummonPlayer = 0;
+            ai.OnSummoning();
+            Move(prior, CardLocation.MonsterZone);
+            bot.MonsterZone[0] = prior;
+            Check("Use Carol before Ash " + state, ai.OnSelectEffectYn(prior, Desc(Carol, 2)));
+            Link(prior, 2);
+            var ash = Card(14558127, CardLocation.Hand, 1);
+            Link(ash, null);
+            ash.Location = CardLocation.Grave;
+            enemy.Graveyard.Add(ash);
+            duel.NegatedChainIndexList.Add(1);
+            Finish();
+            Activate(Idle(), cielo, Desc(Cielo, 1));
+            if (state == "Winda" || state == "no Raise Moon Xyz")
+            {
+                Check("Do not spend the spare Carol without a conversion " + state,
+                    ai.OnSelectIdleCmd(duel.MainPhase).Action == MainPhaseAction.MainAction.ToEndPhase &&
+                    Prediction() == null && !ai.HaveSelectedCards());
+                NextTurn();
+                NextTurn();
+                var fresh = Idle();
+                fresh.SummonableCards.Add(spare);
+                Activate(fresh, cielo, Desc(Cielo, 1));
+                Planned("Keep the refreshed Normal Summon " + state, MainPhaseAction.MainAction.Summon, 0);
+                continue;
+            }
+
+            Planned("Recover with hand Cielo after Ash " + state, MainPhaseAction.MainAction.Activate, 0);
+            Link(cielo, 1);
+            var costs = bot.Hand.Where(c => c != cielo).Concat(new[] { prior }).ToArray();
+            if (state != "Lights and Fallen")
+                Array.Reverse(costs);
+            Check("Pay with only the spare hand Carol " + state, Pick(HintMsg.ToDeck, costs) == spare);
+            Move(spare, CardLocation.Deck);
+            bot.Deck.Insert(0, spare);
+            if (state == "Baronne")
+            {
+                Link(enemy.MonsterZone[0], 1, true);
+                duel.NegatedChainIndexList.Add(1);
+                Move(cielo, CardLocation.Grave);
+                Finish();
+                Check("Baronne leaves the cost paid without a phantom summon",
+                    Prediction() == null && !ai.HaveSelectedCards() && bot.Deck[0] == spare &&
+                    bot.Hand.Count == 0 && bot.Graveyard.Contains(cielo) && bot.GetMonsters().Single() == prior);
+                continue;
+            }
+            Move(cielo, CardLocation.MonsterZone);
+            cielo.Sequence = 1;
+            bot.MonsterZone[1] = cielo;
+            duel.SummoningCards.Add(cielo);
+            ai.OnSpSummoned();
+            duel.SummoningCards.Clear();
+            Finish();
+            Check("Use Cielo after Carol was denied " + state,
+                ai.OnSelectChain(new[] { cielo }, new[] { Desc(Cielo, 2) }, new[] { false }, 0) == 0);
+            Link(cielo, 2, true);
+            bot.Deck.RemoveAt(bot.Deck.Count - 1);
+            bot.Hand.Add(Card(14558127, CardLocation.Hand));
+            ai.OnDraw(0);
+            Finish();
+            var main = Idle();
+            main.SpecialSummonableCards.Add(Extra(Jackpot));
+            Extra(Bets).ActionIndex[1] = 1;
+            main.SpecialSummonableCards.Add(Extra(Bets));
+            Planned("Convert after Cielo " + state, MainPhaseAction.MainAction.SpSummon, 1);
+            var pair = ai.OnSelectCard(new[] { prior, cielo }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Preserved both Rank 7 materials " + state, pair.Count == 2 && pair.Contains(prior) &&
+                pair.Contains(cielo) && Executor.OnSelectPlace(Bets, 0, CardLocation.MonsterZone, 0x41) == 64);
+        }
+    }
+
     private static void DeniedDrawConversion()
     {
         const int ash = 14558127;
@@ -2867,6 +2958,7 @@ internal static class RaiseMoonChecks
         LapiSearchWindow();
         LapiReturnWindow();
         DeniedDrawConversion();
+        CieloRecovery();
         CostAndTarget();
         PhotonLine();
         ZeusRecovery();
