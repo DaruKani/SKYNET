@@ -1681,6 +1681,78 @@ internal static class PumpkingDeltaChecks
             "attach the announced graveyard target or the exact reviving Fonix: " + window);
     }
 
+    private enum LegionBattle
+    {
+        RevivalResolved, Exact, Survive, Trade, Defence, Protected, MainTwo, Disabled, Friendly,
+        DefendingLegion, DefendingSurvive, LoneAttacker
+    }
+
+    private static void LegionBeforeBattle(LegionBattle state)
+    {
+        // S_271366984 prompt 316. Mandate gave each WIND attacker 300 ATK.
+        // Passing exposes the lone 2700 ATK Legion to 5800 battle damage.
+        Start();
+        duel.Player = 1;
+        duel.Turn = 4;
+        duel.Phase = state == LegionBattle.MainTwo ? DuelPhase.Main2 : DuelPhase.Main1;
+        bot.LifePoints = state == LegionBattle.Exact ? 5800 : state == LegionBattle.Survive ? 5801 : 1800;
+        enemy.LifePoints = 5300;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var legion = Put(Legion, M);
+        legion.RawOverlays.Add(Great);
+        if (state == LegionBattle.DefendingLegion || state == LegionBattle.DefendingSurvive
+            || state == LegionBattle.LoneAttacker)
+        {
+            legion.Position = (int)CardPosition.FaceUpDefence;
+            // The 800 ATK Meghala can clear 0 DEF, leaving 7700 direct damage.
+            if (state != LegionBattle.LoneAttacker)
+                bot.LifePoints = state == LegionBattle.DefendingLegion ? 7700 : 7701;
+        }
+        if (state != LegionBattle.Trade)
+            legion.RawOverlays.Add(Army);
+        if (state == LegionBattle.Disabled)
+            typeof(ClientCard).GetProperty("Disabled").SetValue(legion, 1);
+        var threat = Put(state == LegionBattle.Protected ? 10000000
+            : state == LegionBattle.Trade ? Legion : 85315450, M, 0, 1);
+        if (state != LegionBattle.LoneAttacker)
+        {
+            Put(80538047, M, 1, 1);
+            Put(27755794, M, 2, 1);
+            Put(16922142, M, 3, 1);
+        }
+        Put(53813120, S, 2, 1);
+        foreach (var attacker in enemy.GetMonsters().Where(c => c.HasAttribute(CardAttribute.Wind)))
+            typeof(ClientCard).GetProperty("Attack").SetValue(attacker, attacker.Attack + 300);
+        if (state == LegionBattle.Defence)
+            threat.Position = (int)CardPosition.FaceUpDefence;
+        if (state == LegionBattle.Friendly)
+        {
+            AddLink(Put(Call, S), description: 0);
+            duel.CurrentChainInfo.Last().Targets.Add(Put(Ghost, G));
+        }
+        bool use = ai.OnSelectChain(new[] { legion }, new[] { Legion * 16 + 1 },
+            new[] { false }, state == LegionBattle.RevivalResolved ? 8421504 : 0) == 0;
+        if (state != LegionBattle.RevivalResolved && state != LegionBattle.Exact
+            && state != LegionBattle.Trade && state != LegionBattle.DefendingLegion)
+        {
+            Check(!use, "hold Legion without a live, removable lethal attacker: " + state);
+            return;
+        }
+        Check(use, "protect the lone Legion before battle: " + state);
+        AddLink(legion, 1);
+        int count = legion.RawOverlays.Count;
+        var costs = legion.RawOverlays.Select(id => C(id, CardLocation.Overlay)).ToArray();
+        foreach (var card in Select(HintMsg.RemoveXyz, count, count, costs))
+            Move(card, G);
+        legion.RawOverlays.Clear();
+        var options = enemy.GetMonsters().ToArray();
+        if (state != LegionBattle.Exact)
+            Array.Reverse(options);
+        Check(Select(HintMsg.XyzMaterial, 1, 1, options).Single() == threat,
+            "attach the attacker that can remove Legion: " + state);
+    }
+
     private static void MirrorTargets(bool sendFirst)
     {
         Start();
@@ -2424,6 +2496,8 @@ internal static class PumpkingDeltaChecks
         StareBeforePendingSend();
         foreach (LegionWindow window in Enum.GetValues(typeof(LegionWindow)))
             LegionAgainstFonix(window);
+        foreach (LegionBattle state in Enum.GetValues(typeof(LegionBattle)))
+            LegionBeforeBattle(state);
         foreach (ImpermanenceWindow window in Enum.GetValues(typeof(ImpermanenceWindow)))
             ImpermanenceUnderTrigger(window);
         ImpermanenceUnderSoldier(3, false);

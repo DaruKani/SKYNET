@@ -6578,13 +6578,12 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard GetUndyingOpenStateFieldTarget()
         {
-
-
-            return Enemy.GetMonsters()
+            var priority = Enemy.GetMonsters()
                 .Where(c => c != null
                     && c.IsFaceup()
                     && c.IsAttack()
                     && !c.IsShouldNotBeTarget()
+                    && !c.IsShouldNotBeMonsterTarget()
                     && (IsKnownLiveNegateMonster(c)
                         || c.IsMonsterShouldBeDisabledBeforeItUseEffect()
                         || c.IsFloodgate()
@@ -6594,6 +6593,23 @@ namespace WindBot.Game.AI.Decks
                             && c.OverlayCount > 0)))
                 .OrderByDescending(ScoreUndyingFieldRemovalTarget)
                 .FirstOrDefault();
+            if (priority != null || Duel.Phase != DuelPhase.Main1 || Bot.GetMonsterCount() != 1
+                || !Card.IsFaceup() || Bot.LifePoints <= 0)
+                return priority;
+
+            // Legion cannot respond in battle. If it is the only blocker,
+            // remove the attacker that would let the others finish the duel.
+            var attackers = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked && c.Attack > 0).ToList();
+            var breaker = attackers.Where(c => !c.IsShouldNotBeTarget() && !c.IsShouldNotBeMonsterTarget()
+                    && (Card.IsAttack() ? c.Attack >= Card.Attack : c.Attack > Card.Defense))
+                .OrderByDescending(c => c.Attack).FirstOrDefault();
+            if (breaker == null)
+                return null;
+            // In Defense Position the smallest winning attacker can clear
+            // Legion without damage, leaving the stronger ones to attack directly.
+            int blocked = Card.IsAttack() ? Card.Attack : attackers.Where(c => c.Attack > Card.Defense).Min(c => c.Attack);
+            int damage = attackers.Sum(c => c.Attack) - blocked;
+            return damage >= Bot.LifePoints ? breaker : null;
         }
 
         private ClientCard GetUndyingSelfRevivalTarget()
@@ -9689,7 +9705,8 @@ namespace WindBot.Game.AI.Decks
 
         private bool TheUndyingLegionActivate()
         {
-            if (IsCardEffectNegated() || Duel.Player != 1)
+            if (IsCardEffectNegated() || Duel.Player != 1 || Card.OverlayCount == 0
+                || Card.OverlayCount == 1 && NamedCard.Get(Card.Overlays.First())?.HasType(CardType.Xyz) != true)
                 return false;
             if (IsFriendlyChainInProgress())
             {
