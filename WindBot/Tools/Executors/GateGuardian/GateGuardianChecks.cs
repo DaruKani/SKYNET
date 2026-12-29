@@ -1583,6 +1583,74 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
+    // The turn-six Draw Phase in tuned12. Called is legal, but letting
+    // Qixing banish it for 1200 ends the duel before Maxx "C" resolves.
+    private static void CalledAtLowLife(string state, int life)
+    {
+        Start(6, Suijin, HeroLives, Riryoku);
+        ClientCard called = Move(Offer(Called), Zone.SpellZone, 1);
+        called.Position = (int)CardPosition.FaceDownDefence;
+        Opponent(Chixiao, Zone.MonsterZone);
+        if (state != "spell" && state != "monster")
+        {
+            duel.Phase = DuelPhase.Draw;
+            ai.OnNewPhase();
+        }
+        QixingHistory(state);
+        bot.LifePoints = life;
+        ClientCard other = Opponent(MoYe, Zone.Grave);
+        bool ash = state == "Ash";
+        ClientCard[] choices = ash ? new[] { called, Move(Offer(Ash), Zone.Hand) } : new[] { called };
+        ClientCard maxx = Opponent(23434538, Zone.Hand);
+        Link(maxx);
+        Move(maxx, Zone.Grave);
+        int response = ai.OnSelectChain(choices, new int[choices.Length], new bool[choices.Length]);
+        bool safe = life > 1200 || state == "disabled" || state == "spell";
+        Check(response == (safe ? 0 : ash ? 1 : -1), "Answer Maxx C at " + life + " LP (Qixing " + state + ")");
+        if (!safe)
+        {
+            Check(!ai.HaveSelectedCards(), "Declining Called leaves no target queued");
+            return;
+        }
+        called.Position = (int)CardPosition.FaceUpAttack;
+        Link(called);
+        Check(Pick(HintMsg.Remove, other, maxx) == maxx, "Safe Called targets the actual Maxx C in the Graveyard");
+    }
+
+    private static void QixingSpellCost(int life)
+    {
+        ClientCard trap = SetImperm();
+        Opponent(Qixing, Zone.MonsterZone, 1);
+        Link(Opponent(MoYe, Zone.MonsterZone), MoYe * 16);
+        bot.LifePoints = life;
+        int choice = ai.OnSelectChain(new[] { trap }, new[] { 0 }, new bool[1]);
+        Check(choice == (life > 1200 ? 0 : -1) && (life > 1200 || !ai.HaveSelectedCards()),
+            "Check the burn before flipping Impermanence against Mo Ye at " + life + " LP");
+
+        Start(2, Pot);
+        QixingHistory("fresh");
+        bot.LifePoints = life;
+        Menu();
+        Activate(Hand(Pot));
+        Choose(life > 1200 ? Action.Activate : Action.ToEndPhase, 0, "Check burn before Pot of Greed at " + life + " LP");
+
+        Start(2, Riryoku);
+        QixingHistory("fresh");
+        bot.LifePoints = life;
+        Move(Extra(Combined), Zone.MonsterZone);
+        Menu();
+        Activate(Hand(Riryoku), Riryoku * 16);
+        Choose(life > 1200 ? Action.Activate : Action.ToBattlePhase, 0, "Check burn before Riryoku at " + life + " LP");
+
+        Start(2, Sanga, Kazejin);
+        QixingHistory("fresh");
+        bot.LifePoints = life;
+        ClientCard spell = Move(Offer(DoubleAttack), Zone.Grave);
+        Menu();
+        Activate(spell, DoubleAttack * 16 + 1);
+        Choose(Action.Activate, 0, "A graveyard effect cannot expose the spell to Qixing at " + life + " LP");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1709,6 +1777,15 @@ internal static class GateGuardianChecks
                 SearchGravityBindOut(state, false);
                 SearchGravityBindOut(state, true);
             }
+            CalledAtLowLife("disabled", 700);
+            CalledAtLowLife("spell", 700);
+            CalledAtLowLife("fresh", 1201);
+            CalledAtLowLife("fresh", 700);
+            CalledAtLowLife("fresh", 1200);
+            CalledAtLowLife("monster", 700);
+            CalledAtLowLife("Ash", 700);
+            QixingSpellCost(1201);
+            QixingSpellCost(1200);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

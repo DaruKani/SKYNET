@@ -366,6 +366,23 @@ namespace WindBot.Game.AI.Decks
             return (_qixingSpellUsed ? 0 : 1200) + (specialSummon && !_qixingMonsterUsed ? 1200 : 0);
         }
 
+        public override bool OnPreActivate(ClientCard card)
+        {
+            if (!base.OnPreActivate(card)) return false;
+            // Qixing can remove a newly activated spell/trap and burn before
+            // it resolves, even on a Draw Phase response like Called. Grave
+            // effects that banish themselves as cost leave no card to remove.
+            if (Bot.LifePoints > 1200 || card.Controller != 0 || !card.HasType(CardType.Spell | CardType.Trap)
+                || card.HasType(CardType.Counter) || Duel.Phase == DuelPhase.Damage || Duel.Phase == DuelPhase.DamageCal
+                || !(card.Location == CardLocation.Hand || card.Location == CardLocation.SpellZone && card.IsFacedown())
+                || _qixingSpellUsed || !QixingActive()) return true;
+            // During chain building the activation is visible but has not yet
+            // reached OnChainSolved. The same effect cannot respond twice.
+            return Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1
+                && link.ActivateLocation == CardLocation.MonsterZone && link.IsActivateCode(CardId.Qixing)
+                && link.ActivateDescription == Util.GetStringId(CardId.Qixing, 2));
+        }
+
         private bool NormalStarterOffered()
         {
             return Duel.MainPhase.SummonableCards.Any(c => c.Controller == 0 && c.IsCode(CardId.Prisma, CardId.Tank));
