@@ -1989,6 +1989,33 @@ internal sealed class KairyuShinChecks
         Chain(reef);
         Check(Pick(HintMsg.ToGrave, ocean) == ocean, "pay the only Ocean for Reef" + label);
         Move(ocean, CardLocation.Grave);
+        if (attack + defense != 2) return;
+        // After Ocean leaves, Marauder can still deal 1500 twice through the two Penguins.
+        foreach (var penguin in Bot.GetMonsters())
+        {
+            typeof(ClientCard).GetProperty("Defense").SetValue(penguin, penguin.Data.Defense);
+            typeof(ClientCard).GetProperty("Attack").SetValue(penguin, penguin.Data.Attack);
+        }
+        _duel.SolvingChainIndex = 1;
+        var whale = Card(Whale);
+        var kraken = Card(Kraken);
+        var normal = Card(Giga);
+        var offers = new[] { Card(Dragon), kraken, normal, Card(Jelly), whale };
+        if (attack > 0) Array.Reverse(offers);
+        Check(Pick(HintMsg.SpSummon, offers) == whale, "choose Whale to stop piercing after paying Ocean" + label);
+        var second = _ai.OnSelectCard(offers.Where(c => c != whale).ToArray(), 0, 1, HintMsg.SpSummon, true);
+        Check(second.Single() == kraken, "take Kraken as the second Reef defender" + label);
+        whale = Place(Whale, CardLocation.MonsterZone, 2);
+        whale.Position = Place(Kraken, CardLocation.MonsterZone, 3).Position = (int)CardPosition.FaceUpDefence;
+        Check(_ai.OnSelectYesNo(Reef * 16) && Pick(HintMsg.SpSummon, normal) == normal,
+            "accept the separate normal WATER reinforcement" + label);
+        Place(Giga, CardLocation.MonsterZone, 4);
+        End();
+        Move(reef, CardLocation.Grave);
+        Check(_ai.OnSelectChain(new[] { whale }, new[] { Whale * 16 + 1 }, new[] { false }, 0) == 0,
+            "use Whale before the first attack" + label);
+        Chain(whale, Whale * 16 + 1);
+        Check(Pick(HintMsg.Destroy, marauder) == marauder, "remove the piercing attacker" + label);
     }
 
     private void BattleStartPressure(int threat, int life, bool reef, bool expected, bool disabled = false, bool covered = false)

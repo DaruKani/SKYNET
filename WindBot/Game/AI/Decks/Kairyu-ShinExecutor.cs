@@ -1719,14 +1719,20 @@ namespace WindBot.Game.AI.Decks
 
         private bool BattleEmergency()
         {
-            return Duel.Player == 1 && Duel.Phase >= DuelPhase.BattleStart && Duel.Phase <= DuelPhase.Battle
-                && Bot.LifePoints > 0 && Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked)
-                    .Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints;
+            if (Duel.Player != 1 || Duel.Phase < DuelPhase.BattleStart || Duel.Phase > DuelPhase.Battle || Bot.LifePoints <= 0)
+                return false;
+            var threats = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked).ToList();
+            if (threats.Sum(c => Math.Max(0, c.Attack)) >= Bot.LifePoints)
+                return true;
+            // More bodies cannot stop a lethal piercing attack through an existing defender.
+            var blockers = Bot.GetMonsters();
+            return blockers.Any(c => c.IsDefense()) && threats.Any(c => PiercingMultiplier(c) > 0)
+                && BattleDamageEstimate(VisibleAttacks(false), blockers) >= Bot.LifePoints;
         }
 
-        private int Reinforcement(ClientCard card)
+        private int Reinforcement(ClientCard card, bool emergency)
         {
-            if (BattleEmergency())
+            if (emergency)
             {
                 if (card.IsCode(CardId.Whale) && !Active(CardId.Whale)) return -2;
                 if (card.IsCode(CardId.Kraken) && !Active(CardId.Kraken)) return -1;
@@ -1785,7 +1791,8 @@ namespace WindBot.Game.AI.Decks
             if (source == CardId.Reef && hint == HintMsg.SpSummon)
             {
                 // SelectSubGroup may offer one pick per packet, including a finishable second pick.
-                var picks = own.OrderBy(Reinforcement).ThenBy(c => c.Location != CardLocation.Deck)
+                bool emergency = BattleEmergency();
+                var picks = own.OrderBy(c => Reinforcement(c, emergency)).ThenBy(c => c.Location != CardLocation.Deck)
                     .GroupBy(c => c.CurrentCode).Select(g => g.First()).Take(Math.Min(2, max)).ToList();
                 return picks.Count >= Math.Max(1, min) ? picks : null;
             }
@@ -1843,9 +1850,12 @@ namespace WindBot.Game.AI.Decks
                     .ThenByDescending(c => c == _temporaryMonster).ThenByDescending(Spare)
                     .ThenBy(c => c.IsCode(CardId.Kairyu)).ThenBy(c => c.Attack).Take(1).ToList();
             if (source == CardId.SeaStealthII && hint == HintMsg.SpSummon)
+            {
+                bool emergency = BattleEmergency();
                 return own.Count == 0 ? null : own.OrderByDescending(c => Duel.Player == 1
                     && c.IsCode(CardId.Kraken) && !Active(CardId.Kraken) && Enemy.GetMonsterCount() > 0)
-                    .ThenBy(c => c.Location != CardLocation.Grave).ThenBy(Reinforcement).Take(1).ToList();
+                    .ThenBy(c => c.Location != CardLocation.Grave).ThenBy(c => Reinforcement(c, emergency)).Take(1).ToList();
+            }
             if (source == CardId.Whale && hint == HintMsg.SpSummon)
                 return Prefer(own, min, max, CardId.Raiho);
             if (((source == CardId.Whale || source == CardId.Kraken) && hint == HintMsg.Destroy)
