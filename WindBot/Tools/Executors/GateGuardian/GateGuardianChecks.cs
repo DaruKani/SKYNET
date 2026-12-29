@@ -2249,6 +2249,83 @@ internal static class GateGuardianChecks
         Choose(Action.Activate, 0, "Use the available Wall after the protected summon");
     }
 
+    private static void DeploymentBeforeWall(int missing, string state, bool reverse)
+    {
+        int[] names = new[] { Sanga, Kazejin, Suijin }.Where(id => id != missing).ToArray();
+        Start(2, Wall, names[0], names[1], Deployment, Prey, DoubleAttack);
+        if (state != "clear") Opponent(0, Zone.SpellZone, reverse ? 4 : 0);
+        if (state == "monster") Opponent(Manju, Zone.MonsterZone);
+        if (state == "lethal") bot.LifePoints = 4000;
+        if (state == "removed")
+        {
+            Move(Offer(missing), Zone.Removed);
+            Move(Offer(missing), Zone.Removed);
+        }
+        if (state == "Prisma")
+        {
+            // The paid card was banished before Prisma copied its name.
+            Move(Offer(missing), Zone.Removed);
+            Update(Move(Offer(Prisma), Zone.MonsterZone), Query.Alias, missing);
+        }
+        Menu();
+        if (state == "Tank") duel.MainPhase.SummonableCards.Add(Move(Offer(Tank), Zone.Hand));
+        if (state == "Burial") Activate(Move(Offer(Foolish), Zone.Hand));
+        if (state == "Prisma") Special(Extra(Combined));
+        if (reverse) Activate(Hand(Wall));
+        if (state != "no offer") Activate(Hand(Deployment));
+        if (!reverse) Activate(Hand(Wall));
+        if (state == "Tank" || state == "Burial")
+        {
+            Choose(state == "Tank" ? Action.Summon : Action.Activate, 0,
+                "Preserve the competing " + state + " route before Deployment");
+            return;
+        }
+        if (state != "open" && state != "Ash")
+        {
+            Choose(Action.Activate, reverse || state == "no offer" ? 0 : 1,
+                "Keep Wall first when Deployment cannot safely supply the missing monster (" + state + ")");
+            return;
+        }
+        Choose(Action.Activate, reverse ? 1 : 0, "Use Deployment before exposing Wall");
+        ClientCard spell = Move(Hand(Deployment), Zone.SpellZone);
+        Link(spell);
+        if (state == "Ash")
+        {
+            Link(Opponent(Ash, Zone.Grave));
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+            Resolve();
+            Move(spell, Zone.Grave);
+            Menu();
+            Activate(Hand(Wall));
+            Choose(Action.Activate, 0, "Reconsider Wall when Deployment supplied no monster");
+            return;
+        }
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.Confirm, Extra(WaterThunder), Extra(Combined), Extra(ThunderWind)) == Extra(Combined),
+            "Reveal the Fusion naming all three pieces");
+        ClientCard piece = Offer(missing);
+        ClientCard[] choices = { Hand(names[1]), Offer(names[0]), piece, Offer(names[1]), Hand(names[0]) };
+        if (reverse) Array.Reverse(choices);
+        Check(Pick(HintMsg.SpSummon, choices) == piece, "Deploy the third name directly from the Deck");
+        Move(piece, Zone.MonsterZone);
+        piece.IsSpecialSummoned = true;
+        Resolve();
+        Move(spell, Zone.Grave);
+        Menu();
+        Activate(Hand(Wall));
+        Special(Extra(Combined));
+        Choose(Action.SpSummon, 0, "Use the deployed monster with the two reserve names before Wall");
+        ClientCard[] costs = { Hand(names[0]), piece, Hand(names[1]) };
+        Materials(HintMsg.FusionMaterial, costs, costs);
+        foreach (ClientCard cost in costs) Move(cost, Zone.Removed);
+        Move(Extra(Combined), Zone.MonsterZone);
+        Menu();
+        Activate(Hand(Wall));
+        Choose(Action.Activate, 0, "Commit Wall once Combined protects the activation");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2432,6 +2509,14 @@ internal static class GateGuardianChecks
             }
             TankBeforeWall(Sanga, "open", true);
             TankBeforeWall(Kazejin, "open", false);
+            foreach (string state in new[] { "clear", "monster", "lethal", "removed", "no offer", "Tank",
+                "Burial", "Prisma", "open", "Ash" })
+            {
+                DeploymentBeforeWall(Suijin, state, false);
+                DeploymentBeforeWall(Suijin, state, true);
+            }
+            DeploymentBeforeWall(Kazejin, "open", true);
+            DeploymentBeforeWall(Sanga, "open", false);
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
         }

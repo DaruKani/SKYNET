@@ -99,8 +99,9 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.Activate, CardId.Ghoul, GhoulEffect);
             AddExecutor(ExecutorType.SpSummon, CardId.Combined, CombinedBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Foolish, FoolishBeforeWall);
-            AddExecutor(ExecutorType.Summon, CardId.Tank, TankBeforeWall);
-            AddExecutor(ExecutorType.Activate, CardId.Tank, TankBeforeWall);
+            AddExecutor(ExecutorType.Summon, CardId.Tank, FieldStarterBeforeWall);
+            AddExecutor(ExecutorType.Activate, CardId.Tank, FieldStarterBeforeWall);
+            AddExecutor(ExecutorType.Activate, CardId.Deployment, FieldStarterBeforeWall);
             AddExecutor(ExecutorType.Activate, CardId.Wall, () => Card.Location == CardLocation.SpellZone
                 && Card.IsFaceup() && Live() && Bot.LifePoints > QixingDamage(false));
             AddExecutor(ExecutorType.Activate, CardId.Wall, PlayWall);
@@ -329,10 +330,11 @@ namespace WindBot.Game.AI.Decks
                 || !NeedsWallProtection()) return false;
             Materials state = Observe();
             if (state.Reserve == Trio) return StartProcedure();
-            // A single placed piece can complete the two reserve names.
+            // A single placed or summoned piece can complete the two reserves.
             // Keep field pairs intact and leave Tank's removal line available.
             return Enemy.GetMonsterCount() == 0 && state.Field == (Trio & ~state.Reserve)
-                && Pieces.Any(id => NameBit(id) == state.Field && Bot.HasInSpellZone(id, false, true))
+                && Pieces.Any(id => NameBit(id) == state.Field
+                    && (Bot.HasInSpellZone(id, false, true) || Bot.HasInMonstersZone(id, faceUp: true)))
                 && StartProcedure();
         }
 
@@ -355,17 +357,17 @@ namespace WindBot.Game.AI.Decks
             return state.Field == 0 && Pieces.Any(id => NameBit(id) == missing && Bot.HasInDeck(id));
         }
 
-        private bool TankBeforeWall()
+        private bool FieldStarterBeforeWall()
         {
-            // When there is no monster to destroy, Tank loses nothing by
-            // placing the third name before the Field Spell. Recheck after
-            // the normal summon, including a possible negation or removal.
+            // With no opposing monster, Tank gives up no removal. Deployment
+            // can also supply the missing name, but cannot retrieve a banished
+            // copy. Recheck each offer after a negation or removal.
             if (Enemy.GetMonsterCount() != 0 || !Live() || !CanPrepareCombined()
                 || Card.Location == CardLocation.Hand && !Bot.MonsterZone.Take(5).Any(c => c == null)) return false;
             Materials state = Observe();
             int missing = Trio & ~state.Reserve;
             return state.Field == 0 && Pieces.Any(id => NameBit(id) == missing
-                && (Bot.HasInDeck(id) || (state.Removed & missing) != 0));
+                && (Bot.HasInDeck(id) || Card.IsCode(CardId.Tank) && (state.Removed & missing) != 0));
         }
 
         private bool PrismaBeforeWall()
