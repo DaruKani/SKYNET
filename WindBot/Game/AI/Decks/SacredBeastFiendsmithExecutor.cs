@@ -1865,6 +1865,14 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || _hamonShield ||
                 _qixingMonsterUsed && _qixingSpellUsed || !LiveQixing()) return false;
 
+            // Chaining Assault to Hamon's protection would let Qixing
+            // banish the trap and deal damage before the shield resolves.
+            var pending = Duel.CurrentChainInfo.LastOrDefault();
+            if (!_qixingSpellUsed && Bot.LifePoints <= 1200 && pending != null && pending.ActivatePlayer == 0 &&
+                pending.IsActivateCode(CardId.Hamon) && pending.ActivateDescription == Util.GetStringId(CardId.Hamon, 2) &&
+                pending.RelatedCard == Duel.GetCurrentChainCard() &&
+                !Duel.NegatedChainIndexList.Contains(Duel.CurrentChainInfo.Count)) return true;
+
             // Banishing a Normal Trap does not stop it resolving. With the
             // summon banish spent, Hamon can still block the attacks.
             if (_qixingMonsterUsed || Bot.GetMonsterCount() != 0)

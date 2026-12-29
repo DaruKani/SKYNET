@@ -1756,6 +1756,49 @@ internal static class SacredBeastFiendsmithChecks
         }
     }
 
+    private static void PendingHamonProtection()
+    {
+        foreach (bool monsterSpent in new[] { false, true })
+        foreach (int life in new[] { 1000, 1200 })
+        {
+            var f = DefensiveResponse(3);
+            var qixing = OpposingMonster(f, Qixing, 1);
+            if (monsterSpent)
+            {
+                var previous = f.Add(C.FiendsmithEngraver, CardLocation.MonsterZone);
+                f.Summoned(previous);
+                f.Link(qixing, Qixing * 16 + 1, true);
+                f.Move(previous, CardLocation.Removed);
+                f.End(false);
+            }
+            // Immediately after Blackout resolved. Qixing's Spell/Trap
+            // banish can resolve above Hamon's protection in this chain.
+            f.Duel.Phase = DuelPhase.BattleStart;
+            f.AI.OnNewPhase();
+            f.Bot.LifePoints = life;
+            OpposingGrave(f, 69248256);
+            OpposingGrave(f, Blackout);
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            var martyr = f.Add(C.Martyr, CardLocation.Grave);
+            var summoner = f.Add(C.Summoner, CardLocation.Grave);
+            var trap = f.Add(C.Assault, CardLocation.SpellZone, 2);
+            trap.Position = (int)CardPosition.FaceDownDefence;
+            Check(f.AI.OnSelectEffectYn(hamon, C.Hamon * 16 + 2), "Activate Hamon's shield at " + life + " LP");
+            f.Link(hamon, C.Hamon * 16 + 2, false);
+            Func<int> answer = () => f.AI.OnSelectChain(new[] { trap }, new[] { C.Assault * 16 }, new[] { false });
+            Check(answer() == -1 && !f.AI.HaveSelectedCards(),
+                "Do not expose Assault to lethal burn before Hamon's shield resolves at " + life + " LP");
+            f.End(false);
+            if (!monsterSpent) continue;
+            Check(answer() == 0, "Allow Assault after damage protection with Qixing's monster banish spent");
+            trap.Position = (int)CardPosition.FaceUpAttack;
+            f.Link(trap, C.Assault * 16, true);
+            var targets = life == 1000 ? new[] { summoner, martyr, hamon } : new[] { hamon, martyr, summoner };
+            Check(f.AI.OnSelectCard(targets, 1, 1, HintMsg.SpSummon, false).Single() == hamon &&
+                hamon.Defense == 4000 && !f.AI.HaveSelectedCards(), "Recover the 4000 DEF Hamon safely");
+        }
+    }
+
     private static void BlackoutDisable()
     {
         foreach (bool reversed in new[] { false, true })
@@ -2215,7 +2258,7 @@ internal static class SacredBeastFiendsmithChecks
               BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls,
               ReserveAssault, AssaultAfterBlackout, MirroredAssault, MoYeToken, MoYeTokenControls,
               QixingAfterBlackout, QixingControls, UriaBeforeQixing, UriaBeforeQixingControls,
-              QixingColumn, AssaultAfterHamon
+              QixingColumn, AssaultAfterHamon, PendingHamonProtection
         })
         {
             try { test(); }
