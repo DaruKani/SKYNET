@@ -94,8 +94,8 @@ namespace WindBot.Game.AI.Decks
         private bool usedWurm, usedTraveler, usedChimera, normalSpent;
         private int summonCount;
         private ClientCard kaijuTarget;
-        private ChainInfo dawnCostLink, luminousFusionLink;
-        private int luminousFusionTarget, luminousMaterials;
+        private ChainInfo dawnCostLink, fusionLink;
+        private int fusionTarget, fusionMaterialCount;
         private ClientCard firstDawnCost;
         private MainPhase prepared;
         private Plan choice;
@@ -984,9 +984,9 @@ namespace WindBot.Game.AI.Decks
             choice = null;
             observedOffers = null;
             kaijuTarget = null;
-            dawnCostLink = luminousFusionLink = null;
+            dawnCostLink = fusionLink = null;
             firstDawnCost = null;
-            luminousFusionTarget = luminousMaterials = 0;
+            fusionTarget = fusionMaterialCount = 0;
         }
 
         public override void OnNewTurn()
@@ -1889,14 +1889,16 @@ namespace WindBot.Game.AI.Decks
                         : source == CardId.Nova ? CardId.Eternity : RampageStarter() ? CardId.Rampage : CardId.Dawn,
                         CardId.Rampage);
                     ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-                    if (source == CardId.Luminous && link != null && link.ActivateLocation == CardLocation.MonsterZone
-                        && link.ActivateDescription == Util.GetStringId(CardId.Luminous, 1)
-                        && fusion != null && fusion.Count == 1 && fusion[0].Location == CardLocation.Extra)
+                    if (link != null && fusion != null && fusion.Count == 1 && fusion[0].Location == CardLocation.Extra
+                        && (source == CardId.Luminous && link.ActivateLocation == CardLocation.MonsterZone
+                            && link.ActivateDescription == Util.GetStringId(CardId.Luminous, 1)
+                            || source == CardId.Bond && link.ActivateLocation == CardLocation.SpellZone
+                            && link.ActivateDescription == 0 && fusion[0].Id == CardId.Rampage))
                     {
-                        luminousFusionLink = link;
-                        luminousFusionTarget = fusion[0].Id;
-                        // Rampage's procedure already includes Luminous. Dawn asks for it explicitly.
-                        luminousMaterials = luminousFusionTarget == CardId.Rampage ? 1 : 0;
+                        fusionLink = link;
+                        fusionTarget = fusion[0].Id;
+                        // Only the Luminous ignition fixes a material for Rampage in advance.
+                        fusionMaterialCount = source == CardId.Luminous && fusionTarget == CardId.Rampage ? 1 : 0;
                     }
                     return fusion;
                 }
@@ -1917,15 +1919,22 @@ namespace WindBot.Game.AI.Decks
                         if (pair == null && cancelable) return new List<ClientCard>();
                         return pair;
                     }
-                    bool luminousFusion = luminousFusionLink != null && luminousFusionLink == Duel.GetCurrentSolvingChainInfo();
-                    bool luminousRampage = luminousFusion && luminousFusionTarget == CardId.Rampage;
-                    if (luminousRampage && min == 0 && cancelable && (luminousMaterials >= RampageTargets().Count()
+                    bool tracked = fusionLink != null && fusionLink == Duel.GetCurrentSolvingChainInfo();
+                    bool rampage = tracked && fusionTarget == CardId.Rampage;
+                    if (rampage && min == 0 && cancelable && (fusionMaterialCount >= RampageTargets().Count()
                         || DefaultCheckWhetherCardIdIsNegated(CardId.Rampage))) return new List<ClientCard>();
                     var materials = Prefer(cards, min, max, source == CardId.Bond ? CardId.Core : CardId.Nachster,
                         CardId.Dragon, CardId.Herz, CardId.Core, CardId.Luminous, CardId.Wurm);
                     if (materials == null) return null;
-                    if (luminousRampage) luminousMaterials += materials.Count;
-                    if (luminousFusion && luminousFusionTarget == CardId.Dawn && Duel.Phase == DuelPhase.Main2
+                    if (rampage && source == CardId.Bond && materials.Any(c => c.Id == CardId.Luminous
+                        && c.Location == CardLocation.MonsterZone && c.IsAttack()))
+                    {
+                        // Chimera can make spent graveyard cards available. Keep the attacking copy.
+                        materials = Prefer(cards.Where(c => c.Location == CardLocation.Grave).ToList(), min, max,
+                            CardId.Core, CardId.Dragon, CardId.Herz, CardId.Luminous, CardId.Wurm, CardId.Nachster) ?? materials;
+                    }
+                    if (rampage) fusionMaterialCount += materials.Count;
+                    if (tracked && fusionTarget == CardId.Dawn && Duel.Phase == DuelPhase.Main2
                         && materials.Count == 1 && materials[0].Id == CardId.Herz && materials[0].Location == CardLocation.Hand)
                     {
                         // Spend the exposed copy after combat and keep the other for next turn.

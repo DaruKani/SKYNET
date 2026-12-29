@@ -1536,6 +1536,51 @@ internal static class CyberDragonFusionChecks
             "Leave unrelated targets alone after the Luminous chain ends");
     }
 
+    private static void BondRampageMaterials(bool attacker, int sets)
+    {
+        Start(2, Id.Bond, Id.Luminous, Id.Luminous, Id.Wurm, Id.Night, attacker ? Id.AshBlossomJoyousSpring : Id.Core);
+        for (int i = 0; i < sets; ++i)
+            duel.AddCard(CardLocation.SpellZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
+        ClientCard chimera = Body(Id.Chimera, 0);
+        LeaveHand(Id.Night, CardLocation.Grave);
+        BeginLink(chimera, Id.Chimera * 16);
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        FinishChain();
+        ClientCard wurm = LeaveHand(Id.Wurm, CardLocation.Grave);
+        ClientCard light = LeaveHand(Id.Luminous, CardLocation.Grave);
+        ClientCard spare = LeaveHand(Id.Luminous, attacker ? CardLocation.MonsterZone : CardLocation.Grave, 1);
+        var pool = attacker ? new[] { spare, wurm, light }
+            : new[] { wurm, light, LeaveHand(Id.Core, CardLocation.Grave), spare };
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        OfferHandEffect(menu, Id.Bond);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Use Power Bond after Chimera resolves");
+        BeginLink(LeaveHand(Id.Bond, CardLocation.SpellZone, 1));
+        duel.SolvingChainIndex = 1;
+        var fusions = bot.ExtraDeck.Where(c => c.IsCode(Id.Rampage, Id.Dawn, Id.Eternity)).ToArray();
+        Check(ai.OnSelectCard(fusions, 1, 1, HintMsg.SpSummon, false).Single().Id == Id.Rampage,
+            "Choose Rampage for Power Bond before selecting materials");
+        // Unlike the Luminous ignition, Power Bond starts with no fixed material.
+        var remaining = pool.ToList();
+        for (int i = 0; i < 2; ++i)
+        {
+            ClientCard pick = ai.OnSelectCard(remaining, 1, 1, HintMsg.FusionMaterial, false).Single();
+            Check(remaining.Remove(pick) && pick.Location == CardLocation.Grave,
+                "Use a distinct offered graveyard card for required material " + (i + 1));
+        }
+        if (attacker)
+            Check(remaining.Single() == spare, "Keep the attacking Luminous by using the graveyard Luminous and Wurm");
+        if (sets == 3)
+        {
+            ClientCard third = ai.OnSelectCard(remaining, 0, 1, HintMsg.FusionMaterial, true).Single();
+            Check(remaining.Remove(third), "Use a third Power Bond material to clear a third opposing set");
+        }
+        Check(ai.OnSelectCard(remaining, 0, 1, HintMsg.FusionMaterial, true).Count == 0 && !ai.HaveSelectedCards(),
+            "Finish Power Bond without spending further materials against " + sets + " opposing sets");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1645,6 +1690,9 @@ internal static class CyberDragonFusionChecks
         BattleBeforeDawn(true);
         DawnTimingLimits();
         LuminousDisableLimits();
+        BondRampageMaterials(false, 0);
+        BondRampageMaterials(true, 0);
+        BondRampageMaterials(false, 3);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;
