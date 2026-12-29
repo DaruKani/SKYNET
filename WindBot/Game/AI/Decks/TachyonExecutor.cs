@@ -1521,7 +1521,13 @@ namespace WindBot.Game.AI.Decks
                     && (preferred == null || preferred[0].IsCode(CardId.Lubellion)))
                 {
                     bool search = !Hand(CardId.Lubellion) && Bot.HasInDeck(CardId.Magnamhut, CardId.Druiswurm, CardId.Baldrake);
-                    return Prefer(cards, min, max, search ? CardId.Lubellion : CardId.Spiral) ?? preferred;
+                    preferred = Prefer(cards, min, max, search ? CardId.Lubellion : CardId.Spiral) ?? preferred;
+                    // The host can also offer Dragons that return to the Extra
+                    // Deck. Take a hand card first and save Satellite for battle.
+                    if (preferred == null && min == 1 && max == 1 && cards.Count > 0)
+                        return cards.OrderBy(c => c.IsExtraCard())
+                            .ThenByDescending(c => c.IsCode(CardId.Druiswurm, CardId.Dragluxion))
+                            .ThenBy(c => c.IsCode(CardId.Satellite)).Take(1).ToList();
                 }
                 return preferred;
             }

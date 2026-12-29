@@ -927,7 +927,7 @@ internal static class TachyonChecks
             Move(mag, CardLocation.MonsterZone);
             Check(ai.OnSelectEffectYn(mag, -1) == negated && !ai.HaveSelectedCards(), negated
                 ? "A negated Droll leaves Magnamhut's Deck search available"
-                : "Veiler, Extra Deck Dragons and opposing Dragons cannot be recovered under Droll");
+                : "No Dragon can reach our hand, so keep Satellite and leave spare Extra Deck copies alone");
             if (negated) continue;
             Move(mag, CardLocation.Grave);
             duel.Turn++;
@@ -1069,7 +1069,7 @@ internal static class TachyonChecks
         if (!haveBaldrake || protect)
         {
             Check(ai.OnSelectEffectYn(mag, -1) == (!haveBaldrake || zones == 1),
-                label + "only a remaining main-deck Dragon enables GY recovery under Droll");
+                label + "recover a Dragon to hand under Droll or keep Satellite for battle");
             return;
         }
         if (zones == 1)
@@ -1160,6 +1160,51 @@ internal static class TachyonChecks
             Check(Pick(HintMsg.AddToHand, CardLocation.Deck, Baldrake, Druiswurm) == Druiswurm,
                 "Pay the recovered Lubellion to find Druiswurm");
             EndLink();
+        }
+    }
+
+    private static void MagnamhutKeepsSatellite(int dragon = 0, bool exhausted = false)
+    {
+        // Opening six's actual End Phase offer under Droll was Satellite,
+        // Lubellion. An Extra Deck Dragon would go back there, not to hand.
+        if (dragon == 0)
+        {
+            Start(2, Magnamhut);
+            duel.Player = 1;
+            Move(bot.ExtraDeck.First(c => c.Id == Neo), CardLocation.MonsterZone);
+            Move(bot.ExtraDeck.First(c => c.Id == Satellite), CardLocation.Grave);
+            ResolveDroll();
+            Summoned(bot.Hand.Single(), 1);
+            Check(!ai.OnSelectEffectYn(bot.MonsterZone[1], -1),
+                "Keep a lone Satellite in the GY to boost Neo in battle");
+            return;
+        }
+        foreach (bool reverse in new[] { false, true })
+        {
+            bool opening = dragon == Lubellion && !exhausted;
+            var known = new List<int> { Magnamhut, dragon };
+            if (opening) known.Add(Primal);
+            if (exhausted) known.AddRange(new[] { Baldrake, Druiswurm });
+            Start(1, known.ToArray());
+            var mag = bot.Hand[0];
+            var recover = bot.Hand[1];
+            Move(recover, CardLocation.Grave);
+            ResolveDroll();
+            Summoned(mag, 0);
+            Check(ai.OnSelectEffectYn(mag, -1), "Register recovery with " + recover.Name + " in the GY");
+            Link(mag, 0, true);
+            EndLink();
+            Move(mag, CardLocation.Grave);
+            Move(bot.ExtraDeck.First(c => c.Id == Neo), CardLocation.MonsterZone);
+            Move(bot.ExtraDeck.First(c => c.Id == Draglubion), CardLocation.MonsterZone, 1);
+            var satellite = bot.ExtraDeck.First(c => c.Id == Satellite);
+            Move(satellite, CardLocation.Grave);
+            duel.Phase = DuelPhase.End;
+            ai.OnNewPhase();
+            var offered = reverse ? new[] { recover, satellite } : new[] { satellite, recover };
+            Check(ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() == recover
+                && !ai.HaveSelectedCards(), (opening ? "Opening 6 - " : "") + "keep Satellite for battle and take "
+                + recover.Name + (exhausted ? " even without a search target" : "") + (reverse ? " in reverse order" : ""));
         }
     }
 
@@ -1741,6 +1786,10 @@ internal static class TachyonChecks
         MagnamhutRecoveryOrder(Primal, Primal);
         MagnamhutRecoveryOrder(Spiral, Lubellion);
         MagnamhutRecoveryOrder(Spiral, Baldrake, Druiswurm);
+        MagnamhutKeepsSatellite();
+        MagnamhutKeepsSatellite(Lubellion);
+        MagnamhutKeepsSatellite(Druiswurm);
+        MagnamhutKeepsSatellite(Lubellion, exhausted: true);
         InterruptedMenu();
         CloudResources();
         CloudBridge();
