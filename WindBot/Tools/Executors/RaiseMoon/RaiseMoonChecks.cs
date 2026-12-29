@@ -1468,6 +1468,85 @@ internal static class RaiseMoonChecks
         Finish();
     }
 
+    private static void SpentBeasts()
+    {
+        const int beasts = 7894706;
+        foreach (string state in new[] { "spent", "two uses", "second copy", "activation negated",
+            "next turn", "left and returned", "second pending", "third pending" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Start();
+            duel.Turn = 7;
+            NextTurn();
+            var boss = Monster(beasts, 0, 1);
+            var prior = new[] { 14558127, 59438930, 97268402 };
+            int count = state == "second pending" ? 1 :
+                state == "two uses" || state == "third pending" ? 2 : 3;
+            // Each use needs a separate chain and a fresh face-up effect
+            // monster. These targets cannot become Lapi's Rank 7 materials.
+            for (int i = 0; i < count; ++i)
+            {
+                var target = Monster(prior[i], i * 2);
+                Link(boss, 0);
+                duel.CurrentChainInfo[0].Targets.Add(target);
+                if (state == "activation negated" && i == 2)
+                {
+                    // Infinity can negate its controller's own activation.
+                    // Beasts survives by spending one destruction protection.
+                    var infinity = Monster(10443957, 2, 1);
+                    infinity.RawOverlays.Add(58069384);
+                    Link(infinity, null, true);
+                    infinity.RawOverlays.Clear();
+                    enemy.Graveyard.Add(Card(58069384, CardLocation.Grave, 1));
+                    duel.NegatedChainIndexList.Add(1);
+                }
+                else
+                    Disable(target);
+                Finish();
+            }
+
+            if (state == "second copy")
+                Monster(beasts, 1, 1);
+            if (state == "next turn")
+            {
+                NextTurn();
+                NextTurn();
+            }
+            if (state == "left and returned")
+            {
+                enemy.MonsterZone[0] = null;
+                boss.Location = CardLocation.Removed;
+                enemy.Banished.Add(boss);
+                ai.OnMove(boss, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Removed);
+                enemy.Banished.Remove(boss);
+                boss.Location = CardLocation.MonsterZone;
+                enemy.MonsterZone[0] = boss;
+                ai.OnMove(boss, 1, (int)CardLocation.Removed, 1, (int)CardLocation.MonsterZone);
+            }
+            var lapi = Monster(Lapi, 1);
+            var carol = Monster(Carol, 3);
+            duel.Phase = DuelPhase.End;
+            ai.OnNewPhase();
+            if (state == "second pending" || state == "third pending")
+            {
+                Link(boss, 0);
+                duel.CurrentChainInfo[0].Targets.Add(lapi);
+                duel.ChainTargets.Add(lapi);
+            }
+            string label = state + " reverse=" + reverse;
+            Check("Use Lapi before the next chain " + label,
+                ai.OnSelectChain(new[] { lapi }, new[] { Desc(Lapi, 2) }, new[] { false }, 0) == 0);
+            Link(lapi, 2, true);
+            bool spent = state == "spent" || state == "activation negated" || state == "third pending";
+            var offers = reverse ? new[] { Extra(Bets), Extra(Jackpot) } : new[] { Extra(Jackpot), Extra(Bets) };
+            Check("Count the remaining Beasts disables per copy " + label,
+                Pick(HintMsg.SpSummon, offers) == Extra(spent ? Jackpot : Bets));
+            var pair = ai.OnSelectCard(new[] { lapi, carol }, 2, 2, HintMsg.XyzMaterial, false);
+            Check("Use the offered Level 7 pair " + label, pair.Count == 2 && pair.Contains(lapi) && pair.Contains(carol));
+            Finish();
+        }
+    }
+
     private static void JackpotNegates()
     {
         const int baronne = 84815190, infinity = 10443957, nova = 58069384, herald = 79606837;
@@ -3386,6 +3465,7 @@ internal static class RaiseMoonChecks
         PlannerDecisions();
         DisPaterResponses();
         JackpotNegates();
+        SpentBeasts();
         DrawBeforeJackpot();
         ReserveJackpotReturn();
         CompetingSwordDraws();

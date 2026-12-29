@@ -82,6 +82,7 @@ namespace WindBot.Game.AI.Decks
             public const int Mudragon = 54757758; // Mudragon of the Swamp
             public const int Lupis = 91025875; // K9-ØØ Lupis
             public const int DragonKnight = 41721210; // Dark Magician the Dragon Knight
+            public const int SacredBeasts = 7894706; // The Chaotic Phantasmal Sacred Beasts
             public const int DisPater = 27572350; // Bystial Dis Pater
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
@@ -141,6 +142,7 @@ namespace WindBot.Game.AI.Decks
         private bool _usedDragite, _usedBaronne, _usedDisPater;
         private readonly HashSet<ClientCard> _spentBaronnes = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _spentInfinities = new HashSet<ClientCard>();
+        private readonly Dictionary<ClientCard, int> _beastsUses = new Dictionary<ClientCard, int>();
         private int _twinklingSpent, _twinklingMode, _detachMode;
         private readonly List<int> _selectedDetach = new List<int>();
         private readonly HashSet<ClientCard> _showdownsUsed = new HashSet<ClientCard>();
@@ -545,6 +547,25 @@ namespace WindBot.Game.AI.Decks
             return !_usedDisPater && card.IsCode(CardId.DisPater) && !DefaultCheckWhetherCardIsNegated(card);
         }
 
+        private bool BeastsDisable(ChainInfo link)
+        {
+            return link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.MonsterZone &&
+                link.IsActivateCode(CardId.SacredBeasts) && link.ActivateDescription == Util.GetStringId(CardId.SacredBeasts, 0);
+        }
+
+        private bool ReadyBeasts(ClientCard card)
+        {
+            int uses;
+            if (!_beastsUses.TryGetValue(card, out uses))
+                return true;
+            // Lapi can resolve above the third use. JACKPOT will trigger on
+            // the next chain, after that pending link has spent its use.
+            if (uses == 2 && Duel.SolvingChainIndex > 1 && Duel.CurrentChainInfo.Take(Duel.SolvingChainIndex - 1)
+                .Any(link => link.RelatedCard == card && BeastsDisable(link)))
+                return false;
+            return uses < 3;
+        }
+
         private bool OtherJackpotNegate(IEnumerable<ClientCard> monsters)
         {
             bool targeted = false, stopsFallen = false;
@@ -561,8 +582,8 @@ namespace WindBot.Game.AI.Decks
                 }
                 else if (card.IsCode(CardId.Dragite))
                     stopsFallen |= AnswersTwinkling(card);
-                else if (card.IsCode(7894706))
-                    targeted = true;
+                else if (card.IsCode(CardId.SacredBeasts))
+                    targeted |= ReadyBeasts(card);
                 else if (ScriptHints.Negates(card.Id))
                     return true;
             }
@@ -2888,7 +2909,7 @@ namespace WindBot.Game.AI.Decks
 
         private ClientCard DodgeNegation()
         {
-            if (!OpponentLink || !Duel.GetCurrentChainCard().IsCode(CardId.Veiler, 10045474, 7894706))
+            if (!OpponentLink || !Duel.GetCurrentChainCard().IsCode(CardId.Veiler, 10045474, CardId.SacredBeasts))
                 return null;
             // The targeted copy has to leave before the negate resolves.
             // City could prevent a Level 7 from leaving, so use only Jackpot.
@@ -3549,6 +3570,7 @@ namespace WindBot.Game.AI.Decks
             _usedBaronne = _usedDragite = _usedDisPater = false;
             _spentHypernova.Clear();
             _spentInfinities.Clear();
+            _beastsUses.Clear();
             _spentBaronnes.RemoveWhere(c => !c.IsFaceup() || c.Location != CardLocation.MonsterZone);
             _twinklingSpent = 0;
             _enemyMonsterEffect = false;
@@ -3567,6 +3589,11 @@ namespace WindBot.Game.AI.Decks
             _decision = null;
             if (player != 0)
             {
+                // Register the instance before its cost or a response can
+                // move it. Only the subsequent public disable link counts.
+                if (card != null && card.Location == CardLocation.MonsterZone && card.IsCode(CardId.SacredBeasts) &&
+                    !_beastsUses.ContainsKey(card))
+                    _beastsUses.Add(card, 0);
                 if (card != null && card.Location == CardLocation.MonsterZone && card.IsCode(CardId.Hypernova))
                     _spentHypernova.Add(card);
                 // OnChaining arrives before CurrentChainInfo.Add. A monster
@@ -3628,6 +3655,8 @@ namespace WindBot.Game.AI.Decks
                     _fallenActivated = false;
                 if (answer.ActivatePlayer == 1 && answer.ActivateLocation == CardLocation.MonsterZone)
                 {
+                    if (BeastsDisable(answer) && _beastsUses.ContainsKey(answer.RelatedCard))
+                        ++_beastsUses[answer.RelatedCard];
                     // Both responses share a use, including a negated one.
                     // The separate revival ignition has no description.
                     if (answer.IsActivateCode(CardId.DisPater) &&
@@ -3730,6 +3759,7 @@ namespace WindBot.Game.AI.Decks
                 _spentHypernova.Remove(card);
                 _spentBaronnes.Remove(card);
                 _spentInfinities.Remove(card);
+                _beastsUses.Remove(card);
             }
             // MSG_DRAW has its own callback. An actual MSG_MOVE from our
             // deck into our hand is a non-draw addition and outlives turns.
