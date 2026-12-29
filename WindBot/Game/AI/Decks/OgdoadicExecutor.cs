@@ -57,6 +57,7 @@ namespace WindBot.Game.AI.Decks
             // Other card references
             public const int Token = 78789357; // Ogdoadic Token
             public const int PrimalToken = 27204312; // Primal Being Token
+            public const int Raviel = 96345184; // Infinity of the Sacred Beasts - Raviel, Lord of Phantasms
         }
 
         private int _offered;
@@ -2435,6 +2436,8 @@ namespace WindBot.Game.AI.Decks
                 return null;
             if (SymmetricWipe(link) || link.IsActivateCode(_CardId.Raigeki)
                 || link.IsActivateCode(Murakumo) && link.ActivateDescription == Util.GetStringId(Murakumo, 0)
+                || link.IsActivateCode(Raviel) && link.ActivateLocation == CardLocation.MonsterZone
+                    && link.ActivateDescription == Util.GetStringId(Raviel, 1)
                 || link.IsActivateCode(_CardId.LightningStorm) && link.HasAnnounce(Util.GetStringId(_CardId.LightningStorm, 0))
                     && Bot.GetFaceupMonsters().Any(c => c.IsAttack() && CanReturnAtEnd(c)))
                 return link;
@@ -2474,6 +2477,28 @@ namespace WindBot.Game.AI.Decks
                 && (Enemy.GetSpellCount() > 0 || Enemy.Graveyard.Count > 0);
         }
 
+        private ClientCard WipeAttacker(ChainInfo wipe, IList<ClientCard> cards)
+        {
+            if (SymmetricWipe(wipe) || Duel.Player != 1 || Duel.Turn <= 1
+                || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.BattleStart && Duel.Phase != DuelPhase.BattleStep)
+                return null;
+
+            // Estimate damage if S:P saves two allies. An attacker missing
+            // from the second target list can still contribute to lethal.
+            var attackers = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && !c.Attacked).ToList();
+            ClientCard raviel = wipe.IsActivateCode(Raviel) ? wipe.RelatedCard : null;
+            int exposed = Math.Max(0, Bot.GetMonsterCount() - 2);
+            int damage = attackers.Sum(c => Math.Max(0, c.Attack) + (c == raviel ? 1000 * exposed : 0));
+            if (damage < Bot.LifePoints)
+                return null;
+
+            // Saving only one ally exposes one more body. Removing the
+            // activating Raviel also prevents its entire ATK gain.
+            return attackers.Where(cards.Contains)
+                .OrderByDescending(c => c.Attack + (c == raviel ? 1000 * (exposed + 1) : 0))
+                .FirstOrDefault(c => c.Attack > 0 || c == raviel && exposed > 0);
+        }
+
         private ClientCard KnightTarget(IList<ClientCard> cards)
         {
             // The server can report S:P's chain link before requesting
@@ -2500,17 +2525,8 @@ namespace WindBot.Game.AI.Decks
                     }
                     return null;
                 }
-                // During the opponent's Main Phase, protect our LP too.
-                // A one-sided wipe leaves the opponent's attackers in play.
-                if (!SymmetricWipe(wipe) && Duel.Player == 1 && Duel.Phase == DuelPhase.Main1)
-                {
-                    var attackers = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0).ToList();
-                    if (attackers.Sum(c => c.Attack) >= Bot.LifePoints)
-                    {
-                        ClientCard target = attackers.Where(cards.Contains).OrderByDescending(c => c.Attack).FirstOrDefault();
-                        if (target != null) return target;
-                    }
-                }
+                ClientCard attacker = WipeAttacker(wipe, cards);
+                if (attacker != null) return attacker;
                 // The second list excludes the first target. Keep a Mikoto
                 // for its next tribute or destruction replacement if possible.
                 bool attackOnly = wipe.IsActivateCode(_CardId.LightningStorm);

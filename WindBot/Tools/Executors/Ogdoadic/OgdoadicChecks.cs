@@ -26,6 +26,7 @@ internal class OgdoadicChecks
     private const int Prayers = 45171524, Ritual = 81560239, Purification = 17954937;
     private const int King = 11398059, Spider = 98978921, Lizardose = 9763474;
     private const int Unicorn = 38342335, Bao = 4731783, Masquerena = 65741786, Knight = 29301450;
+    private const int Raviel = 96345184, Hamon = 50251045;
     private static int checkedCount;
     private const BindingFlags Flags = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     private static readonly List<int> MainDeck = new List<int>(), Extra = new List<int>();
@@ -1500,6 +1501,86 @@ internal class OgdoadicChecks
         f.End();
     }
 
+    private static void RavielResponse(bool discard, bool reverse)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var sp = f.Add(Knight, L.MonsterZone);
+        var boss = f.Add(Murakumo, L.MonsterZone);
+        if (discard) f.Add(0, L.Hand, 1);
+        // The two Sacred Beasts tributed as cost have already left the field.
+        var raviel = f.Add(Raviel, L.MonsterZone, 1);
+        f.Chain(raviel, 1);
+        var offers = reverse ? new[] { sp, boss } : new[] { boss, sp };
+        var descriptions = offers.Select(c => c.Id * 16 + 1).ToArray();
+        var optional = new[] { false, false };
+        int choice = f.ai.OnSelectChain(offers, descriptions, optional);
+        Assert(choice == Array.IndexOf(offers, discard ? sp : boss),
+            "Raviel wipe uses S:P only over a discardable negate, discard " + discard + ", reversed " + reverse);
+        if (discard)
+        {
+            f.Chain(sp, 1);
+            Assert(f.Pick(HintMsg.Remove, offers) == Murakumo && f.Pick(HintMsg.Remove, raviel, sp) == Knight,
+                "save both allies from nonlethal Raviel, reversed " + reverse);
+            return;
+        }
+
+        f.Chain(boss, 1);
+        f.Solve(2);
+        f.Solve(1, true);
+        f.duel.Turn = 4;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        f.Add(0, L.Hand, 1);
+        f.Chain(Card(Raviel, L.Hand, 1));
+        Assert(f.ai.OnSelectChain(offers, descriptions, optional) == Array.IndexOf(offers, boss),
+            "a revealed Raviel hand search after a negated wipe does not inherit wipe priority");
+    }
+
+    private static void RavielDamage(int life, DuelPhase phase, bool split, bool reverse, int expected)
+    {
+        var f = new OgdoadicChecks();
+        f.duel.Player = 1;
+        f.duel.Turn = 2;
+        f.duel.Phase = phase;
+        f.Bot.LifePoints = life;
+        f.ai.OnNewTurn();
+        f.ai.OnNewPhase();
+        var sp = f.Add(Knight, L.MonsterZone);
+        var boss = f.Add(Futsu, L.MonsterZone);
+        var raviel = f.Add(Raviel, L.MonsterZone, 1);
+        var first = new List<ClientCard> { sp, boss };
+        var second = new List<ClientCard> { sp };
+        if (split)
+        {
+            // Both attackers count towards 8000, but only Hamon is offered.
+            second.Add(f.Add(Hamon, L.MonsterZone, 1));
+        }
+        else
+        {
+            // Saving two allies leaves King to be destroyed for +1000 ATK.
+            var king = f.Add(King, L.MonsterZone);
+            first.Add(king);
+            second.Add(king);
+            second.Add(raviel);
+        }
+        if (reverse)
+        {
+            first.Reverse();
+            second.Reverse();
+        }
+        f.Chain(raviel, 1);
+        string label = " at " + life + " LP in " + phase + ", split " + split + ", reversed " + reverse;
+        Assert(f.Accept(sp, 1), "respond to Raviel" + label);
+        if (reverse) f.Chain(sp, 1);
+        Assert(f.Pick(HintMsg.Remove, first.ToArray()) == Futsu, "save Futsu before checking damage" + label);
+        Assert(f.Pick(HintMsg.Remove, second.ToArray()) == expected,
+            "stop lethal or save a second ally against Raviel" + label);
+    }
+
     private static void SplitAttack(int life)
     {
         var f = new OgdoadicChecks();
@@ -1621,6 +1702,17 @@ internal class OgdoadicChecks
             KnightSurvival();
             SplitAttack(5500);
             SplitAttack(5501);
+            RavielResponse(false, false);
+            RavielResponse(true, false);
+            RavielResponse(true, true);
+            RavielDamage(8000, DuelPhase.Main1, true, false, Hamon);
+            RavielDamage(8000, DuelPhase.Main1, true, true, Hamon);
+            RavielDamage(8001, DuelPhase.Main1, true, true, Knight);
+            RavielDamage(5000, DuelPhase.Main1, false, false, Raviel);
+            RavielDamage(5001, DuelPhase.Main1, false, true, Knight);
+            RavielDamage(5000, DuelPhase.BattleStart, false, true, Raviel);
+            RavielDamage(5000, DuelPhase.BattleStep, false, false, Raviel);
+            RavielDamage(5000, DuelPhase.Main2, false, true, Knight);
             Console.WriteLine("Passed " + checkedCount + " synthetic checks.");
             return 0;
         }
