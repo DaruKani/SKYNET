@@ -1135,7 +1135,13 @@ namespace WindBot.Game.AI.Decks
             if (!Ready())
                 return false;
             if (Card.IsCode(CardId.Magnamhut) && Card.Location == CardLocation.MonsterZone)
-                return DefaultCheckWhetherBotCanSearch() || Grave(CardId.Primal);
+            {
+                // Droll still permits the End Phase add from our graveyard.
+                return DefaultCheckWhetherBotCanSearch() || Bot.Graveyard.Any(c =>
+                    c.CurrentCode != CardId.Magnamhut && c.IsMonster() && !c.IsExtraCard()
+                    && (c.HasRace(CardRace.Dragon) || c.Race == 0 && c.Data != null
+                        && (c.Data.Race & (int)CardRace.Dragon) != 0));
+            }
             if (Card.IsCode(CardId.Baldrake) && Card.Location == CardLocation.MonsterZone)
                 return (Effect(1) || UnlabelledTrigger()) && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magnamhut, CardId.Druiswurm, CardId.Primal, CardId.Seyfert, CardId.Cloud, CardId.Spiral));
             if (Card.IsCode(CardId.Druiswurm) && Card.Location == CardLocation.Grave)

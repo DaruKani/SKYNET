@@ -769,6 +769,14 @@ internal static class TachyonChecks
             "Baldrake leaves both earlier targets and takes the spare " + selected.Name);
     }
 
+    private static void ResolveDroll(bool negated = false)
+    {
+        var droll = Make(Droll, CardLocation.Grave, 1);
+        duel.Fields[1].Graveyard.Add(droll);
+        Link(droll, Droll * 16, true);
+        EndLink(negated);
+    }
+
     private static void RegainedAfterDroll()
     {
         foreach (bool revive in new[] { false, true })
@@ -779,10 +787,7 @@ internal static class TachyonChecks
             var mag = bot.Hand[1];
             Move(regained, CardLocation.SpellZone);
             if (revive) Move(mag, CardLocation.Grave);
-            var droll = Make(Droll, CardLocation.Grave, 1);
-            duel.Fields[1].Graveyard.Add(droll);
-            Link(droll, Droll * 16, true);
-            EndLink();
+            ResolveDroll();
             OpposingSummon();
             Check(!ai.OnSelectEffectYn(regained, Regained * 16), "Droll prevents Regained recycling for a draw");
             Check(ai.OnSelectEffectYn(regained, -1) == revive && !ai.HaveSelectedCards(), revive
@@ -802,6 +807,62 @@ internal static class TachyonChecks
             ai.OnNewPhase();
             bot.Banished.Add(Make(Cloud, CardLocation.Removed));
             Check(ai.OnSelectEffectYn(regained, Regained * 16), "Regained can recycle again after Droll expires");
+        }
+    }
+
+    private static void MagnamhutAfterDroll()
+    {
+        // Droll stops Deck adds. Magnamhut can still take a Dragon from our
+        // graveyard when the delayed operation runs (c33854624.lua, thop).
+        foreach (bool reverse in new[] { false, true })
+        {
+            Start(2, Magnamhut, Lubellion, Seyfert);
+            duel.Player = 1;
+            ResolveDroll();
+            Move(bot.ExtraDeck.First(c => c.Id == Tachyon), CardLocation.MonsterZone);
+            var mag = bot.Hand[0];
+            var lubellion = bot.Hand[1];
+            var seyfert = bot.Hand[2];
+            Move(lubellion, CardLocation.Grave);
+            if (reverse) Set(lubellion, "Race", 0);
+            Move(mag, CardLocation.MonsterZone, 1);
+            Check(ai.OnSelectEffectYn(mag, -1) && !ai.HaveSelectedCards(),
+                "Under Droll register Magnamhut with only Lubellion in the GY"
+                + (reverse ? " before a race update" : ""));
+            Link(mag, 0, true);
+            EndLink();
+            Move(seyfert, CardLocation.Grave);
+            duel.Phase = DuelPhase.End;
+            ai.OnNewPhase();
+            var offered = reverse ? new[] { seyfert, lubellion } : new[] { lubellion, seyfert };
+            Check(ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() == seyfert,
+                "Re-evaluate the offered GY Dragons at End Phase" + (reverse ? " in reverse order" : ""));
+            Check(ai.Executor.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false) == null,
+                "Only one delayed GY selection belongs to Magnamhut");
+        }
+
+        foreach (bool negated in new[] { false, true })
+        {
+            Start(2, Magnamhut, Veiler);
+            duel.Player = 1;
+            ResolveDroll(negated);
+            var mag = bot.Hand[0];
+            Move(bot.Hand[1], CardLocation.Grave);
+            Move(bot.ExtraDeck.First(c => c.Id == Satellite), CardLocation.Grave);
+            Move(bot.ExtraDeck.First(c => c.Id == Dragluxion), CardLocation.Grave);
+            duel.Fields[1].Graveyard.Add(Make(Cloud, CardLocation.Grave, 1));
+            Move(mag, CardLocation.MonsterZone);
+            Check(ai.OnSelectEffectYn(mag, -1) == negated && !ai.HaveSelectedCards(), negated
+                ? "A negated Droll leaves Magnamhut's Deck search available"
+                : "Veiler, Extra Deck Dragons and opposing Dragons cannot be recovered under Droll");
+            if (negated) continue;
+            Move(mag, CardLocation.Grave);
+            duel.Turn++;
+            duel.Player = 0;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+            Move(mag, CardLocation.MonsterZone);
+            Check(ai.OnSelectEffectYn(mag, -1), "Magnamhut can search the Deck after Droll expires");
         }
     }
 
@@ -1367,6 +1428,7 @@ internal static class TachyonChecks
         ThirdBystial(3, Lubellion);
         ThirdBystial(3, Veiler);
         RegainedAfterDroll();
+        MagnamhutAfterDroll();
         InterruptedMenu();
         CloudResources();
         CloudBridge();
