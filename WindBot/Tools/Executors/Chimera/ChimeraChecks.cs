@@ -1758,7 +1758,7 @@ internal static class ChimeraChecks
         _duel.CurrentChainInfo.Last().Targets.Add(card);
     }
 
-    private static ClientCard[] SwordsoulFollowup(bool duster, bool reverse)
+    private static ClientCard[] SwordsoulFollowup(bool duster, bool reverse, bool drawAsh = false)
     {
         Fresh(Wing, Ash, Poly, Called, Called, duster ? Duster : MaxxC);
         var enemy = _duel.Fields[1];
@@ -1774,7 +1774,7 @@ internal static class ChimeraChecks
         {
             foreach (var card in _bot.Hand.Where(c => c.Id != Called).ToList()) Send(card);
             Deploy(Guardian, 2);
-            DrawMain(Mirror, Mirror);
+            DrawMain(Mirror, drawAsh ? Ash : Mirror);
             enemy.LifePoints = 5700;
             foreach (int id in new[] { Chixiao, Monk }) _duel.AddCard(CardLocation.Grave, id, 1, -1, (int)CardPosition.FaceUpAttack);
             for (int i = 0; i < 3; ++i) _duel.AddCard(CardLocation.SpellZone, 0, 1, i, (int)CardPosition.FaceDownDefence);
@@ -1824,6 +1824,29 @@ internal static class ChimeraChecks
         _ai.OnMove(card, 0, (int)CardLocation.SpellZone, 0, (int)CardLocation.Deck);
     }
 
+    private static void CrossoutCalled()
+    {
+        var enemy = _duel.Fields[1];
+        enemy.Hand.RemoveAt(0);
+        var crossout = enemy.SpellZone[4] = Card(65681983, CardLocation.SpellZone, 1);
+        crossout.Sequence = 4;
+        ChainDescription(crossout, 0);
+        _duel.CurrentChainInfo.Last().Announces.Add(Called);
+        _duel.SolvingChainIndex = _duel.CurrentChain.Count;
+        var banished = Card(Called, CardLocation.Removed, 1);
+        enemy.Banished.Add(banished);
+        _ai.OnMove(banished, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
+        _ai.OnChainSolved(_duel.SolvingChainIndex);
+    }
+
+    private static void EnemyToGrave(ClientCard card, int revealedId)
+    {
+        var origin = card.Location;
+        _duel.RemoveCard(origin, card, 1, card.Sequence);
+        _duel.AddCard(CardLocation.Grave, card, 1, -1, (int)CardPosition.FaceUpAttack, revealedId);
+        _ai.OnMove(card, 1, (int)origin, 1, (int)CardLocation.Grave);
+    }
+
     private static void MoYeShuffle()
     {
         foreach (string state in new[] { "Duster", "other target", "shuffle", "draw first", "Crossout" })
@@ -1837,9 +1860,7 @@ internal static class ChimeraChecks
             Check(_ai.OnSelectChain(copies, new int[2], new bool[2]) == -1 && !_ai.HaveSelectedCards(),
                 "The token effect has no Mo Ye in the graveyard to banish");
             Resolve(false);
-            enemy.MonsterZone[1] = null;
-            _duel.AddCard(CardLocation.Grave, moYe, 1, -1, (int)CardPosition.FaceUpAttack, MoYe);
-            _ai.OnMove(moYe, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Grave);
+            EnemyToGrave(moYe, MoYe);
             var synchro = enemy.MonsterZone[1] = Card(state == "Duster" ? Chixiao : Baxia, CardLocation.MonsterZone, 1);
             synchro.Sequence = 1;
             synchro.IsSpecialSummoned = true;
@@ -1867,16 +1888,7 @@ internal static class ChimeraChecks
             ActivateCalled(threatened, moYe, reverse);
             if (state == "Crossout")
             {
-                enemy.Hand.RemoveAt(0);
-                var crossout = enemy.SpellZone[4] = Card(65681983, CardLocation.SpellZone, 1);
-                crossout.Sequence = 4;
-                ChainDescription(crossout, 0);
-                _duel.CurrentChainInfo.Last().Announces.Add(Called);
-                _duel.SolvingChainIndex = 4;
-                var banished = Card(Called, CardLocation.Removed, 1);
-                enemy.Banished.Add(banished);
-                _ai.OnMove(banished, 1, (int)CardLocation.Deck, 1, (int)CardLocation.Removed);
-                _ai.OnChainSolved(4);
+                CrossoutCalled();
                 _duel.NegatedChainIndexList.Add(3);
             }
             _duel.SolvingChainIndex = 3;
@@ -1896,13 +1908,7 @@ internal static class ChimeraChecks
                 else if (state == "Crossout") enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
                 _ai.OnChainSolved(i);
             }
-            if (state == "Crossout")
-            {
-                var crossout = enemy.SpellZone[4];
-                _duel.RemoveCard(CardLocation.SpellZone, crossout, 1, 4);
-                _duel.AddCard(CardLocation.Grave, crossout, 1, -1, (int)CardPosition.FaceUpAttack, crossout.Id);
-                _ai.OnMove(crossout, 1, (int)CardLocation.SpellZone, 1, (int)CardLocation.Grave);
-            }
+            if (state == "Crossout") EnemyToGrave(enemy.SpellZone[4], 65681983);
             End();
             var spare = copies.Single(c => c != threatened);
             Check(spare.IsFacedown() && _ai.OnSelectChain(new[] { spare }, new int[1], new bool[1]) == -1 &&
@@ -1967,15 +1973,45 @@ internal static class ChimeraChecks
             _ai.OnChainSolved(2);
             _duel.SolvingChainIndex = 1;
             // Baxia still destroys the first target even though it cannot revive the second.
-            var origin = destroy.Location;
-            _duel.RemoveCard(origin, destroy, 1, destroy.Sequence);
-            _duel.AddCard(CardLocation.Grave, destroy, 1, -1, (int)CardPosition.FaceUpAttack,
-                destroy == baxia ? Baxia : Called);
-            _ai.OnMove(destroy, 1, (int)origin, 1, (int)CardLocation.Grave);
+            EnemyToGrave(destroy, destroy == baxia ? Baxia : Called);
             _ai.OnChainSolved(1);
             End();
             Send(copies[reply]);
             Check(!_ai.HaveSelectedCards(), "No pending target after stopping Baxia's revival of " + target.Name);
+        }
+    }
+
+    private static void MoYeAshPriority()
+    {
+        foreach (string state in new[] { "safe", "unavailable", "threatened", "Crossout" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            var copies = SwordsoulFollowup(false, reverse, true);
+            var ash = _bot.Hand.Single(c => c.Id == Ash);
+            var enemy = _duel.Fields[1];
+            if (state == "Crossout")
+            {
+                CrossoutCalled();
+                EnemyToGrave(enemy.SpellZone[4], 65681983);
+                End();
+            }
+            // Anti-Spell Fragrance was active when the two Quick-Play Spells were set last turn.
+            if (state == "unavailable") enemy.SpellZone[0] = Card(58921041, CardLocation.SpellZone, 1);
+            var baxia = enemy.MonsterZone[0] = Card(Baxia, CardLocation.MonsterZone, 1);
+            baxia.IsSpecialSummoned = true;
+            _duel.AddCard(CardLocation.Grave, MoYe, 1, -1, (int)CardPosition.FaceUpAttack);
+            var moYe = enemy.Graveyard.Last();
+            var threatened = _bot.SpellZone[2];
+            Chain(baxia);
+            RecordTarget(state == "safe" ? enemy.SpellZone[0] : threatened);
+            ChainDescription(moYe, 0);
+            var offers = state == "unavailable" ? new[] { ash } : new[] { ash, copies[0], copies[1] };
+            if (reverse) Array.Reverse(offers);
+            int reply = _ai.OnSelectChain(offers, new int[offers.Length], new bool[offers.Length]);
+            Check(reply == Array.IndexOf(offers, state == "threatened" ? threatened : ash),
+                "Prefer an offered, live, targeted Called over Ash on Mo Ye with " + state);
+            if (state == "threatened") ActivateCalled(threatened, moYe, reverse);
+            else Check(!_ai.HaveSelectedCards(), "No graveyard choice leaks into Ash's response with " + state);
         }
     }
 
@@ -1989,7 +2025,7 @@ internal static class ChimeraChecks
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
             TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled, PatchworkWithChain,
-            MoYeShuffle, BaxiaRevival
+            MoYeShuffle, BaxiaRevival, MoYeAshPriority
         })
         {
             try { test(); }

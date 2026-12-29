@@ -68,7 +68,11 @@ namespace WindBot.Game.AI.Decks
 
         public ChimeraExecutor(GameAI ai, Duel duel) : base(ai, duel)
         {
-            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, AnswerBaxia);
+            // Spend a threatened set copy before the inherited Ash response.
+            // The later revival keeps the usual hand trap priority.
+            Executors.Insert(0, new CardExecutor(ExecutorType.Activate, CardId.CalledByTheGrave,
+                () => Duel.CurrentChainInfo.Count == 2 && AnswerBaxia()));
+            AddExecutor(ExecutorType.Activate, CardId.CalledByTheGrave, () => Duel.CurrentChainInfo.Count == 1 && AnswerBaxia());
             AddExecutor(ExecutorType.Activate, CardId.Coatl, () => Card.Location != CardLocation.Hand && Respond() && Ready());
             AddExecutor(ExecutorType.Activate, CardId.Mirror, MirrorNegate);
             AddExecutor(ExecutorType.Activate, CardId.Dragostapelia, () => NegateOnField(true));
