@@ -1901,7 +1901,7 @@ internal static class GateGuardianChecks
         if (state == "Chixiao") Opponent(MoYe, Zone.Grave);
         if (state == "disabled") Update(ice, Query.Status, 1);
         if (state == "locked") Opponent(30459350, Zone.SpellZone); // Imperial Iron Wall
-        else Opponent(0, Zone.SpellZone);
+        else if (state == "set" || state == "Qixing" || state == "Chixiao") Opponent(0, Zone.SpellZone);
         if (state != "empty Extra") Opponent(0, Zone.Extra);
 
         bool previous = state == "previous" || state == "previous negated" || state == "expired";
@@ -1952,7 +1952,7 @@ internal static class GateGuardianChecks
             if (state != "no summon") Special(Hand(DarkGuardian), Extra(Combined));
         }
         if (!reverse) Activate(Hand(Imperm));
-        bool wait = state == "no summon" || state == "disabled" || state == "empty Extra"
+        bool wait = state == "set" || state == "no summon" || state == "disabled" || state == "empty Extra"
             || state == "locked" || state == "previous" || state == "used" || state == "negated";
         if (!wait)
         {
@@ -1967,9 +1967,42 @@ internal static class GateGuardianChecks
             }
         }
         if (normal) Choose(Action.Summon, 0, "Take the normal summon after checking Mirrorjade (" + state + ")");
-        else if (state == "no summon")
-            Choose(Action.Activate, reverse ? 1 : 0, "Hold Impermanence with only Wall offered");
-        else Choose(Action.SpSummon, 1, "Make Combined after checking the actual Mirrorjade instance (" + state + ")");
+        else if (state == "set" || state == "Qixing")
+            Choose(Action.SpSummon, 1, "Protect Wall against an unknown set response (" + state + ")");
+        else Choose(Action.Activate, wait && reverse ? 1 : 0,
+            "Play Wall with no opposing set card after checking Mirrorjade (" + state + ")");
+    }
+
+    // The four matched Albaz hands that regressed when the bot tried to
+    // preempt Mirrorjade despite the opponent's remaining set responses.
+    private static void MirrorjadeBackrow(string state, bool reverse)
+    {
+        if (state == "impHero") Start(2, HeroLives, Wall, Prey, Ghoul, Called, Imperm);
+        else if (state == "impPair") Start(2, Wall, Tank, Ghoul, Prey, DoubleAttack, Imperm);
+        else if (state == "impWall") Start(2, Sanga, Kazejin, Suijin, Wall, Wall, Imperm);
+        else Start(2, Sanga, Kazejin, Suijin, Prey, DarkElement, Imperm);
+        Opponent(44146295, Zone.MonsterZone);
+        Opponent(0, Zone.SpellZone, reverse ? 4 : 0);
+        Opponent(0, Zone.Extra);
+        Opponent(36577931, Zone.Grave); // Despian Tragedy
+        Menu();
+        if (reverse) Activate(Hand(Imperm));
+        if (state == "impHero" || state == "impPair")
+        {
+            if (state == "impHero")
+            {
+                Activate(Hand(HeroLives));
+                Activate(Hand(Called));
+            }
+            else duel.MainPhase.SummonableCards.Add(Hand(Tank));
+            Activate(Hand(Ghoul), Ghoul * 16);
+        }
+        else Special(Extra(Combined));
+        foreach (ClientCard wall in bot.Hand.Where(c => c.Id == Wall)) Activate(wall);
+        if (!reverse) Activate(Hand(Imperm));
+        bool special = state == "impWall" || state == "impBare";
+        Choose(special ? Action.SpSummon : Action.Activate, !special && reverse ? 1 : 0,
+            "Preserve the starter instead of preempting Mirrorjade into a set response (" + state + ")");
     }
 
     private static int Main(string[] args)
@@ -2125,10 +2158,15 @@ internal static class GateGuardianChecks
                 WallExposure(state, true);
             }
             foreach (string state in new[] { "disabled", "empty Extra", "locked", "no summon", "used", "negated",
-                "previous", "fresh", "normal", "fresh copy", "returned", "previous negated", "expired", "Qixing", "Chixiao" })
+                "previous", "fresh", "normal", "fresh copy", "returned", "previous negated", "expired", "Qixing", "Chixiao", "set" })
             {
                 MirrorjadeOpening(state, false);
                 MirrorjadeOpening(state, true);
+            }
+            foreach (string state in new[] { "impHero", "impPair", "impWall", "impBare" })
+            {
+                MirrorjadeBackrow(state, false);
+                MirrorjadeBackrow(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;

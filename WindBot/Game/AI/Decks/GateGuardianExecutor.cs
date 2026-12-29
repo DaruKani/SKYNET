@@ -305,13 +305,18 @@ namespace WindBot.Game.AI.Decks
                 c.Controller == 0 && c.IsCode(CardId.Wall) && !DefaultSpellWillBeNegated(c));
         }
 
+        private bool EnemyHasSetBackrow()
+        {
+            return Enemy.SpellZone.Take(5).Any(c => c != null && c.IsFacedown());
+        }
+
         private bool CombinedBeforeWall()
         {
             // A set spell/trap may target Wall as soon as it is activated.
             // Summon its protection first when all three costs can be paid
             // from hand or grave, keeping any field pair intact.
             if (Card.Controller != 0 || Card.Location != CardLocation.Extra || Card.IsDisabled() || !Live()
-                || !Enemy.SpellZone.Take(5).Any(c => c != null && c.IsFacedown())
+                || !EnemyHasSetBackrow()
                 || !WallOffered() || Bot.HasInSpellZone(CardId.Wall, true, true)
                 || Bot.HasInMonstersZone(CardId.Combined, true, faceUp: true)
                 || Enemy.HasInSpellZone(_CardId.SkillDrain, true, true) || Bot.HasInSpellZone(_CardId.SkillDrain, true, true)
@@ -475,7 +480,9 @@ namespace WindBot.Game.AI.Decks
             // Mirrorjade banishes without targeting. Use the empty-field
             // window while it cannot choose our monster. A nonempty opposing
             // Extra Deck leaves the Fusion cost possible but unconfirmed.
-            if (target == null && (special || NormalStarterOffered()) && Enemy.ExtraDeck.Count > 0
+            // A set response can replace the target with another Fusion.
+            // Keep the trap for the new threat in that case.
+            if (target == null && (special || NormalStarterOffered()) && !EnemyHasSetBackrow() && Enemy.ExtraDeck.Count > 0
                 && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Extra))
                 target = targets.FirstOrDefault(c => c.IsCode(CardId.Mirrorjade) && c != _spentMirrorjade);
             if (target == null) return false;
