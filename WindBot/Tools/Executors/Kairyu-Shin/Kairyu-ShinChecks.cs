@@ -2068,6 +2068,56 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.Remove, warrior) == warrior, "banish the threatened Warrior" + label);
     }
 
+    private void BattleRemoval(bool whale, int life, bool removeMarauder, int firstId = 89631139,
+        bool reverse = false, bool grave = false, bool omitMarauder = false)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        Place(Ocean, CardLocation.SpellZone, 5);
+        OjamaTrio();
+        var enemy = _duel.Fields[1];
+        var first = Opponent(firstId, 0);
+        var marauder = Opponent(40225398, 1);
+        if (firstId == 96633955) typeof(ClientCard).GetProperty("Attack").SetValue(first, first.Data.Attack + 200);
+        if (grave) enemy.Graveyard.Add(Card(Ash, CardLocation.Grave, 1));
+        if (whale)
+        {
+            var source = Place(Whale, CardLocation.MonsterZone);
+            typeof(ClientCard).GetProperty("Attack").SetValue(source, source.Data.Attack + 200);
+            Check(_ai.OnSelectChain(new[] { source }, new[] { Whale * 16 + 1 }, new[] { false }, 8) == 0,
+                "use Whale before either attacker moves");
+            Chain(source, Whale * 16 + 1);
+        }
+        else
+        {
+            var source = Place(Kraken, CardLocation.MonsterZone);
+            var warrior = Place(43797906, CardLocation.MonsterZone, 1);
+            enemy.BattlingMonster = first;
+            Bot.BattlingMonster = Bot.MonsterZone[2];
+            Bot.UnderAttack = true;
+            _ai.OnAttack();
+            Chain(source, Kraken * 16 + 1);
+            _duel.SolvingChainIndex = 1;
+            Move(source, CardLocation.Hand);
+            Bot.Hand.Add(source);
+            End();
+            Bot.BattlingMonster = enemy.BattlingMonster = null;
+            Bot.UnderAttack = false;
+            Check(_ai.OnSelectEffectYn(source, Kraken * 16), "use Kraken from hand after stopping the first attack");
+            Chain(source, Kraken * 16);
+            Check(Pick(HintMsg.ReturnToHand, warrior) == warrior, "return Warrior to destroy an opposing monster");
+        }
+        var offers = omitMarauder ? new[] { first } : new[] { first, marauder };
+        if (reverse) Array.Reverse(offers);
+        Check(Pick(HintMsg.Destroy, offers) == (removeMarauder ? marauder : first),
+            "choose an offered removal target with " + (whale ? "Whale" : "Kraken") + " at " + life
+            + " LP, first " + first.Name + ", grave " + grave + ", reversed " + reverse + ", omitted " + omitMarauder);
+    }
+
     private void TwinSwordBattle(int life, bool spend, int defense, int attack = 0, bool disabled = false)
     {
         _duel.Player = 1;
@@ -2398,6 +2448,17 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().WarriorReplay(74157028, 5600, false);
         new KairyuShinChecks().WarriorReplay(74157028, 5601, true);
         new KairyuShinChecks().WarriorReplay(74157028, 5600, true, disabled: true);
+        foreach (bool whale in new[] { false, true })
+        {
+            new KairyuShinChecks().BattleRemoval(whale, 1800, true);
+            new KairyuShinChecks().BattleRemoval(whale, 1800, true, reverse: true);
+            new KairyuShinChecks().BattleRemoval(whale, 1801, false);
+            new KairyuShinChecks().BattleRemoval(whale, 1800, false, omitMarauder: true);
+        }
+        new KairyuShinChecks().BattleRemoval(false, 1800, true, 40225398);
+        new KairyuShinChecks().BattleRemoval(true, 1801, true, 96633955, grave: true);
+        new KairyuShinChecks().BattleRemoval(true, 1801, false, 96633955);
+        new KairyuShinChecks().BattleRemoval(true, 300, false);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

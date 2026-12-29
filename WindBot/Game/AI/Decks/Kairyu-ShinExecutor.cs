@@ -1351,7 +1351,7 @@ namespace WindBot.Game.AI.Decks
             return !attacker.IsDisabled() && attacker.IsCode(CardId.CyberTwinDragon, CardId.Mataza, CardId.Hayabusa);
         }
 
-        private IEnumerable<ClientCard> VisibleAttacks(bool afterKraken)
+        private IEnumerable<ClientCard> VisibleAttacks(bool remainingOnly)
         {
             // Kraken negates one attack. A public, unconditional second attack
             // can still hit directly after the last blocker leaves.
@@ -1360,7 +1360,7 @@ namespace WindBot.Game.AI.Decks
                 if (!attacker.IsAttack() || attacker.Attack <= 0)
                     continue;
                 int attacks = HasExtraAttack(attacker) ? 2 : 1;
-                if (afterKraken)
+                if (remainingOnly)
                 {
                     int spent;
                     _declaredAttacks.TryGetValue(attacker, out spent);
@@ -1377,6 +1377,25 @@ namespace WindBot.Game.AI.Decks
         {
             var blockers = Bot.GetMonsters().Where(c => c != kraken && c != payment).ToList();
             return Bot.LifePoints <= 0 || BattleDamageEstimate(VisibleAttacks(true), blockers) < Bot.LifePoints;
+        }
+
+        private ClientCard PreventLethalTarget(IList<ClientCard> cards)
+        {
+            if (Duel.Player != 1 || Duel.Phase < DuelPhase.BattleStart || Duel.Phase > DuelPhase.Battle
+                || Bot.LifePoints <= 0 || cards.Count < 2)
+                return null;
+            var attacks = VisibleAttacks(true).ToList();
+            // AttackDisabled clears both fields after Kraken's successful negate.
+            ClientCard current = Enemy.BattlingMonster;
+            if (Bot.UnderAttack && current != null && Enemy.GetFaceupMonsters().Contains(current))
+                attacks.Add(current);
+            var blockers = Bot.GetMonsters();
+            if (BattleDamageEstimate(attacks, blockers) < Bot.LifePoints)
+                return null;
+            // Recheck each offered attacker once, removing all strikes of this instance.
+            return attacks.Distinct().Where(c => cards.Contains(c) && !CanSurviveDestruction(c))
+                .OrderByDescending(c => c.Attack)
+                .FirstOrDefault(c => BattleDamageEstimate(attacks.Where(other => other != c), blockers) < Bot.LifePoints);
         }
 
         private static int PiercingMultiplier(ClientCard attacker)
@@ -1907,8 +1926,12 @@ namespace WindBot.Game.AI.Decks
             }
             if (source == CardId.Whale && hint == HintMsg.SpSummon)
                 return Prefer(own, min, max, CardId.Raiho);
-            if (((source == CardId.Whale || source == CardId.Kraken) && hint == HintMsg.Destroy)
-                || ((source == CardId.Ark || source == CardId.DarkArk) && hint == HintMsg.XyzMaterial))
+            if ((source == CardId.Whale || source == CardId.Kraken) && hint == HintMsg.Destroy)
+            {
+                ClientCard target = PreventLethalTarget(cards);
+                return target != null ? new[] { target } : Threat(cards, min, max);
+            }
+            if ((source == CardId.Ark || source == CardId.DarkArk) && hint == HintMsg.XyzMaterial)
                 return Threat(cards, min, max);
             return null;
         }
@@ -2001,7 +2024,7 @@ namespace WindBot.Game.AI.Decks
             return DefaultMonsterRepos();
         }
 
-        private bool CanSurviveStealth(ClientCard defender)
+        private bool CanSurviveDestruction(ClientCard defender)
         {
             if (!defender.IsFaceup() || defender.IsDisabled())
                 return false;
@@ -2022,7 +2045,7 @@ namespace WindBot.Game.AI.Decks
             if (!base.OnPreBattleBetween(attacker, defender))
                 return false;
             if (StealthBattle(attacker) && !defender.IsMonsterHasPreventActivationEffectInBattle()
-                && !defender.IsMonsterInvincible() && !CanSurviveStealth(defender))
+                && !defender.IsMonsterInvincible() && !CanSurviveDestruction(defender))
                 attacker.RealPower = Math.Max(attacker.RealPower, defender.RealPower + 1);
             return true;
         }
