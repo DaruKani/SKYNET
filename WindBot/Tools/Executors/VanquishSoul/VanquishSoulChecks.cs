@@ -24,6 +24,9 @@ internal static class VanquishSoulChecks
     private const int Wombat = 9637706; // Des Wombat
     private const int DracoEquiste = 14017402; // Dragon Knight Draco-Equiste
     private const int Lantron = 76865611; // Morphtronic Lantron
+    private const int GhostBelle = 73642296;
+    private const int MonsterReborn = 83764718;
+    private const int Plaguespreader = 33420078; // Plaguespreader Zombie
     private const int Droll = 94145021;
     private static int passed;
     private static Deck deck;
@@ -147,6 +150,56 @@ internal static class VanquishSoulChecks
             AI.OnChainSolved(1);
             End();
         }
+    }
+
+    private static void KeepCrow(int trap, bool earlierTarget = false)
+    {
+        var f = new Fixture(Id.Crow);
+        if (earlierTarget)
+        {
+            f.Begin(f.Put(Id.CalledByTheGrave, CardLocation.SpellZone));
+            var old = f.Put(Plaguespreader, CardLocation.Grave, player: 1);
+            f.Duel.CurrentChainInfo[0].Targets.Add(old);
+            f.Duel.LastChainTargets.Add(old);
+        }
+        else if (trap == GhostBelle)
+        {
+            f.Put(Id.Razen, CardLocation.Grave);
+            f.Begin(f.Put(Id.Rock, CardLocation.MonsterZone, 5), Id.Rock * 16 + 1);
+        }
+        else
+            f.Begin(f.Put(Id.Razen, CardLocation.MonsterZone), Id.Razen * 16);
+
+        // The hand trap becomes public at activation. Its discard moves the same instance.
+        ClientCard revealed = new ClientCard(trap, CardLocation.Hand, 0, 0) { Controller = 1 };
+        f.Duel.LastChainLocation = CardLocation.Hand;
+        f.OpponentLink(revealed);
+        f.Duel.AddCard(CardLocation.Grave, revealed, 1, 0, (int)CardPosition.FaceUpAttack, trap);
+        f.AI.OnMove(revealed, 1, (int)CardLocation.Hand, 1, (int)CardLocation.Grave);
+        Check(f.Offer(f.InHand(Id.Crow), 0) < 0 && !f.AI.HaveSelectedCards(),
+            "Keep the sole DARK reveal after a discarded " + revealed.Name + " and ignore lower-link targets");
+    }
+
+    private static void CrowRevival(bool self, bool reverse)
+    {
+        var f = new Fixture(Id.Crow);
+        f.Duel.Turn++;
+        f.Duel.Player = 1;
+        f.AI.OnNewTurn();
+        f.AI.OnNewPhase();
+        ClientCard decoy = f.Put(Id.Mad, CardLocation.Grave, player: 1);
+        ClientCard target = f.Put(Plaguespreader, CardLocation.Grave, player: 1);
+        ClientCard source = self ? target : f.Put(MonsterReborn, CardLocation.SpellZone, 0, 1);
+        f.Duel.LastChainLocation = source.Location;
+        f.OpponentLink(source, self ? null : target);
+        ClientCard crow = f.InHand(Id.Crow);
+        Check(f.Offer(crow, 0) == 0, "Interrupt the live revival from " + source.Name);
+        f.Duel.RemoveCard(CardLocation.Hand, crow, 0, crow.Sequence);
+        f.Duel.AddCard(CardLocation.Grave, crow, 0, 0, (int)CardPosition.FaceUpAttack, crow.Id);
+        f.AI.OnMove(crow, 0, (int)CardLocation.Hand, 0, (int)CardLocation.Grave);
+        var options = reverse ? new[] { target, decoy } : new[] { decoy, target };
+        Check(f.AI.OnSelectCard(options, 1, 1, HintMsg.Remove, false).Single() == target && !f.AI.HaveSelectedCards(),
+            "Banish the exact monster about to return after paying Crow's discard");
     }
 
     private static void Dodge(int id, bool reverse, bool offered)
@@ -1150,6 +1203,14 @@ internal static class VanquishSoulChecks
         deck = Deck.Load(Path.Combine("Decks", "AI_VanquishSoul.ydk"));
         Check(deck != null && deck.Cards.Count == 41 && deck.ExtraCards.Count == 15
             && DecksManager.HasDeck("VanquishSoul"), "Registered VanquishSoul deck and Extra Deck");
+        KeepCrow(Id.AshBlossomJoyousSpring);
+        KeepCrow(GhostBelle);
+        KeepCrow(GhostBelle, true);
+        foreach (bool reverse in new[] { false, true })
+        {
+            CrowRevival(false, reverse);
+            CrowRevival(true, reverse);
+        }
         foreach (int id in new[] { Id.Borger, Id.Caesar })
         {
             Dodge(id, false, true);

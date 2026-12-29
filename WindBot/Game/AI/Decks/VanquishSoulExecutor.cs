@@ -840,12 +840,21 @@ namespace WindBot.Game.AI.Decks
 
         private bool CrowEffect()
         {
-            // Keep the DARK reveal unless a live chain depends on a card in their GY.
-            if (!Respond()) return false;
-            ClientCard target = Duel.LastChainTargets.FirstOrDefault(c => c.Controller == 1
+            if (!Respond() || !Ready()) return false;
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link == null || link.ActivatePlayer != 1 || link.RelatedCard != Duel.GetCurrentChainCard())
+                return false;
+
+            // LastChainTargets may still belong to an earlier link. A hand trap
+            // discarded for cost also appears in the GY, but banishing it cannot
+            // stop that hand effect. Keep Crow as a DARK reveal in either case.
+            ClientCard target = link.Targets.FirstOrDefault(c => c.Controller == 1
                 && c.Location == CardLocation.Grave && Enemy.Graveyard.Contains(c));
-            if (target == null && Enemy.Graveyard.Contains(Duel.GetCurrentChainCard()))
-                target = Duel.GetCurrentChainCard();
+            if (target == null && link.Targets.Count == 0 && link.ActivateLocation == CardLocation.Grave
+                && (Duel.LastChainLocation == 0 || Duel.LastChainLocation == CardLocation.Grave)
+                && link.RelatedCard.Controller == 1 && link.RelatedCard.Location == CardLocation.Grave
+                && link.RelatedCard.IsMonster() && Enemy.Graveyard.Contains(link.RelatedCard))
+                target = link.RelatedCard;
             if (target == null) return false;
             AI.SelectCard(target);
             return true;
