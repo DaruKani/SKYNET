@@ -1541,6 +1541,7 @@ internal static class WhiteForestChecks
     private static void WoesUnderRemoval()
     {
         const int Duster = 18144506, HeavyStorm = 19613556, Typhoon = 5318639, Emergency = 60600126;
+        foreach (bool reversed in new[] { false, true })
         foreach (int spell in new[] { Duster, HeavyStorm, Typhoon, Emergency })
         {
             Start(Diabell);
@@ -1565,7 +1566,9 @@ internal static class WhiteForestChecks
             Check(ai.OnSelectChain(new[] { woes, queen }, new[] { 0, Diabell * 16 + 1 }, new[] { false, false }) == 1,
                 "respond with Queen first");
             Chain(queen, 1);
-            Check(Select(HintMsg.ToGrave, 1, 1, tales, woes).Single() == tales, "pay Tales before the pending spell resolves");
+            var payments = reversed ? new[] { woes, tales } : new[] { tales, woes };
+            Check(Select(HintMsg.ToGrave, 1, 1, payments).Single() == tales,
+                "pay Tales and keep set Woes live in either offer order");
             bot.Hand.Remove(tales);
             tales.Location = CardLocation.Grave;
             bot.Graveyard.Add(tales);

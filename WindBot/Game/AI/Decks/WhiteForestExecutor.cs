@@ -2132,6 +2132,11 @@ namespace WindBot.Game.AI.Decks
                 return 0;
             if (source == CardId.Diabellze && c.Id == CardId.Tales && CanReset(c))
                 return 0;
+            // Paying a live set Woes resets it too late to chain this turn.
+            // Keep it behind other renewable payments for Queen.
+            if (_pure && source == CardId.Diabell && Duel.Player == 1 && c.Id == CardId.Woes
+                && c.Location == CardLocation.SpellZone && c.IsFacedown() && CanReset(c))
+                return 3;
             if (c.Id == CardId.Morrian && !UsedGrave(CardId.Morrian))
                 return 1;
             if (CanReset(c))
