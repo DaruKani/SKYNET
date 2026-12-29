@@ -1632,6 +1632,65 @@ internal static class ChimeraChecks
         }
     }
 
+    private static void DuplicateCalled()
+    {
+        foreach (string state in new[] { "no back row", "Wyrm only in grave", "unprotected Guardian",
+            "disabled Guardian", "empty", "protected Guardian", "disabled Wyrm" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            bool guardian = state.Contains("Guardian");
+            if (guardian) Fresh(Called, Called, state == "unprotected Guardian" ? Fusion : Poly);
+            else Fresh(Wing, Poly, Called, Called, MaxxC);
+            _duel.Turn = 2;
+            var enemy = _duel.Fields[1];
+            enemy.Graveyard.Add(Card(Taia, CardLocation.Grave, 1));
+            int id = state == "Wyrm only in grave" ? 89631139 : reverse ? Monk : Chixiao;
+            int slot = id == Monk ? 5 : 0;
+            var monster = enemy.MonsterZone[slot] = Card(id, CardLocation.MonsterZone, 1);
+            monster.Sequence = slot;
+            if (state == "disabled Wyrm")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(monster, 1, null);
+            if (state != "no back row")
+            {
+                var hidden = enemy.SpellZone[2] = Card(0, CardLocation.SpellZone, 1);
+                hidden.Position = (int)CardPosition.FaceDownDefence;
+                hidden.Sequence = 2;
+            }
+            if (guardian)
+            {
+                Send(_bot.Hand.Last());
+                var body = Deploy(Guardian, 0);
+                if (state == "disabled Guardian")
+                    typeof(ClientCard).GetProperty("Disabled").SetValue(body, 1, null);
+            }
+            var menu = StarterMenu(reverse);
+            var action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && menu.SpellSetableCards[action.Index].Id == Called,
+                "Keep one Called by the Grave set with " + state);
+            var first = menu.SpellSetableCards[action.Index];
+            _bot.Hand.Remove(first);
+            _duel.AddCard(CardLocation.SpellZone, first, 0, 0, (int)CardPosition.FaceDownDefence, Called);
+            _ai.OnMove(first, 0, (int)CardLocation.Hand, 0, (int)CardLocation.SpellZone);
+            menu = StarterMenu(!reverse);
+            action = _ai.OnSelectIdleCmd(menu);
+            bool hold = state == "empty" || state == "protected Guardian" || state == "disabled Wyrm";
+            bool second = action.Action == MainPhaseAction.MainAction.SetSpell &&
+                menu.SpellSetableCards[action.Index] == _bot.Hand.Single(c => c.Id == Called);
+            Check(hold ? action.Action == MainPhaseAction.MainAction.ToBattlePhase ||
+                action.Action == MainPhaseAction.MainAction.ToEndPhase : second,
+                "Avoid providing the second Blackout target only when relevant with " + state);
+            if (!hold) continue;
+            enemy.SpellZone[2] = null;
+            _duel.Turn += 2;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            menu = StarterMenu(reverse);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.SetSpell && menu.SpellSetableCards[action.Index].Id == Called,
+                "The second copy becomes available again without opposing back row");
+        }
+    }
+
     private static void Extensions()
     {
         int failures = 0;
@@ -1641,7 +1700,7 @@ internal static class ChimeraChecks
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
-            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh
+            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia, RedirectedAsh, DuplicateCalled
         })
         {
             try { test(); }

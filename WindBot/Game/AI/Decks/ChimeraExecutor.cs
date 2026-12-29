@@ -98,7 +98,8 @@ namespace WindBot.Game.AI.Decks
             });
             AddExecutor(ExecutorType.GoToBattlePhase, () => { Decide(); return _stop; });
             AddExecutor(ExecutorType.SpellSet, () => _stop && Card.IsCode(CardId.Fusion,
-                CardId.CalledByTheGrave, CardId.InfiniteImpermanence) && Bot.GetSpellCountWithoutField() < 5);
+                CardId.CalledByTheGrave, CardId.InfiniteImpermanence) && Bot.GetSpellCountWithoutField() < 5 &&
+                !ExposeSecondCalled());
             AddExecutor(ExecutorType.Activate, TryPlan);
             AddExecutor(ExecutorType.Summon, TryPlan);
             AddExecutor(ExecutorType.SpSummon, TryPlan);
@@ -128,7 +129,23 @@ namespace WindBot.Game.AI.Decks
             AddExecutor(ExecutorType.MonsterSet, CardId.MaxxC, EmergencyBlock);
             AddExecutor(ExecutorType.MonsterSet, CardId.AshBlossomJoyousSpring, EmergencyBlock);
             AddExecutor(ExecutorType.SpellSet, CardId.Fusion, () => Bot.GetSpellCountWithoutField() < 5);
-            FinishRoutes();
+            AddExecutor(ExecutorType.Activate, _CardId.MonsterReborn, DefaultMonsterReborn);
+            AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
+            AddExecutor(ExecutorType.SpellSet, () => DefaultSpellSet() && !ExposeSecondCalled());
+        }
+
+        private bool ExposeSecondCalled()
+        {
+            // Blackout needs two targets on our field. A protected Guardian
+            // leaves the first set copy as the only target.
+            if (Card.Id != CardId.CalledByTheGrave || Bot.GetSpellCount() != 1 ||
+                !Bot.GetSpells().Any(c => c.Id == CardId.CalledByTheGrave && c.IsFacedown())) return false;
+            int monsters = Bot.GetMonsterCount();
+            if (monsters != 0 && (monsters != 1 || !Grave(CardId.Poly) ||
+                !Bot.GetFaceupMonsters().Any(c => c.Id == CardId.Guardian && !DefaultCheckWhetherCardIsNegated(c))))
+                return false;
+            return Enemy.GetFaceupMonsters().Any(c => Race(c, CardRace.Wyrm)) &&
+                Enemy.SpellZone.Take(5).Any(c => c != null && c.IsFacedown());
         }
 
         public override bool OnPreActivate(ClientCard card)
