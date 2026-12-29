@@ -48,6 +48,7 @@ namespace WindBot.Game.AI.Decks
 
         private static readonly int[] Pieces = { CardId.LeftArm, CardId.RightArm, CardId.LeftLeg, CardId.RightLeg, CardId.Head };
         private static readonly int[] Starters = { CardId.Shield, CardId.Sengenjin, CardId.Golem };
+        private static readonly int[] TempleMonsters = { CardId.Shield, CardId.Sengenjin, CardId.Golem, CardId.Heart, CardId.Gaia, CardId.Maiden };
         private readonly HashSet<int> _summonAttempts = new HashSet<int>();
         private readonly HashSet<ClientCard> _boosted = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _piercing = new HashSet<ClientCard>();
@@ -63,6 +64,7 @@ namespace WindBot.Game.AI.Decks
         private bool _heartUsed;
         private bool _templeUsed;
         private bool _golemPlacementUsed;
+        private bool _shieldPlacementUsed;
         private bool _ankhLock;
 
         public MillenniumEXODExecutor(GameAI ai, Duel duel) : base(ai, duel)
@@ -142,6 +144,8 @@ namespace WindBot.Game.AI.Decks
                 _heartUsed = true;
             if (card.IsCode(CardId.Golem) && card.Location == CardLocation.Hand)
                 _golemPlacementUsed = true;
+            if (card.IsCode(CardId.Shield) && card.Location == CardLocation.Hand)
+                _shieldPlacementUsed = true;
             if (_ankhLock && card.IsCode(Starters) && card.Location == CardLocation.Hand)
                 _crossPlacementUsed = true;
             if (card.IsCode(Starters) && card.Location == CardLocation.SpellZone)
@@ -232,6 +236,7 @@ namespace WindBot.Game.AI.Decks
             _heartUsed = false;
             _templeUsed = false;
             _golemPlacementUsed = false;
+            _shieldPlacementUsed = false;
             _ankhLock = false;
         }
 
@@ -312,10 +317,12 @@ namespace WindBot.Game.AI.Decks
         {
             bool add = DefaultCheckWhetherBotCanSearch() && InDeck(CardId.Ankh) && CanPayTowardAnkh(proposedRecovery);
             bool heart = !_heartUsed && InDeck(CardId.Heart) && !DefaultCheckWhetherCardIdIsNegated(CardId.Heart);
-            bool shield = LiveStarter(CardId.Shield) && InDeck(CardId.Shield);
+            bool shield = LiveStarter(CardId.Shield) && (InDeck(CardId.Shield)
+                || _shieldPlacementUsed && Bot.HasInHand(CardId.Shield) && Bot.HasInDeck(TempleMonsters));
             bool sengenjin = LiveStarter(CardId.Sengenjin) && InDeck(CardId.Sengenjin);
             int occupied = Bot.GetSpellCountWithoutField();
-            if (source.IsCode(CardId.Golem) && source.Location == CardLocation.SpellZone) occupied--;
+            if (source.Location == CardLocation.SpellZone && (source.IsCode(CardId.Golem)
+                || source.IsCode(CardId.Sengenjin) && _shieldPlacementUsed)) occupied--;
             bool temple = !_templeUsed && occupied <= 3
                 && (Bot.HasInHandOrInSpellZone(CardId.Temple) || InDeck(CardId.Temple));
             return new Opening(Bot.HasInHand(CardId.Ankh), add, heart, shield, sengenjin, temple,
@@ -334,6 +341,7 @@ namespace WindBot.Game.AI.Decks
             bool hand = Card.Location == CardLocation.Hand;
             if (hand)
             {
+                if (Card.IsCode(CardId.Shield) && _shieldPlacementUsed) return false;
                 if (!Matches(0) || Bot.HasInSpellZone(Card.Id, faceUp: true) || Bot.GetSpellCountWithoutField() >= 5)
                     return false;
                 if (_ankhLock) return PlaceBeforeCross();
@@ -346,7 +354,35 @@ namespace WindBot.Game.AI.Decks
             if (line.Reveal && Card.IsCode(CardId.Sengenjin) && ReserveFourthSummon()) return false;
             if (!line.Reveal && (Bot.HasInSpellZone(CardId.Ankh) || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)))
                 return false;
+            if (!line.Reveal && !line.Heart && _shieldPlacementUsed && Card.IsCode(CardId.Sengenjin))
+                return ReachShieldViaTemple(line);
             return line.CanReachAnkh(Card.Id);
+        }
+
+        private bool ReachShieldViaTemple(Opening line)
+        {
+            // Shield's hand placement and its summon have separate limits.
+            // After a stopped placement only Temple can put it back in play.
+            if (!line.Temple || !line.CanReachAnkh(CardId.Sengenjin) || FragranceActive()
+                || DefaultSpellWillBeNegated(Card)) return false;
+            ClientCard temple = Bot.GetFieldSpellCard() ?? Bot.Hand.FirstOrDefault(c => c.IsCode(CardId.Temple));
+            if (temple != null)
+            {
+                // Use Temple directly with a hand monster. If Sengenjin is
+                // already placed it can free the second slot or fetch Shield
+                // as material, leaving another Millennium monster in the Deck.
+                return temple.IsCode(CardId.Temple) && !DefaultSpellWillBeNegated(temple)
+                    && Card.Location == CardLocation.SpellZone && (!line.Spare || Bot.GetSpellCountWithoutField() > 3)
+                    && Bot.GetCardCountInDeck(TempleMonsters) > 1;
+            }
+            // Sengenjin -> Golem -> Temple -> Shield costs three payments.
+            // A Golem already in hand can use Sengenjin as Temple material.
+            if (!line.Spare || line.Life <= 7000 || line.FreeZones < 4
+                || _golemPlacementUsed || !LiveStarter(CardId.Golem)) return false;
+            if (Bot.HasInHand(CardId.Golem))
+                return Card.Location == CardLocation.SpellZone && Bot.Hand.Count(c => c.IsMonster()) == 1
+                    && Bot.GetCardCountInDeck(TempleMonsters) > 1;
+            return InDeck(CardId.Golem);
         }
 
         private bool ReserveFourthSummon()
@@ -810,12 +846,16 @@ namespace WindBot.Game.AI.Decks
             if (!Bot.HasInHand(CardId.Ankh))
             {
                 if (c.IsCode(CardId.Heart) && !_heartUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Heart)) return 0;
-                if (c.IsCode(CardId.Shield) && LiveStarter(CardId.Shield)) return 1;
+                if (_shieldPlacementUsed && !Bot.HasInHandOrInSpellZone(CardId.Temple) && !Bot.HasInHand(CardId.Golem))
+                {
+                    if (c.IsCode(CardId.Golem) && !_golemPlacementUsed && LiveStarter(CardId.Golem)) return 1;
+                }
+                else if (c.IsCode(CardId.Shield) && LiveStarter(CardId.Shield)) return 1;
             }
             if (c.IsCode(CardId.Gaia) && !Bot.HasInHandOrHasInMonstersZone(CardId.Gaia)) return 2;
             if (c.IsCode(CardId.Golem) && LiveStarter(CardId.Golem) && !Bot.HasInHand(CardId.Golem)) return 3;
             if (c.IsCode(CardId.Heart) && !_heartUsed && !Bot.HasInGraveyard(CardId.Heart)) return 4;
-            if (c.IsCode(CardId.Shield) && LiveStarter(CardId.Shield)) return 5;
+            if (c.IsCode(CardId.Shield) && !_shieldPlacementUsed && LiveStarter(CardId.Shield)) return 5;
             if (c.IsCode(CardId.Maiden) && !Bot.HasInHandOrInSpellZone(CardId.Maiden)) return 6;
             return 7;
         }

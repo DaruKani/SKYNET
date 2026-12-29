@@ -2895,6 +2895,169 @@ internal static class MillenniumEXODChecks
             Check(boss.Attack == 0 && !ai.HaveSelectedCards(), "No invented ATK or stale target, " + scenario);
     }
 
+    private static void HeraldStopsHandEffect(ClientCard card)
+    {
+        const int herald = 17266660;
+        Link(card, Desc(card.Id, 0));
+        if (card.Id == Heart) Move(card, CardLocation.Grave);
+        Make(39552864, CardLocation.Grave, duel.Fields[1].Graveyard.Count, 1); // Fairy cost
+        Link(Make(herald, CardLocation.Grave, duel.Fields[1].Graveyard.Count, 1), Desc(herald, 0));
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        if (card.Location == CardLocation.Hand) Move(card, CardLocation.Grave);
+        ai.OnChainSolved(2);
+        EndChain();
+    }
+
+    // Shield's hand placement and its summon from the S/T Zone have
+    // separate limits. When only placement was stopped, Temple can still
+    // put the last copy directly in the S/T Zone for its paid summon.
+    private static void RecoverShieldPlacement(string scenario, bool reverse = false)
+    {
+        const int maiden = 37552929;
+        var hand = new List<int> { Heart, Shield, Gaia, Sengenjin, Fires };
+        var grave = new List<int> { Shield, Temple, Temple };
+        if (scenario != "no spare" && scenario != "placed without spare") hand.Add(maiden);
+        if (scenario == "placed without spare") hand.Add(Temple);
+        if (scenario == "spent Temple")
+        {
+            grave.Remove(Temple);
+            hand.Add(Temple);
+        }
+        if (scenario == "held Temple" || scenario == "faceup Temple") hand.Add(Temple);
+        if (scenario == "no Temple") grave.Add(Temple);
+        if (scenario == "no Shield") grave.Add(Shield);
+        if (scenario == "no Golem") grave.AddRange(new[] { Golem, Golem, Golem });
+        if (scenario == "spent Golem") hand.Add(Golem);
+        StartWithGrave(2, grave.ToArray(), hand.ToArray());
+        var seng = InHand(Sengenjin);
+        HeraldStopsHandEffect(InHand(Heart));
+        Make(BlueEyes, CardLocation.MonsterZone, 0, 1); // Public Level 8 enables Gaia's Normal Summon.
+        ObserveSummon(Move(InHand(Gaia), CardLocation.MonsterZone), false);
+        if (scenario == "spent Golem") HeraldStopsHandEffect(InHand(Golem));
+        HeraldStopsHandEffect(InHand(Shield));
+        if (scenario == "new turn")
+        {
+            NextOwnTurn();
+            var heart = FromDeck(Heart);
+            TakeFromDeck(heart, CardLocation.Hand);
+            Link(heart, Desc(Heart, 0));
+            Move(heart, CardLocation.Grave);
+            AshFirstLink();
+        }
+        bot.LifePoints = scenario == "low LP" ? 7000 : scenario == "new turn" ? 5001 : 7001;
+        if (scenario == "held Temple" || scenario == "faceup Temple")
+        {
+            var held = InHand(Temple);
+            if (scenario == "faceup Temple") Move(held, CardLocation.SpellZone, 5);
+            Check(Picks(held, seng, held), "Prefer direct Temple access to the three-payment route, " + scenario);
+            return;
+        }
+        if (scenario == "spent Temple")
+        {
+            var field = Move(InHand(Temple), CardLocation.SpellZone, 5);
+            Link(field, Desc(Temple, 0));
+            Link(Make(5318639, CardLocation.SpellZone, 0, 1));
+            Target(field);
+            duel.SolvingChainIndex = 2;
+            Move(field, CardLocation.Grave);
+            ai.OnChainSolved(2);
+            EndChain();
+        }
+        if (scenario == "three MZ") TakeFromDeck(FromDeck(Ash), CardLocation.MonsterZone, 1);
+        int occupied = scenario == "one S/T" ? 4 : scenario == "two S/T" ? 3 : 0;
+        for (int i = 0; i < occupied; ++i)
+        {
+            var set = FromDeck(i < 2 ? Imperm : 24224830);
+            TakeFromDeck(set, CardLocation.SpellZone, i);
+            set.Position = (int)CardPosition.FaceDownDefence;
+        }
+        bool live = scenario == "live" || scenario == "two S/T" || scenario == "new turn";
+        string label = scenario + ", reverse=" + reverse;
+        bool alreadyPlaced = scenario == "placed without spare";
+        if (!alreadyPlaced) Check(Picks(seng, seng) == live, "Plan Sengenjin after Heart and Shield hand effects failed, " + label);
+        // Also check a Sengenjin already placed independently of that menu.
+        if (live)
+        {
+            Link(seng, Desc(Sengenjin, 0));
+            duel.SolvingChainIndex = 1;
+        }
+        Move(seng, CardLocation.SpellZone, occupied);
+        if (live) EndChain();
+        Check(Picks(seng, seng) == (live || alreadyPlaced) && !ai.HaveSelectedCards(),
+            "Recheck the payment with Sengenjin occupying its temporary S/T slot, " + label);
+        if (!live && !alreadyPlaced) return;
+
+        Link(seng, Desc(Sengenjin, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(seng, CardLocation.MonsterZone, 1);
+        var golem = FromDeck(Golem);
+        var shield = FromDeck(Shield);
+        var choices = new[] { shield, FromDeck(Heart), golem };
+        if (reverse) Array.Reverse(choices);
+        var route = scenario == "new turn" || alreadyPlaced ? shield : golem;
+        Check(ai.OnSelectYesNo(Desc(Sengenjin, 3))
+            && ai.OnSelectCard(choices, 1, 1, HintMsg.AddToHand, false).Single() == route,
+            "Search Golem when the last Shield cannot place itself, " + label);
+        TakeFromDeck(route, CardLocation.Hand);
+        EndChain();
+        if (scenario == "new turn")
+        {
+            Check(Picks(shield, shield), "After turn reset the new Shield can place itself again");
+            return;
+        }
+        if (alreadyPlaced)
+        {
+            var held = InHand(Temple);
+            Check(Picks(held, held), "A held Temple can use the searched Shield as its own hand material");
+            Link(Move(held, CardLocation.SpellZone, 5));
+            EndChain();
+            Check(Picks(held, held), "Use Temple to place the searched Shield without a hand placement");
+            return;
+        }
+        Check(Picks(golem, golem), "Use the searched Golem placement, " + label);
+        Link(golem, Desc(Golem, 0));
+        duel.SolvingChainIndex = 1;
+        Move(golem, CardLocation.SpellZone, occupied);
+        EndChain();
+        Check(Picks(golem, golem), "Commit the second payment for Golem, " + label);
+        Link(golem, Desc(Golem, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(golem, CardLocation.MonsterZone, 2);
+        Check(ai.OnSelectYesNo(Desc(Golem, 3)), "Accept Golem's last Temple at 3001 LP, " + label);
+        var temple = FromDeck(Temple);
+        TakeFromDeck(temple, CardLocation.Hand);
+        EndChain();
+        Check(Picks(temple, temple), "Activate the final Temple, " + label);
+        Link(Move(temple, CardLocation.SpellZone, 5));
+        EndChain();
+        Check(Picks(temple, temple), "Place through Temple despite the spent Shield hand effect, " + label);
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        var spare = InHand(maiden);
+        Check(ai.OnSelectCard(new[] { spare }, 1, 1, HintMsg.ToField, false).Single() == spare,
+            "Use the remaining Maiden for Temple, " + label);
+        Move(spare, CardLocation.SpellZone, occupied);
+        var bodies = new[] { FromDeck(Golem), FromDeck(Sengenjin), shield };
+        if (reverse) Array.Reverse(bodies);
+        Check(ai.OnSelectCard(bodies, 1, 1, HintMsg.ToField, false).Single() == shield,
+            "Place the last Shield directly from the deck, " + label);
+        TakeFromDeck(shield, CardLocation.SpellZone, occupied + 1);
+        EndChain();
+        Check(Picks(shield, shield), "Shield's separate summon effect is live, " + label);
+        Link(shield, Desc(Shield, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(shield, CardLocation.MonsterZone, 3);
+        Check(ai.OnSelectYesNo(Desc(Shield, 3)), "Accept the Ankh search at 1001 LP, " + label);
+        TakeFromDeck(FromDeck(Ankh), CardLocation.Hand);
+        EndChain();
+        Check(bot.LifePoints == 1001 && Picks(InHand(Ankh), InHand(Ankh)) && !ai.HaveSelectedCards(),
+            "Use Ankh in the last monster zone with 1001 LP, " + label);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3176,6 +3339,11 @@ internal static class MillenniumEXODChecks
             "negation only", "unanswered", "no material", "other Xyz", "removed", "natural", "resolved", "spare",
             "false lethal", "direct" })
             CrossBattle(scenario);
+        RecoverShieldPlacement("live");
+        RecoverShieldPlacement("two S/T", true);
+        foreach (string scenario in new[] { "no spare", "low LP", "one S/T", "three MZ", "no Golem", "no Shield",
+            "no Temple", "spent Golem", "spent Temple", "held Temple", "faceup Temple", "placed without spare", "new turn" })
+            RecoverShieldPlacement(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
