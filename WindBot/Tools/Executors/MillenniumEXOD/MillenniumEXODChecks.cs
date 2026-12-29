@@ -881,6 +881,47 @@ internal static class MillenniumEXODChecks
             "Take exact lethal through the 2000 ATK target ahead of the stronger monster");
     }
 
+    private static void BlazeFuel(int spareId, bool reverse, CardLocation armZone)
+    {
+        Start(3, Temple, Temple, Blaze, Arm, spareId == 0 ? Ash : spareId);
+        bot.LifePoints = 6000;
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Move(InHand(Temple), CardLocation.SpellZone, 5);
+        var secondTemple = InHand(Temple);
+        if (armZone != CardLocation.Hand)
+        {
+            Move(InHand(Arm), armZone, 1);
+            var wall = Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+            wall.Position = (int)CardPosition.FaceUpDefence;
+            Check(Picks(InHand(Blaze), InHand(Blaze)), "Blaze can grant piercing without all five pieces");
+        }
+        var blaze = Move(InHand(Blaze), CardLocation.SpellZone);
+        Link(blaze);
+        duel.SolvingChainIndex = 1;
+        ai.OnSelectCard(new[] { body }, 1, 1, HintMsg.Faceup, false);
+        Move(blaze, CardLocation.Grave);
+        EndChain();
+
+        var menu = duel.MainPhase = new MainPhase { CanBattlePhase = true, CanEndPhase = true };
+        var offers = new List<ClientCard> { secondTemple };
+        if (spareId != 0) offers.Add(InHand(spareId));
+        if (reverse) offers.Reverse();
+        foreach (ClientCard card in offers)
+        {
+            card.ActionIndex[(int)Command.SetSpell] = menu.SpellSetableCards.Count;
+            menu.SpellSetableCards.Add(card);
+        }
+        var decision = ai.OnSelectIdleCmd(menu);
+        if (spareId == 0 || armZone != CardLocation.Hand)
+        {
+            Check(decision.Action == Command.ToBattlePhase && !ai.HaveSelectedCards(),
+                "Keep the active Temple and skip an unusable Set, Arm in " + armZone + ", spare=" + spareId);
+            return;
+        }
+        Check(decision.Action == Command.SetSpell && offers[decision.Index] == InHand(spareId) &&
+            !ai.HaveSelectedCards(), "Set " + InHand(spareId).Name + " instead of a second Temple, reverse=" + reverse);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -951,6 +992,14 @@ internal static class MillenniumEXODChecks
         AnkhLock(false);
         BlazeTiming();
         LethalChecks();
+        foreach (bool reverse in new[] { false, true })
+        {
+            BlazeFuel(Imperm, reverse, CardLocation.Hand);
+            BlazeFuel(24224830, reverse, CardLocation.Hand); // Called by the Grave
+        }
+        BlazeFuel(0, false, CardLocation.Hand);
+        BlazeFuel(Imperm, false, CardLocation.Grave);
+        BlazeFuel(Imperm, true, CardLocation.MonsterZone);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

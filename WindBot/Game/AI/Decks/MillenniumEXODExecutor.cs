@@ -489,11 +489,7 @@ namespace WindBot.Game.AI.Decks
             if (Enemy.IsFieldEmpty() && monsters.Where(c => c.IsAttack()).Sum(c => c.Attack)
                 + nextLife * bosses.Count >= Enemy.LifePoints) return false;
 
-            // The granted effect cannot destroy its own Normal Spell or a
-            // Field Spell, and cannot equip a piece placed by Temple.
-            bool fuel = Bot.GetSpellCountWithoutField() + Enemy.GetSpellCountWithoutField() > 0
-                || Bot.Hand.Any(c => c.IsTrap() || c.IsSpell() && !c.IsCode(CardId.Ankh, CardId.Temple));
-            return fuel && Pieces.All(id => Bot.HasInHand(id) || Bot.DeckTrackingActive && Bot.HasInDeck(id));
+            return CanEquipBlaze(null);
         }
 
         public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
@@ -572,7 +568,22 @@ namespace WindBot.Game.AI.Decks
             if (!ReadyToBattle() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
             return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.IsAttack() && !_piercing.Contains(c)
                 && !DefaultCheckWhetherCardIsNegated(c)
-                && (WorthEquipping(c) || Enemy.HasDefendingMonster()));
+                && (Enemy.HasDefendingMonster() || WorthEquipping(c) && CanEquipBlaze(Card)));
+        }
+
+        private bool CanEquipBlaze(ClientCard source)
+        {
+            // The Quick-Play Spell is gone by the time its granted ignition is
+            // offered. Only slots 0-4 count, and all pieces must be in hand/deck.
+            return (Enemy.GetSpellCountWithoutField() > 0 || Bot.SpellZone.Take(5).Any(c => c != null && c != source)
+                    || Bot.Hand.Any(c => c != source && IsBlazeFuel(c)))
+                && Pieces.All(id => Bot.HasInHand(id) || Bot.DeckTrackingActive && Bot.HasInDeck(id));
+        }
+
+        private bool IsBlazeFuel(ClientCard card)
+        {
+            return (card.IsTrap() || card.IsSpell() && !card.HasType(CardType.Field))
+                && (!card.IsCode(CardId.Ankh) || Bot.Hand.Count(c => c.IsCode(CardId.Ankh)) > 1);
         }
 
         private bool WorthEquipping(ClientCard monster)
@@ -588,7 +599,7 @@ namespace WindBot.Game.AI.Decks
         {
             if (!ReadyToBattle() || Bot.GetSpellCountWithoutField() + Enemy.GetSpellCountWithoutField() != 0
                 || !Bot.GetMonsters().Any(c => _piercing.Contains(c) && WorthEquipping(c))) return false;
-            return !Card.IsCode(CardId.Ankh) || Bot.Hand.Count(c => c.IsCode(CardId.Ankh)) > 1;
+            return IsBlazeFuel(Card) && CanEquipBlaze(null);
         }
 
         private bool RepositionExodia()
