@@ -578,7 +578,12 @@ namespace WindBot.Game.AI.Decks
                     p.Stack.Remove(material);
                     if (!p.BanishCost) p.Grave.Add(material);
                 }
-                bool hasKitt = p.Hand.Contains(CardId.SpringKitt) || useGrave && p.Grave.Contains(CardId.SpringKitt);
+                bool separateKitt = payment.Count == 1 && p.Room > 1 && !p.BeastExtra
+                    && p.Extra.Contains(CardId.GungHo) && !p.Spent.Contains(CardId.SpringKitt)
+                    && !p.Field.Contains(CardId.Rockey) && !p.Field.Contains(CardId.SpringKitt)
+                    && (p.Hand.Contains(CardId.Rockey) || useGrave && p.Grave.Contains(CardId.Rockey))
+                    && (p.Hand.Contains(CardId.SpringKitt) || p.Deck.Contains(CardId.SpringKitt));
+                bool hasKitt = p.Hand.Contains(CardId.SpringKitt) || !separateKitt && useGrave && p.Grave.Contains(CardId.SpringKitt);
                 if (!(hasKitt && p.Add(CardId.Brothers)) && !p.Add(CardId.SpringKitt)
                     && !p.Add(CardId.Rockey) && !p.Add(CardId.Brothers) && !p.Add(CardId.Captain)) yield break;
                 if (payment.Count == 0)
@@ -591,6 +596,7 @@ namespace WindBot.Game.AI.Decks
                 foreach (int body in new[] { CardId.SpringKitt, CardId.Rockey, CardId.Merrymaker, CardId.Brothers,
                     CardId.Captain, CardId.SpringKitt, CardId.Rockey })
                 {
+                    if (separateKitt && body != CardId.Rockey) continue;
                     if (deployed == payment.Count || body == CardId.Merrymaker && !p.Revivable) continue;
                     if (!useGrave || !p.Grave.Remove(body))
                     {
@@ -612,6 +618,15 @@ namespace WindBot.Game.AI.Decks
                 }
                 p.Armed = true;
                 yield return p;
+                if (separateKitt)
+                {
+                    // This is a second summon, so draw effects apply again.
+                    var hand = new Offer { Id = CardId.SpringKitt, Kind = ExecutorType.Activate, Location = CardLocation.Hand };
+                    Step summon = Open(p, hand).FirstOrDefault();
+                    if (summon == null) yield break;
+                    p = summon.After;
+                    yield return p;
+                }
                 if (!p.LevelFour.Contains(CardId.Rockey) || !p.LevelFour.Contains(CardId.SpringKitt)
                     || !p.Extra.Contains(CardId.GungHo) || p.BeastExtra) yield break;
                 var gung = p.Copy();
@@ -1588,12 +1603,26 @@ namespace WindBot.Game.AI.Decks
             return Card.Location == CardLocation.MonsterZone && Card.OverlayCount >= 2;
         }
 
+        private bool CanExtendWithKitt(int freeZones)
+        {
+            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
+                && !bearLock && !hammerLock && !spent.Contains(CardId.SpringKitt)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.SpringKitt)
+                && Body(CardId.Champion) != null && Body(CardId.SpringKitt) == null
+                && Bot.HasInExtra(CardId.GungHo) && Bot.MonsterZone.Take(5).Count(c => c == null) >= freeZones;
+        }
+
         private bool SpringKittEffect()
         {
             if (!Ready()) return false;
             if (Card.Location == CardLocation.Grave)
                 return Field(CardId.GungHo) || !Field(CardId.Merrymaker) && !Field(CardId.Champion);
-            if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt) || Field(CardId.Merrymaker) && !Field(CardId.GungHo)) return false;
+            if (Card.Location != CardLocation.Hand || Field(CardId.SpringKitt)) return false;
+            // Champion may have removed Spirit Dragon since Tally resolved.
+            ClientCard rockey = Body(CardId.Rockey);
+            if (spent.Contains(CardId.Tally) && rockey != null && LevelFourMaterial(rockey)
+                && CanExtendWithKitt(1) && !disconnected.IsCancellationRequested) return true;
+            if (Field(CardId.Merrymaker) && !Field(CardId.GungHo)) return false;
             return Planned(Field(CardId.GungHo) || Field(CardId.Zexal) || !Field(CardId.Champion) && (Field(CardId.Rockey) || Field(CardId.Brothers)
                 || Field(CardId.Fraktall) && !Field(CardId.Bearbrumm) && TriFuel() < 2));
         }
@@ -1880,14 +1909,25 @@ namespace WindBot.Game.AI.Decks
                     {
                         var distinct = cards.Where(c => c.Controller == 0).GroupBy(c => c.CurrentCode)
                             .Select(g => g.OrderBy(c => c.Location == CardLocation.Grave ? 0 : 1).First()).ToList();
+                        // Spirit Dragon limits the group, not successive summons.
+                        // Leave Kitt in hand to join Rockey by its own effect.
+                        if (min == 1 && max == 1 && Body(CardId.Rockey) == null && Hand(CardId.SpringKitt)
+                            && CanExtendWithKitt(2) && distinct.Any(c => c.IsCode(CardId.Rockey)))
+                            return Prefer(distinct, min, max, CardId.Rockey);
                         var group = Prefer(distinct, min, max, CardId.SpringKitt, CardId.Rockey,
                             CardId.Merrymaker, CardId.Brothers, CardId.Captain);
                         if (group != null) return group;
                     }
                     if (hint == HintMsg.AddToHand)
+                    {
+                        if (SingleSummonsOnly() && !Hand(CardId.SpringKitt) && Body(CardId.Rockey) == null
+                            && (Hand(CardId.Rockey) || !GraveLocked() && Grave(CardId.Rockey))
+                            && CanExtendWithKitt(2) && cards.Any(c => c.IsCode(CardId.SpringKitt)))
+                            return Prefer(cards, min, max, CardId.SpringKitt);
                         return !bearLock && (Hand(CardId.SpringKitt) || !GraveLocked() && Grave(CardId.SpringKitt))
                             ? Prefer(cards, min, max, CardId.Brothers, CardId.Rockey, CardId.Captain)
                             : Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Brothers, CardId.Captain);
+                    }
                     if (hint == HintMsg.Target) return Threat(cards, min, max) ?? Prefer(cards, min, max, CardId.Champion);
                     return Prefer(cards, min, max, CardId.SpringKitt, CardId.Rockey, CardId.Merrymaker, CardId.Brothers, CardId.Captain);
                 case CardId.GungHo:

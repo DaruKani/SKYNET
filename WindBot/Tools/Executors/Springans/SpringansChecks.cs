@@ -764,6 +764,122 @@ internal static class SpringansChecks
             "Keep the hand Springans Kitt when Tally can revive its graveyard copy");
     }
 
+    private static void SpiritDragonLine(string scenario)
+    {
+        // Route 02 after Golgonda, the Rockey attach and Champion's search.
+        // The two stock discards are Booty and Springans Kitt.
+        bool held = scenario == "held";
+        bool spent = scenario == "spent" || scenario == "reset";
+        int discard = scenario == "grave" ? Id.SpringKitt : Id.Booty;
+        Start(2, Id.Golgonda, discard, Id.InfiniteImpermanence, Id.AshBlossomJoyousSpring,
+            Id.AshBlossomJoyousSpring, held || spent ? Id.SpringKitt : Id.InfiniteImpermanence);
+        if (spent)
+        {
+            ResolveSetup(bot.Hand.Single(c => c.Id == Id.SpringKitt), 0);
+            LeaveHand(Id.SpringKitt, CardLocation.Removed);
+            if (scenario == "reset")
+            {
+                duel.Turn = 4;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+            }
+        }
+        ClientCard spirit = Opponent(Id.SpiritDragon, 0, true);
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        LeaveHand(discard, CardLocation.Grave);
+        bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Merrymaker));
+        bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.Champion));
+        ClientCard champion = Body(Id.Champion, 0);
+        champion.RawOverlays.AddRange(new[] { Id.Merrymaker, Id.Rockey });
+        duel.LastSummonPlayer = 0;
+        duel.LastSummonedCards.Add(champion);
+        ai.OnSpSummoned();
+        duel.LastSummonedCards.Clear();
+        if (scenario == "one zone")
+        {
+            Body(Id.Fraktall, 1);
+            Body(Id.Kitt, 2);
+            Body(Id.Nervall, 3);
+        }
+        if (scenario == "no Gung-Ho") bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Id.GungHo));
+        if (scenario == "Hammer") ResolveSetup(Make(Id.Hammer, CardLocation.SpellZone), 0);
+        ClientCard tally = DeckCard(Id.Tally);
+        duel.AddCard(CardLocation.Hand, tally, 0, bot.Hand.Count, tally.Position, tally.Id);
+        ai.OnMove(tally, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        MainPhase menu = Menu();
+        OfferHandEffect(menu, Id.Tally, Id.Tally * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate && ai.OnSelectYesNo(Id.Tally * 16 + 1),
+            "Accept Tally's optional payment under Spirit Dragon, " + scenario);
+        ClientCard rockey = Make(Id.Rockey, CardLocation.Overlay);
+        UpdateStats(rockey);
+        ClientCard merry = Make(Id.Merrymaker, CardLocation.Overlay);
+        var costs = held ? new[] { rockey, merry } : new[] { merry, rockey };
+        Check(ai.OnSelectCard(costs, 1, 2, HintMsg.RemoveXyz, false).Single() == rockey,
+            "Detach only Rockey and keep the Golgonda Merrymaker, " + scenario);
+        champion.RawOverlays.Remove(Id.Rockey);
+        duel.AddCard(CardLocation.Grave, rockey, 0, bot.Graveyard.Count, rockey.Position, rockey.Id);
+        BeginLink(LeaveHand(Id.Tally, CardLocation.SpellZone), Id.Tally * 16);
+        if (scenario == "Crow")
+        {
+            ClientCard crow = Make(24508238, CardLocation.Grave);
+            crow.Controller = 1;
+            duel.Fields[1].Graveyard.Add(crow);
+            BeginLink(crow, crow.Id * 16);
+            duel.CurrentChainInfo.Last().Targets.Add(rockey);
+            duel.SolvingChainIndex = 2;
+            bot.Graveyard.Remove(rockey);
+            duel.AddCard(CardLocation.Removed, rockey, 0, bot.Banished.Count, rockey.Position, rockey.Id);
+            ai.OnMove(rockey, 0, (int)CardLocation.Grave, 0, (int)CardLocation.Removed);
+            ai.OnChainSolved(2);
+        }
+        duel.SolvingChainIndex = 1;
+        ClientCard search = ai.OnSelectCard(new[] { DeckCard(Id.Brothers), DeckCard(Id.SpringKitt), DeckCard(Id.Rockey) },
+            1, 1, HintMsg.AddToHand, false).Single();
+        Check(search.Id == (held ? Id.Brothers : Id.SpringKitt), "Choose the missing hand extender, " + scenario);
+        duel.AddCard(CardLocation.Hand, search, 0, bot.Hand.Count, search.Position, search.Id);
+        ai.OnMove(search, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+        var bodies = bot.Hand.Concat(bot.Graveyard).Where(c => c.Id == Id.Rockey
+            || c.Id == Id.SpringKitt || c.Id == Id.Brothers).ToList();
+        if (held) bodies.Reverse();
+        bool extend = scenario == "stock" || scenario == "grave" || held || scenario == "reset";
+        ClientCard kitt = bot.Hand.Single(c => c.Id == Id.SpringKitt);
+        Check(ai.OnSelectYesNo(Id.Tally * 16 + 2)
+            && ai.OnSelectCard(bodies, 1, 1, 0, false).Single() == (extend ? rockey : kitt)
+            && !ai.HaveSelectedCards(), "Use the single revival for " + (extend ? "Rockey" : "Kitt") + ", " + scenario);
+        if (!extend) return;
+        bot.Graveyard.Remove(rockey);
+        duel.AddCard(CardLocation.MonsterZone, rockey, 0, 1, rockey.Position, rockey.Id);
+        ai.OnMove(rockey, 0, (int)CardLocation.Grave, 0, (int)CardLocation.MonsterZone);
+        ai.OnChainSolved(1);
+        FinishChain();
+        Check(ChainOffer(champion, 2), "Use Champion's detach trigger against Spirit Dragon");
+        BeginLink(champion, Id.Champion * 16 + 2);
+        Check(ai.OnSelectCard(new[] { field, rockey, spirit, champion }, 1, 1, HintMsg.Target, false).Single() == spirit,
+            "Keep both Springans bodies when removing Spirit Dragon");
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.MonsterZone, spirit, 1, 0);
+        duel.AddCard(CardLocation.Extra, spirit, 1, 0, (int)CardPosition.FaceDownDefence, spirit.Id);
+        ai.OnMove(spirit, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        Normal(menu, Id.SpringKitt);
+        OfferHandEffect(menu, Id.SpringKitt, Id.SpringKitt * 16);
+        Check(ai.OnSelectIdleCmd(menu).Action == Action.Activate, "Special Summon Kitt and keep the normal summon, " + scenario);
+        BeginLink(kitt, Id.SpringKitt * 16);
+        duel.SolvingChainIndex = 1;
+        LeaveHand(Id.SpringKitt, CardLocation.MonsterZone, 2);
+        ai.OnChainSolved(1);
+        FinishChain();
+        menu = Menu();
+        OfferExtra(menu, bot.ExtraDeck.First(c => c.Id == Id.Merrymaker));
+        OfferExtra(menu, bot.ExtraDeck.Single(c => c.Id == Id.GungHo));
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.SpSummon && move.Index == 1
+            && ai.OnSelectCard(new[] { kitt, rockey }, 2, 2, HintMsg.XyzMaterial, false).Distinct().Count() == 2,
+            "Make Gung-Ho from the two separate summons, " + scenario);
+    }
+
     private static void TallyRecovery()
     {
         foreach (int loaded in new[] { 1, 2, 0 })
@@ -1645,6 +1761,9 @@ internal static class SpringansChecks
         ColumnTiming();
         TallyPromptOwnership();
         SpareMerrymaker();
+        foreach (string scenario in new[] { "one zone", "spent", "Hammer", "no Gung-Ho", "Crow",
+            "stock", "held", "grave", "reset" })
+            SpiritDragonLine(scenario);
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
