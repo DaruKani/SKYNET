@@ -519,6 +519,40 @@ internal static class MillenniumEXODChecks
             "Reach Ankh without refunding Shield, via Golem=" + viaGolem);
     }
 
+    private static void PieceAvailability(CardLocation zone, bool faceDown)
+    {
+        if (zone == CardLocation.Deck) Start(3, Shield);
+        else Start(3, Shield, Arm);
+        var shield = Move(InHand(Shield), CardLocation.SpellZone, 3);
+        if (zone != CardLocation.Deck && zone != CardLocation.Hand)
+        {
+            var arm = Move(InHand(Arm), zone);
+            if (faceDown) arm.Position = (int)CardPosition.FaceDownDefence;
+        }
+        bot.LifePoints = 3001;
+        bool usable = zone == CardLocation.Deck || zone == CardLocation.Hand ||
+            zone == CardLocation.MonsterZone || zone == CardLocation.SpellZone;
+        var decision = Menu(shield);
+        Check((usable ? decision.Action == Command.Activate && decision.Index == 0 :
+            decision.Action == Command.ToEndPhase) && bot.LifePoints == 3001 && !ai.HaveSelectedCards(),
+            (usable ? "Allow" : "Decline") + " the 2000 LP Shield route with the Left Arm in " +
+            zone + (faceDown ? " face-down" : ""));
+    }
+
+    private static void PlacedPiece()
+    {
+        Start(3, Ankh, Arm, Pieces[1]);
+        var placed = Move(InHand(Arm), CardLocation.SpellZone, 1);
+        var ankh = InHand(Ankh);
+        Check(Picks(ankh, ankh), "Ankh may show a face-up limb placed by Temple");
+        Link(Move(ankh, CardLocation.SpellZone));
+        duel.SolvingChainIndex = 1;
+        var offered = new[] { FromDeck(Pieces[4]), InHand(Pieces[1]), FromDeck(Pieces[3]), placed, FromDeck(Pieces[2]) };
+        var chosen = ai.OnSelectCard(offered, 5, 5, HintMsg.Confirm, false);
+        Check(chosen.Count == 5 && offered.All(chosen.Contains) && !ai.HaveSelectedCards(),
+            "Show the five offered pieces across Spell Zone, hand and deck");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -553,6 +587,11 @@ internal static class MillenniumEXODChecks
         ShieldRecovery(true, false);
         ShieldRecovery(false, true);
         ShieldRecovery(true, true);
+        foreach (var zone in new[] { CardLocation.Grave, CardLocation.Removed, CardLocation.Deck,
+            CardLocation.Hand, CardLocation.MonsterZone, CardLocation.SpellZone })
+            PieceAvailability(zone, false);
+        PieceAvailability(CardLocation.Removed, true);
+        PlacedPiece();
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

@@ -192,9 +192,32 @@ namespace WindBot.Game.AI.Decks
             return !Bot.DeckTrackingActive || Bot.HasInDeck(id);
         }
 
+        private bool CanPayTowardAnkh()
+        {
+            // Ankh reveals the five original Monster Cards. Temple's face-up
+            // Continuous Spells count. A face-down, lost or stolen limb does not.
+            if (!Bot.ExtraDeck.Any(c => c.Id == 0 || c.IsCode(CardId.Exodia))
+                || Util.GetBotAvailZonesFromExtraDeck(CardType.Fusion) == 0) return false;
+            var field = Bot.GetMonsters().Concat(Bot.GetSpells()).ToList();
+            foreach (int id in Pieces)
+            {
+                if (Bot.HasInHand(id)) continue;
+                ClientCard placed = field.FirstOrDefault(c => c.IsCode(id));
+                if (placed != null)
+                {
+                    if (placed.Controller != 0 || !placed.IsFaceup()) return false;
+                    continue;
+                }
+                // This list has one copy of each name. After recovery, check
+                // the observed destination again rather than assuming success.
+                if (Bot.HasInGraveyardOrInBanished(id) || !Bot.DeckTrackingActive || !Bot.HasInDeck(id)) return false;
+            }
+            return true;
+        }
+
         private Opening ObserveOpening()
         {
-            bool add = DefaultCheckWhetherBotCanSearch() && InDeck(CardId.Ankh);
+            bool add = DefaultCheckWhetherBotCanSearch() && InDeck(CardId.Ankh) && CanPayTowardAnkh();
             bool heart = !_heartUsed && InDeck(CardId.Heart) && !DefaultCheckWhetherCardIdIsNegated(CardId.Heart);
             bool shield = LiveStarter(CardId.Shield) && InDeck(CardId.Shield);
             bool sengenjin = LiveStarter(CardId.Sengenjin) && InDeck(CardId.Sengenjin);
