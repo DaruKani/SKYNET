@@ -1,0 +1,371 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using WindBot;
+using WindBot.Game;
+using WindBot.Game.AI;
+using YGOSharp.OCGWrapper;
+using YGOSharp.OCGWrapper.Enums;
+using Command = WindBot.Game.MainPhaseAction.MainAction;
+
+// Synthetic offers and observed transitions, independent of the native tests in openings.json.
+// Keep IDs local so this harness can also check an archive predating the registration.
+internal static class MillenniumEXODChecks
+{
+    private const int Heart = 54475145, Golem = 74169516, Shield = 1164211, Sengenjin = 38775407;
+    private const int Gaia = 73129314, Temple = 63017368, Ankh = 37613663, Incarnate = 83257450;
+    private const int Fires = 23617756, Blaze = 402416, Ash = 14558127, Imperm = 10045474;
+    private const int Arm = 7902349, BlueEyes = 89631139;
+    private static readonly int[] Pieces = { Arm, 8124921, 44519536, 70903634, 33396948 };
+    private static Deck deck;
+    private static Duel duel;
+    private static GameAI ai;
+    private static ClientField bot;
+    private static int passed;
+
+    private static void Check(bool success, string message)
+    {
+        if (!success) throw new InvalidOperationException("FAIL " + message);
+        Console.WriteLine("PASS " + message);
+        ++passed;
+    }
+
+    private static int Code(NamedCard card)
+    {
+        return NamedCard.IsAltartAlias(card.Id, card.Alias) ? card.Alias : card.Id;
+    }
+
+    private static int Desc(int id, int offset)
+    {
+        return ai.Executor.Util.GetStringId(id, offset);
+    }
+
+    private static void Update(ClientCard card, bool disabled = false)
+    {
+        var data = card.Data;
+        bool placed = card.Location == CardLocation.SpellZone && data.HasType(CardType.Monster);
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        using (var reader = new BinaryReader(stream))
+        {
+            writer.Write((int)(Query.Type | Query.Level | Query.Attack | Query.Defence | Query.Status));
+            writer.Write(placed ? (int)(CardType.Spell | CardType.Continuous) : data.Type);
+            writer.Write(placed ? 0 : data.Level);
+            writer.Write(Math.Max(0, data.Attack));
+            writer.Write(Math.Max(0, data.Defense));
+            writer.Write(disabled ? 1 : 0);
+            stream.Position = 0;
+            card.Update(reader, duel);
+        }
+    }
+
+    private static ClientCard Make(int id, CardLocation location, int slot = 0, int player = 0)
+    {
+        var card = new ClientCard(id, location, slot, (int)CardPosition.FaceUpAttack) { Controller = player };
+        Update(card);
+        if (location != CardLocation.Deck)
+            duel.AddCard(location, card, player, slot, card.Position, id);
+        return card;
+    }
+
+    private static ClientCard Move(ClientCard card, CardLocation location, int slot = 0)
+    {
+        CardLocation old = card.Location;
+        duel.RemoveCard(old, card, 0, card.Sequence);
+        duel.AddCard(location, card, 0, slot, (int)CardPosition.FaceUpAttack, card.RawId);
+        Update(card);
+        ai.OnMove(card, 0, (int)old, 0, (int)location);
+        return card;
+    }
+
+    private static void Start(int turn, params int[] hand)
+    {
+        duel = new Duel { Turn = turn, Player = 0, Phase = DuelPhase.Main1, IsNewRule = true, IsNewRule2020 = true };
+        bot = duel.Fields[0];
+        bot.Init(deck.Cards.Count - hand.Length, 0, 0);
+        duel.Fields[1].Init(40, 0, 1);
+        duel.Fields[1].LifePoints = bot.LifePoints = 8000;
+        var remaining = deck.Cards.ToList();
+        foreach (int id in hand)
+        {
+            var printing = remaining.First(card => Code(card) == id);
+            remaining.Remove(printing);
+            Make(printing.Id, CardLocation.Hand);
+        }
+        bot.SetInitialDeck(remaining);
+        foreach (var printing in deck.ExtraCards)
+            Make(printing.Id, CardLocation.Extra, bot.ExtraDeck.Count);
+        ai = new GameAI(new GameClient(new WindBotInfo
+        {
+            Chat = false, Deck = "MillenniumEXOD", Dialog = "default"
+        }), duel);
+        ai.Executor = DecksManager.Instantiate(ai, duel);
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+    }
+
+    private static ClientCard InHand(int id)
+    {
+        return bot.Hand.First(c => c.Id == id);
+    }
+
+    private static void Link(ClientCard card, int desc = 0)
+    {
+        duel.LastChainLocation = card.Location;
+        ai.OnChaining(card, card.Controller);
+        duel.CurrentChain.Add(card);
+        duel.CurrentChainInfo.Add(new ChainInfo(card, card.Controller, desc));
+        duel.LastChainPlayer = card.Controller;
+    }
+
+    private static void EndChain()
+    {
+        duel.SolvingChainIndex = 1;
+        ai.OnChainSolved(1);
+        ai.OnChainEnd();
+        duel.LastChainPlayer = -1;
+        duel.LastChainLocation = 0;
+        duel.CurrentChain.Clear();
+        duel.CurrentChainInfo.Clear();
+        duel.NegatedChainIndexList.Clear();
+        duel.SolvingChainIndex = 0;
+    }
+
+    private static void AshFirstLink()
+    {
+        Link(Make(Ash, CardLocation.Grave, 0, 1));
+        duel.SolvingChainIndex = 2;
+        duel.NegatedChainIndexList.Add(1);
+        ai.OnChainSolved(2);
+        EndChain();
+    }
+
+    private static MainPhaseAction Menu(params ClientCard[] cards)
+    {
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = duel.Turn > 1 };
+        foreach (ClientCard card in cards)
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableCards.Add(card);
+            int desc = card.Id == Ankh ? 0 : Desc(card.Id, card.Location == CardLocation.SpellZone ? 1 : 0);
+            menu.ActivableDescs.Add(desc);
+        }
+        return ai.OnSelectIdleCmd(menu);
+    }
+
+    private static bool Picks(ClientCard expected, params ClientCard[] cards)
+    {
+        var action = Menu(cards);
+        return action.Action == Command.Activate && cards[action.Index] == expected;
+    }
+
+    private static bool Offer(ClientCard card, int offset)
+    {
+        return ai.OnSelectChain(new[] { card }, new[] { Desc(card.Id, offset) }, new[] { false }) == 0;
+    }
+
+    private static void HeartOpening(bool reverse)
+    {
+        Start(1, Heart, Shield, Golem, Ash, Imperm);
+        var heart = InHand(Heart);
+        var shield = InHand(Shield);
+        var offers = new[] { shield, InHand(Golem), heart };
+        if (reverse) Array.Reverse(offers);
+        Check(Picks(heart, offers) && !ai.HaveSelectedCards(), "Search Ankh without paying LP, reverse=" + reverse);
+        Link(heart, Desc(Heart, 0));
+        Move(heart, CardLocation.Grave);
+        AshFirstLink();
+        Check(Picks(shield, InHand(Golem), shield) && bot.Graveyard.Contains(heart),
+            "After Ash, keep the discard spent and take Shield over the longer Golem route");
+        Link(shield, Desc(Shield, 0));
+        duel.SolvingChainIndex = 1;
+        Move(shield, CardLocation.SpellZone);
+        EndChain();
+        Check(Picks(shield, InHand(Golem), shield) && bot.LifePoints == 8000,
+            "The live Shield payment wins without predicting a change to observed LP");
+        Link(shield, Desc(Shield, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(shield, CardLocation.MonsterZone);
+        Check(ai.OnSelectYesNo(Desc(Shield, 3)) && bot.LifePoints == 6000,
+            "Accept Shield's Ankh search after its paid summon");
+        EndChain();
+    }
+
+    private static void Payment()
+    {
+        Start(1, Shield, Heart);
+        var shield = Move(InHand(Shield), CardLocation.SpellZone);
+        Check(Picks(InHand(Heart), shield, InHand(Heart)), "Even a placed Shield waits for Heart");
+        Start(1, Shield);
+        shield = Move(InHand(Shield), CardLocation.SpellZone);
+        bot.LifePoints = 3000;
+        Check(Menu(shield).Action == Command.ToEndPhase && !ai.HaveSelectedCards(),
+            "Do not pay down to the next mandatory 1000 LP loss on turn one");
+        Start(1, Shield, Heart);
+        shield = Move(InHand(Shield), CardLocation.SpellZone);
+        Link(shield, Desc(Shield, 1));
+        bot.LifePoints -= 2000;
+        AshFirstLink();
+        Check(Picks(InHand(Heart), InHand(Heart)) && bot.LifePoints == 6000 && bot.SpellZone[0] == shield,
+            "A negated paid summon leaves Shield in back row and keeps the cost spent");
+        Start(1, Golem, Ankh);
+        var golem = Move(InHand(Golem), CardLocation.SpellZone);
+        var ankh = InHand(Ankh);
+        Check(Picks(golem, ankh, golem), "Summon the free protection before Ankh locks summons");
+        Link(golem, Desc(Golem, 1));
+        Check(ai.OnSelectYesNo(Desc(Golem, 2)) &&
+            ai.OnSelectCard(new[] { ankh }, 1, 1, HintMsg.Confirm, false).Single() == ankh &&
+            !ai.HaveSelectedCards(), "Reveal Ankh instead of paying and consume the correct hand prompt");
+    }
+
+    private static ClientCard FromDeck(int id)
+    {
+        return Make(id, CardLocation.Deck);
+    }
+
+    private static void Searches(bool reverse)
+    {
+        Start(1, Temple, Arm, Ash);
+        var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        var arm = InHand(Arm);
+        var options = new[] { InHand(Ash), arm };
+        if (reverse) Array.Reverse(options);
+        Check(ai.OnSelectCard(options, 1, 1, HintMsg.ToField, false).Single() == arm,
+            "Temple keeps Ash and places the drawn limb, reverse=" + reverse);
+        Move(arm, CardLocation.SpellZone);
+        var shield = FromDeck(Shield);
+        options = new[] { FromDeck(Golem), FromDeck(Sengenjin), shield };
+        if (reverse) Array.Reverse(options);
+        Check(ai.OnSelectCard(options, 1, 1, HintMsg.ToField, false).Single() == shield &&
+            !ai.HaveSelectedCards(), "Temple places Shield directly from deck, reverse=" + reverse);
+        EndChain();
+
+        Start(1, Sengenjin);
+        var sengenjin = Move(InHand(Sengenjin), CardLocation.SpellZone);
+        Link(sengenjin, Desc(Sengenjin, 1));
+        bot.LifePoints -= 2000;
+        // A second link finishes before the lower link searches. Use the activation snapshot.
+        Link(Make(23434538, CardLocation.Grave, 0, 1));
+        duel.SolvingChainIndex = 2;
+        ai.OnChainSolved(2);
+        duel.SolvingChainIndex = 1;
+        Move(sengenjin, CardLocation.MonsterZone);
+        var heart = FromDeck(Heart);
+        options = new[] { FromDeck(Shield), FromDeck(Gaia), heart };
+        if (reverse) Array.Reverse(options);
+        Check(ai.OnSelectYesNo(Desc(Sengenjin, 3)) &&
+            ai.OnSelectCard(options, 1, 1, HintMsg.AddToHand, false).Single() == heart,
+            "After the opponent's Maxx C resolves, Sengenjin searches Heart to save 2000 LP, reverse=" + reverse);
+        EndChain();
+    }
+
+    private static void Fusion()
+    {
+        Start(2, Arm, Ankh);
+        var ankh = InHand(Ankh);
+        Check(Picks(ankh, ankh), "Ankh is live when a piece was drawn");
+        Move(ankh, CardLocation.SpellZone);
+        Link(ankh);
+        duel.SolvingChainIndex = 1;
+        var shown = Pieces.Select(id => id == Arm ? InHand(Arm) : FromDeck(id)).Reverse().ToArray();
+        var reveal = ai.OnSelectCard(shown, 5, 5, HintMsg.Confirm, false);
+        Check(reveal.Count == 5 && shown.All(reveal.Contains), "Reveal all five offered pieces across hand and deck");
+        var extra = bot.ExtraDeck.Reverse().ToArray();
+        var body = ai.OnSelectCard(extra, 1, 1, HintMsg.SpSummon, false).Single();
+        Check(extra.Contains(body) && body.Id == Incarnate && !ai.HaveSelectedCards(),
+            "Choose exactly one of three offered copies for Ankh without a stale selection");
+        Check(ai.OnSelectPosition(Incarnate, new[] { CardPosition.FaceUpDefence, CardPosition.FaceUpAttack })
+            == CardPosition.FaceUpAttack, "Place Incarnate in attack despite its printed zero");
+        Move(body, CardLocation.MonsterZone);
+        EndChain();
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        Check(Offer(body, 2), "Use Incarnate's End Phase Set");
+        Link(body, Desc(Incarnate, 2));
+        duel.SolvingChainIndex = 1;
+        var trap = FromDeck(Fires);
+        Check(ai.OnSelectCard(new[] { FromDeck(Blaze), trap }, 1, 1, HintMsg.Set, false).Single() == trap,
+            "Set Fires before Blaze on an unprotected field");
+        EndChain();
+    }
+
+    private static void Negation()
+    {
+        Start(2, Blaze);
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Link(Move(InHand(Blaze), CardLocation.SpellZone));
+        Check(!Offer(body, 1) && !ai.HaveSelectedCards(), "Decline the offer to negate our own Blaze");
+        EndChain();
+        duel.Turn++;
+        duel.Player = 1;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        var trap = Make(Imperm, CardLocation.SpellZone, 0, 1);
+        Link(trap);
+        duel.ChainTargets.Add(body);
+        Check(Offer(body, 1), "Negate the opponent's Impermanence after chain and turn reset");
+    }
+
+    private static void Battle(bool disabled)
+    {
+        Start(2);
+        var body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        Update(body, disabled);
+        var target = Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        var battle = duel.BattlePhase = new BattlePhase { CanMainPhaseTwo = true, CanEndPhase = true };
+        battle.AttackableCards.Add(body);
+        var command = ai.OnSelectBattleCmd(battle);
+        if (disabled)
+        {
+            Check(command.Action != BattlePhaseAction.BattleAction.Attack,
+                "A disabled 0 ATK Incarnate does not attack a 3000 ATK monster");
+            return;
+        }
+        Check(command.Action == BattlePhaseAction.BattleAction.Attack && body.Attack == 0 &&
+            ai.OnSelectCard(new[] { target }, 1, 1, HintMsg.AttackTarget, true).Single() == target,
+            "Attack through a 3000 ATK monster without mutating observed attack");
+        duel.Phase = DuelPhase.DamageCal;
+        bot.BattlingMonster = body;
+        duel.Fields[1].BattlingMonster = target;
+        Check(Offer(body, 0), "Use the LP boost while attacking");
+        Start(2);
+        duel.Player = 1;
+        duel.Phase = DuelPhase.DamageCal;
+        body = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        bot.BattlingMonster = body;
+        bot.UnderAttack = true;
+        duel.Fields[1].BattlingMonster = Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        Check(Offer(body, 0), "Use the same boost on defense in a fresh duel");
+    }
+
+    private static int Main(string[] args)
+    {
+        if (args.Length != 1 && args.Length != 2) return 2;
+        Config.Load(new string[0]);
+        NamedCardsManager.Init(args[0]);
+        DecksManager.Init();
+        Check(DecksManager.HasDeck("MillenniumEXOD"), "MillenniumEXOD registration exists");
+        deck = Deck.Load(args.Length == 2 ? args[1] : Path.Combine("Decks", "AI_MillenniumEXOD.ydk"));
+        Check(deck != null && deck.Cards.Count == 40 && deck.ExtraCards.Count == 3 && deck.SideCards.Count == 0 &&
+            deck.ExtraCards.All(c => Code(c) == Incarnate) && deck.Cards.GroupBy(Code).All(g => g.Count() <= 3) &&
+            Pieces.All(id => deck.Cards.Count(c => Code(c) == id) == 1) &&
+            deck.Cards.Count(c => Code(c) == Ankh) == 3, "40/3/0 with five distinct pieces and three Ankhs");
+        HeartOpening(false);
+        HeartOpening(true);
+        Payment();
+        Searches(false);
+        Searches(true);
+        Fusion();
+        Negation();
+        Battle(false);
+        Battle(true);
+        Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
+        return 0;
+    }
+}

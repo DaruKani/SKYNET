@@ -1,0 +1,543 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using YGOSharp.OCGWrapper.Enums;
+
+namespace WindBot.Game.AI.Decks
+{
+    [Deck("MillenniumEXOD", "AI_MillenniumEXOD", "NotFinished")]
+    public class MillenniumEXODExecutor : DefaultExecutor
+    {
+        public class CardId
+        {
+            // Monsters
+            public const int LeftArm = 7902349; // Left Arm of the Forbidden One
+            public const int RightLeg = 8124921; // Right Leg of the Forbidden One
+            public const int LeftLeg = 44519536; // Left Leg of the Forbidden One
+            public const int RightArm = 70903634; // Right Arm of the Forbidden One
+            public const int Head = 33396948; // Exodia the Forbidden One
+            public const int Heart = 54475145; // Heart of the Blue-Eyes
+            public const int Sengenjin = 38775407; // Sengenjin Wakes from a Millennium
+            public const int Gaia = 73129314; // Heart of Gaia
+            public const int Golem = 74169516; // Golem that Guards the Millennium Treasures
+            public const int Shield = 1164211; // Shield of the Millennium Dynasty
+            public const int Maiden = 37552929; // Maiden of the Millennium Moon
+            public const int Ash = 14558127; // Ash Blossom & Joyous Spring
+            public const int MaxxC = 23434538; // Maxx "C"
+
+            // Spell Cards
+            public const int Temple = 63017368; // Wedju Temple
+            public const int Blaze = 402416; // Obliterate!!! Blaze
+            public const int Ankh = 37613663; // Millennium Ankh
+            public const int CalledBy = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int Fires = 23617756; // Exxod Fires of Rage
+            public const int Imperm = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int Exodia = 83257450; // The Unstoppable Exodia Incarnate
+        }
+
+        private static readonly int[] Pieces = { CardId.LeftArm, CardId.RightArm, CardId.LeftLeg, CardId.RightLeg, CardId.Head };
+        private static readonly int[] Starters = { CardId.Shield, CardId.Sengenjin, CardId.Golem };
+        private readonly HashSet<int> _summonAttempts = new HashSet<int>();
+        private readonly HashSet<ClientCard> _boosted = new HashSet<ClientCard>();
+        private readonly HashSet<ClientCard> _piercing = new HashSet<ClientCard>();
+        private ClientCard _blazeTarget;
+        private bool _heartUsed;
+        private bool _ankhLock;
+
+        public MillenniumEXODExecutor(GameAI ai, Duel duel) : base(ai, duel)
+        {
+            AddExecutor(ExecutorType.Activate, CardId.Exodia, ExodiaEffect);
+            AddExecutor(ExecutorType.Activate, CardId.CalledBy, CalledBy);
+            AddExecutor(ExecutorType.Activate, CardId.Ash, Ash);
+            AddExecutor(ExecutorType.Activate, CardId.Imperm, DefaultInfiniteImpermanence);
+            AddExecutor(ExecutorType.Activate, CardId.Gaia, GaiaNegate);
+            AddExecutor(ExecutorType.Activate, CardId.MaxxC, DefaultMaxxC);
+            AddExecutor(ExecutorType.Activate, CardId.Fires, FiresEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Heart, HeartEffect);
+
+            // Put a free negate online as soon as the alternate summon is live.
+            AddExecutor(ExecutorType.Summon, CardId.Gaia, SummonGaia);
+            AddExecutor(ExecutorType.Activate, CardId.Golem, FreeGolem);
+            AddExecutor(ExecutorType.Activate, CardId.Shield, PlaceOrSummon);
+            AddExecutor(ExecutorType.Activate, CardId.Sengenjin, PlaceOrSummon);
+            AddExecutor(ExecutorType.Activate, CardId.Temple, TempleEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Golem, PlaceOrSummon);
+            AddExecutor(ExecutorType.Activate, CardId.Maiden, MaidenEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Ankh, ActivateAnkh);
+            AddExecutor(ExecutorType.Repos, CardId.Exodia, RepositionExodia);
+            AddExecutor(ExecutorType.Repos, CardId.Golem, DefaultMonsterRepos);
+            AddExecutor(ExecutorType.Repos, CardId.Sengenjin, DefaultMonsterRepos);
+            AddExecutor(ExecutorType.Activate, CardId.Blaze, ActivateBlaze);
+            AddExecutor(ExecutorType.SpellSet, SetBlazeFuel);
+            AddExecutor(ExecutorType.GoToBattlePhase, ReadyToBattle);
+            AddExecutor(ExecutorType.SpellSet, CardId.Fires, SetDefense);
+            AddExecutor(ExecutorType.SpellSet, CardId.Imperm, SetDefense);
+            AddExecutor(ExecutorType.SpellSet, CardId.CalledBy, SetDefense);
+            AddExecutor(ExecutorType.SpellSet, DefaultSpellMustSetFirst);
+        }
+
+        // All observed flags are per duel. A placement is not a summon attempt.
+        // Spend hard once-per-turn uses on chaining, even when Ash stops the add.
+        public override void OnChaining(int player, ClientCard card)
+        {
+            base.OnChaining(player, card);
+            if (player != 0 || card == null) return;
+            if (card.IsCode(CardId.Heart) && card.Location == CardLocation.Hand)
+                _heartUsed = true;
+            if (card.IsCode(Starters) && card.Location == CardLocation.SpellZone)
+                _summonAttempts.Add(card.Id);
+        }
+
+        public override void OnChainSolved(int chainIndex)
+        {
+            base.OnChainSolved(chainIndex);
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0 || Duel.IsCurrentSolvingChainNegated()) return;
+
+            if (link.IsActivateCode(CardId.Ankh)) _ankhLock = true;
+            if (link.IsActivateCode(CardId.Exodia) && link.ActivateDescription == Util.GetStringId(CardId.Exodia, 0))
+                _boosted.Add(link.RelatedCard);
+            if (link.IsActivateCode(CardId.Blaze) && _blazeTarget != null && _blazeTarget.Location == CardLocation.MonsterZone)
+                _piercing.Add(_blazeTarget);
+        }
+
+        public override void OnChainEnd()
+        {
+            _blazeTarget = null;
+            base.OnChainEnd();
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation, int currentControler, int currentLocation)
+        {
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+            if (previousLocation == (int)CardLocation.MonsterZone && currentLocation != previousLocation)
+                ForgetMonster(card);
+        }
+
+        public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
+        {
+            base.OnPosChange(card, previousPosition, currentPosition);
+            if ((currentPosition & (int)CardPosition.FaceDown) != 0) ForgetMonster(card);
+        }
+
+        private void ForgetMonster(ClientCard card)
+        {
+            _piercing.Remove(card);
+            _boosted.Remove(card);
+            if (_blazeTarget == card) _blazeTarget = null;
+        }
+
+        public override void OnNewTurn()
+        {
+            base.OnNewTurn();
+            _summonAttempts.Clear();
+            _boosted.Clear();
+            if (Duel.Turn <= 1) _piercing.Clear();
+            _blazeTarget = null;
+            _heartUsed = false;
+            _ankhLock = false;
+        }
+
+        // Predict only the deterministic prefix from one offered starter. The
+        // longest route is Golem -> Temple -> Shield -> Ankh. No queued moves,
+        // recursive search or future draws. Recapture after every offer.
+        private sealed class Opening
+        {
+            public readonly bool Reveal, CanAdd, Heart, Shield, Temple, Spare;
+            public readonly int Life, FreeZones;
+
+            public Opening(bool reveal, bool canAdd, bool heart, bool shield, bool temple, bool spare, int life, int freeZones)
+            {
+                Reveal = reveal;
+                CanAdd = canAdd;
+                Heart = heart;
+                Shield = shield;
+                Temple = temple;
+                Spare = spare;
+                Life = life;
+                FreeZones = freeZones;
+            }
+
+            public bool CanReachAnkh(int starter)
+            {
+                if (Reveal) return FreeZones >= 2;
+                if (!CanAdd) return false;
+                int payments = 1;
+                if (starter == CardId.Golem)
+                {
+                    if (!Spare || !Temple || !Shield) return false;
+                    payments++;
+                }
+                if (starter == CardId.Sengenjin && !Heart)
+                {
+                    if (!Shield) return false;
+                    payments++;
+                }
+                // Reserve a monster zone for Incarnate and enough life to live
+                // through its mandatory 1000 LP loss on the next Standby.
+                return Life - 2000 * payments > 1000 && FreeZones > payments;
+            }
+        }
+
+        private bool InDeck(int id)
+        {
+            return !Bot.DeckTrackingActive || Bot.HasInDeck(id);
+        }
+
+        private Opening ObserveOpening()
+        {
+            bool add = DefaultCheckWhetherBotCanSearch() && InDeck(CardId.Ankh);
+            bool heart = !_heartUsed && InDeck(CardId.Heart) && !DefaultCheckWhetherCardIdIsNegated(CardId.Heart);
+            bool shield = !_summonAttempts.Contains(CardId.Shield) && InDeck(CardId.Shield);
+            bool temple = Bot.HasInHandOrInSpellZone(CardId.Temple) || InDeck(CardId.Temple);
+            return new Opening(Bot.HasInHand(CardId.Ankh), add, heart, shield, temple,
+                Bot.Hand.Any(c => c != Card && c.IsMonster()), Bot.LifePoints, Bot.MonsterZone.Take(5).Count(c => c == null));
+        }
+
+        private bool FreeGolem()
+        {
+            return Bot.HasInHand(CardId.Ankh) && PlaceOrSummon();
+        }
+
+        private bool PlaceOrSummon()
+        {
+            if (_ankhLock || DefaultCheckWhetherCardIsNegated(Card) || _summonAttempts.Contains(Card.Id)) return false;
+            bool hand = Card.Location == CardLocation.Hand;
+            if (hand)
+            {
+                if (!Matches(0) || Bot.HasInSpellZone(Card.Id, faceUp: true) || Bot.GetSpellCountWithoutField() >= 5)
+                    return false;
+            }
+            else if (Card.Location != CardLocation.SpellZone || !Matches(1) || DefaultSpellWillBeNegated(Card)
+                || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+
+            Opening line = ObserveOpening();
+            if (line.Reveal && enemyResolvedEffectIdList.Contains(CardId.MaxxC)) return false;
+            if (!line.Reveal && (Bot.HasInSpellZone(CardId.Ankh) || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)))
+                return false;
+            return line.CanReachAnkh(Card.Id);
+        }
+
+        private bool Matches(int offset)
+        {
+            return ActivateDescription <= 0 || ActivateDescription == Util.GetStringId(Card.Id, offset);
+        }
+
+        private bool HeartEffect()
+        {
+            if (_ankhLock || DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if (Card.Location == CardLocation.Grave) return Matches(1);
+            return Card.Location == CardLocation.Hand && Matches(0) && !_heartUsed && InDeck(CardId.Ankh)
+                && DefaultCheckWhetherBotCanSearch() && (!Bot.HasInHand(CardId.Ankh) || !Bot.HasInGraveyard(CardId.Heart));
+        }
+
+        private bool LiveStarter(int id)
+        {
+            return !_summonAttempts.Contains(id) && !Bot.HasInSpellZone(id, faceUp: true)
+                && !DefaultCheckWhetherCardIdIsNegated(id);
+        }
+
+        private bool TempleEffect()
+        {
+            if (Card.Location == CardLocation.Hand || Card.IsFacedown())
+                return DefaultField() && !_ankhLock;
+            if (_ankhLock || !Matches(0) || DefaultSpellWillBeNegated(Card) || Bot.GetSpellCountWithoutField() > 3)
+                return false;
+            if (!Bot.HasInHand(CardId.Ankh))
+                return Bot.LifePoints > 3000 && DefaultCheckWhetherBotCanSearch() && LiveStarter(CardId.Shield)
+                    && InDeck(CardId.Shield) && InDeck(CardId.Ankh);
+            if (enemyResolvedEffectIdList.Contains(CardId.MaxxC)) return false;
+            bool live = Starters.Any(id => LiveStarter(id) && InDeck(id));
+            bool spare = Bot.Hand.Any(c => c.IsCode(Pieces) || c.IsCode(Starters) || c.IsCode(CardId.Maiden));
+            return live && spare;
+        }
+
+        private bool MaidenEffect()
+        {
+            if (DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if (Card.Location == CardLocation.SpellZone) return !_ankhLock && Matches(1);
+            return Card.Location == CardLocation.Hand && Matches(0) && !Bot.HasInSpellZone(CardId.Maiden)
+                && Bot.GetSpellCountWithoutField() < 4;
+        }
+
+        private bool ActivateAnkh()
+        {
+            if (_ankhLock || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            // Each extra body costs another 1000 every Standby.
+            int copies = Bot.GetFaceupMonsters().Count(c => c.IsCode(CardId.Exodia));
+            return copies == 0 || Bot.LifePoints > (copies + 1) * 1000;
+        }
+
+        private bool SummonGaia()
+        {
+            return !_ankhLock && (Bot.MonsterZone.Take(5).Count(c => c == null) > 1 || !Bot.HasInHand(CardId.Ankh))
+                && Bot.GetMonsters().Concat(Enemy.GetMonsters()).Concat(Bot.GetSpells()).Concat(Enemy.GetSpells())
+                    .Any(IsHighMonsterCard);
+        }
+
+        private static bool IsHighMonsterCard(ClientCard card)
+        {
+            if (!card.IsFaceup() || !card.HasOriginalType(CardType.Monster)) return false;
+            return (card.Location == CardLocation.MonsterZone ? card.Level : card.Data?.Level ?? 0) >= 5;
+        }
+
+        private bool GaiaNegate()
+        {
+            return Card.Location == CardLocation.MonsterZone && Duel.LastChainPlayer == 1
+                && Matches(2) && !DefaultCheckWhetherCardIsNegated(Card)
+                && Bot.GetMonsters().Concat(Bot.GetSpells()).Any(c => c != Card && !c.IsCode(CardId.Exodia) && IsHighMonsterCard(c));
+        }
+
+        private bool Ash()
+        {
+            return Duel.LastChainPlayer == 1 && Duel.GetCurrentChainCard() != null && DefaultAshBlossomAndJoyousSpring();
+        }
+
+        private bool CalledBy()
+        {
+            ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
+            if (link == null || link.ActivatePlayer != 1 || DefaultCheckWhetherSpellActivateWillBeNegated(Card)
+                || (link.ActivateType & (int)CardType.Monster) == 0) return false;
+            ClientCard target = Enemy.Graveyard.FirstOrDefault(c => c.OriginalCodeRule == link.ActivateOriginalCodeRule);
+            if (target == null || target.Id == 0 || DefaultCheckWhetherCardIdIsNegated(target.Id)) return false;
+            AI.SelectCard(target);
+            return true;
+        }
+
+        private bool FiresEffect()
+        {
+            if (Card.Location == CardLocation.Grave)
+                return Bot.Graveyard.Concat(Bot.Banished).Any(c => c.IsCode(Pieces) && (c.Location == CardLocation.Grave || c.IsFaceup()))
+                    || Bot.Hand.Count(c => c.IsCode(Pieces)) == 4;
+            if (DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            if (Enemy.IsFieldEmpty()) return false;
+            return Duel.Player == 0 || Util.IsChainTarget(Card) || Enemy.GetMonsterCount() >= 2
+                || Enemy.GetFaceupMonsters().Any(c => c.Attack >= 2500 || c.IsFloodgate())
+                || Duel.Phase >= DuelPhase.BattleStart;
+        }
+
+        private bool SetDefense()
+        {
+            return Bot.GetSpellCountWithoutField() < 4 && !Bot.HasInSpellZone(Card.Id);
+        }
+
+        // Offer-specific prompts. Never keep a queue of predicted Temple targets.
+        public override bool OnSelectYesNo(int desc)
+        {
+            foreach (int id in Starters)
+            {
+                if (desc == Util.GetStringId(id, 2)) return true; // Reveal instead of paying.
+                if (desc == Util.GetStringId(id, 3)) return DefaultCheckWhetherBotCanSearch();
+            }
+            return base.OnSelectYesNo(desc);
+        }
+
+        public override int OnSelectOption(IList<int> options)
+        {
+            int recover = options.IndexOf(Util.GetStringId(CardId.Fires, 2));
+            if (recover >= 0) return recover;
+            int noTribute = options.IndexOf(Util.GetStringId(CardId.Gaia, 0));
+            if (noTribute >= 0) return noTribute;
+            return base.OnSelectOption(options);
+        }
+
+        public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
+        {
+            if (player == 0 && location == CardLocation.SpellZone)
+            {
+                for (int i = 0; i < 5; i++)
+                    if ((available & (1 << i)) != 0 && !infiniteImpermanenceNegatedColumns.Contains(i))
+                        return 1 << i;
+            }
+            return base.OnSelectPlace(cardId, player, location, available);
+        }
+
+        private int TempleHandPriority(ClientCard c)
+        {
+            if (c.IsCode(Starters) && LiveStarter(c.Id)) return 0;
+            if (c.IsCode(CardId.Maiden) || Bot.Hand.Count(other => other.IsCode(c.Id)) > 1) return 1;
+            if (c.IsCode(Pieces)) return 2;
+            if (c.IsCode(CardId.Gaia) || c.IsCode(CardId.Heart) && !_heartUsed) return 5;
+            return c.IsCode(Starters) ? 3 : 4;
+        }
+
+        private int TempleDeckPriority(ClientCard c)
+        {
+            if (!Bot.HasInHand(CardId.Ankh) && c.IsCode(CardId.Shield) && LiveStarter(CardId.Shield)) return 0;
+            if (c.IsCode(Starters) && LiveStarter(c.Id) && !Bot.HasInHand(c.Id))
+                return c.IsCode(CardId.Sengenjin) ? 1 : c.IsCode(CardId.Golem) ? 2 : 3;
+            if (c.IsCode(CardId.Maiden) && !Bot.HasInSpellZone(CardId.Maiden)) return 4;
+            if (c.IsCode(Starters) && LiveStarter(c.Id)) return 5;
+            return 6;
+        }
+
+        private int SearchPriority(ClientCard c)
+        {
+            if (!Bot.HasInHand(CardId.Ankh))
+            {
+                if (c.IsCode(CardId.Heart) && !_heartUsed && !DefaultCheckWhetherCardIdIsNegated(CardId.Heart)) return 0;
+                if (c.IsCode(CardId.Shield) && LiveStarter(CardId.Shield)) return 1;
+            }
+            if (c.IsCode(CardId.Gaia) && !Bot.HasInHandOrHasInMonstersZone(CardId.Gaia)) return 2;
+            if (c.IsCode(CardId.Golem) && LiveStarter(CardId.Golem) && !Bot.HasInHand(CardId.Golem)) return 3;
+            if (c.IsCode(CardId.Heart) && !_heartUsed && !Bot.HasInGraveyard(CardId.Heart)) return 4;
+            if (c.IsCode(CardId.Shield) && LiveStarter(CardId.Shield)) return 5;
+            if (c.IsCode(CardId.Maiden) && !Bot.HasInHandOrInSpellZone(CardId.Maiden)) return 6;
+            return 7;
+        }
+
+        private static int GaiaCost(ClientCard c)
+        {
+            if (c.IsCode(CardId.Exodia)) return 6;
+            if (c.IsDisabled()) return 0;
+            if (c.IsCode(CardId.Shield)) return 1;
+            if (c.Location == CardLocation.SpellZone) return 2;
+            if (c.IsCode(CardId.Golem)) return 3;
+            return 4;
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            if (cards.Count == 0 || max < 1) return base.OnSelectCard(cards, min, max, hint, cancelable);
+            ClientCard active = Duel.GetCurrentChainCard();
+            if (active != null && active.Controller == 0 && min == 1 && max == 1)
+            {
+                if (active.IsCode(CardId.Gaia) && hint == HintMsg.ToGrave)
+                    return cards.OrderBy(GaiaCost).Take(1).ToList();
+                if (active.IsCode(Starters) && hint == HintMsg.Confirm)
+                    return cards.OrderByDescending(c => c.IsCode(CardId.Ankh)).Take(1).ToList();
+            }
+
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivatePlayer != 0)
+                return base.OnSelectCard(cards, min, max, hint, cancelable);
+            if (link.IsActivateCode(CardId.Fires) && hint == HintMsg.ToDeck)
+                return cards.Distinct().Take(max).ToList();
+            if (min == 5 && max == 5 && (link.IsActivateCode(CardId.Ankh) && hint == HintMsg.Confirm
+                || link.IsActivateCode(CardId.Exodia) && link.ActivateDescription == Util.GetStringId(CardId.Blaze, 1)))
+                return cards.Where(c => c.IsCode(Pieces)).Distinct().Take(5).ToList();
+            if (min != 1 || max != 1) return base.OnSelectCard(cards, min, max, hint, cancelable);
+
+            if (link.IsActivateCode(CardId.Temple) && hint == HintMsg.ToField)
+            {
+                if (cards.All(c => c.Location == CardLocation.Hand))
+                    return cards.OrderBy(TempleHandPriority).Take(1).ToList();
+                if (cards.All(c => c.Location == CardLocation.Deck))
+                    return cards.OrderBy(TempleDeckPriority).Take(1).ToList();
+            }
+            if (link.IsActivateCode(CardId.Sengenjin) && hint == HintMsg.AddToHand)
+                return cards.OrderBy(SearchPriority).Take(1).ToList();
+            if (link.IsActivateCode(CardId.Ankh) && hint == HintMsg.SpSummon)
+                return cards.OrderByDescending(c => c.IsCode(CardId.Exodia)).Take(1).ToList();
+            if (link.IsActivateCode(CardId.Exodia) && hint == HintMsg.Set)
+            {
+                int preferred = Bot.HasInSpellZone(CardId.Fires) ? CardId.Blaze : CardId.Fires;
+                return cards.OrderByDescending(c => c.IsCode(preferred)).Take(1).ToList();
+            }
+            if (link.IsActivateCode(CardId.Blaze) && hint == HintMsg.Faceup)
+            {
+                _blazeTarget = cards.OrderByDescending(c => c.Controller == 0).ThenByDescending(c => c.IsAttack())
+                    .ThenByDescending(c => !c.IsDisabled()).ThenByDescending(c => c.Attack).First();
+                return new[] { _blazeTarget };
+            }
+            if (link.IsActivateCode(CardId.Fires) && hint == HintMsg.AddToHand)
+                return cards.OrderByDescending(c => c.Location == CardLocation.Grave).Take(1).ToList();
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
+
+        // Incarnate and Obliterate!!! Blaze. The granted ignition is activated
+        // by the monster, with the spell's string ID. It leaves that same
+        // monster's effects available during damage calculation.
+        private bool ExodiaEffect()
+        {
+            if (Card.Location != CardLocation.MonsterZone || DefaultCheckWhetherCardIsNegated(Card)) return false;
+            if (ActivateDescription == Util.GetStringId(CardId.Blaze, 1))
+                return ReadyToBattle() && WorthEquipping(Card);
+            if (ActivateDescription == Util.GetStringId(CardId.Exodia, 0)) return true;
+            if (ActivateDescription == Util.GetStringId(CardId.Exodia, 1)) return Duel.LastChainPlayer == 1;
+            if (ActivateDescription == Util.GetStringId(CardId.Exodia, 2)) return true;
+            if (ActivateDescription == Util.GetStringId(CardId.Exodia, 3)) return true;
+            if (ActivateDescription > 0) return false;
+            if (Duel.GetCurrentChainCard() != null) return Duel.LastChainPlayer == 1;
+            return Duel.Phase == DuelPhase.End || Duel.Phase == DuelPhase.DamageCal && Bot.BattlingMonster == Card;
+        }
+
+        private bool ReadyToBattle()
+        {
+            return Duel.Player == 0 && Duel.Phase == DuelPhase.Main1 && Duel.Turn > 1 && Bot.HasAttackingMonster();
+        }
+
+        private bool ActivateBlaze()
+        {
+            if (!ReadyToBattle() || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
+            return Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.IsAttack() && !_piercing.Contains(c)
+                && !DefaultCheckWhetherCardIsNegated(c)
+                && (WorthEquipping(c) || Enemy.HasDefendingMonster()));
+        }
+
+        private bool WorthEquipping(ClientCard monster)
+        {
+            if (!monster.IsAttack() || monster.IsDisabled()) return false;
+            if (Enemy.GetSpellCountWithoutField() > 0) return true;
+            int power = ProjectedAttack(monster);
+            if (Enemy.GetMonsterCount() == 0) return power < Enemy.LifePoints;
+            return !Enemy.GetMonsters().Any(c => c.IsFaceup() && power - GetBattleTargetPower(c) >= Enemy.LifePoints);
+        }
+
+        private bool SetBlazeFuel()
+        {
+            if (!ReadyToBattle() || Bot.GetSpellCountWithoutField() + Enemy.GetSpellCountWithoutField() != 0
+                || !Bot.GetMonsters().Any(c => _piercing.Contains(c) && WorthEquipping(c))) return false;
+            return !Card.IsCode(CardId.Ankh) || Bot.Hand.Count(c => c.IsCode(CardId.Ankh)) > 1;
+        }
+
+        private bool RepositionExodia()
+        {
+            return Card.IsDefense() && !Card.IsDisabled() && Duel.Phase == DuelPhase.Main1;
+        }
+
+        public override CardPosition OnSelectPosition(int cardId, IList<CardPosition> positions)
+        {
+            if ((cardId == CardId.Shield || cardId == CardId.Maiden || cardId == CardId.Golem && Duel.Turn == 1)
+                && positions.Contains(CardPosition.FaceUpDefence)) return CardPosition.FaceUpDefence;
+            if ((cardId == CardId.Exodia || cardId == CardId.Sengenjin || cardId == CardId.Golem || cardId == CardId.Heart)
+                && positions.Contains(CardPosition.FaceUpAttack)) return CardPosition.FaceUpAttack;
+            return base.OnSelectPosition(cardId, positions);
+        }
+
+        private int ProjectedAttack(ClientCard attacker)
+        {
+            return attacker.GetAttackPower() + (attacker.IsCode(CardId.Exodia) && !_boosted.Contains(attacker)
+                && !DefaultCheckWhetherCardIsNegated(attacker) ? Bot.LifePoints : 0);
+        }
+
+        public override bool OnPreBattleBetween(ClientCard attacker, ClientCard defender)
+        {
+            if (!base.OnPreBattleBetween(attacker, defender)) return false;
+            if (attacker.IsCode(CardId.Exodia) && !defender.IsMonsterHasPreventActivationEffectInBattle())
+                attacker.RealPower = ProjectedAttack(attacker);
+            return true;
+        }
+
+        public override BattlePhaseAction OnBattle(IList<ClientCard> attackers, IList<ClientCard> defenders)
+        {
+            foreach (ClientCard attacker in attackers.Where(c => c.IsCode(CardId.Exodia)))
+            {
+                if (defenders.Count == 0 && attacker.CanDirectAttack && ProjectedAttack(attacker) >= Enemy.LifePoints)
+                    return AI.Attack(attacker, null);
+                foreach (ClientCard target in defenders.Where(c => c.IsFaceup() && (c.IsAttack() || _piercing.Contains(attacker))))
+                {
+                    attacker.RealPower = attacker.GetAttackPower();
+                    target.RealPower = GetBattleTargetPower(target);
+                    if (OnPreBattleBetween(attacker, target) && attacker.RealPower - target.RealPower >= Enemy.LifePoints)
+                        return AI.Attack(attacker, target);
+                }
+            }
+            return base.OnBattle(attackers, defenders);
+        }
+    }
+}

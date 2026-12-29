@@ -1,0 +1,326 @@
+[
+  {
+    "name": "Ankh with a drawn piece",
+    "hand": [
+      "Millennium Ankh",
+      "Left Arm of the Forbidden One",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Millennium Ankh",
+        "SpellZone"
+      ],
+      [
+        "The Unstoppable Exodia Incarnate",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Deck"
+      ]
+    ],
+    "board": [
+      "The Unstoppable Exodia Incarnate"
+    ],
+    "spells": [
+      "Exxod Fires of Rage"
+    ]
+  },
+  {
+    "name": "Heart before LP payment",
+    "hand": [
+      "Heart of the Blue-Eyes",
+      "Shield of the Millennium Dynasty",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Heart of the Blue-Eyes",
+        "Grave"
+      ],
+      [
+        "Millennium Ankh",
+        "Hand"
+      ],
+      [
+        "Millennium Ankh",
+        "SpellZone"
+      ],
+      [
+        "The Unstoppable Exodia Incarnate",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Deck"
+      ]
+    ],
+    "board": [
+      "Shield of the Millennium Dynasty",
+      "The Unstoppable Exodia Incarnate"
+    ],
+    "spells": [
+      "Exxod Fires of Rage"
+    ]
+  },
+  {
+    "name": "Shield pays to find Ankh",
+    "hand": [
+      "Shield of the Millennium Dynasty",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Maxx \"C\""
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Shield of the Millennium Dynasty",
+        "SpellZone"
+      ],
+      [
+        "Shield of the Millennium Dynasty",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Hand"
+      ],
+      [
+        "Millennium Ankh",
+        "SpellZone"
+      ],
+      [
+        "The Unstoppable Exodia Incarnate",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Deck"
+      ]
+    ],
+    "board": [
+      "Shield of the Millennium Dynasty",
+      "The Unstoppable Exodia Incarnate"
+    ],
+    "spells": [
+      "Exxod Fires of Rage"
+    ]
+  },
+  {
+    "name": "Sengenjin searches Heart",
+    "hand": [
+      "Sengenjin Wakes from a Millennium",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave",
+      "Maxx \"C\""
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Sengenjin Wakes from a Millennium",
+        "SpellZone"
+      ],
+      [
+        "Sengenjin Wakes from a Millennium",
+        "MonsterZone"
+      ],
+      [
+        "Heart of the Blue-Eyes",
+        "Hand"
+      ],
+      [
+        "Heart of the Blue-Eyes",
+        "Grave"
+      ],
+      [
+        "Millennium Ankh",
+        "Hand"
+      ],
+      [
+        "Millennium Ankh",
+        "SpellZone"
+      ],
+      [
+        "The Unstoppable Exodia Incarnate",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Deck"
+      ]
+    ],
+    "board": [
+      "Sengenjin Wakes from a Millennium",
+      "The Unstoppable Exodia Incarnate"
+    ],
+    "spells": [
+      "Exxod Fires of Rage"
+    ]
+  },
+  {
+    "name": "Temple places a limb and Shield",
+    "hand": [
+      "Wedju Temple",
+      "Left Arm of the Forbidden One",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Wedju Temple",
+        "SpellZone"
+      ],
+      [
+        "Left Arm of the Forbidden One",
+        "SpellZone"
+      ],
+      [
+        "Shield of the Millennium Dynasty",
+        "SpellZone"
+      ],
+      [
+        "Shield of the Millennium Dynasty",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Hand"
+      ],
+      [
+        "Millennium Ankh",
+        "SpellZone"
+      ],
+      [
+        "The Unstoppable Exodia Incarnate",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Deck"
+      ]
+    ],
+    "board": [
+      "Shield of the Millennium Dynasty",
+      "The Unstoppable Exodia Incarnate"
+    ],
+    "spells": [
+      "Exxod Fires of Rage"
+    ]
+  },
+  {
+    "name": "Golem searches Temple",
+    "hand": [
+      "Golem that Guards the Millennium Treasures",
+      "Left Arm of the Forbidden One",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Golem that Guards the Millennium Treasures",
+        "SpellZone"
+      ],
+      [
+        "Golem that Guards the Millennium Treasures",
+        "MonsterZone"
+      ],
+      [
+        "Wedju Temple",
+        "Hand"
+      ],
+      [
+        "Wedju Temple",
+        "SpellZone"
+      ],
+      [
+        "Left Arm of the Forbidden One",
+        "SpellZone"
+      ],
+      [
+        "Shield of the Millennium Dynasty",
+        "SpellZone"
+      ],
+      [
+        "Shield of the Millennium Dynasty",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Hand"
+      ],
+      [
+        "Millennium Ankh",
+        "SpellZone"
+      ],
+      [
+        "The Unstoppable Exodia Incarnate",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Deck"
+      ]
+    ],
+    "board": [
+      "Golem that Guards the Millennium Treasures",
+      "Shield of the Millennium Dynasty",
+      "The Unstoppable Exodia Incarnate"
+    ],
+    "spells": [
+      "Exxod Fires of Rage"
+    ]
+  },
+  {
+    "name": "Golem protects a drawn Ankh",
+    "hand": [
+      "Golem that Guards the Millennium Treasures",
+      "Millennium Ankh",
+      "Ash Blossom & Joyous Spring",
+      "Infinite Impermanence",
+      "Called by the Grave"
+    ],
+    "draw": "Ash Blossom & Joyous Spring",
+    "moves": [
+      [
+        "Golem that Guards the Millennium Treasures",
+        "SpellZone"
+      ],
+      [
+        "Golem that Guards the Millennium Treasures",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "SpellZone"
+      ],
+      [
+        "The Unstoppable Exodia Incarnate",
+        "MonsterZone"
+      ],
+      [
+        "Millennium Ankh",
+        "Deck"
+      ]
+    ],
+    "board": [
+      "Golem that Guards the Millennium Treasures",
+      "The Unstoppable Exodia Incarnate"
+    ],
+    "spells": [
+      "Exxod Fires of Rage"
+    ]
+  }
+]
