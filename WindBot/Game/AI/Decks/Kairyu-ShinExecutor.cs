@@ -57,6 +57,7 @@ namespace WindBot.Game.AI.Decks
             public const int CyberEndDragon = 1546123; // Cyber End Dragon
             public const int SpearDragon = 31553716; // Spear Dragon
             public const int AncientGearGolem = 83104731; // Ancient Gear Golem
+            public const int TwinSwordMarauder = 40225398; // Twin-Sword Marauder
             public const int OjamaToken = 29843092; // Ojama Token
         }
 
@@ -1344,7 +1345,24 @@ namespace WindBot.Game.AI.Decks
             if (attacker.IsCode(_CardId.BlueEyesChaosMAXDragon))
                 return 2;
             return attacker.IsCode(CardId.CyberEndDragon, CardId.SpearDragon, CardId.AncientGearGolem,
-                _CardId.UltimateAncientGearGolem) ? 1 : 0;
+                _CardId.UltimateAncientGearGolem, CardId.TwinSwordMarauder) ? 1 : 0;
+        }
+
+        private static int DamageOnDestruction(ClientCard attacker, ClientCard blocker, int pierce)
+        {
+            int margin = attacker.Attack - Math.Max(0, blocker.GetDefensePower());
+            if (margin < 0 || (margin == 0 && !blocker.IsAttack()))
+                return -1;
+            int loss = margin * (blocker.IsAttack() ? 1 : pierce);
+            return blocker.IsCode(CardId.OjamaToken) ? loss + 300 : loss;
+        }
+
+        private static void RecordBattle(int[] blocked, int[] withDirect, int[] lastStrike, int mask, int next, int loss)
+        {
+            blocked[next] = Math.Max(blocked[next], blocked[mask] + loss);
+            withDirect[next] = Math.Max(withDirect[next], withDirect[mask] + loss);
+            if (lastStrike[mask] >= 0)
+                lastStrike[next] = Math.Max(lastStrike[next], lastStrike[mask] + loss);
         }
 
         private static int BattleDamageEstimate(IEnumerable<ClientCard> attackers, IList<ClientCard> blockers)
@@ -1353,10 +1371,13 @@ namespace WindBot.Game.AI.Decks
             // Track damage both with and without reserving unused attacks for direct hits.
             int[] withDirect = Enumerable.Repeat(-1, 1 << blockers.Count).ToArray();
             int[] blocked = new int[withDirect.Length];
+            // Only one Marauder can clear the final defender and immediately hit directly.
+            int[] lastStrike = Enumerable.Repeat(-1, withDirect.Length).ToArray();
             withDirect[0] = 0;
             foreach (ClientCard attacker in attackers)
             {
                 int pierce = PiercingMultiplier(attacker);
+                bool marauder = pierce > 0 && attacker.IsCode(CardId.TwinSwordMarauder);
                 for (int mask = withDirect.Length - 1; mask >= 0; --mask)
                 {
                     if (withDirect[mask] < 0)
@@ -1367,19 +1388,32 @@ namespace WindBot.Game.AI.Decks
                         if (next == mask)
                             continue;
                         ClientCard blocker = blockers[i];
-                        int margin = attacker.Attack - Math.Max(0, blocker.GetDefensePower());
-                        if (margin < 0 || (margin == 0 && !blocker.IsAttack()))
+                        int loss = DamageOnDestruction(attacker, blocker, pierce);
+                        if (loss < 0)
                             continue;
-                        int loss = margin * (blocker.IsAttack() ? 1 : pierce);
-                        if (blocker.IsCode(CardId.OjamaToken))
-                            loss += 300;
-                        withDirect[next] = Math.Max(withDirect[next], withDirect[mask] + loss);
-                        blocked[next] = Math.Max(blocked[next], blocked[mask] + loss);
+                        RecordBattle(blocked, withDirect, lastStrike, mask, next, loss);
+                        // A surviving defense target takes no damage and still blocks direct attacks.
+                        // Hitting another target after it is already covered by the single-hit choices.
+                        if (!marauder || !blocker.IsDefense())
+                            continue;
+                        lastStrike[next] = Math.Max(lastStrike[next], withDirect[mask] + loss + attacker.Attack);
+                        for (int j = 0; j < blockers.Count; ++j)
+                        {
+                            int second = next | (1 << j);
+                            if (second == next)
+                                continue;
+                            int followUp = DamageOnDestruction(attacker, blockers[j], pierce);
+                            if (followUp >= 0)
+                                RecordBattle(blocked, withDirect, lastStrike, mask, second, loss + followUp);
+                        }
                     }
                     withDirect[mask] += attacker.Attack;
+                    if (lastStrike[mask] >= 0)
+                        lastStrike[mask] += attacker.Attack;
                 }
             }
-            return Math.Max(blocked.Max(), withDirect[withDirect.Length - 1]);
+            int clear = withDirect.Length - 1;
+            return Math.Max(blocked.Max(), Math.Max(withDirect[clear], lastStrike[clear]));
         }
 
         private int PendingNibiru()

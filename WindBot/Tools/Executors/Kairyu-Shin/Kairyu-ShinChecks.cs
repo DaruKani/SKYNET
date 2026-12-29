@@ -1892,10 +1892,10 @@ internal sealed class KairyuShinChecks
         Check(Pick(HintMsg.Remove, payments) == warrior, "protect Ocean without spending Kraken" + label);
     }
 
-    private void PiercingAttack(int attackerId, int life, int payment, bool disabled = false)
+    private void PiercingAttack(int attackerId, int life, int payment, bool disabled = false, bool current = false)
     {
-        const int spear = 31553716, darkWitch = 35565537;
-        bool trio = attackerId == spear;
+        const int spear = 31553716, marauder = 40225398, darkWitch = 35565537, celticGuardian = 91152256;
+        bool trio = attackerId == spear || attackerId == marauder;
         _duel.Player = 1;
         _duel.Turn = 4;
         _duel.Phase = DuelPhase.BattleStep;
@@ -1925,8 +1925,8 @@ internal sealed class KairyuShinChecks
             jelly.Position = (int)CardPosition.FaceUpDefence;
             typeof(ClientCard).GetProperty("Defense").SetValue(jelly, jelly.Data.Defense + 200);
         }
-        var first = Opponent(trio ? darkWitch : 89631139, 0);
-        var next = Opponent(attackerId, 1);
+        var next = Opponent(attackerId, current ? 0 : 1);
+        var first = current ? next : Opponent(attackerId == marauder ? celticGuardian : trio ? darkWitch : 89631139, 0);
         if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(next, 1);
         _duel.Fields[1].BattlingMonster = first;
         Bot.BattlingMonster = trio ? Bot.MonsterZone[2] : warrior;
@@ -1934,7 +1934,7 @@ internal sealed class KairyuShinChecks
         Chain(kraken, Kraken * 16 + 1);
         ThreatenBackrow(4178474, trio ? trap : ocean, 0);
         int choice = _ai.OnSelectChain(new[] { trap }, new[] { Stealth * 16 + 1 }, new[] { false }, 0);
-        string label = " against " + next.Name + " at " + life + " LP, disabled " + disabled;
+        string label = " against " + next.Name + " at " + life + " LP, disabled " + disabled + ", current " + current;
         Check(choice == (payment == 0 ? -1 : 0) && !_ai.HaveSelectedCards(), "assess the remaining piercing attack" + label);
         if (payment != 0)
         {
@@ -1957,7 +1957,38 @@ internal sealed class KairyuShinChecks
         Check(_ai.OnSelectEffectYn(kraken, Kraken * 16), "retain Warrior to enable Kraken's hand effect" + label);
         Chain(kraken, Kraken * 16);
         Check(Pick(HintMsg.ReturnToHand, warrior) == warrior && Pick(HintMsg.Destroy, first, next) == next,
-            "return Warrior to remove Spear Dragon before the next attack");
+            "return Warrior to remove " + next.Name + " before the next attack");
+    }
+
+    private void TwinSwordBattle(int life, bool spend, int defense, int attack = 0, bool disabled = false)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 4;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var marauder = Opponent(40225398, 0);
+        if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(marauder, 1);
+        var ocean = Place(Ocean, CardLocation.SpellZone, 5);
+        var reef = Place(Reef, CardLocation.SpellZone);
+        reef.Position = (int)CardPosition.FaceDownDefence;
+        for (int i = 0; i < attack + defense; ++i)
+        {
+            var penguin = Place(Penguin, CardLocation.MonsterZone, i);
+            if (i >= attack) penguin.Position = (int)CardPosition.FaceUpDefence;
+            typeof(ClientCard).GetProperty("Defense").SetValue(penguin, penguin.Data.Defense + 200);
+            typeof(ClientCard).GetProperty("Attack").SetValue(penguin, penguin.Data.Attack + 200);
+        }
+        string label = " against Twin-Sword Marauder at " + life + " LP, defense " + defense
+            + ", attack " + attack + ", disabled " + disabled;
+        int choice = _ai.OnSelectChain(new[] { reef }, new[] { 0 }, new[] { false }, 8);
+        Check(choice == (spend ? 0 : -1) && !_ai.HaveSelectedCards(), "assess the conditional second attack" + label);
+        if (!spend) return;
+        reef.Position = (int)CardPosition.FaceUpAttack;
+        Chain(reef);
+        Check(Pick(HintMsg.ToGrave, ocean) == ocean, "pay the only Ocean for Reef" + label);
+        Move(ocean, CardLocation.Grave);
     }
 
     private void BattleStartPressure(int threat, int life, bool reef, bool expected, bool disabled = false, bool covered = false)
@@ -2204,6 +2235,22 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().BattleStartPressure(1546123, 3700, true, true);
         new KairyuShinChecks().BattleStartPressure(1546123, 3701, true, false);
         new KairyuShinChecks().BattleStartPressure(1546123, 3700, true, false, disabled: true);
+        // A second attack requires reaching the end of damage against a defense target.
+        new KairyuShinChecks().TwinSwordBattle(2900, true, 1);
+        new KairyuShinChecks().TwinSwordBattle(2901, false, 1);
+        new KairyuShinChecks().TwinSwordBattle(1300, false, 1, disabled: true);
+        new KairyuShinChecks().TwinSwordBattle(1300, true, 0, 1);
+        new KairyuShinChecks().TwinSwordBattle(1301, false, 0, 1);
+        new KairyuShinChecks().TwinSwordBattle(1601, false, 0);
+        new KairyuShinChecks().TwinSwordBattle(2600, true, 2);
+        new KairyuShinChecks().TwinSwordBattle(2601, false, 2);
+        new KairyuShinChecks().TwinSwordBattle(2600, true, 1, 1);
+        new KairyuShinChecks().TwinSwordBattle(2601, false, 1, 1);
+        new KairyuShinChecks().PiercingAttack(40225398, 1800, 0);
+        new KairyuShinChecks().PiercingAttack(40225398, 1801, 43797906);
+        new KairyuShinChecks().PiercingAttack(40225398, 300, 0, disabled: true);
+        new KairyuShinChecks().PiercingAttack(40225398, 301, 43797906, disabled: true);
+        new KairyuShinChecks().PiercingAttack(40225398, 300, 43797906, current: true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }
