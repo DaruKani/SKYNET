@@ -1940,6 +1940,52 @@ internal sealed class KairyuShinChecks
             "return Warrior to remove Spear Dragon before the next attack");
     }
 
+    private void BattleStartPressure(int threat, int life, bool reef, bool expected, bool disabled = false, bool covered = false)
+    {
+        _duel.Player = 1;
+        _duel.Turn = 2;
+        _duel.Phase = DuelPhase.BattleStart;
+        Bot.LifePoints = life;
+        _ai.OnNewTurn();
+        _ai.OnNewPhase();
+        var attacker = Opponent(threat, 0);
+        if (disabled) typeof(ClientCard).GetProperty("Disabled").SetValue(attacker, 1);
+        var sea = Place(reef ? Ocean : SeaII, CardLocation.SpellZone, reef ? 5 : 0);
+        var response = reef ? Place(Reef, CardLocation.SpellZone) : sea;
+        if (reef) response.Position = (int)CardPosition.FaceDownDefence;
+        var dragon = reef ? Card(Dragon) : Place(Dragon, CardLocation.Hand);
+        if (!reef)
+            for (int i = 1; i <= 3; ++i) Place(Ash, CardLocation.Hand, i);
+        if (covered) Place(43797906, CardLocation.MonsterZone);
+        if (threat == 1546123)
+        {
+            var penguin = Place(Penguin, CardLocation.MonsterZone);
+            penguin.Position = (int)CardPosition.FaceUpDefence;
+            typeof(ClientCard).GetProperty("Defense").SetValue(penguin, penguin.Data.Defense + 200);
+        }
+        int desc = reef ? 0 : SeaII * 16;
+        int choice = _ai.OnSelectChain(new[] { response }, new[] { desc }, new[] { false }, 8);
+        string label = " with " + response.Name + " against " + attacker.Name + " at " + life
+            + " LP, disabled " + disabled + ", covered " + covered;
+        Check(choice == (expected ? 0 : -1) && !_ai.HaveSelectedCards(), "evaluate lethal before the first attack" + label);
+        if (!expected) return;
+        response.Position = (int)CardPosition.FaceUpAttack;
+        Chain(response, desc);
+        if (reef)
+        {
+            Check(Pick(HintMsg.ToGrave, sea) == sea, "pay the lone Ocean for emergency reinforcements" + label);
+            Move(sea, CardLocation.Grave);
+        }
+        _duel.SolvingChainIndex = 1;
+        if (threat == 1546123)
+            Check(Pick(HintMsg.SpSummon, dragon, Card(Kraken), Card(Whale)).Id == Whale,
+                "take Whale to destroy Cyber End before it can pierce Penguin");
+        else if (reef)
+            Check(Pick(HintMsg.SpSummon, Card(Jelly), dragon, Card(Whale)) == dragon, "deploy a defender from the Deck" + label);
+        else
+            Check(Pick(HintMsg.SpSummon, dragon) == dragon, "use the offered hand Dragon to block both attacks" + label);
+    }
+
     public static void Main(string[] args)
     {
         NamedCardsManager.Init(Path.GetFullPath(args[0]));
@@ -2120,6 +2166,17 @@ internal sealed class KairyuShinChecks
         new KairyuShinChecks().RepeatedAttack(22609617, 1301, true, defender: Penguin);
         new KairyuShinChecks().RepeatedAttack(22609617, 1200, true, defender: Jelly);
         new KairyuShinChecks().RepeatedAttack(21015833, 1000, true, defender: Jelly);
+        foreach (bool reef in new[] { false, true })
+        {
+            new KairyuShinChecks().BattleStartPressure(22609617, 2601, reef, false);
+            new KairyuShinChecks().BattleStartPressure(22609617, 2500, reef, false, disabled: true);
+            new KairyuShinChecks().BattleStartPressure(22609617, 1200, reef, false, covered: true);
+            new KairyuShinChecks().BattleStartPressure(22609617, 2500, reef, true);
+            new KairyuShinChecks().BattleStartPressure(22609617, 2600, reef, true);
+        }
+        new KairyuShinChecks().BattleStartPressure(1546123, 3700, true, true);
+        new KairyuShinChecks().BattleStartPressure(1546123, 3701, true, false);
+        new KairyuShinChecks().BattleStartPressure(1546123, 3700, true, false, disabled: true);
         Console.WriteLine("Passed " + _passed + " synthetic checks.");
     }
 }

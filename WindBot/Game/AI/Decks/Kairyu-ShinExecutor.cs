@@ -1311,7 +1311,12 @@ namespace WindBot.Game.AI.Decks
             return null;
         }
 
-        private IEnumerable<ClientCard> RemainingAttacksAfterKraken()
+        private static bool HasExtraAttack(ClientCard attacker)
+        {
+            return !attacker.IsDisabled() && attacker.IsCode(CardId.CyberTwinDragon, CardId.Mataza, CardId.Hayabusa);
+        }
+
+        private IEnumerable<ClientCard> VisibleAttacks(bool afterKraken)
         {
             // Kraken negates one attack. A public, unconditional second attack
             // can still hit directly after the last blocker leaves.
@@ -1319,9 +1324,9 @@ namespace WindBot.Game.AI.Decks
             {
                 if (!attacker.IsAttack() || attacker.Attack <= 0)
                     continue;
-                if (attacker != Enemy.BattlingMonster && !attacker.Attacked)
+                if (!afterKraken || (attacker != Enemy.BattlingMonster && !attacker.Attacked))
                     yield return attacker;
-                if (!attacker.IsDisabled() && attacker.IsCode(CardId.CyberTwinDragon, CardId.Mataza, CardId.Hayabusa))
+                if (HasExtraAttack(attacker))
                     yield return attacker;
             }
         }
@@ -1329,7 +1334,7 @@ namespace WindBot.Game.AI.Decks
         private bool SafeShieldPayment(ClientCard kraken, ClientCard payment)
         {
             var blockers = Bot.GetMonsters().Where(c => c != kraken && c != payment).ToList();
-            return Bot.LifePoints <= 0 || BattleDamageEstimate(RemainingAttacksAfterKraken().ToList(), blockers) < Bot.LifePoints;
+            return Bot.LifePoints <= 0 || BattleDamageEstimate(VisibleAttacks(true), blockers) < Bot.LifePoints;
         }
 
         private static int PiercingMultiplier(ClientCard attacker)
@@ -1342,7 +1347,7 @@ namespace WindBot.Game.AI.Decks
                 _CardId.UltimateAncientGearGolem) ? 1 : 0;
         }
 
-        private static int BattleDamageEstimate(IList<ClientCard> attackers, IList<ClientCard> blockers)
+        private static int BattleDamageEstimate(IEnumerable<ClientCard> attackers, IList<ClientCard> blockers)
         {
             // Each mask records which of at most seven blockers can be destroyed.
             // Track damage both with and without reserving unused attacks for direct hits.
@@ -1520,11 +1525,14 @@ namespace WindBot.Game.AI.Decks
 
         private bool LethalAtBattleStart()
         {
+            var attackers = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0).ToList();
+            if (attackers.Any(c => HasExtraAttack(c) || PiercingMultiplier(c) > 0))
+                return Bot.LifePoints > 0 && BattleDamageEstimate(VisibleAttacks(false), Bot.GetMonsters()) >= Bot.LifePoints;
+
             // Upper estimate for ordinary combat. Charge the weakest attacks
             // to blockers, leaving the strongest hits available for direct
             // damage. A defense-position blocker absorbs one whole attack.
-            var hits = Enemy.GetFaceupMonsters().Where(c => c.IsAttack() && c.Attack > 0)
-                .Select(c => c.Attack).OrderBy(a => a).ToList();
+            var hits = attackers.Select(c => c.Attack).OrderBy(a => a).ToList();
             var blocks = Bot.GetMonsters().Select(c => c.IsAttack() ? Math.Max(0, c.Attack) : int.MaxValue)
                 .OrderBy(a => a).Take(hits.Count).Reverse().ToList();
             int damage = hits.Sum();
