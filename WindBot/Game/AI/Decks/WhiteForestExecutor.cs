@@ -181,7 +181,7 @@ namespace WindBot.Game.AI.Decks
                     else if (Duel.GetCurrentSolvingChainInfo() == _woesRecovery.Link && previousControler == 0
                         && currentControler == 0 && currentLocation == (int)CardLocation.MonsterZone)
                     {
-                        if (previousLocation == (int)CardLocation.Deck && card.Id == CardId.Silvy)
+                        if (previousLocation == (int)_woesRecovery.RecruitFrom && card.Id == CardId.Silvy)
                             _woesRecovery.Recruit = card;
                         if (previousLocation == (int)CardLocation.Extra && card.Id == CardId.Silvera && _woesRecovery.ChoseSilvera)
                             _woesRecovery.Silvera = card;
@@ -2110,6 +2110,7 @@ namespace WindBot.Game.AI.Decks
         {
             public ChainInfo Link;
             public List<ClientCard> Pair;
+            public CardLocation RecruitFrom;
             public ClientCard Recruit, Silvera;
             public bool ChoseSilvera;
         }
@@ -2164,16 +2165,22 @@ namespace WindBot.Game.AI.Decks
                 && !Used(CardId.Silvy) && !DefaultCheckWhetherCardIdIsNegated(CardId.Silvera)
                 && CanTakeTales())
             {
-                ClientCard recruit = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
-                    && c.Id == CardId.Silvy && !c.IsDisabled());
+                // Keep the hand card unless summoning from Deck gives the
+                // opponent an extra draw on this turn.
+                bool preferHand = enemyResolvedEffectIdList.Contains(_CardId.MulcharmyFuwalos)
+                    && !enemyResolvedEffectIdList.Contains(_CardId.MulcharmyPurulia) && DefaultCheckWhetherEnemyCanDraw();
+                ClientCard recruit = cards.Where(c => c.Controller == 0 && c.Id == CardId.Silvy && !c.IsDisabled()
+                    && (c.Location == CardLocation.Deck && Bot.HasInDeck(CardId.Silvy)
+                        || c.Location == CardLocation.Hand && Bot.Hand.Contains(c)))
+                    .OrderByDescending(c => c.Location == (preferHand ? CardLocation.Hand : CardLocation.Deck)).FirstOrDefault();
                 // An earlier Silvera can stay on the field. Only the original
                 // material pair needs to be available for the next Synchro.
-                if (recruit != null && Bot.HasInDeck(CardId.Silvy) && Bot.HasInExtra(CardId.Silvera))
+                if (recruit != null && Bot.HasInExtra(CardId.Silvera))
                 {
                     var pair = SilveraPair(Bot.GetFaceupMonsters());
                     if (pair != null)
                     {
-                        _woesRecovery = new WoesRecovery { Link = link, Pair = pair };
+                        _woesRecovery = new WoesRecovery { Link = link, Pair = pair, RecruitFrom = recruit.Location };
                         return new[] { recruit };
                     }
                 }

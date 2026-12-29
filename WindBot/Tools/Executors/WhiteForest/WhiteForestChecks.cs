@@ -1278,7 +1278,7 @@ internal static class WhiteForestChecks
 
     // The subject's WF7 astellar-fuwalos packets 38-42 had a single face-up
     // starter, Impermanence at link two and Woes at link three.
-    private static void ResolveWoesRecruit(string scenario)
+    private static ClientCard ResolveWoesRecruit(string scenario, bool expectSilvy = false)
     {
         Start();
         var spent = new List<int> { Vengeance, InfiniteImpermanence, MaxxC, Silvy, InfiniteImpermanence, Woes };
@@ -1288,8 +1288,18 @@ internal static class WhiteForestChecks
             spent.AddRange(new[] { Tales, Tales, Tales });
         if (scenario == "held Tales")
             spent.Add(Tales);
+        bool heldSilvy = scenario == "hand only" || scenario == "active Fuwalos"
+            || scenario == "negated Fuwalos" || scenario == "expired Fuwalos";
+        if (heldSilvy)
+            spent.Add(Silvy);
+        if (scenario == "hand only")
+            spent.Add(Silvy);
         DrawHand(spent.ToArray());
         bot.Hand.Clear();
+        if (heldSilvy)
+            bot.Hand.Add(Card(Silvy, CardLocation.Hand));
+        if (scenario == "hand only")
+            bot.Graveyard.Add(Card(Silvy, CardLocation.Grave));
         bot.Hand.Add(Card(Vengeance, CardLocation.Hand));
         if (scenario == "held Tales")
             bot.Hand.Add(Card(Tales, CardLocation.Hand));
@@ -1308,12 +1318,23 @@ internal static class WhiteForestChecks
         imperm.Sequence = 1;
         woes.Sequence = 2;
         imperm.Position = woes.Position = (int)CardPosition.FaceDownDefence;
+        const int Fuwalos = 42141493;
+        if (scenario == "expired Fuwalos")
+        {
+            Chain(Card(Fuwalos, CardLocation.Grave, 1), 0);
+            Finish();
+        }
         Chain(old, 0);
         Finish();
         duel.Player = scenario == "own turn" ? 0 : 1;
         duel.Turn = duel.Player == 0 ? 3 : 2;
         ai.OnNewTurn();
         ai.OnNewPhase();
+        if (scenario == "active Fuwalos" || scenario == "negated Fuwalos")
+        {
+            Chain(Card(Fuwalos, CardLocation.Grave, 1), 0);
+            Finish(scenario == "negated Fuwalos");
+        }
         if (scenario == "earlier Silvera" || scenario == "second Silvera")
         {
             bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Silvera));
@@ -1365,11 +1386,18 @@ internal static class WhiteForestChecks
             offers = offers.Where(c => c.Id != Silvy).ToArray();
         if (scenario == "no flip")
             starter.Position = (int)CardPosition.FaceDownDefence;
-        bool recruit = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera"
-            || scenario == "second Silvera" || scenario == "negated flip"
-            || scenario == "missed move" || scenario == "no Silvera offer" || scenario == "removed";
-        Check(Select(HintMsg.SpSummon, 1, 1, offers).Single().Id == (recruit ? Silvy : AzaminaElzette),
-            "Woes recruit against the live menu, " + scenario);
+        if (heldSilvy)
+        {
+            offers = bot.Hand.Where(c => c.Id == Silvy).Concat(offers).ToArray();
+            if (scenario == "active Fuwalos")
+                Array.Reverse(offers);
+        }
+        var recruit = Select(HintMsg.SpSummon, 1, 1, offers).Single();
+        Check(recruit.Id == (expectSilvy ? Silvy : AzaminaElzette), "Woes recruit against the live menu, " + scenario);
+        bool fromHand = scenario == "hand only" || scenario == "active Fuwalos";
+        Check(recruit.Location == (fromHand ? CardLocation.Hand : CardLocation.Deck),
+            "account for current draw effects when choosing a Silvy copy, " + scenario);
+        return recruit;
     }
 
     private static ClientCard WoesSummon(int id, int zone, CardLocation from, bool notify = true)
@@ -1412,13 +1440,16 @@ internal static class WhiteForestChecks
             ResolveWoesRecruit(control);
 
         foreach (string scenario in new[] { "live", "negated Droll", "earlier Silvera", "second Silvera",
-            "negated flip", "missed move", "no Silvera offer", "removed" })
+            "negated flip", "hand only", "active Fuwalos", "expired Fuwalos", "negated Fuwalos",
+            "missed move", "no Silvera offer", "removed" })
         {
-            ResolveWoesRecruit(scenario);
+            var recruit = ResolveWoesRecruit(scenario, true);
+            if (recruit.Location == CardLocation.Hand)
+                bot.Hand.Remove(recruit);
             var old = bot.MonsterZone[1];
             var astellar = bot.MonsterZone[2];
             var fresh = WoesSummon(Silvy, scenario == "negated Droll" ? 0 : 3,
-                CardLocation.Deck, scenario != "missed move");
+                recruit.Location, scenario != "missed move");
             Check(ai.OnSelectYesNo(Woes * 16 + 2), "take the optional Woes Synchro");
             // A prior Silvera also enables Queen using the same Astellar.
             var extra = bot.ExtraDeck.Where(c => c.Id == Rciela || c.Id == Silvera
@@ -1486,8 +1517,7 @@ internal static class WhiteForestChecks
                 duel.SolvingChainIndex = 1;
             }
             var searches = ForestDeckOffer(Woes, Tales, Witch, Spoils);
-            bool recover = scenario == "live" || scenario == "negated Droll" || scenario == "earlier Silvera"
-                || scenario == "second Silvera" || scenario == "negated flip";
+            bool recover = scenario != "removed" && scenario != "no Silvera offer" && scenario != "missed move";
             Check(Select(HintMsg.AddToHand, 1, 1, searches).Single().Id == (recover ? Tales : Witch),
                 "recover Tales only for the surviving Woes recruit, " + scenario);
             if (duel.SolvingChainIndex == 2)
