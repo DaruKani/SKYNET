@@ -827,6 +827,14 @@ namespace WindBot.Game.AI.Decks
                 if (source == CardId.Ghoul) return Prefer(cards, CardId.Wall);
                 if (source == CardId.ThunderWind)
                 {
+                    // A boost cannot win this battle while Gravity Bind is
+                    // active. Use the search to let our Guardians attack.
+                    if (!Bot.HasInHandOrInSpellZone(CardId.DoubleAttack) && Enemy.GetSpells().Any(LiveGravityBind))
+                    {
+                        ClientCard removal = cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                            && c.IsCode(CardId.DoubleAttack));
+                        if (removal != null) return new[] { removal };
+                    }
                     if (Bot.LifePoints < Enemy.LifePoints && !Bot.HasInHand(CardId.Riryoku)
                         && cards.Any(c => c.IsCode(CardId.Riryoku))) return Prefer(cards, CardId.Riryoku);
                     if (Bot.Graveyard.Any(c => c.IsCode(Guardians)) && cards.Any(c => c.IsCode(CardId.DarkElement)))

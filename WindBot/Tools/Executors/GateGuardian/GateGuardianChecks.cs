@@ -1548,6 +1548,41 @@ internal static class GateGuardianChecks
             "Recheck the live spell banish before Wall in Main Phase 2 (" + state + ")");
     }
 
+    private static void SearchGravityBindOut(string state, bool reverse)
+    {
+        Start(2);
+        ClientCard trap = FrogField(state);
+        ClientCard fusion = bot.MonsterZone[0];
+        if (state == "no removal") Move(Offer(DoubleAttack), Zone.Grave);
+        Menu();
+        Activate(fusion, ThunderWind * 16);
+        Choose(Action.Activate, 0, "Take the Thunder and Wind search against the Frog board");
+        Link(fusion, ThunderWind * 16);
+        duel.SolvingChainIndex = 1;
+        ClientCard boost = Offer(Riryoku);
+        var choices = new List<ClientCard> { boost, Offer(Prey), Offer(Wall), Offer(DarkElement) };
+        ClientCard removal = null;
+        if (state != "no removal")
+        {
+            removal = Offer(DoubleAttack);
+            choices.Add(removal);
+        }
+        if (reverse) choices.Reverse();
+        ClientCard pick = Pick(HintMsg.AddToHand, choices.ToArray());
+        Check(pick == (state == "active" ? removal : boost),
+            "Search Double Attack before Riryoku only for a live lock and available removal (" + state + ")");
+        Move(pick, Zone.Hand);
+        Resolve();
+        if (state != "active") return;
+        Menu();
+        Activate(pick, DoubleAttack * 16);
+        Choose(Action.Activate, 0, "Use the searched removal to unlock battle");
+        Link(Move(pick, Zone.SpellZone), DoubleAttack * 16);
+        Check(Pick(HintMsg.Destroy, fusion, duel.Fields[1].MonsterZone[0], trap,
+            bot.SpellZone[5], duel.Fields[1].MonsterZone[1]) == trap, "Destroy the offered lock after searching Double Attack");
+        Resolve();
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1668,6 +1703,11 @@ internal static class GateGuardianChecks
             {
                 WallAttack(state, false);
                 WallAttack(state, true);
+            }
+            foreach (string state in new[] { "disabled", "hidden", "absent", "no removal", "active" })
+            {
+                SearchGravityBindOut(state, false);
+                SearchGravityBindOut(state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;
