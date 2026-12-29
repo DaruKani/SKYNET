@@ -1013,6 +1013,78 @@ internal static class WhiteForestAzaminaChecks
         }
     }
 
+    private static void QueenOnFive(int fourth, int fifth, int reward)
+    {
+        Start();
+        // Reserve the opener followed by the four searches from the stock list.
+        DrawHand(Elzette, InfiniteImpermanence, AshBlossomJoyousSpring, fourth, fifth,
+            Silvy, Tales, AzaminaElzette, reward);
+        var imperm = bot.Hand[1];
+        var tales = bot.Hand[6];
+        foreach (var paid in new[] { imperm, tales })
+        {
+            bot.Hand.Remove(paid);
+            paid.Location = CardLocation.Grave;
+            bot.Graveyard.Add(paid);
+        }
+        // Replay the five field entries and material exits. Tales already reset once for Rciela.
+        foreach (int id in new[] { Elzette, Silvy, Rciela, AzaminaElzette, Diabell })
+        {
+            bool synchro = id == Rciela || id == Diabell;
+            if (synchro)
+            {
+                for (int zone = 0; zone < 2; zone++)
+                {
+                    var material = bot.MonsterZone[zone];
+                    bot.MonsterZone[zone] = null;
+                    material.Location = CardLocation.Grave;
+                    bot.Graveyard.Add(material);
+                    ai.OnMove(material, 0, (int)CardLocation.MonsterZone, 0, (int)CardLocation.Grave);
+                }
+            }
+            var source = synchro ? bot.ExtraDeck : bot.Hand;
+            var card = source.First(c => c.Id == id);
+            source.Remove(card);
+            var from = card.Location;
+            card.Location = CardLocation.MonsterZone;
+            card.Sequence = bot.MonsterZone[0] == null ? 0 : 1;
+            bot.MonsterZone[card.Sequence] = card;
+            ai.OnMove(card, 0, (int)from, 0, (int)CardLocation.MonsterZone);
+            if (id == Rciela)
+            {
+                Chain(card, 0);
+                Finish();
+                Chain(tales, -Tales * 16);
+                Finish();
+            }
+        }
+        Check(PlannerCounter("_summons") == 5 && bot.HasInGraveyard(Rciela), "Queen is summon five with Rciela spent");
+        QueenTriggers(reward == Witch);
+        Chain(Card(27204311, CardLocation.Hand, 1), 0);
+    }
+
+    private static void QueenIntoNibiru()
+    {
+        foreach (int keep in new[] { CalledByTheGrave, Witch, Wanted, Tales })
+        {
+            QueenOnFive(AshBlossomJoyousSpring, keep == Witch ? AshBlossomJoyousSpring : keep,
+                keep == Witch ? Witch : Diabellze);
+            Check(!Accept(bot.MonsterZone[0], 1) && bot.HasInHand(keep) && !ai.HaveSelectedCards(),
+                "preserve " + keep + " when Queen would replay Rciela into Nibiru");
+        }
+
+        foreach (int renewable in new[] { Woes, Spoils, Curse })
+        {
+            QueenOnFive(renewable == Woes ? Morrian : CalledByTheGrave, renewable, Diabellze);
+            var queen = bot.MonsterZone[0];
+            Check(Accept(queen, 1), "Queen can still unlock a live graveyard trigger " + renewable);
+            Chain(queen, 1);
+            var offers = bot.Hand.Where(c => c.IsSpell() || c.IsTrap()).ToArray();
+            Check(Select(HintMsg.ToGrave, 1, 1, offers).Single().Id == renewable && !ai.HaveSelectedCards(),
+                "pay the renewable card before committing the tuner");
+        }
+    }
+
     private static void EarlyNibiru()
     {
         Start(Diabell);
@@ -1421,6 +1493,7 @@ internal static class WhiteForestAzaminaChecks
             SetFilia();
             FiliaSource();
             SimultaneousTriggers();
+            QueenIntoNibiru();
             EarlyNibiru();
             DragoonPayment();
             TargetedWanted();

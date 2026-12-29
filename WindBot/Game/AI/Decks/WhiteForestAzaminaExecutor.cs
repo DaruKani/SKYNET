@@ -1821,6 +1821,8 @@ namespace WindBot.Game.AI.Decks
                         return false;
                     if (old.Type == ExecutorType.Activate)
                     {
+                        if (old.CardId == CardId.Diabell && PreserveQueenCost())
+                            return false;
                         if (old.CardId == CardId.Vengeance && Card.Location == CardLocation.MonsterZone && AnsweredMonster())
                             return false;
                         if ((old.CardId == CardId.Baronne || old.CardId == CardId.Ilia || old.CardId == CardId.Dragoon)
@@ -1830,6 +1832,38 @@ namespace WindBot.Game.AI.Decks
                     return old.Func == null || old.Func();
                 });
             }
+        }
+
+        private bool LiveNibiru(int chainIndex)
+        {
+            if (chainIndex < 1 || chainIndex > Duel.CurrentChainInfo.Count || Duel.NegatedChainIndexList.Contains(chainIndex))
+                return false;
+            ChainInfo link = Duel.CurrentChainInfo[chainIndex - 1];
+            return link.ActivatePlayer == 1 && link.ActivateLocation == CardLocation.Hand
+                && link.IsActivateCode(_CardId.NibiruThePrimalBeing);
+        }
+
+        private bool QueenRefund(ClientCard cost)
+        {
+            if (UsedGrave(cost.Id) || DefaultCheckWhetherCardIdIsNegated(cost.Id) || DefaultCheckWhetherBotWillBeBanished(cost))
+                return false;
+            if (cost.Id == CardId.Curse)
+                return cost.Location == CardLocation.Hand && Searchable(CardId.Filia);
+            return Reusable.Contains(cost.Id) && !GraveLocked()
+                && (cost.Location == CardLocation.SpellZone || Bot.GetSpellCountWithoutField() < 5);
+        }
+
+        private bool PreserveQueenCost()
+        {
+            if (Duel.Player != 0 || Card.Location != CardLocation.MonsterZone || !Respond()
+                || !LiveNibiru(Duel.CurrentChainInfo.Count) || !Grave(CardId.Rciela))
+                return false;
+            // Nibiru tributes both Queen and her tuner. Silvy already has
+            // Rciela, so pay only for a new trigger that survives the wipe.
+            if (Grave(CardId.Astellar) && !UsedGrave(CardId.Astellar) && !GraveLocked()
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Astellar))
+                return false;
+            return !Costs().Any(QueenRefund);
         }
 
         private bool BarePlacement()
@@ -2220,6 +2254,9 @@ namespace WindBot.Game.AI.Decks
 
         protected override int CostRank(int source, ClientCard c)
         {
+            if (source == CardId.Diabell && Duel.Player == 0 && Grave(CardId.Rciela)
+                && LiveNibiru(Duel.CurrentChainInfo.Count - 1) && QueenRefund(c))
+                return -1;
             if (source == CardId.Diabellze && c.Id == CardId.Spoils && !UsedGrave(CardId.Spoils))
                 return -2;
             if (source == CardId.Diabellze && c.Id == CardId.Morrian)
