@@ -1854,12 +1854,16 @@ namespace WindBot.Game.AI.Decks
                 card.Location == CardLocation.MonsterZone && card.IsFaceup();
         }
 
+        private bool LiveQixing()
+        {
+            return !CannotBanish() && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.QixingLongyuan) &&
+                !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool AssaultRisksLethal()
         {
             if (Card.Location != CardLocation.SpellZone || !Card.IsFacedown() || _hamonShield ||
-                _qixingMonsterUsed && _qixingSpellUsed || CannotBanish() ||
-                !Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.QixingLongyuan) &&
-                    !DefaultCheckWhetherCardIsNegated(c))) return false;
+                _qixingMonsterUsed && _qixingSpellUsed || !LiveQixing()) return false;
 
             // Banishing a Normal Trap does not stop it resolving. With the
             // summon banish spent, Hamon can still block the attacks.
@@ -2069,6 +2073,23 @@ namespace WindBot.Game.AI.Decks
             return true;
         }
 
+        private ClientCard UriaBeforeBanish(IList<ClientCard> cards)
+        {
+            // After Summoner discards, Uria can chain its removal to
+            // Qixing's summon banish. Raviel has no tributes on an empty field.
+            var link = Duel.GetCurrentSolvingChainInfo();
+            if (link == null || link.ActivateLocation != CardLocation.Hand ||
+                link.ActivateDescription != Util.GetStringId(CardId.Summoner, 0) || Duel.IsCurrentSolvingChainNegated() ||
+                _normalUsed || _specialEvents != 0 || Bot.GetMonsterCount() != 0 || _qixingMonsterUsed || !LiveQixing() ||
+                DefaultCheckWhetherNumber41IsActive() || Bot.HasInSpellZone(_CardId.SkillDrain, true, true) ||
+                Enemy.HasInSpellZone(_CardId.SkillDrain, true, true)) return null;
+            var target = Util.GetBestEnemySpell();
+            if (target == null || !target.IsFacedown() || target.IsShouldNotBeTarget() || target.IsShouldNotBeMonsterTarget() ||
+                !cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.Id == CardId.Raviel)) return null;
+            return cards.FirstOrDefault(c => c.Controller == 0 && c.Location == CardLocation.Hand &&
+                c.Id == CardId.Uria && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool UriaEffect()
         {
             if (Card.Location == CardLocation.Hand)
@@ -2129,6 +2150,15 @@ namespace WindBot.Game.AI.Decks
         protected override IList<ClientCard> SelectRoute(int source, IList<ClientCard> cards,
             int min, int max, int hint, bool cancelable)
         {
+            if (source == CardId.Summoner && hint == HintMsg.SpSummon && min == 1 && max == 1)
+            {
+                var uria = UriaBeforeBanish(cards);
+                if (uria != null)
+                {
+                    _accepted = null;
+                    return new List<ClientCard> { uria };
+                }
+            }
             var planned = PlannedPrompt(source, cards, min, max, hint);
             if (planned != null) return planned;
             if (source == CardId.Released && hint == HintMsg.AddToHand && cards.Any(c => c.Location == CardLocation.Deck))

@@ -940,6 +940,114 @@ internal static class SacredBeastFiendsmithChecks
     private const int Blackout = 14821890;
     private const int Qixing = 47710198;
 
+    private static void UriaBeforeQixing()
+    {
+        // s7-replay 03 after Released added all three Level 10s and
+        // discarded Paradise and Hamon. The opposing set is unknown.
+        foreach (bool reversed in new[] { false, true })
+        {
+            var f = DefensiveResponse(2, false);
+            f.Bot.LifePoints = 6800;
+            OpposingMonster(f, 69248256, 0);
+            var qixing = OpposingMonster(f, Qixing, 1);
+            OpposingGrave(f, MoYe);
+            OpposingGrave(f, 56495147);
+            OpposingGrave(f, 93490856);
+            f.Duel.AddCard(CardLocation.SpellZone, 0, 1, 3, (int)CardPosition.FaceDownDefence);
+            var unknown = f.Enemy.SpellZone[3];
+            var assault = f.Hand(C.Assault);
+            var martyr = f.Hand(C.Martyr);
+            var called = f.Hand(C.CalledByTheGrave);
+            var summoner = f.Hand(C.Summoner);
+            var raviel = f.Hand(C.Raviel);
+            var uria = f.Hand(C.Uria);
+            var hamon = f.Add(C.Hamon, CardLocation.Grave);
+            f.Add(C.Paradise, CardLocation.Grave);
+            f.Move(f.Add(C.Released, CardLocation.SpellZone), CardLocation.Grave);
+            var menu = new MainPhase { CanBattlePhase = true };
+            menu.SummonableCards.Add(martyr);
+            menu.SpellSetableCards.Add(assault);
+            menu.SpellSetableCards.Add(called);
+            var effects = new[] { called, raviel, uria, summoner };
+            if (reversed) Array.Reverse(effects);
+            foreach (var card in effects) Fixture.Offer(menu, card, card == called ? 0 : card.Id * 16);
+            Check(f.Select(menu) == summoner, "Continue Released with Summoner from hand into Qixing");
+            f.Link(summoner, C.Summoner * 16, true);
+            var hand = f.Bot.Hand.ToList();
+            if (reversed) hand.Reverse();
+            Check(f.AI.OnSelectCard(hand, 1, 1, HintMsg.Discard, false).Single() == summoner,
+                "Discard Summoner itself to preserve the grave revival");
+            f.Move(summoner, CardLocation.Grave);
+            var options = reversed ? new[] { uria, martyr, raviel } : new[] { raviel, martyr, uria };
+            var pick = f.AI.OnSelectCard(options, 1, 1, HintMsg.SpSummon, false).Single();
+            Check(pick == uria && !f.AI.HaveSelectedCards(),
+                "Summon Uria to remove the unknown backrow before Qixing banishes it (picked " + pick.Name + ")");
+            f.Move(uria, CardLocation.MonsterZone);
+            uria.Position = (int)CardPosition.FaceUpDefence;
+            f.Summoned(uria);
+            f.End(false);
+            f.Link(qixing, Qixing * 16 + 1, false);
+            var answers = reversed ? new[] { uria, called } : new[] { called, uria };
+            int choice = f.AI.OnSelectChain(answers, answers.Select(c => c == called ? 0 : C.Uria * 16 + 1).ToArray(),
+                new bool[2]);
+            Check(choice == Array.IndexOf(answers, uria), "Chain Uria's removal to the delayed monster banish");
+            f.Link(uria, C.Uria * 16 + 1, false);
+            Check(unknown.Id == 0 && f.AI.OnSelectCard(new[] { unknown }, 1, 1, HintMsg.Destroy, false).Single() == unknown &&
+                !f.AI.HaveSelectedCards(), "Target the actual facedown card without knowing its identity");
+            f.Duel.CurrentChainInfo.Last().Targets.Add(unknown);
+            f.Duel.SolvingChainIndex = 2;
+            f.Move(unknown, CardLocation.Grave);
+            unknown.SetId(Blackout);
+            f.AI.OnChainSolved(2);
+            f.Duel.SolvingChainIndex = 1;
+            f.Move(uria, CardLocation.Removed);
+            f.Bot.LifePoints -= 1200;
+            f.End(false, 1);
+            Check(f.Enemy.GetSpellCount() == 0 && f.Bot.Hand.Contains(raviel) && f.Bot.Hand.Contains(assault) &&
+                !f.AI.HaveSelectedCards(), "Clear the backrow and retain Raviel and Assault after Uria is banished");
+            var follow = new MainPhase { CanBattlePhase = true };
+            follow.SummonableCards.Add(martyr);
+            Fixture.Offer(follow, summoner, C.Summoner * 16 + 2);
+            Fixture.Offer(follow, raviel, C.Raviel * 16);
+            Fixture.Offer(follow, called, 0);
+            Check(f.Select(follow) == summoner, "Continue with Summoner's independent grave effect");
+            f.Link(summoner, C.Summoner * 16 + 2, false);
+            f.Move(summoner, CardLocation.Removed);
+            f.Duel.SolvingChainIndex = 1;
+            Check(f.AI.OnSelectCard(new[] { hamon }, 1, 1, HintMsg.SpSummon, false).Single() == hamon &&
+                !f.AI.HaveSelectedCards(), "Revive Hamon after paying Summoner, with no stale Uria selection");
+        }
+    }
+
+    private static void UriaBeforeQixingControls()
+    {
+        foreach (string state in new[] { "no set", "disabled", "spent", "no Uria", "no Qixing" })
+        {
+            var f = DefensiveResponse(2, false);
+            if (state != "no set")
+                f.Duel.AddCard(CardLocation.SpellZone, 0, 1, 3, (int)CardPosition.FaceDownDefence);
+            var qixing = state == "no Qixing" ? null : OpposingMonster(f, Qixing, 1);
+            if (state == "disabled")
+                typeof(ClientCard).GetProperty("Disabled").SetValue(qixing, 1, null);
+            if (state == "spent")
+            {
+                var previous = f.Add(C.FiendsmithEngraver, CardLocation.MonsterZone);
+                f.Summoned(previous);
+                f.Link(qixing, Qixing * 16 + 1, true);
+                f.Move(previous, CardLocation.Removed);
+                f.End(false);
+            }
+            var summoner = f.Hand(C.Summoner);
+            var raviel = f.Hand(C.Raviel);
+            var options = new List<ClientCard> { f.Hand(C.Martyr), raviel };
+            if (state != "no Uria") options.Insert(0, f.Hand(C.Uria));
+            f.Link(summoner, C.Summoner * 16, true);
+            f.Move(summoner, CardLocation.Grave);
+            Check(f.AI.OnSelectCard(options, 1, 1, HintMsg.SpSummon, false).Single() == raviel &&
+                !f.AI.HaveSelectedCards(), "Keep the normal Raviel choice (" + state + ")");
+        }
+    }
+
     private static void ReadStats(ClientCard card)
     {
         foreach (string key in new[] { "Type", "Level", "Attribute", "Race", "Attack", "Defense" })
@@ -1977,7 +2085,7 @@ internal static class SacredBeastFiendsmithChecks
               BlackoutColumn, BlackoutRequiem, BlackoutImmunity, EngraverPayment,
               BlackoutRaviel, BaronneAssault, OtherDetach, StopBaronneRevival, BaronneRevivalControls,
               ReserveAssault, AssaultAfterBlackout, MirroredAssault, MoYeToken, MoYeTokenControls,
-              QixingAfterBlackout, QixingControls
+              QixingAfterBlackout, QixingControls, UriaBeforeQixing, UriaBeforeQixingControls
         })
         {
             try { test(); }
