@@ -1023,6 +1023,34 @@ internal static class AncientGearChecks
             "Use Geartown and the offered Colossus to set up Giant's attack");
     }
 
+    private static void ProtectedDirect(int attacker, string condition)
+    {
+        Start(2);
+        duel.Phase = DuelPhase.BattleStep;
+        ai.OnNewPhase();
+        if (condition != "open field")
+            duel.AddCard(CardLocation.SpellZone, 0, 1, 0, (int)CardPosition.FaceDownDefence);
+        ClientCard lead = Body(attacker, 0);
+        ClientCard giant = Body(Id.Giant, 1);
+        ClientCard tanker = Body(Id.Tanker, 2);
+        if (condition == "disabled") Disable(lead);
+        duel.Fields[1].LifePoints = condition == "both lethal" ? lead.Attack : condition == "Giant only" ? 4500 : 8000;
+        BattlePhase battle = duel.BattlePhase;
+        battle.CanMainPhaseTwo = true;
+        var offers = condition == "reversed" ? new[] { lead, tanker, giant } : new[] { giant, tanker, lead };
+        foreach (ClientCard card in offers)
+        {
+            card.CanDirectAttack = card != lead || condition != "no direct attack";
+            card.ActionIndex[(int)BattlePhaseAction.BattleAction.Attack] = battle.AttackableCards.Count;
+            battle.AttackableCards.Add(card);
+        }
+        ClientCard expected = condition == "Giant only" ? giant
+            : condition == "disabled" || condition == "no direct attack" || condition == "open field" ? tanker : lead;
+        BattlePhaseAction move = ai.OnSelectBattleCmd(battle);
+        Check(move.Action == BattlePhaseAction.BattleAction.Attack && offers[move.Index] == expected,
+            "Choose " + expected.Name + " for a direct attack with " + lead.Name + " and " + condition);
+    }
+
     private static void DirectOffer()
     {
         Start(2);
@@ -1098,6 +1126,10 @@ internal static class AncientGearChecks
         foreach (string condition in new[] { "no Thunder", "disabled", "Chengying", "piercing alone", "Thunder available" })
             GiantThroughProtection(condition);
         DirectOffer();
+        foreach (string condition in new[] { "disabled", "no direct attack", "open field", "Giant only", "set backrow", "reversed" })
+            ProtectedDirect(Id.Dark, condition);
+        foreach (int id in new[] { Id.Dark, Id.Golem, Id.Ultimate, Id.Megaton, Id.Hound })
+            ProtectedDirect(id, "both lethal");
         foreach (string condition in new[] { "open", "no revival", "too little damage", "backrow" })
             TankerAfterGiant(condition);
     }

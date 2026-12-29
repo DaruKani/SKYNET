@@ -1219,6 +1219,15 @@ namespace WindBot.Game.AI.Decks
             {
                 var direct = attackers.Where(c => c.CanDirectAttack && (!machineAttacks || c.HasRace(CardRace.Machine))).ToList();
                 var finisher = direct.FirstOrDefault(c => c.GetAttackPower() >= Enemy.LifePoints);
+                // Giant stops monster activations throughout battle. These attackers
+                // also close the Spell/Trap activation window during their attack.
+                if (Enemy.GetSpellCount() > 0)
+                {
+                    var protectedHit = direct.FirstOrDefault(c => !c.IsDisabled()
+                        && c.IsCode(CardId.Dark, CardId.Golem, CardId.Hound, CardId.Ultimate, CardId.Megaton)
+                        && (finisher == null || c.GetAttackPower() >= Enemy.LifePoints));
+                    if (protectedHit != null) return AI.Attack(protectedHit, null);
+                }
                 if (finisher != null) return AI.Attack(finisher, null);
                 if (direct.Count > 0) return AI.Attack(direct.Last(), null);
                 if (Duel.BattlePhase.CanMainPhaseTwo) return AI.ToMainPhase2();
