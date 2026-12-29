@@ -1676,6 +1676,50 @@ internal static class WhiteForestAzaminaChecks
         CoverSilvy(dragon, dragon, synchro);
     }
 
+    private static void ElzettePayment(int target, int sixth, bool keep, bool reverse = false, bool offered = true)
+    {
+        Start();
+        duel.Turn = 2;
+        DrawHand(Elzette, InfiniteImpermanence, AshBlossomJoyousSpring, AshBlossomJoyousSpring,
+            AshBlossomJoyousSpring, sixth);
+        var elzette = bot.Hand[0];
+        var imperm = bot.Hand[1];
+        var blocker = duel.Fields[1].MonsterZone[0] = Card(target, CardLocation.MonsterZone, 1);
+        if (target == DisPater)
+            bot.Banished.Add(Card(Tales, CardLocation.Removed));
+        var main = Idle(true);
+        foreach (var monster in bot.Hand.Where(c => c.IsMonster() && c.Level <= 4))
+            OfferNormal(main, monster);
+        if (reverse)
+            OfferActivation(main, imperm, 0);
+        if (offered)
+            OfferActivation(main, elzette, Elzette * 16);
+        if (!reverse)
+            OfferActivation(main, imperm, 0);
+        var choice = ai.OnSelectIdleCmd(main);
+        Check(choice.Action == MainPhaseAction.MainAction.Activate && main.ActivableCards[choice.Index] == (keep ? elzette : imperm),
+            "reserve the only Elzette payment against field negates, target " + target + ", sixth " + sixth);
+        if (!keep)
+        {
+            Check(Select(HintMsg.Disable, 1, 1, blocker).Single() == blocker && !ai.HaveSelectedCards(),
+                "Imperm still answers a live threat when the sole-payment exception does not apply");
+            return;
+        }
+        Chain(elzette, 0);
+        Check(Select(HintMsg.ToGrave, 1, 1, imperm).Single() == imperm && !ai.HaveSelectedCards(),
+            "send the hand trap for Elzette with no queued disable target");
+        bot.Hand.Remove(imperm);
+        imperm.Location = CardLocation.Grave;
+        bot.Graveyard.Add(imperm);
+        duel.SolvingChainIndex = 1;
+        bot.Hand.Remove(elzette);
+        elzette.Location = CardLocation.MonsterZone;
+        bot.MonsterZone[0] = elzette;
+        Check(Select(HintMsg.AddToHand, 1, 1, Card(Diabellze, CardLocation.Deck),
+            Card(Silvy, CardLocation.Deck)).Single().Id == Silvy, "find the normal summon after the hand effect");
+        Finish();
+    }
+
     private static void ClearInterruption(int target, bool fuel, bool used)
     {
         Start();
@@ -1762,6 +1806,15 @@ internal static class WhiteForestAzaminaChecks
             BlackWitchWindow(Abyss, false, offered: false);
             BlackWitchWindow(DisPater, true, searched: true, withQuetz: true);
             QuetzalcoatlWindows();
+            foreach (int target in new[] { Abyss, Phantasmal })
+            {
+                ElzettePayment(target, Rucia, true);
+                ElzettePayment(target, Rucia, true, reverse: true);
+                ElzettePayment(target, Silvy, false);
+                ElzettePayment(target, CalledByTheGrave, false);
+                ElzettePayment(target, Rucia, false, offered: false);
+            }
+            ElzettePayment(DisPater, Rucia, false);
             ClearInterruption(Abyss, false, false);
             ClearInterruption(Abyss, false, true);
             ClearInterruption(DisPater, false, false);

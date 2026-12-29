@@ -1724,6 +1724,29 @@ namespace WindBot.Game.AI.Decks
             return _spellPlayed && !Backrow(CardId.Gaze) && CanReachDragoon();
         }
 
+        private ClientCard MonsterInterruption(IList<ClientCard> monsters, IList<ClientCard> targets, bool blackWitch)
+        {
+            // Dis Pater negates by returning our card, but only destroys
+            // with theirs. Quetzalcoatl must give up another Synchro.
+            var pater = _disPaterSpent ? null : targets.FirstOrDefault(c => c.Id == CardId.DisPater);
+            if (pater != null && (Bot.Banished.Count > 0 || blackWitch && BanishForGaze()))
+                return pater;
+            var quetz = _quetzalcoatlSpent ? null : targets.FirstOrDefault(c => c.Id == CardId.Quetzalcoatl
+                && monsters.Any(other => other != c && other.HasRace(CardRace.Dragon) && other.HasType(CardType.Synchro)));
+            return quetz ?? (Enemy.Banished.Count > 0 ? pater : null);
+        }
+
+        private bool SoleElzettePayment()
+        {
+            MainPhase main = Duel.MainPhase;
+            if (_normalSpent || Used(CardId.Elzette) || Used(CardId.Silvy) || !Searchable(CardId.Silvy)
+                || DefaultCheckWhetherBotWillBeBanished(Card) || Costs().Any(c => c != Card && !DefaultCheckWhetherBotWillBeBanished(c))
+                || main.SummonableCards.Any(c => c.Id == CardId.Silvy && !DefaultCheckWhetherCardIsNegated(c)))
+                return false;
+            Step elzette = Act(CardId.Elzette, CardLocation.Hand);
+            return Offers(main).Any(o => o.Accepts(elzette));
+        }
+
         // Imperm loses its from-hand window as soon as a starter is placed.
         // Prioritize restrictions that make both Witch and Tales unavailable.
         private bool ClearBlocker()
@@ -1747,18 +1770,15 @@ namespace WindBot.Game.AI.Decks
                 .OrderBy(c => c.IsCode(CardId.Phantasmal) ? 1 : 0).FirstOrDefault() : null;
             if (target == null && !_abyssSpent)
                 target = targets.FirstOrDefault(c => c.IsCode(CardId.Abyss));
-            if (target == null && (forest || blackWitch))
+            if (forest || blackWitch)
             {
-                // Dis Pater negates by returning our card, but only destroys
-                // with theirs. Quetzalcoatl must give up another Synchro.
-                var pater = _disPaterSpent ? null : targets.FirstOrDefault(c => c.Id == CardId.DisPater);
-                if (pater != null && (Bot.Banished.Count > 0 || blackWitch && BanishForGaze()))
-                    target = pater;
-                if (target == null && !_quetzalcoatlSpent)
-                    target = targets.FirstOrDefault(c => c.Id == CardId.Quetzalcoatl && monsters.Any(other =>
-                        other != c && other.HasRace(CardRace.Dragon) && other.HasType(CardType.Synchro)));
-                if (target == null && Enemy.Banished.Count > 0)
-                    target = pater;
+                ClientCard interruption = MonsterInterruption(monsters, targets, blackWitch);
+                if (target == null)
+                    target = interruption;
+                // Neither field-targeting negate can reach Elzette in hand.
+                else if (interruption == null && !blackWitch && target.IsCode(CardId.Abyss, CardId.Phantasmal)
+                    && SoleElzettePayment())
+                    return false;
             }
             if (target == null)
                 return false;
