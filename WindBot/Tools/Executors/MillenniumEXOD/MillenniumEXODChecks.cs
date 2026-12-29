@@ -2536,6 +2536,107 @@ internal static class MillenniumEXODChecks
         }
     }
 
+    private static ClientCard ResolveBattleAnkh()
+    {
+        int slot = Array.IndexOf(bot.SpellZone, null);
+        var ankh = Move(InHand(Ankh), CardLocation.SpellZone, slot);
+        Link(ankh);
+        duel.SolvingChainIndex = 1;
+        var boss = Move(bot.ExtraDeck[0], CardLocation.MonsterZone, bot.GetMonsterCount());
+        duel.RemoveCard(CardLocation.SpellZone, ankh, 0, slot);
+        remaining.Add(ankh.Data);
+        bot.SetInitialDeck(remaining);
+        duel.AddCard(CardLocation.Deck, 0, 0, 0, (int)CardPosition.FaceDownDefence);
+        EndChain();
+        return boss;
+    }
+
+    // Cross negates during resolution without adding a link. Ankh prevents
+    // more summons, but a starter can still place itself from the hand.
+    private static void CrossPlacement(string scenario, bool reverse = false)
+    {
+        const int crossId = 6798031, duoDrive = 7511613, detonator = 34909328;
+        Start(scenario == "first turn" ? 1 : 2, Ankh, Shield, Sengenjin, Golem, Heart);
+        if (scenario != "absent")
+        {
+            var cross = Make(crossId, CardLocation.SpellZone, 5, 1);
+            if (scenario == "disabled Cross") Update(cross, true);
+            if (scenario == "Set Cross") cross.Position = (int)CardPosition.FaceDownDefence;
+        }
+        var xyz = Make(scenario == "other Xyz" ? 84013237 : scenario == "Detonator" ? detonator : duoDrive,
+            CardLocation.MonsterZone, 0, 1);
+        if (scenario != "no material") xyz.RawOverlays.Add(8633261);
+        if (scenario == "Set Xyz") xyz.Position = (int)CardPosition.FaceDownDefence;
+        if (scenario == "disabled Xyz") Update(xyz, true);
+        var shield = InHand(Shield);
+        var seng = InHand(Sengenjin);
+        var golem = InHand(Golem);
+        if (scenario == "spent Cross" || scenario == "negation only")
+        {
+            var heart = InHand(Heart);
+            Link(heart, Desc(Heart, 0));
+            Move(heart, CardLocation.Grave);
+            duel.SolvingChainIndex = 1;
+            if (scenario == "spent Cross")
+            {
+                xyz.RawOverlays.Add(35844557);
+                xyz.RawOverlays.RemoveAt(0);
+                var detached = Make(8633261, CardLocation.Grave, 0, 1);
+                ai.OnMove(detached, 1, (int)CardLocation.Overlay, 1, (int)CardLocation.Grave);
+            }
+            duel.NegatedChainIndexList.Add(1);
+            EndChain();
+        }
+        if (scenario == "Maxx C")
+        {
+            Link(Make(23434538, CardLocation.Grave, 0, 1));
+            EndChain();
+            var ankh = InHand(Ankh);
+            Check(Picks(ankh, seng, shield, ankh), "Preserve the direct Ankh line under Maxx C");
+        }
+        var boss = ResolveBattleAnkh();
+        if (scenario == "defense") boss.Position = (int)CardPosition.FaceUpDefence;
+        if (scenario == "disabled boss") Update(boss, true);
+        if (scenario == "attacked") boss.Attacked = true;
+        if (scenario == "Main2")
+        {
+            duel.Phase = DuelPhase.Main2;
+            ai.OnNewPhase();
+        }
+
+        var menu = duel.MainPhase = new MainPhase
+        {
+            CanEndPhase = true,
+            CanBattlePhase = duel.Turn > 1 && duel.Phase == DuelPhase.Main1 && scenario != "no battle"
+        };
+        var offers = new[] { shield, seng, golem };
+        if (scenario == "Sengenjin") offers = new[] { seng };
+        if (scenario == "Golem") offers = new[] { golem };
+        if (scenario == "no offer") offers = new ClientCard[0];
+        if (reverse) Array.Reverse(offers);
+        foreach (var card in offers) OfferActivation(menu, card, Desc(card.Id, 0));
+        var action = ai.OnSelectIdleCmd(menu);
+        bool tryOnce = scenario == "Maxx C" || scenario == "Detonator" || scenario == "negation only"
+            || scenario == "Sengenjin" || scenario == "Golem" || scenario == "disabled Xyz";
+        string label = scenario + ", reverse=" + reverse;
+        var expected = scenario == "Sengenjin" ? seng : scenario == "Golem" ? golem : shield;
+        Check((tryOnce ? action.Action == Command.Activate && offers[action.Index] == expected
+            : action.Action != Command.Activate) && !ai.HaveSelectedCards(),
+            "One hand placement only against live Cross before Incarnate attacks, " + label);
+        if (scenario != "Maxx C") return;
+        Link(shield, Desc(Shield, 0));
+        duel.SolvingChainIndex = 1;
+        if (reverse) duel.NegatedChainIndexList.Add(1);
+        else Move(shield, CardLocation.SpellZone);
+        EndChain();
+        Check(Menu(seng, golem).Action == Command.ToBattlePhase && !ai.HaveSelectedCards(),
+            "Move to battle after one placement attempt, negated=" + reverse);
+        NextOwnTurn();
+        TakeFromDeck(FromDeck(Ankh), CardLocation.Hand);
+        ResolveBattleAnkh();
+        Check(Picks(seng, seng), "A fresh turn permits a new placement against Cross, negated=" + reverse);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2784,6 +2885,12 @@ internal static class MillenniumEXODChecks
         foreach (string scenario in new[] { "masked later", "unknown", "no description", "no target", "boss",
             "other threat", "unspent", "no Ankh", "missing piece", "battle turn", "spare" })
             GaiaAgainstKelbek(Sengenjin, scenario);
+        CrossPlacement("Maxx C");
+        CrossPlacement("Maxx C", true);
+        foreach (string scenario in new[] { "Detonator", "Sengenjin", "Golem", "disabled Xyz", "negation only",
+            "spent Cross", "disabled Cross", "Set Cross", "absent", "Set Xyz", "other Xyz", "no material",
+            "first turn", "no battle", "Main2", "defense", "disabled boss", "attacked", "no offer" })
+            CrossPlacement(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

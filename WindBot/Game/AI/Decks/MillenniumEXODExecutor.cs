@@ -43,6 +43,7 @@ namespace WindBot.Game.AI.Decks
             public const int Agido = 62320425; // Agido the Ancient Sentinel
             public const int Kelbek = 25926710; // Kelbek the Ancient Vanguard
             public const int ShaddollBeast = 3717252; // Shaddoll Beast
+            public const int RyzealCross = 6798031; // Ryzeal Cross
         }
 
         private static readonly int[] Pieces = { CardId.LeftArm, CardId.RightArm, CardId.LeftLeg, CardId.RightLeg, CardId.Head };
@@ -52,6 +53,9 @@ namespace WindBot.Game.AI.Decks
         private readonly HashSet<ClientCard> _piercing = new HashSet<ClientCard>();
         private readonly HashSet<ClientCard> _newBackrow = new HashSet<ClientCard>();
         private ClientCard _blazeTarget;
+        private ClientCard _spentCross;
+        private ChainInfo _crossDetach;
+        private bool _crossPlacementUsed;
         private bool _phantomUsed;
         private bool _firesSweepUsed;
         private bool _heartUsed;
@@ -113,6 +117,8 @@ namespace WindBot.Game.AI.Decks
                 _heartUsed = true;
             if (card.IsCode(CardId.Golem) && card.Location == CardLocation.Hand)
                 _golemPlacementUsed = true;
+            if (_ankhLock && card.IsCode(Starters) && card.Location == CardLocation.Hand)
+                _crossPlacementUsed = true;
             if (card.IsCode(Starters) && card.Location == CardLocation.SpellZone)
                 _summonAttempts.Add(card.Id);
         }
@@ -130,7 +136,11 @@ namespace WindBot.Game.AI.Decks
             // initial Field Spell activation has no such description.
             if (link.IsActivateCode(CardId.Temple) && link.ActivateDescription == Util.GetStringId(CardId.Temple, 0))
                 _templeUsed = true;
-            if (Duel.IsCurrentSolvingChainNegated()) return;
+            if (Duel.IsCurrentSolvingChainNegated())
+            {
+                if (link == _crossDetach) _spentCross = ActiveCross();
+                return;
+            }
 
             if (link.IsActivateCode(CardId.Ankh)) _ankhLock = true;
             if (link.IsActivateCode(CardId.Exodia) && link.ActivateDescription == Util.GetStringId(CardId.Exodia, 0))
@@ -142,6 +152,7 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             _blazeTarget = null;
+            _crossDetach = null;
             base.OnChainEnd();
         }
 
@@ -152,6 +163,16 @@ namespace WindBot.Game.AI.Decks
                 && previousLocation != currentLocation) _newBackrow.Add(card);
             if (previousLocation == (int)CardLocation.MonsterZone && currentLocation != previousLocation)
                 ForgetMonster(card);
+            if (card == _spentCross && previousLocation != currentLocation) _spentCross = null;
+            // Cross has no separate chain link. Look for an opposing detach
+            // during our monster's resolution and negation of that same link.
+            if (previousControler == 1 && previousLocation == (int)CardLocation.Overlay
+                && currentLocation != previousLocation && ActiveCross() != null)
+            {
+                ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+                if (link != null && link.ActivatePlayer == 0 && (link.ActivateType & (int)CardType.Monster) != 0)
+                    _crossDetach = link;
+            }
         }
 
         public override void OnPosChange(ClientCard card, int previousPosition, int currentPosition)
@@ -173,6 +194,9 @@ namespace WindBot.Game.AI.Decks
             _summonAttempts.Clear();
             _boosted.Clear();
             _newBackrow.Clear();
+            _spentCross = null;
+            _crossDetach = null;
+            _crossPlacementUsed = false;
             _phantomUsed = false;
             _firesSweepUsed = false;
             if (Duel.Turn <= 1) _piercing.Clear();
@@ -278,14 +302,15 @@ namespace WindBot.Game.AI.Decks
 
         private bool PlaceOrSummon()
         {
-            if (_ankhLock || DefaultCheckWhetherCardIsNegated(Card) || _summonAttempts.Contains(Card.Id)) return false;
+            if (DefaultCheckWhetherCardIsNegated(Card) || _summonAttempts.Contains(Card.Id)) return false;
             bool hand = Card.Location == CardLocation.Hand;
             if (hand)
             {
                 if (!Matches(0) || Bot.HasInSpellZone(Card.Id, faceUp: true) || Bot.GetSpellCountWithoutField() >= 5)
                     return false;
+                if (_ankhLock) return PlaceBeforeCross();
             }
-            else if (Card.Location != CardLocation.SpellZone || !Matches(1) || DefaultSpellWillBeNegated(Card)
+            else if (_ankhLock || Card.Location != CardLocation.SpellZone || !Matches(1) || DefaultSpellWillBeNegated(Card)
                 || DefaultCheckWhetherSpellActivateWillBeNegated(Card)) return false;
 
             Opening line = ObserveOpening(Card);
@@ -293,6 +318,26 @@ namespace WindBot.Game.AI.Decks
             if (!line.Reveal && (Bot.HasInSpellZone(CardId.Ankh) || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)))
                 return false;
             return line.CanReachAnkh(Card.Id);
+        }
+
+        private ClientCard ActiveCross()
+        {
+            ClientCard field = Enemy.GetFieldSpellCard();
+            return field != null && field.IsFaceup() && field.IsCode(CardId.RyzealCross)
+                && !DefaultSpellWillBeNegated(field) ? field : null;
+        }
+
+        private bool PlaceBeforeCross()
+        {
+            // Ankh still permits placing a Continuous Spell. Offer Cross one
+            // monster effect before Incarnate needs its ATK boost in battle.
+            if (_crossPlacementUsed || !ReadyToBattle() || Duel.MainPhase == null || !Duel.MainPhase.CanBattlePhase)
+                return false;
+            ClientCard cross = ActiveCross();
+            return cross != null && cross != _spentCross
+                && Enemy.GetFaceupMonsters().Any(c => c.HasType(CardType.Xyz) && c.HasSetcode(0x1be) && c.OverlayCount > 0)
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && c.IsAttack() && !c.Attacked
+                    && !_boosted.Contains(c) && !DefaultCheckWhetherCardIsNegated(c));
         }
 
         private bool Matches(int offset)
