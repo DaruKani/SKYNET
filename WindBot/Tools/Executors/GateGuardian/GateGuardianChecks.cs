@@ -2583,6 +2583,84 @@ internal static class GateGuardianChecks
         Resolve();
     }
 
+    // floatSolo: after Kazejin moves to the Spell Zone, Suijin is Wind
+    // and Water's only banished target. Double Attack can add a Deck copy.
+    private static void PreserveRecoveryTarget(int keep, string state, bool reverse)
+    {
+        Start(2);
+        int opposite = keep == Kazejin ? Suijin : Kazejin;
+        ClientCard pair = null;
+        if (state != "none")
+        {
+            pair = Move(Extra(state == "other" ? ThunderWind : WindWater), Zone.MonsterZone);
+            pair.IsSpecialSummoned = state != "unconfirmed";
+        }
+        ClientCard saved = Move(Offer(keep), Zone.Removed);
+        ClientCard thunder = Move(Offer(Sanga), Zone.Removed);
+        Move(Offer(opposite), Zone.SpellZone);
+        ClientCard second = null;
+        if (state == "two" || state == "face down")
+        {
+            second = Move(Offer(opposite), Zone.Removed);
+            if (state == "face down") second.Position = (int)CardPosition.FaceDownDefence;
+        }
+        if (state == "Droll")
+        {
+            ClientCard pot = Move(Offer(Pot), Zone.SpellZone, 2);
+            Link(pot);
+            duel.SolvingChainIndex = 1;
+            Move(Offer(Imperm), Zone.Hand);
+            Move(Offer(Ash), Zone.Hand);
+            Resolve();
+            Move(pot, Zone.Grave);
+            Link(Opponent(94145021, Zone.Grave));
+            Resolve();
+        }
+        if (state == "no Deck copy") Move(Offer(keep), Zone.Removed).Position = (int)CardPosition.FaceDownDefence;
+        bool place = state == "Wall" || state == "hand";
+        ClientCard held = state == "hand" ? Move(Offer(keep), Zone.Hand) : null;
+        if (held != null) Move(Offer(Sanga), Zone.Hand);
+        ClientCard source = place ? Move(Offer(Wall), Zone.SpellZone, 5) : Move(Offer(DoubleAttack), Zone.Grave);
+        Menu();
+        Activate(source, source.Id * 16 + 1);
+        Choose(Action.Activate, 0, "Take the offered recovery effect (" + state + ")");
+        Link(source, source.Id * 16 + 1);
+        if (!place) Move(source, Zone.Removed);
+        duel.SolvingChainIndex = 1;
+        ClientCard deckCopy = null;
+        var offered = new List<ClientCard> { thunder, saved };
+        if (state == "two") offered.Add(second);
+        if (state != "Droll")
+        {
+            offered.Add(held != null ? Hand(Sanga) : Offer(Sanga));
+            if (second == null) offered.Add(Offer(opposite));
+            if (held != null) offered.Add(held);
+            else if (state != "no Deck copy")
+            {
+                deckCopy = Offer(keep);
+                offered.Add(deckCopy);
+            }
+        }
+        if (reverse) offered.Reverse();
+        ClientCard picked = Pick(place ? HintMsg.ToField : HintMsg.AddToHand, offered.ToArray());
+        bool preserve = state == "solo" || state == "Wall" || state == "face down";
+        Check(picked == (preserve ? deckCopy : saved),
+            "Preserve the final banished target only when the Deck can supply the same name (" + state + ")");
+        Move(picked, place ? Zone.SpellZone : Zone.Hand, 1);
+        Resolve();
+        if (!preserve) return;
+        duel.Phase = DuelPhase.End;
+        ai.OnNewPhase();
+        Move(pair, Zone.Grave);
+        Check(ai.OnSelectChain(new[] { pair }, new[] { WindWater * 16 + 2 }, new bool[1]) == 0,
+            "The original banished copy is still eligible after removal");
+        Link(pair, WindWater * 16 + 2);
+        duel.SolvingChainIndex = 1;
+        Check(Pick(HintMsg.SpSummon, saved) == saved, "Use that exact copy for the leave-field summon");
+        Move(saved, Zone.MonsterZone);
+        Resolve();
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -2799,6 +2877,14 @@ internal static class GateGuardianChecks
                 LeaveMaterialForPair(Suijin, state, true);
                 LeaveMaterialForPair(Kazejin, state, false);
                 LeaveMaterialForPair(Kazejin, state, true);
+            }
+            foreach (string state in new[] { "none", "other", "unconfirmed", "two", "Droll", "no Deck copy",
+                "hand", "solo", "face down", "Wall" })
+            {
+                PreserveRecoveryTarget(Suijin, state, false);
+                PreserveRecoveryTarget(Suijin, state, true);
+                PreserveRecoveryTarget(Kazejin, state, false);
+                PreserveRecoveryTarget(Kazejin, state, true);
             }
             Console.WriteLine("Passed {0} GateGuardian checks.", checks);
             return 0;

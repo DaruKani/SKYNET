@@ -977,11 +977,22 @@ namespace WindBot.Game.AI.Decks
                 zones = DefaultCheckWhetherBotCanSearch() ? CardLocation.Deck | CardLocation.Removed : CardLocation.Removed;
             if (source == CardId.WindWater || source == CardId.ThunderWind || source == CardId.WaterThunder)
                 zones = CardLocation.Removed;
+            // Only break a tie between copies of the same name. When the
+            // Deck copy is legal, leave the last banished target available
+            // for Wind and Water if the opponent removes it.
+            int keepBanished = 0;
+            if (!recycle && (zones & CardLocation.Deck) != 0 && (zones & CardLocation.Removed) != 0
+                && Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.WindWater) && c.IsSpecialSummoned))
+            {
+                var targets = Bot.Banished.Where(c => c.IsFaceup() && c.IsCode(CardId.Kazejin, CardId.Suijin)).ToList();
+                if (targets.Count == 1 && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Deck
+                    && c.CurrentCode == targets[0].CurrentCode)) keepBanished = targets[0].CurrentCode;
+            }
             return cards.Where(c => c.Controller == 0 && (c.Location & zones) != 0 && NameBit(c.CurrentCode) != 0)
                 .OrderByDescending(c => observed.Score(NameBit(c.CurrentCode), onField, reserve,
                     c.Location == CardLocation.Hand, finisher, reduceAttack, finishingStarts))
                 .ThenBy(c => c.Location == CardLocation.Hand)
-                .ThenByDescending(c => c.Location == CardLocation.Removed && !recycle)
+                .ThenByDescending(c => c.Location == CardLocation.Removed && !recycle && c.CurrentCode != keepBanished)
                 .ThenByDescending(c => c.Location == CardLocation.Deck);
         }
 
