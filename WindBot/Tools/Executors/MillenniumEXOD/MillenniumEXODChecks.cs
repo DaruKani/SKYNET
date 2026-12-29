@@ -3260,6 +3260,85 @@ internal static class MillenniumEXODChecks
             "Gaia's defense leaves the saved Shield route to Ankh open");
     }
 
+    private static void FiresInStandby(string scenario)
+    {
+        Start(1, Fires, Ash);
+        var boss = Move(bot.ExtraDeck[0], CardLocation.MonsterZone);
+        var trap = Move(InHand(Fires), CardLocation.SpellZone);
+        trap.Position = (int)CardPosition.FaceDownDefence;
+        var xyz = DefendingShangri(scenario);
+        Make(68304193, CardLocation.MonsterZone, 1, 1); // Unicorn would ordinarily make Fires live.
+        duel.Turn = scenario == "own turn" ? 3 : 2;
+        duel.Player = scenario == "own turn" ? 0 : 1;
+        duel.Phase = DuelPhase.Draw;
+        ai.OnNewTurn();
+        ai.OnNewPhase();
+        if (scenario == "full")
+            for (int i = 2; i < 5; ++i) Make(32909498, CardLocation.MonsterZone, i, 1);
+        if (scenario == "Phantom") Make(80453041, CardLocation.MonsterZone, 2, 1);
+        if (scenario == "disabled" || scenario == "no material" || scenario == "full"
+            || scenario == "Phantom" || scenario == "own turn")
+        {
+            Check(ChainFires(trap), "Keep the ordinary Fires response without a safe Standby delay, " + scenario);
+            return;
+        }
+        Check(!ChainFires(trap) && !ai.HaveSelectedCards(),
+            "Let the protected Shangri-Ira reach its opposing Standby window, " + scenario);
+        duel.Phase = DuelPhase.Standby;
+        ai.OnNewPhase();
+        if (scenario == "target trap" || scenario == "target boss")
+        {
+            bool hitTrap = scenario == "target trap";
+            Link(Make(hitTrap ? 8267140 : 94192409, CardLocation.SpellZone, 0, 1));
+            Target(hitTrap ? trap : boss);
+            Check(ChainFires(trap), "Do not wait while removal threatens Fires or Incarnate, " + scenario);
+            return;
+        }
+        if (scenario == "declined")
+        {
+            duel.Phase = DuelPhase.Main1;
+            ai.OnNewPhase();
+            Check(ChainFires(trap), "Release Fires in Main Phase 1 if no Standby summon was attempted");
+            return;
+        }
+        if (scenario == "other effect")
+        {
+            Link(xyz, Desc(xyz.Id, 1));
+            EndChain();
+            Check(!ChainFires(trap), "Shangri-Ira's zone lock does not spend the Standby summon");
+        }
+        Link(xyz, Desc(xyz.Id, 0));
+        Check(!ChainFires(trap), "Wait while the actual Standby summon is unresolved, " + scenario);
+        if (scenario == "negated")
+        {
+            var ash = Move(InHand(Ash), CardLocation.Grave);
+            Link(ash);
+            duel.SolvingChainIndex = 2;
+            duel.NegatedChainIndexList.Add(1);
+            ai.OnChainSolved(2);
+        }
+        else
+        {
+            duel.SolvingChainIndex = 1;
+            ObserveSummon(Make(32909498, CardLocation.MonsterZone, 2, 1), true);
+        }
+        EndChain();
+        Check(ChainFires(trap) && !ai.HaveSelectedCards(),
+            "Reassess the live wipe after the summon resolves or is negated, " + scenario);
+        if (scenario != "reset") return;
+        // The offer alone did not start a chain. A new turn has a fresh
+        // Standby effect, even when the same Xyz retained its material.
+        for (int turn = 3; turn <= 4; ++turn)
+        {
+            duel.Turn = turn;
+            duel.Player = turn == 3 ? 0 : 1;
+            duel.Phase = DuelPhase.Standby;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+        Check(!ChainFires(trap), "Reset the opposing Shangri-Ira delay next turn");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -3560,6 +3639,9 @@ internal static class MillenniumEXODChecks
         foreach (string scenario in new[] { "threshold", "low LP", "no Gaia", "disabled", "battle turn", "Droll",
             "Macro", "no Shield", "lost limb" })
             ShieldForNextTurn(scenario);
+        foreach (string scenario in new[] { "resolved", "negated", "other effect", "declined", "reset",
+            "target trap", "target boss", "disabled", "no material", "full", "Phantom", "own turn" })
+            FiresInStandby(scenario);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

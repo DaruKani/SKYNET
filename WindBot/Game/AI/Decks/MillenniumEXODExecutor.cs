@@ -62,6 +62,7 @@ namespace WindBot.Game.AI.Decks
         private ClientCard _normalAttempt;
         private int _ownSummons;
         private bool _phantomUsed;
+        private bool _shangriStandbyUsed;
         private bool _firesSweepUsed;
         private bool _heartUsed;
         private bool _templeUsed;
@@ -158,7 +159,12 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (link == null || link.ActivatePlayer != 0) return;
+            if (link == null) return;
+            if (link.ActivatePlayer == 1 && link.IsActivateCode(CardId.ShangriIra)
+                && link.ActivateLocation == CardLocation.MonsterZone
+                && link.ActivateDescription == Util.GetStringId(CardId.ShangriIra, 0))
+                _shangriStandbyUsed = true;
+            if (link.ActivatePlayer != 0) return;
             // If the discard was observed before the link, the card is already
             // in the GY. Only a confirmed search description proves use here.
             if (link.IsActivateCode(CardId.Heart) && link.ActivateDescription == Util.GetStringId(CardId.Heart, 0))
@@ -232,6 +238,7 @@ namespace WindBot.Game.AI.Decks
             _normalAttempt = null;
             _ownSummons = 0;
             _phantomUsed = false;
+            _shangriStandbyUsed = false;
             _firesSweepUsed = false;
             if (Duel.Turn <= 1) _piercing.Clear();
             _blazeTarget = null;
@@ -747,8 +754,17 @@ namespace WindBot.Game.AI.Decks
                 return false;
             if (Duel.Player == 0 || Duel.Phase >= DuelPhase.BattleStart) return true;
             List<ClientCard> monsters = Enemy.GetMonsters();
-            if (monsters.Count >= 3 || monsters.Any(LivePhantom)
-                || monsters.Any(c => c.IsFaceup() && (c.Attack >= 2500 || c.IsFloodgate())))
+            if (monsters.Any(LivePhantom)) return true;
+            // Destroying the field in Draw lets Shangri-Ira detach, survive
+            // and rebuild in Standby. Catch the new monster in the same wipe.
+            if (!_shangriStandbyUsed && (Duel.Phase == DuelPhase.Draw || Duel.Phase == DuelPhase.Standby)
+                && Enemy.MonsterZone.Take(5).Any(c => c == null)
+                && monsters.Any(c => c.IsFaceup() && c.IsCode(CardId.ShangriIra) && c.OverlayCount > 0
+                    && !DefaultCheckWhetherCardIsNegated(c))
+                && !DefaultOnBecomeTarget(Card)
+                && !Bot.GetFaceupMonsters().Any(c => c.IsCode(CardId.Exodia) && DefaultOnBecomeTarget(c)))
+                return false;
+            if (monsters.Count >= 3 || monsters.Any(c => c.IsFaceup() && (c.Attack >= 2500 || c.IsFloodgate())))
                 return true;
             // One small disabled body and a second non-Tuner can wait for
             // another summon. Sweep a live pair or a Synchro setup immediately.
