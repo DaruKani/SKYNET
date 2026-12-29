@@ -999,6 +999,36 @@ internal static class YummyChecks
         }
     }
 
+    private static ClientCard RevivableExtraMonster(int id)
+    {
+        var card = Card(id, CardLocation.Grave, 1);
+        using (var stream = new MemoryStream())
+        {
+            var writer = new BinaryWriter(stream);
+            writer.Write((int)Query.Status);
+            writer.Write(0x0008); // STATUS_PROC_COMPLETE
+            stream.Position = 0;
+            card.Update(new BinaryReader(stream), duel);
+        }
+        return card;
+    }
+
+    private static void RecordEnemyWayReturn(int id, bool negated)
+    {
+        ChainWithDescription(Card(Drones, CardLocation.SpellZone), 0);
+        var enemy = duel.Fields[1];
+        var prior = enemy.MonsterZone[0] = Card(id, CardLocation.MonsterZone, 1);
+        Chain(prior, 1);
+        enemy.MonsterZone[0] = null;
+        duel.AddCard(CardLocation.Extra, prior, 1, 0, (int)CardPosition.FaceDownDefence, 0);
+        ai.OnMove(prior, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
+        duel.SolvingChainIndex = 2;
+        if (negated)
+            duel.NegatedChainIndexList.Add(2);
+        ai.OnChainSolved(2);
+        Finish();
+    }
+
     private static void CupsyWayReturnWindow()
     {
         const int Veiler = 97268402, Imperm = 10045474, Ash = 14558127, Called = 24224830, Nibiru = 27204311;
@@ -1031,18 +1061,7 @@ internal static class YummyChecks
                     DrawHand(reply, state == "Ash" ? Ash : Cupsy);
                 if (state == "proper Link" || state == "sent Link" || mirror)
                 {
-                    var link = Card(Snatchy, CardLocation.Grave, 1);
-                    if (state != "sent Link")
-                    {
-                        using (var stream = new MemoryStream())
-                        {
-                            var writer = new BinaryWriter(stream);
-                            writer.Write((int)Query.Status);
-                            writer.Write(0x0008); // STATUS_PROC_COMPLETE
-                            stream.Position = 0;
-                            link.Update(new BinaryReader(stream), duel);
-                        }
-                    }
+                    var link = state == "sent Link" ? Card(Snatchy, CardLocation.Grave, 1) : RevivableExtraMonster(Snatchy);
                     enemy.Graveyard.Add(link);
                     Check(link.IsCanRevive() == (state != "sent Link"), "Snatchy revival status in " + state);
                 }
@@ -1058,18 +1077,7 @@ internal static class YummyChecks
                     enemy.SpellZone[5] = Card(Necrovalley, CardLocation.SpellZone, 1);
                 if (state == "spent" || state == "negated" || state == "reset" || state == "other Way")
                 {
-                    ChainWithDescription(Card(Drones, CardLocation.SpellZone), 0);
-                    var prior = enemy.MonsterZone[0] = Card(state == "other Way" ? LollipoWay : CupsyWay,
-                        CardLocation.MonsterZone, 1);
-                    Chain(prior, 1);
-                    enemy.MonsterZone[0] = null;
-                    duel.AddCard(CardLocation.Extra, prior, 1, 0, (int)CardPosition.FaceDownDefence, 0);
-                    ai.OnMove(prior, 1, (int)CardLocation.MonsterZone, 1, (int)CardLocation.Extra);
-                    duel.SolvingChainIndex = 2;
-                    if (state == "negated")
-                        duel.NegatedChainIndexList.Add(2);
-                    ai.OnChainSolved(2);
-                    Finish();
+                    RecordEnemyWayReturn(state == "other Way" ? LollipoWay : CupsyWay, state == "negated");
                     if (state == "reset")
                     {
                         duel.Turn++;
@@ -1113,6 +1121,85 @@ internal static class YummyChecks
                     .OrderBy(c => c == source).ToArray();
                 Check(Select(HintMsg.Disable, 1, 1, targets).Single() == source && !ai.HaveSelectedCards(),
                     "disable the activating monster in " + state);
+            }
+        }
+    }
+
+    private static void OtherWayReturnWindows()
+    {
+        const int Veiler = 97268402, Imperm = 10045474, Called = 24224830;
+        foreach (int way in new[] { LollipoWay, CookyWay })
+        {
+            foreach (string state in new[] { "15", "27", "49", "Veiler", "Imperm", "Cupsy returned",
+                "other Way", "already returned", "two returns", "next turn", "no monster" })
+            {
+                bool mirror = state == "15" || state == "27" || state == "49";
+                // Lollipo's Synchro trigger needs two revivable monsters, unlike Cooky's flip.
+                if ((mirror && way != LollipoWay) || (state == "no monster" && way != CookyWay))
+                    continue;
+                Start();
+                duel.Player = 1;
+                ai.OnNewTurn();
+                ai.OnNewPhase();
+                int reply = state == "49" || state == "Imperm" || state == "two returns" ? Imperm : Veiler;
+                var enemy = duel.Fields[1];
+                if (mirror)
+                {
+                    DrawHand(Cupsy, Imperm, Imperm, reply, state == "27" ? Marshmao : Called);
+                    foreach (var used in bot.Hand.Take(3).Skip(1).ToList())
+                    {
+                        bot.Hand.Remove(used);
+                        duel.AddCard(CardLocation.Grave, used, 0, 0, (int)CardPosition.FaceUpAttack, Imperm);
+                    }
+                    enemy.SpellZone[5] = Card(Mignon, CardLocation.SpellZone, 1);
+                    enemy.Graveyard.Add(RevivableExtraMonster(Snatchy));
+                    enemy.Graveyard.Add(Card(Veiler, CardLocation.Grave, 1));
+                    enemy.Graveyard.Add(RevivableExtraMonster(CupsyWay));
+                    enemy.Graveyard.Add(RevivableExtraMonster(Snatchy));
+                }
+                else
+                    DrawHand(reply);
+                if (state != "no monster")
+                {
+                    enemy.Graveyard.Add(Card(Cupsy, CardLocation.Grave, 1));
+                    enemy.Graveyard.Add(Card(Cooky, CardLocation.Grave, 1));
+                }
+                if (state == "already returned" || state == "two returns" || state == "next turn")
+                    RecordEnemyWayReturn(way, true);
+                if (state == "other Way" || state == "two returns")
+                    RecordEnemyWayReturn(way == CookyWay ? LollipoWay : CookyWay, true);
+                if (state == "Cupsy returned")
+                    RecordEnemyWayReturn(CupsyWay, true);
+                if (state == "next turn")
+                {
+                    duel.Turn = 2;
+                    duel.Player = 0;
+                    ai.OnNewTurn();
+                    duel.Turn = 3;
+                    duel.Player = 1;
+                    ai.OnNewTurn();
+                    ai.OnNewPhase();
+                }
+                var source = enemy.MonsterZone[0] = Card(way, CardLocation.MonsterZone, 1);
+                Chain(source, 0);
+                if (way == CookyWay)
+                {
+                    var target = enemy.MonsterZone[1] = Card(Marshmao, CardLocation.MonsterZone, 1);
+                    target.Sequence = 1;
+                    duel.CurrentChainInfo.Last().Targets.Add(target);
+                }
+                var card = bot.Hand.Single(c => c.Id == reply);
+                int choice = ai.OnSelectChain(new[] { card }, new[] { reply == Veiler ? Veiler * 16 : 0 }, new bool[1]);
+                string label = way + " in " + state;
+                if (state == "already returned" || state == "two returns" || state == "no monster")
+                {
+                    Check(choice == 0, "use the saved negate against " + label);
+                    Check(Select(HintMsg.Disable, 1, 1, enemy.GetFaceupMonsters().OrderBy(c => c == source).ToArray())
+                        .Single() == source, "disable the triggering Way " + label);
+                }
+                else
+                    Check(choice < 0, "preserve " + reply + " against the return of " + label);
+                Check(!ai.HaveSelectedCards(), "no leftover target after " + label);
             }
         }
     }
@@ -2483,6 +2570,7 @@ internal static class YummyChecks
             RescueAshOnCupsy();
             SecondVeilerBeforeCalled();
             CupsyWayReturnWindow();
+            OtherWayReturnWindows();
             CalledAfterHandCost();
             CalledOnPaidHerald();
             ImpermBeforeHerald();

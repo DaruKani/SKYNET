@@ -73,8 +73,8 @@ namespace WindBot.Game.AI.Decks
         // Uses, including negated uses, are different from successful resolutions.
         // Never assume a search, placement or revival succeeded.
         private readonly HashSet<int> _returnedWays = new HashSet<int>();
+        private readonly HashSet<int> _enemyReturnedWays = new HashSet<int>();
         private readonly HashSet<int> _usedTriggers = new HashSet<int>();
-        private bool _enemyCupsyWayReturned;
         private bool _surpriseRevived, _surpriseBounced, _surpriseReturned;
         private int _surpriseOption;
         private ClientCard _noDirectAttack, _battleCooky;
@@ -93,9 +93,9 @@ namespace WindBot.Game.AI.Decks
             int disable = Executors.IndexOf(Executors.First(e => e.CardId == CardId.InfiniteImpermanence));
             int veiler = Executors.IndexOf(Executors.First(e => e.CardId == CardId.EffectVeiler));
             Executors[disable] = new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence,
-                () => !CupsyWayCanEscape() && DefaultInfiniteImpermanence());
+                () => !EnemyWayCanEscape() && DefaultInfiniteImpermanence());
             Executors[veiler] = new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler,
-                () => !CupsyWayCanEscape() && DefaultEffectVeiler());
+                () => !EnemyWayCanEscape() && DefaultEffectVeiler());
             Executors.Insert(disable, new CardExecutor(ExecutorType.Activate, CardId.EffectVeiler, CoverStarterBeforeCalled));
             Executors.Insert(disable + 1, new CardExecutor(ExecutorType.Activate, CardId.InfiniteImpermanence, CoverStarterBeforeCalled));
             int called = Executors.IndexOf(Executors.First(e => e.CardId == CardId.CalledByTheGrave));
@@ -219,7 +219,8 @@ namespace WindBot.Game.AI.Decks
         public override void OnChainEnd()
         {
             // The return was paid even if its activation was negated.
-            _enemyCupsyWayReturned |= EnemyCupsyReturnInChain();
+            foreach (ChainInfo link in Duel.CurrentChainInfo.Where(EnemyWayReturn))
+                _enemyReturnedWays.Add(link.ActivateId);
             _surpriseOption = 0;
             base.OnChainEnd();
         }
@@ -235,7 +236,7 @@ namespace WindBot.Game.AI.Decks
             _noDirectAttack = _battleCooky = null;
             _usedTriggers.Clear();
             _returnedWays.Clear();
-            _enemyCupsyWayReturned = false;
+            _enemyReturnedWays.Clear();
             base.OnNewTurn();
         }
 
@@ -269,18 +270,19 @@ namespace WindBot.Game.AI.Decks
                 _noDirectAttack = card;
         }
 
-        private bool EnemyCupsyReturnInChain()
+        private bool EnemyWayReturn(ChainInfo link)
         {
-            return Duel.CurrentChainInfo.Any(link => link.ActivatePlayer == 1 && link.IsActivateCode(CardId.CupsyWay)
-                && link.ActivateLocation == CardLocation.MonsterZone && link.ActivateDescription == Util.GetStringId(CardId.CupsyWay, 1));
+            return link.ActivatePlayer == 1 && link.IsActivateCode(Ways) && link.ActivateLocation == CardLocation.MonsterZone
+                && link.ActivateDescription == Util.GetStringId(link.ActivateId, 1);
         }
 
-        private bool CupsyWayCanEscape()
+        private bool EnemyWayCanEscape()
         {
             ChainInfo link = Duel.CurrentChainInfo.LastOrDefault();
-            if (_enemyCupsyWayReturned || !Respond() || link == null || link.ActivatePlayer != 1
-                || !link.IsActivateCode(CardId.CupsyWay) || link.ActivateLocation != CardLocation.MonsterZone
-                || link.ActivateDescription != Util.GetStringId(CardId.CupsyWay, 0) || EnemyCupsyReturnInChain())
+            if (!Respond() || link == null || link.ActivatePlayer != 1
+                || !link.IsActivateCode(Ways) || link.ActivateLocation != CardLocation.MonsterZone
+                || link.ActivateDescription != Util.GetStringId(link.ActivateId, 0) || _enemyReturnedWays.Contains(link.ActivateId)
+                || Duel.CurrentChainInfo.Any(c => c.ActivateId == link.ActivateId && EnemyWayReturn(c)))
                 return false;
             ClientCard way = link.RelatedCard;
             if (way == null || !way.IsFaceup() || !Enemy.MonsterZone.Contains(way) || DefaultGetDisableMonsterTarget() != way)
