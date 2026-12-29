@@ -640,6 +640,70 @@ internal static class MillenniumEXODChecks
         Check(ChainFires(trap), "Wipe two live bodies without a pending friendly negate, enemy Imperm=" + enemyImperm);
     }
 
+    private static void NextOwnTurn()
+    {
+        for (int player = 1; player >= 0; --player)
+        {
+            duel.Turn++;
+            duel.Player = player;
+            duel.Phase = DuelPhase.Main1;
+            ai.OnNewTurn();
+            ai.OnNewPhase();
+        }
+    }
+
+    // The native host reports the hand link before the discard. Also exercise a
+    // cost-first observation with the same unambiguous hand effect description.
+    private static void HeartCost(bool costFirst, int life)
+    {
+        Start(3, Heart, Sengenjin, Ash);
+        bot.LifePoints = life;
+        var body = Move(InHand(Sengenjin), CardLocation.SpellZone);
+        var heart = InHand(Heart);
+        Check(Picks(heart, body, heart), "Choose Heart over paid Sengenjin at " + life);
+        if (costFirst) Move(heart, CardLocation.Grave);
+        Link(heart, Desc(Heart, 0));
+        if (!costFirst) Move(heart, CardLocation.Grave);
+        AshFirstLink();
+        bool pay = Picks(body, body);
+        Check(pay == (life > 5000) && !ai.HaveSelectedCards() && bot.LifePoints == life,
+            "Budget for two payments after Heart is spent, LP=" + life + ", cost first=" + costFirst);
+        if (pay)
+        {
+            Link(body, Desc(Sengenjin, 1));
+            bot.LifePoints -= 2000;
+            duel.SolvingChainIndex = 1;
+            Move(body, CardLocation.MonsterZone);
+            var shield = FromDeck(Shield);
+            var offered = new[] { FromDeck(Heart), FromDeck(Gaia), shield };
+            if (!costFirst) Array.Reverse(offered);
+            Check(ai.OnSelectCard(offered, 1, 1, HintMsg.AddToHand, false).Single() == shield,
+                "Search Shield instead of a spent Heart, cost first=" + costFirst);
+            EndChain();
+        }
+        NextOwnTurn();
+        var copy = FromDeck(Heart);
+        TakeFromDeck(copy, CardLocation.Hand);
+        Check(Picks(copy, copy), "Heart's discard is available on the next own turn");
+    }
+
+    private static void HeartRevival(bool known)
+    {
+        StartWithGrave(3, new[] { Heart }, Heart);
+        var revived = bot.Graveyard.Single();
+        var monster = Make(BlueEyes, CardLocation.MonsterZone, 0, 1);
+        duel.LastSummonPlayer = 1;
+        duel.LastSummonedCards.Add(monster);
+        Link(revived, known ? Desc(Heart, 1) : -1);
+        Target(monster);
+        duel.SolvingChainIndex = 1;
+        duel.RemoveCard(CardLocation.MonsterZone, monster, 1, 0);
+        duel.AddCard(CardLocation.Grave, monster, 1, 0, (int)CardPosition.FaceUpAttack, monster.RawId);
+        Move(revived, CardLocation.MonsterZone);
+        EndChain();
+        Check(Picks(InHand(Heart), InHand(Heart)), "Revival from the GY did not consume the discard, known=" + known);
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -684,6 +748,13 @@ internal static class MillenniumEXODChecks
         FiresTiming(true, true, false);
         UncontestedFires(false);
         UncontestedFires(true);
+        foreach (bool costFirst in new[] { true, false })
+        {
+            HeartCost(costFirst, 5000);
+            HeartCost(costFirst, 5001);
+        }
+        HeartRevival(true);
+        HeartRevival(false);
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }

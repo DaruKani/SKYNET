@@ -96,7 +96,12 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnChainSolved(chainIndex);
             ChainInfo link = Duel.GetCurrentSolvingChainInfo();
-            if (link == null || link.ActivatePlayer != 0 || Duel.IsCurrentSolvingChainNegated()) return;
+            if (link == null || link.ActivatePlayer != 0) return;
+            // If the discard was observed before the link, the card is already
+            // in the GY. Only a confirmed search description proves use here.
+            if (link.IsActivateCode(CardId.Heart) && link.ActivateDescription == Util.GetStringId(CardId.Heart, 0))
+                _heartUsed = true;
+            if (Duel.IsCurrentSolvingChainNegated()) return;
 
             if (link.IsActivateCode(CardId.Ankh)) _ankhLock = true;
             if (link.IsActivateCode(CardId.Exodia) && link.ActivateDescription == Util.GetStringId(CardId.Exodia, 0))
