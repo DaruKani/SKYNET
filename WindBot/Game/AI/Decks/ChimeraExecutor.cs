@@ -150,11 +150,14 @@ namespace WindBot.Game.AI.Decks
                 return false;
 
             if (Bot.GetMonsterCount() != 0 || !Bot.HasInExtra(CardId.Guardian) ||
-                Hand(CardId.Gazelle) || Hand(CardId.Mirror) || Hand(CardId.Coatl) || Hand(CardId.Apprentice) ||
-                Hand(CardId.Patchwork) && Bot.HasInDeck(CardId.Imp) && Bot.HasInDeck(CardId.Poly)) return false;
+                Hand(CardId.Gazelle) || Hand(CardId.Mirror) || Hand(CardId.Coatl) || Hand(CardId.Apprentice)) return false;
             var bodies = Bot.Hand.Where(c => c.IsMonster()).ToList();
             if (bodies.Count(c => c.Id == CardId.AshBlossomJoyousSpring) != 1) return false;
             int names = bodies.Select(c => c.CurrentCode).Distinct().Count();
+            // Patchwork can supply Poly and at most one new name. The actual
+            // Guardian setup still waits for the search to resolve.
+            if (Hand(CardId.Patchwork) && Bot.HasInDeck(CardId.Imp) && Bot.HasInDeck(CardId.Poly))
+                return names + (Hand(CardId.Imp) ? 0 : 1) == 3;
             return names >= 2 && names <= 3 && (Hand(CardId.Poly) || Hand(CardId.Fusion) &&
                 bodies.Any(c => Race(c, CardRace.Beast | CardRace.Fiend)));
         }

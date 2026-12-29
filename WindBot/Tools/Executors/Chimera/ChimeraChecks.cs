@@ -1380,17 +1380,91 @@ internal static class ChimeraChecks
         }
     }
 
-    private static void DrawMain(params int[] ids)
+    private static void AddMainToHand(params ClientCard[] cards)
     {
         var remaining = _deck.Cards.GroupBy(c => c.Id).SelectMany(g => g.Take(_bot.GetCardCountInDeck(g.Key))).ToList();
-        foreach (int id in ids)
+        foreach (var card in cards)
         {
-            remaining.Remove(remaining.First(c => c.Id == id));
+            remaining.Remove(remaining.First(c => c.Id == card.Id));
             _bot.Deck.RemoveAt(_bot.Deck.Count - 1);
-            _duel.AddCard(CardLocation.Hand, id, 0, -1, (int)CardPosition.FaceDownDefence);
+            _duel.AddCard(CardLocation.Hand, card, 0, -1, (int)CardPosition.FaceDownDefence, card.Id);
         }
         _bot.SetInitialDeck(remaining);
+    }
+
+    private static void DrawMain(params int[] ids)
+    {
+        AddMainToHand(ids.Select(id => Card(id)).ToArray());
         _ai.OnDraw(0);
+    }
+
+    private static void PatchworkAfterTaia()
+    {
+        foreach (string state in new[] { "spare name", "search", "negated" })
+        {
+            Fresh(Wing, Ash, Patchwork, Called, state == "spare name" ? Tao : Called);
+            SwordsoulBoard(true);
+            var enemy = _duel.Fields[1];
+            Chain(enemy.MonsterZone[0]);
+            ChainDescription(enemy.Graveyard.Single(), 0);
+            if (state == "spare name")
+            {
+                Check(AshReply() == 0, "Wing, Tao and the searchable Imp leave three names after spending Ash");
+                continue;
+            }
+            Check(AshReply() == -1, "Patchwork adds just one new monster name, so Wing still needs Ash");
+            _duel.SolvingChainIndex = 2;
+            enemy.Graveyard.Add(Card(87052196, CardLocation.Grave, 1));
+            _ai.OnChainSolved(2);
+            _duel.SolvingChainIndex = 1;
+            enemy.Hand.Add(Card(0, CardLocation.Hand, 1));
+            _ai.OnChainSolved(1);
+            End();
+            _duel.Turn = 2;
+            _duel.Player = 0;
+            _duel.Phase = DuelPhase.Draw;
+            _ai.OnNewTurn();
+            _ai.OnNewPhase();
+            DrawMain(Duster);
+            _duel.Phase = DuelPhase.Main1;
+            _ai.OnNewPhase();
+            var menu = StarterMenu(false);
+            var action = _ai.OnSelectIdleCmd(menu);
+            var patch = _bot.Hand.Single(c => c.Id == Patchwork);
+            Check(action.Action == MainPhaseAction.MainAction.Activate && menu.ActivableCards[action.Index] == patch,
+                "Use the live Patchwork after drawing a non-monster");
+            PlayFromHand(patch);
+            ChainDescription(patch, 0);
+            if (state == "negated")
+            {
+                Resolve(true);
+                Send(patch);
+                action = _ai.OnSelectIdleCmd(StarterMenu(true));
+                Check(action.Action != MainPhaseAction.MainAction.Summon && !_bot.Hand.Any(c => c.IsCode(Poly, Imp)),
+                    "A stopped Patchwork supplies neither the Fusion spell nor the third material");
+                continue;
+            }
+            _duel.SolvingChainIndex = 1;
+            var poly = Pick(HintMsg.AddToHand, Card(Poly), Card(Poly));
+            var imp = Pick(HintMsg.AddToHand, Card(Imp), Card(Imp), Card(Imp));
+            AddMainToHand(poly, imp);
+            _ai.OnMove(poly, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            _ai.OnMove(imp, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Hand);
+            Resolve(false);
+            Send(patch);
+            menu = StarterMenu(true);
+            action = _ai.OnSelectIdleCmd(menu);
+            Check(action.Action == MainPhaseAction.MainAction.Summon && menu.SummonableCards[action.Index] == imp,
+                "Normal Summon the searched Edge Imp Chain alongside Wing and Ash in hand");
+            Deploy(Imp, 1, true);
+            menu = ProbeMenu();
+            Offer(menu, poly, 0);
+            Check(_ai.OnSelectIdleCmd(menu).Action == MainPhaseAction.MainAction.Activate,
+                "Use the searched Polymerization only once the third name is available");
+            PlayFromHand(poly);
+            ChainDescription(poly, 0);
+            MakeGuardian(poly, imp, _bot.Hand.Single(c => c.Id == Ash), _bot.Hand.Single(c => c.Id == Wing), true);
+        }
     }
 
     private static void ProtectGuardian(bool reverse)
@@ -1511,7 +1585,7 @@ internal static class ChimeraChecks
             DrawPressure, GuardianOne, GuardianTwo, IllusionAttacks, NegatedReduction,
             DuplicateIllusions, PatchworkBeforeApprentice, ChainRecovery, StrandedDefense, ClearSingleLock,
             SecondLock, UnlockMirror, MirrorReset, GuardianPoly, GuardianQuick, UnlockCoatl, UnlockGuardian, GuardianPriority,
-            TaiaResponse, SwordsoulDraw
+            TaiaResponse, SwordsoulDraw, PatchworkAfterTaia
         })
         {
             try { test(); }
