@@ -1,0 +1,461 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using YGOSharp.OCGWrapper.Enums;
+
+namespace WindBot.Game.AI.Decks
+{
+    [Deck("GateGuardian", "AI_GateGuardian", "NotFinished")]
+    public class GateGuardianExecutor : DefaultExecutor
+    {
+        public class CardId
+        {
+            // Monsters
+            public const int Tank = 35026117; // Labyrinth Heavy Tank
+            public const int Ghoul = 62411811; // Shadow Ghoul of the Labyrinth
+            public const int Prisma = 89312388; // Elemental HERO Prisma
+            public const int Sanga = 25955164; // Sanga of the Thunder
+            public const int Kazejin = 62340868; // Kazejin
+            public const int Suijin = 98434877; // Suijin
+            public const int DarkGuardian = 26746975; // Dark Guardian
+            public const int Ash = 14558127; // Ash Blossom & Joyous Spring
+
+            // Spell Cards
+            public const int Wall = 34771947; // Labyrinth Wall Shadow
+            public const int Deployment = 6498706; // Fusion Deployment
+            public const int HeroLives = 8949584; // A Hero Lives
+            public const int Pot = 55144522; // Pot of Greed
+            public const int Foolish = 81439173; // Foolish Burial
+            public const int DarkElement = 53194323; // Dark Element
+            public const int DoubleAttack = 60176682; // Double Attack! Wind and Thunder!!
+            public const int Riryoku = 96661780; // Riryoku Guardian
+            public const int Called = 24224830; // Called by the Grave
+
+            // Trap Cards
+            public const int Prey = 33055499; // Prey of the Jirai Gumo
+            public const int Imperm = 10045474; // Infinite Impermanence
+
+            // Extra Deck
+            public const int Combined = 8505920; // Gate Guardians Combined
+            public const int WindWater = 61398234; // Gate Guardian of Wind and Water
+            public const int ThunderWind = 34904525; // Gate Guardian of Thunder and Wind
+            public const int WaterThunder = 97783338; // Gate Guardian of Water and Thunder
+
+            // Other card references
+            public const int OriginalGuardian = 25833572; // Gate Guardian
+            public const int FeatherDuster = 18144506; // Harpie's Feather Duster
+            public const int Goods = 35726888; // Foolish Burial Goods
+            public const int SevenStars = 45725480; // Sacred Sword of Seven Stars
+            public const int Sarcophagus = 75500286; // Gold Sarcophagus
+            public const int Reborn = 83764718; // Monster Reborn
+        }
+
+        private static readonly int[] Pieces = { CardId.Kazejin, CardId.Suijin, CardId.Sanga };
+        private static readonly int[] Guardians = { CardId.Combined, CardId.WindWater, CardId.ThunderWind,
+            CardId.WaterThunder, CardId.OriginalGuardian, CardId.DarkGuardian };
+
+        // Contact Fusion and Dark Guardian are non-chain procedures. Their material
+        // prompts may span several SelectUnselect messages before the first move.
+        private int _procedure;
+
+        public GateGuardianExecutor(GameAI ai, Duel duel) : base(ai, duel)
+        {
+            AddExecutor(ExecutorType.Activate, CardId.Combined, GuardianEffect);
+            AddExecutor(ExecutorType.Activate, CardId.WindWater, GuardianEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Called, DefaultCalledByTheGrave);
+            AddExecutor(ExecutorType.Activate, CardId.Ash, DefaultAshBlossomAndJoyousSpring);
+            AddExecutor(ExecutorType.Activate, CardId.Imperm, DefaultInfiniteImpermanence);
+            AddExecutor(ExecutorType.Activate, CardId.WaterThunder, GuardianEffect);
+            AddExecutor(ExecutorType.Activate, CardId.ThunderWind, GuardianEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Kazejin, Live);
+            AddExecutor(ExecutorType.Activate, CardId.Suijin, Live);
+            AddExecutor(ExecutorType.Activate, CardId.Sanga, Live);
+            AddExecutor(ExecutorType.Activate, CardId.FeatherDuster, () => Enemy.GetSpellCount() > 0);
+            AddExecutor(ExecutorType.Activate, CardId.Pot, () => Bot.Deck.Count >= 2 && DefaultCheckWhetherBotCanDraw());
+
+            // A Hero Lives needs the empty board. With a second Prisma, two
+            // different names remain on field after Combined uses both GY costs.
+            AddExecutor(ExecutorType.Activate, CardId.HeroLives, () => !Bot.GetFaceupMonsters().Any()
+                && Bot.HasInDeck(CardId.Prisma) && Bot.HasInDeck(Pieces));
+            AddExecutor(ExecutorType.Activate, CardId.Prisma, () => Live() || Observe().All != Trio);
+            AddExecutor(ExecutorType.Summon, CardId.Prisma, () => Bot.HasInMonstersZone(CardId.Prisma)
+                && Bot.HasInDeck(Pieces) && (Enemy.GetMonsterCount() == 0 || !Bot.HasInHand(CardId.Tank)));
+            AddExecutor(ExecutorType.Activate, CardId.Ghoul, GhoulEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Wall, () => Card.Location == CardLocation.SpellZone
+                && Card.IsFaceup() && Live());
+            AddExecutor(ExecutorType.Activate, CardId.Wall, PlayWall);
+            AddExecutor(ExecutorType.Summon, CardId.Tank, () => Bot.MonsterZone.Take(5).Any(c => c == null));
+            AddExecutor(ExecutorType.Activate, CardId.Tank, Live);
+            AddExecutor(ExecutorType.Summon, CardId.Prisma);
+            AddExecutor(ExecutorType.Activate, CardId.Deployment);
+
+            // Resolve starters before choosing a mill or committing to a pair.
+            // Each action considers only the current offer and observed zones.
+            AddExecutor(ExecutorType.Activate, CardId.Reborn, () =>
+                DefaultMonsterReborn(new[] { CardId.Prisma, CardId.Tank, CardId.Sanga, CardId.Kazejin, CardId.Suijin }));
+            AddExecutor(ExecutorType.Activate, CardId.Goods, () => DefaultCheckWhetherBotCanSearch()
+                && Bot.HasInDeck(CardId.Prey, CardId.DoubleAttack, CardId.Riryoku));
+            AddExecutor(ExecutorType.Activate, CardId.DoubleAttack, DoubleAttackEffect);
+            AddExecutor(ExecutorType.Activate, CardId.Prey, PreyEffect);
+            AddExecutor(ExecutorType.Activate, CardId.DarkElement, () => Card.Location == CardLocation.Grave && Recover());
+            AddExecutor(ExecutorType.Activate, CardId.Riryoku, () => Card.Location == CardLocation.Grave && Recover());
+            AddExecutor(ExecutorType.Activate, CardId.Foolish, () => CanSendDarkGuardian()
+                || Pieces.Any(id => (Observe().All & NameBit(id)) == 0 && Bot.HasInDeck(id)));
+            AddExecutor(ExecutorType.SpSummon, CardId.Combined, StartProcedure);
+            AddExecutor(ExecutorType.Activate, CardId.DarkElement, () => Card.Location != CardLocation.Grave);
+            AddExecutor(ExecutorType.SpSummon, CardId.ThunderWind, () => CanSearchFinisher() && StartProcedure());
+            AddExecutor(ExecutorType.SpSummon, CardId.WindWater, StartProcedure);
+            AddExecutor(ExecutorType.SpSummon, CardId.ThunderWind, StartProcedure);
+            AddExecutor(ExecutorType.SpSummon, CardId.WaterThunder, StartProcedure);
+            AddExecutor(ExecutorType.SpSummon, CardId.DarkGuardian, StartProcedure);
+            AddExecutor(ExecutorType.SpSummon, CardId.OriginalGuardian, StartProcedure);
+            AddExecutor(ExecutorType.Activate, CardId.Riryoku, () => Card.Location != CardLocation.Grave
+                && Bot.LifePoints < Enemy.LifePoints && Bot.GetFaceupMonsters().Any(c => c.IsCode(Guardians)));
+            AddExecutor(ExecutorType.Activate, CardId.SevenStars, () => Bot.Deck.Count >= 2
+                && DefaultCheckWhetherBotCanDraw() && Bot.Hand.Any(c => c.IsCode(Pieces)));
+            AddExecutor(ExecutorType.Activate, CardId.Sarcophagus, () => Bot.HasInDeck(Pieces));
+            AddExecutor(ExecutorType.Repos, DefaultMonsterRepos);
+            AddExecutor(ExecutorType.SpellSet, CardId.Prey, () => DefaultSpellSet()
+                && Enumerable.Range(0, 5).Any(i => Bot.MonsterZone[i] == null && Bot.SpellZone[i] == null));
+            AddExecutor(ExecutorType.SpellSet, CardId.Imperm, DefaultSpellSet);
+            AddExecutor(ExecutorType.SpellSet, CardId.DoubleAttack, DefaultSpellSet);
+            AddExecutor(ExecutorType.SpellSet, CardId.Called, DefaultSpellSet);
+        }
+
+        private bool Live()
+        {
+            return !DefaultCheckWhetherCardIsNegated(Card);
+        }
+
+        private bool StartProcedure()
+        {
+            _procedure = Card.Id;
+            return true;
+        }
+
+        public override void OnSpSummoning()
+        {
+            _procedure = 0;
+            base.OnSpSummoning();
+        }
+
+        public override void OnNewTurn()
+        {
+            _procedure = 0;
+            base.OnNewTurn();
+        }
+
+        public override void OnNewPhase()
+        {
+            _procedure = 0;
+            base.OnNewPhase();
+        }
+
+        public override void OnChainEnd()
+        {
+            _procedure = 0;
+            base.OnChainEnd();
+        }
+
+        public override void OnMove(ClientCard card, int previousControler, int previousLocation,
+            int currentControler, int currentLocation)
+        {
+            _procedure = 0;
+            base.OnMove(card, previousControler, previousLocation, currentControler, currentLocation);
+        }
+
+        // The entire choice space is three names. Score each offered one-step
+        // transition directly, with no search queue or predicted state retained.
+        private const int Wind = 1, Water = 2, Thunder = 4, Trio = Wind | Water | Thunder;
+
+        private static int NameBit(int code)
+        {
+            if (code == CardId.Kazejin) return Wind;
+            if (code == CardId.Suijin) return Water;
+            if (code == CardId.Sanga) return Thunder;
+            return 0;
+        }
+
+        private struct Materials
+        {
+            public int Field;
+            public int Reserve;
+            public int Removed;
+            public int All { get { return Field | Reserve; } }
+
+            public int Score(int name, bool onField, bool reserve, bool takeHand, bool finisher)
+            {
+                int nextField = Field | (onField ? name : 0);
+                int nextReserve = (takeHand ? Reserve & ~name : Reserve) | (reserve ? name : 0);
+                int all = nextField | nextReserve;
+                int score = all == Trio ? 1000 : (All & name) == 0 ? 300 : 0;
+                // What can stay on field when Combined uses one of each name?
+                int spare = nextField & nextReserve;
+                if ((spare & (Wind | Water)) == (Wind | Water)) score += 200;
+                if ((spare & name) != 0 && ((Field & Reserve) & name) == 0) score += 60;
+                if ((nextField & (Wind | Thunder)) == (Wind | Thunder) && finisher) score += 100;
+                if ((nextField & (Wind | Water)) == (Wind | Water)) score += 40;
+                if ((Field & name) == 0 && onField) score += 20;
+                return score + (name == Wind ? 3 : name == Water ? 2 : 1);
+            }
+        }
+
+        private Materials Observe()
+        {
+            var state = new Materials();
+            foreach (ClientCard c in Bot.GetFaceupMonsters().Concat(Bot.GetSpells().Where(c => c.IsFaceup())))
+                state.Field |= NameBit(c.CurrentCode);
+            foreach (ClientCard c in Bot.Graveyard.Concat(Bot.Hand))
+                state.Reserve |= NameBit(c.CurrentCode);
+            foreach (ClientCard c in Bot.Banished.Where(c => c.IsFaceup()))
+                state.Removed |= NameBit(c.CurrentCode);
+            return state;
+        }
+
+        private bool CanSearchFinisher()
+        {
+            return Bot.LifePoints < Enemy.LifePoints && Bot.HasInDeck(CardId.Riryoku)
+                && DefaultCheckWhetherBotCanSearch() && !Bot.HasInHand(CardId.Riryoku);
+        }
+
+        private bool CanSendDarkGuardian()
+        {
+            Materials state = Observe();
+            return Bot.HasInDeck(CardId.DarkGuardian) && (Bot.HasInHand(CardId.DarkElement)
+                || (state.All | state.Removed) == Trio);
+        }
+
+        private bool Recover()
+        {
+            return Observe().All != Trio && (DefaultCheckWhetherBotCanSearch() || Observe().Removed != 0);
+        }
+
+        private bool PlayWall()
+        {
+            if (Card.Location == CardLocation.SpellZone && Card.IsFaceup()) return false;
+            if (!Bot.HasInSpellZone(CardId.Wall, true, true)) return true;
+            return Bot.GetSpellCountWithoutField() < 5 && Observe().All != Trio;
+        }
+
+        private bool GhoulEffect()
+        {
+            if (Card.Location == CardLocation.Hand)
+                return Bot.HasInDeck(CardId.Wall) && DefaultCheckWhetherBotCanSearch();
+            if (Card.Location != CardLocation.Grave) return false;
+            ClientCard enemy = Enemy.BattlingMonster;
+            ClientCard own = Bot.BattlingMonster;
+            return enemy != null && (own == null || enemy.GetDefensePower() >= own.GetDefensePower()
+                || enemy.IsMonsterDangerous() || enemy.IsMonsterInvincible());
+        }
+
+        private bool GuardianEffect()
+        {
+            // Leaving the field is a distinct trigger, including after a
+            // disabled monster was removed. Its location can now be banished.
+            if (Card.Location != CardLocation.MonsterZone) return true;
+            if (!Live()) return false;
+            if (Card.IsCode(CardId.ThunderWind)) return DefaultCheckWhetherBotCanSearch();
+            if (Card.IsCode(CardId.WaterThunder))
+                return Enemy.GetFaceupMonsters().Any(c => c.IsAttack() && c.Attack > 0)
+                    && (Duel.Player == 0 ? Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Battle
+                        : Enemy.BattlingMonster != null || Duel.Phase == DuelPhase.BattleStart);
+            return Duel.LastChainPlayer == 1;
+        }
+
+        private bool DoubleAttackEffect()
+        {
+            if (Card.Location == CardLocation.Grave) return Recover();
+            if (Duel.LastChainPlayer == 0) return false;
+            return Enemy.GetMonsterCount() > 0 || Enemy.GetSpells().Any(c =>
+                c.IsFacedown() || c.HasType(CardType.Continuous | CardType.Field | CardType.Equip));
+        }
+
+        private bool PreyEffect()
+        {
+            if (Card.Location == CardLocation.Grave) return Recover() && Duel.LastChainPlayer != 0;
+            int i = Card.Sequence;
+            if (i < 0 || i > 4 || Bot.MonsterZone[i] != null) return false;
+            return OppositeMonster(i) || Duel.Player == 0 && Duel.Phase == DuelPhase.Main1
+                || Enemy.BattlingMonster != null && Bot.GetMonsterCount() == 0 || Util.IsChainTarget(Card);
+        }
+
+        private bool OppositeMonster(int column)
+        {
+            return Enemy.MonsterZone[4 - column] != null || column == 1 && Enemy.MonsterZone[6] != null
+                || column == 3 && Enemy.MonsterZone[5] != null;
+        }
+
+        public override int OnSelectOption(IList<int> options)
+        {
+            int free = options.IndexOf(Util.GetStringId(CardId.Tank, 0));
+            return free >= 0 ? free : base.OnSelectOption(options);
+        }
+
+        public override bool OnSelectYesNo(int desc)
+        {
+            ChainInfo link = Duel.GetCurrentSolvingChainInfo();
+            if (link != null && link.ActivatePlayer == 0 && link.IsActivateCode(CardId.Tank, CardId.Prey)
+                && desc == Util.GetStringId(link.ActivateId, 2))
+                return Enemy.GetMonsterCount() > 0;
+            return base.OnSelectYesNo(desc);
+        }
+
+        public override int OnSelectPlace(int cardId, int player, CardLocation location, int available)
+        {
+            if (player != 0 || location != CardLocation.MonsterZone && location != CardLocation.SpellZone)
+                return base.OnSelectPlace(cardId, player, location, available);
+            var columns = new[] { 2, 1, 3, 0, 4 }.Where(i => (available & (1 << i)) != 0);
+            if (location == CardLocation.MonsterZone)
+                return columns.OrderBy(i => Bot.SpellZone[i] != null && Bot.SpellZone[i].IsCode(CardId.Prey))
+                    .Select(i => 1 << i).FirstOrDefault() | (columns.Any() ? 0 : available & -available);
+            return columns.OrderBy(i => cardId == CardId.Prey && Bot.MonsterZone[i] != null)
+                .ThenBy(i => infiniteImpermanenceNegatedColumns.Contains(i))
+                .ThenByDescending(i => cardId == CardId.Prey && OppositeMonster(i))
+                .ThenByDescending(i => cardId == CardId.Imperm && Enemy.SpellZone[4 - i] != null)
+                .ThenBy(i => Enemy.SpellZone[4 - i] != null && Enemy.SpellZone[4 - i].IsFacedown())
+                .Select(i => 1 << i).FirstOrDefault();
+        }
+
+        private static int SpendOrder(ClientCard card)
+        {
+            if (card.Location == CardLocation.Removed) return 0;
+            if (card.Location == CardLocation.Grave) return 1;
+            if (card.Location == CardLocation.Hand) return 2;
+            if (card.Location == CardLocation.SpellZone) return 3;
+            return card.IsCode(CardId.Prisma) ? 4 : 5;
+        }
+
+        private IEnumerable<ClientCard> SelectMaterials(IList<ClientCard> cards, int hint)
+        {
+            if (_procedure == 0 || Duel.CurrentChain.Count != 0) return null;
+            int names = Trio;
+            CardLocation zones = CardLocation.Onfield;
+            if (_procedure == CardId.DarkGuardian && hint == HintMsg.ToDeck)
+                zones |= CardLocation.Grave | CardLocation.Hand | CardLocation.Removed;
+            else if (_procedure == CardId.OriginalGuardian && hint == HintMsg.Release)
+                zones = CardLocation.MonsterZone;
+            else if (hint == HintMsg.FusionMaterial)
+            {
+                if (_procedure == CardId.Combined) zones |= CardLocation.Grave | CardLocation.Hand;
+                else if (_procedure == CardId.WindWater) names = Wind | Water;
+                else if (_procedure == CardId.ThunderWind) names = Thunder | Wind;
+                else if (_procedure == CardId.WaterThunder) names = Water | Thunder;
+                else return null;
+            }
+            else return null;
+            return cards.Where(c => c.Controller == 0 && (c.Location & zones) != 0 && (NameBit(c.CurrentCode) & names) != 0)
+                .OrderBy(SpendOrder).GroupBy(c => c.CurrentCode).Select(g => g.First());
+        }
+
+        private IEnumerable<ClientCard> SelectPiece(IList<ClientCard> cards, int source, bool onField, bool reserve)
+        {
+            Materials observed = Observe();
+            bool finisher = CanSearchFinisher();
+            bool recycle = Bot.HasInHandOrInGraveyard(CardId.DarkGuardian);
+            return cards.Where(c => c.Controller == 0 && NameBit(c.CurrentCode) != 0)
+                .OrderByDescending(c => observed.Score(NameBit(c.CurrentCode), onField, reserve,
+                    c.Location == CardLocation.Hand, finisher))
+                .ThenBy(c => c.Location == CardLocation.Hand)
+                .ThenByDescending(c => c.Location == CardLocation.Removed && !recycle)
+                .ThenByDescending(c => c.Location == CardLocation.Deck);
+        }
+
+        private static IEnumerable<ClientCard> Prefer(IList<ClientCard> cards, params int[] order)
+        {
+            return order.SelectMany(id => cards.Where(c => c.Controller == 0 && c.IsCode(id)));
+        }
+
+        private IEnumerable<ClientCard> Threats(IList<ClientCard> cards)
+        {
+            return cards.Where(c => c.Controller == 1 && (c.Location & CardLocation.Onfield) != 0)
+                .OrderByDescending(c => c.IsFaceup() && c.IsMonsterDangerous())
+                .ThenByDescending(c => c.Location == CardLocation.MonsterZone)
+                .ThenByDescending(c => c.Attack);
+        }
+
+        private IEnumerable<ClientCard> Resolution(int source, IList<ClientCard> cards, int hint)
+        {
+            if (hint == HintMsg.ToField && (source == CardId.Wall || source == CardId.Tank))
+                return SelectPiece(cards, source, true, false);
+            if (hint == HintMsg.Destroy && (source == CardId.Tank || source == CardId.Prey)) return Threats(cards);
+            if (source == CardId.Deployment && hint == HintMsg.Confirm)
+                return Prefer(cards, CardId.Combined, CardId.WindWater, CardId.ThunderWind, CardId.WaterThunder);
+            if (hint == HintMsg.SpSummon)
+            {
+                if (source == CardId.HeroLives) return Prefer(cards, CardId.Prisma);
+                if (source == CardId.Deployment) return SelectPiece(cards, source, true, false);
+                if (source == CardId.DarkElement)
+                    return Prefer(cards, CardId.DarkGuardian, CardId.Combined, CardId.OriginalGuardian);
+                if (source == CardId.Combined)
+                    return Prefer(cards, CardId.WindWater, CardId.ThunderWind, CardId.WaterThunder, CardId.OriginalGuardian);
+                if (source == CardId.WindWater || source == CardId.ThunderWind || source == CardId.WaterThunder)
+                    return SelectPiece(cards, source, true, false);
+            }
+            if (hint == HintMsg.AddToHand)
+            {
+                if (source == CardId.Ghoul) return Prefer(cards, CardId.Wall);
+                if (source == CardId.ThunderWind)
+                {
+                    if (Bot.LifePoints < Enemy.LifePoints && !Bot.HasInHand(CardId.Riryoku)
+                        && cards.Any(c => c.IsCode(CardId.Riryoku))) return Prefer(cards, CardId.Riryoku);
+                    if (Bot.Graveyard.Any(c => c.IsCode(Guardians)) && cards.Any(c => c.IsCode(CardId.DarkElement)))
+                        return Prefer(cards, CardId.DarkElement);
+                    return Prefer(cards, CardId.DoubleAttack, CardId.Wall, CardId.Prey, CardId.DarkElement, CardId.Riryoku);
+                }
+                if (source == CardId.DoubleAttack || source == CardId.Prey || source == CardId.Riryoku || source == CardId.DarkElement)
+                    return SelectPiece(cards, source, false, true);
+            }
+            if (hint == HintMsg.ToGrave && source == CardId.Foolish)
+            {
+                if (CanSendDarkGuardian() && cards.Any(c => c.IsCode(CardId.DarkGuardian))) return Prefer(cards, CardId.DarkGuardian);
+                return SelectPiece(cards, source, false, true);
+            }
+            if (hint == HintMsg.ToGrave && source == CardId.Goods)
+                return Prefer(cards, CardId.Prey, CardId.DoubleAttack, CardId.Riryoku);
+            if (hint == HintMsg.Remove && source == CardId.Sarcophagus)
+                return SelectPiece(cards, source, false, true);
+            return null;
+        }
+
+        private IEnumerable<ClientCard> Activation(int source, IList<ClientCard> cards, int hint)
+        {
+            if (source == CardId.Prisma && hint == HintMsg.Confirm)
+                return Prefer(cards, CardId.Combined, CardId.WindWater, CardId.ThunderWind, CardId.WaterThunder);
+            if (source == CardId.Prisma && hint == HintMsg.ToGrave)
+                return SelectPiece(cards, source, true, true);
+            if (hint == HintMsg.Destroy && (source == CardId.Wall || source == CardId.DoubleAttack))
+                return Threats(cards);
+            if (hint == HintMsg.Target && source == CardId.WaterThunder)
+                return Threats(cards).Where(c => c.IsFaceup() && c.Attack > 0)
+                    .OrderByDescending(c => c == Enemy.BattlingMonster).ThenByDescending(c => c.IsAttack())
+                    .ThenByDescending(c => c.Attack);
+            if (hint == HintMsg.Target && source == CardId.Riryoku)
+                return cards.Where(c => c.Controller == 0 && c.Location == CardLocation.MonsterZone && c.IsCode(Guardians))
+                    .OrderByDescending(c => c.IsAttack()).ThenByDescending(c => c.Attack);
+            if (hint == HintMsg.Remove && source == CardId.SevenStars)
+                return cards.Where(c => c.Controller == 0).OrderByDescending(c => c.Location == CardLocation.Hand)
+                    .ThenByDescending(c => Bot.Hand.Count(h => h.IsCode(c.Id)));
+            return null;
+        }
+
+        public override IList<ClientCard> OnSelectCard(IList<ClientCard> cards, int min, int max, int hint, bool cancelable)
+        {
+            ChainInfo solving = Duel.GetCurrentSolvingChainInfo();
+            ClientCard active = Duel.GetCurrentChainCard();
+            IEnumerable<ClientCard> choices = null;
+            if (solving != null && solving.ActivatePlayer == 0)
+                choices = Resolution(solving.ActivateId, cards, hint);
+            else if (active != null && active.Controller == 0)
+                choices = Activation(active.Id, cards, hint);
+            else if (solving == null && active == null)
+                choices = SelectMaterials(cards, hint);
+            if (choices != null && min <= max)
+            {
+                List<ClientCard> result = choices.Distinct().Take(Math.Min(max, Math.Max(1, min))).ToList();
+                if (result.Count >= min && result.Count > 0) return result;
+                if (cancelable && min == 0) return new List<ClientCard>();
+            }
+            return base.OnSelectCard(cards, min, max, hint, cancelable);
+        }
+    }
+}
