@@ -63,6 +63,7 @@ namespace WindBot.Game.AI.Decks
             // Put a free negate online as soon as the alternate summon is live.
             AddExecutor(ExecutorType.Summon, CardId.Gaia, SummonGaia);
             AddExecutor(ExecutorType.Activate, CardId.Golem, FreeGolem);
+            AddExecutor(ExecutorType.Activate, CardId.Temple, PairStarters);
             AddExecutor(ExecutorType.Activate, CardId.Shield, PlaceOrSummon);
             AddExecutor(ExecutorType.Activate, CardId.Sengenjin, PlaceOrSummon);
             AddExecutor(ExecutorType.Activate, CardId.Temple, TempleEffect);
@@ -281,6 +282,21 @@ namespace WindBot.Game.AI.Decks
         {
             return !_summonAttempts.Contains(id) && !Bot.HasInSpellZone(id, faceUp: true)
                 && !DefaultCheckWhetherCardIdIsNegated(id);
+        }
+
+        private bool PairStarters()
+        {
+            // Spending the only monster on its own placement would strand
+            // Temple after Ash. Place both first, then offer Shield the first
+            // payment and keep Sengenjin -> Heart as the interrupted route.
+            if (_ankhLock || Bot.HasInHandOrInSpellZone(CardId.Ankh)
+                || Bot.HasInMonstersZone(CardId.Exodia, faceUp: true)) return false;
+            var monsters = Bot.Hand.Where(c => c.IsMonster()).ToList();
+            if (monsters.Count != 1 || !monsters[0].IsCode(CardId.Shield, CardId.Sengenjin)) return false;
+            int partner = monsters[0].IsCode(CardId.Shield) ? CardId.Sengenjin : CardId.Shield;
+            Opening line = ObserveOpening();
+            return line.Temple && line.CanAdd && line.Heart && line.Life > 5000 && line.FreeZones >= 2
+                && LiveStarter(monsters[0].Id) && LiveStarter(partner) && InDeck(partner) && TempleEffect();
         }
 
         private bool TempleEffect()

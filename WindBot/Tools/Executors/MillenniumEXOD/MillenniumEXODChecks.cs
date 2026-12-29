@@ -922,6 +922,104 @@ internal static class MillenniumEXODChecks
             !ai.HaveSelectedCards(), "Set " + InHand(spareId).Name + " instead of a second Temple, reverse=" + reverse);
     }
 
+    // With no other monster left in hand, placing Shield by itself can
+    // strand Temple after Ash. Temple can instead prepare both summons.
+    private static void LoneStarter(int starterId, bool reverse)
+    {
+        Start(1, starterId, Temple, Imperm, Blaze, Fires);
+        var starter = InHand(starterId);
+        var temple = InHand(Temple);
+        var pair = new[] { starter, temple };
+        if (reverse) Array.Reverse(pair);
+        Check(Picks(temple, pair) && !ai.HaveSelectedCards(),
+            "Use Temple before placing the lone " + starter.Name + ", reverse=" + reverse);
+        Link(Move(temple, CardLocation.SpellZone, 5));
+        EndChain();
+        Check(Picks(temple, pair), "Use Temple's placement while the only monster is still in hand");
+        Link(temple, Desc(Temple, 0));
+        duel.SolvingChainIndex = 1;
+        Check(ai.OnSelectCard(new[] { starter }, 1, 1, HintMsg.ToField, false).Single() == starter,
+            "Place the offered starter from hand");
+        Move(starter, CardLocation.SpellZone);
+        var backup = FromDeck(starterId == Shield ? Sengenjin : Shield);
+        var options = new[] { FromDeck(starterId), FromDeck(Golem), backup };
+        if (reverse) Array.Reverse(options);
+        Check(ai.OnSelectCard(options, 1, 1, HintMsg.ToField, false).Single() == backup && !ai.HaveSelectedCards(),
+            "Place the complementary starter rather than a duplicate");
+        TakeFromDeck(backup, CardLocation.SpellZone, 1);
+        EndChain();
+        var shield = starterId == Shield ? starter : backup;
+        var sengenjin = starterId == Shield ? backup : starter;
+        pair = new[] { sengenjin, shield };
+        if (reverse) Array.Reverse(pair);
+        Check(Picks(shield, pair), "Make Shield's direct search the first paid summon");
+        Link(shield, Desc(Shield, 1));
+        bot.LifePoints -= 2000;
+        if (reverse)
+        {
+            duel.SolvingChainIndex = 1;
+            Move(shield, CardLocation.MonsterZone);
+            var ankh = FromDeck(Ankh);
+            TakeFromDeck(ankh, CardLocation.Hand);
+            EndChain();
+            Check(Picks(sengenjin, ankh, sengenjin), "When Shield resolves, summon Sengenjin before Ankh");
+            Link(sengenjin, Desc(Sengenjin, 1));
+            Check(ai.OnSelectYesNo(Desc(Sengenjin, 2)) && bot.LifePoints == 6000 &&
+                ai.OnSelectCard(new[] { ankh }, 1, 1, HintMsg.Confirm, false).Single() == ankh,
+                "Reveal the searched Ankh instead of paying a second time");
+            return;
+        }
+
+        AshFirstLink();
+        Check(Picks(sengenjin, sengenjin) && bot.LifePoints == 6000 && shield.Location == CardLocation.SpellZone,
+            "Use the placed backup after Ash negates Shield without refunding the cost");
+        Link(sengenjin, Desc(Sengenjin, 1));
+        bot.LifePoints -= 2000;
+        duel.SolvingChainIndex = 1;
+        Move(sengenjin, CardLocation.MonsterZone);
+        var heart = FromDeck(Heart);
+        Check(ai.OnSelectCard(new[] { FromDeck(Shield), heart }, 1, 1, HintMsg.AddToHand, false).Single() == heart,
+            "Search Heart from the surviving Sengenjin");
+        TakeFromDeck(heart, CardLocation.Hand);
+        EndChain();
+        Check(Picks(heart, heart), "Use Heart to find Ankh");
+        Link(heart, Desc(Heart, 0));
+        Move(heart, CardLocation.Grave);
+        duel.SolvingChainIndex = 1;
+        TakeFromDeck(FromDeck(Ankh), CardLocation.Hand);
+        EndChain();
+        Check(Picks(InHand(Ankh), InHand(Ankh)) && bot.LifePoints == 4000,
+            "Reach Ankh with both payments accounted for");
+    }
+
+    private static void TemplePriorityControls()
+    {
+        Start(1, Shield, Temple, Ash, Imperm, Fires);
+        Check(Picks(InHand(Shield), InHand(Temple), InHand(Shield)),
+            "Shield can open normally when a second monster keeps Temple available");
+        Start(3, Shield, Temple, Imperm, Fires, Blaze);
+        bot.LifePoints = 5000;
+        Check(Picks(InHand(Shield), InHand(Temple), InHand(Shield)),
+            "At 5000 LP the second paid search cannot safely survive the Standby loss");
+        Start(3, Shield, Temple, Fires, Imperm, Blaze, 24224830);
+        int slot = 0;
+        foreach (int id in new[] { Fires, Imperm, Blaze, 24224830 })
+            Move(InHand(id), CardLocation.SpellZone, slot++).Position = (int)CardPosition.FaceDownDefence;
+        Check(Picks(InHand(Shield), InHand(Temple), InHand(Shield)),
+            "Only one free Spell/Trap Zone cannot support Temple's two placements");
+        Start(3, Shield, Temple, Temple);
+        var temple = Move(InHand(Temple), CardLocation.SpellZone, 5);
+        Link(temple, Desc(Temple, 0));
+        Link(Make(5318639, CardLocation.SpellZone, 0, 1));
+        Target(temple);
+        duel.SolvingChainIndex = 2;
+        Move(temple, CardLocation.Grave);
+        ai.OnChainSolved(2);
+        EndChain();
+        Check(Picks(InHand(Shield), InHand(Temple), InHand(Shield)),
+            "After Temple's ignition was spent, do not prioritize a replacement Field Spell");
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length != 1 && args.Length != 2) return 2;
@@ -1000,6 +1098,12 @@ internal static class MillenniumEXODChecks
         BlazeFuel(0, false, CardLocation.Hand);
         BlazeFuel(Imperm, false, CardLocation.Grave);
         BlazeFuel(Imperm, true, CardLocation.MonsterZone);
+        foreach (int starter in new[] { Shield, Sengenjin })
+        {
+            LoneStarter(starter, false);
+            LoneStarter(starter, true);
+        }
+        TemplePriorityControls();
         Console.WriteLine("Passed {0} MillenniumEXOD checks.", passed);
         return 0;
     }
