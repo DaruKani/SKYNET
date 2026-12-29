@@ -2126,6 +2126,105 @@ internal static class RaiseMoonChecks
         Finish();
     }
 
+    private static ClientCard EnemyFieldCard(int id, CardLocation location, int slot)
+    {
+        // Use the duel's field references for continuous protection from
+        // other cards, including protection shared by two monsters.
+        var card = Card(id, location, 1);
+        duel.AddCard(location, card, 1, slot, card.Position, id);
+        return card;
+    }
+
+    private static void BetsTargetProtection()
+    {
+        const int veil = 96457619, haine = 84523092;
+        foreach (string state in new[] { "Veil", "no material", "disabled Veil", "bare", "two Haine", "one Haine" })
+        foreach (bool reverse in new[] { false, true })
+        {
+            Open(Sharna, Lapi);
+            duel.Turn = 2;
+            var bets = EnemyFieldCard(Bets, CardLocation.MonsterZone, 0);
+            if (state != "no material")
+                bets.RawOverlays.Add(Carol);
+            if (state == "Veil" || state == "no material" || state == "disabled Veil")
+            {
+                var trap = EnemyFieldCard(veil, CardLocation.SpellZone, 0);
+                if (state == "disabled Veil")
+                    Disable(trap);
+            }
+            if (state == "one Haine" || state == "two Haine")
+                EnemyFieldCard(haine, CardLocation.MonsterZone, 1);
+            if (state == "two Haine")
+                EnemyFieldCard(haine, CardLocation.MonsterZone, 2);
+
+            // Unlike EMZ immunity, targeting protection leaves JACKPOT live.
+            // A single Haine protects Bets but cannot protect itself.
+            bool covered = state == "Veil" || state == "two Haine";
+            string label = state + " reverse=" + reverse;
+            var jackpot = covered ? Monster(Jackpot, 1) : null;
+            if (covered)
+                jackpot.RawOverlays.Add(Carol);
+            var offers = reverse ? bot.Hand.Reverse().ToArray() : bot.Hand.ToArray();
+            int reply = ai.OnSelectChain(offers, offers.Select(c => Desc(c.Id, 0)).ToArray(), new[] { false, false }, 0);
+            Check("Reveal against Main Monster Zone Bets " + label,
+                reply >= 0 && reply < offers.Length && offers[reply].IsCode(covered ? Lapi : Sharna));
+            var selected = offers[reply];
+            Link(selected, 0);
+            Move(selected, CardLocation.MonsterZone);
+            bot.MonsterZone[0] = selected;
+            Finish();
+            if (!covered)
+            {
+                var target = state == "one Haine" ? enemy.MonsterZone[1] : bets;
+                Check("Sharna has a legal return " + label, Offer(selected, 1));
+                Link(selected, 1);
+                Check("Use the exposed target " + label, Pick(HintMsg.ToDeck, target) == target);
+                Finish();
+                continue;
+            }
+
+            Check("Lapi draws below the non-targeting return " + label,
+                FirstTrigger(selected, 1, jackpot, reverse) == selected);
+            Link(selected, 1);
+            Check("JACKPOT can still return Bets " + label, Offer(jackpot, 1));
+            Link(jackpot, 1);
+            var cost = Card(Carol, CardLocation.Overlay);
+            Check("Pay for one return " + label, Pick(HintMsg.RemoveXyz, cost) == cost);
+            jackpot.RawOverlays.Clear();
+            duel.SolvingChainIndex = 2;
+            var field = enemy.GetMonsters().Concat(enemy.GetSpells()).ToArray();
+            if (reverse)
+                Array.Reverse(field);
+            Check("Return the protected Main Monster Zone Bets " + label, Pick(HintMsg.ToDeck, field) == bets);
+            Finish();
+        }
+
+        foreach (string state in new[] { "bare", "EMZ", "two Haine" })
+        {
+            Open(Fallen);
+            duel.Turn = 2;
+            var fallen = bot.Hand.Single();
+            var bets = EnemyFieldCard(Bets, CardLocation.MonsterZone, state == "EMZ" ? 5 : 0);
+            var own = Monster(Carol, 0);
+            if (state == "two Haine")
+            {
+                EnemyFieldCard(haine, CardLocation.MonsterZone, 1);
+                EnemyFieldCard(haine, CardLocation.MonsterZone, 2);
+            }
+            // Our own Carol keeps the activation legal even if all opposing
+            // monsters are untargetable. Save Fallen in that case.
+            Check("Fallen against Bets " + state, Offer(fallen) == (state == "bare"));
+            if (state != "bare")
+                continue;
+            Move(fallen, CardLocation.SpellZone);
+            Link(fallen, null);
+            Check("Send Albion for the exposed copy", Pick(HintMsg.ToGrave, Extra(Ecclesia), Extra(Albion)) == Extra(Albion));
+            Dump(Albion);
+            Check("Destroy Main Monster Zone Bets", Pick(HintMsg.Destroy, own, bets) == bets);
+            Finish();
+        }
+    }
+
     private static void RestrictedReturns()
     {
         const int hunter = 4130270, infiniteLight = 72883039, metaion = 74530899;
@@ -3200,6 +3299,7 @@ internal static class RaiseMoonChecks
         TargetingWindows();
         UnaffectedReturns();
         RestrictedReturns();
+        BetsTargetProtection();
         StockBattleFinish();
         SaveBrightLights();
         CheckOphion();

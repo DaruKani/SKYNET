@@ -76,6 +76,11 @@ namespace WindBot.Game.AI.Decks
             public const int Noir = 83827392; // Expurrely Noir
             public const int GBHunter = 4130270; // G.B. Hunter
             public const int InfiniteLight = 72883039; // Infinite Light
+            public const int XyzVeil = 96457619; // Xyz Veil
+            public const int WitchcrafterHaine = 84523092; // Witchcrafter Haine
+            public const int SprightElf = 27381364; // Spright Elf
+            public const int Mudragon = 54757758; // Mudragon of the Swamp
+            public const int Lupis = 91025875; // K9-ØØ Lupis
             public const int DisPater = 27572350; // Bystial Dis Pater
             public const int Baronne = 84815190; // Baronne de Fleur
             public const int Dragite = 9464441; // Adamancipator Risen - Dragite
@@ -433,8 +438,13 @@ namespace WindBot.Game.AI.Decks
                 card.Location == CardLocation.MonsterZone && card.IsFaceup() && card.CurrentCode == CardId.RedDragon;
         }
 
-        private static bool BlocksTargeting(ClientCard card)
+        private bool BlocksTargeting(ClientCard card)
         {
+            // The generic list includes Bets in every zone. Outside the
+            // EMZ, Sharna and Fallen must still respect other protection.
+            if (card.Controller == 1 && card.Location == CardLocation.MonsterZone &&
+                card.IsFaceup() && card.IsCode(CardId.NoMoreBets))
+                return ImmuneToReturn(card) || BetsProtectedFromTarget(card);
             // c94641726 protects only its own face-up monster. Jackpot
             // chooses on resolution without targeting and can still return it.
             return card.IsShouldNotBeTarget() || card.Controller == 1 && card.Location == CardLocation.MonsterZone &&
@@ -480,10 +490,25 @@ namespace WindBot.Game.AI.Decks
 
         private bool CanReturnByTarget(ClientCard card)
         {
-            // The generic avoidance list includes Bets in every zone.
-            // Only its Extra Monster Zone grants the immunity.
-            return !CannotReturn(card) && (!card.IsFaceup() || !card.IsShouldNotBeMonsterTarget() &&
-                (card.IsCode(CardId.NoMoreBets) || !BlocksTargeting(card)));
+            return !CannotReturn(card) && (!card.IsFaceup() || !card.IsShouldNotBeMonsterTarget() && !BlocksTargeting(card));
+        }
+
+        private bool BetsProtectedFromTarget(ClientCard bets)
+        {
+            if (bets.HasXyzMaterial() && (Enemy.SpellZone.Concat(Bot.SpellZone).Any(c => c != null && c.IsFaceup() &&
+                c.IsCode(CardId.XyzVeil) && !DefaultCheckWhetherCardIsNegated(c)) ||
+                !DefaultCheckWhetherCardIsNegated(bets) && bets.Overlays.Contains(CardId.Lupis)))
+                return true;
+            var monsters = Enemy.GetFaceupMonsters();
+            if (monsters.Any(c => !DefaultCheckWhetherCardIsNegated(c) &&
+                (c.IsCode(CardId.WitchcrafterHaine) && bets.HasRace(CardRace.SpellCaster) ||
+                c.IsCode(CardId.SprightElf) && (c.GetLinkedZones() & (1 << bets.Sequence)) != 0 ||
+                c.IsCode(CardId.Mudragon) && (c.Attribute & bets.Attribute) != 0)))
+                return true;
+            return bets.HasAttribute(CardAttribute.Light) && Enemy.SpellZone.Any(c => c != null && c.IsFaceup() &&
+                c.IsCode(_CardId.BarrierOfTheVoicelessVoice) && !DefaultCheckWhetherCardIsNegated(c)) &&
+                monsters.Any(c => c.HasType(CardType.Ritual) && c.HasAttribute(CardAttribute.Light)) &&
+                monsters.Concat(Enemy.GetSpells()).Any(c => c.IsFaceup() && c.CurrentCode == _CardId.LoThePrayersOfTheVoicelessVoice);
         }
 
         private bool LiveHypernova()
@@ -3096,7 +3121,7 @@ namespace WindBot.Game.AI.Decks
             if ((source.IsCode(CardId.AriseHeart) && hint == HintMsg.Remove) ||
                 (source.IsCode(CardId.Sharna, CardId.Kulshe) && hint == HintMsg.ToDeck))
                 return cards.Where(c => c.Controller == 1 && c.IsOnField() &&
-                    (hint == HintMsg.Remove ? !ImmuneToReturn(c) : !CannotReturn(c)))
+                    (hint == HintMsg.Remove ? !ImmuneToReturn(c) : CanReturnByTarget(c)))
                     .OrderByDescending(ThreatValue).FirstOrDefault();
             if (source.IsCode(CardId.Gradielle) && hint == HintMsg.XyzMaterial)
                 return cards.Where(c => c.Controller == 1 && c.Location == CardLocation.Grave)
