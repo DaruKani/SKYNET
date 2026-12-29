@@ -115,6 +115,7 @@ namespace WindBot.Game.AI.Decks
         private bool properHost, cheatedHost, payingTally;
         private ClientCard cheatedMerry;
         private ClientCard hammerForShuraig;
+        private ClientCard pendingGolgondaCost;
         private ChainInfo gungHoRegulus;
 
         private void CheckList()
@@ -966,6 +967,7 @@ namespace WindBot.Game.AI.Decks
             enemyQixingMonsterUsed = enemyQixingSpellUsed = false;
             summons = 0;
             hammerForShuraig = null;
+            pendingGolgondaCost = null;
             gungHoRegulus = null;
             spent.Clear();
             hosts.Clear();
@@ -978,6 +980,7 @@ namespace WindBot.Game.AI.Decks
         {
             base.OnNewPhase();
             payingTally = false;
+            pendingGolgondaCost = null;
             Reconcile();
             RetireMenu();
         }
@@ -1083,6 +1086,7 @@ namespace WindBot.Game.AI.Decks
             }
             hammerForShuraig = null;
             gungHoRegulus = null;
+            pendingGolgondaCost = null;
             payingTally = false;
             RetireMenu();
         }
@@ -1253,6 +1257,21 @@ namespace WindBot.Game.AI.Decks
             // Discard costs and the first search can arrive on opposite sides
             // of MSG_CHAINING. Never apply the prediction to another link.
             ChainInfo link = RouteLink();
+            if (hint == HintMsg.Discard && min == 1 && max == 1 && !AI.HaveSelectedCards()
+                && Duel.GetCurrentSolvingChainInfo() == null && IsGolgondaCost(link))
+            {
+                pendingGolgondaCost = null;
+                // Put the attachment in the GY as cost and keep the spare
+                // spell. Attaching from hand would spend both resources.
+                if (Bot.HasInExtra(CardId.Merrymaker) && ProtectMerryFromMagia() && !Bot.Graveyard.Any(LiveAttachment)
+                    && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand)
+                    && cards.Any(c => c.Controller == 0 && c.Location == CardLocation.Hand && c.IsCode(CardId.Booty, CardId.Watch)))
+                {
+                    var offered = cards.Where(c => c.Controller == 0 && c.Location == CardLocation.Hand && LiveAttachment(c)).ToList();
+                    var pick = Prefer(offered, 1, 1, CardId.Captain, CardId.Brothers, CardId.Rockey);
+                    if (pick != null) return pick;
+                }
+            }
             if (payingTally && hint == HintMsg.RemoveXyz && !AI.HaveSelectedCards()
                 && Duel.GetCurrentSolvingChainInfo() == null && (Duel.CurrentChain.Count == 0
                     || link != null && link.IsActivateCode(CardId.Tally))
@@ -1700,7 +1719,19 @@ namespace WindBot.Game.AI.Decks
             if (Card.Location == CardLocation.Hand || Card.IsFacedown())
                 return Planned(!Field(CardId.Golgonda) && !Field(CardId.Champion) && !Field(CardId.Ferrijit) && !Field(CardId.Bearbrumm));
             if (AI.SelectingEffectYn && ActivateDescription < 0 || ActivateDescription == Util.GetStringId(CardId.Golgonda, 1)) return Enemy.GetMonsterCount() > 0;
-            return Planned(!Field(CardId.Champion) && !Field(CardId.Merrymaker) && !Field(CardId.Bearbrumm) && Bot.HasInExtra(CardId.Merrymaker));
+            if (!Planned(!Field(CardId.Champion) && !Field(CardId.Merrymaker) && !Field(CardId.Bearbrumm) && Bot.HasInExtra(CardId.Merrymaker)))
+                return false;
+            if (ActivateDescription == Util.GetStringId(CardId.Golgonda, 0)) pendingGolgondaCost = Card;
+            return true;
+        }
+
+        private bool IsGolgondaCost(ChainInfo link)
+        {
+            ClientCard field = Bot.GetFieldSpellCard();
+            if (field == null || !field.IsFaceup() || !field.IsCode(CardId.Golgonda)) return false;
+            if (link == null) return Duel.CurrentChain.Count == 0 && pendingGolgondaCost == field;
+            return link.RelatedCard == field && link.ActivateLocation == CardLocation.SpellZone
+                && link.IsActivateCode(CardId.Golgonda) && link.ActivateDescription == Util.GetStringId(CardId.Golgonda, 0);
         }
 
         private bool BootyEffect()
@@ -1713,6 +1744,19 @@ namespace WindBot.Game.AI.Decks
             return Card.Location == CardLocation.Hand ? Planned(use) : use;
         }
 
+        private bool LiveAttachment(ClientCard card)
+        {
+            return CanAttach(card.Id) && !spent.Contains(card.Id) && !DefaultCheckWhetherCardIsNegated(card);
+        }
+
+        private bool ProtectMerryFromMagia()
+        {
+            return Duel.Player == 0 && !bearLock && !hammerLock && !GraveLocked()
+                && Bot.HasInExtra(CardId.Champion) && !spent.Contains(CardId.Tally) && Live(CardId.Tally)
+                && Searchable(CardId.SpringKitt) && !Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3))
+                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magia) && !DefaultCheckWhetherCardIsNegated(c));
+        }
+
         private bool MerryEffect()
         {
             if (!Ready()) return false;
@@ -1720,12 +1764,8 @@ namespace WindBot.Game.AI.Decks
                 return Duel.Player == 1 && (Util.IsChainTarget(Card) || Enemy.GetMonsterCount() > 0);
             // Magia can destroy Merry on its optional mill. Try attaching
             // from the GY first so the host survives that response.
-            if (Duel.Player == 0 && Card == cheatedMerry && Card.OverlayCount == 0 && !Card.IsMonsterNotBeXyzMaterial()
-                && !bearLock && !hammerLock && !GraveLocked()
-                && Bot.Graveyard.Any(c => CanAttach(c.Id) && !spent.Contains(c.Id) && !DefaultCheckWhetherCardIsNegated(c))
-                && Bot.HasInExtra(CardId.Champion) && !spent.Contains(CardId.Tally) && Live(CardId.Tally)
-                && Searchable(CardId.SpringKitt) && !Enemy.HintDescriptions.Contains(Util.GetStringId(CardId.Magia, 3))
-                && Enemy.GetFaceupMonsters().Any(c => c.IsCode(CardId.Magia) && !DefaultCheckWhetherCardIsNegated(c)))
+            if (Card == cheatedMerry && Card.OverlayCount == 0 && !Card.IsMonsterNotBeXyzMaterial()
+                && ProtectMerryFromMagia() && Bot.Graveyard.Any(LiveAttachment))
                 return false;
             return Bot.HasInDeck(CardId.Rockey, CardId.Brothers, CardId.Captain, CardId.SpringKitt);
         }

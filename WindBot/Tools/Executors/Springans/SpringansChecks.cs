@@ -1591,10 +1591,37 @@ internal static class SpringansChecks
         return kitt;
     }
 
+    private static void GolgondaAttachment(string scenario)
+    {
+        // A live attachment is worth putting in the GY only when Merry needs protection.
+        int spell = scenario == "early" ? Id.Watch : Id.Booty;
+        Start(2, Id.Golgonda, spell, Id.Captain, Id.Rockey);
+        ClientCard field = LeaveHand(Id.Golgonda, CardLocation.SpellZone, 5);
+        ClientCard magia = Opponent(scenario == "absent" ? 89604813 : Id.Magia, 0);
+        LeaveHand(Id.Rockey, scenario == "prior" ? CardLocation.Grave : CardLocation.Removed);
+        if (scenario == "spent") ai.OnPlayerHint(1, (int)PlayerHintType.DescAdd, Id.Magia * 16 + 3);
+        if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(magia, 1, null);
+        if (scenario == "no Champion") ExtraGrave(Id.Champion);
+        if (scenario == "Macro") duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack);
+        if (scenario == "Necrovalley") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
+        if (scenario == "unavailable") LeaveHand(Id.Captain, CardLocation.Removed);
+        MainPhase menu = Menu();
+        OfferEffect(menu, field, Id.Golgonda * 16);
+        MainPhaseAction move = scenario == "fallback" ? WithoutPlanner(menu) : ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate, "Commit to Golgonda's ignition, " + scenario);
+        if (scenario != "early") BeginLink(field, Id.Golgonda * 16);
+        int expected = scenario == "early" || scenario == "fallback" ? Id.Captain : spell;
+        var offers = bot.Hand.Reverse().ToArray();
+        ClientCard selected = ai.OnSelectCard(offers, 1, 1, HintMsg.Discard, false).Single();
+        Check(offers.Contains(selected) && selected.Id == expected && !ai.HaveSelectedCards(),
+            "Choose " + NamedCard.Get(expected).Name + " as the offered discard, " + scenario);
+    }
+
     private static void MagiaWindow(string scenario, int material = Id.Captain)
     {
         const int magiaId = 12381100, monsterHint = magiaId * 16 + 3;
-        int spare = material != Id.Captain && scenario == "reported" ? Id.Watch : Id.Barrage;
+        bool discard = scenario == "discard";
+        int spare = discard || material != Id.Captain && scenario == "reported" ? Id.Watch : Id.Barrage;
         int offset = material == Id.Captain ? 0 : 1;
         Start(2, Id.Golgonda, Id.Booty, Id.Fraktall, spare, material, Id.InfiniteImpermanence);
         ClientCard magia = Opponent(magiaId, 0);
@@ -1628,15 +1655,36 @@ internal static class SpringansChecks
         if (scenario == "disabled") typeof(ClientCard).GetProperty("Disabled").SetValue(magia, 1, null);
         if (scenario == "no Champion") ExtraGrave(Id.Champion);
         if (scenario == "Necrovalley") duel.AddCard(CardLocation.SpellZone, Id.Necrovalley, 1, 5, (int)CardPosition.FaceUpAttack);
-        LeaveHand(Id.Booty, CardLocation.Grave);
+        if (!discard) LeaveHand(Id.Booty, CardLocation.Grave);
         ClientCard field = DeckCard(Id.Golgonda);
         duel.AddCard(CardLocation.SpellZone, field, 0, 5, (int)CardPosition.FaceUpAttack, field.Id);
+        if (discard)
+        {
+            // Watch replaced the negated Golgonda. Booty and the monster are both legal costs.
+            MainPhase opening = Menu();
+            if (material != Id.Captain)
+            {
+                Normal(opening, material);
+                opening.MonsterSetableCards.Add(opening.SummonableCards.Single());
+            }
+            ClientCard booty = bot.Hand.Single(c => c.Id == Id.Booty);
+            opening.SpellSetableCards.Add(booty);
+            OfferHandEffect(opening, Id.Booty);
+            OfferEffect(opening, field, Id.Golgonda * 16);
+            MainPhaseAction use = ai.OnSelectIdleCmd(opening);
+            Check(use.Action == Action.Activate && opening.ActivableCards[use.Index] == field,
+                "Use the replacement field before spending Booty or normal summoning");
+            BeginLink(field, Id.Golgonda * 16);
+            var costs = material == Id.Brothers ? bot.Hand.Reverse().ToArray() : bot.Hand.ToArray();
+            Check(ai.OnSelectCard(costs, 1, 1, HintMsg.Discard, false).Single() == bot.Hand.Single(c => c.Id == material)
+                && !ai.HaveSelectedCards(), "Keep Booty and discard " + NamedCard.Get(material).Name + " against Magia");
+        }
         ClientCard body = LeaveHand(material, scenario == "banished" ? CardLocation.Removed : CardLocation.Grave);
         if (scenario == "spent attach") ResolveSetup(body, offset);
         if (scenario == "other effect") ResolveSetup(body, 0);
         if (scenario != "proper")
         {
-            BeginLink(field, Id.Golgonda * 16);
+            if (!discard) BeginLink(field, Id.Golgonda * 16);
             duel.SolvingChainIndex = 1;
         }
         bot.ExtraDeck.Remove(bot.ExtraDeck.First(c => c.Id == Id.Merrymaker));
@@ -1650,7 +1698,7 @@ internal static class SpringansChecks
             ai.OnChainSolved(1);
             FinishChain();
         }
-        bool skip = scenario == "Veiler" || scenario == "negated" || scenario == "reported" || scenario == "attach"
+        bool skip = discard || scenario == "Veiler" || scenario == "negated" || scenario == "reported" || scenario == "attach"
             || scenario == "reset" || scenario == "our hint" || scenario == "other effect";
         bool mill = scenario == "attach" ? ChainOffer(merry, 0)
             : ai.OnSelectEffectYn(merry, scenario == "Veiler" ? -1 : Id.Merrymaker * 16);
@@ -1741,6 +1789,7 @@ internal static class SpringansChecks
         champion.RawOverlays.Clear();
         duel.AddCard(CardLocation.Grave, merry, 0, bot.Graveyard.Count, merry.Position, merry.Id);
         ClientCard kitt = ReviveSpringans(scenario, body, champion, magia);
+        if (discard) Check(bot.HasInHand(Id.Booty), "Retain Booty through the interrupted attachment and both summons");
         if (material == Id.Captain) return;
         menu = Menu();
         OfferExtra(menu, bot.ExtraDeck.First(c => c.Id == Id.Merrymaker));
@@ -2823,6 +2872,12 @@ internal static class SpringansChecks
             foreach (string scenario in new[] { "spent", "disabled", "banished", "spent attach", "other effect",
                 "Veiler", "negated", "reported", "attach" })
                 MagiaWindow(scenario, material);
+        foreach (string scenario in new[] { "absent", "spent", "disabled", "prior", "Macro", "Necrovalley",
+            "no Champion", "unavailable" })
+            GolgondaAttachment(scenario);
+        foreach (int material in new[] { Id.Captain, Id.Rockey, Id.Brothers }) MagiaWindow("discard", material);
+        GolgondaAttachment("early");
+        GolgondaAttachment("fallback");
         Console.WriteLine("Passed {0} Springans checks.", checks);
         return 0;
     }
