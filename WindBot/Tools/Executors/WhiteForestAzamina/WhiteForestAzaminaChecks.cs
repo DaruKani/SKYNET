@@ -1196,6 +1196,69 @@ internal static class WhiteForestAzaminaChecks
         }
     }
 
+    private static void BlackWitchWindow(int threat, bool protect, int banishedBy = -1, bool searched = false,
+        int spare = AshBlossomJoyousSpring, bool offered = true, bool magician = true)
+    {
+        Start();
+        duel.Turn = 2;
+        var known = new List<int> { BlackWitch, InfiniteImpermanence };
+        if (spare != 0)
+            known.Add(spare);
+        if (spare == Gaze)
+            known.Add(AshBlossomJoyousSpring);
+        if (searched)
+            known.Add(Wanted);
+        DrawHand(known.ToArray());
+        var witch = bot.Hand[0];
+        var imperm = bot.Hand[1];
+        var blocker = duel.Fields[1].MonsterZone[0] = Card(threat, CardLocation.MonsterZone, 1);
+        if (banishedBy >= 0)
+            duel.Fields[banishedBy].Banished.Add(Card(banishedBy == 0 ? Tales : 0, CardLocation.Removed, banishedBy));
+        if (!magician)
+            bot.ExtraDeck.Remove(bot.ExtraDeck.Single(c => c.Id == Magician));
+        if (searched)
+        {
+            // WANTED has already resolved, so the alternative Magician procedure can banish Witch.
+            var wanted = bot.Hand.Last();
+            bot.Hand.Remove(wanted);
+            wanted.Location = CardLocation.SpellZone;
+            Chain(bot.SpellZone[0] = wanted, 0);
+            Finish();
+            bot.SpellZone[0] = null;
+            wanted.Location = CardLocation.Grave;
+            bot.Graveyard.Add(wanted);
+        }
+        var main = Idle(true);
+        if (offered)
+            main.SpecialSummonableCards.Add(witch);
+        OfferActivation(main, imperm, 0);
+        var pick = ai.OnSelectIdleCmd(main);
+        Check((pick.Action == MainPhaseAction.MainAction.Activate) == protect,
+            "hand Imperm before Black Witch, threat " + threat + ", banished by " + banishedBy
+            + ", searched " + searched + ", spare " + spare + ", offered " + offered + ", Magician " + magician);
+        if (!offered)
+        {
+            Check(!ai.HaveSelectedCards(), "an absent Witch offer cannot queue an Imperm target");
+            return;
+        }
+        if (protect)
+        {
+            Check(Select(HintMsg.Disable, 1, 1, blocker).Single() == blocker && !ai.HaveSelectedCards(),
+                "Imperm covers the threat to Black Witch or Magician");
+            bot.Hand.Remove(imperm);
+            imperm.Location = CardLocation.Grave;
+            bot.Graveyard.Add(imperm);
+            duel.Fields[1].MonsterZone[0] = Card(threat, CardLocation.MonsterZone, 1, true);
+            main = Idle(true);
+            main.SpecialSummonableCards.Add(witch);
+            pick = ai.OnSelectIdleCmd(main);
+        }
+        Check(pick.Action == MainPhaseAction.MainAction.SpSummon, "take the live Black Witch summon");
+        var payment = Select(HintMsg.ToGrave, 1, 1, bot.Hand.Where(c => c != witch).ToArray()).Single();
+        Check((spare != 0 || payment == imperm) && !ai.HaveSelectedCards(),
+            "use an offered payment, including Imperm when it is the only one");
+    }
+
     private static void ClearInterruption(int target, bool fuel, bool used)
     {
         Start();
@@ -1261,6 +1324,15 @@ internal static class WhiteForestAzaminaChecks
             ExpirePriorPrediction();
             ProtectWanted();
             FreeChainWanted();
+            BlackWitchWindow(Abyss, true);
+            BlackWitchWindow(DisPater, true, banishedBy: 0);
+            BlackWitchWindow(DisPater, true, banishedBy: 1);
+            BlackWitchWindow(DisPater, true, searched: true);
+            BlackWitchWindow(DisPater, false);
+            BlackWitchWindow(DisPater, false, searched: true, spare: Gaze);
+            BlackWitchWindow(DisPater, false, searched: true, magician: false);
+            BlackWitchWindow(Abyss, false, spare: 0);
+            BlackWitchWindow(Abyss, false, offered: false);
             ClearInterruption(Abyss, false, false);
             ClearInterruption(Abyss, false, true);
             ClearInterruption(DisPater, false, false);

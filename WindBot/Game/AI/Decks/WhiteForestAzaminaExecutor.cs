@@ -1688,6 +1688,18 @@ namespace WindBot.Game.AI.Decks
                 && Bot.Hand.Any(c => c.Id == CardId.InfiniteImpermanence && !DefaultTrapWillBeNegated(c));
         }
 
+        // Magician banishes Black Witch before searching Gaze. That gives
+        // Dis Pater a card to return even when neither player has one yet.
+        private bool BanishForGaze()
+        {
+            return _spellPlayed && !_darkLocked && !_magicianSummoned && !Used(CardId.Gaze)
+                && Bot.HasInExtra(CardId.Magician) && Bot.HasInExtra(CardId.Dragoon)
+                && !Backrow(CardId.Gaze) && Searchable(CardId.Gaze)
+                && !DefaultCheckWhetherCardIdIsNegated(CardId.Magician) && !DefaultCheckWhetherCardIdIsNegated(CardId.Gaze)
+                && !resolvedEffectIdList.Contains(_CardId.ArtifactLancea)
+                && !Enemy.HasInSpellZone(_CardId.ImperialIronWall, true, true);
+        }
+
         // Imperm loses its from-hand window as soon as a starter is placed.
         // Prioritize restrictions that make both Witch and Tales unavailable.
         private bool ClearBlocker()
@@ -1695,21 +1707,23 @@ namespace WindBot.Game.AI.Decks
             if (!IsIdleOffer() || !Ready() || Card.Location != CardLocation.Hand || Bot.GetFieldCount() != 0)
                 return false;
             bool forest = Bot.Hand.Any(c => ForestNames.Contains(c.Id) || c.Id == CardId.Witch || c.Id == CardId.Filia);
+            bool blackWitch = Duel.MainPhase.SpecialSummonableCards.Any(c => c.Controller == 0
+                && c.Location == CardLocation.Hand && c.Id == CardId.BlackWitch && !DefaultCheckWhetherCardIsNegated(c))
+                && BlackWitchCosts().Any(c => c != Card && !DefaultCheckWhetherBotWillBeBanished(c));
             // Abyss can negate WANTED itself. Against Dis Pater alone the
             // spell can resolve first, leaving the field empty for Imperm.
-            if (!forest && (_abyssSpent || !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0
+            if (!forest && !blackWitch && (_abyssSpent || !Duel.MainPhase.ActivableCards.Any(c => c.Controller == 0
                 && c.Location == CardLocation.Hand && c.Id == CardId.Wanted && !DefaultCheckWhetherCardIsNegated(c))
                 || !CanAddWanted() || ReserveWanted()))
                 return false;
-            var targets = Enemy.GetFaceupMonsters().Where(c => (forest || c.Id == CardId.Abyss) && ImpermTarget(c)).ToList();
-            ClientCard target = targets.Where(c => c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh,
+            var targets = Enemy.GetFaceupMonsters().Where(ImpermTarget).ToList();
+            ClientCard target = forest ? targets.Where(c => c.IsCode(_CardId.ThunderDragonColossus, _CardId.ThunderKingRaiOh,
                 CardId.Phantasmal, CardId.Kristya, CardId.FossilDyna, CardId.VanityFiend))
-                .OrderBy(c => c.IsCode(CardId.Phantasmal) ? 1 : 0).FirstOrDefault();
-            // Abyss can stop a face-up starter. Dis Pater needs a banished
-            // card to answer a monster effect. Only the public count matters.
+                .OrderBy(c => c.IsCode(CardId.Phantasmal) ? 1 : 0).FirstOrDefault() : null;
             if (target == null && !_abyssSpent)
                 target = targets.FirstOrDefault(c => c.IsCode(CardId.Abyss));
-            if (target == null && !_disPaterSpent && Bot.Banished.Count + Enemy.Banished.Count > 0)
+            if (target == null && (forest || blackWitch) && !_disPaterSpent
+                && (Bot.Banished.Count + Enemy.Banished.Count > 0 || blackWitch && BanishForGaze()))
                 target = targets.FirstOrDefault(c => c.IsCode(CardId.DisPater));
             if (target == null)
                 return false;
