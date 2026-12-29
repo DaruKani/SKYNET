@@ -1664,6 +1664,67 @@ internal static class CyberDragonFusionChecks
         FinishChain();
     }
 
+    private static void WindaBeforeWurm(bool fromHand, bool macro)
+    {
+        // Turn eight, end-two 02. Core uses the summon allowance and neither
+        // Power Bond, Veiler nor Ash can partner Luminous for its Fusion.
+        Start(8, Id.Core, Id.Dragon, Id.Realm, Id.Night, Id.Wurm, Id.Bond, Id.EffectVeiler, Id.Bond, Id.AshBlossomJoyousSpring);
+        LeaveHand(Id.Dragon, CardLocation.Grave);
+        ClientCard realm = LeaveHand(Id.Realm, CardLocation.Grave);
+        ClientCard night = LeaveHand(Id.Night, CardLocation.Grave);
+        ClientCard wurm = fromHand ? bot.Hand.Single(c => c.Id == Id.Wurm) : LeaveHand(Id.Wurm, CardLocation.Grave);
+        duel.AddCard(CardLocation.MonsterZone, 20366274, 1, 1, (int)CardPosition.FaceUpAttack); // El Shaddoll Construct
+        duel.AddCard(CardLocation.MonsterZone, 94977269, 1, 2, (int)CardPosition.FaceUpAttack); // El Shaddoll Winda
+        ClientCard construct = duel.Fields[1].MonsterZone[1];
+        ClientCard winda = duel.Fields[1].MonsterZone[2];
+        UpdateStats(construct);
+        UpdateStats(winda);
+        if (macro)
+            duel.AddCard(CardLocation.SpellZone, 30241314, 1, 0, (int)CardPosition.FaceUpAttack); // Macro Cosmos
+        ClientCard luminous = ResolveCore(Id.Luminous, "Recover Luminous against Construct and Winda without a Fusion partner",
+            Id.Herz, Id.Nachster, Id.Luminous, Id.Dragon, Id.Core);
+        int disable = Id.Luminous * 16;
+        Check(ai.OnSelectEffectYn(luminous, disable), "Use Luminous's disable trigger without a Fusion partner");
+        BeginLink(luminous, disable);
+        var offers = fromHand ? new[] { winda, construct } : new[] { construct, winda };
+        ClientCard chosen = ai.OnSelectCard(offers, 1, 1, HintMsg.Disable, false).Single();
+        Check(chosen == (macro ? construct : winda) && !ai.HaveSelectedCards(),
+            macro ? "Keep Construct priority when Macro Cosmos prevents Wurm's graveyard payment"
+                : "Disable Winda for a live Wurm in " + wurm.Location);
+        duel.SolvingChainIndex = 1;
+        Disable(chosen);
+        ai.OnChainSolved(1);
+        FinishChain();
+        if (macro) return;
+
+        var menu = duel.MainPhase = new MainPhase { CanEndPhase = true, CanBattlePhase = true };
+        foreach (ClientCard card in new[] { night, wurm })
+        {
+            menu.ActivableIndexes.Add(menu.ActivableCards.Count);
+            menu.ActivableDescs.Add(card == wurm ? Id.Wurm * 16 + 1 : 0);
+            menu.ActivableCards.Add(card);
+        }
+        MainPhaseAction move = ai.OnSelectIdleCmd(menu);
+        Check(move.Action == Action.Activate && menu.ActivableCards[move.Index] == wurm,
+            "Activate Wurm before spending a discard on Clockwork Night");
+        ClientCard herz = Make(Id.Herz, CardLocation.Deck);
+        Check(ai.OnSelectCard(new[] { Make(Id.Dragon, CardLocation.Deck), herz, Make(Id.Nachster, CardLocation.Deck) },
+            1, 1, HintMsg.ToGrave, false).Single() == herz && !ai.HaveSelectedCards(), "Pay for Wurm with the offered deck Herz");
+        duel.AddCard(CardLocation.Grave, herz, 0, -1, herz.Position, herz.RawId);
+        ai.OnMove(herz, 0, (int)CardLocation.Deck, 0, (int)CardLocation.Grave);
+        BeginLink(wurm, Id.Wurm * 16 + 1);
+        duel.SolvingChainIndex = 1;
+        CardLocation source = wurm.Location;
+        duel.RemoveCard(source, wurm, 0, wurm.Sequence);
+        duel.AddCard(CardLocation.MonsterZone, wurm, 0, 1, wurm.Position, wurm.RawId);
+        ai.OnMove(wurm, 0, (int)source, 0, (int)CardLocation.MonsterZone);
+        Check(ai.OnSelectYesNo(Id.Wurm * 16 + 2)
+            && ai.OnSelectCard(new[] { realm }, 1, 1, HintMsg.AddToHand, false).Single() == realm
+            && !ai.HaveSelectedCards(), "Recover Realm after Wurm summons alongside Luminous");
+        ai.OnChainSolved(1);
+        FinishChain();
+    }
+
     private static void BudgetChecks()
     {
         Start(1, Id.Future, Id.Core);
@@ -1783,6 +1844,9 @@ internal static class CyberDragonFusionChecks
         WindaBeforeFusion(true, false, false);
         WindaBeforeFusion(true, true, false);
         WindaBeforeFusion(true, true, true);
+        WindaBeforeWurm(false, true);
+        WindaBeforeWurm(false, false);
+        WindaBeforeWurm(true, false);
         BudgetChecks();
         Console.WriteLine("Passed {0} CyberDragonFusion checks.", checks);
         return 0;

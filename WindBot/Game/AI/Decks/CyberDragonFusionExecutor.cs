@@ -1656,16 +1656,25 @@ namespace WindBot.Game.AI.Decks
                 || Duel.Phase == DuelPhase.Main2 && Monster(CardId.Herz) && Bot.HasInExtra(CardId.Dawn);
         }
 
-        private bool CanFuseAfterWinda(ClientCard luminous)
+        private bool CanSummonAfterWinda(ClientCard luminous)
         {
-            // Luminous just used the allowed summon. Only lift the limit for
-            // a Fusion we can still make with this copy and a stock partner.
-            return Duel.Player == 0 && (Duel.Phase == DuelPhase.Main1 || Duel.Phase == DuelPhase.Main2)
-                && !usedLuminousFusion && Bot.GetFaceupMonsters().Contains(luminous)
-                && !DefaultCheckWhetherCardIsNegated(luminous)
-                && !Enemy.HasInSpellZone((int)Enums.Floodgate.VanitysEmptiness, true, true)
-                && Util.GetBotAvailZonesFromExtraDeck(luminous, CardType.Fusion) != 0
-                && (RampageStarter() || LuminousPartner() && Bot.HasInExtra(new[] { CardId.Dawn, CardId.Rampage }));
+            // Luminous just used the allowed summon. Only lift the limit for a live follow-up.
+            if (Duel.Player != 0 || Duel.Phase != DuelPhase.Main1 && Duel.Phase != DuelPhase.Main2
+                || !Bot.GetFaceupMonsters().Contains(luminous) || DefaultCheckWhetherCardIsNegated(luminous)
+                || Enemy.HasInSpellZone((int)Enums.Floodgate.VanitysEmptiness, true, true)) return false;
+            if (!usedLuminousFusion && Util.GetBotAvailZonesFromExtraDeck(luminous, CardType.Fusion) != 0
+                && (RampageStarter() || LuminousPartner() && Bot.HasInExtra(new[] { CardId.Dawn, CardId.Rampage })))
+                return true;
+
+            // Luminous is the other Cyber Machine for Wurm. Its once-per-duel
+            // summon needs a free Main Monster Zone and a cost that reaches the GY.
+            if (usedWurm || DefaultCheckWhetherCardIdIsNegated(CardId.Wurm) || !luminous.HasRace(CardRace.Machine)
+                || !Bot.MonsterZone.Take(5).Any(c => c == null)) return false;
+            if (!Hand(CardId.Wurm) && (!Grave(CardId.Wurm) || Enemy.HasInSpellZone(
+                new[] { (int)Enums.Floodgate.Necrovalley, (int)Enums.Floodgate.SoulDrain }, true, true))) return false;
+            var costs = new[] { CardId.Herz, CardId.Dragon, CardId.Nachster, CardId.Core, CardId.Luminous };
+            return Bot.HasInDeck(costs) && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Deck)
+                || Bot.HasInHand(costs) && !DefaultCheckWhetherBotWillBeBanished(CardType.Monster, CardLocation.Hand);
         }
 
         private bool LuminousEffect()
@@ -1874,7 +1883,7 @@ namespace WindBot.Game.AI.Decks
                     if (locks.Count == 1 && targets.Contains(locks[0]))
                         return new List<ClientCard> { locks[0] };
                 }
-                if (targets.Count > 1 && targets.Any(ActiveWinda) && CanFuseAfterWinda(link.RelatedCard))
+                if (targets.Count > 1 && targets.Any(ActiveWinda) && CanSummonAfterWinda(link.RelatedCard))
                 {
                     var windas = Enemy.GetFaceupMonsters().Where(ActiveWinda).ToList();
                     if (windas.Count == 1 && targets.Contains(windas[0]))
